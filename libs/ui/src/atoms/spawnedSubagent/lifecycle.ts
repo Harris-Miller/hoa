@@ -26,7 +26,7 @@ import {
   setMirrorWorkState,
 } from '../../host/harnessStateTransitions.ts';
 import { describeError, isAcpError, RequestErrorDetail, requestErrorDetail } from '../../host/requestError.ts';
-import { resolveSessionDirectories } from '../../host/sessionDirectories.ts';
+import { normalizeSessionDirectories } from '../../host/sessionDirectories.ts';
 import { createSession } from '../../host/sessionRpc.ts';
 import { lastAgentMessage } from '../../host/sessionUpdateReducer.ts';
 import { validateSubagentConfig } from '../../host/subagentTargets.ts';
@@ -263,7 +263,7 @@ export const startSpawnedSubagent = Effect.fn('startSpawnedSubagent')(function* 
   const parentEntry = parentSnapshot.sessionHistory.find(entry => entry.sessionId === parent.sessionId);
   const cwd = resolveSessionCwd(parentSession.cwd, parentEntry?.cwd);
   // The child inherits the parent's Additional directories (sent only if the child's Agent is capable).
-  const directories = resolveSessionDirectories(parentSession, parentEntry);
+  const directories = normalizeSessionDirectories(parentSession);
   if (cwd === undefined) {
     return yield* refuse('The parent session has no working directory.');
   }

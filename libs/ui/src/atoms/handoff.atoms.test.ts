@@ -1,3 +1,5 @@
+import { resolve } from 'node:path';
+
 /**
  * Handoff through its AtomFn, against a real registry, the Harness event fold, fake ACP agents on both launch targets
  * and a fake hub connection. The source agent "calls" `submit_handoff` by handing a tool call to the same handler the
@@ -50,10 +52,10 @@ const sourceSession = Effect.fnUntraced(function* (
   advertise(registry, CLAUDE, {});
   const sourceCalls: string[] = [];
   yield* installFakeAgent(sourceCalls, { ...opts, mcp: { received } });
-  yield* createSession(CODEX, '/w');
+  yield* createSession(CODEX, resolve('/w'));
   updateHarnessSnapshot(registry, CODEX, current => ({
     ...current,
-    sessionHistory: [{ cwd: '/w', sessionId: 'bound-1', title: 'Source', ...historyExtras }],
+    sessionHistory: [{ cwd: resolve('/w'), sessionId: 'bound-1', title: 'Source', ...historyExtras }],
     sessions: { 'bound-1': initialSessionSnapshot('bound-1', 'active') },
   }));
   return { registry, sourceCalls };
@@ -129,7 +131,7 @@ describe('handoffSessionAtomFn', () => {
   );
 
   it.effect.each([
-    { capable: true, sent: ['/lib/a', '/lib/b'] },
+    { capable: true, sent: [resolve('/lib/a'), resolve('/lib/b')] },
     { capable: false, sent: undefined },
   ])('the target inherits the source Additional directories (target capable: $capable)', ({ capable, sent }) =>
     Effect.gen(function* () {
@@ -138,7 +140,10 @@ describe('handoffSessionAtomFn', () => {
       const { registry } = yield* sourceSession(
         received,
         { duringPrompt: Effect.suspend(() => submitHandoff(received, 'the plan')) },
-        { additionalDirectories: ['/lib/a', '/lib/b'], workspaceFile: '/w/app.code-workspace' },
+        {
+          additionalDirectories: [resolve('/lib/a'), resolve('/lib/b')],
+          workspaceFile: resolve('/w/app.code-workspace'),
+        },
       );
       const requests: SessionRequest[] = [];
       yield* installFakeAgent([], { additionalDirectories: capable, requests }, CLAUDE);
@@ -151,10 +156,10 @@ describe('handoffSessionAtomFn', () => {
       const targetEntry = registry
         .get(backendHarnessSnapshotAtom(CLAUDE))
         .sessionHistory.find(entry => entry.sessionId === 'claude-1');
-      assert.deepStrictEqual(targetEntry?.additionalDirectories, ['/lib/a', '/lib/b']);
-      assert.strictEqual(targetEntry?.workspaceFile, '/w/app.code-workspace');
+      assert.deepStrictEqual(targetEntry?.additionalDirectories, [resolve('/lib/a'), resolve('/lib/b')]);
+      assert.strictEqual(targetEntry?.workspaceFile, resolve('/w/app.code-workspace'));
       const target = registry.get(backendHarnessSnapshotAtom(CLAUDE)).sessions['claude-1'];
-      assert.deepStrictEqual(target.additionalDirectories, ['/lib/a', '/lib/b']);
+      assert.deepStrictEqual(target.additionalDirectories, [resolve('/lib/a'), resolve('/lib/b')]);
     }),
   );
 
@@ -167,7 +172,11 @@ describe('handoffSessionAtomFn', () => {
         const { registry } = yield* sourceSession(
           received,
           { duringPrompt: Effect.suspend(() => submitHandoff(received, 'the plan')) },
-          { additionalDirectories: ['/lib/a'], directoriesEdited: true, workspaceFile: '/w/app.code-workspace' },
+          {
+            additionalDirectories: [resolve('/lib/a')],
+            directoriesEdited: true,
+            workspaceFile: resolve('/w/app.code-workspace'),
+          },
         );
         yield* installFakeAgent([], { additionalDirectories: true }, CLAUDE);
         const { handoffSessionAtomFn } = createHandoffAtoms(createHostRuntime(mockHostLayer));

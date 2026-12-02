@@ -1,3 +1,5 @@
+import { directoryBasename } from './directoryBasename.ts';
+
 /**
  * Additional directories (glossary): absolute directories handed to the Agent beyond the Session cwd, and the optional
  * `.code-workspace` file they came from. The Harness carries the intended list whatever the Agent supports; only the
@@ -54,12 +56,7 @@ export const resolveSessionDirectories = (
 
 /** The label of a Workspace file: its file name without the extension. */
 const workspaceFileLabel = (workspaceFile: string): string => {
-  const base =
-    workspaceFile
-      .replace(/[/\\]+$/u, '')
-      .split(/[/\\]/u)
-      .pop() ?? workspaceFile;
-  return base.replace(/\.code-workspace$/iu, '');
+  return directoryBasename(workspaceFile).replace(/\.code-workspace$/iu, '');
 };
 
 /** Session History's badge text for a session with a Workspace file and/or Additional directories; `undefined` for a plain one. */
