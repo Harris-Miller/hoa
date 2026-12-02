@@ -2,9 +2,11 @@ import { RegistryProvider } from '@effect/atom-react';
 import { AppThemeProvider, DirectoryPickerContext } from '@lib/ui';
 import type { DirectoryPickerRenderer } from '@lib/ui';
 import Container from '@mui/material/Container';
+import { useEffect } from 'react';
 import CssBaseline from '@mui/material/CssBaseline';
 import { createRouter, RouterProvider } from '@tanstack/react-router';
 
+import { installContextMenu } from './contextMenu.ts';
 import { CreateSessionDirectoryPicker } from './components/workbenchNavRail/CreateSessionDirectoryPicker.tsx';
 import { routeTree } from './routeTree.gen';
 
@@ -33,21 +35,32 @@ const renderDesktopDirectoryPicker: DirectoryPickerRenderer = ({ onClose, onSele
 );
 
 /** Registry must wrap AppThemeProvider so theme reads the same atoms Settings hydrate/write. */
-const App = () => (
-  <RegistryProvider>
-    <AppThemeProvider>
-      <CssBaseline />
-      <Container
-        disableGutters
-        maxWidth={false}
-        sx={muiTheme => ({ minHeight: '100vh', minWidth: muiTheme.breakpoints.values.md })}
-      >
-        <DirectoryPickerContext.Provider value={renderDesktopDirectoryPicker}>
-          <RouterProvider router={router} />
-        </DirectoryPickerContext.Provider>
-      </Container>
-    </AppThemeProvider>
-  </RegistryProvider>
-);
+const App = () => {
+  useEffect(() => {
+    const controller = installContextMenu(import.meta.env.PROD);
+    const unsubscribe = router.subscribe('onBeforeNavigate', controller.cancel);
+    return () => {
+      unsubscribe();
+      controller.dispose();
+    };
+  }, []);
+
+  return (
+    <RegistryProvider>
+      <AppThemeProvider>
+        <CssBaseline />
+        <Container
+          disableGutters
+          maxWidth={false}
+          sx={muiTheme => ({ minHeight: '100vh', minWidth: muiTheme.breakpoints.values.md })}
+        >
+          <DirectoryPickerContext.Provider value={renderDesktopDirectoryPicker}>
+            <RouterProvider router={router} />
+          </DirectoryPickerContext.Provider>
+        </Container>
+      </AppThemeProvider>
+    </RegistryProvider>
+  );
+};
 
 export default App;
