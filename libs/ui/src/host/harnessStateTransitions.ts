@@ -43,7 +43,7 @@ import {
 import { requestErrorDetails } from './requestError.ts';
 import { configValue, foldConfigOptions, withConfigValue } from './sessionConfiguration.ts';
 import type { ConfigValueDiff } from './sessionConfiguration.ts';
-import { normalizeSessionDirectories } from './sessionDirectories.ts';
+import { normalizeSessionDirectories, omitSessionDirectories } from './sessionDirectories.ts';
 import type { SessionDirectories } from './sessionDirectories.ts';
 import { buildActivatedSession, historyEntryFromNew } from './sessionMaterialize.ts';
 import { patchSession, upsertSession } from './sessionSnapshot.ts';
@@ -477,7 +477,7 @@ export const beginActivation = (
     {
       ...snapshot,
       sessions: patchSession(snapshot.sessions, sessionId, session => ({
-        ...session,
+        ...(directories === undefined ? session : omitSessionDirectories(session)),
         ...normalizeSessionDirectories(directories),
         cwd,
         defects: undefined,

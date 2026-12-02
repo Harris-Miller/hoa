@@ -122,6 +122,7 @@ describe('activating an edited session', () => {
       setSessionDirectories(s.registry, target, []);
       yield* runAtomFn(s.registry, s.lifecycle.activateSessionAtomFn, target);
       assert.isFalse('additionalDirectories' in s.requests[0].params);
+      assert.isUndefined(s.registry.get(backendHarnessSnapshotAtom(CODEX)).sessions.s1.additionalDirectories);
     }).pipe(Effect.scoped),
   );
 
