@@ -23,10 +23,6 @@
         "--browser-url=http://127.0.0.1:9222",
         "--experimental-include-all-pages"
       ]
-    },
-    "posthog": {
-      "command": "npx",
-      "args": ["-y", "mcp-remote@latest", "http://localhost:8000/mcp"]
     }
   }
 }
