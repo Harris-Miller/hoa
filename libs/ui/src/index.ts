@@ -151,6 +151,3 @@ export * from './host/cwdCaption.ts';
 export * from './components/AdditionalDirectoriesDialog.tsx';
 export * from './components/DirectoryPickerContext.tsx';
 export * from './components/sessionChat/composer/VirtualDirectoriesButton.tsx';
-
-export { textCopied } from './analytics/catalog.ts';
-export { trackEvent } from './analytics/trackEvent.ts';

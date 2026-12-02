@@ -1,6 +1,6 @@
 import { LogicalPosition } from '@tauri-apps/api/dpi';
 import { Menu, MenuItem, PredefinedMenuItem } from '@tauri-apps/api/menu';
-import { textCopied, trackEvent, writeTextToClipboard } from '@lib/ui';
+import { writeTextToClipboard } from '@lib/ui';
 import { hostRunPromise } from '@lib/ui/host-runtime';
 
 type Position = { x: number; y: number };
@@ -15,7 +15,7 @@ const showContextMenu = async (request: Request, isCurrent: () => boolean): Prom
         await MenuItem.new({
           text: 'Copy',
           action: () => {
-            hostRunPromise(writeTextToClipboard(request.text).pipe(trackEvent(textCopied()))).catch(() => undefined);
+            hostRunPromise(writeTextToClipboard(request.text)).catch(() => undefined);
           },
         }),
       );

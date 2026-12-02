@@ -9,14 +9,14 @@ const mocks = vi.hoisted(() => ({
   createMenu: vi.fn(),
   popup: vi.fn(() => Promise.resolve()),
   run: vi.fn(() => Promise.resolve()),
-  write: vi.fn(() => ({ pipe: () => 'effect' })),
+  write: vi.fn(() => 'effect'),
 }));
 vi.mock('@tauri-apps/api/menu', () => ({
   MenuItem: { new: mocks.createItem },
   PredefinedMenuItem: { new: mocks.createItem },
   Menu: { new: mocks.createMenu },
 }));
-vi.mock('@lib/ui', () => ({ writeTextToClipboard: mocks.write, textCopied: () => ({}), trackEvent: () => undefined }));
+vi.mock('@lib/ui', () => ({ writeTextToClipboard: mocks.write }));
 vi.mock('@lib/ui/host-runtime', () => ({ hostRunPromise: mocks.run }));
 
 afterEach(() => {

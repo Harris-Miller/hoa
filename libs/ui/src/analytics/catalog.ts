@@ -13,7 +13,6 @@ const onLaunchTarget = (name: string) => (launchTarget: AgentLaunchTarget) =>
   makeAnalyticsEvent(name, { launch_target: launchTarget });
 
 export const appOpened = () => makeAnalyticsEvent('app_opened');
-export const textCopied = () => makeAnalyticsEvent('text_copied');
 
 export const sessionCreated = onLaunchTarget('session_created');
 export const sessionForked = onLaunchTarget('session_forked');

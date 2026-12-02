@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { installContextMenu } from './contextMenu.ts';
 
-vi.mock('@lib/ui', () => ({ writeTextToClipboard: vi.fn(), textCopied: vi.fn(), trackEvent: vi.fn() }));
+vi.mock('@lib/ui', () => ({ writeTextToClipboard: vi.fn() }));
 vi.mock('@lib/ui/host-runtime', () => ({ hostRunPromise: vi.fn() }));
 
 const popup = vi.fn((_request: unknown, _current: () => boolean) => Promise.resolve());
