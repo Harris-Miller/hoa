@@ -1,5 +1,5 @@
 /** Editing a session's Additional directories: the record changes, a live session is untouched, the next activation sends the edit. */
-import { resolve } from 'node:path';
+import { posix } from 'node:path';
 
 import { assert, describe, it } from '@effect/vitest';
 import { mapFsTestServices } from '@lib/hoa-home/testing';
@@ -20,8 +20,8 @@ import { createSessionDirectoriesAtoms, setSessionDirectories } from './sessionD
 import { createSessionLifecycleAtoms } from './sessionLifecycle.atoms.ts';
 import { trackedRecordOf } from './trackedSessions.ts';
 
-const W = resolve('/ws/app.code-workspace');
-const [A, B, C, D] = [resolve('/ws/a'), resolve('/ws/b'), resolve('/ws/c'), resolve('/ws/d')];
+const W = posix.resolve('/ws/app.code-workspace');
+const [A, B, C, D] = [posix.resolve('/ws/a'), posix.resolve('/ws/b'), posix.resolve('/ws/c'), posix.resolve('/ws/d')];
 const target = { launchTarget: CODEX, sessionId: 's1' };
 
 const setup = Effect.fnUntraced(function* (options: { readonly active?: boolean } = {}) {

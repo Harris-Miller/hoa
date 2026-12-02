@@ -22,13 +22,14 @@ import { UserSettingsMount } from './UserSettingsMount.tsx';
 /** User settings, then the fd and Node prerequisite gates and Provider bootstrap; `children` render once all pass. */
 export const HarnessPrerequisites: FC<{
   readonly children: ReactNode;
+  readonly host: 'desktop' | 'vscode';
   /** The host's way to quit when a prerequisite cannot be met. */
   readonly onExit: () => void;
-}> = ({ children, onExit }) => (
+}> = ({ children, host, onExit }) => (
   <>
     <UserSettingsMount />
     <PersistUserSettingsToast />
-    <FdPrerequisiteGate onExit={onExit}>
+    <FdPrerequisiteGate host={host} onExit={onExit}>
       <NodePrerequisiteGate>
         <ProviderBootstrapGate>{children}</ProviderBootstrapGate>
       </NodePrerequisiteGate>

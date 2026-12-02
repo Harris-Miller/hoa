@@ -8,6 +8,7 @@ import { AppUpdateCheckMount } from '../components/AppUpdateCheckMount.tsx';
 const RootComponent: FC = () => {
   return (
     <HarnessPrerequisites
+      host="desktop"
       onExit={() => {
         getCurrentWindow()
           .close()
