@@ -24,7 +24,7 @@
  * Review rule: write only from a value read in the same synchronous step, never from one read before a wait.
  */
 import type { HostServices } from '@lib/context-services';
-import { readProjects } from '@lib/hoa-home';
+import { normalizeProjectDirectories, readProjects } from '@lib/hoa-home';
 import { Deferred, Effect, Exit, Redacted } from 'effect';
 import { Atom } from 'effect/reactivity';
 import type { AtomRegistry } from 'effect/reactivity';
@@ -48,6 +48,7 @@ import type { ConfigOptionIndex, ConfigOptionValues } from '../host/configProbe.
 import { bindSession, dropSession, dropSessionIfPresent } from '../host/harnessStateTransitions.ts';
 import { normalizeSessionDirectories, sameDirectories } from '../host/sessionDirectories.ts';
 import type { SessionDirectories } from '../host/sessionDirectories.ts';
+import { projectOfRecord } from '../host/projectResolution.ts';
 import type { ProjectDefaults } from '../host/projectResolution.ts';
 import { historyEntryFromNew } from '../host/sessionMaterialize.ts';
 import { closeOnAgent } from '../host/closeOnAgent.ts';
@@ -70,6 +71,7 @@ import { modelPickerPrefsAtom } from './userSettings/userSettingsDocument.atoms.
 import { applyRecommendedValues, applySessionConfigValue, applySessionConfigValues } from './sessionConfigChange.ts';
 import { trackSession } from './trackSession.ts';
 import { projectDefaultsAtom } from './projectDefaults.atoms.ts';
+import { projectsAtom } from './projects.atoms.ts';
 import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
 import { refreshWorkspaceProject, requireProjectReady } from './workspaceFiles.atoms.ts';
 import { sessionCwdAtom, workspaceDirectoriesAtom } from './workspaceFolderPaths.atoms.ts';
@@ -794,6 +796,21 @@ export const ensureVirtual = Effect.fn('ensureVirtual')(function* (
   });
 });
 
+const projectIntentAtom = Atom.make(0).pipe(Atom.keepAlive);
+
+export const ensureVirtualInProject = Effect.fn('ensureVirtualInProject')(function* (
+  registry: Registry,
+  arg: EnsureVirtualSessionArg & { project: string },
+) {
+  const intent = registry.get(projectIntentAtom) + 1;
+  registry.set(projectIntentAtom, intent);
+  const refreshed = yield* Effect.exit(refreshWorkspaceProject(registry, arg.project));
+  if (registry.get(projectIntentAtom) !== intent) return false;
+  yield* refreshed;
+  yield* ensureVirtual(registry, arg);
+  return true;
+});
+
 /** Draft, attachments, cwd or Additional directories. Only a cwd or directories (set) change tears down the Bound session and rebinds. */
 export const editVirtual = Effect.fn('editVirtual')(function* (registry: Registry, edit: VirtualEdit) {
   const before = registry.get(virtualSessionAtom);
@@ -847,6 +864,18 @@ export const selectVirtualProject = Effect.fn('selectVirtualProject')(function* 
     cwd: resolved.cwd,
     workspaceFile: resolved.workspaceFile,
   });
+});
+
+const selectVirtualProjectFresh = Effect.fn('selectVirtualProjectFresh')(function* (
+  registry: Registry,
+  project: string,
+) {
+  const intent = registry.get(projectIntentAtom) + 1;
+  registry.set(projectIntentAtom, intent);
+  const refreshed = yield* Effect.exit(refreshWorkspaceProject(registry, project));
+  if (registry.get(projectIntentAtom) !== intent) return;
+  yield* refreshed;
+  yield* selectVirtualProject(registry, project);
 });
 
 /**
@@ -1210,16 +1239,18 @@ const refreshWorkspaceDefaults = Effect.fn('refreshWorkspaceDefaults')(
   Effect.catchCause(cause => Effect.logWarning('workspace project defaults refresh failed', Redacted.make(cause))),
 );
 
-/** Re-reads what a new session in `project` (its Workspace file; on VS Code the Project defaults) resolves from. */
-const refreshProjectOf = (registry: Registry, project: string | undefined) =>
-  project === undefined ? refreshWorkspaceDefaults(registry) : refreshWorkspaceProject(registry, project);
-
 export const createVirtualSessionAtoms = (runtime: HostRuntimeBag) => {
   const { atomRuntime } = runtime;
 
   const ensureVirtualSessionAtomFn = atomRuntime
     .fn((arg: EnsureVirtualSessionArg | undefined, get: Atom.FnContext) =>
-      refreshProjectOf(get.registry, arg?.project).pipe(Effect.andThen(ensureVirtual(get.registry, arg))),
+      (arg?.project === undefined ? refreshWorkspaceDefaults(get.registry) : Effect.void).pipe(
+        Effect.andThen(
+          arg?.project === undefined
+            ? ensureVirtual(get.registry, arg)
+            : ensureVirtualInProject(get.registry, { ...arg, project: arg.project }),
+        ),
+      ),
     )
     .pipe(Atom.keepAlive);
 
@@ -1236,9 +1267,7 @@ export const createVirtualSessionAtoms = (runtime: HostRuntimeBag) => {
     .pipe(Atom.keepAlive);
 
   const selectVirtualProjectAtomFn = atomRuntime
-    .fn((project: string, get: Atom.FnContext) =>
-      refreshProjectOf(get.registry, project).pipe(Effect.andThen(selectVirtualProject(get.registry, project))),
-    )
+    .fn((project: string, get: Atom.FnContext) => selectVirtualProjectFresh(get.registry, project))
     .pipe(Atom.keepAlive);
 
   const setVirtualLaunchTargetAtomFn = atomRuntime
@@ -1248,12 +1277,21 @@ export const createVirtualSessionAtoms = (runtime: HostRuntimeBag) => {
     .pipe(Atom.keepAlive);
 
   const resetVirtualDirectoriesAtomFn = atomRuntime
-    .fn((project: string, get: Atom.FnContext) =>
-      refreshProjectOf(get.registry, project).pipe(
-        Effect.andThen(selectVirtualProject(get.registry, project)),
-        trackEvent(sessionDirectoriesChanged(0)),
-        Effect.withSpan('resetSessionDirectories', { root: true }),
-      ),
+    .fn((_arg: undefined, get: Atom.FnContext) =>
+      Effect.gen(function* () {
+        const { registry } = get;
+        const virtual = registry.get(virtualSessionAtom);
+        if (virtual?.cwd === undefined) return [];
+        if (registry.get(sessionListScopeAtom)._tag !== 'Projects') {
+          return registry.get(workspaceDirectoriesAtom).additionalDirectories ?? [];
+        }
+        const project =
+          projectOfRecord({ cwd: virtual.cwd, workspaceFile: virtual.workspaceFile }, registry.get(projectsAtom)) ??
+          virtual.cwd;
+        yield* refreshWorkspaceProject(registry, project);
+        const resolved = yield* requireProjectReady(registry, project);
+        return normalizeProjectDirectories(virtual.cwd, [resolved.cwd, ...resolved.additionalDirectories]);
+      }),
     )
     .pipe(Atom.keepAlive);
 

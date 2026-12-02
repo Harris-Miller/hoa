@@ -26,13 +26,15 @@ export const AdditionalDirectoriesDialog: FC<{
   readonly initial: readonly string[];
   readonly onClose: () => void;
   /** Present when the list has something to go back to: the list "Reset to Project defaults" puts back (saved with Save). */
-  readonly resetTo?: () => readonly string[];
+  readonly resetTo?: () => Promise<readonly string[]>;
+  readonly onResetError?: (error: unknown) => void;
   readonly onSave: (directories: readonly string[]) => void;
   readonly title: string;
-}> = ({ description, facts = [], initial, onClose, onSave, resetTo, title }) => {
+}> = ({ description, facts = [], initial, onClose, onSave, resetTo, onResetError, title }) => {
   const renderPicker = useDirectoryPicker();
   const [directories, setDirectories] = useState<readonly string[]>(initial);
   const [picking, setPicking] = useState(false);
+  const [resetting, setResetting] = useState(false);
 
   return (
     <>
@@ -66,6 +68,7 @@ export const AdditionalDirectoriesDialog: FC<{
                 </Typography>
                 <IconButton
                   aria-label={`Remove ${directory}`}
+                  disabled={resetting}
                   onClick={() => {
                     setDirectories(current => current.filter(item => item !== directory));
                   }}
@@ -78,6 +81,7 @@ export const AdditionalDirectoriesDialog: FC<{
           )}
           {renderPicker === undefined ? null : (
             <Button
+              disabled={resetting}
               onClick={() => {
                 setPicking(true);
               }}
@@ -92,8 +96,15 @@ export const AdditionalDirectoriesDialog: FC<{
         <DialogActions>
           {resetTo === undefined ? null : (
             <Button
+              disabled={resetting}
               onClick={() => {
-                setDirectories(resetTo());
+                setResetting(true);
+                resetTo()
+                  .then(setDirectories)
+                  .catch(onResetError)
+                  .finally(() => {
+                    setResetting(false);
+                  });
               }}
               sx={{ mr: 'auto' }}
             >
@@ -102,6 +113,7 @@ export const AdditionalDirectoriesDialog: FC<{
           )}
           <Button onClick={onClose}>Cancel</Button>
           <Button
+            disabled={resetting}
             onClick={() => {
               onSave(directories);
               onClose();
