@@ -1229,7 +1229,7 @@ export const createVirtualSessionAtoms = (runtime: HostRuntimeBag) => {
       return edit.additionalDirectories === undefined
         ? action
         : action.pipe(
-            trackEvent(sessionDirectoriesChanged()),
+            trackEvent(sessionDirectoriesChanged(edit.additionalDirectories.length)),
             Effect.withSpan('changeSessionDirectories', { root: true }),
           );
     })
@@ -1251,7 +1251,7 @@ export const createVirtualSessionAtoms = (runtime: HostRuntimeBag) => {
     .fn((project: string, get: Atom.FnContext) =>
       refreshProjectOf(get.registry, project).pipe(
         Effect.andThen(selectVirtualProject(get.registry, project)),
-        trackEvent(sessionDirectoriesChanged()),
+        trackEvent(sessionDirectoriesChanged(0)),
         Effect.withSpan('resetSessionDirectories', { root: true }),
       ),
     )

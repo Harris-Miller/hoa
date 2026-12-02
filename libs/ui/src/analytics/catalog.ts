@@ -50,4 +50,6 @@ export const projectRepicked = () => makeAnalyticsEvent('project_repicked');
 export const projectDirectoriesChanged = (directoryCount: number) =>
   makeAnalyticsEvent('project_directories_changed', { directory_count: directoryCount });
 
-export const sessionDirectoriesChanged = () => makeAnalyticsEvent('session_directories_changed');
+/** How many Additional directories the session now has (0 = none), never their paths. */
+export const sessionDirectoriesChanged = (directoryCount: number) =>
+  makeAnalyticsEvent('session_directories_changed', { directory_count: directoryCount });

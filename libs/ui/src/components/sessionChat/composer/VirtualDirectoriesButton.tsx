@@ -1,34 +1,30 @@
 import { useAtomSet, useAtomValue } from '@effect/atom-react';
 import Button from '@mui/material/Button';
-import Dialog from '@mui/material/Dialog';
-import DialogActions from '@mui/material/DialogActions';
-import DialogContent from '@mui/material/DialogContent';
-import DialogContentText from '@mui/material/DialogContentText';
-import DialogTitle from '@mui/material/DialogTitle';
 import { useState } from 'react';
 import type { FC } from 'react';
 
 import { patchVirtualSessionAtomFn } from '../../../atoms/boundHarnessAtoms.ts';
+import { virtualDirectoryDefaultsAtom } from '../../../atoms/cwdStrip.atoms.ts';
 import { virtualMaterializingAtom, virtualSessionAtom } from '../../../atoms/virtualSession.atoms.ts';
-import { workspaceDirectoriesAtom } from '../../../atoms/workspaceFolderPaths.atoms.ts';
-import { AdditionalDirectoriesList } from '../../AdditionalDirectoriesList.tsx';
+import { AdditionalDirectoriesDialog } from '../../AdditionalDirectoriesDialog.tsx';
+import { useDirectoryPicker } from '../../DirectoryPickerContext.tsx';
 
 /**
- * Where a host has no directory picker (VS Code): the Virtual session's Additional directories, removable for this
- * session only (more come from the Workspace folders). Reset goes back to what the Workspace and its Project's defaults give.
+ * The Virtual session's Additional directories for this session only, in the shared editor (the host's directory picker
+ * adds, when it has one). "Reset" goes back to what its Project or Workspace gives.
  */
 export const VirtualDirectoriesButton: FC<{ readonly onClientError: (error: unknown) => void }> = ({
   onClientError,
 }) => {
+  const defaults = useAtomValue(virtualDirectoryDefaultsAtom);
   const virtual = useAtomValue(virtualSessionAtom);
   const inFlight = useAtomValue(virtualMaterializingAtom);
-  const workspace = useAtomValue(workspaceDirectoriesAtom);
   const patchVirtual = useAtomSet(patchVirtualSessionAtomFn, { mode: 'promise' });
+  const picker = useDirectoryPicker();
   const [open, setOpen] = useState(false);
-  const [draft, setDraft] = useState<readonly string[]>([]);
   const count = virtual?.additionalDirectories?.length ?? 0;
-  const workspaceCount = workspace.additionalDirectories?.length ?? 0;
-  if (virtual === null || inFlight || (count === 0 && workspaceCount === 0)) {
+  // Without a picker the editor can only remove: nothing to offer while there is nothing to remove or reset to.
+  if (virtual?.cwd === undefined || inFlight || (picker === undefined && count === 0 && defaults.length === 0)) {
     return null;
   }
 
@@ -36,7 +32,6 @@ export const VirtualDirectoriesButton: FC<{ readonly onClientError: (error: unkn
     <>
       <Button
         onClick={() => {
-          setDraft(virtual.additionalDirectories ?? []);
           setOpen(true);
         }}
         size="small"
@@ -44,53 +39,20 @@ export const VirtualDirectoriesButton: FC<{ readonly onClientError: (error: unkn
       >
         {count === 0 ? '+ directories' : `+${String(count)} directories`}
       </Button>
-      <Dialog
-        fullWidth
-        maxWidth="sm"
-        onClose={() => {
-          setOpen(false);
-        }}
-        open={open}
-      >
-        <DialogTitle>Additional directories</DialogTitle>
-        <DialogContent>
-          <DialogContentText sx={{ mb: 1 }}>
-            For this session only. Other folders come from the Workspace folders and the Project&apos;s defaults.
-          </DialogContentText>
-          <AdditionalDirectoriesList
-            directories={draft}
-            onRemove={directory => {
-              setDraft(current => current.filter(item => item !== directory));
-            }}
-          />
-        </DialogContent>
-        <DialogActions>
-          <Button
-            onClick={() => {
-              setDraft(workspace.additionalDirectories ?? []);
-            }}
-            sx={{ mr: 'auto' }}
-          >
-            Reset to Project defaults
-          </Button>
-          <Button
-            onClick={() => {
-              setOpen(false);
-            }}
-          >
-            Cancel
-          </Button>
-          <Button
-            onClick={() => {
-              setOpen(false);
-              patchVirtual({ additionalDirectories: [...draft] }).catch(onClientError);
-            }}
-            variant="contained"
-          >
-            Save
-          </Button>
-        </DialogActions>
-      </Dialog>
+      {open ? (
+        <AdditionalDirectoriesDialog
+          description="Directories the agent may use besides the first folder, for this session only. The Project is not changed."
+          initial={virtual.additionalDirectories ?? []}
+          onClose={() => {
+            setOpen(false);
+          }}
+          resetTo={() => defaults}
+          onSave={directories => {
+            patchVirtual({ additionalDirectories: [...directories] }).catch(onClientError);
+          }}
+          title="Additional directories"
+        />
+      ) : null}
     </>
   );
 };

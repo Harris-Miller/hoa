@@ -5,6 +5,7 @@ export * from './atoms/pinnedSessions.atoms.ts';
 export * from './atoms/boundHarnessAtoms.ts';
 export { composerAtom } from './atoms/composer.atoms.ts';
 export * from './atoms/cwdStrip.atoms.ts';
+export * from './atoms/sessionDirectories.atoms.ts';
 export { projectDefaultsAtom } from './atoms/projectDefaults.atoms.ts';
 export * from './atoms/projects.atoms.ts';
 export * from './atoms/workstreams.atoms.ts';
@@ -147,5 +148,6 @@ export { SettingsSection, SettingsRow } from './components/SettingsSection.tsx';
 export * from './components/sessionHistory/useSessionHistorySearch.tsx';
 export * from './components/sessionHistory/ImportSessionsPanel.tsx';
 export * from './host/cwdCaption.ts';
-
-export * from './components/AdditionalDirectoriesList.tsx';
+export * from './components/AdditionalDirectoriesDialog.tsx';
+export * from './components/DirectoryPickerContext.tsx';
+export * from './components/sessionChat/composer/VirtualDirectoriesButton.tsx';
