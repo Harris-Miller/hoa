@@ -44,6 +44,7 @@ const App = () => {
       controller.dispose();
     };
   }, []);
+
   return (
     <RegistryProvider>
       <AppThemeProvider>
