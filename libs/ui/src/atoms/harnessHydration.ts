@@ -9,7 +9,6 @@ import { MOUNTED_AGENT_LAUNCH_TARGETS, toLaunchTarget } from '../host/agentLaunc
 import { scopeReadsProjects } from '../host/sessionListScope.ts';
 
 import { configOptionIndexAtom } from './backendState.atoms.ts';
-import { listedCwdsAtom } from './listedCwds.atoms.ts';
 import { pinnedSessionsAtom, pinsLoadedAtom } from './pinnedSessions.atoms.ts';
 import { projectDefaultsAtom } from './projectDefaults.atoms.ts';
 import { projectsAtom, projectsLoadedAtom } from './projects.atoms.ts';
@@ -47,7 +46,7 @@ export const hydrateHarnessCaches = (
 ): Effect.Effect<() => void, never, HostServices> =>
   Effect.gen(function* () {
     const unsubscribers: (() => void)[] = [];
-    // Projects first: the cwds Session History lists decide which Tracked sessions hydrate.
+    // Projects first: Session History scope determines which Tracked sessions hydrate.
     // Desktop reads the Projects; VS Code (Cwd/Skip scope, set before this mounts) reads only the default directories.
     if (scopeReadsProjects(registry.get(sessionListScopeAtom))) {
       yield* hydrateOrWarn('projects hydrate failed', readProjects(), ({ additionalDirectories, projects }) => {
@@ -73,7 +72,6 @@ export const hydrateHarnessCaches = (
         registry.set(workstreamsLoadedAtom, true);
       }).pipe(Effect.catchCause(cause => Effect.logWarning('workstreams hydrate crashed', cause)));
     }
-    const listedCwds = () => registry.get(listedCwdsAtom);
     yield* Effect.forEach(
       MOUNTED_AGENT_LAUNCH_TARGETS,
       launchTarget =>
@@ -81,7 +79,7 @@ export const hydrateHarnessCaches = (
           const target = toLaunchTarget(launchTarget);
           resetTrackedSessionWrites(launchTarget);
           // Only the cwds this host lists hydrate; other cwds' records stay in the file untouched.
-          if (yield* hydrateTrackedSessions(registry, launchTarget, listedCwds())) {
+          if (yield* hydrateTrackedSessions(registry, launchTarget)) {
             unsubscribers.push(yield* startTrackedSessionsPersistence(registry, launchTarget));
             unsubscribers.push(yield* startTrackedSessionsWatch(registry, launchTarget));
           }

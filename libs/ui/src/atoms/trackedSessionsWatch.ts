@@ -16,7 +16,6 @@ import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
 import { dropSession, replaceSessionHistory } from '../host/harnessStateTransitions.ts';
 
 import { backendHarnessSnapshotAtom } from './backendState.atoms.ts';
-import { listedCwdsAtom } from './listedCwds.atoms.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { updateAndClearSelection } from './sessionLifecycle.ts';
 import { enqueue, fingerprint, trackedRowInScope } from './trackedSessions.ts';
@@ -34,7 +33,7 @@ export type ExternalChanges = {
 };
 
 /**
- * Pure reconcile of the file's in-scope rows with Session History. See ADR 0011. A file row equal to `lastWritten` is no
+ * Pure reconcile of the file's rows with Session History. See ADR 0011. A file row equal to `lastWritten` is no
  * external change (protects a pending local edit from a stale file); a memory row known to `lastWritten` but absent from
  * the file was Deleted elsewhere; unknown memory rows are pending local creates and stay.
  */
@@ -42,12 +41,12 @@ export const reconcileExternalTracked = (
   fileRows: readonly HistoryEntry[],
   memory: readonly HistoryEntry[],
   lastWritten: ReadonlyMap<string, string>,
-  scope: ReadonlySet<string>,
+  isEligible: (row: HistoryEntry) => boolean,
 ): ExternalChanges => {
   const inMemory = new Map(memory.map(row => [row.sessionId, row]));
   const upserts: HistoryEntry[] = [];
   const synced: HistoryEntry[] = [];
-  for (const row of fileRows) {
+  for (const row of fileRows.filter(isEligible)) {
     const json = fingerprint(row);
     const known = lastWritten.get(row.sessionId);
     const existing = inMemory.get(row.sessionId);
@@ -63,7 +62,7 @@ export const reconcileExternalTracked = (
   }
   const inFile = new Set(fileRows.map(row => row.sessionId));
   const removals = memory
-    .filter(row => scope.has(row.cwd) && lastWritten.has(row.sessionId) && !inFile.has(row.sessionId))
+    .filter(row => lastWritten.has(row.sessionId) && !inFile.has(row.sessionId))
     .map(row => row.sessionId);
   return { removals, synced, upserts };
 };
@@ -76,12 +75,10 @@ export const reconcileExternalTracked = (
 export const applyExternalTrackedSessions = Effect.fn('applyExternalTrackedSessions')(function* (
   registry: AtomRegistry.AtomRegistry,
   launchTarget: AgentLaunchTarget,
-  cwds: readonly string[],
   isStopped: () => boolean = () => false,
 ) {
   const context = yield* Effect.context<HostServices>();
   const run = Effect.runPromiseWith(context);
-  const scope = new Set(cwds);
   let settled = false;
   yield* Effect.promise(() =>
     enqueue(launchTarget, cache =>
@@ -95,13 +92,10 @@ export const applyExternalTrackedSessions = Effect.fn('applyExternalTrackedSessi
           // The watch was unsubscribed while this work was queued or reading: apply nothing.
           if (isStopped()) return;
           const allRows = trackedSessionRows(document).map(decodeHistoryEntry);
-          const fileRows = allRows.filter(row => trackedRowInScope(registry, row, scope));
           const memory = registry.get(backendHarnessSnapshotAtom(launchTarget)).sessionHistory;
-          const { synced, upserts } = reconcileExternalTracked(fileRows, memory, cache.lastWritten, new Set());
-          const allIds = new Set(allRows.map(row => row.sessionId));
-          const removals = memory
-            .filter(row => cache.lastWritten.has(row.sessionId) && !allIds.has(row.sessionId))
-            .map(row => row.sessionId);
+          const { removals, synced, upserts } = reconcileExternalTracked(allRows, memory, cache.lastWritten, row =>
+            trackedRowInScope(registry, row),
+          );
           // Mark as known first, so the persister (subscribed to the snapshot) sees nothing to write back.
           for (const row of [...synced, ...upserts]) cache.lastWritten.set(row.sessionId, fingerprint(row));
           for (const id of removals) cache.lastWritten.delete(id);
@@ -173,7 +167,7 @@ export const startTrackedSessionsWatch = Effect.fn('startTrackedSessionsWatch')(
     if (Option.isNone(info)) return;
     const signature = signatureOf(info.value);
     if (signature === seen) return;
-    if (yield* applyExternalTrackedSessions(registry, launchTarget, registry.get(listedCwdsAtom), () => stopped)) {
+    if (yield* applyExternalTrackedSessions(registry, launchTarget, () => stopped)) {
       seen = signature;
     }
   }).pipe(

@@ -140,7 +140,7 @@ export const handleWorkspaceFoldersChanged = Effect.fn('handleWorkspaceFoldersCh
   if (nextSessionCwd !== undefined) {
     yield* Effect.forEach(
       MOUNTED_AGENT_LAUNCH_TARGETS,
-      launchTarget => hydrateTrackedSessions(registry, launchTarget, [nextSessionCwd]),
+      launchTarget => hydrateTrackedSessions(registry, launchTarget),
       { discard: true },
     );
   }

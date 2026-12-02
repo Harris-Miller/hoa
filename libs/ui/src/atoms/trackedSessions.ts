@@ -1,6 +1,6 @@
 /**
  * Tracked sessions store, owned in one place: the persisted `tracked-sessions.json` per launch target. Hydrates the
- * records of the cwds in scope into the Backend harness snapshot, upserts every changed Session History row, and removes a
+ * eligible records into the Backend harness snapshot, upserts every changed Session History row, and removes a
  * record only on an explicit {@link untrackSession}. The persister never deletes: Stop tracking a Project drops rows from
  * memory only, so its records stay dormant in the file until the Project is added again.
  * Every write for a launch target runs through that target's one queue, so an upsert computed before an untrack can never
@@ -24,7 +24,7 @@ import type { HistoryEntry } from '../host/acpSessionBootstrap.ts';
 import { decodeHistoryEntry, encodeHistoryEntry } from '../host/historyEntry.ts';
 import { toLaunchTarget } from '../host/agentLaunchTarget.ts';
 import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
-import { isReadyProjectRecord } from '../host/projectResolution.ts';
+import { rowInSessionListScope } from '../host/sessionListScope.ts';
 import { projectsAtom } from './projects.atoms.ts';
 import { workspaceFilesAtom } from './workspaceFiles.atoms.ts';
 import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
@@ -91,26 +91,27 @@ export const resetTrackedSessionWrites = (launchTarget: AgentLaunchTarget): void
 export const trackedRowInScope = (
   registry: AtomRegistry.AtomRegistry,
   row: { readonly cwd: string; readonly workspaceFile?: string },
-  cwds: ReadonlySet<string>,
 ): boolean => {
-  if (registry.get(sessionListScopeAtom)._tag !== 'Projects') return cwds.has(row.cwd);
-  return isReadyProjectRecord(row, registry.get(projectsAtom), registry.get(workspaceFilesAtom));
+  return rowInSessionListScope(
+    registry.get(sessionListScopeAtom),
+    registry.get(projectsAtom),
+    registry.get(workspaceFilesAtom),
+    row,
+  );
 };
 
 /**
- * Merges the Tracked sessions of `cwds` into the launch target's snapshot. Rows already in the snapshot win; stored
+ * Merges eligible Tracked sessions into the launch target's snapshot. Rows already in the snapshot win; stored
  * records are only added. Returns whether the file was read (a malformed file or IO failure is logged, not thrown).
  */
 export const hydrateTrackedSessions = (
   registry: AtomRegistry.AtomRegistry,
   launchTarget: AgentLaunchTarget,
-  cwds: readonly string[],
 ): Effect.Effect<boolean, never, HostServices> =>
   readTrackedSessions(toLaunchTarget(launchTarget)).pipe(
     Effect.map(document => {
-      const scope = new Set(cwds);
       const stored = trackedSessionRows(document)
-        .filter(row => trackedRowInScope(registry, row, scope))
+        .filter(row => trackedRowInScope(registry, row))
         .map(decodeHistoryEntry);
       const { lastWritten } = cacheOf(launchTarget);
       // Compared against what the persister would write for the row, so a row unchanged since hydrate is not rewritten.
