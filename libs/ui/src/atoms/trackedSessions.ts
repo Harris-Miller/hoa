@@ -14,10 +14,16 @@
  * upsert fails and is logged, and the file is left as it was.
  */
 import { annotateLaunchTargetLogs } from '../host/sessionTelemetry.ts';
-import { readTrackedSessions, removeTrackedSession, trackedSessionRows, upsertTrackedSessions } from '@lib/hoa-home';
+import {
+  readTrackedSessions,
+  removeTrackedSession,
+  trackedSessionRows,
+  updateTrackedSessions,
+  upsertTrackedSessions,
+} from '@lib/hoa-home';
 import type { TrackedSessionRecord } from '@lib/hoa-home';
 import type { HostServices } from '@lib/context-services';
-import { Effect } from 'effect';
+import { Effect, Exit } from 'effect';
 import type { AtomRegistry } from 'effect/reactivity';
 
 import type { HistoryEntry } from '../host/acpSessionBootstrap.ts';
@@ -194,4 +200,64 @@ export const untrackSession = Effect.fn('untrackSession')(function* (
       ),
     ),
   );
+});
+
+/** Move persisted and live workspace stamps together inside each target's write queue. */
+export const restampTrackedSessions = Effect.fn('restampTrackedSessions')(function* (
+  registry: AtomRegistry.AtomRegistry,
+  launchTarget: AgentLaunchTarget,
+  from: string,
+  to: string,
+) {
+  const run = Effect.runPromiseWith(yield* Effect.context<HostServices>());
+  let result: Exit.Exit<void, unknown> = Exit.void;
+  yield* Effect.promise(() =>
+    enqueue(launchTarget, async cache => {
+      result = await run(
+        Effect.exit(
+          Effect.gen(function* () {
+            const written: TrackedSessionRecord[] = [];
+            yield* updateTrackedSessions(toLaunchTarget(launchTarget), tracked => ({
+              cwds: Object.fromEntries(
+                Object.entries(tracked.cwds).map(([cwd, rows]) => [
+                  cwd,
+                  rows.map(row => {
+                    if (row.workspaceFile !== from) return row;
+                    const updated = { ...row, workspaceFile: to };
+                    written.push(updated);
+                    return updated;
+                  }),
+                ]),
+              ),
+            }));
+            const stored = written.map(decodeHistoryEntry);
+            updateHarnessSnapshot(registry, launchTarget, current => {
+              const present = new Set(current.sessionHistory.map(row => row.sessionId));
+              const eligible = stored.filter(row => trackedRowInScope(registry, row));
+              for (const row of stored) {
+                if (present.has(row.sessionId) || trackedRowInScope(registry, row)) {
+                  cache.lastWritten.set(row.sessionId, fingerprint(row));
+                }
+              }
+              return {
+                ...replaceSessionHistory(current, [
+                  ...current.sessionHistory.map(row =>
+                    row.workspaceFile === from ? { ...row, workspaceFile: to } : row,
+                  ),
+                  ...eligible.filter(row => !present.has(row.sessionId)),
+                ]),
+                sessions: Object.fromEntries(
+                  Object.entries(current.sessions).map(([id, session]) => [
+                    id,
+                    session.workspaceFile === from ? { ...session, workspaceFile: to } : session,
+                  ]),
+                ),
+              };
+            });
+          }),
+        ),
+      );
+    }),
+  );
+  return yield* result;
 });

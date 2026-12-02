@@ -6,14 +6,13 @@ import {
   ProjectsMalformed,
   removeProject,
   setProjectAdditionalDirectories,
-  updateTrackedSessions,
 } from '@lib/hoa-home';
-import { Effect, Exit } from 'effect';
+import { Effect } from 'effect';
 import { Atom } from 'effect/reactivity';
 import type { AtomRegistry } from 'effect/reactivity';
 
 import type { HostRuntimeBag } from '../createHostRuntime.ts';
-import { MOUNTED_AGENT_LAUNCH_TARGETS, toLaunchTarget } from '../host/agentLaunchTarget.ts';
+import { MOUNTED_AGENT_LAUNCH_TARGETS } from '../host/agentLaunchTarget.ts';
 import { replaceSessionHistory } from '../host/harnessStateTransitions.ts';
 import { projectParentCaption } from '../host/projectParentCaption.ts';
 import {
@@ -32,7 +31,7 @@ import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { projectAdded, projectDirectoriesChanged, projectReloaded, projectRepicked } from '../analytics/catalog.ts';
 import { captureEvent, trackEvent } from '../analytics/trackEvent.ts';
 import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
-import { enqueue, hydrateTrackedSessions } from './trackedSessions.ts';
+import { hydrateTrackedSessions, restampTrackedSessions } from './trackedSessions.ts';
 import { isChildIn, subagentLinksAtom } from './spawnedSubagent/links.ts';
 import { projectDefaultsAtom } from './projectDefaults.atoms.ts';
 import { virtualSessionAtom } from './virtualSession.atoms.ts';
@@ -201,44 +200,8 @@ export const repickProject = Effect.fn('repickProject')(function* (
     );
     return;
   }
-  const context = yield* Effect.context<import('@lib/context-services').HostServices>();
-  const run = Effect.runPromiseWith(context);
   for (const launchTarget of MOUNTED_AGENT_LAUNCH_TARGETS) {
-    let result: Exit.Exit<void, unknown> = Exit.void;
-    yield* Effect.promise(() =>
-      enqueue(launchTarget, async () => {
-        result = await run(
-          Effect.exit(
-            Effect.gen(function* () {
-              yield* updateTrackedSessions(toLaunchTarget(launchTarget), tracked => ({
-                cwds: Object.fromEntries(
-                  Object.entries(tracked.cwds).map(([cwd, rows]) => [
-                    cwd,
-                    rows.map(row => (row.workspaceFile === from ? { ...row, workspaceFile: to } : row)),
-                  ]),
-                ),
-              }));
-            }),
-          ),
-        );
-      }),
-    );
-    yield* result;
-  }
-  const stamp = { workspaceFile: to };
-  for (const launchTarget of MOUNTED_AGENT_LAUNCH_TARGETS) {
-    updateHarnessSnapshot(registry, launchTarget, current => ({
-      ...replaceSessionHistory(
-        current,
-        current.sessionHistory.map(entry => (entry.workspaceFile === from ? { ...entry, ...stamp } : entry)),
-      ),
-      sessions: Object.fromEntries(
-        Object.entries(current.sessions).map(([id, session]) => [
-          id,
-          session.workspaceFile === from ? { ...session, workspaceFile: to } : session,
-        ]),
-      ),
-    }));
+    yield* restampTrackedSessions(registry, launchTarget, from, to);
   }
   yield* removeProjectEverywhere(registry, from);
 });
