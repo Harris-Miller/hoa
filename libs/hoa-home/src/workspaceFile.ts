@@ -23,28 +23,41 @@ export class WorkspaceFileUnresolvable extends Schema.TaggedError<WorkspaceFileU
   { message: Schema.String, reason: Schema.Literals(['unreadable', 'invalid', 'no-folders']) },
 ) {}
 
-const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
+const WorkspaceDocument = Schema.Struct({
+  folders: Schema.optionalKey(Schema.Array(Schema.Unknown)),
+});
+const FolderEntry = Schema.Struct({
+  path: Schema.optionalKey(Schema.String),
+  uri: Schema.optionalKey(Schema.String),
+});
 
 /** A `file:` URI's filesystem path, or `undefined` for any other scheme. Portable: no `node:url`. */
 const fileUriPath = (uri: string): string | undefined => {
   const match = /^file:\/\/([^/?#]*)([^?#]*)/iu.exec(uri);
   if (match === null) return undefined;
+  const [, hostname, encodedPathname] = match;
+  if (encodedPathname === '' || /[?#]/u.test(uri) || /%(?:2f|5c|00)/iu.test(encodedPathname)) return undefined;
   let pathname: string;
   try {
-    pathname = decodeURIComponent(match[2]);
+    pathname = decodeURIComponent(encodedPathname);
   } catch {
     return undefined;
   }
   // `file:///c:/x` -> `c:/x`; a UNC host (`file://server/share`) keeps its host.
+  if (!pathname.startsWith('/') || pathname.includes('\0')) return undefined;
   if (/^\/[A-Za-z]:/u.test(pathname)) return pathname.slice(1);
-  return match[1] === '' ? pathname : `//${match[1]}${pathname}`;
+  return hostname === '' || hostname.toLowerCase() === 'localhost' ? pathname : `//${hostname}${pathname}`;
 };
 
 /** One `folders` entry's absolute path: its `path` (relative to `baseDir`), else its `file:` `uri`; `undefined` for anything else. */
-const folderPath = (entry: Readonly<Record<string, unknown>>, baseDir: string, path: Path): string | undefined => {
+const folderPath = (entry: typeof FolderEntry.Type, baseDir: string, path: Path): string | undefined => {
   if (typeof entry.path === 'string' && entry.path.length > 0) return path.resolve(baseDir, entry.path);
-  return typeof entry.uri === 'string' ? fileUriPath(entry.uri) : undefined;
+  const uriPath = typeof entry.uri === 'string' ? fileUriPath(entry.uri) : undefined;
+  return uriPath === undefined
+    ? undefined
+    : /^[A-Za-z]:\//u.test(uriPath) && !path.isAbsolute(uriPath)
+      ? path.normalize(uriPath).replace(/\/+$/u, '')
+      : path.resolve(uriPath);
 };
 
 /**
@@ -59,14 +72,16 @@ export const parseWorkspaceFolders = Effect.fn('parseWorkspaceFolders')(function
   const path = yield* Path;
   const errors: ParseError[] = [];
   const document: unknown = parse(content, errors, { allowEmptyContent: false, allowTrailingComma: true });
-  if (errors.length > 0 || !isRecord(document)) {
+  const decoded = Schema.decodeUnknownResult(WorkspaceDocument)(document);
+  if (errors.length > 0 || decoded._tag === 'Failure') {
     return yield* new WorkspaceFileUnresolvable({ message: 'Not a valid workspace file', reason: 'invalid' });
   }
-  const entries: readonly unknown[] = Array.isArray(document.folders) ? document.folders : [];
+  const entries = decoded.success.folders ?? [];
   const baseDir = path.dirname(workspaceFile);
   const folders: string[] = [];
   for (const entry of entries) {
-    const resolved = isRecord(entry) ? folderPath(entry, baseDir, path) : undefined;
+    const folder = Schema.decodeUnknownResult(FolderEntry)(entry);
+    const resolved = folder._tag === 'Success' ? folderPath(folder.success, baseDir, path) : undefined;
     if (resolved !== undefined && !folders.includes(resolved)) folders.push(resolved);
   }
   if (folders.length === 0) {

@@ -171,7 +171,7 @@ const currentWorkspaceDirectories = Effect.fn('currentWorkspaceDirectories')(fun
   if (workspaceFile === undefined || cwd === undefined) {
     return stored;
   }
-  const state = yield* readWorkspaceFileState(workspaceFile);
+  const state = yield* readWorkspaceFileState(workspaceFile, false);
   if (state._tag === 'Failed') {
     return stored;
   }

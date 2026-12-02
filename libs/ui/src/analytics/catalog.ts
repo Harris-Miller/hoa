@@ -42,3 +42,6 @@ export const projectTrackingStopped = () => makeAnalyticsEvent('project_tracking
 
 /** The Project kind only, never its path: a directory, or a `.code-workspace` file. */
 export const projectAdded = (kind: 'directory' | 'workspace_file') => makeAnalyticsEvent('project_added', { kind });
+
+export const projectReloaded = () => makeAnalyticsEvent('project_reloaded');
+export const projectRepicked = () => makeAnalyticsEvent('project_repicked');

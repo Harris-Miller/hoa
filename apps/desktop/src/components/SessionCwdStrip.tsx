@@ -78,7 +78,7 @@ export const SessionCwdStrip: FC<{ readonly onClientError: (error: unknown) => v
         {extraFoldersIgnored ? (
           <Tooltip title="This agent does not support additional directories, so only the first folder is used.">
             <Box component="span" sx={{ color: 'warning.main', fontSize: 11 }}>
-              extra folders ignored
+              additional directories ignored
             </Box>
           </Tooltip>
         ) : null}
@@ -91,7 +91,12 @@ export const SessionCwdStrip: FC<{ readonly onClientError: (error: unknown) => v
           }}
           onSelectDirectory={nextCwd => {
             addProject(nextCwd)
-              .then(() => selectProject(nextCwd))
+              .then(result => {
+                if (result.error !== undefined) {
+                  return;
+                }
+                return selectProject(nextCwd);
+              })
               .catch(onClientError);
           }}
         />

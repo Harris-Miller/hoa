@@ -65,6 +65,16 @@ export const projectOfRecord = (
   return projects.includes(record.cwd) ? record.cwd : undefined;
 };
 
+/** Whether a record belongs to a Project that can currently be used. */
+export const isReadyProjectRecord = (
+  record: { readonly cwd: string; readonly workspaceFile?: string },
+  projects: readonly string[],
+  states: WorkspaceFileStates,
+): boolean => {
+  const project = projectOfRecord(record, projects);
+  return project !== undefined && resolveProject(project, states)._tag === 'Ready';
+};
+
 /** A Project's display name: a Workspace file's name without its extension, else the directory's basename. */
 export const projectLabel = (project: string): string => {
   const base = directoryBasename(project);

@@ -1,5 +1,5 @@
 /** Workspace projects: adding, hydrating, listing, grouping and Stop tracking through the Project resolution seam. */
-import { resolve } from 'node:path';
+import { resolve } from 'node:path/posix';
 
 import { assert, describe, it } from '@effect/vitest';
 import { addProject, isWorkspaceFilePath, readProjects, upsertTrackedSessions } from '@lib/hoa-home';
@@ -29,6 +29,7 @@ import {
   repickProject,
 } from './projects.atoms.ts';
 import { settleTrackedSessionWrites } from './trackedSessions.ts';
+import { applyExternalTrackedSessions } from './trackedSessionsWatch.ts';
 import { refreshWorkspaceProject, workspaceFilesAtom } from './workspaceFiles.atoms.ts';
 
 const W = resolve('/home/operator/work/app.code-workspace');
@@ -73,15 +74,30 @@ describe('adding a Workspace project', () => {
     }).pipe(Effect.scoped),
   );
 
-  it.effect('fails with the reason and adds nothing when the file has no usable folder', () =>
+  it.effect('retains an errored Project when the file has no usable folder', () =>
     Effect.gen(function* () {
       const s = yield* setup();
       s.writeWorkspace('{"folders":[{"uri":"vscode-remote://box/srv"}]}');
-      const error = yield* Effect.flip(s.add(W));
-      assert.strictEqual(error._tag, 'WorkspaceFileUnresolvable');
-      assert.deepStrictEqual(s.registry.get(projectsAtom), []);
-      assert.deepStrictEqual((yield* readProjects().pipe(Effect.provide(s.layer))).projects, []);
-      assert.deepStrictEqual(s.analytics.events, []);
+      const result = yield* s.add(W);
+      assert.isDefined(result.error);
+      assert.deepStrictEqual(s.registry.get(projectsAtom), [W]);
+      assert.deepStrictEqual((yield* readProjects().pipe(Effect.provide(s.layer))).projects, [W]);
+      assert.deepStrictEqual(summarize(s.analytics.events), [
+        { name: 'project_added', properties: { kind: 'workspace_file' } },
+      ]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('keeps an outside-home pick errored even when it is readable', () =>
+    Effect.gen(function* () {
+      const s = yield* setup();
+      const outside = '/outside/app.code-workspace';
+      s.writeWorkspace(JSON.stringify({ folders: [{ path: A }] }), outside);
+      const result = yield* s.add(outside);
+      assert.isDefined(result.error);
+      assert.deepStrictEqual(s.registry.get(projectsAtom), [outside]);
+      yield* refreshWorkspaceProject(s.registry, outside).pipe(Effect.provide(s.layer));
+      assert.strictEqual(s.registry.get(workspaceFilesAtom)[outside]?._tag, 'Failed');
     }).pipe(Effect.scoped),
   );
 
@@ -135,6 +151,26 @@ describe('startup with Workspace projects', () => {
   );
 });
 
+describe('polling with Workspace projects', () => {
+  it.effect('loads an externally tracked session by its workspace stamp after the first folder changes', () =>
+    Effect.gen(function* () {
+      const s = yield* setup();
+      s.writeWorkspace(JSON.stringify({ folders: [{ path: A }, { path: B }] }));
+      yield* s.add(W);
+      yield* upsertTrackedSessions(codex, [{ cwd: B, sessionId: 'external', workspaceFile: W }]).pipe(
+        Effect.provide(s.layer),
+      );
+
+      const settled = yield* applyExternalTrackedSessions(s.registry, CODEX, s.registry.get(listedCwdsAtom)).pipe(
+        Effect.provide(s.layer),
+      );
+      assert.isTrue(settled);
+      const [entry] = s.registry.get(listedSessionHistoryAtom);
+      assert.deepStrictEqual([entry.sessionId, entry.cwd, entry.workspaceFile], ['external', B, W]);
+    }).pipe(Effect.scoped),
+  );
+});
+
 describe('Projects sharing a first folder', () => {
   const D = A;
   const seed = Effect.fnUntraced(function* () {
@@ -177,6 +213,22 @@ describe('Projects sharing a first folder', () => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect('removing an errored Workspace project restores dormant rows under their cwd Project', () =>
+    Effect.gen(function* () {
+      const s = yield* setup();
+      yield* addProject(D).pipe(Effect.provide(s.layer));
+      yield* addProject(W).pipe(Effect.provide(s.layer));
+      yield* upsertTrackedSessions(codex, [{ cwd: D, sessionId: 'dormant', workspaceFile: W }]).pipe(
+        Effect.provide(s.layer),
+      );
+      const unsubscribe = yield* hydrateHarnessCaches(s.registry).pipe(Effect.provide(s.layer));
+      assert.deepStrictEqual(s.history(), []);
+      yield* removeProjectEverywhere(s.registry, W).pipe(Effect.provide(s.layer));
+      assert.deepStrictEqual(s.history(), ['dormant']);
+      unsubscribe();
+    }).pipe(Effect.scoped),
+  );
+
   it.effect('removing the directory Project keeps the Workspace project rows, and the reverse', () =>
     Effect.gen(function* () {
       const s = yield* seed();
@@ -189,7 +241,7 @@ describe('Projects sharing a first folder', () => {
       yield* addProject(D).pipe(Effect.provide(t.layer));
       yield* addProject(W).pipe(Effect.provide(t.layer));
       yield* removeProjectEverywhere(t.registry, W).pipe(Effect.provide(t.layer));
-      assert.deepStrictEqual(t.history(), ['plain']);
+      assert.deepStrictEqual(t.history(), ['plain', 'in-ws']);
       assert.isUndefined(t.registry.get(workspaceFilesAtom)[W]);
     }).pipe(Effect.scoped),
   );
@@ -231,8 +283,75 @@ describe('re-reading and re-picking a Workspace project', () => {
 
       assert.deepStrictEqual(s.registry.get(projectsAtom), [moved]);
       const [row] = s.registry.get(backendHarnessSnapshotAtom(CODEX)).sessionHistory;
-      assert.deepStrictEqual([row.sessionId, row.workspaceFile, row.additionalDirectories], ['kept', moved, [B]]);
+      assert.deepStrictEqual([row.sessionId, row.workspaceFile, row.additionalDirectories], ['kept', moved, undefined]);
       assert.isUndefined(s.registry.get(workspaceFilesAtom)[W]);
+    }).pipe(Effect.scoped),
+  );
+  it.effect('re-picking the same file restores dormant sessions without removing the Project', () =>
+    Effect.gen(function* () {
+      const s = yield* setup();
+      yield* addProject(W).pipe(Effect.provide(s.layer));
+      yield* upsertTrackedSessions(codex, [{ cwd: B, sessionId: 'old', workspaceFile: W }]).pipe(
+        Effect.provide(s.layer),
+      );
+      s.registry.set(projectsAtom, [W]);
+      s.writeWorkspace(JSON.stringify({ folders: [{ path: A }] }));
+      yield* repickProject(s.registry, W, W).pipe(Effect.provide(s.layer));
+      assert.deepStrictEqual(s.registry.get(projectsAtom), [W]);
+      assert.deepStrictEqual(s.history(), ['old']);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('re-pick persists dormant sessions with their original cwd and directories', () =>
+    Effect.gen(function* () {
+      const s = yield* setup();
+      const moved = resolve('/home/operator/work/moved.code-workspace');
+      s.writeWorkspace(JSON.stringify({ folders: [{ path: A }] }), moved);
+      yield* addProject(W).pipe(Effect.provide(s.layer));
+      yield* upsertTrackedSessions(codex, [
+        { cwd: B, sessionId: 'old', workspaceFile: W, additionalDirectories: [A] },
+      ]).pipe(Effect.provide(s.layer));
+      s.registry.set(projectsAtom, [W]);
+      yield* repickProject(s.registry, W, moved).pipe(Effect.provide(s.layer));
+      const [row] = s.registry.get(backendHarnessSnapshotAtom(CODEX)).sessionHistory;
+      assert.deepStrictEqual([row.cwd, row.workspaceFile, row.additionalDirectories], [B, moved, [A]]);
+      const { readTrackedSessions, trackedSessionRows } = yield* Effect.promise(() => import('@lib/hoa-home'));
+      const [stored] = trackedSessionRows(yield* readTrackedSessions(codex).pipe(Effect.provide(s.layer)));
+      assert.deepStrictEqual([stored.cwd, stored.workspaceFile, stored.additionalDirectories], [B, moved, [A]]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('hides errored stamped rows even when their cwd has a ready directory Project', () =>
+    Effect.gen(function* () {
+      const s = yield* setup();
+      yield* addProject(W).pipe(Effect.provide(s.layer));
+      yield* addProject(A).pipe(Effect.provide(s.layer));
+      yield* upsertTrackedSessions(codex, [
+        { cwd: A, sessionId: 'bad', workspaceFile: W },
+        { cwd: A, sessionId: 'plain' },
+      ]).pipe(Effect.provide(s.layer));
+      const unsubscribe = yield* hydrateHarnessCaches(s.registry).pipe(Effect.provide(s.layer));
+      assert.deepStrictEqual(s.history(), ['plain']);
+      updateHarnessSnapshot(s.registry, CODEX, current => ({
+        ...current,
+        sessionHistory: [...current.sessionHistory, { cwd: A, sessionId: 'bad', workspaceFile: W }],
+      }));
+      assert.deepStrictEqual(
+        s.registry.get(listedSessionHistoryAtom).map(row => row.sessionId),
+        ['plain'],
+      );
+      unsubscribe();
+    }).pipe(Effect.scoped),
+  );
+  it.effect('an invalid replacement leaves the original Project registered', () =>
+    Effect.gen(function* () {
+      const s = yield* setup();
+      const moved = resolve('/home/operator/work/missing.code-workspace');
+      yield* addProject(W).pipe(Effect.provide(s.layer));
+      s.registry.set(projectsAtom, [W]);
+      yield* Effect.flip(repickProject(s.registry, W, moved).pipe(Effect.provide(s.layer)));
+      assert.deepStrictEqual(s.registry.get(projectsAtom), [W]);
+      assert.deepStrictEqual((yield* readProjects().pipe(Effect.provide(s.layer))).projects, [W]);
     }).pipe(Effect.scoped),
   );
 });

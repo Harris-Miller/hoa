@@ -24,6 +24,11 @@ import type { HistoryEntry } from '../host/acpSessionBootstrap.ts';
 import { decodeHistoryEntry, encodeHistoryEntry } from '../host/historyEntry.ts';
 import { toLaunchTarget } from '../host/agentLaunchTarget.ts';
 import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
+import { isReadyProjectRecord } from '../host/projectResolution.ts';
+import { projectsAtom } from './projects.atoms.ts';
+import { workspaceFilesAtom } from './workspaceFiles.atoms.ts';
+import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
+
 import { replaceSessionHistory } from '../host/harnessStateTransitions.ts';
 
 import { backendHarnessSnapshotAtom } from './backendState.atoms.ts';
@@ -82,6 +87,16 @@ export const resetTrackedSessionWrites = (launchTarget: AgentLaunchTarget): void
   cacheOf(launchTarget).lastWritten.clear();
 };
 
+/** Desktop records belong to a ready Project; VS Code remains scoped by cwd. */
+export const trackedRowInScope = (
+  registry: AtomRegistry.AtomRegistry,
+  row: { readonly cwd: string; readonly workspaceFile?: string },
+  cwds: ReadonlySet<string>,
+): boolean => {
+  if (registry.get(sessionListScopeAtom)._tag !== 'Projects') return cwds.has(row.cwd);
+  return isReadyProjectRecord(row, registry.get(projectsAtom), registry.get(workspaceFilesAtom));
+};
+
 /**
  * Merges the Tracked sessions of `cwds` into the launch target's snapshot. Rows already in the snapshot win; stored
  * records are only added. Returns whether the file was read (a malformed file or IO failure is logged, not thrown).
@@ -93,7 +108,10 @@ export const hydrateTrackedSessions = (
 ): Effect.Effect<boolean, never, HostServices> =>
   readTrackedSessions(toLaunchTarget(launchTarget)).pipe(
     Effect.map(document => {
-      const stored = trackedSessionRows(document, new Set(cwds)).map(decodeHistoryEntry);
+      const scope = new Set(cwds);
+      const stored = trackedSessionRows(document)
+        .filter(row => trackedRowInScope(registry, row, scope))
+        .map(decodeHistoryEntry);
       const { lastWritten } = cacheOf(launchTarget);
       // Compared against what the persister would write for the row, so a row unchanged since hydrate is not rewritten.
       for (const row of stored) lastWritten.set(row.sessionId, fingerprint(row));

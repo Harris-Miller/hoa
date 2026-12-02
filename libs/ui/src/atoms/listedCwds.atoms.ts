@@ -2,7 +2,7 @@
 import { Atom } from 'effect/reactivity';
 
 import type { UnifiedHistoryEntry } from '../host/acpSessionBootstrap.ts';
-import { projectOfRecord } from '../host/projectResolution.ts';
+import { isReadyProjectRecord } from '../host/projectResolution.ts';
 import { listCwdsForScope } from '../host/sessionListScope.ts';
 
 import { unifiedSessionHistoryAtom, visibleSessionHistoryAtom } from './backendState.atoms.ts';
@@ -25,7 +25,7 @@ const rowsInScope = (get: <A>(atom: Atom.Atom<A>) => A, rows: readonly UnifiedHi
   const scope = get(sessionListScopeAtom);
   if (scope._tag === 'Projects') {
     const projects = get(projectsAtom);
-    return rows.filter(entry => projectOfRecord(entry, projects) !== undefined);
+    return rows.filter(entry => isReadyProjectRecord(entry, projects, get(workspaceFilesAtom)));
   }
   const listed = new Set(get(listedCwdsAtom));
   return rows.filter(entry => listed.has(entry.cwd));

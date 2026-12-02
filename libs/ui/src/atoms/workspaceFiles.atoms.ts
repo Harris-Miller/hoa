@@ -2,10 +2,11 @@
  * What reading each Workspace project's file gave (see `host/projectResolution.ts`): written at startup hydration and
  * when a Workspace project is added or re-read; read by everything that resolves a Project to a Session cwd.
  */
+import { OS } from '@lib/context-services';
 import { isWorkspaceFilePath, readWorkspaceFolders } from '@lib/hoa-home';
 import { Effect, Redacted, Schema } from 'effect';
 import type { FileSystem } from 'effect/FileSystem';
-import type { Path } from 'effect/Path';
+import { Path } from 'effect/Path';
 import { Atom } from 'effect/reactivity';
 import type { AtomRegistry } from 'effect/reactivity';
 
@@ -13,6 +14,7 @@ import { MOUNTED_AGENT_LAUNCH_TARGETS } from '../host/agentLaunchTarget.ts';
 import { resolveProject } from '../host/projectResolution.ts';
 import type { ProjectResolution, WorkspaceFileState, WorkspaceFileStates } from '../host/projectResolution.ts';
 
+import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
 import { hydrateTrackedSessions } from './trackedSessions.ts';
 
 export const workspaceFilesAtom = Atom.make<WorkspaceFileStates>({}).pipe(
@@ -26,7 +28,21 @@ export class ProjectUnresolved extends Schema.TaggedError<ProjectUnresolved>()('
 }) {}
 
 /** Reads one Workspace file into its state. Never fails: a failure is the `Failed` state, logged without the path. */
-export const readWorkspaceFileState = Effect.fn('readWorkspaceFileState')(function* (workspaceFile: string) {
+export const readWorkspaceFileState = Effect.fn('readWorkspaceFileState')(function* (
+  workspaceFile: string,
+  homeScoped: boolean,
+) {
+  if (homeScoped) {
+    const path = yield* Path;
+    const os = yield* OS;
+    const relative = path.relative(path.resolve(os.homedir()), path.resolve(workspaceFile));
+    if (relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
+      return {
+        _tag: 'Failed',
+        message: 'Workspace files must be inside your home directory.',
+      } satisfies WorkspaceFileState;
+    }
+  }
   return yield* readWorkspaceFolders(workspaceFile).pipe(
     Effect.map((folders): WorkspaceFileState => ({ _tag: 'Resolved', folders })),
     Effect.catchTag('WorkspaceFileUnresolvable', error =>
@@ -50,11 +66,11 @@ export const setWorkspaceFileState = (
 export const loadWorkspaceFileStates = (
   registry: AtomRegistry.AtomRegistry,
   projects: readonly string[],
-): Effect.Effect<void, never, FileSystem | Path> =>
+): Effect.Effect<void, never, FileSystem | Path | OS> =>
   Effect.forEach(
     projects.filter(isWorkspaceFilePath),
     workspaceFile =>
-      Effect.flatMap(readWorkspaceFileState(workspaceFile), state =>
+      Effect.flatMap(readWorkspaceFileState(workspaceFile, true), state =>
         Effect.sync(() => {
           setWorkspaceFileState(registry, workspaceFile, state);
         }),
@@ -75,9 +91,13 @@ export const refreshWorkspaceProject = Effect.fn('refreshWorkspaceProject')(func
   registry: AtomRegistry.AtomRegistry,
   project: string,
 ) {
-  if (!isWorkspaceFilePath(project)) return;
+  if (!isWorkspaceFilePath(project)) return false;
   const wasReady = resolveProjectIn(registry, project)._tag === 'Ready';
-  setWorkspaceFileState(registry, project, yield* readWorkspaceFileState(project));
+  setWorkspaceFileState(
+    registry,
+    project,
+    yield* readWorkspaceFileState(project, registry.get(sessionListScopeAtom)._tag === 'Projects'),
+  );
   const now = resolveProjectIn(registry, project);
   if (!wasReady && now._tag === 'Ready') {
     yield* Effect.forEach(
@@ -86,6 +106,7 @@ export const refreshWorkspaceProject = Effect.fn('refreshWorkspaceProject')(func
       { discard: true },
     );
   }
+  return now._tag === 'Ready';
 });
 
 /** The ready resolution of `project`, or a {@link ProjectUnresolved} failure naming why it cannot start a session. */

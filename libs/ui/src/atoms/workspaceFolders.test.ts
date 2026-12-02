@@ -1,4 +1,4 @@
-import { join, resolve } from 'node:path';
+import { join, resolve } from 'node:path/posix';
 
 import { assert, describe, it } from '@effect/vitest';
 import { upsertTrackedSessions } from '@lib/hoa-home';

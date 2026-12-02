@@ -1,6 +1,6 @@
 import { assert, describe, it, layer } from '@effect/vitest';
 import { Effect, Exit } from 'effect';
-import { join, resolve } from 'node:path';
+import { join, resolve } from 'node:path/posix';
 import { beforeEach } from 'vitest';
 
 import { mapFsTestServices } from './testing/mapFsTestServices.ts';
@@ -60,10 +60,11 @@ describe('parseWorkspaceFolders', () => {
       Effect.gen(function* () {
         const content = JSON.stringify({
           folders: [
-            { uri: 'file:///home/operator/my%20app' },
+            { uri: 'file:///home/operator/my%20app/' },
+            { uri: 'file://localhost/home/operator/my%20app' },
             { uri: 'vscode-remote://ssh-remote+box/srv/app' },
             { uri: 'vscode-vfs://github/o/r' },
-            { path: '/home/operator/my app' },
+            { path: '/home/operator/my app/' },
             { path: 'api' },
             { path: './api' },
           ],
@@ -91,6 +92,7 @@ describe('parseWorkspaceFolders', () => {
           '{}',
           '{"folders":[]}',
           '{"folders":[{"uri":"vscode-remote://x/y"}]}',
+          '{"folders":[{"uri":"file://"},{"uri":"file:///a%2Fb"},{"uri":"file:///a?query"}]}',
           '{"folders":[{"name":"x"},"nope",3]}',
         ]) {
           const error = yield* Effect.flip(parseWorkspaceFolders(content, workspaceFile));

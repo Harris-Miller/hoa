@@ -1,6 +1,6 @@
 /** Import: pages every usable launch target, merges rows, and confirms a row into a Tracked session. */
 import { assert, describe, it } from '@effect/vitest';
-import { resolve } from 'node:path';
+import { resolve } from 'node:path/posix';
 
 import { mapFsTestServices } from '@lib/hoa-home/testing';
 import type { MapFsEntry } from '@lib/hoa-home/testing';
@@ -191,7 +191,7 @@ describe('Import confirm', () => {
     () =>
       Effect.gen(function* () {
         const store = new Map<string, MapFsEntry>();
-        const workspace = resolve('/ws/app.code-workspace');
+        const workspace = resolve('/home/operator/ws/app.code-workspace');
         store.set(workspace, {
           content: JSON.stringify({ folders: [{ path: '/proj' }, { path: '/lib/a' }] }),
           kind: 'file',
@@ -226,7 +226,9 @@ describe('Import confirm', () => {
   it.effect('opening Import for an unresolvable Workspace project fails and lists nothing', () =>
     Effect.gen(function* () {
       const { atoms, registry } = yield* setup();
-      const error = yield* Effect.flip(runAtomFn(registry, atoms.openImportAtomFn, '/ws/gone.code-workspace'));
+      const error = yield* Effect.flip(
+        runAtomFn(registry, atoms.openImportAtomFn, '/home/operator/ws/gone.code-workspace'),
+      );
       assert.strictEqual(error._tag, 'ProjectUnresolved');
       assert.isUndefined(registry.get(importStateAtom).cwd);
     }).pipe(Effect.scoped),

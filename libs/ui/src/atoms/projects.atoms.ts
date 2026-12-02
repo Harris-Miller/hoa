@@ -1,11 +1,11 @@
 /** Projects: one hoa-home list for all launch targets, hydrated by `hydrateHarnessCaches`. Never grown from rows or probe cwds. */
-import { addProject, ProjectsMalformed, readWorkspaceFolders, removeProject } from '@lib/hoa-home';
-import { Effect } from 'effect';
+import { addProject, ProjectsMalformed, removeProject, updateTrackedSessions } from '@lib/hoa-home';
+import { Effect, Exit } from 'effect';
 import { Atom } from 'effect/reactivity';
 import type { AtomRegistry } from 'effect/reactivity';
 
 import type { HostRuntimeBag } from '../createHostRuntime.ts';
-import { MOUNTED_AGENT_LAUNCH_TARGETS } from '../host/agentLaunchTarget.ts';
+import { MOUNTED_AGENT_LAUNCH_TARGETS, toLaunchTarget } from '../host/agentLaunchTarget.ts';
 import { replaceSessionHistory } from '../host/harnessStateTransitions.ts';
 import { projectParentCaption } from '../host/projectParentCaption.ts';
 import {
@@ -15,20 +15,21 @@ import {
   resolvedProjectCwds,
   resolveProject,
 } from '../host/projectResolution.ts';
-import { normalizeSessionDirectories } from '../host/sessionDirectories.ts';
 import { projectMembership } from '../host/projectSessions.ts';
 import type { ProjectMembership } from '../host/projectSessions.ts';
 
 import { backendHarnessSnapshotAtom, selectedAtom } from './backendState.atoms.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
-import { projectAdded } from '../analytics/catalog.ts';
+import { projectAdded, projectReloaded, projectRepicked } from '../analytics/catalog.ts';
+import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
 import { trackEvent } from '../analytics/trackEvent.ts';
-import { hydrateTrackedSessions } from './trackedSessions.ts';
+import { enqueue, hydrateTrackedSessions } from './trackedSessions.ts';
 import { isChildIn, subagentLinksAtom } from './spawnedSubagent/links.ts';
 import { virtualSessionAtom } from './virtualSession.atoms.ts';
 import {
+  ProjectUnresolved,
+  readWorkspaceFileState,
   refreshWorkspaceProject,
-  resolveProjectIn,
   setWorkspaceFileState,
   workspaceFilesAtom,
 } from './workspaceFiles.atoms.ts';
@@ -93,18 +94,32 @@ export const removeProjectEverywhere = Effect.fn('removeProjectEverywhere')(func
     updateHarnessSnapshot(registry, launchTarget, current =>
       replaceSessionHistory(
         current,
-        current.sessionHistory.filter(entry => projectOfRecord(entry, before) !== project),
+        current.sessionHistory.filter(
+          entry =>
+            projectOfRecord(entry, before) !== project || projectOfRecord(entry, document.projects) !== undefined,
+        ),
       ),
+    );
+  }
+  if (projectKind(project) === 'workspace_file' && document.projects.length > 0) {
+    yield* Effect.forEach(
+      MOUNTED_AGENT_LAUNCH_TARGETS,
+      launchTarget => hydrateTrackedSessions(registry, launchTarget, []),
+      { discard: true },
     );
   }
 });
 
 /** What adding a Project did: whether it was new, and its kind (the telemetry property). */
-export type ProjectAddResult = { readonly added: boolean; readonly kind: 'directory' | 'workspace_file' };
+export type ProjectAddResult = {
+  readonly added: boolean;
+  readonly kind: 'directory' | 'workspace_file';
+  readonly error?: string;
+};
 
 /**
  * Adds a Project (idempotent) and hydrates its Tracked sessions. Fails until the file was read. A Workspace file is read
- * first: when it has no usable `file:` folder the add fails with that reason and adds nothing.
+ * first: an unreadable file remains registered as an errored Project.
  */
 export const addProjectToApp = Effect.fn('addProjectToApp')(function* (
   registry: AtomRegistry.AtomRegistry,
@@ -117,8 +132,11 @@ export const addProjectToApp = Effect.fn('addProjectToApp')(function* (
   }
   const kind = projectKind(project);
   if (kind === 'workspace_file') {
-    const folders = yield* readWorkspaceFolders(project);
-    setWorkspaceFileState(registry, project, { _tag: 'Resolved', folders });
+    setWorkspaceFileState(
+      registry,
+      project,
+      yield* readWorkspaceFileState(project, registry.get(sessionListScopeAtom)._tag === 'Projects'),
+    );
   }
   const known = registry.get(projectsAtom);
   const document = yield* addProject(project);
@@ -136,7 +154,10 @@ export const addProjectToApp = Effect.fn('addProjectToApp')(function* (
       { discard: true },
     );
   }
-  return { added: added.length > 0, kind } satisfies ProjectAddResult;
+  const state = registry.get(workspaceFilesAtom)[project];
+  return state?._tag === 'Failed'
+    ? ({ added: added.length > 0, kind, error: state.message } satisfies ProjectAddResult)
+    : ({ added: added.length > 0, kind } satisfies ProjectAddResult);
 });
 
 /**
@@ -148,12 +169,52 @@ export const repickProject = Effect.fn('repickProject')(function* (
   from: string,
   to: string,
 ) {
-  yield* addProjectToApp(registry, to);
-  const target = resolveProjectIn(registry, to);
-  const stamp = normalizeSessionDirectories({
-    additionalDirectories: target._tag === 'Ready' ? target.additionalDirectories : undefined,
-    workspaceFile: to,
-  });
+  const state = yield* readWorkspaceFileState(to, registry.get(sessionListScopeAtom)._tag === 'Projects');
+  if (state._tag === 'Failed') {
+    if (from === to) setWorkspaceFileState(registry, from, state);
+    return yield* new ProjectUnresolved({ message: state.message });
+  }
+  if (!registry.get(projectsLoadedAtom)) {
+    return yield* new ProjectsMalformed({
+      message: 'Projects file could not be read; fix or remove projects.json to add Projects.',
+    });
+  }
+  const document = yield* addProject(to);
+  registry.set(projectsAtom, document.projects);
+  setWorkspaceFileState(registry, to, state);
+  if (from === to) {
+    yield* Effect.forEach(
+      MOUNTED_AGENT_LAUNCH_TARGETS,
+      launchTarget => hydrateTrackedSessions(registry, launchTarget, []),
+      { discard: true },
+    );
+    return;
+  }
+  const context = yield* Effect.context<import('@lib/context-services').HostServices>();
+  const run = Effect.runPromiseWith(context);
+  for (const launchTarget of MOUNTED_AGENT_LAUNCH_TARGETS) {
+    let result: Exit.Exit<void, unknown> = Exit.void;
+    yield* Effect.promise(() =>
+      enqueue(launchTarget, async () => {
+        result = await run(
+          Effect.exit(
+            Effect.gen(function* () {
+              yield* updateTrackedSessions(toLaunchTarget(launchTarget), tracked => ({
+                cwds: Object.fromEntries(
+                  Object.entries(tracked.cwds).map(([cwd, rows]) => [
+                    cwd,
+                    rows.map(row => (row.workspaceFile === from ? { ...row, workspaceFile: to } : row)),
+                  ]),
+                ),
+              }));
+            }),
+          ),
+        );
+      }),
+    );
+    yield* result;
+  }
+  const stamp = { workspaceFile: to };
   for (const launchTarget of MOUNTED_AGENT_LAUNCH_TARGETS) {
     updateHarnessSnapshot(registry, launchTarget, current => ({
       ...replaceSessionHistory(
@@ -184,12 +245,20 @@ export const createProjectsAtoms = ({ atomRuntime }: Pick<HostRuntimeBag, 'atomR
 
   /** Re-reads a Workspace project's file (the errored state's "Reload"); sessions hydrate once it is usable. */
   const reloadProjectAtomFn = atomRuntime
-    .fn((project: string, get: Atom.FnContext) => refreshWorkspaceProject(get.registry, project))
+    .fn((project: string, get: Atom.FnContext) =>
+      refreshWorkspaceProject(get.registry, project).pipe(
+        trackEvent<boolean>(projectReloaded(), ready => ready),
+        Effect.withSpan('reloadProjectAtomFn', { root: true }),
+      ),
+    )
     .pipe(Atom.keepAlive);
 
   const repickProjectAtomFn = atomRuntime
     .fn((arg: { readonly from: string; readonly to: string }, get: Atom.FnContext) =>
-      repickProject(get.registry, arg.from, arg.to).pipe(Effect.withSpan('repickProjectAtomFn', { root: true })),
+      repickProject(get.registry, arg.from, arg.to).pipe(
+        trackEvent(projectRepicked()),
+        Effect.withSpan('repickProjectAtomFn', { root: true }),
+      ),
     )
     .pipe(Atom.keepAlive);
 

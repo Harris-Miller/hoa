@@ -19,7 +19,7 @@ import { backendHarnessSnapshotAtom } from './backendState.atoms.ts';
 import { listedCwdsAtom } from './listedCwds.atoms.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { updateAndClearSelection } from './sessionLifecycle.ts';
-import { enqueue, fingerprint } from './trackedSessions.ts';
+import { enqueue, fingerprint, trackedRowInScope } from './trackedSessions.ts';
 
 /** Poll period for the file signature: neither Host can `FileSystem.watch`, but both can `stat`. */
 export const TRACKED_SESSIONS_POLL_MS = 1000;
@@ -94,9 +94,14 @@ export const applyExternalTrackedSessions = Effect.fn('applyExternalTrackedSessi
           const document = yield* readTrackedSessions(target);
           // The watch was unsubscribed while this work was queued or reading: apply nothing.
           if (isStopped()) return;
-          const fileRows = trackedSessionRows(document, scope).map(decodeHistoryEntry);
+          const allRows = trackedSessionRows(document).map(decodeHistoryEntry);
+          const fileRows = allRows.filter(row => trackedRowInScope(registry, row, scope));
           const memory = registry.get(backendHarnessSnapshotAtom(launchTarget)).sessionHistory;
-          const { removals, synced, upserts } = reconcileExternalTracked(fileRows, memory, cache.lastWritten, scope);
+          const { synced, upserts } = reconcileExternalTracked(fileRows, memory, cache.lastWritten, new Set());
+          const allIds = new Set(allRows.map(row => row.sessionId));
+          const removals = memory
+            .filter(row => cache.lastWritten.has(row.sessionId) && !allIds.has(row.sessionId))
+            .map(row => row.sessionId);
           // Mark as known first, so the persister (subscribed to the snapshot) sees nothing to write back.
           for (const row of [...synced, ...upserts]) cache.lastWritten.set(row.sessionId, fingerprint(row));
           for (const id of removals) cache.lastWritten.delete(id);
