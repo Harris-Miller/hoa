@@ -4,7 +4,7 @@ import { resolve } from 'node:path/posix';
 import { assert, describe, it } from '@effect/vitest';
 import { mapFsTestServices } from '@lib/hoa-home/testing';
 import type { MapFsEntry } from '@lib/hoa-home/testing';
-import { Effect, Layer } from 'effect';
+import { Deferred, Effect, Fiber, FileSystem, Layer } from 'effect';
 
 import { createHostRuntime } from '../createHostRuntime.ts';
 import { projectsSessionListScope } from '../host/sessionListScope.ts';
@@ -23,6 +23,7 @@ import {
   bindVirtualOnUsable,
   createVirtualSessionAtoms,
   ensureVirtual,
+  ensureVirtualInProject,
   selectVirtualProject,
   setVirtualLaunchTarget,
   virtualSessionAtom,
@@ -106,6 +107,34 @@ describe('creating a session in a Workspace project', () => {
       yield* runAtomFn(s.registry, atoms.selectVirtualProjectAtomFn, W);
       assert.strictEqual(s.registry.get(virtualSessionAtom)?.cwd, B);
       assert.deepStrictEqual(s.registry.get(virtualSessionAtom)?.additionalDirectories, [C]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('a newer project selection wins over a pending Workspace read', () =>
+    Effect.gen(function* () {
+      const s = yield* setup();
+      s.store.set(W, { kind: 'file', content: JSON.stringify({ folders: [{ path: A }] }) });
+      const started = yield* Deferred.make<undefined>();
+      const release = yield* Deferred.make<undefined>();
+      const fs = yield* FileSystem.FileSystem.pipe(Effect.provide(s.layer));
+      const old = yield* ensureVirtualInProject(s.registry, { project: W }).pipe(
+        Effect.provideService(FileSystem.FileSystem, {
+          ...fs,
+          readFileString: (...args) =>
+            Effect.gen(function* () {
+              yield* Deferred.succeed(started, undefined);
+              yield* Deferred.await(release);
+              return yield* fs.readFileString(...args);
+            }),
+        }),
+        Effect.provide(s.layer),
+        Effect.forkChild,
+      );
+      yield* Deferred.await(started);
+      yield* ensureVirtualInProject(s.registry, { project: D }).pipe(Effect.provide(s.layer));
+      yield* Deferred.succeed(release, undefined);
+      assert.isFalse(yield* Fiber.join(old));
+      assert.strictEqual(s.registry.get(virtualSessionAtom)?.cwd, D);
     }).pipe(Effect.scoped),
   );
 
