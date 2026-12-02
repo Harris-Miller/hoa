@@ -1,5 +1,5 @@
 /** Workspace folders feed the Virtual blob's Additional directories and workspace file; Projects stay the Workspace cwd only. */
-import { join, resolve } from 'node:path';
+import { join, resolve } from 'node:path/posix';
 
 import { assert, describe, it } from '@effect/vitest';
 import { projectsPath, readProjects, readTrackedSessions, trackedSessionRows } from '@lib/hoa-home';
