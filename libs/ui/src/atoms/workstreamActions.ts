@@ -57,7 +57,8 @@ export const startSessionInWorkstream = Effect.fn('startSessionInWorkstream')(fu
   id: string,
   project: string,
 ) {
-  yield* ensureVirtualInProject(registry, { patchCwdIfSelectedVirtual: true, project });
+  const applied = yield* ensureVirtualInProject(registry, { patchCwdIfSelectedVirtual: true, project });
+  if (!applied) return;
   const blob = registry.get(virtualSessionAtom);
   registry.set(pendingWorkstreamAtom, blob === null ? null : { blobId: blob.id, workstreamId: id });
 });

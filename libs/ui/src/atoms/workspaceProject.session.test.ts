@@ -94,6 +94,21 @@ describe('creating a session in a Workspace project', () => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect('ensure and pick read the current Workspace file', () =>
+    Effect.gen(function* () {
+      const s = yield* setup();
+      const atoms = createVirtualSessionAtoms(createHostRuntime(s.layer));
+      s.store.set(W, { kind: 'file', content: JSON.stringify({ folders: [{ path: A }, { path: C }] }) });
+      yield* runAtomFn(s.registry, atoms.ensureVirtualSessionAtomFn, { project: W });
+      assert.deepStrictEqual(s.registry.get(virtualSessionAtom)?.additionalDirectories, [C]);
+      yield* runAtomFn(s.registry, atoms.selectVirtualProjectAtomFn, D);
+      s.store.set(W, { kind: 'file', content: JSON.stringify({ folders: [{ path: B }, { path: C }] }) });
+      yield* runAtomFn(s.registry, atoms.selectVirtualProjectAtomFn, W);
+      assert.strictEqual(s.registry.get(virtualSessionAtom)?.cwd, B);
+      assert.deepStrictEqual(s.registry.get(virtualSessionAtom)?.additionalDirectories, [C]);
+    }).pipe(Effect.scoped),
+  );
+
   it.effect('reset reads current folders without changing the Virtual draft', () =>
     Effect.gen(function* () {
       const s = yield* setup();

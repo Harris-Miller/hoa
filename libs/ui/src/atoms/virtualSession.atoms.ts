@@ -796,12 +796,19 @@ export const ensureVirtual = Effect.fn('ensureVirtual')(function* (
   });
 });
 
+const projectIntentAtom = Atom.make(0).pipe(Atom.keepAlive);
+
 export const ensureVirtualInProject = Effect.fn('ensureVirtualInProject')(function* (
   registry: Registry,
   arg: EnsureVirtualSessionArg & { project: string },
 ) {
-  yield* refreshWorkspaceProject(registry, arg.project);
+  const intent = registry.get(projectIntentAtom) + 1;
+  registry.set(projectIntentAtom, intent);
+  const refreshed = yield* Effect.exit(refreshWorkspaceProject(registry, arg.project));
+  if (registry.get(projectIntentAtom) !== intent) return false;
+  yield* refreshed;
   yield* ensureVirtual(registry, arg);
+  return true;
 });
 
 /** Draft, attachments, cwd or Additional directories. Only a cwd or directories (set) change tears down the Bound session and rebinds. */
@@ -863,7 +870,11 @@ const selectVirtualProjectFresh = Effect.fn('selectVirtualProjectFresh')(functio
   registry: Registry,
   project: string,
 ) {
-  yield* refreshWorkspaceProject(registry, project);
+  const intent = registry.get(projectIntentAtom) + 1;
+  registry.set(projectIntentAtom, intent);
+  const refreshed = yield* Effect.exit(refreshWorkspaceProject(registry, project));
+  if (registry.get(projectIntentAtom) !== intent) return;
+  yield* refreshed;
   yield* selectVirtualProject(registry, project);
 });
 
