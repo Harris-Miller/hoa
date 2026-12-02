@@ -33,7 +33,7 @@ const json = (r: HistoryEntry): string =>
   JSON.stringify({ cwd: r.cwd, sessionId: r.sessionId, ...(r.title === undefined ? {} : { title: r.title }) });
 
 describe('reconcileExternalTracked', () => {
-  const scope = new Set(['/a']);
+  const scope = (entry: HistoryEntry) => entry.cwd === '/a';
   it('adds a record unknown to memory and lastWritten', () => {
     const out = reconcileExternalTracked([row('s1')], [], new Map(), scope);
     assert.deepStrictEqual(
@@ -67,10 +67,12 @@ describe('reconcileExternalTracked', () => {
   it('keeps a pending local create (unknown to lastWritten)', () => {
     assert.deepStrictEqual(reconcileExternalTracked([], [row('s1')], new Map(), scope).removals, []);
   });
-  it('never removes out-of-scope rows (dormant after Stop tracking)', () => {
+  it('keeps a present out-of-scope row and removes it when externally deleted', () => {
     const other = row('s2', { cwd: '/b' });
-    const out = reconcileExternalTracked([], [other], new Map([['s2', json(other)]]), scope);
-    assert.deepStrictEqual(out.removals, []);
+    const known = new Map([['s2', json(other)]]);
+    const out = reconcileExternalTracked([other], [other], known, scope);
+    assert.deepStrictEqual(out, { removals: [], synced: [], upserts: [] });
+    assert.deepStrictEqual(reconcileExternalTracked([], [other], known, scope).removals, ['s2']);
   });
 });
 
@@ -258,7 +260,7 @@ describe('startTrackedSessionsWatch', () => {
       yield* s.tick;
       assert.deepStrictEqual(s.ids(), ['x1']);
       s.store.delete(yield* s.file);
-      const settled = yield* applyExternalTrackedSessions(s.registry, CODEX, ['/a']).pipe(Effect.provide(s.layer));
+      const settled = yield* applyExternalTrackedSessions(s.registry, CODEX).pipe(Effect.provide(s.layer));
       assert.isFalse(settled);
       assert.deepStrictEqual(s.ids(), ['x1']);
       yield* s.tick;

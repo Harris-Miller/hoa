@@ -103,7 +103,7 @@ export const refreshWorkspaceProject = Effect.fn('refreshWorkspaceProject')(func
   if (!wasReady && now._tag === 'Ready') {
     yield* Effect.forEach(
       MOUNTED_AGENT_LAUNCH_TARGETS,
-      launchTarget => hydrateTrackedSessions(registry, launchTarget, [now.cwd]),
+      launchTarget => hydrateTrackedSessions(registry, launchTarget),
       { discard: true },
     );
   }

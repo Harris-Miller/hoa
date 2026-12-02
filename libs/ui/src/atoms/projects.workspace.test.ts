@@ -161,9 +161,7 @@ describe('polling with Workspace projects', () => {
         Effect.provide(s.layer),
       );
 
-      const settled = yield* applyExternalTrackedSessions(s.registry, CODEX, s.registry.get(listedCwdsAtom)).pipe(
-        Effect.provide(s.layer),
-      );
+      const settled = yield* applyExternalTrackedSessions(s.registry, CODEX).pipe(Effect.provide(s.layer));
       assert.isTrue(settled);
       const [entry] = s.registry.get(listedSessionHistoryAtom);
       assert.deepStrictEqual([entry.sessionId, entry.cwd, entry.workspaceFile], ['external', B, W]);

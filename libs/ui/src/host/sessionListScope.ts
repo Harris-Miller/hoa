@@ -1,7 +1,7 @@
 import type { ListSessionsRequest } from '@lib/effect-acp';
 
 import { declaresSessionIndex } from './agentCapabilities.ts';
-import { resolvedProjectCwds } from './projectResolution.ts';
+import { isReadyProjectRecord, resolvedProjectCwds } from './projectResolution.ts';
 import type { WorkspaceFileStates } from './projectResolution.ts';
 import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
 
@@ -29,6 +29,23 @@ export const listCwdsForScope = (
       return resolvedProjectCwds(projects, states);
     case 'Skip':
       return [];
+  }
+};
+
+/** Whether a history row belongs to the current host scope. */
+export const rowInSessionListScope = (
+  scope: SessionListScope,
+  projects: readonly string[],
+  states: WorkspaceFileStates,
+  row: { readonly cwd: string; readonly workspaceFile?: string },
+): boolean => {
+  switch (scope._tag) {
+    case 'Projects':
+      return isReadyProjectRecord(row, projects, states);
+    case 'Cwd':
+      return row.cwd === scope.cwd;
+    case 'Skip':
+      return false;
   }
 };
 

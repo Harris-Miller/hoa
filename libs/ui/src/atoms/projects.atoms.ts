@@ -115,7 +115,7 @@ export const removeProjectEverywhere = Effect.fn('removeProjectEverywhere')(func
   if (projectKind(project) === 'workspace_file' && document.projects.length > 0) {
     yield* Effect.forEach(
       MOUNTED_AGENT_LAUNCH_TARGETS,
-      launchTarget => hydrateTrackedSessions(registry, launchTarget, []),
+      launchTarget => hydrateTrackedSessions(registry, launchTarget),
       { discard: true },
     );
   }
@@ -161,7 +161,7 @@ export const addProjectToApp = Effect.fn('addProjectToApp')(function* (
   if (toHydrate.length > 0) {
     yield* Effect.forEach(
       MOUNTED_AGENT_LAUNCH_TARGETS,
-      launchTarget => hydrateTrackedSessions(registry, launchTarget, toHydrate),
+      launchTarget => hydrateTrackedSessions(registry, launchTarget),
       { discard: true },
     );
   }
@@ -196,7 +196,7 @@ export const repickProject = Effect.fn('repickProject')(function* (
   if (from === to) {
     yield* Effect.forEach(
       MOUNTED_AGENT_LAUNCH_TARGETS,
-      launchTarget => hydrateTrackedSessions(registry, launchTarget, []),
+      launchTarget => hydrateTrackedSessions(registry, launchTarget),
       { discard: true },
     );
     return;

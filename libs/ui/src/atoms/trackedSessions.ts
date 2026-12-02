@@ -24,7 +24,7 @@ import type { HistoryEntry } from '../host/acpSessionBootstrap.ts';
 import { decodeHistoryEntry, encodeHistoryEntry } from '../host/historyEntry.ts';
 import { toLaunchTarget } from '../host/agentLaunchTarget.ts';
 import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
-import { isReadyProjectRecord } from '../host/projectResolution.ts';
+import { rowInSessionListScope } from '../host/sessionListScope.ts';
 import { projectsAtom } from './projects.atoms.ts';
 import { workspaceFilesAtom } from './workspaceFiles.atoms.ts';
 import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
@@ -91,10 +91,13 @@ export const resetTrackedSessionWrites = (launchTarget: AgentLaunchTarget): void
 export const trackedRowInScope = (
   registry: AtomRegistry.AtomRegistry,
   row: { readonly cwd: string; readonly workspaceFile?: string },
-  cwds: ReadonlySet<string>,
 ): boolean => {
-  if (registry.get(sessionListScopeAtom)._tag !== 'Projects') return cwds.has(row.cwd);
-  return isReadyProjectRecord(row, registry.get(projectsAtom), registry.get(workspaceFilesAtom));
+  return rowInSessionListScope(
+    registry.get(sessionListScopeAtom),
+    registry.get(projectsAtom),
+    registry.get(workspaceFilesAtom),
+    row,
+  );
 };
 
 /**
@@ -104,13 +107,11 @@ export const trackedRowInScope = (
 export const hydrateTrackedSessions = (
   registry: AtomRegistry.AtomRegistry,
   launchTarget: AgentLaunchTarget,
-  cwds: readonly string[],
 ): Effect.Effect<boolean, never, HostServices> =>
   readTrackedSessions(toLaunchTarget(launchTarget)).pipe(
     Effect.map(document => {
-      const scope = new Set(cwds);
       const stored = trackedSessionRows(document)
-        .filter(row => trackedRowInScope(registry, row, scope))
+        .filter(row => trackedRowInScope(registry, row))
         .map(decodeHistoryEntry);
       const { lastWritten } = cacheOf(launchTarget);
       // Compared against what the persister would write for the row, so a row unchanged since hydrate is not rewritten.
