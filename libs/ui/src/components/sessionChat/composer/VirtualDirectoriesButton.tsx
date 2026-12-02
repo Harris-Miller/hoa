@@ -1,21 +1,17 @@
 import { useAtomSet, useAtomValue } from '@effect/atom-react';
-import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Dialog from '@mui/material/Dialog';
 import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 import DialogContentText from '@mui/material/DialogContentText';
 import DialogTitle from '@mui/material/DialogTitle';
-import IconButton from '@mui/material/IconButton';
-import Typography from '@mui/material/Typography';
-import { X } from 'lucide-react';
 import { useState } from 'react';
 import type { FC } from 'react';
 
 import { patchVirtualSessionAtomFn } from '../../../atoms/boundHarnessAtoms.ts';
 import { virtualMaterializingAtom, virtualSessionAtom } from '../../../atoms/virtualSession.atoms.ts';
 import { workspaceDirectoriesAtom } from '../../../atoms/workspaceFolderPaths.atoms.ts';
-import { LucideMuiIcon } from '../../LucideMuiIcon.tsx';
+import { AdditionalDirectoriesList } from '../../AdditionalDirectoriesList.tsx';
 
 /**
  * Where a host has no directory picker (VS Code): the Virtual session's Additional directories, removable for this
@@ -61,28 +57,12 @@ export const VirtualDirectoriesButton: FC<{ readonly onClientError: (error: unkn
           <DialogContentText sx={{ mb: 1 }}>
             For this session only. Other folders come from the Workspace folders and the Project&apos;s defaults.
           </DialogContentText>
-          {draft.length === 0 ? (
-            <Typography color="text.secondary" variant="body2">
-              None
-            </Typography>
-          ) : (
-            draft.map(directory => (
-              <Box key={directory} sx={{ alignItems: 'center', display: 'flex', gap: 1 }}>
-                <Typography noWrap sx={{ flex: 1, minWidth: 0 }} title={directory} variant="body2">
-                  {directory}
-                </Typography>
-                <IconButton
-                  aria-label={`Remove ${directory}`}
-                  onClick={() => {
-                    setDraft(current => current.filter(item => item !== directory));
-                  }}
-                  size="small"
-                >
-                  <LucideMuiIcon fontSize="small" icon={X} />
-                </IconButton>
-              </Box>
-            ))
-          )}
+          <AdditionalDirectoriesList
+            directories={draft}
+            onRemove={directory => {
+              setDraft(current => current.filter(item => item !== directory));
+            }}
+          />
         </DialogContent>
         <DialogActions>
           <Button

@@ -49,3 +49,5 @@ export const projectRepicked = () => makeAnalyticsEvent('project_repicked');
 /** How many default Additional directories the Project now has (0 = cleared), never their paths. */
 export const projectDirectoriesChanged = (directoryCount: number) =>
   makeAnalyticsEvent('project_directories_changed', { directory_count: directoryCount });
+
+export const sessionDirectoriesChanged = () => makeAnalyticsEvent('session_directories_changed');

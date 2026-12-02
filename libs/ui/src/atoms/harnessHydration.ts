@@ -2,7 +2,7 @@
 import { annotateLaunchTargetLogs } from '../host/sessionTelemetry.ts';
 import type { HostServices } from '@lib/context-services';
 import { readConfigOptionIndexCache, readPinnedSessions, readProjects, readWorkstreams } from '@lib/hoa-home';
-import { Effect, Option } from 'effect';
+import { Effect, Option, Redacted } from 'effect';
 import type { AtomRegistry } from 'effect/reactivity';
 
 import { MOUNTED_AGENT_LAUNCH_TARGETS, toLaunchTarget } from '../host/agentLaunchTarget.ts';
@@ -63,7 +63,7 @@ export const hydrateHarnessCaches = (
       // The default Additional directories of the Workspace cwd's Project.
       yield* readProjects().pipe(
         Effect.flatMap(({ additionalDirectories }) => setWorkspaceDefaults(registry, additionalDirectories ?? {})),
-        Effect.catchCause(cause => Effect.logWarning('project defaults hydrate failed', cause)),
+        Effect.catchCause(cause => Effect.logWarning('project defaults hydrate failed', Redacted.make(cause))),
       );
     }
     // Workstreams are a desktop feature too; the file is shared by all launch targets.

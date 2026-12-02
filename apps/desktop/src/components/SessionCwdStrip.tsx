@@ -7,6 +7,7 @@ import {
   projectLabel,
   projectOfRecord,
   projectsAtom,
+  resetVirtualDirectoriesAtomFn,
   selectedAtom,
   selectedSessionAtom,
   selectVirtualProjectAtomFn,
@@ -31,6 +32,7 @@ export const SessionCwdStrip: FC<{ readonly onClientError: (error: unknown) => v
   const extraFoldersIgnored = useAtomValue(extraFoldersIgnoredAtom);
   const projects = useAtomValue(projectsAtom);
   const selectProject = useAtomSet(selectVirtualProjectAtomFn, { mode: 'promise' });
+  const resetDirectories = useAtomSet(resetVirtualDirectoriesAtomFn, { mode: 'promise' });
   const patchVirtual = useAtomSet(patchVirtualSessionAtomFn, { mode: 'promise' });
   const [directoriesOpen, setDirectoriesOpen] = useState(false);
   const addProject = useAtomSet(addProjectAtomFn, { mode: 'promise' });
@@ -119,7 +121,7 @@ export const SessionCwdStrip: FC<{ readonly onClientError: (error: unknown) => v
             setDirectoriesOpen(false);
           }}
           onReset={() => {
-            selectProject(projectOfRecord({ cwd, workspaceFile: virtual?.workspaceFile }, projects) ?? cwd).catch(
+            resetDirectories(projectOfRecord({ cwd, workspaceFile: virtual?.workspaceFile }, projects) ?? cwd).catch(
               onClientError,
             );
           }}

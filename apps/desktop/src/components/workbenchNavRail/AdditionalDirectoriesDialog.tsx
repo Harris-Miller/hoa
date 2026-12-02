@@ -1,14 +1,11 @@
-import { directoryBasename, LucideMuiIcon } from '@lib/ui';
-import Box from '@mui/material/Box';
+import { AdditionalDirectoriesList, LucideMuiIcon } from '@lib/ui';
 import Button from '@mui/material/Button';
 import Dialog from '@mui/material/Dialog';
 import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 import DialogContentText from '@mui/material/DialogContentText';
 import DialogTitle from '@mui/material/DialogTitle';
-import IconButton from '@mui/material/IconButton';
-import Typography from '@mui/material/Typography';
-import { FolderPlus, X } from 'lucide-react';
+import { FolderPlus } from 'lucide-react';
 import { useState } from 'react';
 import type { FC } from 'react';
 
@@ -33,31 +30,12 @@ export const AdditionalDirectoriesDialog: FC<{
         <DialogTitle>{title}</DialogTitle>
         <DialogContent>
           <DialogContentText sx={{ mb: 1 }}>{description}</DialogContentText>
-          {directories.length === 0 ? (
-            <Typography color="text.secondary" variant="body2">
-              None
-            </Typography>
-          ) : (
-            directories.map(directory => (
-              <Box key={directory} sx={{ alignItems: 'center', display: 'flex', gap: 1 }}>
-                <Typography noWrap sx={{ flex: 1, minWidth: 0 }} title={directory} variant="body2">
-                  {directoryBasename(directory)}
-                  <Typography color="text.secondary" component="span" sx={{ ml: 1 }} variant="caption">
-                    {directory}
-                  </Typography>
-                </Typography>
-                <IconButton
-                  aria-label={`Remove ${directory}`}
-                  onClick={() => {
-                    setDirectories(current => current.filter(item => item !== directory));
-                  }}
-                  size="small"
-                >
-                  <LucideMuiIcon fontSize="small" icon={X} />
-                </IconButton>
-              </Box>
-            ))
-          )}
+          <AdditionalDirectoriesList
+            directories={directories}
+            onRemove={directory => {
+              setDirectories(current => current.filter(item => item !== directory));
+            }}
+          />
           <Button
             onClick={() => {
               setPicking(true);

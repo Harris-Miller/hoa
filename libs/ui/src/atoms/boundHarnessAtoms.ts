@@ -144,6 +144,7 @@ export const { handoffSessionAtomFn } = createHandoffAtoms(hostBag);
 export const {
   ensureVirtualSessionAtomFn,
   patchVirtualSessionAtomFn,
+  resetVirtualDirectoriesAtomFn,
   selectVirtualProjectAtomFn,
   setVirtualLaunchTargetAtomFn,
 } = createVirtualSessionAtoms(hostBag);

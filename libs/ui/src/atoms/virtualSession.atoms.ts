@@ -52,8 +52,8 @@ import type { ProjectDefaults } from '../host/projectResolution.ts';
 import { historyEntryFromNew } from '../host/sessionMaterialize.ts';
 import { closeOnAgent } from '../host/closeOnAgent.ts';
 import { createSession, deleteSession } from '../host/sessionRpc.ts';
-import { sessionCreated } from '../analytics/catalog.ts';
-import { captureEvent } from '../analytics/trackEvent.ts';
+import { sessionCreated, sessionDirectoriesChanged } from '../analytics/catalog.ts';
+import { captureEvent, trackEvent } from '../analytics/trackEvent.ts';
 
 import {
   backendHarnessSnapshotAtom,
@@ -1207,7 +1207,7 @@ const refreshWorkspaceDefaults = Effect.fn('refreshWorkspaceDefaults')(
     const { additionalDirectories } = yield* readProjects();
     yield* setWorkspaceDefaults(registry, additionalDirectories ?? {});
   },
-  Effect.catchCause(cause => Effect.logWarning('workspace project defaults refresh failed', cause)),
+  Effect.catchCause(cause => Effect.logWarning('workspace project defaults refresh failed', Redacted.make(cause))),
 );
 
 /** Re-reads what a new session in `project` (its Workspace file; on VS Code the Project defaults) resolves from. */
@@ -1224,7 +1224,15 @@ export const createVirtualSessionAtoms = (runtime: HostRuntimeBag) => {
     .pipe(Atom.keepAlive);
 
   const patchVirtualSessionAtomFn = atomRuntime
-    .fn((edit: VirtualEdit, get: Atom.FnContext) => editVirtual(get.registry, edit))
+    .fn((edit: VirtualEdit, get: Atom.FnContext) => {
+      const action = editVirtual(get.registry, edit);
+      return edit.additionalDirectories === undefined
+        ? action
+        : action.pipe(
+            trackEvent(sessionDirectoriesChanged()),
+            Effect.withSpan('changeSessionDirectories', { root: true }),
+          );
+    })
     .pipe(Atom.keepAlive);
 
   const selectVirtualProjectAtomFn = atomRuntime
@@ -1239,7 +1247,18 @@ export const createVirtualSessionAtoms = (runtime: HostRuntimeBag) => {
     )
     .pipe(Atom.keepAlive);
 
+  const resetVirtualDirectoriesAtomFn = atomRuntime
+    .fn((project: string, get: Atom.FnContext) =>
+      refreshProjectOf(get.registry, project).pipe(
+        Effect.andThen(selectVirtualProject(get.registry, project)),
+        trackEvent(sessionDirectoriesChanged()),
+        Effect.withSpan('resetSessionDirectories', { root: true }),
+      ),
+    )
+    .pipe(Atom.keepAlive);
+
   return {
+    resetVirtualDirectoriesAtomFn,
     ensureVirtualSessionAtomFn,
     patchVirtualSessionAtomFn,
     selectVirtualProjectAtomFn,
