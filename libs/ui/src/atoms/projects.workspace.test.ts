@@ -13,7 +13,7 @@ import {
 } from '@lib/hoa-home';
 import { mapFsTestServices } from '@lib/hoa-home/testing';
 import type { MapFsEntry } from '@lib/hoa-home/testing';
-import { Effect, Layer } from 'effect';
+import { Effect, FileSystem, Layer, PlatformError } from 'effect';
 
 import { makeRecordingAnalytics, summarize } from '../analytics/recordingAnalytics.testing.ts';
 import { trackEvent } from '../analytics/trackEvent.ts';
@@ -310,12 +310,33 @@ describe('re-reading and re-picking a Workspace project', () => {
       s.registry.set(projectsAtom, [W]);
       for (const target of targets) {
         yield* upsertTrackedSessions(toLaunchTarget(target), [row]).pipe(Effect.provide(s.layer));
-        updateHarnessSnapshot(s.registry, target, current => ({ ...current, sessionHistory: [row] }));
+        if (target === CLAUDE) {
+          updateHarnessSnapshot(s.registry, target, current => ({ ...current, sessionHistory: [row] }));
+        }
       }
       const path = yield* trackedSessionsPath(toLaunchTarget(CLAUDE)).pipe(Effect.provide(s.layer));
-      const saved = s.store.get(path)!;
-      s.store.set(path, { kind: 'file', content: 'invalid' });
-      yield* Effect.flip(repickProject(s.registry, W, moved).pipe(Effect.provide(s.layer)));
+      const fs = yield* FileSystem.FileSystem.pipe(Effect.provide(s.layer));
+      const failingFs = FileSystem.FileSystem.of({
+        ...fs,
+        writeFileString: (file, data, options) =>
+          file === path
+            ? Effect.fail(
+                PlatformError.systemError({
+                  _tag: 'Unknown',
+                  description: 'disk full',
+                  method: 'writeFileString',
+                  module: 'FileSystem',
+                  pathOrDescriptor: file,
+                }),
+              )
+            : fs.writeFileString(file, data, options),
+      });
+      yield* Effect.flip(
+        repickProject(s.registry, W, moved).pipe(
+          Effect.provideService(FileSystem.FileSystem, failingFs),
+          Effect.provide(s.layer),
+        ),
+      );
       assert.include(s.registry.get(projectsAtom), W);
       assert.deepStrictEqual(s.registry.get(backendHarnessSnapshotAtom(CODEX)).sessionHistory[0], {
         ...row,
@@ -325,7 +346,10 @@ describe('re-reading and re-picking a Workspace project', () => {
         ...row,
         workspaceFile: moved,
       });
-      s.store.set(path, saved);
+      assert.deepStrictEqual(
+        trackedSessionRows(yield* readTrackedSessions(toLaunchTarget(CLAUDE)).pipe(Effect.provide(s.layer)))[0],
+        row,
+      );
       yield* repickProject(s.registry, W, moved).pipe(Effect.provide(s.layer));
       assert.notInclude(s.registry.get(projectsAtom), W);
       for (const target of targets) {

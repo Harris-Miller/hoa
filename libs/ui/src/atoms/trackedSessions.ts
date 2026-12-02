@@ -230,19 +230,30 @@ export const restampTrackedSessions = Effect.fn('restampTrackedSessions')(functi
                 ]),
               ),
             }));
-            for (const row of written) cache.lastWritten.set(row.sessionId, fingerprint(decodeHistoryEntry(row)));
-            updateHarnessSnapshot(registry, launchTarget, current => ({
-              ...replaceSessionHistory(
-                current,
-                current.sessionHistory.map(row => (row.workspaceFile === from ? { ...row, workspaceFile: to } : row)),
-              ),
-              sessions: Object.fromEntries(
-                Object.entries(current.sessions).map(([id, session]) => [
-                  id,
-                  session.workspaceFile === from ? { ...session, workspaceFile: to } : session,
+            const stored = written.map(decodeHistoryEntry);
+            updateHarnessSnapshot(registry, launchTarget, current => {
+              const present = new Set(current.sessionHistory.map(row => row.sessionId));
+              const eligible = stored.filter(row => trackedRowInScope(registry, row));
+              for (const row of stored) {
+                if (present.has(row.sessionId) || trackedRowInScope(registry, row)) {
+                  cache.lastWritten.set(row.sessionId, fingerprint(row));
+                }
+              }
+              return {
+                ...replaceSessionHistory(current, [
+                  ...current.sessionHistory.map(row =>
+                    row.workspaceFile === from ? { ...row, workspaceFile: to } : row,
+                  ),
+                  ...eligible.filter(row => !present.has(row.sessionId)),
                 ]),
-              ),
-            }));
+                sessions: Object.fromEntries(
+                  Object.entries(current.sessions).map(([id, session]) => [
+                    id,
+                    session.workspaceFile === from ? { ...session, workspaceFile: to } : session,
+                  ]),
+                ),
+              };
+            });
           }),
         ),
       );
