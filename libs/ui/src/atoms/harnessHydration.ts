@@ -46,7 +46,7 @@ export const hydrateHarnessCaches = (
 ): Effect.Effect<() => void, never, HostServices> =>
   Effect.gen(function* () {
     const unsubscribers: (() => void)[] = [];
-    // Projects first: the cwds Session History lists decide which Tracked sessions hydrate.
+    // Projects first: Session History scope determines which Tracked sessions hydrate.
     // Desktop reads the Projects; VS Code (Cwd/Skip scope, set before this mounts) reads only the default directories.
     if (scopeReadsProjects(registry.get(sessionListScopeAtom))) {
       yield* hydrateOrWarn('projects hydrate failed', readProjects(), ({ additionalDirectories, projects }) => {

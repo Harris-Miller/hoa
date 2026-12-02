@@ -1,4 +1,4 @@
-/** The cwds Session History lists on this host, and the Session History rows that belong to them. */
+/** The cwds Session History lists on this host, and the rows eligible for its scope. */
 import { Atom } from 'effect/reactivity';
 
 import type { UnifiedHistoryEntry } from '../host/acpSessionBootstrap.ts';
@@ -27,7 +27,7 @@ const rowsInScope = (get: <A>(atom: Atom.Atom<A>) => A, rows: readonly UnifiedHi
   return rows.filter(row => rowInSessionListScope(scope, projects, states, row));
 };
 
-/** Session History rows (archived included) whose cwd this host lists, minus sessions a Workstream owns (while on). */
+/** Eligible Session History rows (archived included), minus sessions a Workstream owns (while on). */
 export const listedSessionHistoryAtom = Atom.make(get =>
   withoutWorkstreamOwned(rowsInScope(get, get(unifiedSessionHistoryAtom)), get(workstreamOwnedKeysAtom)),
 ).pipe(Atom.keepAlive);

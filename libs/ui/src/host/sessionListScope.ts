@@ -5,7 +5,7 @@ import { isReadyProjectRecord, resolvedProjectCwds } from './projectResolution.t
 import type { WorkspaceFileStates } from './projectResolution.ts';
 import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
 
-/** Which cwds Session History shows. Desktop shows every Project; vscode sets Cwd/Skip from the Workspace. */
+/** Session History scope: desktop uses Projects eligibility; VS Code sets Cwd/Skip from the Workspace. */
 export type SessionListScope =
   | { readonly _tag: 'Cwd'; readonly cwd: string }
   | { readonly _tag: 'Projects' }

@@ -1,6 +1,6 @@
 /**
  * Tracked sessions store, owned in one place: the persisted `tracked-sessions.json` per launch target. Hydrates the
- * records of the cwds in scope into the Backend harness snapshot, upserts every changed Session History row, and removes a
+ * eligible records into the Backend harness snapshot, upserts every changed Session History row, and removes a
  * record only on an explicit {@link untrackSession}. The persister never deletes: Stop tracking a Project drops rows from
  * memory only, so its records stay dormant in the file until the Project is added again.
  * Every write for a launch target runs through that target's one queue, so an upsert computed before an untrack can never
@@ -101,7 +101,7 @@ export const trackedRowInScope = (
 };
 
 /**
- * Merges the Tracked sessions of `cwds` into the launch target's snapshot. Rows already in the snapshot win; stored
+ * Merges eligible Tracked sessions into the launch target's snapshot. Rows already in the snapshot win; stored
  * records are only added. Returns whether the file was read (a malformed file or IO failure is logged, not thrown).
  */
 export const hydrateTrackedSessions = (
