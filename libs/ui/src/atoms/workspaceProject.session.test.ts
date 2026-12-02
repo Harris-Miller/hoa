@@ -7,6 +7,7 @@ import type { MapFsEntry } from '@lib/hoa-home/testing';
 import { Effect, Layer } from 'effect';
 
 import { createHostRuntime } from '../createHostRuntime.ts';
+import { projectsSessionListScope } from '../host/sessionListScope.ts';
 import { initialSessionSnapshot } from '../host/acpSessionBootstrap.ts';
 
 import { backendHarnessSnapshotAtom } from './backendState.atoms.ts';
@@ -14,10 +15,13 @@ import type { SessionRequest } from './fakeAgent.testing.ts';
 import { advertise, CODEX, enableProviders, freshRegistry, installFakeAgent, setPhase } from './fakeAgent.testing.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';
+import { projectsAtom } from './projects.atoms.ts';
+import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
 import { runAtomFn } from './runAtomFn.testing.ts';
 import { createSessionLifecycleAtoms } from './sessionLifecycle.atoms.ts';
 import {
   bindVirtualOnUsable,
+  createVirtualSessionAtoms,
   ensureVirtual,
   selectVirtualProject,
   setVirtualLaunchTarget,
@@ -25,8 +29,8 @@ import {
 } from './virtualSession.atoms.ts';
 import { workspaceFilesAtom } from './workspaceFiles.atoms.ts';
 
-const W = resolve('/ws/app.code-workspace');
-const [A, B, C] = [resolve('/ws/a'), resolve('/ws/b'), resolve('/ws/c')];
+const W = resolve('/home/operator/ws/app.code-workspace');
+const [A, B, C] = [resolve('/home/operator/ws/a'), resolve('/home/operator/ws/b'), resolve('/home/operator/ws/c')];
 const D = resolve('/dir/plain');
 
 const setup = Effect.fnUntraced(function* () {
@@ -90,16 +94,33 @@ describe('creating a session in a Workspace project', () => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect('reset reads current folders without changing the Virtual draft', () =>
+    Effect.gen(function* () {
+      const s = yield* setup();
+      s.registry.set(sessionListScopeAtom, projectsSessionListScope);
+      s.registry.set(projectsAtom, [W]);
+      s.registry.set(workspaceFilesAtom, { [W]: { _tag: 'Resolved', folders: [A, B] } });
+      yield* ensureVirtual(s.registry, { project: W });
+      s.store.set(W, { kind: 'file', content: JSON.stringify({ folders: [{ path: A }, { path: C }] }) });
+      const atoms = createVirtualSessionAtoms(createHostRuntime(s.layer));
+      const directories = yield* runAtomFn(s.registry, atoms.resetVirtualDirectoriesAtomFn, undefined);
+      assert.deepStrictEqual(directories, [C]);
+      assert.deepStrictEqual(s.registry.get(virtualSessionAtom)?.additionalDirectories, [B]);
+    }).pipe(Effect.scoped),
+  );
+
   it.effect('an unresolved Workspace project never reaches the Agent', () =>
     Effect.gen(function* () {
       const s = yield* setup();
-      const bad = resolve('/ws/gone.code-workspace');
+      const bad = resolve('/home/operator/ws/gone.code-workspace');
       s.registry.set(workspaceFilesAtom, {
         [bad]: { _tag: 'Failed', message: 'The workspace file could not be read' },
       });
       const error = yield* Effect.flip(ensureVirtual(s.registry, { project: bad }));
       assert.strictEqual(error._tag, 'ProjectUnresolved');
-      const unread = yield* Effect.flip(selectVirtualProject(s.registry, resolve('/ws/unread.code-workspace')));
+      const unread = yield* Effect.flip(
+        selectVirtualProject(s.registry, resolve('/home/operator/ws/unread.code-workspace')),
+      );
       assert.strictEqual(unread._tag, 'ProjectUnresolved');
       assert.deepStrictEqual(s.requests, []);
       assert.isNull(s.registry.get(virtualSessionAtom));
@@ -128,22 +149,22 @@ describe('activating a session created in a Workspace project', () => {
   it.effect("sends the file's current folders minus the stored cwd, keeping the stored cwd", () =>
     Effect.gen(function* () {
       const request = yield* activate({
-        file: JSON.stringify({ folders: [{ path: A }, { path: C }, { path: resolve('/ws/new') }] }),
+        file: JSON.stringify({ folders: [{ path: A }, { path: C }, { path: resolve('/home/operator/ws/new') }] }),
         stored: [B, C],
       });
       assert.strictEqual(request.params.cwd, A);
-      assert.deepStrictEqual(request.params.additionalDirectories, [C, resolve('/ws/new')]);
+      assert.deepStrictEqual(request.params.additionalDirectories, [C, resolve('/home/operator/ws/new')]);
     }).pipe(Effect.scoped),
   );
 
   it.effect('a first folder that moved still activates with the stored cwd', () =>
     Effect.gen(function* () {
       const request = yield* activate({
-        file: JSON.stringify({ folders: [{ path: resolve('/ws/moved') }, { path: A }, { path: B }] }),
+        file: JSON.stringify({ folders: [{ path: resolve('/home/operator/ws/moved') }, { path: A }, { path: B }] }),
         stored: [B],
       });
       assert.strictEqual(request.params.cwd, A);
-      assert.deepStrictEqual(request.params.additionalDirectories, [resolve('/ws/moved'), B]);
+      assert.deepStrictEqual(request.params.additionalDirectories, [resolve('/home/operator/ws/moved'), B]);
     }).pipe(Effect.scoped),
   );
 

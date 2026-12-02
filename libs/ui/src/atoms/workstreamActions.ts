@@ -15,7 +15,7 @@ import { sessionEntryKey } from '../host/sessionEntryKey.ts';
 import { unifiedSessionHistoryAtom } from './backendState.atoms.ts';
 import { archiveSessions, unarchiveSessions } from './sessionLifecycle.ts';
 import { mutateWorkstreams, pendingWorkstreamAtom, workstreamsAtom } from './workstreams.atoms.ts';
-import { ensureVirtual, virtualSessionAtom } from './virtualSession.atoms.ts';
+import { ensureVirtualInProject, virtualSessionAtom } from './virtualSession.atoms.ts';
 
 type Registry = AtomRegistry.AtomRegistry;
 
@@ -57,7 +57,7 @@ export const startSessionInWorkstream = Effect.fn('startSessionInWorkstream')(fu
   id: string,
   project: string,
 ) {
-  yield* ensureVirtual(registry, { patchCwdIfSelectedVirtual: true, project });
+  yield* ensureVirtualInProject(registry, { patchCwdIfSelectedVirtual: true, project });
   const blob = registry.get(virtualSessionAtom);
   registry.set(pendingWorkstreamAtom, blob === null ? null : { blobId: blob.id, workstreamId: id });
 });

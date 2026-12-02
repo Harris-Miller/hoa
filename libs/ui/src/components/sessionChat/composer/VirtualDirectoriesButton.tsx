@@ -3,7 +3,7 @@ import Button from '@mui/material/Button';
 import { useState } from 'react';
 import type { FC } from 'react';
 
-import { patchVirtualSessionAtomFn } from '../../../atoms/boundHarnessAtoms.ts';
+import { patchVirtualSessionAtomFn, resetVirtualDirectoriesAtomFn } from '../../../atoms/boundHarnessAtoms.ts';
 import { virtualDirectoryDefaultsAtom } from '../../../atoms/cwdStrip.atoms.ts';
 import { virtualMaterializingAtom, virtualSessionAtom } from '../../../atoms/virtualSession.atoms.ts';
 import { AdditionalDirectoriesDialog } from '../../AdditionalDirectoriesDialog.tsx';
@@ -20,6 +20,7 @@ export const VirtualDirectoriesButton: FC<{ readonly onClientError: (error: unkn
   const virtual = useAtomValue(virtualSessionAtom);
   const inFlight = useAtomValue(virtualMaterializingAtom);
   const patchVirtual = useAtomSet(patchVirtualSessionAtomFn, { mode: 'promise' });
+  const resetVirtualDirectories = useAtomSet(resetVirtualDirectoriesAtomFn, { mode: 'promise' });
   const picker = useDirectoryPicker();
   const [open, setOpen] = useState(false);
   const count = virtual?.additionalDirectories?.length ?? 0;
@@ -41,12 +42,14 @@ export const VirtualDirectoriesButton: FC<{ readonly onClientError: (error: unkn
       </Button>
       {open ? (
         <AdditionalDirectoriesDialog
+          key={JSON.stringify([virtual.id, virtual.cwd, virtual.workspaceFile])}
           description="Directories the agent may use besides the first folder, for this session only. The Project is not changed."
           initial={virtual.additionalDirectories ?? []}
           onClose={() => {
             setOpen(false);
           }}
-          resetTo={() => defaults}
+          resetTo={() => resetVirtualDirectories(undefined)}
+          onResetError={onClientError}
           onSave={directories => {
             patchVirtual({ additionalDirectories: [...directories] }).catch(onClientError);
           }}
