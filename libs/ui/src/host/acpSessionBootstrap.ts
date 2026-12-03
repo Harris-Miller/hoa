@@ -51,6 +51,7 @@ export type SessionSnapshot = SessionDirectories & {
   readonly promptCancelRequested?: boolean;
   /** Session configuration (glossary): the agent's last-reported Config options. Absent until reported. */
   readonly configuration?: SessionConfiguration;
+  readonly configRestoreNotices?: readonly string[];
   /**
    * Set while activating (`load` or `resume`) once the agent's AIR `loadReplayEnd` marker arrived: the replayed history
    * is complete. Cleared by `beginActivation`. The transcript already renders while `activating`, so this only decides

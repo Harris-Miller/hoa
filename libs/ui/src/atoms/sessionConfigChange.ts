@@ -125,7 +125,7 @@ export const applySessionConfigValues = Effect.fn('applySessionConfigValues')(fu
   registry: Registry,
   target: SessionConfigTarget,
   values: ConfigOptionValues,
-): Effect.fn.Return<{ readonly stoppedEarly: boolean }> {
+): Effect.fn.Return<{ readonly stoppedEarly: boolean; readonly failedConfigId?: string }> {
   const attempted = new Set<string>();
   for (;;) {
     const { sessions } = registry.get(backendHarnessSnapshotAtom(target.launchTarget));
@@ -144,7 +144,7 @@ export const applySessionConfigValues = Effect.fn('applySessionConfigValues')(fu
       yield* Effect.logWarning('Config diff failed; stopping').pipe(
         annotateSessionLogs(target.launchTarget, target.sessionId),
       );
-      return { stoppedEarly: true };
+      return { stoppedEarly: true, failedConfigId: diff.configId };
     }
   }
 });

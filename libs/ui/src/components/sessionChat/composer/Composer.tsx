@@ -245,6 +245,11 @@ export const Composer: FC<{
 
   return (
     <Box sx={{ flexShrink: 0, position: 'relative' }}>
+      {selectedSession?.configRestoreNotices?.map(notice => (
+        <Typography key={notice} color="warning.main" sx={{ mb: 1 }} variant="body2">
+          {notice}
+        </Typography>
+      ))}
       {harnessFailure !== undefined ? (
         <Typography color="error" sx={{ mb: 1 }} variant="body2">
           {harnessFailure.message}

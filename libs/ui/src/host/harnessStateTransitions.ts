@@ -25,6 +25,7 @@ import {
   touchHistoryUpdatedAt,
   upsertHistoryEntry,
 } from './acpSessionBootstrap.ts';
+import { configValuesFromOptions } from './configProbe.ts';
 import { agentCapabilitiesFrom } from './agentCapabilities.ts';
 import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
 import { isLoadReplayEnd } from './airMeta.ts';
@@ -252,6 +253,7 @@ export const beginConfigChange = (
       sessions: upsertSession(snapshot.sessions, {
         ...session,
         configuration: withConfigValue(session.configuration ?? [], change.configId, change.value),
+        configRestoreNotices: undefined,
         pendingClientRequest: 'config',
       }),
     },
@@ -330,8 +332,21 @@ export const beginPromptTurn = (
     _tag: 'Begun',
     snapshot: {
       ...snapshot,
+      sessionHistory: snapshot.sessionHistory.map(entry =>
+        entry.sessionId === sessionId
+          ? {
+              ...entry,
+              configValues: configValuesFromOptions(
+                (session.configuration ?? []).filter(
+                  option => option.category !== 'mode' && option.id !== 'collaboration_mode',
+                ),
+              ),
+            }
+          : entry,
+      ),
       sessions: upsertSession(snapshot.sessions, {
         ...session,
+        configRestoreNotices: undefined,
         pendingClientRequest: 'prompt',
         transcript: stampUserMessageTiming(appended, turnId, { startedAt: turn.startedAt }),
       }),
@@ -481,6 +496,7 @@ export const beginActivation = (
         ...normalizeSessionDirectories(directories),
         cwd,
         defects: undefined,
+        configRestoreNotices: undefined,
         status: 'activating',
         replayComplete: undefined,
         ...(mode === 'load' ? { transcript: emptySessionTranscript() } : {}),
@@ -1058,3 +1074,13 @@ export const applyLiveSessionUpdate = (
   const withToolCallChildren = restoreSubagentsOfToolCall(next, sessionId, update);
   return { snapshot: restoreSubagentsOfReports(withToolCallChildren, sessionId, update) };
 };
+
+/** Record activation fallback notices in memory. */
+export const setConfigRestoreNotices = (
+  snapshot: BackendHarnessSnapshot,
+  sessionId: string,
+  notices: readonly string[],
+): BackendHarnessSnapshot => ({
+  ...snapshot,
+  sessions: patchSession(snapshot.sessions, sessionId, session => ({ ...session, configRestoreNotices: notices })),
+});

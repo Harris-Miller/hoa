@@ -28,7 +28,11 @@ import { MOUNTED_AGENT_LAUNCH_TARGETS } from '../host/agentLaunchTarget.ts';
 import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
 import { closeOnAgent } from '../host/closeOnAgent.ts';
 import { configValuesFromOptions } from '../host/configProbe.ts';
-import { unavailableModelReset } from '../host/configOptionIndexUi.ts';
+import {
+  reachedConfigRestoreNotices,
+  restoreConfigValues,
+  unavailableModelReset,
+} from '../host/configOptionIndexUi.ts';
 import {
   applyLoadedConfiguration,
   beginActivation,
@@ -38,6 +42,7 @@ import {
   markActivationCwdMissing,
   markSessionInactive,
   replaceSessionHistory,
+  setConfigRestoreNotices,
   setSessionArchived,
 } from '../host/harnessStateTransitions.ts';
 import { awaitHubSettled } from '../host/hubConnection.ts';
@@ -275,16 +280,62 @@ export const activateSession = Effect.fn('activateSession')(function* (
   updateHarnessSnapshot(registry, arg.launchTarget, current =>
     applyLoadedConfiguration(current, arg.sessionId, loaded),
   );
-  const reset = yield* applySessionConfigValues(
-    registry,
-    { launchTarget: arg.launchTarget, sessionId: arg.sessionId },
-    unavailableModelReset(
-      registry.get(configOptionIndexAtom(arg.launchTarget)),
-      configValuesFromOptions(loaded),
-      registry.get(modelPickerPrefsAtom(arg.launchTarget)),
-    ),
-  );
-  if (reset.stoppedEarly) {
+  const target = { launchTarget: arg.launchTarget, sessionId: arg.sessionId };
+  const index = registry.get(configOptionIndexAtom(arg.launchTarget));
+  let stoppedEarly = false;
+  if (historyEntry?.configValues !== undefined) {
+    const saved = historyEntry.configValues;
+    const model = restoreConfigValues(
+      loaded,
+      Object.hasOwn(saved, 'model') ? { model: saved.model } : {},
+      index?.unavailableModelIds ?? [],
+    );
+    const first = yield* applySessionConfigValues(registry, target, model.values);
+    ({ stoppedEarly } = first);
+    let current =
+      registry.get(backendHarnessSnapshotAtom(arg.launchTarget)).sessions[arg.sessionId]?.configuration ?? [];
+    const notices = [
+      ...reachedConfigRestoreNotices(
+        loaded,
+        current,
+        Object.hasOwn(saved, 'model') ? { model: saved.model } : {},
+        index?.unavailableModelIds ?? [],
+        first.failedConfigId,
+      ),
+    ];
+    if (!stoppedEarly) {
+      const beforeRest = current;
+      const { model: _model, ...other } = saved;
+      const rest = restoreConfigValues(beforeRest, other, index?.unavailableModelIds ?? []);
+      const result = yield* applySessionConfigValues(registry, target, rest.values);
+      ({ stoppedEarly } = result);
+      current = registry.get(backendHarnessSnapshotAtom(arg.launchTarget)).sessions[arg.sessionId]?.configuration ?? [];
+      notices.push(
+        ...reachedConfigRestoreNotices(
+          beforeRest,
+          current,
+          other,
+          index?.unavailableModelIds ?? [],
+          result.failedConfigId,
+        ),
+      );
+    }
+    updateHarnessSnapshot(registry, arg.launchTarget, currentSnapshot =>
+      setConfigRestoreNotices(currentSnapshot, arg.sessionId, notices),
+    );
+  } else {
+    const reset = yield* applySessionConfigValues(
+      registry,
+      target,
+      unavailableModelReset(
+        index,
+        configValuesFromOptions(loaded),
+        registry.get(modelPickerPrefsAtom(arg.launchTarget)),
+      ),
+    );
+    ({ stoppedEarly } = reset);
+  }
+  if (stoppedEarly) {
     yield* Effect.logWarning('Session config reset failed during activation').pipe(
       annotateSessionLogs(arg.launchTarget, arg.sessionId),
     );

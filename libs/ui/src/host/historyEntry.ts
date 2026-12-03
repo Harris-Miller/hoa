@@ -5,11 +5,13 @@
  * `session/list` / `session/new` result, a hydrated Tracked session) and encoded where they are stored.
  */
 import { Predicate, Schema } from 'effect';
+import type { ConfigOptionValues } from './configProbe.ts';
 
 /** The typed facts a decoded row carries; an AIR-encoded row carries neither. */
 export type HistoryEntryFields = {
   /** Archived in the app (Show archived); absent when not. */
   readonly archived?: true;
+  readonly configValues?: ConfigOptionValues;
   /** **Last prompt time**, ISO string. */
   readonly lastPromptTime?: string;
 };
@@ -40,6 +42,7 @@ const withAir = <T extends Row>(row: T, { jetbrains, meta }: AirParts, air: Read
 };
 
 const isArchivedFlag = Schema.is(Schema.Literal(true));
+const isConfigValues = Schema.is(Schema.Record(Schema.String, Schema.Union([Schema.String, Schema.Boolean])));
 const isPromptTime = Schema.is(Schema.NonEmptyString);
 
 /**
@@ -47,13 +50,14 @@ const isPromptTime = Schema.is(Schema.NonEmptyString);
  * `archived` / `lastPromptTime` keys a wire row may carry are not trusted: only the AIR meta sets them.
  */
 export const decodeHistoryEntry = <T extends Row>(row: T): T & HistoryEntryFields => {
-  const { archived: _archived, lastPromptTime: _lastPromptTime, ...untrusted } = row;
+  const { archived: _archived, configValues, lastPromptTime: _lastPromptTime, ...untrusted } = row;
   const unfielded = untrusted as T;
   const parts = airPartsOf(unfielded);
   const { archived, lastPromptAt, ...air } = parts.air;
   const decoded = archived === undefined && lastPromptAt === undefined ? unfielded : withAir(unfielded, parts, air);
   return {
     ...decoded,
+    ...(isConfigValues(configValues) ? { configValues } : {}),
     ...(isArchivedFlag(archived) ? { archived: true as const } : {}),
     ...(isPromptTime(lastPromptAt) ? { lastPromptTime: lastPromptAt } : {}),
   };

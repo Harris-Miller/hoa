@@ -35,6 +35,11 @@ describe('decodeHistoryEntry', () => {
 });
 
 describe('encodeHistoryEntry', () => {
+  it('round-trips saved configuration values', () => {
+    const row = { cwd: '/proj', sessionId: 's1', configValues: { model: 'a', fast: true } };
+    assert.deepStrictEqual(decodeHistoryEntry(encodeHistoryEntry(row)), row);
+  });
+
   it('round-trips a decoded row back to its stored AIR encoding', () => {
     assert.deepStrictEqual<unknown>(encodeHistoryEntry(decodeHistoryEntry(wire)), {
       _meta: {

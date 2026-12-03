@@ -10,7 +10,13 @@ import { emptySessionTranscript } from './sessionUpdateReducer.ts';
 export type SessionActivationCarry = Partial<
   Pick<
     SessionSnapshot,
-    'additionalDirectories' | 'availableCommands' | 'cwd' | 'transcript' | 'usage' | 'workspaceFile'
+    | 'additionalDirectories'
+    | 'availableCommands'
+    | 'configRestoreNotices'
+    | 'cwd'
+    | 'transcript'
+    | 'usage'
+    | 'workspaceFile'
   >
 >;
 
@@ -30,6 +36,7 @@ export const buildActivatedSession = (
   ...normalizeSessionDirectories(existing),
   availableCommands: existing?.availableCommands,
   configuration,
+  configRestoreNotices: existing?.configRestoreNotices,
   cwd: existing?.cwd,
   sessionId,
   status: 'active',

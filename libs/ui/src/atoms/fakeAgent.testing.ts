@@ -76,6 +76,7 @@ export type FakeAgentOpts = FakeSetConfig & {
   readonly failClose?: boolean;
   readonly failDelete?: boolean;
   readonly failLoad?: boolean;
+  readonly loadConfig?: unknown;
   readonly failNew?: boolean;
   readonly failUnarchive?: boolean;
   /** `session/fork` answers with {@link REJECTION}. */
@@ -181,7 +182,7 @@ export const installFakeAgent = (
           opts.mcp?.received.push({ meta: _meta, rpc: 'load', servers: mcpServers });
           return opts.failLoad === true
             ? Effect.andThen(opts.duringLoad ?? Effect.void, Effect.fail('load-fail'))
-            : Effect.as(opts.duringLoad ?? Effect.void, selectableConfig);
+            : Effect.as(opts.duringLoad ?? Effect.void, opts.loadConfig ?? selectableConfig);
         },
         'session/new': (request: { _meta?: unknown; mcpServers: readonly unknown[] }) => {
           const { _meta, mcpServers } = request;

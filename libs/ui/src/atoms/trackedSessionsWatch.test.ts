@@ -34,6 +34,12 @@ const json = (r: HistoryEntry): string =>
 
 describe('reconcileExternalTracked', () => {
   const scope = (entry: HistoryEntry) => entry.cwd === '/a';
+  it('reconciles externally saved configuration on the history row', () => {
+    const existing = row('s1', { configValues: { model: 'a' } });
+    const incoming = row('s1', { configValues: { model: 'b' } });
+    const result = reconcileExternalTracked([incoming], [existing], new Map([['s1', JSON.stringify(existing)]]), scope);
+    assert.deepStrictEqual(result.upserts, [incoming]);
+  });
   it('adds a record unknown to memory and lastWritten', () => {
     const out = reconcileExternalTracked([row('s1')], [], new Map(), scope);
     assert.deepStrictEqual(

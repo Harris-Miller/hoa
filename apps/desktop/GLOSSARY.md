@@ -143,7 +143,7 @@ A desktop Session History accordion group for one Project, always shown (blank w
 _Avoid_: empty cwd group, ghost group
 
 **Tracked session**:
-A session the app owns a record of: created in-app (when its Virtual session materializes, or a fork or handoff creates it) or chosen through **Import**. Persisted per launch target and cwd (hoa-home Tracked sessions document), with its optional **Additional directories** and **Workspace file**. The only source for Session History, Recent sessions and Session History search. Delete is the only way to fully remove one; Archive never un-imports it. Title and Last prompt time change only from live signals for loaded sessions; a never-loaded one keeps its import-time snapshot.
+A session the app owns a record of: created in-app (when its Virtual session materializes, or a fork or handoff creates it) or chosen through **Import**. Persisted per launch target and cwd (hoa-home Tracked sessions document), with its optional **Additional directories**, **Workspace file**, and non-mode Config option values from its last Send. The only source for Session History, Recent sessions and Session History search. Delete is the only way to fully remove one; Archive never un-imports it. Title and Last prompt time change only from live signals for loaded sessions; a never-loaded one keeps its import-time snapshot.
 _Avoid_: listed session, cached row, imported session (when you mean any Tracked session)
 
 **Import**:
@@ -213,6 +213,8 @@ The choice an agent marks as suggested on its model or effort Config option (AIR
 _Avoid_: Default (the agent's own default model is a different thing)
 
 **Session configuration**:
+On activation, the last sent non-mode values on the Tracked session are reapplied after the agent reports its configuration. Missing or unsupported values fall back in memory and are reported in the Composer.
+
 The Config options of one Session as the agent last reported them: first from its `session/new`, `session/load`, or `session/resume` response, then from each `session/set_config_option` response and config option update, plus a user Config change the agent has not answered yet. Held on the session snapshot; the selected model and mode are its `model` and `mode` options, not separate values. Config option updates change only this configuration (the Composer's choices); they never appear in the Session transcript.
 _Avoid_: Session state, session/new result, live Config, selected model id (as a separate value)
 
