@@ -22,6 +22,7 @@ const AGENT_CAPABILITY_KEYS = [
   'sessionClose',
   'sessionDelete',
   'sessionFork',
+  'sessionLoad',
   'sessionRename',
   'sessionResume',
   'steeringSupported',
@@ -31,6 +32,7 @@ export type AgentCapability = (typeof AGENT_CAPABILITY_KEYS)[number];
 
 /**
  * - `promptEmbeddedContext` / `promptImage`: `agentCapabilities.promptCapabilities.*`
+ * - `sessionLoad`: `agentCapabilities.loadSession`
  * - `sessionArchive` / `sessionRename`: AIR `_meta.jetbrains.air.capabilities`
  * - `sessionAdditionalDirectories` / `sessionClose` / `sessionFork` / `sessionResume`: `agentCapabilities.sessionCapabilities.*` (`sessionDelete`: `session/delete`; resume minus never-resume Providers)
  * - `steeringSupported`: top-level `_meta.steering.supported === true`
@@ -45,6 +47,7 @@ export const NO_AGENT_CAPABILITIES: AgentCapabilities = {
   sessionClose: false,
   sessionDelete: false,
   sessionFork: false,
+  sessionLoad: false,
   sessionRename: false,
   sessionResume: false,
   steeringSupported: false,
@@ -119,6 +122,7 @@ export const agentCapabilitiesFrom = (
     sessionClose: session('close'),
     sessionDelete: session('delete'),
     sessionFork: session('fork'),
+    sessionLoad: at(initializeResult, ['agentCapabilities', 'loadSession']) === true,
     sessionRename: air.includes(airCapability.sessionRename),
     sessionResume: !PROVIDER_QUIRKS[launchTarget].neverResume && session('resume'),
     steeringSupported: at(initializeResult, ['_meta', 'steering', 'supported']) === true,

@@ -327,10 +327,22 @@ export const setPhase = (registry: Registry, launchTarget: AgentLaunchTarget, ph
   updateHarnessSnapshot(registry, launchTarget, current => ({ ...current, phase }));
 };
 
-/** What the Agent advertises: apply a raw initialize result through the real Harness state transition, then go `ready`. */
+/** Apply a fake initialize result; load is advertised by default and can be explicitly disabled. */
 export const advertise = (registry: Registry, launchTarget: AgentLaunchTarget, initializeResult: unknown) => {
   updateHarnessSnapshot(registry, launchTarget, current => ({
-    ...applyInitializeResult(current, launchTarget, initializeResult),
+    ...applyInitializeResult(current, launchTarget, {
+      ...(typeof initializeResult === 'object' && initializeResult !== null ? initializeResult : {}),
+      agentCapabilities: {
+        loadSession: true,
+        ...(typeof initializeResult === 'object' &&
+        initializeResult !== null &&
+        'agentCapabilities' in initializeResult &&
+        typeof initializeResult.agentCapabilities === 'object' &&
+        initializeResult.agentCapabilities !== null
+          ? initializeResult.agentCapabilities
+          : {}),
+      },
+    }),
     phase: 'ready',
   }));
 };

@@ -164,6 +164,23 @@ describe('Import confirm', () => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect('unsupported reopening rolls back the import and reports the reason', () =>
+    Effect.gen(function* () {
+      const { atoms, ids, registry } = yield* setup();
+      const loads: string[] = [];
+      yield* connectFakeAgent(CODEX, pagedAgent({ '': { sessions: [row('a', '2026-01-01T00:00:00Z')] } }, loads));
+      advertise(registry, CODEX, { agentCapabilities: { loadSession: false } });
+      yield* runAtomFn(registry, atoms.openImportAtomFn, '/proj');
+      const error = yield* Effect.flip(
+        runAtomFn(registry, atoms.importSessionAtomFn, { launchTarget: CODEX, sessionId: 'a' }),
+      );
+      assert.include(error.message, 'cannot reopen');
+      assert.deepStrictEqual(loads, []);
+      assert.deepStrictEqual(registry.get(backendHarnessSnapshotAtom(CODEX)).sessionHistory, []);
+      assert.deepStrictEqual(ids(), [`${CODEX}:a`]);
+    }).pipe(Effect.scoped),
+  );
+
   it.effect('a failing session/load tracks nothing and shows an error', () =>
     Effect.gen(function* () {
       const { atoms, ids, registry } = yield* setup();

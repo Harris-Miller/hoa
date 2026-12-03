@@ -160,15 +160,16 @@ export const createImportSessionsAtoms = ({ atomRuntime }: Pick<HostRuntimeBag, 
             : listed;
         yield* trackSession(get.registry, launchTarget, historyEntry);
 
-        yield* activateSession(get.registry, { launchTarget, sessionId });
+        const activation = yield* Effect.exit(activateSession(get.registry, { launchTarget, sessionId }));
         const session = get.registry.get(backendHarnessSnapshotAtom(launchTarget)).sessions[sessionId];
-        if (session?.status !== 'active') {
+        if (Exit.isFailure(activation) || session?.status !== 'active') {
           updateHarnessSnapshot(get.registry, launchTarget, current => dropSession(current, sessionId));
           yield* untrackSession(launchTarget, historyEntry.cwd, sessionId);
           const selected = get.registry.get(selectedAtom);
           if (selected?._tag === 'Session' && selected.sessionId === sessionId) {
             yield* select(get.registry, undefined);
           }
+          if (Exit.isFailure(activation)) return yield* activation;
           return yield* new ImportSessionFailed({ message: 'The agent could not load this session' });
         }
       }),

@@ -551,7 +551,7 @@ describe('reconcileConnectionLost', () => {
 describe('applyInitializeResult', () => {
   const initializeResult = {
     _meta: { steering: { supported: true } },
-    agentCapabilities: { sessionCapabilities: { close: {}, fork: {} } },
+    agentCapabilities: { loadSession: true, sessionCapabilities: { close: {}, fork: {} } },
   };
 
   it('stores the raw result and the Agent capabilities read from it, and leaves sessions and history alone', () => {
@@ -566,6 +566,7 @@ describe('applyInitializeResult', () => {
       ...NO_AGENT_CAPABILITIES,
       sessionClose: true,
       sessionFork: true,
+      sessionLoad: true,
       steeringSupported: true,
     });
     assert.deepStrictEqual(after.agentCapabilities, agentCapabilitiesFrom('claude-agent-acp', initializeResult));
