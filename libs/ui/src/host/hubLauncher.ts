@@ -6,7 +6,7 @@
 import { PROCESS_EXIT_CODE, PROCESS_STDERR } from '@lib/hub/telemetryKeys';
 import { appVersion, buildTarget, BundledResource, OS } from '@lib/context-services';
 import { defaultSettings, readUserSettings } from '@lib/hoa-home';
-import { DEFAULT_HUB_PORT } from '@lib/hub/protocol';
+import { DEFAULT_DEV_HUB_PORT, DEFAULT_HUB_PORT } from '@lib/hub/protocol';
 import type { ClientKind } from '@lib/hub/protocol';
 import { Effect, Option, Redacted, Schema } from 'effect';
 
@@ -66,7 +66,10 @@ export const launchHub = Effect.fnUntraced(function* (port: number) {
  * This Host's hub client options, or the reason it must run degraded. A remote VS Code window (SSH, WSL, containers,
  * Codespaces) runs its agents on the remote machine, which cannot reach a hub on this one.
  */
-export const hostHubClientOptions = Effect.fnUntraced(function* (registry: HubToolContext['registry']) {
+export const hostHubClientOptions = Effect.fnUntraced(function* (
+  registry: HubToolContext['registry'],
+  target: 'dev' | 'prod' = buildTarget,
+) {
   const env = (yield* OS).env();
   const remote = env[VSCODE_REMOTE_ENV];
   if (remote !== undefined && remote !== '') {
@@ -76,9 +79,18 @@ export const hostHubClientOptions = Effect.fnUntraced(function* (registry: HubTo
   }
   const clientKind: ClientKind = env[VSCODE_HOST_ENV] === 'vscode' ? 'vscode' : 'desktop';
   const settings = yield* readUserSettings().pipe(Effect.orElseSucceed(() => defaultSettings));
-  const port = Option.getOrElse(decodeHubPort(settings.hubPort), () => DEFAULT_HUB_PORT);
+  const prodPort = Option.getOrElse(decodeHubPort(settings.hubPort), () => DEFAULT_HUB_PORT);
+  const devPort = Option.getOrElse(decodeHubPort(settings.devHubPort), () => DEFAULT_DEV_HUB_PORT);
+  if (target === 'dev' && devPort === prodPort) {
+    return yield* new HubUnavailable({
+      reason:
+        'The development hub port conflicts with the production hub port. Set "devHubPort" in ~/.hoa/settings.json to a different port.',
+    });
+  }
+  const port = target === 'dev' ? devPort : prodPort;
   return {
     clientKind,
+    buildTarget: target,
     port,
     registry,
     startHub: launchHub(port),

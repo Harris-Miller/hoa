@@ -9,7 +9,7 @@ import { resolveHome } from '@lib/hoa-home';
 import {
   clientsQuery,
   Discovery,
-  DISCOVERY_FILENAME,
+  discoveryFilename,
   HealthPayload,
   HUB_HOST,
   HubMessage,
@@ -41,6 +41,7 @@ class HubConnectionLost extends Schema.TaggedError<HubConnectionLost>()('HubConn
 
 export type HubClientOptions<R> = HubToolContext & {
   readonly clientKind: ClientKind;
+  readonly buildTarget?: 'dev' | 'prod';
   readonly port: number;
   /** Start a hub when none answers (the launcher); fails with why it cannot (Node missing, bundle missing…). */
   readonly startHub: Effect.Effect<void, HubUnavailable, R>;
@@ -82,12 +83,13 @@ const probe = (port: number): Effect.Effect<Probe> =>
     }),
   );
 
-const readDiscovery = Effect.gen(function* () {
-  const fs = yield* FileSystem;
-  const path = yield* Path;
-  const raw = yield* fs.readFileString(path.join(yield* resolveHome(), DISCOVERY_FILENAME));
-  return yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Discovery))(raw);
-});
+const readDiscovery = (target: 'dev' | 'prod') =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem;
+    const path = yield* Path;
+    const raw = yield* fs.readFileString(path.join(yield* resolveHome(), discoveryFilename(target)));
+    return yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Discovery))(raw);
+  });
 
 /** A hub answering on `port` with a matching protocol, and its discovery record; starts one if none answers. */
 const ensureHub = Effect.fnUntraced(function* <R>(options: HubClientOptions<R>) {
@@ -108,7 +110,7 @@ const ensureHub = Effect.fnUntraced(function* <R>(options: HubClientOptions<R>) 
     }
     case 'foreign': {
       return yield* new HubUnavailable({
-        reason: `Another program is using port ${options.port}, which the HOA hub needs. Quit that program, or set "hubPort" in ~/.hoa/settings.json to a free port and reopen every HOA window.`,
+        reason: `Another program is using port ${options.port}, which the HOA hub needs. Quit that program, or set "${options.buildTarget === 'dev' ? 'devHubPort' : 'hubPort'}" in ~/.hoa/settings.json to a free port and reopen every HOA window.`,
       });
     }
     case 'hub': {
@@ -129,7 +131,7 @@ const ensureHub = Effect.fnUntraced(function* <R>(options: HubClientOptions<R>) 
   // The hub binds before it writes its discovery file, and a crashed hub leaves its file behind: wait for this
   // hub's own file rather than connect with a dead hub's secret.
   const { pid } = found;
-  return yield* readDiscovery.pipe(
+  return yield* readDiscovery(options.buildTarget ?? 'prod').pipe(
     Effect.filterOrFail(
       discovery => discovery.pid === pid && discovery.port === options.port,
       () => new HubUnavailable({ reason: 'The HOA hub did not publish its connection details. Retrying.' }),
@@ -139,7 +141,7 @@ const ensureHub = Effect.fnUntraced(function* <R>(options: HubClientOptions<R>) 
       error._tag === 'HubUnavailable'
         ? error
         : new HubUnavailable({
-            reason: 'Could not read the HOA hub connection details (~/.hoa/hub.json). Retrying.',
+            reason: `Could not read the HOA hub connection details (~/.hoa/${discoveryFilename(options.buildTarget ?? 'prod')}). Retrying.`,
           }),
     ),
   );

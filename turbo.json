@@ -24,6 +24,7 @@
       "outputs": ["hoa-vscode.vsix"]
     },
     "test": {},
+    "test:e2e": {},
     "typecheck": {
       "outputs": ["*.tsbuildinfo"]
     },

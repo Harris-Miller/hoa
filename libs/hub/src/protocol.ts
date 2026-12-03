@@ -8,11 +8,15 @@ export const HUB_APP_ID = 'hoa-hub';
 /** Bumped on any incompatible change to `/clients` messages or tool schemas; a mismatch is refused, never half-working. */
 export const PROTOCOL_VERSION = 3;
 export const DEFAULT_HUB_PORT = 47821;
+export const DEFAULT_DEV_HUB_PORT = 47822;
 export const HUB_HOST = '127.0.0.1';
 /** Distinctive on purpose: Codex skips injected servers whose name already exists in the user's own config. */
 export const MCP_SERVER_NAME = 'hoa-hub';
 /** Discovery file under the HOA home (`~/.hoa`), written by the hub after it binds, readable only by the owner. */
 export const DISCOVERY_FILENAME = 'hub.json';
+export const DEV_DISCOVERY_FILENAME = 'hub-dev.json';
+export const discoveryFilename = (target: 'dev' | 'prod') =>
+  target === 'dev' ? DEV_DISCOVERY_FILENAME : DISCOVERY_FILENAME;
 
 export const HealthPayload = Schema.Struct({
   app: Schema.Literal(HUB_APP_ID),

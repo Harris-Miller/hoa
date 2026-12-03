@@ -25,7 +25,7 @@ An agent can ask a **different** agent for help — for example, Claude asking C
 Handoff and subagents rely on a small helper process HOA runs in the background on your machine, shared by the desktop app and VS Code. When it can't run, HOA keeps working without these features and shows why Handoff is unavailable. Common causes:
 
 - **Node isn't installed** — see [Getting started](./getting-started#prerequisites).
-- **Another program uses its port** — set `hubPort` to a free port number in `~/.hoa/settings.json` and restart HOA.
+- **Another program uses its port** — set `hubPort` (or `devHubPort` for development builds) to a free port number in `~/.hoa/settings.json` and restart HOA.
 - **A remote VS Code window** (SSH, containers) — these features only work in local windows.
 - **Different HOA versions open at once** — HOA tells you which windows to close.
 

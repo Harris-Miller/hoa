@@ -2,7 +2,7 @@
 import { NodeFileSystem, NodePath } from '@effect/platform-node';
 import { assert, describe, it } from '@effect/vitest';
 import { OS } from '@lib/context-services';
-import { DEFAULT_HUB_PORT } from '@lib/hub/protocol';
+import { DEFAULT_DEV_HUB_PORT, DEFAULT_HUB_PORT } from '@lib/hub/protocol';
 import { Effect, Layer } from 'effect';
 import { AtomRegistry } from 'effect/reactivity';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
@@ -46,6 +46,30 @@ describe('hostHubClientOptions', () => {
     Effect.gen(function* () {
       assert.strictEqual((yield* hostHubClientOptions(registry)).port, DEFAULT_HUB_PORT);
     }).pipe(Effect.provide(hostLayer('{ "hubPort": "near the window" }'))),
+  );
+
+  it.effect('keeps development defaults and overrides separate from production', () =>
+    Effect.gen(function* () {
+      const dev = yield* hostHubClientOptions(registry, 'dev');
+      const prod = yield* hostHubClientOptions(registry, 'prod');
+      assert.strictEqual(dev.port, DEFAULT_DEV_HUB_PORT);
+      assert.strictEqual(dev.buildTarget, 'dev');
+      assert.strictEqual(prod.port, 50123);
+    }).pipe(Effect.provide(hostLayer('{ "hubPort": 50123 }'))),
+  );
+
+  it.effect('uses the development override and rejects a collision', () =>
+    Effect.gen(function* () {
+      const error = yield* Effect.flip(hostHubClientOptions(registry, 'dev'));
+      assert.include(error.reason, 'devHubPort');
+      assert.strictEqual((yield* hostHubClientOptions(registry, 'prod')).port, 50123);
+    }).pipe(Effect.provide(hostLayer('{ "hubPort": 50123, "devHubPort": 50123 }'))),
+  );
+
+  it.effect('uses a distinct development override', () =>
+    Effect.gen(function* () {
+      assert.strictEqual((yield* hostHubClientOptions(registry, 'dev')).port, 50124);
+    }).pipe(Effect.provide(hostLayer('{ "devHubPort": 50124 }'))),
   );
 
   it.effect('a remote VS Code window runs degraded', () =>

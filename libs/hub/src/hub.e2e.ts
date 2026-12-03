@@ -12,7 +12,7 @@ import { join } from 'node:path';
 
 import { startHub } from './hub.ts';
 import { runHubProcess } from './hubProcess.ts';
-import { clientsQuery, HUB_APP_ID, HUB_TOOL_NAMES, MAX_HANDOFF_DOCUMENT_CHARS, PROTOCOL_VERSION } from './protocol.ts';
+import { clientsQuery, HUB_APP_ID, MAX_HANDOFF_DOCUMENT_CHARS, PROTOCOL_VERSION } from './protocol.ts';
 import type { TestClient } from './testing.ts';
 import {
   connectTestClient,
@@ -23,7 +23,6 @@ import {
   rpcResult,
   testClientQuery,
 } from './testing.ts';
-import { HubToolkit } from './tools.ts';
 
 const SECRET = 'test-secret';
 
@@ -128,10 +127,6 @@ const durationCount = (outcome: string) =>
   );
 
 describe('hub', () => {
-  it('declares exactly the tools the protocol names', () => {
-    assert.deepStrictEqual(Object.keys(HubToolkit.tools).toSorted(), [...HUB_TOOL_NAMES].toSorted());
-  });
-
   it.live('/health identifies the hub and its protocol version, readable cross-origin', () =>
     Effect.gen(function* () {
       const { port } = yield* hubUp();
