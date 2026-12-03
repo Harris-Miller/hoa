@@ -51,6 +51,21 @@ const connectWithRows = Effect.gen(function* () {
 });
 
 describe('ImportSessionsPanel', () => {
+  it.effect('refreshes when the connected agent changes its list capability', () =>
+    Effect.gen(function* () {
+      yield* connectWithRows;
+      const registry = renderPanel(vi.fn(), false);
+      yield* Effect.promise(() => waitFor(() => screen.getByText('Codex does not support listing sessions.')));
+      advertise(registry, CODEX, { agentCapabilities: { sessionCapabilities: { list: {} } } });
+      yield* Effect.promise(() => waitFor(() => screen.getByRole('button', { name: 'Newer chat' })));
+      advertise(registry, CODEX, {});
+      yield* Effect.promise(() => waitFor(() => screen.getByText('Codex does not support listing sessions.')));
+      assert.isNull(screen.queryByRole('button', { name: 'Newer chat' }));
+      cleanup();
+      registry.dispose();
+    }).pipe(Effect.scoped),
+  );
+
   it.effect('shows unsupported without a retry', () =>
     Effect.gen(function* () {
       yield* connectWithRows;

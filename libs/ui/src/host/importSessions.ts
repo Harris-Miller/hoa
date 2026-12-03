@@ -16,6 +16,7 @@ import { sessionEntryKey } from './sessionEntryKey.ts';
 export type ImportTargetStatus = 'done' | 'error' | 'idle' | 'loading' | 'unsupported';
 
 export type ImportTargetState = {
+  readonly connection: unknown;
   readonly cursor: string | undefined;
   readonly error: string | undefined;
   readonly pages: number;
@@ -34,7 +35,14 @@ export type ImportState = {
   readonly targets: Readonly<Record<AgentLaunchTarget, ImportTargetState>>;
 };
 
-const idleTarget: ImportTargetState = { cursor: undefined, error: undefined, pages: 0, seen: [], status: 'idle' };
+const idleTarget: ImportTargetState = {
+  connection: undefined,
+  cursor: undefined,
+  error: undefined,
+  pages: 0,
+  seen: [],
+  status: 'idle',
+};
 
 export const initialImportState = (cwd: string | undefined, generation: number, project?: string): ImportState => ({
   cwd,
@@ -53,6 +61,17 @@ const withTarget = (
 ): ImportState => ({
   ...state,
   targets: { ...state.targets, [launchTarget]: { ...state.targets[launchTarget], ...patch } },
+});
+
+/** A new connection invalidates this target's pages and rows. */
+export const resetImportTargetConnection = (
+  state: ImportState,
+  launchTarget: AgentLaunchTarget,
+  connection: unknown,
+): ImportState => ({
+  ...state,
+  rows: state.rows.filter(row => row.launchTarget !== launchTarget),
+  targets: { ...state.targets, [launchTarget]: { ...idleTarget, connection } },
 });
 
 /** The target starts fetching a page (an earlier error is cleared). */

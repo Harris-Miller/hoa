@@ -5,7 +5,7 @@ import { resolve } from 'node:path/posix';
 import { mapFsTestServices } from '@lib/hoa-home/testing';
 import type { MapFsEntry } from '@lib/hoa-home/testing';
 import type { HostServices } from '@lib/context-services';
-import { Effect, Layer } from 'effect';
+import { Deferred, Effect, Fiber, Layer } from 'effect';
 
 import { createHostRuntime } from '../createHostRuntime.ts';
 
@@ -50,6 +50,50 @@ const setup = Effect.fnUntraced(function* (layer: Layer.Layer<HostServices> = mo
 });
 
 describe('Import paging', () => {
+  it.effect('discards an old in-flight page after reconnecting and keeps the new result', () =>
+    Effect.gen(function* () {
+      const { atoms, ids, registry } = yield* setup();
+      const oldPage = yield* Deferred.make<{ sessions: readonly Record<string, unknown>[] }>();
+      const started = yield* Deferred.make<boolean>();
+      let calls = 0;
+      yield* connectFakeAgent(CODEX, {
+        agent: {
+          'session/list': () => {
+            calls += 1;
+            return calls === 1
+              ? Deferred.succeed(started, true).pipe(Effect.andThen(Deferred.await(oldPage)))
+              : Effect.succeed({ sessions: [row('new', '2026-01-02T00:00:00Z')] });
+          },
+        },
+      });
+      advertise(registry, CODEX, { agentCapabilities: { sessionCapabilities: { list: {} } } });
+      const opening = yield* Effect.forkChild(runAtomFn(registry, atoms.openImportAtomFn, '/proj'));
+      yield* Deferred.await(started);
+      advertise(registry, CODEX, { agentCapabilities: { sessionCapabilities: { list: {} } } });
+      yield* runAtomFn(registry, atoms.importLoadMoreAtomFn, undefined);
+      assert.deepStrictEqual(ids(), [`${CODEX}:new`]);
+      yield* Deferred.succeed(oldPage, { sessions: [row('old', '2026-01-01T00:00:00Z')] });
+      yield* Fiber.join(opening);
+      assert.deepStrictEqual(ids(), [`${CODEX}:new`]);
+      assert.strictEqual(registry.get(importStateAtom).targets[CODEX].status, 'done');
+      assert.strictEqual(calls, 2);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('rechecks a completed target after it reconnects without list support', () =>
+    Effect.gen(function* () {
+      const { atoms, ids, registry } = yield* setup();
+      yield* connectFakeAgent(CODEX, pagedAgent({ '': { sessions: [row('old', '2026-01-01T00:00:00Z')] } }, []));
+      advertise(registry, CODEX, { agentCapabilities: { sessionCapabilities: { list: {} } } });
+      yield* runAtomFn(registry, atoms.openImportAtomFn, '/proj');
+      assert.deepStrictEqual(ids(), [`${CODEX}:old`]);
+      advertise(registry, CODEX, {});
+      yield* runAtomFn(registry, atoms.importLoadMoreAtomFn, undefined);
+      assert.strictEqual(registry.get(importStateAtom).targets[CODEX].status, 'unsupported');
+      assert.deepStrictEqual(ids(), []);
+    }).pipe(Effect.scoped),
+  );
+
   it.effect('does not list an agent that did not advertise session list', () =>
     Effect.gen(function* () {
       const { atoms, registry } = yield* setup();

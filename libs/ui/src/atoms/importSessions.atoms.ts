@@ -14,6 +14,7 @@ import {
   failImportPage,
   importableRows,
   initialImportState,
+  resetImportTargetConnection,
   resetImportTargetError,
   targetsWithMorePages,
   unsupportedImportTarget,
@@ -58,8 +59,8 @@ export const importRowsAtom = Atom.make(get => {
 export const importConnectionsAtom = Atom.make(get =>
   MOUNTED_AGENT_LAUNCH_TARGETS.map(target => {
     const snapshot = get(backendHarnessSnapshotAtom(target));
-    return `${snapshot.phase}:${snapshot.agentCapabilities.sessionList}`;
-  }).join('|'),
+    return [snapshot.phase, snapshot.initializeResult] as const;
+  }),
 ).pipe(Atom.keepAlive);
 
 export const createImportSessionsAtoms = ({ atomRuntime }: Pick<HostRuntimeBag, 'atomRuntime'>) => {
@@ -69,22 +70,36 @@ export const createImportSessionsAtoms = ({ atomRuntime }: Pick<HostRuntimeBag, 
       targets,
       launchTarget =>
         Effect.gen(function* () {
-          const start = get.registry.get(importStateAtom);
-          const target = start.targets[launchTarget];
-          if (start.cwd === undefined || (target.status !== 'idle' && target.status !== 'unsupported')) return;
+          let start = get.registry.get(importStateAtom);
+          const { cwd } = start;
+          if (cwd === undefined) return;
           const snapshot = get.registry.get(backendHarnessSnapshotAtom(launchTarget));
           if (!isUsablePhase(snapshot.phase)) return;
+          if (start.targets[launchTarget].connection !== snapshot.initializeResult) {
+            get.registry.update(importStateAtom, current =>
+              resetImportTargetConnection(current, launchTarget, snapshot.initializeResult),
+            );
+            start = get.registry.get(importStateAtom);
+          }
+          const target = start.targets[launchTarget];
+          if (target.status !== 'idle' && target.status !== 'unsupported') return;
           if (!snapshot.agentCapabilities.sessionList) {
             get.registry.update(importStateAtom, current => unsupportedImportTarget(current, launchTarget));
             return;
           }
-          const { cwd, generation } = start;
+          const { generation } = start;
           get.registry.set(importStateAtom, beginImportPage(start, launchTarget));
+          const requestTarget = get.registry.get(importStateAtom).targets[launchTarget];
           const exit = yield* Effect.exit(
             listSessionsPage(launchTarget, listSessionsPayload(launchTarget, cwd), target.cursor),
           );
           // An Import opened since this request began owns the state now.
-          if (get.registry.get(importStateAtom).generation !== generation) return;
+          if (
+            get.registry.get(importStateAtom).generation !== generation ||
+            get.registry.get(importStateAtom).targets[launchTarget] !== requestTarget
+          ) {
+            return;
+          }
           const currentConnection = get.registry.get(backendHarnessSnapshotAtom(launchTarget));
           if (
             currentConnection.initializeResult !== snapshot.initializeResult ||
@@ -120,12 +135,7 @@ export const createImportSessionsAtoms = ({ atomRuntime }: Pick<HostRuntimeBag, 
   const importLoadMoreAtomFn = atomRuntime
     .fn(
       Effect.fn('importLoadMoreAtomFn', { root: true })(function* (_arg: undefined, get: Atom.FnContext) {
-        yield* loadPages(get, [
-          ...targetsWithMorePages(get.registry.get(importStateAtom)),
-          ...MOUNTED_AGENT_LAUNCH_TARGETS.filter(
-            target => get.registry.get(importStateAtom).targets[target].status === 'unsupported',
-          ),
-        ]);
+        yield* loadPages(get, MOUNTED_AGENT_LAUNCH_TARGETS);
       }),
       { concurrent: true },
     )
