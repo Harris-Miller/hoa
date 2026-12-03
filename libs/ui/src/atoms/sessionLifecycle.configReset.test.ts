@@ -50,7 +50,13 @@ const activate = Effect.fnUntraced(function* (
       },
     },
   }));
-  advertise(registry, CODEX, resume === true ? { agentCapabilities: { sessionCapabilities: { resume: {} } } } : {});
+  advertise(
+    registry,
+    CODEX,
+    resume === true
+      ? { agentCapabilities: { loadSession: true, sessionCapabilities: { resume: {} } } }
+      : { agentCapabilities: { loadSession: true } },
+  );
   registry.set(configOptionIndexAtom(CODEX), index);
 
   yield* runAtomFn(registry, atoms.activateSessionAtomFn, { launchTarget: CODEX, sessionId: 's1' });

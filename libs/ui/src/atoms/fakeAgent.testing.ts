@@ -327,22 +327,10 @@ export const setPhase = (registry: Registry, launchTarget: AgentLaunchTarget, ph
   updateHarnessSnapshot(registry, launchTarget, current => ({ ...current, phase }));
 };
 
-/** Apply a fake initialize result; load is advertised by default and can be explicitly disabled. */
+/** Apply the supplied fake initialize result. */
 export const advertise = (registry: Registry, launchTarget: AgentLaunchTarget, initializeResult: unknown) => {
   updateHarnessSnapshot(registry, launchTarget, current => ({
-    ...applyInitializeResult(current, launchTarget, {
-      ...(typeof initializeResult === 'object' && initializeResult !== null ? initializeResult : {}),
-      agentCapabilities: {
-        loadSession: true,
-        ...(typeof initializeResult === 'object' &&
-        initializeResult !== null &&
-        'agentCapabilities' in initializeResult &&
-        typeof initializeResult.agentCapabilities === 'object' &&
-        initializeResult.agentCapabilities !== null
-          ? initializeResult.agentCapabilities
-          : {}),
-      },
-    }),
+    ...applyInitializeResult(current, launchTarget, initializeResult),
     phase: 'ready',
   }));
 };

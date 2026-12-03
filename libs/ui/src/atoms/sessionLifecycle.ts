@@ -623,6 +623,18 @@ const reactivateTargetGroup = Effect.fnUntraced(function* (
     group,
     target =>
       activateSession(registry, { ...target, keepSelection: true }).pipe(
+        Effect.catchTag('AgentCapabilityMissing', error =>
+          Effect.sync(() => {
+            updateHarnessSnapshot(registry, launchTarget, current =>
+              failActivation(
+                current,
+                target.sessionId,
+                [{ message: `${error.message} Start a new session to continue.` }],
+                undefined,
+              ),
+            );
+          }),
+        ),
         logSessionFailure('reactivateActiveSessions activate', target),
         Effect.ignore,
       ),

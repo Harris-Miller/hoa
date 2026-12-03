@@ -14,6 +14,7 @@ import { runAtomFn } from './runAtomFn.testing.ts';
 import { createSessionLifecycleAtoms } from './sessionLifecycle.atoms.ts';
 
 const advertisesArchive = {
+  agentCapabilities: { loadSession: true },
   _meta: { jetbrains: { air: { capabilities: ['sessionIndex', 'sessionArchive'], version: 1 } } },
 };
 
@@ -80,7 +81,7 @@ describe('Activating an archived History entry', () => {
 
   it.effect('without sessionArchive the flag flips locally, no RPC, and the session loads', () =>
     Effect.gen(function* () {
-      const s = yield* setup({}, { archived: true });
+      const s = yield* setup({ agentCapabilities: { loadSession: true } }, { archived: true });
       yield* runAtomFn(s.registry, s.atoms.activateSessionAtomFn, s.target);
       assert.deepStrictEqual(s.calls, ['load:s1']);
       assert.isUndefined(s.row()?.archived);
@@ -142,7 +143,7 @@ describe('Archive', () => {
 
   it.effect('without sessionArchive the flag still flips locally and no RPC is sent', () =>
     Effect.gen(function* () {
-      const s = yield* setup({}, { archived: false });
+      const s = yield* setup({ agentCapabilities: { loadSession: true } }, { archived: false });
       yield* runAtomFn(s.registry, s.atoms.archiveSessionAtomFn, s.target);
       assert.deepStrictEqual(s.calls, []);
       assert.isTrue(s.row()?.archived);

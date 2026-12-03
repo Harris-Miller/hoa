@@ -127,7 +127,7 @@ describe('hydrateHarnessCaches', () => {
           { loadConfig: { configOptions: wireOptions }, setConfig: () => Effect.succeed({}) },
           fixture.target,
         );
-        advertise(s.registry, fixture.target, {});
+        advertise(s.registry, fixture.target, { agentCapabilities: { loadSession: true } });
         updateHarnessSnapshot(s.registry, fixture.target, snapshot => ({
           ...snapshot,
           sessions: {
@@ -187,7 +187,7 @@ describe('hydrateHarnessCaches', () => {
         unsubscribe();
         const restarted = yield* freshRegistry;
         const unsubscribeRestarted = yield* hydrateHarnessCaches(restarted).pipe(Effect.provide(layer));
-        advertise(restarted, fixture.target, {});
+        advertise(restarted, fixture.target, { agentCapabilities: { loadSession: true } });
         updateHarnessSnapshot(restarted, fixture.target, snapshot => ({
           ...snapshot,
           sessions: { s1: { ...initialSessionSnapshot('s1', 'inactive'), cwd: '/a' } },
@@ -231,7 +231,7 @@ describe('hydrateHarnessCaches', () => {
       );
       const unsubscribe = yield* hydrateHarnessCaches(s.registry).pipe(Effect.provide(layer));
       yield* installFakeAgent([], {}, CODEX);
-      advertise(s.registry, CODEX, {});
+      advertise(s.registry, CODEX, { agentCapabilities: { loadSession: true } });
       updateHarnessSnapshot(s.registry, CODEX, snapshot => ({
         ...snapshot,
         sessions: { s1: { ...initialSessionSnapshot('s1', 'inactive'), cwd: '/a' } },
