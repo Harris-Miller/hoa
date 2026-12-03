@@ -172,9 +172,18 @@ const TranscriptChip: FC<TranscriptChipProps> = props => {
       {...linkProps}
     >
       {props.kind === 'command' ? (
-        <ChipContent kind="command" label={props.label} sx={{ userSelect: 'text' }} />
+        <ChipContent
+          kind="command"
+          label={props.label}
+          sx={{ maxWidth: '100%', overflowWrap: 'anywhere', userSelect: 'text', whiteSpace: 'normal' }}
+        />
       ) : (
-        <ChipContent href={props.href} kind="markdownLink" label={props.label} sx={{ userSelect: 'text' }} />
+        <ChipContent
+          href={props.href}
+          kind="markdownLink"
+          label={props.label}
+          sx={{ maxWidth: '100%', overflowWrap: 'anywhere', userSelect: 'text', whiteSpace: 'normal' }}
+        />
       )}
     </Box>
   );
