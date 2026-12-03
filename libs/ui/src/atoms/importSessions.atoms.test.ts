@@ -232,7 +232,7 @@ describe('Import confirm', () => {
       const { atoms, ids, registry } = yield* setup();
       const loads: string[] = [];
       yield* connectFakeAgent(CODEX, pagedAgent({ '': { sessions: [row('a', '2026-01-01T00:00:00Z')] } }, loads));
-      advertise(registry, CODEX, {});
+      advertise(registry, CODEX, { agentCapabilities: { sessionCapabilities: { list: {} } } });
       yield* runAtomFn(registry, atoms.openImportAtomFn, '/proj');
       const error = yield* Effect.flip(
         runAtomFn(registry, atoms.importSessionAtomFn, { launchTarget: CODEX, sessionId: 'a' }),
