@@ -8,10 +8,10 @@ import {
 } from './settingsCategories.ts';
 
 describe('SETTINGS_CATEGORIES', () => {
-  it('includes implemented and placeholder categories', () => {
+  it('includes available categories', () => {
     assert.deepStrictEqual(
       SETTINGS_CATEGORIES.map(entry => entry.id),
-      ['general', 'appearance', 'keyboard', 'providers', 'git', 'connections', 'about'],
+      ['general', 'appearance', 'providers', 'about'],
     );
   });
 
