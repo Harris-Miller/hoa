@@ -13,6 +13,7 @@ const ALL: AgentCapabilities = {
   sessionDelete: true,
   sessionFork: true,
   sessionLoad: true,
+  sessionList: true,
   sessionRename: true,
   sessionResume: true,
   steeringSupported: true,
@@ -72,7 +73,7 @@ describe('agentCapabilitiesFrom', () => {
       'Antigravity-like list + resume only',
       'antigravity-acp',
       { agentCapabilities: { sessionCapabilities: { list: {}, resume: {} } } },
-      { ...NO_AGENT_CAPABILITIES, sessionResume: true },
+      { ...NO_AGENT_CAPABILITIES, sessionList: true, sessionResume: true },
     ],
     [
       'Cursor advertising resume never resumes',

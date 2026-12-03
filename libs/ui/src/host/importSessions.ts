@@ -13,7 +13,7 @@ import { MAX_LIST_PAGES } from './listSessionPages.ts';
 import { sessionEntryKey } from './sessionEntryKey.ts';
 
 /** `idle`: more pages may follow (a cursor, or the first page not yet fetched); `done`: cursor exhausted. */
-export type ImportTargetStatus = 'done' | 'error' | 'idle' | 'loading';
+export type ImportTargetStatus = 'done' | 'error' | 'idle' | 'loading' | 'unsupported';
 
 export type ImportTargetState = {
   readonly cursor: string | undefined;
@@ -62,6 +62,9 @@ export const beginImportPage = (state: ImportState, launchTarget: AgentLaunchTar
 /** The target's page failed: only that target errors; the others keep paging. */
 export const failImportPage = (state: ImportState, launchTarget: AgentLaunchTarget, error: string): ImportState =>
   withTarget(state, launchTarget, { error, status: 'error' });
+
+export const unsupportedImportTarget = (state: ImportState, launchTarget: AgentLaunchTarget): ImportState =>
+  withTarget(state, launchTarget, { error: undefined, status: 'unsupported' });
 
 /** Retry: the target pages again from where it stopped. */
 export const resetImportTargetError = (state: ImportState, launchTarget: AgentLaunchTarget): ImportState =>

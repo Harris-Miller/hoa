@@ -23,10 +23,10 @@ const listedRow = (sessionId: string, title: string, lastPromptAt: string) => ({
   title,
 });
 
-const renderPanel = (onDone: () => void) => {
+const renderPanel = (onDone: () => void, supportsList = true) => {
   const registry = AtomRegistry.make();
   enableProviders(registry, [CODEX]);
-  advertise(registry, CODEX, { agentCapabilities: { loadSession: true } });
+  advertise(registry, CODEX, supportsList ? { agentCapabilities: { loadSession: true, sessionCapabilities: { list: {} } } } : { agentCapabilities: { loadSession: true } });
   render(
     <RegistryContext.Provider value={registry}>
       <ImportSessionsPanel cwd="/proj" onClientError={vi.fn()} onDone={onDone} />
@@ -51,6 +51,17 @@ const connectWithRows = Effect.gen(function* () {
 });
 
 describe('ImportSessionsPanel', () => {
+  it.effect('shows unsupported without a retry', () =>
+    Effect.gen(function* () {
+      yield* connectWithRows;
+      const registry = renderPanel(vi.fn(), false);
+      yield* Effect.promise(() => waitFor(() => screen.getByText('Codex does not support listing sessions.')));
+      assert.isNull(screen.queryByText(/Retry/));
+      cleanup();
+      registry.dispose();
+    }).pipe(Effect.scoped),
+  );
+
   it.effect('lists rows newest first, filters by typing, and the back arrow returns', () =>
     Effect.gen(function* () {
       yield* connectWithRows;

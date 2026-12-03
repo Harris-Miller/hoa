@@ -50,6 +50,25 @@ const setup = Effect.fnUntraced(function* (layer: Layer.Layer<HostServices> = mo
 });
 
 describe('Import paging', () => {
+  it.effect('does not list an agent that did not advertise session list', () =>
+    Effect.gen(function* () {
+      const { atoms, registry } = yield* setup();
+      let calls = 0;
+      yield* connectFakeAgent(CODEX, {
+        agent: {
+          'session/list': () => {
+            calls += 1;
+            return Effect.succeed({ sessions: [] });
+          },
+        },
+      });
+      advertise(registry, CODEX, {});
+      yield* runAtomFn(registry, atoms.openImportAtomFn, '/proj');
+      assert.strictEqual(calls, 0);
+      assert.strictEqual(registry.get(importStateAtom).targets[CODEX].status, 'unsupported');
+    }).pipe(Effect.scoped),
+  );
+
   it.effect('merges one cursor per launch target, newest Last prompt time first, paging on demand', () =>
     Effect.gen(function* () {
       const { atoms, ids, registry } = yield* setup();
@@ -64,8 +83,8 @@ describe('Import paging', () => {
         ),
       );
       yield* connectFakeAgent(CLAUDE, pagedAgent({ '': { sessions: [row('y1', '2026-01-02T00:00:00Z')] } }, []));
-      advertise(registry, CODEX, { agentCapabilities: { loadSession: true } });
-      advertise(registry, CLAUDE, {});
+      advertise(registry, CODEX, { agentCapabilities: { loadSession: true, sessionCapabilities: { list: {} } } });
+      advertise(registry, CLAUDE, { agentCapabilities: { loadSession: true, sessionCapabilities: { list: {} } } });
 
       yield* runAtomFn(registry, atoms.openImportAtomFn, '/proj');
       assert.deepStrictEqual(ids(), [`${CLAUDE}:y1`, `${CODEX}:x1`]);
@@ -82,8 +101,8 @@ describe('Import paging', () => {
       const codexPages: Record<string, Page> = { '': 'fail' };
       yield* connectFakeAgent(CODEX, pagedAgent(codexPages, []));
       yield* connectFakeAgent(CLAUDE, pagedAgent({ '': { sessions: [row('y1', '2026-01-02T00:00:00Z')] } }, []));
-      advertise(registry, CODEX, { agentCapabilities: { loadSession: true } });
-      advertise(registry, CLAUDE, {});
+      advertise(registry, CODEX, { agentCapabilities: { loadSession: true, sessionCapabilities: { list: {} } } });
+      advertise(registry, CLAUDE, { agentCapabilities: { loadSession: true, sessionCapabilities: { list: {} } } });
 
       yield* runAtomFn(registry, atoms.openImportAtomFn, '/proj');
       assert.strictEqual(registry.get(importStateAtom).targets[CODEX].status, 'error');
@@ -103,7 +122,7 @@ describe('Import paging', () => {
         CODEX,
         pagedAgent({ '': { sessions: [row('a', '2026-01-01T00:00:00Z'), row('b', '2026-01-02T00:00:00Z')] } }, []),
       );
-      advertise(registry, CODEX, { agentCapabilities: { loadSession: true } });
+      advertise(registry, CODEX, { agentCapabilities: { loadSession: true, sessionCapabilities: { list: {} } } });
       updateHarnessSnapshot(registry, CODEX, current => ({
         ...current,
         sessionHistory: [{ archived: true, cwd: '/proj', sessionId: 'a' }],
@@ -121,7 +140,7 @@ describe('Import paging', () => {
         CODEX,
         pagedAgent({ '': { sessions: [row('a', '2026-01-01T00:00:00Z'), row('kid', '2026-01-02T00:00:00Z')] } }, []),
       );
-      advertise(registry, CODEX, { agentCapabilities: { loadSession: true } });
+      advertise(registry, CODEX, { agentCapabilities: { loadSession: true, sessionCapabilities: { list: {} } } });
       const child = { launchTarget: CODEX, sessionId: 'kid' };
       reserveSlot(registry, { launchTarget: CLAUDE, sessionId: 'p' })?.register({
         child,
@@ -147,7 +166,7 @@ describe('Import confirm', () => {
         CODEX,
         pagedAgent({ '': { sessions: [row('a', '2026-01-01T00:00:00Z', { title: 'Imported' })] } }, loads),
       );
-      advertise(registry, CODEX, { agentCapabilities: { loadSession: true } });
+      advertise(registry, CODEX, { agentCapabilities: { loadSession: true, sessionCapabilities: { list: {} } } });
       yield* runAtomFn(registry, atoms.openImportAtomFn, '/proj');
 
       yield* runAtomFn(registry, atoms.importSessionAtomFn, { launchTarget: CODEX, sessionId: 'a' });
@@ -186,7 +205,7 @@ describe('Import confirm', () => {
       const { atoms, ids, registry } = yield* setup();
       const loads: string[] = [];
       yield* connectFakeAgent(CODEX, pagedAgent({ '': { sessions: [row('a', '2026-01-01T00:00:00Z')] } }, loads, true));
-      advertise(registry, CODEX, { agentCapabilities: { loadSession: true } });
+      advertise(registry, CODEX, { agentCapabilities: { loadSession: true, sessionCapabilities: { list: {} } } });
       yield* runAtomFn(registry, atoms.openImportAtomFn, '/proj');
 
       const error = yield* Effect.flip(
@@ -225,7 +244,7 @@ describe('Import confirm', () => {
             },
           },
         });
-        advertise(registry, CODEX, { agentCapabilities: { loadSession: true } });
+        advertise(registry, CODEX, { agentCapabilities: { loadSession: true, sessionCapabilities: { list: {} } } });
 
         yield* runAtomFn(registry, atoms.openImportAtomFn, workspace);
         assert.deepStrictEqual(listed, [resolve('/proj')]);
