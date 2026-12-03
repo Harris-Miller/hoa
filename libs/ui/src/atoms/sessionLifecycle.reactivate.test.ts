@@ -48,6 +48,7 @@ const setup = Effect.fnUntraced(function* (
     readonly failClaudeClose?: boolean;
     readonly failClaudeLoad?: boolean;
     readonly failRestart?: readonly AgentLaunchTarget[];
+    readonly unsupportedRestart?: AgentLaunchTarget;
   } = {},
 ) {
   const runtime = createHostRuntime(mockHostLayer);
@@ -65,7 +66,11 @@ const setup = Effect.fnUntraced(function* (
         return yield* new BackendRestartFailed({ launchTarget, reason: 'restart-fail' });
       }
       calls.push(`start:${launchTarget}`);
-      advertise(registry, launchTarget, {});
+      advertise(
+        registry,
+        launchTarget,
+        options.unsupportedRestart === launchTarget ? {} : { agentCapabilities: { loadSession: true } },
+      );
     });
   const atoms = createSessionLifecycleAtoms(runtime, restartBackend);
   const registry = yield* freshRegistry;
@@ -83,8 +88,8 @@ const setup = Effect.fnUntraced(function* (
     CLAUDE,
   );
   yield* installFakeAgent(calls, { mcp: { received: codexReceived } }, CODEX);
-  advertise(registry, CLAUDE, {});
-  advertise(registry, CODEX, {});
+  advertise(registry, CLAUDE, { agentCapabilities: { loadSession: true } });
+  advertise(registry, CODEX, { agentCapabilities: { loadSession: true } });
   updateHarnessSnapshot(registry, CLAUDE, current => ({
     ...current,
     sessions: {
@@ -153,7 +158,7 @@ describe('reactivateActiveSessionsAtomFn', () => {
     () =>
       Effect.gen(function* () {
         const s = yield* setup({ failClaudeClose: true });
-        // `advertise(..., {})` leaves sessionClose unadvertised: the close is best-effort and its failure is swallowed.
+        // sessionClose is unadvertised: the close is best-effort and its failure is swallowed.
         assert.isFalse(s.registry.get(backendHarnessSnapshotAtom(CLAUDE)).agentCapabilities.sessionClose);
         setHubAvailability({ _tag: 'available' });
         yield* s.reactivate;
@@ -201,6 +206,32 @@ describe('reactivateActiveSessionsAtomFn', () => {
       assert.include(s.calls, 'load:c1');
       assert.include(s.calls, 'load:x1');
       assert.strictEqual(s.registry.get(backendHarnessSnapshotAtom(CODEX)).sessions.x1?.status, 'active');
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('reports unsupported reactivation and preserves the transcript', () =>
+    Effect.gen(function* () {
+      const s = yield* setup({ unsupportedRestart: CLAUDE });
+      updateHarnessSnapshot(s.registry, CLAUDE, current => ({
+        ...current,
+        sessions: {
+          ...current.sessions,
+          c1: { ...current.sessions.c1, transcript: appendUserChatMessage(current.sessions.c1.transcript, 'hello') },
+        },
+      }));
+      const before = s.registry.get(backendHarnessSnapshotAtom(CLAUDE)).sessions.c1.transcript;
+      yield* s.reactivate;
+      const session = s.registry.get(backendHarnessSnapshotAtom(CLAUDE)).sessions.c1;
+      assert.strictEqual(session.status, 'inactive');
+      assert.deepStrictEqual(session.transcript, before);
+      assert.deepStrictEqual(session.defects, [
+        {
+          message:
+            'This agent cannot reopen this session because it does not support loading its history. Start a new session to continue.',
+        },
+      ]);
+      assert.notInclude(s.calls, 'load:c1');
+      assert.include(s.calls, 'load:x1');
     }).pipe(Effect.scoped),
   );
 

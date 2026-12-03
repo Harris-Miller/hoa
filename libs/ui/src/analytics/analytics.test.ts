@@ -206,7 +206,7 @@ describe('action triggers', () => {
   it.effect('fork captures session_forked with the launch target only', () =>
     Effect.gen(function* () {
       const s = yield* setup();
-      advertise(s.registry, CODEX, { agentCapabilities: { sessionCapabilities: { fork: {} } } });
+      advertise(s.registry, CODEX, { agentCapabilities: { loadSession: true, sessionCapabilities: { fork: {} } } });
       yield* runAtomFn(s.registry, s.lifecycle.forkSessionAtomFn, { ...target, cwd: `/${MARKER}` });
       assert.deepStrictEqual(summarize(s.events), [{ name: 'session_forked', properties: { launch_target: CODEX } }]);
       assert.notInclude(JSON.stringify(summarize(s.events)), MARKER);

@@ -24,6 +24,7 @@ const WORKSPACE = '/proj/app.code-workspace';
 
 const advertises = (...capabilities: readonly string[]) => ({
   agentCapabilities: {
+    loadSession: true,
     sessionCapabilities: Object.fromEntries(capabilities.map(capability => [capability, {}])),
   },
 });

@@ -31,7 +31,7 @@ const failActivation = Effect.fnUntraced(function* (seed: unknown) {
     sessionHistory: [{ cwd: '/proj', sessionId: 's1' }],
     sessions: { s1: { ...initialSessionSnapshot('s1', 'inactive'), cwd: '/proj' } },
   }));
-  advertise(registry, CODEX, {});
+  advertise(registry, CODEX, { agentCapabilities: { loadSession: true } });
   if (seed !== undefined) {
     appendRpcWireEntry(registry, CODEX, wireFailure(seed));
   }
@@ -93,7 +93,7 @@ describe('AIR loadReplayEnd on a failing session/load', () => {
         sessionHistory: [{ cwd: '/proj', sessionId: 's1' }],
         sessions: { s1: { ...initialSessionSnapshot('s1', 'inactive'), cwd: '/proj' } },
       }));
-      advertise(registry, CODEX, {});
+      advertise(registry, CODEX, { agentCapabilities: { loadSession: true } });
       yield* runAtomFn(registry, atoms.activateSessionAtomFn, { launchTarget: CODEX, sessionId: 's1' });
       return registry.get(backendHarnessSnapshotAtom(CODEX)).sessions.s1;
     }).pipe(Effect.scoped);

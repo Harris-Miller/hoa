@@ -26,7 +26,7 @@ const listedRow = (sessionId: string, title: string, lastPromptAt: string) => ({
 const renderPanel = (onDone: () => void) => {
   const registry = AtomRegistry.make();
   enableProviders(registry, [CODEX]);
-  advertise(registry, CODEX, {});
+  advertise(registry, CODEX, { agentCapabilities: { loadSession: true } });
   render(
     <RegistryContext.Provider value={registry}>
       <ImportSessionsPanel cwd="/proj" onClientError={vi.fn()} onDone={onDone} />

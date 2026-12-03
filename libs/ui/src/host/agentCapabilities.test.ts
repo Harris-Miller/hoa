@@ -12,6 +12,7 @@ const ALL: AgentCapabilities = {
   sessionClose: true,
   sessionDelete: true,
   sessionFork: true,
+  sessionLoad: true,
   sessionRename: true,
   sessionResume: true,
   steeringSupported: true,
@@ -23,6 +24,7 @@ const claudeWithAir = {
     steering: { supported: true },
   },
   agentCapabilities: {
+    loadSession: true,
     promptCapabilities: { embeddedContext: true, image: true },
     sessionCapabilities: { additionalDirectories: {}, close: {}, delete: {}, fork: {}, list: {}, resume: {} },
   },
@@ -31,6 +33,7 @@ const claudeWithAir = {
 
 const codexWithoutAir = {
   agentCapabilities: {
+    loadSession: true,
     promptCapabilities: { embeddedContext: true, image: true },
     sessionCapabilities: { additionalDirectories: {}, close: {}, delete: {}, fork: {}, list: {}, resume: {} },
   },

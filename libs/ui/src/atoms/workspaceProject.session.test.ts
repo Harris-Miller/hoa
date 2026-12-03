@@ -185,7 +185,9 @@ describe('activating a session created in a Workspace project', () => {
       sessionHistory: [{ additionalDirectories: options.stored, cwd: A, sessionId: 's1', workspaceFile: W }],
       sessions: { s1: { ...initialSessionSnapshot('s1', 'inactive'), cwd: A } },
     }));
-    advertise(s.registry, CODEX, { agentCapabilities: { sessionCapabilities: { additionalDirectories: {} } } });
+    advertise(s.registry, CODEX, {
+      agentCapabilities: { loadSession: true, sessionCapabilities: { additionalDirectories: {} } },
+    });
     yield* runAtomFn(s.registry, atoms.activateSessionAtomFn, { launchTarget: CODEX, sessionId: 's1' });
     return s.requests[0];
   });

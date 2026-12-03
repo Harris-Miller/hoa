@@ -327,7 +327,7 @@ export const setPhase = (registry: Registry, launchTarget: AgentLaunchTarget, ph
   updateHarnessSnapshot(registry, launchTarget, current => ({ ...current, phase }));
 };
 
-/** What the Agent advertises: apply a raw initialize result through the real Harness state transition, then go `ready`. */
+/** Apply the supplied fake initialize result. */
 export const advertise = (registry: Registry, launchTarget: AgentLaunchTarget, initializeResult: unknown) => {
   updateHarnessSnapshot(registry, launchTarget, current => ({
     ...applyInitializeResult(current, launchTarget, initializeResult),

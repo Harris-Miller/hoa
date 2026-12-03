@@ -22,7 +22,7 @@ import { createSessionLifecycleAtoms } from './sessionLifecycle.atoms.ts';
 const CURSOR = 'cursor-acp' as const;
 
 const sessionCapabilities = (capabilities: Record<string, unknown>) => ({
-  agentCapabilities: { sessionCapabilities: capabilities },
+  agentCapabilities: { loadSession: true, sessionCapabilities: capabilities },
 });
 
 /** Everything Fork, Archive and Rename need: `sessionCapabilities.fork` plus AIR archive / rename. */
@@ -211,6 +211,31 @@ describe('Activate resumes only when the Agent capabilities allow it', () => {
   const resume = sessionCapabilities({ resume: {} });
   const activate = (s: Setup) => runAtomFn(s.registry, s.atoms.activateSessionAtomFn, s.target);
 
+  it.effect('refuses reopening without load or usable resume and preserves the transcript', () =>
+    Effect.gen(function* () {
+      const s = yield* setup({ agentCapabilities: { loadSession: false } }, { session: session('inactive', true) });
+      const before = s.snapshot();
+      const error = yield* Effect.flip(activate(s));
+      assert.include(error.message, 'cannot reopen');
+      assert.deepStrictEqual(s.calls, []);
+      assert.deepStrictEqual(s.snapshot().sessions, before.sessions);
+      assert.deepStrictEqual(s.snapshot().sessionHistory, before.sessionHistory);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('refuses a resume-only Agent when no local history exists', () =>
+    Effect.gen(function* () {
+      const s = yield* setup(
+        { agentCapabilities: { loadSession: false, sessionCapabilities: { resume: {} } } },
+        { session: session('inactive') },
+      );
+      const error = yield* Effect.flip(activate(s));
+      assert.include(error.message, 'cannot reopen');
+      assert.deepStrictEqual(s.calls, []);
+      assert.strictEqual(s.snapshot().sessions.s1.status, 'inactive');
+    }).pipe(Effect.scoped),
+  );
+
   const cases: readonly {
     readonly expected: string;
     readonly initializeResult: unknown;
@@ -220,7 +245,7 @@ describe('Activate resumes only when the Agent capabilities allow it', () => {
   }[] = [
     {
       expected: 'resume:s1',
-      initializeResult: resume,
+      initializeResult: { agentCapabilities: { loadSession: false, sessionCapabilities: { resume: {} } } },
       launchTarget: CODEX,
       name: 'resume advertised, local transcript → session/resume',
       withTranscript: true,
@@ -234,7 +259,7 @@ describe('Activate resumes only when the Agent capabilities allow it', () => {
     },
     {
       expected: 'load:s1',
-      initializeResult: {},
+      initializeResult: { agentCapabilities: { loadSession: true } },
       launchTarget: CODEX,
       name: 'resume not advertised, local transcript → session/load',
       withTranscript: true,
@@ -312,7 +337,7 @@ describe('#278 F5: no-resume session/load replays into a clean transcript', () =
           sessionHistory: [{ cwd: '/proj', sessionId: 's1', title: 'Old' }],
           sessions: { s1: { ...base, transcript } },
         }));
-        advertise(registry, CODEX, {});
+        advertise(registry, CODEX, { agentCapabilities: { loadSession: true } });
         const target = { launchTarget: CODEX, sessionId: 's1' } as const;
         const texts = () =>
           registry

@@ -35,7 +35,9 @@ const setup = Effect.fnUntraced(function* (options: { readonly active?: boolean 
   const registry = yield* freshRegistry;
   enableProviders(registry, [CODEX]);
   yield* installFakeAgent(calls, { additionalDirectories: true, requests });
-  advertise(registry, CODEX, { agentCapabilities: { sessionCapabilities: { additionalDirectories: {} } } });
+  advertise(registry, CODEX, {
+    agentCapabilities: { loadSession: true, sessionCapabilities: { additionalDirectories: {} } },
+  });
   updateHarnessSnapshot(registry, CODEX, current => ({
     ...current,
     sessionHistory: [{ additionalDirectories: [B, C], cwd: A, sessionId: 's1', workspaceFile: W }],

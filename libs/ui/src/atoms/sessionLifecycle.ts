@@ -23,7 +23,7 @@ import {
   resolveSessionCwd,
 } from '../host/acpSessionBootstrap.ts';
 import type { BackendHarnessSnapshot } from '../host/acpSessionBootstrap.ts';
-import { requireAgentCapability } from '../host/agentCapabilities.ts';
+import { AgentCapabilityMissing, requireAgentCapability } from '../host/agentCapabilities.ts';
 import { MOUNTED_AGENT_LAUNCH_TARGETS } from '../host/agentLaunchTarget.ts';
 import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
 import { closeOnAgent } from '../host/closeOnAgent.ts';
@@ -207,6 +207,19 @@ export const activateSession = Effect.fn('activateSession')(function* (
   }
 
   const existingSession = arg.sessionId in snapshot.sessions ? snapshot.sessions[arg.sessionId] : undefined;
+  const hasHistory = existingSession !== undefined && existingSession.transcript.items.length > 0;
+  const useResume = snapshot.agentCapabilities.sessionResume && hasHistory;
+  if (
+    !(existingSession !== undefined && isSessionActiveOrActivating(existingSession.status)) &&
+    !useResume &&
+    !snapshot.agentCapabilities.sessionLoad
+  ) {
+    return yield* new AgentCapabilityMissing({
+      capability: 'sessionLoad',
+      launchTarget: arg.launchTarget,
+      message: 'This agent cannot reopen this session because it does not support loading its history.',
+    });
+  }
   const historyEntry = snapshot.sessionHistory.find(entry => entry.sessionId === arg.sessionId);
   const cwd = resolveSessionCwd(existingSession?.cwd, historyEntry?.cwd);
   const storedDirectories = resolveSessionDirectories(existingSession, historyEntry);
@@ -245,8 +258,6 @@ export const activateSession = Effect.fn('activateSession')(function* (
   }
 
   // ADR 0004 heuristic, only when the Agent capabilities permit resume (never for Cursor, ADR 0013).
-  const hasHistory = existingSession !== undefined && existingSession.transcript.items.length > 0;
-  const useResume = snapshot.agentCapabilities.sessionResume && hasHistory;
   yield* Effect.logInfo('Activating session').pipe(
     Effect.annotateLogs({ cwd: Redacted.make(cwd), [ACP_SESSION_LOAD_MODE]: useResume ? 'resume' : 'load' }),
     annotateSessionLogs(arg.launchTarget, arg.sessionId),
@@ -612,6 +623,18 @@ const reactivateTargetGroup = Effect.fnUntraced(function* (
     group,
     target =>
       activateSession(registry, { ...target, keepSelection: true }).pipe(
+        Effect.catchTag('AgentCapabilityMissing', error =>
+          Effect.sync(() => {
+            updateHarnessSnapshot(registry, launchTarget, current =>
+              failActivation(
+                current,
+                target.sessionId,
+                [{ message: `${error.message} Start a new session to continue.` }],
+                undefined,
+              ),
+            );
+          }),
+        ),
         logSessionFailure('reactivateActiveSessions activate', target),
         Effect.ignore,
       ),
