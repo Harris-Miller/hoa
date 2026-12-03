@@ -177,6 +177,8 @@ Per-launch-target index of default model, per-model selectable option rows, and 
 _Avoid_: Provider catalog, harness defaults, config catalog
 
 **Session configuration**:
+A Tracked session saves its non-mode option values at Send and reapplies them on activation, model first. Unsupported saved values fall back in memory and are reported in the Composer.
+
 The Config options of one Session as the agent last reported them, plus a Config change it has not answered yet; the selected model and mode are its `model` and `mode` options. Canonical definition in the desktop glossary.
 _Avoid_: live Config, session/new result, Config option index (that is per launch target)
 

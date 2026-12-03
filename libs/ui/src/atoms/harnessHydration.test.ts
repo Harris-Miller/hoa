@@ -68,6 +68,22 @@ const setup = Effect.fnUntraced(function* () {
 });
 
 describe('hydrateHarnessCaches', () => {
+  it.effect('hydrates last-prompt configuration from the tracked record', () =>
+    Effect.gen(function* () {
+      const s = yield* setup();
+      yield* addProject('/a').pipe(Effect.provide(s.layer));
+      yield* upsertTrackedSessions(codex, [
+        { cwd: '/a', sessionId: 's1', configValues: { model: 'a', fast: true } },
+      ]).pipe(Effect.provide(s.layer));
+      const unsubscribe = yield* s.hydrate;
+      assert.deepStrictEqual(s.registry.get(backendHarnessSnapshotAtom(CODEX)).sessionHistory[0].configValues, {
+        model: 'a',
+        fast: true,
+      });
+      unsubscribe();
+    }).pipe(Effect.scoped),
+  );
+
   it.effect('reads Projects first, then hydrates Tracked sessions only for the listed cwds', () =>
     Effect.gen(function* () {
       const s = yield* setup();

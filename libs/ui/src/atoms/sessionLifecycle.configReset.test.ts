@@ -4,8 +4,9 @@ import { Effect } from 'effect';
 
 import { createHostRuntime } from '../createHostRuntime.ts';
 import { initialSessionSnapshot } from '../host/acpSessionBootstrap.ts';
-import type { ConfigOptionIndex } from '../host/configProbe.ts';
+import type { ConfigOptionIndex, ConfigOptionValues } from '../host/configProbe.ts';
 import { configValue } from '../host/sessionConfiguration.ts';
+import { appendUserChatMessage } from '../host/sessionUpdateReducer.ts';
 
 import { backendHarnessSnapshotAtom, configOptionIndexAtom } from './backendState.atoms.ts';
 import type { FakeAgentOpts } from './fakeAgent.testing.ts';
@@ -25,7 +26,12 @@ const indexWithoutGpt: ConfigOptionIndex = {
 };
 
 /** An inactive Session `s1` in `/proj` (no transcript, so activation loads it), Bootstrap `ready`. */
-const activate = Effect.fnUntraced(function* (fake: FakeAgentOpts = {}, index: ConfigOptionIndex = indexWithoutGpt) {
+const activate = Effect.fnUntraced(function* (
+  fake: FakeAgentOpts = {},
+  index: ConfigOptionIndex = indexWithoutGpt,
+  configValues?: ConfigOptionValues,
+  resume?: boolean,
+) {
   const calls: string[] = [];
   const registry = yield* freshRegistry;
   yield* installFakeAgent(calls, fake);
@@ -33,15 +39,27 @@ const activate = Effect.fnUntraced(function* (fake: FakeAgentOpts = {}, index: C
   const atoms = createSessionLifecycleAtoms(runtime, () => Effect.void);
   updateHarnessSnapshot(registry, CODEX, current => ({
     ...current,
-    sessionHistory: [{ cwd: '/proj', sessionId: 's1' }],
-    sessions: { s1: { ...initialSessionSnapshot('s1', 'inactive'), cwd: '/proj' } },
+    sessionHistory: [{ cwd: '/proj', sessionId: 's1', ...(configValues === undefined ? {} : { configValues }) }],
+    sessions: {
+      s1: {
+        ...initialSessionSnapshot('s1', 'inactive'),
+        cwd: '/proj',
+        ...(resume === true
+          ? { transcript: appendUserChatMessage(initialSessionSnapshot('s1', 'inactive').transcript, 'hello') }
+          : {}),
+      },
+    },
   }));
-  advertise(registry, CODEX, {});
+  advertise(registry, CODEX, resume === true ? { agentCapabilities: { sessionCapabilities: { resume: {} } } } : {});
   registry.set(configOptionIndexAtom(CODEX), index);
 
   yield* runAtomFn(registry, atoms.activateSessionAtomFn, { launchTarget: CODEX, sessionId: 's1' });
 
-  return { calls, s1: registry.get(backendHarnessSnapshotAtom(CODEX)).sessions.s1 };
+  return {
+    calls,
+    history: registry.get(backendHarnessSnapshotAtom(CODEX)).sessionHistory,
+    s1: registry.get(backendHarnessSnapshotAtom(CODEX)).sessions.s1,
+  };
 });
 
 /** `gpt` is Unavailable; the default row is on `o1` while the provider recommends `o3`. */
@@ -63,6 +81,73 @@ const indexWithUnavailableGpt: ConfigOptionIndex = {
 };
 
 describe('activation Config', () => {
+  it.effect('sets the model before effort even when effort is reported first', () =>
+    Effect.gen(function* () {
+      const effort = {
+        id: 'reasoning_effort',
+        name: 'Effort',
+        type: 'select' as const,
+        currentValue: 'low',
+        options: [
+          { name: 'Low', value: 'low' },
+          { name: 'High', value: 'high' },
+        ],
+      };
+      const model = {
+        id: 'model',
+        name: 'Model',
+        type: 'select' as const,
+        currentValue: 'gpt',
+        options: [
+          { name: 'gpt', value: 'gpt' },
+          { name: 'o1', value: 'o1' },
+        ],
+      };
+      const { calls, s1 } = yield* activate(
+        {
+          loadConfig: { configOptions: [effort, model] },
+          setConfig: (id, value) =>
+            Effect.succeed({
+              configOptions: [
+                { ...effort, currentValue: id === 'reasoning_effort' ? value : 'low' },
+                { ...model, currentValue: 'o1' },
+              ],
+            }),
+        },
+        indexWithoutGpt,
+        { model: 'o1', reasoning_effort: 'high' },
+      );
+      assert.deepStrictEqual(calls, ['load:s1', 'set:model:o1', 'set:reasoning_effort:high']);
+      assert.strictEqual(configValue(s1.configuration, 'reasoning_effort'), 'high');
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('restores saved values after resume', () =>
+    Effect.gen(function* () {
+      const { calls, s1 } = yield* activate({}, indexWithoutGpt, { model: 'o1' }, true);
+      assert.deepStrictEqual(calls, ['resume:s1', 'set:model:o1']);
+      assert.strictEqual(configValue(s1.configuration, 'model'), 'o1');
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('restores the saved model without changing its history record', () =>
+    Effect.gen(function* () {
+      const { calls, s1, history } = yield* activate({}, indexWithoutGpt, { model: 'o1' });
+      assert.deepStrictEqual(calls, ['load:s1', 'set:model:o1']);
+      assert.strictEqual(configValue(s1.configuration, 'model'), 'o1');
+      assert.deepStrictEqual(history[0].configValues, { model: 'o1' });
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('finishes activation when restoring a saved value fails', () =>
+    Effect.gen(function* () {
+      const { s1, history } = yield* activate({ failSetConfig: true }, indexWithoutGpt, { model: 'o1' });
+      assert.strictEqual(s1.status, 'active');
+      assert.strictEqual(configValue(s1.configuration, 'model'), 'gpt');
+      assert.deepStrictEqual(history[0].configValues, { model: 'o1' });
+    }).pipe(Effect.scoped),
+  );
+
   it.effect('keeps the loaded configuration when the index does not know its model (no reset)', () =>
     Effect.gen(function* () {
       const { calls, s1 } = yield* activate();

@@ -30,6 +30,7 @@ describe('tracked sessions', () => {
         const row = {
           _meta: { jetbrains: { air: { archived: true } } },
           cwd: '/work',
+          configValues: { model: 'a', fast: true },
           sessionId: 's1',
           title: 'Work',
           updatedAt: '2026-10-30T12:00:00.000Z',

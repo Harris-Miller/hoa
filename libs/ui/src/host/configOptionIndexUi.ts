@@ -205,7 +205,7 @@ export const sanitizeConfigValuesForIndex = (
 };
 
 /**
- * Activation reset for a loaded Session: the agent's load response wins over a possibly stale index, so values are
+ * Activation reset for a loaded Session without saved values: the agent's response wins over a possibly stale index, so values are
  * kept unless the loaded model is Unavailable; then the default row's *current* values (never the recommended ones).
  */
 export const unavailableModelReset = (
@@ -246,4 +246,39 @@ export const resetUnsupportedConfigValues = (
     }
   }
   return next;
+};
+
+/** Validate persisted values against the configuration the agent currently offers. */
+export const restoreConfigValues = (
+  options: readonly NormalizedConfigOption[],
+  values: ConfigOptionValues,
+  unavailableModelIds: readonly string[],
+): { readonly values: ConfigOptionValues; readonly notices: readonly string[] } => {
+  const restored: Record<string, boolean | string> = {};
+  const notices: string[] = [];
+  Object.entries(values).forEach(([id, saved]) => {
+    if (id === 'collaboration_mode') return;
+    const option = options.find(candidate => candidate.id === id);
+    if (option?.category === 'mode') return;
+    if (option === undefined) {
+      notices.push(`${id} is no longer available`);
+      return;
+    }
+    const valid =
+      option.type === 'boolean'
+        ? typeof saved === 'boolean'
+        : typeof saved === 'string' &&
+          option.choices.some(choice => choice.id === saved) &&
+          (id !== 'model' || !unavailableModelIds.includes(saved));
+    const fallback =
+      option.type === 'select' ? (validRecommendedValue(option) ?? option.currentValue) : option.currentValue;
+    const value = valid ? saved : fallback;
+    if (value !== undefined) restored[id] = value;
+    if (!valid) {
+      const label =
+        option.type === 'select' ? (option.choices.find(choice => choice.id === value)?.name ?? value) : value;
+      notices.push(`${option.name} is no longer available${label === undefined ? '' : `; using ${String(label)}`}`);
+    }
+  });
+  return { values: restored, notices };
 };

@@ -13,3 +13,5 @@ The Config option index cache hydrates before the agent probe and is replaced on
 Partially supersedes [ADR 0007](./0007-config-option-index-via-config-probe.md), which described the index as ephemeral.
 
 Amended by [ADR 0021](./0021-per-cwd-session-index-merge-on-write.md): the index is per cwd, and reconciliation is per cwd rather than by scope.
+
+Amended by [ADR 0025](./0025-restore-last-prompt-configuration.md): saved last-prompt values are reapplied on activation.

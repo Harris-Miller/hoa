@@ -5,6 +5,7 @@ export const TrackedSessionRecordSchema = Schema.StructWithRest(
   Schema.Struct({
     /** Absolute directories handed to the Agent beyond `cwd` (Additional directories); absent when none. */
     additionalDirectories: Schema.optionalKey(Schema.Array(Schema.String)),
+    configValues: Schema.optionalKey(Schema.Record(Schema.String, Schema.Union([Schema.String, Schema.Boolean]))),
     cwd: Schema.String,
     /** The user edited the Additional directories: that list wins over a re-read of the Workspace file on activation. */
     directoriesEdited: Schema.optionalKey(Schema.Literal(true)),
