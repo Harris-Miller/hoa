@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import { assert, describe, it } from '@effect/vitest';
 import { readConfigOptionIndexCache } from '@lib/hoa-home';
 import { mapFsTestServices } from '@lib/hoa-home/testing';
@@ -95,7 +96,7 @@ describe('Harness event fold: recovery', () => {
   it.effect('restores tracked rows only after the provider becomes usable', () =>
     Effect.gen(function* () {
       const h = yield* setup();
-      const row = { cwd: '/proj', sessionId: 's1', title: 'Saved', archived: true as const };
+      const row = { cwd: join('project', 'saved'), sessionId: 's1', title: 'Saved', archived: true as const };
       updateHarnessSnapshot(h.registry, LT, current => ({ ...current, sessionHistory: [row] }));
       updateHarnessSnapshot(h.registry, 'claude-agent-acp', current => ({ ...current, sessionHistory: [row] }));
       h.fold.onConnectionLost();
