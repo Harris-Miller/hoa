@@ -7,7 +7,7 @@ import ListItemIcon from '@mui/material/ListItemIcon';
 import ListItemText from '@mui/material/ListItemText';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
-import { ArrowLeft, Bot, GitBranch, Info, Keyboard, Menu, Palette, Plug, Search, Settings, X } from 'lucide-react';
+import { ArrowLeft, Bot, Info, Menu, Palette, Search, Settings, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { FC, ReactNode } from 'react';
 import { filterSettingsCategories, settingsCategoryLabel } from '../settings/settingsCategories.ts';
@@ -21,10 +21,7 @@ import { UserSettingsLoadFailureAlert } from './UserSettingsLoadFailureAlert.tsx
 const icons = {
   general: Settings,
   appearance: Palette,
-  keyboard: Keyboard,
   providers: Bot,
-  git: GitBranch,
-  connections: Plug,
   about: Info,
 };
 
