@@ -148,6 +148,34 @@ describe('activation Config', () => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect('reports the actual model when its fallback RPC fails', () =>
+    Effect.gen(function* () {
+      const { s1 } = yield* activate(
+        {
+          failSetConfig: true,
+          loadConfig: {
+            configOptions: [
+              {
+                id: 'model',
+                name: 'Model',
+                type: 'select',
+                currentValue: 'gpt',
+                options: [
+                  { name: 'GPT', value: 'gpt' },
+                  { name: 'O1', value: 'o1' },
+                ],
+                _meta: { jetbrains: { air: { recommendedValue: 'o1' } } },
+              },
+            ],
+          },
+        },
+        indexWithoutGpt,
+        { model: 'missing' },
+      );
+      assert.deepStrictEqual(s1.configRestoreNotices, ['Model is no longer available; using GPT']);
+    }).pipe(Effect.scoped),
+  );
+
   it.effect('keeps the loaded configuration when the index does not know its model (no reset)', () =>
     Effect.gen(function* () {
       const { calls, s1 } = yield* activate();

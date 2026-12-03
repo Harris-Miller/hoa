@@ -230,6 +230,23 @@ describe('beginPromptTurn', () => {
     if (result._tag === 'Begun') assert.deepStrictEqual(result.snapshot.sessionHistory[0].configValues, { model: 'a' });
   });
 
+  it('clears restore notices on Send and picker change without changing history on picker change', () => {
+    const snapshot = {
+      ...readySnapshot({
+        s1: activeSession('s1', { configuration: modelOption('gpt'), configRestoreNotices: ['old'] }),
+      }),
+      sessionHistory: [{ sessionId: 's1', cwd: '/project', configValues: { model: 'gpt' } }],
+    };
+    const changed = beginConfigChange(snapshot, 's1', modelToO1);
+    assert.strictEqual(changed._tag, 'Begun');
+    if (changed._tag !== 'Begun') return;
+    assert.strictEqual(changed.snapshot.sessions.s1.configRestoreNotices, undefined);
+    assert.deepStrictEqual(changed.snapshot.sessionHistory, snapshot.sessionHistory);
+    const sent = beginPromptTurn(snapshot, 's1', { startedAt: 1, text: 'hello' });
+    assert.strictEqual(sent._tag, 'Begun');
+    if (sent._tag === 'Begun') assert.strictEqual(sent.snapshot.sessions.s1.configRestoreNotices, undefined);
+  });
+
   it('refuses with the decided action when Bootstrap is not usable', () => {
     const snapshot: BackendHarnessSnapshot = { ...readySnapshot({ s1: activeSession('s1') }), phase: 'initialized' };
     assert.deepStrictEqual(beginPromptTurn(snapshot, 's1', { startedAt: 1, text: 'hi' }), {

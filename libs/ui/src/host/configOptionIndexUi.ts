@@ -282,3 +282,24 @@ export const restoreConfigValues = (
   });
   return { values: restored, notices };
 };
+
+/** Notices for fallbacks that the session actually reached, including a failed fallback RPC. */
+export const reachedConfigRestoreNotices = (
+  plannedOptions: readonly NormalizedConfigOption[],
+  actualOptions: readonly NormalizedConfigOption[],
+  values: ConfigOptionValues,
+  unavailableModelIds: readonly string[],
+  failedConfigId?: string,
+): readonly string[] =>
+  Object.entries(values).flatMap(([id, value]) => {
+    const planned = restoreConfigValues(plannedOptions, { [id]: value }, unavailableModelIds);
+    if (planned.notices.length === 0) return [];
+    const actual = actualOptions.find(option => option.id === id);
+    if (actual === undefined) return failedConfigId === undefined ? planned.notices : [];
+    if (id !== failedConfigId && actual.currentValue !== planned.values[id]) return [];
+    const label =
+      actual.type === 'select'
+        ? (actual.choices.find(choice => choice.id === actual.currentValue)?.name ?? actual.currentValue)
+        : actual.currentValue;
+    return [`${actual.name} is no longer available${label === undefined ? '' : `; using ${String(label)}`}`];
+  });

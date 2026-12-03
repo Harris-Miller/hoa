@@ -253,6 +253,7 @@ export const beginConfigChange = (
       sessions: upsertSession(snapshot.sessions, {
         ...session,
         configuration: withConfigValue(session.configuration ?? [], change.configId, change.value),
+        configRestoreNotices: undefined,
         pendingClientRequest: 'config',
       }),
     },
@@ -345,6 +346,7 @@ export const beginPromptTurn = (
       ),
       sessions: upsertSession(snapshot.sessions, {
         ...session,
+        configRestoreNotices: undefined,
         pendingClientRequest: 'prompt',
         transcript: stampUserMessageTiming(appended, turnId, { startedAt: turn.startedAt }),
       }),

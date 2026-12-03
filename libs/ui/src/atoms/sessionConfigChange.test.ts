@@ -279,7 +279,7 @@ describe('applySessionConfigValues (Config diffs)', () => {
 
       const result = yield* applySessionConfigValues(h.registry, target, { mode: 'plan', model: 'o1' });
 
-      assert.deepStrictEqual(result, { stoppedEarly: true });
+      assert.deepStrictEqual(result, { stoppedEarly: true, failedConfigId: 'model' });
       assert.deepStrictEqual(h.calls, ['set:model:o1']);
       assert.deepStrictEqual(h.s1().configuration, before);
     }).pipe(Effect.scoped),

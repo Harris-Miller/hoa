@@ -28,7 +28,11 @@ import { MOUNTED_AGENT_LAUNCH_TARGETS } from '../host/agentLaunchTarget.ts';
 import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
 import { closeOnAgent } from '../host/closeOnAgent.ts';
 import { configValuesFromOptions } from '../host/configProbe.ts';
-import { restoreConfigValues, unavailableModelReset } from '../host/configOptionIndexUi.ts';
+import {
+  reachedConfigRestoreNotices,
+  restoreConfigValues,
+  unavailableModelReset,
+} from '../host/configOptionIndexUi.ts';
 import {
   applyLoadedConfiguration,
   beginActivation,
@@ -288,17 +292,37 @@ export const activateSession = Effect.fn('activateSession')(function* (
     );
     const first = yield* applySessionConfigValues(registry, target, model.values);
     ({ stoppedEarly } = first);
+    let current =
+      registry.get(backendHarnessSnapshotAtom(arg.launchTarget)).sessions[arg.sessionId]?.configuration ?? [];
+    const notices = [
+      ...reachedConfigRestoreNotices(
+        loaded,
+        current,
+        Object.hasOwn(saved, 'model') ? { model: saved.model } : {},
+        index?.unavailableModelIds ?? [],
+        first.failedConfigId,
+      ),
+    ];
     if (!stoppedEarly) {
-      const current =
-        registry.get(backendHarnessSnapshotAtom(arg.launchTarget)).sessions[arg.sessionId]?.configuration ?? [];
+      const beforeRest = current;
       const { model: _model, ...other } = saved;
-      const rest = restoreConfigValues(current, other, index?.unavailableModelIds ?? []);
+      const rest = restoreConfigValues(beforeRest, other, index?.unavailableModelIds ?? []);
       const result = yield* applySessionConfigValues(registry, target, rest.values);
       ({ stoppedEarly } = result);
-      updateHarnessSnapshot(registry, arg.launchTarget, currentSnapshot =>
-        setConfigRestoreNotices(currentSnapshot, arg.sessionId, [...model.notices, ...rest.notices]),
+      current = registry.get(backendHarnessSnapshotAtom(arg.launchTarget)).sessions[arg.sessionId]?.configuration ?? [];
+      notices.push(
+        ...reachedConfigRestoreNotices(
+          beforeRest,
+          current,
+          other,
+          index?.unavailableModelIds ?? [],
+          result.failedConfigId,
+        ),
       );
     }
+    updateHarnessSnapshot(registry, arg.launchTarget, currentSnapshot =>
+      setConfigRestoreNotices(currentSnapshot, arg.sessionId, notices),
+    );
   } else {
     const reset = yield* applySessionConfigValues(
       registry,
