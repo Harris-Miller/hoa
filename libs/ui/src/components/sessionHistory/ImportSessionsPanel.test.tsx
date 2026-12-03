@@ -6,7 +6,7 @@ import { afterEach, vi } from 'vitest';
 import { Effect } from 'effect';
 import { AtomRegistry } from 'effect/reactivity';
 
-import { advertise, CODEX, connectFakeAgent, enableProviders } from '../../atoms/fakeAgent.testing.ts';
+import { advertise, CLAUDE, CODEX, connectFakeAgent, enableProviders } from '../../atoms/fakeAgent.testing.ts';
 import { mockHostLayer } from '../../atoms/mockHostLayer.testing.ts';
 import { createHostRuntime } from '../../createHostRuntime.ts';
 import { bindHostRuntime } from '../../hostRuntime.ts';
@@ -23,10 +23,16 @@ const listedRow = (sessionId: string, title: string, lastPromptAt: string) => ({
   title,
 });
 
-const renderPanel = (onDone: () => void) => {
+const renderPanel = (onDone: () => void, supportsList = true) => {
   const registry = AtomRegistry.make();
   enableProviders(registry, [CODEX]);
-  advertise(registry, CODEX, { agentCapabilities: { loadSession: true } });
+  advertise(
+    registry,
+    CODEX,
+    supportsList
+      ? { agentCapabilities: { loadSession: true, sessionCapabilities: { list: {} } } }
+      : { agentCapabilities: { loadSession: true } },
+  );
   render(
     <RegistryContext.Provider value={registry}>
       <ImportSessionsPanel cwd="/proj" onClientError={vi.fn()} onDone={onDone} />
@@ -51,6 +57,65 @@ const connectWithRows = Effect.gen(function* () {
 });
 
 describe('ImportSessionsPanel', () => {
+  it.effect('refreshes when the connected agent changes its list capability', () =>
+    Effect.gen(function* () {
+      yield* connectWithRows;
+      const registry = renderPanel(vi.fn(), false);
+      yield* Effect.promise(() => waitFor(() => screen.getByText('Codex does not support listing sessions.')));
+      advertise(registry, CODEX, { agentCapabilities: { sessionCapabilities: { list: {} } } });
+      yield* Effect.promise(() => waitFor(() => screen.getByRole('button', { name: 'Newer chat' })));
+      advertise(registry, CODEX, {});
+      yield* Effect.promise(() => waitFor(() => screen.getByText('Codex does not support listing sessions.')));
+      assert.isNull(screen.queryByRole('button', { name: 'Newer chat' }));
+      cleanup();
+      registry.dispose();
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('refreshes only the changed connection without advancing another target', () =>
+    Effect.gen(function* () {
+      const cursors: (string | undefined)[] = [];
+      yield* connectFakeAgent(CODEX, {
+        agent: {
+          'session/list': ({ cursor }: { cursor?: string }) => {
+            cursors.push(cursor);
+            return Effect.succeed({
+              nextCursor: cursor === undefined ? 'next' : undefined,
+              sessions: [listedRow(cursor ?? 'first', cursor ?? 'First page', '2026-01-01T00:00:00Z')],
+            });
+          },
+        },
+      });
+      yield* connectFakeAgent(CLAUDE, {
+        agent: {
+          'session/list': () =>
+            Effect.succeed({ sessions: [listedRow('claude', 'Claude page', '2026-01-01T00:00:00Z')] }),
+        },
+      });
+      const registry = renderPanel(vi.fn());
+      enableProviders(registry, [CODEX, CLAUDE]);
+      yield* Effect.promise(() => waitFor(() => screen.getByRole('button', { name: 'First page' })));
+      assert.deepStrictEqual(cursors, [undefined]);
+      advertise(registry, CLAUDE, { agentCapabilities: { sessionCapabilities: { list: {} } } });
+      yield* Effect.promise(() => waitFor(() => screen.getByRole('button', { name: 'Claude page' })));
+      assert.deepStrictEqual(cursors, [undefined]);
+      assert.isNull(screen.queryByRole('button', { name: 'next' }));
+      cleanup();
+      registry.dispose();
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('shows unsupported without a retry', () =>
+    Effect.gen(function* () {
+      yield* connectWithRows;
+      const registry = renderPanel(vi.fn(), false);
+      yield* Effect.promise(() => waitFor(() => screen.getByText('Codex does not support listing sessions.')));
+      assert.isNull(screen.queryByText(/Retry/));
+      cleanup();
+      registry.dispose();
+    }).pipe(Effect.scoped),
+  );
+
   it.effect('lists rows newest first, filters by typing, and the back arrow returns', () =>
     Effect.gen(function* () {
       yield* connectWithRows;

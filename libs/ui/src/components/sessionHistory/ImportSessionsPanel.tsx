@@ -19,11 +19,12 @@ import { showArchivedAtom } from '../../atoms/backendState.atoms.ts';
 import {
   closeImportAtomFn,
   importLoadMoreAtomFn,
+  importRefreshConnectionsAtomFn,
   importRetryTargetAtomFn,
   importSessionAtomFn,
   openImportAtomFn,
 } from '../../atoms/boundHarnessAtoms.ts';
-import { importRowsAtom, importStateAtom } from '../../atoms/importSessions.atoms.ts';
+import { importConnectionsAtom, importRowsAtom, importStateAtom } from '../../atoms/importSessions.atoms.ts';
 import type { UnifiedHistoryEntry } from '../../host/acpSessionBootstrap.ts';
 import { agentLaunchTargetLabel, MOUNTED_AGENT_LAUNCH_TARGETS } from '../../host/agentLaunchTarget.ts';
 import { importRowTime } from '../../host/importRowTime.ts';
@@ -53,9 +54,11 @@ export const ImportSessionsPanel: FC<{
   const openImport = useAtomSet(openImportAtomFn, { mode: 'promise' });
   const closeImport = useAtomSet(closeImportAtomFn, { mode: 'promise' });
   const loadMore = useAtomSet(importLoadMoreAtomFn, { mode: 'promise' });
+  const refreshConnections = useAtomSet(importRefreshConnectionsAtomFn, { mode: 'promise' });
   const retry = useAtomSet(importRetryTargetAtomFn, { mode: 'promise' });
   const importSession = useAtomSet(importSessionAtomFn, { mode: 'promise' });
   const state = useAtomValue(importStateAtom);
+  const connections = useAtomValue(importConnectionsAtom);
   const rows = useAtomValue(importRowsAtom);
   const showArchived = useAtomValue(showArchivedAtom);
   const [query, setQuery] = useState('');
@@ -71,6 +74,10 @@ export const ImportSessionsPanel: FC<{
     };
   }, [closeImport, cwd, onClientError, openImport]);
 
+  useEffect(() => {
+    if (state.cwd !== undefined) refreshConnections(undefined).catch(onClientError);
+  }, [connections, refreshConnections, onClientError, state.cwd]);
+
   const trimmed = query.trim();
   const matches: readonly Match[] = useMemo(() => {
     if (trimmed === '') {
@@ -84,6 +91,9 @@ export const ImportSessionsPanel: FC<{
 
   const loading = MOUNTED_AGENT_LAUNCH_TARGETS.some(launchTarget => state.targets[launchTarget].status === 'loading');
   const hasMore = MOUNTED_AGENT_LAUNCH_TARGETS.some(launchTarget => state.targets[launchTarget].status === 'idle');
+  const unsupported = MOUNTED_AGENT_LAUNCH_TARGETS.filter(
+    launchTarget => state.targets[launchTarget].status === 'unsupported',
+  );
   const failed = MOUNTED_AGENT_LAUNCH_TARGETS.filter(launchTarget => state.targets[launchTarget].status === 'error');
 
   // The end of the list scrolls into view: fetch the next page of every target that still has one.
@@ -159,6 +169,11 @@ export const ImportSessionsPanel: FC<{
           value={query}
         />
       </Stack>
+      {unsupported.map(launchTarget => (
+        <Typography color="text.secondary" key={launchTarget} sx={{ px: 1 }} variant="body2">
+          {agentLaunchTargetLabel(launchTarget)} does not support listing sessions.
+        </Typography>
+      ))}
       {failed.length === 0 ? null : (
         <Stack direction="row" sx={{ flexShrink: 0, flexWrap: 'wrap', gap: 0.5, px: 1, pb: 0.5 }}>
           {failed.map(launchTarget => (

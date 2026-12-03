@@ -5,6 +5,7 @@ import { Atom } from 'effect/reactivity';
 import type { HostRuntimeBag } from '../createHostRuntime.ts';
 import { isUsablePhase } from '../host/acpSessionBootstrap.ts';
 import type { UnifiedHistoryEntry } from '../host/acpSessionBootstrap.ts';
+import { MOUNTED_AGENT_LAUNCH_TARGETS } from '../host/agentLaunchTarget.ts';
 import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
 import { dropSession } from '../host/harnessStateTransitions.ts';
 import {
@@ -13,8 +14,10 @@ import {
   failImportPage,
   importableRows,
   initialImportState,
+  resetImportTargetConnection,
   resetImportTargetError,
   targetsWithMorePages,
+  unsupportedImportTarget,
 } from '../host/importSessions.ts';
 import type { ImportState } from '../host/importSessions.ts';
 import { normalizeSessionDirectories } from '../host/sessionDirectories.ts';
@@ -53,24 +56,66 @@ export const importRowsAtom = Atom.make(get => {
   );
 }).pipe(Atom.keepAlive);
 
+export const importConnectionsAtom = Atom.make(get =>
+  MOUNTED_AGENT_LAUNCH_TARGETS.map(target => {
+    const snapshot = get(backendHarnessSnapshotAtom(target));
+    return [snapshot.phase, snapshot.initializeResult] as const;
+  }),
+).pipe(Atom.keepAlive);
+
 export const createImportSessionsAtoms = ({ atomRuntime }: Pick<HostRuntimeBag, 'atomRuntime'>) => {
   /** Fetches the next page of each given target in parallel; one target's failure stays in that target. */
-  const loadPages = (get: Atom.FnContext, targets: readonly AgentLaunchTarget[]) =>
+  const loadPages = (get: Atom.FnContext, targets: readonly AgentLaunchTarget[], refreshOnly = false) =>
     Effect.forEach(
       targets,
       launchTarget =>
         Effect.gen(function* () {
-          const start = get.registry.get(importStateAtom);
+          let start = get.registry.get(importStateAtom);
+          const { cwd } = start;
+          if (cwd === undefined) return;
+          const snapshot = get.registry.get(backendHarnessSnapshotAtom(launchTarget));
+          if (!isUsablePhase(snapshot.phase)) return;
+          const existing = start.targets[launchTarget];
+          if (
+            refreshOnly &&
+            existing.connection === snapshot.initializeResult &&
+            (existing.status !== 'idle' || existing.pages !== 0)
+          ) {
+            return;
+          }
+          if (start.targets[launchTarget].connection !== snapshot.initializeResult) {
+            get.registry.update(importStateAtom, current =>
+              resetImportTargetConnection(current, launchTarget, snapshot.initializeResult),
+            );
+            start = get.registry.get(importStateAtom);
+          }
           const target = start.targets[launchTarget];
-          if (start.cwd === undefined || target.status !== 'idle') return;
-          if (!isUsablePhase(get.registry.get(backendHarnessSnapshotAtom(launchTarget)).phase)) return;
-          const { cwd, generation } = start;
+          if (target.status !== 'idle' && target.status !== 'unsupported') return;
+          if (!snapshot.agentCapabilities.sessionList) {
+            get.registry.update(importStateAtom, current => unsupportedImportTarget(current, launchTarget));
+            return;
+          }
+          const { generation } = start;
           get.registry.set(importStateAtom, beginImportPage(start, launchTarget));
+          const requestTarget = get.registry.get(importStateAtom).targets[launchTarget];
           const exit = yield* Effect.exit(
             listSessionsPage(launchTarget, listSessionsPayload(launchTarget, cwd), target.cursor),
           );
           // An Import opened since this request began owns the state now.
-          if (get.registry.get(importStateAtom).generation !== generation) return;
+          if (
+            get.registry.get(importStateAtom).generation !== generation ||
+            get.registry.get(importStateAtom).targets[launchTarget] !== requestTarget
+          ) {
+            return;
+          }
+          const currentConnection = get.registry.get(backendHarnessSnapshotAtom(launchTarget));
+          if (
+            currentConnection.initializeResult !== snapshot.initializeResult ||
+            !isUsablePhase(currentConnection.phase)
+          ) {
+            get.registry.update(importStateAtom, current => resetImportTargetError(current, launchTarget));
+            return;
+          }
           get.registry.update(importStateAtom, current =>
             Exit.isSuccess(exit)
               ? applyImportPage(current, launchTarget, exit.value)
@@ -98,7 +143,17 @@ export const createImportSessionsAtoms = ({ atomRuntime }: Pick<HostRuntimeBag, 
   const importLoadMoreAtomFn = atomRuntime
     .fn(
       Effect.fn('importLoadMoreAtomFn', { root: true })(function* (_arg: undefined, get: Atom.FnContext) {
-        yield* loadPages(get, targetsWithMorePages(get.registry.get(importStateAtom)));
+        yield* loadPages(get, MOUNTED_AGENT_LAUNCH_TARGETS);
+      }),
+      { concurrent: true },
+    )
+    .pipe(Atom.keepAlive);
+
+  /** Refresh only targets needing a first page for their current connection. */
+  const importRefreshConnectionsAtomFn = atomRuntime
+    .fn(
+      Effect.fn('importRefreshConnectionsAtomFn', { root: true })(function* (_arg: undefined, get: Atom.FnContext) {
+        yield* loadPages(get, MOUNTED_AGENT_LAUNCH_TARGETS, true);
       }),
       { concurrent: true },
     )
@@ -180,6 +235,7 @@ export const createImportSessionsAtoms = ({ atomRuntime }: Pick<HostRuntimeBag, 
   return {
     closeImportAtomFn,
     importLoadMoreAtomFn,
+    importRefreshConnectionsAtomFn,
     importRetryTargetAtomFn,
     importSessionAtomFn,
     openImportAtomFn,
