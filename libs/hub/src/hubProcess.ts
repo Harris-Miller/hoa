@@ -11,11 +11,12 @@ import { Path } from 'effect/Path';
 import { randomBytes } from 'node:crypto';
 
 import { startHub } from './hub.ts';
-import { Discovery, DISCOVERY_FILENAME, PROTOCOL_VERSION } from './protocol.ts';
+import { Discovery, discoveryFilename, PROTOCOL_VERSION } from './protocol.ts';
 
 export type HubProcessOptions = {
   /** HOA home directory (`~/.hoa`) the discovery file goes in. */
   readonly home: string;
+  readonly buildTarget?: 'dev' | 'prod';
   readonly idleGrace: Duration.Input;
   readonly port: number;
 };
@@ -26,7 +27,7 @@ export const runHubProcess = Effect.fn('runHubProcess')(function* (options: HubP
   const secret = randomBytes(32).toString('base64url');
   const hub = yield* startHub({ idleGrace: options.idleGrace, port: options.port, secret });
 
-  const discoveryPath = path.join(options.home, DISCOVERY_FILENAME);
+  const discoveryPath = path.join(options.home, discoveryFilename(options.buildTarget ?? 'prod'));
   const discovery: Discovery = { pid: process.pid, port: hub.port, protocolVersion: PROTOCOL_VERSION, secret };
   yield* fs.makeDirectory(options.home, { recursive: true });
   // Write-then-rename so a client never reads a half-written file; mode 0600: the secret is a credential.

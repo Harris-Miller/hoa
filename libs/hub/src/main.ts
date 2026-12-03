@@ -9,7 +9,7 @@ import { parseArgs } from 'node:util';
 import { hubHome } from './home.ts';
 import { hubServiceVersion, makeHubObservabilityLive } from './observability.ts';
 import { runHubProcess } from './hubProcess.ts';
-import { DEFAULT_HUB_PORT } from './protocol.ts';
+import { DEFAULT_DEV_HUB_PORT, DEFAULT_HUB_PORT } from './protocol.ts';
 
 const { values } = parseArgs({
   options: {
@@ -26,8 +26,14 @@ const buildTarget = values['build-target'] === 'dev' ? 'dev' : 'prod';
 const program = Effect.gen(function* () {
   const hub = yield* runHubProcess({
     home: hubHome(),
+    buildTarget,
     idleGrace: Number(values['idle-grace-ms']),
-    port: values.port === undefined ? DEFAULT_HUB_PORT : Number(values.port),
+    port:
+      values.port === undefined
+        ? buildTarget === 'dev'
+          ? DEFAULT_DEV_HUB_PORT
+          : DEFAULT_HUB_PORT
+        : Number(values.port),
   });
   yield* hub.awaitIdle;
   yield* Effect.logInfo('Hub idle; exiting');

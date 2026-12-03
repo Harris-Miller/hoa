@@ -130,6 +130,26 @@ describe('hub client + hub', () => {
     }).pipe(Effect.scoped, Effect.provide(homeLayer(home)));
   });
 
+  it.live('starts and connects to a development hub using its own discovery file', () => {
+    const home = mkdtempSync(join(tmpdir(), 'hoa-e2e-dev-'));
+    return Effect.gen(function* () {
+      yield* Effect.addFinalizer(() => reset);
+      const port = yield* freePort;
+      let hub: Scope.Closeable | undefined;
+      yield* Effect.addFinalizer(() => (hub === undefined ? Effect.void : Scope.close(hub, Exit.void)));
+      const startHub = Effect.gen(function* () {
+        hub = yield* Scope.make();
+        yield* runHubProcess({ buildTarget: 'dev', home: join(home, '.hoa'), idleGrace: '10 seconds', port }).pipe(
+          Scope.provide(hub),
+        );
+      }).pipe(Effect.mapError(() => new HubUnavailable({ reason: 'start failed' })));
+      yield* Effect.forkScoped(runHubClient({ buildTarget: 'dev', clientKind: 'test', port, registry, startHub }));
+      yield* waitFor(isAvailable);
+      const { sessionId, token, url } = yield* sessionWithCredential();
+      assert.strictEqual(yield* agentSubmitsHandoff(url, token, sessionId, 'development plan'), 'development plan');
+    }).pipe(Effect.scoped, Effect.provide(homeLayer(home)));
+  });
+
   it.live('the Harness handles a routed tool call as a child of the hub.toolCall span: one trace', () => {
     const home = mkdtempSync(join(tmpdir(), 'hoa-e2e-'));
     // Hub and Harness run in this process, so one tracer sees both sides.

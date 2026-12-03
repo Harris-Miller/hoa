@@ -12,7 +12,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { Discovery, DISCOVERY_FILENAME, HealthPayload } from './protocol.ts';
+import { DEV_DISCOVERY_FILENAME, Discovery, DISCOVERY_FILENAME, HealthPayload } from './protocol.ts';
 
 const built = join(import.meta.dirname, '..', 'dist');
 
@@ -38,9 +38,9 @@ const launch = (home: string, extraArgs: readonly string[] = [], env: Record<str
 const eventually = <A>(check: () => A) =>
   Effect.try(check).pipe(Effect.retry({ schedule: Schedule.spaced('50 millis'), times: 100 }));
 
-const readDiscovery = (home: string) =>
+const readDiscovery = (home: string, filename = DISCOVERY_FILENAME) =>
   eventually(() =>
-    Schema.decodeUnknownSync(Schema.fromJsonString(Discovery))(readFileSync(join(home, DISCOVERY_FILENAME), 'utf8')),
+    Schema.decodeUnknownSync(Schema.fromJsonString(Discovery))(readFileSync(join(home, filename), 'utf8')),
   );
 
 const isAlive = (pid: number): boolean => {
@@ -74,6 +74,28 @@ describe('hub bundles', () => {
       });
       yield* eventually(() => {
         assert.isFalse(isAlive(discovery.pid));
+      });
+    }),
+  );
+
+  it.live('runs production and development hubs concurrently with separate discovery records', () =>
+    Effect.gen(function* () {
+      const home = mkdtempSync(join(tmpdir(), 'hoa-hub-concurrent-'));
+      yield* launch(home, ['--idle-grace-ms', '3000', '--build-target', 'prod']);
+      yield* launch(home, ['--idle-grace-ms', '3000', '--build-target', 'dev']);
+      const prod = yield* readDiscovery(home);
+      const dev = yield* readDiscovery(home, DEV_DISCOVERY_FILENAME);
+      assert.notStrictEqual(prod.pid, dev.pid);
+      assert.notStrictEqual(prod.port, dev.port);
+      for (const hub of [prod, dev]) {
+        const health = yield* Effect.promise(() =>
+          fetch(`http://127.0.0.1:${hub.port}/health`).then(response => response.json()),
+        );
+        assert.strictEqual(Schema.decodeUnknownSync(HealthPayload)(health).pid, hub.pid);
+      }
+      yield* eventually(() => {
+        assert.isFalse(isAlive(prod.pid));
+        assert.isFalse(isAlive(dev.pid));
       });
     }),
   );
