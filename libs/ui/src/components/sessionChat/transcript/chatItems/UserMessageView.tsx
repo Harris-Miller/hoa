@@ -233,6 +233,8 @@ export const UserMessageView: FC<{
           sx={{
             bgcolor: theme => theme.palette.userMessageBackground,
             borderRadius: 1,
+            minWidth: 0,
+            maxWidth: '100%',
             px: 1.75,
             py: 1.25,
           }}
@@ -247,7 +249,7 @@ export const UserMessageView: FC<{
             {hasText ? (
               <Box
                 onCopy={onUserMessageCopy}
-                sx={{ typography: 'body1', whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}
+                sx={{ overflowWrap: 'anywhere', typography: 'body1', whiteSpace: 'pre-wrap' }}
               >
                 {segments.map((segment, index) => {
                   const key = `${segment.kind}-${String(index)}`;
