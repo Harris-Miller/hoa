@@ -19,6 +19,7 @@ import { showArchivedAtom } from '../../atoms/backendState.atoms.ts';
 import {
   closeImportAtomFn,
   importLoadMoreAtomFn,
+  importRefreshConnectionsAtomFn,
   importRetryTargetAtomFn,
   importSessionAtomFn,
   openImportAtomFn,
@@ -53,6 +54,7 @@ export const ImportSessionsPanel: FC<{
   const openImport = useAtomSet(openImportAtomFn, { mode: 'promise' });
   const closeImport = useAtomSet(closeImportAtomFn, { mode: 'promise' });
   const loadMore = useAtomSet(importLoadMoreAtomFn, { mode: 'promise' });
+  const refreshConnections = useAtomSet(importRefreshConnectionsAtomFn, { mode: 'promise' });
   const retry = useAtomSet(importRetryTargetAtomFn, { mode: 'promise' });
   const importSession = useAtomSet(importSessionAtomFn, { mode: 'promise' });
   const state = useAtomValue(importStateAtom);
@@ -73,8 +75,8 @@ export const ImportSessionsPanel: FC<{
   }, [closeImport, cwd, onClientError, openImport]);
 
   useEffect(() => {
-    if (state.cwd !== undefined) loadMore(undefined).catch(onClientError);
-  }, [connections, loadMore, onClientError, state.cwd]);
+    if (state.cwd !== undefined) refreshConnections(undefined).catch(onClientError);
+  }, [connections, refreshConnections, onClientError, state.cwd]);
 
   const trimmed = query.trim();
   const matches: readonly Match[] = useMemo(() => {

@@ -65,7 +65,7 @@ export const importConnectionsAtom = Atom.make(get =>
 
 export const createImportSessionsAtoms = ({ atomRuntime }: Pick<HostRuntimeBag, 'atomRuntime'>) => {
   /** Fetches the next page of each given target in parallel; one target's failure stays in that target. */
-  const loadPages = (get: Atom.FnContext, targets: readonly AgentLaunchTarget[]) =>
+  const loadPages = (get: Atom.FnContext, targets: readonly AgentLaunchTarget[], refreshOnly = false) =>
     Effect.forEach(
       targets,
       launchTarget =>
@@ -75,6 +75,14 @@ export const createImportSessionsAtoms = ({ atomRuntime }: Pick<HostRuntimeBag, 
           if (cwd === undefined) return;
           const snapshot = get.registry.get(backendHarnessSnapshotAtom(launchTarget));
           if (!isUsablePhase(snapshot.phase)) return;
+          const existing = start.targets[launchTarget];
+          if (
+            refreshOnly &&
+            existing.connection === snapshot.initializeResult &&
+            (existing.status !== 'idle' || existing.pages !== 0)
+          ) {
+            return;
+          }
           if (start.targets[launchTarget].connection !== snapshot.initializeResult) {
             get.registry.update(importStateAtom, current =>
               resetImportTargetConnection(current, launchTarget, snapshot.initializeResult),
@@ -136,6 +144,16 @@ export const createImportSessionsAtoms = ({ atomRuntime }: Pick<HostRuntimeBag, 
     .fn(
       Effect.fn('importLoadMoreAtomFn', { root: true })(function* (_arg: undefined, get: Atom.FnContext) {
         yield* loadPages(get, MOUNTED_AGENT_LAUNCH_TARGETS);
+      }),
+      { concurrent: true },
+    )
+    .pipe(Atom.keepAlive);
+
+  /** Refresh only targets needing a first page for their current connection. */
+  const importRefreshConnectionsAtomFn = atomRuntime
+    .fn(
+      Effect.fn('importRefreshConnectionsAtomFn', { root: true })(function* (_arg: undefined, get: Atom.FnContext) {
+        yield* loadPages(get, MOUNTED_AGENT_LAUNCH_TARGETS, true);
       }),
       { concurrent: true },
     )
@@ -217,6 +235,7 @@ export const createImportSessionsAtoms = ({ atomRuntime }: Pick<HostRuntimeBag, 
   return {
     closeImportAtomFn,
     importLoadMoreAtomFn,
+    importRefreshConnectionsAtomFn,
     importRetryTargetAtomFn,
     importSessionAtomFn,
     openImportAtomFn,

@@ -133,6 +133,7 @@ export const { hubAtom } = createHubAtoms(atomRuntime, reactivateActiveSessionsA
 export const {
   closeImportAtomFn,
   importLoadMoreAtomFn,
+  importRefreshConnectionsAtomFn,
   importRetryTargetAtomFn,
   importSessionAtomFn,
   openImportAtomFn,
