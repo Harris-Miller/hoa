@@ -78,26 +78,43 @@ describe('hub bundles', () => {
     }),
   );
 
-  it.live('runs production and development hubs concurrently with separate discovery records', () =>
-    Effect.gen(function* () {
-      const home = mkdtempSync(join(tmpdir(), 'hoa-hub-concurrent-'));
-      yield* launch(home, ['--idle-grace-ms', '3000', '--build-target', 'prod']);
-      yield* launch(home, ['--idle-grace-ms', '3000', '--build-target', 'dev']);
-      const prod = yield* readDiscovery(home);
-      const dev = yield* readDiscovery(home, DEV_DISCOVERY_FILENAME);
-      assert.notStrictEqual(prod.pid, dev.pid);
-      assert.notStrictEqual(prod.port, dev.port);
-      for (const hub of [prod, dev]) {
-        const health = yield* Effect.promise(() =>
-          fetch(`http://127.0.0.1:${hub.port}/health`).then(response => response.json()),
+  it.live(
+    'runs production and development hubs concurrently with separate discovery records',
+    () =>
+      Effect.gen(function* () {
+        const home = mkdtempSync(join(tmpdir(), 'hoa-hub-concurrent-'));
+        yield* Effect.addFinalizer(() =>
+          Effect.sync(() => {
+            for (const filename of [DISCOVERY_FILENAME, DEV_DISCOVERY_FILENAME]) {
+              try {
+                const discovery = Schema.decodeUnknownSync(Schema.fromJsonString(Discovery))(
+                  readFileSync(join(home, filename), 'utf8'),
+                );
+                process.kill(discovery.pid);
+              } catch {
+                // The hub has already exited or never published its discovery file.
+              }
+            }
+          }),
         );
-        assert.strictEqual(Schema.decodeUnknownSync(HealthPayload)(health).pid, hub.pid);
-      }
-      yield* eventually(() => {
-        assert.isFalse(isAlive(prod.pid));
-        assert.isFalse(isAlive(dev.pid));
-      });
-    }),
+        yield* launch(home, ['--idle-grace-ms', '3000', '--build-target', 'prod']);
+        yield* launch(home, ['--idle-grace-ms', '3000', '--build-target', 'dev']);
+        const prod = yield* readDiscovery(home);
+        const dev = yield* readDiscovery(home, DEV_DISCOVERY_FILENAME);
+        assert.notStrictEqual(prod.pid, dev.pid);
+        assert.notStrictEqual(prod.port, dev.port);
+        for (const hub of [prod, dev]) {
+          const health = yield* Effect.promise(() =>
+            fetch(`http://127.0.0.1:${hub.port}/health`).then(response => response.json()),
+          );
+          assert.strictEqual(Schema.decodeUnknownSync(HealthPayload)(health).pid, hub.pid);
+        }
+        yield* eventually(() => {
+          assert.isFalse(isAlive(prod.pid));
+          assert.isFalse(isAlive(dev.pid));
+        });
+      }).pipe(Effect.scoped),
+    15000,
   );
 
   it.live('a hub log over 1 MiB is rotated aside on the next launch', () =>
