@@ -2,12 +2,13 @@ import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
 import type { FC } from 'react';
 
+import { VscodeExtensionRow } from './providers/VscodeExtensionRow.tsx';
 import { SettingsRow, SettingsSection } from './SettingsSection.tsx';
 import { useOpenExternalUrl } from './useOpenExternalUrl.ts';
 
 export const GITHUB_REPO_URL = 'https://github.com/Harris-Miller/hoa';
 
-/** Settings → About: project links. */
+/** Settings → About: project links and the VS Code extension. */
 export const AboutSettingsPane: FC = () => {
   const { error, open } = useOpenExternalUrl(GITHUB_REPO_URL);
 
@@ -27,6 +28,7 @@ export const AboutSettingsPane: FC = () => {
           View on GitHub
         </Button>
       </SettingsRow>
+      <VscodeExtensionRow />
     </SettingsSection>
   );
 };

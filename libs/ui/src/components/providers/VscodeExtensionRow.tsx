@@ -1,5 +1,5 @@
 /**
- * Desktop-only "VS Code extension" row for the startup Providers modal and Settings > Providers: Install / Update,
+ * Desktop-only "VS Code extension" row for the startup Providers modal and Settings > About: Install / Update,
  * manual steps when VS Code has no CLI. Renders nothing when the feature is unavailable (see `loadVscodeExtensionAvailability`).
  */
 import Alert from '@mui/material/Alert';
