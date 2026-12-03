@@ -469,6 +469,9 @@ export const applyBootstrapPhase = (
   ...(isUsablePhase(phase) || phase === 'error' || phase === 'connecting' ? { antigravityAuthUrl: undefined } : {}),
   failure,
   phase,
+  sessionHistory: isUsablePhase(phase)
+    ? snapshot.sessionHistory.map(({ unavailable: _unavailable, ...entry }) => entry)
+    : snapshot.sessionHistory,
 });
 
 /** Antigravity Sign in URL captured from the BROWSER helper. */

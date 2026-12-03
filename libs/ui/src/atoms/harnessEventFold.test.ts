@@ -91,6 +91,26 @@ const seedVirtual = Effect.fnUntraced(function* (h: Effect.Success<ReturnType<ty
   }
 });
 
+describe('Harness event fold: recovery', () => {
+  it.effect('restores tracked rows only after the provider becomes usable', () =>
+    Effect.gen(function* () {
+      const h = yield* setup();
+      const row = { cwd: '/proj', sessionId: 's1', title: 'Saved', archived: true as const };
+      updateHarnessSnapshot(h.registry, LT, current => ({ ...current, sessionHistory: [row] }));
+      updateHarnessSnapshot(h.registry, 'claude-agent-acp', current => ({ ...current, sessionHistory: [row] }));
+      h.fold.onConnectionLost();
+      h.fold.onPhase('error', { _tag: 'NotSignedIn', message: 'Sign in' });
+      assert.deepStrictEqual(h.snapshot().sessionHistory, [{ ...row, unavailable: true }]);
+      h.fold.onPhase('connecting');
+      h.fold.onPhase('initialized');
+      assert.deepStrictEqual(h.snapshot().sessionHistory, [{ ...row, unavailable: true }]);
+      h.fold.onPhase('usable');
+      assert.deepStrictEqual(h.snapshot().sessionHistory, [row]);
+      assert.deepStrictEqual(h.registry.get(backendHarnessSnapshotAtom('claude-agent-acp')).sessionHistory, [row]);
+    }),
+  );
+});
+
 describe('Harness event fold: session/update', () => {
   it.effect('usage_update sets the session usage in memory only', () =>
     Effect.gen(function* () {
