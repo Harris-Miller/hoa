@@ -55,7 +55,7 @@ The Harness side of one ACP Turn the user starts on a Session, by Send or by Han
 _Avoid_: request, generation, Turn (unqualified: the ACP cycle)
 
 **Request error**:
-The Agent's error response (code, message, and its own details when it gives them) to a request the user made from a Session's chat, shown in that chat, not as a toast. It is a valid answer, not a failure of the Harness: the Prompt turn ends, a Steering message is not delivered and goes back into the Composer, a Config change is reverted. A Handoff step answered this way fails the Handoff with the Agent's message. Anything else that fails (no Backend connection, transport, activation, managing a Session in History) is not a Request error and reaches the user as a readable message in the host's error toast.
+The Agent's error response (code, message, and its own details when it gives them) to a request made for a Session or Virtual session, shown in its chat, not as a toast. It is a valid answer, not a failure of the Harness: the Prompt turn ends, a Steering message is not delivered and goes back into the Composer, a Config change is reverted. A Handoff step answered this way fails the Handoff with the Agent's message. Anything else that fails (no Backend connection, transport, activation, managing a Session in History) is not a Request error and reaches the user as a readable message in the host's error toast.
 _Avoid_: toast error, RPC failure, client error
 
 **Retry**:

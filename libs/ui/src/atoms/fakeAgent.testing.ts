@@ -78,6 +78,7 @@ export type FakeAgentOpts = FakeSetConfig & {
   readonly failLoad?: boolean;
   readonly loadConfig?: unknown;
   readonly failNew?: boolean;
+  readonly rejectNew?: boolean;
   readonly failUnarchive?: boolean;
   /** `session/fork` answers with {@link REJECTION}. */
   readonly rejectFork?: boolean;
@@ -189,6 +190,9 @@ export const installFakeAgent = (
           recordRequest(opts, 'new', request);
           calls.push(isClaude ? 'new:claude' : 'new');
           opts.mcp?.received.push({ meta: _meta, rpc: 'new', servers: mcpServers });
+          if (opts.rejectNew === true) {
+            return Effect.andThen(opts.duringNew ?? Effect.void, Effect.fail(REJECTED));
+          }
           if (opts.failNew === true) {
             return Effect.fail('new-fail');
           }
