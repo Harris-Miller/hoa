@@ -765,6 +765,8 @@ describe('Send', () => {
         yield* ensureVirtual(registry, { cwd: '/proj' });
         assert.deepStrictEqual(registry.get(selectedAtom), { _tag: 'Virtual' });
         assert.strictEqual(blob(registry)?.cwd, '/proj');
+        // Let the detached bind finish before the fake agent is unregistered.
+        yield* bindVirtualOnUsable(registry, CODEX);
       }).pipe(Effect.scoped),
   );
 
@@ -1914,6 +1916,30 @@ describe('rebindVirtual', () => {
 
       assert.include(calls, 'delete:bound-1');
       assert.strictEqual(blob(registry)?.sessionId, 'bound-2');
+    }).pipe(Effect.scoped),
+  );
+});
+
+describe('Recreated Virtual bind', () => {
+  it.effect('a recreated virtual session starts its own bind for the same key', () =>
+    Effect.gen(function* () {
+      const calls: string[] = [];
+      const registry = yield* freshRegistry;
+      yield* installFakeAgent(calls, {
+        duringNew: onlyFirst(
+          Effect.gen(function* () {
+            yield* discardVirtual(registry);
+            yield* Effect.orDie(ensureVirtual(registry, { cwd: '/proj' }));
+            yield* Effect.orDie(setVirtualLaunchTarget(registry, CODEX));
+          }),
+        ),
+      });
+      yield* seedUnbound(registry);
+      yield* bindVirtualOnUsable(registry, CODEX);
+      yield* Effect.forEach(Array.from({ length: 50 }), () => Effect.yieldNow, { discard: true });
+      assert.strictEqual(blob(registry)?.sessionId, 'bound-2');
+      assert.include(calls, 'delete:bound-1');
+      assert.deepStrictEqual(Object.keys(sessionsOf(registry)), ['bound-2']);
     }).pipe(Effect.scoped),
   );
 });

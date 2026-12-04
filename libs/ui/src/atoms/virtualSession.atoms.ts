@@ -472,7 +472,7 @@ const runBind = Effect.fn('runBind')(function* (registry: Registry, bind: Virtua
 
 /**
  * Request a Bind for the current Virtual blob without waiting for it. Latest-wins: a request with a new
- * `{launchTarget, cwd, Additional directories}` supersedes any in-flight Bind (its session is torn down when it lands); the same key joins it.
+ * `{launchTarget, cwd, Additional directories}` supersedes any in-flight Bind (its session is torn down when it lands); the same blob and key join it.
  * Returns `undefined` when nothing needs binding (unusable, no valid key, already Bound, Materializing).
  */
 const requestBind = Effect.fn('requestBind')(function* (registry: Registry) {
@@ -502,7 +502,11 @@ const requestBind = Effect.fn('requestBind')(function* (registry: Registry) {
   }
 
   const state = registry.get(virtualBindAtom);
-  if (state.current !== null && sameBindKey(state.current, { additionalDirectories, cwd, launchTarget })) {
+  if (
+    state.current !== undefined &&
+    state.current.blobId === virtual.id &&
+    sameBindKey(state.current, { additionalDirectories, cwd, launchTarget })
+  ) {
     return state.current;
   }
 
