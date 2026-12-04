@@ -4,7 +4,7 @@
  */
 import { OpenableImageMimeType } from '@lib/context-services';
 import type { ContentBlock } from '@lib/effect-acp';
-import { Effect, Option, Schema } from 'effect';
+import { Effect, Exit, Option, Schema } from 'effect';
 import { FileSystem } from 'effect/FileSystem';
 import { Path } from 'effect/Path';
 
@@ -244,16 +244,21 @@ export const attachmentToResourceLinkBlock = Effect.fn('attachmentToResourceLink
     if (data === undefined || bytes.byteLength !== attachment.byteLength) {
       return yield* new ImageAttachmentRejected({ message: `Could not decode ${attachment.name}` });
     }
-    const directory = yield* fs
-      .makeTempDirectory({ prefix: 'hoa-image-' })
-      .pipe(Effect.mapError(() => new ImageAttachmentRejected({ message: `Could not save ${attachment.name}` })));
-    const file = path.join(directory, `image.${EXT_FOR_MIME[attachment.mimeType] ?? 'png'}`);
-    yield* fs
-      .writeFile(file, bytes)
-      .pipe(Effect.mapError(() => new ImageAttachmentRejected({ message: `Could not save ${attachment.name}` })));
-    uri = (yield* path
-      .toFileUrl(file)
-      .pipe(Effect.mapError(() => new ImageAttachmentRejected({ message: `Could not save ${attachment.name}` })))).href;
+    uri = yield* Effect.acquireUseRelease(
+      fs
+        .makeTempDirectory({ prefix: 'hoa-image-' })
+        .pipe(Effect.mapError(() => new ImageAttachmentRejected({ message: `Could not save ${attachment.name}` }))),
+      directory => {
+        const file = path.join(directory, `image.${EXT_FOR_MIME[attachment.mimeType] ?? 'png'}`);
+        return fs.writeFile(file, bytes).pipe(
+          Effect.flatMap(() => path.toFileUrl(file)),
+          Effect.map(url => url.href),
+          Effect.mapError(() => new ImageAttachmentRejected({ message: `Could not save ${attachment.name}` })),
+        );
+      },
+      (directory, exit) =>
+        Exit.isFailure(exit) ? fs.remove(directory, { recursive: true, force: true }).pipe(Effect.ignore) : Effect.void,
+    );
   }
   return {
     mimeType: attachment.mimeType,

@@ -317,6 +317,7 @@ describe('promptBlocksFromComposerDraft uri-less (pasted) attachments', () => {
 
   it.effect('reports a temporary file write failure', () =>
     Effect.gen(function* () {
+      let removed: string | undefined;
       const error = yield* Effect.flip(
         promptBlocksFromComposerDraft('', {
           attachments: [pngAttachment({ uri: undefined, previewDataUrl: 'data:image/png;base64,AQIDBA==' })],
@@ -328,6 +329,10 @@ describe('promptBlocksFromComposerDraft uri-less (pasted) attachments', () => {
               posixPathLayer,
               layerNoop({
                 makeTempDirectory: () => Effect.succeed('/tmp/hoa-image-test'),
+                remove: path =>
+                  Effect.sync(() => {
+                    removed = path;
+                  }),
                 writeFile: path => Effect.fail(notFound('writeFile', path)),
               }),
             ),
@@ -336,6 +341,7 @@ describe('promptBlocksFromComposerDraft uri-less (pasted) attachments', () => {
       );
       assert.instanceOf(error, ImageAttachmentRejected);
       assert.strictEqual(error.message, 'Could not save a.png');
+      assert.strictEqual(removed, '/tmp/hoa-image-test');
     }),
   );
 
