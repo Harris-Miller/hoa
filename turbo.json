@@ -13,7 +13,8 @@
     "build:dev": {
       "cache": false,
       "dependsOn": ["^build"],
-      "outputs": ["dist/**"]
+      "outputs": ["dist/**"],
+      "passThroughEnv": ["HOA_LOCAL_VERSION"]
     },
     "lint": {
       "cache": false
@@ -22,6 +23,11 @@
     "package": {
       "cache": false,
       "outputs": ["hoa-vscode.vsix"]
+    },
+    "package:dev": {
+      "cache": false,
+      "outputs": ["hoa-vscode.vsix"],
+      "passThroughEnv": ["HOA_LOCAL_VERSION"]
     },
     "test": {},
     "test:e2e": {},
@@ -52,6 +58,11 @@
         "src-tauri/target/release/.rustc_info.json",
         "src-tauri/target/release"
       ]
+    },
+    "tauri:build:dev": {
+      "cache": false,
+      "dependsOn": ["hoa-vscode#package:dev"],
+      "passThroughEnv": ["HOA_LOCAL_VERSION"]
     }
   }
 }

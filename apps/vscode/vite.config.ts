@@ -8,9 +8,11 @@ import { fileURLToPath } from 'node:url';
 import { WEBVIEW_VITE_ORIGIN, WEBVIEW_VITE_PORT } from './src/webviewDevServer.ts';
 
 const rootDir = path.dirname(fileURLToPath(import.meta.url));
-// This app's `package.json` version: `0.0.0` in dev; release CI sets the computed version before it builds.
-const appVersion = (JSON.parse(readFileSync(path.join(rootDir, 'package.json'), 'utf8')) as { version?: string })
-  .version;
+// `HOA_LOCAL_VERSION` from a local dev build (`tauri:build:dev`, `vscode:build:dev`), else this app's `package.json`
+// version: `0.0.0` in git; release CI sets the computed version before it builds.
+const appVersion =
+  process.env.HOA_LOCAL_VERSION ??
+  (JSON.parse(readFileSync(path.join(rootDir, 'package.json'), 'utf8')) as { version?: string }).version;
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, rootDir, '');

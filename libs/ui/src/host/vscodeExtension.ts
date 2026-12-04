@@ -29,13 +29,22 @@ const compareIdentifier = (a: string, b: string): number => {
   return a < b ? -1 : a > b ? 1 : 0;
 };
 
-/** Negative when `a` is older than `b`. A prerelease sorts below its release. */
+/** A local dev build (`X.Y.Z-local.<unix seconds>`, from `tauri:build:dev`), built on top of release `X.Y.Z`. */
+const isLocal = (version: Semver): boolean => version.pre[0] === 'local';
+
+/**
+ * Negative when `a` is older than `b`. A prerelease sorts below its release, except a local dev build, which sorts
+ * above its release and any other prerelease of it.
+ */
 const compareSemver = (a: Semver, b: Semver): number => {
   for (const [index, part] of a.core.entries()) {
     const diff = part - (b.core[index] ?? 0);
     if (diff !== 0) {
       return Math.sign(diff);
     }
+  }
+  if (isLocal(a) !== isLocal(b)) {
+    return isLocal(a) ? 1 : -1;
   }
   if (a.pre.length === 0 || b.pre.length === 0) {
     return a.pre.length === b.pre.length ? 0 : a.pre.length === 0 ? 1 : -1;

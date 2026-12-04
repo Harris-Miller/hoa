@@ -8,6 +8,9 @@
     "package": {
       "dependsOn": ["@lib/hub#build"]
     },
+    "package:dev": {
+      "dependsOn": ["@lib/hub#build"]
+    },
     "watch:main": {
       "dependsOn": ["@lib/hub#build"]
     }
