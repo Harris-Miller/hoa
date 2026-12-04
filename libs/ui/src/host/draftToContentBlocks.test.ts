@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest';
 import type { FileSystem } from 'effect';
-import { ByteSize, Effect, Layer, Option } from 'effect';
+import { ByteSize, Deferred, Effect, Fiber, Layer, Option } from 'effect';
 import { layerNoop } from 'effect/FileSystem';
 import { layer as posixPathLayer } from 'effect/Path';
 import * as PlatformError from 'effect/PlatformError';
@@ -341,6 +341,37 @@ describe('promptBlocksFromComposerDraft uri-less (pasted) attachments', () => {
       );
       assert.instanceOf(error, ImageAttachmentRejected);
       assert.strictEqual(error.message, 'Could not save a.png');
+      assert.strictEqual(removed, '/tmp/hoa-image-test');
+    }),
+  );
+
+  it.effect('removes the temporary directory when writing is interrupted', () =>
+    Effect.gen(function* () {
+      const started = yield* Deferred.make<boolean>();
+      let removed: string | undefined;
+      const fiber = yield* Effect.forkChild(
+        promptBlocksFromComposerDraft('', {
+          attachments: [pngAttachment({ uri: undefined, previewDataUrl: 'data:image/png;base64,AQIDBA==' })],
+          cwd: undefined,
+          agentCapabilities: NO_AGENT_CAPABILITIES,
+        }).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              posixPathLayer,
+              layerNoop({
+                makeTempDirectory: () => Effect.succeed('/tmp/hoa-image-test'),
+                writeFile: () => Deferred.succeed(started, true).pipe(Effect.andThen(Effect.never)),
+                remove: path =>
+                  Effect.sync(() => {
+                    removed = path;
+                  }),
+              }),
+            ),
+          ),
+        ),
+      );
+      yield* Deferred.await(started);
+      yield* Fiber.interrupt(fiber);
       assert.strictEqual(removed, '/tmp/hoa-image-test');
     }),
   );
