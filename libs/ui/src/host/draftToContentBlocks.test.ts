@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest';
 import type { FileSystem } from 'effect';
-import { ByteSize, Effect, Exit, Layer, Option } from 'effect';
+import { ByteSize, Effect, Layer, Option } from 'effect';
 import { layerNoop } from 'effect/FileSystem';
 import { layer as posixPathLayer } from 'effect/Path';
 import * as PlatformError from 'effect/PlatformError';
@@ -315,17 +315,62 @@ describe('promptBlocksFromComposerDraft uri-less (pasted) attachments', () => {
     }).pipe(Effect.provide(withFs(new Map()))),
   );
 
-  it.effect('no promptImage → fails closed', () =>
+  it.effect('reports a temporary file write failure', () =>
     Effect.gen(function* () {
-      const exit = yield* Effect.exit(
-        promptBlocksFromComposerDraft('hi', {
-          attachments: [pasted()],
-          cwd: '/session',
+      const error = yield* Effect.flip(
+        promptBlocksFromComposerDraft('', {
+          attachments: [pngAttachment({ uri: undefined, previewDataUrl: 'data:image/png;base64,AQIDBA==' })],
+          cwd: undefined,
           agentCapabilities: NO_AGENT_CAPABILITIES,
-        }),
+        }).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              posixPathLayer,
+              layerNoop({
+                makeTempDirectory: () => Effect.succeed('/tmp/hoa-image-test'),
+                writeFile: path => Effect.fail(notFound('writeFile', path)),
+              }),
+            ),
+          ),
+        ),
       );
-      assert.instanceOf(Option.getOrUndefined(Exit.findErrorOption(exit)), ImageAttachmentRejected);
-    }).pipe(Effect.provide(withFs(new Map()))),
+      assert.instanceOf(error, ImageAttachmentRejected);
+      assert.strictEqual(error.message, 'Could not save a.png');
+    }),
+  );
+
+  it.effect('no promptImage writes pasted bytes to a temporary resource link', () =>
+    Effect.gen(function* () {
+      let written: Uint8Array | undefined;
+      const blocks = yield* promptBlocksFromComposerDraft('', {
+        attachments: [pngAttachment({ uri: undefined, previewDataUrl: 'data:image/png;base64,AQIDBA==' })],
+        cwd: undefined,
+        agentCapabilities: NO_AGENT_CAPABILITIES,
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            posixPathLayer,
+            layerNoop({
+              makeTempDirectory: () => Effect.succeed('/tmp/hoa-image-test'),
+              writeFile: (_path, bytes) =>
+                Effect.sync(() => {
+                  written = bytes;
+                }),
+            }),
+          ),
+        ),
+      );
+      assert.deepStrictEqual(written, new Uint8Array([1, 2, 3, 4]));
+      assert.deepStrictEqual(blocks, [
+        {
+          mimeType: 'image/png',
+          name: 'a.png',
+          size: 4,
+          type: 'resource_link',
+          uri: 'file:///tmp/hoa-image-test/image.png',
+        },
+      ]);
+    }),
   );
 });
 

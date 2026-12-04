@@ -1,4 +1,5 @@
 import { useAtomSet, useAtomValue } from '@effect/atom-react';
+import { ImageAttachmentRejected } from '../../../host/composerImageAttachment.ts';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import IconButton from '@mui/material/IconButton';
@@ -20,7 +21,6 @@ import {
 } from '../../../atoms/boundHarnessAtoms.ts';
 import { useSelectedSessionFsListing } from '../../../atoms/useSelectedSessionFsListing.ts';
 import type { MidTurnSend } from '../../../atoms/userSettings/userSettings.atoms.ts';
-import { AGENT_NO_IMAGES_MESSAGE, ImageAttachmentRejected } from '../../../host/composerImageAttachment.ts';
 import { classifyFileDrop, filesFromDataTransfer } from '../../../host/composerImageTransfer.ts';
 import { isNotSignedIn } from '../../../host/harnessFailure.ts';
 import type { ConfigValueDiff } from '../../../host/sessionConfiguration.ts';
@@ -73,7 +73,6 @@ export const Composer: FC<{
     canEdit,
     controlsEnabled,
     draft,
-    imagePromptSupported,
     locked: chromeLocked,
     queued,
   } = composer;
@@ -134,17 +133,10 @@ export const Composer: FC<{
 
   const [dragActive, setDragActive] = useState(false);
 
-  /** Shared by paste and drop. The attach atom re-checks capability; this just avoids needless reads. */
+  /** Shared by paste and drop. Attach pasted and dropped files. */
   const attachFiles = useCallback(
     (files: readonly File[]) => {
       if (!canEdit) {
-        return;
-      }
-      if (!imagePromptSupported) {
-        // No Agent chosen yet (fresh Virtual Composer): nothing to blame, so fail silently.
-        if (selectedLaunchTarget !== undefined) {
-          onClientError(new ImageAttachmentRejected({ message: AGENT_NO_IMAGES_MESSAGE }));
-        }
         return;
       }
       attachImages({ _tag: 'Files', files })
@@ -153,7 +145,7 @@ export const Composer: FC<{
           focusComposerEndRef.current?.();
         });
     },
-    [attachImages, canEdit, imagePromptSupported, onClientError, selectedLaunchTarget],
+    [attachImages, canEdit, onClientError],
   );
 
   const hasFiles = (event: DragEvent) => event.dataTransfer.types.includes('Files');
@@ -334,7 +326,7 @@ export const Composer: FC<{
             focusEndRef={focusComposerEndRef}
             key={isVirtual ? 'virtual' : (selectedSessionId ?? 'none')}
             onChange={onComposerChange}
-            onPasteImages={imagePromptSupported ? attachFiles : undefined}
+            onPasteImages={attachFiles}
             onEscape={selectedSession?.pendingElicitation === undefined ? undefined : cancelElicitation}
             onSubmit={() => {
               submitDraft();

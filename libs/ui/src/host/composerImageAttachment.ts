@@ -42,9 +42,6 @@ export class ImageAttachmentRejected extends Schema.TaggedError<ImageAttachmentR
   message: Schema.String,
 }) {}
 
-/** Shown when paste / drop / attach targets an Agent without `promptCapabilities.image`. */
-export const AGENT_NO_IMAGES_MESSAGE = 'This Agent does not accept images';
-
 /** Count-cap rejection when `total` images would be attached; `undefined` within the cap. */
 export const imageCountRejection = (total: number): ImageAttachmentRejected | undefined =>
   total > IMAGE_ATTACH_MAX_COUNT
@@ -224,28 +221,48 @@ export const appendUniqueComposerAttachments = (
   return out;
 };
 
-/** Fails closed for a uri-less attachment: pasted bytes are never sent as a `resource_link`. */
-export const attachmentToResourceLinkBlock = (
-  attachment: ComposerImageAttachment,
-): Effect.Effect<ContentBlock, ImageAttachmentRejected> =>
-  attachment.uri === undefined
-    ? Effect.fail(
-        new ImageAttachmentRejected({ message: `${attachment.name} cannot be sent: the Agent does not accept images` }),
-      )
-    : Effect.succeed({
-        mimeType: attachment.mimeType,
-        name: attachment.name,
-        size: attachment.byteLength,
-        type: 'resource_link',
-        uri: attachment.uri,
-      });
-
 const EXT_FOR_MIME: Readonly<Record<string, string>> = {
   'image/gif': 'gif',
   'image/jpeg': 'jpg',
   'image/png': 'png',
   'image/webp': 'webp',
 };
+
+/** Persist pasted bytes when the Agent requires a resource link. */
+export const attachmentToResourceLinkBlock = Effect.fn('attachmentToResourceLinkBlock')(function* (
+  attachment: ComposerImageAttachment,
+) {
+  let { uri } = attachment;
+  if (uri === undefined) {
+    const fs = yield* FileSystem;
+    const path = yield* Path;
+    const data = base64FromDataUrl(attachment.previewDataUrl);
+    const bytes = yield* Effect.try({
+      try: () => Uint8Array.from(atob(data ?? ''), char => char.charCodeAt(0)),
+      catch: () => new ImageAttachmentRejected({ message: `Could not decode ${attachment.name}` }),
+    });
+    if (data === undefined || bytes.byteLength !== attachment.byteLength) {
+      return yield* new ImageAttachmentRejected({ message: `Could not decode ${attachment.name}` });
+    }
+    const directory = yield* fs
+      .makeTempDirectory({ prefix: 'hoa-image-' })
+      .pipe(Effect.mapError(() => new ImageAttachmentRejected({ message: `Could not save ${attachment.name}` })));
+    const file = path.join(directory, `image.${EXT_FOR_MIME[attachment.mimeType] ?? 'png'}`);
+    yield* fs
+      .writeFile(file, bytes)
+      .pipe(Effect.mapError(() => new ImageAttachmentRejected({ message: `Could not save ${attachment.name}` })));
+    uri = (yield* path
+      .toFileUrl(file)
+      .pipe(Effect.mapError(() => new ImageAttachmentRejected({ message: `Could not save ${attachment.name}` })))).href;
+  }
+  return {
+    mimeType: attachment.mimeType,
+    name: attachment.name,
+    size: attachment.byteLength,
+    type: 'resource_link',
+    uri,
+  } satisfies ContentBlock;
+});
 
 /** Read a pasted / dropped `File` into a composer attachment (no `uri`). Caller pre-checks MIME and size. */
 export const composerImageAttachmentFromFile = Effect.fn('composerImageAttachmentFromFile')(function* (file: File) {

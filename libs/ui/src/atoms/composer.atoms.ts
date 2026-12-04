@@ -23,8 +23,7 @@
  *   meanwhile is kept), de-duplicated by `uri`; nothing new means no write.
  * - Caps are judged on the merged list; a rejected batch changes nothing. A Pick or Files also checks the count
  *   against the latest list before reading any file.
- * - Files (paste / drop) have no `uri`, so they are never de-duplicated, and they fail closed (nothing attached) when
- *   the target's Agent does not accept images (`promptCapabilities.image`).
+ * - Files (paste / drop) have no `uri`, so they are never de-duplicated.
  * - Attaches are concurrent: a later one never interrupts an earlier one. A caller's result reflects every attach
  *   in flight (the fn atom joins them all).
  * - A Virtual target whose blob is gone (or replaced by a newer one), or whose Lifecycle lock is held, when the
@@ -50,7 +49,6 @@ import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
 import { composerGates } from '../host/composerAction.ts';
 import type { ComposerGates } from '../host/composerAction.ts';
 import {
-  AGENT_NO_IMAGES_MESSAGE,
   appendUniqueComposerAttachments,
   composerImageAttachmentFromFile,
   composerImageAttachmentFromPath,
@@ -255,13 +253,9 @@ const currentAttachments = (registry: Registry, target: ComposerTarget): readonl
   return virtual !== null && virtual.id === target.blobId ? virtual.attachments : [];
 };
 
-/** Pre-checks (capability, count, MIME, size) then reads pasted / dropped files. */
+/** Pre-checks (count, MIME, size) then reads pasted / dropped files. */
 const readFiles = (registry: Registry, target: ComposerTarget, files: readonly File[]) =>
   Effect.gen(function* () {
-    // The Composer already derived this for the captured target.
-    if (!registry.get(composerAtom).imagePromptSupported) {
-      return yield* new ImageAttachmentRejected({ message: AGENT_NO_IMAGES_MESSAGE });
-    }
     if (files.length === 0) {
       return [];
     }
