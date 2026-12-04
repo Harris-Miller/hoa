@@ -946,13 +946,13 @@ describe('pasted / dropped image Files', () => {
     }).pipe(Effect.scoped),
   );
 
-  it.effect('fails closed without image capability', () =>
+  it.effect('accepts pasted images without image capability', () =>
     Effect.gen(function* () {
       const h = yield* harness();
       allowImages(h, false);
       const exit = yield* h.attach({ _tag: 'Files', files: [file('a.png', 'image/png')] });
-      assert.instanceOf(Option.getOrUndefined(Exit.findErrorOption(exit)), ImageAttachmentRejected);
-      assert.strictEqual(h.registry.get(composerAtom).attachments.length, 0);
+      assert.isTrue(Exit.isSuccess(exit));
+      assert.strictEqual(h.registry.get(composerAtom).attachments.length, 1);
       assert.isFalse(h.registry.get(composerAtom).imagePromptSupported);
     }).pipe(Effect.scoped),
   );
