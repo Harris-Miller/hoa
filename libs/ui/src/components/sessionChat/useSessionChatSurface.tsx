@@ -83,8 +83,13 @@ const useSessionChatSurfaceValue = (onClientError: (error: unknown) => void) => 
   }, [cancelPrompt, composer.action._tag, target]);
 
   const chatItems = useMemo(
-    () => (isVirtual ? [] : (selectedSession?.transcript.items ?? [])),
-    [isVirtual, selectedSession?.transcript],
+    () =>
+      isVirtual
+        ? virtualSession?.requestError === undefined
+          ? []
+          : [virtualSession.requestError]
+        : (selectedSession?.transcript.items ?? []),
+    [isVirtual, virtualSession?.requestError, selectedSession?.transcript],
   );
   const virtualConfigIndex =
     isVirtual && selectedLaunchTarget !== undefined ? getConfigOptionIndex(selectedLaunchTarget) : undefined;

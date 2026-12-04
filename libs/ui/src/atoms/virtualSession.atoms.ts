@@ -24,6 +24,7 @@
  * Review rule: write only from a value read in the same synchronous step, never from one read before a wait.
  */
 import type { HostServices } from '@lib/context-services';
+import { acpErrorMessage } from '@lib/effect-acp';
 import { normalizeProjectDirectories, readProjects } from '@lib/hoa-home';
 import { Deferred, Effect, Exit, Redacted } from 'effect';
 import { Atom } from 'effect/reactivity';
@@ -49,6 +50,8 @@ import { bindSession, dropSession, dropSessionIfPresent } from '../host/harnessS
 import { normalizeSessionDirectories, sameDirectories } from '../host/sessionDirectories.ts';
 import type { SessionDirectories } from '../host/sessionDirectories.ts';
 import { projectOfRecord } from '../host/projectResolution.ts';
+import { acpErrorOfCause, requestErrorDetails } from '../host/requestError.ts';
+import type { RequestErrorItem } from '../host/sessionUpdateReducer.ts';
 import type { ProjectDefaults } from '../host/projectResolution.ts';
 import { historyEntryFromNew } from '../host/sessionMaterialize.ts';
 import { closeOnAgent } from '../host/closeOnAgent.ts';
@@ -85,6 +88,7 @@ export type VirtualSession = SessionDirectories & {
   readonly configValues: ConfigOptionValues;
   readonly cwd: string | undefined;
   readonly draft: string;
+  readonly requestError?: RequestErrorItem;
   /** Identity of this blob: a new id each time a blob is created, so a discarded blob is never mistaken for its successor. */
   readonly id: string;
   readonly launchTarget: AgentLaunchTarget | undefined;
@@ -188,6 +192,7 @@ type VirtualBind = BindKey & {
   readonly workspaceFile?: string;
   readonly done: Deferred.Deferred<string | undefined>;
   readonly generation: number;
+  readonly blobId: string;
 };
 
 /** Latest-wins Bind bookkeeping: `latest` is the newest generation handed out; a Bind is current only while it matches. */
@@ -211,8 +216,17 @@ const pendingPicksAtom = Atom.make<readonly PendingPick[]>([]).pipe(Atom.keepAli
 const pickKey = (virtual: VirtualSession): string =>
   `${virtual.id}:${virtual.launchTarget ?? ''}:${virtual.cwd ?? ''}:${virtual.sessionId ?? ''}`;
 
+/** Same Bind key: launch target, cwd and Additional directories (as a set). */
+const sameBindKey = (a: Partial<BindKey> | null | undefined, b: Partial<BindKey> | null | undefined): boolean =>
+  a?.launchTarget === b?.launchTarget &&
+  a?.cwd === b?.cwd &&
+  sameDirectories(a?.additionalDirectories, b?.additionalDirectories);
+
 const setBlob = (registry: Registry, blob: null | VirtualSession): void => {
-  registry.set(writableVirtualSessionAtom, blob);
+  const previous = registry.get(writableVirtualSessionAtom);
+  const clearError = blob !== null && previous !== null && blob.id === previous.id && !sameBindKey(blob, previous);
+  const next = clearError ? (({ requestError: _requestError, ...rest }) => rest)(blob) : blob;
+  registry.set(writableVirtualSessionAtom, next);
   // A pending Workstream join belongs to one blob: dropping or replacing it abandons the join.
   const pending = registry.get(pendingWorkstreamAtom);
   if (pending !== null && pending.blobId !== blob?.id) registry.set(pendingWorkstreamAtom, null);
@@ -364,12 +378,6 @@ const boundRefOf = (virtual: null | VirtualSession): BoundRef | undefined =>
     ? { launchTarget: virtual.launchTarget, sessionId: virtual.sessionId }
     : undefined;
 
-/** Same Bind key: launch target, cwd and Additional directories (as a set). */
-const sameBindKey = (a: Partial<BindKey> | null | undefined, b: Partial<BindKey> | null | undefined): boolean =>
-  a?.launchTarget === b?.launchTarget &&
-  a?.cwd === b?.cwd &&
-  sameDirectories(a?.additionalDirectories, b?.additionalDirectories);
-
 const bindKeyMatches = (virtual: null | VirtualSession, key: BindKey): boolean =>
   virtual !== null && sameBindKey(virtual, key);
 
@@ -413,6 +421,28 @@ const runBind = Effect.fn('runBind')(function* (registry: Registry, bind: Virtua
   const createExit = yield* Effect.exit(createSession(launchTarget, cwd, { additionalDirectories, workspaceFile }));
   if (Exit.isFailure(createExit)) {
     yield* Effect.logError('runBind session/new failed', createExit.cause).pipe(annotateLaunchTargetLogs(launchTarget));
+    const error = acpErrorOfCause(createExit.cause);
+    const latest = registry.get(virtualSessionAtom);
+    if (
+      error !== undefined &&
+      latest !== null &&
+      latest.id === bind.blobId &&
+      registry.get(virtualBindAtom).latest === bind.generation &&
+      bindKeyMatches(latest, bind)
+    ) {
+      const details = requestErrorDetails(error);
+      setBlob(registry, {
+        ...latest,
+        requestError: {
+          code: error.code,
+          ...(details === undefined ? {} : { details }),
+          id: crypto.randomUUID(),
+          kind: 'request_error',
+          message: acpErrorMessage(error),
+          method: 'session/new',
+        },
+      });
+    }
     return undefined;
   }
 
@@ -425,7 +455,12 @@ const runBind = Effect.fn('runBind')(function* (registry: Registry, bind: Virtua
   );
 
   const latest = registry.get(virtualSessionAtom);
-  if (registry.get(virtualBindAtom).latest !== bind.generation || latest === null || !bindKeyMatches(latest, bind)) {
+  if (
+    registry.get(virtualBindAtom).latest !== bind.generation ||
+    latest === null ||
+    latest.id !== bind.blobId ||
+    !bindKeyMatches(latest, bind)
+  ) {
     // Superseded or Virtual churned during Bind — drop the orphan session best-effort.
     yield* teardownBound(registry, { launchTarget, sessionId: boundSessionId });
     return undefined;
@@ -437,7 +472,7 @@ const runBind = Effect.fn('runBind')(function* (registry: Registry, bind: Virtua
 
 /**
  * Request a Bind for the current Virtual blob without waiting for it. Latest-wins: a request with a new
- * `{launchTarget, cwd, Additional directories}` supersedes any in-flight Bind (its session is torn down when it lands); the same key joins it.
+ * `{launchTarget, cwd, Additional directories}` supersedes any in-flight Bind (its session is torn down when it lands); the same blob and key join it.
  * Returns `undefined` when nothing needs binding (unusable, no valid key, already Bound, Materializing).
  */
 const requestBind = Effect.fn('requestBind')(function* (registry: Registry) {
@@ -467,7 +502,11 @@ const requestBind = Effect.fn('requestBind')(function* (registry: Registry) {
   }
 
   const state = registry.get(virtualBindAtom);
-  if (state.current !== null && sameBindKey(state.current, { additionalDirectories, cwd, launchTarget })) {
+  if (
+    state.current !== undefined &&
+    state.current.blobId === virtual.id &&
+    sameBindKey(state.current, { additionalDirectories, cwd, launchTarget })
+  ) {
     return state.current;
   }
 
@@ -477,12 +516,18 @@ const requestBind = Effect.fn('requestBind')(function* (registry: Registry) {
 
   const bind: VirtualBind = {
     additionalDirectories,
+    blobId: virtual.id,
     cwd,
     done: yield* Deferred.make<string | undefined>(),
     generation: state.latest + 1,
     launchTarget,
     workspaceFile,
   };
+  const retryBlob = registry.get(virtualSessionAtom);
+  if (retryBlob?.id === virtual.id && retryBlob.requestError !== undefined) {
+    const { requestError: _requestError, ...rest } = retryBlob;
+    setBlob(registry, rest);
+  }
   registry.set(virtualBindAtom, { current: bind, latest: bind.generation });
 
   // Detached: a re-invoked AtomFn must not interrupt a `session/new` already on the wire.
@@ -668,7 +713,9 @@ const awaitBoundVirtual = Effect.fn('awaitBoundVirtual')(function* (
       } else if (latest !== null && bindKeyMatches(latest, key)) {
         // (Blob churned (provider / cwd) while awaiting → loop and follow the newest Bind.)
         if (boundId === undefined || latest.sessionId !== boundId) {
-          return yield* new ProviderUnavailable({ message: 'Could not start a session for this provider' });
+          return latest.requestError !== undefined
+            ? undefined
+            : yield* new ProviderUnavailable({ message: 'Could not start a session for this provider' });
         }
         // Draft cleared while awaiting → nothing left to send.
         return hasComposerContent(latest) ? { ...latest, ...key, sessionId: boundId } : undefined;
