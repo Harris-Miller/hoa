@@ -1,3 +1,5 @@
+import { resolve } from 'node:path';
+
 import { assert, describe, it } from '@effect/vitest';
 
 import {
@@ -39,6 +41,7 @@ import {
   requestPromptCancel,
   restoreSubagentFromResult,
   setAntigravityAuthUrl,
+  setSessionWorkspaceFile,
   stripSessionPendings,
   upsertIntoSnapshot,
 } from './harnessStateTransitions.ts';
@@ -925,5 +928,15 @@ describe('restoreSubagentFromResult', () => {
     const restored = restoreSubagentFromResult(snapshot, 's1', { ...result, body: inner });
     assert.deepStrictEqual(Object.keys(restored.subagents), ['c1']);
     assert.strictEqual(restored.sessions.s1.transcript.items.filter(item => item.kind === 'subagent').length, 1);
+  });
+
+  it('setSessionWorkspaceFile sets, clears (omitting the key) and ignores an absent Session', () => {
+    const snapshot = readySnapshot({ s1: activeSession('s1') });
+    const file = resolve('/ws/app.code-workspace');
+    const set = setSessionWorkspaceFile(snapshot, 's1', file);
+    assert.strictEqual(set.sessions.s1.workspaceFile, file);
+    assert.strictEqual(setSessionWorkspaceFile(set, 's1', file), set);
+    assert.isFalse('workspaceFile' in setSessionWorkspaceFile(set, 's1', undefined).sessions.s1);
+    assert.strictEqual(setSessionWorkspaceFile(snapshot, 'gone', file), snapshot);
   });
 });

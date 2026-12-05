@@ -611,9 +611,43 @@ export const addCreatedSession = (snapshot: BackendHarnessSnapshot, created: Cre
     session: activatedFromNew(created),
   });
 
-/** Bind created a session: it joins the sessions map only — not a History entry, not Materialize. */
-export const bindSession = (snapshot: BackendHarnessSnapshot, created: CreatedSession): BackendHarnessSnapshot =>
-  upsertIntoSnapshot(snapshot, { session: activatedFromNew(created) });
+/**
+ * Bind created a session: it joins the sessions map only — not a History entry, not Materialize. `workspaceFile` is the
+ * draft's latest one (the Bind key excludes it); absent omits the key.
+ */
+export const bindSession = (
+  snapshot: BackendHarnessSnapshot,
+  created: CreatedSession,
+  workspaceFile?: string,
+): BackendHarnessSnapshot => {
+  // The request's own Workspace file is superseded by the draft's latest (or its absence).
+  const { workspaceFile: _requested, ...directories } = created.directories ?? {};
+  return upsertIntoSnapshot(snapshot, {
+    session: activatedFromNew({
+      ...created,
+      directories: { ...directories, ...(workspaceFile === undefined ? {} : { workspaceFile }) },
+    }),
+  });
+};
+
+/**
+ * A still-Bound Session's Workspace file changed (it is metadata, not part of the Bind key): the Session records `workspaceFile`,
+ * or omits the key when cleared. A Session no longer in the map is a no-op (returns `snapshot`).
+ */
+export const setSessionWorkspaceFile = (
+  snapshot: BackendHarnessSnapshot,
+  sessionId: string,
+  workspaceFile: string | undefined,
+): BackendHarnessSnapshot => {
+  if (!(sessionId in snapshot.sessions) || snapshot.sessions[sessionId].workspaceFile === workspaceFile) {
+    return snapshot;
+  }
+  const { workspaceFile: _previous, ...rest } = snapshot.sessions[sessionId];
+  return {
+    ...snapshot,
+    sessions: { ...snapshot.sessions, [sessionId]: workspaceFile === undefined ? rest : { ...rest, workspaceFile } },
+  };
+};
 
 /** {@link dropSession} only while the Session or its History row is still there (a no-op returns `snapshot`). */
 export const dropSessionIfPresent = (snapshot: BackendHarnessSnapshot, sessionId: string): BackendHarnessSnapshot =>
