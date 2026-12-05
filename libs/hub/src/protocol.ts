@@ -67,7 +67,7 @@ export const SubmitHandoffArgs = Schema.Struct({
 /** `list_subagent_targets` takes no arguments (the hub declares it with `Tool.EmptyParams`, which an agent calls with `{}`). */
 export const ListSubagentTargetsArgs = Schema.Struct({});
 
-/** The longest a single `wait_subagent` (and a foreground `spawn_subagent`) holds a call open: under Codex's 300 s MCP tool timeout. */
+/** The longest a foreground `spawn_subagent` holds a call open: under Codex's 300 s MCP tool timeout. `wait_subagent` has no such limit. */
 export const MAX_SUBAGENT_WAIT_MS = 240_000;
 
 export const SpawnSubagentArgs = Schema.Struct({
@@ -105,7 +105,8 @@ export const WaitSubagentArgs = Schema.Struct({
     description: 'The subagent ids (as returned by spawn_subagent) to wait for.',
   }),
   timeoutMs: Schema.optionalKey(Schema.Number).annotate({
-    description: `How long to wait, in milliseconds (at most ${MAX_SUBAGENT_WAIT_MS}; the default and the maximum).`,
+    description:
+      'How long to wait, in milliseconds. Omit to wait, with no time limit, until every named subagent has finished.',
   }),
 });
 

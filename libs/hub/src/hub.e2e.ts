@@ -551,7 +551,7 @@ describe('hub', () => {
         },
         submit_handoff: { phrases: ['handoff', 'exactly once', 'asked'], title: 'Submit Handoff' },
         wait_subagent: {
-          phrases: ['spawn_subagent', 'still running', 'timeoutMs', '<subagent-report>'],
+          phrases: ['spawn_subagent', 'still running', 'timeoutMs', 'no time limit', '<subagent-report>'],
           title: 'Wait for Subagents',
         },
       };

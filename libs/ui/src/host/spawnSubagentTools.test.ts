@@ -187,6 +187,40 @@ describe('spawn_subagent (foreground)', () => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect('wait_subagent has no time limit: it waits past the foreground bound until the child finishes', () =>
+    Effect.gen(function* () {
+      const release = Deferred.makeUnsafe<null>();
+      const h = yield* setup({
+        duringPrompt: Effect.andThen(
+          Deferred.await(release),
+          Effect.sync(() => {
+            h.childFold.onSessionUpdate(CHILD, answer('very late result'));
+          }),
+        ),
+      });
+      const call = yield* Effect.forkChild(h.spawn({ runInBackground: true }));
+      yield* until(() => h.childCalls.includes(`prompt:${CHILD}`));
+      yield* Fiber.join(call);
+
+      const unbounded = yield* Effect.forkChild(h.call('wait_subagent', { ids: [CHILD] }));
+      const longer = yield* Effect.forkChild(h.call('wait_subagent', { ids: [CHILD], timeoutMs: 600_000 }));
+      yield* until(() => true);
+      yield* TestClock.adjust('500 seconds');
+      assert.isUndefined(unbounded.pollUnsafe());
+      assert.isUndefined(longer.pollUnsafe());
+
+      yield* Deferred.succeed(release, null);
+      for (const fiber of [unbounded, longer]) {
+        const done = yield* Fiber.join(fiber);
+        assert.isFalse(done.isError);
+        assert.deepStrictEqual(
+          [resultOf(done.text).status, resultOf(done.text).body],
+          ['completed', 'very late result'],
+        );
+      }
+    }).pipe(Effect.scoped),
+  );
+
   it.effect('a child finishing after the bound without wait_subagent is reported to the parent', () =>
     Effect.gen(function* () {
       const release = Deferred.makeUnsafe<null>();

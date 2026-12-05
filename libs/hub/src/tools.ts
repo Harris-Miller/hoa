@@ -9,7 +9,6 @@ import type { AiError } from 'effect/ai';
 import {
   CancelSubagentArgs,
   HUB_TOOL_NAMES,
-  MAX_SUBAGENT_WAIT_MS,
   SpawnSubagentArgs,
   SubmitHandoffArgs,
   WaitSubagentArgs,
@@ -49,7 +48,8 @@ export const CancelSubagent = Tool.make('cancel_subagent', {
 
 export const WaitSubagent = Tool.make('wait_subagent', {
   ...forwarded,
-  description: `Wait for subagents you started with spawn_subagent (by id) and get each one's final message. Use it to collect a foreground spawn_subagent that timed out, or a runInBackground one when you cannot continue without its result; otherwise its result arrives as a <subagent-report> message. Waits up to timeoutMs (at most ${MAX_SUBAGENT_WAIT_MS / 60_000} minutes, the default); a subagent still running after that is returned with its status running, and it keeps running, so call wait_subagent again. Only your own subagents; an unknown id is an error.`,
+  description:
+    "Wait for subagents you started with spawn_subagent (by id) and get each one's final message. Use it to collect a foreground spawn_subagent that timed out, or a runInBackground one when you cannot continue without its result; otherwise its result arrives as a <subagent-report> message. With no timeoutMs it waits, with no time limit, until every named subagent has finished. With timeoutMs it waits at most that long: a subagent still running then is returned with its status running and keeps running, so call wait_subagent again. Only your own subagents; an unknown id is an error.",
   parameters: WaitSubagentArgs,
 }).annotate(Tool.Title, 'Wait for Subagents');
 
