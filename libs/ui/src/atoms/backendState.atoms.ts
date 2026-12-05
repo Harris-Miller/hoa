@@ -2,7 +2,12 @@
 import { Schema } from 'effect';
 import { Atom } from 'effect/reactivity';
 
-import type { BackendHarnessSnapshot, SessionConfiguration, UnifiedHistoryEntry } from '../host/acpSessionBootstrap.ts';
+import type {
+  BackendHarnessSnapshot,
+  SessionConfiguration,
+  SessionSnapshot,
+  UnifiedHistoryEntry,
+} from '../host/acpSessionBootstrap.ts';
 import {
   agentLaunchTargetLabel,
   ALL_AGENT_LAUNCH_TARGETS,
@@ -12,6 +17,8 @@ import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
 import { configurationFromValues } from '../host/configOptionIndexUi.ts';
 import type { ConfigOptionIndex } from '../host/configProbe.ts';
 import { configOptionIndexIsNonempty } from '../host/configProbe.ts';
+import { resolveHandoffSource } from '../host/handoffLocation.ts';
+import type { HandoffSourceLocation } from '../host/handoffLocation.ts';
 import { harnessAvailabilityEqual, harnessUnavailableReason } from '../host/launchTargetAvailability.ts';
 import type { HarnessAvailability } from '../host/launchTargetAvailability.ts';
 import { isSwitchingJob } from '../host/providerView.ts';
@@ -175,6 +182,36 @@ export const selectedSessionAtom = Atom.make(get => {
   }
   return get(backendHarnessSnapshotAtom(launchTarget)).sessions[sessionId];
 }).pipe(Atom.keepAlive);
+
+/**
+ * The selected Session's Handoff source location: its History row's cwd and edited record win over the live snapshot, like
+ * Activate. `undefined` with no Session selected. Compared by value, so transcript updates do not notify subscribers.
+ */
+export const selectedHandoffSourceAtom = Atom.make(get => {
+  const sessionId = get(selectedSessionIdAtom);
+  const launchTarget = get(selectedSessionLaunchTargetAtom);
+  if (sessionId === undefined || launchTarget === undefined) {
+    return undefined;
+  }
+  const session = get(backendHarnessSnapshotAtom(launchTarget)).sessions[sessionId] as SessionSnapshot | undefined;
+  const entry = get(unifiedSessionHistoryAtom).find(
+    row => row.launchTarget === launchTarget && row.sessionId === sessionId,
+  );
+  return resolveHandoffSource(session, entry);
+}).pipe(
+  Atom.withEquality<HandoffSourceLocation | undefined>(
+    (a, b) =>
+      a === b ||
+      (a !== undefined &&
+        b !== undefined &&
+        a.cwd === b.cwd &&
+        a.workspaceFile === b.workspaceFile &&
+        a.directoriesEdited === b.directoriesEdited &&
+        a.additionalDirectories.length === b.additionalDirectories.length &&
+        a.additionalDirectories.every((directory, index) => directory === b.additionalDirectories[index])),
+  ),
+  Atom.keepAlive,
+);
 
 export const selectedBackendHarnessSnapshotAtom = Atom.make(get => {
   const launchTarget = get(selectedSessionLaunchTargetAtom);

@@ -28,6 +28,7 @@ import {
 } from '../../../host/configOptionIndexUi.ts';
 import { preserveConfigValuesOnModelChange } from '../../../host/configProbe.ts';
 import type { ConfigOptionIndex, ConfigOptionValues } from '../../../host/configProbe.ts';
+import type { HandoffSourceLocation } from '../../../host/handoffLocation.ts';
 import { projectLabel, projectOfRecord } from '../../../host/projectResolution.ts';
 import type { ConfigValueDiff } from '../../../host/sessionConfiguration.ts';
 import { AdditionalDirectoriesDialog } from '../../AdditionalDirectoriesDialog.tsx';
@@ -39,13 +40,6 @@ import { ConfigChipRow } from '../configChips/ConfigChipRow.tsx';
 // Never empty: MUI's Select shows nothing for an empty value.
 const SOURCE_PROJECT = '\u0000source-project';
 const ADD_PROJECT = '\u0000add-project';
-
-/** The source session's own location, which the modal defaults the target to. */
-export type HandoffSourceLocation = {
-  readonly additionalDirectories: readonly string[];
-  readonly cwd: string;
-  readonly workspaceFile?: string;
-};
 
 export type HandoffModalConfirm = {
   readonly background: boolean;
