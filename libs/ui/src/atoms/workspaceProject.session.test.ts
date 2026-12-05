@@ -1,5 +1,5 @@
 /** A Workspace project is a virtual cwd: the Agent only ever receives its first folder as cwd, and sessions record the file. */
-import { resolve } from 'node:path/posix';
+import { resolve } from 'node:path';
 
 import { assert, describe, it } from '@effect/vitest';
 import { addProject } from '@lib/hoa-home';
