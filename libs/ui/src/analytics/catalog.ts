@@ -17,6 +17,8 @@ export const appOpened = () => makeAnalyticsEvent('app_opened');
 export const sessionCreated = onLaunchTarget('session_created');
 export const sessionForked = onLaunchTarget('session_forked');
 export const sessionArchived = onLaunchTarget('session_archived');
+/** A Handoff's target first turn ended successfully (also after a retry). Only the target launch target. */
+export const handoffCompleted = onLaunchTarget('handoff_completed');
 export const sessionUnarchived = onLaunchTarget('session_unarchived');
 export const sessionRenamed = onLaunchTarget('session_renamed');
 export const sessionDeleted = onLaunchTarget('session_deleted');

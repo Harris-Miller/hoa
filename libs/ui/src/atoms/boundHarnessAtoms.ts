@@ -140,7 +140,7 @@ export const {
 
 export const { idleSweepAtom } = createIdleSweepAtoms(atomRuntime);
 
-export const { handoffSessionAtomFn } = createHandoffAtoms(hostBag);
+export const { handoffSessionAtomFn, retryHandoffAtomFn } = createHandoffAtoms(hostBag);
 
 export const { setSessionDirectoriesAtomFn } = createSessionDirectoriesAtoms(hostBag);
 

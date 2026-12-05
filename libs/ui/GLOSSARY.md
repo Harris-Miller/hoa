@@ -23,7 +23,7 @@ The draft editor for the Selected target: text and Composer Image Attachments, k
 _Avoid_: chat input, prompt box, input bar
 
 **Composer action**:
-What submitting the Composer does right now: Send, Steering (or Queue, by the `midTurnSend` User setting), Prompt turn cancel, or nothing, with the reason (empty draft, Pending client request, Send pending, Pending interaction, Session not active, Handoff running or Lifecycle lock held, Virtual session not ready). A running Handoff locks out only Send; Steering and Prompt turn cancel stay available. Decided once from the Selected target's state and the draft. The primary button shows it. With an empty draft, no Prompt turn and a Background follow-up running, Prompt turn cancel is offered (the button shows Stop), even with a Pending interaction (the cancel resolves it); with content it is still Send, or unavailable while an interaction is pending. Enter performs only Send, Steering or Queue, never Prompt turn cancel. The Harness refuses any Send or Steering the Composer action would not offer for that Session.
+What submitting the Composer does right now: Send, Steering (or Queue, by the `midTurnSend` User setting), Prompt turn cancel, or nothing, with the reason (empty draft, Pending client request, Send pending, Pending interaction, Session not active, Handoff running or Lifecycle lock held, Virtual session not ready). A running Handoff locks out only Send, from its start until its target's first prompt is sent (a background Handoff never keeps other sessions locked while the target works); Steering and Prompt turn cancel stay available. Decided once from the Selected target's state and the draft. The primary button shows it. With an empty draft, no Prompt turn and a Background follow-up running, Prompt turn cancel is offered (the button shows Stop), even with a Pending interaction (the cancel resolves it); with content it is still Send, or unavailable while an interaction is pending. Enter performs only Send, Steering or Queue, never Prompt turn cancel. The Harness refuses any Send or Steering the Composer action would not offer for that Session.
 _Avoid_: primary button state, canSend, canSteer
 
 **Draft during turn**:
@@ -59,8 +59,12 @@ The Agent's error response (code, message, and its own details when it gives the
 _Avoid_: toast error, RPC failure, client error
 
 **Retry**:
-The Session failure action that re-sends the user's last message as a new Prompt turn on the same Session. Offered for failures other than usage-limit ones (which offer Continue instead). Distinct from `session/resume` (reattaches a Session, never restarts a turn).
+The Session failure action that re-sends the user's last message as a new Prompt turn on the same Session. Offered for failures other than usage-limit ones (which offer Continue instead). Distinct from `session/resume` (reattaches a Session, never restarts a turn) and from **Handoff retry** (which never re-sends on the source).
 _Avoid_: resume
+
+**Handoff retry**:
+The action on a failed Handoff's notice in its source session: creates a new target from the saved handoff document and the original choices (Project, directories, config, Run in background), without another source turn. Held in memory per source session until it succeeds, is dismissed, the source is deleted or its Project untracked, or the app restarts. Distinct from session **Retry**, which re-sends a Session's last message.
+_Avoid_: re-run handoff, resume handoff
 
 **Continue**:
 The Session failure action shown on a usage-limit (`limit`) failure that offers retry. It starts a new Prompt turn on the same Session with the fixed text "Continue where you left off." as an ordinary user message, without needing a re-sendable last user message. Distinct from Retry (for other failures) and from `session/resume` (reattaches a Session, never restarts a turn).
@@ -298,7 +302,7 @@ A large dialog that shows the one image the user clicked (a Composer Image Attac
 _Avoid_: image viewer, carousel, gallery, preview pane
 
 **Attention event**:
-A moment the user should notice in any session (not only the Selected one): a Prompt turn ending with any stop reason except `cancelled` (Handoff's Prompt turns included), a new Pending permission, or a new Pending elicitation. RPC errors are not Attention events. Each raises a Notification (title = session chat title, or `Chat` before the session has a history entry; fixed body phrase) and/or a Notification sound, subject to the Notifications, Notification sound, and Only-notify-when-unfocused User settings.
+A moment the user should notice in any session (not only the Selected one): a Prompt turn ending with any stop reason except `cancelled` (Handoff's Prompt turns included), a new Pending permission, a new Pending elicitation, or a Handoff failing after its source turn (raised for the source session when the user is not viewing it; the saved retry waits there). RPC errors are not Attention events. Each raises a Notification (title = session chat title, or `Chat` before the session has a history entry; fixed body phrase) and/or a Notification sound, subject to the Notifications, Notification sound, and Only-notify-when-unfocused User settings.
 _Avoid_: alert, ping, completion event
 
 **Keep-awake hold**:

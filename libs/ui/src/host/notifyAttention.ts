@@ -16,6 +16,7 @@ import { getSubagent, rootAncestorId } from './subagent.ts';
 /** A moment the user should notice (see ui GLOSSARY Attention event). */
 export type AttentionEvent =
   | { readonly kind: 'elicitation' }
+  | { readonly kind: 'handoff-failed' }
   | { readonly kind: 'permission' }
   | { readonly kind: 'turn-ended'; readonly stopReason: StopReason };
 
@@ -24,6 +25,8 @@ export const attentionBody = (event: AttentionEvent): string => {
   switch (event.kind) {
     case 'elicitation':
       return 'Needs input';
+    case 'handoff-failed':
+      return 'Handoff failed; retry available';
     case 'permission':
       return 'Needs permission';
     case 'turn-ended':

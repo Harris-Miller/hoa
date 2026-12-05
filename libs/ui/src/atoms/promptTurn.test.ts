@@ -698,6 +698,30 @@ layer(hostLayer)('Handoff prompt', layeredIt => {
     }).pipe(Effect.scoped),
   );
 
+  layeredIt.effect('keeps agent failure text out of the Handoff error message', () =>
+    Effect.gen(function* () {
+      const h = yield* harness({
+        promptMeta: {
+          jetbrains: {
+            air: {
+              sessionFailure: {
+                actions: [],
+                category: 'limit',
+                id: 'f1',
+                revision: 1,
+                severity: 'error',
+                title: 'private title',
+              },
+            },
+          },
+        },
+      });
+      const error = yield* Effect.flip(handoffPrompt(h.registry, CODEX, 's1', 'hand off', { limitCompletes: false }));
+      assert.notInclude(error.message, 'private title');
+      assert.include(describeError(error), 'private title');
+    }).pipe(Effect.scoped),
+  );
+
   layeredIt.effect('a prompt the Agent rejects fails the Handoff with its message, and shows it in that chat', () =>
     Effect.gen(function* () {
       const h = yield* harness({ prompt: 'reject' });

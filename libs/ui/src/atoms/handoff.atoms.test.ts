@@ -6,10 +6,13 @@ import { resolve } from 'node:path';
  * hub connection feeds.
  */
 import { assert, describe, it } from '@effect/vitest';
-import { Effect, Fiber } from 'effect';
+import { Notifier } from '@lib/context-services';
+import { Effect, Fiber, Layer, Redacted } from 'effect';
 import { AtomRegistry } from 'effect/reactivity';
 import { TestClock } from 'effect/testing';
+import { vi } from 'vitest';
 
+import { makeRecordingAnalytics, summarize } from '../analytics/recordingAnalytics.testing.ts';
 import { createHostRuntime } from '../createHostRuntime.ts';
 import { initialSessionSnapshot } from '../host/acpSessionBootstrap.ts';
 import type { HistoryEntry } from '../host/acpSessionBootstrap.ts';
@@ -24,14 +27,25 @@ import {
   CLAUDE,
   CODEX,
   freshRegistry,
+  gated,
   installFakeAgent,
   installFakeHub,
+  setPhase,
 } from './fakeAgent.testing.ts';
 import type { McpReceived, SessionRequest } from './fakeAgent.testing.ts';
-import { createHandoffAtoms, handoffSourcePrompt, SOURCE_TURN_TIMEOUT } from './handoff.atoms.ts';
+import { createHandoffAtoms, deliverHandoff, handoffSourcePrompt, SOURCE_TURN_TIMEOUT } from './handoff.atoms.ts';
+import {
+  clearHandoffPending,
+  clearHandoffSource,
+  handoffInProgressAtom,
+  handoffSourceKey,
+  handoffSourcesAtom,
+} from './handoffState.atoms.ts';
+import type { HandoffPending, HandoffSourceState } from './handoffState.atoms.ts';
 import { makeHarnessEventFold } from './harnessEventFold.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';
+import { projectDefaultsAtom } from './projectDefaults.atoms.ts';
 import { runAtomFn } from './runAtomFn.testing.ts';
 
 const submitHandoff = (received: McpReceived[], document: string): Effect.Effect<HubToolResult> =>
@@ -61,7 +75,9 @@ const sourceSession = Effect.fnUntraced(function* (
 });
 
 const handoffArg = {
+  background: false,
   configValues: { model: 'o1' },
+  location: { _tag: 'SourceProject' },
   sourceLaunchTarget: CODEX,
   sourceSessionId: 'bound-1',
   targetLaunchTarget: CLAUDE,
@@ -113,6 +129,8 @@ describe('handoffSessionAtomFn', () => {
       );
       const { handoffSessionAtomFn } = createHandoffAtoms(createHostRuntime(mockHostLayer));
       registry.mount(handoffSessionAtomFn);
+      // The user is viewing the source, so the target is selected as its first prompt is sent.
+      registry.set(selectedAtom, { _tag: 'Session', sessionId: 'bound-1' });
 
       yield* runAtomFn(registry, handoffSessionAtomFn, handoffArg);
 
@@ -251,4 +269,477 @@ describe('handoffSessionAtomFn', () => {
       assert.isTrue(result.isError);
     }),
   );
+
+  describe('late target failures', () => {
+    const sourceKey = handoffSourceKey(CODEX, 'bound-1');
+    const pendingOf = (registry: AtomRegistry.AtomRegistry): HandoffSourceState | undefined =>
+      registry.get(handoffSourcesAtom)[sourceKey];
+    /** The saved retry; fails the test when there is none. */
+    const savedRetry = (registry: AtomRegistry.AtomRegistry): HandoffPending => {
+      const { pending } = pendingOf(registry) ?? {};
+      assert.isDefined(pending);
+      return pending;
+    };
+
+    /** A source that submits `the plan`, a mounted Handoff, and recording analytics. */
+    const scenario = Effect.fnUntraced(function* (sourceOpts: Partial<Parameters<typeof installFakeAgent>[1]> = {}) {
+      yield* installFakeHub([]);
+      const received: McpReceived[] = [];
+      const { registry, sourceCalls } = yield* sourceSession(received, {
+        duringPrompt: Effect.suspend(() => submitHandoff(received, 'the plan')),
+        ...sourceOpts,
+      });
+      const analytics = makeRecordingAnalytics();
+      const atoms = createHandoffAtoms(createHostRuntime(Layer.merge(mockHostLayer, analytics.layer)));
+      registry.mount(atoms.handoffSessionAtomFn);
+      registry.mount(atoms.retryHandoffAtomFn);
+      registry.set(selectedAtom, { _tag: 'Session', sessionId: 'bound-1' });
+      return { ...atoms, analytics, registry, sourceCalls };
+    });
+
+    it.effect('keeps target rejection details out of the delivery error message', () =>
+      Effect.gen(function* () {
+        const { registry } = yield* scenario();
+        yield* installFakeAgent([], { prompt: 'reject' }, CLAUDE);
+        const error = yield* Effect.flip(
+          deliverHandoff(registry, { launchTarget: CODEX, sessionId: 'bound-1' }, Redacted.make('plan'), {
+            additionalDirectories: [],
+            background: true,
+            configValues: {},
+            cwd: resolve('/w'),
+            directoriesEdited: false,
+            targetLaunchTarget: CLAUDE,
+            workspaceFile: undefined,
+          }).pipe(Effect.provide(Layer.merge(mockHostLayer, makeRecordingAnalytics().layer))),
+        );
+        assert.notInclude(error.message, 'Exceeds max character length');
+        assert.isDefined(error.detail);
+        if (error.detail !== undefined) assert.include(Redacted.value(error.detail), 'Exceeds max character length');
+      }),
+    );
+
+    it.effect('shows the target rejection details in the saved retry', () =>
+      Effect.gen(function* () {
+        const { handoffSessionAtomFn, registry } = yield* scenario();
+        yield* installFakeAgent([], { prompt: 'reject' }, CLAUDE);
+        yield* runAtomFn(registry, handoffSessionAtomFn, handoffArg);
+        assert.include(savedRetry(registry).failure.message, 'Exceeds max character length');
+      }),
+    );
+
+    it.effect(
+      'keeps the document and choices when the target prompt fails, leaving the target and the user in place',
+      () =>
+        Effect.gen(function* () {
+          const { analytics, handoffSessionAtomFn, registry, sourceCalls } = yield* scenario();
+          const targetCalls: string[] = [];
+          yield* installFakeAgent(targetCalls, { prompt: 'fail' }, CLAUDE);
+
+          yield* runAtomFn(registry, handoffSessionAtomFn, handoffArg);
+
+          assert.strictEqual(savedRetry(registry).failure.stage, 'prompt');
+          assert.strictEqual(Redacted.value(savedRetry(registry).document), 'the plan');
+          assert.strictEqual(savedRetry(registry).delivery.targetLaunchTarget, CLAUDE);
+          assert.deepStrictEqual(savedRetry(registry).delivery.configValues, { model: 'o1' });
+          assert.isFalse(savedRetry(registry).retrying);
+          assert.isFalse(pendingOf(registry)?.archiveOffer);
+          assert.deepStrictEqual(sourceCalls, ['new', 'prompt:bound-1']);
+          // The partial target stays tracked and, as the prompt was sent from the source view, selected.
+          assert.property(registry.get(backendHarnessSnapshotAtom(CLAUDE)).sessions, 'claude-1');
+          assert.deepStrictEqual(registry.get(selectedAtom), { _tag: 'Session', sessionId: 'claude-1' });
+          assert.deepStrictEqual(analytics.events, []);
+          assert.isFalse(registry.get(handoffInProgressAtom));
+        }),
+    );
+
+    it.effect(
+      'fails at the create stage without a target, then retries from the saved document with no source turn',
+      () =>
+        Effect.gen(function* () {
+          const { analytics, handoffSessionAtomFn, registry, retryHandoffAtomFn, sourceCalls } = yield* scenario();
+          yield* installFakeAgent([], { failNew: true }, CLAUDE);
+
+          yield* runAtomFn(registry, handoffSessionAtomFn, handoffArg);
+
+          assert.strictEqual(savedRetry(registry).failure.stage, 'create');
+          assert.notProperty(registry.get(backendHarnessSnapshotAtom(CLAUDE)).sessions, 'claude-1');
+
+          const seeds: string[] = [];
+          yield* installFakeAgent([], { promptTexts: seeds }, CLAUDE);
+          yield* runAtomFn(registry, retryHandoffAtomFn, { launchTarget: CODEX, sessionId: 'bound-1' });
+
+          assert.deepStrictEqual(sourceCalls, ['new', 'prompt:bound-1']);
+          assert.strictEqual(seeds.length, 1);
+          assert.include(seeds[0], '<handoff>\nthe plan\n</handoff>');
+          assert.isUndefined(pendingOf(registry)?.pending);
+          assert.isTrue(pendingOf(registry)?.archiveOffer);
+          assert.deepStrictEqual(summarize(analytics.events), [
+            { name: 'handoff_completed', properties: { launch_target: CLAUDE } },
+          ]);
+        }),
+    );
+
+    it.effect('fails at the configure stage and never seeds the target', () =>
+      Effect.gen(function* () {
+        const { handoffSessionAtomFn, registry } = yield* scenario();
+        const targetCalls: string[] = [];
+        yield* installFakeAgent(targetCalls, { failSetConfig: true }, CLAUDE);
+
+        yield* runAtomFn(registry, handoffSessionAtomFn, handoffArg);
+
+        assert.strictEqual(savedRetry(registry).failure.stage, 'configure');
+        assert.notInclude(targetCalls, 'prompt:claude-1');
+        assert.property(registry.get(backendHarnessSnapshotAtom(CLAUDE)).sessions, 'claude-1');
+      }),
+    );
+
+    it.effect('keeps the saved retry through repeated failures, each retry leaving another partial target', () =>
+      Effect.gen(function* () {
+        const { handoffSessionAtomFn, registry, retryHandoffAtomFn } = yield* scenario();
+        yield* installFakeAgent([], { prompt: 'fail' }, CLAUDE);
+        yield* runAtomFn(registry, handoffSessionAtomFn, handoffArg);
+
+        yield* runAtomFn(registry, retryHandoffAtomFn, { launchTarget: CODEX, sessionId: 'bound-1' });
+
+        assert.strictEqual(Redacted.value(savedRetry(registry).document), 'the plan');
+        const { sessions } = registry.get(backendHarnessSnapshotAtom(CLAUDE));
+        assert.sameMembers(Object.keys(sessions), ['claude-1', 'claude-2']);
+      }),
+    );
+
+    it.effect('keeps the saved retry while the target is unavailable, and retries without the source being idle', () =>
+      Effect.gen(function* () {
+        const { handoffSessionAtomFn, registry, retryHandoffAtomFn, sourceCalls } = yield* scenario();
+        yield* installFakeAgent([], { prompt: 'fail' }, CLAUDE);
+        yield* runAtomFn(registry, handoffSessionAtomFn, handoffArg);
+        // The source is busy with another turn.
+        updateHarnessSnapshot(registry, CODEX, current => ({
+          ...current,
+          sessions: {
+            ...current.sessions,
+            'bound-1': { ...current.sessions['bound-1'], pendingClientRequest: 'prompt' },
+          },
+        }));
+        setPhase(registry, CLAUDE, 'error');
+
+        yield* runAtomFn(registry, retryHandoffAtomFn, { launchTarget: CODEX, sessionId: 'bound-1' });
+
+        assert.strictEqual(savedRetry(registry).failure.stage, 'unavailable');
+        assert.isFalse(savedRetry(registry).retrying);
+
+        setPhase(registry, CLAUDE, 'ready');
+        const seeds: string[] = [];
+        yield* installFakeAgent([], { promptTexts: seeds }, CLAUDE);
+        yield* runAtomFn(registry, retryHandoffAtomFn, { launchTarget: CODEX, sessionId: 'bound-1' });
+
+        assert.strictEqual(seeds.length, 1);
+        assert.isUndefined(pendingOf(registry)?.pending);
+        assert.deepStrictEqual(sourceCalls, ['new', 'prompt:bound-1']);
+      }),
+    );
+
+    it.effect.each([
+      { stopReason: 'max_tokens', complete: true },
+      { stopReason: 'max_turn_requests', complete: true },
+      { stopReason: 'cancelled', complete: false },
+    ] as const)('a target turn that stops at $stopReason completes: $complete', ({ complete, stopReason }) =>
+      Effect.gen(function* () {
+        const { analytics, handoffSessionAtomFn, registry } = yield* scenario();
+        yield* installFakeAgent([], { prompt: stopReason }, CLAUDE);
+
+        yield* runAtomFn(registry, handoffSessionAtomFn, handoffArg);
+
+        assert.strictEqual(pendingOf(registry)?.archiveOffer, complete);
+        assert.strictEqual(pendingOf(registry)?.pending === undefined, complete);
+        assert.strictEqual(analytics.events.length, complete ? 1 : 0);
+      }),
+    );
+
+    it.effect('creates no target and offers no retry when the source turn fails after submitting', () =>
+      Effect.gen(function* () {
+        const { handoffSessionAtomFn, registry } = yield* scenario({ prompt: 'fail' });
+        const targetCalls: string[] = [];
+        yield* installFakeAgent(targetCalls, {}, CLAUDE);
+
+        const exit = yield* Effect.exit(runAtomFn(registry, handoffSessionAtomFn, handoffArg));
+
+        assert.strictEqual(exit._tag, 'Failure');
+        assert.deepStrictEqual(targetCalls, []);
+        assert.isUndefined(pendingOf(registry));
+      }),
+    );
+
+    it.effect('creates no target when the source turn is cancelled after submitting', () =>
+      Effect.gen(function* () {
+        const { handoffSessionAtomFn, registry } = yield* scenario({ prompt: 'cancelled' });
+        const targetCalls: string[] = [];
+        yield* installFakeAgent(targetCalls, {}, CLAUDE);
+
+        const exit = yield* Effect.exit(runAtomFn(registry, handoffSessionAtomFn, handoffArg));
+
+        assert.strictEqual(exit._tag, 'Failure');
+        assert.deepStrictEqual(targetCalls, []);
+        assert.isUndefined(pendingOf(registry));
+      }),
+    );
+
+    const limitMeta = {
+      jetbrains: {
+        air: {
+          sessionFailure: { actions: [], category: 'limit', id: 'f1', revision: 1, severity: 'error', title: 'Limit' },
+        },
+      },
+    };
+
+    it.effect('a target turn that ends at a usage limit completes the Handoff', () =>
+      Effect.gen(function* () {
+        const { handoffSessionAtomFn, registry } = yield* scenario();
+        yield* installFakeAgent([], { promptMeta: limitMeta }, CLAUDE);
+
+        yield* runAtomFn(registry, handoffSessionAtomFn, handoffArg);
+
+        assert.isTrue(pendingOf(registry)?.archiveOffer);
+      }),
+    );
+
+    it.effect('creates no target when the source turn ends at a usage limit, even after submitting', () =>
+      Effect.gen(function* () {
+        const { handoffSessionAtomFn, registry } = yield* scenario({ promptMeta: limitMeta });
+        const targetCalls: string[] = [];
+        yield* installFakeAgent(targetCalls, {}, CLAUDE);
+
+        const exit = yield* Effect.exit(runAtomFn(registry, handoffSessionAtomFn, handoffArg));
+
+        assert.strictEqual(exit._tag, 'Failure');
+        assert.deepStrictEqual(targetCalls, []);
+      }),
+    );
+
+    /** Notifications the host was asked to show (title and body). */
+    const recordNotifications = () => {
+      // Only Handoff failures: the source and target turns end with their own Attention events.
+      const notified: { readonly body: string }[] = [];
+      const layer = Layer.succeed(Notifier, {
+        isWindowFocused: Effect.succeed(false),
+        notify: input =>
+          Effect.sync(() => {
+            if (input.body.startsWith('Handoff failed')) {
+              notified.push({ body: input.body });
+            }
+          }),
+        playSound: Effect.void,
+        supported: 'os',
+      });
+      return { layer, notified };
+    };
+
+    const notifyScenario = Effect.fnUntraced(function* (targetOpts: Parameters<typeof installFakeAgent>[1]) {
+      yield* installFakeHub([]);
+      const received: McpReceived[] = [];
+      const { registry } = yield* sourceSession(received, {
+        duringPrompt: Effect.suspend(() => submitHandoff(received, 'the plan')),
+      });
+      const recorder = recordNotifications();
+      const atoms = createHandoffAtoms(createHostRuntime(Layer.merge(mockHostLayer, recorder.layer)));
+      registry.mount(atoms.handoffSessionAtomFn);
+      yield* installFakeAgent([], targetOpts, CLAUDE);
+      return { ...atoms, ...recorder, registry };
+    });
+
+    it.effect('raises an Attention notification for a late failure when the user is elsewhere', () =>
+      Effect.gen(function* () {
+        const { handoffSessionAtomFn, notified, registry } = yield* notifyScenario({ prompt: 'fail' });
+        registry.set(selectedAtom, { _tag: 'Session', sessionId: 'elsewhere' });
+        registry.set(handoffSessionAtomFn, { ...handoffArg, background: true });
+        yield* Effect.promise(() =>
+          vi.waitFor(() => {
+            assert.isDefined(registry.get(handoffSourcesAtom)[sourceKey]?.pending);
+          }),
+        );
+
+        assert.deepStrictEqual(notified, [{ body: 'Handoff failed; retry available' }]);
+      }),
+    );
+
+    it.effect('raises none while the user is viewing the source', () =>
+      Effect.gen(function* () {
+        // The create fails before the target prompt is sent, so the user is still on the source.
+        const viewing = yield* notifyScenario({ failNew: true });
+        viewing.registry.set(selectedAtom, { _tag: 'Session', sessionId: 'bound-1' });
+        yield* runAtomFn(viewing.registry, viewing.handoffSessionAtomFn, handoffArg);
+        assert.deepStrictEqual(viewing.notified, []);
+      }),
+    );
+
+    it.effect('does not notify about a target turn the user cancelled, and keeps the retry', () =>
+      Effect.gen(function* () {
+        const { handoffSessionAtomFn, notified, registry } = yield* notifyScenario({ prompt: 'cancelled' });
+        registry.set(selectedAtom, { _tag: 'Session', sessionId: 'elsewhere' });
+        yield* runAtomFn(registry, handoffSessionAtomFn, handoffArg);
+
+        assert.deepStrictEqual(notified, []);
+        assert.isDefined(registry.get(handoffSourcesAtom)[sourceKey]?.pending);
+      }),
+    );
+
+    it.effect('drops the saved retry on clear, and keeps an archive offer when only the retry is cleared', () =>
+      Effect.gen(function* () {
+        const { handoffSessionAtomFn, registry } = yield* scenario();
+        yield* installFakeAgent([], { prompt: 'fail' }, CLAUDE);
+        yield* runAtomFn(registry, handoffSessionAtomFn, handoffArg);
+
+        clearHandoffPending(registry, CODEX, 'bound-1');
+        assert.isUndefined(pendingOf(registry));
+
+        yield* runAtomFn(registry, handoffSessionAtomFn, handoffArg);
+        clearHandoffSource(registry, CODEX, 'bound-1');
+        assert.isUndefined(pendingOf(registry));
+      }),
+    );
+  });
+
+  describe('target selection and the global lock', () => {
+    const setup = Effect.fnUntraced(function* (targetOpts: Parameters<typeof installFakeAgent>[1]) {
+      yield* installFakeHub([]);
+      const received: McpReceived[] = [];
+      const { registry } = yield* sourceSession(received, {
+        duringPrompt: Effect.suspend(() => submitHandoff(received, 'the plan')),
+      });
+      yield* installFakeAgent([], targetOpts, CLAUDE);
+      const atoms = createHandoffAtoms(createHostRuntime(mockHostLayer));
+      registry.mount(atoms.handoffSessionAtomFn);
+      registry.set(selectedAtom, { _tag: 'Session', sessionId: 'bound-1' });
+      return { ...atoms, registry };
+    });
+
+    it.effect('selects the target as its prompt is sent, before the target turn ends', () =>
+      Effect.gen(function* () {
+        const gate = yield* gated;
+        const { handoffSessionAtomFn, registry } = yield* setup({ duringPrompt: gate.during });
+        registry.set(handoffSessionAtomFn, handoffArg);
+
+        yield* gate.started;
+
+        assert.deepStrictEqual(registry.get(selectedAtom), { _tag: 'Session', sessionId: 'claude-1' });
+        // Other sessions can Send again while the target runs, but a second Handoff cannot start.
+        assert.isFalse(registry.get(handoffInProgressAtom));
+        const second = yield* Effect.exit(runAtomFn(registry, handoffSessionAtomFn, handoffArg));
+        assert.strictEqual(second._tag, 'Failure');
+        yield* gate.release;
+      }),
+    );
+
+    it.effect('never selects the target in background mode', () =>
+      Effect.gen(function* () {
+        const gate = yield* gated;
+        const { handoffSessionAtomFn, registry } = yield* setup({ duringPrompt: gate.during });
+        registry.set(handoffSessionAtomFn, { ...handoffArg, background: true });
+
+        yield* gate.started;
+        yield* gate.release;
+
+        assert.deepStrictEqual(registry.get(selectedAtom), { _tag: 'Session', sessionId: 'bound-1' });
+      }),
+    );
+
+    it.effect('does not steal selection when the user navigated away from the source', () =>
+      Effect.gen(function* () {
+        const gate = yield* gated;
+        const { handoffSessionAtomFn, registry } = yield* setup({ duringPrompt: gate.during });
+        registry.set(selectedAtom, { _tag: 'Session', sessionId: 'elsewhere' });
+        registry.set(handoffSessionAtomFn, handoffArg);
+
+        yield* gate.started;
+        yield* gate.release;
+
+        assert.deepStrictEqual(registry.get(selectedAtom), { _tag: 'Session', sessionId: 'elsewhere' });
+      }),
+    );
+
+    it.effect('releases the lock on failure so the next Handoff can start', () =>
+      Effect.gen(function* () {
+        const { handoffSessionAtomFn, registry } = yield* setup({});
+        // No hub credential for this id: the Handoff fails at the source.
+        const exit = yield* Effect.exit(
+          runAtomFn(registry, handoffSessionAtomFn, { ...handoffArg, sourceSessionId: 'missing' }),
+        );
+        assert.strictEqual(exit._tag, 'Failure');
+        assert.isFalse(registry.get(handoffInProgressAtom));
+
+        yield* runAtomFn(registry, handoffSessionAtomFn, handoffArg);
+      }),
+    );
+  });
+
+  describe('target location', () => {
+    const locationSetup = Effect.fnUntraced(function* () {
+      yield* installFakeHub([]);
+      const received: McpReceived[] = [];
+      const { registry } = yield* sourceSession(
+        received,
+        { duringPrompt: Effect.suspend(() => submitHandoff(received, 'the plan')) },
+        { additionalDirectories: [resolve('/lib/a')] },
+      );
+      const requests: SessionRequest[] = [];
+      yield* installFakeAgent([], { additionalDirectories: true, requests }, CLAUDE);
+      const atoms = createHandoffAtoms(createHostRuntime(mockHostLayer));
+      registry.mount(atoms.handoffSessionAtomFn);
+      return { ...atoms, registry, requests };
+    });
+
+    it.effect('edits only the target directories and marks them edited, leaving the source alone', () =>
+      Effect.gen(function* () {
+        const { handoffSessionAtomFn, registry, requests } = yield* locationSetup();
+
+        yield* runAtomFn(registry, handoffSessionAtomFn, {
+          ...handoffArg,
+          location: { _tag: 'SourceProject', additionalDirectories: [resolve('/lib/b')] },
+        });
+
+        assert.deepStrictEqual(requests[0].params.additionalDirectories, [resolve('/lib/b')]);
+        const snapshot = registry.get(backendHarnessSnapshotAtom(CLAUDE));
+        const target = snapshot.sessionHistory.find(entry => entry.sessionId === 'claude-1');
+        assert.deepStrictEqual(target?.additionalDirectories, [resolve('/lib/b')]);
+        assert.strictEqual(target?.directoriesEdited, true);
+        const source = registry
+          .get(backendHarnessSnapshotAtom(CODEX))
+          .sessionHistory.find(e => e.sessionId === 'bound-1');
+        assert.deepStrictEqual(source?.additionalDirectories, [resolve('/lib/a')]);
+      }),
+    );
+
+    it.effect('targets another Project: its cwd and own default directories, none from the source', () =>
+      Effect.gen(function* () {
+        const { handoffSessionAtomFn, registry, requests } = yield* locationSetup();
+        registry.set(projectDefaultsAtom, { [resolve('/other')]: [resolve('/lib/x')] });
+
+        yield* runAtomFn(registry, handoffSessionAtomFn, {
+          ...handoffArg,
+          location: { _tag: 'Project', project: resolve('/other') },
+        });
+
+        assert.strictEqual(requests[0].params.cwd, resolve('/other'));
+        assert.deepStrictEqual(requests[0].params.additionalDirectories, [resolve('/lib/x')]);
+        const target = registry
+          .get(backendHarnessSnapshotAtom(CLAUDE))
+          .sessionHistory.find(entry => entry.sessionId === 'claude-1');
+        assert.strictEqual(target?.cwd, resolve('/other'));
+        assert.notDeepEqual(target?.additionalDirectories, [resolve('/lib/a')]);
+        assert.isUndefined(target?.directoriesEdited);
+      }),
+    );
+
+    it.effect('a Project with no directories sends none of the source ones', () =>
+      Effect.gen(function* () {
+        const { handoffSessionAtomFn, registry, requests } = yield* locationSetup();
+
+        yield* runAtomFn(registry, handoffSessionAtomFn, {
+          ...handoffArg,
+          location: { _tag: 'Project', project: resolve('/other') },
+        });
+
+        assert.isUndefined(requests[0].params.additionalDirectories);
+      }),
+    );
+  });
 });

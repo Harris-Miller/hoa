@@ -8,6 +8,7 @@ import { Deferred, Effect } from 'effect';
 import type { Scope } from 'effect';
 
 import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
+import { HANDOFF_RECEIVED_TEXT } from './handoffToolCall.ts';
 import { hubToolHandler, toolError } from './hubToolHandler.ts';
 
 const key = (launchTarget: AgentLaunchTarget, sessionId: string) => `${launchTarget}\u0000${sessionId}`;
@@ -41,7 +42,7 @@ export const submitHandoffHandler = hubToolHandler(SubmitHandoffArgs, ({ documen
       return toolError('No handoff was requested for this session, so nothing was submitted.');
     }
     return (yield* Deferred.succeed(waiting, document))
-      ? { isError: false, text: 'Handoff document received.' }
+      ? { isError: false, text: HANDOFF_RECEIVED_TEXT }
       : toolError('A handoff document was already submitted.');
   }),
 );

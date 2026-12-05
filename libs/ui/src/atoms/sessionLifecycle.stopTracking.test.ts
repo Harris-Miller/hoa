@@ -9,6 +9,7 @@ import { TestClock } from 'effect/testing';
 import { initialSessionSnapshot } from '../host/acpSessionBootstrap.ts';
 import { backendHarnessSnapshotAtom } from './backendState.atoms.ts';
 import { advertise, CODEX, freshRegistry, installFakeAgent } from './fakeAgent.testing.ts';
+import { handoffSourceKey, handoffSourcesAtom, updateHandoffSource } from './handoffState.atoms.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';
 import { projectsAtom, projectsLoadedAtom } from './projects.atoms.ts';
@@ -55,6 +56,19 @@ describe('Stop tracking a Project', () => {
       assert.strictEqual(s.status('b'), 'inactive');
       assert.strictEqual(s.status('kept'), 'active');
       assert.deepStrictEqual(s.registry.get(projectsAtom), ['/keep']);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('drops the saved Handoff retry and archive offer of its sources, and only those', () =>
+    Effect.gen(function* () {
+      const s = yield* setup();
+      const offer = (cwd: string) => () => ({ archiveOffer: true, cwd });
+      updateHandoffSource(s.registry, handoffSourceKey(CODEX, 'a'), offer('/proj'));
+      updateHandoffSource(s.registry, handoffSourceKey(CODEX, 'kept'), offer('/keep'));
+      const stopping = yield* Effect.forkChild(s.stop);
+      yield* TestClock.adjust('1 second');
+      yield* Fiber.join(stopping);
+      assert.deepStrictEqual(Object.keys(s.registry.get(handoffSourcesAtom)), [handoffSourceKey(CODEX, 'kept')]);
     }).pipe(Effect.scoped),
   );
 });

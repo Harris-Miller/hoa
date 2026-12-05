@@ -1,13 +1,22 @@
-import { RegistryContext } from '@effect/atom-react';
+import { RegistryContext, useAtomSet, useAtomValue } from '@effect/atom-react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
+import Checkbox from '@mui/material/Checkbox';
 import Dialog from '@mui/material/Dialog';
 import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
+import DialogContentText from '@mui/material/DialogContentText';
 import DialogTitle from '@mui/material/DialogTitle';
+import FormControlLabel from '@mui/material/FormControlLabel';
+import MenuItem from '@mui/material/MenuItem';
+import Select from '@mui/material/Select';
 import { useContext, useState } from 'react';
 import type { FC } from 'react';
 
+import { backendHarnessSnapshotAtom } from '../../../atoms/backendState.atoms.ts';
+import { addProjectAtomFn } from '../../../atoms/boundHarnessAtoms.ts';
+import type { HandoffLocation } from '../../../atoms/handoff.atoms.ts';
+import { projectsAtom } from '../../../atoms/projects.atoms.ts';
 import { modelPickerPrefsAtom } from '../../../atoms/userSettings/userSettingsDocument.atoms.ts';
 import type { AgentLaunchTarget } from '../../../host/agentLaunchTarget.ts';
 import {
@@ -19,8 +28,31 @@ import {
 } from '../../../host/configOptionIndexUi.ts';
 import { preserveConfigValuesOnModelChange } from '../../../host/configProbe.ts';
 import type { ConfigOptionIndex, ConfigOptionValues } from '../../../host/configProbe.ts';
+import { projectLabel, projectOfRecord } from '../../../host/projectResolution.ts';
 import type { ConfigValueDiff } from '../../../host/sessionConfiguration.ts';
+import { AdditionalDirectoriesDialog } from '../../AdditionalDirectoriesDialog.tsx';
+import { useDirectoryPicker } from '../../DirectoryPickerContext.tsx';
+import { FieldLabel } from '../../FieldLabel.tsx';
 import { ConfigChipRow } from '../configChips/ConfigChipRow.tsx';
+
+/** Select values that are not a Project path. */
+// Never empty: MUI's Select shows nothing for an empty value.
+const SOURCE_PROJECT = '\u0000source-project';
+const ADD_PROJECT = '\u0000add-project';
+
+/** The source session's own location, which the modal defaults the target to. */
+export type HandoffSourceLocation = {
+  readonly additionalDirectories: readonly string[];
+  readonly cwd: string;
+  readonly workspaceFile?: string;
+};
+
+export type HandoffModalConfirm = {
+  readonly background: boolean;
+  readonly configValues: ConfigOptionValues;
+  readonly location: HandoffLocation;
+  readonly targetLaunchTarget: AgentLaunchTarget;
+};
 
 const initialLaunchTarget = (
   usableLaunchTargets: readonly AgentLaunchTarget[],
@@ -31,8 +63,12 @@ const initialLaunchTarget = (
 export const HandoffModal: FC<{
   readonly getConfigOptionIndex: (launchTarget: AgentLaunchTarget) => ConfigOptionIndex | undefined;
   readonly onCancel: () => void;
-  readonly onConfirm: (arg: { configValues: ConfigOptionValues; targetLaunchTarget: AgentLaunchTarget }) => void;
+  readonly onClientError?: (error: unknown) => void;
+  readonly onConfirm: (arg: HandoffModalConfirm) => void;
   readonly open: boolean;
+  /** The source already has a saved Handoff retry: starting this one discards it, after the user confirms. */
+  readonly replacesPendingRetry?: boolean;
+  readonly source: HandoffSourceLocation;
   readonly usableLaunchTargets: readonly AgentLaunchTarget[];
   readonly selectableLaunchTargets: readonly AgentLaunchTarget[];
   readonly sourceLaunchTarget: AgentLaunchTarget;
@@ -40,8 +76,11 @@ export const HandoffModal: FC<{
 }> = ({
   getConfigOptionIndex,
   onCancel,
+  onClientError,
   onConfirm,
   open,
+  replacesPendingRetry = false,
+  source,
   usableLaunchTargets,
   selectableLaunchTargets,
   sourceLaunchTarget,
@@ -66,6 +105,22 @@ export const HandoffModal: FC<{
       : index && startingModelId(index, registry.get(modelPickerPrefsAtom(targetLaunchTarget)));
   const configOptions = optionsWithValues(rowForModel(index, selectedModelId), configValues);
 
+  const projects = useAtomValue(projectsAtom);
+  const addProject = useAtomSet(addProjectAtomFn, { mode: 'promise' });
+  const renderDirectoryPicker = useDirectoryPicker();
+  const targetCapabilities = useAtomValue(backendHarnessSnapshotAtom(targetLaunchTarget ?? sourceLaunchTarget));
+  const sourceProject = projectOfRecord(source, projects);
+  const [project, setProject] = useState(SOURCE_PROJECT);
+  const [background, setBackground] = useState(false);
+  // Target-only directory edits: kept while switching Project or agent, sent only where they apply.
+  const [directories, setDirectories] = useState<readonly string[] | undefined>(undefined);
+  const [editingDirectories, setEditingDirectories] = useState(false);
+  const [pickingProject, setPickingProject] = useState(false);
+  const [confirmingReplace, setConfirmingReplace] = useState(false);
+  const keepsSourceProject = project === SOURCE_PROJECT || project === sourceProject;
+  const directoriesApply = keepsSourceProject && targetCapabilities.agentCapabilities.sessionAdditionalDirectories;
+  const shownDirectories = directories ?? source.additionalDirectories;
+
   const canConfirm = targetLaunchTarget !== undefined && usableLaunchTargets.includes(targetLaunchTarget);
 
   const onConfigOptionChange = (diff: ConfigValueDiff) => {
@@ -78,6 +133,28 @@ export const HandoffModal: FC<{
       }
       const nextRow = rowForModel(index, diff.value);
       return preserveConfigValuesOnModelChange({ ...current, model: diff.value }, nextRow);
+    });
+  };
+
+  const confirm = () => {
+    if (targetLaunchTarget === undefined) {
+      return;
+    }
+    // The seed may predate the Config option index: fill Recommended values at submit, as Virtual does.
+    onConfirm({
+      background,
+      configValues: effectiveVirtualValues(
+        getConfigOptionIndex(targetLaunchTarget),
+        registry.get(modelPickerPrefsAtom(targetLaunchTarget)),
+        configValues,
+      ),
+      location: keepsSourceProject
+        ? {
+            _tag: 'SourceProject',
+            ...(directoriesApply && directories !== undefined ? { additionalDirectories: directories } : {}),
+          }
+        : { _tag: 'Project', project },
+      targetLaunchTarget,
     });
   };
 
@@ -107,24 +184,136 @@ export const HandoffModal: FC<{
             unavailableModelIds={index?.unavailableModelIds}
           />
         </Box>
+        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, mt: 2 }}>
+          <FieldLabel label="Project">
+            <Select
+              onChange={event => {
+                if (event.target.value === ADD_PROJECT) {
+                  setPickingProject(true);
+                  return;
+                }
+                setProject(event.target.value);
+              }}
+              size="small"
+              slotProps={{ input: { 'aria-label': 'Project' } }}
+              sx={{ minWidth: 200 }}
+              value={project}
+            >
+              <MenuItem value={SOURCE_PROJECT}>{projectLabel(sourceProject ?? source.cwd)} (current)</MenuItem>
+              {projects
+                .filter(candidate => candidate !== sourceProject)
+                .map(candidate => (
+                  <MenuItem key={candidate} value={candidate}>
+                    {projectLabel(candidate)}
+                  </MenuItem>
+                ))}
+              {renderDirectoryPicker === undefined ? null : <MenuItem value={ADD_PROJECT}>Add Project…</MenuItem>}
+            </Select>
+          </FieldLabel>
+          {directoriesApply ? (
+            <Box>
+              <Button
+                onClick={() => {
+                  setEditingDirectories(true);
+                }}
+                size="small"
+                sx={{ textTransform: 'none' }}
+              >
+                {shownDirectories.length === 0 ? '+ directories' : `+${String(shownDirectories.length)} directories`}
+              </Button>
+              <DialogContentText component="span" sx={{ fontSize: 12, ml: 0.5 }}>
+                For the new session only
+              </DialogContentText>
+            </Box>
+          ) : null}
+          <FormControlLabel
+            control={
+              <Checkbox
+                checked={background}
+                onChange={event => {
+                  setBackground(event.target.checked);
+                }}
+              />
+            }
+            label="Run in background"
+          />
+        </Box>
+        {editingDirectories ? (
+          <AdditionalDirectoriesDialog
+            description="Directories the agent may use besides the first folder, for the new session only. The Project is not changed."
+            initial={shownDirectories}
+            onClose={() => {
+              setEditingDirectories(false);
+            }}
+            onSave={next => {
+              setDirectories([...next]);
+            }}
+            title="Additional directories"
+          />
+        ) : null}
+        {pickingProject && renderDirectoryPicker !== undefined
+          ? renderDirectoryPicker({
+              onClose: () => {
+                setPickingProject(false);
+              },
+              onSelect: directory => {
+                setPickingProject(false);
+                // A new Project is a normal, immediate Project action: it stays even if this modal is cancelled.
+                addProject(directory)
+                  .then(result => {
+                    if (result.error === undefined) {
+                      setProject(directory);
+                    }
+                  })
+                  .catch(onClientError ?? (() => undefined));
+              },
+            })
+          : null}
+        {confirmingReplace ? (
+          <Dialog
+            onClose={() => {
+              setConfirmingReplace(false);
+            }}
+            open
+          >
+            <DialogTitle>Discard the saved Handoff?</DialogTitle>
+            <DialogContent>
+              <DialogContentText>
+                This session has a failed Handoff waiting to be retried. Starting a new Handoff discards its saved
+                document.
+              </DialogContentText>
+            </DialogContent>
+            <DialogActions>
+              <Button
+                onClick={() => {
+                  setConfirmingReplace(false);
+                }}
+              >
+                Keep it
+              </Button>
+              <Button
+                color="error"
+                onClick={() => {
+                  setConfirmingReplace(false);
+                  confirm();
+                }}
+              >
+                Discard and start
+              </Button>
+            </DialogActions>
+          </Dialog>
+        ) : null}
       </DialogContent>
       <DialogActions>
         <Button onClick={onCancel}>Cancel</Button>
         <Button
           disabled={!canConfirm}
           onClick={() => {
-            if (targetLaunchTarget === undefined) {
+            if (replacesPendingRetry) {
+              setConfirmingReplace(true);
               return;
             }
-            // The seed may predate the Config option index: fill Recommended values at submit, as Virtual does.
-            onConfirm({
-              configValues: effectiveVirtualValues(
-                getConfigOptionIndex(targetLaunchTarget),
-                registry.get(modelPickerPrefsAtom(targetLaunchTarget)),
-                configValues,
-              ),
-              targetLaunchTarget,
-            });
+            confirm();
           }}
           variant="contained"
         >
