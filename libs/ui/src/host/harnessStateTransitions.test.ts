@@ -1,3 +1,5 @@
+import { resolve } from 'node:path/posix';
+
 import { assert, describe, it } from '@effect/vitest';
 
 import {
@@ -930,10 +932,11 @@ describe('restoreSubagentFromResult', () => {
 
   it('setSessionWorkspaceFile sets, clears (omitting the key) and ignores an absent Session', () => {
     const snapshot = readySnapshot({ s1: activeSession('s1') });
-    const set = setSessionWorkspaceFile(snapshot, 's1', '/w.code-workspace');
-    assert.strictEqual(set.sessions.s1.workspaceFile, '/w.code-workspace');
-    assert.strictEqual(setSessionWorkspaceFile(set, 's1', '/w.code-workspace'), set);
+    const file = resolve('/ws/app.code-workspace');
+    const set = setSessionWorkspaceFile(snapshot, 's1', file);
+    assert.strictEqual(set.sessions.s1.workspaceFile, file);
+    assert.strictEqual(setSessionWorkspaceFile(set, 's1', file), set);
     assert.isFalse('workspaceFile' in setSessionWorkspaceFile(set, 's1', undefined).sessions.s1);
-    assert.strictEqual(setSessionWorkspaceFile(snapshot, 'gone', '/w.code-workspace'), snapshot);
+    assert.strictEqual(setSessionWorkspaceFile(snapshot, 'gone', file), snapshot);
   });
 });

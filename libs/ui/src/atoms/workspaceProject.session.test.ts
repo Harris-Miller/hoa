@@ -10,7 +10,7 @@ import { Deferred, Effect, Fiber, FileSystem, Layer } from 'effect';
 import { createHostRuntime } from '../createHostRuntime.ts';
 import { initialSessionSnapshot } from '../host/acpSessionBootstrap.ts';
 import { projectsSessionListScope } from '../host/sessionListScope.ts';
-import { backendHarnessSnapshotAtom, selectedAtom } from './backendState.atoms.ts';
+import { backendHarnessSnapshotAtom } from './backendState.atoms.ts';
 import type { SessionRequest } from './fakeAgent.testing.ts';
 import {
   advertise,
@@ -31,9 +31,12 @@ import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
 import {
   bindVirtualOnUsable,
   createVirtualSessionAtoms,
+  editVirtual,
   ensureVirtual,
   ensureVirtualInProject,
+  select,
   selectVirtualProject,
+  sendVirtual,
   setVirtualLaunchTarget,
   virtualSessionAtom,
 } from './virtualSession.atoms.ts';
@@ -188,40 +191,98 @@ describe('creating a session in a Workspace project', () => {
 });
 
 describe('a Bound session keeps the latest Workspace file of its draft', () => {
-  const liveOf = (s: Effect.Success<ReturnType<typeof setup>>) =>
-    Object.values(s.registry.get(backendHarnessSnapshotAtom(CODEX)).sessions);
-  const tracked = (s: Effect.Success<ReturnType<typeof setup>>, project: string) =>
+  type Setup = Effect.Success<ReturnType<typeof setup>>;
+  const liveOf = (s: Setup) => Object.values(s.registry.get(backendHarnessSnapshotAtom(CODEX)).sessions);
+  const activeSessionIds = (s: Setup, project: string) =>
     s.registry.get(projectMembershipAtom(project)).activeSessions.map(t => t.sessionId);
+  const addWorkspaceProjects = Effect.fnUntraced(function* (s: Setup) {
+    yield* addProject(W).pipe(Effect.provide(s.layer));
+    yield* addProject(W2).pipe(Effect.provide(s.layer));
+    s.registry.set(projectsAtom, [W, W2]);
+    s.registry.set(projectsLoadedAtom, true);
+  });
+  /** Completes once the background teardown of a released Bound session has emptied the live sessions. */
+  const untilTornDown = (s: Setup) => Effect.repeat(Effect.yieldNow, { until: () => liveOf(s).length === 0 });
 
-  it.effect('switching between identical Workspace projects mid-Bind joins the Bind and lands in the latest', () =>
+  it.effect(
+    'switching between identical Workspace projects mid-Bind joins the Bind, then Send and Stop tracking follow B',
+    () =>
+      Effect.gen(function* () {
+        const gate = yield* gated;
+        const s = yield* setup({ duringNew: gate.during });
+        yield* addWorkspaceProjects(s);
+        yield* ensureVirtual(s.registry, { project: W });
+        const binding = yield* Effect.forkChild(s.bind);
+        yield* gate.started;
+        yield* selectVirtualProject(s.registry, W2);
+        // Subscribe before releasing: the first snapshot carrying the session must already hold the latest file, and the
+        // Bound id must be published with it.
+        const seen: { boundId: string | undefined; workspaceFile: string | undefined }[] = [];
+        const unsubscribe = s.registry.subscribe(backendHarnessSnapshotAtom(CODEX), snapshot => {
+          const [session] = Object.values(snapshot.sessions);
+          if (session !== undefined) {
+            seen.push({
+              boundId: s.registry.get(virtualSessionAtom)?.sessionId,
+              workspaceFile: session.workspaceFile,
+            });
+          }
+        });
+        yield* gate.release;
+        yield* Fiber.join(binding);
+        unsubscribe();
+
+        assert.strictEqual(s.requests.length, 1);
+        const [session] = liveOf(s);
+        assert.deepStrictEqual(seen[0], { boundId: session.sessionId, workspaceFile: W2 });
+        assert.strictEqual(session.workspaceFile, W2);
+        assert.strictEqual(s.registry.get(virtualSessionAtom)?.sessionId, session.sessionId);
+        assert.deepStrictEqual(activeSessionIds(s, W2), [session.sessionId]);
+        assert.deepStrictEqual(activeSessionIds(s, W), []);
+
+        // Send Materializes the Bound session: live, and its History row is stamped with B.
+        yield* editVirtual(s.registry, { draft: 'hello' });
+        yield* sendVirtual(s.registry, () => Effect.void).pipe(Effect.provide(s.layer));
+        assert.strictEqual(s.requests.length, 1);
+        assert.strictEqual(liveOf(s)[0].sessionId, session.sessionId);
+        assert.strictEqual(liveOf(s)[0].workspaceFile, W2);
+        const history = s.registry.get(backendHarnessSnapshotAtom(CODEX)).sessionHistory;
+        assert.deepStrictEqual(
+          history.filter(entry => entry.sessionId === session.sessionId).map(entry => entry.workspaceFile),
+          [W2],
+        );
+
+        // Stopping A leaves the session alone; stopping B closes it.
+        yield* stopTrackingProject(s.registry, W).pipe(Effect.provide(s.layer));
+        assert.strictEqual(liveOf(s)[0].status, 'active');
+        yield* stopTrackingProject(s.registry, W2).pipe(Effect.provide(s.layer));
+        assert.notStrictEqual(liveOf(s)[0]?.status, 'active');
+        assert.isFalse(
+          s.registry
+            .get(backendHarnessSnapshotAtom(CODEX))
+            .sessionHistory.some(entry => entry.sessionId === session.sessionId),
+        );
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect('stopping tracking of B while the session is still Bound closes it; A leaves it alone', () =>
     Effect.gen(function* () {
       const gate = yield* gated;
       const s = yield* setup({ duringNew: gate.during });
-      yield* addProject(W).pipe(Effect.provide(s.layer));
-      yield* addProject(W2).pipe(Effect.provide(s.layer));
-      s.registry.set(projectsAtom, [W, W2]);
-      s.registry.set(projectsLoadedAtom, true);
+      yield* addWorkspaceProjects(s);
       yield* ensureVirtual(s.registry, { project: W });
       const binding = yield* Effect.forkChild(s.bind);
       yield* gate.started;
       yield* selectVirtualProject(s.registry, W2);
       yield* gate.release;
       yield* Fiber.join(binding);
-
-      assert.strictEqual(s.requests.length, 1);
       const [session] = liveOf(s);
-      assert.strictEqual(session.workspaceFile, W2);
-      assert.strictEqual(s.registry.get(virtualSessionAtom)?.sessionId, session.sessionId);
-      assert.deepStrictEqual(tracked(s, W2), [session.sessionId]);
-      assert.deepStrictEqual(tracked(s, W), []);
 
       yield* stopTrackingProject(s.registry, W).pipe(Effect.provide(s.layer));
       assert.strictEqual(s.registry.get(virtualSessionAtom)?.sessionId, session.sessionId);
       assert.strictEqual(liveOf(s).length, 1);
 
       yield* stopTrackingProject(s.registry, W2).pipe(Effect.provide(s.layer));
-      yield* Effect.forEach(Array.from({ length: 50 }), () => Effect.yieldNow, { discard: true });
-      assert.strictEqual(liveOf(s).length, 0);
+      yield* untilTornDown(s);
       assert.isUndefined(s.registry.get(virtualSessionAtom)?.sessionId);
     }).pipe(Effect.scoped),
   );
@@ -230,9 +291,12 @@ describe('a Bound session keeps the latest Workspace file of its draft', () => {
     Effect.gen(function* () {
       const s = yield* setup();
       yield* ensureVirtual(s.registry, { project: W });
+      yield* editVirtual(s.registry, { draft: 'keep me' });
       yield* s.bind;
       const [session] = liveOf(s);
-      s.registry.set(selectedAtom, undefined);
+      // Leaving a draft with content retains it (and its Bound session).
+      yield* select(s.registry, undefined);
+      assert.strictEqual(s.registry.get(virtualSessionAtom)?.draft, 'keep me');
       yield* ensureVirtual(s.registry, { project: W2 });
 
       assert.strictEqual(s.requests.length, 1);

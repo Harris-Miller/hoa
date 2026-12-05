@@ -611,9 +611,24 @@ export const addCreatedSession = (snapshot: BackendHarnessSnapshot, created: Cre
     session: activatedFromNew(created),
   });
 
-/** Bind created a session: it joins the sessions map only — not a History entry, not Materialize. */
-export const bindSession = (snapshot: BackendHarnessSnapshot, created: CreatedSession): BackendHarnessSnapshot =>
-  upsertIntoSnapshot(snapshot, { session: activatedFromNew(created) });
+/**
+ * Bind created a session: it joins the sessions map only — not a History entry, not Materialize. `workspaceFile` is the
+ * draft's latest one (the Bind key excludes it); absent omits the key.
+ */
+export const bindSession = (
+  snapshot: BackendHarnessSnapshot,
+  created: CreatedSession,
+  workspaceFile?: string,
+): BackendHarnessSnapshot => {
+  // The request's own Workspace file is superseded by the draft's latest (or its absence).
+  const { workspaceFile: _requested, ...directories } = created.directories ?? {};
+  return upsertIntoSnapshot(snapshot, {
+    session: activatedFromNew({
+      ...created,
+      directories: { ...directories, ...(workspaceFile === undefined ? {} : { workspaceFile }) },
+    }),
+  });
+};
 
 /**
  * A still-Bound Session's Workspace file changed (it is metadata, not part of the Bind key): the Session records `workspaceFile`,

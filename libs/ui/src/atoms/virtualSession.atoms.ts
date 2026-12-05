@@ -413,6 +413,16 @@ const releaseBoundInBackground = Effect.fn('releaseBoundInBackground')(function*
   yield* Effect.forkDetach(teardownBound(registry, bound));
 });
 
+/** `bind` is still the latest generation for the same blob and key (the Workspace file is not part of the key). */
+const isCurrentBind = (
+  registry: Registry,
+  bind: VirtualBind,
+  latest: null | VirtualSession,
+): latest is VirtualSession =>
+  registry.get(virtualBindAtom).latest === bind.generation &&
+  latest?.id === bind.blobId &&
+  bindKeyMatches(latest, bind);
+
 /** One Bind attempt: `session/new` + sessions-map upsert; discards (tears down) its session when superseded. */
 const runBind = Effect.fn('runBind')(function* (registry: Registry, bind: VirtualBind) {
   const { additionalDirectories, cwd, launchTarget, workspaceFile } = bind;
@@ -427,13 +437,7 @@ const runBind = Effect.fn('runBind')(function* (registry: Registry, bind: Virtua
     yield* Effect.logError('runBind session/new failed', createExit.cause).pipe(annotateLaunchTargetLogs(launchTarget));
     const error = acpErrorOfCause(createExit.cause);
     const latest = registry.get(virtualSessionAtom);
-    if (
-      error !== undefined &&
-      latest !== null &&
-      latest.id === bind.blobId &&
-      registry.get(virtualBindAtom).latest === bind.generation &&
-      bindKeyMatches(latest, bind)
-    ) {
+    if (error !== undefined && isCurrentBind(registry, bind, latest)) {
       const details = requestErrorDetails(error);
       setBlob(registry, {
         ...latest,
@@ -455,12 +459,7 @@ const runBind = Effect.fn('runBind')(function* (registry: Registry, bind: Virtua
   yield* Effect.annotateCurrentSpan(ACP_SESSION_ID, boundSessionId);
 
   const latest = registry.get(virtualSessionAtom);
-  const current =
-    registry.get(virtualBindAtom).latest === bind.generation &&
-    latest !== null &&
-    latest.id === bind.blobId &&
-    bindKeyMatches(latest, bind);
-  if (!current) {
+  if (!isCurrentBind(registry, bind, latest)) {
     // Superseded or Virtual churned during Bind — drop the orphan session best-effort.
     updateHarnessSnapshot(registry, launchTarget, snapshot =>
       bindSession(snapshot, { cwd: createdCwd, directories, result }),
@@ -468,15 +467,11 @@ const runBind = Effect.fn('runBind')(function* (registry: Registry, bind: Virtua
     yield* teardownBound(registry, { launchTarget, sessionId: boundSessionId });
     return undefined;
   }
-  // The Workspace file is not part of the Bind key: the Session joins with the blob's latest one, and in the same step as
-  // the blob's Bound id so a synchronous subscriber never sees one without the other.
+  // The Workspace file is not part of the Bind key: the Session joins with the blob's latest one (absent clears), in the
+  // same step as the blob's Bound id so a synchronous subscriber never sees one without the other.
   Atom.batch(() => {
     updateHarnessSnapshot(registry, launchTarget, snapshot =>
-      setSessionWorkspaceFile(
-        bindSession(snapshot, { cwd: createdCwd, directories, result }),
-        boundSessionId,
-        latest.workspaceFile,
-      ),
+      bindSession(snapshot, { cwd: createdCwd, directories, result }, latest.workspaceFile),
     );
     setBlob(registry, { ...latest, sessionId: boundSessionId });
   });
@@ -615,30 +610,23 @@ const mutateThenRebind = Effect.fn('mutateThenRebind')(function* (
   const before = registry.get(virtualSessionAtom);
   const oldBound = boundRefOf(before);
 
-  // One step with the Session's Workspace file below, so a synchronous subscriber never sees the blob and Session disagree.
+  // One step with the Session's Workspace file, so a synchronous subscriber never sees the blob and Session disagree.
+  let stillBound = false;
   Atom.batch(() => {
     options.mutate();
     const after = registry.get(virtualSessionAtom);
+    stillBound =
+      oldBound !== undefined && after !== null && after.sessionId === oldBound.sessionId && sameBindKey(after, before);
     // The Workspace file is metadata, not part of the Bind key: a still-Bound Session follows the blob's.
-    if (
-      oldBound !== undefined &&
-      after !== null &&
-      after.sessionId === oldBound.sessionId &&
-      sameBindKey(after, before) &&
-      after.workspaceFile !== before?.workspaceFile
-    ) {
+    if (stillBound && oldBound !== undefined && after?.workspaceFile !== before?.workspaceFile) {
       updateHarnessSnapshot(registry, oldBound.launchTarget, current =>
-        setSessionWorkspaceFile(current, oldBound.sessionId, after.workspaceFile),
+        setSessionWorkspaceFile(current, oldBound.sessionId, after?.workspaceFile),
       );
     }
   });
 
-  const after = registry.get(virtualSessionAtom);
-  if (oldBound !== undefined) {
-    const stillBound = after !== null && after.sessionId === oldBound.sessionId && sameBindKey(after, before);
-    if (!stillBound) {
-      yield* releaseBoundInBackground(registry, oldBound);
-    }
+  if (oldBound !== undefined && !stillBound) {
+    yield* releaseBoundInBackground(registry, oldBound);
   }
 
   if (options.rebind !== false) {
