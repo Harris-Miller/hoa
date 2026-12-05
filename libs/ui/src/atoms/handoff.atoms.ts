@@ -94,8 +94,10 @@ export const handoffPrompt = Effect.fn('handoffPrompt')(
     // The agent ended the turn normally but reported a failure with it; a usage limit is the session UI's to continue.
     if (result.failure !== undefined && !(options.limitCompletes && result.failure.category === 'limit')) {
       return yield* new HandoffError({
-        detail: Redacted.make([result.failure.reason, result.failure.details].filter(Boolean).join(': ')),
-        message: `The agent reported a failure: ${result.failure.title}`,
+        detail: Redacted.make(
+          [result.failure.title, result.failure.reason, result.failure.details].filter(Boolean).join(': '),
+        ),
+        message: 'The agent reported a failure',
       });
     }
   },
@@ -161,6 +163,7 @@ export type HandoffSource = {
 export class HandoffDeliveryError extends Schema.TaggedError<HandoffDeliveryError>()('HandoffDeliveryError', {
   /** The user cancelled the target's turn. */
   cancelled: Schema.optionalKey(Schema.Boolean),
+  detail: RequestErrorDetail,
   message: Schema.String,
   stage: Schema.Literals(['unavailable', 'create', 'configure', 'prompt', 'interrupted']),
 }) {}
@@ -178,7 +181,8 @@ const atStage =
           : Effect.fail(
               new HandoffDeliveryError({
                 ...(isCancelledTurn(Cause.squash(cause)) ? { cancelled: true } : {}),
-                message: describeError(Cause.squash(cause)),
+                detail: Redacted.make(describeError(Cause.squash(cause))),
+                message: 'Handoff target delivery failed',
                 stage,
               }),
             ),
@@ -307,7 +311,7 @@ const runDelivery = Effect.fnUntraced(function* (
         const error = Cause.hasInterruptsOnly(failed) ? undefined : Cause.squash(failed);
         const failure: HandoffFailure =
           error instanceof HandoffDeliveryError
-            ? { message: error.message, stage: error.stage }
+            ? { message: error.detail === undefined ? error.message : Redacted.value(error.detail), stage: error.stage }
             : error === undefined
               ? failure0
               : { message: describeError(error), stage: 'prompt' };

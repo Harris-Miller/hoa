@@ -33,7 +33,7 @@ import {
   setPhase,
 } from './fakeAgent.testing.ts';
 import type { McpReceived, SessionRequest } from './fakeAgent.testing.ts';
-import { createHandoffAtoms, handoffSourcePrompt, SOURCE_TURN_TIMEOUT } from './handoff.atoms.ts';
+import { createHandoffAtoms, deliverHandoff, handoffSourcePrompt, SOURCE_TURN_TIMEOUT } from './handoff.atoms.ts';
 import {
   clearHandoffPending,
   clearHandoffSource,
@@ -296,6 +296,36 @@ describe('handoffSessionAtomFn', () => {
       registry.set(selectedAtom, { _tag: 'Session', sessionId: 'bound-1' });
       return { ...atoms, analytics, registry, sourceCalls };
     });
+
+    it.effect('keeps target rejection details out of the delivery error message', () =>
+      Effect.gen(function* () {
+        const { registry } = yield* scenario();
+        yield* installFakeAgent([], { prompt: 'reject' }, CLAUDE);
+        const error = yield* Effect.flip(
+          deliverHandoff(registry, { launchTarget: CODEX, sessionId: 'bound-1' }, Redacted.make('plan'), {
+            additionalDirectories: [],
+            background: true,
+            configValues: {},
+            cwd: resolve('/w'),
+            directoriesEdited: false,
+            targetLaunchTarget: CLAUDE,
+            workspaceFile: undefined,
+          }).pipe(Effect.provide(Layer.merge(mockHostLayer, makeRecordingAnalytics().layer))),
+        );
+        assert.notInclude(error.message, 'Exceeds max character length');
+        assert.isDefined(error.detail);
+        if (error.detail !== undefined) assert.include(Redacted.value(error.detail), 'Exceeds max character length');
+      }),
+    );
+
+    it.effect('shows the target rejection details in the saved retry', () =>
+      Effect.gen(function* () {
+        const { handoffSessionAtomFn, registry } = yield* scenario();
+        yield* installFakeAgent([], { prompt: 'reject' }, CLAUDE);
+        yield* runAtomFn(registry, handoffSessionAtomFn, handoffArg);
+        assert.include(savedRetry(registry).failure.message, 'Exceeds max character length');
+      }),
+    );
 
     it.effect(
       'keeps the document and choices when the target prompt fails, leaving the target and the user in place',
