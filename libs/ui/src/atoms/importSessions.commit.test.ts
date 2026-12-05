@@ -6,6 +6,8 @@ import { readProjects, trackedSessionsPath } from '@lib/hoa-home';
 import { mapFsTestServices } from '@lib/hoa-home/testing';
 import type { MapFsEntry } from '@lib/hoa-home/testing';
 import { Deferred, Effect, Exit, Fiber, Layer } from 'effect';
+import { FileSystem } from 'effect/FileSystem';
+import type { AtomRegistry } from 'effect/reactivity';
 
 import { createHostRuntime } from '../createHostRuntime.ts';
 import { initialSessionSnapshot } from '../host/acpSessionBootstrap.ts';
@@ -21,8 +23,10 @@ import { projectsAtom } from './projects.atoms.ts';
 import { runAtomFn } from './runAtomFn.testing.ts';
 import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
 import { settleTrackedSessionWrites } from './trackedSessions.ts';
+import { discardVirtual, ensureVirtual, updateVirtualDraft, virtualSessionAtom } from './virtualSession.atoms.ts';
 
 const PROJ = resolve('/proj');
+const WS = resolve('/home/operator/ws/app.code-workspace');
 
 const flush = Effect.gen(function* () {
   for (let i = 0; i < 20; i += 1) yield* Effect.yieldNow;
@@ -38,10 +42,20 @@ const listedRow = (sessionId: string, extra: Record<string, unknown> = {}) => ({
 
 /** An agent whose `session/load` waits on `release`, signalling `started` first. */
 const setup = Effect.fnUntraced(function* (
-  options: { readonly failLoad?: boolean; readonly listed?: object; readonly scope?: 'Projects' } = {},
+  options: {
+    readonly failLoad?: boolean;
+    readonly fs?: (base: ReturnType<typeof mapFsTestServices>) => Layer.Layer<FileSystem>;
+    readonly listed?: object;
+    readonly project?: string;
+    readonly scope?: 'Projects';
+  } = {},
 ) {
   const store = new Map<string, MapFsEntry>();
-  const layer = Layer.mergeAll(mockHostLayer, mapFsTestServices(store));
+  if (options.project !== undefined) {
+    store.set(options.project, { content: JSON.stringify({ folders: [{ path: PROJ }] }), kind: 'file' });
+  }
+  const baseFs = mapFsTestServices(store);
+  const layer = Layer.mergeAll(mockHostLayer, baseFs, options.fs?.(baseFs) ?? Layer.empty);
   const registry = yield* freshRegistry;
   enableProviders(registry, [CODEX]);
   registry.set(sessionListScopeAtom, options.scope === 'Projects' ? { _tag: 'Projects' } : { _tag: 'Cwd', cwd: PROJ });
@@ -71,7 +85,7 @@ const setup = Effect.fnUntraced(function* (
   const unsubscribe = yield* hydrateHarnessCaches(registry).pipe(Effect.provide(layer));
   yield* Effect.addFinalizer(() => Effect.sync(unsubscribe));
   if (options.scope === 'Projects') registry.set(projectsAtom, [PROJ]);
-  yield* runAtomFn(registry, atoms.openImportAtomFn, PROJ);
+  yield* runAtomFn(registry, atoms.openImportAtomFn, options.project ?? PROJ);
   const snapshot = () => registry.get(backendHarnessSnapshotAtom(CODEX));
   const settle = Effect.gen(function* () {
     yield* flush;
@@ -87,7 +101,20 @@ const setup = Effect.fnUntraced(function* (
   const projects = readProjects().pipe(Effect.provide(layer));
   const confirm = (sessionId = 'a') =>
     importSession(registry, { launchTarget: CODEX, sessionId }).pipe(Effect.provide(layer));
-  return { atoms, capabilities, closes, confirm, layer, loads, onDisk, projects, registry, release, snapshot, started };
+  return {
+    atoms,
+    capabilities,
+    closes,
+    confirm,
+    layer,
+    loads,
+    onDisk,
+    projects,
+    registry,
+    release,
+    snapshot,
+    started,
+  };
 });
 
 describe('Import confirm commits only on success', () => {
@@ -481,4 +508,110 @@ describe('Import confirm commits only on success', () => {
       assert.notProperty(s.snapshot().sessions, 'a');
     }).pipe(Effect.scoped),
   );
+
+  const gatedWorkspace = Effect.fnUntraced(function* () {
+    const gate = yield* Deferred.make<boolean>();
+    const reading = yield* Deferred.make<boolean>();
+    let armed = false;
+    const s = yield* setup({
+      fs: base =>
+        Layer.effect(
+          FileSystem,
+          Effect.gen(function* () {
+            const fs = yield* FileSystem;
+            return {
+              ...fs,
+              readFileString: (path: string, encoding?: string) =>
+                armed && path === WS
+                  ? Deferred.succeed(reading, true).pipe(
+                      Effect.andThen(Deferred.await(gate)),
+                      Effect.andThen(fs.readFileString(path, encoding)),
+                    )
+                  : fs.readFileString(path, encoding),
+            };
+          }),
+        ).pipe(Layer.provide(base)),
+      project: WS,
+    });
+    return {
+      ...s,
+      arm: () => {
+        armed = true;
+      },
+      gate,
+      reading,
+    };
+  });
+
+  it.effect('a connection lost while the workspace folders resolve never starts the load, and a retry works', () =>
+    Effect.gen(function* () {
+      const s = yield* gatedWorkspace();
+      s.arm();
+      const confirming = yield* Effect.forkChild(Effect.exit(s.confirm()));
+      yield* Deferred.await(s.reading);
+      assert.notProperty(s.snapshot().sessions, 'a');
+      advertise(s.registry, CODEX, { ...s.capabilities });
+      yield* Deferred.succeed(s.gate, true);
+      assert.isTrue(Exit.isFailure(yield* Fiber.join(confirming)));
+      assert.deepStrictEqual(s.loads, []);
+      assert.notProperty(s.snapshot().sessions, 'a');
+      assert.deepStrictEqual(s.snapshot().sessionHistory, []);
+      yield* Deferred.succeed(s.release, true);
+      yield* s.confirm();
+      assert.deepStrictEqual(s.loads, ['a']);
+      assert.strictEqual(s.snapshot().sessions.a.status, 'active');
+    }).pipe(Effect.scoped),
+  );
+
+  describe('selection tracking', () => {
+    const run = (
+      name: string,
+      move: (s: { readonly registry: AtomRegistry.AtomRegistry }) => Effect.Effect<unknown, unknown>,
+      follows: boolean,
+    ) => {
+      it.effect(name, () =>
+        Effect.gen(function* () {
+          const s = yield* setup();
+          yield* ensureVirtual(s.registry, { cwd: PROJ });
+          const before = s.registry.get(selectedAtom);
+          const confirming = yield* Effect.forkChild(s.confirm());
+          yield* Deferred.await(s.started);
+          yield* move(s);
+          const moved = s.registry.get(selectedAtom);
+          yield* Deferred.succeed(s.release, true);
+          yield* Fiber.join(confirming);
+          assert.strictEqual(s.snapshot().sessions.a.status, 'active');
+          assert.deepStrictEqual(s.registry.get(selectedAtom), follows ? { _tag: 'Session', sessionId: 'a' } : moved);
+          assert.deepStrictEqual(before, { _tag: 'Virtual' });
+        }).pipe(Effect.scoped),
+      );
+    };
+
+    run(
+      'an edit to the same Virtual draft does not count as a move',
+      s =>
+        Effect.sync(() => {
+          updateVirtualDraft(s.registry, s.registry.get(virtualSessionAtom)?.id, () => ({ draft: 'typing' }));
+        }),
+      true,
+    );
+    run(
+      'moving away and back to Virtual counts as moved',
+      s =>
+        Effect.sync(() => {
+          s.registry.set(selectedAtom, { _tag: 'Session', sessionId: 'x' });
+          s.registry.set(selectedAtom, { _tag: 'Virtual' });
+        }),
+      false,
+    );
+    run(
+      'a replaced Virtual draft counts as moved',
+      s =>
+        Effect.gen(function* () {
+          yield* discardVirtual(s.registry);
+          yield* ensureVirtual(s.registry, { cwd: PROJ });
+        }),
+      false,
+    );
+  });
 });

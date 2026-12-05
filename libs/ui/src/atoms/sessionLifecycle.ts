@@ -293,6 +293,8 @@ export const reopenSession = Effect.fnUntraced(function* (
 
   // The Workspace file's current folders (minus the stored cwd) replace the stored list; the cwd itself never changes.
   const directories = yield* currentWorkspaceDirectories(storedDirectories, cwd);
+  // The directories lookup yields: a reconnect meanwhile means this connection's session must not start on the new one.
+  if (!sameConnection()) return { _tag: 'Rejected' } as const satisfies ReopenResult;
   const previousTranscript = existingSession?.transcript;
   updateHarnessSnapshot(registry, arg.launchTarget, current =>
     beginActivation(

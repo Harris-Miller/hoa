@@ -68,14 +68,36 @@ const captureSelection = (registry: Registry) => ({
   virtualId: registry.get(virtualSessionAtom)?.id,
 });
 
-const selectionUnchanged = (registry: Registry, before: ReturnType<typeof captureSelection>): boolean => {
+const selectionMoved = (registry: Registry, before: ReturnType<typeof captureSelection>): boolean => {
   const now = captureSelection(registry);
-  return (
+  return !(
     now.selected?._tag === before.selected?._tag &&
     (now.selected?._tag !== 'Session' ||
       (before.selected?._tag === 'Session' && now.selected.sessionId === before.selected.sessionId)) &&
     (now.selected?._tag !== 'Virtual' || now.virtualId === before.virtualId)
   );
+};
+
+/**
+ * Watches the selection from now until `stop`: any change (even one that is later undone) sticks as moved. Edits to the
+ * same Virtual draft are not a move; replacing it is.
+ */
+const trackSelection = (registry: Registry) => {
+  const before = captureSelection(registry);
+  let moved = false;
+  const check = () => {
+    moved ||= selectionMoved(registry, before);
+  };
+  const unsubscribes = [registry.subscribe(selectedAtom, check), registry.subscribe(virtualSessionAtom, check)];
+  return {
+    moved: () => {
+      check();
+      return moved;
+    },
+    stop: () => {
+      for (const unsubscribe of unsubscribes) unsubscribe();
+    },
+  };
 };
 
 /** The Project can still take the session: it resolves, and on Desktop it is still in the Projects list. No Project (a plain cwd) always can. */
@@ -98,16 +120,16 @@ const cleanupImportEntry = (registry: Registry, { launchTarget, sessionId }: Ses
   );
 };
 
-const reopenForImport = Effect.fnUntraced(function* (
+const reopenImported = Effect.fnUntraced(function* (
   registry: Registry,
   input: ImportInput,
   candidate: NormalizedSessionInfo,
+  selection: ReturnType<typeof trackSelection>,
 ) {
   const { launchTarget, project, sessionId } = input;
   const target = { launchTarget, sessionId };
   const initial = registry.get(backendHarnessSnapshotAtom(launchTarget));
   const connection = initial.initializeResult;
-  const before = captureSelection(registry);
   const failed = (result: ReopenResult) =>
     importFailed(
       result._tag === 'Rejected'
@@ -181,10 +203,17 @@ const reopenForImport = Effect.fnUntraced(function* (
     if (result._tag !== 'Activated') return yield* failed(result);
   }
   // The user may have moved on while it loaded: only then-unchanged selection follows the import.
-  if (selectionUnchanged(registry, before)) {
+  if (!selection.moved()) {
     yield* select(registry, { _tag: 'Session', sessionId });
   }
 });
+
+const reopenForImport = (registry: Registry, input: ImportInput, candidate: NormalizedSessionInfo) =>
+  Effect.acquireUseRelease(
+    Effect.sync(() => trackSelection(registry)),
+    selection => reopenImported(registry, input, candidate, selection),
+    selection => Effect.sync(selection.stop),
+  );
 
 const confirmImport = (registry: Registry, input: ImportInput, candidate: NormalizedSessionInfo) => {
   const { launchTarget, sessionId } = input;
