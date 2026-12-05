@@ -12,7 +12,7 @@ HOA checks for updates when it starts and offers to install them.
 
 ## Build from source
 
-To run the latest `develop` or work on HOA itself, you also need **pnpm** (the version in `package.json`'s `packageManager`) and **Rust** with the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your OS.
+To run the latest `develop` or work on HOA itself, you also need **Node.js 26.14+**, **pnpm** (the version in `package.json`'s `devEngines.packageManager`) and **Rust** with the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your OS.
 
 ```sh
 git clone https://github.com/Harris-Miller/hoa.git
