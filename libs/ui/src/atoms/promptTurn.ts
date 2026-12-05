@@ -100,6 +100,11 @@ export type PromptTurnInput = {
   readonly launchTarget: AgentLaunchTarget;
   /** `false` only for a Spawned subagent session's turn: no turn-ended Attention event (default on). */
   readonly notifyTurnEnd?: false;
+  /**
+   * Runs once the Harness accepted the Send (the user message is in the transcript), before the Agent answers. Handoff
+   * selects its target here, so the user sees the first prompt go out rather than waiting for the whole turn.
+   */
+  readonly onDispatched?: Effect.Effect<void>;
   readonly sessionId: string;
   readonly text: string;
   /** `true` only for a prompt the user sent from the Composer: captures `prompt_sent` (never Handoff or subagent prompts). */
@@ -138,7 +143,7 @@ export const sessionIn = (registry: Registry, launchTarget: AgentLaunchTarget, s
 /** Prompt blocks → `session/prompt` → soft-cancel → turn-end Attention event. */
 const runPrompt = Effect.fnUntraced(function* (
   registry: Registry,
-  { attachments, launchTarget, sessionId, text }: Required<Omit<PromptTurnInput, 'notifyTurnEnd' | 'trackAnalytics'>>,
+  { attachments, launchTarget, sessionId, text }: Required<Omit<PromptTurnInput, 'notifyTurnEnd' | 'onDispatched' | 'trackAnalytics'>>,
   notifyTurnEnd: boolean,
 ) {
   const prompt = yield* promptBlocksFromComposerDraft(text, {
@@ -207,6 +212,9 @@ export const sendPromptTurn = Effect.fn('sendPromptTurn')(function* (registry: R
       // Captured once the Harness accepted the send, not when the turn ends. Never the text.
       if (input.trackAnalytics === true) {
         yield* captureEvent(promptSent({ attachmentCount: attachments.length, launchTarget }));
+      }
+      if (input.onDispatched !== undefined) {
+        yield* input.onDispatched;
       }
       return yield* restore(
         runPrompt(registry, { attachments, launchTarget, sessionId, text }, input.notifyTurnEnd !== false),

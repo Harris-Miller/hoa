@@ -13,6 +13,7 @@ import { backendHarnessSnapshotAtom } from './backendState.atoms.ts';
 import type { FakeAgentOpts } from './fakeAgent.testing.ts';
 import { advertise, CLAUDE, CODEX, enableProviders, freshRegistry, installFakeAgent } from './fakeAgent.testing.ts';
 import { makeHarnessEventFold } from './harnessEventFold.ts';
+import { handoffSourceKey, handoffSourcesAtom, updateHandoffSource } from './handoffState.atoms.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';
 import { runAtomFn } from './runAtomFn.testing.ts';
@@ -168,6 +169,18 @@ describe('Deactivate fails on an advertised close that fails; Delete always untr
       assert.deepStrictEqual(s.calls, ['close:s1']);
       assert.notProperty(s.snapshot().sessions, 's1');
       assert.isUndefined(s.snapshot().sessionHistory.find(entry => entry.sessionId === 's1'));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('Delete drops the source session\'s saved Handoff retry and archive offer', () =>
+    Effect.gen(function* () {
+      const s = yield* setup({}, { session: session('inactive') });
+      updateHandoffSource(s.registry, handoffSourceKey(s.target.launchTarget, 's1'), () => ({
+        archiveOffer: true,
+        cwd: '/w',
+      }));
+      yield* runAtomFn(s.registry, s.atoms.deleteSessionAtomFn, s.target);
+      assert.deepStrictEqual(s.registry.get(handoffSourcesAtom), {});
     }).pipe(Effect.scoped),
   );
 

@@ -5,10 +5,12 @@ import {
   sessionAttributes,
 } from '@lib/hub/telemetryKeys';
 /** Cross-launch-target session handoff Atom fns. */
-import { Cause, Deferred, Duration, Effect, Exit, Fiber, Option, Schema } from 'effect';
+import { Cause, Deferred, Duration, Effect, Fiber, Option, Redacted, Schema } from 'effect';
 import { Atom } from 'effect/reactivity';
 import type { AtomRegistry } from 'effect/reactivity';
 
+import { handoffCompleted } from '../analytics/catalog.ts';
+import { captureEvent } from '../analytics/trackEvent.ts';
 import type { HostRuntimeBag } from '../createHostRuntime.ts';
 import { isUsablePhase } from '../host/acpSessionBootstrap.ts';
 import type { SessionSnapshot } from '../host/acpSessionBootstrap.ts';
@@ -18,22 +20,38 @@ import { buildTargetHandoffSeedPrompt, SOURCE_HANDOFF_PROMPT } from '../host/han
 import { expectHandoff } from '../host/handoffSubmission.ts';
 import { addCreatedSession } from '../host/harnessStateTransitions.ts';
 import { currentHubUnavailableReason } from '../host/hubSessions.ts';
-import { RequestErrorDetail, requestErrorDetail } from '../host/requestError.ts';
-import { normalizeSessionDirectories, resolveSessionDirectories } from '../host/sessionDirectories.ts';
+import { notifySessionAttention } from '../host/notifyAttention.ts';
+import { describeError, RequestErrorDetail, requestErrorDetail } from '../host/requestError.ts';
+import {
+  normalizeSessionDirectories,
+  resolveSessionDirectories,
+  sameDirectories,
+} from '../host/sessionDirectories.ts';
 import { createSession } from '../host/sessionRpc.ts';
 import { annotateLaunchTargetLogs, annotateSessionLogs } from '../host/sessionTelemetry.ts';
 import {
   backendHarnessSnapshotAtom,
   requireLaunchTargetUsable,
+  selectedAtom,
   unifiedSessionHistoryAtom,
 } from './backendState.atoms.ts';
+import {
+  handoffInProgressAtom,
+  handoffRunningAtom,
+  handoffSourceKey,
+  handoffSourcesAtom,
+  updateHandoffSource,
+} from './handoffState.atoms.ts';
+import type { HandoffDelivery, HandoffFailure, HandoffFailureStage, HandoffSourceState } from './handoffState.atoms.ts';
+
+export { handoffInProgressAtom };
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { cancelPromptTurn, sendPromptTurn } from './promptTurn.ts';
 import { applyRecommendedValues, applySessionConfigValues } from './sessionConfigChange.ts';
 import { ensureWorkspaceProject } from './trackSession.ts';
+import { currentUserSettings } from './userSettings/userSettingsDocument.atoms.ts';
 import { select } from './virtualSession.atoms.ts';
-
-export const handoffInProgressAtom = Atom.make(false).pipe(Atom.keepAlive);
+import { requireProjectReady } from './workspaceFiles.atoms.ts';
 
 export class HandoffError extends Schema.TaggedError<HandoffError>()('HandoffError', {
   detail: RequestErrorDetail,
@@ -41,13 +59,24 @@ export class HandoffError extends Schema.TaggedError<HandoffError>()('HandoffErr
 }) {}
 
 /**
- * Run one Handoff step's Prompt turn on `sessionId` (a full Send, never Steering). A refused or cancelled turn fails
- * the Handoff.
+ * Run one Handoff step's Prompt turn on `sessionId` (a full Send, never Steering). A refused, cancelled or failed turn
+ * fails the Handoff; any other stop (a limit stop included) is completion. `onDispatched` runs once the Send was accepted.
  */
 export const handoffPrompt = Effect.fn('handoffPrompt')(
-  function* (registry: AtomRegistry.AtomRegistry, launchTarget: AgentLaunchTarget, sessionId: string, text: string) {
+  function* (
+    registry: AtomRegistry.AtomRegistry,
+    launchTarget: AgentLaunchTarget,
+    sessionId: string,
+    text: string,
+    onDispatched?: Effect.Effect<void>,
+  ) {
     yield* Effect.logInfo('Handoff prompt').pipe(Effect.annotateLogs({ [HANDOFF_PROMPT_CHARS]: text.trim().length }));
-    const result = yield* sendPromptTurn(registry, { launchTarget, sessionId, text }).pipe(
+    const result = yield* sendPromptTurn(registry, {
+      launchTarget,
+      sessionId,
+      text,
+      ...(onDispatched === undefined ? {} : { onDispatched }),
+    }).pipe(
       Effect.catchTag('ComposerActionUnavailable', error => Effect.fail(new HandoffError({ message: error.message }))),
     );
     if (result._tag === 'Rejected') {
@@ -58,6 +87,13 @@ export const handoffPrompt = Effect.fn('handoffPrompt')(
     }
     if (result.stopReason === 'cancelled') {
       return yield* new HandoffError({ message: `Session ${sessionId} prompt was cancelled` });
+    }
+    // The agent ended the turn normally but reported a failure with it; a usage limit is the session UI's to continue.
+    if (result.failure !== undefined && result.failure.category !== 'limit') {
+      return yield* new HandoffError({
+        detail: Redacted.make([result.failure.reason, result.failure.details].filter(Boolean).join(': ')),
+        message: `The agent reported a failure: ${result.failure.title}`,
+      });
     }
   },
   (effect, _registry, launchTarget, sessionId) =>
@@ -93,147 +129,333 @@ export const handoffSourcePrompt = Effect.fnUntraced(function* (
   }
 });
 
+
+/** Where the target goes: next to the source (optionally with its own directories), or in another Project. */
+export type HandoffLocation =
+  | {
+      readonly _tag: 'SourceProject';
+      /** Target-only Additional directories; absent keeps the source's. */
+      readonly additionalDirectories?: readonly string[];
+    }
+  | { readonly _tag: 'Project'; readonly project: string };
+
+export type HandoffArg = {
+  readonly background: boolean;
+  readonly configValues: ConfigOptionValues;
+  readonly location: HandoffLocation;
+  readonly sourceLaunchTarget: AgentLaunchTarget;
+  readonly sourceSessionId: string;
+  readonly targetLaunchTarget: AgentLaunchTarget;
+};
+
+export type HandoffSource = {
+  readonly launchTarget: AgentLaunchTarget;
+  readonly sessionId: string;
+};
+
+/** The target delivery failed at `stage` after a successful source turn. */
+export class HandoffDeliveryError extends Schema.TaggedError<HandoffDeliveryError>()('HandoffDeliveryError', {
+  message: Schema.String,
+  stage: Schema.Literals(['unavailable', 'create', 'configure', 'prompt']),
+}) {}
+
+/** Re-type any failure of a delivery step as a {@link HandoffDeliveryError} at `stage`; an interrupt stays one. */
+const atStage =
+  (stage: HandoffFailureStage) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, HandoffDeliveryError, R> =>
+    effect.pipe(
+      Effect.catchCause(cause =>
+        Cause.hasInterruptsOnly(cause)
+          ? Effect.failCause(cause as Cause.Cause<never>)
+          : Effect.fail(new HandoffDeliveryError({ message: describeError(Cause.squash(cause)), stage })),
+      ),
+    );
+
+/** Select `target` as its first prompt is sent, only while the user still views the source. */
+const selectTargetIfViewing = (registry: AtomRegistry.AtomRegistry, source: HandoffSource, targetSessionId: string) =>
+  Effect.suspend(() => {
+    const selected = registry.get(selectedAtom);
+    return selected?._tag === 'Session' && selected.sessionId === source.sessionId
+      ? select(registry, { _tag: 'Session', sessionId: targetSessionId }).pipe(Effect.ignore)
+      : Effect.void;
+  });
+
+/**
+ * Create the target, configure it and send it the document. Needs nothing from the source session, so a retry runs it
+ * again with the saved `delivery` while the source does other work.
+ */
+export const deliverHandoff = Effect.fn('deliverHandoff')(function* (
+  registry: AtomRegistry.AtomRegistry,
+  source: HandoffSource,
+  document: Redacted.Redacted<string>,
+  delivery: HandoffDelivery,
+) {
+  const { targetLaunchTarget } = delivery;
+  if (!isUsablePhase(registry.get(backendHarnessSnapshotAtom(targetLaunchTarget)).phase)) {
+    return yield* new HandoffDeliveryError({
+      message: 'The target agent is not available right now',
+      stage: 'unavailable',
+    });
+  }
+
+  const created = yield* createSession(targetLaunchTarget, delivery.cwd, {
+    additionalDirectories: delivery.additionalDirectories,
+  }).pipe(atStage('create'));
+  const { cwd, result } = created;
+  // The workspace file is never sent to the Agent, so the created session does not echo it: carry it over here, with
+  // the edited marker (the user's list must not be replaced by the file's folders on a later activation).
+  const directories = normalizeSessionDirectories({
+    ...created.directories,
+    ...(delivery.directoriesEdited ? { directoriesEdited: true as const } : {}),
+    ...(delivery.workspaceFile === undefined ? {} : { workspaceFile: delivery.workspaceFile }),
+  });
+  const { sessionId: targetSessionId } = result;
+
+  // The target Session is in the map before its Config diffs, so each response folds into it. It stays there, tracked
+  // and visible, whatever fails next.
+  updateHarnessSnapshot(registry, targetLaunchTarget, current => addCreatedSession(current, { cwd, directories, result }));
+  yield* ensureWorkspaceProject(registry, cwd);
+
+  const target = { launchTarget: targetLaunchTarget, sessionId: targetSessionId };
+  const configured = yield* applySessionConfigValues(registry, target, delivery.configValues);
+  const recommended = configured.stoppedEarly
+    ? configured
+    : yield* applyRecommendedValues(registry, target, new Set(Object.keys(delivery.configValues)));
+  if (recommended.stoppedEarly) {
+    return yield* new HandoffDeliveryError({
+      message: 'The target session could not be configured',
+      stage: 'configure',
+    });
+  }
+
+  yield* handoffPrompt(
+    registry,
+    targetLaunchTarget,
+    targetSessionId,
+    buildTargetHandoffSeedPrompt(Redacted.value(document)),
+    Effect.suspend(() => {
+      // From here on the target is an ordinary running session: other sessions can Send again.
+      registry.set(handoffInProgressAtom, false);
+      return delivery.background ? Effect.void : selectTargetIfViewing(registry, source, targetSessionId);
+    }),
+  ).pipe(atStage('prompt'));
+
+  yield* captureEvent(handoffCompleted(targetLaunchTarget));
+  yield* Effect.logInfo('Handoff complete').pipe(
+    Effect.annotateLogs({ [HANDOFF_SOURCE_SESSION_ID]: source.sessionId }),
+    annotateSessionLogs(targetLaunchTarget, targetSessionId),
+  );
+});
+
+/**
+ * One delivery attempt with its bookkeeping: the document and choices are saved first (so a cancel or failure keeps
+ * them), then cleared on success (which offers to archive the source) or updated with the failure. A late failure does
+ * not fail the action: the source session shows it, and an Attention event tells a user who is elsewhere.
+ */
+const runDelivery = Effect.fnUntraced(function* (
+  registry: AtomRegistry.AtomRegistry,
+  source: HandoffSource,
+  sourceRecord: { readonly cwd: string; readonly workspaceFile?: string },
+  document: Redacted.Redacted<string>,
+  delivery: HandoffDelivery,
+  previous: HandoffFailure | undefined,
+) {
+  const key = handoffSourceKey(source.launchTarget, source.sessionId);
+  const failure0: HandoffFailure = previous ?? { message: 'The Handoff was cancelled before it finished', stage: 'create' };
+  updateHandoffSource(registry, key, current => ({
+    archiveOffer: current?.archiveOffer ?? false,
+    cwd: sourceRecord.cwd,
+    pending: { delivery, document, failure: failure0, retrying: true },
+    ...(sourceRecord.workspaceFile === undefined ? {} : { workspaceFile: sourceRecord.workspaceFile }),
+  }));
+  yield* deliverHandoff(registry, source, document, delivery).pipe(
+    Effect.onExit(exit =>
+      Effect.gen(function* () {
+        if (exit._tag === 'Success') {
+          updateHandoffSource(registry, key, current =>
+            current === undefined ? undefined : { ...current, archiveOffer: true, pending: undefined },
+          );
+          return;
+        }
+        const failed = exit.cause;
+        const error = Cause.hasInterruptsOnly(failed) ? undefined : Cause.squash(failed);
+        const failure: HandoffFailure =
+          error instanceof HandoffDeliveryError
+            ? { message: error.message, stage: error.stage }
+            : error === undefined
+              ? failure0
+              : { message: describeError(error), stage: 'prompt' };
+        updateHandoffSource(registry, key, current =>
+          current?.pending === undefined
+            ? current
+            : { ...current, pending: { ...current.pending, failure, retrying: false } },
+        );
+        if (error !== undefined) {
+          const selected = registry.get(selectedAtom);
+          if (!(selected?._tag === 'Session' && selected.sessionId === source.sessionId)) {
+            yield* notifySessionAttention(
+              currentUserSettings(registry),
+              registry.get(backendHarnessSnapshotAtom(source.launchTarget)),
+              source.launchTarget,
+              source.sessionId,
+              { kind: 'handoff-failed' },
+            );
+          }
+        }
+      }),
+    ),
+    Effect.catchTag('HandoffDeliveryError', () =>
+      Effect.logWarning('Handoff target delivery failed; saved for retry').pipe(
+        annotateSessionLogs(source.launchTarget, source.sessionId),
+      ),
+    ),
+  );
+});
+
 export const createHandoffAtoms = (runtime: HostRuntimeBag) => {
   const { atomRuntime } = runtime;
+
+  /** Both locks, check-and-set: one Handoff or retry at a time. */
+  const acquire = (get: Atom.FnContext) =>
+    get.registry.get(handoffRunningAtom)
+      ? Effect.fail(new HandoffError({ message: 'Another Handoff is already running' }))
+      : Effect.sync(() => {
+          get.set(handoffRunningAtom, true);
+          get.set(handoffInProgressAtom, true);
+        });
+  const release = (get: Atom.FnContext) =>
+    Effect.sync(() => {
+      get.set(handoffRunningAtom, false);
+      get.set(handoffInProgressAtom, false);
+    });
 
   const handoffSessionAtomFn = atomRuntime
     .fn(
       Effect.fn('handoffSessionAtomFn', { root: true })(
-        function* (
-          arg: {
-            configValues: ConfigOptionValues;
-            sourceLaunchTarget: AgentLaunchTarget;
-            sourceSessionId: string;
-            targetLaunchTarget: AgentLaunchTarget;
-          },
-          get: Atom.FnContext,
-        ) {
+        function* (arg: HandoffArg, get: Atom.FnContext) {
           // Shared action boundary: a stale picker selection must not hand off to a disabled / switching provider.
           const blocked = requireLaunchTargetUsable(get, arg.targetLaunchTarget);
           if (blocked !== undefined) {
             return yield* blocked;
           }
-          get.set(handoffInProgressAtom, true);
-          yield* Effect.annotateCurrentSpan(sessionAttributes(arg.sourceLaunchTarget, arg.sourceSessionId));
-          yield* Effect.logInfo('Handoff started').pipe(
-            Effect.annotateLogs({ [HANDOFF_TARGET_LAUNCH_TARGET]: arg.targetLaunchTarget }),
-            annotateSessionLogs(arg.sourceLaunchTarget, arg.sourceSessionId),
-          );
-          const sourceEntry = get(unifiedSessionHistoryAtom).find(
-            entry => entry.launchTarget === arg.sourceLaunchTarget && entry.sessionId === arg.sourceSessionId,
-          );
-          if (sourceEntry === undefined) {
-            return yield* new HandoffError({ message: 'Source session cwd not found on history' });
-          }
-
-          const unavailable = currentHubUnavailableReason(arg.sourceLaunchTarget, arg.sourceSessionId);
-          if (unavailable !== undefined) {
-            return yield* new HandoffError({ message: `Handoff is unavailable: ${unavailable}` });
-          }
-
-          // Source handoff prompt is the only hard gate: failure means no target session. Only a `submit_handoff` call
-          // made during this turn counts; a turn that ends without one fails (no text fallback).
-          const handoffDocument = yield* Effect.scoped(
-            Effect.gen(function* () {
-              const submitted = yield* expectHandoff(arg.sourceLaunchTarget, arg.sourceSessionId);
-              yield* handoffSourcePrompt(get.registry, arg.sourceLaunchTarget, arg.sourceSessionId);
-              if (!(yield* Deferred.isDone(submitted))) {
-                return yield* new HandoffError({ message: 'The source agent never called submit_handoff' });
-              }
-              return yield* Deferred.await(submitted);
-            }),
-          );
-
-          // After a successful source response, target create / config / seed failures are soft.
-          if (!isUsablePhase(get(backendHarnessSnapshotAtom(arg.targetLaunchTarget)).phase)) {
-            yield* Effect.logWarning('Handoff soft-abort; target launch target not usable').pipe(
-              annotateLaunchTargetLogs(arg.targetLaunchTarget),
-            );
-            return;
-          }
-
-          // The target inherits the source's Additional directories (sent only if the target Agent is capable).
-          const sourceSession = get(backendHarnessSnapshotAtom(arg.sourceLaunchTarget)).sessions[
-            arg.sourceSessionId
-          ] as SessionSnapshot | undefined;
-          const sourceDirectories = resolveSessionDirectories(sourceSession, sourceEntry);
-          const createExit = yield* Effect.exit(
-            createSession(arg.targetLaunchTarget, sourceEntry.cwd, {
-              additionalDirectories: sourceDirectories.additionalDirectories,
-            }),
-          );
-          if (Exit.isFailure(createExit)) {
-            yield* Effect.logWarning('Handoff soft-abort; target session create failed').pipe(
-              annotateLaunchTargetLogs(arg.targetLaunchTarget),
-            );
-            return;
-          }
-          const { cwd, result } = createExit.value;
-          // The workspace file is never sent to the Agent, so the created session does not echo it: carry it over here, with
-          // the edited marker (the user's list must not be replaced by the file's folders on a later activation).
-          const directories = normalizeSessionDirectories({
-            ...createExit.value.directories,
-            directoriesEdited: sourceDirectories.directoriesEdited,
-            workspaceFile: sourceDirectories.workspaceFile,
-          });
-          const { sessionId: targetSessionId } = result;
-
-          // The target Session is in the map before its Config diffs, so each response folds into it.
-          updateHarnessSnapshot(get.registry, arg.targetLaunchTarget, current =>
-            addCreatedSession(current, { cwd, directories, result }),
-          );
-          yield* ensureWorkspaceProject(get.registry, cwd);
-          yield* select(get.registry, { _tag: 'Session', sessionId: targetSessionId });
-
-          const configured = yield* applySessionConfigValues(
-            get.registry,
-            { launchTarget: arg.targetLaunchTarget, sessionId: targetSessionId },
-            arg.configValues,
-          );
-          const recommended = configured.stoppedEarly
-            ? configured
-            : yield* applyRecommendedValues(
-                get.registry,
-                { launchTarget: arg.targetLaunchTarget, sessionId: targetSessionId },
-                new Set(Object.keys(arg.configValues)),
-              );
-          if (recommended.stoppedEarly) {
-            yield* Effect.logWarning('Handoff Config diffs stopped early').pipe(
-              annotateSessionLogs(arg.targetLaunchTarget, targetSessionId),
-            );
-          }
-
-          const seedExit = yield* Effect.exit(
-            handoffPrompt(
-              get.registry,
-              arg.targetLaunchTarget,
-              targetSessionId,
-              buildTargetHandoffSeedPrompt(handoffDocument),
-            ),
-          );
-          if (Exit.isFailure(seedExit)) {
-            yield* Effect.logWarning('Handoff target seed prompt failed').pipe(
-              annotateSessionLogs(arg.targetLaunchTarget, targetSessionId),
-            );
-          } else {
-            yield* Effect.logInfo('Handoff complete').pipe(
-              Effect.annotateLogs({ [HANDOFF_SOURCE_SESSION_ID]: arg.sourceSessionId }),
-              annotateSessionLogs(arg.targetLaunchTarget, targetSessionId),
-            );
-          }
+          yield* acquire(get);
+          return yield* startHandoff(get, arg).pipe(Effect.ensuring(release(get)));
         },
-        (effect, _arg, get: Atom.FnContext) =>
-          effect.pipe(
-            Effect.tapError(error => Effect.logError('Handoff failed', error)),
-            Effect.ensuring(
-              Effect.sync(() => {
-                get.set(handoffInProgressAtom, false);
-              }),
-            ),
-          ),
       ),
     )
     .pipe(Atom.keepAlive);
 
-  return { handoffSessionAtomFn };
+  const startHandoff = Effect.fnUntraced(function* (get: Atom.FnContext, arg: HandoffArg) {
+    yield* Effect.annotateCurrentSpan(sessionAttributes(arg.sourceLaunchTarget, arg.sourceSessionId));
+    yield* Effect.logInfo('Handoff started').pipe(
+      Effect.annotateLogs({ [HANDOFF_TARGET_LAUNCH_TARGET]: arg.targetLaunchTarget }),
+      annotateSessionLogs(arg.sourceLaunchTarget, arg.sourceSessionId),
+    );
+    const source = { launchTarget: arg.sourceLaunchTarget, sessionId: arg.sourceSessionId };
+    const sourceEntry = get(unifiedSessionHistoryAtom).find(
+      entry => entry.launchTarget === arg.sourceLaunchTarget && entry.sessionId === arg.sourceSessionId,
+    );
+    if (sourceEntry === undefined) {
+      return yield* new HandoffError({ message: 'Source session cwd not found on history' });
+    }
+    const unavailable = currentHubUnavailableReason(arg.sourceLaunchTarget, arg.sourceSessionId);
+    if (unavailable !== undefined) {
+      return yield* new HandoffError({ message: `Handoff is unavailable: ${unavailable}` });
+    }
+
+    // Resolve where the target goes now, so an unusable Project fails before the source agent spends a turn.
+    const sourceSession = get(backendHarnessSnapshotAtom(arg.sourceLaunchTarget)).sessions[arg.sourceSessionId] as
+      | SessionSnapshot
+      | undefined;
+    const sourceDirectories = resolveSessionDirectories(sourceSession, sourceEntry);
+    const delivery: HandoffDelivery =
+      arg.location._tag === 'Project'
+        ? yield* requireProjectReady(get.registry, arg.location.project).pipe(
+            Effect.mapError(error => new HandoffError({ message: error.message })),
+            Effect.map(project => ({
+              additionalDirectories: project.additionalDirectories,
+              background: arg.background,
+              configValues: arg.configValues,
+              cwd: project.cwd,
+              directoriesEdited: false,
+              targetLaunchTarget: arg.targetLaunchTarget,
+              workspaceFile: project.workspaceFile,
+            })),
+          )
+        : {
+            additionalDirectories: arg.location.additionalDirectories ?? sourceDirectories.additionalDirectories ?? [],
+            background: arg.background,
+            configValues: arg.configValues,
+            cwd: sourceEntry.cwd,
+            directoriesEdited:
+              sourceDirectories.directoriesEdited === true ||
+              (arg.location.additionalDirectories !== undefined &&
+                !sameDirectories(arg.location.additionalDirectories, sourceDirectories.additionalDirectories)),
+            targetLaunchTarget: arg.targetLaunchTarget,
+            workspaceFile: sourceDirectories.workspaceFile,
+          };
+
+    // Source handoff prompt is the only hard gate: failure means no target session. Only a `submit_handoff` call
+    // made during this turn counts, and only when the turn itself ended well; a turn that fails, is cancelled or ends
+    // without one fails (no text fallback), even if the document arrived first.
+    const document = yield* Effect.scoped(
+      Effect.gen(function* () {
+        const submitted = yield* expectHandoff(arg.sourceLaunchTarget, arg.sourceSessionId);
+        yield* handoffSourcePrompt(get.registry, arg.sourceLaunchTarget, arg.sourceSessionId);
+        if (!(yield* Deferred.isDone(submitted))) {
+          return yield* new HandoffError({ message: 'The source agent never called submit_handoff' });
+        }
+        return yield* Deferred.await(submitted);
+      }),
+    );
+
+    // The new document replaces any saved retry of an earlier Handoff on this source (the user confirmed).
+    yield* runDelivery(
+      get.registry,
+      source,
+      { cwd: sourceEntry.cwd, workspaceFile: sourceDirectories.workspaceFile },
+      Redacted.make(document),
+      delivery,
+      undefined,
+    );
+  });
+
+  const retryHandoffAtomFn = atomRuntime
+    .fn(
+      Effect.fn('retryHandoffAtomFn', { root: true })(function* (arg: HandoffSource, get: Atom.FnContext) {
+        yield* acquire(get);
+        return yield* Effect.gen(function* () {
+          yield* Effect.annotateCurrentSpan(sessionAttributes(arg.launchTarget, arg.sessionId));
+          const state = get.registry.get(handoffSourcesAtom)[handoffSourceKey(arg.launchTarget, arg.sessionId)] as
+            | HandoffSourceState
+            | undefined;
+          if (state?.pending === undefined) {
+            return yield* new HandoffError({ message: 'There is no Handoff to retry' });
+          }
+          const { delivery, document, failure } = state.pending;
+          // A retry needs only the target: the source may be busy with its own turn.
+          const blocked = requireLaunchTargetUsable(get, delivery.targetLaunchTarget);
+          if (blocked !== undefined) {
+            yield* Effect.ignore(blocked);
+            updateHandoffSource(get.registry, handoffSourceKey(arg.launchTarget, arg.sessionId), current =>
+              current?.pending === undefined
+                ? current
+                : {
+                    ...current,
+                    pending: {
+                      ...current.pending,
+                      failure: { message: 'The target agent is not available right now', stage: 'unavailable' },
+                    },
+                  },
+            );
+            return;
+          }
+          yield* Effect.logInfo('Handoff retry started').pipe(annotateSessionLogs(arg.launchTarget, arg.sessionId));
+          yield* runDelivery(get.registry, arg, state, document, delivery, failure);
+        }).pipe(Effect.ensuring(release(get)));
+      }),
+    )
+    .pipe(Atom.keepAlive);
+
+  return { handoffSessionAtomFn, retryHandoffAtomFn };
 };

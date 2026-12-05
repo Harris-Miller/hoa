@@ -59,8 +59,12 @@ The Agent's error response (code, message, and its own details when it gives the
 _Avoid_: toast error, RPC failure, client error
 
 **Retry**:
-The Session failure action that re-sends the user's last message as a new Prompt turn on the same Session. Offered for failures other than usage-limit ones (which offer Continue instead). Distinct from `session/resume` (reattaches a Session, never restarts a turn).
+The Session failure action that re-sends the user's last message as a new Prompt turn on the same Session. Offered for failures other than usage-limit ones (which offer Continue instead). Distinct from `session/resume` (reattaches a Session, never restarts a turn) and from **Handoff retry** (which never re-sends on the source).
 _Avoid_: resume
+
+**Handoff retry**:
+The action on a failed Handoff's notice in its source session: creates a new target from the saved handoff document and the original choices (Project, directories, config, Run in background), without another source turn. Held in memory per source session until it succeeds, is dismissed, the source is deleted or its Project untracked, or the app restarts. Distinct from session **Retry**, which re-sends a Session's last message.
+_Avoid_: re-run handoff, resume handoff
 
 **Continue**:
 The Session failure action shown on a usage-limit (`limit`) failure that offers retry. It starts a new Prompt turn on the same Session with the fixed text "Continue where you left off." as an ordinary user message, without needing a re-sendable last user message. Distinct from Retry (for other failures) and from `session/resume` (reattaches a Session, never restarts a turn).

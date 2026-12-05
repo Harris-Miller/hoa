@@ -72,6 +72,7 @@ import { cancelPrompt } from './chat.atoms.ts';
 import type { BackendRestartFailed } from './harness.atoms.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { removePins } from './pinnedSessions.atoms.ts';
+import { clearHandoffSource, clearHandoffSourcesOfProject } from './handoffState.atoms.ts';
 import { projectMembershipAtom, removeProjectEverywhere } from './projects.atoms.ts';
 import { reportRequestError } from './reportRequestError.ts';
 import { rpcWireLogAtom } from './rpcWireLog.ts';
@@ -411,6 +412,8 @@ export const deleteSession = Effect.fn('deleteSession')(
     if (cwd !== undefined) {
       yield* untrackSession(arg.launchTarget, cwd, arg.sessionId);
     }
+    // Its saved Handoff retry and archive offer go with it.
+    clearHandoffSource(registry, arg.launchTarget, arg.sessionId);
     yield* removePins(registry, arg.launchTarget, [arg.sessionId]);
     yield* orphanFromWorkstream(registry, arg).pipe(
       Effect.catchCause(cause => Effect.logWarning('orphan deleted session failed', cause)),
@@ -584,6 +587,7 @@ export const stopTrackingProject = Effect.fn('stopTrackingProject')(function* (r
   if (selectedInProject || (virtualBoundInProject && registry.get(selectedAtom) === undefined)) {
     yield* ensureVirtual(registry, {});
   }
+  clearHandoffSourcesOfProject(registry, cwd);
   yield* removeProjectEverywhere(registry, cwd);
   clearSelectedIfMissing(registry);
   const failed = exits.find(Exit.isFailure);
