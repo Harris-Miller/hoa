@@ -147,7 +147,7 @@ A session the app owns a record of: created in-app (when its Virtual session mat
 _Avoid_: listed session, cached row, imported session (when you mean any Tracked session)
 
 **Import**:
-Choosing existing agent sessions of a Project cwd to track: a panel mode of Session History fed by `session/list` (see the `@lib/ui` glossary). Confirming a row tracks and Selects it only if it loads. An archived row imports as archived.
+Choosing existing agent sessions of a Project cwd to track: a panel mode of Session History fed by `session/list` (see the `@lib/ui` glossary). Confirming a row tracks it only if it loads (nothing is tracked while it loads), and Selects it if the selection has not moved meanwhile. An archived row is unarchived by the load and imports unarchived.
 _Avoid_: sync, reload sessions
 
 **Stop tracking**:

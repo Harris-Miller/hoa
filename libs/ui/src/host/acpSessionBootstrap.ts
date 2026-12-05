@@ -57,6 +57,11 @@ export type SessionSnapshot = SessionDirectories & {
    * whether a failed activation keeps the replayed transcript.
    */
   readonly replayComplete?: boolean;
+  /**
+   * The `session_info_update` title / updated time replayed while activating a session that has no History row yet (Import
+   * commits its row only after the load). Cleared by `beginActivation`, dropped by `finishActivation`.
+   */
+  readonly replayInfo?: { readonly title?: string; readonly updatedAt?: string };
   readonly sessionId: string;
   readonly status: SessionStatus;
   readonly transcript: SessionTranscript;

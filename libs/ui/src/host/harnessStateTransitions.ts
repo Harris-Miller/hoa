@@ -134,6 +134,18 @@ export const dropSession = (snapshot: BackendHarnessSnapshot, sessionId: string)
   };
 };
 
+/** Removes only the sessions-map entry and the Subagents under it, never its History row (Import's cleanup). */
+export const dropSessionEntry = (snapshot: BackendHarnessSnapshot, sessionId: string): BackendHarnessSnapshot => {
+  const { [sessionId]: _removed, ...sessions } = snapshot.sessions;
+  return {
+    ...snapshot,
+    sessions,
+    subagents: Object.fromEntries(
+      Object.entries(snapshot.subagents).filter(([id]) => rootAncestorId(snapshot.subagents, id) !== sessionId),
+    ),
+  };
+};
+
 /** Set the History entry's archived mark. Archiving also drops the session snapshot; the row stays. */
 export const setSessionArchived = (
   snapshot: BackendHarnessSnapshot,
@@ -502,6 +514,7 @@ export const beginActivation = (
         configRestoreNotices: undefined,
         status: 'activating',
         replayComplete: undefined,
+        replayInfo: undefined,
         ...(mode === 'load' ? { transcript: emptySessionTranscript() } : {}),
         usage: undefined,
       })),
@@ -964,6 +977,22 @@ const applyRootSessionUpdate = (
             sessionChanged = true;
           }
         } else {
+          // No History row yet (an Import still loading): keep what the replay says for the commit.
+          if (
+            base.status === 'activating' &&
+            !history.some(entry => entry.sessionId === sessionId) &&
+            (typeof update.title === 'string' || typeof update.updatedAt === 'string')
+          ) {
+            next = {
+              ...next,
+              replayInfo: {
+                ...next.replayInfo,
+                ...(typeof update.title === 'string' ? { title: update.title } : {}),
+                ...(typeof update.updatedAt === 'string' ? { updatedAt: update.updatedAt } : {}),
+              },
+            };
+            sessionChanged = true;
+          }
           if (typeof update.title === 'string') {
             sessionHistory = applySessionInfoTitle(history, sessionId, update.title);
           }
