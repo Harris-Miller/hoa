@@ -254,10 +254,11 @@ const connectOnce = Effect.fnUntraced(function* <R>(options: HubClientOptions<R>
         })
       : handleHubToolCall(message, { registry: options.registry }).pipe(
           withHubTrace(message),
-          // A defect in a handler still answers the call (the hub reports it as an internal error) rather than hanging it.
+          // A defect in a handler still answers the call rather than hanging it: `null` fails the hub's result schema (an
+          // internal error) and, unlike `undefined`, survives JSON serialization onto the wire.
           Effect.catchCause(cause =>
             Effect.logError('Hub tool handler failed', Redacted.make(cause)).pipe(
-              Effect.as({ isError: true, value: undefined }),
+              Effect.as({ isError: false, value: null }),
             ),
           ),
           Effect.flatMap(result =>

@@ -77,19 +77,44 @@ export const HubToolkit = Toolkit.make(SubmitHandoff, ListSubagentTargets, Spawn
 
 type Handlers = Toolkit.HandlersFrom<typeof HubToolkit.tools>;
 
-/** The property paths of an issue, never its values: a mismatch is logged with these and nothing the Harness sent. */
-const issuePaths = (issue: SchemaIssue.Issue, prefix = ''): string[] => {
+/** Every property name the schema itself declares: the only path segments safe to log. Record keys are not among them. */
+export const declaredNames = (schema: Schema.Top): ReadonlySet<string> => {
+  const names = new Set<string>();
+  const seen = new Set<unknown>();
+  const walk = (node: unknown): void => {
+    if (typeof node !== 'object' || node === null || seen.has(node)) {
+      return;
+    }
+    seen.add(node);
+    const { propertySignatures } = node as { propertySignatures?: readonly { name: PropertyKey }[] };
+    for (const signature of propertySignatures ?? []) {
+      names.add(String(signature.name));
+    }
+    for (const value of Object.values(node)) {
+      walk(value);
+    }
+  };
+  walk(schema.ast);
+  return names;
+};
+
+/**
+ * The property paths of an issue, never its values: a mismatch is logged with these and nothing the Harness sent. A
+ * segment the schema does not declare (a record key, which may be private config) is `*`; array indexes are kept.
+ */
+export const issuePaths = (issue: SchemaIssue.Issue, safe: ReadonlySet<string>, prefix = ''): string[] => {
   switch (issue._tag) {
     case 'Pointer': {
-      return issuePaths(issue.issue, `${prefix}/${issue.path.map(String).join('/')}`);
+      const segments = issue.path.map(key => (typeof key === 'number' || safe.has(String(key)) ? String(key) : '*'));
+      return issuePaths(issue.issue, safe, `${prefix}/${segments.join('/')}`);
     }
     case 'Composite':
     case 'AnyOf': {
-      return issue.issues.flatMap(inner => issuePaths(inner, prefix));
+      return issue.issues.flatMap(inner => issuePaths(inner, safe, prefix));
     }
     case 'Filter':
     case 'Encoding': {
-      return issuePaths(issue.issue, prefix);
+      return issuePaths(issue.issue, safe, prefix);
     }
     default: {
       return [`${prefix || '/'}:${issue._tag}`];
@@ -114,7 +139,7 @@ export const forwardingHandlers = (
           Effect.catchTag('SchemaError', error =>
             Effect.die(
               new Error(
-                `Hub tool ${tool} returned a result that does not match its ${isError ? 'failure' : 'success'} schema at ${issuePaths(error.issue).join(', ')}`,
+                `Hub tool ${tool} returned a result that does not match its ${isError ? 'failure' : 'success'} schema at ${issuePaths(error.issue, declaredNames(schema)).join(', ')}`,
               ),
             ),
           ),

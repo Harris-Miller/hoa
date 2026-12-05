@@ -19,6 +19,7 @@ import { ACP_PARENT_SESSION_ID, ACP_SESSION_ID } from '@lib/hub/telemetryKeys';
 import { mcpCallTool, mcpInitialize } from '@lib/hub/testing';
 import { Deferred, Effect, Exit, Layer, Option, Scope, Tracer } from 'effect';
 import { AtomRegistry } from 'effect/reactivity';
+import { vi } from 'vitest';
 
 import { bearerOf, installFakeAgent } from '../atoms/fakeAgent.testing.ts';
 import type { McpReceived } from '../atoms/fakeAgent.testing.ts';
@@ -28,6 +29,7 @@ import { HubUnavailable, runHubClient } from './hubClient.ts';
 import { onHubAvailability, setHubAvailability } from './hubConnection.ts';
 import type { HubAvailability } from './hubConnection.ts';
 import { forgetAllMcpTokens } from './hubSessions.ts';
+import { HUB_TOOL_HANDLERS } from './hubTools.ts';
 import { createSession } from './sessionRpc.ts';
 
 /** A port nothing listens on right now. */
@@ -171,6 +173,35 @@ describe('hub client + hub', () => {
       }).pipe(Effect.scoped, Effect.provide(homeLayer(home)));
     },
   );
+
+  it.live('a handler defect still answers the agent, as an internal error, instead of hanging the call', () => {
+    const home = mkdtempSync(join(tmpdir(), 'hoa-e2e-'));
+    return Effect.gen(function* () {
+      yield* Effect.addFinalizer(() => reset);
+      const port = yield* freePort;
+      let hub: Scope.Closeable | undefined;
+      yield* Effect.addFinalizer(() => (hub === undefined ? Effect.void : Scope.close(hub, Exit.void)));
+      const startHub = Effect.gen(function* () {
+        hub = yield* startHubIn(home, port);
+      }).pipe(Effect.mapError(() => new HubUnavailable({ reason: 'start failed' })));
+      yield* Effect.forkScoped(runHubClient({ clientKind: 'test', port, registry, startHub }));
+      yield* waitFor(isAvailable);
+
+      const spy = vi.spyOn(HUB_TOOL_HANDLERS, 'list_subagent_targets').mockImplementation(() => Effect.die('boom'));
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          spy.mockRestore();
+        }),
+      );
+      const { token, url } = yield* sessionWithCredential();
+      const { sessionId } = yield* mcpInitialize(url, token);
+      const result = yield* mcpCallTool(url, token, sessionId, 'list_subagent_targets', {}).pipe(
+        Effect.timeout('5 seconds'),
+      );
+      assert.isTrue(result.isError);
+      assert.notInclude(JSON.stringify(result), 'boom');
+    }).pipe(Effect.scoped, Effect.provide(homeLayer(home)));
+  });
 
   it.live('starts and connects to a development hub using its own discovery file', () => {
     const home = mkdtempSync(join(tmpdir(), 'hoa-e2e-dev-'));

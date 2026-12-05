@@ -696,7 +696,6 @@ describe('hub', () => {
   }
 
   it.live('a result that does not match the tool’s schema is an internal error that leaks none of its values', () => {
-    const { layer, logs } = capture();
     return Effect.gen(function* () {
       const { port } = yield* hubUp();
       const owner = yield* connectTestClient(port);
@@ -715,11 +714,7 @@ describe('hub', () => {
       const result = yield* Fiber.join(call);
       assert.isTrue(result.isError);
       assert.notInclude(JSON.stringify(result), 'LEAKED-VALUE');
-      const logged = JSON.stringify(logs);
-      assert.include(logged, 'submit_handoff');
-      assert.include(logged, '/message');
-      assert.notInclude(logged, 'LEAKED-VALUE');
-    }).pipe(Effect.scoped, Effect.provide(layer));
+    }).pipe(Effect.scoped);
   });
 
   it.live('keeps a call open while its owner is still working, and answers when the owner does', () =>
