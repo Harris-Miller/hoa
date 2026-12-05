@@ -1,3 +1,4 @@
+import type { HostServices } from '@lib/context-services';
 import {
   ACP_FORK_SOURCE_SESSION_ID,
   ACP_FORKED_SESSION_ID,
@@ -21,7 +22,7 @@ import {
   normalizeConfigOptions,
   resolveSessionCwd,
 } from '../host/acpSessionBootstrap.ts';
-import type { BackendHarnessSnapshot } from '../host/acpSessionBootstrap.ts';
+import type { BackendHarnessSnapshot, NormalizedSessionInfo } from '../host/acpSessionBootstrap.ts';
 import { AgentCapabilityMissing, requireAgentCapability } from '../host/agentCapabilities.ts';
 import { MOUNTED_AGENT_LAUNCH_TARGETS } from '../host/agentLaunchTarget.ts';
 import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
@@ -43,6 +44,7 @@ import {
   replaceSessionHistory,
   setConfigRestoreNotices,
   setSessionArchived,
+  upsertIntoSnapshot,
 } from '../host/harnessStateTransitions.ts';
 import { awaitHubSettled } from '../host/hubConnection.ts';
 import type { SessionTarget } from '../host/projectSessions.ts';
@@ -187,24 +189,50 @@ const currentWorkspaceDirectories = Effect.fn('currentWorkspaceDirectories')(fun
   });
 });
 
+/** How {@link reopenSession} ended; a load failure is already recorded on the Session, a capability refusal is a typed failure. */
+export type ReopenResult = {
+  readonly _tag: 'Activated' | 'AlreadyActive' | 'CwdMissing' | 'LoadFailed' | 'Rejected' | 'Skipped';
+};
+
+/** What a successful commit hands back: applied together with the Session turning `active`, in one snapshot write. */
+export type ReopenCommit = {
+  /** Joins Session History in the same write that activates the Session. */
+  readonly historyEntry?: NormalizedSessionInfo;
+  /** Runs uninterruptibly right after that write, so an interruption never leaves it half applied. */
+  readonly continuation?: Effect.Effect<void, never, HostServices>;
+};
+
+export type ReopenOptions = {
+  /** Used only when the Session has no History row (Import before its commit). */
+  readonly candidate?: NormalizedSessionInfo;
+  /**
+   * Runs synchronously right after the load and Config restore succeeded and just before the Session turns `active`, with
+   * the cwd and Additional directories the load actually used. Returning false ends the run `Rejected`, never activated.
+   */
+  readonly commit?: (used: { readonly cwd: string; readonly directories: SessionDirectories }) => false | ReopenCommit;
+};
+
 /**
- * Activate: open a Session on its agent (`session/resume` when the Agent capabilities allow it and there is history,
- * else `session/load`), unarchiving it first. Selects it unless `keepSelection`. An already active or activating Session
- * is only Selected.
+ * The shared reopening of Activate and Import: `session/resume` when the Agent capabilities allow it and there is history,
+ * else `session/load`, unarchiving first. Selects unless `keepSelection`. Never selects or tracks after the load.
  */
-export const activateSession = Effect.fn('activateSession')(function* (
+export const reopenSession = Effect.fnUntraced(function* (
   registry: Registry,
   arg: SessionTarget & { readonly keepSelection?: true },
+  options: ReopenOptions = {},
 ) {
-  yield* sessionSpan(arg);
   const blocked = requireLaunchTargetUsable(atom => registry.get(atom), arg.launchTarget);
   if (blocked !== undefined) {
     return yield* blocked;
   }
   const snapshot = yield* usableHarnessOrSkip(registry, arg.launchTarget, 'activateSession');
   if (snapshot === undefined) {
-    return;
+    return { _tag: 'Skipped' } as const satisfies ReopenResult;
   }
+  // A result that arrives after a reconnect belongs to a connection that is gone: it must not touch the new one.
+  const connection = snapshot.initializeResult;
+  const sameConnection = () =>
+    registry.get(backendHarnessSnapshotAtom(arg.launchTarget)).initializeResult === connection;
 
   const existingSession = arg.sessionId in snapshot.sessions ? snapshot.sessions[arg.sessionId] : undefined;
   const hasHistory = existingSession !== undefined && existingSession.transcript.items.length > 0;
@@ -220,7 +248,7 @@ export const activateSession = Effect.fn('activateSession')(function* (
       message: 'This agent cannot reopen this session because it does not support loading its history.',
     });
   }
-  const historyEntry = snapshot.sessionHistory.find(entry => entry.sessionId === arg.sessionId);
+  const historyEntry = snapshot.sessionHistory.find(entry => entry.sessionId === arg.sessionId) ?? options.candidate;
   const cwd = resolveSessionCwd(existingSession?.cwd, historyEntry?.cwd);
   const storedDirectories = resolveSessionDirectories(existingSession, historyEntry);
   if (historyEntry?.archived === true) {
@@ -246,7 +274,7 @@ export const activateSession = Effect.fn('activateSession')(function* (
     yield* Effect.logInfo('activateSession skipped; already active/activating').pipe(
       annotateSessionLogs(arg.launchTarget, arg.sessionId),
     );
-    return;
+    return { _tag: 'AlreadyActive' } as const satisfies ReopenResult;
   }
 
   if (cwd === undefined) {
@@ -254,7 +282,7 @@ export const activateSession = Effect.fn('activateSession')(function* (
       annotateSessionLogs(arg.launchTarget, arg.sessionId),
     );
     updateHarnessSnapshot(registry, arg.launchTarget, current => markActivationCwdMissing(current, arg.sessionId));
-    return;
+    return { _tag: 'CwdMissing' } as const satisfies ReopenResult;
   }
 
   // ADR 0004 heuristic, only when the Agent capabilities permit resume (never for Cursor, ADR 0013).
@@ -265,9 +293,18 @@ export const activateSession = Effect.fn('activateSession')(function* (
 
   // The Workspace file's current folders (minus the stored cwd) replace the stored list; the cwd itself never changes.
   const directories = yield* currentWorkspaceDirectories(storedDirectories, cwd);
+  // The directories lookup yields: a reconnect meanwhile means this connection's session must not start on the new one.
+  if (!sameConnection()) return { _tag: 'Rejected' } as const satisfies ReopenResult;
   const previousTranscript = existingSession?.transcript;
   updateHarnessSnapshot(registry, arg.launchTarget, current =>
-    beginActivation(current, arg.sessionId, cwd, useResume ? 'resume' : 'load', directories),
+    beginActivation(
+      current,
+      arg.sessionId,
+      cwd,
+      useResume ? 'resume' : 'load',
+      directories,
+      options.candidate !== undefined && !current.sessionHistory.some(entry => entry.sessionId === arg.sessionId),
+    ),
   );
 
   const exit = yield* Effect.exit(
@@ -276,6 +313,8 @@ export const activateSession = Effect.fn('activateSession')(function* (
       : loadSession(arg.launchTarget, arg.sessionId, cwd, directories),
   );
 
+  if (!sameConnection()) return { _tag: 'Rejected' } as const satisfies ReopenResult;
+
   if (Exit.isFailure(exit)) {
     yield* Effect.logError('Session activation failed').pipe(annotateSessionLogs(arg.launchTarget, arg.sessionId));
     // The RPC wire log's latest failure data, else the cause's defects.
@@ -283,7 +322,7 @@ export const activateSession = Effect.fn('activateSession')(function* (
     updateHarnessSnapshot(registry, arg.launchTarget, current =>
       failActivation(current, arg.sessionId, defects, previousTranscript),
     );
-    return;
+    return { _tag: 'LoadFailed' } as const satisfies ReopenResult;
   }
 
   // The loaded Session configuration first (still `activating`), then the reset folds into the latest Session.
@@ -351,8 +390,39 @@ export const activateSession = Effect.fn('activateSession')(function* (
       annotateSessionLogs(arg.launchTarget, arg.sessionId),
     );
   }
-  updateHarnessSnapshot(registry, arg.launchTarget, current => finishActivation(current, arg.sessionId));
+  // No yield from the commit to the activation: what the commit checked still holds when the Session turns active.
+  const commit = options.commit?.({ cwd, directories });
+  if (commit === false || !sameConnection()) {
+    yield* Effect.logWarning('Session activation rejected; its connection or Project changed').pipe(
+      annotateSessionLogs(arg.launchTarget, arg.sessionId),
+    );
+    return { _tag: 'Rejected' } as const satisfies ReopenResult;
+  }
+  // One write: a subscriber never sees the tracked row while its Session still activates.
+  yield* Effect.uninterruptible(
+    Effect.sync(() => {
+      updateHarnessSnapshot(registry, arg.launchTarget, current => {
+        const finished = finishActivation(current, arg.sessionId);
+        return commit?.historyEntry === undefined
+          ? finished
+          : upsertIntoSnapshot(finished, { historyEntry: commit.historyEntry });
+      });
+    }).pipe(Effect.andThen(commit?.continuation ?? Effect.void)),
+  );
   yield* Effect.logInfo('Session activated').pipe(annotateSessionLogs(arg.launchTarget, arg.sessionId));
+  return { _tag: 'Activated' } as const satisfies ReopenResult;
+});
+
+/**
+ * Activate: open a Session on its agent (see {@link reopenSession}). Selects it unless `keepSelection`. An already active
+ * or activating Session is only Selected. A load failure is recorded on the Session, never raised.
+ */
+export const activateSession = Effect.fn('activateSession')(function* (
+  registry: Registry,
+  arg: SessionTarget & { readonly keepSelection?: true },
+) {
+  yield* sessionSpan(arg);
+  yield* reopenSession(registry, arg);
 });
 
 /**
