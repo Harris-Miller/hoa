@@ -1,5 +1,6 @@
 /** The shape of a Harness-side hub tool handler, kept apart so feature modules can define one without import cycles. */
 import type { HostServices } from '@lib/context-services';
+import type { HUB_TOOL_RESULTS, HubToolName } from '@lib/hub/protocol';
 import { Effect, Schema } from 'effect';
 import type { AtomRegistry } from 'effect/reactivity';
 
@@ -8,31 +9,54 @@ import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
 /** The session whose credential made the call (the agent never names itself). */
 export type HubToolCaller = { readonly launchTarget: AgentLaunchTarget; readonly sessionId: string };
 
-export type HubToolResult = { readonly isError: boolean; readonly text: string };
+/**
+ * What a handler answers: the tool's success or failure value, as its protocol schemas type it, so a handler returning
+ * the wrong shape fails to compile. The hub validates the same value again on the wire.
+ */
+export type HubToolResult<Name extends HubToolName = HubToolName> = {
+  [N in Name]:
+    | { readonly isError: false; readonly value: (typeof HUB_TOOL_RESULTS)[N]['success']['Type'] }
+    | { readonly isError: true; readonly value: (typeof HUB_TOOL_RESULTS)[N]['failure']['Type'] };
+}[Name];
+
+/** A tool's failure result. */
+export const toolFailure = <Name extends HubToolName>(
+  value: (typeof HUB_TOOL_RESULTS)[Name]['failure']['Type'],
+): Extract<HubToolResult<Name>, { readonly isError: true }> =>
+  ({ isError: true, value }) as Extract<HubToolResult<Name>, { readonly isError: true }>;
+
+/** A tool's success result. */
+export const toolSuccess = <Name extends HubToolName>(
+  value: (typeof HUB_TOOL_RESULTS)[Name]['success']['Type'],
+): Extract<HubToolResult<Name>, { readonly isError: false }> =>
+  ({ isError: false, value }) as Extract<HubToolResult<Name>, { readonly isError: false }>;
 
 /** What the Harness gives every handler besides the call itself: the app's atom registry (the one `hubAtom` runs in). */
 export type HubToolContext = {
   readonly registry: AtomRegistry.AtomRegistry;
 };
 
-export type HubToolHandler = (
+export type HubToolHandler<Name extends HubToolName = HubToolName> = (
   args: unknown,
   caller: HubToolCaller,
   ctx: HubToolContext,
-) => Effect.Effect<HubToolResult, never, HostServices>;
+) => Effect.Effect<HubToolResult<Name>, never, HostServices>;
 
-export const toolError = (text: string): HubToolResult => ({ isError: true, text });
-
-/** A handler whose `args` are decoded with the same schema the hub advertised; bad args become a tool error. */
+/**
+ * A handler whose `args` are decoded with the same schema the hub advertised. The hub rejects invalid arguments before
+ * routing, so a mismatch here is skew between hub and Harness: a defect, not a tool failure.
+ */
 export const hubToolHandler =
-  <A>(
+  <Name extends HubToolName, A>(
     schema: Schema.Decoder<A>,
-    run: (args: A, caller: HubToolCaller, ctx: HubToolContext) => Effect.Effect<HubToolResult, never, HostServices>,
-  ): HubToolHandler =>
+    run: (
+      args: A,
+      caller: HubToolCaller,
+      ctx: HubToolContext,
+    ) => Effect.Effect<HubToolResult<Name>, never, HostServices>,
+  ): HubToolHandler<Name> =>
   (args, caller, ctx) =>
     Schema.decodeUnknownEffect(schema)(args).pipe(
-      Effect.matchEffect({
-        onFailure: error => Effect.succeed(toolError(`Invalid arguments: ${error.message}`)),
-        onSuccess: decoded => run(decoded, caller, ctx),
-      }),
+      Effect.orDie,
+      Effect.flatMap(decoded => run(decoded, caller, ctx)),
     );

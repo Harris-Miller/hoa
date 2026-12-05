@@ -17,7 +17,7 @@ import { createHostRuntime } from '../createHostRuntime.ts';
 import { initialSessionSnapshot } from '../host/acpSessionBootstrap.ts';
 import type { HistoryEntry } from '../host/acpSessionBootstrap.ts';
 import { handleHubToolCall } from '../host/hubSessions.ts';
-import type { HubToolResult } from '../host/hubToolHandler.ts';
+import type { HubWireResult } from '../host/hubSessions.ts';
 import { configValue } from '../host/sessionConfiguration.ts';
 import { createSession } from '../host/sessionRpc.ts';
 import { backendHarnessSnapshotAtom, selectedAtom, selectedHandoffSourceAtom } from './backendState.atoms.ts';
@@ -48,7 +48,7 @@ import { mockHostLayer } from './mockHostLayer.testing.ts';
 import { projectDefaultsAtom } from './projectDefaults.atoms.ts';
 import { runAtomFn } from './runAtomFn.testing.ts';
 
-const submitHandoff = (received: McpReceived[], document: string): Effect.Effect<HubToolResult> =>
+const submitHandoff = (received: McpReceived[], document: string): Effect.Effect<HubWireResult> =>
   handleHubToolCall(
     { args: { document }, token: bearerOf(received[0].servers), tool: 'submit_handoff' },
     { registry: AtomRegistry.make() },

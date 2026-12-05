@@ -8,7 +8,8 @@ import { Deferred, Effect, Option } from 'effect';
 import type { ClientKind } from './protocol.ts';
 import { APP_SESSION_ID, HUB_CLIENT_KIND, sessionAttributes } from './telemetryKeys.ts';
 
-export type CallResult = { readonly isError: boolean; readonly text: string };
+/** A tool call's answer: the structured value the hub validates against the tool's success or failure schema. */
+export type CallResult = { readonly isError: boolean; readonly result: unknown };
 
 type Client = {
   /** The owning app instance's id (validated at the handshake); safe to put on telemetry. */
@@ -27,7 +28,11 @@ type Credential = {
 
 type InFlight = { readonly clientId: number; readonly reply: Deferred.Deferred<CallResult> };
 
-const toolError = (text: string): CallResult => ({ isError: true, text });
+/** The hub's own failure for a call no Harness client can answer; every tool's failure schema has `not_connected`. */
+export const notConnected = (message: string): CallResult => ({
+  isError: true,
+  result: { message, reason: 'not_connected' },
+});
 
 export const makeHubState = () => {
   let nextClientId = 0;
@@ -64,7 +69,7 @@ export const makeHubState = () => {
             inFlight.delete(requestId);
             yield* Deferred.succeed(
               call.reply,
-              toolError('The Harness client that owns this session disconnected before answering.'),
+              notConnected('The Harness client that owns this session disconnected before answering.'),
             );
           }
         }
@@ -129,7 +134,7 @@ export const makeHubState = () => {
       Effect.gen(function* () {
         const { client, credential } = ownerOf(token);
         if (credential === undefined || client === undefined) {
-          return toolError('The Harness client that owns this session is no longer connected.');
+          return notConnected('The Harness client that owns this session is no longer connected.');
         }
         const requestId = crypto.randomUUID();
         const reply = yield* Deferred.make<CallResult>();

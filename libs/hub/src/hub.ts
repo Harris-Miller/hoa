@@ -13,7 +13,7 @@ import { HttpMiddleware, HttpRouter, HttpServer, HttpServerRequest, HttpServerRe
 import { Socket } from 'effect/socket';
 
 import { AppSessionId, ClientKind, ClientMessage, HUB_APP_ID, HUB_HOST, PROTOCOL_VERSION } from './protocol.ts';
-import { makeHubState } from './state.ts';
+import { makeHubState, notConnected } from './state.ts';
 import { APP_SESSION_ID, HUB_CLIENT_KIND } from './telemetryKeys.ts';
 import { makeToolCallTelemetry, RoutingMark } from './toolCall.ts';
 import { forwardingHandlers, HubToolkit } from './tools.ts';
@@ -73,7 +73,7 @@ export const startHub = Effect.fnUntraced(function* (
         const token = Context.getOrUndefined(fiber.context, CallerToken);
         Context.getOrUndefined(fiber.context, RoutingMark)?.mark();
         return token === undefined
-          ? Effect.succeed({ isError: true, text: 'Missing session credential.' })
+          ? Effect.succeed(notConnected('Missing session credential.'))
           : state.route(token, tool, args);
       }),
     ),
@@ -112,7 +112,7 @@ export const startHub = Effect.fnUntraced(function* (
         });
       }
       case 'toolResult': {
-        return state.resolve(clientId, message.requestId, { isError: message.isError, text: message.text });
+        return state.resolve(clientId, message.requestId, { isError: message.isError, result: message.result });
       }
     }
   };

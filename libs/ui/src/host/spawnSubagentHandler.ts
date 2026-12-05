@@ -6,52 +6,60 @@ import { cancelSubagent, spawnSubagent, waitSubagents } from '../atoms/spawnedSu
 import { usableSubagentTarget } from '../atoms/subagentTargets.atoms.ts';
 import { supportsMcpHttp } from './agentCapabilities.ts';
 import { agentLaunchTargetLabel, knownLaunchTarget, MOUNTED_AGENT_LAUNCH_TARGETS } from './agentLaunchTarget.ts';
-import { hubToolHandler, toolError } from './hubToolHandler.ts';
+import { hubToolHandler, toolFailure, toolSuccess } from './hubToolHandler.ts';
 import type { SubagentTargetInput } from './subagentTargets.ts';
 import { describeSubagentTargets } from './subagentTargets.ts';
 
 /** Launch targets (the caller's own included) the Harness could start a subagent on right now. */
-export const listSubagentTargetsHandler = hubToolHandler(ListSubagentTargetsArgs, (_args, _caller, { registry }) =>
-  Effect.sync(() => {
-    const targets: SubagentTargetInput[] = [];
-    for (const launchTarget of MOUNTED_AGENT_LAUNCH_TARGETS) {
-      const usable = usableSubagentTarget(registry, launchTarget);
-      if (usable._tag === 'Usable') {
-        targets.push({
-          canSpawn: supportsMcpHttp(usable.snapshot.initializeResult),
-          index: usable.index,
-          label: agentLaunchTargetLabel(launchTarget),
-          launchTarget,
-        });
+export const listSubagentTargetsHandler = hubToolHandler<'list_subagent_targets', typeof ListSubagentTargetsArgs.Type>(
+  ListSubagentTargetsArgs,
+  (_args, _caller, { registry }) =>
+    Effect.sync(() => {
+      const targets: SubagentTargetInput[] = [];
+      for (const launchTarget of MOUNTED_AGENT_LAUNCH_TARGETS) {
+        const usable = usableSubagentTarget(registry, launchTarget);
+        if (usable._tag === 'Usable') {
+          targets.push({
+            canSpawn: supportsMcpHttp(usable.snapshot.initializeResult),
+            index: usable.index,
+            label: agentLaunchTargetLabel(launchTarget),
+            launchTarget,
+          });
+        }
       }
-    }
-    return { isError: false, text: describeSubagentTargets(targets) };
-  }),
+      return toolSuccess<'list_subagent_targets'>({ targets: describeSubagentTargets(targets) });
+    }),
 );
 
-export const spawnSubagentHandler = hubToolHandler(SpawnSubagentArgs, (args, caller, { registry }) => {
-  const launchTarget = knownLaunchTarget(args.launchTarget);
-  const result =
-    launchTarget === undefined
-      ? Effect.succeed(
-          toolError(
-            `Unknown launch target ${JSON.stringify(args.launchTarget)}. Call list_subagent_targets for the valid ones.`,
-          ),
-        )
-      : spawnSubagent(registry, caller, {
-          configOptions: args.configOptions ?? {},
-          description: args.description,
-          launchTarget,
-          runInBackground: args.runInBackground === true,
-          task: args.task,
-        });
-  return result.pipe(Effect.withSpan('spawnSubagent', { root: true }));
-});
-
-export const waitSubagentHandler = hubToolHandler(WaitSubagentArgs, (args, caller, { registry }) =>
-  waitSubagents(registry, caller, { ids: args.ids, timeoutMs: args.timeoutMs }),
+export const spawnSubagentHandler = hubToolHandler<'spawn_subagent', typeof SpawnSubagentArgs.Type>(
+  SpawnSubagentArgs,
+  (args, caller, { registry }) => {
+    const launchTarget = knownLaunchTarget(args.launchTarget);
+    const result =
+      launchTarget === undefined
+        ? Effect.succeed(
+            toolFailure<'spawn_subagent'>({
+              message: `Unknown launch target ${JSON.stringify(args.launchTarget)}. Call list_subagent_targets for the valid ones.`,
+              reason: 'unknown_launch_target',
+            }),
+          )
+        : spawnSubagent(registry, caller, {
+            configOptions: args.configOptions ?? {},
+            description: args.description,
+            launchTarget,
+            runInBackground: args.runInBackground === true,
+            task: args.task,
+          });
+    return result.pipe(Effect.withSpan('spawnSubagent', { root: true }));
+  },
 );
 
-export const cancelSubagentHandler = hubToolHandler(CancelSubagentArgs, (args, caller, { registry }) =>
-  cancelSubagent(registry, caller, args.subagentId),
+export const waitSubagentHandler = hubToolHandler<'wait_subagent', typeof WaitSubagentArgs.Type>(
+  WaitSubagentArgs,
+  (args, caller, { registry }) => waitSubagents(registry, caller, { ids: args.ids, timeoutMs: args.timeoutMs }),
+);
+
+export const cancelSubagentHandler = hubToolHandler<'cancel_subagent', typeof CancelSubagentArgs.Type>(
+  CancelSubagentArgs,
+  (args, caller, { registry }) => cancelSubagent(registry, caller, args.subagentId),
 );

@@ -254,10 +254,15 @@ describe('hub MCP injection', () => {
       const token = bearerOf(received[0].servers);
 
       const unknownTool = yield* handleHubToolCall({ args: {}, token, tool: 'launch_missiles' });
-      const badArgs = yield* handleHubToolCall({ args: { document: 42 }, token, tool: 'submit_handoff' });
       const stranger = yield* handleHubToolCall({ args: { document: 'x' }, token: 'nope', tool: 'submit_handoff' });
-      assert.isTrue(unknownTool.isError && badArgs.isError && stranger.isError);
-      assert.include(badArgs.text, 'Invalid arguments');
+      assert.isTrue(unknownTool.isError && stranger.isError);
+      assert.deepStrictEqual(unknownTool.value, { message: 'Unknown tool: launch_missiles', reason: 'not_connected' });
+      // The hub rejects bad arguments before routing, so reaching the Harness with them is skew: a defect.
+      assert.isTrue(
+        Exit.isFailure(
+          yield* Effect.exit(handleHubToolCall({ args: { document: 42 }, token, tool: 'submit_handoff' })),
+        ),
+      );
     }),
   );
 
@@ -268,14 +273,15 @@ describe('hub MCP injection', () => {
       yield* installFakeAgent([], { mcp: { received } });
       yield* createSession('codex-acp', '/w');
 
-      const blank = yield* handleHubToolCall({
-        args: { document: ' \n ' },
-        token: bearerOf(received[0].servers),
-        tool: 'submit_handoff',
-      });
+      const blank = yield* Effect.exit(
+        handleHubToolCall({
+          args: { document: ' \n ' },
+          token: bearerOf(received[0].servers),
+          tool: 'submit_handoff',
+        }),
+      );
 
-      assert.isTrue(blank.isError);
-      assert.include(blank.text, 'must not be empty');
+      assert.isTrue(Exit.isFailure(blank));
     }),
   );
 });

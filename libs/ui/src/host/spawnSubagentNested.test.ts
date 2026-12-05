@@ -26,6 +26,7 @@ const nestedSetup = Effect.fnUntraced(function* () {
   const callAs = (index: number, tool: string, args: unknown) =>
     handleHubToolCall({ args, token: bearerOf(received[index].servers), tool }, { registry: h.registry }).pipe(
       Effect.provide(mockHostLayer),
+      Effect.map(({ isError, value }) => ({ isError, text: JSON.stringify(value), value })),
     );
   const spawnAs = (index: number, task = 'Do more') =>
     callAs(index, 'spawn_subagent', {
@@ -82,6 +83,7 @@ describe('nested spawn', () => {
       const tooDeep = yield* h.spawnAs(2);
       assert.isTrue(tooDeep.isError);
       assert.include(tooDeep.text, 'at most 3 levels');
+      assert.deepInclude(tooDeep.value, { reason: 'start_failed' });
       assert.strictEqual(h.childCalls.filter(call => call.startsWith('new:')).length, created);
       yield* Deferred.succeed(h.release, null);
     }).pipe(Effect.scoped),
@@ -96,9 +98,19 @@ describe('nested spawn', () => {
       yield* until(() => h.childCalls.includes('prompt:claude-2'));
 
       const waited = yield* h.call('wait_subagent', { ids: ['claude-2'] });
-      assert.deepStrictEqual(waited, { isError: true, text: 'You have no subagent with id "claude-2".' });
+      assert.isTrue(waited.isError);
+      assert.deepStrictEqual(waited.value, {
+        message: 'You have no subagent with id "claude-2".',
+        reason: 'unknown_subagent',
+        unknownIds: ['claude-2'],
+      });
       const cancelled = yield* h.call('cancel_subagent', { subagentId: 'claude-2' });
-      assert.deepStrictEqual(cancelled, { isError: true, text: 'You have no subagent with id "claude-2".' });
+      assert.isTrue(cancelled.isError);
+      assert.deepStrictEqual(cancelled.value, {
+        message: 'You have no subagent with id "claude-2".',
+        reason: 'unknown_subagent',
+        unknownIds: ['claude-2'],
+      });
       assert.isFalse(h.childCalls.includes('cancel:claude-2'));
 
       const own = yield* h.callAs(0, 'cancel_subagent', { subagentId: 'claude-2' });

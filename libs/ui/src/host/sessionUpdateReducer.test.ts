@@ -592,6 +592,45 @@ describe('Hub subagent tool calls (Subagent results)', () => {
     );
   });
 
+  it('reads the JSON result in every shape the legacy element is read from, to the same Restored results', () => {
+    const record = {
+      body: 'final',
+      config: {},
+      description: 'd',
+      id: 'c1',
+      launchTarget: 'codex-acp',
+      status: 'completed',
+      task: 't',
+    } as const;
+    const json = JSON.stringify({ subagent: record });
+    const run = (update: Record<string, unknown>) =>
+      resultsOf(
+        reduceSessionUpdate(call('mcp__hoa_hub__spawn_subagent'), {
+          ...update,
+          sessionUpdate: 'tool_call_update',
+          status: 'completed',
+          toolCallId: 'h1',
+        }),
+      );
+    const legacy = run({ rawOutput: wrapper('c1') });
+    assert.deepStrictEqual(legacy, [record]);
+    for (const update of [
+      { content: [{ content: { text: json, type: 'text' }, type: 'content' }] },
+      { rawOutput: json },
+      { rawOutput: JSON.stringify(json) },
+      { rawOutput: [{ text: json, type: 'input_text' }] },
+      { rawOutput: { error: null, result: { content: [{ text: json, type: 'text' }], structuredContent: null } } },
+    ]) {
+      assert.deepStrictEqual(run(update), legacy);
+    }
+    // A wait_subagent result and a foreground child's failure carry records too.
+    assert.deepStrictEqual(run({ rawOutput: JSON.stringify({ subagents: [record] }) }), [record]);
+    assert.deepStrictEqual(
+      run({ rawOutput: JSON.stringify({ message: 'It failed.', reason: 'child_failed', subagent: record }) }),
+      [record],
+    );
+  });
+
   it('reads a Codex replay that carries the result only as rawOutput (string or content blocks)', () => {
     for (const rawOutput of [
       wrapper('c1'),
@@ -730,6 +769,41 @@ describe('submit_handoff evidence', () => {
       toolCallId: 'h1',
     });
     assert.isTrue(only(done).handoffAccepted);
+  });
+
+  it('reads an accepted call whose result text is the JSON success', () => {
+    const json = JSON.stringify({ message: 'Handoff document received.' });
+    for (const update of [
+      { content: [{ content: { text: json, type: 'text' }, type: 'content' }] },
+      { rawOutput: json },
+      { rawOutput: { error: null, result: { content: [{ text: json, type: 'text' }], structuredContent: null } } },
+    ]) {
+      const done = reduceSessionUpdate(call('mcp__hoa_hub__submit_handoff'), {
+        ...update,
+        sessionUpdate: 'tool_call_update',
+        status: 'completed',
+        toolCallId: 'h1',
+      });
+      assert.isTrue(only(done).handoffAccepted);
+    }
+  });
+
+  it('does not treat a rejected JSON failure as accepted', () => {
+    const done = reduceSessionUpdate(call('Tool: hoa-hub/submit_handoff'), {
+      content: [
+        {
+          content: {
+            text: JSON.stringify({ message: 'A handoff document was already submitted.', reason: 'already_submitted' }),
+            type: 'text',
+          },
+          type: 'content',
+        },
+      ],
+      sessionUpdate: 'tool_call_update',
+      status: 'completed',
+      toolCallId: 'h1',
+    });
+    assert.isNotTrue(only(done).handoffAccepted);
   });
 
   it('does not treat a rejected call as accepted', () => {

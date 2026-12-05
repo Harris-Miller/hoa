@@ -130,6 +130,48 @@ describe('hub client + hub', () => {
     }).pipe(Effect.scoped, Effect.provide(homeLayer(home)));
   });
 
+  it.live(
+    'forwards structured failures end to end: a handoff nobody asked for, and an unknown subagent to wait on or cancel',
+    () => {
+      const home = mkdtempSync(join(tmpdir(), 'hoa-e2e-'));
+      return Effect.gen(function* () {
+        yield* Effect.addFinalizer(() => reset);
+        const port = yield* freePort;
+        let hub: Scope.Closeable | undefined;
+        yield* Effect.addFinalizer(() => (hub === undefined ? Effect.void : Scope.close(hub, Exit.void)));
+        const startHub = Effect.gen(function* () {
+          hub = yield* startHubIn(home, port);
+        }).pipe(Effect.mapError(() => new HubUnavailable({ reason: 'start failed' })));
+        yield* Effect.forkScoped(runHubClient({ clientKind: 'test', port, registry, startHub }));
+        yield* waitFor(isAvailable);
+
+        const { token, url } = yield* sessionWithCredential();
+        const { sessionId: mcpSession } = yield* mcpInitialize(url, token);
+        const call = (tool: string, args: Record<string, unknown>) => mcpCallTool(url, token, mcpSession, tool, args);
+
+        const handoff = yield* call('submit_handoff', { document: 'nobody asked' });
+        assert.isTrue(handoff.isError);
+        assert.deepInclude(handoff.structuredContent ?? JSON.parse((handoff.content as { text: string }[])[0].text), {
+          reason: 'not_requested',
+        });
+
+        const waited = yield* call('wait_subagent', { ids: ['nope'] });
+        assert.isTrue(waited.isError);
+        assert.deepInclude(JSON.parse((waited.content as { text: string }[])[0].text), {
+          reason: 'unknown_subagent',
+          unknownIds: ['nope'],
+        });
+
+        const cancelled = yield* call('cancel_subagent', { subagentId: 'nope' });
+        assert.isTrue(cancelled.isError);
+        assert.deepInclude(JSON.parse((cancelled.content as { text: string }[])[0].text), {
+          reason: 'unknown_subagent',
+          unknownIds: ['nope'],
+        });
+      }).pipe(Effect.scoped, Effect.provide(homeLayer(home)));
+    },
+  );
+
   it.live('starts and connects to a development hub using its own discovery file', () => {
     const home = mkdtempSync(join(tmpdir(), 'hoa-e2e-dev-'));
     return Effect.gen(function* () {

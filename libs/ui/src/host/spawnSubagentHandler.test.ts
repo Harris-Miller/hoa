@@ -19,7 +19,7 @@ import { mockHostLayer } from '../atoms/mockHostLayer.testing.ts';
 import { configOptionIndexFromProbeResponses } from './configOptionIndexFixtures.ts';
 import { handleHubToolCall } from './hubSessions.ts';
 import { createSession } from './sessionRpc.ts';
-import { describeSubagentTargets, MAX_TARGETS_LISTING_CHARS, validateSubagentConfig } from './subagentTargets.ts';
+import { describeSubagentTargets, validateSubagentConfig } from './subagentTargets.ts';
 
 const claudeIndex = configOptionIndexFromProbeResponses('sonnet', {
   opus: {
@@ -76,14 +76,11 @@ const setup = Effect.fnUntraced(function* (claude: { readonly http: boolean; rea
   return { list, registry, sessionId };
 });
 
-const parse = (text: string) =>
-  JSON.parse(text) as {
-    targets: {
-      canSpawn: boolean;
-      launchTarget: string;
-      models: { default: boolean; id: string; options: { id: string; values: unknown[] }[] }[];
-    }[];
-  };
+/** The targets a `list_subagent_targets` call returned. */
+const targetsOf = (result: { readonly isError: boolean; readonly value: unknown }) =>
+  (result.value as ReturnType<typeof listed>).targets;
+type Listed = ReturnType<typeof describeSubagentTargets>;
+const listed = (): { targets: Listed } => ({ targets: [] });
 
 describe('list_subagent_targets', () => {
   it.effect('lists usable targets, the caller own included, with per-model options', () =>
@@ -93,7 +90,7 @@ describe('list_subagent_targets', () => {
       const result = yield* list;
 
       assert.isFalse(result.isError);
-      const { targets } = parse(result.text);
+      const targets = targetsOf(result);
       assert.deepStrictEqual(
         targets.map(target => target.launchTarget),
         [CODEX, CLAUDE],
@@ -114,7 +111,7 @@ describe('list_subagent_targets', () => {
   it.effect('marks a target whose agent lacks HTTP MCP as canSpawn false', () =>
     Effect.gen(function* () {
       const { list } = yield* setup({ http: false });
-      assert.isFalse(parse((yield* list).text).targets[0].canSpawn);
+      assert.isFalse(targetsOf(yield* list)[0].canSpawn);
     }),
   );
 
@@ -122,28 +119,28 @@ describe('list_subagent_targets', () => {
     Effect.gen(function* () {
       const { list, registry } = yield* setup({ http: true });
       updateHarnessSnapshot(registry, CLAUDE, current => ({ ...current, phase: 'connecting' }));
-      assert.deepStrictEqual(parse((yield* list).text).targets, []);
+      assert.deepStrictEqual(targetsOf(yield* list), []);
 
       updateHarnessSnapshot(registry, CLAUDE, current => ({ ...current, phase: 'ready' }));
       enableProviders(registry, [CODEX]);
-      assert.deepStrictEqual(parse((yield* list).text).targets, []);
+      assert.deepStrictEqual(targetsOf(yield* list), []);
 
       enableProviders(registry, [CLAUDE, CODEX]);
       registry.set(configOptionIndexAtom(CLAUDE), undefined);
-      assert.deepStrictEqual(parse((yield* list).text).targets, []);
+      assert.deepStrictEqual(targetsOf(yield* list), []);
     }),
   );
 });
 
 describe('describeSubagentTargets', () => {
-  it('truncates an oversize listing with a notice', () => {
+  it('lists an oversize target in full, without truncating', () => {
     const options = Array.from({ length: 400 }, (_, i) => ({ name: `Model ${i}`, value: `model-${i}` }));
     const models = {
       'model-0': {
         configOptions: [{ currentValue: 'model-0', id: 'model', name: 'Model', options, type: 'select' }],
       },
     };
-    const text = describeSubagentTargets([
+    const targets = describeSubagentTargets([
       {
         canSpawn: true,
         index: configOptionIndexFromProbeResponses('model-0', models),
@@ -151,8 +148,8 @@ describe('describeSubagentTargets', () => {
         launchTarget: CLAUDE,
       },
     ]);
-    assert.include(text, 'truncated');
-    assert.isBelow(text.length, MAX_TARGETS_LISTING_CHARS + 200);
+    assert.strictEqual(targets[0].models.length, 400);
+    assert.isAbove(JSON.stringify(targets).length, 16_000);
   });
 });
 

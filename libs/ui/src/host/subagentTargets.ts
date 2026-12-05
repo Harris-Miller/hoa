@@ -1,13 +1,12 @@
 /**
  * What `list_subagent_targets` tells an agent: per usable launch target, its models and each model's selectable
- * Config options, read from the Config option index. Pure, so the output shape and its size cap are testable alone.
+ * Config options, read from the Config option index. Pure, so the output shape is testable alone.
  */
+import type { SubagentTarget } from '@lib/hub/protocol';
+
 import type { NormalizedConfigOption } from './acpSessionBootstrap.ts';
 import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
 import type { ConfigOptionIndex, ConfigOptionValues } from './configProbe.ts';
-
-/** A full index can be large; the listing is truncated beyond this many characters. */
-export const MAX_TARGETS_LISTING_CHARS = 16_000;
 
 export type SubagentTargetInput = {
   /** Whether the target's agent accepts the Hub, i.e. the child may use Hub tools itself. */
@@ -17,10 +16,12 @@ export type SubagentTargetInput = {
   readonly launchTarget: AgentLaunchTarget;
 };
 
-const describeOption = (option: NormalizedConfigOption) =>
-  option.type === 'select'
-    ? { default: option.currentValue, id: option.id, name: option.name, values: option.choices.map(c => c.id) }
-    : { default: option.currentValue, id: option.id, name: option.name, values: [true, false] };
+const describeOption = (option: NormalizedConfigOption): SubagentTarget['models'][number]['options'][number] => ({
+  ...(option.currentValue === undefined ? {} : { default: option.currentValue }),
+  id: option.id,
+  name: option.name,
+  values: option.type === 'select' ? option.choices.map(c => c.id) : [true, false],
+});
 
 /** The models an agent may be asked for: the default row's `model` choices (else every row), minus refused ones. */
 const modelChoices = (index: ConfigOptionIndex) => {
@@ -80,21 +81,11 @@ export const validateSubagentConfig = (
   return undefined;
 };
 
-export const describeSubagentTargets = (targets: readonly SubagentTargetInput[]): string => {
-  const text = JSON.stringify(
-    {
-      note: 'Pass `launchTarget` and optional `configOptions` ({ <option id>: <value> }, `model` first) to spawn_subagent.',
-      targets: targets.map(target => ({
-        canSpawn: target.canSpawn,
-        label: target.label,
-        launchTarget: target.launchTarget,
-        models: describeModels(target.index),
-      })),
-    },
-    undefined,
-    1,
-  );
-  return text.length <= MAX_TARGETS_LISTING_CHARS
-    ? text
-    : `${text.slice(0, MAX_TARGETS_LISTING_CHARS)}\n… truncated. Pass only the config option ids shown above in \`configOptions\`.`;
-};
+/** The structured listing: every usable target in full (no size cap). */
+export const describeSubagentTargets = (targets: readonly SubagentTargetInput[]): SubagentTarget[] =>
+  targets.map(target => ({
+    canSpawn: target.canSpawn,
+    label: target.label,
+    launchTarget: target.launchTarget,
+    models: describeModels(target.index),
+  }));

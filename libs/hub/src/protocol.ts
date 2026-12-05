@@ -6,7 +6,7 @@ import { Schema } from 'effect';
 
 export const HUB_APP_ID = 'hoa-hub';
 /** Bumped on any incompatible change to `/clients` messages or tool schemas; a mismatch is refused, never half-working. */
-export const PROTOCOL_VERSION = 3;
+export const PROTOCOL_VERSION = 4;
 export const DEFAULT_HUB_PORT = 47821;
 export const DEFAULT_DEV_HUB_PORT = 47822;
 export const HUB_HOST = '127.0.0.1';
@@ -46,7 +46,8 @@ export const AppSessionId = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9-]{
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Tools. The hub advertises these to agents and forwards calls verbatim; the Harness decodes `args` with the same schema.
-// Adding a tool: add its argument schema here, a `Tool.make` entry in the hub's `tools.ts`, and a Harness handler.
+// Adding a tool: add its argument, success and failure schemas here, a `Tool.make` entry in the hub's `tools.ts`, and a
+// Harness handler. The Harness answers with a structured `result` (`toolResult`), which the hub validates against them.
 // ---------------------------------------------------------------------------------------------------------------------
 
 /** Far above any real handoff; an oversize document comes back to the agent as invalid params instead of a 413. */
@@ -110,6 +111,105 @@ export const WaitSubagentArgs = Schema.Struct({
   }),
 });
 
+// Results. Every tool has a success schema and a failure schema. A failure carries a closed `reason` and a `message`
+// for the agent (plus structured details only where the agent can act on them); `invalid_arguments` is not one of
+// them: the hub rejects bad arguments as MCP InvalidParams before a call is routed.
+
+const ConfigValues = Schema.Record(Schema.String, Schema.Union([Schema.String, Schema.Boolean]));
+
+/** The status of a Spawned subagent as an agent reads it. */
+export const SubagentStatus = Schema.Literals(['running', 'completed', 'cancelled', 'failed']);
+export type SubagentStatus = typeof SubagentStatus.Type;
+
+/** A Spawned subagent session as `spawn_subagent` and `wait_subagent` report it (glossary: Subagent result). */
+export const SubagentRecord = Schema.Struct({
+  /** The final message, or the failure cause; empty while running. */
+  body: Schema.String,
+  /** The child's applied Config option values (not display labels). */
+  config: ConfigValues,
+  description: Schema.String,
+  id: Schema.String,
+  launchTarget: Schema.String,
+  status: SubagentStatus,
+  task: Schema.String,
+});
+export type SubagentRecord = typeof SubagentRecord.Type;
+
+const SubagentTargetOption = Schema.Struct({
+  /** Absent when the option has no current value. */
+  default: Schema.optionalKey(Schema.Union([Schema.String, Schema.Boolean])),
+  id: Schema.String,
+  name: Schema.String,
+  values: Schema.Array(Schema.Union([Schema.String, Schema.Boolean])),
+});
+
+const SubagentTargetModel = Schema.Struct({
+  default: Schema.Boolean,
+  id: Schema.String,
+  name: Schema.String,
+  options: Schema.Array(SubagentTargetOption),
+});
+
+export const SubagentTarget = Schema.Struct({
+  canSpawn: Schema.Boolean,
+  label: Schema.String,
+  launchTarget: Schema.String,
+  models: Schema.Array(SubagentTargetModel),
+});
+export type SubagentTarget = typeof SubagentTarget.Type;
+
+/** A failure with a closed `reason` set and a `message`; every set includes `not_connected` (no Harness client answered). */
+const failureOf = <const Reasons extends readonly string[]>(reasons: Reasons) =>
+  Schema.Struct({ message: Schema.String, reason: Schema.Literals([...reasons, 'not_connected'] as const) });
+
+export const SubmitHandoffSuccess = Schema.Struct({ message: Schema.String });
+export const SubmitHandoffFailure = failureOf(['not_requested', 'already_submitted']);
+
+export const ListSubagentTargetsSuccess = Schema.Struct({ targets: Schema.Array(SubagentTarget) });
+export const ListSubagentTargetsFailure = failureOf([]);
+
+export const SpawnSubagentSuccess = Schema.Struct({
+  /** The running / background hint, when there is one. */
+  message: Schema.optionalKey(Schema.String),
+  subagent: SubagentRecord,
+});
+export const SpawnSubagentFailure = Schema.Union([
+  failureOf(['unknown_launch_target', 'invalid_config', 'start_failed', 'caller_turn_ended']),
+  /** A foreground child that failed or was cancelled: still a failure, with the child's record. */
+  Schema.Struct({
+    message: Schema.String,
+    reason: Schema.Literals(['child_failed', 'child_cancelled']),
+    subagent: SubagentRecord,
+  }),
+]);
+
+export const CancelSubagentSuccess = Schema.Struct({
+  message: Schema.String,
+  status: Schema.Literals(['cancel_requested', 'already_finished']),
+});
+const unknownSubagentFailure = Schema.Union([
+  failureOf([]),
+  Schema.Struct({
+    message: Schema.String,
+    reason: Schema.Literal('unknown_subagent'),
+    unknownIds: Schema.Array(Schema.String),
+  }),
+]);
+export const CancelSubagentFailure = unknownSubagentFailure;
+
+/** In the order of the requested ids. */
+export const WaitSubagentSuccess = Schema.Struct({ subagents: Schema.Array(SubagentRecord) });
+export const WaitSubagentFailure = unknownSubagentFailure;
+
+/** Each tool's success and failure schemas, keyed by tool name. */
+export const HUB_TOOL_RESULTS = {
+  cancel_subagent: { failure: CancelSubagentFailure, success: CancelSubagentSuccess },
+  list_subagent_targets: { failure: ListSubagentTargetsFailure, success: ListSubagentTargetsSuccess },
+  spawn_subagent: { failure: SpawnSubagentFailure, success: SpawnSubagentSuccess },
+  submit_handoff: { failure: SubmitHandoffFailure, success: SubmitHandoffSuccess },
+  wait_subagent: { failure: WaitSubagentFailure, success: WaitSubagentSuccess },
+} as const;
+
 export const HUB_TOOL_NAMES = [
   'submit_handoff',
   'list_subagent_targets',
@@ -145,7 +245,8 @@ export const ClientMessage = Schema.Union([
   Schema.Struct({
     isError: Schema.Boolean,
     requestId: Schema.String,
-    text: Schema.String,
+    /** The structured result; the hub validates it against the tool's success (or, with `isError`, failure) schema. */
+    result: Schema.Unknown,
     type: Schema.Literal('toolResult'),
   }),
 ]);

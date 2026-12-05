@@ -1,5 +1,4 @@
 /** Test support for the Hub's subagent tools: a Codex parent holding a hub credential and a Claude child target. */
-import type { HostServices } from '@lib/context-services';
 import { Effect } from 'effect';
 
 import { configOptionIndexAtom } from '../atoms/backendState.atoms.ts';
@@ -77,14 +76,12 @@ export const setup = Effect.fnUntraced(function* (childOpts: FakeAgentOpts = {},
     ),
   );
   const token = bearerOf(received[0].servers);
-  const call = (tool: string, args: unknown): Effect.Effect<{ isError: boolean; text: string }> =>
-    (
-      handleHubToolCall({ args, token, tool }, { registry }) as Effect.Effect<
-        { isError: boolean; text: string },
-        never,
-        HostServices
-      >
-    ).pipe(Effect.provide(mockHostLayer));
+  /** The tool's answer: its structured `value`, and `text`, the JSON an agent reads as the result text. */
+  const call = (tool: string, args: unknown) =>
+    handleHubToolCall({ args, token, tool }, { registry }).pipe(
+      Effect.provide(mockHostLayer),
+      Effect.map(({ isError, value }) => ({ isError, text: JSON.stringify(value), value })),
+    );
   const spawn = (extra: Record<string, unknown> = {}) =>
     call('spawn_subagent', {
       configOptions: { model: 'o1' },

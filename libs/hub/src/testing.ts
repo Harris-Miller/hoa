@@ -32,7 +32,13 @@ type RpcResult = {
     readonly content: unknown;
     readonly isError?: boolean;
     readonly protocolVersion: string;
-    readonly tools: readonly { annotations?: { title?: string }; description: string; name: string }[];
+    readonly structuredContent?: unknown;
+    readonly tools: readonly {
+      annotations?: { title?: string };
+      description: string;
+      name: string;
+      outputSchema?: unknown;
+    }[];
   };
 };
 

@@ -48,7 +48,7 @@ import {
 import { configValue } from './sessionConfiguration.ts';
 import { appendUserChatMessage } from './sessionUpdateReducer.ts';
 import { initialSpawnedSubagentSnapshot } from './subagent.ts';
-import { buildSubagentResult } from './subagentResult.ts';
+import { buildLegacySubagentResult as buildSubagentResult } from './subagentResult.testing.ts';
 
 describe('markHistoryUnavailable', () => {
   const current = [

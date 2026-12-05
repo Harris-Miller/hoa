@@ -1,6 +1,7 @@
 import { assert, describe, it } from '@effect/vitest';
 
-import { buildSubagentResult, isHubSubagentToolTitle, parseSubagentResults } from './subagentResult.ts';
+import { buildLegacySubagentResult as buildSubagentResult } from './subagentResult.testing.ts';
+import { isHubSubagentToolTitle, parseSubagentResults } from './subagentResult.ts';
 import type { SubagentResult } from './subagentResult.ts';
 
 const base: SubagentResult = {
@@ -13,7 +14,45 @@ const base: SubagentResult = {
   task: 'Review the diff',
 };
 
-describe('buildSubagentResult / parseSubagentResults', () => {
+describe('parseSubagentResults (JSON)', () => {
+  const second = { ...base, body: 'two\nlines "q" </subagent>', id: 'c2', status: 'failed' } as const;
+
+  it('reads a spawn_subagent success', () => {
+    assert.deepStrictEqual(parseSubagentResults(JSON.stringify({ subagent: base })), [base]);
+    const running = { ...base, body: '', status: 'running' } as const;
+    assert.deepStrictEqual(parseSubagentResults(JSON.stringify({ message: 'Still running.', subagent: running })), [
+      running,
+    ]);
+  });
+
+  it('reads a failed or cancelled foreground child embedded in the failure', () => {
+    for (const reason of ['child_failed', 'child_cancelled'] as const) {
+      assert.deepStrictEqual(parseSubagentResults(JSON.stringify({ message: 'It ended.', reason, subagent: second })), [
+        second,
+      ]);
+    }
+  });
+
+  it('reads a wait_subagent success in order', () => {
+    assert.deepStrictEqual(parseSubagentResults(JSON.stringify({ subagents: [second, base] })), [second, base]);
+  });
+
+  it('gives [] for other tool results and malformed JSON', () => {
+    assert.deepStrictEqual(parseSubagentResults(JSON.stringify({ message: 'x', reason: 'start_failed' })), []);
+    assert.deepStrictEqual(parseSubagentResults(JSON.stringify({ subagents: [{ id: 'c1' }] })), []);
+    assert.deepStrictEqual(parseSubagentResults('{"subagent": '), []);
+    assert.deepStrictEqual(parseSubagentResults(JSON.stringify({ targets: [] })), []);
+  });
+
+  it('reads the same results from the JSON and the legacy XML form', () => {
+    assert.deepStrictEqual(
+      parseSubagentResults(JSON.stringify({ subagent: base })),
+      parseSubagentResults(buildSubagentResult(base)),
+    );
+  });
+});
+
+describe('parseSubagentResults (legacy <subagent> element)', () => {
   it('round-trips a completed result', () => {
     const text = buildSubagentResult(base);
     assert.include(text, '<subagent id="c1" status="completed"');

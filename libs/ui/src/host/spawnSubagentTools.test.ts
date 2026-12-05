@@ -1,6 +1,6 @@
 /** `spawn_subagent` and `wait_subagent` as an agent calls them: through `handleHubToolCall` with the caller's credential. */
 import { assert, describe, it } from '@effect/vitest';
-import { Deferred, Effect, Fiber } from 'effect';
+import { Deferred, Effect, Exit, Fiber } from 'effect';
 import { TestClock } from 'effect/testing';
 
 import { backendHarnessSnapshotAtom, configOptionIndexAtom } from '../atoms/backendState.atoms.ts';
@@ -10,8 +10,9 @@ import { answer, CHILD, childIndex, setup, until } from './spawnSubagent.testing
 import { getSubagent } from './subagent.ts';
 import { parseSubagentResults } from './subagentResult.ts';
 
-/** The one Subagent result in a tool result's text. */
-const resultOf = (text: string) => parseSubagentResults(text)[0];
+/** The Subagent results in a tool result's text, as the agent reads it (JSON). */
+const resultsOf = (text: string) => parseSubagentResults(text);
+const resultOf = (text: string) => resultsOf(text)[0];
 
 describe('spawn_subagent (foreground)', () => {
   it.effect('returns exactly the final agent message of the child', () =>
@@ -61,8 +62,10 @@ describe('spawn_subagent (foreground)', () => {
       const started = yield* h.spawn({ runInBackground: true });
       const subagentId = resultOf(started.text).id;
       const waited = yield* h.call('wait_subagent', { ids: [subagentId] });
-      assert.include(waited.text, 'status="failed"');
-      assert.include(waited.text, 'The subagent finished without producing a final message.');
+      assert.isFalse(waited.isError); // wait_subagent never fails on a child's status
+      const [entry] = resultsOf(waited.text);
+      assert.strictEqual(entry.status, 'failed');
+      assert.include(entry.body, 'The subagent finished without producing a final message.');
     }).pipe(Effect.scoped),
   );
 
@@ -104,7 +107,8 @@ describe('spawn_subagent (foreground)', () => {
   it.effect('rejects bad arguments as invalid', () =>
     Effect.gen(function* () {
       const h = yield* setup();
-      assert.include((yield* h.spawn({ task: '   ' })).text, 'Invalid arguments');
+      // The hub rejects it before routing; reaching the Harness is skew, a defect.
+      assert.isTrue(Exit.isFailure(yield* Effect.exit(h.spawn({ task: '   ' }))));
     }).pipe(Effect.scoped),
   );
 
@@ -167,15 +171,15 @@ describe('spawn_subagent (foreground)', () => {
       assert.isFalse(running.isError);
       assert.deepStrictEqual(
         [resultOf(running.text).id, resultOf(running.text).status, resultOf(running.text).body],
-        [CHILD, 'running', 'The subagent is still running. Call wait_subagent with this id to get its result.'],
+        [CHILD, 'running', ''],
       );
+      assert.include(JSON.stringify(running.value), 'Call wait_subagent with this id to get its result.');
 
       const stillWaiting = yield* Effect.forkChild(h.call('wait_subagent', { ids: [CHILD], timeoutMs: 1000 }));
       yield* until(() => true);
       yield* TestClock.adjust('1 second');
       const stillRunning = yield* Fiber.join(stillWaiting);
       assert.isFalse(stillRunning.isError);
-      assert.isTrue(stillRunning.text.endsWith(' />'));
       assert.deepStrictEqual([resultOf(stillRunning.text).id, resultOf(stillRunning.text).status], [CHILD, 'running']);
 
       yield* Deferred.succeed(release, null);
@@ -316,7 +320,12 @@ describe('spawn_subagent (foreground)', () => {
     Effect.gen(function* () {
       const h = yield* setup();
       const result = yield* h.call('wait_subagent', { ids: ['someone-elses'] });
-      assert.deepStrictEqual(result, { isError: true, text: 'You have no subagent with id "someone-elses".' });
+      assert.isTrue(result.isError);
+      assert.deepStrictEqual(result.value, {
+        message: 'You have no subagent with id "someone-elses".',
+        reason: 'unknown_subagent',
+        unknownIds: ['someone-elses'],
+      });
     }).pipe(Effect.scoped),
   );
 

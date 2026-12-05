@@ -1,26 +1,19 @@
 /**
- * The Subagent result (glossary): the one text shape the Hub's subagent tools hand back for a Spawned subagent session,
- * and the only durable trace of it in the parent's transcript (ADR 0013). A `<subagent …>` element around the child's
- * final message; a still-running entry with no message is self-closing. Built and parsed only here.
+ * The Subagent result (glossary): the structured `SubagentRecord` the Hub's subagent tools hand back for a Spawned
+ * subagent session, carried as JSON in the tool result text, which is the only durable trace of it in the parent's
+ * transcript (ADR 0013). Read here, for replay: first the JSON, then the legacy `<subagent …>` element older
+ * transcripts hold. A still-running legacy entry with no message is self-closing.
  */
-import { MCP_SERVER_NAME } from '@lib/hub/protocol';
+import { MCP_SERVER_NAME, SpawnSubagentFailure, SpawnSubagentSuccess, WaitSubagentSuccess } from '@lib/hub/protocol';
+import type { SubagentRecord } from '@lib/hub/protocol';
+import { Option, Schema } from 'effect';
 
 import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
 import type { ConfigOptionValues } from './configProbe.ts';
 
-export type SubagentResultStatus = 'cancelled' | 'completed' | 'failed' | 'running';
+export type SubagentResultStatus = SubagentRecord['status'];
 
-export type SubagentResult = {
-  /** The child's final message (or failure cause / hint for a running child); empty when there is none. */
-  readonly body: string;
-  /** The child's applied Config option values (not display labels). */
-  readonly config: ConfigOptionValues;
-  readonly description: string;
-  readonly id: string;
-  readonly launchTarget: string;
-  readonly status: SubagentResultStatus;
-  readonly task: string;
-};
+export type SubagentResult = SubagentRecord;
 
 /** A Subagent result whose launch target is a known one (validated once, where the reducer stores results). */
 export type KnownSubagentResult = Omit<SubagentResult, 'launchTarget'> & { readonly launchTarget: AgentLaunchTarget };
@@ -41,30 +34,14 @@ const escapeAttribute = (value: string): string =>
 const unescapeAttribute = (value: string): string =>
   [...ESCAPES].reverse().reduce((text, [raw, escaped]) => text.replaceAll(escaped, raw), value);
 
-// Body closing tags are escaped as `<\/subagent` (an existing `<\/subagent` gains another backslash) so the body
-// cannot end the element early; the parser reverses it.
+// Escapes a closing tag in a body (`<\/tag`; an existing `<\/tag` gains another backslash) so the body cannot end its
+// element early; the reverse is `unescapeBody`.
 const escapeBody = (body: string, tag = 'subagent'): string =>
   // `</tag` preceded by any run of backslashes after `<`: `<\\*/tag` → one more backslash.
   body.replaceAll(new RegExp(`<(\\\\*)/${tag}`, 'g'), `<$1\\/${tag}`);
 // Reverse: `<\\+/tag` → one backslash fewer.
 const unescapeBody = (body: string, tag = 'subagent'): string =>
   body.replaceAll(new RegExp(`<\\\\(\\\\*)/${tag}`, 'g'), `<$1/${tag}`);
-
-export const buildSubagentResult = (result: SubagentResult): string => {
-  const attributes = Object.entries({
-    id: result.id,
-    status: result.status,
-    launchTarget: result.launchTarget,
-    description: result.description,
-    config: JSON.stringify(result.config),
-    task: result.task,
-  })
-    .map(([name, value]) => `${name}="${escapeAttribute(value)}"`)
-    .join(' ');
-  return result.body === '' && result.status === 'running'
-    ? `<subagent ${attributes} />`
-    : `<subagent ${attributes}>\n${escapeBody(result.body)}\n</subagent>`;
-};
 
 const ELEMENT = /<subagent((?:\s+[A-Za-z]+="[^"]*")+)\s*(?:\/>|>\n?([\s\S]*?)\n?<\/subagent>)/g;
 const ATTRIBUTE = /([A-Za-z]+)="([^"]*)"/g;
@@ -85,8 +62,8 @@ const parseConfig = (text: string | undefined): ConfigOptionValues => {
   }
 };
 
-/** Every well-formed Subagent result in `text`, in order; text without any gives `[]`. */
-export const parseSubagentResults = (text: string): readonly SubagentResult[] => {
+/** Every well-formed legacy `<subagent …>` element in `text`, in order. */
+const parseLegacySubagentResults = (text: string): readonly SubagentResult[] => {
   const results: SubagentResult[] = [];
   for (const [, rawAttributes, body] of text.matchAll(ELEMENT)) {
     const attributes = new Map<string, string>();
@@ -109,6 +86,33 @@ export const parseSubagentResults = (text: string): readonly SubagentResult[] =>
     }
   }
   return results;
+};
+
+/** The JSON a `spawn_subagent` or `wait_subagent` result carries: a success, or a foreground child's failure. */
+const SubagentToolJson = Schema.fromJsonString(
+  Schema.Union([SpawnSubagentSuccess, WaitSubagentSuccess, SpawnSubagentFailure]),
+);
+const decodeSubagentToolJson = Schema.decodeUnknownOption(SubagentToolJson);
+
+const parseJsonSubagentResults = (text: string): readonly SubagentResult[] => {
+  const decoded = decodeSubagentToolJson(text.trim());
+  if (Option.isNone(decoded)) {
+    return [];
+  }
+  const { value } = decoded;
+  if ('subagents' in value) {
+    return value.subagents;
+  }
+  return 'subagent' in value ? [value.subagent] : [];
+};
+
+/**
+ * Every well-formed Subagent result in `text`, in order: the JSON a tool result holds, else any legacy `<subagent …>`
+ * elements; text with neither gives `[]`.
+ */
+export const parseSubagentResults = (text: string): readonly SubagentResult[] => {
+  const fromJson = parseJsonSubagentResults(text);
+  return fromJson.length > 0 ? fromJson : parseLegacySubagentResults(text);
 };
 
 /**
