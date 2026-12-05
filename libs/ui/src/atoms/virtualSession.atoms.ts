@@ -49,7 +49,12 @@ import {
 } from '../host/configOptionIndexUi.ts';
 import { preserveConfigValuesOnModelChange } from '../host/configProbe.ts';
 import type { ConfigOptionIndex, ConfigOptionValues } from '../host/configProbe.ts';
-import { bindSession, dropSession, dropSessionIfPresent } from '../host/harnessStateTransitions.ts';
+import {
+  bindSession,
+  dropSession,
+  dropSessionIfPresent,
+  setSessionWorkspaceFile,
+} from '../host/harnessStateTransitions.ts';
 import { projectOfRecord } from '../host/projectResolution.ts';
 import type { ProjectDefaults } from '../host/projectResolution.ts';
 import { acpErrorOfCause, requestErrorDetails } from '../host/requestError.ts';
@@ -449,22 +454,32 @@ const runBind = Effect.fn('runBind')(function* (registry: Registry, bind: Virtua
   const boundSessionId = result.sessionId;
   yield* Effect.annotateCurrentSpan(ACP_SESSION_ID, boundSessionId);
 
-  updateHarnessSnapshot(registry, launchTarget, current =>
-    bindSession(current, { cwd: createdCwd, directories, result }),
-  );
-
   const latest = registry.get(virtualSessionAtom);
-  if (
-    registry.get(virtualBindAtom).latest !== bind.generation ||
-    latest === null ||
-    latest.id !== bind.blobId ||
-    !bindKeyMatches(latest, bind)
-  ) {
+  const current =
+    registry.get(virtualBindAtom).latest === bind.generation &&
+    latest !== null &&
+    latest.id === bind.blobId &&
+    bindKeyMatches(latest, bind);
+  if (!current) {
     // Superseded or Virtual churned during Bind — drop the orphan session best-effort.
+    updateHarnessSnapshot(registry, launchTarget, snapshot =>
+      bindSession(snapshot, { cwd: createdCwd, directories, result }),
+    );
     yield* teardownBound(registry, { launchTarget, sessionId: boundSessionId });
     return undefined;
   }
-  setBlob(registry, { ...latest, sessionId: boundSessionId });
+  // The Workspace file is not part of the Bind key: the Session joins with the blob's latest one, and in the same step as
+  // the blob's Bound id so a synchronous subscriber never sees one without the other.
+  Atom.batch(() => {
+    updateHarnessSnapshot(registry, launchTarget, snapshot =>
+      setSessionWorkspaceFile(
+        bindSession(snapshot, { cwd: createdCwd, directories, result }),
+        boundSessionId,
+        latest.workspaceFile,
+      ),
+    );
+    setBlob(registry, { ...latest, sessionId: boundSessionId });
+  });
   yield* Effect.logInfo('UI runBind complete').pipe(annotateSessionLogs(launchTarget, boundSessionId));
   return boundSessionId;
 });
@@ -600,7 +615,23 @@ const mutateThenRebind = Effect.fn('mutateThenRebind')(function* (
   const before = registry.get(virtualSessionAtom);
   const oldBound = boundRefOf(before);
 
-  options.mutate();
+  // One step with the Session's Workspace file below, so a synchronous subscriber never sees the blob and Session disagree.
+  Atom.batch(() => {
+    options.mutate();
+    const after = registry.get(virtualSessionAtom);
+    // The Workspace file is metadata, not part of the Bind key: a still-Bound Session follows the blob's.
+    if (
+      oldBound !== undefined &&
+      after !== null &&
+      after.sessionId === oldBound.sessionId &&
+      sameBindKey(after, before) &&
+      after.workspaceFile !== before?.workspaceFile
+    ) {
+      updateHarnessSnapshot(registry, oldBound.launchTarget, current =>
+        setSessionWorkspaceFile(current, oldBound.sessionId, after.workspaceFile),
+      );
+    }
+  });
 
   const after = registry.get(virtualSessionAtom);
   if (oldBound !== undefined) {
@@ -863,32 +894,6 @@ export const editVirtual = Effect.fn('editVirtual')(function* (registry: Registr
   yield* mutateThenRebind(registry, {
     mutate: () => {
       patchBlob(registry, edit);
-      // The workspace file is not part of the Bind key: keep an already Bound session's copy current in place.
-      const { launchTarget, sessionId } = before ?? {};
-      if (
-        'workspaceFile' in edit &&
-        edit.workspaceFile !== before?.workspaceFile &&
-        launchTarget !== undefined &&
-        sessionId !== undefined &&
-        !registry.get(virtualMaterializingAtom)
-      ) {
-        updateHarnessSnapshot(registry, launchTarget, current => {
-          if (!(sessionId in current.sessions)) {
-            return current;
-          }
-          const { workspaceFile: _stale, ...rest } = current.sessions[sessionId];
-          return {
-            ...current,
-            sessions: {
-              ...current.sessions,
-              [sessionId]: {
-                ...rest,
-                ...(edit.workspaceFile === undefined ? {} : { workspaceFile: edit.workspaceFile }),
-              },
-            },
-          };
-        });
-      }
     },
     rebind:
       before !== null &&

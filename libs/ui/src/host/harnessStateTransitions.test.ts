@@ -39,6 +39,7 @@ import {
   requestPromptCancel,
   restoreSubagentFromResult,
   setAntigravityAuthUrl,
+  setSessionWorkspaceFile,
   stripSessionPendings,
   upsertIntoSnapshot,
 } from './harnessStateTransitions.ts';
@@ -925,5 +926,14 @@ describe('restoreSubagentFromResult', () => {
     const restored = restoreSubagentFromResult(snapshot, 's1', { ...result, body: inner });
     assert.deepStrictEqual(Object.keys(restored.subagents), ['c1']);
     assert.strictEqual(restored.sessions.s1.transcript.items.filter(item => item.kind === 'subagent').length, 1);
+  });
+
+  it('setSessionWorkspaceFile sets, clears (omitting the key) and ignores an absent Session', () => {
+    const snapshot = readySnapshot({ s1: activeSession('s1') });
+    const set = setSessionWorkspaceFile(snapshot, 's1', '/w.code-workspace');
+    assert.strictEqual(set.sessions.s1.workspaceFile, '/w.code-workspace');
+    assert.strictEqual(setSessionWorkspaceFile(set, 's1', '/w.code-workspace'), set);
+    assert.isFalse('workspaceFile' in setSessionWorkspaceFile(set, 's1', undefined).sessions.s1);
+    assert.strictEqual(setSessionWorkspaceFile(snapshot, 'gone', '/w.code-workspace'), snapshot);
   });
 });

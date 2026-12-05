@@ -14,3 +14,5 @@ Bind (`session/new` for the Virtual draft) used to share one lifecycle lock with
 - Send can sit pending indefinitely while a provider is stuck before `usable` (no timeout, no cancel); switching provider re-awaits.
 
 **Workspace projects.** Picking a Workspace project for the Virtual session resolves it first (desktop ADR 0022): the blob carries the first folder as its cwd and the rest as Additional directories, so the Bind key never holds a Workspace file path.
+
+The Workspace file is Session metadata, not part of the Bind key: a switch between Projects that differ only by it joins the in-flight Bind and does not re-Bind. The Bound session carries the blob's latest Workspace file (stamped when `session/new` lands, and kept current with the blob while Bound), so Project membership never reads a stale one.

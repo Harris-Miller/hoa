@@ -14,3 +14,5 @@ ADR 0011 deferred `session/new` until first Send. That left Composer Triggers (`
 - **Bind from Materialize as fallback:** second create path; rejected — Send no-ops until Bound.
 
 A Workspace project (ADR 0022) feeds the Bind key as its resolved first folder and Additional directories; changing between two Projects with the same first folder but different folder sets re-Binds.
+
+The Workspace file is metadata on the Bound session, not part of the Bind key; see UI ADR 0007.

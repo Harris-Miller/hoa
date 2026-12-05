@@ -2,6 +2,7 @@
 import { resolve } from 'node:path/posix';
 
 import { assert, describe, it } from '@effect/vitest';
+import { addProject } from '@lib/hoa-home';
 import { mapFsTestServices } from '@lib/hoa-home/testing';
 import type { MapFsEntry } from '@lib/hoa-home/testing';
 import { Deferred, Effect, Fiber, FileSystem, Layer } from 'effect';
@@ -9,14 +10,23 @@ import { Deferred, Effect, Fiber, FileSystem, Layer } from 'effect';
 import { createHostRuntime } from '../createHostRuntime.ts';
 import { initialSessionSnapshot } from '../host/acpSessionBootstrap.ts';
 import { projectsSessionListScope } from '../host/sessionListScope.ts';
-import { backendHarnessSnapshotAtom } from './backendState.atoms.ts';
+import { backendHarnessSnapshotAtom, selectedAtom } from './backendState.atoms.ts';
 import type { SessionRequest } from './fakeAgent.testing.ts';
-import { advertise, CODEX, enableProviders, freshRegistry, installFakeAgent, setPhase } from './fakeAgent.testing.ts';
+import {
+  advertise,
+  CODEX,
+  enableProviders,
+  freshRegistry,
+  gated,
+  installFakeAgent,
+  setPhase,
+} from './fakeAgent.testing.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';
-import { projectsAtom } from './projects.atoms.ts';
+import { projectMembershipAtom, projectsAtom, projectsLoadedAtom } from './projects.atoms.ts';
 import { runAtomFn } from './runAtomFn.testing.ts';
 import { createSessionLifecycleAtoms } from './sessionLifecycle.atoms.ts';
+import { stopTrackingProject } from './sessionLifecycle.ts';
 import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
 import {
   bindVirtualOnUsable,
@@ -32,15 +42,21 @@ import { workspaceFilesAtom } from './workspaceFiles.atoms.ts';
 const W = resolve('/home/operator/ws/app.code-workspace');
 const [A, B, C] = [resolve('/home/operator/ws/a'), resolve('/home/operator/ws/b'), resolve('/home/operator/ws/c')];
 const D = resolve('/dir/plain');
+const W2 = resolve('/home/operator/ws/other.code-workspace');
+const SOLO = resolve('/home/operator/ws/solo.code-workspace');
 
-const setup = Effect.fnUntraced(function* () {
+const setup = Effect.fnUntraced(function* (agent: Parameters<typeof installFakeAgent>[1] = {}) {
   const store = new Map<string, MapFsEntry>();
   const layer = Layer.mergeAll(mockHostLayer, mapFsTestServices(store));
   const requests: SessionRequest[] = [];
   const registry = yield* freshRegistry;
   enableProviders(registry, [CODEX]);
-  yield* installFakeAgent([], { additionalDirectories: true, requests });
-  registry.set(workspaceFilesAtom, { [W]: { _tag: 'Resolved', folders: [A, B, C] } });
+  yield* installFakeAgent([], { additionalDirectories: true, requests, ...agent });
+  registry.set(workspaceFilesAtom, {
+    [W]: { _tag: 'Resolved', folders: [A, B, C] },
+    [W2]: { _tag: 'Resolved', folders: [A, B, C] },
+    [SOLO]: { _tag: 'Resolved', folders: [A] },
+  });
   const bind = Effect.gen(function* () {
     setPhase(registry, CODEX, 'connecting');
     yield* setVirtualLaunchTarget(registry, CODEX);
@@ -167,6 +183,81 @@ describe('creating a session in a Workspace project', () => {
       assert.strictEqual(unread._tag, 'ProjectUnresolved');
       assert.deepStrictEqual(s.requests, []);
       assert.isNull(s.registry.get(virtualSessionAtom));
+    }).pipe(Effect.scoped),
+  );
+});
+
+describe('a Bound session keeps the latest Workspace file of its draft', () => {
+  const liveOf = (s: Effect.Success<ReturnType<typeof setup>>) =>
+    Object.values(s.registry.get(backendHarnessSnapshotAtom(CODEX)).sessions);
+  const tracked = (s: Effect.Success<ReturnType<typeof setup>>, project: string) =>
+    s.registry.get(projectMembershipAtom(project)).activeSessions.map(t => t.sessionId);
+
+  it.effect('switching between identical Workspace projects mid-Bind joins the Bind and lands in the latest', () =>
+    Effect.gen(function* () {
+      const gate = yield* gated;
+      const s = yield* setup({ duringNew: gate.during });
+      yield* addProject(W).pipe(Effect.provide(s.layer));
+      yield* addProject(W2).pipe(Effect.provide(s.layer));
+      s.registry.set(projectsAtom, [W, W2]);
+      s.registry.set(projectsLoadedAtom, true);
+      yield* ensureVirtual(s.registry, { project: W });
+      const binding = yield* Effect.forkChild(s.bind);
+      yield* gate.started;
+      yield* selectVirtualProject(s.registry, W2);
+      yield* gate.release;
+      yield* Fiber.join(binding);
+
+      assert.strictEqual(s.requests.length, 1);
+      const [session] = liveOf(s);
+      assert.strictEqual(session.workspaceFile, W2);
+      assert.strictEqual(s.registry.get(virtualSessionAtom)?.sessionId, session.sessionId);
+      assert.deepStrictEqual(tracked(s, W2), [session.sessionId]);
+      assert.deepStrictEqual(tracked(s, W), []);
+
+      yield* stopTrackingProject(s.registry, W).pipe(Effect.provide(s.layer));
+      assert.strictEqual(s.registry.get(virtualSessionAtom)?.sessionId, session.sessionId);
+      assert.strictEqual(liveOf(s).length, 1);
+
+      yield* stopTrackingProject(s.registry, W2).pipe(Effect.provide(s.layer));
+      yield* Effect.forEach(Array.from({ length: 50 }), () => Effect.yieldNow, { discard: true });
+      assert.strictEqual(liveOf(s).length, 0);
+      assert.isUndefined(s.registry.get(virtualSessionAtom)?.sessionId);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('reselecting a retained draft in another identical Workspace project restamps the Bound session', () =>
+    Effect.gen(function* () {
+      const s = yield* setup();
+      yield* ensureVirtual(s.registry, { project: W });
+      yield* s.bind;
+      const [session] = liveOf(s);
+      s.registry.set(selectedAtom, undefined);
+      yield* ensureVirtual(s.registry, { project: W2 });
+
+      assert.strictEqual(s.requests.length, 1);
+      assert.strictEqual(liveOf(s)[0].sessionId, session.sessionId);
+      assert.strictEqual(liveOf(s)[0].workspaceFile, W2);
+      assert.strictEqual(s.registry.get(virtualSessionAtom)?.workspaceFile, W2);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('switching to an identical directory Project mid-Bind clears the Workspace file', () =>
+    Effect.gen(function* () {
+      const gate = yield* gated;
+      const s = yield* setup({ duringNew: gate.during });
+      yield* ensureVirtual(s.registry, { project: SOLO });
+      const binding = yield* Effect.forkChild(s.bind);
+      yield* gate.started;
+      yield* selectVirtualProject(s.registry, A);
+      yield* gate.release;
+      yield* Fiber.join(binding);
+
+      assert.strictEqual(s.requests.length, 1);
+      const [session] = liveOf(s);
+      assert.isFalse('workspaceFile' in session);
+      assert.isUndefined(s.registry.get(virtualSessionAtom)?.workspaceFile);
+      assert.strictEqual(s.registry.get(virtualSessionAtom)?.sessionId, session.sessionId);
     }).pipe(Effect.scoped),
   );
 });
