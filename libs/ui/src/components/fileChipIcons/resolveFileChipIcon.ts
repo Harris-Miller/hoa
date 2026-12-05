@@ -3,7 +3,6 @@ import type { LucideIcon } from 'lucide-react';
 
 import { THEME_COLORS } from '../../theme/themes.ts';
 import type { ThemeId } from '../../theme/themes.ts';
-
 import type { FileIconPackId } from './packId.ts';
 import { getPackSvg, svgToDataUrl } from './packs.ts';
 

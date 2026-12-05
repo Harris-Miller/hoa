@@ -12,7 +12,6 @@ import type { NormalizedCapability, NormalizedInitializeState } from '../../host
 import { normalizeInitialize } from '../../host/acpSessionBootstrap.ts';
 import { FONT_FAMILY_MONO } from '../../theme/tokens.ts';
 import { ProviderPhaseStatus } from '../ProviderPhaseStatus.tsx';
-
 import { Section, sectionCardSx } from './SessionStateView.tsx';
 
 const capabilityGroupLabel = (path: string): string => {

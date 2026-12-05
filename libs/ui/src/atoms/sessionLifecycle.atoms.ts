@@ -1,3 +1,4 @@
+import { sessionAttributes } from '@lib/hub/telemetryKeys';
 /**
  * Session lifecycle AtomFns: the React edge over the verbs in `sessionLifecycle.ts`. Each runs one verb under the
  * action's root span; the verbs log their own failures. Non-React callers use the verbs directly, never these AtomFns (a non-concurrent AtomFn
@@ -5,7 +6,6 @@
  */
 import { Effect } from 'effect';
 import { Atom } from 'effect/reactivity';
-import { sessionAttributes } from '@lib/hub/telemetryKeys';
 
 import {
   projectTrackingStopped,
@@ -18,8 +18,6 @@ import {
 import { captureEvent, trackEvent } from '../analytics/trackEvent.ts';
 import type { HostRuntimeBag } from '../createHostRuntime.ts';
 import type { SessionTarget } from '../host/projectSessions.ts';
-
-import { select } from './virtualSession.atoms.ts';
 import {
   activateSession,
   archiveSession,
@@ -34,6 +32,7 @@ import {
   unarchiveSessions,
 } from './sessionLifecycle.ts';
 import type { RestartBackend } from './sessionLifecycle.ts';
+import { select } from './virtualSession.atoms.ts';
 
 /** The action's root span (desktop ADR 0008), carrying the Session it acts on. */
 const rootSpan = (name: string, target?: SessionTarget) =>

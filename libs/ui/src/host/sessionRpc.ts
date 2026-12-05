@@ -6,20 +6,16 @@
  * A Provider process that dies after `ready` is not yet noticed: its registration stays until one of those.
  */
 import type { AcpAgentConnection, ContentBlock, StopReason } from '@lib/effect-acp';
+import { ACP_FORK_SOURCE_SESSION_ID, sessionAttributes } from '@lib/hub/telemetryKeys';
 import { Clock, Effect, Exit, Predicate, Redacted, Schedule, Schema } from 'effect';
 import type { Scope, Tracer } from 'effect';
 
-import { ACP_FORK_SOURCE_SESSION_ID, sessionAttributes } from '@lib/hub/telemetryKeys';
-
 import { promptResponseTelemetry } from './acpTelemetry.ts';
-
 import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
 import { rootAncestor } from './ancestry.ts';
 import type { ConfigIndexEvent } from './configOptionIndexHydrate.ts';
 import { beginMcp, revokeLaunchTargetMcp, revokeSessionMcp } from './hubSessions.ts';
 import { listSessionPage } from './listSessionPages.ts';
-import { normalizeSessionDirectories } from './sessionDirectories.ts';
-import type { SessionDirectories } from './sessionDirectories.ts';
 import type { PromptTurn } from './promptTurnTelemetry.ts';
 import {
   closeOrphanedToolCalls,
@@ -28,6 +24,8 @@ import {
   recordCancelRequested,
   takeDueTurnAlarms,
 } from './promptTurnTelemetry.ts';
+import { normalizeSessionDirectories } from './sessionDirectories.ts';
+import type { SessionDirectories } from './sessionDirectories.ts';
 import type { ListSessionsPayload } from './sessionListScope.ts';
 import { annotateLaunchTargetLogs, annotateNewSessionLogs, annotateSessionLogs } from './sessionTelemetry.ts';
 

@@ -4,7 +4,6 @@ import { Effect } from 'effect';
 
 import { cancelSubagent, spawnSubagent, waitSubagents } from '../atoms/spawnedSubagent/index.ts';
 import { usableSubagentTarget } from '../atoms/subagentTargets.atoms.ts';
-
 import { supportsMcpHttp } from './agentCapabilities.ts';
 import { agentLaunchTargetLabel, knownLaunchTarget, MOUNTED_AGENT_LAUNCH_TARGETS } from './agentLaunchTarget.ts';
 import { hubToolHandler, toolError } from './hubToolHandler.ts';

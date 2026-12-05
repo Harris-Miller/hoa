@@ -1,3 +1,10 @@
+import { execFileSync } from 'node:child_process';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import type { Server } from 'node:http';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 /**
  * The shipped bundles, as a Host runs them: `node hub-launcher.mjs hub.mjs …` against a temp HOA home. Covers what the
  * in-process tests cannot: the launcher's detached spawn, the hub's log file, and the real process exiting once idle.
@@ -5,12 +12,6 @@
  */
 import { assert, describe, it } from '@effect/vitest';
 import { Effect, Schedule, Schema } from 'effect';
-import { execFileSync } from 'node:child_process';
-import type { Server } from 'node:http';
-import { createServer } from 'node:http';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 
 import { DEV_DISCOVERY_FILENAME, Discovery, DISCOVERY_FILENAME, HealthPayload } from './protocol.ts';
 

@@ -1,14 +1,15 @@
+import { parseArgs } from 'node:util';
+
 /**
  * Hub process entry (bundled as `hub.mjs`): `hub.mjs [--port <n>] [--idle-grace-ms <ms>] [--build-target dev|prod] [--service-version <v>]`. Normally started detached by
  * `launcher.ts`, never by a client directly.
  */
 import { NodeFileSystem, NodePath, NodeRuntime } from '@effect/platform-node';
 import { Effect, Layer } from 'effect';
-import { parseArgs } from 'node:util';
 
 import { hubHome } from './home.ts';
-import { hubServiceVersion, makeHubObservabilityLive } from './observability.ts';
 import { runHubProcess } from './hubProcess.ts';
+import { hubServiceVersion, makeHubObservabilityLive } from './observability.ts';
 import { DEFAULT_DEV_HUB_PORT, DEFAULT_HUB_PORT } from './protocol.ts';
 
 const { values } = parseArgs({

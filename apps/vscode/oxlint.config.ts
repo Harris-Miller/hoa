@@ -1,5 +1,5 @@
-import { defineConfig } from 'oxlint';
 import { base, node, react, vitest } from '@tooling/oxlint';
+import { defineConfig } from 'oxlint';
 
 export default defineConfig({
   categories: { correctness: 'off' },

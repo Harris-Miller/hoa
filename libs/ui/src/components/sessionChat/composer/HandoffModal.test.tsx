@@ -10,7 +10,6 @@ import { CODEX } from '../../../atoms/fakeAgent.testing.ts';
 import type { AgentLaunchTarget } from '../../../host/agentLaunchTarget.ts';
 import type { ConfigOptionIndex, ConfigOptionValues } from '../../../host/configProbe.ts';
 import { theme } from '../../../theme/themes.ts';
-
 import { HandoffModal } from './HandoffModal.tsx';
 
 afterEach(cleanup);

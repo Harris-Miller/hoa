@@ -1,7 +1,7 @@
 /** Shared presentation for Settings > Providers and the startup modal: status dot, command snippet, copy, actions. */
 import { RegistryContext, useAtomSet, useAtomValue } from '@effect/atom-react';
-import { PROVIDER_RUNTIME_DIRNAME, providerDisplayPath } from '@lib/hoa-home';
 import { OpenUrl } from '@lib/context-services';
+import { PROVIDER_RUNTIME_DIRNAME, providerDisplayPath } from '@lib/hoa-home';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -32,9 +32,9 @@ import {
   signInAntigravityAtomFn,
 } from '../../atoms/boundHarnessAtoms.ts';
 import type { AgentLaunchTarget } from '../../host/agentLaunchTarget.ts';
-import { writeTextToClipboard } from '../../host/writeTextToClipboard.ts';
 import { overallStatus, PROVIDER_META, STATUS_META } from '../../host/providerView.ts';
 import type { ProviderView, StatusTone } from '../../host/providerView.ts';
+import { writeTextToClipboard } from '../../host/writeTextToClipboard.ts';
 import { hostRunPromise } from '../../hostRuntime.ts';
 import { FONT_FAMILY_MONO } from '../../theme/tokens.ts';
 import { LucideMuiIcon } from '../LucideMuiIcon.tsx';

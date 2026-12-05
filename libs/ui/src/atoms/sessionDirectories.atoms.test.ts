@@ -6,10 +6,9 @@ import { mapFsTestServices } from '@lib/hoa-home/testing';
 import type { MapFsEntry } from '@lib/hoa-home/testing';
 import { Effect, Layer } from 'effect';
 
-import { createHostRuntime } from '../createHostRuntime.ts';
 import { makeRecordingAnalytics, summarize } from '../analytics/recordingAnalytics.testing.ts';
+import { createHostRuntime } from '../createHostRuntime.ts';
 import { initialSessionSnapshot } from '../host/acpSessionBootstrap.ts';
-
 import { backendHarnessSnapshotAtom } from './backendState.atoms.ts';
 import type { SessionRequest } from './fakeAgent.testing.ts';
 import { advertise, CODEX, enableProviders, freshRegistry, installFakeAgent } from './fakeAgent.testing.ts';

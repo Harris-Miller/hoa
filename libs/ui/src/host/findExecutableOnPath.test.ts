@@ -11,9 +11,9 @@ import { ChildProcessSpawner } from 'effect/process';
 
 import { makeAcpLaunchCommand } from './acpLaunchCommand.ts';
 import { AntigravitySignInTimedOut, classifyBootstrapFailure } from './antigravityAuth.ts';
-import type { HarnessFailure } from './harnessFailure.ts';
 import { runBackendHarness } from './backendHarness.ts';
 import { findExecutableOnPath, requireExecutableOnPath } from './findExecutableOnPath.ts';
+import type { HarnessFailure } from './harnessFailure.ts';
 
 const osLayer = (env: Readonly<Record<string, string>>, platform = 'linux') =>
   Layer.succeed(OS, {

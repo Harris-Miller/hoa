@@ -2,7 +2,6 @@ import Typography from '@mui/material/Typography';
 import type { FC } from 'react';
 
 import type { SettingsCategoryId } from '../settings/settingsCategories.ts';
-
 import { AboutSettingsPane } from './AboutSettingsPane.tsx';
 import { AppearanceSettingsPane } from './AppearanceSettingsPane.tsx';
 import { GeneralSettingsPane } from './GeneralSettingsPane.tsx';

@@ -7,7 +7,6 @@ import type { AgentLaunchTarget } from '../../../../host/agentLaunchTarget.ts';
 import { mimeTypeForImagePath } from '../../../../host/composerImageAttachment.ts';
 import type { FdListingEntry } from '../../../../host/fdListing.ts';
 import type { AvailableCommand } from '../../../../host/sessionUpdateReducer.ts';
-
 import { commandInvocation } from '../../chips/chipSegments.ts';
 import { detectComposerTrigger, replaceComposerTriggerRange } from './composerTrigger.ts';
 import type { ComposerTrigger } from './composerTrigger.ts';

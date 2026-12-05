@@ -11,11 +11,10 @@ import type { AtomRegistry } from 'effect/reactivity';
 
 import { knownLaunchTarget } from '../host/agentLaunchTarget.ts';
 import { sessionEntryKey } from '../host/sessionEntryKey.ts';
-
 import { unifiedSessionHistoryAtom } from './backendState.atoms.ts';
 import { archiveSessions, unarchiveSessions } from './sessionLifecycle.ts';
-import { mutateWorkstreams, pendingWorkstreamAtom, workstreamsAtom } from './workstreams.atoms.ts';
 import { ensureVirtualInProject, virtualSessionAtom } from './virtualSession.atoms.ts';
+import { mutateWorkstreams, pendingWorkstreamAtom, workstreamsAtom } from './workstreams.atoms.ts';
 
 type Registry = AtomRegistry.AtomRegistry;
 

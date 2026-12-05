@@ -61,7 +61,6 @@ import {
 } from '../host/composerImageAttachment.ts';
 import type { ComposerImageAttachment } from '../host/composerImageAttachment.ts';
 import type { AvailableCommand } from '../host/sessionUpdateReducer.ts';
-
 import {
   backendHarnessSnapshotAtom,
   selectedAtom,

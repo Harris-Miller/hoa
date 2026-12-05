@@ -1,3 +1,10 @@
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { platform, tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pid as hubPid } from 'node:process';
+
 /**
  * End to end across the real pieces: a real hub on a free port, the real hub client (health probe, discovery file,
  * WebSocket), a fake agent, and raw MCP-over-HTTP standing in for the agent's tool call. `it.live`: real sockets and
@@ -8,21 +15,14 @@ import { assert, describe, it } from '@effect/vitest';
 import { OS } from '@lib/context-services';
 import { runHubProcess, startHub as startHubServer } from '@lib/hub';
 import { PROTOCOL_VERSION } from '@lib/hub/protocol';
+import { ACP_PARENT_SESSION_ID, ACP_SESSION_ID } from '@lib/hub/telemetryKeys';
 import { mcpCallTool, mcpInitialize } from '@lib/hub/testing';
 import { Deferred, Effect, Exit, Layer, Option, Scope, Tracer } from 'effect';
 import { AtomRegistry } from 'effect/reactivity';
-import { createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { platform, tmpdir } from 'node:os';
-import { pid as hubPid } from 'node:process';
-import { join } from 'node:path';
-import { ACP_PARENT_SESSION_ID, ACP_SESSION_ID } from '@lib/hub/telemetryKeys';
 
 import { bearerOf, installFakeAgent } from '../atoms/fakeAgent.testing.ts';
-import { mockHostLayer } from '../atoms/mockHostLayer.testing.ts';
 import type { McpReceived } from '../atoms/fakeAgent.testing.ts';
-
+import { mockHostLayer } from '../atoms/mockHostLayer.testing.ts';
 import { expectHandoff } from './handoffSubmission.ts';
 import { HubUnavailable, runHubClient } from './hubClient.ts';
 import { onHubAvailability, setHubAvailability } from './hubConnection.ts';

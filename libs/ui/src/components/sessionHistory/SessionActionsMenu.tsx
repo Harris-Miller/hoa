@@ -10,7 +10,6 @@ import type { FC, SyntheticEvent } from 'react';
 
 import type { UnifiedHistoryEntry } from '../../host/acpSessionBootstrap.ts';
 import { LucideMuiIcon } from '../LucideMuiIcon.tsx';
-
 import { noopClientError } from './noopClientError.ts';
 import { SessionDirectoriesDialog } from './SessionDirectoriesDialog.tsx';
 import { useSessionActions } from './useSessionActions.ts';

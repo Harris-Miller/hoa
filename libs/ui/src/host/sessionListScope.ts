@@ -1,9 +1,9 @@
 import type { ListSessionsRequest } from '@lib/effect-acp';
 
 import { declaresSessionIndex } from './agentCapabilities.ts';
+import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
 import { isReadyProjectRecord, resolvedProjectCwds } from './projectResolution.ts';
 import type { WorkspaceFileStates } from './projectResolution.ts';
-import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
 
 /** Session History scope: desktop uses Projects eligibility; VS Code sets Cwd/Skip from the Workspace. */
 export type SessionListScope =

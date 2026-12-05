@@ -1,15 +1,13 @@
 import { Atom } from 'effect/reactivity';
 
+import { projectOfRecord, resolveProject } from '../host/projectResolution.ts';
 import { sameDirectories } from '../host/sessionDirectories.ts';
-
 import {
   backendHarnessSnapshotAtom,
   selectedAtom,
   selectedSessionAtom,
   selectedSessionLaunchTargetAtom,
 } from './backendState.atoms.ts';
-import { projectOfRecord, resolveProject } from '../host/projectResolution.ts';
-
 import { projectDefaultsAtom } from './projectDefaults.atoms.ts';
 import { projectsAtom } from './projects.atoms.ts';
 import { sessionListScopeAtom } from './sessionListScope.atoms.ts';

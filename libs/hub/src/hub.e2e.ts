@@ -1,3 +1,7 @@
+import { existsSync, mkdtempSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 /**
  * The hub's network surface: a real hub on an ephemeral port, driven by raw MCP-over-HTTP (the agent side) and
  * WebSocket clients (the Harness side). `it.live`: real sockets and real timers, not the TestClock.
@@ -6,9 +10,6 @@ import { NodeFileSystem, NodePath } from '@effect/platform-node';
 import { assert, describe, it } from '@effect/vitest';
 import { Cause, Effect, Exit, Fiber, Layer, Logger, Metric, Option, References, Schedule, Scope, Tracer } from 'effect';
 import type { Duration } from 'effect';
-import { existsSync, mkdtempSync, statSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 
 import { startHub } from './hub.ts';
 import { runHubProcess } from './hubProcess.ts';

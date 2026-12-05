@@ -1,10 +1,10 @@
 import { Effect, Schema } from 'effect';
 import { FileSystem } from 'effect/FileSystem';
 
-import { emptyPinnedSessions, PinnedSessionsDocumentJsonString } from './PinnedSessionsDocument.ts';
-import type { PinnedSession, PinnedSessionsDocument } from './PinnedSessionsDocument.ts';
 import { writeJsonFile } from './harnessFiles.ts';
 import type { LaunchTarget } from './LaunchTarget.ts';
+import { emptyPinnedSessions, PinnedSessionsDocumentJsonString } from './PinnedSessionsDocument.ts';
+import type { PinnedSession, PinnedSessionsDocument } from './PinnedSessionsDocument.ts';
 import { providerFilePath } from './providers.ts';
 
 /** `pinned-sessions.json` exists but cannot be decoded. Never treated as "no pins", so it is never overwritten. */

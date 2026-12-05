@@ -1,5 +1,6 @@
-import { assert, describe, it } from '@effect/vitest';
 import { join, resolve } from 'node:path';
+
+import { assert, describe, it } from '@effect/vitest';
 
 import { cwdCaption } from './cwdCaption.ts';
 

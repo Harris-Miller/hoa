@@ -12,7 +12,6 @@ import type { FC } from 'react';
 
 import { installVscodeExtensionAtomFn, skippedExtensionVersionAtom } from '../../atoms/boundHarnessAtoms.ts';
 import { shouldOfferExtensionUpdate } from '../../host/vscodeExtension.ts';
-
 import {
   failureMessage,
   ManualInstallSteps,

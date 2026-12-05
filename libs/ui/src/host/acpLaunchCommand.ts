@@ -1,15 +1,15 @@
-/**
- * Provider ACP launch command: adapter resource entry (`node` + shim),
- * native Vendor CLI (`cursor-agent acp`), or managed Antigravity binary.
- */
-import { ACP_ADAPTER_VERSION, CODE_NAMESPACE } from '@lib/hub/telemetryKeys';
+import { OS } from '@lib/context-services';
 import {
   ANTIGRAVITY_ACP_SPAWN_NAME,
   ensureAntigravityProviderBrowserHelper,
   ensureAntigravityProviderHome,
 } from '@lib/hoa-home';
 import { MAX_SUBAGENT_WAIT_MS } from '@lib/hub/protocol';
-import { OS } from '@lib/context-services';
+/**
+ * Provider ACP launch command: adapter resource entry (`node` + shim),
+ * native Vendor CLI (`cursor-agent acp`), or managed Antigravity binary.
+ */
+import { ACP_ADAPTER_VERSION, CODE_NAMESPACE } from '@lib/hub/telemetryKeys';
 import { Effect, Redacted } from 'effect';
 import { Path } from 'effect/Path';
 import { ChildProcess } from 'effect/process';
@@ -19,8 +19,8 @@ import { buildAntigravitySpawnEnv } from './antigravityEnv.ts';
 import { mapAntigravityFs } from './antigravityShell.ts';
 import { MissingLaunchPrerequisite, requireExecutableOnPath } from './findExecutableOnPath.ts';
 import { ANTIGRAVITY_HARNESS_MEMBER, npmAdapterEntryRelativePath, resolveActiveRuntime } from './providerRuntime.ts';
-import { requireVendorCliAuthenticated } from './vendorCliAuth.ts';
 import { annotateLaunchTargetLogs } from './sessionTelemetry.ts';
+import { requireVendorCliAuthenticated } from './vendorCliAuth.ts';
 
 /** Claude's per-request MCP timer (default 60 s) must outlast the foreground subagent bound, or the call dies first. */
 const CLAUDE_MCP_TOOL_TIMEOUT_MS = MAX_SUBAGENT_WAIT_MS + 30_000;

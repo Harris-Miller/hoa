@@ -1,19 +1,3 @@
-import {
-  ANTIGRAVITY_ACP_SPAWN_NAME,
-  ANTIGRAVITY_PROVIDER_ID,
-  HOA_HOME_DIRNAME,
-  PROVIDER_CURRENT_FILENAME,
-  PROVIDERS_DIRNAME,
-} from '@lib/hoa-home';
-import {
-  bytesToArrayBuffer,
-  postIpcMessage,
-  unknownBytesToUint8Array,
-} from '@lib/context-services-vscode-webview/protocol';
-import { openableImageExtension } from '@lib/context-services';
-import type { HostIpcFulfillment, IpcPort, StdioMode } from '@lib/context-services-vscode-webview/protocol';
-import * as vscode from 'vscode';
-
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { constants as fsConstants } from 'node:fs';
@@ -21,10 +5,26 @@ import { access, copyFile, mkdir, mkdtemp, readFile, rename, rm, stat, writeFile
 import { homedir as osHomedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
-import { fileWorkspaceFilePath, fileWorkspaceFolderPaths } from './fileWorkspaceFolderPaths';
+import { openableImageExtension } from '@lib/context-services';
+import {
+  bytesToArrayBuffer,
+  postIpcMessage,
+  unknownBytesToUint8Array,
+} from '@lib/context-services-vscode-webview/protocol';
+import type { HostIpcFulfillment, IpcPort, StdioMode } from '@lib/context-services-vscode-webview/protocol';
+import {
+  ANTIGRAVITY_ACP_SPAWN_NAME,
+  ANTIGRAVITY_PROVIDER_ID,
+  HOA_HOME_DIRNAME,
+  PROVIDER_CURRENT_FILENAME,
+  PROVIDERS_DIRNAME,
+} from '@lib/hoa-home';
+import * as vscode from 'vscode';
+
 import { resolveAntigravitySpawn } from './antigravitySpawn';
-import { isProviderCurrentJsonPath } from './providerStatePath';
+import { fileWorkspaceFilePath, fileWorkspaceFolderPaths } from './fileWorkspaceFolderPaths';
 import type { ProcessTracker } from './processTracker';
+import { isProviderCurrentJsonPath } from './providerStatePath';
 
 export { fileWorkspaceFolderPaths };
 

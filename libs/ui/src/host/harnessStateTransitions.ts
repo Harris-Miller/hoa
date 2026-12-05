@@ -6,6 +6,7 @@ import { acpErrorMessage } from '@lib/effect-acp';
 import type { AcpError, SessionFailure } from '@lib/effect-acp';
 import { Option, Predicate } from 'effect';
 
+import { withoutUndefined } from '../optionalFields.ts';
 import type {
   AcpBootstrapPhase,
   BackendHarnessSnapshot,
@@ -25,14 +26,14 @@ import {
   touchHistoryUpdatedAt,
   upsertHistoryEntry,
 } from './acpSessionBootstrap.ts';
-import { configValuesFromOptions } from './configProbe.ts';
 import { agentCapabilitiesFrom } from './agentCapabilities.ts';
 import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
 import { isLoadReplayEnd } from './airMeta.ts';
-import { withArchived } from './historyEntry.ts';
 import { turnAction } from './composerAction.ts';
 import type { ComposerAction, TurnActionInput } from './composerAction.ts';
+import { configValuesFromOptions } from './configProbe.ts';
 import type { HarnessFailure } from './harnessFailure.ts';
+import { withArchived } from './historyEntry.ts';
 import type { PendingElicitation, PendingPermission } from './pendingInteractions.ts';
 import {
   permissionsOf,
@@ -76,15 +77,14 @@ import {
   withSubagentWorkState,
 } from './subagent.ts';
 import type { SubagentWorkState } from './subagent.ts';
+import { hasSubagentReport, parseSubagentReports } from './subagentResult.ts';
+import type { KnownSubagentResult, SubagentReport } from './subagentResult.ts';
 import {
   patchSessionOrSubagent,
   resetSubagentsOfRoot,
   sessionOrSubagentOf,
   withParentChatItem,
 } from './subagentRouting.ts';
-import { withoutUndefined } from '../optionalFields.ts';
-import { hasSubagentReport, parseSubagentReports } from './subagentResult.ts';
-import type { KnownSubagentResult, SubagentReport } from './subagentResult.ts';
 
 export const markHistoryUnavailable = (history: readonly HistoryEntry[]): readonly HistoryEntry[] =>
   history.map(entry => ({ ...entry, unavailable: true }));

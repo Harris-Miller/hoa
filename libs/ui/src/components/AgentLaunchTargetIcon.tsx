@@ -5,7 +5,6 @@ import type { FC } from 'react';
 
 import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
 import { agentLaunchTargetLabel } from '../host/agentLaunchTarget.ts';
-
 import { svgToDataUrl } from './fileChipIcons/packs.ts';
 
 /** Inlined from apps/desktop/public/*_icon.svg — keep SVG sources there. Dark-slot glyphs; light-slot variants below. */

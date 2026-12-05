@@ -7,11 +7,10 @@ import type { Atom } from 'effect/reactivity';
 import { AtomRegistry } from 'effect/reactivity';
 import { afterEach, vi } from 'vitest';
 
+import { providerViewsAtom } from '../../atoms/boundHarnessAtoms.ts';
 import type { ProviderView, RuntimeView } from '../../host/providerView.ts';
 import type { AppUpdateView } from '../../host/updatesView.ts';
-import { providerViewsAtom } from '../../atoms/boundHarnessAtoms.ts';
 import { theme } from '../../theme/themes.ts';
-
 import { UpdatesIndicator } from './UpdatesIndicator.tsx';
 
 const calls = vi.hoisted(() => ({ list: [] as string[] }));

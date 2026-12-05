@@ -39,13 +39,14 @@
  * callers can tell it apart.
  */
 import type { AcpError, SessionFailure, StopReason } from '@lib/effect-acp';
+import { sessionAttributes, STEERING_OUTCOME } from '@lib/hub/telemetryKeys';
 import { Clock, Effect, Exit, Option, Schema, Stream } from 'effect';
 import { AtomRegistry } from 'effect/reactivity';
-import { sessionAttributes, STEERING_OUTCOME } from '@lib/hub/telemetryKeys';
 
 import { promptSent } from '../analytics/catalog.ts';
 import { captureEvent } from '../analytics/trackEvent.ts';
 import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
+import { sessionFailureOf } from '../host/airMeta.ts';
 import type { ComposerAction } from '../host/composerAction.ts';
 import type { ComposerImageAttachment } from '../host/composerImageAttachment.ts';
 import { promptBlocksFromComposerDraft } from '../host/draftToContentBlocks.ts';
@@ -59,19 +60,17 @@ import {
   requestPromptCancel,
   sessionTurnAction,
 } from '../host/harnessStateTransitions.ts';
-import { sessionFailureOf } from '../host/airMeta.ts';
 import { isAttentionStopReason, notifySessionAttention } from '../host/notifyAttention.ts';
 import { elicitationsOf, permissionsOf } from '../host/pendingInteractions.ts';
 import { acpErrorOfCause } from '../host/requestError.ts';
-import { sessionHasLiveWork } from '../host/subagent.ts';
 import { cancelSession, sendPrompt, steerSession } from '../host/sessionRpc.ts';
+import { annotateSessionLogs } from '../host/sessionTelemetry.ts';
 import type { UserMessageImageRef } from '../host/sessionUpdateReducer.ts';
-
+import { sessionHasLiveWork } from '../host/subagent.ts';
 import { backendHarnessSnapshotAtom } from './backendState.atoms.ts';
 import { modifyHarnessSnapshot, updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { reportRequestError } from './reportRequestError.ts';
 import { currentUserSettings } from './userSettings/userSettingsDocument.atoms.ts';
-import { annotateSessionLogs } from '../host/sessionTelemetry.ts';
 
 type Registry = AtomRegistry.AtomRegistry;
 

@@ -1,3 +1,5 @@
+import type { HostServices } from '@lib/context-services';
+import type { McpServer } from '@lib/effect-acp';
 /**
  * Per-session hub credentials. Each session the Harness creates or loads gets its own bearer token, injected as the
  * hub MCP server on that session RPC; a tool call routed back from the hub names its session by that token. Also
@@ -5,8 +7,6 @@
  */
 import { HUB_TOOL_NAMES, MCP_SERVER_NAME } from '@lib/hub/protocol';
 import type { HubToolName } from '@lib/hub/protocol';
-import type { HostServices } from '@lib/context-services';
-import type { McpServer } from '@lib/effect-acp';
 import { Duration, Effect } from 'effect';
 
 import { mcpToolPreapprovalMeta } from './agentCapabilities.ts';

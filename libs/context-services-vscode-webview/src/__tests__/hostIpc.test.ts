@@ -1,7 +1,7 @@
+import { readFileSync } from 'node:fs';
+
 import { assert, describe, it } from '@effect/vitest';
 import { Effect, Schema } from 'effect';
-
-import { readFileSync } from 'node:fs';
 
 import { connectFakePeers } from '../protocol/fakePeer.testing.ts';
 import { decodeIpcMessage, encodeIpcMessage, IpcClient, IpcMessage, serveHostIpc } from '../protocol/index.ts';

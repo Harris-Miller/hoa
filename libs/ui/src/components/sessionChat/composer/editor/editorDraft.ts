@@ -18,13 +18,12 @@ import {
 import type { LexicalNode } from 'lexical';
 
 import type { AvailableCommand } from '../../../../host/sessionUpdateReducer.ts';
-
-import { $createComposerCommandNode, $isComposerCommandNode } from './nodes/ComposerCommandNode.tsx';
-import { $createComposerMarkdownLinkNode, $isComposerMarkdownLinkNode } from './nodes/ComposerMarkdownLinkNode.tsx';
-import { $isComposerChipNode } from './nodes/composerChipNode.ts';
-import { $createComposerMarkdownTextNode, $readComposerTextStyle } from './nodes/ComposerMarkdownTextNode.ts';
 import { buildComposerPieces } from './composerPieces.ts';
 import type { ComposerPiece } from './composerPieces.ts';
+import { $isComposerChipNode } from './nodes/composerChipNode.ts';
+import { $createComposerCommandNode, $isComposerCommandNode } from './nodes/ComposerCommandNode.tsx';
+import { $createComposerMarkdownLinkNode, $isComposerMarkdownLinkNode } from './nodes/ComposerMarkdownLinkNode.tsx';
+import { $createComposerMarkdownTextNode, $readComposerTextStyle } from './nodes/ComposerMarkdownTextNode.ts';
 
 export const $readEditorPieces = (): readonly ComposerPiece[] => {
   const pieces: ComposerPiece[] = [];

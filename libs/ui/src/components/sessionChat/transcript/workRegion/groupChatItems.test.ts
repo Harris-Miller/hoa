@@ -1,7 +1,6 @@
 import { assert, describe, it } from '@effect/vitest';
 
 import type { ChatItem } from '../../../../host/sessionUpdateReducer.ts';
-
 import {
   groupChatItems,
   isFoldedSubagentToolCall,

@@ -1,7 +1,7 @@
+import { join } from 'node:path';
+
 import { config as loadDotenv } from 'dotenv';
 import * as vscode from 'vscode';
-
-import { join } from 'node:path';
 
 import { captureStartupOtelEnv } from './host/hostFulfillment';
 import { ProcessTracker } from './host/processTracker';

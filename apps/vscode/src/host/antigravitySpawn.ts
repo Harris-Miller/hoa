@@ -1,3 +1,5 @@
+import { join, resolve, sep } from 'node:path';
+
 import {
   ANTIGRAVITY_PROVIDER_ID,
   HOA_HOME_DIRNAME,
@@ -6,8 +8,6 @@ import {
   PROVIDERS_DIRNAME,
 } from '@lib/hoa-home';
 import { Schema } from 'effect';
-
-import { join, resolve, sep } from 'node:path';
 
 const decodeDocument = Schema.decodeUnknownSync(ProviderRuntimeDocumentJsonString);
 

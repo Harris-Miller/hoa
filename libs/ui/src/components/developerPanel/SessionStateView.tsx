@@ -11,7 +11,6 @@ import Typography from '@mui/material/Typography';
 import type { FC, ReactNode } from 'react';
 
 import { selectedBackendHarnessSnapshotAtom } from '../../atoms/backendState.atoms.ts';
-import { airRowMetaOf } from '../../host/airMeta.ts';
 import type {
   NormalizedConfigChoice,
   NormalizedConfigOption,
@@ -19,6 +18,7 @@ import type {
   SessionConfiguration,
   SessionSnapshot,
 } from '../../host/acpSessionBootstrap.ts';
+import { airRowMetaOf } from '../../host/airMeta.ts';
 import type { AvailableCommand } from '../../host/sessionUpdateReducer.ts';
 import { writeTextToClipboard } from '../../host/writeTextToClipboard.ts';
 import { hostRunPromise } from '../../hostRuntime.ts';

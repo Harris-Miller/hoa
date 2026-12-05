@@ -1,14 +1,5 @@
-/**
- * Harness event fold: the one consumer of what a Backend harness reports for its launch target (including its Backend
- * connection's Lazy-hydrate events and Connection lost). Folds each report into the latest Backend harness snapshot
- * (atomically) and carries out its consequences — a Subagent session's parent recorded for
- * turn-correlated tracing, Attention events, the `usable` Bind, pin reconcile, Config option index publish, and on
- * Connection lost: pending interactions cancelled and the Virtual session unbound. Consequences run fire-and-forget
- * through `runFork` and never fail the fold.
- */
-import { annotateLaunchTargetLogs } from '../host/sessionTelemetry.ts';
-import { writeConfigOptionIndexCache } from '@lib/hoa-home';
 import type { HostServices } from '@lib/context-services';
+import { writeConfigOptionIndexCache } from '@lib/hoa-home';
 import { Effect } from 'effect';
 import type { AtomRegistry } from 'effect/reactivity';
 
@@ -17,10 +8,8 @@ import { toLaunchTarget } from '../host/agentLaunchTarget.ts';
 import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
 import type { BackendHarnessCallbacks } from '../host/backendHarness.ts';
 import { mergeConfigOptionIndex } from '../host/configOptionIndexHydrate.ts';
-import type { ConfigOptionIndex } from '../host/configProbe.ts';
 import { newlyAdvertisedModelIds } from '../host/configOptionIndexUi.ts';
-import { withNewModelsFirst } from '../host/modelPickerPrefs.ts';
-import type { ModelPickerPrefs } from '../host/modelPickerPrefs.ts';
+import type { ConfigOptionIndex } from '../host/configProbe.ts';
 import { configOptionIndexIsNonempty } from '../host/configProbe.ts';
 import {
   applyBootstrapPhase,
@@ -31,16 +20,26 @@ import {
   reconcileConnectionLost,
   setAntigravityAuthUrl,
 } from '../host/harnessStateTransitions.ts';
+import { withNewModelsFirst } from '../host/modelPickerPrefs.ts';
+import type { ModelPickerPrefs } from '../host/modelPickerPrefs.ts';
 import type { AttentionEvent } from '../host/notifyAttention.ts';
-import { pendingElicitation, pendingPermission } from '../host/pendingInteractions.ts';
 import { notifySessionAttention } from '../host/notifyAttention.ts';
+import { pendingElicitation, pendingPermission } from '../host/pendingInteractions.ts';
 import { redactRpcWireMessage } from '../host/rpcWireRedact.ts';
 import { setSubagentParent } from '../host/sessionRpc.ts';
-
+/**
+ * Harness event fold: the one consumer of what a Backend harness reports for its launch target (including its Backend
+ * connection's Lazy-hydrate events and Connection lost). Folds each report into the latest Backend harness snapshot
+ * (atomically) and carries out its consequences — a Subagent session's parent recorded for
+ * turn-correlated tracing, Attention events, the `usable` Bind, pin reconcile, Config option index publish, and on
+ * Connection lost: pending interactions cancelled and the Virtual session unbound. Consequences run fire-and-forget
+ * through `runFork` and never fail the fold.
+ */
+import { annotateLaunchTargetLogs } from '../host/sessionTelemetry.ts';
 import { backendHarnessSnapshotAtom, configOptionIndexAtom } from './backendState.atoms.ts';
 import { modifyHarnessSnapshot, updateHarnessSnapshot } from './harnessSnapshot.ts';
-import { onLaunchTargetConnectionLost, spawnedMirrorOf } from './spawnedSubagent/index.ts';
 import { appendRpcWireEntry } from './rpcWireLog.ts';
+import { onLaunchTargetConnectionLost, spawnedMirrorOf } from './spawnedSubagent/index.ts';
 import { currentUserSettings, modelPickerPrefsOf } from './userSettings/userSettingsDocument.atoms.ts';
 import {
   bindVirtualOnUsable,

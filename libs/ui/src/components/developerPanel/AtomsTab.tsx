@@ -18,7 +18,6 @@ import { toJsonSafe } from '../../atoms/atomValue.ts';
 import { writeTextToClipboard } from '../../host/writeTextToClipboard.ts';
 import { hostRunPromise } from '../../hostRuntime.ts';
 import { FONT_FAMILY_MONO } from '../../theme/tokens.ts';
-
 import { atomValuePreview, AtomValueView } from './AtomValueView.tsx';
 
 const POLL_MS = 500;

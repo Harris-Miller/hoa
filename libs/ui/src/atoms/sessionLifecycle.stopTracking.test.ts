@@ -7,7 +7,6 @@ import { Effect, Fiber, Layer } from 'effect';
 import { TestClock } from 'effect/testing';
 
 import { initialSessionSnapshot } from '../host/acpSessionBootstrap.ts';
-
 import { backendHarnessSnapshotAtom } from './backendState.atoms.ts';
 import { advertise, CODEX, freshRegistry, installFakeAgent } from './fakeAgent.testing.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';

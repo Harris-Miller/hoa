@@ -1,11 +1,11 @@
 import { assert, describe, it } from '@effect/vitest';
-import type { UserSettings } from '@lib/hoa-home';
 import { Notifier, NotifyFailed } from '@lib/context-services';
+import type { UserSettings } from '@lib/hoa-home';
 import { Effect, Layer } from 'effect';
 
 import { initialBackendHarnessSnapshot } from './acpSessionBootstrap.ts';
-import { initialSpawnedSubagentSnapshot } from './subagent.ts';
 import { attentionBody, isAttentionStopReason, notifyAttention, notifySessionAttention } from './notifyAttention.ts';
+import { initialSpawnedSubagentSnapshot } from './subagent.ts';
 
 type Sent = { body: string; sound: boolean; title: string };
 

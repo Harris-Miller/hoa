@@ -1,7 +1,7 @@
-import { LogicalPosition } from '@tauri-apps/api/dpi';
-import { Menu, MenuItem, PredefinedMenuItem } from '@tauri-apps/api/menu';
 import { writeTextToClipboard } from '@lib/ui';
 import { hostRunPromise } from '@lib/ui/host-runtime';
+import { LogicalPosition } from '@tauri-apps/api/dpi';
+import { Menu, MenuItem, PredefinedMenuItem } from '@tauri-apps/api/menu';
 
 type Position = { x: number; y: number };
 type Request = { kind: 'edit'; position: Position } | { kind: 'copy'; position: Position; text: string };

@@ -1,10 +1,10 @@
 import { assert, describe, it } from '@effect/vitest';
+import { OS } from '@lib/context-services';
 import { mapFsTestServices } from '@lib/hoa-home/testing';
 import type { MapFsEntry } from '@lib/hoa-home/testing';
 import { Effect, Layer } from 'effect';
 
 import { seedProviderEnabledIfAbsent } from './providerBootstrap.ts';
-import { OS } from '@lib/context-services';
 
 const SETTINGS = '/home/operator/.hoa/settings.json';
 

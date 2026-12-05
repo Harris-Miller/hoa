@@ -15,13 +15,12 @@ import { mapFsTestServices } from '@lib/hoa-home/testing';
 import type { MapFsEntry } from '@lib/hoa-home/testing';
 import { Effect, FileSystem, Layer, PlatformError } from 'effect';
 
+import { projectAdded } from '../analytics/catalog.ts';
 import { makeRecordingAnalytics, summarize } from '../analytics/recordingAnalytics.testing.ts';
 import { trackEvent } from '../analytics/trackEvent.ts';
-import { projectAdded } from '../analytics/catalog.ts';
+import { initialSessionSnapshot } from '../host/acpSessionBootstrap.ts';
 import { toLaunchTarget } from '../host/agentLaunchTarget.ts';
 import { groupAndSortSessionsForNav } from '../host/groupAndSortSessionsForNav.ts';
-import { initialSessionSnapshot } from '../host/acpSessionBootstrap.ts';
-
 import { backendHarnessSnapshotAtom } from './backendState.atoms.ts';
 import { CLAUDE, CODEX, freshRegistry } from './fakeAgent.testing.ts';
 import { hydrateHarnessCaches } from './harnessHydration.ts';

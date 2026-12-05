@@ -7,9 +7,9 @@ import type { FC } from 'react';
 import { darkThemeAtom, lightThemeAtom, userSettingsAtom } from '../atoms/boundHarnessAtoms.ts';
 import { userSettingsEditsDisabled } from '../atoms/userSettings/userSettings.atoms.ts';
 import type { Slot } from '../theme/themeId.ts';
-import { isDarkThemeId, isLightThemeId } from '../theme/themeSettings.ts';
 import { DARK_THEME_IDS, LIGHT_THEME_IDS, THEME_LABELS } from '../theme/themes.ts';
 import type { ThemeId } from '../theme/themes.ts';
+import { isDarkThemeId, isLightThemeId } from '../theme/themeSettings.ts';
 
 /** What differs between the two palette pickers. */
 type SlotConfig = {

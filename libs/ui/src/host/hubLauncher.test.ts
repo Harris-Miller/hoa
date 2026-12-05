@@ -1,3 +1,7 @@
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { platform, tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 /** Which port and client kind a Host's hub client uses, and when it must run degraded from the start. */
 import { NodeFileSystem, NodePath } from '@effect/platform-node';
 import { assert, describe, it } from '@effect/vitest';
@@ -5,9 +9,6 @@ import { OS } from '@lib/context-services';
 import { DEFAULT_DEV_HUB_PORT, DEFAULT_HUB_PORT } from '@lib/hub/protocol';
 import { Effect, Layer } from 'effect';
 import { AtomRegistry } from 'effect/reactivity';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { platform, tmpdir } from 'node:os';
-import { join } from 'node:path';
 
 import { hostHubClientOptions } from './hubLauncher.ts';
 

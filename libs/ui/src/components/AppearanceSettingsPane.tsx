@@ -1,8 +1,8 @@
 import { useAtomSet, useAtomValue } from '@effect/atom-react';
+import { CHAT_WIDTHS } from '@lib/hoa-home';
 import MenuItem from '@mui/material/MenuItem';
 import Select from '@mui/material/Select';
 import Switch from '@mui/material/Switch';
-import { CHAT_WIDTHS } from '@lib/hoa-home';
 import type { FC } from 'react';
 
 import { chatWidthAtom, matchVscodeThemeAtom, paintedSlotAtom, userSettingsAtom } from '../atoms/boundHarnessAtoms.ts';
@@ -11,7 +11,6 @@ import type { ChatWidth } from '../atoms/userSettings/userSettings.atoms.ts';
 import { userSettingsEditsDisabled } from '../atoms/userSettings/userSettings.atoms.ts';
 import type { PaintedSlotSetting } from '../theme/themeId.ts';
 import { isPaintedSlotSetting } from '../theme/themeSettings.ts';
-
 import { SettingsRow, SettingsSection } from './SettingsSection.tsx';
 import { ThemeSelect } from './ThemeSelect.tsx';
 

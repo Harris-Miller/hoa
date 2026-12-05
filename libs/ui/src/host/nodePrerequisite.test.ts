@@ -1,8 +1,8 @@
 import { assert, describe, it } from '@effect/vitest';
 import { Effect, Fiber, Layer, Sink, Stream } from 'effect';
-import { TestClock } from 'effect/testing';
 import * as PlatformError from 'effect/PlatformError';
 import { ChildProcessSpawner } from 'effect/process';
+import { TestClock } from 'effect/testing';
 
 import { checkNodePrerequisite, isNodePrerequisiteMet } from './nodePrerequisite.ts';
 

@@ -1,4 +1,5 @@
 import { useAtomSet, useAtomValue } from '@effect/atom-react';
+import { isWorkspaceFilePath } from '@lib/hoa-home';
 import type { UnifiedHistoryEntry } from '@lib/ui';
 import {
   AdditionalDirectoriesDialog,
@@ -17,7 +18,6 @@ import {
   stopTrackingProjectAtomFn,
 } from '@lib/ui';
 import { hostRunPromise } from '@lib/ui/host-runtime';
-import { isWorkspaceFilePath } from '@lib/hoa-home';
 import Accordion from '@mui/material/Accordion';
 import AccordionDetails from '@mui/material/AccordionDetails';
 import AccordionSummary from '@mui/material/AccordionSummary';

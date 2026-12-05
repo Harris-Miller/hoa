@@ -5,6 +5,7 @@
  * re-registering every credential it owns, so a hub crash only fails the calls in flight.
  */
 import { appSessionId } from '@lib/context-services';
+import type { HostServices, OS } from '@lib/context-services';
 import { resolveHome } from '@lib/hoa-home';
 import {
   clientsQuery,
@@ -18,7 +19,6 @@ import {
 } from '@lib/hub/protocol';
 import type { ClientKind, ClientMessage, ToolCallMessage } from '@lib/hub/protocol';
 import { HUB_TOOL } from '@lib/hub/telemetryKeys';
-import type { HostServices, OS } from '@lib/context-services';
 import { Deferred, Duration, Effect, Schedule, Schema, Tracer } from 'effect';
 import { FileSystem } from 'effect/FileSystem';
 import { Path } from 'effect/Path';

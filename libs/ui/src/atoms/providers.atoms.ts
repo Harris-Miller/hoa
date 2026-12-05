@@ -25,7 +25,6 @@ import {
 import type { RuntimeSnapshot } from '../host/providerRuntime.ts';
 import { authFromHarness, PROVIDER_META } from '../host/providerView.ts';
 import type { CliState, LatestCheck, ProviderView, RuntimeJob } from '../host/providerView.ts';
-
 import {
   backendDesiredStateAtom,
   backendHarnessSnapshotAtom,

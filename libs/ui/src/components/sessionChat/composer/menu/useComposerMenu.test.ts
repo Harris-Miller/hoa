@@ -3,12 +3,11 @@ import { assert, describe, it } from '@effect/vitest';
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, vi } from 'vitest';
 
+import { mockHostLayer } from '../../../../atoms/mockHostLayer.testing.ts';
 import { createHostRuntime } from '../../../../createHostRuntime.ts';
 import { bindHostRuntime } from '../../../../hostRuntime.ts';
 import { useComposerMenu } from './useComposerMenu.ts';
 import type { UseComposerMenuArgs } from './useComposerMenu.ts';
-
-import { mockHostLayer } from '../../../../atoms/mockHostLayer.testing.ts';
 
 const resolver = vi.hoisted(() => ({
   pending: [] as ((value: { draft: string; imageAbsolutePaths: string[] }) => void)[],

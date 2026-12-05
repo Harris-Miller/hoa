@@ -1,8 +1,8 @@
 import { assert, describe, it } from '@effect/vitest';
 
+import { CLAUDE, CODEX } from '../atoms/fakeAgent.testing.ts';
 import { initialSessionSnapshot } from './acpSessionBootstrap.ts';
 import type { BackendHarnessSnapshot } from './acpSessionBootstrap.ts';
-import { CLAUDE, CODEX } from '../atoms/fakeAgent.testing.ts';
 import { sessionsToReactivate } from './sessionsToReactivate.ts';
 
 const codex = CODEX;

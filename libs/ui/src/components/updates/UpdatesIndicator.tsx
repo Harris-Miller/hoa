@@ -19,8 +19,8 @@ import type { AppUpdateView, UpdatePhase, UpdateRow } from '../../host/updatesVi
 import { AgentLaunchTargetIcon } from '../AgentLaunchTargetIcon.tsx';
 import { LucideMuiIcon } from '../LucideMuiIcon.tsx';
 import { useProviderControls } from '../providers/providerUi.tsx';
-import { useCheckProviderUpdates } from '../providers/useCheckProviderUpdates.ts';
 import type { ProviderRequest } from '../providers/providerUi.tsx';
+import { useCheckProviderUpdates } from '../providers/useCheckProviderUpdates.ts';
 
 /** Desktop-only: the App update state and its actions. Omitted in VS Code. */
 export type AppUpdateControls = {

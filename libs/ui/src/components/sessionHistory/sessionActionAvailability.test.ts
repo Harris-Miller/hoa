@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+
 import { sessionActionAvailability } from './sessionActionAvailability.ts';
 import type { SessionActionAvailabilityInput } from './sessionActionAvailability.ts';
 

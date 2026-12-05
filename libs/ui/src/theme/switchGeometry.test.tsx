@@ -1,6 +1,6 @@
+import { ThemeProvider } from '@mui/material/styles';
 // @vitest-environment happy-dom
 import Switch from '@mui/material/Switch';
-import { ThemeProvider } from '@mui/material/styles';
 import { cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 

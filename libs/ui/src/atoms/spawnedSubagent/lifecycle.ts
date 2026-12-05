@@ -1,3 +1,4 @@
+import type { HostServices } from '@lib/context-services';
 /**
  * Spawned subagent session core (libs/ui ADR 0011): a child the Harness starts on any usable launch target (including the parent's own) for a parent.
  * It is a root Session on its own target (so the Prompt turn machinery works) and a mirror in the parent's target's
@@ -5,10 +6,9 @@
  * Harness at turn end.
  */
 import { MAX_SUBAGENT_TEXT_CHARS } from '@lib/hub/protocol';
-import type { HostServices } from '@lib/context-services';
+import { ACP_CHILD_SESSION_ID, ACP_PARENT_SESSION_ID, sessionAttributes } from '@lib/hub/telemetryKeys';
 import { Deferred, Effect, Exit, Schema, Stream } from 'effect';
 import { AtomRegistry } from 'effect/reactivity';
-import { ACP_CHILD_SESSION_ID, ACP_PARENT_SESSION_ID, sessionAttributes } from '@lib/hub/telemetryKeys';
 
 import { resolveSessionCwd } from '../../host/acpSessionBootstrap.ts';
 import type { AgentLaunchTarget, SessionRef } from '../../host/agentLaunchTarget.ts';
@@ -30,12 +30,12 @@ import { normalizeSessionDirectories } from '../../host/sessionDirectories.ts';
 import { createSession } from '../../host/sessionRpc.ts';
 import { lastAgentMessage } from '../../host/sessionUpdateReducer.ts';
 import { validateSubagentConfig } from '../../host/subagentTargets.ts';
-
 import { backendHarnessSnapshotAtom } from '../backendState.atoms.ts';
 import { updateHarnessSnapshot } from '../harnessSnapshot.ts';
 import { cancelPromptTurn, sendPromptTurn, sessionIn } from '../promptTurn.ts';
 import type { PromptTurnResult } from '../promptTurn.ts';
 import { applySessionConfigValues } from '../sessionConfigChange.ts';
+import { usableSubagentTarget } from '../subagentTargets.atoms.ts';
 import {
   allLinks,
   atMaxSpawnDepth,
@@ -53,7 +53,6 @@ import {
   reserveSlot,
 } from './links.ts';
 import type { SpawnedLink, SubagentOutcome } from './links.ts';
-import { usableSubagentTarget } from '../subagentTargets.atoms.ts';
 
 type Registry = AtomRegistry.AtomRegistry;
 

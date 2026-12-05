@@ -12,8 +12,8 @@ import { GripVertical } from 'lucide-react';
 import { useState } from 'react';
 import type { FC } from 'react';
 
-import { modelPickerPrefsAtom, setModelPickerPrefsAtom } from '../../atoms/boundHarnessAtoms.ts';
 import { configOptionIndexAtom } from '../../atoms/backendState.atoms.ts';
+import { modelPickerPrefsAtom, setModelPickerPrefsAtom } from '../../atoms/boundHarnessAtoms.ts';
 import type { AgentLaunchTarget } from '../../host/agentLaunchTarget.ts';
 import { advertisedModelChoices } from '../../host/configOptionIndexUi.ts';
 import {

@@ -1,9 +1,9 @@
 import type { Selected } from '../atoms/backendState.atoms.ts';
 import type { VirtualSession } from '../atoms/virtualSession.atoms.ts';
 import { isSessionActiveOrActivating, resolveSessionCwd } from './acpSessionBootstrap.ts';
-import { projectOfRecord } from './projectResolution.ts';
 import type { BackendHarnessSnapshot } from './acpSessionBootstrap.ts';
 import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
+import { projectOfRecord } from './projectResolution.ts';
 
 /** A session's cwd: snapshot cwd, else its History row's cwd (ADR 0005 resolve). One rule for Project membership. */
 export const sessionCwdInSnapshot = (snapshot: BackendHarnessSnapshot, sessionId: string): string | undefined =>

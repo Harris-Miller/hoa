@@ -13,7 +13,6 @@ import { NO_AGENT_CAPABILITIES } from '../host/agentCapabilities.ts';
 import type { ComposerAction } from '../host/composerAction.ts';
 import type { ComposerImageAttachment } from '../host/composerImageAttachment.ts';
 import { ImageAttachmentRejected } from '../host/composerImageAttachment.ts';
-
 import { backendHarnessSnapshotAtom, selectedAtom } from './backendState.atoms.ts';
 import { createChatAtoms } from './chat.atoms.ts';
 import { composerAtom, createComposerAtoms } from './composer.atoms.ts';

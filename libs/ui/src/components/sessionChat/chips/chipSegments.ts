@@ -1,6 +1,6 @@
 import { findMarkdownLinks } from '../../../host/draftToContentBlocks.ts';
-import { isWhitespace } from '../isWhitespace.ts';
 import type { AvailableCommand } from '../../../host/sessionUpdateReducer.ts';
+import { isWhitespace } from '../isWhitespace.ts';
 
 export type ChipSegment =
   | { readonly href: string; readonly kind: 'markdownLink'; readonly label: string }

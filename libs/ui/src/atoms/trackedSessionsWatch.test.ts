@@ -9,12 +9,11 @@ import { TestClock } from 'effect/testing';
 import type { HistoryEntry } from '../host/acpSessionBootstrap.ts';
 import { toLaunchTarget } from '../host/agentLaunchTarget.ts';
 import { setSessionArchived } from '../host/harnessStateTransitions.ts';
-
 import { backendHarnessSnapshotAtom, selectedAtom } from './backendState.atoms.ts';
-import { listedSessionHistoryAtom, visibleListedSessionHistoryAtom } from './listedCwds.atoms.ts';
-import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { CODEX, freshRegistry, installFakeAgent } from './fakeAgent.testing.ts';
 import { hydrateHarnessCaches } from './harnessHydration.ts';
+import { updateHarnessSnapshot } from './harnessSnapshot.ts';
+import { listedSessionHistoryAtom, visibleListedSessionHistoryAtom } from './listedCwds.atoms.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';
 import { settleTrackedSessionWrites } from './trackedSessions.ts';
 import {

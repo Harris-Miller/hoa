@@ -1,6 +1,6 @@
-import { DARK_THEME_IDS, LIGHT_THEME_IDS } from '../../theme/themes.ts';
 import { assert, describe, it } from '@effect/vitest';
 
+import { DARK_THEME_IDS, LIGHT_THEME_IDS } from '../../theme/themes.ts';
 import {
   basenameForLookup,
   isPathLikeHref,

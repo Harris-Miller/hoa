@@ -4,7 +4,6 @@ import { useState } from 'react';
 import { enabledLaunchTargetPhasesAtom } from '../../atoms/backendState.atoms.ts';
 import type { UnifiedHistoryEntry } from '../../host/acpSessionBootstrap.ts';
 import { sessionEntryKey } from '../../host/sessionEntryKey.ts';
-
 import { pruneSelection, selectAllKeys, toggleKey } from './bulkSelection.ts';
 import { isSessionHistoryEntryAvailable } from './isSessionHistoryEntryAvailable.ts';
 

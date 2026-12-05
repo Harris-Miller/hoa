@@ -9,11 +9,10 @@ import { AgentCapabilityMissing } from '../host/agentCapabilities.ts';
 import type { AgentCapability } from '../host/agentCapabilities.ts';
 import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
 import { appendUserChatMessage, reduceSessionUpdate } from '../host/sessionUpdateReducer.ts';
-
 import { backendHarnessSnapshotAtom } from './backendState.atoms.ts';
 import type { FakeAgentOpts } from './fakeAgent.testing.ts';
-import { makeHarnessEventFold } from './harnessEventFold.ts';
 import { advertise, CLAUDE, CODEX, enableProviders, freshRegistry, installFakeAgent } from './fakeAgent.testing.ts';
+import { makeHarnessEventFold } from './harnessEventFold.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';
 import { runAtomFn } from './runAtomFn.testing.ts';

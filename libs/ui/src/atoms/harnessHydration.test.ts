@@ -16,6 +16,8 @@ import { Effect, Layer } from 'effect';
 import { makeRecordingAnalytics } from '../analytics/recordingAnalytics.testing.ts';
 import { createHostRuntime } from '../createHostRuntime.ts';
 import { initialSessionSnapshot, normalizeConfigOptions } from '../host/acpSessionBootstrap.ts';
+import { toLaunchTarget } from '../host/agentLaunchTarget.ts';
+import { configValuesFromOptions } from '../host/configProbe.ts';
 import {
   beginConfigChange,
   beginPromptTurn,
@@ -23,9 +25,6 @@ import {
   endPromptTurn,
   markSessionInactive,
 } from '../host/harnessStateTransitions.ts';
-import { configValuesFromOptions } from '../host/configProbe.ts';
-import { toLaunchTarget } from '../host/agentLaunchTarget.ts';
-
 import { backendHarnessSnapshotAtom } from './backendState.atoms.ts';
 import { advertise, CLAUDE, CODEX, freshRegistry, installFakeAgent } from './fakeAgent.testing.ts';
 import { hydrateHarnessCaches } from './harnessHydration.ts';
@@ -33,10 +32,10 @@ import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';
 import { pinnedSessionsAtom, pinsLoadedAtom } from './pinnedSessions.atoms.ts';
 import { projectsAtom, projectsLoadedAtom } from './projects.atoms.ts';
-import { settleTrackedSessionWrites } from './trackedSessions.ts';
 import { runAtomFn } from './runAtomFn.testing.ts';
 import { createSessionLifecycleAtoms } from './sessionLifecycle.atoms.ts';
 import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
+import { settleTrackedSessionWrites } from './trackedSessions.ts';
 
 const codex = toLaunchTarget(CODEX);
 const claude = toLaunchTarget(CLAUDE);

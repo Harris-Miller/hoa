@@ -7,9 +7,8 @@ import remarkGfm from 'remark-gfm';
 
 import { chatLinkUrlTransform } from '../../../../host/openChatLink.ts';
 import { FONT_FAMILY_MONO } from '../../../../theme/tokens.ts';
-
-import { prepareChatMarkdownText } from './stripEmbeddedContextBlocks.ts';
 import { useChatLinkProps } from '../../useChatLinkProps.ts';
+import { prepareChatMarkdownText } from './stripEmbeddedContextBlocks.ts';
 
 /** Look like a link; never emit a real <a href> (Tauri navigates absolute paths and breaks the shell). */
 const MarkdownLink: FC<{ children?: ReactNode; href?: string }> = ({ children, href = '' }) => {

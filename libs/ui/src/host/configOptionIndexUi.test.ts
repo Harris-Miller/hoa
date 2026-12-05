@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest';
 
+import { configOptionIndexFromProbeResponses, effortOption, modelSelectOption } from './configOptionIndexFixtures.ts';
 import {
   effectiveVirtualValues,
   hardResetForAgent,
@@ -11,7 +12,6 @@ import {
   startingModelId,
   unavailableModelReset,
 } from './configOptionIndexUi.ts';
-import { configOptionIndexFromProbeResponses, effortOption, modelSelectOption } from './configOptionIndexFixtures.ts';
 import { recommendedConfigValues } from './configProbe.ts';
 import type { ConfigOptionIndex } from './configProbe.ts';
 import { EMPTY_MODEL_PICKER_PREFS } from './modelPickerPrefs.ts';

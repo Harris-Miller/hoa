@@ -1,17 +1,18 @@
+import { randomBytes } from 'node:crypto';
+
+import { Effect, Option, Schema } from 'effect';
+import type { Duration } from 'effect';
+import { FileSystem } from 'effect/FileSystem';
+import { Path } from 'effect/Path';
+
+import { startHub } from './hub.ts';
+import { Discovery, discoveryFilename, PROTOCOL_VERSION } from './protocol.ts';
 /**
  * What the hub process does around {@link startHub}: bind (the single-instance lock: a second hub fails with
  * EADDRINUSE), publish the owner-only discovery file, then exit once idle. The file is removed on the way out only if it
  * is still this process's, so a successor hub's file survives.
  */
 import { HUB_PORT } from './telemetryKeys.ts';
-import { Effect, Option, Schema } from 'effect';
-import type { Duration } from 'effect';
-import { FileSystem } from 'effect/FileSystem';
-import { Path } from 'effect/Path';
-import { randomBytes } from 'node:crypto';
-
-import { startHub } from './hub.ts';
-import { Discovery, discoveryFilename, PROTOCOL_VERSION } from './protocol.ts';
 
 export type HubProcessOptions = {
   /** HOA home directory (`~/.hoa`) the discovery file goes in. */

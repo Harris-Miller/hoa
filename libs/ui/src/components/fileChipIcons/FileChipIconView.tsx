@@ -8,7 +8,6 @@ import { themeAtom } from '../../atoms/boundHarnessAtoms.ts';
 import type { FdListingEntry } from '../../host/fdListing.ts';
 import { listingBasename } from '../../host/fdListing.ts';
 import { LucideMuiIcon } from '../LucideMuiIcon.tsx';
-
 import { resolveFileChipIcon } from './resolveFileChipIcon.ts';
 
 const defaultIconSx = {

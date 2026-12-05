@@ -24,7 +24,6 @@ import { LucideMuiIcon } from '../../../LucideMuiIcon.tsx';
 import { useChatLinkProps } from '../../useChatLinkProps.ts';
 import { DisclosureButton, DisclosureChevron, DisclosureChevronSpacer } from '../DisclosureButton.tsx';
 import { ChatMarkdown } from '../markdown/ChatMarkdown.tsx';
-
 import type { ChatItemOf } from './chatItemOf.ts';
 import { toolCallTitleSegments } from './toolCallTitleSegments.ts';
 

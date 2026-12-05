@@ -13,9 +13,8 @@ import type { AtomRegistry } from 'effect/reactivity';
 import { MOUNTED_AGENT_LAUNCH_TARGETS } from '../host/agentLaunchTarget.ts';
 import { resolveProject } from '../host/projectResolution.ts';
 import type { ProjectResolution, WorkspaceFileState, WorkspaceFileStates } from '../host/projectResolution.ts';
-
-import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
 import { projectDefaultsAtom } from './projectDefaults.atoms.ts';
+import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
 import { hydrateTrackedSessions } from './trackedSessions.ts';
 
 export const workspaceFilesAtom = Atom.make<WorkspaceFileStates>({}).pipe(

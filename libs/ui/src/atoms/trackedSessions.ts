@@ -1,3 +1,21 @@
+import type { HostServices } from '@lib/context-services';
+import {
+  readTrackedSessions,
+  removeTrackedSession,
+  trackedSessionRows,
+  updateTrackedSessions,
+  upsertTrackedSessions,
+} from '@lib/hoa-home';
+import type { TrackedSessionRecord } from '@lib/hoa-home';
+import { Effect, Exit } from 'effect';
+import type { AtomRegistry } from 'effect/reactivity';
+
+import type { HistoryEntry } from '../host/acpSessionBootstrap.ts';
+import { toLaunchTarget } from '../host/agentLaunchTarget.ts';
+import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
+import { replaceSessionHistory } from '../host/harnessStateTransitions.ts';
+import { decodeHistoryEntry, encodeHistoryEntry } from '../host/historyEntry.ts';
+import { rowInSessionListScope } from '../host/sessionListScope.ts';
 /**
  * Tracked sessions store, owned in one place: the persisted `tracked-sessions.json` per launch target. Hydrates the
  * eligible records into the Backend harness snapshot, upserts every changed Session History row, and removes a
@@ -14,31 +32,11 @@
  * upsert fails and is logged, and the file is left as it was.
  */
 import { annotateLaunchTargetLogs } from '../host/sessionTelemetry.ts';
-import {
-  readTrackedSessions,
-  removeTrackedSession,
-  trackedSessionRows,
-  updateTrackedSessions,
-  upsertTrackedSessions,
-} from '@lib/hoa-home';
-import type { TrackedSessionRecord } from '@lib/hoa-home';
-import type { HostServices } from '@lib/context-services';
-import { Effect, Exit } from 'effect';
-import type { AtomRegistry } from 'effect/reactivity';
-
-import type { HistoryEntry } from '../host/acpSessionBootstrap.ts';
-import { decodeHistoryEntry, encodeHistoryEntry } from '../host/historyEntry.ts';
-import { toLaunchTarget } from '../host/agentLaunchTarget.ts';
-import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
-import { rowInSessionListScope } from '../host/sessionListScope.ts';
-import { projectsAtom } from './projects.atoms.ts';
-import { workspaceFilesAtom } from './workspaceFiles.atoms.ts';
-import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
-
-import { replaceSessionHistory } from '../host/harnessStateTransitions.ts';
-
 import { backendHarnessSnapshotAtom } from './backendState.atoms.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
+import { projectsAtom } from './projects.atoms.ts';
+import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
+import { workspaceFilesAtom } from './workspaceFiles.atoms.ts';
 
 /** A Session History row as stored: encoded (`historyEntry.ts`), without the live-only `unavailable` marker. */
 export const trackedRecordOf = ({ unavailable: _unavailable, ...row }: HistoryEntry): TrackedSessionRecord =>

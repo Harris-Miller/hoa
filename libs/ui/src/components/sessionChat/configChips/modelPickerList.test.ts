@@ -1,7 +1,6 @@
 import { assert, describe, it } from '@effect/vitest';
 
 import type { NormalizedConfigOption, NormalizedSelectConfigOption } from '../../../host/acpSessionBootstrap.ts';
-
 import { chipSuffixParts, modelRowsFor, pickerViewModel, searchModelRows, splitModelRows } from './modelPickerList.ts';
 
 const choices = ['m1', 'm2', 'm3'].map(id => ({ description: `${id} d`, id, name: id.toUpperCase() }));

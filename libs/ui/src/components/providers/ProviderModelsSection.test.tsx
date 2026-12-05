@@ -10,7 +10,6 @@ import { configOptionIndexAtom } from '../../atoms/backendState.atoms.ts';
 import { userSettingsDocumentAtom } from '../../atoms/userSettings/userSettingsDocument.atoms.ts';
 import { configOptionIndexFromProbeResponses, modelSelectOption } from '../../host/configOptionIndexFixtures.ts';
 import { theme } from '../../theme/themes.ts';
-
 import { orderAfterDrop, ProviderModelsSection } from './ProviderModelsSection.tsx';
 
 // The bound atom needs a Host runtime; swap in one that writes the User settings document directly.

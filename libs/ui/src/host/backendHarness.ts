@@ -10,7 +10,6 @@ import type {
   RequestPermissionRequest,
   RequestPermissionResponse,
 } from '@lib/effect-acp';
-import { Cause, Effect, Exit, Ref } from 'effect';
 import {
   ACP_LAUNCH_TARGET,
   CODE_NAMESPACE,
@@ -19,11 +18,12 @@ import {
   PROCESS_PID,
   RETRY_MAX_ATTEMPTS,
 } from '@lib/hub/telemetryKeys';
+import { Cause, Effect, Exit, Ref } from 'effect';
 
 import { makeAcpLaunchCommand } from './acpLaunchCommand.ts';
 import type { AcpBootstrapPhase } from './acpSessionBootstrap.ts';
-import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
 import { agentCapabilitiesFrom, clientCapabilitiesFor, supportsMcpHttp } from './agentCapabilities.ts';
+import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
 import {
   ANTIGRAVITY_OAUTH_PERSONAL,
   ANTIGRAVITY_SIGN_IN_TIMEOUT,
@@ -36,9 +36,9 @@ import type { ConfigOptionIndex } from './configProbe.ts';
 import { runConfigProbe } from './configProbe.ts';
 import type { MissingLaunchPrerequisite } from './findExecutableOnPath.ts';
 import type { HarnessFailure } from './harnessFailure.ts';
-import type { VendorNotAuthenticated } from './vendorCliAuth.ts';
 import type { BackendConnectionReports } from './sessionRpc.ts';
 import { registerBackendConnection, setBackendAdditionalDirectories, setBackendMcpHttp } from './sessionRpc.ts';
+import type { VendorNotAuthenticated } from './vendorCliAuth.ts';
 
 export { AntigravitySignInTimedOut };
 

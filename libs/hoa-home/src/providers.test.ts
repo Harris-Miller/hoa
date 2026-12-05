@@ -3,19 +3,19 @@ import { Effect, Result } from 'effect';
 import { beforeEach } from 'vitest';
 
 import { LaunchTargetSchema } from './LaunchTarget.ts';
+import { beginRuntimeAttempt, completeRuntimeAttempt, setActiveRuntime } from './providerRuntimeCatalog.ts';
+import { emptyProviderRuntimeDocument } from './ProviderRuntimeDocument.ts';
+import {
+  ProviderRuntimeDocumentMalformed,
+  readProviderRuntimeState,
+  writeProviderRuntimeDocument,
+} from './providerRuntimeState.ts';
 import {
   antigravityProviderBrowserHelperPath,
   antigravityProviderHomeDir,
   providerCurrentJsonPath,
   providerRuntimeDir,
 } from './providers.ts';
-import { beginRuntimeAttempt, completeRuntimeAttempt, setActiveRuntime } from './providerRuntimeCatalog.ts';
-import {
-  ProviderRuntimeDocumentMalformed,
-  readProviderRuntimeState,
-  writeProviderRuntimeDocument,
-} from './providerRuntimeState.ts';
-import { emptyProviderRuntimeDocument } from './ProviderRuntimeDocument.ts';
 import { mapFsTestServices } from './testing/mapFsTestServices.ts';
 import type { MapFsEntry } from './testing/mapFsTestServices.ts';
 

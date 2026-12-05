@@ -5,18 +5,17 @@
 import { assert, describe, it } from '@effect/vitest';
 import { Notifier } from '@lib/context-services';
 import type { HostServices } from '@lib/context-services';
+import { ACP_CHILD_SESSION_ID, ACP_PARENT_SESSION_ID, ACP_SESSION_ID } from '@lib/hub/telemetryKeys';
 import { Deferred, Effect, Fiber, Layer, Logger, References, Tracer } from 'effect';
 import type { AtomRegistry } from 'effect/reactivity';
-import { ACP_CHILD_SESSION_ID, ACP_PARENT_SESSION_ID, ACP_SESSION_ID } from '@lib/hub/telemetryKeys';
 
 import { createHostRuntime } from '../../createHostRuntime.ts';
 import { initialSessionSnapshot } from '../../host/acpSessionBootstrap.ts';
 import { withTurnCorrelatedSpan } from '../../host/clientHandlers.ts';
 import { configOptionIndexFromProbeResponses } from '../../host/configOptionIndexFixtures.ts';
+import type { PendingPermission } from '../../host/pendingInteractions.ts';
 import { getSubagent, subagentTranscriptItems } from '../../host/subagent.ts';
 import { anyPromptTurnWorking } from '../../host/turnActivity.ts';
-import type { PendingPermission } from '../../host/pendingInteractions.ts';
-
 import {
   backendHarnessSnapshotAtom,
   configOptionIndexAtom,

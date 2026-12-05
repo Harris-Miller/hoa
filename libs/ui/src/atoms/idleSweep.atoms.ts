@@ -1,8 +1,3 @@
-/**
- * Idle session sweep (glossary): one app-wide periodic pass that closes idle Sessions. Lives in `@lib/ui` so desktop and
- * VS Code behave identically. Closing is the Deactivate verb; re-selecting a closed Session re-activates it.
- */
-import { annotateSessionLogs } from '../host/sessionTelemetry.ts';
 import { Cause, Clock, Duration, Effect, Schedule } from 'effect';
 import type { AtomRegistry } from 'effect/reactivity';
 
@@ -10,7 +5,11 @@ import type { HostRuntimeBag } from '../createHostRuntime.ts';
 import { MOUNTED_AGENT_LAUNCH_TARGETS } from '../host/agentLaunchTarget.ts';
 import type { SessionRef } from '../host/agentLaunchTarget.ts';
 import { canCloseNow, IDLE_SWEEP_INTERVAL_MS, IDLE_THRESHOLD_MS, selectIdleSessions } from '../host/idleSessions.ts';
-
+/**
+ * Idle session sweep (glossary): one app-wide periodic pass that closes idle Sessions. Lives in `@lib/ui` so desktop and
+ * VS Code behave identically. Closing is the Deactivate verb; re-selecting a closed Session re-activates it.
+ */
+import { annotateSessionLogs } from '../host/sessionTelemetry.ts';
 import { backendHarnessSnapshotAtom, selectedAtom } from './backendState.atoms.ts';
 import { handoffInProgressAtom } from './handoff.atoms.ts';
 import { deactivateSession } from './sessionLifecycle.ts';

@@ -1,6 +1,6 @@
 import { useAtomValue } from '@effect/atom-react';
-import type { SxProps, Theme } from '@mui/material/styles';
 import Box from '@mui/material/Box';
+import type { SxProps, Theme } from '@mui/material/styles';
 import Typography from '@mui/material/Typography';
 import type { TypographyProps } from '@mui/material/Typography';
 import type { FC } from 'react';
@@ -8,10 +8,10 @@ import type { FC } from 'react';
 import { sessionHeaderAtom } from '../../../atoms/sessionHeader.atoms.ts';
 import { AgentLaunchTargetIcon } from '../../AgentLaunchTargetIcon.tsx';
 import { ConfirmSessionDeleteDialog } from '../../sessionHistory/ConfirmSessionDeleteDialog.tsx';
-import { SessionHeaderActions } from './SessionHeaderActions.tsx';
 import { SessionTitleInlineRename } from '../../sessionHistory/SessionTitleInlineRename.tsx';
 import { useSessionDeleteRequest } from '../../sessionHistory/useSessionDeleteRequest.ts';
 import { useSessionTitleRename } from '../../sessionHistory/useSessionTitleRename.ts';
+import { SessionHeaderActions } from './SessionHeaderActions.tsx';
 
 /**
  * Session header for whatever is Selected: launch target icon, Session title (inline rename when it has a History

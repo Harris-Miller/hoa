@@ -2,8 +2,8 @@ import { assert, describe, it } from '@effect/vitest';
 import { Effect, Exit } from 'effect';
 import { layerNoop } from 'effect/FileSystem';
 
-import { effortOption, modelSelectOption, rowIds } from './configOptionIndexFixtures.ts';
 import type { NormalizedBooleanConfigOption, NormalizedSelectConfigOption } from './acpSessionBootstrap.ts';
+import { effortOption, modelSelectOption, rowIds } from './configOptionIndexFixtures.ts';
 import {
   configOptionIndexIsNonempty,
   configValuesFromOptions,

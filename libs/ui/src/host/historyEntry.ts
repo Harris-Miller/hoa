@@ -5,6 +5,7 @@
  * `session/list` / `session/new` result, a hydrated Tracked session) and encoded where they are stored.
  */
 import { Predicate, Schema } from 'effect';
+
 import type { ConfigOptionValues } from './configProbe.ts';
 
 /** The typed facts a decoded row carries; an AIR-encoded row carries neither. */

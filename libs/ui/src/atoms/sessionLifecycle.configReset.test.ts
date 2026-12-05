@@ -7,7 +7,6 @@ import { initialSessionSnapshot } from '../host/acpSessionBootstrap.ts';
 import type { ConfigOptionIndex, ConfigOptionValues } from '../host/configProbe.ts';
 import { configValue } from '../host/sessionConfiguration.ts';
 import { appendUserChatMessage } from '../host/sessionUpdateReducer.ts';
-
 import { backendHarnessSnapshotAtom, configOptionIndexAtom } from './backendState.atoms.ts';
 import type { FakeAgentOpts } from './fakeAgent.testing.ts';
 import { advertise, CODEX, freshRegistry, installFakeAgent } from './fakeAgent.testing.ts';

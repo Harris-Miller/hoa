@@ -9,7 +9,6 @@ import { FileSystem } from 'effect/FileSystem';
 import { Path } from 'effect/Path';
 
 import { isRecord } from '../isRecord.ts';
-
 import { base64FromDataUrl, imageBytesToDataUrl, parseDataUrlBase64 } from './imageDataUrl.ts';
 
 /** MIME allowlist for composer image attachments (decoded bytes before base64). */

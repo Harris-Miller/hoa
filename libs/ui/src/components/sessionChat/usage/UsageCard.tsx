@@ -1,10 +1,10 @@
-import type { SessionUsage } from '../../../host/sessionUsage.ts';
 import LinearProgress from '@mui/material/LinearProgress';
 import Paper from '@mui/material/Paper';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import type { FC } from 'react';
 
+import type { SessionUsage } from '../../../host/sessionUsage.ts';
 import { formatUsageCost, usageBarColor, usagePercent } from './usageMetrics.ts';
 
 const usageCardSx = {

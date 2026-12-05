@@ -12,7 +12,6 @@ import { useState } from 'react';
 import type { FC } from 'react';
 
 import { directoryBasename } from '../host/directoryBasename.ts';
-
 import { useDirectoryPicker } from './DirectoryPickerContext.tsx';
 import { LucideMuiIcon } from './LucideMuiIcon.tsx';
 

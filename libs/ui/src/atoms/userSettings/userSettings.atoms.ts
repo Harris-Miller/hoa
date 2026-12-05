@@ -4,16 +4,15 @@ import type { UserSettings } from '@lib/hoa-home';
 import { Effect, Exit } from 'effect';
 import { AsyncResult, Atom } from 'effect/reactivity';
 
+import type { HostRuntimeBag } from '../../createHostRuntime.ts';
 import type { AgentLaunchTarget } from '../../host/agentLaunchTarget.ts';
 import type { ModelPickerPrefs } from '../../host/modelPickerPrefs.ts';
-import type { HostRuntimeBag } from '../../createHostRuntime.ts';
 import type { PaintedSlotSetting } from '../../theme/themeId.ts';
 import { readPaintThemeSettings, writePaintThemeSettings } from '../../theme/themePaintCache.ts';
+import type { ThemeId } from '../../theme/themes.ts';
 import { resolvePaintedThemeId, resolveThemeSettings } from '../../theme/themeSettings.ts';
 import type { ThemeSettings } from '../../theme/themeSettings.ts';
-import type { ThemeId } from '../../theme/themes.ts';
 import { hostThemeAtom, osPrefersDarkAtom } from '../theme.atoms.ts';
-
 import {
   appOrchestratedAgentsEnabled,
   appOrchestratedAgentsEnabledAtom,

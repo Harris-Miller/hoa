@@ -7,12 +7,11 @@ import { mapFsTestServices } from '@lib/hoa-home/testing';
 import type { MapFsEntry } from '@lib/hoa-home/testing';
 import { Effect, Layer } from 'effect';
 
+import { makeRecordingAnalytics, summarize } from '../analytics/recordingAnalytics.testing.ts';
 import { createHostRuntime } from '../createHostRuntime.ts';
 import { initialSessionSnapshot } from '../host/acpSessionBootstrap.ts';
-import { sameDirectories } from '../host/sessionDirectories.ts';
 import { resolveProject } from '../host/projectResolution.ts';
-import { makeRecordingAnalytics, summarize } from '../analytics/recordingAnalytics.testing.ts';
-
+import { sameDirectories } from '../host/sessionDirectories.ts';
 import { backendHarnessSnapshotAtom } from './backendState.atoms.ts';
 import type { SessionRequest } from './fakeAgent.testing.ts';
 import { CODEX, freshRegistry, installFakeAgent, setPhase } from './fakeAgent.testing.ts';

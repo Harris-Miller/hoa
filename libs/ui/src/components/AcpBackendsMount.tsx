@@ -2,8 +2,8 @@ import { RegistryContext, useAtomValue } from '@effect/atom-react';
 import { useContext, useEffect } from 'react';
 import type { FC } from 'react';
 
-import { backendHarnessAtom } from '../atoms/boundHarnessAtoms.ts';
 import { enabledLaunchTargetsAtom } from '../atoms/backendState.atoms.ts';
+import { backendHarnessAtom } from '../atoms/boundHarnessAtoms.ts';
 
 /**
  * Mounts the backend harness atom for every enabled provider (and only those). Providers start in parallel; a

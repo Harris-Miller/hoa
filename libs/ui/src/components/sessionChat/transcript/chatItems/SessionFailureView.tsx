@@ -10,7 +10,6 @@ import type { FC } from 'react';
 
 import { LucideMuiIcon } from '../../../LucideMuiIcon.tsx';
 import { DisclosureButton, DisclosureChevron } from '../DisclosureButton.tsx';
-
 import type { ChatItemOf } from './chatItemOf.ts';
 
 /** What each action does; an action without a handler (or hint) is not shown. */

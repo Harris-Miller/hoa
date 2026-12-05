@@ -1,15 +1,15 @@
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { homedir, tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+
 import { assert, describe, it } from '@effect/vitest';
 import { decodeIpcMessage, IpcClient, serveHostIpc } from '@lib/context-services-vscode-webview/protocol';
 import type { IpcMessage, IpcPort } from '@lib/context-services-vscode-webview/protocol';
 import { connectFakePeers } from '@lib/context-services-vscode-webview/testing';
 import { Effect } from 'effect';
 import { beforeEach, vi } from 'vitest';
-
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { createServer } from 'node:http';
-import { homedir, tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
 
 import { captureStartupOtelEnv, makeHostIpcFulfillment, postWorkspaceFoldersChanged } from '../hostFulfillment';
 import { ProcessTracker } from '../processTracker';

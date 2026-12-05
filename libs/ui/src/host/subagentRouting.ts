@@ -1,9 +1,9 @@
 /** Pure helpers addressing a root Session or a Subagent session by id (pending interactions, parent rows, resets). */
 import type { BackendHarnessSnapshot } from './acpSessionBootstrap.ts';
+import { initialSessionSnapshot } from './acpSessionBootstrap.ts';
 import type { PendingHolder } from './pendingInteractions.ts';
 import { upsertSubagentChatItem } from './sessionUpdateReducer.ts';
 import type { SessionTranscript } from './sessionUpdateReducer.ts';
-import { initialSessionSnapshot } from './acpSessionBootstrap.ts';
 import { getSubagent, resetSubagentLiveState, rootAncestorId } from './subagent.ts';
 import type { SubagentSnapshot } from './subagent.ts';
 

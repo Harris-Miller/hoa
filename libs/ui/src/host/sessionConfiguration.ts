@@ -1,9 +1,8 @@
 /** Session configuration (glossary): pure folds of agent Config option reports and local value writes. */
 import { isRecord } from '../isRecord.ts';
-
-import { airMeta } from './airMeta.ts';
 import { normalizeConfigOptions } from './acpSessionBootstrap.ts';
 import type { NormalizedConfigOption, SessionConfiguration } from './acpSessionBootstrap.ts';
+import { airMeta } from './airMeta.ts';
 import { validRecommendedValue } from './configProbe.ts';
 import type { ConfigOptionValues } from './configProbe.ts';
 

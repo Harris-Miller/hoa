@@ -6,10 +6,10 @@ import { alpha } from '@mui/material/styles';
 import { X } from 'lucide-react';
 import { useState } from 'react';
 import type { FC } from 'react';
+
 import type { ComposerImageAttachment } from '../../../host/composerImageAttachment.ts';
 import { ImageLightbox } from '../../ImageLightbox.tsx';
 import { LucideMuiIcon } from '../../LucideMuiIcon.tsx';
-
 import { chatLinkHandlers, useChatLinkProps, useOpenFileSupport } from '../useChatLinkProps.ts';
 
 const THUMB_PX = 56;

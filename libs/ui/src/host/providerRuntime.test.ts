@@ -11,8 +11,8 @@ import { mapFsTestServices } from '@lib/hoa-home/testing';
 import type { MapFsEntry } from '@lib/hoa-home/testing';
 import { Effect, Layer, Sink, Stream } from 'effect';
 import { HttpClient, HttpClientResponse } from 'effect/http';
-import { ChildProcessSpawner } from 'effect/process';
 import * as PlatformError from 'effect/PlatformError';
+import { ChildProcessSpawner } from 'effect/process';
 import { expectTypeOf } from 'vitest';
 
 import {

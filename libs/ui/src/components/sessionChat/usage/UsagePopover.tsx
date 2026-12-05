@@ -1,4 +1,3 @@
-import type { SessionUsage } from '../../../host/sessionUsage.ts';
 import Box from '@mui/material/Box';
 import CircularProgress from '@mui/material/CircularProgress';
 import IconButton from '@mui/material/IconButton';
@@ -6,6 +5,7 @@ import Popover from '@mui/material/Popover';
 import { useState } from 'react';
 import type { FC } from 'react';
 
+import type { SessionUsage } from '../../../host/sessionUsage.ts';
 import { UsageCard } from './UsageCard.tsx';
 import { usageBarColor, usagePercent } from './usageMetrics.ts';
 

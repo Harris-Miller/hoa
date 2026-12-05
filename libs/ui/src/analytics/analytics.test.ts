@@ -1,21 +1,20 @@
 import { assert, describe, it } from '@effect/vitest';
 import { Effect, Layer } from 'effect';
 
-import { createHostRuntime } from '../createHostRuntime.ts';
-import { initialSessionSnapshot } from '../host/acpSessionBootstrap.ts';
-import type { PendingElicitation, PendingPermission } from '../host/pendingInteractions.ts';
 import { createChatAtoms } from '../atoms/chat.atoms.ts';
+import { createComposerAtoms } from '../atoms/composer.atoms.ts';
 import { advertise, CODEX, freshRegistry, installFakeAgent } from '../atoms/fakeAgent.testing.ts';
 import { updateHarnessSnapshot } from '../atoms/harnessSnapshot.ts';
 import { mockHostLayer } from '../atoms/mockHostLayer.testing.ts';
 import { runAtomFn } from '../atoms/runAtomFn.testing.ts';
 import { createSessionLifecycleAtoms } from '../atoms/sessionLifecycle.atoms.ts';
-import { createComposerAtoms } from '../atoms/composer.atoms.ts';
 import { createVirtualSessionAtoms } from '../atoms/virtualSession.atoms.ts';
-
+import { createHostRuntime } from '../createHostRuntime.ts';
+import { initialSessionSnapshot } from '../host/acpSessionBootstrap.ts';
+import type { PendingElicitation, PendingPermission } from '../host/pendingInteractions.ts';
+import { appOpened, sessionArchived } from './catalog.ts';
 import { makeRecordingAnalytics, summarize } from './recordingAnalytics.testing.ts';
 import { captureAppOpened, trackEvent } from './trackEvent.ts';
-import { appOpened, sessionArchived } from './catalog.ts';
 
 /** Planted in every free-text field the triggers can see; it must reach no event. */
 const MARKER = 'CANARY-free-text-marker';

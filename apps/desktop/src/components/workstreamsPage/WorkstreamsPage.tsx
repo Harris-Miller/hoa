@@ -1,6 +1,6 @@
 import 'allotment/dist/style.css';
-
 import { useAtomSet, useAtomValue } from '@effect/atom-react';
+import type { Workstream } from '@lib/hoa-home';
 import {
   allotmentSashSx,
   createWorkstreamAtomFn,
@@ -23,7 +23,6 @@ import {
   visibleSessionHistoryAtom,
   workstreamsAtom,
 } from '@lib/ui';
-import type { Workstream } from '@lib/hoa-home';
 import Box from '@mui/material/Box';
 import ListItemButton from '@mui/material/ListItemButton';
 import ListItemIcon from '@mui/material/ListItemIcon';

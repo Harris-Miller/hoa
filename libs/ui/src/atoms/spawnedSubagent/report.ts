@@ -1,3 +1,10 @@
+import { Deferred, Duration, Effect, Exit, Fiber, Semaphore, Stream } from 'effect';
+import { Atom, AtomRegistry } from 'effect/reactivity';
+
+import type { SessionRef } from '../../host/agentLaunchTarget.ts';
+import { configValuesFromOptions } from '../../host/configProbe.ts';
+import { sessionTurnAction } from '../../host/harnessStateTransitions.ts';
+import type { HubToolResult } from '../../host/hubToolHandler.ts';
 /**
  * A Spawned subagent's outcome on its way to the parent's agent (glossary: Subagent outcome, Subagent report, Steering,
  * Prompt turn, Queued message): collected by one of the agent's own calls, or reported. Whichever hands it over first
@@ -8,16 +15,8 @@
  * parent until its turn has begun; a report is dropped when its parent is gone.
  */
 import { annotateSessionLogs } from '../../host/sessionTelemetry.ts';
-import { Deferred, Duration, Effect, Exit, Fiber, Semaphore, Stream } from 'effect';
-import { Atom, AtomRegistry } from 'effect/reactivity';
-
-import type { SessionRef } from '../../host/agentLaunchTarget.ts';
-import { configValuesFromOptions } from '../../host/configProbe.ts';
-import { sessionTurnAction } from '../../host/harnessStateTransitions.ts';
-import type { HubToolResult } from '../../host/hubToolHandler.ts';
 import { buildSubagentReportText, buildSubagentResult } from '../../host/subagentResult.ts';
 import type { SubagentResultStatus } from '../../host/subagentResult.ts';
-
 import { backendHarnessSnapshotAtom } from '../backendState.atoms.ts';
 import { awaitQueuedMessageTaken, hasQueuedMessage } from '../composer.atoms.ts';
 import { awaitTurnEnd, sendPromptTurn, sessionById, sessionIn, steerPromptTurn } from '../promptTurn.ts';

@@ -1,18 +1,17 @@
-/** Cross-launch-target session handoff Atom fns. */
-import { Cause, Deferred, Duration, Effect, Exit, Fiber, Option, Schema } from 'effect';
-import { Atom } from 'effect/reactivity';
-import type { AtomRegistry } from 'effect/reactivity';
 import {
   HANDOFF_PROMPT_CHARS,
   HANDOFF_SOURCE_SESSION_ID,
   HANDOFF_TARGET_LAUNCH_TARGET,
   sessionAttributes,
 } from '@lib/hub/telemetryKeys';
+/** Cross-launch-target session handoff Atom fns. */
+import { Cause, Deferred, Duration, Effect, Exit, Fiber, Option, Schema } from 'effect';
+import { Atom } from 'effect/reactivity';
+import type { AtomRegistry } from 'effect/reactivity';
 
 import type { HostRuntimeBag } from '../createHostRuntime.ts';
 import { isUsablePhase } from '../host/acpSessionBootstrap.ts';
 import type { SessionSnapshot } from '../host/acpSessionBootstrap.ts';
-import { normalizeSessionDirectories, resolveSessionDirectories } from '../host/sessionDirectories.ts';
 import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
 import type { ConfigOptionValues } from '../host/configProbe.ts';
 import { buildTargetHandoffSeedPrompt, SOURCE_HANDOFF_PROMPT } from '../host/handoffDocument.ts';
@@ -20,8 +19,9 @@ import { expectHandoff } from '../host/handoffSubmission.ts';
 import { addCreatedSession } from '../host/harnessStateTransitions.ts';
 import { currentHubUnavailableReason } from '../host/hubSessions.ts';
 import { RequestErrorDetail, requestErrorDetail } from '../host/requestError.ts';
+import { normalizeSessionDirectories, resolveSessionDirectories } from '../host/sessionDirectories.ts';
 import { createSession } from '../host/sessionRpc.ts';
-
+import { annotateLaunchTargetLogs, annotateSessionLogs } from '../host/sessionTelemetry.ts';
 import {
   backendHarnessSnapshotAtom,
   requireLaunchTargetUsable,
@@ -32,7 +32,6 @@ import { cancelPromptTurn, sendPromptTurn } from './promptTurn.ts';
 import { applyRecommendedValues, applySessionConfigValues } from './sessionConfigChange.ts';
 import { ensureWorkspaceProject } from './trackSession.ts';
 import { select } from './virtualSession.atoms.ts';
-import { annotateLaunchTargetLogs, annotateSessionLogs } from '../host/sessionTelemetry.ts';
 
 export const handoffInProgressAtom = Atom.make(false).pipe(Atom.keepAlive);
 

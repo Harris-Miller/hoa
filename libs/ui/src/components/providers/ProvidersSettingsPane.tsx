@@ -3,10 +3,10 @@ import { useAtom } from '@effect/atom-react';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
+import Checkbox from '@mui/material/Checkbox';
 import CircularProgress from '@mui/material/CircularProgress';
 import FormControlLabel from '@mui/material/FormControlLabel';
 import Stack from '@mui/material/Stack';
-import Checkbox from '@mui/material/Checkbox';
 import Typography from '@mui/material/Typography';
 import { Check } from 'lucide-react';
 import { useState } from 'react';
@@ -27,13 +27,13 @@ import {
 import type { ProviderView } from '../../host/providerView.ts';
 import { FONT_FAMILY_MONO } from '../../theme/tokens.ts';
 import { AgentLaunchTargetIcon } from '../AgentLaunchTargetIcon.tsx';
+import { LucideMuiIcon } from '../LucideMuiIcon.tsx';
 import {
   SettingsGroup as Group,
   SettingsRow as Row,
   SettingsSectionTitle as SectionTitle,
 } from '../SettingsSection.tsx';
-import { LucideMuiIcon } from '../LucideMuiIcon.tsx';
-
+import { ProviderModelsSection } from './ProviderModelsSection.tsx';
 import {
   ProviderEnabledSwitch,
   ProviderHelp,
@@ -43,7 +43,6 @@ import {
   useProviderControls,
 } from './providerUi.tsx';
 import type { ProviderRequest } from './providerUi.tsx';
-import { ProviderModelsSection } from './ProviderModelsSection.tsx';
 
 const Mono: FC<{ readonly children: ReactNode }> = ({ children }) => (
   <Box component="span" sx={{ color: 'text.secondary', fontFamily: FONT_FAMILY_MONO, fontSize: '0.8rem' }}>

@@ -10,9 +10,9 @@ import { CODEX } from '../../atoms/fakeAgent.testing.ts';
 import { updateHarnessSnapshot } from '../../atoms/harnessSnapshot.ts';
 import { mockHostLayer } from '../../atoms/mockHostLayer.testing.ts';
 import { createHostRuntime } from '../../createHostRuntime.ts';
-import type { ChatItem } from '../../host/sessionUpdateReducer.ts';
 import { harness, subagent } from '../../host/harnessSnapshot.testing.ts';
 import { applyLiveSessionUpdate } from '../../host/harnessStateTransitions.ts';
+import type { ChatItem } from '../../host/sessionUpdateReducer.ts';
 import { bindHostRuntime } from '../../hostRuntime.ts';
 import { renderInSessionChatSurface } from './sessionChatSurface.testing.tsx';
 

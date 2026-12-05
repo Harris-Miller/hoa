@@ -5,14 +5,13 @@ import type { AtomRegistry } from 'effect/reactivity';
 
 import { backendHarnessSnapshotAtom } from '../atoms/backendState.atoms.ts';
 import { composerAtom, createComposerAtoms } from '../atoms/composer.atoms.ts';
-import { runAtomFn } from '../atoms/runAtomFn.testing.ts';
-import { createHostRuntime } from '../createHostRuntime.ts';
 import { advertise, CODEX } from '../atoms/fakeAgent.testing.ts';
 import { mockHostLayer } from '../atoms/mockHostLayer.testing.ts';
-import { select } from '../atoms/virtualSession.atoms.ts';
+import { runAtomFn } from '../atoms/runAtomFn.testing.ts';
 import { endSpawnedChildren } from '../atoms/spawnedSubagent/index.ts';
 import { allLinks } from '../atoms/spawnedSubagent/links.ts';
-
+import { select } from '../atoms/virtualSession.atoms.ts';
+import { createHostRuntime } from '../createHostRuntime.ts';
 import { answer, CHILD, PARENT, setup, until } from './spawnSubagent.testing.ts';
 import { parseSubagentResults } from './subagentResult.ts';
 

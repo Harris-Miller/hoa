@@ -3,6 +3,7 @@ import { join, resolve } from 'node:path';
 import { assert, describe, it } from '@effect/vitest';
 import { Effect } from 'effect';
 
+import { connectFakePeers } from '../protocol/fakePeer.testing.ts';
 import {
   decodeIpcMessage,
   encodeIpcMessage,
@@ -11,8 +12,6 @@ import {
   requestWorkspaceFolders,
 } from '../protocol/index.ts';
 import type { IpcMessage, WorkspaceFolders } from '../protocol/index.ts';
-
-import { connectFakePeers } from '../protocol/fakePeer.testing.ts';
 
 const WS_A = resolve('/ws/a');
 const WS_B = resolve('/ws/b');

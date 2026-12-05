@@ -8,7 +8,6 @@ import type { FC } from 'react';
 
 import { installVscodeExtensionAtomFn, vscodeExtensionAvailabilityAtom } from '../../atoms/boundHarnessAtoms.ts';
 import type { VscodeExtensionAvailability } from '../../host/vscodeExtension.ts';
-
 import { CommandSnippet } from './providerUi.tsx';
 
 export const RELOAD_WINDOW_NOTE = 'Reload Window in open VS Code windows to activate it.';

@@ -11,12 +11,11 @@ import { AtomRegistry } from 'effect/reactivity';
 import type { AgentLaunchTarget, SessionRef } from '../../host/agentLaunchTarget.ts';
 import type { ConfigOptionValues } from '../../host/configProbe.ts';
 import { toolError } from '../../host/hubToolHandler.ts';
-import { describeError } from '../../host/requestError.ts';
 import type { HubToolResult } from '../../host/hubToolHandler.ts';
+import { describeError } from '../../host/requestError.ts';
 import { getPromptSpan } from '../../host/sessionRpc.ts';
 import { backendHarnessSnapshotAtom } from '../backendState.atoms.ts';
 import { cancelPromptTurn, sessionById } from '../promptTurn.ts';
-
 import { SpawnSubagentError, startSpawnedSubagent } from './lifecycle.ts';
 import { childRef, childrenOf } from './links.ts';
 import type { SubagentOutcome } from './links.ts';

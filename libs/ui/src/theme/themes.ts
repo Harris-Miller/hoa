@@ -1,7 +1,7 @@
-import { createElement } from 'react';
 import Fade from '@mui/material/Fade';
 import { alpha, createTheme, darken } from '@mui/material/styles';
 import type { Theme } from '@mui/material/styles';
+import { createElement } from 'react';
 
 import { CheckGlyph, RadioGlyph } from './ControlGlyphs.tsx';
 import { FONT_FAMILY_UI, PANEL_HEADER_HEIGHT, RADIUS } from './tokens.ts';

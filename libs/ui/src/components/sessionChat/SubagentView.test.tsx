@@ -8,13 +8,13 @@ import { afterEach } from 'vitest';
 
 import { CLAUDE, CODEX } from '../../atoms/fakeAgent.testing.ts';
 import { updateHarnessSnapshot } from '../../atoms/harnessSnapshot.ts';
-import type { NormalizedConfigOption } from '../../host/acpSessionBootstrap.ts';
+import { mockHostLayer } from '../../atoms/mockHostLayer.testing.ts';
 import { createHostRuntime } from '../../createHostRuntime.ts';
-import { harness, session, subagent } from '../../host/harnessSnapshot.testing.ts';
+import type { NormalizedConfigOption } from '../../host/acpSessionBootstrap.ts';
 import { agentLaunchTargetLabel } from '../../host/agentLaunchTarget.ts';
+import { harness, session, subagent } from '../../host/harnessSnapshot.testing.ts';
 import type { NativeSubagentSnapshot, SubagentSnapshot } from '../../host/subagent.ts';
 import { bindHostRuntime } from '../../hostRuntime.ts';
-import { mockHostLayer } from '../../atoms/mockHostLayer.testing.ts';
 import { theme } from '../../theme/themes.ts';
 
 bindHostRuntime(createHostRuntime(mockHostLayer));

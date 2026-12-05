@@ -4,12 +4,11 @@ import type { Option } from 'effect';
 import { Schema } from 'effect';
 
 import { isRecord } from '../isRecord.ts';
-import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
-import type { ConfigOptionValues } from './configProbe.ts';
 import { withoutUndefined } from '../optionalFields.ts';
-
-import { rootAncestor } from './ancestry.ts';
 import type { SessionSnapshot } from './acpSessionBootstrap.ts';
+import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
+import { rootAncestor } from './ancestry.ts';
+import type { ConfigOptionValues } from './configProbe.ts';
 import type { PendingElicitation, PendingPermission } from './pendingInteractions.ts';
 import { emptySessionTranscript, latestTranscriptActivity, reduceSessionUpdate } from './sessionUpdateReducer.ts';
 import type { SessionTranscript } from './sessionUpdateReducer.ts';

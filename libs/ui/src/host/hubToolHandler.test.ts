@@ -5,7 +5,6 @@ import { Effect, Schema } from 'effect';
 import { Atom, AtomRegistry } from 'effect/reactivity';
 
 import { mockHostLayer } from '../atoms/mockHostLayer.testing.ts';
-
 import { hubToolHandler } from './hubToolHandler.ts';
 
 describe('hubToolHandler', () => {

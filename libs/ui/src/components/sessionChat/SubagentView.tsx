@@ -7,14 +7,14 @@ import ListItem from '@mui/material/ListItem';
 import Typography from '@mui/material/Typography';
 import type { FC } from 'react';
 
-import type { ElicitationReply } from '../../atoms/chat.atoms.ts';
 import {
   backendHarnessSnapshotAtom,
   configOptionIndexByLaunchTargetAtom,
   viewedSubagentAtom,
 } from '../../atoms/backendState.atoms.ts';
-import { sessionHeaderAtom } from '../../atoms/sessionHeader.atoms.ts';
 import { respondElicitationAtomFn, respondPermissionAtomFn } from '../../atoms/boundHarnessAtoms.ts';
+import type { ElicitationReply } from '../../atoms/chat.atoms.ts';
+import { sessionHeaderAtom } from '../../atoms/sessionHeader.atoms.ts';
 import type { SessionConfiguration } from '../../host/acpSessionBootstrap.ts';
 import type { AgentLaunchTarget } from '../../host/agentLaunchTarget.ts';
 import {
@@ -24,17 +24,16 @@ import {
   subagentLaunchTarget,
   subagentTranscriptItems,
 } from '../../host/subagent.ts';
-
 import { useChatWidthSx } from './chatWidth.ts';
-import { useCancelSubagent } from './useCancelSubagent.ts';
-import { SubagentDock } from './SubagentDock.tsx';
-import { ChatItemView } from './transcript/ChatItemView.tsx';
 import { PendingElicitationCard } from './pendingInteractions/PendingElicitationCard.tsx';
 import { PendingPermissionCard } from './pendingInteractions/PendingPermissionCard.tsx';
 import { WaitingCount } from './pendingInteractions/WaitingCount.tsx';
+import { SubagentDock } from './SubagentDock.tsx';
+import { subagentStatus } from './transcript/chatItems/subagentStateLabel.ts';
 import { SubagentStatusIndicator } from './transcript/chatItems/SubagentStatusIndicator.tsx';
 import { SubagentTaskView } from './transcript/chatItems/SubagentTaskView.tsx';
-import { subagentStatus } from './transcript/chatItems/subagentStateLabel.ts';
+import { ChatItemView } from './transcript/ChatItemView.tsx';
+import { useCancelSubagent } from './useCancelSubagent.ts';
 
 /** Stable empty configuration: Native subagents report none. */
 const EMPTY_CONFIGURATION: SessionConfiguration = [];

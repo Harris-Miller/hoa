@@ -1,4 +1,3 @@
-import { isSessionHistoryEntryAvailable } from './isSessionHistoryEntryAvailable.ts';
 import { useAtomSet, useAtomValue } from '@effect/atom-react';
 import Box from '@mui/material/Box';
 import Checkbox from '@mui/material/Checkbox';
@@ -16,10 +15,10 @@ import { activateSessionAtomFn } from '../../atoms/boundHarnessAtoms.ts';
 import type { UnifiedHistoryEntry } from '../../host/acpSessionBootstrap.ts';
 import { sessionDirectoriesBadge } from '../../host/sessionDirectories.ts';
 import { hasBackgroundActivity } from '../../host/subagent.ts';
-import { HighlightFzfChars } from '../HighlightFzfChars.tsx';
 import { AgentLaunchTargetIcon } from '../AgentLaunchTargetIcon.tsx';
+import { HighlightFzfChars } from '../HighlightFzfChars.tsx';
 import { LucideMuiIcon } from '../LucideMuiIcon.tsx';
-
+import { isSessionHistoryEntryAvailable } from './isSessionHistoryEntryAvailable.ts';
 import { noopClientError } from './noopClientError.ts';
 import { SessionActionsMenu } from './SessionActionsMenu.tsx';
 import { DEFAULT_SESSION_TITLE } from './sessionRowMeta.ts';

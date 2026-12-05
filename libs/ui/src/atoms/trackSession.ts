@@ -1,13 +1,12 @@
+import type { HostServices } from '@lib/context-services';
 /** Tracking a session: the row joins Session History (the persister writes its Tracked session record) and VS Code's Workspace cwd becomes a Project. */
 import { addProject } from '@lib/hoa-home';
-import type { HostServices } from '@lib/context-services';
 import { Effect } from 'effect';
 import type { AtomRegistry } from 'effect/reactivity';
 
 import type { NormalizedSessionInfo } from '../host/acpSessionBootstrap.ts';
 import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
 import { upsertIntoSnapshot } from '../host/harnessStateTransitions.ts';
-
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
 

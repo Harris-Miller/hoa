@@ -3,7 +3,6 @@ import { assert, describe, it } from '@effect/vitest';
 import { Effect } from 'effect';
 
 import type { SessionRequest } from '../atoms/fakeAgent.testing.ts';
-
 import { setup } from './spawnSubagent.testing.ts';
 
 describe('spawn_subagent Additional directories', () => {

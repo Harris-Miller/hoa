@@ -4,8 +4,9 @@
  * a live-looking mock of the app, then explains the model in steps, then sends you to the docs.
  */
 import { withBase } from 'vitepress';
-import { REPO_URL } from '../../shared/site.ts';
 import { onBeforeUnmount, onMounted, ref } from 'vue';
+
+import { REPO_URL } from '../../shared/site.ts';
 
 const REPO = REPO_URL;
 

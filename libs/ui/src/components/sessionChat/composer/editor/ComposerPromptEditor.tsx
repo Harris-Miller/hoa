@@ -11,7 +11,6 @@ import { useRef, useState } from 'react';
 import type { FC, JSX, RefObject } from 'react';
 
 import type { AvailableCommand } from '../../../../host/sessionUpdateReducer.ts';
-
 import { $getLogicalCursorAndAdjacency, $setComposerContent } from './editorDraft.ts';
 import { COMPOSER_NODES } from './nodes/composerChipNode.ts';
 import { BlockMarkerCaretPlugin } from './plugins/BlockMarkerCaretPlugin.tsx';
@@ -22,8 +21,8 @@ import type { ComposerCommandMenuKeyHandlers } from './plugins/CommandMenuKeyPlu
 import { EditablePlugin } from './plugins/EditablePlugin.tsx';
 import { EscapePlugin } from './plugins/EscapePlugin.tsx';
 import { ExternalValuePlugin } from './plugins/ExternalValuePlugin.tsx';
-import { ImagePastePlugin } from './plugins/ImagePastePlugin.tsx';
 import { FocusEndApiPlugin } from './plugins/FocusEndApiPlugin.tsx';
+import { ImagePastePlugin } from './plugins/ImagePastePlugin.tsx';
 import { MarkerRevealPlugin } from './plugins/MarkerRevealPlugin.tsx';
 import { QuoteBarPlugin } from './plugins/QuoteBarPlugin.tsx';
 import { SubmitOnEnterPlugin } from './plugins/SubmitOnEnterPlugin.tsx';

@@ -1,8 +1,8 @@
 import { assert, describe, it } from '@effect/vitest';
 
 import type { HarnessFailure } from './harnessFailure.ts';
-import type { ProviderView } from './providerView.ts';
 import { harnessUnavailableReason, withProviderReasons } from './launchTargetAvailability.ts';
+import type { ProviderView } from './providerView.ts';
 
 describe('harnessUnavailableReason', () => {
   const base = { failure: undefined, hasConfigIndex: true } as const;

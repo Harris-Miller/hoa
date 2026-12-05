@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest';
+
 import { installContextMenu } from './contextMenu.ts';
 
 const mocks = vi.hoisted(() => ({

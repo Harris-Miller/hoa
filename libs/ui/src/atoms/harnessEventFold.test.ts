@@ -1,30 +1,31 @@
 import { join } from 'node:path';
+
 import { assert, describe, it } from '@effect/vitest';
+import { Notifier } from '@lib/context-services';
+import type { HostServices } from '@lib/context-services';
 import { readConfigOptionIndexCache } from '@lib/hoa-home';
 import { mapFsTestServices } from '@lib/hoa-home/testing';
 import type { MapFsEntry } from '@lib/hoa-home/testing';
-import { Notifier } from '@lib/context-services';
-import type { HostServices } from '@lib/context-services';
 import type { Tracer } from 'effect';
 import { Effect, Layer, Option } from 'effect';
 import { AsyncResult, AtomRegistry } from 'effect/reactivity';
 
 import fixture from '../../fixtures/claude_subagent_session_updates.json' with { type: 'json' };
 import { initialSessionSnapshot } from '../host/acpSessionBootstrap.ts';
-import type { ConfigOptionIndex } from '../host/configProbe.ts';
 import { toLaunchTarget } from '../host/agentLaunchTarget.ts';
+import type { ConfigOptionIndex } from '../host/configProbe.ts';
+import { addChildMirror, addChildRowToRootEntry } from '../host/harnessStateTransitions.ts';
 import type { BackendConnectionReports } from '../host/sessionRpc.ts';
 import { getPromptSpan, sendPrompt } from '../host/sessionRpc.ts';
 import { buildSubagentResult } from '../host/subagentResult.ts';
 import type { SubagentResult } from '../host/subagentResult.ts';
-import { addChildMirror, addChildRowToRootEntry } from '../host/harnessStateTransitions.ts';
-
-import { backendHarnessSnapshotAtom, updateHarnessSnapshot } from './harnessSnapshot.ts';
-import { makeHarnessEventFold } from './harnessEventFold.ts';
 import { configOptionIndexAtom } from './backendState.atoms.ts';
 import { connectFakeAgent, enableProviders, installFakeAgent } from './fakeAgent.testing.ts';
+import { makeHarnessEventFold } from './harnessEventFold.ts';
+import { backendHarnessSnapshotAtom, updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';
 import { rpcWireLogAtom } from './rpcWireLog.ts';
+import { userSettingsDocumentAtom } from './userSettings/userSettingsDocument.atoms.ts';
 import {
   editVirtual,
   ensureVirtual,
@@ -34,7 +35,6 @@ import {
   virtualMaterializingAtom,
   virtualSessionAtom,
 } from './virtualSession.atoms.ts';
-import { userSettingsDocumentAtom } from './userSettings/userSettingsDocument.atoms.ts';
 
 const LT = 'codex-acp' as const;
 const CHILD = 'p1:replay-subagent:toolu_A';

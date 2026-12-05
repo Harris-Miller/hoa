@@ -3,7 +3,6 @@ import { Atom } from 'effect/reactivity';
 
 import type { UnifiedHistoryEntry } from '../host/acpSessionBootstrap.ts';
 import { listCwdsForScope, rowInSessionListScope } from '../host/sessionListScope.ts';
-
 import { unifiedSessionHistoryAtom, visibleSessionHistoryAtom } from './backendState.atoms.ts';
 import { projectsAtom } from './projects.atoms.ts';
 import { sessionListScopeAtom } from './sessionListScope.atoms.ts';

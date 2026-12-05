@@ -4,6 +4,7 @@
  * Writes `released`, `version` and `tag` to `$GITHUB_OUTPUT`, and the notes to <notes-file> when there is a release.
  */
 import { appendFileSync, writeFileSync } from 'node:fs';
+
 import semanticRelease, { type Options } from 'semantic-release';
 
 /** No `v*` tag yet: the first release is 0.1.0, not semantic-release's default 1.0.0. */

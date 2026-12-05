@@ -1,9 +1,9 @@
 import { useAtomSet, useAtomValue } from '@effect/atom-react';
 import Stack from '@mui/material/Stack';
 import Switch from '@mui/material/Switch';
+import TextField from '@mui/material/TextField';
 import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
-import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { AsyncResult } from 'effect/reactivity';
 import { useState } from 'react';
@@ -26,7 +26,6 @@ import {
 } from '../atoms/boundHarnessAtoms.ts';
 import { userSettingsEditsDisabled } from '../atoms/userSettings/userSettings.atoms.ts';
 import type { MidTurnSend } from '../atoms/userSettings/userSettings.atoms.ts';
-
 import { SettingsRow, SettingsSection } from './SettingsSection.tsx';
 
 /** Settings → General: User settings toggles shared across hosts. */

@@ -46,8 +46,8 @@ import type { FC } from 'react';
 
 import { UpdatesIndicatorHost } from '../UpdatesIndicatorHost.tsx';
 import { AppTitle } from './AppTitle.tsx';
-import { PageTitle } from './PageTitle.tsx';
 import { CreateSessionDirectoryPicker } from './CreateSessionDirectoryPicker.tsx';
+import { PageTitle } from './PageTitle.tsx';
 import { ProjectGroup } from './ProjectGroup.tsx';
 
 export const WORKBENCH_NAV_RAIL_WIDTH = 400;

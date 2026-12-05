@@ -1,9 +1,9 @@
+import { isSettingsCategoryId } from '@lib/ui';
 import { createMemoryHistory, createRootRoute, createRoute, createRouter, redirect } from '@tanstack/react-router';
 
 import { AppLayout } from './AppLayout.tsx';
 import { SessionHome } from './SessionHome.tsx';
 import { SettingsPage } from './settings/SettingsPage.tsx';
-import { isSettingsCategoryId } from '@lib/ui';
 
 const rootRoute = createRootRoute({
   component: AppLayout,

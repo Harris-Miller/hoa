@@ -1,7 +1,6 @@
 import { assert, describe, it } from '@effect/vitest';
 
 import type { UnifiedHistoryEntry } from '../../host/acpSessionBootstrap.ts';
-
 import { partitionForBulk, pruneSelection, selectAllKeys, toggleKey } from './bulkSelection.ts';
 
 const entry = (sessionId: string, archived = false): UnifiedHistoryEntry => ({

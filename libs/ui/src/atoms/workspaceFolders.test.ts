@@ -11,9 +11,8 @@ import { createHostRuntime } from '../createHostRuntime.ts';
 import { toLaunchTarget } from '../host/agentLaunchTarget.ts';
 import { emptySessionTranscript } from '../host/sessionUpdateReducer.ts';
 import { bindHostRuntime } from '../hostRuntime.ts';
-
-import { mockHostLayer } from './mockHostLayer.testing.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
+import { mockHostLayer } from './mockHostLayer.testing.ts';
 import { sessionHistorySearchAtom } from './sessionHistorySearch.atoms.ts';
 
 const WORKSPACE_FILE = join(resolve('/workspace'), 'x.code-workspace');

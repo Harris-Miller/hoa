@@ -3,11 +3,10 @@ import { assert, describe, it } from '@effect/vitest';
 import { Effect } from 'effect';
 
 import { initialSessionSnapshot } from '../host/acpSessionBootstrap.ts';
-import { initialSpawnedSubagentSnapshot, initialSubagentSnapshot } from '../host/subagent.ts';
 import { markSessionInactive, raisePermission, reconcileConnectionLost } from '../host/harnessStateTransitions.ts';
 import { pendingPermission } from '../host/pendingInteractions.ts';
 import type { PendingPermission } from '../host/pendingInteractions.ts';
-
+import { initialSpawnedSubagentSnapshot, initialSubagentSnapshot } from '../host/subagent.ts';
 import { backendHarnessSnapshotAtom } from './backendState.atoms.ts';
 import { CLAUDE, CODEX, freshRegistry } from './fakeAgent.testing.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';

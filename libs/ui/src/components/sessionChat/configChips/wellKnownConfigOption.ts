@@ -1,7 +1,6 @@
 import type { NormalizedConfigOption } from '../../../host/acpSessionBootstrap.ts';
 import type { AgentLaunchTarget } from '../../../host/agentLaunchTarget.ts';
 import type { ConfigValueDiff } from '../../../host/sessionConfiguration.ts';
-
 import { providerCapabilities } from './providerCapabilities.ts';
 
 export const isFastOption = (launchTarget: AgentLaunchTarget | undefined, option: NormalizedConfigOption): boolean =>

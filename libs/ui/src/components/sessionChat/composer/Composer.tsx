@@ -1,5 +1,4 @@
 import { useAtomSet, useAtomValue } from '@effect/atom-react';
-import { ImageAttachmentRejected } from '../../../host/composerImageAttachment.ts';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import IconButton from '@mui/material/IconButton';
@@ -19,8 +18,9 @@ import {
   refreshSessionFsListingAtomFn,
   setConfigOptionAtomFn,
 } from '../../../atoms/boundHarnessAtoms.ts';
-import { useSelectedSessionFsListing } from '../../../atoms/useSelectedSessionFsListing.ts';
 import type { MidTurnSend } from '../../../atoms/userSettings/userSettings.atoms.ts';
+import { useSelectedSessionFsListing } from '../../../atoms/useSelectedSessionFsListing.ts';
+import { ImageAttachmentRejected } from '../../../host/composerImageAttachment.ts';
 import { classifyFileDrop, filesFromDataTransfer } from '../../../host/composerImageTransfer.ts';
 import { isNotSignedIn } from '../../../host/harnessFailure.ts';
 import type { ConfigValueDiff } from '../../../host/sessionConfiguration.ts';
@@ -31,14 +31,14 @@ import { useElicitationReply } from '../pendingInteractions/useElicitationReply.
 import { UsagePopover } from '../usage/UsagePopover.tsx';
 import { useSessionChatSurface } from '../useSessionChatSurface.tsx';
 import { composerChipRowSx, composerPaperSx } from './composerChrome.ts';
-import { composerPlaceholder } from './composerPlaceholder.ts';
 import { ComposerImageAttachments } from './ComposerImageAttachments.tsx';
+import { composerPlaceholder } from './composerPlaceholder.ts';
 import { ComposerPromptEditor } from './editor/ComposerPromptEditor.tsx';
+import { HandoffModal } from './HandoffModal.tsx';
 import { latestPlanFilePath } from './latestPlanFilePath.ts';
 import { ComposerCommandMenu } from './menu/ComposerCommandMenu.tsx';
 import { ComposerMentionMenu } from './menu/ComposerMentionMenu.tsx';
 import { useComposerMenu } from './menu/useComposerMenu.ts';
-import { HandoffModal } from './HandoffModal.tsx';
 import { PlanFileBanner } from './PlanFileBanner.tsx';
 import { SendButton } from './SendButton.tsx';
 import { SessionActionsStrip } from './SessionActionsStrip.tsx';

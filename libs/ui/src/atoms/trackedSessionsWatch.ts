@@ -1,20 +1,19 @@
+import type { HostServices } from '@lib/context-services';
+import { readTrackedSessions, trackedSessionRows, trackedSessionsPath } from '@lib/hoa-home';
+import { Duration, Effect, FileSystem, Option, Schedule } from 'effect';
+import type { AtomRegistry } from 'effect/reactivity';
+
+import type { HistoryEntry } from '../host/acpSessionBootstrap.ts';
+import { toLaunchTarget } from '../host/agentLaunchTarget.ts';
+import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
+import { dropSession, replaceSessionHistory } from '../host/harnessStateTransitions.ts';
+import { decodeHistoryEntry } from '../host/historyEntry.ts';
 /**
  * Watches the tracked-sessions file for changes made by other app instances (desktop, VS Code): polls its `stat`
  * signature and reconciles Session History rows with it (add, update, archive flag, remove) without touching Agent state.
  * See `trackedSessions.ts` for `lastWritten`, and ADR 0011.
  */
 import { annotateLaunchTargetLogs } from '../host/sessionTelemetry.ts';
-import { readTrackedSessions, trackedSessionRows, trackedSessionsPath } from '@lib/hoa-home';
-import type { HostServices } from '@lib/context-services';
-import { Duration, Effect, FileSystem, Option, Schedule } from 'effect';
-import type { AtomRegistry } from 'effect/reactivity';
-
-import type { HistoryEntry } from '../host/acpSessionBootstrap.ts';
-import { decodeHistoryEntry } from '../host/historyEntry.ts';
-import { toLaunchTarget } from '../host/agentLaunchTarget.ts';
-import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
-import { dropSession, replaceSessionHistory } from '../host/harnessStateTransitions.ts';
-
 import { backendHarnessSnapshotAtom } from './backendState.atoms.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { updateAndClearSelection } from './sessionLifecycle.ts';

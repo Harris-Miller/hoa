@@ -12,7 +12,6 @@ import { onSessionHubStatuses, sessionHubStatuses } from '../host/hubSessions.ts
 import type { SessionHubStatus } from '../host/hubSessions.ts';
 import { hubWireEntries, onHubWireEntries } from '../host/hubWireLog.ts';
 import type { HubWireEntry } from '../host/hubWireLog.ts';
-
 import { appOrchestratedAgentsEnabledAtom, userSettingsLoadedAtom } from './userSettings/userSettingsDocument.atoms.ts';
 
 /** Shown (developer panel, session status) while Experimental: App Orchestrated Agents is off. */

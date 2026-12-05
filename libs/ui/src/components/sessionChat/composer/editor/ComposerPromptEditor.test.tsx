@@ -21,10 +21,9 @@ import { afterEach } from 'vitest';
 
 import { mockHostLayer } from '../../../../atoms/mockHostLayer.testing.ts';
 import { createHostRuntime } from '../../../../createHostRuntime.ts';
-import { bindHostRuntime } from '../../../../hostRuntime.ts';
 import type { AvailableCommand } from '../../../../host/sessionUpdateReducer.ts';
+import { bindHostRuntime } from '../../../../hostRuntime.ts';
 import { theme } from '../../../../theme/themes.ts';
-
 import type { ComposerPromptChange } from './ComposerPromptEditor.tsx';
 
 bindHostRuntime(createHostRuntime(mockHostLayer));

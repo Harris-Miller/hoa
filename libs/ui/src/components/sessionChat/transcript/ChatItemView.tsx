@@ -2,13 +2,12 @@ import { memo } from 'react';
 import type { FC } from 'react';
 
 import type { AvailableCommand, ChatItem } from '../../../host/sessionUpdateReducer.ts';
-
 import { AgentMessageView } from './chatItems/AgentMessageView.tsx';
 import { AgentThoughtView } from './chatItems/AgentThoughtView.tsx';
 import { ElicitationSummaryView } from './chatItems/ElicitationSummaryView.tsx';
+import { InterSessionMessageView } from './chatItems/InterSessionMessageView.tsx';
 import { PlanView } from './chatItems/PlanView.tsx';
 import { RequestErrorView } from './chatItems/RequestErrorView.tsx';
-import { InterSessionMessageView } from './chatItems/InterSessionMessageView.tsx';
 import { SessionFailureRow } from './chatItems/SessionFailureRow.tsx';
 import { SubagentItemView } from './chatItems/SubagentItemView.tsx';
 import { ToolCallView } from './chatItems/ToolCallView.tsx';

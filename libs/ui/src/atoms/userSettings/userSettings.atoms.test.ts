@@ -10,7 +10,6 @@ import type { Atom } from 'effect/reactivity';
 import { createHostRuntime } from '../../createHostRuntime.ts';
 import { showArchivedAtom } from '../backendState.atoms.ts';
 import { mockHostLayer } from '../mockHostLayer.testing.ts';
-
 import { createUserSettingsAtoms, unwrapUserSettings } from './userSettings.atoms.ts';
 
 const HOMEDIR = '/home/operator';

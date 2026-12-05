@@ -11,6 +11,8 @@ import { Effect } from 'effect';
 import { Atom } from 'effect/reactivity';
 import type { AtomRegistry } from 'effect/reactivity';
 
+import { projectAdded, projectDirectoriesChanged, projectReloaded, projectRepicked } from '../analytics/catalog.ts';
+import { captureEvent, trackEvent } from '../analytics/trackEvent.ts';
 import type { HostRuntimeBag } from '../createHostRuntime.ts';
 import { MOUNTED_AGENT_LAUNCH_TARGETS } from '../host/agentLaunchTarget.ts';
 import { replaceSessionHistory } from '../host/harnessStateTransitions.ts';
@@ -25,15 +27,12 @@ import {
 } from '../host/projectResolution.ts';
 import { projectMembership } from '../host/projectSessions.ts';
 import type { ProjectMembership } from '../host/projectSessions.ts';
-
 import { backendHarnessSnapshotAtom, selectedAtom } from './backendState.atoms.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
-import { projectAdded, projectDirectoriesChanged, projectReloaded, projectRepicked } from '../analytics/catalog.ts';
-import { captureEvent, trackEvent } from '../analytics/trackEvent.ts';
-import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
-import { hydrateTrackedSessions, restampTrackedSessions } from './trackedSessions.ts';
-import { isChildIn, subagentLinksAtom } from './spawnedSubagent/links.ts';
 import { projectDefaultsAtom } from './projectDefaults.atoms.ts';
+import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
+import { isChildIn, subagentLinksAtom } from './spawnedSubagent/links.ts';
+import { hydrateTrackedSessions, restampTrackedSessions } from './trackedSessions.ts';
 import { virtualSessionAtom } from './virtualSession.atoms.ts';
 import {
   ProjectUnresolved,

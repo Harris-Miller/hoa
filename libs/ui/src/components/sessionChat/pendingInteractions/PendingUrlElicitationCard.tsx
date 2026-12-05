@@ -9,7 +9,6 @@ import type { FC, KeyboardEvent } from 'react';
 import { openChatLink } from '../../../host/openChatLink.ts';
 import type { ElicitationSummary } from '../../../host/sessionUpdateReducer.ts';
 import { hostRunPromise } from '../../../hostRuntime.ts';
-
 import { isOpenableUrl } from './isOpenableUrl.ts';
 
 export const PendingUrlElicitationCard: FC<{

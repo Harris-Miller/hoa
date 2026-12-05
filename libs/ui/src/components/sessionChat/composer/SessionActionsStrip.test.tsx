@@ -7,8 +7,8 @@ import { afterEach, vi } from 'vitest';
 import { CODEX, installFakeAgent, installFakeHub } from '../../../atoms/fakeAgent.testing.ts';
 import { mockHostLayer } from '../../../atoms/mockHostLayer.testing.ts';
 import { createHostRuntime } from '../../../createHostRuntime.ts';
-import { bindHostRuntime } from '../../../hostRuntime.ts';
 import { beginMcp } from '../../../host/hubSessions.ts';
+import { bindHostRuntime } from '../../../hostRuntime.ts';
 import { renderInSessionChatSurface } from '../sessionChatSurface.testing.tsx';
 
 bindHostRuntime(createHostRuntime(mockHostLayer));

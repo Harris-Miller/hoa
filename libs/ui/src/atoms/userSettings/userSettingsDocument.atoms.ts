@@ -6,11 +6,11 @@ import { defaultSettings } from '@lib/hoa-home';
 import type { readUserSettings, UserSettings } from '@lib/hoa-home';
 import type { Effect } from 'effect';
 import { AsyncResult, Atom } from 'effect/reactivity';
+import type { AtomRegistry } from 'effect/reactivity';
 
 import type { AgentLaunchTarget } from '../../host/agentLaunchTarget.ts';
 import { EMPTY_MODEL_PICKER_PREFS } from '../../host/modelPickerPrefs.ts';
 import type { ModelPickerPrefs } from '../../host/modelPickerPrefs.ts';
-import type { AtomRegistry } from 'effect/reactivity';
 
 export type UserSettingsLoadError = Effect.Error<ReturnType<typeof readUserSettings>>;
 

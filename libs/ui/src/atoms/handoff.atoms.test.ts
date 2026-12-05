@@ -17,7 +17,6 @@ import { handleHubToolCall } from '../host/hubSessions.ts';
 import type { HubToolResult } from '../host/hubToolHandler.ts';
 import { configValue } from '../host/sessionConfiguration.ts';
 import { createSession } from '../host/sessionRpc.ts';
-
 import { backendHarnessSnapshotAtom, selectedAtom } from './backendState.atoms.ts';
 import {
   advertise,

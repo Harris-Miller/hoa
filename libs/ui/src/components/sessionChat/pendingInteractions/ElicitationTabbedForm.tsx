@@ -8,10 +8,10 @@ import Typography from '@mui/material/Typography';
 import { useRef, useState } from 'react';
 import type { FC } from 'react';
 
-import { elicitationKeyDown, ElicitationQuestionBody, KeyHints, useQuestionFocus } from './ElicitationQuestionBody.tsx';
-import type { SetElicitationValues } from './ElicitationQuestionBody.tsx';
 import { canAcceptElicitation, elicitationSummaryRows } from './elicitationFormViews.ts';
 import type { ElicitationFieldView, ElicitationValues } from './elicitationFormViews.ts';
+import { elicitationKeyDown, ElicitationQuestionBody, KeyHints, useQuestionFocus } from './ElicitationQuestionBody.tsx';
+import type { SetElicitationValues } from './ElicitationQuestionBody.tsx';
 import { enterAction, flagMessage, isFlagged, questionStatus } from './elicitationQuestionNav.ts';
 
 const StatusMark: FC<{ readonly answered: boolean }> = ({ answered }) => (

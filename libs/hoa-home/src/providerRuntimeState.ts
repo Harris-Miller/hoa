@@ -3,9 +3,9 @@ import { Effect, Schema } from 'effect';
 import { FileSystem } from 'effect/FileSystem';
 
 import type { LaunchTarget } from './LaunchTarget.ts';
-import { providerCurrentJsonPath } from './providers.ts';
 import { ProviderRuntimeDocumentJsonString } from './ProviderRuntimeDocument.ts';
 import type { ProviderRuntimeDocument } from './ProviderRuntimeDocument.ts';
+import { providerCurrentJsonPath } from './providers.ts';
 
 /** `current.json` exists but is not a valid document. Never an instruction to seed, stop, or delete. */
 export class ProviderRuntimeDocumentMalformed extends Schema.TaggedError<ProviderRuntimeDocumentMalformed>()(

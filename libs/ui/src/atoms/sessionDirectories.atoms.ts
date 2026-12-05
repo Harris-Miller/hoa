@@ -10,7 +10,6 @@ import type { HostRuntimeBag } from '../createHostRuntime.ts';
 import { replaceSessionHistory } from '../host/harnessStateTransitions.ts';
 import type { SessionTarget } from '../host/projectSessions.ts';
 import { resolveSessionDirectories, sameDirectories } from '../host/sessionDirectories.ts';
-
 import { backendHarnessSnapshotAtom } from './backendState.atoms.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 

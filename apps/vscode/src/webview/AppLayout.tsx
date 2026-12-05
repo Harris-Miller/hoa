@@ -1,5 +1,4 @@
 import 'allotment/dist/style.css';
-
 import { useAtomValue } from '@effect/atom-react';
 import {
   allotmentSashSx,

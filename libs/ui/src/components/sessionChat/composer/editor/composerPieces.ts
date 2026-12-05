@@ -1,5 +1,4 @@
 import type { AvailableCommand } from '../../../../host/sessionUpdateReducer.ts';
-
 import { segmentText, splitChipSegments } from '../../chips/chipSegments.ts';
 import type { ChipSegment } from '../../chips/chipSegments.ts';
 import { COMPOSER_CHIP_MASK, parseComposerMarkdown } from './composerMarkdown.ts';

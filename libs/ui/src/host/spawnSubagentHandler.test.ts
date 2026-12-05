@@ -14,9 +14,8 @@ import {
   installFakeHub,
 } from '../atoms/fakeAgent.testing.ts';
 import type { McpReceived } from '../atoms/fakeAgent.testing.ts';
-import { mockHostLayer } from '../atoms/mockHostLayer.testing.ts';
 import { updateHarnessSnapshot } from '../atoms/harnessSnapshot.ts';
-
+import { mockHostLayer } from '../atoms/mockHostLayer.testing.ts';
 import { configOptionIndexFromProbeResponses } from './configOptionIndexFixtures.ts';
 import { handleHubToolCall } from './hubSessions.ts';
 import { createSession } from './sessionRpc.ts';

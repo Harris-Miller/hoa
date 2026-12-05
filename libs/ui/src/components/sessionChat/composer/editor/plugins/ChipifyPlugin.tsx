@@ -4,7 +4,6 @@ import { useEffect } from 'react';
 import type { FC } from 'react';
 
 import type { AvailableCommand } from '../../../../../host/sessionUpdateReducer.ts';
-
 import { buildComposerPieces, composerPiecesEqual } from '../composerPieces.ts';
 import {
   $getLogicalCursorAndAdjacency,

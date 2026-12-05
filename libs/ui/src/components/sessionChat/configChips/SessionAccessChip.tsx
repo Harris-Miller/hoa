@@ -5,7 +5,6 @@ import type { FC } from 'react';
 
 import type { NormalizedSelectConfigOption } from '../../../host/acpSessionBootstrap.ts';
 import type { ConfigValueDiff } from '../../../host/sessionConfiguration.ts';
-
 import { ComposerChromeChip } from './ComposerChromeChip.tsx';
 import { COMPOSER_MODEL_MENU_MIN_WIDTH, useComposerChromeMenu } from './composerChromeMenu.ts';
 import { configOptionChoiceLabel, selectChoiceViews } from './sessionConfigOptionSelectViews.ts';

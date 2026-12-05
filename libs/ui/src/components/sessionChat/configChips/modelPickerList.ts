@@ -2,14 +2,13 @@ import type { NormalizedConfigOption, NormalizedSelectConfigOption } from '../..
 import type { AgentLaunchTarget } from '../../../host/agentLaunchTarget.ts';
 import { arrangeModelChoices } from '../../../host/modelPickerPrefs.ts';
 import type { ModelPickerPrefs } from '../../../host/modelPickerPrefs.ts';
-
 import { pickerPaneHeight } from './pickerLayout.ts';
 import type { OptionRowKind } from './pickerLayout.ts';
+import { modelSelectChoiceLabel } from './sessionConfigOptionSelectViews.ts';
 import { ultracodeRow, ultracodeSuffixParts, withoutUltracodeOption } from './ultracode.ts';
 import type { UltracodeRow } from './ultracode.ts';
 import { isPlanSwitch, optionRowsFor, toggleSuffixParts } from './wellKnownConfigOption.ts';
 import type { OptionRowModel } from './wellKnownConfigOption.ts';
-import { modelSelectChoiceLabel } from './sessionConfigOptionSelectViews.ts';
 
 /** One row of the picker's model list. */
 export type ModelRow = {

@@ -32,7 +32,6 @@ import { sessionEntryKey } from '../../host/sessionEntryKey.ts';
 import { AgentLaunchTargetIcon } from '../AgentLaunchTargetIcon.tsx';
 import { HighlightFzfChars } from '../HighlightFzfChars.tsx';
 import { LucideMuiIcon } from '../LucideMuiIcon.tsx';
-
 import { filterSessionHistoryMatches } from './filterSessionHistoryMatches.ts';
 import { DEFAULT_SESSION_TITLE } from './sessionRowMeta.ts';
 

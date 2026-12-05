@@ -2,7 +2,6 @@
 import { Atom } from 'effect/reactivity';
 
 import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
-
 import {
   backendHarnessSnapshotAtom,
   findLaunchTargetForSessionId,

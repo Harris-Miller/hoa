@@ -1,9 +1,9 @@
+import { assert, describe, it } from '@effect/vitest';
 /**
  * Keep-awake controller driven through Harness application state (Backend harness snapshots + the Keep awake User
  * setting) against a recording ChildProcessSpawner. TestClock drives the grace period.
  */
 import { OS } from '@lib/context-services';
-import { assert, describe, it } from '@effect/vitest';
 import type { Duration } from 'effect';
 import { Effect, Fiber, Layer, Queue, Sink, Stream } from 'effect';
 import { layerNoop } from 'effect/FileSystem';

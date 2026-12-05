@@ -16,7 +16,6 @@ import {
   retryableUserMessage,
 } from '../../../../host/sessionFailureRetry.ts';
 import { useSessionChatSurface } from '../../useSessionChatSurface.tsx';
-
 import type { ChatItemOf } from './chatItemOf.ts';
 import { SessionFailureView } from './SessionFailureView.tsx';
 import type { SessionFailureHandlers } from './SessionFailureView.tsx';

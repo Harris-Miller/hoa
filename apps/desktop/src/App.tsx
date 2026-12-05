@@ -2,12 +2,12 @@ import { RegistryProvider } from '@effect/atom-react';
 import { AppThemeProvider, DirectoryPickerContext } from '@lib/ui';
 import type { DirectoryPickerRenderer } from '@lib/ui';
 import Container from '@mui/material/Container';
-import { useEffect } from 'react';
 import CssBaseline from '@mui/material/CssBaseline';
 import { createRouter, RouterProvider } from '@tanstack/react-router';
+import { useEffect } from 'react';
 
-import { installContextMenu } from './contextMenu.ts';
 import { CreateSessionDirectoryPicker } from './components/workbenchNavRail/CreateSessionDirectoryPicker.tsx';
+import { installContextMenu } from './contextMenu.ts';
 import { routeTree } from './routeTree.gen';
 
 // Set up a Router instance

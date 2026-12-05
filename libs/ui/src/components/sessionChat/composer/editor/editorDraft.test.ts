@@ -4,7 +4,6 @@ import { $getRoot, createEditor } from 'lexical';
 import { mockHostLayer } from '../../../../atoms/mockHostLayer.testing.ts';
 import { createHostRuntime } from '../../../../createHostRuntime.ts';
 import { bindHostRuntime } from '../../../../hostRuntime.ts';
-
 import { buildComposerPieces, composerPiecesEqual } from './composerPieces.ts';
 
 // Chip nodes pull in host-bound atoms through their views, so bind before the dynamic imports.

@@ -5,8 +5,8 @@ import Tooltip from '@mui/material/Tooltip';
 import { ArrowRightLeft, FolderOpen, GitFork } from 'lucide-react';
 import type { FC, ReactNode } from 'react';
 
-import { virtualSessionAtom } from '../../../atoms/virtualSession.atoms.ts';
 import { appOrchestratedAgentsEnabledAtom } from '../../../atoms/userSettings/userSettingsDocument.atoms.ts';
+import { virtualSessionAtom } from '../../../atoms/virtualSession.atoms.ts';
 import { directoryBasename } from '../../../host/directoryBasename.ts';
 import { LucideMuiIcon } from '../../LucideMuiIcon.tsx';
 import { useSessionChatSurface } from '../useSessionChatSurface.tsx';

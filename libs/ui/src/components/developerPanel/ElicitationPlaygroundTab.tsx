@@ -12,8 +12,8 @@ import { Schema } from 'effect';
 import { useState } from 'react';
 import type { FC } from 'react';
 
-import { FONT_FAMILY_MONO } from '../../theme/tokens.ts';
 import type { ElicitationSummary } from '../../host/sessionUpdateReducer.ts';
+import { FONT_FAMILY_MONO } from '../../theme/tokens.ts';
 import { PendingElicitationCard } from '../sessionChat/pendingInteractions/PendingElicitationCard.tsx';
 import { ElicitationSummaryView } from '../sessionChat/transcript/chatItems/ElicitationSummaryView.tsx';
 

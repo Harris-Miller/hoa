@@ -1,4 +1,5 @@
 import { assert, describe, it } from '@effect/vitest';
+
 import { reachedConfigRestoreNotices, restoreConfigValues } from './configOptionIndexUi.ts';
 
 describe('restoreConfigValues', () => {

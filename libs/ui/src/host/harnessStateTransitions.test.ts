@@ -7,7 +7,6 @@ import {
 } from './acpSessionBootstrap.ts';
 import type { BackendHarnessSnapshot, SessionSnapshot } from './acpSessionBootstrap.ts';
 import { agentCapabilitiesFrom, NO_AGENT_CAPABILITIES } from './agentCapabilities.ts';
-import { configValue } from './sessionConfiguration.ts';
 import {
   addCreatedSession,
   answerElicitation,
@@ -43,6 +42,7 @@ import {
   stripSessionPendings,
   upsertIntoSnapshot,
 } from './harnessStateTransitions.ts';
+import { configValue } from './sessionConfiguration.ts';
 import { appendUserChatMessage } from './sessionUpdateReducer.ts';
 import { initialSpawnedSubagentSnapshot } from './subagent.ts';
 import { buildSubagentResult } from './subagentResult.ts';

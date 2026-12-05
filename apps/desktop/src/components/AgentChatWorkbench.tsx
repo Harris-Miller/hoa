@@ -1,5 +1,4 @@
 import 'allotment/dist/style.css';
-
 import { useAtomSet, useAtomValue } from '@effect/atom-react';
 import {
   allotmentSashSx,
@@ -25,8 +24,8 @@ import { PanelLeftOpen, PanelRightOpen } from 'lucide-react';
 import { useEffect, useMemo } from 'react';
 import type { FC } from 'react';
 
-import { RIGHT_PANEL_ENABLED, RIGHT_PANEL_WIDTH, RightPanelPlaceholder } from './rightPanel/BootstrapStatePanel.tsx';
 import { NewSessionLauncher } from './newSessionLauncher/NewSessionLauncher.tsx';
+import { RIGHT_PANEL_ENABLED, RIGHT_PANEL_WIDTH, RightPanelPlaceholder } from './rightPanel/BootstrapStatePanel.tsx';
 import { SessionCwdStrip } from './SessionCwdStrip.tsx';
 import { WORKBENCH_NAV_RAIL_WIDTH, WorkbenchNavRail } from './workbenchNavRail/WorkbenchNavRail.tsx';
 

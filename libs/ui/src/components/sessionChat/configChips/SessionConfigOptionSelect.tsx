@@ -4,7 +4,6 @@ import MenuItem from '@mui/material/MenuItem';
 import type { FC } from 'react';
 
 import type { NormalizedSelectConfigOption } from '../../../host/acpSessionBootstrap.ts';
-
 import { ComposerChromeChip } from './ComposerChromeChip.tsx';
 import { useComposerChromeMenu } from './composerChromeMenu.ts';
 import { configOptionChoiceLabel, selectChoiceViews } from './sessionConfigOptionSelectViews.ts';

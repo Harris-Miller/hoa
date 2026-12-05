@@ -2,7 +2,6 @@ import { assert, describe, it } from '@effect/vitest';
 import { AtomRegistry } from 'effect/reactivity';
 
 import type { RpcWireEntry } from '../host/backendHarness.ts';
-
 import { backendHarnessSnapshotAtom, updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { appendRpcWireEntry, clearRpcWireLog, rpcWireLogAtom } from './rpcWireLog.ts';
 

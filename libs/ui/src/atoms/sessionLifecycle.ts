@@ -1,3 +1,9 @@
+import {
+  ACP_FORK_SOURCE_SESSION_ID,
+  ACP_FORKED_SESSION_ID,
+  ACP_SESSION_LOAD_MODE,
+  sessionAttributes,
+} from '@lib/hub/telemetryKeys';
 /**
  * Session lifecycle verbs: Activate, Deactivate, Delete, Fork, Archive / Unarchive, Rename, Stop tracking a Project, and
  * reactivating every Active session. Plain `(registry, input) => Effect` functions, so any caller (the AtomFns at the
@@ -6,13 +12,6 @@
  */
 import { Duration, Effect, Exit, Redacted, Semaphore } from 'effect';
 import type { AtomRegistry } from 'effect/reactivity';
-import {
-  ACP_FORK_SOURCE_SESSION_ID,
-  ACP_FORKED_SESSION_ID,
-  ACP_SESSION_LOAD_MODE,
-  sessionAttributes,
-} from '@lib/hub/telemetryKeys';
-import { annotateLaunchTargetLogs, annotateSessionLogs } from '../host/sessionTelemetry.ts';
 
 import {
   applySessionInfoTitle,
@@ -27,12 +26,12 @@ import { AgentCapabilityMissing, requireAgentCapability } from '../host/agentCap
 import { MOUNTED_AGENT_LAUNCH_TARGETS } from '../host/agentLaunchTarget.ts';
 import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
 import { closeOnAgent } from '../host/closeOnAgent.ts';
-import { configValuesFromOptions } from '../host/configProbe.ts';
 import {
   reachedConfigRestoreNotices,
   restoreConfigValues,
   unavailableModelReset,
 } from '../host/configOptionIndexUi.ts';
+import { configValuesFromOptions } from '../host/configProbe.ts';
 import {
   applyLoadedConfiguration,
   beginActivation,
@@ -59,9 +58,9 @@ import {
   resumeSession,
   unarchiveSession as unarchiveOnAgent,
 } from '../host/sessionRpc.ts';
-import { sessionHasLiveWork } from '../host/subagent.ts';
 import { sessionsToReactivate } from '../host/sessionsToReactivate.ts';
-
+import { annotateLaunchTargetLogs, annotateSessionLogs } from '../host/sessionTelemetry.ts';
+import { sessionHasLiveWork } from '../host/subagent.ts';
 import {
   backendDesiredStateAtom,
   backendHarnessSnapshotAtom,
@@ -73,9 +72,7 @@ import { cancelPrompt } from './chat.atoms.ts';
 import type { BackendRestartFailed } from './harness.atoms.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { removePins } from './pinnedSessions.atoms.ts';
-import { orphanFromWorkstream } from './workstreams.atoms.ts';
 import { projectMembershipAtom, removeProjectEverywhere } from './projects.atoms.ts';
-import { readWorkspaceFileState } from './workspaceFiles.atoms.ts';
 import { reportRequestError } from './reportRequestError.ts';
 import { rpcWireLogAtom } from './rpcWireLog.ts';
 import { applySessionConfigValues } from './sessionConfigChange.ts';
@@ -93,6 +90,8 @@ import {
   select,
   virtualSessionAtom,
 } from './virtualSession.atoms.ts';
+import { readWorkspaceFileState } from './workspaceFiles.atoms.ts';
+import { orphanFromWorkstream } from './workstreams.atoms.ts';
 
 type Registry = AtomRegistry.AtomRegistry;
 

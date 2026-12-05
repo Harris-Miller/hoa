@@ -7,18 +7,17 @@ import type { MapFsEntry } from '@lib/hoa-home/testing';
 import { Deferred, Effect, Fiber, FileSystem, Layer } from 'effect';
 
 import { createHostRuntime } from '../createHostRuntime.ts';
-import { projectsSessionListScope } from '../host/sessionListScope.ts';
 import { initialSessionSnapshot } from '../host/acpSessionBootstrap.ts';
-
+import { projectsSessionListScope } from '../host/sessionListScope.ts';
 import { backendHarnessSnapshotAtom } from './backendState.atoms.ts';
 import type { SessionRequest } from './fakeAgent.testing.ts';
 import { advertise, CODEX, enableProviders, freshRegistry, installFakeAgent, setPhase } from './fakeAgent.testing.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';
 import { projectsAtom } from './projects.atoms.ts';
-import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
 import { runAtomFn } from './runAtomFn.testing.ts';
 import { createSessionLifecycleAtoms } from './sessionLifecycle.atoms.ts';
+import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
 import {
   bindVirtualOnUsable,
   createVirtualSessionAtoms,

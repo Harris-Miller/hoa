@@ -10,7 +10,6 @@ import { compareHistoryEntries } from '../host/acpSessionBootstrap.ts';
 import type { UnifiedHistoryEntry } from '../host/acpSessionBootstrap.ts';
 import { MOUNTED_AGENT_LAUNCH_TARGETS, toLaunchTarget } from '../host/agentLaunchTarget.ts';
 import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
-
 import { visibleListedSessionHistoryAtom } from './listedCwds.atoms.ts';
 
 export const pinnedSessionsAtom = Atom.family((launchTarget: AgentLaunchTarget) =>

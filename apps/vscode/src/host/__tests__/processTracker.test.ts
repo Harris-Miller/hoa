@@ -1,6 +1,7 @@
+import { EventEmitter } from 'node:events';
+
 import { assert, describe, it } from '@effect/vitest';
 import { Effect } from 'effect';
-import { EventEmitter } from 'node:events';
 
 import { ProcessTracker } from '../processTracker.ts';
 

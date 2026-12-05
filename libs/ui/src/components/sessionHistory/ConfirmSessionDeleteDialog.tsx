@@ -12,7 +12,6 @@ import { backendHarnessSnapshotAtom } from '../../atoms/backendState.atoms.ts';
 import { deleteSessionAtomFn } from '../../atoms/boundHarnessAtoms.ts';
 import type { UnifiedHistoryEntry } from '../../host/acpSessionBootstrap.ts';
 import { FONT_FAMILY_MONO } from '../../theme/tokens.ts';
-
 import { noopClientError } from './noopClientError.ts';
 import { truncateSessionId } from './truncateSessionId.ts';
 

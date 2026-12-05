@@ -24,7 +24,6 @@ import { CopyMessageButton } from '../CopyMessageButton.tsx';
 import { ChatMarkdown } from '../markdown/ChatMarkdown.tsx';
 import { escapeMarkdownBlockMarkers, hasInlineMarkdown } from '../markdown/escapeMarkdownBlockMarkers.ts';
 import { prepareChatMarkdownText } from '../markdown/stripEmbeddedContextBlocks.ts';
-
 import type { ChatItemOf } from './chatItemOf.ts';
 import { chipSegmentsMarkdown, clipboardTextFromSelectionInRoot } from './userMessageClipboard.ts';
 

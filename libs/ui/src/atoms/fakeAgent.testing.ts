@@ -11,11 +11,10 @@ import { AsyncResult, AtomRegistry } from 'effect/reactivity';
 import type { AcpBootstrapPhase } from '../host/acpSessionBootstrap.ts';
 import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
 import { applyInitializeResult } from '../host/harnessStateTransitions.ts';
-import { forgetAllMcpTokens } from '../host/hubSessions.ts';
 import { installHub, setHubAvailability } from '../host/hubConnection.ts';
+import { forgetAllMcpTokens } from '../host/hubSessions.ts';
 import type { BackendConnectionReports } from '../host/sessionRpc.ts';
 import { registerBackendConnection, setBackendAdditionalDirectories, setBackendMcpHttp } from '../host/sessionRpc.ts';
-
 import { providerBootstrapDoneAtom } from './backendState.atoms.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { userSettingsDocumentAtom } from './userSettings/userSettingsDocument.atoms.ts';

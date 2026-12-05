@@ -6,10 +6,9 @@ import { TestClock } from 'effect/testing';
 import { backendHarnessSnapshotAtom, configOptionIndexAtom } from '../atoms/backendState.atoms.ts';
 import { CODEX, enableProviders } from '../atoms/fakeAgent.testing.ts';
 import { allLinks } from '../atoms/spawnedSubagent/links.ts';
-
+import { answer, CHILD, childIndex, setup, until } from './spawnSubagent.testing.ts';
 import { getSubagent } from './subagent.ts';
 import { parseSubagentResults } from './subagentResult.ts';
-import { answer, CHILD, childIndex, setup, until } from './spawnSubagent.testing.ts';
 
 /** The one Subagent result in a tool result's text. */
 const resultOf = (text: string) => parseSubagentResults(text)[0];

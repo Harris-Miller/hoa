@@ -1,10 +1,12 @@
 /** Pure reducer turning ACP `session/update` payloads into ordered chat items. */
 
-import type { SessionUsage } from './sessionUsage.ts';
+import type { SessionFailure, SessionFailureAction, SessionFailureSeverity } from '@lib/effect-acp';
+import { isSessionFailureAction, isSessionFailureSeverity } from '@lib/effect-acp';
 
 import { isRecord } from '../isRecord.ts';
 import { optString, withoutUndefined } from '../optionalFields.ts';
-
+import { knownLaunchTarget } from './agentLaunchTarget.ts';
+import { isSkillCommand, sessionFailureOf } from './airMeta.ts';
 import {
   IMAGE_EXT_RE,
   isAllowedImageMimeType,
@@ -12,13 +14,9 @@ import {
   mimeTypeForDataImageHref,
   mimeTypeForImagePath,
 } from './composerImageAttachment.ts';
-import type { SessionFailure, SessionFailureAction, SessionFailureSeverity } from '@lib/effect-acp';
-import { isSessionFailureAction, isSessionFailureSeverity } from '@lib/effect-acp';
-
-import { isSkillCommand, sessionFailureOf } from './airMeta.ts';
 import { findMarkdownLinks } from './draftToContentBlocks.ts';
-import { knownLaunchTarget } from './agentLaunchTarget.ts';
 import { WINDOWS_DRIVE } from './openChatLink.ts';
+import type { SessionUsage } from './sessionUsage.ts';
 import { isHubSubagentToolTitle, opensSubagentReport, parseSubagentResults } from './subagentResult.ts';
 import type { KnownSubagentResult } from './subagentResult.ts';
 

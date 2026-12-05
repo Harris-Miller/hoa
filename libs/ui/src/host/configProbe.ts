@@ -1,6 +1,6 @@
+import type { ConfigOptionIndexDocument } from '@lib/hoa-home';
 /** Config probe: disposable-cwd session → Config option index (per-model config options). */
 import { CONFIG_PROBE_STEP } from '@lib/hub/telemetryKeys';
-import type { ConfigOptionIndexDocument } from '@lib/hoa-home';
 import { Effect, Exit, Schema } from 'effect';
 import { FileSystem } from 'effect/FileSystem';
 

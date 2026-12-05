@@ -9,11 +9,9 @@ import { normalizeConfigOptions } from '../host/acpSessionBootstrap.ts';
 import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
 import type { ConfigOptionIndex } from '../host/configProbe.ts';
 import { configValue } from '../host/sessionConfiguration.ts';
-
 import { backendHarnessSnapshotAtom, configOptionIndexAtom, selectedAtom } from './backendState.atoms.ts';
-import type { SessionRequest } from './fakeAgent.testing.ts';
-import { userSettingsDocumentAtom } from './userSettings/userSettingsDocument.atoms.ts';
 import { composerAtom, createComposerAtoms } from './composer.atoms.ts';
+import type { SessionRequest } from './fakeAgent.testing.ts';
 import {
   CLAUDE,
   CODEX,
@@ -31,6 +29,7 @@ import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';
 import { runAtomFn } from './runAtomFn.testing.ts';
 import { selectedActiveSessionAtom } from './selectedActiveSession.atoms.ts';
+import { userSettingsDocumentAtom } from './userSettings/userSettingsDocument.atoms.ts';
 import type { MaterializedVirtual } from './virtualSession.atoms.ts';
 import {
   bindVirtualOnUsable,

@@ -2,9 +2,9 @@
 import { RegistryContext } from '@effect/atom-react';
 import { assert, describe, it } from '@effect/vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, vi } from 'vitest';
 import { Effect } from 'effect';
 import { AtomRegistry } from 'effect/reactivity';
+import { afterEach, vi } from 'vitest';
 
 import { advertise, CLAUDE, CODEX, connectFakeAgent, enableProviders } from '../../atoms/fakeAgent.testing.ts';
 import { mockHostLayer } from '../../atoms/mockHostLayer.testing.ts';

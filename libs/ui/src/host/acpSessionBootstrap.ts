@@ -1,23 +1,22 @@
 /** Bootstrap phase model and normalizers for ACP session startup. */
 
-import type { SessionUsage } from './sessionUsage.ts';
 import type { Cause } from 'effect';
 
 import { isRecord } from '../isRecord.ts';
-
 import { NO_AGENT_CAPABILITIES } from './agentCapabilities.ts';
-import { recommendedValueOf, withoutLiveActivityState } from './airMeta.ts';
-import { decodeHistoryEntry, withLastPromptTime } from './historyEntry.ts';
-import type { HistoryEntryFields } from './historyEntry.ts';
 import type { AgentCapabilities } from './agentCapabilities.ts';
 import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
-import type { HarnessFailure } from './harnessFailure.ts';
+import { recommendedValueOf, withoutLiveActivityState } from './airMeta.ts';
 import type { RpcWireEntry } from './backendHarness.ts';
+import type { HarnessFailure } from './harnessFailure.ts';
+import { decodeHistoryEntry, withLastPromptTime } from './historyEntry.ts';
+import type { HistoryEntryFields } from './historyEntry.ts';
 import type { PendingElicitation, PendingPermission } from './pendingInteractions.ts';
-import type { AvailableCommand, SessionTranscript } from './sessionUpdateReducer.ts';
-import { emptySessionTranscript } from './sessionUpdateReducer.ts';
 import { normalizeSessionDirectories, omitSessionDirectories } from './sessionDirectories.ts';
 import type { SessionDirectories } from './sessionDirectories.ts';
+import type { AvailableCommand, SessionTranscript } from './sessionUpdateReducer.ts';
+import { emptySessionTranscript } from './sessionUpdateReducer.ts';
+import type { SessionUsage } from './sessionUsage.ts';
 import type { SubagentRecord } from './subagent.ts';
 
 export type AcpBootstrapPhase = 'connecting' | 'error' | 'initialized' | 'ready' | 'signing-in' | 'usable';

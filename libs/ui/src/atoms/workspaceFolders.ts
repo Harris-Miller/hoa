@@ -2,15 +2,18 @@ import { Effect } from 'effect';
 import type { AtomRegistry } from 'effect/reactivity';
 
 import { isUsablePhase } from '../host/acpSessionBootstrap.ts';
-import { stripSessionPendings } from '../host/harnessStateTransitions.ts';
 import type { BackendHarnessSnapshot } from '../host/acpSessionBootstrap.ts';
-import { firstFolderPath, sessionsMatchingSessionCwd } from '../host/sessionsMatchingSessionCwd.ts';
 import { MOUNTED_AGENT_LAUNCH_TARGETS } from '../host/agentLaunchTarget.ts';
 import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
+import { stripSessionPendings } from '../host/harnessStateTransitions.ts';
 import { sessionListScopeFromPaths } from '../host/sessionListScope.ts';
+import { firstFolderPath, sessionsMatchingSessionCwd } from '../host/sessionsMatchingSessionCwd.ts';
 import { backendHarnessSnapshotAtom, selectedAtom } from './backendState.atoms.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
+import { sessionHistorySearchAtom } from './sessionHistorySearch.atoms.ts';
 import { deactivateSession } from './sessionLifecycle.ts';
+import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
+import { isChild } from './spawnedSubagent/index.ts';
 import { hydrateTrackedSessions } from './trackedSessions.ts';
 import {
   clearSelectedIfMissing,
@@ -19,9 +22,6 @@ import {
   ensureVirtual,
   virtualSessionAtom,
 } from './virtualSession.atoms.ts';
-import { sessionHistorySearchAtom } from './sessionHistorySearch.atoms.ts';
-import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
-import { isChild } from './spawnedSubagent/index.ts';
 import { workspaceDirectoriesAtom, workspaceFileAtom, workspaceFolderPathsAtom } from './workspaceFolderPaths.atoms.ts';
 
 /** The Workspace folders: file-scheme paths and, for a saved workspace, its workspace file. */

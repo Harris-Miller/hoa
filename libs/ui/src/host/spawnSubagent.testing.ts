@@ -2,6 +2,7 @@
 import type { HostServices } from '@lib/context-services';
 import { Effect } from 'effect';
 
+import { configOptionIndexAtom } from '../atoms/backendState.atoms.ts';
 import {
   advertise,
   bearerOf,
@@ -12,13 +13,11 @@ import {
   installFakeHub,
 } from '../atoms/fakeAgent.testing.ts';
 import type { FakeAgentOpts, McpReceived } from '../atoms/fakeAgent.testing.ts';
-import { configOptionIndexAtom } from '../atoms/backendState.atoms.ts';
 import { makeHarnessEventFold } from '../atoms/harnessEventFold.ts';
 import { updateHarnessSnapshot } from '../atoms/harnessSnapshot.ts';
 import { mockHostLayer } from '../atoms/mockHostLayer.testing.ts';
 import { endLink } from '../atoms/spawnedSubagent/lifecycle.ts';
 import { allLinks } from '../atoms/spawnedSubagent/links.ts';
-
 import { initialSessionSnapshot } from './acpSessionBootstrap.ts';
 import { configOptionIndexFromProbeResponses } from './configOptionIndexFixtures.ts';
 import { handleHubToolCall } from './hubSessions.ts';

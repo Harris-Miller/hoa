@@ -1,7 +1,7 @@
 /** Lazy hydrate: fold live ACP responses into the Config option index. */
 import { normalizeConfigOptions, normalizeModels } from './acpSessionBootstrap.ts';
-import type { ConfigOptionIndex } from './configProbe.ts';
 import { isModelOption } from './configOptionIndexUi.ts';
+import type { ConfigOptionIndex } from './configProbe.ts';
 
 /** Live ACP response that updates the Config option index (Lazy hydrate). */
 export type ConfigIndexEvent =

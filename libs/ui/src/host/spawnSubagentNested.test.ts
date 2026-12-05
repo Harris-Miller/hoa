@@ -3,20 +3,19 @@ import { assert, describe, it } from '@effect/vitest';
 import { Deferred, Effect, Fiber } from 'effect';
 
 import { backendHarnessSnapshotAtom } from '../atoms/backendState.atoms.ts';
-import { createHostRuntime } from '../createHostRuntime.ts';
 import { createChatAtoms } from '../atoms/chat.atoms.ts';
-import { runAtomFn } from '../atoms/runAtomFn.testing.ts';
-import type { PendingPermission } from './pendingInteractions.ts';
 import { bearerOf, CLAUDE, CODEX } from '../atoms/fakeAgent.testing.ts';
 import type { McpReceived } from '../atoms/fakeAgent.testing.ts';
 import { mockHostLayer } from '../atoms/mockHostLayer.testing.ts';
+import { runAtomFn } from '../atoms/runAtomFn.testing.ts';
 import { endSpawnedChildren, onLaunchTargetConnectionLost } from '../atoms/spawnedSubagent/index.ts';
 import { allLinks, linkOf } from '../atoms/spawnedSubagent/links.ts';
-
+import { createHostRuntime } from '../createHostRuntime.ts';
 import { handleHubToolCall } from './hubSessions.ts';
+import type { PendingPermission } from './pendingInteractions.ts';
+import { PARENT, setup, until } from './spawnSubagent.testing.ts';
 import { getSubagent, hasBackgroundActivity } from './subagent.ts';
 import { anyPromptTurnWorking } from './turnActivity.ts';
-import { PARENT, setup, until } from './spawnSubagent.testing.ts';
 
 /** Start the harness with children that stay running until `release` is completed; `received` holds each child's credential. */
 const nestedSetup = Effect.fnUntraced(function* () {

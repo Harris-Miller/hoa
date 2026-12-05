@@ -3,17 +3,18 @@ import { assert, describe, layer } from '@effect/vitest';
 import { mapFsTestServices } from '@lib/hoa-home/testing';
 import type { MapFsEntry } from '@lib/hoa-home/testing';
 import { Effect, Layer } from 'effect';
+import { AsyncResult } from 'effect/reactivity';
 import { beforeEach } from 'vitest';
 
-import { advertise, CODEX, freshRegistry, installFakeAgent } from './fakeAgent.testing.ts';
-import { unifiedSessionHistoryAtom } from './backendState.atoms.ts';
-import { listedSessionHistoryAtom, visibleListedSessionHistoryAtom } from './listedCwds.atoms.ts';
-import { updateHarnessSnapshot } from './harnessSnapshot.ts';
-import { mockHostLayer } from './mockHostLayer.testing.ts';
-import { discardVirtual, ensureVirtual, virtualSessionAtom } from './virtualSession.atoms.ts';
-import { projectsAtom } from './projects.atoms.ts';
 import { groupAndSortSessionsForNav } from '../host/groupAndSortSessionsForNav.ts';
+import { unifiedSessionHistoryAtom } from './backendState.atoms.ts';
+import { advertise, CODEX, freshRegistry, installFakeAgent } from './fakeAgent.testing.ts';
+import { updateHarnessSnapshot } from './harnessSnapshot.ts';
+import { listedSessionHistoryAtom, visibleListedSessionHistoryAtom } from './listedCwds.atoms.ts';
+import { mockHostLayer } from './mockHostLayer.testing.ts';
+import { projectsAtom } from './projects.atoms.ts';
 import { userSettingsDocumentAtom, workstreamsEnabledAtom } from './userSettings/userSettingsDocument.atoms.ts';
+import { discardVirtual, ensureVirtual, virtualSessionAtom } from './virtualSession.atoms.ts';
 import { createWorkstreamIn, deleteWorkstreamIn, setWorkstreamArchivedIn } from './workstreamActions.ts';
 import {
   adoptIntoWorkstream,
@@ -22,7 +23,6 @@ import {
   workstreamsAtom,
   workstreamsLoadedAtom,
 } from './workstreams.atoms.ts';
-import { AsyncResult } from 'effect/reactivity';
 
 const store = new Map<string, MapFsEntry>();
 const testLayer = Layer.mergeAll(mockHostLayer, mapFsTestServices(store));

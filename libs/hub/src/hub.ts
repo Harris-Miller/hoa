@@ -1,3 +1,5 @@
+import { createServer } from 'node:http';
+
 /**
  * The MCP hub: a thin router. Agents call tools on `/mcp` with a per-session bearer token; the hub forwards each call
  * to the Harness client that registered that token (`/clients` WebSocket) and returns the client's reply. It holds no
@@ -9,13 +11,12 @@ import { ByteSize, Context, Deferred, Effect, Fiber, Layer, Option, Ref, Schema,
 import { McpProtocol, McpServer } from 'effect/ai';
 import { HttpMiddleware, HttpRouter, HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http';
 import { Socket } from 'effect/socket';
-import { createServer } from 'node:http';
 
 import { AppSessionId, ClientKind, ClientMessage, HUB_APP_ID, HUB_HOST, PROTOCOL_VERSION } from './protocol.ts';
 import { makeHubState } from './state.ts';
 import { APP_SESSION_ID, HUB_CLIENT_KIND } from './telemetryKeys.ts';
-import { forwardingHandlers, HubToolkit } from './tools.ts';
 import { makeToolCallTelemetry, RoutingMark } from './toolCall.ts';
+import { forwardingHandlers, HubToolkit } from './tools.ts';
 
 /** The calling session's bearer token, provided per `/mcp` request by the auth middleware. */
 class CallerToken extends Context.Service<CallerToken, string>()('@lib/hub/CallerToken') {}

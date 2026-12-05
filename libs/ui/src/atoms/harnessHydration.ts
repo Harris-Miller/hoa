@@ -1,5 +1,3 @@
-/** Startup hydration: Projects, then per launch target the tracked sessions, pins and config option index. */
-import { annotateLaunchTargetLogs } from '../host/sessionTelemetry.ts';
 import type { HostServices } from '@lib/context-services';
 import { readConfigOptionIndexCache, readPinnedSessions, readProjects, readWorkstreams } from '@lib/hoa-home';
 import { Effect, Option, Redacted } from 'effect';
@@ -7,20 +5,21 @@ import type { AtomRegistry } from 'effect/reactivity';
 
 import { MOUNTED_AGENT_LAUNCH_TARGETS, toLaunchTarget } from '../host/agentLaunchTarget.ts';
 import { scopeReadsProjects } from '../host/sessionListScope.ts';
-
+/** Startup hydration: Projects, then per launch target the tracked sessions, pins and config option index. */
+import { annotateLaunchTargetLogs } from '../host/sessionTelemetry.ts';
 import { configOptionIndexAtom } from './backendState.atoms.ts';
 import { pinnedSessionsAtom, pinsLoadedAtom } from './pinnedSessions.atoms.ts';
 import { projectDefaultsAtom } from './projectDefaults.atoms.ts';
 import { projectsAtom, projectsLoadedAtom } from './projects.atoms.ts';
+import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
 import {
   hydrateTrackedSessions,
   resetTrackedSessionWrites,
   startTrackedSessionsPersistence,
 } from './trackedSessions.ts';
 import { startTrackedSessionsWatch } from './trackedSessionsWatch.ts';
-import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
-import { loadWorkspaceFileStates } from './workspaceFiles.atoms.ts';
 import { setWorkspaceDefaults } from './virtualSession.atoms.ts';
+import { loadWorkspaceFileStates } from './workspaceFiles.atoms.ts';
 import { workstreamsAtom, workstreamsLoadedAtom } from './workstreams.atoms.ts';
 
 /** Runs a read; on success applies it, on failure logs a warning with `message` and carries on. */

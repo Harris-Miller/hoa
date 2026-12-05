@@ -1,7 +1,7 @@
 import Box from '@mui/material/Box';
 import Divider from '@mui/material/Divider';
-import Popover from '@mui/material/Popover';
 import MenuList from '@mui/material/MenuList';
+import Popover from '@mui/material/Popover';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 import type { FC } from 'react';
@@ -10,14 +10,13 @@ import type { NormalizedConfigOption, NormalizedSelectConfigOption } from '../..
 import type { AgentLaunchTarget } from '../../../host/agentLaunchTarget.ts';
 import type { ModelPickerPrefs } from '../../../host/modelPickerPrefs.ts';
 import type { ConfigValueDiff } from '../../../host/sessionConfiguration.ts';
-
 import { ComposerChromeChip } from './ComposerChromeChip.tsx';
 import { COMPOSER_MODEL_MENU_MIN_WIDTH, useComposerChromeMenu } from './composerChromeMenu.ts';
 import { pickerViewModel } from './modelPickerList.ts';
-import { modelListMaxHeight } from './pickerLayout.ts';
 import type { ModelRow } from './modelPickerList.ts';
 import { ModelPickerList } from './ModelPickerList.tsx';
 import { AbsentOptionRowView, OptionRow, UltracodeOptionRow } from './OptionRows.tsx';
+import { modelListMaxHeight } from './pickerLayout.ts';
 import { ReasoningList } from './ReasoningList.tsx';
 import { configOptionChoiceLabel } from './sessionConfigOptionSelectViews.ts';
 import { ultracodeToggleDiffs } from './ultracode.ts';

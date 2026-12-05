@@ -10,7 +10,6 @@ import type { AtomRegistry } from 'effect/reactivity';
 
 import { initialSessionSnapshot } from '../host/acpSessionBootstrap.ts';
 import { toLaunchTarget } from '../host/agentLaunchTarget.ts';
-
 import { backendHarnessSnapshotAtom } from './backendState.atoms.ts';
 import type { SessionRequest } from './fakeAgent.testing.ts';
 import { CODEX, freshRegistry, installFakeAgent, setPhase } from './fakeAgent.testing.ts';
@@ -25,8 +24,8 @@ import {
   setVirtualLaunchTarget,
   virtualSessionAtom,
 } from './virtualSession.atoms.ts';
-import { bootWorkspaceFolders, handleWorkspaceFoldersChanged } from './workspaceFolders.ts';
 import { workspaceDirectoriesAtom } from './workspaceFolderPaths.atoms.ts';
+import { bootWorkspaceFolders, handleWorkspaceFoldersChanged } from './workspaceFolders.ts';
 
 const W = resolve('/w');
 const A = resolve('/a');

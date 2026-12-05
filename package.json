@@ -7,7 +7,7 @@
   "author": "",
   "type": "module",
   "scripts": {
-    "clean": "rimraf --glob '**/.turbo' '**/coverage' 'apps/*/dist' '{apps,libs,tooling}/*/*.tsbuildinfo' tsconfig.tsbuildinfo 'apps/vscode/hub' 'apps/vscode/*.vsix'",
+    "clean": "rimraf --glob '**/.turbo' '**/coverage' '{apps,libs}/*/dist' '{apps,libs,tooling}/*/*.tsbuildinfo' tsconfig.tsbuildinfo 'apps/vscode/hub' 'apps/vscode/*.vsix'",
     "fmt": "oxfmt",
     "fmt:check": "oxfmt --check",
     "hub:start": "pnpm --filter=@lib/hub start",

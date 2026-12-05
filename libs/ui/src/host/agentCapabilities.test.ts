@@ -1,8 +1,8 @@
 import { assert, describe, it } from '@effect/vitest';
 
-import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
 import { agentCapabilitiesFrom, clientCapabilitiesFor, NO_AGENT_CAPABILITIES } from './agentCapabilities.ts';
 import type { AgentCapabilities } from './agentCapabilities.ts';
+import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
 
 const ALL: AgentCapabilities = {
   promptEmbeddedContext: true,

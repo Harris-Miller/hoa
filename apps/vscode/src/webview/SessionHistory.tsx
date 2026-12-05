@@ -24,8 +24,8 @@ import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
-import { Download } from 'lucide-react';
 import { useNavigate } from '@tanstack/react-router';
+import { Download } from 'lucide-react';
 import { useContext, useState } from 'react';
 import type { FC } from 'react';
 

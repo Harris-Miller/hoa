@@ -1,6 +1,8 @@
 import type { Theme } from 'vitepress';
 import DefaultTheme from 'vitepress/theme';
+
 import ProductHome from './ProductHome.vue';
+
 import './custom.css';
 import './landing.css';
 

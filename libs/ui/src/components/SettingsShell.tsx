@@ -1,15 +1,16 @@
-import { useTheme } from '@mui/material/styles';
 import Box from '@mui/material/Box';
 import Drawer from '@mui/material/Drawer';
 import InputAdornment from '@mui/material/InputAdornment';
 import ListItemButton from '@mui/material/ListItemButton';
 import ListItemIcon from '@mui/material/ListItemIcon';
 import ListItemText from '@mui/material/ListItemText';
+import { useTheme } from '@mui/material/styles';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { ArrowLeft, Bot, Info, Menu, Palette, Search, Settings, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { FC, ReactNode } from 'react';
+
 import { filterSettingsCategories, settingsCategoryLabel } from '../settings/settingsCategories.ts';
 import type { SettingsCategoryId } from '../settings/settingsCategories.ts';
 import { PANEL_HEADER_HEIGHT } from '../theme/tokens.ts';

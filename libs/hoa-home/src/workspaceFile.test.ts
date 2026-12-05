@@ -1,6 +1,7 @@
+import { join, resolve } from 'node:path/posix';
+
 import { assert, describe, it, layer } from '@effect/vitest';
 import { Effect, Exit } from 'effect';
-import { join, resolve } from 'node:path/posix';
 import { beforeEach } from 'vitest';
 
 import { mapFsTestServices } from './testing/mapFsTestServices.ts';

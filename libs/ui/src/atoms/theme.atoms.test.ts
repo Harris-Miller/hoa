@@ -3,7 +3,6 @@ import { Atom, AtomRegistry } from 'effect/reactivity';
 
 import { DEFAULT_DARK_COLORS, DEFAULT_THEME_FONT } from '../theme/themes.ts';
 import type { ThemeId } from '../theme/themes.ts';
-
 import { createThemeAtoms, hostThemeAtom } from './theme.atoms.ts';
 
 const hostTheme = { colors: DEFAULT_DARK_COLORS, font: DEFAULT_THEME_FONT };

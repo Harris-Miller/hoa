@@ -9,17 +9,17 @@ import { useId, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 
 import { allLaunchTargetPhasesAtom } from '../../atoms/backendState.atoms.ts';
-import { sessionHistorySearchAtom } from '../../atoms/sessionHistorySearch.atoms.ts';
 import { activateSessionAtomFn } from '../../atoms/boundHarnessAtoms.ts';
-import { isSessionHistoryEntryAvailable } from './isSessionHistoryEntryAvailable.ts';
+import { sessionHistorySearchAtom } from '../../atoms/sessionHistorySearch.atoms.ts';
 import type { UnifiedHistoryEntry } from '../../host/acpSessionBootstrap.ts';
 import { sessionEntryKey } from '../../host/sessionEntryKey.ts';
 import { LucideMuiIcon } from '../LucideMuiIcon.tsx';
 import { ConfirmSessionDeleteDialog } from './ConfirmSessionDeleteDialog.tsx';
 import { filterSessionHistoryMatches } from './filterSessionHistoryMatches.ts';
-import { VirtualSearchResults } from './VirtualSearchResults.tsx';
+import { isSessionHistoryEntryAvailable } from './isSessionHistoryEntryAvailable.ts';
 import { SessionHistoryRow } from './SessionHistoryRow.tsx';
 import { useSessionDeleteRequest } from './useSessionDeleteRequest.ts';
+import { VirtualSearchResults } from './VirtualSearchResults.tsx';
 
 export const useSessionHistorySearch = ({
   entries,

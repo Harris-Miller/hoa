@@ -23,7 +23,6 @@ import type { ImportState } from '../host/importSessions.ts';
 import { normalizeSessionDirectories } from '../host/sessionDirectories.ts';
 import { listSessionsPayload } from '../host/sessionListScope.ts';
 import { listSessionsPage } from '../host/sessionRpc.ts';
-
 import {
   backendHarnessSnapshotAtom,
   requireLaunchTargetUsable,
@@ -31,12 +30,12 @@ import {
   unifiedSessionHistoryAtom,
 } from './backendState.atoms.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
+import { activateSession } from './sessionLifecycle.ts';
 import { spawnedChildrenSnapshotAtom, wasSpawnedChildIn } from './spawnedSubagent/links.ts';
 import { untrackSession } from './trackedSessions.ts';
-import { activateSession } from './sessionLifecycle.ts';
 import { trackSession } from './trackSession.ts';
-import { refreshWorkspaceProject, requireProjectReady, resolveProjectIn } from './workspaceFiles.atoms.ts';
 import { select } from './virtualSession.atoms.ts';
+import { refreshWorkspaceProject, requireProjectReady, resolveProjectIn } from './workspaceFiles.atoms.ts';
 
 /** The Confirm failed: `session/load` did not succeed, so nothing was tracked. */
 export class ImportSessionFailed extends Schema.TaggedError<ImportSessionFailed>()('ImportSessionFailed', {

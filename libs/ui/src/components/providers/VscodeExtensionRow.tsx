@@ -13,7 +13,6 @@ import type { FC } from 'react';
 
 import type { VscodeExtensionAvailability } from '../../host/vscodeExtension.ts';
 import { LucideMuiIcon } from '../LucideMuiIcon.tsx';
-
 import {
   ManualInstallSteps,
   RELOAD_WINDOW_NOTE,

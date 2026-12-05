@@ -4,10 +4,9 @@ import { Effect, Exit, Fiber, Scope } from 'effect';
 import { AtomRegistry } from 'effect/reactivity';
 import { TestClock } from 'effect/testing';
 
-import { mockHostLayer } from '../atoms/mockHostLayer.testing.ts';
 import { bearerOf, CLAUDE, CODEX, installFakeAgent, installFakeHub } from '../atoms/fakeAgent.testing.ts';
 import type { McpReceived } from '../atoms/fakeAgent.testing.ts';
-
+import { mockHostLayer } from '../atoms/mockHostLayer.testing.ts';
 import { setHubAvailability } from './hubConnection.ts';
 import {
   beginMcp,

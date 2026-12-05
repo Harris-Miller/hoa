@@ -15,8 +15,8 @@ import { KeepAwakeMount } from './KeepAwakeMount.tsx';
 import { NodePrerequisiteGate } from './NodePrerequisiteGate.tsx';
 import { PersistUserSettingsToast } from './PersistUserSettingsToast.tsx';
 import { ProviderBootstrapGate } from './ProviderBootstrapGate.tsx';
-import { ProviderUpdateCheckMount } from './providers/ProviderUpdateCheckMount.tsx';
 import { ProvidersStartupMount } from './providers/ProvidersStartupMount.tsx';
+import { ProviderUpdateCheckMount } from './providers/ProviderUpdateCheckMount.tsx';
 import { UserSettingsMount } from './UserSettingsMount.tsx';
 
 /** User settings, then the fd and Node prerequisite gates and Provider bootstrap; `children` render once all pass. */

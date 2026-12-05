@@ -1,8 +1,8 @@
 import { RegistryContext } from '@effect/atom-react';
+import { CircularProgress, Stack, Typography } from '@mui/material';
 import { Effect } from 'effect';
 import { useContext, useEffect, useState } from 'react';
 import type { FC, ReactNode } from 'react';
-import { CircularProgress, Stack, Typography } from '@mui/material';
 
 import { hydrateHarnessCaches } from '../atoms/harnessHydration.ts';
 import { hostRuntime } from '../hostRuntime.ts';

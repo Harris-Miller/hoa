@@ -6,14 +6,13 @@ import { createHostRuntime } from '../createHostRuntime.ts';
 import { initialBackendHarnessSnapshot, normalizeConfigOptions } from '../host/acpSessionBootstrap.ts';
 import { NO_AGENT_CAPABILITIES } from '../host/agentCapabilities.ts';
 import { emptySessionTranscript } from '../host/sessionUpdateReducer.ts';
-
 import { backendHarnessSnapshotAtom, selectedAtom } from './backendState.atoms.ts';
 import { connectFakeAgent } from './fakeAgent.testing.ts';
+import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';
 import { runAtomFn } from './runAtomFn.testing.ts';
 import { createSessionLifecycleAtoms } from './sessionLifecycle.atoms.ts';
 import { createVirtualSessionAtoms, lastCreateDefaultsAtom, virtualSessionAtom } from './virtualSession.atoms.ts';
-import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 
 const config = {
   configOptions: [

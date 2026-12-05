@@ -5,12 +5,11 @@ import type { AtomRegistry } from 'effect/reactivity';
 
 import { createHostRuntime } from '../createHostRuntime.ts';
 import { initialSessionSnapshot } from '../host/acpSessionBootstrap.ts';
+import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
 import { reconcileConnectionLost } from '../host/harnessStateTransitions.ts';
 import { setHubAvailability } from '../host/hubConnection.ts';
 import { createSession } from '../host/sessionRpc.ts';
-import { isChildIn, reserveSlot, subagentLinksAtom } from './spawnedSubagent/links.ts';
 import { appendUserChatMessage } from '../host/sessionUpdateReducer.ts';
-
 import { backendDesiredStateAtom, backendHarnessSnapshotAtom, selectedAtom } from './backendState.atoms.ts';
 import {
   advertise,
@@ -27,13 +26,13 @@ import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';
 import { runAtomFn } from './runAtomFn.testing.ts';
 import { createSessionLifecycleAtoms } from './sessionLifecycle.atoms.ts';
+import { isChildIn, reserveSlot, subagentLinksAtom } from './spawnedSubagent/links.ts';
 import {
   ensureVirtual,
   resetVirtualOnProviderStopped,
   setVirtualLaunchTarget,
   virtualSessionAtom,
 } from './virtualSession.atoms.ts';
-import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
 
 const HUB_TOOLS_META = 'mcp__hoa-hub__submit_handoff';
 

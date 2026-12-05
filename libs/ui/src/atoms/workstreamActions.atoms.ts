@@ -2,9 +2,6 @@ import type { WorkstreamSession } from '@lib/hoa-home';
 import { Atom } from 'effect/reactivity';
 
 import type { HostRuntimeBag } from '../createHostRuntime.ts';
-
-import { adoptIntoWorkstream, orphanFromWorkstream } from './workstreams.atoms.ts';
-
 import {
   createWorkstreamIn,
   deleteWorkstreamIn,
@@ -12,6 +9,7 @@ import {
   setWorkstreamArchivedIn,
   startSessionInWorkstream,
 } from './workstreamActions.ts';
+import { adoptIntoWorkstream, orphanFromWorkstream } from './workstreams.atoms.ts';
 
 export const createWorkstreamActionAtoms = ({ atomRuntime }: Pick<HostRuntimeBag, 'atomRuntime'>) => {
   const createWorkstreamAtomFn = atomRuntime

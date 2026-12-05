@@ -11,7 +11,6 @@ import type { AtomRegistry } from 'effect/reactivity';
 
 import type { UnifiedHistoryEntry } from '../host/acpSessionBootstrap.ts';
 import { sessionEntryKey } from '../host/sessionEntryKey.ts';
-
 import { workstreamsEnabledAtom } from './userSettings/userSettingsDocument.atoms.ts';
 
 export const workstreamsAtom = Atom.make<readonly Workstream[]>([]).pipe(Atom.withLabel('workstreams'), Atom.keepAlive);

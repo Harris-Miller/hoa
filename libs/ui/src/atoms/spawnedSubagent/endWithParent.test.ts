@@ -7,15 +7,14 @@ import { createHostRuntime } from '../../createHostRuntime.ts';
 import { answer, CHILD, childIndex, PARENT, setup, until } from '../../host/spawnSubagent.testing.ts';
 import { getSubagent } from '../../host/subagent.ts';
 import { parseSubagentResults } from '../../host/subagentResult.ts';
-
 import { backendHarnessSnapshotAtom, configOptionIndexAtom, unifiedSessionHistoryAtom } from '../backendState.atoms.ts';
 import { createChatAtoms } from '../chat.atoms.ts';
 import { CODEX } from '../fakeAgent.testing.ts';
 import { makeHarnessEventFold } from '../harnessEventFold.ts';
+import { updateHarnessSnapshot } from '../harnessSnapshot.ts';
 import { mockHostLayer } from '../mockHostLayer.testing.ts';
 import { runAtomFn } from '../runAtomFn.testing.ts';
 import { createSessionLifecycleAtoms } from '../sessionLifecycle.atoms.ts';
-import { updateHarnessSnapshot } from '../harnessSnapshot.ts';
 import { allLinks } from './links.ts';
 
 const SECOND = 'claude-2';

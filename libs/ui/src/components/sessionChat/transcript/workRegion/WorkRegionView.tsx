@@ -10,12 +10,12 @@ import type { FC } from 'react';
 import type { AvailableCommand, ChatItem } from '../../../../host/sessionUpdateReducer.ts';
 import { LucideMuiIcon } from '../../../LucideMuiIcon.tsx';
 import { SessionFailureRow } from '../chatItems/SessionFailureRow.tsx';
+import { SubagentItemView } from '../chatItems/SubagentItemView.tsx';
 import { ToolCallView } from '../chatItems/ToolCallView.tsx';
 import { ChatItemView } from '../ChatItemView.tsx';
 import { DisclosureButton, DisclosureChevron } from '../DisclosureButton.tsx';
 import { splitWorkSegments, workItemPreviewText, workSegmentLabel } from './groupChatItems.ts';
 import type { WorkRegion, WorkSegment } from './groupChatItems.ts';
-import { SubagentItemView } from '../chatItems/SubagentItemView.tsx';
 import { workRegionLabel } from './workRegionLabel.ts';
 import { workRegionPhrase } from './workRegionPhrase.ts';
 

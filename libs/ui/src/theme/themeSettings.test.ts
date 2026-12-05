@@ -1,8 +1,8 @@
 import { assert, describe, it } from '@effect/vitest';
 
 import { parsePaintThemeRaw } from './themePaintCache.ts';
-import { resolvePaintedSlot, resolvePaintedThemeId, resolveThemeSettings } from './themeSettings.ts';
 import { DARK_THEME_IDS, LIGHT_THEME_IDS, THEME_COLORS, THEME_IDS } from './themes.ts';
+import { resolvePaintedSlot, resolvePaintedThemeId, resolveThemeSettings } from './themeSettings.ts';
 
 const defaults = { darkTheme: 'default-dark', lightTheme: 'default-light', paintedSlot: 'system' };
 

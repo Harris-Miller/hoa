@@ -1,18 +1,17 @@
-/** Import: pages every usable launch target, merges rows, and confirms a row into a Tracked session. */
-import { assert, describe, it } from '@effect/vitest';
 import { resolve } from 'node:path/posix';
 
+/** Import: pages every usable launch target, merges rows, and confirms a row into a Tracked session. */
+import { assert, describe, it } from '@effect/vitest';
+import type { HostServices } from '@lib/context-services';
 import { mapFsTestServices } from '@lib/hoa-home/testing';
 import type { MapFsEntry } from '@lib/hoa-home/testing';
-import type { HostServices } from '@lib/context-services';
 import { Deferred, Effect, Fiber, Layer } from 'effect';
 
 import { createHostRuntime } from '../createHostRuntime.ts';
-
 import { backendHarnessSnapshotAtom, selectedAtom } from './backendState.atoms.ts';
 import { advertise, CLAUDE, CODEX, connectFakeAgent, enableProviders, freshRegistry } from './fakeAgent.testing.ts';
-import { createImportSessionsAtoms, importRowsAtom, importStateAtom } from './importSessions.atoms.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
+import { createImportSessionsAtoms, importRowsAtom, importStateAtom } from './importSessions.atoms.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';
 import { runAtomFn } from './runAtomFn.testing.ts';
 import { end, reserveSlot } from './spawnedSubagent/links.ts';

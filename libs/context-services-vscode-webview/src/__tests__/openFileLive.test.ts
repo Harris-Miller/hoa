@@ -3,10 +3,9 @@ import { OpenFile } from '@lib/context-services';
 import { Effect } from 'effect';
 
 import { makeOpenFileLive } from '../OpenFileLive.ts';
+import { connectFakePeers } from '../protocol/fakePeer.testing.ts';
 import { decodeIpcMessage, encodeIpcMessage } from '../protocol/index.ts';
 import { IpcClient } from '../protocol/ipcClient.ts';
-
-import { connectFakePeers } from '../protocol/fakePeer.testing.ts';
 
 describe('makeOpenFileLive', () => {
   it.effect('opens file via Host IPC', () =>

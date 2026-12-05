@@ -1,5 +1,6 @@
 /** Shared VitePress config for the website. The site publishes at `<WEBSITE_BASE>` (default `/`). */
 import { fileURLToPath } from 'node:url';
+
 import type { DefaultTheme, UserConfig } from 'vitepress';
 
 export const REPO_URL = 'https://github.com/Harris-Miller/hoa';
