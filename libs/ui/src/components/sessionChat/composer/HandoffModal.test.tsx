@@ -112,6 +112,8 @@ describe('HandoffModal location and background', () => {
 
   it('lists the real Projects, the source first, and sends the chosen one', () => {
     const { confirmed } = renderModal();
+    // The current Project is what the closed select shows by default.
+    assert.strictEqual(screen.getByRole('combobox', { name: 'Project' }).textContent, 'main (current)');
     assert.deepStrictEqual(
       openProjectMenu().map(option => option.textContent),
       ['main (current)', 'other'],

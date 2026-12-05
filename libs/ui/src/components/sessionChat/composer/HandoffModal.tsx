@@ -36,7 +36,8 @@ import { FieldLabel } from '../../FieldLabel.tsx';
 import { ConfigChipRow } from '../configChips/ConfigChipRow.tsx';
 
 /** Select values that are not a Project path. */
-const SOURCE_PROJECT = '';
+// Never empty: MUI's Select shows nothing for an empty value.
+const SOURCE_PROJECT = '\u0000source-project';
 const ADD_PROJECT = '\u0000add-project';
 
 /** The source session's own location, which the modal defaults the target to. */
