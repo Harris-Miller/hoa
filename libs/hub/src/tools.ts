@@ -35,7 +35,7 @@ export const ListSubagentTargets = Tool.make('list_subagent_targets', {
 export const SpawnSubagent = Tool.make('spawn_subagent', {
   ...forwarded,
   description:
-    'Start a subagent on any listed agent launch target (provider), including your own, and wait for it. Pick its model and config options from list_subagent_targets. The subagent starts in your working directory with only the task you give it, and its final message is the result. If it is still running after a few minutes this returns a <subagent> element with its id and status running: then call wait_subagent.',
+    "Start a subagent (child agent) on an explicit HOA launch target (provider), including your own, and give it a self-contained task. Pick its model and config options from list_subagent_targets. The child starts in your working directory with a fresh context: it sees only the task you give it, not your conversation. By default this waits (foreground) and returns the child's final message as the result. With runInBackground: true it returns the child id immediately and the result arrives later as a <subagent-report> message. If a foreground wait hits its time limit, the child keeps running and this returns a <subagent> element with its id and status running: collect it with wait_subagent, or receive it later as a background report.",
   parameters: SpawnSubagentArgs,
 });
 

@@ -32,7 +32,7 @@ type RpcResult = {
     readonly content: unknown;
     readonly isError?: boolean;
     readonly protocolVersion: string;
-    readonly tools: readonly { name: string }[];
+    readonly tools: readonly { description?: string; name: string }[];
   };
 };
 

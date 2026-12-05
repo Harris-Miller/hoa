@@ -524,6 +524,27 @@ describe('hub', () => {
     }).pipe(Effect.scoped),
   );
 
+  it.live('advertises a spawn_subagent description covering foreground, background and timeout behaviour', () =>
+    Effect.gen(function* () {
+      const { port } = yield* hubUp();
+      const client = yield* connectTestClient(port);
+      yield* registerToken(client, 'tok-desc');
+      const { sessionId } = yield* mcpInitialize(mcpUrl(port), 'tok-desc');
+      const list = yield* mcpPost(mcpUrl(port), 'tok-desc', listTools, { sessionId });
+      const spawn = rpcResult(list.text).result.tools.find(t => t.name === 'spawn_subagent');
+      assert.isDefined(spawn, 'spawn_subagent tool is not advertised');
+      for (const phrase of [
+        'list_subagent_targets',
+        'runInBackground',
+        'wait_subagent',
+        '<subagent-report>',
+        'fresh context',
+      ]) {
+        assert.include(spawn.description, phrase);
+      }
+    }).pipe(Effect.scoped),
+  );
+
   it.live('routes list_subagent_targets with empty args', () =>
     Effect.gen(function* () {
       const { port } = yield* hubUp();
