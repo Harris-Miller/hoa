@@ -18,6 +18,7 @@ import {
   refreshSessionFsListingAtomFn,
   setConfigOptionAtomFn,
 } from '../../../atoms/boundHarnessAtoms.ts';
+import { handoffSourceAtom, handoffSourceKey } from '../../../atoms/handoffState.atoms.ts';
 import type { MidTurnSend } from '../../../atoms/userSettings/userSettings.atoms.ts';
 import { useSelectedSessionFsListing } from '../../../atoms/useSelectedSessionFsListing.ts';
 import { ImageAttachmentRejected } from '../../../host/composerImageAttachment.ts';
@@ -35,6 +36,7 @@ import { ComposerImageAttachments } from './ComposerImageAttachments.tsx';
 import { composerPlaceholder } from './composerPlaceholder.ts';
 import { ComposerPromptEditor } from './editor/ComposerPromptEditor.tsx';
 import { HandoffModal } from './HandoffModal.tsx';
+import { HandoffNotices } from './HandoffNotices.tsx';
 import { latestPlanFilePath } from './latestPlanFilePath.ts';
 import { ComposerCommandMenu } from './menu/ComposerCommandMenu.tsx';
 import { ComposerMentionMenu } from './menu/ComposerMentionMenu.tsx';
@@ -99,6 +101,13 @@ export const Composer: FC<{
   const { cancelElicitation } = useElicitationReply();
 
   const [handoffModalOpen, setHandoffModalOpen] = useState(false);
+  const handoffSource = useAtomValue(
+    handoffSourceAtom(
+      selectedLaunchTarget === undefined || selectedSessionId === undefined
+        ? ''
+        : handoffSourceKey(selectedLaunchTarget, selectedSessionId),
+    ),
+  );
   const {
     close: closeComposerMenu,
     commandMenuProps,
@@ -270,6 +279,7 @@ export const Composer: FC<{
             px: 1.5,
           }}
         >
+          {isVirtual ? null : <HandoffNotices />}
           {planFilePath === undefined ? null : <PlanFileBanner path={planFilePath} />}
           <SessionActionsStrip
             aboveComposer={aboveComposer}
@@ -369,19 +379,28 @@ export const Composer: FC<{
           onCancel={() => {
             setHandoffModalOpen(false);
           }}
-          onConfirm={({ configValues, targetLaunchTarget }) => {
+          onClientError={onClientError}
+          onConfirm={({ background, configValues, location, targetLaunchTarget }) => {
             if (selectedSessionId === undefined) {
               return;
             }
             setHandoffModalOpen(false);
             handoffSession({
+              background,
               configValues,
+              location,
               sourceLaunchTarget: selectedLaunchTarget,
               sourceSessionId: selectedSessionId,
               targetLaunchTarget,
             }).catch(onClientError);
           }}
           open
+          replacesPendingRetry={handoffSource?.pending !== undefined}
+          source={{
+            additionalDirectories: selectedSession?.additionalDirectories ?? [],
+            cwd: selectedSession?.cwd ?? '',
+            ...(selectedSession?.workspaceFile === undefined ? {} : { workspaceFile: selectedSession.workspaceFile }),
+          }}
           usableLaunchTargets={usableLaunchTargets}
           selectableLaunchTargets={selectableLaunchTargets}
           sourceLaunchTarget={selectedLaunchTarget}
