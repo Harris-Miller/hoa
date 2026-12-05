@@ -34,7 +34,7 @@ export type SpawnSubagentRequest = {
   readonly task: string;
 };
 
-/** The foreground / wait bound. */
+/** The foreground `spawn_subagent` bound (a `wait_subagent` has none unless its caller passes `timeoutMs`). */
 const DEFAULT_BOUND = Duration.millis(MAX_SUBAGENT_WAIT_MS);
 
 /** Whether the caller's turn is over: cancelled, closed, or (for a turn the Harness started) ended. */
@@ -129,7 +129,7 @@ export const spawnSubagent = Effect.fnUntraced(function* (
   }
 });
 
-/** `wait_subagent`: each of `caller`'s named children's outcome, or a running Subagent result past the bound. */
+/** `wait_subagent`: each of `caller`'s named children's outcome, or a running Subagent result past `timeoutMs` if given. */
 export const waitSubagents = Effect.fnUntraced(function* (
   registry: Registry,
   caller: SessionRef,
@@ -141,7 +141,8 @@ export const waitSubagents = Effect.fnUntraced(function* (
   if (unknown.length > 0) {
     return toolError(`You have no subagent with id ${unknown.map(id => JSON.stringify(id)).join(', ')}.`);
   }
-  const bound = Duration.min(Duration.millis(request.timeoutMs ?? MAX_SUBAGENT_WAIT_MS), DEFAULT_BOUND);
+  // No limit unless the agent passes one: a wait without `timeoutMs` lasts until every named child has finished.
+  const bound = request.timeoutMs === undefined ? Duration.infinity : Duration.millis(request.timeoutMs);
   const lines = yield* Effect.forEach(
     children,
     link => (link === undefined ? Effect.succeed('') : awaitOutcomeEntry(registry, link, bound)),

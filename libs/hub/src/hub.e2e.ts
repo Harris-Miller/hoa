@@ -524,6 +524,48 @@ describe('hub', () => {
     }).pipe(Effect.scoped),
   );
 
+  it.live('advertises a title and a usage description for every tool', () =>
+    Effect.gen(function* () {
+      const { port } = yield* hubUp();
+      const client = yield* connectTestClient(port);
+      yield* registerToken(client, 'tok-desc');
+      const { sessionId } = yield* mcpInitialize(mcpUrl(port), 'tok-desc');
+      const list = yield* mcpPost(mcpUrl(port), 'tok-desc', listTools, { sessionId });
+      const { tools } = rpcResult(list.text).result;
+      const expected: Record<string, { readonly phrases: readonly string[]; readonly title: string }> = {
+        cancel_subagent: { phrases: ['spawn_subagent', 'already finished', 'cancelled'], title: 'Cancel Subagent' },
+        list_subagent_targets: {
+          phrases: ['launch target', 'config options', 'spawn_subagent'],
+          title: 'List Subagent Targets',
+        },
+        spawn_subagent: {
+          phrases: [
+            'list_subagent_targets',
+            'runInBackground',
+            'wait_subagent',
+            '<subagent-report>',
+            'fresh context',
+            'time limit',
+          ],
+          title: 'Spawn Subagent',
+        },
+        submit_handoff: { phrases: ['handoff', 'exactly once', 'asked'], title: 'Submit Handoff' },
+        wait_subagent: {
+          phrases: ['spawn_subagent', 'still running', 'timeoutMs', 'no time limit', '<subagent-report>'],
+          title: 'Wait for Subagents',
+        },
+      };
+      assert.deepStrictEqual(tools.map(t => t.name).toSorted(), Object.keys(expected).toSorted());
+      for (const tool of tools) {
+        const { phrases, title } = expected[tool.name];
+        assert.strictEqual(tool.annotations?.title, title, `${tool.name} title`);
+        for (const phrase of phrases) {
+          assert.include(tool.description, phrase, `${tool.name} description`);
+        }
+      }
+    }).pipe(Effect.scoped),
+  );
+
   it.live('routes list_subagent_targets with empty args', () =>
     Effect.gen(function* () {
       const { port } = yield* hubUp();
