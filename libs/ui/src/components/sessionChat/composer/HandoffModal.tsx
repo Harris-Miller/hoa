@@ -8,6 +8,7 @@ import DialogContent from '@mui/material/DialogContent';
 import DialogContentText from '@mui/material/DialogContentText';
 import DialogTitle from '@mui/material/DialogTitle';
 import FormControlLabel from '@mui/material/FormControlLabel';
+import MenuItem from '@mui/material/MenuItem';
 import Select from '@mui/material/Select';
 import { useContext, useState } from 'react';
 import type { FC } from 'react';
@@ -183,10 +184,8 @@ export const HandoffModal: FC<{
           />
         </Box>
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, mt: 2 }}>
-          <FieldLabel htmlFor="handoff-project" label="Project">
+          <FieldLabel label="Project">
             <Select
-              id="handoff-project"
-              native
               onChange={event => {
                 if (event.target.value === ADD_PROJECT) {
                   setPickingProject(true);
@@ -195,17 +194,19 @@ export const HandoffModal: FC<{
                 setProject(event.target.value);
               }}
               size="small"
+              slotProps={{ input: { 'aria-label': 'Project' } }}
+              sx={{ minWidth: 200 }}
               value={project}
             >
-              <option value={SOURCE_PROJECT}>{projectLabel(sourceProject ?? source.cwd)} (current)</option>
+              <MenuItem value={SOURCE_PROJECT}>{projectLabel(sourceProject ?? source.cwd)} (current)</MenuItem>
               {projects
                 .filter(candidate => candidate !== sourceProject)
                 .map(candidate => (
-                  <option key={candidate} value={candidate}>
+                  <MenuItem key={candidate} value={candidate}>
                     {projectLabel(candidate)}
-                  </option>
+                  </MenuItem>
                 ))}
-              {renderDirectoryPicker === undefined ? null : <option value={ADD_PROJECT}>Add Project…</option>}
+              {renderDirectoryPicker === undefined ? null : <MenuItem value={ADD_PROJECT}>Add Project…</MenuItem>}
             </Select>
           </FieldLabel>
           {directoriesApply ? (

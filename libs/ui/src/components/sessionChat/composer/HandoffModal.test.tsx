@@ -54,6 +54,15 @@ const indexWithRecommendations: ConfigOptionIndex = {
 };
 
 const PICKER = () => null;
+
+/** The Project select's option labels, with the menu opened. */
+const openProjectMenu = () => {
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Project' }));
+  return screen.getAllByRole('option');
+};
+const chooseProject = (name: string) => {
+  fireEvent.click(openProjectMenu().find(option => option.textContent === name)!);
+};
 const SOURCE = { additionalDirectories: [resolve('/lib/a')], cwd: resolve('/p/main') };
 
 const renderModal = (
@@ -103,25 +112,26 @@ describe('HandoffModal location and background', () => {
 
   it('lists the real Projects, the source first, and sends the chosen one', () => {
     const { confirmed } = renderModal();
-    const select = screen.getByLabelText<HTMLSelectElement>('Project');
     assert.deepStrictEqual(
-      [...select.options].map(option => option.text),
+      openProjectMenu().map(option => option.textContent),
       ['main (current)', 'other'],
     );
-    fireEvent.change(select, { target: { value: resolve('/p/other') } });
+    fireEvent.click(screen.getByRole('option', { name: 'other' }));
     fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
     assert.deepStrictEqual(confirmed[0].location, { _tag: 'Project', project: resolve('/p/other') });
   });
 
   it('offers Add Project only where the host has a directory picker', () => {
     renderModal();
-    assert.isUndefined(
-      [...screen.getByLabelText<HTMLSelectElement>('Project').options].find(o => o.text === 'Add Project…'),
+    assert.notInclude(
+      openProjectMenu().map(option => option.textContent),
+      'Add Project…',
     );
     cleanup();
     renderModal({}, { picker: true });
-    assert.isDefined(
-      [...screen.getByLabelText<HTMLSelectElement>('Project').options].find(o => o.text === 'Add Project…'),
+    assert.include(
+      openProjectMenu().map(option => option.textContent),
+      'Add Project…',
     );
   });
 
@@ -137,11 +147,10 @@ describe('HandoffModal location and background', () => {
     fireEvent.click(screen.getByRole('button', { name: '+1 directories' }));
     fireEvent.click(screen.getByRole('button', { name: `Remove ${resolve('/lib/a')}` }));
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    const select = screen.getByLabelText<HTMLSelectElement>('Project');
 
-    fireEvent.change(select, { target: { value: resolve('/p/other') } });
+    chooseProject('other');
     assert.isNull(screen.queryByRole('button', { name: '+ directories' }));
-    fireEvent.change(select, { target: { value: '' } });
+    chooseProject('main (current)');
     fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
 
     assert.deepStrictEqual(confirmed[0].location, { _tag: 'SourceProject', additionalDirectories: [] });
