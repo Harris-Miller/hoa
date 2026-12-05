@@ -4,7 +4,7 @@ HOA is developed on [GitHub](https://github.com/Harris-Miller/hoa), where its is
 
 ## Setup
 
-You need Node.js 22+ with npm, pnpm, and (for the desktop app) Rust with the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/).
+You need Node.js 26.14+ with npm, pnpm, and (for the desktop app) Rust with the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/).
 
 ```sh
 git clone https://github.com/Harris-Miller/hoa.git

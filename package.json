@@ -44,5 +44,16 @@
     "turbo": "catalog:",
     "typescript": "catalog:"
   },
-  "packageManager": "pnpm@12.15.0"
+  "devEngines": {
+    "packageManager": {
+      "name": "pnpm",
+      "version": "^12.27.0",
+      "onFail": "download"
+    },
+    "runtime": {
+      "name": "node",
+      "version": "^26.14.0",
+      "onFail": "download"
+    }
+  }
 }
