@@ -2,7 +2,12 @@
 import { Schema } from 'effect';
 import { Atom } from 'effect/reactivity';
 
-import type { BackendHarnessSnapshot, SessionConfiguration, UnifiedHistoryEntry } from '../host/acpSessionBootstrap.ts';
+import type {
+  BackendHarnessSnapshot,
+  SessionConfiguration,
+  SessionSnapshot,
+  UnifiedHistoryEntry,
+} from '../host/acpSessionBootstrap.ts';
 import {
   agentLaunchTargetLabel,
   ALL_AGENT_LAUNCH_TARGETS,
@@ -12,6 +17,8 @@ import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
 import { configurationFromValues } from '../host/configOptionIndexUi.ts';
 import type { ConfigOptionIndex } from '../host/configProbe.ts';
 import { configOptionIndexIsNonempty } from '../host/configProbe.ts';
+import { resolveHandoffSource } from '../host/handoffLocation.ts';
+import type { HandoffSourceLocation } from '../host/handoffLocation.ts';
 import { harnessAvailabilityEqual, harnessUnavailableReason } from '../host/launchTargetAvailability.ts';
 import type { HarnessAvailability } from '../host/launchTargetAvailability.ts';
 import { isSwitchingJob } from '../host/providerView.ts';
@@ -175,6 +182,54 @@ export const selectedSessionAtom = Atom.make(get => {
   }
   return get(backendHarnessSnapshotAtom(launchTarget)).sessions[sessionId];
 }).pipe(Atom.keepAlive);
+
+/**
+ * A Session's live snapshot and History row for one launch target, read without scanning every target's History. A row
+ * of a Spawned subagent session is never found, like {@link unifiedSessionHistoryAtom}.
+ */
+export const sourceSessionRecords = (
+  get: AtomGetter,
+  launchTarget: AgentLaunchTarget,
+  sessionId: string,
+): { readonly entry: UnifiedHistoryEntry | undefined; readonly session: SessionSnapshot | undefined } => {
+  const snapshot = get(backendHarnessSnapshotAtom(launchTarget));
+  const row = snapshot.sessionHistory.find(candidate => candidate.sessionId === sessionId);
+  return {
+    entry:
+      row === undefined || wasSpawnedChildIn(get(spawnedChildrenSnapshotAtom), { launchTarget, sessionId })
+        ? undefined
+        : { ...row, launchTarget },
+    session: Object.hasOwn(snapshot.sessions, sessionId) ? snapshot.sessions[sessionId] : undefined,
+  };
+};
+
+/**
+ * The selected Session's Handoff source location: its History row's cwd and edited record win over the live snapshot
+ * (Handoff is History-first for cwd; only the Session directories precedence is shared with Activate, which reads the live
+ * cwd first). `undefined` with no Session selected. Compared by value, so transcript updates do not notify subscribers.
+ */
+export const selectedHandoffSourceAtom = Atom.make(get => {
+  const sessionId = get(selectedSessionIdAtom);
+  const launchTarget = get(selectedSessionLaunchTargetAtom);
+  if (sessionId === undefined || launchTarget === undefined) {
+    return undefined;
+  }
+  const { entry, session } = sourceSessionRecords(get, launchTarget, sessionId);
+  return resolveHandoffSource(session, entry);
+}).pipe(
+  Atom.withEquality<HandoffSourceLocation | undefined>(
+    (a, b) =>
+      a === b ||
+      (a !== undefined &&
+        b !== undefined &&
+        a.cwd === b.cwd &&
+        a.workspaceFile === b.workspaceFile &&
+        a.directoriesEdited === b.directoriesEdited &&
+        a.additionalDirectories.length === b.additionalDirectories.length &&
+        a.additionalDirectories.every((directory, index) => directory === b.additionalDirectories[index])),
+  ),
+  Atom.keepAlive,
+);
 
 export const selectedBackendHarnessSnapshotAtom = Atom.make(get => {
   const launchTarget = get(selectedSessionLaunchTargetAtom);

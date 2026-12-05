@@ -13,23 +13,23 @@ import { handoffCompleted } from '../analytics/catalog.ts';
 import { captureEvent } from '../analytics/trackEvent.ts';
 import type { HostRuntimeBag } from '../createHostRuntime.ts';
 import { isUsablePhase } from '../host/acpSessionBootstrap.ts';
-import type { SessionSnapshot } from '../host/acpSessionBootstrap.ts';
 import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
 import type { ConfigOptionValues } from '../host/configProbe.ts';
 import { buildTargetHandoffSeedPrompt, SOURCE_HANDOFF_PROMPT } from '../host/handoffDocument.ts';
+import { handoffTargetDirectories, resolveHandoffSource } from '../host/handoffLocation.ts';
 import { expectHandoff } from '../host/handoffSubmission.ts';
 import { addCreatedSession } from '../host/harnessStateTransitions.ts';
 import { currentHubUnavailableReason } from '../host/hubSessions.ts';
 import { notifySessionAttention } from '../host/notifyAttention.ts';
 import { describeError, RequestErrorDetail, requestErrorDetail } from '../host/requestError.ts';
-import { normalizeSessionDirectories, resolveSessionDirectories, sameDirectories } from '../host/sessionDirectories.ts';
+import { normalizeSessionDirectories } from '../host/sessionDirectories.ts';
 import { createSession } from '../host/sessionRpc.ts';
 import { annotateSessionLogs } from '../host/sessionTelemetry.ts';
 import {
   backendHarnessSnapshotAtom,
   requireLaunchTargetUsable,
   selectedAtom,
-  unifiedSessionHistoryAtom,
+  sourceSessionRecords,
 } from './backendState.atoms.ts';
 import {
   handoffInProgressAtom,
@@ -366,8 +366,10 @@ export const createHandoffAtoms = (runtime: HostRuntimeBag) => {
       annotateSessionLogs(arg.sourceLaunchTarget, arg.sourceSessionId),
     );
     const source = { launchTarget: arg.sourceLaunchTarget, sessionId: arg.sourceSessionId };
-    const sourceEntry = get(unifiedSessionHistoryAtom).find(
-      entry => entry.launchTarget === arg.sourceLaunchTarget && entry.sessionId === arg.sourceSessionId,
+    const { entry: sourceEntry, session: sourceSession } = sourceSessionRecords(
+      get,
+      arg.sourceLaunchTarget,
+      arg.sourceSessionId,
     );
     if (sourceEntry === undefined) {
       return yield* new HandoffError({ message: 'Source session cwd not found on history' });
@@ -378,10 +380,7 @@ export const createHandoffAtoms = (runtime: HostRuntimeBag) => {
     }
 
     // Resolve where the target goes now, so an unusable Project fails before the source agent spends a turn.
-    const sourceSession = get(backendHarnessSnapshotAtom(arg.sourceLaunchTarget)).sessions[arg.sourceSessionId] as
-      | SessionSnapshot
-      | undefined;
-    const sourceDirectories = resolveSessionDirectories(sourceSession, sourceEntry);
+    const sourceLocation = resolveHandoffSource(sourceSession, sourceEntry);
     const delivery: HandoffDelivery =
       arg.location._tag === 'Project'
         ? yield* requireProjectReady(get.registry, arg.location.project).pipe(
@@ -397,16 +396,12 @@ export const createHandoffAtoms = (runtime: HostRuntimeBag) => {
             })),
           )
         : {
-            additionalDirectories: arg.location.additionalDirectories ?? sourceDirectories.additionalDirectories ?? [],
+            ...handoffTargetDirectories(sourceLocation, arg.location.additionalDirectories),
             background: arg.background,
             configValues: arg.configValues,
-            cwd: sourceEntry.cwd,
-            directoriesEdited:
-              sourceDirectories.directoriesEdited === true ||
-              (arg.location.additionalDirectories !== undefined &&
-                !sameDirectories(arg.location.additionalDirectories, sourceDirectories.additionalDirectories)),
+            cwd: sourceLocation.cwd,
             targetLaunchTarget: arg.targetLaunchTarget,
-            workspaceFile: sourceDirectories.workspaceFile,
+            workspaceFile: sourceLocation.workspaceFile,
           };
 
     // Source handoff prompt is the only hard gate: failure means no target session. Only a `submit_handoff` call
@@ -427,7 +422,7 @@ export const createHandoffAtoms = (runtime: HostRuntimeBag) => {
     yield* runDelivery(
       get.registry,
       source,
-      { cwd: sourceEntry.cwd, workspaceFile: sourceDirectories.workspaceFile },
+      { cwd: sourceLocation.cwd, workspaceFile: sourceLocation.workspaceFile },
       Redacted.make(document),
       delivery,
       undefined,

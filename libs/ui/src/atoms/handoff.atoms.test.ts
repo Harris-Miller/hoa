@@ -20,7 +20,7 @@ import { handleHubToolCall } from '../host/hubSessions.ts';
 import type { HubToolResult } from '../host/hubToolHandler.ts';
 import { configValue } from '../host/sessionConfiguration.ts';
 import { createSession } from '../host/sessionRpc.ts';
-import { backendHarnessSnapshotAtom, selectedAtom } from './backendState.atoms.ts';
+import { backendHarnessSnapshotAtom, selectedAtom, selectedHandoffSourceAtom } from './backendState.atoms.ts';
 import {
   advertise,
   bearerOf,
@@ -269,6 +269,97 @@ describe('handoffSessionAtomFn', () => {
       assert.isTrue(result.isError);
     }),
   );
+
+  describe('a source edited in Session History', () => {
+    /** A live Session still holding the old directories and Workspace file, and an edited History row emptying them. */
+    const divergent = Effect.fnUntraced(function* (historyExtras: Partial<HistoryEntry>) {
+      yield* installFakeHub([]);
+      const received: McpReceived[] = [];
+      const { registry } = yield* sourceSession(
+        received,
+        { duringPrompt: Effect.suspend(() => submitHandoff(received, 'the plan')) },
+        { directoriesEdited: true, ...historyExtras },
+      );
+      updateHarnessSnapshot(registry, CODEX, current => ({
+        ...current,
+        sessions: {
+          'bound-1': {
+            ...initialSessionSnapshot('bound-1', 'active'),
+            additionalDirectories: [resolve('/lib/live')],
+            cwd: resolve('/w'),
+            workspaceFile: resolve('/w/live.code-workspace'),
+          },
+        },
+      }));
+      registry.set(selectedAtom, { _tag: 'Session', sessionId: 'bound-1' });
+      const requests: SessionRequest[] = [];
+      yield* installFakeAgent([], { additionalDirectories: true, requests }, CLAUDE);
+      const atoms = createHandoffAtoms(createHostRuntime(mockHostLayer));
+      registry.mount(atoms.handoffSessionAtomFn);
+      registry.mount(atoms.retryHandoffAtomFn);
+      return { ...atoms, registry, requests };
+    });
+
+    it.effect('previews the edited record, an explicitly emptied one included, and the target gets the same', () =>
+      Effect.gen(function* () {
+        const { handoffSessionAtomFn, registry, requests } = yield* divergent({});
+        assert.deepStrictEqual(registry.get(selectedHandoffSourceAtom), {
+          additionalDirectories: [],
+          cwd: resolve('/w'),
+          directoriesEdited: true,
+        });
+
+        yield* runAtomFn(registry, handoffSessionAtomFn, handoffArg);
+
+        assert.deepStrictEqual(requests[0].params.additionalDirectories, undefined);
+        const target = registry
+          .get(backendHarnessSnapshotAtom(CLAUDE))
+          .sessionHistory.find(entry => entry.sessionId === 'claude-1');
+        assert.strictEqual(target?.directoriesEdited, true);
+        assert.isUndefined(target?.workspaceFile);
+        assert.isUndefined(target?.additionalDirectories);
+      }),
+    );
+
+    it.effect('previews the edited list and the target-only edit still overrides it', () =>
+      Effect.gen(function* () {
+        const { handoffSessionAtomFn, registry, requests } = yield* divergent({
+          additionalDirectories: [resolve('/lib/a')],
+        });
+        assert.deepStrictEqual(registry.get(selectedHandoffSourceAtom)?.additionalDirectories, [resolve('/lib/a')]);
+
+        yield* runAtomFn(registry, handoffSessionAtomFn, {
+          ...handoffArg,
+          location: { _tag: 'SourceProject', additionalDirectories: [] },
+        });
+
+        assert.isUndefined(requests[0].params.additionalDirectories);
+      }),
+    );
+
+    it.effect('a retry replays the saved delivery, not a source edited since', () =>
+      Effect.gen(function* () {
+        const { handoffSessionAtomFn, registry, retryHandoffAtomFn } = yield* divergent({
+          additionalDirectories: [resolve('/lib/a')],
+        });
+        yield* installFakeAgent([], { prompt: 'fail' }, CLAUDE);
+        yield* runAtomFn(registry, handoffSessionAtomFn, handoffArg);
+        updateHarnessSnapshot(registry, CODEX, current => ({
+          ...current,
+          sessionHistory: current.sessionHistory.map(row => ({
+            ...row,
+            additionalDirectories: [resolve('/lib/other')],
+          })),
+        }));
+        const requests: SessionRequest[] = [];
+        yield* installFakeAgent([], { additionalDirectories: true, requests }, CLAUDE);
+
+        yield* runAtomFn(registry, retryHandoffAtomFn, { launchTarget: CODEX, sessionId: 'bound-1' });
+
+        assert.deepStrictEqual(requests[0].params.additionalDirectories, [resolve('/lib/a')]);
+      }),
+    );
+  });
 
   describe('late target failures', () => {
     const sourceKey = handoffSourceKey(CODEX, 'bound-1');

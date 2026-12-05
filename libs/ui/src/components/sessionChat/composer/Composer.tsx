@@ -12,6 +12,7 @@ import {
   selectedBackendHarnessAntigravityAuthUrlAtom,
   selectedBackendHarnessFailureAtom,
   selectedBackendHarnessPhaseAtom,
+  selectedHandoffSourceAtom,
 } from '../../../atoms/backendState.atoms.ts';
 import {
   handoffSessionAtomFn,
@@ -101,6 +102,7 @@ export const Composer: FC<{
   const { cancelElicitation } = useElicitationReply();
 
   const [handoffModalOpen, setHandoffModalOpen] = useState(false);
+  const handoffSourceLocation = useAtomValue(selectedHandoffSourceAtom);
   const handoffSource = useAtomValue(
     handoffSourceAtom(
       selectedLaunchTarget === undefined || selectedSessionId === undefined
@@ -372,7 +374,7 @@ export const Composer: FC<{
           </Box>
         </Paper>
       </Box>
-      {!isVirtual && selectedLaunchTarget !== undefined && handoffModalOpen ? (
+      {!isVirtual && selectedLaunchTarget !== undefined && handoffSourceLocation !== undefined && handoffModalOpen ? (
         <HandoffModal
           getConfigOptionIndex={getConfigOptionIndex}
           key={`${selectedLaunchTarget}:${selectedSessionId ?? ''}`}
@@ -396,11 +398,7 @@ export const Composer: FC<{
           }}
           open
           replacesPendingRetry={handoffSource?.pending !== undefined}
-          source={{
-            additionalDirectories: selectedSession?.additionalDirectories ?? [],
-            cwd: selectedSession?.cwd ?? '',
-            ...(selectedSession?.workspaceFile === undefined ? {} : { workspaceFile: selectedSession.workspaceFile }),
-          }}
+          source={handoffSourceLocation}
           usableLaunchTargets={usableLaunchTargets}
           selectableLaunchTargets={selectableLaunchTargets}
           sourceLaunchTarget={selectedLaunchTarget}
