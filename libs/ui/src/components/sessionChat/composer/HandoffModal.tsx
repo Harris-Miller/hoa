@@ -197,9 +197,7 @@ export const HandoffModal: FC<{
               size="small"
               value={project}
             >
-              <option value={SOURCE_PROJECT}>
-                {projectLabel(sourceProject ?? source.cwd)} (current)
-              </option>
+              <option value={SOURCE_PROJECT}>{projectLabel(sourceProject ?? source.cwd)} (current)</option>
               {projects
                 .filter(candidate => candidate !== sourceProject)
                 .map(candidate => (
@@ -219,9 +217,7 @@ export const HandoffModal: FC<{
                 size="small"
                 sx={{ textTransform: 'none' }}
               >
-                {shownDirectories.length === 0
-                  ? '+ directories'
-                  : `+${String(shownDirectories.length)} directories`}
+                {shownDirectories.length === 0 ? '+ directories' : `+${String(shownDirectories.length)} directories`}
               </Button>
               <DialogContentText component="span" sx={{ fontSize: 12, ml: 0.5 }}>
                 For the new session only
@@ -272,7 +268,12 @@ export const HandoffModal: FC<{
             })
           : null}
         {confirmingReplace ? (
-          <Dialog onClose={() => { setConfirmingReplace(false); }} open>
+          <Dialog
+            onClose={() => {
+              setConfirmingReplace(false);
+            }}
+            open
+          >
             <DialogTitle>Discard the saved Handoff?</DialogTitle>
             <DialogContent>
               <DialogContentText>

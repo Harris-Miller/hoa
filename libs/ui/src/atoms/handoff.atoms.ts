@@ -22,13 +22,9 @@ import { addCreatedSession } from '../host/harnessStateTransitions.ts';
 import { currentHubUnavailableReason } from '../host/hubSessions.ts';
 import { notifySessionAttention } from '../host/notifyAttention.ts';
 import { describeError, RequestErrorDetail, requestErrorDetail } from '../host/requestError.ts';
-import {
-  normalizeSessionDirectories,
-  resolveSessionDirectories,
-  sameDirectories,
-} from '../host/sessionDirectories.ts';
+import { normalizeSessionDirectories, resolveSessionDirectories, sameDirectories } from '../host/sessionDirectories.ts';
 import { createSession } from '../host/sessionRpc.ts';
-import { annotateLaunchTargetLogs, annotateSessionLogs } from '../host/sessionTelemetry.ts';
+import { annotateSessionLogs } from '../host/sessionTelemetry.ts';
 import {
   backendHarnessSnapshotAtom,
   requireLaunchTargetUsable,
@@ -43,8 +39,6 @@ import {
   updateHandoffSource,
 } from './handoffState.atoms.ts';
 import type { HandoffDelivery, HandoffFailure, HandoffFailureStage, HandoffSourceState } from './handoffState.atoms.ts';
-
-export { handoffInProgressAtom };
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { cancelPromptTurn, sendPromptTurn } from './promptTurn.ts';
 import { applyRecommendedValues, applySessionConfigValues } from './sessionConfigChange.ts';
@@ -52,6 +46,8 @@ import { ensureWorkspaceProject } from './trackSession.ts';
 import { currentUserSettings } from './userSettings/userSettingsDocument.atoms.ts';
 import { select } from './virtualSession.atoms.ts';
 import { requireProjectReady } from './workspaceFiles.atoms.ts';
+
+export { handoffInProgressAtom };
 
 export class HandoffError extends Schema.TaggedError<HandoffError>()('HandoffError', {
   detail: RequestErrorDetail,
@@ -129,7 +125,6 @@ export const handoffSourcePrompt = Effect.fnUntraced(function* (
   }
 });
 
-
 /** Where the target goes: next to the source (optionally with its own directories), or in another Project. */
 export type HandoffLocation =
   | {
@@ -187,7 +182,7 @@ const selectTargetIfViewing = (registry: AtomRegistry.AtomRegistry, source: Hand
 export const deliverHandoff = Effect.fn('deliverHandoff')(function* (
   registry: AtomRegistry.AtomRegistry,
   source: HandoffSource,
-  document: Redacted.Redacted<string>,
+  document: Redacted.Redacted,
   delivery: HandoffDelivery,
 ) {
   const { targetLaunchTarget } = delivery;
@@ -213,7 +208,9 @@ export const deliverHandoff = Effect.fn('deliverHandoff')(function* (
 
   // The target Session is in the map before its Config diffs, so each response folds into it. It stays there, tracked
   // and visible, whatever fails next.
-  updateHarnessSnapshot(registry, targetLaunchTarget, current => addCreatedSession(current, { cwd, directories, result }));
+  updateHarnessSnapshot(registry, targetLaunchTarget, current =>
+    addCreatedSession(current, { cwd, directories, result }),
+  );
   yield* ensureWorkspaceProject(registry, cwd);
 
   const target = { launchTarget: targetLaunchTarget, sessionId: targetSessionId };
@@ -256,12 +253,15 @@ const runDelivery = Effect.fnUntraced(function* (
   registry: AtomRegistry.AtomRegistry,
   source: HandoffSource,
   sourceRecord: { readonly cwd: string; readonly workspaceFile?: string },
-  document: Redacted.Redacted<string>,
+  document: Redacted.Redacted,
   delivery: HandoffDelivery,
   previous: HandoffFailure | undefined,
 ) {
   const key = handoffSourceKey(source.launchTarget, source.sessionId);
-  const failure0: HandoffFailure = previous ?? { message: 'The Handoff was cancelled before it finished', stage: 'create' };
+  const failure0: HandoffFailure = previous ?? {
+    message: 'The Handoff was cancelled before it finished',
+    stage: 'create',
+  };
   updateHandoffSource(registry, key, current => ({
     archiveOffer: current?.archiveOffer ?? false,
     cwd: sourceRecord.cwd,
@@ -328,22 +328,6 @@ export const createHandoffAtoms = (runtime: HostRuntimeBag) => {
       get.set(handoffRunningAtom, false);
       get.set(handoffInProgressAtom, false);
     });
-
-  const handoffSessionAtomFn = atomRuntime
-    .fn(
-      Effect.fn('handoffSessionAtomFn', { root: true })(
-        function* (arg: HandoffArg, get: Atom.FnContext) {
-          // Shared action boundary: a stale picker selection must not hand off to a disabled / switching provider.
-          const blocked = requireLaunchTargetUsable(get, arg.targetLaunchTarget);
-          if (blocked !== undefined) {
-            return yield* blocked;
-          }
-          yield* acquire(get);
-          return yield* startHandoff(get, arg).pipe(Effect.ensuring(release(get)));
-        },
-      ),
-    )
-    .pipe(Atom.keepAlive);
 
   const startHandoff = Effect.fnUntraced(function* (get: Atom.FnContext, arg: HandoffArg) {
     yield* Effect.annotateCurrentSpan(sessionAttributes(arg.sourceLaunchTarget, arg.sourceSessionId));
@@ -419,6 +403,23 @@ export const createHandoffAtoms = (runtime: HostRuntimeBag) => {
       undefined,
     );
   });
+
+  const handoffSessionAtomFn = atomRuntime
+    .fn(
+      Effect.fn('handoffSessionAtomFn', { root: true })(function* (arg: HandoffArg, get: Atom.FnContext) {
+        // Shared action boundary: a stale picker selection must not hand off to a disabled / switching provider.
+        const blocked = requireLaunchTargetUsable(get, arg.targetLaunchTarget);
+        if (blocked !== undefined) {
+          return yield* blocked;
+        }
+        yield* acquire(get);
+        return yield* startHandoff(get, arg).pipe(
+          Effect.tapError(error => Effect.logError('Handoff failed', error)),
+          Effect.ensuring(release(get)),
+        );
+      }),
+    )
+    .pipe(Atom.keepAlive);
 
   const retryHandoffAtomFn = atomRuntime
     .fn(

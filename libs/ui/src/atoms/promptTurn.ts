@@ -143,7 +143,12 @@ export const sessionIn = (registry: Registry, launchTarget: AgentLaunchTarget, s
 /** Prompt blocks → `session/prompt` → soft-cancel → turn-end Attention event. */
 const runPrompt = Effect.fnUntraced(function* (
   registry: Registry,
-  { attachments, launchTarget, sessionId, text }: Required<Omit<PromptTurnInput, 'notifyTurnEnd' | 'onDispatched' | 'trackAnalytics'>>,
+  {
+    attachments,
+    launchTarget,
+    sessionId,
+    text,
+  }: Required<Omit<PromptTurnInput, 'notifyTurnEnd' | 'onDispatched' | 'trackAnalytics'>>,
   notifyTurnEnd: boolean,
 ) {
   const prompt = yield* promptBlocksFromComposerDraft(text, {

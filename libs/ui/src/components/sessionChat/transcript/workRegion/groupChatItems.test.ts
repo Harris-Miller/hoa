@@ -191,3 +191,52 @@ describe('workItemPreviewText', () => {
     );
   });
 });
+
+describe('Handed off marker', () => {
+  const handoff = (id: string, extra: object = {}): ChatItem => ({
+    handoffAccepted: true,
+    handoffDocument: `doc ${id}`,
+    id,
+    kind: 'tool_call',
+    status: 'completed',
+    title: 'Tool: hoa-hub/submit_handoff',
+    toolCallId: id,
+    ...extra,
+  });
+  const kinds = (items: readonly ChatItem[]) =>
+    groupChatItems(items).map(item => (item.kind === 'handoff_marker' ? `marker:${item.document}` : item.id));
+
+  it('collapses the whole turn, prompt and tool call included, leaving the turns around it', () => {
+    assert.deepStrictEqual(kinds([u('u1'), a('a1'), u('u2'), t('t'), handoff('h'), a('done'), u('u3'), a('a3')]), [
+      'u1',
+      'a1',
+      'marker:doc h',
+      'u3',
+      'a3',
+    ]);
+  });
+
+  it('keeps a steering message inside the turn it steers', () => {
+    assert.deepStrictEqual(kinds([u('u1'), u('s', { steering: true }), handoff('h'), u('u2')]), ['marker:doc h', 'u2']);
+  });
+
+  it('keeps the turn when the call was rejected or malformed', () => {
+    assert.deepStrictEqual(kinds([u('u1'), handoff('h', { handoffAccepted: undefined })]), ['u1', 'h']);
+    assert.deepStrictEqual(kinds([u('u1'), handoff('h', { handoffDocument: undefined })]), ['u1', 'h']);
+  });
+
+  it('keeps the turn when a replay lacks the prompt that opened it', () => {
+    assert.deepStrictEqual(kinds([handoff('h'), a('after')]), ['h', 'after']);
+  });
+
+  it('collapses the turn of a Handoff whose source turn is still running or later failed', () => {
+    assert.deepStrictEqual(kinds([u('u1'), handoff('h'), fail('f')]), ['marker:doc h']);
+  });
+
+  it('does not change the transcript it groups', () => {
+    const items = [u('u1'), handoff('h')];
+    const before = JSON.stringify(items);
+    groupChatItems(items);
+    assert.strictEqual(JSON.stringify(items), before);
+  });
+});

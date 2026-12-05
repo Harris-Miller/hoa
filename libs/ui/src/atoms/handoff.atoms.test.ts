@@ -39,10 +39,11 @@ import {
   handoffSourceKey,
   handoffSourcesAtom,
 } from './handoffState.atoms.ts';
-import { projectDefaultsAtom } from './projectDefaults.atoms.ts';
+import type { HandoffPending, HandoffSourceState } from './handoffState.atoms.ts';
 import { makeHarnessEventFold } from './harnessEventFold.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';
+import { projectDefaultsAtom } from './projectDefaults.atoms.ts';
 import { runAtomFn } from './runAtomFn.testing.ts';
 
 const submitHandoff = (received: McpReceived[], document: string): Effect.Effect<HubToolResult> =>
@@ -269,8 +270,14 @@ describe('handoffSessionAtomFn', () => {
 
   describe('late target failures', () => {
     const sourceKey = handoffSourceKey(CODEX, 'bound-1');
-    const pendingOf = (registry: AtomRegistry.AtomRegistry) =>
-      (registry.get(handoffSourcesAtom) as Record<string, { pending?: any; archiveOffer: boolean }>)[sourceKey];
+    const pendingOf = (registry: AtomRegistry.AtomRegistry): HandoffSourceState | undefined =>
+      registry.get(handoffSourcesAtom)[sourceKey];
+    /** The saved retry; fails the test when there is none. */
+    const savedRetry = (registry: AtomRegistry.AtomRegistry): HandoffPending => {
+      const { pending } = pendingOf(registry) ?? {};
+      assert.isDefined(pending);
+      return pending;
+    };
 
     /** A source that submits `the plan`, a mounted Handoff, and recording analytics. */
     const scenario = Effect.fnUntraced(function* (sourceOpts: Partial<Parameters<typeof installFakeAgent>[1]> = {}) {
@@ -288,53 +295,56 @@ describe('handoffSessionAtomFn', () => {
       return { ...atoms, analytics, registry, sourceCalls };
     });
 
-    it.effect('keeps the document and choices when the target prompt fails, leaving the target and the user in place', () =>
-      Effect.gen(function* () {
-        const { analytics, handoffSessionAtomFn, registry, sourceCalls } = yield* scenario();
-        const targetCalls: string[] = [];
-        yield* installFakeAgent(targetCalls, { prompt: 'fail' }, CLAUDE);
+    it.effect(
+      'keeps the document and choices when the target prompt fails, leaving the target and the user in place',
+      () =>
+        Effect.gen(function* () {
+          const { analytics, handoffSessionAtomFn, registry, sourceCalls } = yield* scenario();
+          const targetCalls: string[] = [];
+          yield* installFakeAgent(targetCalls, { prompt: 'fail' }, CLAUDE);
 
-        yield* runAtomFn(registry, handoffSessionAtomFn, handoffArg);
+          yield* runAtomFn(registry, handoffSessionAtomFn, handoffArg);
 
-        const state = pendingOf(registry);
-        assert.strictEqual(state.pending.failure.stage, 'prompt');
-        assert.strictEqual(Redacted.value(state.pending.document), 'the plan');
-        assert.strictEqual(state.pending.delivery.targetLaunchTarget, CLAUDE);
-        assert.deepStrictEqual(state.pending.delivery.configValues, { model: 'o1' });
-        assert.isFalse(state.pending.retrying);
-        assert.isFalse(state.archiveOffer);
-        assert.deepStrictEqual(sourceCalls, ['new', 'prompt:bound-1']);
-        // The partial target stays tracked and, as the prompt was sent from the source view, selected.
-        assert.property(registry.get(backendHarnessSnapshotAtom(CLAUDE)).sessions, 'claude-1');
-        assert.deepStrictEqual(registry.get(selectedAtom), { _tag: 'Session', sessionId: 'claude-1' });
-        assert.deepStrictEqual(analytics.events, []);
-        assert.isFalse(registry.get(handoffInProgressAtom));
-      }),
+          assert.strictEqual(savedRetry(registry).failure.stage, 'prompt');
+          assert.strictEqual(Redacted.value(savedRetry(registry).document), 'the plan');
+          assert.strictEqual(savedRetry(registry).delivery.targetLaunchTarget, CLAUDE);
+          assert.deepStrictEqual(savedRetry(registry).delivery.configValues, { model: 'o1' });
+          assert.isFalse(savedRetry(registry).retrying);
+          assert.isFalse(pendingOf(registry)?.archiveOffer);
+          assert.deepStrictEqual(sourceCalls, ['new', 'prompt:bound-1']);
+          // The partial target stays tracked and, as the prompt was sent from the source view, selected.
+          assert.property(registry.get(backendHarnessSnapshotAtom(CLAUDE)).sessions, 'claude-1');
+          assert.deepStrictEqual(registry.get(selectedAtom), { _tag: 'Session', sessionId: 'claude-1' });
+          assert.deepStrictEqual(analytics.events, []);
+          assert.isFalse(registry.get(handoffInProgressAtom));
+        }),
     );
 
-    it.effect('fails at the create stage without a target, then retries from the saved document with no source turn', () =>
-      Effect.gen(function* () {
-        const { analytics, handoffSessionAtomFn, registry, retryHandoffAtomFn, sourceCalls } = yield* scenario();
-        yield* installFakeAgent([], { failNew: true }, CLAUDE);
+    it.effect(
+      'fails at the create stage without a target, then retries from the saved document with no source turn',
+      () =>
+        Effect.gen(function* () {
+          const { analytics, handoffSessionAtomFn, registry, retryHandoffAtomFn, sourceCalls } = yield* scenario();
+          yield* installFakeAgent([], { failNew: true }, CLAUDE);
 
-        yield* runAtomFn(registry, handoffSessionAtomFn, handoffArg);
+          yield* runAtomFn(registry, handoffSessionAtomFn, handoffArg);
 
-        assert.strictEqual(pendingOf(registry).pending.failure.stage, 'create');
-        assert.notProperty(registry.get(backendHarnessSnapshotAtom(CLAUDE)).sessions, 'claude-1');
+          assert.strictEqual(savedRetry(registry).failure.stage, 'create');
+          assert.notProperty(registry.get(backendHarnessSnapshotAtom(CLAUDE)).sessions, 'claude-1');
 
-        const seeds: string[] = [];
-        yield* installFakeAgent([], { promptTexts: seeds }, CLAUDE);
-        yield* runAtomFn(registry, retryHandoffAtomFn, { launchTarget: CODEX, sessionId: 'bound-1' });
+          const seeds: string[] = [];
+          yield* installFakeAgent([], { promptTexts: seeds }, CLAUDE);
+          yield* runAtomFn(registry, retryHandoffAtomFn, { launchTarget: CODEX, sessionId: 'bound-1' });
 
-        assert.deepStrictEqual(sourceCalls, ['new', 'prompt:bound-1']);
-        assert.strictEqual(seeds.length, 1);
-        assert.include(seeds[0], '<handoff>\nthe plan\n</handoff>');
-        assert.isUndefined(pendingOf(registry).pending);
-        assert.isTrue(pendingOf(registry).archiveOffer);
-        assert.deepStrictEqual(summarize(analytics.events), [
-          { name: 'handoff_completed', properties: { launch_target: CLAUDE } },
-        ]);
-      }),
+          assert.deepStrictEqual(sourceCalls, ['new', 'prompt:bound-1']);
+          assert.strictEqual(seeds.length, 1);
+          assert.include(seeds[0], '<handoff>\nthe plan\n</handoff>');
+          assert.isUndefined(pendingOf(registry)?.pending);
+          assert.isTrue(pendingOf(registry)?.archiveOffer);
+          assert.deepStrictEqual(summarize(analytics.events), [
+            { name: 'handoff_completed', properties: { launch_target: CLAUDE } },
+          ]);
+        }),
     );
 
     it.effect('fails at the configure stage and never seeds the target', () =>
@@ -345,7 +355,7 @@ describe('handoffSessionAtomFn', () => {
 
         yield* runAtomFn(registry, handoffSessionAtomFn, handoffArg);
 
-        assert.strictEqual(pendingOf(registry).pending.failure.stage, 'configure');
+        assert.strictEqual(savedRetry(registry).failure.stage, 'configure');
         assert.notInclude(targetCalls, 'prompt:claude-1');
         assert.property(registry.get(backendHarnessSnapshotAtom(CLAUDE)).sessions, 'claude-1');
       }),
@@ -359,8 +369,8 @@ describe('handoffSessionAtomFn', () => {
 
         yield* runAtomFn(registry, retryHandoffAtomFn, { launchTarget: CODEX, sessionId: 'bound-1' });
 
-        assert.strictEqual(Redacted.value(pendingOf(registry).pending.document), 'the plan');
-        const sessions = registry.get(backendHarnessSnapshotAtom(CLAUDE)).sessions;
+        assert.strictEqual(Redacted.value(savedRetry(registry).document), 'the plan');
+        const { sessions } = registry.get(backendHarnessSnapshotAtom(CLAUDE));
         assert.sameMembers(Object.keys(sessions), ['claude-1', 'claude-2']);
       }),
     );
@@ -373,14 +383,17 @@ describe('handoffSessionAtomFn', () => {
         // The source is busy with another turn.
         updateHarnessSnapshot(registry, CODEX, current => ({
           ...current,
-          sessions: { ...current.sessions, 'bound-1': { ...current.sessions['bound-1'], pendingClientRequest: 'prompt' } },
+          sessions: {
+            ...current.sessions,
+            'bound-1': { ...current.sessions['bound-1'], pendingClientRequest: 'prompt' },
+          },
         }));
         setPhase(registry, CLAUDE, 'error');
 
         yield* runAtomFn(registry, retryHandoffAtomFn, { launchTarget: CODEX, sessionId: 'bound-1' });
 
-        assert.strictEqual(pendingOf(registry).pending.failure.stage, 'unavailable');
-        assert.isFalse(pendingOf(registry).pending.retrying);
+        assert.strictEqual(savedRetry(registry).failure.stage, 'unavailable');
+        assert.isFalse(savedRetry(registry).retrying);
 
         setPhase(registry, CLAUDE, 'ready');
         const seeds: string[] = [];
@@ -388,7 +401,7 @@ describe('handoffSessionAtomFn', () => {
         yield* runAtomFn(registry, retryHandoffAtomFn, { launchTarget: CODEX, sessionId: 'bound-1' });
 
         assert.strictEqual(seeds.length, 1);
-        assert.isUndefined(pendingOf(registry).pending);
+        assert.isUndefined(pendingOf(registry)?.pending);
         assert.deepStrictEqual(sourceCalls, ['new', 'prompt:bound-1']);
       }),
     );
@@ -404,8 +417,8 @@ describe('handoffSessionAtomFn', () => {
 
         yield* runAtomFn(registry, handoffSessionAtomFn, handoffArg);
 
-        assert.strictEqual(pendingOf(registry).archiveOffer, complete);
-        assert.strictEqual(pendingOf(registry).pending === undefined, complete);
+        assert.strictEqual(pendingOf(registry)?.archiveOffer, complete);
+        assert.strictEqual(pendingOf(registry)?.pending === undefined, complete);
         assert.strictEqual(analytics.events.length, complete ? 1 : 0);
       }),
     );
@@ -557,7 +570,9 @@ describe('handoffSessionAtomFn', () => {
         const target = snapshot.sessionHistory.find(entry => entry.sessionId === 'claude-1');
         assert.deepStrictEqual(target?.additionalDirectories, [resolve('/lib/b')]);
         assert.strictEqual(target?.directoriesEdited, true);
-        const source = registry.get(backendHarnessSnapshotAtom(CODEX)).sessionHistory.find(e => e.sessionId === 'bound-1');
+        const source = registry
+          .get(backendHarnessSnapshotAtom(CODEX))
+          .sessionHistory.find(e => e.sessionId === 'bound-1');
         assert.deepStrictEqual(source?.additionalDirectories, [resolve('/lib/a')]);
       }),
     );

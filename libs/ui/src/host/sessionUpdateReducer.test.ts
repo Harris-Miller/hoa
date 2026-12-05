@@ -690,3 +690,77 @@ describe('Hub subagent tool calls (Subagent results)', () => {
     assert.isUndefined(resultsOf(refused));
   });
 });
+
+describe('submit_handoff evidence', () => {
+  const call = (title: string, extra: object = {}) =>
+    reduceSessionUpdate(emptySessionTranscript(), {
+      rawInput: { document: 'the plan' },
+      sessionUpdate: 'tool_call',
+      status: 'pending',
+      title,
+      toolCallId: 'h1',
+      ...extra,
+    });
+  const only = (transcript: ReturnType<typeof call>) => {
+    const [item] = transcript.items;
+    assert.strictEqual(item.kind, 'tool_call');
+    return item as Extract<ChatItem, { kind: 'tool_call' }>;
+  };
+  const accepted = { content: [{ content: { text: 'Handoff document received.', type: 'text' }, type: 'content' }] };
+
+  it.each(['Tool: hoa-hub/submit_handoff', 'mcp__hoa-hub__submit_handoff', 'mcp__hoa_hub__submit_handoff'])(
+    'keeps the document and the accepted result of a live call (%s)',
+    title => {
+      const done = reduceSessionUpdate(call(title), {
+        ...accepted,
+        sessionUpdate: 'tool_call_update',
+        status: 'completed',
+        toolCallId: 'h1',
+      });
+      assert.strictEqual(only(done).handoffDocument, 'the plan');
+      assert.isTrue(only(done).handoffAccepted);
+    },
+  );
+
+  it('reads an accepted replay that carries the result only as rawOutput', () => {
+    const done = reduceSessionUpdate(call('mcp__hoa_hub__submit_handoff'), {
+      rawOutput: JSON.stringify([{ text: 'Handoff document received.', type: 'text' }]),
+      sessionUpdate: 'tool_call_update',
+      status: 'completed',
+      toolCallId: 'h1',
+    });
+    assert.isTrue(only(done).handoffAccepted);
+  });
+
+  it('does not treat a rejected call as accepted', () => {
+    const done = reduceSessionUpdate(call('Tool: hoa-hub/submit_handoff'), {
+      content: [{ content: { text: 'A handoff document was already submitted.', type: 'text' }, type: 'content' }],
+      sessionUpdate: 'tool_call_update',
+      status: 'completed',
+      toolCallId: 'h1',
+    });
+    assert.isUndefined(only(done).handoffAccepted);
+  });
+
+  it('does not treat a failed call that echoes the text as accepted', () => {
+    const done = reduceSessionUpdate(call('Tool: hoa-hub/submit_handoff'), {
+      ...accepted,
+      sessionUpdate: 'tool_call_update',
+      status: 'failed',
+      toolCallId: 'h1',
+    });
+    assert.isUndefined(only(done).handoffAccepted);
+  });
+
+  it('ignores a malformed call (no document) and other tools', () => {
+    const malformed = reduceSessionUpdate(call('Tool: hoa-hub/submit_handoff', { rawInput: { document: '  ' } }), {
+      ...accepted,
+      sessionUpdate: 'tool_call_update',
+      toolCallId: 'h1',
+    });
+    assert.isUndefined(only(malformed).handoffDocument);
+    const other = call('Run tests', { ...accepted });
+    assert.isUndefined(only(other).handoffDocument);
+    assert.isUndefined(only(other).handoffAccepted);
+  });
+});

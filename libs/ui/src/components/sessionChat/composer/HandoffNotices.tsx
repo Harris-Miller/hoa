@@ -106,7 +106,15 @@ export const HandoffNotices: FC = () => {
       {state.archiveOffer ? (
         <Box
           role="status"
-          sx={{ alignItems: 'center', border: 1, borderColor: 'divider', borderRadius: 1, display: 'flex', gap: 1, p: 1.25 }}
+          sx={{
+            alignItems: 'center',
+            border: 1,
+            borderColor: 'divider',
+            borderRadius: 1,
+            display: 'flex',
+            gap: 1,
+            p: 1.25,
+          }}
         >
           <Typography sx={{ flex: 1 }} variant="body2">
             Handoff complete. Archive this source session?

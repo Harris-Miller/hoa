@@ -12,8 +12,8 @@ import { appendUserChatMessage, reduceSessionUpdate } from '../host/sessionUpdat
 import { backendHarnessSnapshotAtom } from './backendState.atoms.ts';
 import type { FakeAgentOpts } from './fakeAgent.testing.ts';
 import { advertise, CLAUDE, CODEX, enableProviders, freshRegistry, installFakeAgent } from './fakeAgent.testing.ts';
-import { makeHarnessEventFold } from './harnessEventFold.ts';
 import { handoffSourceKey, handoffSourcesAtom, updateHandoffSource } from './handoffState.atoms.ts';
+import { makeHarnessEventFold } from './harnessEventFold.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';
 import { runAtomFn } from './runAtomFn.testing.ts';
@@ -172,7 +172,7 @@ describe('Deactivate fails on an advertised close that fails; Delete always untr
     }).pipe(Effect.scoped),
   );
 
-  it.effect('Delete drops the source session\'s saved Handoff retry and archive offer', () =>
+  it.effect("Delete drops the source session's saved Handoff retry and archive offer", () =>
     Effect.gen(function* () {
       const s = yield* setup({}, { session: session('inactive') });
       updateHandoffSource(s.registry, handoffSourceKey(s.target.launchTarget, 's1'), () => ({

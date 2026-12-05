@@ -69,10 +69,10 @@ import {
   selectedAtom,
 } from './backendState.atoms.ts';
 import { cancelPrompt } from './chat.atoms.ts';
+import { clearHandoffSource, clearHandoffSourcesOfProject } from './handoffState.atoms.ts';
 import type { BackendRestartFailed } from './harness.atoms.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { removePins } from './pinnedSessions.atoms.ts';
-import { clearHandoffSource, clearHandoffSourcesOfProject } from './handoffState.atoms.ts';
 import { projectMembershipAtom, removeProjectEverywhere } from './projects.atoms.ts';
 import { reportRequestError } from './reportRequestError.ts';
 import { rpcWireLogAtom } from './rpcWireLog.ts';

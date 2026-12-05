@@ -22,6 +22,7 @@ import { PendingPermissionCard } from '../pendingInteractions/PendingPermissionC
 import { WaitingCount } from '../pendingInteractions/WaitingCount.tsx';
 import { useSessionChatSurface } from '../useSessionChatSurface.tsx';
 import { ChatItemView } from './ChatItemView.tsx';
+import { HandoffMarkerView } from './HandoffMarkerView.tsx';
 import { groupChatItems, isFoldedSubagentToolCall, isLiveRegion, isWaitToolCall } from './workRegion/groupChatItems.ts';
 import { WorkRegionView } from './workRegion/WorkRegionView.tsx';
 
@@ -151,6 +152,8 @@ export const ChatTranscript: FC<{
                 key={`work-${item.id}`}
                 region={item}
               />
+            ) : item.kind === 'handoff_marker' ? (
+              <HandoffMarkerView key={item.id} marker={item} />
             ) : (
               <ChatItemView availableCommands={availableCommands} item={item} key={item.id} />
             ),

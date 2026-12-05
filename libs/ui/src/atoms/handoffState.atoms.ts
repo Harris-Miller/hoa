@@ -1,3 +1,4 @@
+import type { Redacted } from 'effect';
 /**
  * Handoff state kept in memory per source session (glossary: Handoff, Handoff retry): the saved retry after a late
  * failure, and the archive offer after a completed Handoff. Never persisted: a restart drops both. Kept apart from
@@ -5,7 +6,6 @@
  */
 import { Atom } from 'effect/reactivity';
 import type { AtomRegistry } from 'effect/reactivity';
-import type { Redacted } from 'effect';
 
 import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
 import type { ConfigOptionValues } from '../host/configProbe.ts';
@@ -43,7 +43,7 @@ export type HandoffFailure = {
 /** A failed delivery, saved so the user can retry it with no further source turn. */
 export type HandoffPending = {
   readonly delivery: HandoffDelivery;
-  readonly document: Redacted.Redacted<string>;
+  readonly document: Redacted.Redacted;
   readonly failure: HandoffFailure;
   /** A retry attempt is running: the notice's Retry is disabled meanwhile. */
   readonly retrying: boolean;
@@ -112,8 +112,6 @@ export const clearArchiveOffer = (registry: Registry, launchTarget: AgentLaunchT
 /** Stop tracking a Project: drop the state of every source session that belonged to it. */
 export const clearHandoffSourcesOfProject = (registry: Registry, project: string): void => {
   registry.update(handoffSourcesAtom, sources =>
-    Object.fromEntries(
-      Object.entries(sources).filter(([, state]) => projectOfRecord(state, [project]) === undefined),
-    ),
+    Object.fromEntries(Object.entries(sources).filter(([, state]) => projectOfRecord(state, [project]) === undefined)),
   );
 };

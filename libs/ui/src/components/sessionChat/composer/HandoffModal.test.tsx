@@ -1,7 +1,7 @@
-// @vitest-environment happy-dom
-import { RegistryContext } from '@effect/atom-react';
 import { resolve } from 'node:path';
 
+// @vitest-environment happy-dom
+import { RegistryContext } from '@effect/atom-react';
 import { assert, describe, it } from '@effect/vitest';
 import { ThemeProvider } from '@mui/material/styles';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
@@ -12,8 +12,8 @@ import { afterEach } from 'vitest';
 import { advertise, CODEX } from '../../../atoms/fakeAgent.testing.ts';
 import { mockHostLayer } from '../../../atoms/mockHostLayer.testing.ts';
 import { projectsAtom } from '../../../atoms/projects.atoms.ts';
-import type { ConfigOptionIndex } from '../../../host/configProbe.ts';
 import { createHostRuntime } from '../../../createHostRuntime.ts';
+import type { ConfigOptionIndex } from '../../../host/configProbe.ts';
 import { bindHostRuntime } from '../../../hostRuntime.ts';
 import { theme } from '../../../theme/themes.ts';
 import { DirectoryPickerContext } from '../../DirectoryPickerContext.tsx';
@@ -53,6 +53,7 @@ const indexWithRecommendations: ConfigOptionIndex = {
   unavailableModelIds: [],
 };
 
+const PICKER = () => null;
 const SOURCE = { additionalDirectories: [resolve('/lib/a')], cwd: resolve('/p/main') };
 
 const renderModal = (
@@ -70,7 +71,7 @@ const renderModal = (
   const ui = (
     <RegistryContext.Provider value={registry}>
       <ThemeProvider theme={theme}>
-        <DirectoryPickerContext.Provider value={options.picker === true ? () => null : undefined}>
+        <DirectoryPickerContext.Provider value={options.picker === true ? PICKER : undefined}>
           <HandoffModal
             getConfigOptionIndex={() => undefined}
             onCancel={() => undefined}
@@ -93,7 +94,7 @@ const renderModal = (
 describe('HandoffModal location and background', () => {
   it('defaults to the source Project, no directory edit and foreground', () => {
     const { confirmed } = renderModal();
-    assert.strictEqual((screen.getByLabelText('Run in background') as HTMLInputElement).checked, false);
+    assert.strictEqual(screen.getByLabelText<HTMLInputElement>('Run in background').checked, false);
     fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
     assert.deepStrictEqual(confirmed, [
       { background: false, configValues: {}, location: { _tag: 'SourceProject' }, targetLaunchTarget: CODEX },
@@ -102,7 +103,7 @@ describe('HandoffModal location and background', () => {
 
   it('lists the real Projects, the source first, and sends the chosen one', () => {
     const { confirmed } = renderModal();
-    const select = screen.getByLabelText('Project') as HTMLSelectElement;
+    const select = screen.getByLabelText<HTMLSelectElement>('Project');
     assert.deepStrictEqual(
       [...select.options].map(option => option.text),
       ['main (current)', 'other'],
@@ -114,10 +115,14 @@ describe('HandoffModal location and background', () => {
 
   it('offers Add Project only where the host has a directory picker', () => {
     renderModal();
-    assert.isUndefined([...(screen.getByLabelText('Project') as HTMLSelectElement).options].find(o => o.text === 'Add Project…'));
+    assert.isUndefined(
+      [...screen.getByLabelText<HTMLSelectElement>('Project').options].find(o => o.text === 'Add Project…'),
+    );
     cleanup();
     renderModal({}, { picker: true });
-    assert.isDefined([...(screen.getByLabelText('Project') as HTMLSelectElement).options].find(o => o.text === 'Add Project…'));
+    assert.isDefined(
+      [...screen.getByLabelText<HTMLSelectElement>('Project').options].find(o => o.text === 'Add Project…'),
+    );
   });
 
   it('sends the background choice', () => {
@@ -132,7 +137,7 @@ describe('HandoffModal location and background', () => {
     fireEvent.click(screen.getByRole('button', { name: '+1 directories' }));
     fireEvent.click(screen.getByRole('button', { name: `Remove ${resolve('/lib/a')}` }));
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    const select = screen.getByLabelText('Project') as HTMLSelectElement;
+    const select = screen.getByLabelText<HTMLSelectElement>('Project');
 
     fireEvent.change(select, { target: { value: resolve('/p/other') } });
     assert.isNull(screen.queryByRole('button', { name: '+ directories' }));
