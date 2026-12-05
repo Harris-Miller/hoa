@@ -9,6 +9,7 @@ import type { AiError } from 'effect/ai';
 import {
   CancelSubagentArgs,
   HUB_TOOL_NAMES,
+  MAX_SUBAGENT_WAIT_MS,
   SpawnSubagentArgs,
   SubmitHandoffArgs,
   WaitSubagentArgs,
@@ -28,14 +29,14 @@ export const SubmitHandoff = Tool.make('submit_handoff', {
 export const ListSubagentTargets = Tool.make('list_subagent_targets', {
   ...forwarded,
   description:
-    "List the agent launch targets (providers) you can start a subagent on with spawn_subagent, your own included, with each one's models and their selectable config options (effort, mode, ...) and values. Call this before spawn_subagent to choose a launch target and config options; it takes no arguments and changes nothing.",
+    "List the agent launch targets (providers) you can start a subagent on with spawn_subagent, your own included, with each one's models and their selectable config options (effort, mode, ...) and values. Call this before spawn_subagent to choose a launch target and config options; each target also says whether its child can use the Hub tools itself (can spawn). It takes no arguments and changes nothing.",
   parameters: Tool.EmptyParams,
 }).annotate(Tool.Title, 'List Subagent Targets');
 
 export const SpawnSubagent = Tool.make('spawn_subagent', {
   ...forwarded,
   description:
-    "Start a subagent (child agent) on an explicit HOA launch target (provider), including your own, and give it a self-contained task. Pick its model and config options from list_subagent_targets. The child starts in your working directory with a fresh context: it sees only the task you give it, not your conversation. By default this waits (foreground) and returns the child's final message as the result. With runInBackground: true it returns the child id immediately and the result arrives later as a <subagent-report> message. If a foreground wait hits its time limit, the child keeps running and this returns a <subagent> element with its id and status running: collect it with wait_subagent, or receive it later as a background report.",
+    "Start a subagent (child agent) on an explicit HOA launch target (provider), including your own, and give it a self-contained task. Pick its model and config options from list_subagent_targets. The child starts in your working directory with a fresh context: it sees only the task you give it, not your conversation. By default this waits (foreground) and returns the child's final message as the result; a child that fails, is cancelled or ends without a message returns an error instead. With runInBackground: true it returns the child id immediately and the result arrives later as a <subagent-report> message. If a foreground wait hits its time limit, the child keeps running and this returns a <subagent> element with its id and status running: collect it with wait_subagent, or receive it later as a background report.",
   parameters: SpawnSubagentArgs,
 }).annotate(Tool.Title, 'Spawn Subagent');
 
@@ -48,8 +49,7 @@ export const CancelSubagent = Tool.make('cancel_subagent', {
 
 export const WaitSubagent = Tool.make('wait_subagent', {
   ...forwarded,
-  description:
-    "Wait for subagents you started with spawn_subagent (by id) and get each one's final message. Use it to collect a foreground spawn_subagent that timed out, or a runInBackground one when you cannot continue without its result; otherwise its result arrives as a <subagent-report> message. Waits up to timeoutMs (at most four minutes, the default); a subagent still running after that is returned with its status running, and it keeps running, so call wait_subagent again. Only your own subagents; an unknown id is an error.",
+  description: `Wait for subagents you started with spawn_subagent (by id) and get each one's final message. Use it to collect a foreground spawn_subagent that timed out, or a runInBackground one when you cannot continue without its result; otherwise its result arrives as a <subagent-report> message. Waits up to timeoutMs (at most ${MAX_SUBAGENT_WAIT_MS / 60_000} minutes, the default); a subagent still running after that is returned with its status running, and it keeps running, so call wait_subagent again. Only your own subagents; an unknown id is an error.`,
   parameters: WaitSubagentArgs,
 }).annotate(Tool.Title, 'Wait for Subagents');
 
