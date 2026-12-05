@@ -943,6 +943,23 @@ const routeSubagentUpdate = (
   };
 };
 
+/** The latest title and the newest *valid* updated time a replay reported; an invalid or older time never replaces one. */
+const mergeReplayInfo = (
+  previous: SessionSnapshot['replayInfo'],
+  update: { readonly title?: unknown; readonly updatedAt?: unknown },
+): SessionSnapshot['replayInfo'] => {
+  const title = typeof update.title === 'string' ? update.title : previous?.title;
+  const incoming = typeof update.updatedAt === 'string' ? Date.parse(update.updatedAt) : Number.NaN;
+  const kept = previous?.updatedAt === undefined ? Number.NaN : Date.parse(previous.updatedAt);
+  const newer = !Number.isNaN(incoming) && (Number.isNaN(kept) || incoming > kept);
+  const updatedAt = newer && typeof update.updatedAt === 'string' ? update.updatedAt : previous?.updatedAt;
+  if (title === previous?.title && updatedAt === previous?.updatedAt) return previous;
+  return {
+    ...(title === undefined ? {} : { title }),
+    ...(updatedAt === undefined ? {} : { updatedAt }),
+  };
+};
+
 /** One root-session update: the transcript, the non-transcript kinds, and the History row's title / updated time. */
 const applyRootSessionUpdate = (
   snapshot: BackendHarnessSnapshot,
@@ -978,19 +995,12 @@ const applyRootSessionUpdate = (
           }
         } else {
           // No History row yet (an Import still loading): keep what the replay says for the commit.
-          if (
-            base.status === 'activating' &&
-            !history.some(entry => entry.sessionId === sessionId) &&
-            (typeof update.title === 'string' || typeof update.updatedAt === 'string')
-          ) {
-            next = {
-              ...next,
-              replayInfo: {
-                ...next.replayInfo,
-                ...(typeof update.title === 'string' ? { title: update.title } : {}),
-                ...(typeof update.updatedAt === 'string' ? { updatedAt: update.updatedAt } : {}),
-              },
-            };
+          const replayInfo =
+            base.status === 'activating' && !history.some(entry => entry.sessionId === sessionId)
+              ? mergeReplayInfo(next.replayInfo, update)
+              : next.replayInfo;
+          if (replayInfo !== next.replayInfo) {
+            next = { ...next, replayInfo };
             sessionChanged = true;
           }
           if (typeof update.title === 'string') {

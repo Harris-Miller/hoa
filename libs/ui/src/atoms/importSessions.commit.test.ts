@@ -1,4 +1,6 @@
 /** Import Confirm commits only on success (ADR 0014): nothing is tracked, persisted, added as a Project or Selected while it loads. */
+import { resolve } from 'node:path';
+
 import { assert, describe, it } from '@effect/vitest';
 import { readProjects, trackedSessionsPath } from '@lib/hoa-home';
 import { mapFsTestServices } from '@lib/hoa-home/testing';
@@ -15,9 +17,12 @@ import { hydrateHarnessCaches } from './harnessHydration.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { createImportSessionsAtoms, importSession } from './importSessions.atoms.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';
+import { projectsAtom } from './projects.atoms.ts';
 import { runAtomFn } from './runAtomFn.testing.ts';
 import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
 import { settleTrackedSessionWrites } from './trackedSessions.ts';
+
+const PROJ = resolve('/proj');
 
 const flush = Effect.gen(function* () {
   for (let i = 0; i < 20; i += 1) yield* Effect.yieldNow;
@@ -25,26 +30,33 @@ const flush = Effect.gen(function* () {
 
 const listedRow = (sessionId: string, extra: Record<string, unknown> = {}) => ({
   _meta: { jetbrains: { air: { lastPromptAt: '2026-01-01T00:00:00Z' } } },
-  cwd: '/proj',
+  cwd: PROJ,
   sessionId,
   title: 'Listed',
   ...extra,
 });
 
-/** An agent whose `session/load` waits on `release`, signalling `started` first; `onLoad` runs after the gate opens. */
-const setup = Effect.fnUntraced(function* (options: { readonly failLoad?: boolean; readonly listed?: object } = {}) {
+/** An agent whose `session/load` waits on `release`, signalling `started` first. */
+const setup = Effect.fnUntraced(function* (
+  options: { readonly failLoad?: boolean; readonly listed?: object; readonly scope?: 'Projects' } = {},
+) {
   const store = new Map<string, MapFsEntry>();
   const layer = Layer.mergeAll(mockHostLayer, mapFsTestServices(store));
   const registry = yield* freshRegistry;
   enableProviders(registry, [CODEX]);
-  registry.set(sessionListScopeAtom, { _tag: 'Cwd', cwd: '/proj' });
+  registry.set(sessionListScopeAtom, options.scope === 'Projects' ? { _tag: 'Projects' } : { _tag: 'Cwd', cwd: PROJ });
   const atoms = createImportSessionsAtoms(createHostRuntime(layer));
   const started = yield* Deferred.make<boolean>();
   const release = yield* Deferred.make<boolean>();
   const loads: string[] = [];
+  const closes: string[] = [];
   yield* connectFakeAgent(CODEX, {
     agent: {
       'session/list': () => Effect.succeed({ sessions: [options.listed ?? listedRow('a')] }),
+      'session/close': ({ sessionId }: { sessionId: string }) => {
+        closes.push(sessionId);
+        return Effect.succeed({});
+      },
       'session/load': ({ sessionId }: { sessionId: string }) => {
         loads.push(sessionId);
         return Deferred.succeed(started, true).pipe(
@@ -58,7 +70,8 @@ const setup = Effect.fnUntraced(function* (options: { readonly failLoad?: boolea
   advertise(registry, CODEX, capabilities);
   const unsubscribe = yield* hydrateHarnessCaches(registry).pipe(Effect.provide(layer));
   yield* Effect.addFinalizer(() => Effect.sync(unsubscribe));
-  yield* runAtomFn(registry, atoms.openImportAtomFn, '/proj');
+  if (options.scope === 'Projects') registry.set(projectsAtom, [PROJ]);
+  yield* runAtomFn(registry, atoms.openImportAtomFn, PROJ);
   const snapshot = () => registry.get(backendHarnessSnapshotAtom(CODEX));
   const settle = Effect.gen(function* () {
     yield* flush;
@@ -74,7 +87,7 @@ const setup = Effect.fnUntraced(function* (options: { readonly failLoad?: boolea
   const projects = readProjects().pipe(Effect.provide(layer));
   const confirm = (sessionId = 'a') =>
     importSession(registry, { launchTarget: CODEX, sessionId }).pipe(Effect.provide(layer));
-  return { atoms, capabilities, confirm, layer, loads, onDisk, projects, registry, release, snapshot, started };
+  return { atoms, capabilities, closes, confirm, layer, loads, onDisk, projects, registry, release, snapshot, started };
 });
 
 describe('Import confirm commits only on success', () => {
@@ -100,7 +113,7 @@ describe('Import confirm commits only on success', () => {
       );
       assert.strictEqual(s.snapshot().sessions.a.status, 'active');
       assert.include(yield* s.onDisk, '"a"');
-      assert.deepStrictEqual((yield* s.projects).projects, ['/proj']);
+      assert.deepStrictEqual((yield* s.projects).projects, [PROJ]);
       assert.deepStrictEqual(s.registry.get(selectedAtom), { _tag: 'Session', sessionId: 'a' });
     }).pipe(Effect.scoped),
   );
@@ -186,7 +199,7 @@ describe('Import confirm commits only on success', () => {
       const exit = yield* Fiber.join(confirming);
       assert.isTrue(Exit.isFailure(exit));
       assert.deepStrictEqual(s.snapshot().sessionHistory, []);
-      assert.notProperty(s.snapshot().sessions, 'a');
+      assert.notStrictEqual(s.snapshot().sessions.a?.status, 'active'); // the new connection's entries are not Import's to drop
       assert.notInclude(yield* s.onDisk, '"a"');
       assert.deepStrictEqual((yield* s.projects).projects, []);
     }).pipe(Effect.scoped),
@@ -199,7 +212,7 @@ describe('Import confirm commits only on success', () => {
       yield* Deferred.await(s.started);
       updateHarnessSnapshot(s.registry, CODEX, current => ({
         ...current,
-        sessionHistory: [{ cwd: '/proj', sessionId: 'a', title: 'Mine' }],
+        sessionHistory: [{ cwd: PROJ, sessionId: 'a', title: 'Mine' }],
       }));
       yield* Deferred.succeed(s.release, true);
       yield* Fiber.join(confirming);
@@ -216,7 +229,7 @@ describe('Import confirm commits only on success', () => {
       const s = yield* setup();
       updateHarnessSnapshot(s.registry, CODEX, current => ({
         ...current,
-        sessionHistory: [{ archived: true, cwd: '/proj', sessionId: 'a', title: 'Mine' }],
+        sessionHistory: [{ archived: true, cwd: PROJ, sessionId: 'a', title: 'Mine' }],
       }));
       yield* Deferred.succeed(s.release, true);
       yield* s.confirm();
@@ -271,6 +284,171 @@ describe('Import confirm commits only on success', () => {
       yield* s.confirm();
       assert.isUndefined(s.snapshot().sessionHistory[0].archived);
       assert.strictEqual(s.snapshot().sessions.a.status, 'active');
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('a Desktop Project removed while loading commits nothing, closes the session and fails', () =>
+    Effect.gen(function* () {
+      const s = yield* setup({ scope: 'Projects' });
+      const confirming = yield* Effect.forkChild(Effect.exit(s.confirm()));
+      yield* Deferred.await(s.started);
+      s.registry.set(projectsAtom, []);
+      yield* Deferred.succeed(s.release, true);
+      assert.isTrue(Exit.isFailure(yield* Fiber.join(confirming)));
+      assert.deepStrictEqual(s.snapshot().sessionHistory, []);
+      assert.notProperty(s.snapshot().sessions, 'a');
+      assert.deepStrictEqual(s.closes, ['a']);
+      assert.notInclude(yield* s.onDisk, '"a"');
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('a Desktop Project still in the list tracks the session', () =>
+    Effect.gen(function* () {
+      const s = yield* setup({ scope: 'Projects' });
+      yield* Deferred.succeed(s.release, true);
+      yield* s.confirm();
+      assert.strictEqual(s.snapshot().sessions.a.status, 'active');
+      assert.strictEqual(s.snapshot().sessionHistory.length, 1);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('a reconnect closes nothing on the new connection and leaves its activation alone', () =>
+    Effect.gen(function* () {
+      const s = yield* setup();
+      const confirming = yield* Effect.forkChild(Effect.exit(s.confirm()));
+      yield* Deferred.await(s.started);
+      advertise(s.registry, CODEX, { ...s.capabilities });
+      updateHarnessSnapshot(s.registry, CODEX, current => ({
+        ...current,
+        sessions: { a: { ...initialSessionSnapshot('a', 'activating'), cwd: resolve('/other') } },
+      }));
+      yield* Deferred.succeed(s.release, true);
+      assert.isTrue(Exit.isFailure(yield* Fiber.join(confirming)));
+      yield* flush;
+      assert.deepStrictEqual(s.closes, []);
+      const mine = s.snapshot().sessions.a;
+      assert.deepStrictEqual([mine.status, mine.cwd, mine.configuration], ['activating', resolve('/other'), undefined]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('an already tracked session is selected only after it loads', () =>
+    Effect.gen(function* () {
+      const s = yield* setup();
+      updateHarnessSnapshot(s.registry, CODEX, current => ({
+        ...current,
+        sessionHistory: [{ cwd: PROJ, sessionId: 'a', title: 'Mine' }],
+      }));
+      s.registry.set(selectedAtom, { _tag: 'Session', sessionId: 'other' });
+      const confirming = yield* Effect.forkChild(s.confirm());
+      yield* Deferred.await(s.started);
+      assert.deepStrictEqual(s.registry.get(selectedAtom), { _tag: 'Session', sessionId: 'other' });
+      yield* Deferred.succeed(s.release, true);
+      yield* Fiber.join(confirming);
+      assert.deepStrictEqual(s.registry.get(selectedAtom), { _tag: 'Session', sessionId: 'a' });
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('an already tracked session that fails to load keeps the selection', () =>
+    Effect.gen(function* () {
+      const s = yield* setup({ failLoad: true });
+      updateHarnessSnapshot(s.registry, CODEX, current => ({
+        ...current,
+        sessionHistory: [{ cwd: PROJ, sessionId: 'a', title: 'Mine' }],
+      }));
+      s.registry.set(selectedAtom, { _tag: 'Session', sessionId: 'other' });
+      const confirming = yield* Effect.forkChild(Effect.flip(s.confirm()));
+      yield* Deferred.await(s.started);
+      yield* Deferred.succeed(s.release, true);
+      assert.strictEqual((yield* Fiber.join(confirming))._tag, 'ImportSessionFailed');
+      assert.deepStrictEqual(s.registry.get(selectedAtom), { _tag: 'Session', sessionId: 'other' });
+      assert.strictEqual(s.snapshot().sessionHistory.length, 1);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('retrying an already tracked session still adds the VS Code Project', () =>
+    Effect.gen(function* () {
+      const s = yield* setup();
+      updateHarnessSnapshot(s.registry, CODEX, current => ({
+        ...current,
+        sessionHistory: [{ cwd: PROJ, sessionId: 'a', title: 'Mine' }],
+      }));
+      yield* Deferred.succeed(s.release, true);
+      yield* s.confirm();
+      assert.deepStrictEqual((yield* s.projects).projects, [PROJ]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('a subscriber never sees the tracked row while its session still activates', () =>
+    Effect.gen(function* () {
+      const s = yield* setup();
+      const seen: string[] = [];
+      const stop = s.registry.subscribe(backendHarnessSnapshotAtom(CODEX), snapshot => {
+        if (snapshot.sessionHistory.some(entry => entry.sessionId === 'a')) {
+          seen.push(snapshot.sessions.a?.status ?? 'none');
+        }
+      });
+      yield* Deferred.succeed(s.release, true);
+      yield* s.confirm();
+      stop();
+      assert.isAbove(seen.length, 0);
+      assert.isTrue(seen.every(status => status === 'active'));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('the committed row keeps the latest valid title and the newest valid updated time', () =>
+    Effect.gen(function* () {
+      const s = yield* setup();
+      const confirming = yield* Effect.forkChild(s.confirm());
+      yield* Deferred.await(s.started);
+      for (const update of [
+        { title: 'First', updatedAt: '2026-03-01T00:00:00Z' },
+        { title: 'Second', updatedAt: 'not-a-date' },
+        { updatedAt: '2026-02-01T00:00:00Z' },
+      ]) {
+        updateHarnessSnapshot(
+          s.registry,
+          CODEX,
+          current => applyLiveSessionUpdate(current, 'a', { sessionUpdate: 'session_info_update', ...update }).snapshot,
+        );
+      }
+      yield* Deferred.succeed(s.release, true);
+      yield* Fiber.join(confirming);
+      const [row] = s.snapshot().sessionHistory;
+      assert.deepStrictEqual([row.title, row.updatedAt], ['Second', '2026-03-01T00:00:00Z']);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('a failed load keeps an independent row but drops Import’s own session entry', () =>
+    Effect.gen(function* () {
+      const s = yield* setup({ failLoad: true });
+      const confirming = yield* Effect.forkChild(Effect.exit(s.confirm()));
+      yield* Deferred.await(s.started);
+      updateHarnessSnapshot(s.registry, CODEX, current => ({
+        ...current,
+        sessionHistory: [{ cwd: PROJ, sessionId: 'a', title: 'Mine' }],
+      }));
+      yield* Deferred.succeed(s.release, true);
+      assert.isTrue(Exit.isFailure(yield* Fiber.join(confirming)));
+      assert.deepStrictEqual(
+        s.snapshot().sessionHistory.map(entry => entry.sessionId),
+        ['a'],
+      );
+      assert.notProperty(s.snapshot().sessions, 'a');
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('an interrupted confirm keeps an independent row but drops Import’s own session entry', () =>
+    Effect.gen(function* () {
+      const s = yield* setup();
+      const confirming = yield* Effect.forkChild(s.confirm());
+      yield* Deferred.await(s.started);
+      updateHarnessSnapshot(s.registry, CODEX, current => ({
+        ...current,
+        sessionHistory: [{ cwd: PROJ, sessionId: 'a', title: 'Mine' }],
+      }));
+      yield* Fiber.interrupt(confirming);
+      assert.strictEqual(s.snapshot().sessionHistory.length, 1);
+      assert.notProperty(s.snapshot().sessions, 'a');
     }).pipe(Effect.scoped),
   );
 });

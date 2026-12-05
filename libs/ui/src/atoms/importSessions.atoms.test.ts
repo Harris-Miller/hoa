@@ -13,6 +13,7 @@ import { advertise, CLAUDE, CODEX, connectFakeAgent, enableProviders, freshRegis
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { createImportSessionsAtoms, importRowsAtom, importStateAtom } from './importSessions.atoms.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';
+import { projectsAtom } from './projects.atoms.ts';
 import { runAtomFn } from './runAtomFn.testing.ts';
 import { end, reserveSlot } from './spawnedSubagent/links.ts';
 
@@ -42,6 +43,8 @@ const pagedAgent = (pages: Record<string, Page>, loads: string[], failLoad = fal
 const setup = Effect.fnUntraced(function* (layer: Layer.Layer<HostServices> = mockHostLayer) {
   const registry = yield* freshRegistry;
   enableProviders(registry, [CLAUDE, CODEX]);
+  // Desktop: Import only confirms into a Project that is still in the Projects list.
+  registry.set(projectsAtom, ['/proj', resolve('/home/operator/ws/app.code-workspace')]);
   const runtime = createHostRuntime(layer);
   const atoms = createImportSessionsAtoms(runtime);
   const ids = () => registry.get(importRowsAtom).map(entry => `${entry.launchTarget}:${entry.sessionId}`);

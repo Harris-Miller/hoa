@@ -8,6 +8,7 @@ import { afterEach, vi } from 'vitest';
 
 import { advertise, CLAUDE, CODEX, connectFakeAgent, enableProviders } from '../../atoms/fakeAgent.testing.ts';
 import { mockHostLayer } from '../../atoms/mockHostLayer.testing.ts';
+import { projectsAtom } from '../../atoms/projects.atoms.ts';
 import { createHostRuntime } from '../../createHostRuntime.ts';
 import { bindHostRuntime } from '../../hostRuntime.ts';
 
@@ -26,6 +27,8 @@ const listedRow = (sessionId: string, title: string, lastPromptAt: string) => ({
 const renderPanel = (onDone: () => void, supportsList = true) => {
   const registry = AtomRegistry.make();
   enableProviders(registry, [CODEX]);
+  // Desktop: Import confirms only into a Project still in the Projects list.
+  registry.set(projectsAtom, ['/proj']);
   advertise(
     registry,
     CODEX,

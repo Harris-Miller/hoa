@@ -1,3 +1,4 @@
+import type { HostServices } from '@lib/context-services';
 import {
   ACP_FORK_SOURCE_SESSION_ID,
   ACP_FORKED_SESSION_ID,
@@ -43,6 +44,7 @@ import {
   replaceSessionHistory,
   setConfigRestoreNotices,
   setSessionArchived,
+  upsertIntoSnapshot,
 } from '../host/harnessStateTransitions.ts';
 import { awaitHubSettled } from '../host/hubConnection.ts';
 import type { SessionTarget } from '../host/projectSessions.ts';
@@ -192,6 +194,14 @@ export type ReopenResult = {
   readonly _tag: 'Activated' | 'AlreadyActive' | 'CwdMissing' | 'LoadFailed' | 'Rejected' | 'Skipped';
 };
 
+/** What a successful commit hands back: applied together with the Session turning `active`, in one snapshot write. */
+export type ReopenCommit = {
+  /** Joins Session History in the same write that activates the Session. */
+  readonly historyEntry?: NormalizedSessionInfo;
+  /** Runs uninterruptibly right after that write, so an interruption never leaves it half applied. */
+  readonly continuation?: Effect.Effect<void, never, HostServices>;
+};
+
 export type ReopenOptions = {
   /** Used only when the Session has no History row (Import before its commit). */
   readonly candidate?: NormalizedSessionInfo;
@@ -199,7 +209,7 @@ export type ReopenOptions = {
    * Runs synchronously right after the load and Config restore succeeded and just before the Session turns `active`, with
    * the cwd and Additional directories the load actually used. Returning false ends the run `Rejected`, never activated.
    */
-  readonly commit?: (used: { readonly cwd: string; readonly directories: SessionDirectories }) => boolean;
+  readonly commit?: (used: { readonly cwd: string; readonly directories: SessionDirectories }) => false | ReopenCommit;
 };
 
 /**
@@ -219,6 +229,10 @@ export const reopenSession = Effect.fnUntraced(function* (
   if (snapshot === undefined) {
     return { _tag: 'Skipped' } as const satisfies ReopenResult;
   }
+  // A result that arrives after a reconnect belongs to a connection that is gone: it must not touch the new one.
+  const connection = snapshot.initializeResult;
+  const sameConnection = () =>
+    registry.get(backendHarnessSnapshotAtom(arg.launchTarget)).initializeResult === connection;
 
   const existingSession = arg.sessionId in snapshot.sessions ? snapshot.sessions[arg.sessionId] : undefined;
   const hasHistory = existingSession !== undefined && existingSession.transcript.items.length > 0;
@@ -289,6 +303,8 @@ export const reopenSession = Effect.fnUntraced(function* (
       ? resumeSession(arg.launchTarget, arg.sessionId, cwd, directories)
       : loadSession(arg.launchTarget, arg.sessionId, cwd, directories),
   );
+
+  if (!sameConnection()) return { _tag: 'Rejected' } as const satisfies ReopenResult;
 
   if (Exit.isFailure(exit)) {
     yield* Effect.logError('Session activation failed').pipe(annotateSessionLogs(arg.launchTarget, arg.sessionId));
@@ -366,13 +382,24 @@ export const reopenSession = Effect.fnUntraced(function* (
     );
   }
   // No yield from the commit to the activation: what the commit checked still holds when the Session turns active.
-  if (options.commit?.({ cwd, directories }) === false) {
+  const commit = options.commit?.({ cwd, directories });
+  if (commit === false || !sameConnection()) {
     yield* Effect.logWarning('Session activation rejected; its connection or Project changed').pipe(
       annotateSessionLogs(arg.launchTarget, arg.sessionId),
     );
     return { _tag: 'Rejected' } as const satisfies ReopenResult;
   }
-  updateHarnessSnapshot(registry, arg.launchTarget, current => finishActivation(current, arg.sessionId));
+  // One write: a subscriber never sees the tracked row while its Session still activates.
+  yield* Effect.uninterruptible(
+    Effect.sync(() => {
+      updateHarnessSnapshot(registry, arg.launchTarget, current => {
+        const finished = finishActivation(current, arg.sessionId);
+        return commit?.historyEntry === undefined
+          ? finished
+          : upsertIntoSnapshot(finished, { historyEntry: commit.historyEntry });
+      });
+    }).pipe(Effect.andThen(commit?.continuation ?? Effect.void)),
+  );
   yield* Effect.logInfo('Session activated').pipe(annotateSessionLogs(arg.launchTarget, arg.sessionId));
   return { _tag: 'Activated' } as const satisfies ReopenResult;
 });
