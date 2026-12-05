@@ -6,9 +6,11 @@ import { resolve } from 'node:path';
  * hub connection feeds.
  */
 import { assert, describe, it } from '@effect/vitest';
+import { Notifier } from '@lib/context-services';
 import { Effect, Fiber, Layer, Redacted } from 'effect';
 import { AtomRegistry } from 'effect/reactivity';
 import { TestClock } from 'effect/testing';
+import { vi } from 'vitest';
 
 import { makeRecordingAnalytics, summarize } from '../analytics/recordingAnalytics.testing.ts';
 import { createHostRuntime } from '../createHostRuntime.ts';
@@ -448,6 +450,105 @@ describe('handoffSessionAtomFn', () => {
         assert.strictEqual(exit._tag, 'Failure');
         assert.deepStrictEqual(targetCalls, []);
         assert.isUndefined(pendingOf(registry));
+      }),
+    );
+
+    const limitMeta = {
+      jetbrains: {
+        air: {
+          sessionFailure: { actions: [], category: 'limit', id: 'f1', revision: 1, severity: 'error', title: 'Limit' },
+        },
+      },
+    };
+
+    it.effect('a target turn that ends at a usage limit completes the Handoff', () =>
+      Effect.gen(function* () {
+        const { handoffSessionAtomFn, registry } = yield* scenario();
+        yield* installFakeAgent([], { promptMeta: limitMeta }, CLAUDE);
+
+        yield* runAtomFn(registry, handoffSessionAtomFn, handoffArg);
+
+        assert.isTrue(pendingOf(registry)?.archiveOffer);
+      }),
+    );
+
+    it.effect('creates no target when the source turn ends at a usage limit, even after submitting', () =>
+      Effect.gen(function* () {
+        const { handoffSessionAtomFn, registry } = yield* scenario({ promptMeta: limitMeta });
+        const targetCalls: string[] = [];
+        yield* installFakeAgent(targetCalls, {}, CLAUDE);
+
+        const exit = yield* Effect.exit(runAtomFn(registry, handoffSessionAtomFn, handoffArg));
+
+        assert.strictEqual(exit._tag, 'Failure');
+        assert.deepStrictEqual(targetCalls, []);
+      }),
+    );
+
+    /** Notifications the host was asked to show (title and body). */
+    const recordNotifications = () => {
+      // Only Handoff failures: the source and target turns end with their own Attention events.
+      const notified: { readonly body: string }[] = [];
+      const layer = Layer.succeed(Notifier, {
+        isWindowFocused: Effect.succeed(false),
+        notify: input =>
+          Effect.sync(() => {
+            if (input.body.startsWith('Handoff failed')) {
+              notified.push({ body: input.body });
+            }
+          }),
+        playSound: Effect.void,
+        supported: 'os',
+      });
+      return { layer, notified };
+    };
+
+    const notifyScenario = Effect.fnUntraced(function* (targetOpts: Parameters<typeof installFakeAgent>[1]) {
+      yield* installFakeHub([]);
+      const received: McpReceived[] = [];
+      const { registry } = yield* sourceSession(received, {
+        duringPrompt: Effect.suspend(() => submitHandoff(received, 'the plan')),
+      });
+      const recorder = recordNotifications();
+      const atoms = createHandoffAtoms(createHostRuntime(Layer.merge(mockHostLayer, recorder.layer)));
+      registry.mount(atoms.handoffSessionAtomFn);
+      yield* installFakeAgent([], targetOpts, CLAUDE);
+      return { ...atoms, ...recorder, registry };
+    });
+
+    it.effect('raises an Attention notification for a late failure when the user is elsewhere', () =>
+      Effect.gen(function* () {
+        const { handoffSessionAtomFn, notified, registry } = yield* notifyScenario({ prompt: 'fail' });
+        registry.set(selectedAtom, { _tag: 'Session', sessionId: 'elsewhere' });
+        registry.set(handoffSessionAtomFn, { ...handoffArg, background: true });
+        yield* Effect.promise(() =>
+          vi.waitFor(() => {
+            assert.isDefined(registry.get(handoffSourcesAtom)[sourceKey]?.pending);
+          }),
+        );
+
+        assert.deepStrictEqual(notified, [{ body: 'Handoff failed; retry available' }]);
+      }),
+    );
+
+    it.effect('raises none while the user is viewing the source', () =>
+      Effect.gen(function* () {
+        // The create fails before the target prompt is sent, so the user is still on the source.
+        const viewing = yield* notifyScenario({ failNew: true });
+        viewing.registry.set(selectedAtom, { _tag: 'Session', sessionId: 'bound-1' });
+        yield* runAtomFn(viewing.registry, viewing.handoffSessionAtomFn, handoffArg);
+        assert.deepStrictEqual(viewing.notified, []);
+      }),
+    );
+
+    it.effect('does not notify about a target turn the user cancelled, and keeps the retry', () =>
+      Effect.gen(function* () {
+        const { handoffSessionAtomFn, notified, registry } = yield* notifyScenario({ prompt: 'cancelled' });
+        registry.set(selectedAtom, { _tag: 'Session', sessionId: 'elsewhere' });
+        yield* runAtomFn(registry, handoffSessionAtomFn, handoffArg);
+
+        assert.deepStrictEqual(notified, []);
+        assert.isDefined(registry.get(handoffSourcesAtom)[sourceKey]?.pending);
       }),
     );
 

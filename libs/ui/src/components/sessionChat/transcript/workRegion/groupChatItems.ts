@@ -120,7 +120,9 @@ export type HandoffMarker = {
   readonly kind: 'handoff_marker';
 };
 
-const isAcceptedHandoffCall = (item: ChatItem): item is Extract<ChatItem, { kind: 'tool_call' }> =>
+const isAcceptedHandoffCall = (
+  item: ChatItem,
+): item is Extract<ChatItem, { kind: 'tool_call' }> & { readonly handoffDocument: string } =>
   item.kind === 'tool_call' && item.handoffAccepted === true && item.handoffDocument !== undefined;
 
 /** A steering message joins the in-flight turn; only another message ends it. */
@@ -141,7 +143,7 @@ const handoffTurns = (
     const next = items.findIndex((candidate, i) => i > index && isTurnHead(candidate));
     turns.set(start, {
       end: next === -1 ? items.length : next,
-      marker: { document: item.handoffDocument!, id: `handoff:${item.toolCallId}`, kind: 'handoff_marker' },
+      marker: { document: item.handoffDocument, id: `handoff:${item.toolCallId}`, kind: 'handoff_marker' },
     });
   });
   return turns;

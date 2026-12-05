@@ -50,6 +50,8 @@ import { requireProjectReady } from './workspaceFiles.atoms.ts';
 export { handoffInProgressAtom };
 
 export class HandoffError extends Schema.TaggedError<HandoffError>()('HandoffError', {
+  /** The turn was cancelled by the user: kept for retry, but not a failure to notify about. */
+  cancelled: Schema.optionalKey(Schema.Boolean),
   detail: RequestErrorDetail,
   message: Schema.String,
 }) {}
@@ -64,14 +66,19 @@ export const handoffPrompt = Effect.fn('handoffPrompt')(
     launchTarget: AgentLaunchTarget,
     sessionId: string,
     text: string,
-    onDispatched?: Effect.Effect<void>,
+    options: {
+      /** Runs once the Send was accepted. */
+      readonly onDispatched?: Effect.Effect<void>;
+      /** A usage-limit failure counts as completion (the target's turn); the source turn must end cleanly. */
+      readonly limitCompletes: boolean;
+    } = { limitCompletes: true },
   ) {
     yield* Effect.logInfo('Handoff prompt').pipe(Effect.annotateLogs({ [HANDOFF_PROMPT_CHARS]: text.trim().length }));
     const result = yield* sendPromptTurn(registry, {
       launchTarget,
       sessionId,
       text,
-      ...(onDispatched === undefined ? {} : { onDispatched }),
+      ...(options.onDispatched === undefined ? {} : { onDispatched: options.onDispatched }),
     }).pipe(
       Effect.catchTag('ComposerActionUnavailable', error => Effect.fail(new HandoffError({ message: error.message }))),
     );
@@ -82,10 +89,10 @@ export const handoffPrompt = Effect.fn('handoffPrompt')(
       });
     }
     if (result.stopReason === 'cancelled') {
-      return yield* new HandoffError({ message: `Session ${sessionId} prompt was cancelled` });
+      return yield* new HandoffError({ cancelled: true, message: `Session ${sessionId} prompt was cancelled` });
     }
     // The agent ended the turn normally but reported a failure with it; a usage limit is the session UI's to continue.
-    if (result.failure !== undefined && result.failure.category !== 'limit') {
+    if (result.failure !== undefined && !(options.limitCompletes && result.failure.category === 'limit')) {
       return yield* new HandoffError({
         detail: Redacted.make([result.failure.reason, result.failure.details].filter(Boolean).join(': ')),
         message: `The agent reported a failure: ${result.failure.title}`,
@@ -114,7 +121,9 @@ export const handoffSourcePrompt = Effect.fnUntraced(function* (
   launchTarget: AgentLaunchTarget,
   sessionId: string,
 ) {
-  const turn = yield* Effect.forkChild(handoffPrompt(registry, launchTarget, sessionId, SOURCE_HANDOFF_PROMPT));
+  const turn = yield* Effect.forkChild(
+    handoffPrompt(registry, launchTarget, sessionId, SOURCE_HANDOFF_PROMPT, { limitCompletes: false }),
+  );
   const finished = yield* Fiber.join(turn).pipe(Effect.timeoutOption(SOURCE_TURN_TIMEOUT));
   if (Option.isNone(finished)) {
     yield* cancelPromptTurn(registry, { launchTarget, sessionId }).pipe(Effect.ignore);
@@ -150,9 +159,13 @@ export type HandoffSource = {
 
 /** The target delivery failed at `stage` after a successful source turn. */
 export class HandoffDeliveryError extends Schema.TaggedError<HandoffDeliveryError>()('HandoffDeliveryError', {
+  /** The user cancelled the target's turn. */
+  cancelled: Schema.optionalKey(Schema.Boolean),
   message: Schema.String,
-  stage: Schema.Literals(['unavailable', 'create', 'configure', 'prompt']),
+  stage: Schema.Literals(['unavailable', 'create', 'configure', 'prompt', 'interrupted']),
 }) {}
+
+const isCancelledTurn = (error: unknown): boolean => error instanceof HandoffError && error.cancelled === true;
 
 /** Re-type any failure of a delivery step as a {@link HandoffDeliveryError} at `stage`; an interrupt stays one. */
 const atStage =
@@ -162,7 +175,13 @@ const atStage =
       Effect.catchCause(cause =>
         Cause.hasInterruptsOnly(cause)
           ? Effect.failCause(cause as Cause.Cause<never>)
-          : Effect.fail(new HandoffDeliveryError({ message: describeError(Cause.squash(cause)), stage })),
+          : Effect.fail(
+              new HandoffDeliveryError({
+                ...(isCancelledTurn(Cause.squash(cause)) ? { cancelled: true } : {}),
+                message: describeError(Cause.squash(cause)),
+                stage,
+              }),
+            ),
       ),
     );
 
@@ -214,10 +233,14 @@ export const deliverHandoff = Effect.fn('deliverHandoff')(function* (
   yield* ensureWorkspaceProject(registry, cwd);
 
   const target = { launchTarget: targetLaunchTarget, sessionId: targetSessionId };
-  const configured = yield* applySessionConfigValues(registry, target, delivery.configValues);
+  const configured = yield* applySessionConfigValues(registry, target, delivery.configValues).pipe(
+    atStage('configure'),
+  );
   const recommended = configured.stoppedEarly
     ? configured
-    : yield* applyRecommendedValues(registry, target, new Set(Object.keys(delivery.configValues)));
+    : yield* applyRecommendedValues(registry, target, new Set(Object.keys(delivery.configValues))).pipe(
+        atStage('configure'),
+      );
   if (recommended.stoppedEarly) {
     return yield* new HandoffDeliveryError({
       message: 'The target session could not be configured',
@@ -230,11 +253,14 @@ export const deliverHandoff = Effect.fn('deliverHandoff')(function* (
     targetLaunchTarget,
     targetSessionId,
     buildTargetHandoffSeedPrompt(Redacted.value(document)),
-    Effect.suspend(() => {
-      // From here on the target is an ordinary running session: other sessions can Send again.
-      registry.set(handoffInProgressAtom, false);
-      return delivery.background ? Effect.void : selectTargetIfViewing(registry, source, targetSessionId);
-    }),
+    {
+      limitCompletes: true,
+      onDispatched: Effect.suspend(() => {
+        // From here on the target is an ordinary running session: other sessions can Send again.
+        registry.set(handoffInProgressAtom, false);
+        return delivery.background ? Effect.void : selectTargetIfViewing(registry, source, targetSessionId);
+      }),
+    },
   ).pipe(atStage('prompt'));
 
   yield* captureEvent(handoffCompleted(targetLaunchTarget));
@@ -290,7 +316,7 @@ const runDelivery = Effect.fnUntraced(function* (
             ? current
             : { ...current, pending: { ...current.pending, failure, retrying: false } },
         );
-        if (error !== undefined) {
+        if (error !== undefined && !(error instanceof HandoffDeliveryError && error.cancelled === true)) {
           const selected = registry.get(selectedAtom);
           if (!(selected?._tag === 'Session' && selected.sessionId === source.sessionId)) {
             yield* notifySessionAttention(

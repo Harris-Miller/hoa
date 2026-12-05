@@ -33,7 +33,7 @@ export type HandoffDelivery = {
 };
 
 /** Which step of the target delivery failed. */
-export type HandoffFailureStage = 'unavailable' | 'create' | 'configure' | 'prompt';
+export type HandoffFailureStage = 'unavailable' | 'create' | 'configure' | 'prompt' | 'interrupted';
 
 export type HandoffFailure = {
   readonly message: string;

@@ -139,11 +139,15 @@ describe('HandoffNotices', () => {
     }),
   );
 
-  it.effect('Archive closes the offer and leaves no saved retry', () =>
+  it.effect('Archive runs the existing archive action, then closes the offer', () =>
     Effect.gen(function* () {
       const { registry } = yield* mount({ archiveOffer: true });
       fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
-      assert.isNull(screen.queryByRole('status'));
+      yield* Effect.promise(() =>
+        waitFor(() => {
+          assert.isNull(screen.queryByRole('status'));
+        }),
+      );
       assert.deepStrictEqual(registry.get(handoffSourcesAtom), {});
       registry.dispose();
     }),

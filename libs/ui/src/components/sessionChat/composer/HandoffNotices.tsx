@@ -25,6 +25,7 @@ import { useSessionChatSurface } from '../useSessionChatSurface.tsx';
 const STAGE_LABEL: Readonly<Record<HandoffFailureStage, string>> = {
   configure: 'Configuring the new session failed',
   create: 'Creating the new session failed',
+  interrupted: 'The Handoff was interrupted',
   prompt: 'Sending the handoff to the new session failed',
   unavailable: 'The target agent is not available',
 };
@@ -121,8 +122,12 @@ export const HandoffNotices: FC = () => {
           </Typography>
           <Button
             onClick={() => {
-              clearArchiveOffer(registry, selectedLaunchTarget, selectedSessionId);
-              archive({ launchTarget: selectedLaunchTarget, sessionId: selectedSessionId }).catch(onClientError);
+              // The offer stays if archiving fails, so the user can try again.
+              archive({ launchTarget: selectedLaunchTarget, sessionId: selectedSessionId })
+                .then(() => {
+                  clearArchiveOffer(registry, selectedLaunchTarget, selectedSessionId);
+                })
+                .catch(onClientError);
             }}
             size="small"
             variant="contained"
