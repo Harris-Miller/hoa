@@ -11,9 +11,10 @@ export type HandoffSourceLocation = {
 };
 
 /**
- * Resolve the Handoff source like Activate does ({@link resolveSessionDirectories}): the History row's cwd first, else the
- * live snapshot's; an edited record wins as a whole (an empty list and the Workspace file included). With no History row
- * the live Session alone is the source.
+ * Resolve the Handoff source. Only the Session directories precedence is Activate's ({@link resolveSessionDirectories}:
+ * an edited History record wins as a whole, an empty list and the Workspace file included). The cwd is Handoff's own:
+ * the History row's first, else the live snapshot's (Activate reads the live cwd first). With no History row the live
+ * Session alone is the source.
  */
 export const resolveHandoffSource = (
   snapshotSession: (SessionDirectories & { readonly cwd?: string }) | undefined,

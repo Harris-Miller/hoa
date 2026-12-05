@@ -13,7 +13,6 @@ import { handoffCompleted } from '../analytics/catalog.ts';
 import { captureEvent } from '../analytics/trackEvent.ts';
 import type { HostRuntimeBag } from '../createHostRuntime.ts';
 import { isUsablePhase } from '../host/acpSessionBootstrap.ts';
-import type { SessionSnapshot } from '../host/acpSessionBootstrap.ts';
 import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
 import type { ConfigOptionValues } from '../host/configProbe.ts';
 import { buildTargetHandoffSeedPrompt, SOURCE_HANDOFF_PROMPT } from '../host/handoffDocument.ts';
@@ -30,7 +29,7 @@ import {
   backendHarnessSnapshotAtom,
   requireLaunchTargetUsable,
   selectedAtom,
-  unifiedSessionHistoryAtom,
+  sourceSessionRecords,
 } from './backendState.atoms.ts';
 import {
   handoffInProgressAtom,
@@ -367,8 +366,10 @@ export const createHandoffAtoms = (runtime: HostRuntimeBag) => {
       annotateSessionLogs(arg.sourceLaunchTarget, arg.sourceSessionId),
     );
     const source = { launchTarget: arg.sourceLaunchTarget, sessionId: arg.sourceSessionId };
-    const sourceEntry = get(unifiedSessionHistoryAtom).find(
-      entry => entry.launchTarget === arg.sourceLaunchTarget && entry.sessionId === arg.sourceSessionId,
+    const { entry: sourceEntry, session: sourceSession } = sourceSessionRecords(
+      get,
+      arg.sourceLaunchTarget,
+      arg.sourceSessionId,
     );
     if (sourceEntry === undefined) {
       return yield* new HandoffError({ message: 'Source session cwd not found on history' });
@@ -379,9 +380,6 @@ export const createHandoffAtoms = (runtime: HostRuntimeBag) => {
     }
 
     // Resolve where the target goes now, so an unusable Project fails before the source agent spends a turn.
-    const sourceSession = get(backendHarnessSnapshotAtom(arg.sourceLaunchTarget)).sessions[arg.sourceSessionId] as
-      | SessionSnapshot
-      | undefined;
     const sourceLocation = resolveHandoffSource(sourceSession, sourceEntry);
     const delivery: HandoffDelivery =
       arg.location._tag === 'Project'

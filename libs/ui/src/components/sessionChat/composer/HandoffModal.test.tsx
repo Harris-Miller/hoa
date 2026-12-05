@@ -158,6 +158,24 @@ describe('HandoffModal location and background', () => {
     assert.deepStrictEqual(confirmed[0].location, { _tag: 'SourceProject', additionalDirectories: [] });
   });
 
+  it('shows an edited source list and sends no target override by default', () => {
+    const { confirmed } = renderModal(
+      { source: { additionalDirectories: [resolve('/lib/edited')], cwd: resolve('/p/main'), directoriesEdited: true } },
+      { dirs: true },
+    );
+    assert.isNotNull(screen.getByRole('button', { name: '+1 directories' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    assert.deepStrictEqual(confirmed[0].location, { _tag: 'SourceProject' });
+  });
+
+  it('shows an edited, emptied source list as empty', () => {
+    renderModal(
+      { source: { additionalDirectories: [], cwd: resolve('/p/main'), directoriesEdited: true } },
+      { dirs: true },
+    );
+    assert.isNull(screen.queryByRole('button', { name: '+1 directories' }));
+  });
+
   it('hides directories when the target agent cannot take them', () => {
     renderModal({}, { dirs: false });
     assert.isNull(screen.queryByRole('button', { name: /directories/ }));

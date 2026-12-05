@@ -184,8 +184,29 @@ export const selectedSessionAtom = Atom.make(get => {
 }).pipe(Atom.keepAlive);
 
 /**
- * The selected Session's Handoff source location: its History row's cwd and edited record win over the live snapshot, like
- * Activate. `undefined` with no Session selected. Compared by value, so transcript updates do not notify subscribers.
+ * A Session's live snapshot and History row for one launch target, read without scanning every target's History. A row
+ * of a Spawned subagent session is never found, like {@link unifiedSessionHistoryAtom}.
+ */
+export const sourceSessionRecords = (
+  get: AtomGetter,
+  launchTarget: AgentLaunchTarget,
+  sessionId: string,
+): { readonly entry: UnifiedHistoryEntry | undefined; readonly session: SessionSnapshot | undefined } => {
+  const snapshot = get(backendHarnessSnapshotAtom(launchTarget));
+  const row = snapshot.sessionHistory.find(candidate => candidate.sessionId === sessionId);
+  return {
+    entry:
+      row === undefined || wasSpawnedChildIn(get(spawnedChildrenSnapshotAtom), { launchTarget, sessionId })
+        ? undefined
+        : { ...row, launchTarget },
+    session: Object.hasOwn(snapshot.sessions, sessionId) ? snapshot.sessions[sessionId] : undefined,
+  };
+};
+
+/**
+ * The selected Session's Handoff source location: its History row's cwd and edited record win over the live snapshot
+ * (Handoff is History-first for cwd; only the Session directories precedence is shared with Activate, which reads the live
+ * cwd first). `undefined` with no Session selected. Compared by value, so transcript updates do not notify subscribers.
  */
 export const selectedHandoffSourceAtom = Atom.make(get => {
   const sessionId = get(selectedSessionIdAtom);
@@ -193,10 +214,7 @@ export const selectedHandoffSourceAtom = Atom.make(get => {
   if (sessionId === undefined || launchTarget === undefined) {
     return undefined;
   }
-  const session = get(backendHarnessSnapshotAtom(launchTarget)).sessions[sessionId] as SessionSnapshot | undefined;
-  const entry = get(unifiedSessionHistoryAtom).find(
-    row => row.launchTarget === launchTarget && row.sessionId === sessionId,
-  );
+  const { entry, session } = sourceSessionRecords(get, launchTarget, sessionId);
   return resolveHandoffSource(session, entry);
 }).pipe(
   Atom.withEquality<HandoffSourceLocation | undefined>(
