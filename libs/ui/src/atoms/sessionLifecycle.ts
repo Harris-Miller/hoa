@@ -295,7 +295,14 @@ export const reopenSession = Effect.fnUntraced(function* (
   const directories = yield* currentWorkspaceDirectories(storedDirectories, cwd);
   const previousTranscript = existingSession?.transcript;
   updateHarnessSnapshot(registry, arg.launchTarget, current =>
-    beginActivation(current, arg.sessionId, cwd, useResume ? 'resume' : 'load', directories),
+    beginActivation(
+      current,
+      arg.sessionId,
+      cwd,
+      useResume ? 'resume' : 'load',
+      directories,
+      options.candidate !== undefined && !current.sessionHistory.some(entry => entry.sessionId === arg.sessionId),
+    ),
   );
 
   const exit = yield* Effect.exit(

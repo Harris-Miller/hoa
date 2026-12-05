@@ -62,6 +62,11 @@ export type SessionSnapshot = SessionDirectories & {
    * commits its row only after the load). Cleared by `beginActivation`, dropped by `finishActivation`.
    */
   readonly replayInfo?: { readonly title?: string; readonly updatedAt?: string };
+  /**
+   * Set while a new Import's activation owns this entry (no History row yet). Connection lost drops such an entry instead
+   * of preserving it `inactive`; `finishActivation` clears it on the atomic commit.
+   */
+  readonly provisional?: true;
   readonly sessionId: string;
   readonly status: SessionStatus;
   readonly transcript: SessionTranscript;

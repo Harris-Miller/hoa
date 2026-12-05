@@ -10,7 +10,7 @@ import { Deferred, Effect, Exit, Fiber, Layer } from 'effect';
 import { createHostRuntime } from '../createHostRuntime.ts';
 import { initialSessionSnapshot } from '../host/acpSessionBootstrap.ts';
 import { toLaunchTarget } from '../host/agentLaunchTarget.ts';
-import { applyLiveSessionUpdate } from '../host/harnessStateTransitions.ts';
+import { applyLiveSessionUpdate, reconcileConnectionLost } from '../host/harnessStateTransitions.ts';
 import { backendHarnessSnapshotAtom, selectedAtom } from './backendState.atoms.ts';
 import { advertise, CODEX, connectFakeAgent, enableProviders, freshRegistry } from './fakeAgent.testing.ts';
 import { hydrateHarnessCaches } from './harnessHydration.ts';
@@ -202,6 +202,36 @@ describe('Import confirm commits only on success', () => {
       assert.notStrictEqual(s.snapshot().sessions.a?.status, 'active'); // the new connection's entries are not Import's to drop
       assert.notInclude(yield* s.onDisk, '"a"');
       assert.deepStrictEqual((yield* s.projects).projects, []);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('a real connection loss drops the provisional entry so the same Import retries', () =>
+    Effect.gen(function* () {
+      const s = yield* setup();
+      const confirming = yield* Effect.forkChild(Effect.exit(s.confirm()));
+      yield* Deferred.await(s.started);
+      assert.isTrue(s.snapshot().sessions.a?.provisional);
+      updateHarnessSnapshot(s.registry, CODEX, reconcileConnectionLost);
+      assert.notProperty(s.snapshot().sessions, 'a');
+      advertise(s.registry, CODEX, { ...s.capabilities });
+      yield* Deferred.succeed(s.release, true);
+      assert.isTrue(Exit.isFailure(yield* Fiber.join(confirming)));
+      yield* s.confirm();
+      assert.strictEqual(s.snapshot().sessions.a.status, 'active');
+      assert.isUndefined(s.snapshot().sessions.a.provisional);
+      assert.strictEqual(s.snapshot().sessionHistory.length, 1);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('a connection loss keeps a sessions-map-only entry that is not Import-owned', () =>
+    Effect.gen(function* () {
+      const s = yield* setup();
+      updateHarnessSnapshot(s.registry, CODEX, current => ({
+        ...current,
+        sessions: { a: initialSessionSnapshot('a', 'active') },
+      }));
+      updateHarnessSnapshot(s.registry, CODEX, reconcileConnectionLost);
+      assert.strictEqual(s.snapshot().sessions.a.status, 'inactive');
     }).pipe(Effect.scoped),
   );
 

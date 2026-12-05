@@ -447,13 +447,7 @@ export const applyInitializeResult = (
   phase: 'initialized',
 });
 
-/**
- * Connection lost: local state once the provider's ACP Connection is gone. Every session inactive with pendings
- * cleared, history and transcripts preserved (history marked unavailable), connection-scoped state reset to a fresh
- * bootstrap (phase, failure, initialize result and Agent capabilities, Sign in URL). Idempotent. Sessions are not
- * reopened; the caller cancels pending interactions and unbinds the Virtual session.
- */
-export const reconcileConnectionLost = (snapshot: BackendHarnessSnapshot): BackendHarnessSnapshot => {
+const reconcileKeptConnectionLost = (snapshot: BackendHarnessSnapshot): BackendHarnessSnapshot => {
   const stripped = stripSessionPendings(snapshot, Object.keys(snapshot.sessions));
   return {
     ...initialBackendHarnessSnapshot(),
@@ -469,6 +463,21 @@ export const reconcileConnectionLost = (snapshot: BackendHarnessSnapshot): Backe
       Object.entries(snapshot.subagents).map(([id, child]) => [id, resetSubagentLiveState(child)]),
     ),
   };
+};
+
+/**
+ * Connection lost: local state once the provider's ACP Connection is gone. Every session inactive with pendings
+ * cleared, history and transcripts preserved (history marked unavailable), connection-scoped state reset to a fresh
+ * bootstrap (phase, failure, initialize result and Agent capabilities, Sign in URL). Idempotent. Sessions are not
+ * reopened; the caller cancels pending interactions and unbinds the Virtual session.
+ */
+export const reconcileConnectionLost = (snapshot: BackendHarnessSnapshot): BackendHarnessSnapshot => {
+  // An Import's provisional entry (and its Subagents) is not kept: nothing of it was ever committed.
+  const kept = Object.keys(snapshot.sessions).reduce(
+    (current, id) => (current.sessions[id]?.provisional === true ? dropSessionEntry(current, id) : current),
+    snapshot,
+  );
+  return reconcileKeptConnectionLost(kept);
 };
 
 /** Bootstrap phase reported with its failure; the Sign in URL is dropped once the attempt is past signing in. */
@@ -502,6 +511,7 @@ export const beginActivation = (
   cwd: string,
   mode: 'load' | 'resume',
   directories?: SessionDirectories,
+  provisional = false,
 ): BackendHarnessSnapshot =>
   resetSubagentsOfRoot(
     {
@@ -515,6 +525,7 @@ export const beginActivation = (
         status: 'activating',
         replayComplete: undefined,
         replayInfo: undefined,
+        provisional: provisional ? true : undefined,
         ...(mode === 'load' ? { transcript: emptySessionTranscript() } : {}),
         usage: undefined,
       })),
