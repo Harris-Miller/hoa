@@ -5,7 +5,8 @@ import type { BackendHarnessSnapshot } from './acpSessionBootstrap.ts';
 import { initialBackendHarnessSnapshot, initialSessionSnapshot } from './acpSessionBootstrap.ts';
 import { applyLiveSessionUpdate } from './harnessStateTransitions.ts';
 import { initialSpawnedSubagentSnapshot } from './subagent.ts';
-import { buildSubagentResult, hasSubagentReport, opensSubagentReport, parseSubagentReports } from './subagentResult.ts';
+import { buildLegacySubagentResult as buildSubagentResult } from './subagentResult.testing.ts';
+import { hasSubagentReport, opensSubagentReport, parseSubagentReports } from './subagentResult.ts';
 
 const report = (status: 'cancelled' | 'completed' | 'failed', text: string, task = 't') =>
   buildSubagentReport({ description: 'd', id: 'c1', outcome: { status, text }, task });

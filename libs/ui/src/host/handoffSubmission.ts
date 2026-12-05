@@ -9,7 +9,7 @@ import type { Scope } from 'effect';
 
 import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
 import { HANDOFF_RECEIVED_TEXT } from './handoffToolCall.ts';
-import { hubToolHandler, toolError } from './hubToolHandler.ts';
+import { hubToolHandler, toolFailure, toolSuccess } from './hubToolHandler.ts';
 
 const key = (launchTarget: AgentLaunchTarget, sessionId: string) => `${launchTarget}\u0000${sessionId}`;
 
@@ -35,14 +35,22 @@ export const expectHandoff = (
       }),
   );
 
-export const submitHandoffHandler = hubToolHandler(SubmitHandoffArgs, ({ document }, caller) =>
-  Effect.gen(function* () {
-    const waiting = pending.get(key(caller.launchTarget, caller.sessionId));
-    if (waiting === undefined) {
-      return toolError('No handoff was requested for this session, so nothing was submitted.');
-    }
-    return (yield* Deferred.succeed(waiting, document))
-      ? { isError: false, text: HANDOFF_RECEIVED_TEXT }
-      : toolError('A handoff document was already submitted.');
-  }),
+export const submitHandoffHandler = hubToolHandler<'submit_handoff', typeof SubmitHandoffArgs.Type>(
+  SubmitHandoffArgs,
+  ({ document }, caller) =>
+    Effect.gen(function* () {
+      const waiting = pending.get(key(caller.launchTarget, caller.sessionId));
+      if (waiting === undefined) {
+        return toolFailure<'submit_handoff'>({
+          message: 'No handoff was requested for this session, so nothing was submitted.',
+          reason: 'not_requested',
+        });
+      }
+      return (yield* Deferred.succeed(waiting, document))
+        ? toolSuccess<'submit_handoff'>({ message: HANDOFF_RECEIVED_TEXT })
+        : toolFailure<'submit_handoff'>({
+            message: 'A handoff document was already submitted.',
+            reason: 'already_submitted',
+          });
+    }),
 );

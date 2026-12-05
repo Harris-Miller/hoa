@@ -14,7 +14,7 @@ import {
   waitSubagentHandler,
 } from './spawnSubagentHandler.ts';
 
-export const HUB_TOOL_HANDLERS: Readonly<Record<HubToolName, HubToolHandler>> = {
+export const HUB_TOOL_HANDLERS: { readonly [Name in HubToolName]: HubToolHandler<Name> } = {
   cancel_subagent: cancelSubagentHandler,
   list_subagent_targets: listSubagentTargetsHandler,
   spawn_subagent: spawnSubagentHandler,

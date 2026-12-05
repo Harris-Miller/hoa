@@ -17,7 +17,7 @@ import type { ConfigOptionIndex } from '../host/configProbe.ts';
 import { addChildMirror, addChildRowToRootEntry } from '../host/harnessStateTransitions.ts';
 import type { BackendConnectionReports } from '../host/sessionRpc.ts';
 import { getPromptSpan, sendPrompt } from '../host/sessionRpc.ts';
-import { buildSubagentResult } from '../host/subagentResult.ts';
+import { buildLegacySubagentResult as buildSubagentResult } from '../host/subagentResult.testing.ts';
 import type { SubagentResult } from '../host/subagentResult.ts';
 import { configOptionIndexAtom } from './backendState.atoms.ts';
 import { connectFakeAgent, enableProviders, installFakeAgent } from './fakeAgent.testing.ts';

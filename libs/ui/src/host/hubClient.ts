@@ -19,7 +19,7 @@ import {
 } from '@lib/hub/protocol';
 import type { ClientKind, ClientMessage, ToolCallMessage } from '@lib/hub/protocol';
 import { HUB_TOOL } from '@lib/hub/telemetryKeys';
-import { Deferred, Duration, Effect, Schedule, Schema, Tracer } from 'effect';
+import { Deferred, Duration, Effect, Redacted, Schedule, Schema, Tracer } from 'effect';
 import { FileSystem } from 'effect/FileSystem';
 import { Path } from 'effect/Path';
 import { Socket } from 'effect/socket';
@@ -254,8 +254,15 @@ const connectOnce = Effect.fnUntraced(function* <R>(options: HubClientOptions<R>
         })
       : handleHubToolCall(message, { registry: options.registry }).pipe(
           withHubTrace(message),
+          // A defect in a handler still answers the call rather than hanging it: `null` fails the hub's result schema (an
+          // internal error) and, unlike `undefined`, survives JSON serialization onto the wire.
+          Effect.catchCause(cause =>
+            Effect.logError('Hub tool handler failed', Redacted.make(cause)).pipe(
+              Effect.as({ isError: false, value: null }),
+            ),
+          ),
           Effect.flatMap(result =>
-            send({ isError: result.isError, requestId: message.requestId, text: result.text, type: 'toolResult' }),
+            send({ isError: result.isError, requestId: message.requestId, result: result.value, type: 'toolResult' }),
           ),
           Effect.forkScoped,
         );

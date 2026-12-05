@@ -60,6 +60,8 @@ type Registry = AtomRegistry.AtomRegistry;
 export class SpawnSubagentError extends Schema.TaggedError<SpawnSubagentError>()('SpawnSubagentError', {
   detail: RequestErrorDetail,
   message: Schema.String,
+  /** The tool failure's closed `reason` (`caller_turn_ended` is not a spawn refusal). */
+  reason: Schema.Literals(['unknown_launch_target', 'invalid_config', 'start_failed']),
 }) {}
 
 export type SpawnSubagentInput = {
@@ -236,7 +238,8 @@ export const startSpawnedSubagent = Effect.fn('startSpawnedSubagent')(function* 
   const { parent } = input;
   const task = input.task.trim();
   yield* Effect.annotateCurrentSpan(sessionAttributes(input.launchTarget, parent.sessionId));
-  const refuse = (message: string) => new SpawnSubagentError({ message });
+  const refuse = (message: string, reason: SpawnSubagentError['reason'] = 'start_failed') =>
+    new SpawnSubagentError({ message, reason });
 
   if (task === '') {
     return yield* refuse('The task must not be empty.');
@@ -252,11 +255,14 @@ export const startSpawnedSubagent = Effect.fn('startSpawnedSubagent')(function* 
   }
   const usable = usableSubagentTarget(registry, input.launchTarget);
   if (usable._tag === 'Unusable') {
-    return yield* refuse(`${usable.reason}. Choose a listed launch target (see list_subagent_targets).`);
+    return yield* refuse(
+      `${usable.reason}. Choose a listed launch target (see list_subagent_targets).`,
+      'unknown_launch_target',
+    );
   }
   const invalid = validateSubagentConfig(usable.index, input.configOptions);
   if (invalid !== undefined) {
-    return yield* refuse(invalid);
+    return yield* refuse(invalid, 'invalid_config');
   }
   const parentSession = parentSnapshot.sessions[parent.sessionId];
   const parentEntry = parentSnapshot.sessionHistory.find(entry => entry.sessionId === parent.sessionId);
@@ -289,6 +295,7 @@ export const startSpawnedSubagent = Effect.fn('startSpawnedSubagent')(function* 
         ? new SpawnSubagentError({
             detail: requestErrorDetail(error),
             message: `Could not start a session on ${label}: the agent rejected it (code ${error.code})`,
+            reason: 'start_failed',
           })
         : refuse(`Could not start a session on ${label}: ${describeError(error)}`);
     }),

@@ -34,7 +34,8 @@ const listTools = { id: 2, jsonrpc: '2.0', method: 'tools/list' };
 /** Spans and log lines the hub emitted, captured in memory (no exporter). */
 const capture = () => {
   const spans: Tracer.NativeSpan[] = [];
-  const logs: { readonly annotations: Record<string, unknown>; readonly message: unknown }[] = [];
+  const logs: { readonly annotations: Record<string, unknown>; readonly cause: string; readonly message: unknown }[] =
+    [];
   const layer = Layer.mergeAll(
     Layer.succeed(
       Tracer.Tracer,
@@ -48,7 +49,11 @@ const capture = () => {
     ),
     Logger.layer([
       Logger.make(options => {
-        logs.push({ annotations: options.fiber.getRef(References.CurrentLogAnnotations), message: options.message });
+        logs.push({
+          annotations: options.fiber.getRef(References.CurrentLogAnnotations),
+          cause: Cause.pretty(options.cause),
+          message: options.message,
+        });
       }),
     ]),
   );
@@ -97,7 +102,7 @@ const callHandoff = Effect.fnUntraced(function* (
   const { sessionId } = yield* mcpInitialize(mcpUrl(port), token);
   const call = yield* Effect.forkChild(mcpCallTool(mcpUrl(port), token, sessionId, 'submit_handoff', { document }));
   const routed = yield* Effect.promise(() => owner.waitFor(m => m.type === 'toolCall' && m.token === token));
-  owner.send({ isError: false, requestId: routed.requestId, text: resultText, type: 'toolResult' });
+  owner.send({ isError: false, requestId: routed.requestId, result: { message: resultText }, type: 'toolResult' });
   yield* Fiber.join(call);
 });
 
@@ -154,6 +159,7 @@ describe('hub', () => {
         };
         assert.isTrue(Exit.isFailure(yield* variant('secret', 'nope')));
         assert.isTrue(Exit.isFailure(yield* variant('protocolVersion', '999')));
+        assert.isTrue(Exit.isFailure(yield* variant('protocolVersion', '3'))); // the previous, text-result protocol
         assert.isTrue(Exit.isFailure(yield* variant('clientKind', 'toaster')));
         assert.isTrue(Exit.isFailure(yield* variant('appSessionId', 'has spaces & <free text>')));
         assert.isTrue(Exit.isFailure(yield* variant('appSessionId', '')));
@@ -329,7 +335,12 @@ describe('hub', () => {
         mcpCallTool(mcpUrl(port), 'tok-err', sessionId, 'submit_handoff', { document: 'doc' }),
       );
       const routed = yield* Effect.promise(() => owner.waitFor(m => m.type === 'toolCall'));
-      owner.send({ isError: true, requestId: routed.requestId, text: 'SECRET-RESULT-TEXT', type: 'toolResult' });
+      owner.send({
+        isError: true,
+        requestId: routed.requestId,
+        result: { message: 'SECRET-RESULT-TEXT', reason: 'not_requested' },
+        type: 'toolResult',
+      });
       const result = yield* Fiber.join(call);
       assert.isTrue(result.isError);
       const [span] = toolCallSpans(spans);
@@ -514,9 +525,11 @@ describe('hub', () => {
       assert.strictEqual(routed.token, 'tok-a');
       assert.strictEqual(routed.tool, 'submit_handoff');
       assert.deepStrictEqual(routed.args, { document: 'the plan' });
-      owner.send({ isError: false, requestId: routed.requestId, text: 'received', type: 'toolResult' });
+      owner.send({ isError: false, requestId: routed.requestId, result: { message: 'received' }, type: 'toolResult' });
 
-      assert.deepStrictEqual((yield* Fiber.join(call)).content, [{ text: 'received', type: 'text' }]);
+      const reply = yield* Fiber.join(call);
+      assert.deepStrictEqual(reply.structuredContent, { message: 'received' });
+      assert.deepStrictEqual(reply.content, [{ text: '{"message":"received"}', type: 'text' }]);
       assert.deepStrictEqual(
         bystander.received.filter(m => m.type === 'toolCall'),
         [],
@@ -578,10 +591,131 @@ describe('hub', () => {
       const routed = yield* Effect.promise(() => owner.waitFor(m => m.type === 'toolCall'));
       assert.strictEqual(routed.tool, 'list_subagent_targets');
       assert.deepStrictEqual(routed.args, {});
-      owner.send({ isError: false, requestId: routed.requestId, text: '{}', type: 'toolResult' });
+      owner.send({ isError: false, requestId: routed.requestId, result: { targets: [] }, type: 'toolResult' });
       assert.strictEqual((yield* Fiber.join(call)).isError, false);
     }).pipe(Effect.scoped),
   );
+
+  it.live('advertises an outputSchema for every tool', () =>
+    Effect.gen(function* () {
+      const { port } = yield* hubUp();
+      const client = yield* connectTestClient(port);
+      yield* registerToken(client, 'tok-out');
+      const { sessionId } = yield* mcpInitialize(mcpUrl(port), 'tok-out');
+      const list = yield* mcpPost(mcpUrl(port), 'tok-out', listTools, { sessionId });
+      const { tools } = rpcResult(list.text).result;
+      assert.strictEqual(tools.length, 5);
+      for (const tool of tools) {
+        assert.strictEqual((tool.outputSchema as { type?: string } | undefined)?.type, 'object', tool.name);
+      }
+    }).pipe(Effect.scoped),
+  );
+
+  const TARGETS = {
+    targets: [
+      {
+        canSpawn: true,
+        label: 'Claude',
+        launchTarget: 'claude-agent-acp',
+        models: [
+          {
+            default: true,
+            id: 'm',
+            name: 'M',
+            options: [{ default: 'low', id: 'effort', name: 'Effort', values: ['low', 'high'] }],
+          },
+        ],
+      },
+    ],
+  };
+  const RECORD = {
+    body: 'done',
+    config: { model: 'm' },
+    description: 'Do it',
+    id: 'child-1',
+    launchTarget: 'claude-agent-acp',
+    status: 'completed',
+    task: 'the task',
+  };
+  const PER_TOOL = [
+    {
+      args: { document: 'doc' },
+      failure: { message: 'Nothing requested.', reason: 'not_requested' },
+      success: { message: 'Handoff document received.' },
+      tool: 'submit_handoff',
+    },
+    {
+      args: {},
+      failure: { message: 'Gone.', reason: 'not_connected' },
+      success: TARGETS,
+      tool: 'list_subagent_targets',
+    },
+    {
+      args: { description: 'Do it', launchTarget: 'claude-agent-acp', task: 'the task' },
+      failure: { message: 'It failed.', reason: 'child_failed', subagent: { ...RECORD, status: 'failed' } },
+      success: { subagent: RECORD },
+      tool: 'spawn_subagent',
+    },
+    {
+      args: { subagentId: 'nope' },
+      failure: { message: 'Unknown.', reason: 'unknown_subagent', unknownIds: ['nope'] },
+      success: { message: 'Cancel requested.', status: 'cancel_requested' },
+      tool: 'cancel_subagent',
+    },
+    {
+      args: { ids: ['child-1'] },
+      failure: { message: 'Unknown.', reason: 'unknown_subagent', unknownIds: ['child-1'] },
+      success: { subagents: [RECORD] },
+      tool: 'wait_subagent',
+    },
+  ] as const;
+
+  for (const { args, failure, success, tool } of PER_TOOL) {
+    it.live(`${tool} returns its structured success and failure with matching JSON text`, () =>
+      Effect.gen(function* () {
+        const { port } = yield* hubUp();
+        const owner = yield* connectTestClient(port);
+        yield* registerToken(owner, `tok-${tool}`);
+        const { sessionId } = yield* mcpInitialize(mcpUrl(port), `tok-${tool}`);
+        const answer = Effect.fnUntraced(function* (isError: boolean, result: unknown) {
+          const call = yield* Effect.forkChild(mcpCallTool(mcpUrl(port), `tok-${tool}`, sessionId, tool, args));
+          const routed = yield* Effect.promise(() => owner.waitFor(m => m.type === 'toolCall' && m.tool === tool));
+          owner.received.splice(0);
+          owner.send({ isError, requestId: routed.requestId, result, type: 'toolResult' });
+          return yield* Fiber.join(call);
+        });
+        const ok = yield* answer(false, success);
+        assert.isNotTrue(ok.isError);
+        assert.deepStrictEqual(ok.structuredContent, success);
+        assert.deepStrictEqual(ok.content, [{ text: JSON.stringify(success), type: 'text' }]);
+        const failed = yield* answer(true, failure);
+        assert.isTrue(failed.isError);
+        assert.deepStrictEqual(JSON.parse((failed.content as { text: string }[])[0].text), failure);
+      }).pipe(Effect.scoped),
+    );
+  }
+
+  it.live('a result that does not match the tool’s schema is an internal error that leaks none of its values', () => {
+    return Effect.gen(function* () {
+      const { port } = yield* hubUp();
+      const owner = yield* connectTestClient(port);
+      yield* registerToken(owner, 'tok-bad');
+      const { sessionId } = yield* mcpInitialize(mcpUrl(port), 'tok-bad');
+      const call = yield* Effect.forkChild(
+        mcpCallTool(mcpUrl(port), 'tok-bad', sessionId, 'submit_handoff', { document: 'doc' }),
+      );
+      const routed = yield* Effect.promise(() => owner.waitFor(m => m.type === 'toolCall'));
+      owner.send({
+        isError: false,
+        requestId: routed.requestId,
+        result: { message: 42, extra: 'LEAKED-VALUE' },
+        type: 'toolResult',
+      });
+      const result = yield* Fiber.join(call);
+      assert.isTrue(result.isError);
+      assert.notInclude(JSON.stringify(result), 'LEAKED-VALUE');
+    }).pipe(Effect.scoped);
+  });
 
   it.live('keeps a call open while its owner is still working, and answers when the owner does', () =>
     Effect.gen(function* () {
@@ -595,8 +729,8 @@ describe('hub', () => {
       const routed = yield* Effect.promise(() => owner.waitFor(m => m.type === 'toolCall'));
       yield* Effect.sleep('1500 millis');
       assert.isUndefined(call.pollUnsafe());
-      owner.send({ isError: false, requestId: routed.requestId, text: 'late', type: 'toolResult' });
-      assert.deepStrictEqual((yield* Fiber.join(call)).content, [{ text: 'late', type: 'text' }]);
+      owner.send({ isError: false, requestId: routed.requestId, result: { message: 'late' }, type: 'toolResult' });
+      assert.deepStrictEqual((yield* Fiber.join(call)).structuredContent, { message: 'late' });
     }).pipe(Effect.scoped),
   );
 
@@ -723,7 +857,7 @@ describe('hub', () => {
         mcpCallTool(mcpUrl(port), 'survivor', sessionId, 'submit_handoff', { document: 'again' }),
       );
       const routed = yield* Effect.promise(() => client.waitFor(m => m.type === 'toolCall'));
-      client.send({ isError: false, requestId: routed.requestId, text: 'ok', type: 'toolResult' });
+      client.send({ isError: false, requestId: routed.requestId, result: { message: 'ok' }, type: 'toolResult' });
       assert.strictEqual((yield* Fiber.join(call)).isError, false);
     }).pipe(Effect.scoped),
   );

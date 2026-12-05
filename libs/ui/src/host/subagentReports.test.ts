@@ -294,9 +294,12 @@ describe('cancel_subagent', () => {
       yield* h.spawn({ runInBackground: true });
       yield* until(() => h.childCalls.includes(`prompt:${CHILD}`));
 
-      assert.deepStrictEqual(yield* h.call('cancel_subagent', { subagentId: 'someone-elses' }), {
-        isError: true,
-        text: 'You have no subagent with id "someone-elses".',
+      const refused = yield* h.call('cancel_subagent', { subagentId: 'someone-elses' });
+      assert.isTrue(refused.isError);
+      assert.deepStrictEqual(refused.value, {
+        message: 'You have no subagent with id "someone-elses".',
+        reason: 'unknown_subagent',
+        unknownIds: ['someone-elses'],
       });
       assert.isFalse((yield* h.call('cancel_subagent', { subagentId: CHILD })).isError);
       assert.include(h.childCalls, `cancel:${CHILD}`);

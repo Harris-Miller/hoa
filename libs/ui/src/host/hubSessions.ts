@@ -14,8 +14,7 @@ import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
 import { agentLaunchTargetLabel } from './agentLaunchTarget.ts';
 import { awaitHub, currentHub, hubAvailability } from './hubConnection.ts';
 import type { HubAvailability } from './hubConnection.ts';
-import { toolError } from './hubToolHandler.ts';
-import type { HubToolContext, HubToolResult } from './hubToolHandler.ts';
+import type { HubToolContext, HubToolHandler } from './hubToolHandler.ts';
 import { HUB_TOOL_HANDLERS } from './hubTools.ts';
 
 /** How long a session RPC waits for a hub that is still connecting (startup, or a hub being started). */
@@ -247,19 +246,28 @@ export type HubToolCall = { readonly args: unknown; readonly token: string; read
 export const isHubToolName = (tool: string): tool is HubToolName =>
   (HUB_TOOL_NAMES as readonly string[]).includes(tool);
 
+/** What goes back to the hub: the tool's structured success or failure value (the hub validates it per tool). */
+export type HubWireResult = { readonly isError: boolean; readonly value: unknown };
+
+/** The answer for a call this Harness cannot run; every tool's failure schema has `not_connected`. */
+const notConnected = (message: string): HubWireResult => ({
+  isError: true,
+  value: { message, reason: 'not_connected' },
+});
+
 /** Run one tool call routed from the hub, as the session that owns `call.token`. */
 export const handleHubToolCall = (
   call: HubToolCall,
   ctx: HubToolContext,
-): Effect.Effect<HubToolResult, never, HostServices> => {
+): Effect.Effect<HubWireResult, never, HostServices> => {
   const credential = credentials.get(call.token);
   if (credential?.sessionId === undefined) {
-    return Effect.succeed(toolError('This session is not connected to the Harness.'));
+    return Effect.succeed(notConnected('This session is not connected to the Harness.'));
   }
   if (!isHubToolName(call.tool)) {
-    return Effect.succeed(toolError(`Unknown tool: ${call.tool}`));
+    return Effect.succeed(notConnected(`Unknown tool: ${call.tool}`));
   }
-  return HUB_TOOL_HANDLERS[call.tool](
+  return (HUB_TOOL_HANDLERS[call.tool] satisfies HubToolHandler)(
     call.args,
     {
       launchTarget: credential.launchTarget,

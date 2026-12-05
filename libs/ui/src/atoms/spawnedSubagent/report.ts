@@ -1,9 +1,11 @@
+import type { SubagentRecord } from '@lib/hub/protocol';
 import { Deferred, Duration, Effect, Exit, Fiber, Semaphore, Stream } from 'effect';
 import { Atom, AtomRegistry } from 'effect/reactivity';
 
 import type { SessionRef } from '../../host/agentLaunchTarget.ts';
 import { configValuesFromOptions } from '../../host/configProbe.ts';
 import { sessionTurnAction } from '../../host/harnessStateTransitions.ts';
+import { toolFailure, toolSuccess } from '../../host/hubToolHandler.ts';
 import type { HubToolResult } from '../../host/hubToolHandler.ts';
 /**
  * A Spawned subagent's outcome on its way to the parent's agent (glossary: Subagent outcome, Subagent report, Steering,
@@ -15,7 +17,7 @@ import type { HubToolResult } from '../../host/hubToolHandler.ts';
  * parent until its turn has begun; a report is dropped when its parent is gone.
  */
 import { annotateSessionLogs } from '../../host/sessionTelemetry.ts';
-import { buildSubagentReportText, buildSubagentResult } from '../../host/subagentResult.ts';
+import { buildSubagentReportText } from '../../host/subagentResult.ts';
 import type { SubagentResultStatus } from '../../host/subagentResult.ts';
 import { backendHarnessSnapshotAtom } from '../backendState.atoms.ts';
 import { awaitQueuedMessageTaken, hasQueuedMessage } from '../composer.atoms.ts';
@@ -43,24 +45,23 @@ const truncateTask = (task: string): string =>
 /** What a Subagent result names about a child: every `SpawnedLink` has it. */
 export type ChildMeta = Pick<SpawnedLink, 'childLaunchTarget' | 'childSessionId' | 'description' | 'task'>;
 
-/** A Subagent result for the child, with its applied Config option values read from its root entry now. */
-export const subagentResultText = (
+/** The child's Subagent result record, with its applied Config option values read from its root entry now. */
+export const subagentRecord = (
   registry: Registry,
   child: ChildMeta,
   status: SubagentResultStatus,
   body: string,
-): string =>
-  buildSubagentResult({
-    body,
-    config: configValuesFromOptions(
-      sessionIn(registry, child.childLaunchTarget, child.childSessionId)?.configuration ?? [],
-    ),
-    description: child.description,
-    id: child.childSessionId,
-    launchTarget: child.childLaunchTarget,
-    status,
-    task: truncateTask(child.task),
-  });
+): SubagentRecord => ({
+  body,
+  config: configValuesFromOptions(
+    sessionIn(registry, child.childLaunchTarget, child.childSessionId)?.configuration ?? [],
+  ),
+  description: child.description,
+  id: child.childSessionId,
+  launchTarget: child.childLaunchTarget,
+  status,
+  task: truncateTask(child.task),
+});
 
 /** The Subagent report text: one neutral shape for every provider. The task is echoed (cut when long). */
 export const buildSubagentReport = (report: {
@@ -81,35 +82,39 @@ export const buildSubagentReport = (report: {
 
 /**
  * The agent's own foreground call collects `outcome`: the hand-over is taken (suppressing a report not yet sent) and
- * the call's tool result (a Subagent result) returned. It always answers, even when a report already went out.
+ * the call's tool result returned: the Subagent result of a completed child, or a failure embedding it for a child that
+ * failed or was cancelled. It always answers, even when a report already went out.
  */
 export const takeOutcomeAsToolResult = (
   registry: Registry,
   child: ChildMeta,
   outcome: SubagentOutcome,
-): HubToolResult => {
+): HubToolResult<'spawn_subagent'> => {
   claimHandle(registry, childRef(child), 'waited');
   const { status, text } = asAgentOutcome(outcome);
-  return {
-    isError: status !== 'completed',
-    text: subagentResultText(registry, child, status, text),
-  };
+  const subagent = subagentRecord(registry, child, status, text);
+  if (status === 'completed') {
+    return toolSuccess<'spawn_subagent'>({ subagent });
+  }
+  return status === 'cancelled'
+    ? toolFailure<'spawn_subagent'>({ message: 'The subagent was cancelled.', reason: 'child_cancelled', subagent })
+    : toolFailure<'spawn_subagent'>({ message: 'The subagent failed.', reason: 'child_failed', subagent });
 };
 
 /**
  * One `wait_subagent` entry: waits up to `bound` for the link's outcome, then a running Subagent result, or the
- * collected outcome (taking the hand-over like `takeOutcomeAsToolResult`).
+ * collected outcome (taking the hand-over like `takeOutcomeAsToolResult`), whatever its status.
  */
 export const awaitOutcomeEntry = (registry: Registry, link: SpawnedLink, bound: Duration.Duration) =>
   Deferred.await(link.outcome).pipe(
     Effect.timeoutOption(bound),
-    Effect.map(outcome => {
+    Effect.map((outcome): SubagentRecord => {
       if (outcome._tag === 'None') {
-        return subagentResultText(registry, link, 'running', '');
+        return subagentRecord(registry, link, 'running', '');
       }
       claimHandle(registry, childRef(link), 'waited');
       const { status, text } = asAgentOutcome(outcome.value);
-      return subagentResultText(registry, link, status, text);
+      return subagentRecord(registry, link, status, text);
     }),
   );
 
