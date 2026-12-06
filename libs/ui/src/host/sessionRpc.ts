@@ -14,6 +14,7 @@ import { promptResponseTelemetry } from './acpTelemetry.ts';
 import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
 import { rootAncestor } from './ancestry.ts';
 import type { ConfigIndexEvent } from './configOptionIndexHydrate.ts';
+import { runConfigProbe } from './configProbe.ts';
 import { beginMcp, revokeLaunchTargetMcp, revokeSessionMcp } from './hubSessions.ts';
 import { listSessionPage } from './listSessionPages.ts';
 import type { PromptTurn } from './promptTurnTelemetry.ts';
@@ -54,6 +55,8 @@ type BackendConnection = ConnectionHandles & {
   readonly onConfigIndexEvent: BackendConnectionReports['onConfigIndexEvent'];
   /** In-flight Prompt turns by session id: their span parents turn-correlated Agent→Client work. */
   readonly promptTurns: Map<string, PromptTurn>;
+  /** A Rescan is in flight on this connection (a second request is a no-op). */
+  rescanning: boolean;
   /** child session id → announcing parent, so child work parents under the root ancestor's prompt span. */
   readonly subagentParents: Map<string, string>;
 };
@@ -84,6 +87,7 @@ export const registerBackendConnection = (
         notify: connection.notify,
         onConfigIndexEvent: reports.onConfigIndexEvent,
         promptTurns: new Map(),
+        rescanning: false,
         sessionArchive: connection.sessionArchive,
         sessionFork: connection.sessionFork,
         sessionRename: connection.sessionRename,
@@ -529,4 +533,37 @@ export const setConfigOption = Effect.fn('setConfigOption')(
   },
   (effect, launchTarget, sessionId) =>
     effect.pipe(logFailure('session/set_config_option failed'), annotateSessionLogs(launchTarget, sessionId)),
+);
+
+/**
+ * Rescan models: rerun the Config probe on `launchTarget`'s live connection and replace its Config option index with the
+ * result (stale model and effort rows are dropped; Lazy hydrate refills them). One Rescan per connection at a time:
+ * a second request returns `AlreadyRunning`. A failed probe leaves the previous index; a result for a connection that was
+ * replaced or lost mid-probe is dropped (`BackendNotConnected`). Active sessions are untouched: the probe uses its own
+ * disposable session.
+ */
+export const rescanConfigOptionIndex = Effect.fn('rescanConfigOptionIndex')(
+  function* (launchTarget: AgentLaunchTarget) {
+    const connection = yield* requireBackendConnection(launchTarget);
+    if (connection.rescanning) {
+      return 'AlreadyRunning' as const;
+    }
+    connection.rescanning = true;
+    return yield* runConfigProbe(connection.agent).pipe(
+      Effect.flatMap(index =>
+        backendConnections.get(launchTarget) === connection
+          ? Effect.sync(() => {
+              connection.onConfigIndexEvent({ _tag: 'Rescan', index });
+              return 'Rescanned' as const;
+            })
+          : Effect.fail(new BackendNotConnected({ launchTarget })),
+      ),
+      Effect.ensuring(
+        Effect.sync(() => {
+          connection.rescanning = false;
+        }),
+      ),
+    );
+  },
+  (effect, launchTarget) => effect.pipe(logFailure('Rescan models failed'), annotateLaunchTargetLogs(launchTarget)),
 );

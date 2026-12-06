@@ -7,6 +7,8 @@ import type { ProviderDistribution } from '@lib/hoa-home';
 import { Cause, Effect } from 'effect';
 import { Atom } from 'effect/reactivity';
 
+import { modelsRescanned } from '../analytics/catalog.ts';
+import { trackEvent } from '../analytics/trackEvent.ts';
 import type { HostRuntimeBag } from '../createHostRuntime.ts';
 import { MOUNTED_AGENT_LAUNCH_TARGETS } from '../host/agentLaunchTarget.ts';
 import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
@@ -25,6 +27,7 @@ import {
 import type { RuntimeSnapshot } from '../host/providerRuntime.ts';
 import { authFromHarness, PROVIDER_META } from '../host/providerView.ts';
 import type { CliState, LatestCheck, ProviderView, RuntimeJob } from '../host/providerView.ts';
+import { rescanConfigOptionIndex } from '../host/sessionRpc.ts';
 import {
   backendDesiredStateAtom,
   backendHarnessSnapshotAtom,
@@ -399,8 +402,24 @@ export const createProvidersAtoms = (
       .pipe(Atom.withLabel(`recheckAtomFn:${familyTarget}`), Atom.keepAlive),
   );
 
+  /**
+   * "Rescan models": rerun the Config probe on the live provider and replace its Config option index. Failure surfaces
+   * as the fn atom's failure (previous index kept); a repeat call while one runs is a no-op on the connection.
+   */
+  const rescanModelsAtomFn = Atom.family((familyTarget: AgentLaunchTarget) =>
+    atomRuntime
+      .fn((launchTarget: AgentLaunchTarget) =>
+        rescanConfigOptionIndex(launchTarget).pipe(
+          trackEvent(modelsRescanned(launchTarget), result => result === 'Rescanned'),
+          Effect.withSpan('rescanModelsAtomFn', { root: true }),
+        ),
+      )
+      .pipe(Atom.withLabel(`rescanModelsAtomFn:${familyTarget}`), Atom.keepAlive),
+  );
+
   return {
     checkLatestAtomFn,
+    rescanModelsAtomFn,
     downloadAtomFn,
     installAtomFn,
     launchTargetAvailabilityAtom,

@@ -1,19 +1,22 @@
 /** Settings > Providers > Models: hide models from the pickers and set their order (Hidden model, Model order). */
 import { DragDropProvider } from '@dnd-kit/react';
 import { isSortable, useSortable } from '@dnd-kit/react/sortable';
-import { useAtomSet, useAtomValue } from '@effect/atom-react';
+import { useAtom, useAtomSet, useAtomValue } from '@effect/atom-react';
+import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
 import Switch from '@mui/material/Switch';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
+import { Cause } from 'effect';
+import { AsyncResult } from 'effect/reactivity';
 import { GripVertical } from 'lucide-react';
 import { useState } from 'react';
 import type { FC } from 'react';
 
 import { configOptionIndexAtom } from '../../atoms/backendState.atoms.ts';
-import { modelPickerPrefsAtom, setModelPickerPrefsAtom } from '../../atoms/boundHarnessAtoms.ts';
+import { modelPickerPrefsAtom, rescanModelsAtomFn, setModelPickerPrefsAtom } from '../../atoms/boundHarnessAtoms.ts';
 import type { AgentLaunchTarget } from '../../host/agentLaunchTarget.ts';
 import { advertisedModelChoices } from '../../host/configOptionIndexUi.ts';
 import {
@@ -125,6 +128,33 @@ export const orderAfterDrop = (
   return toId === undefined || toId === fromId ? undefined : reorderModels(advertisedIds, order, fromId, toId);
 };
 
+/** Rescan models: rerun the provider's config probe. Disabled while it runs; a failure keeps the previous models. */
+const RescanModels: FC<{ readonly launchTarget: AgentLaunchTarget }> = ({ launchTarget }) => {
+  const [result, rescan] = useAtom(rescanModelsAtomFn(launchTarget));
+  const error = AsyncResult.isFailure(result) ? Cause.squash(result.cause) : undefined;
+  const notRunning = (error as { readonly _tag?: string } | undefined)?._tag === 'BackendNotConnected';
+  return (
+    <>
+      <Button
+        disabled={result.waiting}
+        onClick={() => {
+          rescan(launchTarget);
+        }}
+        size="small"
+      >
+        {result.waiting ? 'Rescanning…' : 'Rescan models'}
+      </Button>
+      {error === undefined ? null : (
+        <Alert severity="error" sx={{ mt: 1 }}>
+          {notRunning
+            ? 'This provider is not running. Fix its status above, then rescan.'
+            : 'Could not rescan models. The previous models were kept.'}
+        </Alert>
+      )}
+    </>
+  );
+};
+
 export const ProviderModelsSection: FC<{ readonly launchTarget: AgentLaunchTarget }> = ({ launchTarget }) => {
   const index = useAtomValue(configOptionIndexAtom(launchTarget));
   const prefs = useAtomValue(modelPickerPrefsAtom(launchTarget));
@@ -168,6 +198,7 @@ export const ProviderModelsSection: FC<{ readonly launchTarget: AgentLaunchTarge
             <Typography color="text.secondary" variant="body2">
               Models appear after this provider first connects.
             </Typography>
+            <RescanModels launchTarget={launchTarget} />
           </Box>
         </Group>
       ) : (
@@ -189,6 +220,7 @@ export const ProviderModelsSection: FC<{ readonly launchTarget: AgentLaunchTarge
               {choices.length} models · {hidden.size} hidden
             </Typography>
             <Box sx={{ flex: 1 }} />
+            <RescanModels launchTarget={launchTarget} />
             <Button
               disabled={prefs.order.length === 0}
               onClick={() => {

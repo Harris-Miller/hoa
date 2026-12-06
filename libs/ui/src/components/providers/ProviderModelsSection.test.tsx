@@ -12,12 +12,17 @@ import { configOptionIndexFromProbeResponses, modelSelectOption } from '../../ho
 import { theme } from '../../theme/themes.ts';
 import { orderAfterDrop, ProviderModelsSection } from './ProviderModelsSection.tsx';
 
+const rescan = vi.hoisted(() => ({
+  run: undefined as undefined | (() => import('effect').Effect.Effect<unknown, unknown>),
+}));
+
 // The bound atom needs a Host runtime; swap in one that writes the User settings document directly.
 vi.mock('../../atoms/boundHarnessAtoms.ts', async () => {
   const { AsyncResult: R, Atom: A } = await import('effect/reactivity');
   const doc = await import('../../atoms/userSettings/userSettingsDocument.atoms.ts');
   return {
     modelPickerPrefsAtom: doc.modelPickerPrefsAtom,
+    rescanModelsAtomFn: A.family(() => A.fn(() => rescan.run!())),
     setModelPickerPrefsAtom: A.writable(
       () => undefined,
       (ctx, arg: { launchTarget: never; prefs: never }) => {
@@ -157,5 +162,47 @@ describe('orderAfterDrop', () => {
     assert.deepStrictEqual(orderAfterDrop(advertised, ['gone'], advertised, 'a', 1), ['b', 'a', 'c', 'd', 'gone']);
     assert.isUndefined(orderAfterDrop(advertised, [], advertised, 'a', 0));
     assert.isUndefined(orderAfterDrop(advertised, [], advertised, 'a', 9));
+  });
+
+  it('Rescan models runs the rescan, disables the button while it runs, and clears afterwards', async () => {
+    const { Deferred, Effect } = await import('effect');
+    const gate = Deferred.makeUnsafe<boolean>();
+    let runs = 0;
+    rescan.run = () => {
+      runs += 1;
+      return Deferred.await(gate);
+    };
+    mount(['a', 'b']);
+    fireEvent.click(screen.getByRole('button', { name: 'Rescan models' }));
+    await waitFor(() => {
+      assert.isTrue(screen.getByRole<HTMLButtonElement>('button', { name: 'Rescanning…' }).disabled);
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Rescanning…' }));
+    Effect.runSync(Deferred.succeed(gate, true));
+    await waitFor(() => {
+      assert.isFalse(screen.getByRole<HTMLButtonElement>('button', { name: 'Rescan models' }).disabled);
+    });
+    assert.strictEqual(runs, 1);
+  });
+
+  it('shows an error that keeps the models when the rescan fails, and a clear message when the provider is down', async () => {
+    const { Effect } = await import('effect');
+    rescan.run = () => Effect.fail(new Error('boom'));
+    mount(['a', 'b']);
+    fireEvent.click(screen.getByRole('button', { name: 'Rescan models' }));
+    await waitFor(() => {
+      assert.isNotNull(screen.queryByText('Could not rescan models. The previous models were kept.'));
+    });
+    assert.isNotNull(screen.queryByText('2 models · 0 hidden'));
+    rescan.run = () => Effect.fail({ _tag: 'BackendNotConnected' });
+    fireEvent.click(screen.getByRole('button', { name: 'Rescan models' }));
+    await waitFor(() => {
+      assert.isNotNull(screen.queryByText('This provider is not running. Fix its status above, then rescan.'));
+    });
+  });
+
+  it('offers Rescan models from the empty state too', () => {
+    mount(undefined);
+    assert.isNotNull(screen.queryByRole('button', { name: 'Rescan models' }));
   });
 });
