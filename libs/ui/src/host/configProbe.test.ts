@@ -1,3 +1,5 @@
+import { join, sep } from 'node:path';
+
 import { assert, describe, it } from '@effect/vitest';
 import { Effect, Exit } from 'effect';
 import { layerNoop } from 'effect/FileSystem';
@@ -31,6 +33,8 @@ const probeServices = layerNoop({
   makeTempDirectory: () => Effect.succeed('/tmp/hoa-config-probe-test'),
   remove: () => Effect.void,
 });
+
+const LEAK_DIR = join(sep, 'tmp', 'leak-check');
 
 describe('preserveConfigValuesOnModelChange', () => {
   it('keeps valid picks, resets missing/invalid to currentValue, drops absent ids', () => {
@@ -199,15 +203,15 @@ describe('runFullConfigProbe', () => {
     Effect.gen(function* () {
       const removed: string[] = [];
       const layer = layerNoop({
-        makeTempDirectory: () => Effect.succeed('/tmp/leak-check'),
+        makeTempDirectory: () => Effect.succeed(LEAK_DIR),
         remove: path => Effect.sync(() => removed.push(path)),
       });
       const agent = makeFullAgent([], () => Effect.void, true);
       assert.isTrue(Exit.isFailure(yield* Effect.exit(runFullConfigProbe(agent).pipe(Effect.provide(layer)))));
-      assert.deepStrictEqual(removed, ['/tmp/leak-check']);
+      assert.deepStrictEqual(removed, [LEAK_DIR]);
       const cold = yield* Effect.exit(runConfigProbe(agent).pipe(Effect.provide(layer)));
       assert.isTrue(Exit.isFailure(cold));
-      assert.deepStrictEqual(removed, ['/tmp/leak-check', '/tmp/leak-check']);
+      assert.deepStrictEqual(removed, [LEAK_DIR, LEAK_DIR]);
     }),
   );
 });

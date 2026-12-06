@@ -1,4 +1,6 @@
 /** Rescan models: a changed catalog restarts the live Provider (so it can use the new models and stops re-publishing the stale list). */
+import { join, sep } from 'node:path';
+
 import { assert, describe, it } from '@effect/vitest';
 import { Deferred, Effect, Exit, Fiber, Scope } from 'effect';
 import type { AtomRegistry } from 'effect/reactivity';
@@ -47,6 +49,15 @@ const advertising = (modelIds: readonly string[]) => ({
   ],
 });
 
+/** An active session with one message: only a session with history can be reopened (`session/load` needs a rollout). */
+const withHistory = (sessionId: string) => {
+  const snapshot = initialSessionSnapshot(sessionId, 'active');
+  return {
+    ...snapshot,
+    transcript: { ...snapshot.transcript, items: [{ id: 'm', kind: 'user_message' as const, text: 'hi' }] },
+  };
+};
+
 const setup = Effect.fnUntraced(function* (
   options: {
     readonly sessions?: 'none' | 'idle' | 'turn';
@@ -93,8 +104,8 @@ const setup = Effect.fnUntraced(function* (
       ...current,
       sessions: {
         c1: {
-          ...initialSessionSnapshot('c1', 'active'),
-          cwd: '/w',
+          ...withHistory('c1'),
+          cwd: join(sep, 'w'),
           ...(options.sessions === 'turn' ? { pendingClientRequest: 'prompt' as const } : {}),
         },
       },
@@ -137,7 +148,7 @@ describe('rescanModels', () => {
         assert.strictEqual(registry.get(backendHarnessSnapshotAtom(CLAUDE)).sessions.c1?.status, 'active');
 
         // The live Provider now is the updated one: a new session and a model pick keep the fresh catalog.
-        yield* createSession(CLAUDE, '/w');
+        yield* createSession(CLAUDE, join(sep, 'w'));
         assert.deepStrictEqual(modelsOf(registry, CLAUDE), FRESH);
         yield* setConfigOption(CLAUDE, 'c1', 'model', { type: 'select', value: 'o3' });
         assert.deepStrictEqual(modelsOf(registry, CLAUDE), FRESH);
@@ -149,7 +160,7 @@ describe('rescanModels', () => {
       const { calls, registry, restartBackend } = yield* setup({ sessions: 'none' });
       yield* rescanModels(registry, restartBackend, CLAUDE, Effect.succeed(indexOf(FRESH)));
       assert.include(calls, 'restart:claude-agent-acp');
-      yield* createSession(CLAUDE, '/w');
+      yield* createSession(CLAUDE, join(sep, 'w'));
       assert.deepStrictEqual(modelsOf(registry, CLAUDE), FRESH);
     }).pipe(Effect.provide(mockHostLayer), Effect.scoped),
   );
@@ -175,6 +186,21 @@ describe('rescanModels', () => {
     }).pipe(Effect.provide(mockHostLayer), Effect.scoped),
   );
 
+  it.effect('refuses, touching nothing, when an active session has no messages to reopen', () =>
+    Effect.gen(function* () {
+      const { calls, registry, restartBackend } = yield* setup({ sessions: 'none' });
+      updateHarnessSnapshot(registry, CLAUDE, current => ({
+        ...current,
+        sessions: { e1: { ...initialSessionSnapshot('e1', 'active'), cwd: join(sep, 'w') } },
+      }));
+      const error = yield* Effect.flip(rescanModels(registry, restartBackend, CLAUDE, Effect.succeed(indexOf(FRESH))));
+      assert.instanceOf(error, RescanRestartFailed);
+      assert.notInclude(calls, 'restart:claude-agent-acp');
+      assert.deepStrictEqual(modelsOf(registry, CLAUDE), STALE);
+      assert.strictEqual(registry.get(backendHarnessSnapshotAtom(CLAUDE)).sessions.e1?.status, 'active');
+    }).pipe(Effect.provide(mockHostLayer), Effect.scoped),
+  );
+
   it.effect('turns running before or starting during the scan are cancelled by the (consented) restart', () =>
     Effect.gen(function* () {
       const { calls, registry, restartBackend } = yield* setup({ sessions: 'turn' });
@@ -184,7 +210,7 @@ describe('rescanModels', () => {
           ...current,
           sessions: {
             ...current.sessions,
-            c2: { ...initialSessionSnapshot('c2', 'active'), cwd: '/w', pendingClientRequest: 'prompt' as const },
+            c2: { ...withHistory('c2'), cwd: join(sep, 'w'), pendingClientRequest: 'prompt' as const },
           },
         }));
         return indexOf(FRESH);
@@ -220,7 +246,7 @@ describe('rescanModels', () => {
       advertise(registry, CODEX, { agentCapabilities: { loadSession: true } });
       updateHarnessSnapshot(registry, CODEX, current => ({
         ...current,
-        sessions: { x1: { ...initialSessionSnapshot('x1', 'active'), cwd: '/w' } },
+        sessions: { x1: { ...initialSessionSnapshot('x1', 'active'), cwd: join(sep, 'w') } },
       }));
       yield* rescanModels(registry, restartBackend, CLAUDE, Effect.succeed(indexOf(FRESH)));
       assert.notInclude(calls, 'restart:codex-acp');
@@ -236,7 +262,7 @@ describe('rescanModels', () => {
       const probe = Effect.sync(() => {
         updateHarnessSnapshot(registry, CODEX, current => ({
           ...current,
-          sessions: { x9: { ...initialSessionSnapshot('x9', 'active'), cwd: '/w' } },
+          sessions: { x9: { ...initialSessionSnapshot('x9', 'active'), cwd: join(sep, 'w') } },
         }));
         reserveSlot(registry, { launchTarget: CLAUDE, sessionId: 'c1' })?.register({
           child: { launchTarget: CODEX, sessionId: 'x9' },

@@ -860,6 +860,18 @@ export const rescanModels = Effect.fn('rescanModels')(function* <E, R>(
     if (JSON.stringify(registry.get(configOptionIndexAtom(launchTarget))) === JSON.stringify(index)) {
       return 'Rescanned' as const;
     }
+    // A session with no transcript has nothing for `session/load` to read (Codex: "no rollout found"), so the restart would
+    // strand it inactive and unopenable. Refuse before touching anything; the user sends a first prompt or closes it.
+    const empty = Object.values(registry.get(backendHarnessSnapshotAtom(launchTarget)).sessions).some(
+      session => isSessionActiveOrActivating(session.status) && session.transcript.items.length === 0,
+    );
+    if (empty) {
+      return yield* new RescanRestartFailed({
+        launchTarget,
+        reason:
+          'a session has no messages yet and could not be reopened; send a message in it or close it, then rescan',
+      });
+    }
     const publish = publishRescannedIndex(launchTarget, index).pipe(
       Effect.mapError(error => ({ message: `${error._tag}: ${launchTarget} is not connected` })),
     );
