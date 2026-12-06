@@ -1261,6 +1261,24 @@ describe('handoffSessionAtomFn Workstream inheritance', () => {
       }),
     );
 
+    test.effect('a Handoff retry keeps the marker anchor of the Handoff it retries', () =>
+      Effect.gen(function* () {
+        const { handoffSessionAtomFn, registry, retryHandoffAtomFn } = yield* setup(undefined, current =>
+          acceptHandoffCall(current, 'call-A'),
+        );
+        yield* installFakeAgent([], { prompt: 'fail' }, CLAUDE);
+        yield* runAtomFn(registry, handoffSessionAtomFn, handoffArg);
+
+        yield* installFakeAgent([], {}, CLAUDE);
+        yield* runAtomFn(registry, retryHandoffAtomFn, source);
+
+        const sourceEntry = registry
+          .get(backendHarnessSnapshotAtom(CODEX))
+          .sessionHistory.find(e => e.sessionId === 'bound-1');
+        assert.deepStrictEqual(sourceEntry?.handoffTo, [{ ...target, mode: 'continue', toolCallId: 'call-A' }]);
+      }),
+    );
+
     test.effect('a Handoff whose source call is not in the transcript records the link without a marker', () =>
       Effect.gen(function* () {
         const { handoffSessionAtomFn, registry } = yield* setup();

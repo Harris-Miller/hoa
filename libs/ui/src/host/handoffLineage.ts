@@ -10,7 +10,7 @@ import type { HandoffRef } from './historyEntry.ts';
 /** Which way a lineage link points: to the source (`from`) or to a Handoff target (`to`). */
 export type HandoffLinkDirection = 'from' | 'to';
 /** Where a lineage link is shown. */
-export type HandoffLinkSurface = 'block' | 'marker';
+export type HandoffLinkSurface = 'block' | 'chain' | 'marker';
 
 /** A link to a counterpart session; `entry` is `undefined` when it is not in History (deleted or untracked). */
 export type HandoffLineageRef = HandoffRef & { readonly entry: UnifiedHistoryEntry | undefined };
@@ -47,4 +47,91 @@ export const handoffLineageOf = (
     from: entry.handoffFrom === undefined ? undefined : resolve(index, entry.handoffFrom),
     to: (entry.handoffTo ?? []).map(ref => resolve(index, ref)),
   };
+};
+
+/**
+ * The targets a "Handed off" marker links: every target anchored to its `submit_handoff` call (a Handoff retry shares
+ * the anchor). A record written before anchors existed has none: the most recent marker (`isLast`) then links its
+ * latest unanchored target, and a marker never takes a target anchored to another call.
+ */
+export const markerTargetsOf = (
+  to: readonly HandoffLineageRef[],
+  markerId: string,
+  isLast: boolean,
+): readonly HandoffLineageRef[] => {
+  const anchored = to.filter(ref => ref.toolCallId !== undefined && handoffMarkerId(ref.toolCallId) === markerId);
+  if (anchored.length > 0 || !isLast) return anchored;
+  const fallback = to.findLast(ref => ref.toolCallId === undefined);
+  return fallback === undefined ? [] : [fallback];
+};
+
+/** One session in a {@link HandoffChain}; `entry` is `undefined` when it is not in History. */
+export type HandoffChainNode = {
+  readonly current: boolean;
+  readonly entry: UnifiedHistoryEntry | undefined;
+  readonly launchTarget: AgentLaunchTarget;
+  readonly sessionId: string;
+};
+
+/** Groups shown left to right: each group is one session, or the sibling targets of one source. */
+export type HandoffChain = readonly (readonly HandoffChainNode[])[];
+
+/**
+ * The fork-aware chain around `entry`: its ancestors (root first, each one session), then the sibling targets of its
+ * source with `entry` among them, then `entry`'s own targets. A session already in the chain is never repeated, so a
+ * corrupt cycle ends the walk. Empty when `entry` has no lineage.
+ */
+export const handoffChainOf = (entries: readonly UnifiedHistoryEntry[], entry: UnifiedHistoryEntry): HandoffChain => {
+  const index = indexOf(entries);
+  const node = (ref: HandoffRef, current = false): HandoffChainNode => ({
+    current,
+    entry: index.get(keyOf(ref.launchTarget, ref.sessionId)),
+    launchTarget: ref.launchTarget,
+    sessionId: ref.sessionId,
+  });
+  const self = node({ launchTarget: entry.launchTarget, mode: 'continue', sessionId: entry.sessionId }, true);
+  const seen = new Set<SessionKey>([keyOf(entry.launchTarget, entry.sessionId)]);
+  const unseen = (refs: readonly HandoffRef[]): HandoffRef[] =>
+    refs.filter(ref => {
+      const key = keyOf(ref.launchTarget, ref.sessionId);
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+
+  const ancestors: HandoffChainNode[] = [];
+  let siblings: HandoffChainNode[] = [self];
+  let cursor: UnifiedHistoryEntry | undefined = entry;
+  while (cursor?.handoffFrom !== undefined) {
+    const [parentRef] = unseen([cursor.handoffFrom]);
+    if (parentRef === undefined) break;
+    const parent = node(parentRef);
+    if (ancestors.length === 0) {
+      // Siblings, in recorded order, with the current session kept in its recorded place.
+      const recorded = parent.entry?.handoffTo ?? [];
+      const mine = recorded.some(
+        ref => keyOf(ref.launchTarget, ref.sessionId) === keyOf(self.launchTarget, self.sessionId),
+      );
+      siblings = [
+        ...recorded.flatMap(ref =>
+          keyOf(ref.launchTarget, ref.sessionId) === keyOf(self.launchTarget, self.sessionId)
+            ? [self]
+            : unseen([ref]).map(other => node(other)),
+        ),
+        ...(mine ? [] : [self]),
+      ];
+    }
+    ancestors.unshift(parent);
+    cursor = parent.entry;
+  }
+
+  const children = unseen(entry.handoffTo ?? []).map(ref => node(ref));
+  const hasLineage = ancestors.length > 0 || children.length > 0;
+  return !hasLineage
+    ? []
+    : [
+        ...ancestors.map(ancestor => [ancestor]),
+        ...(ancestors.length > 0 ? [siblings] : [[self]]),
+        ...(children.length > 0 ? [children] : []),
+      ];
 };
