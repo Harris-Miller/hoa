@@ -5,6 +5,11 @@ import { useAtom, useAtomSet, useAtomValue } from '@effect/atom-react';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
+import Dialog from '@mui/material/Dialog';
+import DialogActions from '@mui/material/DialogActions';
+import DialogContent from '@mui/material/DialogContent';
+import DialogContentText from '@mui/material/DialogContentText';
+import DialogTitle from '@mui/material/DialogTitle';
 import Stack from '@mui/material/Stack';
 import Switch from '@mui/material/Switch';
 import TextField from '@mui/material/TextField';
@@ -15,7 +20,7 @@ import { GripVertical } from 'lucide-react';
 import { useState } from 'react';
 import type { FC } from 'react';
 
-import { configOptionIndexAtom } from '../../atoms/backendState.atoms.ts';
+import { backendHarnessSnapshotAtom, configOptionIndexAtom } from '../../atoms/backendState.atoms.ts';
 import { modelPickerPrefsAtom, rescanModelsAtomFn, setModelPickerPrefsAtom } from '../../atoms/boundHarnessAtoms.ts';
 import type { AgentLaunchTarget } from '../../host/agentLaunchTarget.ts';
 import { advertisedModelChoices } from '../../host/configOptionIndexUi.ts';
@@ -26,6 +31,7 @@ import {
   setAllModelsHidden,
   setModelHidden,
 } from '../../host/modelPickerPrefs.ts';
+import { sessionsInTurn } from '../../host/sessionsToReactivate.ts';
 import { FONT_FAMILY_MONO } from '../../theme/tokens.ts';
 import { LucideMuiIcon } from '../LucideMuiIcon.tsx';
 import { SettingsGroup as Group, SettingsSectionTitle as SectionTitle } from '../SettingsSection.tsx';
@@ -128,9 +134,15 @@ export const orderAfterDrop = (
   return toId === undefined || toId === fromId ? undefined : reorderModels(advertisedIds, order, fromId, toId);
 };
 
-/** Rescan models: rerun the provider's config probe. Disabled while it runs; a failure keeps the previous models. */
+/**
+ * Rescan models: probe a fresh provider process and replace the models. A changed catalog restarts the provider and
+ * reactivates its sessions, which cancels in-flight turns, so those need an explicit confirmation first. Disabled
+ * while it runs; a failure keeps the previous models.
+ */
 const RescanModels: FC<{ readonly launchTarget: AgentLaunchTarget }> = ({ launchTarget }) => {
   const [result, rescan] = useAtom(rescanModelsAtomFn(launchTarget));
+  const turns = sessionsInTurn(useAtomValue(backendHarnessSnapshotAtom(launchTarget)));
+  const [confirming, setConfirming] = useState(false);
   const error = AsyncResult.isFailure(result) ? Cause.squash(result.cause) : undefined;
   const notRunning = (error as { readonly _tag?: string } | undefined)?._tag === 'BackendNotConnected';
   return (
@@ -138,12 +150,48 @@ const RescanModels: FC<{ readonly launchTarget: AgentLaunchTarget }> = ({ launch
       <Button
         disabled={result.waiting}
         onClick={() => {
-          rescan(launchTarget);
+          if (turns > 0) {
+            setConfirming(true);
+          } else {
+            rescan({ interruptTurns: false });
+          }
         }}
         size="small"
       >
         {result.waiting ? 'Rescanning…' : 'Rescan models'}
       </Button>
+      <Dialog
+        onClose={() => {
+          setConfirming(false);
+        }}
+        open={confirming}
+      >
+        <DialogTitle>Interrupt running turns?</DialogTitle>
+        <DialogContent>
+          <DialogContentText>
+            {turns === 1 ? '1 session is' : `${turns} sessions are`} mid-turn. If the rescan finds changes, this
+            provider restarts to use them and the running {turns === 1 ? 'turn is' : 'turns are'} cancelled. Sessions
+            reopen afterwards.
+          </DialogContentText>
+        </DialogContent>
+        <DialogActions>
+          <Button
+            onClick={() => {
+              setConfirming(false);
+            }}
+          >
+            Cancel
+          </Button>
+          <Button
+            onClick={() => {
+              setConfirming(false);
+              rescan({ interruptTurns: true });
+            }}
+          >
+            Rescan and interrupt
+          </Button>
+        </DialogActions>
+      </Dialog>
       {error === undefined ? null : (
         <Alert severity="error" sx={{ mt: 1 }}>
           {notRunning

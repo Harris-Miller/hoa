@@ -28,7 +28,6 @@ import {
 import type { RuntimeSnapshot } from '../host/providerRuntime.ts';
 import { authFromHarness, PROVIDER_META } from '../host/providerView.ts';
 import type { CliState, LatestCheck, ProviderView, RuntimeJob } from '../host/providerView.ts';
-import { rescanConfigOptionIndex } from '../host/sessionRpc.ts';
 import {
   backendDesiredStateAtom,
   backendHarnessSnapshotAtom,
@@ -37,6 +36,7 @@ import {
   providerJobAtom,
 } from './backendState.atoms.ts';
 import type { createHarnessAtoms } from './harness.atoms.ts';
+import { rescanModels } from './sessionLifecycle.ts';
 import { unwrapUserSettings } from './userSettings/userSettings.atoms.ts';
 import type { createUserSettingsAtoms } from './userSettings/userSettings.atoms.ts';
 
@@ -404,14 +404,21 @@ export const createProvidersAtoms = (
   );
 
   /**
-   * "Rescan models": run a Full probe on a freshly launched provider process (the live one and its sessions are untouched) and replace its Config option index. Failure surfaces
-   * as the fn atom's failure (previous index kept); a repeat call while one runs is a no-op on the connection.
+   * "Rescan models": a Full probe on a freshly launched provider process replaces the Config option index (failure keeps
+   * the previous one). A changed catalog restarts the live provider and reactivates its sessions (see `rescanModels`);
+   * `interruptTurns` is the caller's agreement to cancel in-flight Prompt turns, without it they stop the Rescan.
    */
   const rescanModelsAtomFn = Atom.family((familyTarget: AgentLaunchTarget) =>
     atomRuntime
-      .fn((launchTarget: AgentLaunchTarget) =>
-        rescanConfigOptionIndex(launchTarget, probeFreshConfigOptionIndex(launchTarget)).pipe(
-          trackEvent(modelsRescanned(launchTarget), result => result === 'Rescanned'),
+      .fn((arg: { readonly interruptTurns: boolean }, get: Atom.FnContext) =>
+        rescanModels(
+          get.registry,
+          harness.restartBackendAwaitingUsable,
+          familyTarget,
+          probeFreshConfigOptionIndex(familyTarget),
+          arg,
+        ).pipe(
+          trackEvent(modelsRescanned(familyTarget), result => result === 'Rescanned'),
           Effect.withSpan('rescanModelsAtomFn', { root: true }),
         ),
       )

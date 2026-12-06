@@ -33,6 +33,7 @@ import {
   unavailableModelReset,
 } from '../host/configOptionIndexUi.ts';
 import { configValuesFromOptions } from '../host/configProbe.ts';
+import type { ConfigOptionIndex } from '../host/configProbe.ts';
 import {
   applyLoadedConfiguration,
   beginActivation,
@@ -57,10 +58,11 @@ import {
   forkSession as forkOnAgent,
   loadSession,
   renameSession as renameOnAgent,
+  rescanConfigOptionIndex,
   resumeSession,
   unarchiveSession as unarchiveOnAgent,
 } from '../host/sessionRpc.ts';
-import { sessionsToReactivate } from '../host/sessionsToReactivate.ts';
+import { sessionsInTurn, sessionsToReactivate } from '../host/sessionsToReactivate.ts';
 import { normalizeSystemPrompt } from '../host/sessionSystemPrompt.ts';
 import { annotateLaunchTargetLogs, annotateSessionLogs } from '../host/sessionTelemetry.ts';
 import { sessionHasLiveWork } from '../host/subagent.ts';
@@ -747,6 +749,8 @@ const reactivateLockOf = (registry: Registry) => {
 export const reactivateActiveSessions = Effect.fn('reactivateActiveSessions')(function* (
   registry: Registry,
   restartBackend: RestartBackend,
+  /** Only this launch target, restarted even with no active sessions (Rescan models: the live Provider is stale). */
+  only?: AgentLaunchTarget,
 ) {
   yield* awaitHubSettled(HUB_SETTLE_TIMEOUT);
   // An in-flight Bind / Materialize decides whether the Virtual session counts as Bound below.
@@ -757,10 +761,12 @@ export const reactivateActiveSessions = Effect.fn('reactivateActiveSessions')(fu
       const links = registry.get(subagentLinksAtom);
       // A Provider the user stopped is never started by this; its sessions are already inactive.
       const targets = sessionsToReactivate(
-        MOUNTED_AGENT_LAUNCH_TARGETS.map(launchTarget => ({
-          launchTarget,
-          snapshot: registry.get(backendHarnessSnapshotAtom(launchTarget)),
-        })),
+        MOUNTED_AGENT_LAUNCH_TARGETS.filter(launchTarget => only === undefined || launchTarget === only).map(
+          launchTarget => ({
+            launchTarget,
+            snapshot: registry.get(backendHarnessSnapshotAtom(launchTarget)),
+          }),
+        ),
         target =>
           registry.get(backendDesiredStateAtom(target.launchTarget)) === 'stopped' ||
           isChildIn(links, target) ||
@@ -770,8 +776,12 @@ export const reactivateActiveSessions = Effect.fn('reactivateActiveSessions')(fu
       // A Spawned subagent child on another target would otherwise die with that target's restart before its
       // parent's group ends its links.
       yield* Effect.forEach(targets, target => endSpawnedChildren(registry, target), { concurrency: 1 });
+      const groups = Map.groupBy(targets, target => target.launchTarget);
+      if (only !== undefined && !groups.has(only) && registry.get(backendDesiredStateAtom(only)) !== 'stopped') {
+        groups.set(only, []);
+      }
       yield* Effect.forEach(
-        [...Map.groupBy(targets, target => target.launchTarget)],
+        [...groups],
         ([launchTarget, group]) =>
           reactivateTargetGroup(registry, restartBackend, launchTarget, group).pipe(Effect.uninterruptible),
         { concurrency: 1 },
@@ -783,4 +793,35 @@ export const reactivateActiveSessions = Effect.fn('reactivateActiveSessions')(fu
       yield* rebindVirtual(registry);
     }),
   );
+});
+
+/** What a Rescan models run did. `TurnsRunning`: nothing was done (no probe, no restart) because a Prompt turn is in flight and the caller did not agree to interrupt it. */
+export type RescanModelsOutcome = 'AlreadyRunning' | 'Rescanned' | 'TurnsRunning';
+
+/**
+ * Rescan models for a launch target: probe a fresh Provider process and replace the Config option index (a failed probe
+ * keeps the previous index and touches nothing else). When the catalog changed, the live Provider is restarted and its
+ * active sessions reactivated (`reactivateActiveSessions`, Prompt turns cancelled), because the live process predates the
+ * scan: it would refuse the new models, and its next `session/new` would put the stale list back. Unchanged: no restart.
+ * Without `interruptTurns`, in-flight Prompt turns stop the Rescan before it starts.
+ */
+export const rescanModels = Effect.fn('rescanModels')(function* <E, R>(
+  registry: Registry,
+  restartBackend: RestartBackend,
+  launchTarget: AgentLaunchTarget,
+  probe: Effect.Effect<ConfigOptionIndex, E, R>,
+  options: { readonly interruptTurns: boolean },
+) {
+  if (!options.interruptTurns && sessionsInTurn(registry.get(backendHarnessSnapshotAtom(launchTarget))) > 0) {
+    return 'TurnsRunning' as const;
+  }
+  const before = registry.get(configOptionIndexAtom(launchTarget));
+  const outcome = yield* rescanConfigOptionIndex(launchTarget, probe);
+  if (
+    outcome === 'Rescanned' &&
+    JSON.stringify(before) !== JSON.stringify(registry.get(configOptionIndexAtom(launchTarget)))
+  ) {
+    yield* reactivateActiveSessions(registry, restartBackend, launchTarget);
+  }
+  return outcome;
 });

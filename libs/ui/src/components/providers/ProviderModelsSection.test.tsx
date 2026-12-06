@@ -8,12 +8,15 @@ import { AsyncResult, AtomRegistry } from 'effect/reactivity';
 import { afterEach, vi } from 'vitest';
 
 import { configOptionIndexAtom } from '../../atoms/backendState.atoms.ts';
+import { updateHarnessSnapshot } from '../../atoms/harnessSnapshot.ts';
 import { userSettingsDocumentAtom } from '../../atoms/userSettings/userSettingsDocument.atoms.ts';
+import { initialSessionSnapshot } from '../../host/acpSessionBootstrap.ts';
 import { configOptionIndexFromProbeResponses, modelSelectOption } from '../../host/configOptionIndexFixtures.ts';
 import { theme } from '../../theme/themes.ts';
 import { orderAfterDrop, ProviderModelsSection } from './ProviderModelsSection.tsx';
 
 const rescan = vi.hoisted(() => ({
+  args: [] as unknown[],
   run: undefined as undefined | (() => import('effect').Effect.Effect<unknown, unknown>),
 }));
 
@@ -23,7 +26,12 @@ vi.mock('../../atoms/boundHarnessAtoms.ts', async () => {
   const doc = await import('../../atoms/userSettings/userSettingsDocument.atoms.ts');
   return {
     modelPickerPrefsAtom: doc.modelPickerPrefsAtom,
-    rescanModelsAtomFn: A.family(() => A.fn(() => rescan.run!())),
+    rescanModelsAtomFn: A.family(() =>
+      A.fn((arg: unknown) => {
+        rescan.args.push(arg);
+        return rescan.run!();
+      }),
+    ),
     setModelPickerPrefsAtom: A.writable(
       () => undefined,
       (ctx, arg: { launchTarget: never; prefs: never }) => {
@@ -47,8 +55,20 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const mount = (modelIds: readonly string[] | undefined, settings: Record<string, unknown> = {}) => {
+const mount = (modelIds: readonly string[] | undefined, settings: Record<string, unknown> = {}, turns = 0) => {
   const registry = AtomRegistry.make();
+  rescan.args = [];
+  if (turns > 0) {
+    updateHarnessSnapshot(registry, 'codex-acp', current => ({
+      ...current,
+      sessions: Object.fromEntries(
+        Array.from({ length: turns }, (_, i) => [
+          `s${i}`,
+          { ...initialSessionSnapshot(`s${i}`, 'active'), pendingClientRequest: 'prompt' as const },
+        ]),
+      ),
+    }));
+  }
   registry.set(userSettingsDocumentAtom, AsyncResult.success(settings));
   if (modelIds !== undefined) {
     registry.set(
@@ -213,6 +233,33 @@ describe('orderAfterDrop', () => {
         );
       }),
   );
+
+  it('Rescan models with no turn running starts straight away without interrupting', () => {
+    rescan.run = () => Effect.succeed('Rescanned');
+    mount(['a', 'b']);
+    fireEvent.click(screen.getByRole('button', { name: 'Rescan models' }));
+    assert.deepStrictEqual(rescan.args, [{ interruptTurns: false }]);
+    assert.isNull(screen.queryByText('Interrupt running turns?'));
+  });
+
+  it('with a turn running, Rescan models asks first; Cancel runs nothing, confirming interrupts', async () => {
+    rescan.run = () => Effect.succeed('Rescanned');
+    mount(['a', 'b'], {}, 2);
+    fireEvent.click(screen.getByRole('button', { name: 'Rescan models' }));
+    assert.isNotNull(screen.queryByText('Interrupt running turns?'));
+    assert.isNotNull(screen.queryByText(/2 sessions are\s+mid-turn/));
+    assert.deepStrictEqual(rescan.args, []);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => {
+      assert.isNull(screen.queryByText('Interrupt running turns?'));
+    });
+    assert.deepStrictEqual(rescan.args, []);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Rescan models' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Rescan and interrupt' }));
+    assert.deepStrictEqual(rescan.args, [{ interruptTurns: true }]);
+  });
 
   it('offers Rescan models from the empty state too', () => {
     mount(undefined);
