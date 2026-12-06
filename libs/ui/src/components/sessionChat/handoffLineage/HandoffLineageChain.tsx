@@ -1,4 +1,4 @@
-import { useAtomSet, useAtomValue } from '@effect/atom-react';
+import { useAtomValue } from '@effect/atom-react';
 import Box from '@mui/material/Box';
 import Chip from '@mui/material/Chip';
 import Typography from '@mui/material/Typography';
@@ -6,11 +6,10 @@ import { ChevronRight } from 'lucide-react';
 import { Fragment } from 'react';
 import type { FC } from 'react';
 
-import { openHandoffLineageLinkAtomFn } from '../../../atoms/boundHarnessAtoms.ts';
 import { handoffLineageAtom } from '../../../atoms/handoffLineage.atoms.ts';
 import { LucideMuiIcon } from '../../LucideMuiIcon.tsx';
-import { DEFAULT_SESSION_TITLE } from '../../sessionHistory/sessionRowMeta.ts';
-import { UNAVAILABLE_SESSION_LABEL } from './HandoffLineageLink.tsx';
+import { lineageTitle } from './HandoffLineageLink.tsx';
+import { useOpenHandoffLineageLink } from './useOpenHandoffLineageLink.ts';
 
 /**
  * The whole Handoff lineage of the Selected session as a breadcrumb of chips: ancestors, the current session
@@ -21,7 +20,7 @@ export const HandoffLineageChain: FC<{
   readonly sessionId: string;
 }> = ({ onClientError, sessionId }) => {
   const lineage = useAtomValue(handoffLineageAtom(sessionId));
-  const open = useAtomSet(openHandoffLineageLinkAtomFn, { mode: 'promise' });
+  const open = useOpenHandoffLineageLink(onClientError);
   if (lineage === undefined || lineage.chain.links.length < 2) return null;
   const { links, more } = lineage.chain;
   const currentAt = links.findIndex(link => link.current);
@@ -34,7 +33,7 @@ export const HandoffLineageChain: FC<{
     >
       {links.map((link, index) => {
         const available = link.entry !== undefined;
-        const label = available ? (link.entry?.title ?? DEFAULT_SESSION_TITLE) : UNAVAILABLE_SESSION_LABEL;
+        const label = lineageTitle({ ...link, available, title: link.entry?.title });
         return (
           <Fragment key={`${link.launchTarget}:${link.sessionId}`}>
             {index === 0 ? null : (
@@ -52,7 +51,7 @@ export const HandoffLineageChain: FC<{
                     launchTarget: link.launchTarget,
                     sessionId: link.sessionId,
                     surface: 'chain',
-                  }).catch(onClientError);
+                  });
                 }}
                 size="small"
                 variant="outlined"

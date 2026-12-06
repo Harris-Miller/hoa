@@ -20,7 +20,7 @@ const analytics = makeRecordingAnalytics();
 bindHostRuntime(createHostRuntime(Layer.merge(mockHostLayer, analytics.layer)));
 const { HandoffContinuedInBlock, HandoffContinuesFromBlock } = await import('./HandoffLineageBlocks.tsx');
 const { HandoffLineageChain } = await import('./HandoffLineageChain.tsx');
-const { HandoffMarkerView } = await import('../transcript/HandoffMarkerView.tsx');
+const { HandoffMarkerLink } = await import('./HandoffMarkerLink.tsx');
 
 afterEach(cleanup);
 
@@ -29,7 +29,7 @@ const ref = (sessionId: string) => ({ launchTarget: 'codex-acp', mode: 'continue
 /** a -> b -> c, where c's own Handoff target `gone` is no longer in History. */
 const history = [
   { cwd: '/p', handoffTo: [ref('b')], sessionId: 'a', title: 'Alpha' },
-  { cwd: '/p', handoffFrom: ref('a'), handoffTo: [ref('c'), ref('b2')], sessionId: 'b', title: 'Beta' },
+  { cwd: '/p', handoffFrom: ref('a'), handoffTo: [ref('b2'), ref('c')], sessionId: 'b', title: 'Beta' },
   { cwd: '/p', handoffFrom: ref('b'), handoffTo: [ref('gone')], sessionId: 'c', title: 'Gamma' },
 ];
 
@@ -98,15 +98,16 @@ describe('transcript blocks and marker', () => {
     }),
   );
 
-  it.effect('the marker links the latest target, or is just "Handed off" without one', () =>
+  it.effect('the marker link follows the latest target, an unavailable one as plain text', () =>
     Effect.sync(() => {
-      const marker = { document: 'doc', id: 'handoff:h', kind: 'handoff_marker' } as const;
-      renderWith(<HandoffMarkerView marker={marker} onClientError={() => undefined} sessionId="c" />);
-      assert.isNotNull(screen.getByRole('button', { name: 'Handed off' }));
+      renderWith(<HandoffMarkerLink onClientError={() => undefined} sessionId="c" />);
       assert.isNotNull(screen.getByText('Unavailable session'));
       cleanup();
-      renderWith(<HandoffMarkerView marker={marker} onClientError={() => undefined} sessionId="a" />);
+      renderWith(<HandoffMarkerLink onClientError={() => undefined} sessionId="a" />);
       assert.isNotNull(screen.getByRole('button', { name: 'Beta' }));
+      cleanup();
+      renderWith(<HandoffMarkerLink onClientError={() => undefined} sessionId="nobody" />);
+      assert.isNull(screen.queryByRole('button'));
     }),
   );
 });

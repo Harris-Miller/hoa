@@ -18,6 +18,7 @@ import {
 } from '../analytics/catalog.ts';
 import { captureEvent, trackEvent } from '../analytics/trackEvent.ts';
 import type { HostRuntimeBag } from '../createHostRuntime.ts';
+import type { HandoffLinkDirection, HandoffLinkSurface } from '../host/handoffLineage.ts';
 import type { SessionTarget } from '../host/projectSessions.ts';
 import {
   activateSession,
@@ -59,7 +60,7 @@ export const createSessionLifecycleAtoms = (runtime: HostRuntimeBag, restartBack
   const openHandoffLineageLinkAtomFn = atomRuntime
     .fn(
       (
-        arg: SessionTarget & { readonly direction: 'from' | 'to'; readonly surface: 'block' | 'chain' | 'marker' },
+        arg: SessionTarget & { readonly direction: HandoffLinkDirection; readonly surface: HandoffLinkSurface },
         get: Atom.FnContext,
       ) =>
         activateSession(get.registry, { launchTarget: arg.launchTarget, sessionId: arg.sessionId }).pipe(

@@ -1,4 +1,4 @@
-import { useAtomSet, useAtomValue } from '@effect/atom-react';
+import { useAtomValue } from '@effect/atom-react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Chip from '@mui/material/Chip';
@@ -6,18 +6,10 @@ import ListItem from '@mui/material/ListItem';
 import Typography from '@mui/material/Typography';
 import type { FC, ReactNode } from 'react';
 
-import { openHandoffLineageLinkAtomFn } from '../../../atoms/boundHarnessAtoms.ts';
 import { handoffLineageAtom } from '../../../atoms/handoffLineage.atoms.ts';
-import type { HandoffLineageRef } from '../../../host/handoffLineage.ts';
 import { HANDOFF_MODE_DEFINITIONS } from '../../../host/handoffMode.ts';
-import { HandoffLineageLink } from './HandoffLineageLink.tsx';
-
-export const refTarget = (ref: HandoffLineageRef) => ({
-  available: ref.entry !== undefined,
-  launchTarget: ref.launchTarget,
-  sessionId: ref.sessionId,
-  title: ref.entry?.title,
-});
+import { HandoffLineageLink, refTarget } from './HandoffLineageLink.tsx';
+import { useOpenHandoffLineageLink } from './useOpenHandoffLineageLink.ts';
 
 const Block: FC<{ readonly children: ReactNode; readonly label: string }> = ({ children, label }) => (
   <ListItem sx={{ display: 'block', px: 1, py: 0.5 }}>
@@ -53,7 +45,7 @@ export const HandoffContinuesFromBlock: FC<{
   readonly sessionId: string;
 }> = ({ onClientError, sessionId }) => {
   const from = useAtomValue(handoffLineageAtom(sessionId))?.lineage.from;
-  const open = useAtomSet(openHandoffLineageLinkAtomFn, { mode: 'promise' });
+  const open = useOpenHandoffLineageLink(onClientError);
   if (from === undefined) return null;
   const target = refTarget(from);
   return (
@@ -68,7 +60,7 @@ export const HandoffContinuesFromBlock: FC<{
               launchTarget: target.launchTarget,
               sessionId: target.sessionId,
               surface: 'block',
-            }).catch(onClientError);
+            });
           }}
           size="small"
         >

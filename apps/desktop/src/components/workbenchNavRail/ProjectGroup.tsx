@@ -18,6 +18,7 @@ import {
   SessionHistoryRow,
   setProjectDirectoriesAtomFn,
   stopTrackingProjectAtomFn,
+  unifiedSessionHistoryAtom,
 } from '@lib/ui';
 import { hostRunPromise } from '@lib/ui/host-runtime';
 import Accordion from '@mui/material/Accordion';
@@ -96,12 +97,13 @@ export const ProjectGroup: FC<{
   const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
   const [confirmingStop, setConfirmingStop] = useState(false);
   const nest = useAtomValue(nestHandoffTargetsAtom);
+  const allSessions = useAtomValue(unifiedSessionHistoryAtom);
   const rows = useMemo(
     () =>
       nest
-        ? nestHandoffTargets(group.sessions)
+        ? nestHandoffTargets(group.sessions, allSessions)
         : group.sessions.map(entry => ({ caption: undefined, depth: 0, entry })),
-    [group.sessions, nest],
+    [allSessions, group.sessions, nest],
   );
   const overflowCount = rows.length - CWD_GROUP_ROW_LIMIT;
 

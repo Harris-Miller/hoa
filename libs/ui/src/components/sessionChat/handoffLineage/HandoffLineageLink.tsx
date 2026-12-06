@@ -1,13 +1,11 @@
-import { useAtomSet } from '@effect/atom-react';
 import ButtonBase from '@mui/material/ButtonBase';
 import Typography from '@mui/material/Typography';
 import type { FC } from 'react';
 
-import { openHandoffLineageLinkAtomFn } from '../../../atoms/boundHarnessAtoms.ts';
 import type { AgentLaunchTarget } from '../../../host/agentLaunchTarget.ts';
+import type { HandoffLineageRef, HandoffLinkDirection, HandoffLinkSurface } from '../../../host/handoffLineage.ts';
 import { DEFAULT_SESSION_TITLE } from '../../sessionHistory/sessionRowMeta.ts';
-
-export type LineageSurface = 'block' | 'chain' | 'marker';
+import { useOpenHandoffLineageLink } from './useOpenHandoffLineageLink.ts';
 
 /** Where a lineage link points; `title` is `undefined` when the session is gone from History. */
 export type LineageTarget = {
@@ -17,6 +15,13 @@ export type LineageTarget = {
   readonly title: string | undefined;
 };
 
+export const refTarget = (ref: HandoffLineageRef): LineageTarget => ({
+  available: ref.entry !== undefined,
+  launchTarget: ref.launchTarget,
+  sessionId: ref.sessionId,
+  title: ref.entry?.title,
+});
+
 export const UNAVAILABLE_SESSION_LABEL = 'Unavailable session';
 
 export const lineageTitle = (target: LineageTarget): string =>
@@ -24,12 +29,12 @@ export const lineageTitle = (target: LineageTarget): string =>
 
 /** A link to another session of the lineage; a session no longer in History is muted text, not a link. */
 export const HandoffLineageLink: FC<{
-  readonly direction: 'from' | 'to';
+  readonly direction: HandoffLinkDirection;
   readonly onClientError: (error: unknown) => void;
-  readonly surface: LineageSurface;
+  readonly surface: HandoffLinkSurface;
   readonly target: LineageTarget;
 }> = ({ direction, onClientError, surface, target }) => {
-  const open = useAtomSet(openHandoffLineageLinkAtomFn, { mode: 'promise' });
+  const open = useOpenHandoffLineageLink(onClientError);
   if (!target.available) {
     return (
       <Typography color="text.disabled" component="span" sx={{ fontStyle: 'italic' }} variant="body2">
@@ -40,9 +45,7 @@ export const HandoffLineageLink: FC<{
   return (
     <ButtonBase
       onClick={() => {
-        open({ direction, launchTarget: target.launchTarget, sessionId: target.sessionId, surface }).catch(
-          onClientError,
-        );
+        open({ direction, launchTarget: target.launchTarget, sessionId: target.sessionId, surface });
       }}
       sx={{ color: 'primary.main', textDecoration: 'underline', typography: 'body2' }}
     >

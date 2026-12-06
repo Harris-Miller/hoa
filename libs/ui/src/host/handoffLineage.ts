@@ -8,6 +8,11 @@ import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
 import { HANDOFF_MODE_DEFINITIONS } from './handoffMode.ts';
 import type { HandoffRef } from './historyEntry.ts';
 
+/** Which way a lineage link points: to the source (`from`) or to a Handoff target (`to`). */
+export type HandoffLinkDirection = 'from' | 'to';
+/** Where a lineage link is shown. */
+export type HandoffLinkSurface = 'block' | 'chain' | 'marker';
+
 /** A link to a counterpart session; `entry` is `undefined` when it is not in History (deleted or untracked). */
 export type HandoffLineageRef = HandoffRef & { readonly entry: UnifiedHistoryEntry | undefined };
 
@@ -25,9 +30,9 @@ export type HandoffChainLink = {
 };
 
 export type HandoffChain = {
-  /** Ancestors, the session itself, then its descendants along the first target of each. */
+  /** Ancestors, the session itself, then its descendants along the most recent target of each. */
   readonly links: readonly HandoffChainLink[];
-  /** Further Handoff targets of the session itself beyond the first one the chain follows. */
+  /** Further Handoff targets of the session itself beyond the most recent one the chain follows. */
   readonly more: number;
 };
 
@@ -55,8 +60,8 @@ export const handoffLineageOf = (
 };
 
 /**
- * The whole lineage line of `entry`: its ancestors via `handoffFrom`, itself, then its descendants following the first
- * `handoffTo` of each. Cycle-safe; an unavailable session ends its side of the chain as the last (muted) link.
+ * The whole lineage line of `entry`: its ancestors via `handoffFrom`, itself, then its descendants following the most
+ * recent `handoffTo` (the last) of each. Cycle-safe; an unavailable session ends its side of the chain as the last (muted) link.
  */
 export const handoffChainOf = (entries: readonly UnifiedHistoryEntry[], entry: UnifiedHistoryEntry): HandoffChain => {
   const index = indexOf(entries);
@@ -79,13 +84,13 @@ export const handoffChainOf = (entries: readonly UnifiedHistoryEntry[], entry: U
   }
 
   const descendants: HandoffChainLink[] = [];
-  for (let ref = entry.handoffTo?.[0]; ref !== undefined;) {
+  for (let ref = entry.handoffTo?.at(-1); ref !== undefined;) {
     const key = keyOf(ref.launchTarget, ref.sessionId);
     if (seen.has(key)) break;
     seen.add(key);
     const found = index.get(key);
     descendants.push(link(ref, found));
-    ref = found?.handoffTo?.[0];
+    ref = found?.handoffTo?.at(-1);
   }
 
   return {
@@ -108,10 +113,16 @@ export type NestedHistoryRow = {
 
 /**
  * `entries` in list order, each Handoff target moved to sit right under its source (children in the source's creation
- * order) one level deeper. A target whose source is not in `entries` stays at the root. Cycle-safe.
+ * order) one level deeper. A target whose source is not in `entries` stays at the root; its caption says the source is
+ * unavailable only when it is also missing from `allEntries` (the full History), not merely from this list.
+ * Cycle-safe.
  */
-export const nestHandoffTargets = (entries: readonly UnifiedHistoryEntry[]): readonly NestedHistoryRow[] => {
+export const nestHandoffTargets = (
+  entries: readonly UnifiedHistoryEntry[],
+  allEntries: readonly UnifiedHistoryEntry[],
+): readonly NestedHistoryRow[] => {
   const index = indexOf(entries);
+  const known = indexOf(allEntries);
   const sourceOf = (entry: UnifiedHistoryEntry): UnifiedHistoryEntry | undefined =>
     entry.handoffFrom === undefined
       ? undefined
@@ -150,7 +161,7 @@ export const nestHandoffTargets = (entries: readonly UnifiedHistoryEntry[]): rea
   };
 
   const rootCaption = (entry: UnifiedHistoryEntry): string | undefined =>
-    entry.handoffFrom !== undefined && sourceOf(entry) === undefined
+    entry.handoffFrom !== undefined && !known.has(keyOf(entry.handoffFrom.launchTarget, entry.handoffFrom.sessionId))
       ? 'Continued from an unavailable session'
       : undefined;
   for (const entry of entries) {

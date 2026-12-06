@@ -29,10 +29,10 @@ describe('handoffLineageOf', () => {
 
 describe('handoffChainOf', () => {
   const a = row('a', { handoffTo: [ref('b')] });
-  const b = row('b', { handoffFrom: ref('a'), handoffTo: [ref('c'), ref('c2')] });
+  const b = row('b', { handoffFrom: ref('a'), handoffTo: [ref('c0'), ref('c')] });
   const c = row('c', { handoffFrom: ref('b') });
 
-  it('lists ancestors, itself and the first-target descendants, counting fan-out', () => {
+  it('lists ancestors, itself and the most-recent-target descendants, counting fan-out', () => {
     const chain = handoffChainOf([a, b, c], b);
     assert.deepStrictEqual(ids(chain.links), ['a', 'b', 'c']);
     assert.deepStrictEqual(
@@ -67,7 +67,7 @@ describe('nestHandoffTargets', () => {
     const b = row('b', { handoffFrom: ref('a') });
     const c = row('c', { handoffFrom: ref('a', 'fresh_start') });
     const d = row('d');
-    const rows = nestHandoffTargets([b, d, a, c]);
+    const rows = nestHandoffTargets([b, d, a, c], [b, d, a, c]);
     assert.deepStrictEqual(
       rows.map(r => [r.entry.sessionId, r.depth]),
       [
@@ -81,7 +81,8 @@ describe('nestHandoffTargets', () => {
   });
 
   it('keeps a target with a missing source at the root, captioned', () => {
-    const rows = nestHandoffTargets([row('b', { handoffFrom: ref('gone') })]);
+    const b = row('b', { handoffFrom: ref('gone') });
+    const rows = nestHandoffTargets([b], [b]);
     assert.deepStrictEqual(
       rows.map(r => r.depth),
       [0],
@@ -89,16 +90,27 @@ describe('nestHandoffTargets', () => {
     assert.strictEqual(rows[0].caption, 'Continued from an unavailable session');
   });
 
+  it('keeps a target whose source exists outside this list at the root, uncaptioned', () => {
+    const a = row('a', { handoffTo: [ref('b')] });
+    const b = row('b', { handoffFrom: ref('a') });
+    const rows = nestHandoffTargets([b], [a, b]);
+    assert.deepStrictEqual(
+      rows.map(r => r.depth),
+      [0],
+    );
+    assert.isUndefined(rows[0].caption);
+  });
+
   it('nests grandchildren and survives a cycle', () => {
     const a = row('a', { handoffTo: [ref('b')] });
     const b = row('b', { handoffFrom: ref('a'), handoffTo: [ref('c')] });
     const c = row('c', { handoffFrom: ref('b') });
     assert.deepStrictEqual(
-      nestHandoffTargets([c, b, a]).map(r => r.depth),
+      nestHandoffTargets([c, b, a], [c, b, a]).map(r => r.depth),
       [0, 1, 2],
     );
     const x = row('x', { handoffFrom: ref('y') });
     const y = row('y', { handoffFrom: ref('x') });
-    assert.deepStrictEqual(ids(nestHandoffTargets([x, y]).map(r => r.entry)), ['x', 'y']);
+    assert.deepStrictEqual(ids(nestHandoffTargets([x, y], [x, y]).map(r => r.entry)), ['x', 'y']);
   });
 });
