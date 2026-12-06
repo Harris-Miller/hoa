@@ -18,7 +18,3 @@ export const sessionsToReactivate = (
       return isSessionActiveOrActivating(session.status) && !exclude(target) ? [target] : [];
     }),
   );
-
-/** How many sessions of a launch target are mid-turn (a Prompt in flight). */
-export const sessionsInTurn = (snapshot: BackendHarnessSnapshot): number =>
-  Object.values(snapshot.sessions).filter(session => session.pendingClientRequest === 'prompt').length;

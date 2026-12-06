@@ -16,7 +16,7 @@ import { advertise, CLAUDE, CODEX, freshRegistry, installFakeAgent, installFakeH
 import { BackendRestartFailed } from './harness.atoms.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';
-import { reactivateActiveSessions, rescanModels, RescanRestartFailed } from './sessionLifecycle.ts';
+import { rescanModels, RescanRestartFailed } from './sessionLifecycle.ts';
 import { reserveSlot } from './spawnedSubagent/links.ts';
 
 /** Lets forked fibers run to their next suspension (the TestClock never advances on its own). */
@@ -128,9 +128,7 @@ describe('rescanModels', () => {
     () =>
       Effect.gen(function* () {
         const { calls, registry, restartBackend } = yield* setup();
-        const outcome = yield* rescanModels(registry, restartBackend, CLAUDE, Effect.succeed(indexOf(FRESH)), {
-          interruptTurns: false,
-        });
+        const outcome = yield* rescanModels(registry, restartBackend, CLAUDE, Effect.succeed(indexOf(FRESH)));
 
         assert.strictEqual(outcome, 'Rescanned');
         assert.deepStrictEqual(modelsOf(registry, CLAUDE), FRESH);
@@ -149,7 +147,7 @@ describe('rescanModels', () => {
   it.effect('restarts even with no active session (the live process is stale for the next new session)', () =>
     Effect.gen(function* () {
       const { calls, registry, restartBackend } = yield* setup({ sessions: 'none' });
-      yield* rescanModels(registry, restartBackend, CLAUDE, Effect.succeed(indexOf(FRESH)), { interruptTurns: false });
+      yield* rescanModels(registry, restartBackend, CLAUDE, Effect.succeed(indexOf(FRESH)));
       assert.include(calls, 'restart:claude-agent-acp');
       yield* createSession(CLAUDE, '/w');
       assert.deepStrictEqual(modelsOf(registry, CLAUDE), FRESH);
@@ -159,9 +157,7 @@ describe('rescanModels', () => {
   it.effect('an unchanged catalog does not restart anything', () =>
     Effect.gen(function* () {
       const { calls, registry, restartBackend } = yield* setup();
-      const outcome = yield* rescanModels(registry, restartBackend, CLAUDE, Effect.succeed(indexOf(STALE)), {
-        interruptTurns: false,
-      });
+      const outcome = yield* rescanModels(registry, restartBackend, CLAUDE, Effect.succeed(indexOf(STALE)));
       assert.strictEqual(outcome, 'Rescanned');
       assert.notInclude(calls, 'restart:claude-agent-acp');
       assert.strictEqual(registry.get(backendHarnessSnapshotAtom(CLAUDE)).sessions.c1?.status, 'active');
@@ -171,9 +167,7 @@ describe('rescanModels', () => {
   it.effect('a failed probe keeps the previous models and does not restart', () =>
     Effect.gen(function* () {
       const { calls, registry, restartBackend } = yield* setup();
-      const exit = yield* Effect.exit(
-        rescanModels(registry, restartBackend, CLAUDE, Effect.fail('probe-failed'), { interruptTurns: false }),
-      );
+      const exit = yield* Effect.exit(rescanModels(registry, restartBackend, CLAUDE, Effect.fail('probe-failed')));
       assert.isTrue(exit._tag === 'Failure');
       assert.deepStrictEqual(modelsOf(registry, CLAUDE), STALE);
       assert.notInclude(calls, 'restart:claude-agent-acp');
@@ -181,32 +175,41 @@ describe('rescanModels', () => {
     }).pipe(Effect.provide(mockHostLayer), Effect.scoped),
   );
 
-  it.effect('an in-flight turn stops the Rescan before it starts unless the caller agreed to interrupt it', () =>
+  it.effect('turns running before or starting during the scan are cancelled by the (consented) restart', () =>
     Effect.gen(function* () {
       const { calls, registry, restartBackend } = yield* setup({ sessions: 'turn' });
-      let probed = 0;
       const probe = Effect.sync(() => {
-        probed += 1;
+        // Another session starts a turn while the (long) probe runs.
+        updateHarnessSnapshot(registry, CLAUDE, current => ({
+          ...current,
+          sessions: {
+            ...current.sessions,
+            c2: { ...initialSessionSnapshot('c2', 'active'), cwd: '/w', pendingClientRequest: 'prompt' as const },
+          },
+        }));
         return indexOf(FRESH);
       });
 
-      assert.strictEqual(
-        yield* rescanModels(registry, restartBackend, CLAUDE, probe, { interruptTurns: false }),
-        'TurnsRunning',
-      );
-      assert.strictEqual(probed, 0);
-      assert.deepStrictEqual(modelsOf(registry, CLAUDE), STALE);
-      assert.notInclude(calls, 'restart:claude-agent-acp');
-      assert.strictEqual(registry.get(backendHarnessSnapshotAtom(CLAUDE)).sessions.c1?.pendingClientRequest, 'prompt');
-
-      assert.strictEqual(
-        yield* rescanModels(registry, restartBackend, CLAUDE, probe, { interruptTurns: true }),
-        'Rescanned',
-      );
+      assert.strictEqual(yield* rescanModels(registry, restartBackend, CLAUDE, probe), 'Rescanned');
       assert.deepStrictEqual(modelsOf(registry, CLAUDE), FRESH);
       assert.include(calls, 'cancel:c1');
+      assert.include(calls, 'cancel:c2');
       assert.include(calls, 'restart:claude-agent-acp');
       assert.strictEqual(registry.get(backendHarnessSnapshotAtom(CLAUDE)).sessions.c1?.status, 'active');
+      assert.strictEqual(registry.get(backendHarnessSnapshotAtom(CLAUDE)).sessions.c2?.status, 'active');
+    }).pipe(Effect.provide(mockHostLayer), Effect.scoped),
+  );
+
+  it.effect('an unchanged catalog never cancels a turn started during the scan', () =>
+    Effect.gen(function* () {
+      const { calls, registry, restartBackend } = yield* setup({ sessions: 'turn' });
+      assert.strictEqual(
+        yield* rescanModels(registry, restartBackend, CLAUDE, Effect.succeed(indexOf(STALE))),
+        'Rescanned',
+      );
+      assert.notInclude(calls, 'cancel:c1');
+      assert.notInclude(calls, 'restart:claude-agent-acp');
+      assert.strictEqual(registry.get(backendHarnessSnapshotAtom(CLAUDE)).sessions.c1?.pendingClientRequest, 'prompt');
     }).pipe(Effect.provide(mockHostLayer), Effect.scoped),
   );
 
@@ -219,81 +222,18 @@ describe('rescanModels', () => {
         ...current,
         sessions: { x1: { ...initialSessionSnapshot('x1', 'active'), cwd: '/w' } },
       }));
-      yield* rescanModels(registry, restartBackend, CLAUDE, Effect.succeed(indexOf(FRESH)), { interruptTurns: false });
+      yield* rescanModels(registry, restartBackend, CLAUDE, Effect.succeed(indexOf(FRESH)));
       assert.notInclude(calls, 'restart:codex-acp');
       assert.notInclude(calls, 'load:x1');
     }).pipe(Effect.provide(mockHostLayer), Effect.scoped),
   );
 
-  it.effect('a turn that starts during the probe stops the Rescan without cancelling it or restarting', () =>
-    Effect.gen(function* () {
-      const { calls, registry, restartBackend } = yield* setup();
-      const probe = Effect.sync(() => {
-        // The user sends a prompt while the (long) probe runs, after the up-front check passed.
-        updateHarnessSnapshot(registry, CLAUDE, current => ({
-          ...current,
-          sessions: { c1: { ...current.sessions.c1, pendingClientRequest: 'prompt' as const } },
-        }));
-        return indexOf(FRESH);
-      });
-
-      const outcome = yield* rescanModels(registry, restartBackend, CLAUDE, probe, { interruptTurns: false });
-
-      assert.strictEqual(outcome, 'TurnsRunning');
-      assert.notInclude(calls, 'cancel:c1');
-      assert.notInclude(calls, 'close:c1');
-      assert.notInclude(calls, 'restart:claude-agent-acp');
-      assert.deepStrictEqual(modelsOf(registry, CLAUDE), STALE);
-      const session = registry.get(backendHarnessSnapshotAtom(CLAUDE)).sessions.c1;
-      assert.strictEqual(session?.status, 'active');
-      assert.strictEqual(session?.pendingClientRequest, 'prompt');
-    }).pipe(Effect.provide(mockHostLayer), Effect.scoped),
-  );
-
-  it.effect('a turn that starts while the Rescan waits for the reactivation lock is rechecked under the lock', () =>
+  it.effect('a Spawned child created during the scan, on another Provider, is ended by the restart', () =>
     Effect.gen(function* () {
       const { calls, registry, restartBackend } = yield* setup();
       yield* installFakeAgent(calls, {}, CODEX);
       advertise(registry, CODEX, { agentCapabilities: { loadSession: true } });
-      updateHarnessSnapshot(registry, CODEX, current => ({
-        ...current,
-        sessions: { x1: { ...initialSessionSnapshot('x1', 'active'), cwd: '/w' } },
-      }));
-      // Another reactivation (a different Provider) holds the lock inside its restart.
-      const hold = yield* Deferred.make<boolean>();
-      const holder = yield* Effect.forkChild(
-        reactivateActiveSessions(registry, () => Deferred.await(hold), { interruptTurns: true, only: CODEX }),
-      );
-      yield* settle;
-      const waiting = yield* Effect.forkChild(
-        rescanModels(registry, restartBackend, CLAUDE, Effect.succeed(indexOf(FRESH)), { interruptTurns: false }),
-      );
-      yield* settle;
-      // The probe is done and the Rescan queues on the lock; now the user starts a turn.
-      updateHarnessSnapshot(registry, CLAUDE, current => ({
-        ...current,
-        sessions: { c1: { ...current.sessions.c1, pendingClientRequest: 'prompt' as const } },
-      }));
-      yield* Deferred.succeed(hold, true);
-      yield* Fiber.join(holder);
-
-      assert.strictEqual(yield* Fiber.join(waiting), 'TurnsRunning');
-      assert.notInclude(calls, 'cancel:c1');
-      assert.notInclude(calls, 'close:c1');
-      assert.notInclude(calls, 'restart:claude-agent-acp');
-      assert.deepStrictEqual(modelsOf(registry, CLAUDE), STALE);
-      assert.strictEqual(registry.get(backendHarnessSnapshotAtom(CLAUDE)).sessions.c1?.status, 'active');
-    }).pipe(Effect.provide(mockHostLayer), Effect.scoped),
-  );
-
-  it.effect(
-    "a cross-provider child's turn that starts while the Rescan waits is never cancelled by ending the parent's children",
-    () =>
-      Effect.gen(function* () {
-        const { calls, registry, restartBackend } = yield* setup();
-        yield* installFakeAgent(calls, {}, CODEX);
-        advertise(registry, CODEX, { agentCapabilities: { loadSession: true } });
-        // c1 (Claude, idle) has a Spawned child x9 on Codex, idle when the Rescan starts.
+      const probe = Effect.sync(() => {
         updateHarnessSnapshot(registry, CODEX, current => ({
           ...current,
           sessions: { x9: { ...initialSessionSnapshot('x9', 'active'), cwd: '/w' } },
@@ -303,30 +243,13 @@ describe('rescanModels', () => {
           description: 'child',
           task: 'work',
         });
-        const hold = yield* Deferred.make<boolean>();
-        const holder = yield* Effect.forkChild(
-          reactivateActiveSessions(registry, () => Deferred.await(hold), { interruptTurns: true, only: CODEX }),
-        );
-        yield* settle;
-        const waiting = yield* Effect.forkChild(
-          rescanModels(registry, restartBackend, CLAUDE, Effect.succeed(indexOf(FRESH)), { interruptTurns: false }),
-        );
-        yield* settle;
-        // The user prompts the child on the other Provider while the Rescan queues on the lock.
-        updateHarnessSnapshot(registry, CODEX, current => ({
-          ...current,
-          sessions: { x9: { ...current.sessions.x9, pendingClientRequest: 'prompt' as const } },
-        }));
-        yield* Deferred.succeed(hold, true);
-        yield* Fiber.join(holder);
+        return indexOf(FRESH);
+      });
 
-        assert.strictEqual(yield* Fiber.join(waiting), 'TurnsRunning');
-        assert.notInclude(calls, 'cancel:x9');
-        assert.notInclude(calls, 'close:x9');
-        assert.notInclude(calls, 'restart:claude-agent-acp');
-        assert.strictEqual(registry.get(backendHarnessSnapshotAtom(CLAUDE)).sessions.c1?.status, 'active');
-        assert.strictEqual(registry.get(backendHarnessSnapshotAtom(CODEX)).sessions.x9?.status, 'active');
-      }).pipe(Effect.provide(mockHostLayer), Effect.scoped),
+      assert.strictEqual(yield* rescanModels(registry, restartBackend, CLAUDE, probe), 'Rescanned');
+      assert.include(calls, 'restart:claude-agent-acp');
+      assert.include(calls, 'close:x9');
+    }).pipe(Effect.provide(mockHostLayer), Effect.scoped),
   );
 
   it.effect('a stale RPC begun on the old process cannot overwrite the fresh index, before or after the restart', () =>
@@ -336,9 +259,7 @@ describe('rescanModels', () => {
       const pick = yield* Effect.forkChild(setConfigOption(CLAUDE, 'c1', 'model', { type: 'select', value: 'o1' }));
       yield* Effect.yieldNow;
 
-      yield* rescanModels(registry, restartBackend, CLAUDE, Effect.succeed(indexOf(FRESH)), {
-        interruptTurns: false,
-      });
+      yield* rescanModels(registry, restartBackend, CLAUDE, Effect.succeed(indexOf(FRESH)));
       assert.deepStrictEqual(modelsOf(registry, CLAUDE), FRESH);
 
       yield* Deferred.succeed(staleGate, true);
@@ -355,7 +276,7 @@ describe('rescanModels', () => {
       const pick = yield* Effect.forkChild(setConfigOption(CLAUDE, 'c1', 'model', { type: 'select', value: 'o1' }));
       yield* Effect.yieldNow;
       const run = yield* Effect.forkChild(
-        rescanModels(registry, restartBackend, CLAUDE, Effect.succeed(indexOf(FRESH)), { interruptTurns: false }),
+        rescanModels(registry, restartBackend, CLAUDE, Effect.succeed(indexOf(FRESH))),
       );
       yield* settle;
       // Mid-restart: the old process answers its RPC; whatever it reports, the final publish comes after.
@@ -370,18 +291,14 @@ describe('rescanModels', () => {
   it.effect('a failed restart fails the Rescan (no success), keeps the previous index and marks sessions failed', () =>
     Effect.gen(function* () {
       const { registry, restartBackend } = yield* setup({ restartFails: 'timed out' });
-      const error = yield* Effect.flip(
-        rescanModels(registry, restartBackend, CLAUDE, Effect.succeed(indexOf(FRESH)), { interruptTurns: false }),
-      );
+      const error = yield* Effect.flip(rescanModels(registry, restartBackend, CLAUDE, Effect.succeed(indexOf(FRESH))));
       assert.instanceOf(error, RescanRestartFailed);
       assert.strictEqual(error.reason, 'timed out');
       assert.deepStrictEqual(modelsOf(registry, CLAUDE), STALE);
       const session = registry.get(backendHarnessSnapshotAtom(CLAUDE)).sessions.c1;
       assert.notStrictEqual(session?.status, 'active');
       // The failed Rescan does not hold the slot: a later one gets as far as noticing the Provider is down.
-      const next = yield* Effect.flip(
-        rescanModels(registry, restartBackend, CLAUDE, Effect.succeed(indexOf(STALE)), { interruptTurns: false }),
-      );
+      const next = yield* Effect.flip(rescanModels(registry, restartBackend, CLAUDE, Effect.succeed(indexOf(STALE))));
       assert.strictEqual(next._tag, 'BackendNotConnected');
     }).pipe(Effect.provide(mockHostLayer), Effect.scoped),
   );
@@ -391,19 +308,12 @@ describe('rescanModels', () => {
       const { registry, restartBackend } = yield* setup({ sessions: 'none' });
       const gate = yield* Deferred.make<boolean>();
       const slow = Deferred.await(gate).pipe(Effect.as(indexOf(STALE)));
-      const first = yield* Effect.forkChild(
-        rescanModels(registry, restartBackend, CLAUDE, slow, { interruptTurns: false }),
-      );
+      const first = yield* Effect.forkChild(rescanModels(registry, restartBackend, CLAUDE, slow));
       yield* Effect.yieldNow;
-      assert.strictEqual(
-        yield* rescanModels(registry, restartBackend, CLAUDE, slow, { interruptTurns: false }),
-        'AlreadyRunning',
-      );
+      assert.strictEqual(yield* rescanModels(registry, restartBackend, CLAUDE, slow), 'AlreadyRunning');
       yield* Fiber.interrupt(first);
       assert.strictEqual(
-        yield* rescanModels(registry, restartBackend, CLAUDE, Effect.succeed(indexOf(STALE)), {
-          interruptTurns: false,
-        }),
+        yield* rescanModels(registry, restartBackend, CLAUDE, Effect.succeed(indexOf(STALE))),
         'Rescanned',
       );
     }).pipe(Effect.provide(mockHostLayer), Effect.scoped),

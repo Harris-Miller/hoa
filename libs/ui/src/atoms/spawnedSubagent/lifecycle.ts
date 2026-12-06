@@ -379,30 +379,12 @@ const endChild = (registry: Registry, link: SpawnedLink, why: string) =>
     Effect.annotateLogs(ACP_PARENT_SESSION_ID, link.parentSessionId),
   );
 
-/**
- * The parent session was closed or deleted: every descendant it started ends with it, deepest first. `blockedBy` is
- * checked synchronously right before each child ends (sharing a fiber step with its turn cancel); the first link it
- * flags stops the walk with `true` and is left running, so a caller without consent never cancels a live child turn.
- */
-export const endSpawnedChildren = Effect.fnUntraced(function* (
-  registry: Registry,
-  parent: SessionRef,
-  blockedBy?: (link: SpawnedLink) => boolean,
-) {
+/** The parent session was closed or deleted: every descendant it started ends with it, deepest first. */
+export const endSpawnedChildren = Effect.fnUntraced(function* (registry: Registry, parent: SessionRef) {
   for (const link of descendantsOf(registry, parent)) {
-    if (blockedBy?.(link) === true) {
-      return true;
-    }
     yield* endChild(registry, link, 'The parent session ended.');
   }
-  return false;
 });
-
-/** Whether the session or any Spawned descendant (on any launch target) is mid-turn. */
-export const hasLiveTurnInTree = (registry: Registry, session: SessionRef): boolean =>
-  [session, ...descendantsOf(registry, session).map(childRef)].some(
-    ref => sessionIn(registry, ref.launchTarget, ref.sessionId)?.pendingClientRequest === 'prompt',
-  );
 
 /**
  * Where a Spawned subagent session's mirror lives while its link is live: the Selected session's launch target

@@ -405,18 +405,17 @@ export const createProvidersAtoms = (
 
   /**
    * "Rescan models": a Full probe on a freshly launched provider process replaces the Config option index (failure keeps
-   * the previous one). A changed catalog restarts the live provider and reactivates its sessions (see `rescanModels`);
-   * `interruptTurns` is the caller's agreement to cancel in-flight Prompt turns, without it they stop the Rescan.
+   * the previous one). A changed catalog restarts the live provider and reactivates its sessions (see `rescanModels`),
+   * cancelling in-flight turns and ending Spawned children: only run it after the user explicitly agreed to that.
    */
   const rescanModelsAtomFn = Atom.family((familyTarget: AgentLaunchTarget) =>
     atomRuntime
-      .fn((arg: { readonly interruptTurns: boolean }, get: Atom.FnContext) =>
+      .fn((_arg: undefined, get: Atom.FnContext) =>
         rescanModels(
           get.registry,
           harness.restartBackendAwaitingUsable,
           familyTarget,
           probeFreshConfigOptionIndex(familyTarget),
-          arg,
         ).pipe(
           trackEvent(modelsRescanned(familyTarget), result => result === 'Rescanned'),
           Effect.withSpan('rescanModelsAtomFn', { root: true }),

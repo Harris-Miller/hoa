@@ -20,7 +20,7 @@ import { GripVertical } from 'lucide-react';
 import { useState } from 'react';
 import type { FC } from 'react';
 
-import { backendHarnessSnapshotAtom, configOptionIndexAtom } from '../../atoms/backendState.atoms.ts';
+import { configOptionIndexAtom } from '../../atoms/backendState.atoms.ts';
 import { modelPickerPrefsAtom, rescanModelsAtomFn, setModelPickerPrefsAtom } from '../../atoms/boundHarnessAtoms.ts';
 import type { AgentLaunchTarget } from '../../host/agentLaunchTarget.ts';
 import { advertisedModelChoices } from '../../host/configOptionIndexUi.ts';
@@ -31,7 +31,6 @@ import {
   setAllModelsHidden,
   setModelHidden,
 } from '../../host/modelPickerPrefs.ts';
-import { sessionsInTurn } from '../../host/sessionsToReactivate.ts';
 import { FONT_FAMILY_MONO } from '../../theme/tokens.ts';
 import { LucideMuiIcon } from '../LucideMuiIcon.tsx';
 import { SettingsGroup as Group, SettingsSectionTitle as SectionTitle } from '../SettingsSection.tsx';
@@ -136,26 +135,23 @@ export const orderAfterDrop = (
 
 /**
  * Rescan models: probe a fresh provider process and replace the models. A changed catalog restarts the provider and
- * reactivates its sessions, which cancels in-flight turns, so those need an explicit confirmation first. Disabled
- * while it runs; a failure keeps the previous models.
+ * reactivates its sessions, which cancels turns running at that moment (also ones that start during the scan) and ends
+ * Spawned child sessions, so the scan only starts after an explicit confirmation. Disabled while it runs; a failure
+ * keeps the previous models.
  */
 const RescanModels: FC<{ readonly launchTarget: AgentLaunchTarget }> = ({ launchTarget }) => {
   const [result, rescan] = useAtom(rescanModelsAtomFn(launchTarget));
-  const turns = sessionsInTurn(useAtomValue(backendHarnessSnapshotAtom(launchTarget)));
-  const [dismissed, setDismissed] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   const error = AsyncResult.isFailure(result) ? Cause.squash(result.cause) : undefined;
   const errorTag = (error as { readonly _tag?: string } | undefined)?._tag;
   const notRunning = errorTag === 'BackendNotConnected';
   const restartFailed = errorTag === 'RescanRestartFailed';
-  // The action itself reports a turn in flight (also one that started after the click), so no pre-check can race.
-  const confirming = !dismissed && !result.waiting && AsyncResult.isSuccess(result) && result.value === 'TurnsRunning';
   return (
     <>
       <Button
         disabled={result.waiting}
         onClick={() => {
-          setDismissed(false);
-          rescan({ interruptTurns: false });
+          setConfirming(true);
         }}
         size="small"
       >
@@ -163,33 +159,32 @@ const RescanModels: FC<{ readonly launchTarget: AgentLaunchTarget }> = ({ launch
       </Button>
       <Dialog
         onClose={() => {
-          setDismissed(true);
+          setConfirming(false);
         }}
         open={confirming}
       >
-        <DialogTitle>Interrupt running turns?</DialogTitle>
+        <DialogTitle>Rescan models?</DialogTitle>
         <DialogContent>
           <DialogContentText>
-            {turns === 1 ? '1 session is' : turns > 1 ? `${turns} sessions are` : 'A session is'} mid-turn. Nothing was
-            changed. If the rescan finds changes, this provider restarts to use them and running turns are cancelled.
-            Sessions reopen afterwards.
+            If the rescan finds changes, this provider restarts to use them. Any turn running while it scans may be
+            interrupted, and child sessions are ended. Sessions reopen afterwards.
           </DialogContentText>
         </DialogContent>
         <DialogActions>
           <Button
             onClick={() => {
-              setDismissed(true);
+              setConfirming(false);
             }}
           >
             Cancel
           </Button>
           <Button
             onClick={() => {
-              setDismissed(true);
-              rescan({ interruptTurns: true });
+              setConfirming(false);
+              rescan(undefined);
             }}
           >
-            Rescan and interrupt
+            Rescan
           </Button>
         </DialogActions>
       </Dialog>

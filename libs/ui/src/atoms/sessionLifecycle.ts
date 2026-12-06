@@ -63,7 +63,7 @@ import {
   resumeSession,
   unarchiveSession as unarchiveOnAgent,
 } from '../host/sessionRpc.ts';
-import { sessionsInTurn, sessionsToReactivate } from '../host/sessionsToReactivate.ts';
+import { sessionsToReactivate } from '../host/sessionsToReactivate.ts';
 import { normalizeSystemPrompt } from '../host/sessionSystemPrompt.ts';
 import { annotateLaunchTargetLogs, annotateSessionLogs } from '../host/sessionTelemetry.ts';
 import { sessionHasLiveWork } from '../host/subagent.ts';
@@ -83,7 +83,7 @@ import { projectMembershipAtom, removeProjectEverywhere } from './projects.atoms
 import { reportRequestError } from './reportRequestError.ts';
 import { rpcWireLogAtom } from './rpcWireLog.ts';
 import { applySessionConfigValues } from './sessionConfigChange.ts';
-import { endSpawnedChildren, hasLiveTurnInTree, isChildIn, subagentLinksAtom } from './spawnedSubagent/index.ts';
+import { endSpawnedChildren, isChildIn, subagentLinksAtom } from './spawnedSubagent/index.ts';
 import { untrackSession } from './trackedSessions.ts';
 import { trackSession } from './trackSession.ts';
 import { modelPickerPrefsAtom } from './userSettings/userSettingsDocument.atoms.ts';
@@ -674,8 +674,6 @@ export const stopTrackingProject = Effect.fn('stopTrackingProject')(function* (r
 
 /** Options of one launch target's reactivation. */
 type GroupOptions = {
-  /** Deactivating may cancel in-flight Prompt turns. Without this, a turn found at any point stops the group. */
-  readonly interruptTurns: boolean;
   /** Runs right after the restart succeeded, before the sessions are Activated; its failure counts as a restart failure. */
   readonly afterRestart?: Effect.Effect<void, { readonly message: string }>;
 };
@@ -685,11 +683,8 @@ type ReactivateOptions = GroupOptions & {
   readonly only?: AgentLaunchTarget;
 };
 
-/** How a launch target's group ended: `TurnsRunning` = a turn was found and nothing was left Deactivated. */
-type GroupOutcome = 'Restarted' | 'TurnsRunning' | { readonly restartFailed: string };
-
-/** The session or any Spawned child below it (on any launch target) is mid-turn: Deactivate would cancel it. */
-const inPrompt = (registry: Registry, target: SessionTarget) => hasLiveTurnInTree(registry, target);
+/** How a launch target's group ended. */
+type GroupOutcome = 'Restarted' | { readonly restartFailed: string };
 
 const activateGroup = (registry: Registry, launchTarget: AgentLaunchTarget, group: readonly SessionTarget[]) =>
   Effect.forEach(
@@ -722,17 +717,7 @@ const reactivateTargetGroup = Effect.fnUntraced(function* (
   group: readonly SessionTarget[],
   options: GroupOptions,
 ) {
-  // Without consent, a turn that started after the caller's check stops us here, and again before each Deactivate (the
-  // sync check and that Deactivate's cancel share one fiber step), so a turn is never cancelled unagreed.
-  const deactivated: SessionTarget[] = [];
-  for (const target of group) {
-    if (!options.interruptTurns && inPrompt(registry, target)) {
-      yield* activateGroup(registry, launchTarget, deactivated);
-      return 'TurnsRunning' as const;
-    }
-    yield* deactivateSession(registry, target).pipe(Effect.ignore);
-    deactivated.push(target);
-  }
+  yield* Effect.forEach(group, target => deactivateSession(registry, target).pipe(Effect.ignore), { concurrency: 1 });
   // The restart drops a Bound Virtual draft's target and Config; capture them to restore it after.
   const virtualBefore = registry.get(virtualSessionAtom);
   // Restart rather than only close and resume: a Provider (Codex) may ignore changed MCP servers on a resume after a close.
@@ -786,7 +771,7 @@ const reactivateLockOf = (registry: Registry) => {
 export const reactivateActiveSessions = Effect.fn('reactivateActiveSessions')(function* (
   registry: Registry,
   restartBackend: RestartBackend,
-  options: ReactivateOptions = { interruptTurns: true },
+  options: ReactivateOptions = {},
 ) {
   const { only } = options;
   yield* awaitHubSettled(HUB_SETTLE_TIMEOUT);
@@ -794,14 +779,6 @@ export const reactivateActiveSessions = Effect.fn('reactivateActiveSessions')(fu
   yield* awaitVirtualSettled(registry);
   return yield* reactivateLockOf(registry).withPermits(1)(
     Effect.gen(function* () {
-      // Re-checked here, under the lock and after every wait: a turn may have started since the caller looked.
-      if (
-        only !== undefined &&
-        !options.interruptTurns &&
-        sessionsInTurn(registry.get(backendHarnessSnapshotAtom(only))) > 0
-      ) {
-        return new Map<AgentLaunchTarget, GroupOutcome>([[only, 'TurnsRunning']]);
-      }
       const virtual = registry.get(virtualSessionAtom);
       const links = registry.get(subagentLinksAtom);
       // A Provider the user stopped is never started by this; its sessions are already inactive.
@@ -820,20 +797,7 @@ export const reactivateActiveSessions = Effect.fn('reactivateActiveSessions')(fu
       const selectedBefore = registry.get(selectedAtom);
       // A Spawned subagent child on another target would otherwise die with that target's restart before its
       // parent's group ends its links.
-      // Without consent, a child's turn (any launch target, also one started while an earlier end awaited) blocks
-      // here before it is cancelled; children already ended were idle.
-      for (const target of targets) {
-        const blocked = yield* endSpawnedChildren(
-          registry,
-          target,
-          options.interruptTurns
-            ? undefined
-            : link => inPrompt(registry, { launchTarget: link.childLaunchTarget, sessionId: link.childSessionId }),
-        );
-        if (blocked && only !== undefined) {
-          return new Map<AgentLaunchTarget, GroupOutcome>([[only, 'TurnsRunning']]);
-        }
-      }
+      yield* Effect.forEach(targets, target => endSpawnedChildren(registry, target), { concurrency: 1 });
       const groups = Map.groupBy(targets, target => target.launchTarget);
       if (only !== undefined && !groups.has(only) && registry.get(backendDesiredStateAtom(only)) !== 'stopped') {
         groups.set(only, []);
@@ -858,8 +822,8 @@ export const reactivateActiveSessions = Effect.fn('reactivateActiveSessions')(fu
   );
 });
 
-/** What a Rescan models run did. `TurnsRunning`: nothing was done (no restart, nothing Deactivated) because a Prompt turn is in flight and the caller did not agree to interrupt it. */
-export type RescanModelsOutcome = 'AlreadyRunning' | 'Rescanned' | 'TurnsRunning';
+/** What a Rescan models run did. */
+export type RescanModelsOutcome = 'AlreadyRunning' | 'Rescanned';
 
 /** The Rescan found changes but could not apply them: the Provider did not come back, so its sessions are inactive and the previous models were kept. */
 export class RescanRestartFailed extends Schema.TaggedError<RescanRestartFailed>()('RescanRestartFailed', {
@@ -875,24 +839,20 @@ const rescansInFlight = new WeakMap<Registry, Set<AgentLaunchTarget>>();
  * Provider (it predates the scan: it would refuse the new models and its next `session/new` would put the stale list
  * back) and reactivate its sessions (`reactivateActiveSessions`). The fresh index is published only after the restart,
  * on the new connection and before the sessions Activate, so no RPC of the old process can overwrite it. A failed probe
- * touches nothing; a failed restart fails `RescanRestartFailed` and keeps the previous index. A Prompt turn is never
- * cancelled without `interruptTurns`: it is checked up front, again under the reactivation lock, and before each
- * Deactivate, and any turn found yields `TurnsRunning` with every session left Active.
+ * touches nothing; a failed restart fails `RescanRestartFailed` and keeps the previous index. The restart cancels any
+ * in-flight Prompt turn and ends Spawned children (also ones started while the probe runs), so callers must get the
+ * user's explicit consent before calling this; there is deliberately no turn check here to race against.
  */
 export const rescanModels = Effect.fn('rescanModels')(function* <E, R>(
   registry: Registry,
   restartBackend: RestartBackend,
   launchTarget: AgentLaunchTarget,
   probe: Effect.Effect<ConfigOptionIndex, E, R>,
-  options: { readonly interruptTurns: boolean },
 ) {
   const inFlight = rescansInFlight.get(registry) ?? new Set<AgentLaunchTarget>();
   rescansInFlight.set(registry, inFlight);
   if (inFlight.has(launchTarget)) {
     return 'AlreadyRunning' as const;
-  }
-  if (!options.interruptTurns && sessionsInTurn(registry.get(backendHarnessSnapshotAtom(launchTarget))) > 0) {
-    return 'TurnsRunning' as const;
   }
   inFlight.add(launchTarget);
   return yield* Effect.gen(function* () {
@@ -905,12 +865,8 @@ export const rescanModels = Effect.fn('rescanModels')(function* <E, R>(
     );
     const outcome = (yield* reactivateActiveSessions(registry, restartBackend, {
       afterRestart: publish,
-      interruptTurns: options.interruptTurns,
       only: launchTarget,
     })).get(launchTarget);
-    if (outcome === 'TurnsRunning') {
-      return 'TurnsRunning' as const;
-    }
     if (outcome === 'Restarted') {
       return 'Rescanned' as const;
     }
