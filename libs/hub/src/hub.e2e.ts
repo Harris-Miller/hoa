@@ -163,6 +163,7 @@ describe('hub', () => {
         };
         assert.isTrue(Exit.isFailure(yield* variant('secret', 'nope')));
         assert.isTrue(Exit.isFailure(yield* variant('protocolVersion', '999')));
+        assert.isTrue(Exit.isFailure(yield* variant('protocolVersion', '4'))); // unstructured handoff protocol
         assert.isTrue(Exit.isFailure(yield* variant('protocolVersion', '3'))); // the previous, text-result protocol
         assert.isTrue(Exit.isFailure(yield* variant('clientKind', 'toaster')));
         assert.isTrue(Exit.isFailure(yield* variant('appSessionId', 'has spaces & <free text>')));
