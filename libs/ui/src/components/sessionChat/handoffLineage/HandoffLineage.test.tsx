@@ -56,7 +56,11 @@ describe('HandoffLineageChain', () => {
       assert.isNotNull(screen.getByText('+1 more Handoff target'));
       assert.isNotNull(screen.getByText('Unavailable session').closest('.Mui-disabled') ?? null);
       fireEvent.click(screen.getByRole('button', { name: 'Alpha' }));
-      yield* Effect.promise(() => vi.waitFor(() => assert.lengthOf(opened(), 1)));
+      yield* Effect.promise(() =>
+        vi.waitFor(() => {
+          assert.lengthOf(opened(), 1);
+        }),
+      );
       assert.deepStrictEqual(opened()[0].properties, { direction: 'from', surface: 'chain' });
     }),
   );
@@ -76,7 +80,11 @@ describe('transcript blocks and marker', () => {
       renderWith(<HandoffContinuesFromBlock onClientError={() => undefined} sessionId="b" />);
       assert.isNotNull(screen.getByText('This session continues from'));
       fireEvent.click(screen.getByRole('button', { name: 'Open' }));
-      yield* Effect.promise(() => vi.waitFor(() => assert.lengthOf(opened(), 1)));
+      yield* Effect.promise(() =>
+        vi.waitFor(() => {
+          assert.lengthOf(opened(), 1);
+        }),
+      );
       assert.deepStrictEqual(opened()[0].properties, { direction: 'from', surface: 'block' });
     }),
   );

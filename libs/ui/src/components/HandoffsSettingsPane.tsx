@@ -2,7 +2,11 @@ import { useAtomSet, useAtomValue } from '@effect/atom-react';
 import Switch from '@mui/material/Switch';
 import type { FC } from 'react';
 
-import { appOrchestratedAgentsAtom, nestHandoffTargetsSettingAtom, userSettingsAtom } from '../atoms/boundHarnessAtoms.ts';
+import {
+  appOrchestratedAgentsAtom,
+  nestHandoffTargetsSettingAtom,
+  userSettingsAtom,
+} from '../atoms/boundHarnessAtoms.ts';
 import { userSettingsEditsDisabled } from '../atoms/userSettings/userSettings.atoms.ts';
 import { HandoffModesSettings } from './HandoffModesSettings.tsx';
 import { SettingsRow, SettingsSection } from './SettingsSection.tsx';

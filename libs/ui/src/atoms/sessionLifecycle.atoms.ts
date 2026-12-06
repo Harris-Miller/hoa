@@ -8,11 +8,11 @@ import { Effect } from 'effect';
 import { Atom } from 'effect/reactivity';
 
 import {
+  handoffLineageLinkOpened,
   projectTrackingStopped,
   sessionArchived,
   sessionDeleted,
   sessionForked,
-  handoffLineageLinkOpened,
   sessionRenamed,
   sessionUnarchived,
 } from '../analytics/catalog.ts';

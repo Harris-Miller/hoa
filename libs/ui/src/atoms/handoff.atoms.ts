@@ -22,12 +22,11 @@ import {
   SOURCE_HANDOFF_PROMPT,
 } from '../host/handoffDocument.ts';
 import { handoffTargetDirectories, resolveHandoffSource } from '../host/handoffLocation.ts';
-import type { HandoffMode } from '../host/handoffMode.ts';
-import { withHandoffFrom, withHandoffTo } from '../host/historyEntry.ts';
+import type { HandoffMode, HandoffModeChoice } from '../host/handoffMode.ts';
 import { effectiveSeedText, effectiveSourceGuidance } from '../host/handoffMode.ts';
-import type { HandoffModeChoice } from '../host/handoffMode.ts';
 import { expectHandoff } from '../host/handoffSubmission.ts';
 import { addCreatedSession } from '../host/harnessStateTransitions.ts';
+import { withHandoffFrom, withHandoffTo } from '../host/historyEntry.ts';
 import { currentHubUnavailableReason } from '../host/hubSessions.ts';
 import { notifySessionAttention } from '../host/notifyAttention.ts';
 import { describeError, RequestErrorDetail, requestErrorDetail } from '../host/requestError.ts';
@@ -280,7 +279,12 @@ export const deliverHandoff = Effect.fn('deliverHandoff')(function* (
   updateHarnessSnapshot(registry, targetLaunchTarget, current =>
     addCreatedSession(current, { cwd, directories, result }),
   );
-  recordHandoffLineage(registry, source, { launchTarget: targetLaunchTarget, sessionId: targetSessionId }, delivery.mode);
+  recordHandoffLineage(
+    registry,
+    source,
+    { launchTarget: targetLaunchTarget, sessionId: targetSessionId },
+    delivery.mode,
+  );
   yield* ensureWorkspaceProject(registry, cwd);
   // The target is owned from creation, so it sits with its siblings even when a later step fails. The source's
   // Workstream is resolved now, every attempt (a retry too): it may have moved or been orphaned since. A failed write

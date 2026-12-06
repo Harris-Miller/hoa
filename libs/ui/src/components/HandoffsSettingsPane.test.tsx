@@ -13,9 +13,8 @@ import { bindHostRuntime } from '../hostRuntime.ts';
 import { theme } from '../theme/themes.ts';
 
 bindHostRuntime(createHostRuntime(mockHostLayer));
-const { nestHandoffTargetsAtom, userSettingsDocumentAtom } = await import(
-  '../atoms/userSettings/userSettingsDocument.atoms.ts'
-);
+const { nestHandoffTargetsAtom, userSettingsDocumentAtom } =
+  await import('../atoms/userSettings/userSettingsDocument.atoms.ts');
 const { HandoffsSettingsPane } = await import('./HandoffsSettingsPane.tsx');
 
 afterEach(cleanup);

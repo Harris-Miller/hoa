@@ -22,12 +22,12 @@ import {
   appOrchestratedAgentsEnabledAtom,
   chatWidthModeAtom,
   midTurnSendModeAtom,
+  nestHandoffTargetsAtom,
   showArchivedAtom,
   showArchivedEnabled,
   unwrapUserSettings,
   userSettingsDocumentAtom,
   withModelPickerPrefs,
-  nestHandoffTargetsAtom,
   workstreamsEnabled,
   workstreamsEnabledAtom,
 } from './userSettingsDocument.atoms.ts';

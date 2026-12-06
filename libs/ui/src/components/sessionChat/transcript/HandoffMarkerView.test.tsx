@@ -6,8 +6,8 @@ import { afterEach } from 'vitest';
 
 import { mockHostLayer } from '../../../atoms/mockHostLayer.testing.ts';
 import { createHostRuntime } from '../../../createHostRuntime.ts';
-import { bindHostRuntime } from '../../../hostRuntime.ts';
 import { emptySessionTranscript, reduceSessionUpdate } from '../../../host/sessionUpdateReducer.ts';
+import { bindHostRuntime } from '../../../hostRuntime.ts';
 import { theme } from '../../../theme/themes.ts';
 import { groupChatItems } from './workRegion/groupChatItems.ts';
 

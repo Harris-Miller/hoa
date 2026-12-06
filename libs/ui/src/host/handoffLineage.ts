@@ -43,7 +43,10 @@ const resolve = (index: ReadonlyMap<SessionKey, UnifiedHistoryEntry>, ref: Hando
 });
 
 /** The links `entry` records, each resolved against `entries`. */
-export const handoffLineageOf = (entries: readonly UnifiedHistoryEntry[], entry: UnifiedHistoryEntry): HandoffLineage => {
+export const handoffLineageOf = (
+  entries: readonly UnifiedHistoryEntry[],
+  entry: UnifiedHistoryEntry,
+): HandoffLineage => {
   const index = indexOf(entries);
   return {
     from: entry.handoffFrom === undefined ? undefined : resolve(index, entry.handoffFrom),
@@ -66,7 +69,7 @@ export const handoffChainOf = (entries: readonly UnifiedHistoryEntry[], entry: U
   });
 
   const ancestors: HandoffChainLink[] = [];
-  for (let ref = entry.handoffFrom; ref !== undefined; ) {
+  for (let ref = entry.handoffFrom; ref !== undefined;) {
     const key = keyOf(ref.launchTarget, ref.sessionId);
     if (seen.has(key)) break;
     seen.add(key);
@@ -76,7 +79,7 @@ export const handoffChainOf = (entries: readonly UnifiedHistoryEntry[], entry: U
   }
 
   const descendants: HandoffChainLink[] = [];
-  for (let ref = entry.handoffTo?.[0]; ref !== undefined; ) {
+  for (let ref = entry.handoffTo?.[0]; ref !== undefined;) {
     const key = keyOf(ref.launchTarget, ref.sessionId);
     if (seen.has(key)) break;
     seen.add(key);
@@ -110,14 +113,17 @@ export type NestedHistoryRow = {
 export const nestHandoffTargets = (entries: readonly UnifiedHistoryEntry[]): readonly NestedHistoryRow[] => {
   const index = indexOf(entries);
   const sourceOf = (entry: UnifiedHistoryEntry): UnifiedHistoryEntry | undefined =>
-    entry.handoffFrom === undefined ? undefined : index.get(keyOf(entry.handoffFrom.launchTarget, entry.handoffFrom.sessionId));
+    entry.handoffFrom === undefined
+      ? undefined
+      : index.get(keyOf(entry.handoffFrom.launchTarget, entry.handoffFrom.sessionId));
 
   const children = new Map<SessionKey, UnifiedHistoryEntry[]>();
   for (const entry of entries) {
     const source = sourceOf(entry);
-    if (source === undefined || source === entry) continue;
-    const key = keyOf(source.launchTarget, source.sessionId);
-    children.set(key, [...(children.get(key) ?? []), entry]);
+    if (source !== undefined && source !== entry) {
+      const key = keyOf(source.launchTarget, source.sessionId);
+      children.set(key, [...(children.get(key) ?? []), entry]);
+    }
   }
   const position = (source: UnifiedHistoryEntry, child: UnifiedHistoryEntry): number => {
     const at = (source.handoffTo ?? []).findIndex(
@@ -135,12 +141,18 @@ export const nestHandoffTargets = (entries: readonly UnifiedHistoryEntry[]): rea
     rows.push({ caption, depth, entry });
     const kids = [...(children.get(key) ?? [])].sort((a, b) => position(entry, a) - position(entry, b));
     for (const kid of kids) {
-      place(kid, depth + 1, kid.handoffFrom === undefined ? undefined : HANDOFF_MODE_DEFINITIONS[kid.handoffFrom.mode].label);
+      place(
+        kid,
+        depth + 1,
+        kid.handoffFrom === undefined ? undefined : HANDOFF_MODE_DEFINITIONS[kid.handoffFrom.mode].label,
+      );
     }
   };
 
   const rootCaption = (entry: UnifiedHistoryEntry): string | undefined =>
-    entry.handoffFrom !== undefined && sourceOf(entry) === undefined ? 'Continued from an unavailable session' : undefined;
+    entry.handoffFrom !== undefined && sourceOf(entry) === undefined
+      ? 'Continued from an unavailable session'
+      : undefined;
   for (const entry of entries) {
     if (sourceOf(entry) === undefined || sourceOf(entry) === entry) place(entry, 0, rootCaption(entry));
   }

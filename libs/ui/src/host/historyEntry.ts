@@ -73,7 +73,14 @@ const isPromptTime = Schema.is(Schema.NonEmptyString);
  * `archived` / `lastPromptTime` keys a wire row may carry are not trusted: only the AIR meta sets them.
  */
 export const decodeHistoryEntry = <T extends Row>(row: T): T & HistoryEntryFields => {
-  const { archived: _archived, configValues, handoffFrom, handoffTo, lastPromptTime: _lastPromptTime, ...untrusted } = row;
+  const {
+    archived: _archived,
+    configValues,
+    handoffFrom,
+    handoffTo,
+    lastPromptTime: _lastPromptTime,
+    ...untrusted
+  } = row;
   const unfielded = untrusted as T;
   const parts = airPartsOf(unfielded);
   const { archived, lastPromptAt, ...air } = parts.air;

@@ -6,9 +6,9 @@ import { subagentViewAtom } from '../../atoms/backendState.atoms.ts';
 import { useChatWidthSx } from './chatWidth.ts';
 import { Composer } from './composer/Composer.tsx';
 import { usePreloadSessionFsListing } from './composer/menu/usePreloadSessionFsListing.ts';
+import { HandoffLineageChain } from './handoffLineage/HandoffLineageChain.tsx';
 import { PendingElicitationDock } from './pendingInteractions/PendingElicitationDock.tsx';
 import { SubagentView } from './SubagentView.tsx';
-import { HandoffLineageChain } from './handoffLineage/HandoffLineageChain.tsx';
 import { ChatTranscript } from './transcript/ChatTranscript.tsx';
 import { SessionChatSurfaceProvider, useSessionChatSurface } from './useSessionChatSurface.tsx';
 

@@ -27,10 +27,8 @@ export const handoffModeReset = (mode: HandoffMode) => makeAnalyticsEvent('hando
 export const handoffModeEdited = (mode: HandoffMode, field: 'seed_text' | 'source_prompt') =>
   makeAnalyticsEvent('handoff_mode_edited', { field, mode });
 /** A Handoff lineage link was followed: which way (to the source `from` or a target `to`) and from which surface. Closed unions only. */
-export const handoffLineageLinkOpened = (
-  direction: 'from' | 'to',
-  surface: 'block' | 'chain' | 'marker',
-) => makeAnalyticsEvent('handoff_lineage_link_opened', { direction, surface });
+export const handoffLineageLinkOpened = (direction: 'from' | 'to', surface: 'block' | 'chain' | 'marker') =>
+  makeAnalyticsEvent('handoff_lineage_link_opened', { direction, surface });
 export const sessionUnarchived = onLaunchTarget('session_unarchived');
 export const sessionRenamed = onLaunchTarget('session_renamed');
 export const sessionDeleted = onLaunchTarget('session_deleted');

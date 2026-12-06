@@ -37,7 +37,9 @@ export const HandoffLineageChain: FC<{
         const label = available ? (link.entry?.title ?? DEFAULT_SESSION_TITLE) : UNAVAILABLE_SESSION_LABEL;
         return (
           <Fragment key={`${link.launchTarget}:${link.sessionId}`}>
-            {index === 0 ? null : <LucideMuiIcon fontSize="small" icon={ChevronRight} sx={{ color: 'text.disabled' }} />}
+            {index === 0 ? null : (
+              <LucideMuiIcon fontSize="small" icon={ChevronRight} sx={{ color: 'text.disabled' }} />
+            )}
             {link.current ? (
               <Chip aria-current="true" color="primary" label={label} size="small" />
             ) : available ? (

@@ -17,9 +17,11 @@ const { SessionHistoryRow } = await import('./SessionHistoryRow.tsx');
 
 afterEach(cleanup);
 
+const registry = AtomRegistry.make();
+
 const renderRow = (depth: number | undefined) => {
   render(
-    <RegistryContext.Provider value={AtomRegistry.make()}>
+    <RegistryContext.Provider value={registry}>
       <ThemeProvider theme={theme}>
         <SessionHistoryRow
           caption="Fresh start"

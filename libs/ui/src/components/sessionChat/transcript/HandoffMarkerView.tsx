@@ -8,8 +8,8 @@ import { useState } from 'react';
 import type { FC } from 'react';
 
 import { handoffLineageAtom } from '../../../atoms/handoffLineage.atoms.ts';
-import { noopClientError } from '../../sessionHistory/noopClientError.ts';
 import { LucideMuiIcon } from '../../LucideMuiIcon.tsx';
+import { noopClientError } from '../../sessionHistory/noopClientError.ts';
 import { refTarget } from '../handoffLineage/HandoffLineageBlocks.tsx';
 import { HandoffLineageLink } from '../handoffLineage/HandoffLineageLink.tsx';
 import type { HandoffMarker } from './workRegion/groupChatItems.ts';

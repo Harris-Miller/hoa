@@ -70,14 +70,22 @@ describe('nestHandoffTargets', () => {
     const rows = nestHandoffTargets([b, d, a, c]);
     assert.deepStrictEqual(
       rows.map(r => [r.entry.sessionId, r.depth]),
-      [['d', 0], ['a', 0], ['c', 1], ['b', 1]],
+      [
+        ['d', 0],
+        ['a', 0],
+        ['c', 1],
+        ['b', 1],
+      ],
     );
     assert.strictEqual(rows[2].caption, 'Fresh start');
   });
 
   it('keeps a target with a missing source at the root, captioned', () => {
     const rows = nestHandoffTargets([row('b', { handoffFrom: ref('gone') })]);
-    assert.deepStrictEqual(rows.map(r => r.depth), [0]);
+    assert.deepStrictEqual(
+      rows.map(r => r.depth),
+      [0],
+    );
     assert.strictEqual(rows[0].caption, 'Continued from an unavailable session');
   });
 
@@ -85,7 +93,10 @@ describe('nestHandoffTargets', () => {
     const a = row('a', { handoffTo: [ref('b')] });
     const b = row('b', { handoffFrom: ref('a'), handoffTo: [ref('c')] });
     const c = row('c', { handoffFrom: ref('b') });
-    assert.deepStrictEqual(nestHandoffTargets([c, b, a]).map(r => r.depth), [0, 1, 2]);
+    assert.deepStrictEqual(
+      nestHandoffTargets([c, b, a]).map(r => r.depth),
+      [0, 1, 2],
+    );
     const x = row('x', { handoffFrom: ref('y') });
     const y = row('y', { handoffFrom: ref('x') });
     assert.deepStrictEqual(ids(nestHandoffTargets([x, y]).map(r => r.entry)), ['x', 'y']);

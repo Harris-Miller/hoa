@@ -1,7 +1,14 @@
 import { assert, describe, it } from '@effect/vitest';
 
 import type { HistoryEntryFields } from './historyEntry.ts';
-import { decodeHistoryEntry, encodeHistoryEntry, withArchived, withHandoffFrom, withHandoffTo, withLastPromptTime } from './historyEntry.ts';
+import {
+  decodeHistoryEntry,
+  encodeHistoryEntry,
+  withArchived,
+  withHandoffFrom,
+  withHandoffTo,
+  withLastPromptTime,
+} from './historyEntry.ts';
 
 const wire = {
   _meta: {
@@ -111,6 +118,9 @@ describe('Handoff lineage fields', () => {
   it('withHandoffTo appends new targets and ignores one already linked', () => {
     const once = withHandoffTo(row, ref);
     assert.strictEqual(withHandoffTo(once, ref), once);
-    assert.deepStrictEqual(withHandoffTo(once, { ...ref, sessionId: 'b' }).handoffTo?.map(r => r.sessionId), ['a', 'b']);
+    assert.deepStrictEqual(
+      withHandoffTo(once, { ...ref, sessionId: 'b' }).handoffTo?.map(r => r.sessionId),
+      ['a', 'b'],
+    );
   });
 });
