@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest';
 
+import type { HistoryEntryFields } from './historyEntry.ts';
 import { decodeHistoryEntry, encodeHistoryEntry, withArchived, withHandoffFrom, withHandoffTo, withLastPromptTime } from './historyEntry.ts';
 
 const wire = {
@@ -90,7 +91,7 @@ describe('decodeHistoryEntry on an untrusted wire row', () => {
 
 describe('Handoff lineage fields', () => {
   const ref = { launchTarget: 'codex-acp', mode: 'continue', sessionId: 'a' } as const;
-  const row = { cwd: '/proj', sessionId: 's1' };
+  const row: HistoryEntryFields & { cwd: string; sessionId: string } = { cwd: '/proj', sessionId: 's1' };
 
   it('round-trip through encode and decode', () => {
     const linked = withHandoffTo(withHandoffFrom(row, ref), { ...ref, sessionId: 'b' });

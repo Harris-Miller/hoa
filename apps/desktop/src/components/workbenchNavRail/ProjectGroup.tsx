@@ -5,6 +5,8 @@ import {
   AdditionalDirectoriesDialog,
   ensureVirtualSessionAtomFn,
   LucideMuiIcon,
+  nestHandoffTargetsAtom,
+  nestHandoffTargets,
   pickWorkspaceFile,
   projectDefaultsAtom,
   projectDefaultsFor,
@@ -46,7 +48,7 @@ import {
   SquarePen,
   TriangleAlert,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { FC } from 'react';
 
 /** Rows a Project cwd group shows before its Show more box. */
@@ -93,7 +95,15 @@ export const ProjectGroup: FC<{
   const repick = useAtomSet(repickProjectAtomFn, { mode: 'promise' });
   const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
   const [confirmingStop, setConfirmingStop] = useState(false);
-  const overflowCount = group.sessions.length - CWD_GROUP_ROW_LIMIT;
+  const nest = useAtomValue(nestHandoffTargetsAtom);
+  const rows = useMemo(
+    () =>
+      nest
+        ? nestHandoffTargets(group.sessions)
+        : group.sessions.map(entry => ({ caption: undefined, depth: 0, entry })),
+    [group.sessions, nest],
+  );
+  const overflowCount = rows.length - CWD_GROUP_ROW_LIMIT;
 
   const runStopTracking = () => {
     stopTracking(project).catch(onClientError);
@@ -182,8 +192,10 @@ export const ProjectGroup: FC<{
           </IconButton>
         </AccordionSummary>
         <AccordionDetails sx={{ pl: 2, pr: 0, py: 0 }}>
-          {(showAllRows ? group.sessions : group.sessions.slice(0, CWD_GROUP_ROW_LIMIT)).map(entry => (
+          {(showAllRows ? rows : rows.slice(0, CWD_GROUP_ROW_LIMIT)).map(({ caption, depth, entry }) => (
             <SessionHistoryRow
+              caption={caption}
+              depth={depth}
               entry={entry}
               key={sessionEntryKey(entry)}
               onClientError={onClientError}

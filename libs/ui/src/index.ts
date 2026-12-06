@@ -9,7 +9,11 @@ export * from './atoms/sessionDirectories.atoms.ts';
 export { projectDefaultsAtom } from './atoms/projectDefaults.atoms.ts';
 export * from './atoms/projects.atoms.ts';
 export * from './atoms/workstreams.atoms.ts';
-export { userSettingsLoadedAtom, workstreamsEnabledAtom } from './atoms/userSettings/userSettingsDocument.atoms.ts';
+export {
+  nestHandoffTargetsAtom,
+  userSettingsLoadedAtom,
+  workstreamsEnabledAtom,
+} from './atoms/userSettings/userSettingsDocument.atoms.ts';
 export { hostThemeAtom } from './atoms/theme.atoms.ts';
 export { createChatAtoms } from './atoms/chat.atoms.ts';
 export * from './atoms/developerPanelOpen.atoms.ts';
@@ -108,6 +112,7 @@ export * from './host/fdListing.ts';
 export * from './host/findExecutableOnPath.ts';
 export * from './host/groupAndSortSessionsForNav.ts';
 export * from './host/handoffDocument.ts';
+export * from './host/handoffLineage.ts';
 export * from './host/harnessStateTransitions.ts';
 export * from './host/pendingInteractions.ts';
 export * from './host/resolveFdBinary.ts';
