@@ -34,7 +34,6 @@ import type { AgentLaunchTarget } from '../../host/agentLaunchTarget.ts';
 import { effectiveVirtualValues, optionsWithValues, rowForModel } from '../../host/configOptionIndexUi.ts';
 import type { ConfigOptionValues } from '../../host/configProbe.ts';
 import { hubUnavailableReason } from '../../host/hubSessions.ts';
-import { latestPlanFilePath } from './composer/latestPlanFilePath.ts';
 
 /** Stable empty configuration, so memoized consumers do not re-run before the agent reports one. */
 const EMPTY_CONFIGURATION: SessionConfiguration = [];
@@ -111,7 +110,6 @@ const useSessionChatSurfaceValue = (onClientError: (error: unknown) => void) => 
   const hasTranscriptMessage = chatItems.some(
     item => item.kind === 'user_message' || item.kind === 'agent_message' || item.kind === 'agent_thought',
   );
-  const hasPlanFile = useMemo(() => latestPlanFilePath(chatItems) !== undefined, [chatItems]);
   const hubReason =
     selectedLaunchTarget === undefined || selectedSessionId === undefined
       ? undefined
@@ -123,8 +121,7 @@ const useSessionChatSurfaceValue = (onClientError: (error: unknown) => void) => 
     selectedSessionId !== undefined &&
     hasTranscriptMessage &&
     sessionCwd !== undefined &&
-    // Without the hub only Implement plan works, and it needs a plan file in the chat.
-    (hubReason === undefined || hasPlanFile);
+    hubReason === undefined;
   const canForkBase =
     !isVirtual &&
     composer.controlsEnabled &&

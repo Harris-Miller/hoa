@@ -39,8 +39,8 @@ import type { HandoffSourceLocation } from '../../../host/handoffLocation.ts';
 import {
   effectiveSeedText,
   HANDOFF_MODE_DEFINITIONS,
-  HANDOFF_MODES,
   isHandoffMode,
+  VISIBLE_HANDOFF_MODES,
 } from '../../../host/handoffMode.ts';
 import type { HandoffMode, HandoffModeChoice } from '../../../host/handoffMode.ts';
 import { projectLabel, projectOfRecord } from '../../../host/projectResolution.ts';
@@ -118,7 +118,7 @@ export const HandoffModal: FC<{
   const modeUnavailable = (candidate: HandoffMode) =>
     hubUnavailableReason !== undefined && HANDOFF_MODE_DEFINITIONS[candidate].sourceGuidance !== undefined;
   const [mode, setMode] = useState<HandoffMode>(
-    () => HANDOFF_MODES.find(candidate => !modeUnavailable(candidate)) ?? 'continue',
+    () => VISIBLE_HANDOFF_MODES.find(candidate => !modeUnavailable(candidate)) ?? 'continue',
   );
   // One-off edits per mode: they apply to this Handoff only, never to the User settings default.
   const [seedEdits, setSeedEdits] = useState<Partial<Record<HandoffMode, string>>>({});
@@ -218,7 +218,7 @@ export const HandoffModal: FC<{
           size="small"
           value={mode}
         >
-          {HANDOFF_MODES.map(candidate => (
+          {VISIBLE_HANDOFF_MODES.map(candidate => (
             <ToggleButton
               disabled={modeUnavailable(candidate)}
               key={candidate}

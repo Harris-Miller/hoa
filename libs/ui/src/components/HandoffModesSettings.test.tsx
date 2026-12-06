@@ -74,6 +74,7 @@ describe('HandoffModesSettings', () => {
   it.live('disables the editable inputs but keeps the modes visible, and the fixed prompt stays read-only', () =>
     Effect.gen(function* () {
       yield* mount({}, true);
+      assert.isNull(screen.queryByText('Implement plan'));
       assert.isTrue(screen.getByLabelText<HTMLTextAreaElement>('Continue default seed text').disabled);
       assert.isTrue(screen.getByLabelText<HTMLTextAreaElement>('Continue source prompt').disabled);
       const fixed = screen.getByLabelText<HTMLTextAreaElement>('Continue fixed prompt (read-only)');

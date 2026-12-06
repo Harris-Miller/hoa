@@ -7,6 +7,9 @@ import { DEFAULT_SEED_TEXT, HANDOFF_CONTENT_GUIDANCE } from './handoffDocument.t
 export type HandoffMode = (typeof HANDOFF_MODES)[number];
 export { HANDOFF_MODES };
 
+/** Modes currently offered in the UI. Implement plan remains available internally. */
+export const VISIBLE_HANDOFF_MODES = HANDOFF_MODES.filter(mode => mode !== 'implement_plan');
+
 /** Where a mode's built-in default target launch target comes from; `undefined` leaves the picker as it is. */
 type DefaultTarget = 'source' | undefined;
 

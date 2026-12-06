@@ -11,7 +11,7 @@ import {
   effectiveSeedText,
   effectiveSourceGuidance,
   HANDOFF_MODE_DEFINITIONS,
-  HANDOFF_MODES,
+  VISIBLE_HANDOFF_MODES,
   withHandoffModeOverride,
 } from '../host/handoffMode.ts';
 import type { HandoffMode } from '../host/handoffMode.ts';
@@ -67,7 +67,7 @@ export const HandoffModesSettings: FC<{ readonly disabled: boolean }> = ({ disab
         title="Handoff modes"
         description="Per-mode source prompt and default seed text for the Handoff modal. The fixed part of the prompt (redaction and delivery instructions) cannot be edited."
       />
-      {HANDOFF_MODES.map(mode => {
+      {VISIBLE_HANDOFF_MODES.map(mode => {
         const { label, sourceGuidance } = HANDOFF_MODE_DEFINITIONS[mode];
         const override = settings.handoffModes?.[mode];
         const customized = override?.seedText !== undefined || override?.sourceGuidance !== undefined;

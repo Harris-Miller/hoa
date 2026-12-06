@@ -88,7 +88,7 @@ describe('SessionActionsStrip', () => {
   );
 
   it.effect.each([
-    { disabled: false, hasPlan: true },
+    { disabled: true, hasPlan: true },
     { disabled: true, hasPlan: false },
   ])(
     'without the hub, Handoff is disabled: $disabled when the chat has a plan file: $hasPlan',
