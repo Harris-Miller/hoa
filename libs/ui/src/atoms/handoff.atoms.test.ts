@@ -7,7 +7,7 @@ import { resolve } from 'node:path';
  */
 import { assert, describe, it } from '@effect/vitest';
 import { Notifier } from '@lib/context-services';
-import { Effect, Fiber, Layer, Redacted } from 'effect';
+import { Effect, Exit, Fiber, Layer, Redacted } from 'effect';
 import { AtomRegistry } from 'effect/reactivity';
 import { TestClock } from 'effect/testing';
 import { vi } from 'vitest';
@@ -48,9 +48,19 @@ import { mockHostLayer } from './mockHostLayer.testing.ts';
 import { projectDefaultsAtom } from './projectDefaults.atoms.ts';
 import { runAtomFn } from './runAtomFn.testing.ts';
 
-const submitHandoff = (received: McpReceived[], document: string): Effect.Effect<HubWireResult> =>
+const planFields = { currentState: 'half done', goal: 'the plan', nextSteps: 'finish it' };
+const planDocument = '## Goal\n\nthe plan\n\n## Current state\n\nhalf done\n\n## Next steps\n\nfinish it';
+
+const submitHandoff = (
+  received: McpReceived[],
+  fields: Record<string, unknown> | string,
+): Effect.Effect<HubWireResult> =>
   handleHubToolCall(
-    { args: { document }, token: bearerOf(received[0].servers), tool: 'submit_handoff' },
+    {
+      args: typeof fields === 'string' ? { ...planFields, goal: fields } : fields,
+      token: bearerOf(received[0].servers),
+      tool: 'submit_handoff',
+    },
     { registry: AtomRegistry.make() },
   ).pipe(Effect.provide(mockHostLayer));
 
@@ -84,7 +94,7 @@ const handoffArg = {
 } as const;
 
 describe('handoffSessionAtomFn', () => {
-  it.effect('seeds the target with exactly the submitted document, whatever the agent says afterwards', () =>
+  it.effect('seeds the target with exactly the rendered document, whatever the agent says afterwards', () =>
     Effect.gen(function* () {
       yield* installFakeHub([]);
       const received: McpReceived[] = [];
@@ -137,7 +147,7 @@ describe('handoffSessionAtomFn', () => {
       assert.deepStrictEqual(sourceCalls, ['new', 'prompt:bound-1']);
       assert.deepStrictEqual(targetCalls, ['new:claude', 'set:model:o1', 'prompt:claude-1']);
       assert.strictEqual(seeds.length, 1);
-      assert.include(seeds[0], '<handoff>\nthe plan\n</handoff>');
+      assert.include(seeds[0], `<handoff>\n${planDocument}\n</handoff>`);
       assert.deepStrictEqual(registry.get(selectedAtom), { _tag: 'Session', sessionId: 'claude-1' });
       const target = registry.get(backendHarnessSnapshotAtom(CLAUDE)).sessions['claude-1'];
       assert.strictEqual(configValue(target.configuration, 'model'), 'o1');
@@ -256,6 +266,68 @@ describe('handoffSessionAtomFn', () => {
       assert.deepStrictEqual(received[0].servers, []);
       assert.deepStrictEqual(sourceCalls, ['new']);
     }),
+  );
+
+  it.effect('renders every non-empty field in order, then the seed text; blank optional fields are left out', () =>
+    Effect.gen(function* () {
+      yield* installFakeHub([]);
+      const received: McpReceived[] = [];
+      const { registry } = yield* sourceSession(received, {
+        duringPrompt: Effect.suspend(() =>
+          submitHandoff(received, {
+            ...planFields,
+            artifacts: 'docs/spec.md\nhttps://example.com/issues/1',
+            decisions: 'Use Effect',
+            notes: '  ',
+            openQuestions: 'Which DB?',
+          }),
+        ),
+      });
+      const seeds: string[] = [];
+      yield* installFakeAgent([], { promptTexts: seeds }, CLAUDE);
+      const { handoffSessionAtomFn } = createHandoffAtoms(createHostRuntime(mockHostLayer));
+      registry.mount(handoffSessionAtomFn);
+
+      yield* runAtomFn(registry, handoffSessionAtomFn, handoffArg);
+
+      const headings = [...seeds[0].matchAll(/^## (.+)$/gm)].map(m => m[1]);
+      assert.deepStrictEqual(headings, [
+        'Goal',
+        'Current state',
+        'Decisions',
+        'Open questions',
+        'Next steps',
+        'Referenced artifacts',
+      ]);
+      assert.include(seeds[0], 'https://example.com/issues/1');
+      assert.isTrue(seeds[0].indexOf('</handoff>') < seeds[0].indexOf('ask the user what they would like'));
+    }),
+  );
+
+  it.effect(
+    'an invalid submit_handoff consumes nothing: the agent retries in the same turn and the Handoff succeeds',
+    () =>
+      Effect.gen(function* () {
+        yield* installFakeHub([]);
+        const received: McpReceived[] = [];
+        const rejected: unknown[] = [];
+        const { registry } = yield* sourceSession(received, {
+          duringPrompt: Effect.gen(function* () {
+            rejected.push(yield* Effect.exit(submitHandoff(received, { goal: 'only a goal' })));
+            rejected.push(yield* Effect.exit(submitHandoff(received, { ...planFields, nextSteps: '  ' })));
+            yield* submitHandoff(received, 'the plan');
+          }),
+        });
+        const seeds: string[] = [];
+        yield* installFakeAgent([], { promptTexts: seeds }, CLAUDE);
+        const { handoffSessionAtomFn } = createHandoffAtoms(createHostRuntime(mockHostLayer));
+        registry.mount(handoffSessionAtomFn);
+
+        yield* runAtomFn(registry, handoffSessionAtomFn, handoffArg);
+
+        assert.isTrue(rejected.every(exit => Exit.isFailure(exit as Exit.Exit<unknown>)));
+        assert.include(seeds[0], `<handoff>\n${planDocument}\n</handoff>`);
+      }),
   );
 
   it.effect('returns a tool error for submit_handoff when no Handoff is pending', () =>
@@ -429,7 +501,7 @@ describe('handoffSessionAtomFn', () => {
           yield* runAtomFn(registry, handoffSessionAtomFn, handoffArg);
 
           assert.strictEqual(savedRetry(registry).failure.stage, 'prompt');
-          assert.strictEqual(Redacted.value(savedRetry(registry).document), 'the plan');
+          assert.strictEqual(Redacted.value(savedRetry(registry).document), planDocument);
           assert.strictEqual(savedRetry(registry).delivery.targetLaunchTarget, CLAUDE);
           assert.deepStrictEqual(savedRetry(registry).delivery.configValues, { model: 'o1' });
           assert.isFalse(savedRetry(registry).retrying);
@@ -461,7 +533,7 @@ describe('handoffSessionAtomFn', () => {
 
           assert.deepStrictEqual(sourceCalls, ['new', 'prompt:bound-1']);
           assert.strictEqual(seeds.length, 1);
-          assert.include(seeds[0], '<handoff>\nthe plan\n</handoff>');
+          assert.include(seeds[0], `<handoff>\n${planDocument}\n</handoff>`);
           assert.isUndefined(pendingOf(registry)?.pending);
           assert.isTrue(pendingOf(registry)?.archiveOffer);
           assert.deepStrictEqual(summarize(analytics.events), [
@@ -492,7 +564,7 @@ describe('handoffSessionAtomFn', () => {
 
         yield* runAtomFn(registry, retryHandoffAtomFn, { launchTarget: CODEX, sessionId: 'bound-1' });
 
-        assert.strictEqual(Redacted.value(savedRetry(registry).document), 'the plan');
+        assert.strictEqual(Redacted.value(savedRetry(registry).document), planDocument);
         const { sessions } = registry.get(backendHarnessSnapshotAtom(CLAUDE));
         assert.sameMembers(Object.keys(sessions), ['claude-1', 'claude-2']);
       }),

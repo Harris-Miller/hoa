@@ -32,6 +32,8 @@ import { forgetAllMcpTokens } from './hubSessions.ts';
 import { HUB_TOOL_HANDLERS } from './hubTools.ts';
 import { createSession } from './sessionRpc.ts';
 
+const handoffFields = { currentState: 'state', nextSteps: 'next' };
+
 /** A port nothing listens on right now. */
 const freePort = Effect.promise(
   () =>
@@ -97,7 +99,7 @@ const agentSubmitsHandoff = (url: string, token: string, sessionId: string, docu
     Effect.gen(function* () {
       const waiting = yield* expectHandoff('codex-acp', sessionId);
       const { sessionId: mcpSession } = yield* mcpInitialize(url, token);
-      const result = yield* mcpCallTool(url, token, mcpSession, 'submit_handoff', { document });
+      const result = yield* mcpCallTool(url, token, mcpSession, 'submit_handoff', { ...handoffFields, goal: document });
       assert.isFalse(result.isError ?? false);
       return yield* Deferred.await(waiting);
     }),
@@ -151,7 +153,7 @@ describe('hub client + hub', () => {
         const { sessionId: mcpSession } = yield* mcpInitialize(url, token);
         const call = (tool: string, args: Record<string, unknown>) => mcpCallTool(url, token, mcpSession, tool, args);
 
-        const handoff = yield* call('submit_handoff', { document: 'nobody asked' });
+        const handoff = yield* call('submit_handoff', { ...handoffFields, goal: 'nobody asked' });
         assert.isTrue(handoff.isError);
         assert.deepInclude(handoff.structuredContent ?? JSON.parse((handoff.content as { text: string }[])[0].text), {
           reason: 'not_requested',

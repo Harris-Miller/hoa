@@ -254,19 +254,21 @@ describe('hub MCP injection', () => {
       const token = bearerOf(received[0].servers);
 
       const unknownTool = yield* handleHubToolCall({ args: {}, token, tool: 'launch_missiles' });
-      const stranger = yield* handleHubToolCall({ args: { document: 'x' }, token: 'nope', tool: 'submit_handoff' });
+      const stranger = yield* handleHubToolCall({
+        args: { currentState: 'x', goal: 'x', nextSteps: 'x' },
+        token: 'nope',
+        tool: 'submit_handoff',
+      });
       assert.isTrue(unknownTool.isError && stranger.isError);
       assert.deepStrictEqual(unknownTool.value, { message: 'Unknown tool: launch_missiles', reason: 'not_connected' });
       // The hub rejects bad arguments before routing, so reaching the Harness with them is skew: a defect.
       assert.isTrue(
-        Exit.isFailure(
-          yield* Effect.exit(handleHubToolCall({ args: { document: 42 }, token, tool: 'submit_handoff' })),
-        ),
+        Exit.isFailure(yield* Effect.exit(handleHubToolCall({ args: { goal: 42 }, token, tool: 'submit_handoff' }))),
       );
     }),
   );
 
-  it.effect('rejects a blank handoff document', () =>
+  it.effect('rejects a blank required handoff field', () =>
     Effect.gen(function* () {
       yield* installFakeHub([]);
       const received: McpReceived[] = [];
@@ -275,7 +277,7 @@ describe('hub MCP injection', () => {
 
       const blank = yield* Effect.exit(
         handleHubToolCall({
-          args: { document: ' \n ' },
+          args: { currentState: 'x', goal: ' \n ', nextSteps: 'x' },
           token: bearerOf(received[0].servers),
           tool: 'submit_handoff',
         }),

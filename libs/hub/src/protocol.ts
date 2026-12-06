@@ -50,20 +50,55 @@ export const AppSessionId = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9-]{
 // Harness handler. The Harness answers with a structured `result` (`toolResult`), which the hub validates against them.
 // ---------------------------------------------------------------------------------------------------------------------
 
-/** Far above any real handoff; an oversize document comes back to the agent as invalid params instead of a 413. */
+/** Far above any real handoff; the limit is on all handoff fields together, and an oversize one comes back to the agent as invalid params instead of a 413. */
 export const MAX_HANDOFF_DOCUMENT_CHARS = 100_000;
 
 /** Cap on a subagent task (request bodies are capped at 1 MiB) and on the result text sent back to an agent. */
 export const MAX_SUBAGENT_TEXT_CHARS = 100_000;
 
-export const SubmitHandoffArgs = Schema.Struct({
-  document: Schema.String.check(
-    Schema.makeFilter(document => document.trim().length > 0 || 'The handoff document must not be empty.'),
-    Schema.isMaxLength(MAX_HANDOFF_DOCUMENT_CHARS),
-  ).annotate({
-    description: `The complete handoff document, as non-empty Markdown (at most ${MAX_HANDOFF_DOCUMENT_CHARS} characters).`,
+const requiredText = (field: string, description: string) =>
+  Schema.String.check(
+    Schema.makeFilter(text => text.trim().length > 0 || `\`${field}\` is required and must not be blank.`),
+  ).annotate({ description });
+
+const optionalText = (description: string) => Schema.optionalKey(Schema.String.annotate({ description }));
+
+/** The handoff document's fields, all Markdown text. `goal`, `currentState` and `nextSteps` are required. */
+const SubmitHandoffFields = {
+  artifacts: optionalText(
+    'Optional. Specs, plans, ADRs, issues, PRs, commits, diffs and files the next agent should read, one path or URL per line. Reference them here instead of duplicating their content.',
+  ),
+  currentState: requiredText(
+    'currentState',
+    'Required. Where the work stands now: what is done, what is in progress, what is broken.',
+  ),
+  decisions: optionalText('Optional. Decisions already made and why, so the next agent does not re-litigate them.'),
+  goal: requiredText('goal', 'Required. What the work is trying to achieve.'),
+  nextSteps: requiredText('nextSteps', 'Required. What the next agent should do first, in order.'),
+  notes: optionalText('Optional. Anything else the next agent needs that fits no other field.'),
+  openQuestions: optionalText('Optional. Unresolved questions or risks the next agent or the user must settle.'),
+};
+
+/** The handoff document fields, in the order the target's prompt renders them. */
+export const HANDOFF_FIELD_NAMES = [
+  'goal',
+  'currentState',
+  'decisions',
+  'openQuestions',
+  'nextSteps',
+  'artifacts',
+  'notes',
+] as const satisfies readonly (keyof typeof SubmitHandoffFields)[];
+
+export const SubmitHandoffArgs = Schema.Struct(SubmitHandoffFields).check(
+  Schema.makeFilter(args => {
+    const total = HANDOFF_FIELD_NAMES.reduce((sum, name) => sum + (args[name]?.length ?? 0), 0);
+    return (
+      total <= MAX_HANDOFF_DOCUMENT_CHARS ||
+      `The handoff is ${total} characters across all fields; the limit is ${MAX_HANDOFF_DOCUMENT_CHARS}. Shorten it, and reference large content by path or URL instead.`
+    );
   }),
-});
+);
 
 /** `list_subagent_targets` takes no arguments (the hub declares it with `Tool.EmptyParams`, which an agent calls with `{}`). */
 export const ListSubagentTargetsArgs = Schema.Struct({});

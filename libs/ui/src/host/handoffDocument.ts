@@ -1,3 +1,6 @@
+import { HANDOFF_FIELD_NAMES } from '@lib/hub/protocol';
+import type { SubmitHandoffArgs } from '@lib/hub/protocol';
+
 /** Handoff prompt text. The document itself arrives through the hub's `submit_handoff` tool, never by parsing replies. */
 
 /** Editable guidance on what the document should contain. Never names an agent-specific tool. */
@@ -10,7 +13,16 @@ Do not duplicate content already captured in other artifacts (specs, plans, ADRs
 /** Fixed instructions appended to every source prompt: how the document is delivered, and redaction. */
 export const HANDOFF_FIXED_SUFFIX = `Redact any sensitive information, such as API keys, passwords, or personally identifiable information.
 
-Deliver the document by calling the \`submit_handoff\` tool exactly once, passing the whole document as its \`document\` argument. Do not write the document in your reply.`;
+Deliver the document by calling the \`submit_handoff\` tool, with these fields (Markdown text; do not write the document in your reply):
+- \`goal\` (required): what the work is trying to achieve.
+- \`currentState\` (required): where the work stands now.
+- \`nextSteps\` (required): what the next agent should do first.
+- \`decisions\`: decisions already made, and why.
+- \`openQuestions\`: unresolved questions or risks.
+- \`artifacts\`: paths or URLs of specs, plans, issues, PRs and files to read, one per line.
+- \`notes\`: anything else.
+
+If the tool returns an error, fix the call as it says and call again. Submit the document once it is accepted.`;
 
 export const buildSourceHandoffPrompt = (guidance: string = HANDOFF_CONTENT_GUIDANCE): string =>
   `${guidance.trim()}\n\n${HANDOFF_FIXED_SUFFIX}`;
@@ -26,3 +38,20 @@ ${handoffDocument}
 </handoff>
 
 Review it and then ask the user what they would like to do next.`;
+
+const FIELD_HEADINGS: Record<(typeof HANDOFF_FIELD_NAMES)[number], string> = {
+  artifacts: 'Referenced artifacts',
+  currentState: 'Current state',
+  decisions: 'Decisions',
+  goal: 'Goal',
+  nextSteps: 'Next steps',
+  notes: 'Notes',
+  openQuestions: 'Open questions',
+};
+
+/** The submitted fields as one Markdown document: a section per non-blank field, in a fixed order. */
+export const renderHandoffDocument = (args: typeof SubmitHandoffArgs.Type): string =>
+  HANDOFF_FIELD_NAMES.flatMap(name => {
+    const text = args[name]?.trim() ?? '';
+    return text === '' ? [] : [`## ${FIELD_HEADINGS[name]}\n\n${text}`];
+  }).join('\n\n');

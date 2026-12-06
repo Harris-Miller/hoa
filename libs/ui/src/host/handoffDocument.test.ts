@@ -8,6 +8,13 @@ import {
 } from './handoffDocument.ts';
 
 describe('source handoff prompt', () => {
+  it('describes every field and which are required', () => {
+    for (const name of ['goal', 'currentState', 'nextSteps', 'decisions', 'openQuestions', 'artifacts', 'notes']) {
+      assert.include(SOURCE_HANDOFF_PROMPT, `\`${name}\``);
+    }
+    assert.include(SOURCE_HANDOFF_PROMPT, '`goal` (required)');
+  });
+
   it('asks for named suggested skills and their reasons, without naming an agent tool', () => {
     assert.include(SOURCE_HANDOFF_PROMPT, 'suggested skills');
     assert.include(SOURCE_HANDOFF_PROMPT, 'why');
@@ -19,7 +26,7 @@ describe('source handoff prompt', () => {
     const prompt = buildSourceHandoffPrompt('Custom guidance.');
     assert.isTrue(prompt.startsWith('Custom guidance.'));
     assert.isTrue(prompt.endsWith(HANDOFF_FIXED_SUFFIX));
-    assert.include(prompt, '`submit_handoff` tool exactly once');
+    assert.include(prompt, '`submit_handoff` tool');
     assert.include(prompt, 'Redact any sensitive information');
   });
 

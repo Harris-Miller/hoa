@@ -30,7 +30,7 @@ import type { CallResult } from './state.ts';
 
 export const SubmitHandoff = Tool.make('submit_handoff', {
   description:
-    'Deliver the handoff document you were asked to write, as the whole document in the `document` argument (do not also write it in your reply). Call this exactly once, and only when the user or Harness asked you to prepare a handoff; with no handoff requested, or after a document was already submitted, the call fails and nothing is submitted.',
+    'Deliver the handoff document you were asked to write, as structured fields: goal, currentState and nextSteps are required; decisions, openQuestions, artifacts and notes are optional (do not also write the document in your reply). An invalid call (a missing or blank required field, or too much text) returns an error naming the problem and submits nothing: fix it and call again. Call this only when the user or Harness asked you to prepare a handoff; with no handoff requested, or after a document was already submitted, the call fails and nothing is submitted.',
   failure: SubmitHandoffFailure,
   failureMode: 'return',
   parameters: SubmitHandoffArgs,

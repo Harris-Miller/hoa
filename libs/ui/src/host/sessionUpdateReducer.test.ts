@@ -733,7 +733,7 @@ describe('Hub subagent tool calls (Subagent results)', () => {
 describe('submit_handoff evidence', () => {
   const call = (title: string, extra: object = {}) =>
     reduceSessionUpdate(emptySessionTranscript(), {
-      rawInput: { document: 'the plan' },
+      rawInput: { currentState: 'half done', goal: 'the plan', nextSteps: 'finish it' },
       sessionUpdate: 'tool_call',
       status: 'pending',
       title,
@@ -756,7 +756,10 @@ describe('submit_handoff evidence', () => {
         status: 'completed',
         toolCallId: 'h1',
       });
-      assert.strictEqual(only(done).handoffDocument, 'the plan');
+      assert.strictEqual(
+        only(done).handoffDocument,
+        '## Goal\n\nthe plan\n\n## Current state\n\nhalf done\n\n## Next steps\n\nfinish it',
+      );
       assert.isTrue(only(done).handoffAccepted);
     },
   );
@@ -827,11 +830,14 @@ describe('submit_handoff evidence', () => {
   });
 
   it('ignores a malformed call (no document) and other tools', () => {
-    const malformed = reduceSessionUpdate(call('Tool: hoa-hub/submit_handoff', { rawInput: { document: '  ' } }), {
-      ...accepted,
-      sessionUpdate: 'tool_call_update',
-      toolCallId: 'h1',
-    });
+    const malformed = reduceSessionUpdate(
+      call('Tool: hoa-hub/submit_handoff', { rawInput: { currentState: 'x', goal: '  ', nextSteps: 'x' } }),
+      {
+        ...accepted,
+        sessionUpdate: 'tool_call_update',
+        toolCallId: 'h1',
+      },
+    );
     assert.isUndefined(only(malformed).handoffDocument);
     const other = call('Run tests', { ...accepted });
     assert.isUndefined(only(other).handoffDocument);
