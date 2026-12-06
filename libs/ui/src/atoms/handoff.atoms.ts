@@ -240,6 +240,8 @@ const recordHandoffLineage = (
     readonly toolCallId: string | undefined;
   },
 ) => {
+  // The two sides live in different launch targets' files, so they are written by two independent persister flushes: a
+  // crash between them leaves one side linked. Accepted pre-alpha; the link renders either way ("Unavailable session").
   const applyTo = (
     launchTarget: AgentLaunchTarget,
     sessionId: string,

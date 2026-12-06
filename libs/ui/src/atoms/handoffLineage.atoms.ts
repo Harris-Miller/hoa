@@ -5,7 +5,10 @@ import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
 import { handoffLineageOf, handoffSessionKey } from '../host/handoffLineage.ts';
 import { unifiedSessionHistoryAtom } from './backendState.atoms.ts';
 
-/** The session's links; `undefined` when it is not in History or has no lineage at all. */
+/**
+ * The session's links; `undefined` when it is not in History or has no lineage at all. A counterpart missing from
+ * History (deleted, or its Project no longer tracked) renders as unavailable: either way it cannot be selected.
+ */
 export const handoffLineageAtom = Atom.family((key: string) =>
   Atom.make(get => {
     const history = get(unifiedSessionHistoryAtom);

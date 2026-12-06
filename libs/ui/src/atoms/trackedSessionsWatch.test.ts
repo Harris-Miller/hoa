@@ -39,6 +39,12 @@ describe('reconcileExternalTracked', () => {
     const result = reconcileExternalTracked([incoming], [existing], new Map([['s1', JSON.stringify(existing)]]), scope);
     assert.deepStrictEqual(result.upserts, [incoming]);
   });
+  it('reconciles Handoff lineage another instance recorded on a row', () => {
+    const existing = row('s1');
+    const incoming = row('s1', { handoffTo: [{ launchTarget: 'codex-acp', mode: 'continue', sessionId: 't1' }] });
+    const result = reconcileExternalTracked([incoming], [existing], new Map([['s1', JSON.stringify(existing)]]), scope);
+    assert.deepStrictEqual(result.upserts, [incoming]);
+  });
   it('adds a record unknown to memory and lastWritten', () => {
     const out = reconcileExternalTracked([row('s1')], [], new Map(), scope);
     assert.deepStrictEqual(
