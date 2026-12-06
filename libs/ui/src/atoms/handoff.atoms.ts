@@ -53,6 +53,7 @@ import { ensureWorkspaceProject } from './trackSession.ts';
 import { currentUserSettings } from './userSettings/userSettingsDocument.atoms.ts';
 import { select } from './virtualSession.atoms.ts';
 import { requireProjectReady } from './workspaceFiles.atoms.ts';
+import { adoptIntoWorkstream, workstreamsAtom } from './workstreams.atoms.ts';
 
 export { handoffInProgressAtom };
 
@@ -248,6 +249,14 @@ export const deliverHandoff = Effect.fn('deliverHandoff')(function* (
     addCreatedSession(current, { cwd, directories, result }),
   );
   yield* ensureWorkspaceProject(registry, cwd);
+  // The target is owned from creation, so it sits with its siblings even when a later step fails. Ownership is a
+  // convenience, never a reason to fail the Handoff.
+  if (delivery.workstreamId !== undefined) {
+    yield* adoptIntoWorkstream(registry, delivery.workstreamId, {
+      launchTarget: targetLaunchTarget,
+      sessionId: targetSessionId,
+    }).pipe(Effect.catchCause(cause => Effect.logWarning('adopt Handoff target into Workstream failed', cause)));
+  }
 
   const target = { launchTarget: targetLaunchTarget, sessionId: targetSessionId };
   const configured = yield* applySessionConfigValues(registry, target, delivery.configValues).pipe(
@@ -459,13 +468,20 @@ export const createHandoffAtoms = (runtime: HostRuntimeBag) => {
             }),
           );
 
+    // The source's Workstream now (it may have moved during the source turn), whether or not the feature is on.
+    const sourceWorkstream = get.registry
+      .get(workstreamsAtom)
+      .find(ws => ws.sessions.some(m => m.launchTarget === source.launchTarget && m.sessionId === source.sessionId));
+    const deliveryWithOwner: HandoffDelivery =
+      sourceWorkstream === undefined ? delivery : { ...delivery, workstreamId: sourceWorkstream.id };
+
     // The new document replaces any saved retry of an earlier Handoff on this source (the user confirmed).
     yield* runDelivery(
       get.registry,
       source,
       { cwd: sourceLocation.cwd, workspaceFile: sourceLocation.workspaceFile },
       Redacted.make(document),
-      delivery,
+      deliveryWithOwner,
       undefined,
     );
   });

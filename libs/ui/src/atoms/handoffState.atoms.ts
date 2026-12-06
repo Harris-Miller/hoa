@@ -32,6 +32,8 @@ export type HandoffDelivery = HandoffModeChoice & {
   /** The closing instruction of the target's first prompt, as chosen for this Handoff (kept for a retry). */
   readonly seedText: string;
   readonly targetLaunchTarget: AgentLaunchTarget;
+  /** The Workstream the source belonged to when the source turn ended; the target joins it. Unowned source: absent. */
+  readonly workstreamId?: string;
   readonly workspaceFile: string | undefined;
 };
 
