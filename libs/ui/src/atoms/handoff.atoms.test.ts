@@ -1104,6 +1104,19 @@ describe('handoffSessionAtomFn Workstream inheritance', () => {
     const membersOf = (registry: Registry, id: string) =>
       registry.get(workstreamsAtom).find(ws => ws.id === id)?.sessions;
 
+    test.effect('records the Handoff lineage on the target and the source, across agents', () =>
+      Effect.gen(function* () {
+        const { handoffSessionAtomFn, registry } = yield* setup();
+
+        yield* runAtomFn(registry, handoffSessionAtomFn, handoffArg);
+
+        const entryOf = (launchTarget: typeof CODEX | typeof CLAUDE, sessionId: string) =>
+          registry.get(backendHarnessSnapshotAtom(launchTarget)).sessionHistory.find(e => e.sessionId === sessionId);
+        assert.deepStrictEqual(entryOf(CLAUDE, 'claude-1')?.handoffFrom, { ...source, mode: 'continue' });
+        assert.deepStrictEqual(entryOf(CODEX, 'bound-1')?.handoffTo, [{ ...target, mode: 'continue' }]);
+      }),
+    );
+
     test.effect('the target joins the Workstream that owns the source', () =>
       Effect.gen(function* () {
         const { handoffSessionAtomFn, registry } = yield* setup();

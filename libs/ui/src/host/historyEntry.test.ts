@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest';
 
-import { decodeHistoryEntry, encodeHistoryEntry, withArchived, withLastPromptTime } from './historyEntry.ts';
+import { decodeHistoryEntry, encodeHistoryEntry, withArchived, withHandoffFrom, withHandoffTo, withLastPromptTime } from './historyEntry.ts';
 
 const wire = {
   _meta: {
@@ -85,5 +85,31 @@ describe('decodeHistoryEntry on an untrusted wire row', () => {
     const decoded = decodeHistoryEntry({ archived: 'yes', cwd: '/proj', lastPromptTime: 5, sessionId: 's1' });
     assert.notProperty(decoded, 'archived');
     assert.notProperty(decoded, 'lastPromptTime');
+  });
+});
+
+describe('Handoff lineage fields', () => {
+  const ref = { launchTarget: 'codex-acp', mode: 'continue', sessionId: 'a' } as const;
+  const row = { cwd: '/proj', sessionId: 's1' };
+
+  it('round-trip through encode and decode', () => {
+    const linked = withHandoffTo(withHandoffFrom(row, ref), { ...ref, sessionId: 'b' });
+    assert.deepStrictEqual(decodeHistoryEntry(encodeHistoryEntry(linked)), linked);
+  });
+
+  it('are dropped when malformed', () => {
+    const decoded = decodeHistoryEntry({
+      ...row,
+      handoffFrom: { launchTarget: 'nope', mode: 'continue', sessionId: 'a' },
+      handoffTo: [],
+    });
+    assert.isUndefined(decoded.handoffFrom);
+    assert.isUndefined(decoded.handoffTo);
+  });
+
+  it('withHandoffTo appends new targets and ignores one already linked', () => {
+    const once = withHandoffTo(row, ref);
+    assert.strictEqual(withHandoffTo(once, ref), once);
+    assert.deepStrictEqual(withHandoffTo(once, { ...ref, sessionId: 'b' }).handoffTo?.map(r => r.sessionId), ['a', 'b']);
   });
 });

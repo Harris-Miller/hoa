@@ -22,6 +22,8 @@ import {
   SOURCE_HANDOFF_PROMPT,
 } from '../host/handoffDocument.ts';
 import { handoffTargetDirectories, resolveHandoffSource } from '../host/handoffLocation.ts';
+import type { HandoffMode } from '../host/handoffMode.ts';
+import { withHandoffFrom, withHandoffTo } from '../host/historyEntry.ts';
 import { effectiveSeedText, effectiveSourceGuidance } from '../host/handoffMode.ts';
 import type { HandoffModeChoice } from '../host/handoffMode.ts';
 import { expectHandoff } from '../host/handoffSubmission.ts';
@@ -222,6 +224,30 @@ const selectTargetIfViewing = (registry: AtomRegistry.AtomRegistry, source: Hand
  * Create the target, configure it and send it the document. Needs nothing from the source session, so a retry runs it
  * again with the saved `delivery` while the source does other work.
  */
+/**
+ * Records the **Handoff lineage** on both sessions' History rows: the target is `handoffFrom` the source, the source is
+ * `handoffTo` the target. App-written, so it holds whichever Agent either session runs on; the persister stores it.
+ */
+const recordHandoffLineage = (
+  registry: AtomRegistry.AtomRegistry,
+  source: HandoffSource,
+  target: HandoffSource,
+  mode: HandoffMode,
+) => {
+  updateHarnessSnapshot(registry, target.launchTarget, current => ({
+    ...current,
+    sessionHistory: current.sessionHistory.map(entry =>
+      entry.sessionId === target.sessionId ? withHandoffFrom(entry, { ...source, mode }) : entry,
+    ),
+  }));
+  updateHarnessSnapshot(registry, source.launchTarget, current => ({
+    ...current,
+    sessionHistory: current.sessionHistory.map(entry =>
+      entry.sessionId === source.sessionId ? withHandoffTo(entry, { ...target, mode }) : entry,
+    ),
+  }));
+};
+
 export const deliverHandoff = Effect.fn('deliverHandoff')(function* (
   registry: AtomRegistry.AtomRegistry,
   source: HandoffSource,
@@ -254,6 +280,7 @@ export const deliverHandoff = Effect.fn('deliverHandoff')(function* (
   updateHarnessSnapshot(registry, targetLaunchTarget, current =>
     addCreatedSession(current, { cwd, directories, result }),
   );
+  recordHandoffLineage(registry, source, { launchTarget: targetLaunchTarget, sessionId: targetSessionId }, delivery.mode);
   yield* ensureWorkspaceProject(registry, cwd);
   // The target is owned from creation, so it sits with its siblings even when a later step fails. The source's
   // Workstream is resolved now, every attempt (a retry too): it may have moved or been orphaned since. A failed write

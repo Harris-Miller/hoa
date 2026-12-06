@@ -1,5 +1,15 @@
 import { Schema } from 'effect';
 
+import { HANDOFF_MODES } from './UserSettings.ts';
+
+/** One end of a **Handoff lineage** link: the other session and the Handoff mode that created the target. */
+export const HandoffLinkSchema = Schema.Struct({
+  launchTarget: Schema.String,
+  mode: Schema.Literals(HANDOFF_MODES),
+  sessionId: Schema.String,
+});
+export type HandoffLink = typeof HandoffLinkSchema.Type;
+
 /** One Tracked session: the session/list row snapshot (open rest keeps `_meta`, incl. the app-owned `archived` flag). */
 export const TrackedSessionRecordSchema = Schema.StructWithRest(
   Schema.Struct({
@@ -9,6 +19,10 @@ export const TrackedSessionRecordSchema = Schema.StructWithRest(
     cwd: Schema.String,
     /** The user edited the Additional directories: that list wins over a re-read of the Workspace file on activation. */
     directoriesEdited: Schema.optionalKey(Schema.Literal(true)),
+    /** Handoff lineage on a target session: the source it was created from. */
+    handoffFrom: Schema.optionalKey(HandoffLinkSchema),
+    /** Handoff lineage on a source session: every target created from it (append-only). */
+    handoffTo: Schema.optionalKey(Schema.Array(HandoffLinkSchema)),
     sessionId: Schema.String,
     title: Schema.optionalKey(Schema.UndefinedOr(Schema.String)),
     updatedAt: Schema.optionalKey(Schema.UndefinedOr(Schema.String)),
