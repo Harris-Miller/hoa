@@ -23,6 +23,9 @@ export const handoffCompleted = (launchTarget: AgentLaunchTarget, mode: HandoffM
   makeAnalyticsEvent('handoff_completed', { launch_target: launchTarget, mode });
 /** A Handoff mode's User settings overrides were reset to the built-in defaults. The mode only (a closed union). */
 export const handoffModeReset = (mode: HandoffMode) => makeAnalyticsEvent('handoff_mode_reset', { mode });
+/** A Handoff mode's source prompt or default seed text override was edited and persisted. The mode and field only, never the text. */
+export const handoffModeEdited = (mode: HandoffMode, field: 'seed_text' | 'source_prompt') =>
+  makeAnalyticsEvent('handoff_mode_edited', { field, mode });
 export const sessionUnarchived = onLaunchTarget('session_unarchived');
 export const sessionRenamed = onLaunchTarget('session_renamed');
 export const sessionDeleted = onLaunchTarget('session_deleted');

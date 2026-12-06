@@ -1,10 +1,10 @@
 import { useAtomSet, useAtomValue } from '@effect/atom-react';
 import Button from '@mui/material/Button';
 import TextField from '@mui/material/TextField';
-import { Fragment, useState } from 'react';
+import { Fragment, useRef, useState } from 'react';
 import type { FC } from 'react';
 
-import { resetHandoffModeAtomFn, userSettingsAtom } from '../atoms/boundHarnessAtoms.ts';
+import { editHandoffModeAtomFn, resetHandoffModeAtomFn, userSettingsAtom } from '../atoms/boundHarnessAtoms.ts';
 import { unwrapUserSettings } from '../atoms/userSettings/userSettingsDocument.atoms.ts';
 import { HANDOFF_FIXED_SUFFIX } from '../host/handoffDocument.ts';
 import {
@@ -27,9 +27,12 @@ const OverrideField: FC<{
   readonly disabled: boolean;
   readonly id: string;
   readonly onCommit: (value: string) => void;
+  /** Called once on blur after at least one commit during the focus. */
+  readonly onEdited: () => void;
   readonly value: string;
-}> = ({ ariaLabel, disabled, id, onCommit, value }) => {
+}> = ({ ariaLabel, disabled, id, onCommit, onEdited, value }) => {
   const [draft, setDraft] = useState<string | undefined>(undefined);
+  const committed = useRef(false);
   return (
     <TextField
       disabled={disabled}
@@ -38,10 +41,15 @@ const OverrideField: FC<{
       multiline
       onBlur={() => {
         setDraft(undefined);
+        if (committed.current) {
+          committed.current = false;
+          onEdited();
+        }
       }}
       onChange={event => {
         setDraft(event.target.value);
         if (event.target.value.trim() !== '') {
+          committed.current = true;
           onCommit(event.target.value);
         }
       }}
@@ -57,6 +65,7 @@ export const HandoffModesSettings: FC<{ readonly disabled: boolean }> = ({ disab
   const settings = unwrapUserSettings(useAtomValue(userSettingsAtom));
   const setSettings = useAtomSet(userSettingsAtom);
   const resetMode = useAtomSet(resetHandoffModeAtomFn);
+  const editedMode = useAtomSet(editHandoffModeAtomFn);
   const patch = (mode: HandoffMode, fields: { seedText?: string | undefined; sourceGuidance?: string | undefined }) => {
     setSettings(withHandoffModeOverride(settings, mode, fields));
   };
@@ -104,6 +113,9 @@ export const HandoffModesSettings: FC<{ readonly disabled: boolean }> = ({ disab
                       onCommit={value => {
                         patch(mode, { sourceGuidance: value });
                       }}
+                      onEdited={() => {
+                        editedMode({ field: 'source_prompt', mode });
+                      }}
                       value={effectiveSourceGuidance(settings, mode) ?? ''}
                     />
                   }
@@ -137,6 +149,9 @@ export const HandoffModesSettings: FC<{ readonly disabled: boolean }> = ({ disab
                   id={`handoff-${mode}-seed`}
                   onCommit={value => {
                     patch(mode, { seedText: value });
+                  }}
+                  onEdited={() => {
+                    editedMode({ field: 'seed_text', mode });
                   }}
                   value={effectiveSeedText(settings, mode)}
                 />

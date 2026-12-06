@@ -55,6 +55,7 @@ export const {
   notifyOnlyWhenUnfocusedAtom,
   paintedSlotAtom,
   persistUserSettingsAtomFn,
+  editHandoffModeAtomFn,
   resetHandoffModeAtomFn,
   setModelPickerPrefsAtom,
   showArchivedSettingAtom,

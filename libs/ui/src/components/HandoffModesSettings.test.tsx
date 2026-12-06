@@ -4,6 +4,7 @@ import { assert, describe, it } from '@effect/vitest';
 import { ThemeProvider } from '@mui/material/styles';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { Effect, Layer } from 'effect';
+import { layerNoop } from 'effect/FileSystem';
 import { AsyncResult, AtomRegistry } from 'effect/reactivity';
 import { afterEach } from 'vitest';
 
@@ -16,7 +17,14 @@ import { bindHostRuntime } from '../hostRuntime.ts';
 import { theme } from '../theme/themes.ts';
 
 const analytics = makeRecordingAnalytics();
-bindHostRuntime(createHostRuntime(Layer.merge(mockHostLayer, analytics.layer)));
+/** Settings persistence needs a writable filesystem; the mock host's is a noop. */
+const memoryFs = layerNoop({
+  exists: () => Effect.succeed(true),
+  makeDirectory: () => Effect.void,
+  readFileString: () => Effect.succeed('{}'),
+  writeFileString: () => Effect.void,
+});
+bindHostRuntime(createHostRuntime(Layer.mergeAll(mockHostLayer, memoryFs, analytics.layer)));
 const { HandoffModesSettings } = await import('./HandoffModesSettings.tsx');
 
 afterEach(cleanup);
@@ -60,13 +68,40 @@ describe('HandoffModesSettings', () => {
 
   it.live('Reset to default drops the override and records the closed mode only', () =>
     Effect.gen(function* () {
+      analytics.events.length = 0;
       const { stored } = yield* mount({ handoffModes: { continue: { seedText: 'Mine.' } }, showArchived: true });
       fireEvent.click(screen.getByRole('button', { name: 'Reset Continue to default' }));
-      yield* Effect.sleep('10 millis');
+      yield* Effect.sleep('50 millis');
       assert.isUndefined(stored());
       assert.strictEqual(seedField().value, DEFAULT_SEED_TEXT);
       assert.deepStrictEqual(summarize(analytics.events), [
         { name: 'handoff_mode_reset', properties: { mode: 'continue' } },
+      ]);
+    }),
+  );
+
+  it.live('records one edit event per focus on blur, with the mode and field only, never the text', () =>
+    Effect.gen(function* () {
+      analytics.events.length = 0;
+      yield* mount({});
+      fireEvent.change(seedField(), { target: { value: 'secret seed a' } });
+      fireEvent.change(seedField(), { target: { value: 'secret seed ab' } });
+      yield* Effect.sleep('50 millis');
+      assert.deepStrictEqual(analytics.events, []);
+      fireEvent.blur(seedField());
+      yield* Effect.sleep('50 millis');
+      fireEvent.blur(seedField());
+      yield* Effect.sleep('50 millis');
+      assert.deepStrictEqual(summarize(analytics.events), [
+        { name: 'handoff_mode_edited', properties: { field: 'seed_text', mode: 'continue' } },
+      ]);
+      analytics.events.length = 0;
+      const [prompt] = screen.getAllByLabelText<HTMLTextAreaElement>('Continue source prompt');
+      fireEvent.change(prompt, { target: { value: 'secret guidance' } });
+      fireEvent.blur(prompt);
+      yield* Effect.sleep('50 millis');
+      assert.deepStrictEqual(summarize(analytics.events), [
+        { name: 'handoff_mode_edited', properties: { field: 'source_prompt', mode: 'continue' } },
       ]);
     }),
   );
