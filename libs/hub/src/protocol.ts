@@ -56,27 +56,36 @@ export const MAX_HANDOFF_DOCUMENT_CHARS = 100_000;
 /** Cap on a subagent task (request bodies are capped at 1 MiB) and on the result text sent back to an agent. */
 export const MAX_SUBAGENT_TEXT_CHARS = 100_000;
 
-const requiredText = (field: string, description: string) =>
+const HANDOFF_FIELD_DESCRIPTIONS = {
+  artifacts:
+    'Optional. Specs, plans, ADRs, issues, PRs, commits, diffs and files the next agent should read, one path or URL per line. Reference them here instead of duplicating their content.',
+  currentState: 'Required. Where the work stands now: what is done, what is in progress, what is broken.',
+  decisions: 'Optional. Decisions already made and why, so the next agent does not re-litigate them.',
+  goal: 'Required. What the work is trying to achieve.',
+  nextSteps: 'Required. What the next agent should do first, in order.',
+  notes: 'Optional. Anything else the next agent needs that fits no other field.',
+  openQuestions: 'Optional. Unresolved questions or risks the next agent or the user must settle.',
+} as const;
+
+const requiredText = (field: keyof typeof HANDOFF_FIELD_DESCRIPTIONS) =>
   Schema.String.check(
     Schema.makeFilter(text => text.trim().length > 0 || `\`${field}\` is required and must not be blank.`),
-  ).annotate({ description });
+  )
+    .annotate({ description: HANDOFF_FIELD_DESCRIPTIONS[field] })
+    .pipe(Schema.annotateKey({ messageMissingKey: `\`${field}\` is required and must not be blank.` }));
 
-const optionalText = (description: string) => Schema.optionalKey(Schema.String.annotate({ description }));
+const optionalText = (field: keyof typeof HANDOFF_FIELD_DESCRIPTIONS) =>
+  Schema.optionalKey(Schema.String.annotate({ description: HANDOFF_FIELD_DESCRIPTIONS[field] }));
 
 /** The handoff document's fields, all Markdown text. `goal`, `currentState` and `nextSteps` are required. */
 const SubmitHandoffFields = {
-  artifacts: optionalText(
-    'Optional. Specs, plans, ADRs, issues, PRs, commits, diffs and files the next agent should read, one path or URL per line. Reference them here instead of duplicating their content.',
-  ),
-  currentState: requiredText(
-    'currentState',
-    'Required. Where the work stands now: what is done, what is in progress, what is broken.',
-  ),
-  decisions: optionalText('Optional. Decisions already made and why, so the next agent does not re-litigate them.'),
-  goal: requiredText('goal', 'Required. What the work is trying to achieve.'),
-  nextSteps: requiredText('nextSteps', 'Required. What the next agent should do first, in order.'),
-  notes: optionalText('Optional. Anything else the next agent needs that fits no other field.'),
-  openQuestions: optionalText('Optional. Unresolved questions or risks the next agent or the user must settle.'),
+  artifacts: optionalText('artifacts'),
+  currentState: requiredText('currentState'),
+  decisions: optionalText('decisions'),
+  goal: requiredText('goal'),
+  nextSteps: requiredText('nextSteps'),
+  notes: optionalText('notes'),
+  openQuestions: optionalText('openQuestions'),
 };
 
 /** The handoff document fields, in the order the target's prompt renders them. */
@@ -90,6 +99,14 @@ export const HANDOFF_FIELD_NAMES = [
   'notes',
 ] as const satisfies readonly (keyof typeof SubmitHandoffFields)[];
 
+/** Compile-time only: errors when a schema field is missing from `HANDOFF_FIELD_NAMES`. */
+export type HandoffFieldNamesComplete = [
+  Exclude<keyof typeof SubmitHandoffFields, (typeof HANDOFF_FIELD_NAMES)[number]>,
+] extends [never]
+  ? true
+  : { missingFieldName: Exclude<keyof typeof SubmitHandoffFields, (typeof HANDOFF_FIELD_NAMES)[number]> };
+export const HANDOFF_FIELD_NAMES_COMPLETE: HandoffFieldNamesComplete = true;
+
 export const SubmitHandoffArgs = Schema.Struct(SubmitHandoffFields).check(
   Schema.makeFilter(args => {
     const total = HANDOFF_FIELD_NAMES.reduce((sum, name) => sum + (args[name]?.length ?? 0), 0);
@@ -99,6 +116,20 @@ export const SubmitHandoffArgs = Schema.Struct(SubmitHandoffFields).check(
     );
   }),
 );
+
+/**
+ * What the MCP layer advertises and validates for `submit_handoff`: every field optional, so a missing or blank one reaches
+ * the tool (which answers with a tool error the agent can fix in the same turn) instead of a JSON-RPC invalid-params error.
+ */
+export const SubmitHandoffParams = Schema.Struct({
+  artifacts: optionalText('artifacts'),
+  currentState: optionalText('currentState'),
+  decisions: optionalText('decisions'),
+  goal: optionalText('goal'),
+  nextSteps: optionalText('nextSteps'),
+  notes: optionalText('notes'),
+  openQuestions: optionalText('openQuestions'),
+});
 
 /** `list_subagent_targets` takes no arguments (the hub declares it with `Tool.EmptyParams`, which an agent calls with `{}`). */
 export const ListSubagentTargetsArgs = Schema.Struct({});
@@ -198,7 +229,7 @@ const failureOf = <const Reasons extends readonly string[]>(reasons: Reasons) =>
   Schema.Struct({ message: Schema.String, reason: Schema.Literals([...reasons, 'not_connected'] as const) });
 
 export const SubmitHandoffSuccess = Schema.Struct({ message: Schema.String });
-export const SubmitHandoffFailure = failureOf(['not_requested', 'already_submitted']);
+export const SubmitHandoffFailure = failureOf(['not_requested', 'already_submitted', 'invalid_arguments']);
 
 export const ListSubagentTargetsSuccess = Schema.Struct({ targets: Schema.Array(SubagentTarget) });
 export const ListSubagentTargetsFailure = failureOf([]);

@@ -829,6 +829,20 @@ describe('submit_handoff evidence', () => {
     assert.isUndefined(only(done).handoffAccepted);
   });
 
+  it('keeps the marker of a replayed call made with the earlier single `document` argument', () => {
+    const done = reduceSessionUpdate(
+      call('Tool: hoa-hub/submit_handoff', { rawInput: { document: '# Old handoff' } }),
+      {
+        ...accepted,
+        sessionUpdate: 'tool_call_update',
+        status: 'completed',
+        toolCallId: 'h1',
+      },
+    );
+    assert.strictEqual(only(done).handoffDocument, '# Old handoff');
+    assert.isTrue(only(done).handoffAccepted);
+  });
+
   it('ignores a malformed call (no document) and other tools', () => {
     const malformed = reduceSessionUpdate(
       call('Tool: hoa-hub/submit_handoff', { rawInput: { currentState: 'x', goal: '  ', nextSteps: 'x' } }),

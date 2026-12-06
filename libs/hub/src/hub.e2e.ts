@@ -314,6 +314,44 @@ describe('hub', () => {
     }).pipe(Effect.scoped, Effect.provide(layer));
   });
 
+  it.live('an invalid submit_handoff is a tool error the agent can retry in the same turn, never routed', () =>
+    Effect.gen(function* () {
+      const { port } = yield* hubUp();
+      const owner = yield* connectTestClient(port);
+      yield* registerToken(owner, 'tok-retry');
+      const { sessionId } = yield* mcpInitialize(mcpUrl(port), 'tok-retry');
+      const call = (args: Record<string, unknown>) =>
+        mcpCallTool(mcpUrl(port), 'tok-retry', sessionId, 'submit_handoff', args);
+      const bad = [
+        [{ currentState: 'state', nextSteps: 'next' }, '`goal` is required'],
+        [{ ...handoffFields, goal: '  \n ' }, '`goal` is required'],
+        [
+          { ...handoffFields, goal: 'x'.repeat(MAX_HANDOFF_DOCUMENT_CHARS + 1) },
+          `limit is ${MAX_HANDOFF_DOCUMENT_CHARS}`,
+        ],
+      ] as const;
+      for (const [args, expected] of bad) {
+        const reply = yield* call(args);
+        assert.isTrue(reply.isError);
+        const failure = JSON.parse((reply.content as { text: string }[])[0]?.text ?? '{}') as {
+          message: string;
+          reason: string;
+        };
+        assert.strictEqual(failure.reason, 'invalid_arguments');
+        assert.include(failure.message, expected);
+      }
+      assert.isUndefined(owner.received.find(m => m.type === 'toolCall'));
+
+      // The same session then retries with a valid call, which routes.
+      const retry = yield* Effect.forkChild(call({ ...handoffFields, goal: 'fixed' }));
+      const routed = yield* Effect.promise(() => owner.waitFor(m => m.type === 'toolCall' && m.token === 'tok-retry'));
+      owner.send({ isError: false, requestId: routed.requestId, result: { message: 'ok' }, type: 'toolResult' });
+      const reply = yield* Fiber.join(retry);
+      assert.isNotTrue(reply.isError);
+      assert.deepStrictEqual(reply.structuredContent, { message: 'ok' });
+    }).pipe(Effect.scoped),
+  );
+
   it.live('an unknown tool name never reaches hub.tool', () => {
     const { layer, spans } = capture();
     return Effect.gen(function* () {
@@ -566,7 +604,7 @@ describe('hub', () => {
           ],
           title: 'Spawn Subagent',
         },
-        submit_handoff: { phrases: ['handoff', 'exactly once', 'asked'], title: 'Submit Handoff' },
+        submit_handoff: { phrases: ['handoff', 'required', 'asked'], title: 'Submit Handoff' },
         wait_subagent: {
           phrases: ['spawn_subagent', 'still running', 'timeoutMs', 'no time limit', '<subagent-report>'],
           title: 'Wait for Subagents',
@@ -735,34 +773,6 @@ describe('hub', () => {
       assert.isUndefined(call.pollUnsafe());
       owner.send({ isError: false, requestId: routed.requestId, result: { message: 'late' }, type: 'toolResult' });
       assert.deepStrictEqual((yield* Fiber.join(call)).structuredContent, { message: 'late' });
-    }).pipe(Effect.scoped),
-  );
-
-  it.live('refuses an oversize handoff document as invalid params, without routing it', () =>
-    Effect.gen(function* () {
-      const { port } = yield* hubUp();
-      const owner = yield* connectTestClient(port);
-      yield* registerToken(owner, 'tok-big');
-      const { sessionId } = yield* mcpInitialize(mcpUrl(port), 'tok-big');
-      const { text } = yield* mcpPost(
-        mcpUrl(port),
-        'tok-big',
-        {
-          id: 3,
-          jsonrpc: '2.0',
-          method: 'tools/call',
-          params: {
-            arguments: { ...handoffFields, goal: 'x'.repeat(MAX_HANDOFF_DOCUMENT_CHARS + 1) },
-            name: 'submit_handoff',
-          },
-        },
-        { sessionId },
-      );
-      assert.strictEqual((JSON.parse(text) as { error: { code: number } }).error.code, -32602);
-      assert.deepStrictEqual(
-        owner.received.filter(m => m.type === 'toolCall'),
-        [],
-      );
     }).pipe(Effect.scoped),
   );
 
