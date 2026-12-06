@@ -11,7 +11,6 @@ import type { FC } from 'react';
 
 import {
   alwaysHiddenGlobsAtom,
-  appOrchestratedAgentsAtom,
   confirmSessionDeleteAtom,
   developerModeAtom,
   keepAwakeEnabledAtom,
@@ -26,7 +25,6 @@ import {
 } from '../atoms/boundHarnessAtoms.ts';
 import { userSettingsEditsDisabled } from '../atoms/userSettings/userSettings.atoms.ts';
 import type { MidTurnSend } from '../atoms/userSettings/userSettings.atoms.ts';
-import { HandoffModesSettings } from './HandoffModesSettings.tsx';
 import { SettingsRow, SettingsSection } from './SettingsSection.tsx';
 
 /** Settings → General: User settings toggles shared across hosts. */
@@ -34,8 +32,6 @@ export const GeneralSettingsPane: FC = () => {
   const settingsResult = useAtomValue(userSettingsAtom);
   const confirmSessionDelete = useAtomValue(confirmSessionDeleteAtom);
   const setConfirmSessionDelete = useAtomSet(confirmSessionDeleteAtom);
-  const appOrchestratedAgents = useAtomValue(appOrchestratedAgentsAtom);
-  const setAppOrchestratedAgents = useAtomSet(appOrchestratedAgentsAtom);
   const workstreams = useAtomValue(workstreamsSettingAtom);
   const setWorkstreams = useAtomSet(workstreamsSettingAtom);
   const developerMode = useAtomValue(developerModeAtom);
@@ -159,27 +155,6 @@ export const GeneralSettingsPane: FC = () => {
         </SettingsRow>
       </SettingsSection>
       <SettingsSection title="Advanced">
-        <SettingsRow
-          title="Experimental: App Orchestrated Agents"
-          description="Adds a Handoff button to the Session actions strip above the Composer, and lets agents start subagents on other providers. Agents call tools on a local MCP hub that HOA runs (a handoff document is delivered this way). Starts the hub, and needs Node.js 22 or later. Changing this restarts the providers of your active sessions and reopens those sessions, which cancels any turn running in them."
-        >
-          <Switch
-            slotProps={{ input: { 'aria-label': 'Experimental: App Orchestrated Agents' } }}
-            checked={appOrchestratedAgents}
-            disabled={editsDisabled}
-            onChange={(_event, checked) => {
-              setAppOrchestratedAgents(checked);
-            }}
-          />
-        </SettingsRow>
-        {appOrchestratedAgents ? (
-          <SettingsRow
-            title="Handoff modes"
-            description="Per-mode source prompt and default seed text for the Handoff modal. The fixed part of the prompt (redaction and delivery instructions) cannot be edited."
-          >
-            <HandoffModesSettings disabled={editsDisabled} />
-          </SettingsRow>
-        ) : null}
         <SettingsRow
           title="Experimental: Workstreams"
           description="Adds a Workstreams page: group sessions into Workstreams that follow external work items. Sessions in a Workstream leave the Sessions page while this is on."

@@ -1,10 +1,7 @@
 import { useAtomSet, useAtomValue } from '@effect/atom-react';
-import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
-import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
-import Typography from '@mui/material/Typography';
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import type { FC } from 'react';
 
 import { resetHandoffModeAtomFn, userSettingsAtom } from '../atoms/boundHarnessAtoms.ts';
@@ -18,7 +15,7 @@ import {
   withHandoffModeOverride,
 } from '../host/handoffMode.ts';
 import type { HandoffMode } from '../host/handoffMode.ts';
-import { FieldLabel } from './FieldLabel.tsx';
+import { SettingsRow } from './SettingsSection.tsx';
 
 /**
  * A text field over a stored value. Typing a non-blank value commits it at once; clearing the field keeps the blank
@@ -26,11 +23,12 @@ import { FieldLabel } from './FieldLabel.tsx';
  * restores the stored value.
  */
 const OverrideField: FC<{
+  readonly ariaLabel: string;
   readonly disabled: boolean;
   readonly id: string;
   readonly onCommit: (value: string) => void;
   readonly value: string;
-}> = ({ disabled, id, onCommit, value }) => {
+}> = ({ ariaLabel, disabled, id, onCommit, value }) => {
   const [draft, setDraft] = useState<string | undefined>(undefined);
   return (
     <TextField
@@ -48,12 +46,13 @@ const OverrideField: FC<{
         }
       }}
       size="small"
+      slotProps={{ htmlInput: { 'aria-label': ariaLabel } }}
       value={draft ?? value}
     />
   );
 };
 
-/** Settings → General: per-mode overrides of a Handoff mode's source guidance and default Seed text, with reset. */
+/** Settings → Handoffs: per-mode overrides of a Handoff mode's source guidance and default Seed text, with reset. */
 export const HandoffModesSettings: FC<{ readonly disabled: boolean }> = ({ disabled }) => {
   const settings = unwrapUserSettings(useAtomValue(userSettingsAtom));
   const setSettings = useAtomSet(userSettingsAtom);
@@ -63,23 +62,43 @@ export const HandoffModesSettings: FC<{ readonly disabled: boolean }> = ({ disab
   };
 
   return (
-    <Stack spacing={2}>
+    <>
+      <SettingsRow
+        title="Handoff modes"
+        description="Per-mode source prompt and default seed text for the Handoff modal. The fixed part of the prompt (redaction and delivery instructions) cannot be edited."
+      />
       {HANDOFF_MODES.map(mode => {
         const { label, sourceGuidance } = HANDOFF_MODE_DEFINITIONS[mode];
         const override = settings.handoffModes?.[mode];
         const customized = override?.seedText !== undefined || override?.sourceGuidance !== undefined;
         return (
-          <Box component="section" aria-label={`${label} Handoff mode`} key={mode}>
-            <Typography variant="subtitle2">{label}</Typography>
-            <Stack spacing={1} sx={{ mt: 0.5 }}>
-              {sourceGuidance === undefined ? (
-                <Typography color="text.secondary" variant="body2">
-                  Never prompts the source session.
-                </Typography>
-              ) : (
-                <>
-                  <FieldLabel fullWidth htmlFor={`handoff-${mode}-guidance`} label="Source prompt">
+          <Fragment key={mode}>
+            <SettingsRow
+              title={label}
+              description={
+                sourceGuidance === undefined ? 'Never prompts the source session.' : `Handoff mode: ${label}.`
+              }
+            >
+              <Button
+                aria-label={`Reset ${label} to default`}
+                disabled={disabled || !customized}
+                onClick={() => {
+                  resetMode(mode);
+                }}
+                size="small"
+                sx={{ textTransform: 'none' }}
+              >
+                Reset to default
+              </Button>
+            </SettingsRow>
+            {sourceGuidance === undefined ? null : (
+              <>
+                <SettingsRow
+                  title={`${label}: Source prompt`}
+                  description="Sent to the source session so it writes the handoff document."
+                  below={
                     <OverrideField
+                      ariaLabel={`${label} source prompt`}
                       disabled={disabled}
                       id={`handoff-${mode}-guidance`}
                       onCommit={value => {
@@ -87,21 +106,33 @@ export const HandoffModesSettings: FC<{ readonly disabled: boolean }> = ({ disab
                       }}
                       value={effectiveSourceGuidance(settings, mode) ?? ''}
                     />
-                  </FieldLabel>
-                  <FieldLabel fullWidth htmlFor={`handoff-${mode}-fixed`} label="Fixed prompt (read-only)">
+                  }
+                />
+                <SettingsRow
+                  title={`${label}: Fixed prompt (read-only)`}
+                  description="Redaction and delivery instructions added after the source prompt. Cannot be edited."
+                  below={
                     <TextField
                       fullWidth
                       id={`handoff-${mode}-fixed`}
                       multiline
                       size="small"
-                      slotProps={{ input: { readOnly: true } }}
+                      slotProps={{
+                        htmlInput: { 'aria-label': `${label} fixed prompt (read-only)` },
+                        input: { readOnly: true },
+                      }}
                       value={HANDOFF_FIXED_SUFFIX}
                     />
-                  </FieldLabel>
-                </>
-              )}
-              <FieldLabel fullWidth htmlFor={`handoff-${mode}-seed`} label="Default seed text">
+                  }
+                />
+              </>
+            )}
+            <SettingsRow
+              title={`${label}: Default seed text`}
+              description="Closing instruction of the target's first prompt; the Handoff modal starts with it."
+              below={
                 <OverrideField
+                  ariaLabel={`${label} default seed text`}
                   disabled={disabled}
                   id={`handoff-${mode}-seed`}
                   onCommit={value => {
@@ -109,23 +140,11 @@ export const HandoffModesSettings: FC<{ readonly disabled: boolean }> = ({ disab
                   }}
                   value={effectiveSeedText(settings, mode)}
                 />
-              </FieldLabel>
-              <Box>
-                <Button
-                  disabled={disabled || !customized}
-                  onClick={() => {
-                    resetMode(mode);
-                  }}
-                  size="small"
-                  sx={{ textTransform: 'none' }}
-                >
-                  Reset to default
-                </Button>
-              </Box>
-            </Stack>
-          </Box>
+              }
+            />
+          </Fragment>
         );
       })}
-    </Stack>
+    </>
   );
 };

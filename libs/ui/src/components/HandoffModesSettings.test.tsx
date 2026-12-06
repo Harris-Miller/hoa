@@ -22,12 +22,12 @@ const { HandoffModesSettings } = await import('./HandoffModesSettings.tsx');
 afterEach(cleanup);
 
 /** Mounts, lets the initial disk load land, then seeds the document (the load would overwrite an earlier seed). */
-const mount = Effect.fnUntraced(function* (settings: Record<string, unknown>) {
+const mount = Effect.fnUntraced(function* (settings: Record<string, unknown>, disabled?: boolean) {
   const registry = AtomRegistry.make();
   render(
     <RegistryContext.Provider value={registry}>
       <ThemeProvider theme={theme}>
-        <HandoffModesSettings disabled={false} />
+        <HandoffModesSettings disabled={disabled === true} />
       </ThemeProvider>
     </RegistryContext.Provider>,
   );
@@ -38,7 +38,7 @@ const mount = Effect.fnUntraced(function* (settings: Record<string, unknown>) {
   return { registry, stored };
 });
 
-const seedField = () => screen.getAllByLabelText<HTMLTextAreaElement>('Default seed text')[0];
+const seedField = () => screen.getAllByLabelText<HTMLTextAreaElement>('Continue default seed text')[0];
 
 describe('HandoffModesSettings', () => {
   it.live('lets a field be cleared without snapping back to the default, then restores on blur', () =>
@@ -61,13 +61,23 @@ describe('HandoffModesSettings', () => {
   it.live('Reset to default drops the override and records the closed mode only', () =>
     Effect.gen(function* () {
       const { stored } = yield* mount({ handoffModes: { continue: { seedText: 'Mine.' } }, showArchived: true });
-      fireEvent.click(screen.getAllByRole('button', { name: 'Reset to default' })[0]);
+      fireEvent.click(screen.getByRole('button', { name: 'Reset Continue to default' }));
       yield* Effect.sleep('10 millis');
       assert.isUndefined(stored());
       assert.strictEqual(seedField().value, DEFAULT_SEED_TEXT);
       assert.deepStrictEqual(summarize(analytics.events), [
         { name: 'handoff_mode_reset', properties: { mode: 'continue' } },
       ]);
+    }),
+  );
+
+  it.live('disables the editable inputs but keeps the modes visible, and the fixed prompt stays read-only', () =>
+    Effect.gen(function* () {
+      yield* mount({}, true);
+      assert.isTrue(screen.getByLabelText<HTMLTextAreaElement>('Continue default seed text').disabled);
+      assert.isTrue(screen.getByLabelText<HTMLTextAreaElement>('Continue source prompt').disabled);
+      const fixed = screen.getByLabelText<HTMLTextAreaElement>('Continue fixed prompt (read-only)');
+      assert.isTrue(fixed.readOnly);
     }),
   );
 });
