@@ -8,6 +8,7 @@ import { resolve } from 'node:path';
 import { assert, describe, it, layer as sharedLayer } from '@effect/vitest';
 import { Notifier } from '@lib/context-services';
 import type { OS } from '@lib/context-services';
+import { readTrackedSessions, trackedSessionRows } from '@lib/hoa-home';
 import { mapFsTestServices } from '@lib/hoa-home/testing';
 import type { MapFsEntry } from '@lib/hoa-home/testing';
 import { Effect, Exit, Fiber, Layer, Redacted } from 'effect';
@@ -21,6 +22,7 @@ import { makeRecordingAnalytics, summarize } from '../analytics/recordingAnalyti
 import { createHostRuntime } from '../createHostRuntime.ts';
 import { initialSessionSnapshot } from '../host/acpSessionBootstrap.ts';
 import type { HistoryEntry } from '../host/acpSessionBootstrap.ts';
+import { toLaunchTarget } from '../host/agentLaunchTarget.ts';
 import { DEFAULT_SEED_TEXT, HANDOFF_FIXED_SUFFIX } from '../host/handoffDocument.ts';
 import { handleHubToolCall } from '../host/hubSessions.ts';
 import type { HubWireResult } from '../host/hubSessions.ts';
@@ -53,6 +55,12 @@ import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';
 import { projectDefaultsAtom } from './projectDefaults.atoms.ts';
 import { runAtomFn } from './runAtomFn.testing.ts';
+import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
+import {
+  hydrateTrackedSessions,
+  settleTrackedSessionWrites,
+  startTrackedSessionsPersistence,
+} from './trackedSessions.ts';
 import { userSettingsDocumentAtom } from './userSettings/userSettingsDocument.atoms.ts';
 import { createWorkstreamIn } from './workstreamActions.ts';
 import {
@@ -628,6 +636,30 @@ describe('handoffSessionAtomFn', () => {
       }),
     );
 
+    it.effect('a failed target seed records no lineage; the successful retry records only its own target', () =>
+      Effect.gen(function* () {
+        const { handoffSessionAtomFn, registry, retryHandoffAtomFn } = yield* scenario();
+        yield* installFakeAgent([], { prompt: 'fail' }, CLAUDE);
+        yield* runAtomFn(registry, handoffSessionAtomFn, handoffArg);
+        const sourceOf = () =>
+          registry.get(backendHarnessSnapshotAtom(CODEX)).sessionHistory.find(entry => entry.sessionId === 'bound-1');
+        assert.isUndefined(sourceOf()?.handoffTo);
+        assert.isUndefined(
+          registry.get(backendHarnessSnapshotAtom(CLAUDE)).sessionHistory.find(entry => entry.sessionId === 'claude-1')
+            ?.handoffFrom,
+        );
+
+        yield* installFakeAgent([], {}, CLAUDE);
+        yield* runAtomFn(registry, retryHandoffAtomFn, { launchTarget: CODEX, sessionId: 'bound-1' });
+
+        assert.deepStrictEqual(
+          // The reinstalled fake agent numbers its sessions again, so the retry's target is `claude-1` once more.
+          sourceOf()?.handoffTo?.map(ref => ref.sessionId),
+          ['claude-1'],
+        );
+      }),
+    );
+
     it.effect('keeps the saved retry while the target is unavailable, and retries without the source being idle', () =>
       Effect.gen(function* () {
         const { handoffSessionAtomFn, registry, retryHandoffAtomFn, sourceCalls } = yield* scenario();
@@ -800,6 +832,18 @@ describe('handoffSessionAtomFn', () => {
 
         assert.deepStrictEqual(notified, []);
         assert.isDefined(registry.get(handoffSourcesAtom)[sourceKey]?.pending);
+      }),
+    );
+
+    it.effect('a failed delivery records no lineage, so it cannot take over an earlier marker', () =>
+      Effect.gen(function* () {
+        const { handoffSessionAtomFn, registry } = yield* notifyScenario({ prompt: 'cancelled' });
+        yield* runAtomFn(registry, handoffSessionAtomFn, handoffArg);
+
+        const history = registry.get(backendHarnessSnapshotAtom(CODEX)).sessionHistory;
+        assert.isUndefined(history.find(e => e.sessionId === 'bound-1')?.handoffTo);
+        const created = registry.get(backendHarnessSnapshotAtom(CLAUDE)).sessionHistory;
+        assert.isTrue(created.every(e => e.handoffFrom === undefined));
       }),
     );
 
@@ -1103,6 +1147,132 @@ describe('handoffSessionAtomFn Workstream inheritance', () => {
     type Registry = AtomRegistry.AtomRegistry;
     const membersOf = (registry: Registry, id: string) =>
       registry.get(workstreamsAtom).find(ws => ws.id === id)?.sessions;
+
+    /** The source agent's accepted `submit_handoff` call as the Harness event fold records it in the transcript. */
+    const acceptHandoffCall = (registry: Registry, toolCallId: string) =>
+      Effect.sync(() => {
+        makeHarnessEventFold({
+          setModelPickerPrefs: () => undefined,
+          launchTarget: CODEX,
+          registry,
+          runFork: () => undefined,
+        }).onSessionUpdate('bound-1', {
+          content: [{ content: { text: 'Handoff document received.', type: 'text' }, type: 'content' }],
+          rawInput: planFields,
+          sessionUpdate: 'tool_call',
+          status: 'completed',
+          title: 'mcp__hoa_hub__submit_handoff',
+          toolCallId,
+        });
+      });
+
+    test.effect('records the Handoff lineage on the target and the source, across agents', () =>
+      Effect.gen(function* () {
+        const { handoffSessionAtomFn, registry } = yield* setup(undefined, current =>
+          acceptHandoffCall(current, 'call-A'),
+        );
+
+        yield* runAtomFn(registry, handoffSessionAtomFn, handoffArg);
+
+        const entryOf = (launchTarget: typeof CODEX | typeof CLAUDE, sessionId: string) =>
+          registry.get(backendHarnessSnapshotAtom(launchTarget)).sessionHistory.find(e => e.sessionId === sessionId);
+        assert.deepStrictEqual(entryOf(CLAUDE, 'claude-1')?.handoffFrom, { ...source, mode: 'continue' });
+        assert.deepStrictEqual(entryOf(CODEX, 'bound-1')?.handoffTo, [
+          { ...target, mode: 'continue', toolCallId: 'call-A' },
+        ]);
+      }),
+    );
+
+    test.effect(
+      'the persister writes the lineage: handoffFrom on the target record, handoffTo on the source record',
+      () =>
+        Effect.gen(function* () {
+          const { handoffSessionAtomFn, registry } = yield* setup(undefined, current =>
+            acceptHandoffCall(current, 'call-A'),
+          );
+          const layer = Layer.merge(mockHostLayer, mapFsTestServices(store));
+          const stops = yield* Effect.all(
+            [CODEX, CLAUDE].map(launchTarget =>
+              startTrackedSessionsPersistence(registry, launchTarget).pipe(Effect.provide(layer)),
+            ),
+          );
+
+          yield* runAtomFn(registry, handoffSessionAtomFn, handoffArg);
+          yield* Effect.promise(settleTrackedSessionWrites);
+          for (const stop of stops) stop();
+
+          const recordOf = (launchTarget: typeof CODEX | typeof CLAUDE, sessionId: string) =>
+            readTrackedSessions(toLaunchTarget(launchTarget)).pipe(
+              Effect.provide(layer),
+              Effect.map(document => trackedSessionRows(document).find(row => row.sessionId === sessionId)),
+            );
+          assert.deepStrictEqual((yield* recordOf(CLAUDE, 'claude-1'))?.handoffFrom, { ...source, mode: 'continue' });
+          assert.deepStrictEqual((yield* recordOf(CODEX, 'bound-1'))?.handoffTo, [
+            { ...target, mode: 'continue', toolCallId: 'call-A' },
+          ]);
+        }),
+    );
+
+    test.effect('the lineage survives a restart: a fresh registry hydrates it from the stored records', () =>
+      Effect.gen(function* () {
+        const { handoffSessionAtomFn, registry } = yield* setup(undefined, current =>
+          acceptHandoffCall(current, 'call-A'),
+        );
+        const layer = Layer.merge(mockHostLayer, mapFsTestServices(store));
+        const stops = yield* Effect.all(
+          [CODEX, CLAUDE].map(launchTarget =>
+            startTrackedSessionsPersistence(registry, launchTarget).pipe(Effect.provide(layer)),
+          ),
+        );
+        yield* runAtomFn(registry, handoffSessionAtomFn, handoffArg);
+        yield* Effect.promise(settleTrackedSessionWrites);
+        for (const stop of stops) stop();
+
+        const restarted = yield* freshRegistry;
+        restarted.set(sessionListScopeAtom, { _tag: 'Cwd', cwd: resolve('/w') });
+        yield* Effect.forEach([CODEX, CLAUDE], launchTarget =>
+          hydrateTrackedSessions(restarted, launchTarget).pipe(Effect.provide(layer)),
+        );
+        const entryOf = (launchTarget: typeof CODEX | typeof CLAUDE, sessionId: string) =>
+          restarted.get(backendHarnessSnapshotAtom(launchTarget)).sessionHistory.find(e => e.sessionId === sessionId);
+        assert.deepStrictEqual(entryOf(CLAUDE, 'claude-1')?.handoffFrom, { ...source, mode: 'continue' });
+        assert.deepStrictEqual(entryOf(CODEX, 'bound-1')?.handoffTo, [
+          { ...target, mode: 'continue', toolCallId: 'call-A' },
+        ]);
+      }),
+    );
+
+    test.effect('each Handoff with an identical document records its own marker tool call', () =>
+      Effect.gen(function* () {
+        let call = 'call-A';
+        const { handoffSessionAtomFn, registry } = yield* setup(undefined, current => acceptHandoffCall(current, call));
+
+        yield* runAtomFn(registry, handoffSessionAtomFn, handoffArg);
+        call = 'call-B';
+        yield* runAtomFn(registry, handoffSessionAtomFn, handoffArg);
+
+        const sourceEntry = registry
+          .get(backendHarnessSnapshotAtom(CODEX))
+          .sessionHistory.find(e => e.sessionId === 'bound-1');
+        assert.deepStrictEqual(
+          sourceEntry?.handoffTo?.map(ref => ref.toolCallId),
+          ['call-A', 'call-B'],
+        );
+      }),
+    );
+
+    test.effect('a Handoff whose source call is not in the transcript records the link without a marker', () =>
+      Effect.gen(function* () {
+        const { handoffSessionAtomFn, registry } = yield* setup();
+
+        yield* runAtomFn(registry, handoffSessionAtomFn, handoffArg);
+
+        const sourceEntry = registry
+          .get(backendHarnessSnapshotAtom(CODEX))
+          .sessionHistory.find(e => e.sessionId === 'bound-1');
+        assert.deepStrictEqual(sourceEntry?.handoffTo, [{ ...target, mode: 'continue' }]);
+      }),
+    );
 
     test.effect('the target joins the Workstream that owns the source', () =>
       Effect.gen(function* () {

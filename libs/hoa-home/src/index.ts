@@ -9,6 +9,7 @@ export {
 } from './trackedSessions.ts';
 export {
   emptyTrackedSessions,
+  HandoffLinkSchema,
   TrackedSessionRecordSchema,
   type TrackedSessionRecord,
   TrackedSessionsDocumentJsonString,

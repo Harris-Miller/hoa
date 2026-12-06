@@ -5,7 +5,7 @@ import Button from '@mui/material/Button';
 import List from '@mui/material/List';
 import ListItem from '@mui/material/ListItem';
 import ListItemText from '@mui/material/ListItemText';
-import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import type { FC, ReactNode } from 'react';
 
 import {
@@ -18,6 +18,8 @@ import { agentLaunchTargetLabel } from '../../../host/agentLaunchTarget.ts';
 import { hasPendingInteraction } from '../../../host/pendingInteractions.ts';
 import { describeError } from '../../../host/requestError.ts';
 import { useChatWidthSx } from '../chatWidth.ts';
+import { HandoffContinuedInBlock, HandoffContinuesFromBlock } from '../handoffLineage/HandoffLineageBlocks.tsx';
+import { HandoffMarkerLink } from '../handoffLineage/HandoffMarkerLink.tsx';
 import { PendingPermissionCard } from '../pendingInteractions/PendingPermissionCard.tsx';
 import { WaitingCount } from '../pendingInteractions/WaitingCount.tsx';
 import { useSessionChatSurface } from '../useSessionChatSurface.tsx';
@@ -97,6 +99,11 @@ export const ChatTranscript: FC<{
     () => groupChatItems(chatItems.filter(item => !isWaitToolCall(item) && !isFoldedSubagentToolCall(item))),
     [chatItems],
   );
+  const lastMarkerId = groupedItems.findLast(item => item.kind === 'handoff_marker')?.id;
+  const lineageSession =
+    selectedSession === undefined || isVirtual || selectedLaunchTarget === undefined
+      ? undefined
+      : { launchTarget: selectedLaunchTarget, sessionId: selectedSession.sessionId };
   const isChatEmpty =
     chatItems.length === 0 && (selectedSession === undefined || !hasPendingInteraction(selectedSession));
   const showVirtualEmptyState = isVirtual && virtualEmptyState !== undefined && isChatEmpty;
@@ -133,6 +140,9 @@ export const ChatTranscript: FC<{
       sx={{ bgcolor: 'transparent', flex: 1, minHeight: 0, overflow: 'auto', pb: 0.5, pt: 0, px: 0.5 }}
     >
       <List dense disablePadding sx={chatWidthSx}>
+        {lineageSession === undefined ? null : (
+          <HandoffContinuesFromBlock onClientError={onClientError} {...lineageSession} />
+        )}
         {showVirtualEmptyState ? (
           virtualEmptyState
         ) : isChatEmpty ? (
@@ -153,12 +163,27 @@ export const ChatTranscript: FC<{
                 region={item}
               />
             ) : item.kind === 'handoff_marker' ? (
-              <HandoffMarkerView key={item.id} marker={item} />
+              <Fragment key={item.id}>
+                <HandoffMarkerView
+                  lineageLink={
+                    lineageSession === undefined ? undefined : (
+                      <HandoffMarkerLink markerId={item.id} onClientError={onClientError} {...lineageSession} />
+                    )
+                  }
+                  marker={item}
+                />
+                {item.id === lastMarkerId && lineageSession !== undefined ? (
+                  <HandoffContinuedInBlock onClientError={onClientError} {...lineageSession} />
+                ) : null}
+              </Fragment>
             ) : (
               <ChatItemView availableCommands={availableCommands} item={item} key={item.id} />
             ),
           )
         )}
+        {lastMarkerId === undefined && lineageSession !== undefined ? (
+          <HandoffContinuedInBlock onClientError={onClientError} {...lineageSession} />
+        ) : null}
         {selectedSession?.pendingPermission !== undefined && selectedLaunchTarget !== undefined ? (
           <ListItem alignItems="flex-start" sx={{ display: 'block', px: 1, py: 1 }}>
             <WaitingCount count={selectedSession.waitingPermissions?.length ?? 0} />

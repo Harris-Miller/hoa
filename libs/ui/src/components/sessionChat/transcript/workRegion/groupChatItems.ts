@@ -1,3 +1,4 @@
+import { handoffMarkerId } from '../../../../host/handoffLineage.ts';
 import type { ChatItem } from '../../../../host/sessionUpdateReducer.ts';
 
 export type WorkRegion = {
@@ -143,7 +144,7 @@ const handoffTurns = (
     const next = items.findIndex((candidate, i) => i > index && isTurnHead(candidate));
     turns.set(start, {
       end: next === -1 ? items.length : next,
-      marker: { document: item.handoffDocument, id: `handoff:${item.toolCallId}`, kind: 'handoff_marker' },
+      marker: { document: item.handoffDocument, id: handoffMarkerId(item.toolCallId), kind: 'handoff_marker' },
     });
   });
   return turns;

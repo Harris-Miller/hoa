@@ -56,6 +56,20 @@ describe('tracked sessions', () => {
       }),
     );
 
+    testIt.effect('round-trips Handoff lineage links on a target and a source', () =>
+      Effect.gen(function* () {
+        const link = { launchTarget: 'claude-agent-acp', mode: 'continue', sessionId: 't1' } as const;
+        const source = { cwd: '/work', handoffTo: [link, { ...link, sessionId: 't2' }], sessionId: 's1' };
+        const targetRow = {
+          cwd: '/work',
+          handoffFrom: { ...link, launchTarget: 'codex-acp', sessionId: 's1' },
+          sessionId: 't1',
+        };
+        yield* upsertTrackedSessions(target, [source, targetRow]);
+        assert.deepStrictEqual(yield* readTrackedSessions(target), { cwds: { '/work': [source, targetRow] } });
+      }),
+    );
+
     testIt.effect('upserts per record, preserving siblings and external writes', () =>
       Effect.gen(function* () {
         yield* upsertTrackedSessions(target, [

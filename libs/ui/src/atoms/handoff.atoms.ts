@@ -13,6 +13,7 @@ import { handoffCompleted } from '../analytics/catalog.ts';
 import { captureEvent } from '../analytics/trackEvent.ts';
 import type { HostRuntimeBag } from '../createHostRuntime.ts';
 import { isUsablePhase } from '../host/acpSessionBootstrap.ts';
+import type { HistoryEntry } from '../host/acpSessionBootstrap.ts';
 import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
 import type { ConfigOptionValues } from '../host/configProbe.ts';
 import {
@@ -22,16 +23,18 @@ import {
   SOURCE_HANDOFF_PROMPT,
 } from '../host/handoffDocument.ts';
 import { handoffTargetDirectories, resolveHandoffSource } from '../host/handoffLocation.ts';
+import type { HandoffMode, HandoffModeChoice } from '../host/handoffMode.ts';
 import { effectiveSeedText, effectiveSourceGuidance } from '../host/handoffMode.ts';
-import type { HandoffModeChoice } from '../host/handoffMode.ts';
 import { expectHandoff } from '../host/handoffSubmission.ts';
 import { addCreatedSession } from '../host/harnessStateTransitions.ts';
+import { withHandoffFrom, withHandoffTo } from '../host/historyEntry.ts';
 import { currentHubUnavailableReason } from '../host/hubSessions.ts';
 import { notifySessionAttention } from '../host/notifyAttention.ts';
 import { describeError, RequestErrorDetail, requestErrorDetail } from '../host/requestError.ts';
 import { normalizeSessionDirectories } from '../host/sessionDirectories.ts';
 import { createSession } from '../host/sessionRpc.ts';
 import { annotateSessionLogs } from '../host/sessionTelemetry.ts';
+import type { ChatItem } from '../host/sessionUpdateReducer.ts';
 import {
   backendHarnessSnapshotAtom,
   requireLaunchTargetUsable,
@@ -46,7 +49,7 @@ import {
   updateHandoffSource,
 } from './handoffState.atoms.ts';
 import type { HandoffDelivery, HandoffFailure, HandoffFailureStage, HandoffSourceState } from './handoffState.atoms.ts';
-import { updateHarnessSnapshot } from './harnessSnapshot.ts';
+import { modifyHarnessSnapshot, updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { cancelPromptTurn, sendPromptTurn } from './promptTurn.ts';
 import { applyRecommendedValues, applySessionConfigValues } from './sessionConfigChange.ts';
 import { ensureWorkspaceProject } from './trackSession.ts';
@@ -219,6 +222,61 @@ const selectTargetIfViewing = (registry: AtomRegistry.AtomRegistry, source: Hand
   });
 
 /**
+ * Records the **Handoff lineage** on both sessions' History rows: the target is `handoffFrom` the source, the source is
+ * `handoffTo` the target. App-written, so it holds whichever Agent either session runs on; the persister stores it.
+ */
+const recordHandoffLineage = (
+  registry: AtomRegistry.AtomRegistry,
+  {
+    mode,
+    source,
+    target,
+    toolCallId,
+  }: {
+    readonly mode: HandoffMode;
+    readonly source: HandoffSource;
+    readonly target: HandoffSource;
+    /** The source's `submit_handoff` call that produced the document; absent when none was found (e.g. Implement plan). */
+    readonly toolCallId: string | undefined;
+  },
+) => {
+  // The two sides live in different launch targets' files, so they are written by two independent persister flushes: a
+  // crash between them leaves one side linked. Accepted pre-alpha; the link renders either way ("Unavailable session").
+  const applyTo = (
+    launchTarget: AgentLaunchTarget,
+    sessionId: string,
+    stamp: (entry: HistoryEntry) => HistoryEntry,
+  ): boolean =>
+    modifyHarnessSnapshot(registry, launchTarget, current => {
+      const found = current.sessionHistory.some(entry => entry.sessionId === sessionId);
+      return [
+        found,
+        found
+          ? {
+              ...current,
+              sessionHistory: current.sessionHistory.map(entry =>
+                entry.sessionId === sessionId ? stamp(entry) : entry,
+              ),
+            }
+          : current,
+      ];
+    });
+  const targetLinked = applyTo(target.launchTarget, target.sessionId, entry =>
+    withHandoffFrom(entry, { ...source, mode }),
+  );
+  const sourceLinked = applyTo(source.launchTarget, source.sessionId, entry =>
+    withHandoffTo(entry, { ...target, mode, ...(toolCallId === undefined ? {} : { toolCallId }) }),
+  );
+  // A row missing from History (e.g. dropped by a scope change mid-turn) leaves that side unlinked: say so, don't fail
+  // a Handoff that already delivered.
+  return !targetLinked || !sourceLinked
+    ? Effect.logWarning('Handoff lineage not recorded on every side').pipe(
+        Effect.annotateLogs({ targetLinked, sourceLinked }),
+      )
+    : Effect.void;
+};
+
+/**
  * Create the target, configure it and send it the document. Needs nothing from the source session, so a retry runs it
  * again with the saved `delivery` while the source does other work.
  */
@@ -299,6 +357,14 @@ export const deliverHandoff = Effect.fn('deliverHandoff')(function* (
     },
   ).pipe(atStage('prompt'));
 
+  // Only a completed Handoff is lineage: a target whose delivery failed is not a continuation, and must not take over
+  // the link of an earlier Handoff's marker (a retry creates a new target and records that one instead).
+  yield* recordHandoffLineage(registry, {
+    mode: delivery.mode,
+    source,
+    target: { launchTarget: targetLaunchTarget, sessionId: targetSessionId },
+    toolCallId: delivery.markerToolCallId,
+  });
   yield* captureEvent(handoffCompleted(targetLaunchTarget, delivery.mode));
   yield* Effect.logInfo('Handoff complete').pipe(
     Effect.annotateLogs({ [HANDOFF_SOURCE_SESSION_ID]: source.sessionId }),
@@ -476,13 +542,22 @@ export const createHandoffAtoms = (runtime: HostRuntimeBag) => {
             }),
           );
 
+    // The marker of this very Handoff: the latest accepted `submit_handoff` call carrying this document (an earlier
+    // Handoff with an identical document is an older call). Nothing for Implement plan, which has no document.
+    const markerToolCallId =
+      document === ''
+        ? undefined
+        : sourceSessionRecords(get, arg.sourceLaunchTarget, arg.sourceSessionId).session?.transcript.items.findLast(
+            (item): item is Extract<ChatItem, { kind: 'tool_call' }> =>
+              item.kind === 'tool_call' && item.handoffAccepted === true && item.handoffDocument === document,
+          )?.toolCallId;
     // The new document replaces any saved retry of an earlier Handoff on this source (the user confirmed).
     yield* runDelivery(
       get.registry,
       source,
       { cwd: sourceLocation.cwd, workspaceFile: sourceLocation.workspaceFile },
       Redacted.make(document),
-      delivery,
+      markerToolCallId === undefined ? delivery : { ...delivery, markerToolCallId },
       undefined,
     );
   });

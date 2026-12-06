@@ -4,15 +4,35 @@
  * ADR 0008); this module is the only place that encoding is read or written: rows are decoded where they enter (a
  * `session/list` / `session/new` result, a hydrated Tracked session) and encoded where they are stored.
  */
+import { HandoffLinkSchema } from '@lib/hoa-home';
 import { Predicate, Schema } from 'effect';
 
+import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
+import { ALL_AGENT_LAUNCH_TARGETS } from './agentLaunchTarget.ts';
 import type { ConfigOptionValues } from './configProbe.ts';
+import type { HandoffMode } from './handoffMode.ts';
+
+/** One end of a **Handoff lineage** link: the other session, and the Handoff mode that created the target. */
+export type HandoffRef = {
+  readonly launchTarget: AgentLaunchTarget;
+  readonly mode: HandoffMode;
+  readonly sessionId: string;
+  /**
+   * On a source's `handoffTo`: the id of the `submit_handoff` tool call that produced the document this target was
+   * created from. It ties the target to exactly one "Handed off" marker, whatever the documents say.
+   */
+  readonly toolCallId?: string;
+};
 
 /** The typed facts a decoded row carries; an AIR-encoded row carries neither. */
 export type HistoryEntryFields = {
   /** Archived in the app (Show archived); absent when not. */
   readonly archived?: true;
   readonly configValues?: ConfigOptionValues;
+  /** **Handoff lineage** on a target: the source it was created from. */
+  readonly handoffFrom?: HandoffRef;
+  /** **Handoff lineage** on a source: every target created from it, oldest first. */
+  readonly handoffTo?: readonly HandoffRef[];
   /** **Last prompt time**, ISO string. */
   readonly lastPromptTime?: string;
 };
@@ -44,6 +64,15 @@ const withAir = <T extends Row>(row: T, { jetbrains, meta }: AirParts, air: Read
 
 const isArchivedFlag = Schema.is(Schema.Literal(true));
 const isConfigValues = Schema.is(Schema.Record(Schema.String, Schema.Union([Schema.String, Schema.Boolean])));
+/** The stored {@link HandoffLinkSchema} with its free-form strings narrowed: what a trusted decoded row may carry. */
+const HandoffRefSchema = Schema.Struct({
+  ...HandoffLinkSchema.fields,
+  launchTarget: Schema.Literals(ALL_AGENT_LAUNCH_TARGETS),
+  sessionId: Schema.NonEmptyString,
+  toolCallId: Schema.optionalKey(Schema.NonEmptyString),
+});
+const isHandoffRef = Schema.is(HandoffRefSchema);
+const isHandoffRefs = Schema.is(Schema.NonEmptyArray(HandoffRefSchema));
 const isPromptTime = Schema.is(Schema.NonEmptyString);
 
 /**
@@ -51,7 +80,14 @@ const isPromptTime = Schema.is(Schema.NonEmptyString);
  * `archived` / `lastPromptTime` keys a wire row may carry are not trusted: only the AIR meta sets them.
  */
 export const decodeHistoryEntry = <T extends Row>(row: T): T & HistoryEntryFields => {
-  const { archived: _archived, configValues, lastPromptTime: _lastPromptTime, ...untrusted } = row;
+  const {
+    archived: _archived,
+    configValues,
+    handoffFrom,
+    handoffTo,
+    lastPromptTime: _lastPromptTime,
+    ...untrusted
+  } = row;
   const unfielded = untrusted as T;
   const parts = airPartsOf(unfielded);
   const { archived, lastPromptAt, ...air } = parts.air;
@@ -59,6 +95,8 @@ export const decodeHistoryEntry = <T extends Row>(row: T): T & HistoryEntryField
   return {
     ...decoded,
     ...(isConfigValues(configValues) ? { configValues } : {}),
+    ...(isHandoffRef(handoffFrom) ? { handoffFrom } : {}),
+    ...(isHandoffRefs(handoffTo) ? { handoffTo } : {}),
     ...(isArchivedFlag(archived) ? { archived: true as const } : {}),
     ...(isPromptTime(lastPromptAt) ? { lastPromptTime: lastPromptAt } : {}),
   };
@@ -105,4 +143,21 @@ export const withLastPromptTime = <T extends HistoryEntryFields & { readonly ses
   return Number.isNaN(incoming) || Number.isNaN(existing) || incoming <= existing
     ? row
     : { ...row, lastPromptTime: at };
+};
+
+/** `row` as a Handoff target created from `from`. */
+export const withHandoffFrom = <T extends HistoryEntryFields & { readonly sessionId: string }>(
+  row: T,
+  from: HandoffRef,
+): T => ({ ...row, handoffFrom: from });
+
+/** `row` as a Handoff source with one more target; the same target twice is kept once. */
+export const withHandoffTo = <T extends HistoryEntryFields & { readonly sessionId: string }>(
+  row: T,
+  to: HandoffRef,
+): T => {
+  const existing = row.handoffTo ?? [];
+  return existing.some(ref => ref.launchTarget === to.launchTarget && ref.sessionId === to.sessionId)
+    ? row
+    : { ...row, handoffTo: [...existing, to] };
 };

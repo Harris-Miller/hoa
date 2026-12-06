@@ -4,10 +4,15 @@ import { ThemeProvider } from '@mui/material/styles';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach } from 'vitest';
 
+import { mockHostLayer } from '../../../atoms/mockHostLayer.testing.ts';
+import { createHostRuntime } from '../../../createHostRuntime.ts';
 import { emptySessionTranscript, reduceSessionUpdate } from '../../../host/sessionUpdateReducer.ts';
+import { bindHostRuntime } from '../../../hostRuntime.ts';
 import { theme } from '../../../theme/themes.ts';
-import { HandoffMarkerView } from './HandoffMarkerView.tsx';
 import { groupChatItems } from './workRegion/groupChatItems.ts';
+
+bindHostRuntime(createHostRuntime(mockHostLayer));
+const { HandoffMarkerView } = await import('./HandoffMarkerView.tsx');
 
 afterEach(cleanup);
 

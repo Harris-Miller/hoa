@@ -1,5 +1,6 @@
 export * from './atoms/backendState.atoms.ts';
 export * from './atoms/importSessions.atoms.ts';
+export * from './atoms/handoffLineage.atoms.ts';
 export * from './atoms/listedCwds.atoms.ts';
 export * from './atoms/pinnedSessions.atoms.ts';
 export * from './atoms/boundHarnessAtoms.ts';
@@ -14,6 +15,7 @@ export { hostThemeAtom } from './atoms/theme.atoms.ts';
 export { createChatAtoms } from './atoms/chat.atoms.ts';
 export * from './atoms/developerPanelOpen.atoms.ts';
 export { createHandoffAtoms, HandoffError, handoffInProgressAtom } from './atoms/handoff.atoms.ts';
+export { handoffRunningAtom } from './atoms/handoffState.atoms.ts';
 export { createHarnessAtoms } from './atoms/harness.atoms.ts';
 export type { SelectedActiveSession } from './atoms/selectedActiveSession.atoms.ts';
 export { selectedActiveSessionAtom } from './atoms/selectedActiveSession.atoms.ts';
