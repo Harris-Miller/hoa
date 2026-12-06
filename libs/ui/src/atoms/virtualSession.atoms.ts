@@ -27,7 +27,7 @@ import type { HostServices } from '@lib/context-services';
 import { acpErrorMessage } from '@lib/effect-acp';
 import { normalizeProjectDirectories, readProjects } from '@lib/hoa-home';
 import { ACP_LAUNCH_TARGET, ACP_SESSION_ID } from '@lib/hub/telemetryKeys';
-import { Deferred, Effect, Exit, Redacted } from 'effect';
+import { Cause, Deferred, Effect, Exit, Redacted } from 'effect';
 import { Atom } from 'effect/reactivity';
 import type { AtomRegistry } from 'effect/reactivity';
 
@@ -62,7 +62,7 @@ import { normalizeSessionDirectories, sameDirectories } from '../host/sessionDir
 import type { SessionDirectories } from '../host/sessionDirectories.ts';
 import { historyEntryFromNew } from '../host/sessionMaterialize.ts';
 import { createSession, deleteSession } from '../host/sessionRpc.ts';
-import { normalizeSystemPrompt } from '../host/sessionSystemPrompt.ts';
+import { normalizeSystemPrompt, SystemPromptRefused } from '../host/sessionSystemPrompt.ts';
 import type { SessionSystemPrompt } from '../host/sessionSystemPrompt.ts';
 import { annotateLaunchTargetLogs, annotateSessionLogs } from '../host/sessionTelemetry.ts';
 import type { RequestErrorItem } from '../host/sessionUpdateReducer.ts';
@@ -432,6 +432,9 @@ const isCurrentBind = (
   latest?.id === bind.blobId &&
   bindKeyMatches(latest, bind);
 
+/** JSON-RPC "invalid params": the Client refused the request before the Agent saw it. */
+const SYSTEM_PROMPT_REFUSED_CODE = -32602;
+
 /** One Bind attempt: `session/new` + sessions-map upsert; discards (tears down) its session when superseded. */
 const runBind = Effect.fn('runBind')(function* (registry: Registry, bind: VirtualBind) {
   const { additionalDirectories, cwd, launchTarget, systemPrompt: bindPrompt, workspaceFile } = bind;
@@ -447,8 +450,21 @@ const runBind = Effect.fn('runBind')(function* (registry: Registry, bind: Virtua
   if (Exit.isFailure(createExit)) {
     yield* Effect.logError('runBind session/new failed', createExit.cause).pipe(annotateLaunchTargetLogs(launchTarget));
     const error = acpErrorOfCause(createExit.cause);
+    const refusal = Cause.squash(createExit.cause);
     const latest = registry.get(virtualSessionAtom);
-    if (error !== undefined && isCurrentBind(registry, bind, latest)) {
+    if (refusal instanceof SystemPromptRefused && isCurrentBind(registry, bind, latest)) {
+      // Prompt-free and actionable: shown through the same Virtual `requestError` path as an Agent rejection.
+      setBlob(registry, {
+        ...latest,
+        requestError: {
+          code: SYSTEM_PROMPT_REFUSED_CODE,
+          id: crypto.randomUUID(),
+          kind: 'request_error',
+          message: refusal.message,
+          method: 'session/new',
+        },
+      });
+    } else if (error !== undefined && isCurrentBind(registry, bind, latest)) {
       const details = requestErrorDetails(error);
       setBlob(registry, {
         ...latest,

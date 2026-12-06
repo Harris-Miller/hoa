@@ -105,6 +105,32 @@ describe('Virtual session System prompt', () => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect('an unsupported target surfaces an actionable prompt-free error through Bind and Send', () =>
+    Effect.gen(function* () {
+      const requests: SessionRequest[] = [];
+      const registry = yield* freshRegistry;
+      enableProviders(registry, [CODEX]);
+      yield* installFakeAgent([], { requests, systemPrompt: false });
+      yield* seed(registry, SNAPSHOT);
+
+      const shown = registry.get(virtualSessionAtom)?.requestError;
+      assert.include(shown?.message, 'does not support system prompts');
+      assert.include(shown?.message, 'Provider default');
+      assert.notInclude(shown?.message, SNAPSHOT.name);
+      assert.notInclude(shown?.message, 'security');
+      assert.strictEqual(shown?.method, 'session/new');
+
+      const prompted: unknown[] = [];
+      yield* sendVirtual(registry, materialized => Effect.sync(() => prompted.push(materialized))).pipe(
+        Effect.provide(mockHostLayer),
+        Effect.ignore,
+      );
+      assert.deepStrictEqual(prompted, []);
+      assert.deepStrictEqual(requests, []);
+      assert.include(registry.get(virtualSessionAtom)?.requestError?.message, 'does not support system prompts');
+    }).pipe(Effect.scoped),
+  );
+
   it.effect('no prompt sends no field', () =>
     Effect.gen(function* () {
       const requests: SessionRequest[] = [];
