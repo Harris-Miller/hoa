@@ -2,7 +2,7 @@
 import { Atom } from 'effect/reactivity';
 
 import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
-import { handoffLineageOf, handoffSessionKey } from '../host/handoffLineage.ts';
+import { handoffChainOf, handoffLineageOf, handoffSessionKey } from '../host/handoffLineage.ts';
 import { unifiedSessionHistoryAtom } from './backendState.atoms.ts';
 
 /**
@@ -21,3 +21,12 @@ export const handoffLineageAtom = Atom.family((key: string) =>
 /** The family key of one session: both its launch target and id. */
 export const handoffLineageKey = (launchTarget: AgentLaunchTarget, sessionId: string): string =>
   handoffSessionKey(launchTarget, sessionId);
+
+/** The fork-aware chain around a session (its source, sibling targets and own targets); empty without lineage. */
+export const handoffChainAtom = Atom.family((key: string) =>
+  Atom.make(get => {
+    const history = get(unifiedSessionHistoryAtom);
+    const entry = history.find(row => handoffSessionKey(row.launchTarget, row.sessionId) === key);
+    return entry === undefined ? [] : handoffChainOf(history, entry);
+  }).pipe(Atom.withLabel(`handoffChain:${key}`)),
+);

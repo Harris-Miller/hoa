@@ -16,6 +16,7 @@ import {
   SessionHistoryRow,
   setProjectDirectoriesAtomFn,
   stopTrackingProjectAtomFn,
+  useHandoffRows,
 } from '@lib/ui';
 import { hostRunPromise } from '@lib/ui/host-runtime';
 import Accordion from '@mui/material/Accordion';
@@ -93,7 +94,8 @@ export const ProjectGroup: FC<{
   const repick = useAtomSet(repickProjectAtomFn, { mode: 'promise' });
   const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
   const [confirmingStop, setConfirmingStop] = useState(false);
-  const overflowCount = group.sessions.length - CWD_GROUP_ROW_LIMIT;
+  const rows = useHandoffRows(group.sessions);
+  const overflowCount = rows.length - CWD_GROUP_ROW_LIMIT;
 
   const runStopTracking = () => {
     stopTracking(project).catch(onClientError);
@@ -182,8 +184,10 @@ export const ProjectGroup: FC<{
           </IconButton>
         </AccordionSummary>
         <AccordionDetails sx={{ pl: 2, pr: 0, py: 0 }}>
-          {(showAllRows ? group.sessions : group.sessions.slice(0, CWD_GROUP_ROW_LIMIT)).map(entry => (
+          {(showAllRows ? rows : rows.slice(0, CWD_GROUP_ROW_LIMIT)).map(({ caption, depth, entry }) => (
             <SessionHistoryRow
+              caption={caption}
+              depth={depth}
               entry={entry}
               key={sessionEntryKey(entry)}
               onClientError={onClientError}

@@ -312,6 +312,14 @@ export const deliverHandoff = Effect.fn('deliverHandoff')(function* (
   updateHarnessSnapshot(registry, targetLaunchTarget, current =>
     addCreatedSession(current, { cwd, directories, result }),
   );
+  const target = { launchTarget: targetLaunchTarget, sessionId: targetSessionId };
+  // Record every tracked target, including attempts that fail before configuration or delivery.
+  yield* recordHandoffLineage(registry, {
+    mode: delivery.mode,
+    source,
+    target,
+    toolCallId: delivery.markerToolCallId,
+  });
   yield* ensureWorkspaceProject(registry, cwd);
   // The target is owned from creation, so it sits with its siblings even when a later step fails. The source's
   // Workstream is resolved now, every attempt (a retry too): it may have moved or been orphaned since. A failed write
@@ -324,7 +332,6 @@ export const deliverHandoff = Effect.fn('deliverHandoff')(function* (
     }).pipe(atStage('create'));
   }
 
-  const target = { launchTarget: targetLaunchTarget, sessionId: targetSessionId };
   const configured = yield* applySessionConfigValues(registry, target, delivery.configValues).pipe(
     atStage('configure'),
   );
@@ -357,14 +364,6 @@ export const deliverHandoff = Effect.fn('deliverHandoff')(function* (
     },
   ).pipe(atStage('prompt'));
 
-  // Only a completed Handoff is lineage: a target whose delivery failed is not a continuation, and must not take over
-  // the link of an earlier Handoff's marker (a retry creates a new target and records that one instead).
-  yield* recordHandoffLineage(registry, {
-    mode: delivery.mode,
-    source,
-    target: { launchTarget: targetLaunchTarget, sessionId: targetSessionId },
-    toolCallId: delivery.markerToolCallId,
-  });
   yield* captureEvent(handoffCompleted(targetLaunchTarget, delivery.mode));
   yield* Effect.logInfo('Handoff complete').pipe(
     Effect.annotateLogs({ [HANDOFF_SOURCE_SESSION_ID]: source.sessionId }),

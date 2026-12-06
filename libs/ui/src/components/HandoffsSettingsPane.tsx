@@ -2,7 +2,12 @@ import { useAtomSet, useAtomValue } from '@effect/atom-react';
 import Switch from '@mui/material/Switch';
 import type { FC } from 'react';
 
-import { appOrchestratedAgentsAtom, userSettingsAtom } from '../atoms/boundHarnessAtoms.ts';
+import {
+  appOrchestratedAgentsAtom,
+  nestHandoffTargetsSettingAtom,
+  setNestHandoffTargetsAtomFn,
+  userSettingsAtom,
+} from '../atoms/boundHarnessAtoms.ts';
 import { userSettingsEditsDisabled } from '../atoms/userSettings/userSettings.atoms.ts';
 import { HandoffModesSettings } from './HandoffModesSettings.tsx';
 import { SettingsRow, SettingsSection } from './SettingsSection.tsx';
@@ -12,6 +17,8 @@ export const HandoffsSettingsPane: FC = () => {
   const settingsResult = useAtomValue(userSettingsAtom);
   const appOrchestratedAgents = useAtomValue(appOrchestratedAgentsAtom);
   const setAppOrchestratedAgents = useAtomSet(appOrchestratedAgentsAtom);
+  const nestTargets = useAtomValue(nestHandoffTargetsSettingAtom);
+  const setNestTargets = useAtomSet(setNestHandoffTargetsAtomFn);
   const editsDisabled = userSettingsEditsDisabled(settingsResult);
 
   return (
@@ -26,6 +33,19 @@ export const HandoffsSettingsPane: FC = () => {
           disabled={editsDisabled}
           onChange={(_event, checked) => {
             setAppOrchestratedAgents(checked);
+          }}
+        />
+      </SettingsRow>
+      <SettingsRow
+        title="Nest Handoff targets"
+        description="Nest Handoff targets under their source in the Sessions and Workstreams lists."
+      >
+        <Switch
+          slotProps={{ input: { 'aria-label': 'Nest Handoff targets under their source in the session list' } }}
+          checked={nestTargets}
+          disabled={editsDisabled}
+          onChange={(_event, checked) => {
+            setNestTargets(checked);
           }}
         />
       </SettingsRow>

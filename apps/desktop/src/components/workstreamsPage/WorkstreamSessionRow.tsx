@@ -17,11 +17,13 @@ import { Archive, ArchiveRestore, Unlink } from 'lucide-react';
 import type { FC } from 'react';
 
 export const WorkstreamSessionRow: FC<{
+  readonly caption?: string;
+  readonly depth?: number;
   readonly entry: UnifiedHistoryEntry;
   readonly onClientError: (error: unknown) => void;
   readonly selected: boolean;
   readonly workstreamArchived: boolean;
-}> = ({ entry, onClientError, selected, workstreamArchived }) => {
+}> = ({ caption, depth = 0, entry, onClientError, selected, workstreamArchived }) => {
   const activate = useAtomSet(activateSessionAtomFn, { mode: 'promise' });
   const archive = useAtomSet(archiveSessionAtomFn, { mode: 'promise' });
   const unarchive = useAtomSet(unarchiveSessionAtomFn, { mode: 'promise' });
@@ -43,7 +45,7 @@ export const WorkstreamSessionRow: FC<{
         cursor: 'pointer',
         gap: 1,
         opacity: archived ? 0.55 : 1,
-        pl: 3,
+        pl: 3 + depth * 2,
         pr: 1,
         py: 0.5,
         '&:hover': { bgcolor: selected ? 'action.selected' : 'action.hover' },
@@ -59,6 +61,7 @@ export const WorkstreamSessionRow: FC<{
           {cwdCaption(entry.cwd)}
           {session?.pendingClientRequest === undefined ? '' : ' · waiting on you'}
           {archived ? ' · archived' : ''}
+          {caption === undefined ? '' : ` · ${caption}`}
         </Typography>
       </Stack>
       <Stack className="row-actions" direction="row" sx={{ visibility: 'hidden' }}>

@@ -350,6 +350,28 @@ describe('Handoff mode analytics', () => {
     return awaitSettled(registry, atoms.editHandoffModeAtomFn);
   };
 
+  const nest = (atoms: ReturnType<typeof createUserSettingsAtoms>, registry: AtomRegistry.AtomRegistry) => {
+    registry.mount(atoms.setNestHandoffTargetsAtomFn);
+    registry.set(atoms.setNestHandoffTargetsAtomFn, false);
+    return awaitSettled(registry, atoms.setNestHandoffTargetsAtomFn);
+  };
+
+  it.effect('changing Nest Handoff targets records handoff_nesting_changed once persisted', () =>
+    Effect.gen(function* () {
+      const { events, result } = yield* run(nest);
+      assert.ok(AsyncResult.isSuccess(result));
+      assert.deepStrictEqual(events, [{ name: 'handoff_nesting_changed', properties: { enabled: false } }]);
+    }),
+  );
+
+  it.effect('changing Nest Handoff targets records nothing when persistence fails', () =>
+    Effect.gen(function* () {
+      const { events, result } = yield* run(nest, failWrite);
+      assert.ok(AsyncResult.isFailure(result));
+      assert.deepStrictEqual(events, []);
+    }),
+  );
+
   it.effect('reset records handoff_mode_reset once settings are persisted', () =>
     Effect.gen(function* () {
       const { events, result, store } = yield* run(reset);

@@ -4,7 +4,7 @@ import type { UserSettings } from '@lib/hoa-home';
 import { Effect, Exit, Semaphore } from 'effect';
 import { AsyncResult, Atom } from 'effect/reactivity';
 
-import { handoffModeEdited, handoffModeReset } from '../../analytics/catalog.ts';
+import { handoffModeEdited, handoffModeReset, handoffNestingChanged } from '../../analytics/catalog.ts';
 import { trackEvent } from '../../analytics/trackEvent.ts';
 import type { HostRuntimeBag } from '../../createHostRuntime.ts';
 import type { AgentLaunchTarget } from '../../host/agentLaunchTarget.ts';
@@ -22,6 +22,7 @@ import {
   appOrchestratedAgentsEnabledAtom,
   chatWidthModeAtom,
   midTurnSendModeAtom,
+  nestHandoffTargetsAtom,
   showArchivedAtom,
   showArchivedEnabled,
   unwrapUserSettings,
@@ -141,6 +142,14 @@ export const createUserSettingsAtoms = (runtime: AtomRuntime) => {
     get => get(workstreamsEnabledAtom),
     (ctx, enabled: boolean) => {
       ctx.set(userSettingsAtom, { ...unwrapUserSettings(ctx.get(userSettingsAtom)), workstreamsEnabled: enabled });
+    },
+  ).pipe(Atom.keepAlive);
+
+  /** Effective Nest Handoff targets (on when unset). Write patches User settings. */
+  const nestHandoffTargetsSettingAtom = Atom.writable(
+    get => get(nestHandoffTargetsAtom),
+    (ctx, enabled: boolean) => {
+      ctx.set(userSettingsAtom, { ...unwrapUserSettings(ctx.get(userSettingsAtom)), nestHandoffTargets: enabled });
     },
   ).pipe(Atom.keepAlive);
 
@@ -273,6 +282,23 @@ export const createUserSettingsAtoms = (runtime: AtomRuntime) => {
     )
     .pipe(Atom.keepAlive);
 
+  /**
+   * Turn Nest Handoff targets on or off: persist through `persistUserSettingsAtomFn` and record the change only once
+   * that write succeeded.
+   */
+  const setNestHandoffTargetsAtomFn = runtime
+    .fn((enabled: boolean, get: Atom.FnContext) =>
+      Effect.gen(function* () {
+        const next = { ...unwrapUserSettings(get.registry.get(userSettingsAtom)), nestHandoffTargets: enabled };
+        get.registry.set(userSettingsDocumentAtom, AsyncResult.success(next));
+        yield* get.setResult(persistUserSettingsAtomFn, next);
+      }).pipe(
+        trackEvent(handoffNestingChanged(enabled)),
+        Effect.withSpan('setNestHandoffTargetsAtomFn', { root: true }),
+      ),
+    )
+    .pipe(Atom.keepAlive);
+
   /** Resolved light palette / dark palette / Painted slot setting: paint cache until settings load, then User settings. */
   const themeSettingsAtom = Atom.make((get): ThemeSettings => {
     const settings = get(userSettingsAtom);
@@ -329,6 +355,8 @@ export const createUserSettingsAtoms = (runtime: AtomRuntime) => {
     alwaysHiddenGlobsAtom,
     appOrchestratedAgentsAtom,
     workstreamsSettingAtom,
+    nestHandoffTargetsSettingAtom,
+    setNestHandoffTargetsAtomFn,
     chatWidthAtom,
     confirmSessionDeleteAtom,
     darkThemeAtom,
