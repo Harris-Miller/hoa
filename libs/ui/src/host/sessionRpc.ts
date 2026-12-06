@@ -58,8 +58,8 @@ type BackendConnection = ConnectionHandles & {
   readonly promptTurns: Map<string, PromptTurn>;
   /** Bumped when a Rescan replaces the index: a Lazy hydrate response from an RPC begun earlier is stale and dropped. */
   indexGeneration: number;
-  /** A Rescan is in flight on this connection (a second request is a no-op). */
-  rescanning: boolean;
+  /** Set when the registration is released (restart / loss): RPCs begun on it must not report into the index anymore. */
+  closed: boolean;
   /** child session id → announcing parent, so child work parents under the root ancestor's prompt span. */
   readonly subagentParents: Map<string, string>;
 };
@@ -91,7 +91,7 @@ export const registerBackendConnection = (
         onConfigIndexEvent: reports.onConfigIndexEvent,
         promptTurns: new Map(),
         indexGeneration: 0,
-        rescanning: false,
+        closed: false,
         sessionArchive: connection.sessionArchive,
         sessionFork: connection.sessionFork,
         sessionRename: connection.sessionRename,
@@ -105,6 +105,7 @@ export const registerBackendConnection = (
     }),
     record =>
       Effect.suspend(() => {
+        record.closed = true;
         if (backendConnections.get(launchTarget) !== record) {
           return Effect.void;
         }
@@ -215,13 +216,13 @@ const requireBackendConnection = (
   return Effect.succeed(connection);
 };
 
-/** Lazy hydrate report, dropped when a Rescan replaced the index after the RPC that produced it began. */
+/** Lazy hydrate report, dropped when a Rescan replaced the index after the RPC that produced it began, or its connection was released (a restart's old process). */
 const reportConfigIndexEvent = (
   connection: BackendConnection,
   generation: number,
   event: Exclude<ConfigIndexEvent, { readonly _tag: 'Rescan' }>,
 ): void => {
-  if (connection.indexGeneration === generation) {
+  if (!connection.closed && connection.indexGeneration === generation) {
     connection.onConfigIndexEvent(event);
   }
 };
@@ -548,36 +549,33 @@ export const setConfigOption = Effect.fn('setConfigOption')(
 );
 
 /**
- * Rescan models: run `probe` (a Full probe against a freshly launched provider process, see `rescanProbe`) and replace
- * `launchTarget`'s Config option index with its result (stale rows and Unavailable marks are dropped; Lazy hydrate
- * refills later). Requires a live Backend connection, which stays untouched, as do its sessions. One Rescan per
- * connection at a time: a second request returns `AlreadyRunning`. A failed probe leaves the previous index; a result for
- * a connection that was replaced or lost meanwhile is dropped (`BackendNotConnected`). Publishing bumps the connection's
- * index generation, so Lazy hydrate responses from RPCs begun earlier cannot overwrite the fresh index.
+ * Rescan models, step 1: run `probe` (a Full probe against a freshly launched provider process, see `rescanProbe`) and
+ * return its Config option index without publishing it. Requires a live Backend connection, which stays untouched. A
+ * failed probe changes nothing; a result for a connection that was replaced or lost meanwhile is dropped
+ * (`BackendNotConnected`).
  */
-export const rescanConfigOptionIndex = Effect.fn('rescanConfigOptionIndex')(
+export const probeConfigOptionIndex = Effect.fn('probeConfigOptionIndex')(
   function* <E, R>(launchTarget: AgentLaunchTarget, probe: Effect.Effect<ConfigOptionIndex, E, R>) {
     const connection = yield* requireBackendConnection(launchTarget);
-    if (connection.rescanning) {
-      return 'AlreadyRunning' as const;
+    const index = yield* probe;
+    if (backendConnections.get(launchTarget) !== connection) {
+      return yield* new BackendNotConnected({ launchTarget });
     }
-    connection.rescanning = true;
-    return yield* probe.pipe(
-      Effect.flatMap(index =>
-        backendConnections.get(launchTarget) === connection
-          ? Effect.sync(() => {
-              connection.indexGeneration += 1;
-              connection.onConfigIndexEvent({ _tag: 'Rescan', index });
-              return 'Rescanned' as const;
-            })
-          : Effect.fail(new BackendNotConnected({ launchTarget })),
-      ),
-      Effect.ensuring(
-        Effect.sync(() => {
-          connection.rescanning = false;
-        }),
-      ),
-    );
+    return index;
   },
   (effect, launchTarget) => effect.pipe(logFailure('Rescan models failed'), annotateLaunchTargetLogs(launchTarget)),
 );
+
+/**
+ * Rescan models, step 2: replace `launchTarget`'s Config option index (stale rows and Unavailable marks are dropped;
+ * Lazy hydrate refills later) through its CURRENT connection. Bumps that connection's index generation, so Lazy hydrate
+ * responses from RPCs begun earlier cannot overwrite it; connections released earlier already report nothing.
+ */
+export const publishRescannedIndex = Effect.fn('publishRescannedIndex')(function* (
+  launchTarget: AgentLaunchTarget,
+  index: ConfigOptionIndex,
+) {
+  const connection = yield* requireBackendConnection(launchTarget);
+  connection.indexGeneration += 1;
+  connection.onConfigIndexEvent({ _tag: 'Rescan', index });
+});

@@ -7,8 +7,9 @@ import { mergeConfigOptionIndex } from './configOptionIndexHydrate.ts';
 import type { ConfigOptionIndex } from './configProbe.ts';
 import {
   BackendNotConnected,
+  probeConfigOptionIndex,
+  publishRescannedIndex,
   registerBackendConnection,
-  rescanConfigOptionIndex,
   setConfigOption,
 } from './sessionRpc.ts';
 
@@ -40,51 +41,27 @@ const connect = (
     return scope;
   });
 
-describe('rescanConfigOptionIndex', () => {
-  it.effect('publishes the probe index as a Rescan event', () =>
+describe('probeConfigOptionIndex / publishRescannedIndex', () => {
+  it.effect('the probe returns the index without publishing; publish emits a Rescan event', () =>
     Effect.gen(function* () {
       const events: ConfigIndexEvent[] = [];
       const scope = yield* connect(events);
       const index = indexOf(['a', 'b']);
 
-      assert.strictEqual(yield* rescanConfigOptionIndex(LT, Effect.succeed(index)), 'Rescanned');
+      assert.deepStrictEqual(yield* probeConfigOptionIndex(LT, Effect.succeed(index)), index);
+      assert.deepStrictEqual(events, []);
+      yield* publishRescannedIndex(LT, index);
       assert.deepStrictEqual(events, [{ _tag: 'Rescan', index }]);
       yield* Scope.close(scope, Exit.void);
     }),
   );
 
-  it.effect('publishes nothing when the probe fails, and a later rescan can run', () =>
+  it.effect('a failed probe fails and publishes nothing', () =>
     Effect.gen(function* () {
       const events: ConfigIndexEvent[] = [];
       const scope = yield* connect(events);
-
-      assert.isTrue(Exit.isFailure(yield* Effect.exit(rescanConfigOptionIndex(LT, Effect.fail(new Error('boom'))))));
+      assert.isTrue(Exit.isFailure(yield* Effect.exit(probeConfigOptionIndex(LT, Effect.fail(new Error('boom'))))));
       assert.deepStrictEqual(events, []);
-      assert.strictEqual(yield* rescanConfigOptionIndex(LT, Effect.succeed(indexOf(['a']))), 'Rescanned');
-      assert.strictEqual(events.length, 1);
-      yield* Scope.close(scope, Exit.void);
-    }),
-  );
-
-  it.effect('a second request while one is in flight is a no-op', () =>
-    Effect.gen(function* () {
-      const events: ConfigIndexEvent[] = [];
-      const gate = yield* Deferred.make<boolean>();
-      let probes = 0;
-      const scope = yield* connect(events);
-      const probe = Effect.gen(function* () {
-        probes += 1;
-        yield* Deferred.await(gate);
-        return indexOf(['a']);
-      });
-
-      const first = yield* Effect.forkChild(rescanConfigOptionIndex(LT, probe));
-      yield* Effect.yieldNow;
-      assert.strictEqual(yield* rescanConfigOptionIndex(LT, probe), 'AlreadyRunning');
-      yield* Deferred.succeed(gate, true);
-      assert.strictEqual(yield* Fiber.join(first), 'Rescanned');
-      assert.strictEqual(probes, 1);
-      assert.strictEqual(events.length, 1);
       yield* Scope.close(scope, Exit.void);
     }),
   );
@@ -96,7 +73,7 @@ describe('rescanConfigOptionIndex', () => {
       const scope = yield* connect(events);
 
       const run = yield* Effect.forkChild(
-        rescanConfigOptionIndex(LT, Deferred.await(gate).pipe(Effect.as(indexOf(['a'])))),
+        probeConfigOptionIndex(LT, Deferred.await(gate).pipe(Effect.as(indexOf(['a'])))),
       );
       yield* Effect.yieldNow;
       yield* Scope.close(scope, Exit.void);
@@ -106,12 +83,13 @@ describe('rescanConfigOptionIndex', () => {
     }),
   );
 
-  it.effect('fails BackendNotConnected when the provider is not running', () =>
+  it.effect('fail BackendNotConnected when the provider is not running', () =>
     Effect.gen(function* () {
       assert.instanceOf(
-        yield* Effect.flip(rescanConfigOptionIndex(LT, Effect.succeed(indexOf(['a'])))),
+        yield* Effect.flip(probeConfigOptionIndex(LT, Effect.succeed(indexOf(['a'])))),
         BackendNotConnected,
       );
+      assert.instanceOf(yield* Effect.flip(publishRescannedIndex(LT, indexOf(['a']))), BackendNotConnected);
     }),
   );
 
@@ -128,11 +106,10 @@ describe('rescanConfigOptionIndex', () => {
             ? Deferred.await(gate).pipe(Effect.as({ configOptions: [] }))
             : Effect.succeed({ configOptions: [] });
         });
-        const model = { type: 'select', value: 'old' } as const;
 
-        const stale = yield* Effect.forkChild(setConfigOption(LT, 's1', 'model', model));
+        const stale = yield* Effect.forkChild(setConfigOption(LT, 's1', 'model', { type: 'select', value: 'old' }));
         yield* Effect.yieldNow;
-        yield* rescanConfigOptionIndex(LT, Effect.succeed(indexOf(['a', 'b'])));
+        yield* publishRescannedIndex(LT, indexOf(['a', 'b']));
         yield* Deferred.succeed(gate, true);
         yield* Fiber.join(stale);
         assert.deepStrictEqual(
@@ -147,5 +124,28 @@ describe('rescanConfigOptionIndex', () => {
         );
         yield* Scope.close(scope, Exit.void);
       }),
+  );
+
+  it.effect('an RPC of a released (restarted) connection never reports, even if it answers after the new publish', () =>
+    Effect.gen(function* () {
+      const oldEvents: ConfigIndexEvent[] = [];
+      const newEvents: ConfigIndexEvent[] = [];
+      const gate = yield* Deferred.make<boolean>();
+      const oldScope = yield* connect(oldEvents, () => Deferred.await(gate).pipe(Effect.as({ configOptions: [] })));
+
+      const stale = yield* Effect.forkChild(setConfigOption(LT, 's1', 'model', { type: 'select', value: 'old' }));
+      yield* Effect.yieldNow;
+      const newScope = yield* connect(newEvents);
+      yield* Scope.close(oldScope, Exit.void);
+      yield* publishRescannedIndex(LT, indexOf(['a', 'b']));
+      yield* Deferred.succeed(gate, true);
+      yield* Fiber.join(stale);
+      assert.deepStrictEqual(oldEvents, []);
+      assert.deepStrictEqual(
+        newEvents.map(event => event._tag),
+        ['Rescan'],
+      );
+      yield* Scope.close(newScope, Exit.void);
+    }),
   );
 });

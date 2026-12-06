@@ -242,24 +242,54 @@ describe('orderAfterDrop', () => {
     assert.isNull(screen.queryByText('Interrupt running turns?'));
   });
 
-  it('with a turn running, Rescan models asks first; Cancel runs nothing, confirming interrupts', async () => {
-    rescan.run = () => Effect.succeed('Rescanned');
+  it('always tries without interrupting first, so a turn that starts after the click (a race) still prompts', async () => {
+    // The snapshot shows no turn at click time; the action finds one itself.
+    rescan.run = () => Effect.succeed('TurnsRunning');
+    mount(['a', 'b']);
+    fireEvent.click(screen.getByRole('button', { name: 'Rescan models' }));
+    assert.deepStrictEqual(rescan.args, [{ interruptTurns: false }]);
+    await waitFor(() => {
+      assert.isNotNull(screen.queryByText('Interrupt running turns?'));
+    });
+    assert.isNotNull(screen.queryByText(/Nothing was\s+changed/));
+  });
+
+  it('with turns running: Cancel runs nothing more, confirming reruns with interruptTurns', async () => {
+    rescan.run = () => Effect.succeed('TurnsRunning');
     mount(['a', 'b'], {}, 2);
     fireEvent.click(screen.getByRole('button', { name: 'Rescan models' }));
-    assert.isNotNull(screen.queryByText('Interrupt running turns?'));
-    assert.isNotNull(screen.queryByText(/2 sessions are\s+mid-turn/));
-    assert.deepStrictEqual(rescan.args, []);
+    await waitFor(() => {
+      assert.isNotNull(screen.queryByText(/2 sessions are\s+mid-turn/));
+    });
 
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     await waitFor(() => {
       assert.isNull(screen.queryByText('Interrupt running turns?'));
     });
-    assert.deepStrictEqual(rescan.args, []);
+    assert.deepStrictEqual(rescan.args, [{ interruptTurns: false }]);
 
     fireEvent.click(screen.getByRole('button', { name: 'Rescan models' }));
+    await waitFor(() => {
+      assert.isNotNull(screen.queryByText('Interrupt running turns?'));
+    });
+    rescan.run = () => Effect.succeed('Rescanned');
     fireEvent.click(screen.getByRole('button', { name: 'Rescan and interrupt' }));
-    assert.deepStrictEqual(rescan.args, [{ interruptTurns: true }]);
+    assert.deepStrictEqual(rescan.args.at(-1), { interruptTurns: true });
   });
+
+  it.effect('a failed provider restart shows an accurate error, not the generic one', () =>
+    Effect.gen(function* () {
+      rescan.run = () => Effect.fail({ _tag: 'RescanRestartFailed', reason: 'timed out' });
+      mount(['a', 'b']);
+      fireEvent.click(screen.getByRole('button', { name: 'Rescan models' }));
+      yield* Effect.promise(() =>
+        waitFor(() => {
+          assert.isNotNull(screen.queryByText(/failed to restart, so they are not applied yet/));
+        }),
+      );
+      assert.isNull(screen.queryByText('Could not rescan models. The previous models were kept.'));
+    }),
+  );
 
   it('offers Rescan models from the empty state too', () => {
     mount(undefined);

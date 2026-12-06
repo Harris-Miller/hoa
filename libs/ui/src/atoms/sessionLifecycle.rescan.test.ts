@@ -1,6 +1,6 @@
 /** Rescan models: a changed catalog restarts the live Provider (so it can use the new models and stops re-publishing the stale list). */
 import { assert, describe, it } from '@effect/vitest';
-import { Effect, Scope } from 'effect';
+import { Deferred, Effect, Exit, Fiber, Scope } from 'effect';
 import type { AtomRegistry } from 'effect/reactivity';
 
 import { initialSessionSnapshot } from '../host/acpSessionBootstrap.ts';
@@ -13,9 +13,13 @@ import { reconcileConnectionLost } from '../host/harnessStateTransitions.ts';
 import { createSession, setConfigOption } from '../host/sessionRpc.ts';
 import { backendHarnessSnapshotAtom, configOptionIndexAtom } from './backendState.atoms.ts';
 import { advertise, CLAUDE, CODEX, freshRegistry, installFakeAgent, installFakeHub } from './fakeAgent.testing.ts';
+import { BackendRestartFailed } from './harness.atoms.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';
-import { rescanModels } from './sessionLifecycle.ts';
+import { reactivateActiveSessions, rescanModels, RescanRestartFailed } from './sessionLifecycle.ts';
+
+/** Lets forked fibers run to their next suspension (the TestClock never advances on its own). */
+const settle = Effect.forEach(Array.from({ length: 50 }), () => Effect.yieldNow, { discard: true });
 
 const STALE = ['gpt', 'o1'];
 const FRESH = ['gpt', 'o1', 'o3'];
@@ -42,7 +46,17 @@ const advertising = (modelIds: readonly string[]) => ({
   ],
 });
 
-const setup = Effect.fnUntraced(function* (options: { readonly sessions?: 'none' | 'idle' | 'turn' } = {}) {
+const setup = Effect.fnUntraced(function* (
+  options: {
+    readonly sessions?: 'none' | 'idle' | 'turn';
+    /** The live (old) Provider answers `session/set_config_option` only once this opens (a Lazy hydrate RPC in flight). */
+    readonly staleGate?: Deferred.Deferred<boolean>;
+    /** The restart fails with this reason (the old process is gone either way). */
+    readonly restartFails?: string;
+    /** Holds the restart until this opens. */
+    readonly restartGate?: Deferred.Deferred<boolean>;
+  } = {},
+) {
   const calls: string[] = [];
   const scope = yield* Scope.Scope;
   const registry = yield* freshRegistry;
@@ -58,7 +72,19 @@ const setup = Effect.fnUntraced(function* (options: { readonly sessions?: 'none'
     onConnectionLost: () => undefined,
   };
   // The live (pre-update) Provider advertises the stale catalog.
-  yield* installFakeAgent(calls, { newConfig: advertising(STALE), reports }, CLAUDE);
+  const oldScope = yield* Scope.make();
+  const { staleGate } = options;
+  yield* installFakeAgent(
+    calls,
+    {
+      newConfig: advertising(STALE),
+      reports,
+      ...(staleGate === undefined
+        ? {}
+        : { setConfig: () => Deferred.await(staleGate).pipe(Effect.as(advertising(STALE))) }),
+    },
+    CLAUDE,
+  ).pipe(Scope.provide(oldScope));
   advertise(registry, CLAUDE, { agentCapabilities: { loadSession: true } });
   registry.set(configOptionIndexAtom(CLAUDE), indexOf(STALE));
   if (options.sessions !== 'none') {
@@ -77,7 +103,14 @@ const setup = Effect.fnUntraced(function* (options: { readonly sessions?: 'none'
   const restartBackend = (launchTarget: AgentLaunchTarget, reg: AtomRegistry.AtomRegistry) =>
     Effect.gen(function* () {
       calls.push(`restart:${launchTarget}`);
+      if (options.restartGate !== undefined) {
+        yield* Deferred.await(options.restartGate);
+      }
+      yield* Scope.close(oldScope, Exit.void);
       updateHarnessSnapshot(reg, launchTarget, reconcileConnectionLost);
+      if (options.restartFails !== undefined) {
+        return yield* new BackendRestartFailed({ launchTarget: CLAUDE, reason: options.restartFails });
+      }
       yield* installFakeAgent(
         calls,
         { newConfig: advertising(FRESH), reports, setConfig: () => Effect.succeed(advertising(FRESH)) },
@@ -188,6 +221,147 @@ describe('rescanModels', () => {
       yield* rescanModels(registry, restartBackend, CLAUDE, Effect.succeed(indexOf(FRESH)), { interruptTurns: false });
       assert.notInclude(calls, 'restart:codex-acp');
       assert.notInclude(calls, 'load:x1');
+    }).pipe(Effect.provide(mockHostLayer), Effect.scoped),
+  );
+
+  it.effect('a turn that starts during the probe stops the Rescan without cancelling it or restarting', () =>
+    Effect.gen(function* () {
+      const { calls, registry, restartBackend } = yield* setup();
+      const probe = Effect.sync(() => {
+        // The user sends a prompt while the (long) probe runs, after the up-front check passed.
+        updateHarnessSnapshot(registry, CLAUDE, current => ({
+          ...current,
+          sessions: { c1: { ...current.sessions.c1, pendingClientRequest: 'prompt' as const } },
+        }));
+        return indexOf(FRESH);
+      });
+
+      const outcome = yield* rescanModels(registry, restartBackend, CLAUDE, probe, { interruptTurns: false });
+
+      assert.strictEqual(outcome, 'TurnsRunning');
+      assert.notInclude(calls, 'cancel:c1');
+      assert.notInclude(calls, 'close:c1');
+      assert.notInclude(calls, 'restart:claude-agent-acp');
+      assert.deepStrictEqual(modelsOf(registry, CLAUDE), STALE);
+      const session = registry.get(backendHarnessSnapshotAtom(CLAUDE)).sessions.c1;
+      assert.strictEqual(session?.status, 'active');
+      assert.strictEqual(session?.pendingClientRequest, 'prompt');
+    }).pipe(Effect.provide(mockHostLayer), Effect.scoped),
+  );
+
+  it.effect('a turn that starts while the Rescan waits for the reactivation lock is rechecked under the lock', () =>
+    Effect.gen(function* () {
+      const { calls, registry, restartBackend } = yield* setup();
+      yield* installFakeAgent(calls, {}, CODEX);
+      advertise(registry, CODEX, { agentCapabilities: { loadSession: true } });
+      updateHarnessSnapshot(registry, CODEX, current => ({
+        ...current,
+        sessions: { x1: { ...initialSessionSnapshot('x1', 'active'), cwd: '/w' } },
+      }));
+      // Another reactivation (a different Provider) holds the lock inside its restart.
+      const hold = yield* Deferred.make<boolean>();
+      const holder = yield* Effect.forkChild(
+        reactivateActiveSessions(registry, () => Deferred.await(hold), { interruptTurns: true, only: CODEX }),
+      );
+      yield* settle;
+      const waiting = yield* Effect.forkChild(
+        rescanModels(registry, restartBackend, CLAUDE, Effect.succeed(indexOf(FRESH)), { interruptTurns: false }),
+      );
+      yield* settle;
+      // The probe is done and the Rescan queues on the lock; now the user starts a turn.
+      updateHarnessSnapshot(registry, CLAUDE, current => ({
+        ...current,
+        sessions: { c1: { ...current.sessions.c1, pendingClientRequest: 'prompt' as const } },
+      }));
+      yield* Deferred.succeed(hold, true);
+      yield* Fiber.join(holder);
+
+      assert.strictEqual(yield* Fiber.join(waiting), 'TurnsRunning');
+      assert.notInclude(calls, 'cancel:c1');
+      assert.notInclude(calls, 'close:c1');
+      assert.notInclude(calls, 'restart:claude-agent-acp');
+      assert.deepStrictEqual(modelsOf(registry, CLAUDE), STALE);
+      assert.strictEqual(registry.get(backendHarnessSnapshotAtom(CLAUDE)).sessions.c1?.status, 'active');
+    }).pipe(Effect.provide(mockHostLayer), Effect.scoped),
+  );
+
+  it.effect('a stale RPC begun on the old process cannot overwrite the fresh index, before or after the restart', () =>
+    Effect.gen(function* () {
+      const staleGate = yield* Deferred.make<boolean>();
+      const { registry, restartBackend } = yield* setup({ staleGate });
+      const pick = yield* Effect.forkChild(setConfigOption(CLAUDE, 'c1', 'model', { type: 'select', value: 'o1' }));
+      yield* Effect.yieldNow;
+
+      yield* rescanModels(registry, restartBackend, CLAUDE, Effect.succeed(indexOf(FRESH)), {
+        interruptTurns: false,
+      });
+      assert.deepStrictEqual(modelsOf(registry, CLAUDE), FRESH);
+
+      yield* Deferred.succeed(staleGate, true);
+      yield* Effect.exit(Fiber.join(pick));
+      assert.deepStrictEqual(modelsOf(registry, CLAUDE), FRESH);
+    }).pipe(Effect.provide(mockHostLayer), Effect.scoped),
+  );
+
+  it.effect('a stale RPC answering while the restart is in progress cannot make the index stale', () =>
+    Effect.gen(function* () {
+      const staleGate = yield* Deferred.make<boolean>();
+      const restartGate = yield* Deferred.make<boolean>();
+      const { registry, restartBackend } = yield* setup({ restartGate, staleGate });
+      const pick = yield* Effect.forkChild(setConfigOption(CLAUDE, 'c1', 'model', { type: 'select', value: 'o1' }));
+      yield* Effect.yieldNow;
+      const run = yield* Effect.forkChild(
+        rescanModels(registry, restartBackend, CLAUDE, Effect.succeed(indexOf(FRESH)), { interruptTurns: false }),
+      );
+      yield* settle;
+      // Mid-restart: the old process answers its RPC; whatever it reports, the final publish comes after.
+      yield* Deferred.succeed(staleGate, true);
+      yield* Effect.exit(Fiber.join(pick));
+      yield* Deferred.succeed(restartGate, true);
+      assert.strictEqual(yield* Fiber.join(run), 'Rescanned');
+      assert.deepStrictEqual(modelsOf(registry, CLAUDE), FRESH);
+    }).pipe(Effect.provide(mockHostLayer), Effect.scoped),
+  );
+
+  it.effect('a failed restart fails the Rescan (no success), keeps the previous index and marks sessions failed', () =>
+    Effect.gen(function* () {
+      const { registry, restartBackend } = yield* setup({ restartFails: 'timed out' });
+      const error = yield* Effect.flip(
+        rescanModels(registry, restartBackend, CLAUDE, Effect.succeed(indexOf(FRESH)), { interruptTurns: false }),
+      );
+      assert.instanceOf(error, RescanRestartFailed);
+      assert.strictEqual(error.reason, 'timed out');
+      assert.deepStrictEqual(modelsOf(registry, CLAUDE), STALE);
+      const session = registry.get(backendHarnessSnapshotAtom(CLAUDE)).sessions.c1;
+      assert.notStrictEqual(session?.status, 'active');
+      // The failed Rescan does not hold the slot: a later one gets as far as noticing the Provider is down.
+      const next = yield* Effect.flip(
+        rescanModels(registry, restartBackend, CLAUDE, Effect.succeed(indexOf(STALE)), { interruptTurns: false }),
+      );
+      assert.strictEqual(next._tag, 'BackendNotConnected');
+    }).pipe(Effect.provide(mockHostLayer), Effect.scoped),
+  );
+
+  it.effect('a second Rescan of the same Provider while one runs is a no-op; an interrupted one frees the slot', () =>
+    Effect.gen(function* () {
+      const { registry, restartBackend } = yield* setup({ sessions: 'none' });
+      const gate = yield* Deferred.make<boolean>();
+      const slow = Deferred.await(gate).pipe(Effect.as(indexOf(STALE)));
+      const first = yield* Effect.forkChild(
+        rescanModels(registry, restartBackend, CLAUDE, slow, { interruptTurns: false }),
+      );
+      yield* Effect.yieldNow;
+      assert.strictEqual(
+        yield* rescanModels(registry, restartBackend, CLAUDE, slow, { interruptTurns: false }),
+        'AlreadyRunning',
+      );
+      yield* Fiber.interrupt(first);
+      assert.strictEqual(
+        yield* rescanModels(registry, restartBackend, CLAUDE, Effect.succeed(indexOf(STALE)), {
+          interruptTurns: false,
+        }),
+        'Rescanned',
+      );
     }).pipe(Effect.provide(mockHostLayer), Effect.scoped),
   );
 });

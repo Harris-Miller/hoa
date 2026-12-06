@@ -142,19 +142,20 @@ export const orderAfterDrop = (
 const RescanModels: FC<{ readonly launchTarget: AgentLaunchTarget }> = ({ launchTarget }) => {
   const [result, rescan] = useAtom(rescanModelsAtomFn(launchTarget));
   const turns = sessionsInTurn(useAtomValue(backendHarnessSnapshotAtom(launchTarget)));
-  const [confirming, setConfirming] = useState(false);
+  const [dismissed, setDismissed] = useState(false);
   const error = AsyncResult.isFailure(result) ? Cause.squash(result.cause) : undefined;
-  const notRunning = (error as { readonly _tag?: string } | undefined)?._tag === 'BackendNotConnected';
+  const errorTag = (error as { readonly _tag?: string } | undefined)?._tag;
+  const notRunning = errorTag === 'BackendNotConnected';
+  const restartFailed = errorTag === 'RescanRestartFailed';
+  // The action itself reports a turn in flight (also one that started after the click), so no pre-check can race.
+  const confirming = !dismissed && !result.waiting && AsyncResult.isSuccess(result) && result.value === 'TurnsRunning';
   return (
     <>
       <Button
         disabled={result.waiting}
         onClick={() => {
-          if (turns > 0) {
-            setConfirming(true);
-          } else {
-            rescan({ interruptTurns: false });
-          }
+          setDismissed(false);
+          rescan({ interruptTurns: false });
         }}
         size="small"
       >
@@ -162,29 +163,29 @@ const RescanModels: FC<{ readonly launchTarget: AgentLaunchTarget }> = ({ launch
       </Button>
       <Dialog
         onClose={() => {
-          setConfirming(false);
+          setDismissed(true);
         }}
         open={confirming}
       >
         <DialogTitle>Interrupt running turns?</DialogTitle>
         <DialogContent>
           <DialogContentText>
-            {turns === 1 ? '1 session is' : `${turns} sessions are`} mid-turn. If the rescan finds changes, this
-            provider restarts to use them and the running {turns === 1 ? 'turn is' : 'turns are'} cancelled. Sessions
-            reopen afterwards.
+            {turns === 1 ? '1 session is' : turns > 1 ? `${turns} sessions are` : 'A session is'} mid-turn. Nothing was
+            changed. If the rescan finds changes, this provider restarts to use them and running turns are cancelled.
+            Sessions reopen afterwards.
           </DialogContentText>
         </DialogContent>
         <DialogActions>
           <Button
             onClick={() => {
-              setConfirming(false);
+              setDismissed(true);
             }}
           >
             Cancel
           </Button>
           <Button
             onClick={() => {
-              setConfirming(false);
+              setDismissed(true);
               rescan({ interruptTurns: true });
             }}
           >
@@ -196,7 +197,9 @@ const RescanModels: FC<{ readonly launchTarget: AgentLaunchTarget }> = ({ launch
         <Alert severity="error" sx={{ mt: 1 }}>
           {notRunning
             ? 'This provider is not running. Fix its status above, then rescan.'
-            : 'Could not rescan models. The previous models were kept.'}
+            : restartFailed
+              ? 'New models were found, but the provider failed to restart, so they are not applied yet and its sessions are inactive. Fix its status above, retry the sessions, then rescan.'
+              : 'Could not rescan models. The previous models were kept.'}
         </Alert>
       )}
     </>
