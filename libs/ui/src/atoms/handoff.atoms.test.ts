@@ -8,6 +8,7 @@ import { resolve } from 'node:path';
 import { assert, describe, it, layer as sharedLayer } from '@effect/vitest';
 import { Notifier } from '@lib/context-services';
 import type { OS } from '@lib/context-services';
+import { readTrackedSessions, trackedSessionRows } from '@lib/hoa-home';
 import { mapFsTestServices } from '@lib/hoa-home/testing';
 import type { MapFsEntry } from '@lib/hoa-home/testing';
 import { Effect, Exit, Fiber, Layer, Redacted } from 'effect';
@@ -21,6 +22,7 @@ import { makeRecordingAnalytics, summarize } from '../analytics/recordingAnalyti
 import { createHostRuntime } from '../createHostRuntime.ts';
 import { initialSessionSnapshot } from '../host/acpSessionBootstrap.ts';
 import type { HistoryEntry } from '../host/acpSessionBootstrap.ts';
+import { toLaunchTarget } from '../host/agentLaunchTarget.ts';
 import { DEFAULT_SEED_TEXT, HANDOFF_FIXED_SUFFIX } from '../host/handoffDocument.ts';
 import { handleHubToolCall } from '../host/hubSessions.ts';
 import type { HubWireResult } from '../host/hubSessions.ts';
@@ -53,6 +55,7 @@ import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';
 import { projectDefaultsAtom } from './projectDefaults.atoms.ts';
 import { runAtomFn } from './runAtomFn.testing.ts';
+import { settleTrackedSessionWrites, startTrackedSessionsPersistence } from './trackedSessions.ts';
 import { userSettingsDocumentAtom } from './userSettings/userSettingsDocument.atoms.ts';
 import { createWorkstreamIn } from './workstreamActions.ts';
 import {
@@ -628,6 +631,23 @@ describe('handoffSessionAtomFn', () => {
       }),
     );
 
+    it.effect('a retry after a failed target seed gives the source a second handoffTo entry', () =>
+      Effect.gen(function* () {
+        const { handoffSessionAtomFn, registry, retryHandoffAtomFn } = yield* scenario();
+        yield* installFakeAgent([], { prompt: 'fail' }, CLAUDE);
+        yield* runAtomFn(registry, handoffSessionAtomFn, handoffArg);
+        yield* runAtomFn(registry, retryHandoffAtomFn, { launchTarget: CODEX, sessionId: 'bound-1' });
+
+        const source = registry
+          .get(backendHarnessSnapshotAtom(CODEX))
+          .sessionHistory.find(entry => entry.sessionId === 'bound-1');
+        assert.deepStrictEqual(
+          source?.handoffTo?.map(ref => ref.sessionId),
+          ['claude-1', 'claude-2'],
+        );
+      }),
+    );
+
     it.effect('keeps the saved retry while the target is unavailable, and retries without the source being idle', () =>
       Effect.gen(function* () {
         const { handoffSessionAtomFn, registry, retryHandoffAtomFn, sourceCalls } = yield* scenario();
@@ -1115,6 +1135,32 @@ describe('handoffSessionAtomFn Workstream inheritance', () => {
         assert.deepStrictEqual(entryOf(CLAUDE, 'claude-1')?.handoffFrom, { ...source, mode: 'continue' });
         assert.deepStrictEqual(entryOf(CODEX, 'bound-1')?.handoffTo, [{ ...target, mode: 'continue' }]);
       }),
+    );
+
+    test.effect(
+      'the persister writes the lineage: handoffFrom on the target record, handoffTo on the source record',
+      () =>
+        Effect.gen(function* () {
+          const { handoffSessionAtomFn, registry } = yield* setup();
+          const layer = Layer.merge(mockHostLayer, mapFsTestServices(store));
+          const stops = yield* Effect.all(
+            [CODEX, CLAUDE].map(launchTarget =>
+              startTrackedSessionsPersistence(registry, launchTarget).pipe(Effect.provide(layer)),
+            ),
+          );
+
+          yield* runAtomFn(registry, handoffSessionAtomFn, handoffArg);
+          yield* Effect.promise(settleTrackedSessionWrites);
+          for (const stop of stops) stop();
+
+          const recordOf = (launchTarget: typeof CODEX | typeof CLAUDE, sessionId: string) =>
+            readTrackedSessions(toLaunchTarget(launchTarget)).pipe(
+              Effect.provide(layer),
+              Effect.map(document => trackedSessionRows(document).find(row => row.sessionId === sessionId)),
+            );
+          assert.deepStrictEqual((yield* recordOf(CLAUDE, 'claude-1'))?.handoffFrom, { ...source, mode: 'continue' });
+          assert.deepStrictEqual((yield* recordOf(CODEX, 'bound-1'))?.handoffTo, [{ ...target, mode: 'continue' }]);
+        }),
     );
 
     test.effect('the target joins the Workstream that owns the source', () =>

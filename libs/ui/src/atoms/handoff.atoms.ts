@@ -220,10 +220,6 @@ const selectTargetIfViewing = (registry: AtomRegistry.AtomRegistry, source: Hand
   });
 
 /**
- * Create the target, configure it and send it the document. Needs nothing from the source session, so a retry runs it
- * again with the saved `delivery` while the source does other work.
- */
-/**
  * Records the **Handoff lineage** on both sessions' History rows: the target is `handoffFrom` the source, the source is
  * `handoffTo` the target. App-written, so it holds whichever Agent either session runs on; the persister stores it.
  */
@@ -247,6 +243,10 @@ const recordHandoffLineage = (
   }));
 };
 
+/**
+ * Create the target, configure it and send it the document. Needs nothing from the source session, so a retry runs it
+ * again with the saved `delivery` while the source does other work.
+ */
 export const deliverHandoff = Effect.fn('deliverHandoff')(function* (
   registry: AtomRegistry.AtomRegistry,
   source: HandoffSource,
