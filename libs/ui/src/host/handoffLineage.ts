@@ -171,3 +171,11 @@ export const nestHandoffTargets = (
   for (const entry of entries) place(entry, 0, undefined);
   return rows;
 };
+
+/** `nestHandoffTargets` when the setting is on; otherwise `entries` as flat root rows. */
+export const handoffRowsOf = (
+  entries: readonly UnifiedHistoryEntry[],
+  allEntries: readonly UnifiedHistoryEntry[],
+  nest: boolean,
+): readonly NestedHistoryRow[] =>
+  nest ? nestHandoffTargets(entries, allEntries) : entries.map(entry => ({ caption: undefined, depth: 0, entry }));

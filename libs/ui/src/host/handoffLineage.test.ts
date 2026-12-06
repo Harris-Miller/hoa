@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest';
 
 import type { UnifiedHistoryEntry } from './acpSessionBootstrap.ts';
-import { handoffChainOf, handoffLineageOf, nestHandoffTargets } from './handoffLineage.ts';
+import { handoffChainOf, handoffLineageOf, handoffRowsOf, nestHandoffTargets } from './handoffLineage.ts';
 import type { HandoffRef } from './historyEntry.ts';
 
 const row = (
@@ -112,5 +112,33 @@ describe('nestHandoffTargets', () => {
     const x = row('x', { handoffFrom: ref('y') });
     const y = row('y', { handoffFrom: ref('x') });
     assert.deepStrictEqual(ids(nestHandoffTargets([x, y], [x, y]).map(r => r.entry)), ['x', 'y']);
+  });
+});
+
+describe('handoffRowsOf', () => {
+  const a = row('a', { handoffTo: [ref('b', 'second_opinion')] });
+  const b = row('b', { handoffFrom: ref('a', 'second_opinion') });
+  it('nests when on, keeping a source in another list available', () => {
+    const rows = handoffRowsOf([b, a], [a, b], true);
+    assert.deepStrictEqual(
+      rows.map(r => [r.entry.sessionId, r.depth]),
+      [
+        ['a', 0],
+        ['b', 1],
+      ],
+    );
+    const alone = handoffRowsOf([b], [a, b], true);
+    assert.deepStrictEqual([alone[0].depth, alone[0].caption], [0, undefined]);
+    assert.strictEqual(handoffRowsOf([b], [b], true)[0].caption, 'Continued from an unavailable session');
+  });
+  it('is flat when off', () => {
+    const rows = handoffRowsOf([b, a], [a, b], false);
+    assert.deepStrictEqual(
+      rows.map(r => [r.entry.sessionId, r.depth, r.caption]),
+      [
+        ['b', 0, undefined],
+        ['a', 0, undefined],
+      ],
+    );
   });
 });

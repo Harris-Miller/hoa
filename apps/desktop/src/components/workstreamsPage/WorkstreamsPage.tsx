@@ -4,8 +4,10 @@ import type { Workstream } from '@lib/hoa-home';
 import {
   allotmentSashSx,
   createWorkstreamAtomFn,
+  handoffRowsOf,
   IconTooltipButton,
   LucideMuiIcon,
+  nestHandoffTargetsAtom,
   ownedSessionKeysAtom,
   PANEL_HEADER_HEIGHT,
   PanelHeader,
@@ -18,6 +20,7 @@ import {
   SessionHeader,
   showArchivedSettingAtom,
   ShowArchivedToggle,
+  unifiedSessionHistoryAtom,
   usePersistedLayout,
   virtualSessionAtom,
   visibleSessionHistoryAtom,
@@ -50,6 +53,8 @@ export const WorkstreamsPage: FC<{ readonly onClientError: (error: unknown) => v
   const { commit: commitLayout, layout } = usePersistedLayout({ key: WORKSTREAMS_LAYOUT_KEY, parse: parseLayout });
   const workstreams = useAtomValue(workstreamsAtom);
   const history = useAtomValue(visibleSessionHistoryAtom);
+  const nestHandoffs = useAtomValue(nestHandoffTargetsAtom);
+  const allHistory = useAtomValue(unifiedSessionHistoryAtom);
   const showArchived = useAtomValue(showArchivedSettingAtom);
   const selected = useAtomValue(selectedAtom);
   const setSelected = useAtomSet(selectedAtom);
@@ -131,10 +136,14 @@ export const WorkstreamsPage: FC<{ readonly onClientError: (error: unknown) => v
             </Box>
             <Box sx={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
               {shown.map(ws => {
-                const rows = ws.sessions.flatMap(session => {
-                  const entry = byKey.get(sessionEntryKey(session));
-                  return entry === undefined ? [] : [entry];
-                });
+                const rows = handoffRowsOf(
+                  ws.sessions.flatMap(session => {
+                    const entry = byKey.get(sessionEntryKey(session));
+                    return entry === undefined ? [] : [entry];
+                  }),
+                  allHistory,
+                  nestHandoffs,
+                );
                 return (
                   <Box key={ws.id} sx={{ opacity: ws.archived ? 0.6 : 1, pb: 1 }}>
                     <Stack direction="row" sx={{ alignItems: 'center', gap: 1, pl: 2, pr: 1, pt: 1 }}>
@@ -150,8 +159,10 @@ export const WorkstreamsPage: FC<{ readonly onClientError: (error: unknown) => v
                         ws={ws}
                       />
                     </Stack>
-                    {rows.map(entry => (
+                    {rows.map(({ caption, depth, entry }) => (
                       <WorkstreamSessionRow
+                        caption={caption}
+                        depth={depth}
                         entry={entry}
                         key={sessionEntryKey(entry)}
                         onClientError={onClientError}

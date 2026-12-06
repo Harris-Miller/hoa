@@ -37,7 +37,7 @@ User setting `workstreamsEnabled` in `settings.json` (off when unset). Gates the
 _Avoid_: Features setting, Missions setting
 
 **Nest Handoff targets**:
-User setting `nestHandoffTargets` in `settings.json` (on when unset; only `false` turns it off). Nests each Handoff target under its source in the Sessions Page session list.
+User setting `nestHandoffTargets` in `settings.json` (on when unset; only `false` turns it off). Nests each Handoff target under its source in the Sessions Page and Workstreams Page session lists.
 _Avoid_: Handoff tree setting
 
 **Config option index cache**:

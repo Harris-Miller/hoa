@@ -5,8 +5,6 @@ import {
   AdditionalDirectoriesDialog,
   ensureVirtualSessionAtomFn,
   LucideMuiIcon,
-  nestHandoffTargets,
-  nestHandoffTargetsAtom,
   pickWorkspaceFile,
   projectDefaultsAtom,
   projectDefaultsFor,
@@ -18,7 +16,7 @@ import {
   SessionHistoryRow,
   setProjectDirectoriesAtomFn,
   stopTrackingProjectAtomFn,
-  unifiedSessionHistoryAtom,
+  useHandoffRows,
 } from '@lib/ui';
 import { hostRunPromise } from '@lib/ui/host-runtime';
 import Accordion from '@mui/material/Accordion';
@@ -49,7 +47,7 @@ import {
   SquarePen,
   TriangleAlert,
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import type { FC } from 'react';
 
 /** Rows a Project cwd group shows before its Show more box. */
@@ -96,15 +94,7 @@ export const ProjectGroup: FC<{
   const repick = useAtomSet(repickProjectAtomFn, { mode: 'promise' });
   const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
   const [confirmingStop, setConfirmingStop] = useState(false);
-  const nest = useAtomValue(nestHandoffTargetsAtom);
-  const allSessions = useAtomValue(unifiedSessionHistoryAtom);
-  const rows = useMemo(
-    () =>
-      nest
-        ? nestHandoffTargets(group.sessions, allSessions)
-        : group.sessions.map(entry => ({ caption: undefined, depth: 0, entry })),
-    [allSessions, group.sessions, nest],
-  );
+  const rows = useHandoffRows(group.sessions);
   const overflowCount = rows.length - CWD_GROUP_ROW_LIMIT;
 
   const runStopTracking = () => {
