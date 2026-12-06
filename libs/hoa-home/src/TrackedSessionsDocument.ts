@@ -10,7 +10,6 @@ export const HandoffLinkSchema = Schema.Struct({
   /** Source side only: the `submit_handoff` tool call whose "Handed off" marker this target was created from. */
   toolCallId: Schema.optionalKey(Schema.String),
 });
-export type HandoffLink = typeof HandoffLinkSchema.Type;
 
 /** One Tracked session: the session/list row snapshot (open rest keeps `_meta`, incl. the app-owned `archived` flag). */
 export const TrackedSessionRecordSchema = Schema.StructWithRest(

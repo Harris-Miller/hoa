@@ -13,6 +13,7 @@ import { handoffCompleted } from '../analytics/catalog.ts';
 import { captureEvent } from '../analytics/trackEvent.ts';
 import type { HostRuntimeBag } from '../createHostRuntime.ts';
 import { isUsablePhase } from '../host/acpSessionBootstrap.ts';
+import type { HistoryEntry } from '../host/acpSessionBootstrap.ts';
 import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
 import type { ConfigOptionValues } from '../host/configProbe.ts';
 import {
@@ -48,7 +49,7 @@ import {
   updateHandoffSource,
 } from './handoffState.atoms.ts';
 import type { HandoffDelivery, HandoffFailure, HandoffFailureStage, HandoffSourceState } from './handoffState.atoms.ts';
-import { updateHarnessSnapshot } from './harnessSnapshot.ts';
+import { modifyHarnessSnapshot, updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { cancelPromptTurn, sendPromptTurn } from './promptTurn.ts';
 import { applyRecommendedValues, applySessionConfigValues } from './sessionConfigChange.ts';
 import { ensureWorkspaceProject } from './trackSession.ts';
@@ -239,20 +240,38 @@ const recordHandoffLineage = (
     readonly toolCallId: string | undefined;
   },
 ) => {
-  updateHarnessSnapshot(registry, target.launchTarget, current => ({
-    ...current,
-    sessionHistory: current.sessionHistory.map(entry =>
-      entry.sessionId === target.sessionId ? withHandoffFrom(entry, { ...source, mode }) : entry,
-    ),
-  }));
-  updateHarnessSnapshot(registry, source.launchTarget, current => ({
-    ...current,
-    sessionHistory: current.sessionHistory.map(entry =>
-      entry.sessionId === source.sessionId
-        ? withHandoffTo(entry, { ...target, mode, ...(toolCallId === undefined ? {} : { toolCallId }) })
-        : entry,
-    ),
-  }));
+  const applyTo = (
+    launchTarget: AgentLaunchTarget,
+    sessionId: string,
+    stamp: (entry: HistoryEntry) => HistoryEntry,
+  ): boolean =>
+    modifyHarnessSnapshot(registry, launchTarget, current => {
+      const found = current.sessionHistory.some(entry => entry.sessionId === sessionId);
+      return [
+        found,
+        found
+          ? {
+              ...current,
+              sessionHistory: current.sessionHistory.map(entry =>
+                entry.sessionId === sessionId ? stamp(entry) : entry,
+              ),
+            }
+          : current,
+      ];
+    });
+  const targetLinked = applyTo(target.launchTarget, target.sessionId, entry =>
+    withHandoffFrom(entry, { ...source, mode }),
+  );
+  const sourceLinked = applyTo(source.launchTarget, source.sessionId, entry =>
+    withHandoffTo(entry, { ...target, mode, ...(toolCallId === undefined ? {} : { toolCallId }) }),
+  );
+  // A row missing from History (e.g. dropped by a scope change mid-turn) leaves that side unlinked: say so, don't fail
+  // a Handoff that already delivered.
+  return !targetLinked || !sourceLinked
+    ? Effect.logWarning('Handoff lineage not recorded on every side').pipe(
+        Effect.annotateLogs({ targetLinked, sourceLinked }),
+      )
+    : Effect.void;
 };
 
 /**
@@ -338,7 +357,7 @@ export const deliverHandoff = Effect.fn('deliverHandoff')(function* (
 
   // Only a completed Handoff is lineage: a target whose delivery failed is not a continuation, and must not take over
   // the link of an earlier Handoff's marker (a retry creates a new target and records that one instead).
-  recordHandoffLineage(registry, {
+  yield* recordHandoffLineage(registry, {
     mode: delivery.mode,
     source,
     target: { launchTarget: targetLaunchTarget, sessionId: targetSessionId },

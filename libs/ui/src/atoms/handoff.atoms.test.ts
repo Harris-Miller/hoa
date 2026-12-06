@@ -55,7 +55,12 @@ import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';
 import { projectDefaultsAtom } from './projectDefaults.atoms.ts';
 import { runAtomFn } from './runAtomFn.testing.ts';
-import { settleTrackedSessionWrites, startTrackedSessionsPersistence } from './trackedSessions.ts';
+import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
+import {
+  hydrateTrackedSessions,
+  settleTrackedSessionWrites,
+  startTrackedSessionsPersistence,
+} from './trackedSessions.ts';
 import { userSettingsDocumentAtom } from './userSettings/userSettingsDocument.atoms.ts';
 import { createWorkstreamIn } from './workstreamActions.ts';
 import {
@@ -1206,6 +1211,35 @@ describe('handoffSessionAtomFn Workstream inheritance', () => {
             { ...target, mode: 'continue', toolCallId: 'call-A' },
           ]);
         }),
+    );
+
+    test.effect('the lineage survives a restart: a fresh registry hydrates it from the stored records', () =>
+      Effect.gen(function* () {
+        const { handoffSessionAtomFn, registry } = yield* setup(undefined, current =>
+          acceptHandoffCall(current, 'call-A'),
+        );
+        const layer = Layer.merge(mockHostLayer, mapFsTestServices(store));
+        const stops = yield* Effect.all(
+          [CODEX, CLAUDE].map(launchTarget =>
+            startTrackedSessionsPersistence(registry, launchTarget).pipe(Effect.provide(layer)),
+          ),
+        );
+        yield* runAtomFn(registry, handoffSessionAtomFn, handoffArg);
+        yield* Effect.promise(settleTrackedSessionWrites);
+        for (const stop of stops) stop();
+
+        const restarted = yield* freshRegistry;
+        restarted.set(sessionListScopeAtom, { _tag: 'Cwd', cwd: resolve('/w') });
+        yield* Effect.forEach([CODEX, CLAUDE], launchTarget =>
+          hydrateTrackedSessions(restarted, launchTarget).pipe(Effect.provide(layer)),
+        );
+        const entryOf = (launchTarget: typeof CODEX | typeof CLAUDE, sessionId: string) =>
+          restarted.get(backendHarnessSnapshotAtom(launchTarget)).sessionHistory.find(e => e.sessionId === sessionId);
+        assert.deepStrictEqual(entryOf(CLAUDE, 'claude-1')?.handoffFrom, { ...source, mode: 'continue' });
+        assert.deepStrictEqual(entryOf(CODEX, 'bound-1')?.handoffTo, [
+          { ...target, mode: 'continue', toolCallId: 'call-A' },
+        ]);
+      }),
     );
 
     test.effect('each Handoff with an identical document records its own marker tool call', () =>

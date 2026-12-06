@@ -4,12 +4,12 @@
  * ADR 0008); this module is the only place that encoding is read or written: rows are decoded where they enter (a
  * `session/list` / `session/new` result, a hydrated Tracked session) and encoded where they are stored.
  */
+import { HandoffLinkSchema } from '@lib/hoa-home';
 import { Predicate, Schema } from 'effect';
 
 import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
 import { ALL_AGENT_LAUNCH_TARGETS } from './agentLaunchTarget.ts';
 import type { ConfigOptionValues } from './configProbe.ts';
-import { HANDOFF_MODES } from './handoffMode.ts';
 import type { HandoffMode } from './handoffMode.ts';
 
 /** One end of a **Handoff lineage** link: the other session, and the Handoff mode that created the target. */
@@ -64,9 +64,10 @@ const withAir = <T extends Row>(row: T, { jetbrains, meta }: AirParts, air: Read
 
 const isArchivedFlag = Schema.is(Schema.Literal(true));
 const isConfigValues = Schema.is(Schema.Record(Schema.String, Schema.Union([Schema.String, Schema.Boolean])));
+/** The stored {@link HandoffLinkSchema} with its free-form strings narrowed: what a trusted decoded row may carry. */
 const HandoffRefSchema = Schema.Struct({
+  ...HandoffLinkSchema.fields,
   launchTarget: Schema.Literals(ALL_AGENT_LAUNCH_TARGETS),
-  mode: Schema.Literals(HANDOFF_MODES),
   sessionId: Schema.NonEmptyString,
   toolCallId: Schema.optionalKey(Schema.NonEmptyString),
 });
