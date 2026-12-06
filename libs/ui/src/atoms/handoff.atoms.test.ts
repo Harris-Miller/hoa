@@ -5,9 +5,14 @@ import { resolve } from 'node:path';
  * and a fake hub connection. The source agent "calls" `submit_handoff` by handing a tool call to the same handler the
  * hub connection feeds.
  */
-import { assert, describe, it } from '@effect/vitest';
+import { assert, describe, it, layer as sharedLayer } from '@effect/vitest';
 import { Notifier } from '@lib/context-services';
+import type { OS } from '@lib/context-services';
+import { mapFsTestServices } from '@lib/hoa-home/testing';
+import type { MapFsEntry } from '@lib/hoa-home/testing';
 import { Effect, Exit, Fiber, Layer, Redacted } from 'effect';
+import type { FileSystem } from 'effect/FileSystem';
+import type { Path } from 'effect/Path';
 import { AsyncResult, AtomRegistry } from 'effect/reactivity';
 import { TestClock } from 'effect/testing';
 import { vi } from 'vitest';
@@ -49,6 +54,13 @@ import { mockHostLayer } from './mockHostLayer.testing.ts';
 import { projectDefaultsAtom } from './projectDefaults.atoms.ts';
 import { runAtomFn } from './runAtomFn.testing.ts';
 import { userSettingsDocumentAtom } from './userSettings/userSettingsDocument.atoms.ts';
+import { createWorkstreamIn } from './workstreamActions.ts';
+import {
+  adoptIntoWorkstream,
+  orphanFromWorkstream,
+  workstreamsAtom,
+  workstreamsLoadedAtom,
+} from './workstreams.atoms.ts';
 
 const planFields = { currentState: 'half done', goal: 'the plan', nextSteps: 'finish it' };
 const planDocument = '## Goal\n\nthe plan\n\n## Current state\n\nhalf done\n\n## Next steps\n\nfinish it';
@@ -1044,4 +1056,180 @@ describe('handoffSessionAtomFn modes', () => {
       assert.isTrue(seeds[0].endsWith('</handoff>\n\nBe harsh.'));
     }),
   );
+});
+
+describe('handoffSessionAtomFn Workstream inheritance', () => {
+  const store = new Map<string, MapFsEntry>();
+  sharedLayer(mapFsTestServices(store))(test => {
+    const source = { launchTarget: CODEX, sessionId: 'bound-1' };
+    const target = { launchTarget: CLAUDE, sessionId: 'claude-1' };
+
+    const setup = Effect.fnUntraced(function* (
+      settings: Record<string, unknown> = { workstreamsEnabled: true },
+      /** Runs while the source agent is still answering its Handoff prompt. */
+      duringSourceTurn: (
+        registry: AtomRegistry.AtomRegistry,
+      ) => Effect.Effect<unknown, unknown, FileSystem | Path | OS> = () => Effect.void,
+    ) {
+      store.clear();
+      let registryHolder: AtomRegistry.AtomRegistry | undefined;
+      yield* installFakeHub([]);
+      const received: McpReceived[] = [];
+      const { registry } = yield* sourceSession(received, {
+        duringPrompt: Effect.suspend(() =>
+          Effect.andThen(
+            registryHolder === undefined
+              ? Effect.void
+              : duringSourceTurn(registryHolder).pipe(
+                  Effect.provide(Layer.merge(mockHostLayer, mapFsTestServices(store))),
+                  Effect.orDie,
+                ),
+            submitHandoff(received, 'the plan'),
+          ).pipe(Effect.asVoid),
+        ),
+      });
+      registryHolder = registry;
+      registry.set(workstreamsLoadedAtom, true);
+      registry.update(userSettingsDocumentAtom, doc =>
+        AsyncResult.success({ ...AsyncResult.getOrElse(doc, () => ({})), ...settings }),
+      );
+      yield* installFakeAgent([], {}, CLAUDE);
+      const atoms = createHandoffAtoms(createHostRuntime(Layer.merge(mockHostLayer, mapFsTestServices(store))));
+      registry.mount(atoms.handoffSessionAtomFn);
+      registry.mount(atoms.retryHandoffAtomFn);
+      return { ...atoms, registry };
+    });
+
+    type Registry = AtomRegistry.AtomRegistry;
+    const membersOf = (registry: Registry, id: string) =>
+      registry.get(workstreamsAtom).find(ws => ws.id === id)?.sessions;
+
+    test.effect('the target joins the Workstream that owns the source', () =>
+      Effect.gen(function* () {
+        const { handoffSessionAtomFn, registry } = yield* setup();
+        const ws = yield* createWorkstreamIn(registry, 'W');
+        yield* adoptIntoWorkstream(registry, ws.id, source);
+
+        yield* runAtomFn(registry, handoffSessionAtomFn, handoffArg);
+
+        assert.deepStrictEqual(membersOf(registry, ws.id), [source, target]);
+      }),
+    );
+
+    test.effect('inherits even while the Workstreams feature is off: ownership is durable', () =>
+      Effect.gen(function* () {
+        const { handoffSessionAtomFn, registry } = yield* setup({ workstreamsEnabled: false });
+        const ws = yield* createWorkstreamIn(registry, 'W');
+        yield* adoptIntoWorkstream(registry, ws.id, source);
+
+        yield* runAtomFn(registry, handoffSessionAtomFn, handoffArg);
+
+        assert.deepStrictEqual(membersOf(registry, ws.id), [source, target]);
+      }),
+    );
+
+    test.effect('a source no Workstream owns leaves the target unowned', () =>
+      Effect.gen(function* () {
+        const { handoffSessionAtomFn, registry } = yield* setup();
+        const ws = yield* createWorkstreamIn(registry, 'W');
+
+        yield* runAtomFn(registry, handoffSessionAtomFn, handoffArg);
+
+        assert.deepStrictEqual(membersOf(registry, ws.id), []);
+        assert.property(registry.get(backendHarnessSnapshotAtom(CLAUDE)).sessions, 'claude-1');
+      }),
+    );
+
+    test.effect(
+      'only the target launch target and session id count: a same-id session elsewhere is not the source',
+      () =>
+        Effect.gen(function* () {
+          const { handoffSessionAtomFn, registry } = yield* setup();
+          const ws = yield* createWorkstreamIn(registry, 'W');
+          yield* adoptIntoWorkstream(registry, ws.id, { launchTarget: CLAUDE, sessionId: 'bound-1' });
+
+          yield* runAtomFn(registry, handoffSessionAtomFn, handoffArg);
+
+          assert.deepStrictEqual(membersOf(registry, ws.id), [{ launchTarget: CLAUDE, sessionId: 'bound-1' }]);
+        }),
+    );
+
+    test.effect('the Workstream the source belongs to when its turn ends wins over the one at the start', () =>
+      Effect.gen(function* () {
+        let secondId = '';
+        const { handoffSessionAtomFn, registry } = yield* setup(undefined, reg =>
+          adoptIntoWorkstream(reg, secondId, source),
+        );
+        const first = yield* createWorkstreamIn(registry, 'First');
+        const second = yield* createWorkstreamIn(registry, 'Second');
+        secondId = second.id;
+        yield* adoptIntoWorkstream(registry, first.id, source);
+
+        yield* runAtomFn(registry, handoffSessionAtomFn, handoffArg);
+
+        assert.deepStrictEqual(membersOf(registry, first.id), []);
+        assert.deepStrictEqual(membersOf(registry, second.id), [source, target]);
+      }),
+    );
+
+    test.effect('a retry joins the Workstream that owns the source now, not the one at the first attempt', () =>
+      Effect.gen(function* () {
+        const { handoffSessionAtomFn, registry, retryHandoffAtomFn } = yield* setup();
+        const first = yield* createWorkstreamIn(registry, 'First');
+        const second = yield* createWorkstreamIn(registry, 'Second');
+        yield* adoptIntoWorkstream(registry, first.id, source);
+        yield* installFakeAgent([], { prompt: 'fail' }, CLAUDE);
+        yield* runAtomFn(registry, handoffSessionAtomFn, handoffArg);
+        yield* adoptIntoWorkstream(registry, second.id, source);
+        yield* installFakeAgent([], {}, CLAUDE);
+
+        yield* runAtomFn(registry, retryHandoffAtomFn, source);
+
+        // Adopting moves: the first attempt's target left the old Workstream with the source.
+        assert.deepStrictEqual(membersOf(registry, first.id), []);
+        assert.deepStrictEqual(membersOf(registry, second.id), [
+          source,
+          { launchTarget: CLAUDE, sessionId: 'claude-1' },
+        ]);
+      }),
+    );
+
+    test.effect('a retry leaves the target unowned when the source was orphaned since', () =>
+      Effect.gen(function* () {
+        const { handoffSessionAtomFn, registry, retryHandoffAtomFn } = yield* setup();
+        const ws = yield* createWorkstreamIn(registry, 'W');
+        yield* adoptIntoWorkstream(registry, ws.id, source);
+        yield* installFakeAgent([], { prompt: 'fail' }, CLAUDE);
+        yield* runAtomFn(registry, handoffSessionAtomFn, handoffArg);
+        yield* orphanFromWorkstream(registry, source);
+        yield* orphanFromWorkstream(registry, target);
+        yield* installFakeAgent([], {}, CLAUDE);
+
+        yield* runAtomFn(registry, retryHandoffAtomFn, source);
+
+        assert.deepStrictEqual(membersOf(registry, ws.id), []);
+        assert.isUndefined(registry.get(handoffSourcesAtom)[handoffSourceKey(CODEX, 'bound-1')]?.pending);
+      }),
+    );
+
+    test.effect('a Workstreams file that could not be read fails the delivery before the target is prompted', () =>
+      Effect.gen(function* () {
+        const { handoffSessionAtomFn, registry } = yield* setup();
+        const ws = yield* createWorkstreamIn(registry, 'W');
+        yield* adoptIntoWorkstream(registry, ws.id, source);
+        registry.set(workstreamsLoadedAtom, false);
+        const targetCalls: string[] = [];
+        yield* installFakeAgent(targetCalls, {}, CLAUDE);
+
+        yield* runAtomFn(registry, handoffSessionAtomFn, handoffArg);
+
+        const pending = registry.get(handoffSourcesAtom)[handoffSourceKey(CODEX, 'bound-1')]?.pending;
+        assert.strictEqual(pending?.failure.stage, 'create');
+        assert.isFalse(pending?.retrying);
+        assert.deepStrictEqual(targetCalls, ['new:claude']);
+        assert.deepStrictEqual(membersOf(registry, ws.id), [source]);
+        assert.property(registry.get(backendHarnessSnapshotAtom(CLAUDE)).sessions, 'claude-1');
+      }),
+    );
+  });
 });

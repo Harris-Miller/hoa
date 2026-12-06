@@ -53,6 +53,7 @@ import { ensureWorkspaceProject } from './trackSession.ts';
 import { currentUserSettings } from './userSettings/userSettingsDocument.atoms.ts';
 import { select } from './virtualSession.atoms.ts';
 import { requireProjectReady } from './workspaceFiles.atoms.ts';
+import { adoptIntoWorkstream, workstreamsAtom } from './workstreams.atoms.ts';
 
 export { handoffInProgressAtom };
 
@@ -202,6 +203,12 @@ const atStage =
       ),
     );
 
+/** The Workstream that owns `source` right now, whether or not the feature is on. */
+const currentWorkstreamOf = (registry: AtomRegistry.AtomRegistry, source: HandoffSource) =>
+  registry
+    .get(workstreamsAtom)
+    .find(ws => ws.sessions.some(m => m.launchTarget === source.launchTarget && m.sessionId === source.sessionId));
+
 /** Select `target` as its first prompt is sent, only while the user still views the source. */
 const selectTargetIfViewing = (registry: AtomRegistry.AtomRegistry, source: HandoffSource, targetSessionId: string) =>
   Effect.suspend(() => {
@@ -248,6 +255,16 @@ export const deliverHandoff = Effect.fn('deliverHandoff')(function* (
     addCreatedSession(current, { cwd, directories, result }),
   );
   yield* ensureWorkspaceProject(registry, cwd);
+  // The target is owned from creation, so it sits with its siblings even when a later step fails. The source's
+  // Workstream is resolved now, every attempt (a retry too): it may have moved or been orphaned since. A failed write
+  // fails the delivery (the target stays tracked) so a retry can adopt again.
+  const owner = currentWorkstreamOf(registry, source);
+  if (owner !== undefined) {
+    yield* adoptIntoWorkstream(registry, owner.id, {
+      launchTarget: targetLaunchTarget,
+      sessionId: targetSessionId,
+    }).pipe(atStage('create'));
+  }
 
   const target = { launchTarget: targetLaunchTarget, sessionId: targetSessionId };
   const configured = yield* applySessionConfigValues(registry, target, delivery.configValues).pipe(
