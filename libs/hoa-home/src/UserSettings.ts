@@ -3,6 +3,15 @@ import { Schema } from 'effect';
 /** Chat width options, narrowest to widest. */
 export const CHAT_WIDTHS = ['comfortable', 'wide', 'full'] as const;
 
+/** Handoff modes (glossary: Handoff mode), in picker order. */
+export const HANDOFF_MODES = ['continue', 'implement_plan', 'second_opinion', 'fresh_start'] as const;
+
+/** One Handoff mode's overrides of its built-in defaults; an absent field keeps the default. */
+const HandoffModeOverrideSchema = Schema.Struct({
+  seedText: Schema.optionalKey(Schema.String),
+  sourceGuidance: Schema.optionalKey(Schema.String),
+});
+
 /**
  * User settings schema: known preference fields + passthrough unknown keys.
  */
@@ -14,6 +23,14 @@ export const UserSettingsSchema = Schema.StructWithRest(
     confirmSessionDelete: Schema.optionalKey(Schema.Boolean),
     darkTheme: Schema.optionalKey(Schema.String),
     developerModeEnabled: Schema.optionalKey(Schema.Boolean),
+    handoffModes: Schema.optionalKey(
+      Schema.Struct({
+        continue: Schema.optionalKey(HandoffModeOverrideSchema),
+        fresh_start: Schema.optionalKey(HandoffModeOverrideSchema),
+        implement_plan: Schema.optionalKey(HandoffModeOverrideSchema),
+        second_opinion: Schema.optionalKey(HandoffModeOverrideSchema),
+      }),
+    ),
     hiddenModels: Schema.optionalKey(Schema.Record(Schema.String, Schema.Array(Schema.String))),
     keepAwakeEnabled: Schema.optionalKey(Schema.Boolean),
     lightTheme: Schema.optionalKey(Schema.String),

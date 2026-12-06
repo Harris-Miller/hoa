@@ -382,7 +382,7 @@ export const Composer: FC<{
             setHandoffModalOpen(false);
           }}
           onClientError={onClientError}
-          onConfirm={({ background, configValues, location, targetLaunchTarget }) => {
+          onConfirm={({ background, configValues, location, mode, planFile, seedText, targetLaunchTarget }) => {
             if (selectedSessionId === undefined) {
               return;
             }
@@ -391,12 +391,16 @@ export const Composer: FC<{
               background,
               configValues,
               location,
+              mode,
+              ...(planFile === undefined ? {} : { planFile }),
+              seedText,
               sourceLaunchTarget: selectedLaunchTarget,
               sourceSessionId: selectedSessionId,
               targetLaunchTarget,
             }).catch(onClientError);
           }}
           open
+          {...(planFilePath === undefined ? {} : { planFilePath })}
           replacesPendingRetry={handoffSource?.pending !== undefined}
           source={handoffSourceLocation}
           usableLaunchTargets={usableLaunchTargets}

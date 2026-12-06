@@ -9,6 +9,7 @@ import type { AtomRegistry } from 'effect/reactivity';
 
 import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
 import type { ConfigOptionValues } from '../host/configProbe.ts';
+import type { HandoffMode } from '../host/handoffMode.ts';
 import { projectOfRecord } from '../host/projectResolution.ts';
 
 /**
@@ -28,6 +29,11 @@ export type HandoffDelivery = {
   readonly configValues: ConfigOptionValues;
   readonly cwd: string;
   readonly directoriesEdited: boolean;
+  readonly mode: HandoffMode;
+  /** Implement plan only: the plan file the target is told to implement. */
+  readonly planFile: string | undefined;
+  /** The closing instruction of the target's first prompt, as chosen for this Handoff (kept for a retry). */
+  readonly seedText: string;
   readonly targetLaunchTarget: AgentLaunchTarget;
   readonly workspaceFile: string | undefined;
 };

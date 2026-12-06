@@ -66,6 +66,12 @@ _Avoid_: resume
 The action on a failed Handoff's notice in its source session: creates a new target from the saved handoff document and the original choices (Project, directories, config, Run in background), without another source turn. Held in memory per source session until it succeeds, is dismissed, the source is deleted or its Project untracked, or the app restarts. Distinct from session **Retry**, which re-sends a Session's last message.
 _Avoid_: re-run handoff, resume handoff
 
+**Handoff mode**:
+The selected kind of Handoff: Continue, Implement plan, Second opinion, or Fresh start. It determines the source guidance and default **Seed text**.
+
+**Seed text**:
+The instruction given to the target agent at the end of its first Handoff prompt. A Handoff can use the mode's default or a one-time edit.
+
 **Continue**:
 The Session failure action shown on a usage-limit (`limit`) failure that offers retry. It starts a new Prompt turn on the same Session with the fixed text "Continue where you left off." as an ordinary user message, without needing a re-sendable last user message. Distinct from Retry (for other failures) and from `session/resume` (reattaches a Session, never restarts a turn).
 _Avoid_: resume

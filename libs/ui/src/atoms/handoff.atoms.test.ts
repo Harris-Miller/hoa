@@ -8,7 +8,7 @@ import { resolve } from 'node:path';
 import { assert, describe, it } from '@effect/vitest';
 import { Notifier } from '@lib/context-services';
 import { Effect, Exit, Fiber, Layer, Redacted } from 'effect';
-import { AtomRegistry } from 'effect/reactivity';
+import { AsyncResult, AtomRegistry } from 'effect/reactivity';
 import { TestClock } from 'effect/testing';
 import { vi } from 'vitest';
 
@@ -16,6 +16,7 @@ import { makeRecordingAnalytics, summarize } from '../analytics/recordingAnalyti
 import { createHostRuntime } from '../createHostRuntime.ts';
 import { initialSessionSnapshot } from '../host/acpSessionBootstrap.ts';
 import type { HistoryEntry } from '../host/acpSessionBootstrap.ts';
+import { DEFAULT_SEED_TEXT, HANDOFF_FIXED_SUFFIX } from '../host/handoffDocument.ts';
 import { handleHubToolCall } from '../host/hubSessions.ts';
 import type { HubWireResult } from '../host/hubSessions.ts';
 import { configValue } from '../host/sessionConfiguration.ts';
@@ -47,6 +48,7 @@ import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';
 import { projectDefaultsAtom } from './projectDefaults.atoms.ts';
 import { runAtomFn } from './runAtomFn.testing.ts';
+import { userSettingsDocumentAtom } from './userSettings/userSettingsDocument.atoms.ts';
 
 const planFields = { currentState: 'half done', goal: 'the plan', nextSteps: 'finish it' };
 const planDocument = '## Goal\n\nthe plan\n\n## Current state\n\nhalf done\n\n## Next steps\n\nfinish it';
@@ -471,6 +473,9 @@ describe('handoffSessionAtomFn', () => {
             configValues: {},
             cwd: resolve('/w'),
             directoriesEdited: false,
+            mode: 'continue',
+            planFile: undefined,
+            seedText: DEFAULT_SEED_TEXT,
             targetLaunchTarget: CLAUDE,
             workspaceFile: undefined,
           }).pipe(Effect.provide(Layer.merge(mockHostLayer, makeRecordingAnalytics().layer))),
@@ -537,7 +542,7 @@ describe('handoffSessionAtomFn', () => {
           assert.isUndefined(pendingOf(registry)?.pending);
           assert.isTrue(pendingOf(registry)?.archiveOffer);
           assert.deepStrictEqual(summarize(analytics.events), [
-            { name: 'handoff_completed', properties: { launch_target: CLAUDE } },
+            { name: 'handoff_completed', properties: { launch_target: CLAUDE, mode: 'continue' } },
           ]);
         }),
     );
@@ -905,4 +910,89 @@ describe('handoffSessionAtomFn', () => {
       }),
     );
   });
+});
+
+describe('handoffSessionAtomFn modes', () => {
+  /** A source that submits a document, with its prompts and the target's seeds recorded. */
+  const run = Effect.fnUntraced(function* (arg: Record<string, unknown>, settings: Record<string, unknown> = {}) {
+    yield* installFakeHub([]);
+    const received: McpReceived[] = [];
+    const sourcePrompts: string[] = [];
+    const { registry, sourceCalls } = yield* sourceSession(received, {
+      duringPrompt: Effect.suspend(() => submitHandoff(received, 'the plan')),
+      promptTexts: sourcePrompts,
+    });
+    registry.update(userSettingsDocumentAtom, current =>
+      AsyncResult.success({ ...AsyncResult.getOrElse(current, () => ({})), ...settings }),
+    );
+    const seeds: string[] = [];
+    yield* installFakeAgent([], { promptTexts: seeds }, CLAUDE);
+    const analytics = makeRecordingAnalytics();
+    const { handoffSessionAtomFn } = createHandoffAtoms(createHostRuntime(Layer.merge(mockHostLayer, analytics.layer)));
+    registry.mount(handoffSessionAtomFn);
+    yield* runAtomFn(registry, handoffSessionAtomFn, { ...handoffArg, ...arg });
+    return { analytics, seeds, sourceCalls, sourcePrompts };
+  });
+
+  it.effect('Continue with nothing changed seeds the default closing instruction', () =>
+    Effect.gen(function* () {
+      const { seeds } = yield* run({});
+      assert.isTrue(seeds[0].endsWith(`</handoff>\n\n${DEFAULT_SEED_TEXT}`));
+    }),
+  );
+
+  it.effect('the seed text replaces the closing instruction for that Handoff only', () =>
+    Effect.gen(function* () {
+      const { seeds } = yield* run({ mode: 'continue', seedText: 'Just fix the tests.' });
+      assert.isTrue(seeds[0].endsWith('</handoff>\n\nJust fix the tests.'));
+      assert.notInclude(seeds[0], DEFAULT_SEED_TEXT);
+    }),
+  );
+
+  it.effect.each(['second_opinion', 'fresh_start'] as const)('%s prompts the source and seeds a document', mode =>
+    Effect.gen(function* () {
+      const { analytics, seeds, sourcePrompts } = yield* run({ mode });
+      assert.strictEqual(sourcePrompts.length, 1);
+      assert.include(sourcePrompts[0], HANDOFF_FIXED_SUFFIX);
+      assert.include(seeds[0], `<handoff>\n${planDocument}\n</handoff>`);
+      assert.deepStrictEqual(summarize(analytics.events), [
+        { name: 'handoff_completed', properties: { launch_target: CLAUDE, mode } },
+      ]);
+    }),
+  );
+
+  it.effect('Implement plan never prompts the source and seeds only the plan file', () =>
+    Effect.gen(function* () {
+      const { analytics, seeds, sourceCalls, sourcePrompts } = yield* run({
+        mode: 'implement_plan',
+        planFile: ' /plans/a.md ',
+        seedText: 'Implement',
+      });
+      assert.deepStrictEqual(sourcePrompts, []);
+      assert.deepStrictEqual(sourceCalls, ['new']);
+      assert.deepStrictEqual(seeds, ['Implement /plans/a.md']);
+      assert.deepStrictEqual(summarize(analytics.events), [
+        { name: 'handoff_completed', properties: { launch_target: CLAUDE, mode: 'implement_plan' } },
+      ]);
+    }),
+  );
+
+  it.effect('Implement plan without a plan file fails before anything runs', () =>
+    Effect.gen(function* () {
+      const exit = yield* Effect.exit(run({ mode: 'implement_plan', planFile: '  ' }));
+      assert.isTrue(Exit.isFailure(exit));
+    }),
+  );
+
+  it.effect('User settings overrides change the source guidance and default seed, never the fixed suffix', () =>
+    Effect.gen(function* () {
+      const { seeds, sourcePrompts } = yield* run(
+        { mode: 'second_opinion' },
+        { handoffModes: { second_opinion: { seedText: 'Be harsh.', sourceGuidance: 'Custom guidance.' } } },
+      );
+      assert.isTrue(sourcePrompts[0].startsWith('Custom guidance.'));
+      assert.isTrue(sourcePrompts[0].endsWith(HANDOFF_FIXED_SUFFIX));
+      assert.isTrue(seeds[0].endsWith('</handoff>\n\nBe harsh.'));
+    }),
+  );
 });

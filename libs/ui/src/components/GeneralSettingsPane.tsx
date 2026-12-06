@@ -26,6 +26,7 @@ import {
 } from '../atoms/boundHarnessAtoms.ts';
 import { userSettingsEditsDisabled } from '../atoms/userSettings/userSettings.atoms.ts';
 import type { MidTurnSend } from '../atoms/userSettings/userSettings.atoms.ts';
+import { HandoffModesSettings } from './HandoffModesSettings.tsx';
 import { SettingsRow, SettingsSection } from './SettingsSection.tsx';
 
 /** Settings → General: User settings toggles shared across hosts. */
@@ -171,6 +172,14 @@ export const GeneralSettingsPane: FC = () => {
             }}
           />
         </SettingsRow>
+        {appOrchestratedAgents ? (
+          <SettingsRow
+            title="Handoff modes"
+            description="Per-mode source prompt and default seed text for the Handoff modal. The fixed part of the prompt (redaction and delivery instructions) cannot be edited."
+          >
+            <HandoffModesSettings disabled={editsDisabled} />
+          </SettingsRow>
+        ) : null}
         <SettingsRow
           title="Experimental: Workstreams"
           description="Adds a Workstreams page: group sessions into Workstreams that follow external work items. Sessions in a Workstream leave the Sessions page while this is on."

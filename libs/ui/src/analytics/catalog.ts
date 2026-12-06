@@ -8,6 +8,7 @@ import { makeAnalyticsEvent } from '@lib/context-services';
 import type { PermissionOptionKind } from '@lib/effect-acp';
 
 import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
+import type { HandoffMode } from '../host/handoffMode.ts';
 
 const onLaunchTarget = (name: string) => (launchTarget: AgentLaunchTarget) =>
   makeAnalyticsEvent(name, { launch_target: launchTarget });
@@ -17,8 +18,9 @@ export const appOpened = () => makeAnalyticsEvent('app_opened');
 export const sessionCreated = onLaunchTarget('session_created');
 export const sessionForked = onLaunchTarget('session_forked');
 export const sessionArchived = onLaunchTarget('session_archived');
-/** A Handoff's target first turn ended successfully (also after a retry). Only the target launch target. */
-export const handoffCompleted = onLaunchTarget('handoff_completed');
+/** A Handoff's target first turn ended successfully (also after a retry). The target launch target and the mode (a closed union). */
+export const handoffCompleted = (launchTarget: AgentLaunchTarget, mode: HandoffMode) =>
+  makeAnalyticsEvent('handoff_completed', { launch_target: launchTarget, mode });
 export const sessionUnarchived = onLaunchTarget('session_unarchived');
 export const sessionRenamed = onLaunchTarget('session_renamed');
 export const sessionDeleted = onLaunchTarget('session_deleted');

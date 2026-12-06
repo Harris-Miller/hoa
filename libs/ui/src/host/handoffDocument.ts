@@ -29,15 +29,22 @@ export const buildSourceHandoffPrompt = (guidance: string = HANDOFF_CONTENT_GUID
 
 export const SOURCE_HANDOFF_PROMPT = buildSourceHandoffPrompt();
 
-/** The target session's first prompt: the submitted document, framed for the fresh agent. */
-export const buildTargetHandoffSeedPrompt = (handoffDocument: string): string =>
+/** Continue's default Seed text: the closing instruction of the target's first prompt. */
+export const DEFAULT_SEED_TEXT = 'Review it and then ask the user what they would like to do next.';
+
+/** The target session's first prompt: the submitted document, framed for the fresh agent, closed by the Seed text. */
+export const buildTargetHandoffSeedPrompt = (handoffDocument: string, seedText: string = DEFAULT_SEED_TEXT): string =>
   `Here is a handoff document from a previous agent chat:
 
 <handoff>
 ${handoffDocument}
 </handoff>
 
-Review it and then ask the user what they would like to do next.`;
+${seedText.trim()}`;
+
+/** Implement plan's first prompt: no handoff document, only the Seed text and the chosen plan file. */
+export const buildPlanSeedPrompt = (seedText: string, planFile: string): string =>
+  `${seedText.trim()} ${planFile.trim()}`;
 
 const FIELD_HEADINGS: Record<(typeof HANDOFF_FIELD_NAMES)[number], string> = {
   artifacts: 'Referenced artifacts',
