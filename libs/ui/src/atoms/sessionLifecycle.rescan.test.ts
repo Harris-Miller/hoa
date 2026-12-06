@@ -17,6 +17,7 @@ import { BackendRestartFailed } from './harness.atoms.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';
 import { reactivateActiveSessions, rescanModels, RescanRestartFailed } from './sessionLifecycle.ts';
+import { reserveSlot } from './spawnedSubagent/links.ts';
 
 /** Lets forked fibers run to their next suspension (the TestClock never advances on its own). */
 const settle = Effect.forEach(Array.from({ length: 50 }), () => Effect.yieldNow, { discard: true });
@@ -283,6 +284,49 @@ describe('rescanModels', () => {
       assert.deepStrictEqual(modelsOf(registry, CLAUDE), STALE);
       assert.strictEqual(registry.get(backendHarnessSnapshotAtom(CLAUDE)).sessions.c1?.status, 'active');
     }).pipe(Effect.provide(mockHostLayer), Effect.scoped),
+  );
+
+  it.effect(
+    "a cross-provider child's turn that starts while the Rescan waits is never cancelled by ending the parent's children",
+    () =>
+      Effect.gen(function* () {
+        const { calls, registry, restartBackend } = yield* setup();
+        yield* installFakeAgent(calls, {}, CODEX);
+        advertise(registry, CODEX, { agentCapabilities: { loadSession: true } });
+        // c1 (Claude, idle) has a Spawned child x9 on Codex, idle when the Rescan starts.
+        updateHarnessSnapshot(registry, CODEX, current => ({
+          ...current,
+          sessions: { x9: { ...initialSessionSnapshot('x9', 'active'), cwd: '/w' } },
+        }));
+        reserveSlot(registry, { launchTarget: CLAUDE, sessionId: 'c1' })?.register({
+          child: { launchTarget: CODEX, sessionId: 'x9' },
+          description: 'child',
+          task: 'work',
+        });
+        const hold = yield* Deferred.make<boolean>();
+        const holder = yield* Effect.forkChild(
+          reactivateActiveSessions(registry, () => Deferred.await(hold), { interruptTurns: true, only: CODEX }),
+        );
+        yield* settle;
+        const waiting = yield* Effect.forkChild(
+          rescanModels(registry, restartBackend, CLAUDE, Effect.succeed(indexOf(FRESH)), { interruptTurns: false }),
+        );
+        yield* settle;
+        // The user prompts the child on the other Provider while the Rescan queues on the lock.
+        updateHarnessSnapshot(registry, CODEX, current => ({
+          ...current,
+          sessions: { x9: { ...current.sessions.x9, pendingClientRequest: 'prompt' as const } },
+        }));
+        yield* Deferred.succeed(hold, true);
+        yield* Fiber.join(holder);
+
+        assert.strictEqual(yield* Fiber.join(waiting), 'TurnsRunning');
+        assert.notInclude(calls, 'cancel:x9');
+        assert.notInclude(calls, 'close:x9');
+        assert.notInclude(calls, 'restart:claude-agent-acp');
+        assert.strictEqual(registry.get(backendHarnessSnapshotAtom(CLAUDE)).sessions.c1?.status, 'active');
+        assert.strictEqual(registry.get(backendHarnessSnapshotAtom(CODEX)).sessions.x9?.status, 'active');
+      }).pipe(Effect.provide(mockHostLayer), Effect.scoped),
   );
 
   it.effect('a stale RPC begun on the old process cannot overwrite the fresh index, before or after the restart', () =>

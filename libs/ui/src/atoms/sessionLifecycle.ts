@@ -83,7 +83,7 @@ import { projectMembershipAtom, removeProjectEverywhere } from './projects.atoms
 import { reportRequestError } from './reportRequestError.ts';
 import { rpcWireLogAtom } from './rpcWireLog.ts';
 import { applySessionConfigValues } from './sessionConfigChange.ts';
-import { endSpawnedChildren, isChildIn, subagentLinksAtom } from './spawnedSubagent/index.ts';
+import { endSpawnedChildren, hasLiveTurnInTree, isChildIn, subagentLinksAtom } from './spawnedSubagent/index.ts';
 import { untrackSession } from './trackedSessions.ts';
 import { trackSession } from './trackSession.ts';
 import { modelPickerPrefsAtom } from './userSettings/userSettingsDocument.atoms.ts';
@@ -688,9 +688,8 @@ type ReactivateOptions = GroupOptions & {
 /** How a launch target's group ended: `TurnsRunning` = a turn was found and nothing was left Deactivated. */
 type GroupOutcome = 'Restarted' | 'TurnsRunning' | { readonly restartFailed: string };
 
-const inPrompt = (registry: Registry, target: SessionTarget) =>
-  registry.get(backendHarnessSnapshotAtom(target.launchTarget)).sessions[target.sessionId]?.pendingClientRequest ===
-  'prompt';
+/** The session or any Spawned child below it (on any launch target) is mid-turn: Deactivate would cancel it. */
+const inPrompt = (registry: Registry, target: SessionTarget) => hasLiveTurnInTree(registry, target);
 
 const activateGroup = (registry: Registry, launchTarget: AgentLaunchTarget, group: readonly SessionTarget[]) =>
   Effect.forEach(
@@ -821,7 +820,20 @@ export const reactivateActiveSessions = Effect.fn('reactivateActiveSessions')(fu
       const selectedBefore = registry.get(selectedAtom);
       // A Spawned subagent child on another target would otherwise die with that target's restart before its
       // parent's group ends its links.
-      yield* Effect.forEach(targets, target => endSpawnedChildren(registry, target), { concurrency: 1 });
+      // Without consent, a child's turn (any launch target, also one started while an earlier end awaited) blocks
+      // here before it is cancelled; children already ended were idle.
+      for (const target of targets) {
+        const blocked = yield* endSpawnedChildren(
+          registry,
+          target,
+          options.interruptTurns
+            ? undefined
+            : link => inPrompt(registry, { launchTarget: link.childLaunchTarget, sessionId: link.childSessionId }),
+        );
+        if (blocked && only !== undefined) {
+          return new Map<AgentLaunchTarget, GroupOutcome>([[only, 'TurnsRunning']]);
+        }
+      }
       const groups = Map.groupBy(targets, target => target.launchTarget);
       if (only !== undefined && !groups.has(only) && registry.get(backendDesiredStateAtom(only)) !== 'stopped') {
         groups.set(only, []);
