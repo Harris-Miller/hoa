@@ -7,13 +7,15 @@
  */
 import type { AcpAgentConnection, ContentBlock, StopReason } from '@lib/effect-acp';
 import { ACP_FORK_SOURCE_SESSION_ID, sessionAttributes } from '@lib/hub/telemetryKeys';
-import { Clock, Effect, Exit, Predicate, Redacted, Schedule, Schema } from 'effect';
+import { Clock, Effect, Exit, Redacted, Schedule, Schema } from 'effect';
 import type { Scope, Tracer } from 'effect';
 
 import { promptResponseTelemetry } from './acpTelemetry.ts';
 import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
 import { rootAncestor } from './ancestry.ts';
 import type { ConfigIndexEvent } from './configOptionIndexHydrate.ts';
+import { isTransportFailure } from './configProbe.ts';
+import type { ConfigOptionIndex } from './configProbe.ts';
 import { beginMcp, revokeLaunchTargetMcp, revokeSessionMcp } from './hubSessions.ts';
 import { listSessionPage } from './listSessionPages.ts';
 import type { PromptTurn } from './promptTurnTelemetry.ts';
@@ -54,6 +56,10 @@ type BackendConnection = ConnectionHandles & {
   readonly onConfigIndexEvent: BackendConnectionReports['onConfigIndexEvent'];
   /** In-flight Prompt turns by session id: their span parents turn-correlated Agent→Client work. */
   readonly promptTurns: Map<string, PromptTurn>;
+  /** Bumped when a Rescan replaces the index: a Lazy hydrate response from an RPC begun earlier is stale and dropped. */
+  indexGeneration: number;
+  /** Set when the registration is released (restart / loss): RPCs begun on it must not report into the index anymore. */
+  closed: boolean;
   /** child session id → announcing parent, so child work parents under the root ancestor's prompt span. */
   readonly subagentParents: Map<string, string>;
 };
@@ -84,6 +90,8 @@ export const registerBackendConnection = (
         notify: connection.notify,
         onConfigIndexEvent: reports.onConfigIndexEvent,
         promptTurns: new Map(),
+        indexGeneration: 0,
+        closed: false,
         sessionArchive: connection.sessionArchive,
         sessionFork: connection.sessionFork,
         sessionRename: connection.sessionRename,
@@ -97,6 +105,7 @@ export const registerBackendConnection = (
     }),
     record =>
       Effect.suspend(() => {
+        record.closed = true;
         if (backendConnections.get(launchTarget) !== record) {
           return Effect.void;
         }
@@ -191,12 +200,6 @@ export const setSubagentParent = (launchTarget: AgentLaunchTarget, childId: stri
   }
 };
 
-/** Transport-level failures say nothing about the model, so they never mark it unavailable. */
-const isTransportFailure = (error: unknown): boolean =>
-  Predicate.isTagged(error, 'RpcClientError') ||
-  Predicate.isTagged(error, 'TransportError') ||
-  Predicate.isTagged(error, 'BackendNotConnected');
-
 /** Log a typed failure of an RPC. Not `tapCause`: that also fires on interruption, and a user cancel is not an error. */
 const logFailure =
   (label: string) =>
@@ -213,6 +216,17 @@ const requireBackendConnection = (
   return Effect.succeed(connection);
 };
 
+/** Lazy hydrate report, dropped when a Rescan replaced the index after the RPC that produced it began, or its connection was released (a restart's old process). */
+const reportConfigIndexEvent = (
+  connection: BackendConnection,
+  generation: number,
+  event: Exclude<ConfigIndexEvent, { readonly _tag: 'Rescan' }>,
+): void => {
+  if (!connection.closed && connection.indexGeneration === generation) {
+    connection.onConfigIndexEvent(event);
+  }
+};
+
 /** One `session/list` page of a launch target (`cursor` omitted: the first). */
 export const listSessionsPage = Effect.fn('listSessionsPage')(
   function* (launchTarget: AgentLaunchTarget, payload: ListSessionsPayload, cursor: string | undefined) {
@@ -225,8 +239,9 @@ export const listSessionsPage = Effect.fn('listSessionsPage')(
 
 const createSessionTraced = Effect.fn('createSession')(
   function* (launchTarget: AgentLaunchTarget, cwd: string, options: CreateSessionOptions) {
-    const { additionalDirectories, agent, mcpHttp, onConfigIndexEvent, systemPrompt } =
-      yield* requireBackendConnection(launchTarget);
+    const connection = yield* requireBackendConnection(launchTarget);
+    const { additionalDirectories, agent, mcpHttp, systemPrompt } = connection;
+    const generation = connection.indexGeneration;
     const { parentSessionId } = options;
     const directories = wireDirectories(additionalDirectories, options.additionalDirectories);
     const prompt = yield* wireSystemPrompt(launchTarget, systemPrompt, options.systemPrompt);
@@ -239,7 +254,7 @@ const createSessionTraced = Effect.fn('createSession')(
     yield* Effect.logInfo('Created ACP session').pipe(
       annotateSessionLogs(launchTarget, result.sessionId, parentSessionId),
     );
-    onConfigIndexEvent({ _tag: 'SessionNew', response: result });
+    reportConfigIndexEvent(connection, generation, { _tag: 'SessionNew', response: result });
     return {
       cwd,
       directories: normalizeSessionDirectories({
@@ -502,7 +517,9 @@ export const setConfigOption = Effect.fn('setConfigOption')(
       | { readonly type: 'boolean'; readonly value: boolean }
       | { readonly type: 'select'; readonly value: string },
   ) {
-    const { agent, onConfigIndexEvent } = yield* requireBackendConnection(launchTarget);
+    const connection = yield* requireBackendConnection(launchTarget);
+    const { agent } = connection;
+    const generation = connection.indexGeneration;
     yield* Effect.logDebug('session/set_config_option').pipe(Effect.annotateLogs({ option_type: optionValue.type }));
     const call =
       optionValue.type === 'boolean'
@@ -515,13 +532,13 @@ export const setConfigOption = Effect.fn('setConfigOption')(
     return yield* call.pipe(
       Effect.tap(response =>
         Effect.sync(() => {
-          onConfigIndexEvent({ _tag: 'ModelPicked', modelId: optionValue.value, response });
+          reportConfigIndexEvent(connection, generation, { _tag: 'ModelPicked', modelId: optionValue.value, response });
         }),
       ),
       Effect.tapError(error =>
         Effect.sync(() => {
           if (!isTransportFailure(error)) {
-            onConfigIndexEvent({ _tag: 'ModelPickFailed', modelId: optionValue.value });
+            reportConfigIndexEvent(connection, generation, { _tag: 'ModelPickFailed', modelId: optionValue.value });
           }
         }),
       ),
@@ -530,3 +547,35 @@ export const setConfigOption = Effect.fn('setConfigOption')(
   (effect, launchTarget, sessionId) =>
     effect.pipe(logFailure('session/set_config_option failed'), annotateSessionLogs(launchTarget, sessionId)),
 );
+
+/**
+ * Rescan models, step 1: run `probe` (a Full probe against a freshly launched provider process, see `rescanProbe`) and
+ * return its Config option index without publishing it. Requires a live Backend connection, which stays untouched. A
+ * failed probe changes nothing; a result for a connection that was replaced or lost meanwhile is dropped
+ * (`BackendNotConnected`).
+ */
+export const probeConfigOptionIndex = Effect.fn('probeConfigOptionIndex')(
+  function* <E, R>(launchTarget: AgentLaunchTarget, probe: Effect.Effect<ConfigOptionIndex, E, R>) {
+    const connection = yield* requireBackendConnection(launchTarget);
+    const index = yield* probe;
+    if (backendConnections.get(launchTarget) !== connection) {
+      return yield* new BackendNotConnected({ launchTarget });
+    }
+    return index;
+  },
+  (effect, launchTarget) => effect.pipe(logFailure('Rescan models failed'), annotateLaunchTargetLogs(launchTarget)),
+);
+
+/**
+ * Rescan models, step 2: replace `launchTarget`'s Config option index (stale rows and Unavailable marks are dropped;
+ * Lazy hydrate refills later) through its CURRENT connection. Bumps that connection's index generation, so Lazy hydrate
+ * responses from RPCs begun earlier cannot overwrite it; connections released earlier already report nothing.
+ */
+export const publishRescannedIndex = Effect.fn('publishRescannedIndex')(function* (
+  launchTarget: AgentLaunchTarget,
+  index: ConfigOptionIndex,
+) {
+  const connection = yield* requireBackendConnection(launchTarget);
+  connection.indexGeneration += 1;
+  connection.onConfigIndexEvent({ _tag: 'Rescan', index });
+});

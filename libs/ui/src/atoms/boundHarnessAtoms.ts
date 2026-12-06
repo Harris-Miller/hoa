@@ -112,6 +112,7 @@ export const {
   recheckAtomFn,
   refreshProviderAtomFn,
   removeAtomFn,
+  rescanModelsAtomFn,
   setProviderEnabledAtomFn,
   showProvidersOnStartupAtom,
 } = createProvidersAtoms(hostBag, harnessAtoms, { userSettingsAtom });

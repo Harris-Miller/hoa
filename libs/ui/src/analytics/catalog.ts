@@ -16,6 +16,9 @@ const onLaunchTarget = (name: string) => (launchTarget: AgentLaunchTarget) =>
 
 export const appOpened = () => makeAnalyticsEvent('app_opened');
 
+/** A provider's models were rescanned from Settings > Providers. */
+export const modelsRescanned = onLaunchTarget('models_rescanned');
+
 export const sessionCreated = onLaunchTarget('session_created');
 export const sessionForked = onLaunchTarget('session_forked');
 export const sessionArchived = onLaunchTarget('session_archived');

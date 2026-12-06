@@ -134,4 +134,26 @@ describe('mergeConfigOptionIndex', () => {
     assert.deepStrictEqual(Object.keys(next?.byModel ?? {}).sort(), ['opus', 'sonnet']);
     assert.strictEqual(next?.defaultModelId, 'sonnet');
   });
+
+  it('Rescan replaces the whole index: stale rows and Unavailable marks do not survive', () => {
+    const stale = mergeConfigOptionIndex(
+      mergeConfigOptionIndex(undefined, {
+        _tag: 'SessionNew',
+        response: { configOptions: [modelSelectOption('sonnet', ['sonnet', 'opus'])] },
+      }),
+      {
+        _tag: 'ModelPicked',
+        modelId: 'opus',
+        response: { configOptions: [modelSelectOption('opus', ['sonnet', 'opus']), effortOption('stale-effort')] },
+      },
+    );
+    const fresh = mergeConfigOptionIndex(undefined, {
+      _tag: 'SessionNew',
+      response: { configOptions: [modelSelectOption('sonnet', ['sonnet', 'opus'])] },
+    });
+    assert.isDefined(fresh);
+    const next = mergeConfigOptionIndex(stale, { _tag: 'Rescan', index: fresh });
+    assert.strictEqual(next, fresh);
+    assert.deepStrictEqual(Object.keys(next?.byModel ?? {}), ['sonnet']);
+  });
 });

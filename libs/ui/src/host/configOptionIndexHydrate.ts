@@ -7,7 +7,9 @@ import type { ConfigOptionIndex } from './configProbe.ts';
 export type ConfigIndexEvent =
   | { readonly _tag: 'SessionNew'; readonly response: unknown }
   | { readonly _tag: 'ModelPicked'; readonly modelId: string; readonly response: unknown }
-  | { readonly _tag: 'ModelPickFailed'; readonly modelId: string };
+  | { readonly _tag: 'ModelPickFailed'; readonly modelId: string }
+  /** A user-requested Rescan: a fresh Config probe result replaces the whole index (no stale rows survive). */
+  | { readonly _tag: 'Rescan'; readonly index: ConfigOptionIndex };
 
 /**
  * A successful pick's response carries the full advertised model list: replace the default row's choices, drop rows
@@ -54,6 +56,9 @@ export const mergeConfigOptionIndex = (
   previous: ConfigOptionIndex | undefined,
   event: ConfigIndexEvent,
 ): ConfigOptionIndex | undefined => {
+  if (event._tag === 'Rescan') {
+    return event.index;
+  }
   if (event._tag === 'SessionNew') {
     const models = normalizeModels(event.response);
     if (models.currentId === undefined) {

@@ -84,6 +84,8 @@ export type FakeAgentOpts = FakeSetConfig & {
   readonly failLoad?: boolean;
   readonly loadConfig?: unknown;
   readonly failNew?: boolean;
+  /** What `session/new` advertises (default {@link selectableConfig}). */
+  readonly newConfig?: typeof selectableConfig;
   readonly rejectNew?: boolean;
   readonly failUnarchive?: boolean;
   /** `session/fork` answers with {@link REJECTION}. */
@@ -204,7 +206,7 @@ export const installFakeAgent = (
           }
           const sessionId = `${isClaude ? 'claude' : 'bound'}-${nextId}`;
           nextId += 1;
-          return Effect.as(opts.duringNew ?? Effect.void, { ...selectableConfig, sessionId });
+          return Effect.as(opts.duringNew ?? Effect.void, { ...(opts.newConfig ?? selectableConfig), sessionId });
         },
         'session/prompt': ({
           prompt,
