@@ -1,5 +1,7 @@
 # Customizing the initial system prompt for Claude and Codex over ACP v1
 
+> **Superseded (2026-12-05, #486 / #581):** this note's claim that ACP v1 has no system-prompt field is out of date. ACP now stabilizes `systemPrompt` (`mode` + text `content`) on `session/new`, `session/load` and `session/resume`, gated by `agentCapabilities.sessionCapabilities.systemPrompt`. HOA uses that standard field in `append` mode only, never the vendor `_meta` mechanisms recorded below. The adapter-behavior findings (e.g. Claude reverting to its preset on load/resume) still hold and are why HOA re-sends the snapshot. See [session setup](https://agentclientprotocol.com/protocol/v1/session-setup#system-prompt).
+
 Date: 2026-09-03
 Question: How can an ACP client customize the initial system prompt for both [`claude-agent-acp`](https://github.com/agentclientprotocol/claude-agent-acp) and [`codex-acp`](https://github.com/agentclientprotocol/codex-acp), given ACP v1?
 

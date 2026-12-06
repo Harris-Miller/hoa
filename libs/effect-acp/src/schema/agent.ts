@@ -22,8 +22,16 @@ import {
   StopReason,
   Usage,
 } from './common.ts';
-import { ContentBlock } from './contentBlock.ts';
+import { ContentBlock, TextContentBlock } from './contentBlock.ts';
 import { ClientCapabilities } from './elicitation.ts';
+
+/** `systemPrompt` on `session/new|load|resume`: HOA only ever sends `append` mode with text content. */
+export class SystemPrompt extends Schema.Opaque<SystemPrompt>()(
+  Schema.Struct({
+    content: Schema.Array(TextContentBlock),
+    mode: Schema.String,
+  }),
+) {}
 
 const AGENT_METHODS = {
   authenticate: 'authenticate',
@@ -119,6 +127,7 @@ export class NewSessionRequest extends Schema.Opaque<NewSessionRequest>()(
     _meta: MetaField,
     additionalDirectories: optional(Schema.Array(Schema.String)),
     cwd: Schema.String,
+    systemPrompt: optional(Schema.NullOr(SystemPrompt)),
     mcpServers: Schema.Array(McpServer),
   }),
 ) {}
@@ -138,6 +147,7 @@ export class LoadSessionRequest extends Schema.Opaque<LoadSessionRequest>()(
     _meta: MetaField,
     additionalDirectories: optional(Schema.Array(Schema.String)),
     cwd: Schema.String,
+    systemPrompt: optional(Schema.NullOr(SystemPrompt)),
     mcpServers: Schema.Array(McpServer),
     sessionId: SessionId,
   }),
@@ -204,6 +214,7 @@ export class ResumeSessionRequest extends Schema.Opaque<ResumeSessionRequest>()(
     _meta: MetaField,
     additionalDirectories: optional(Schema.Array(Schema.String)),
     cwd: Schema.String,
+    systemPrompt: optional(Schema.NullOr(SystemPrompt)),
     mcpServers: optional(Schema.Array(McpServer)),
     sessionId: SessionId,
   }),

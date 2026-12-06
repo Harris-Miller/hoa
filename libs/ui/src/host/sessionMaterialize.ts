@@ -4,6 +4,8 @@ import { normalizeSessionInfoFromNew } from './acpSessionBootstrap.ts';
 import type { NormalizedSessionInfo, SessionConfiguration, SessionSnapshot } from './acpSessionBootstrap.ts';
 import { normalizeSessionDirectories } from './sessionDirectories.ts';
 import type { SessionDirectories } from './sessionDirectories.ts';
+import type { SessionSystemPrompt } from './sessionSystemPrompt.ts';
+import { normalizeSystemPrompt } from './sessionSystemPrompt.ts';
 import { emptySessionTranscript } from './sessionUpdateReducer.ts';
 
 /** Fields carried forward across activation merges (create may pass only `{ cwd }`). */
@@ -14,6 +16,7 @@ export type SessionActivationCarry = Partial<
     | 'availableCommands'
     | 'configRestoreNotices'
     | 'cwd'
+    | 'systemPrompt'
     | 'transcript'
     | 'usage'
     | 'workspaceFile'
@@ -25,7 +28,8 @@ export const historyEntryFromNew = (
   result: unknown,
   cwd: string,
   directories?: SessionDirectories,
-): NormalizedSessionInfo | undefined => normalizeSessionInfoFromNew(result, cwd, directories);
+  systemPrompt?: SessionSystemPrompt,
+): NormalizedSessionInfo | undefined => normalizeSessionInfoFromNew(result, cwd, directories, systemPrompt);
 
 /** Build an active session snapshot with its Session configuration (+ optional carry fields). */
 export const buildActivatedSession = (
@@ -34,6 +38,7 @@ export const buildActivatedSession = (
   existing?: SessionActivationCarry,
 ): SessionSnapshot => ({
   ...normalizeSessionDirectories(existing),
+  ...normalizeSystemPrompt(existing?.systemPrompt),
   availableCommands: existing?.availableCommands,
   configuration,
   configRestoreNotices: existing?.configRestoreNotices,
