@@ -11,7 +11,7 @@ describe('SETTINGS_CATEGORIES', () => {
   it('includes available categories', () => {
     assert.deepStrictEqual(
       SETTINGS_CATEGORIES.map(entry => entry.id),
-      ['general', 'appearance', 'providers', 'handoffs', 'about'],
+      ['general', 'appearance', 'providers', 'handoffs', 'workstreams', 'about'],
     );
   });
 

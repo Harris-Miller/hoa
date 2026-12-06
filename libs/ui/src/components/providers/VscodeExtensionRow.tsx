@@ -1,5 +1,5 @@
 /**
- * Desktop-only "VS Code extension" row for the startup Providers modal and Settings > About: Install / Update,
+ * Desktop-only "VS Code extension" row for the startup Providers modal and Settings > General: Install / Update,
  * manual steps when VS Code has no CLI. Renders nothing when the feature is unavailable (see `loadVscodeExtensionAvailability`).
  */
 import Alert from '@mui/material/Alert';
@@ -37,7 +37,7 @@ const describeAvailability = (status: Exclude<VscodeExtensionAvailability, { rea
   }
 };
 
-export const VscodeExtensionRow: FC = () => {
+export const VscodeExtensionRow: FC<{ readonly topBorder?: boolean }> = ({ topBorder = true }) => {
   const status = useVscodeExtensionAvailability();
   const { error, install, installed, installing } = useInstallVscodeExtension();
 
@@ -48,7 +48,7 @@ export const VscodeExtensionRow: FC = () => {
   const upToDate = status._tag === 'Ready' && status.state === 'up-to-date';
 
   return (
-    <Box sx={{ borderColor: 'divider', borderTop: 1, px: 2, py: 1.5 }}>
+    <Box sx={{ borderColor: 'divider', borderTop: topBorder ? 1 : 0, px: 2, py: 1.5 }}>
       <Stack direction="row" sx={{ alignItems: 'center', gap: 2, justifyContent: 'space-between' }}>
         <Box>
           <Typography sx={{ fontWeight: 600 }}>VS Code extension</Typography>

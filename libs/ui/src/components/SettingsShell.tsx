@@ -7,7 +7,7 @@ import ListItemText from '@mui/material/ListItemText';
 import { useTheme } from '@mui/material/styles';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
-import { ArrowLeft, ArrowRightLeft, Bot, Info, Menu, Palette, Search, Settings, X } from 'lucide-react';
+import { ArrowLeft, ArrowRightLeft, Bot, Info, Layers, Menu, Palette, Search, Settings, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { FC, ReactNode } from 'react';
 
@@ -24,6 +24,7 @@ const icons = {
   appearance: Palette,
   providers: Bot,
   handoffs: ArrowRightLeft,
+  workstreams: Layers,
   about: Info,
 };
 

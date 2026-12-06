@@ -7,6 +7,7 @@ import { AppearanceSettingsPane } from './AppearanceSettingsPane.tsx';
 import { GeneralSettingsPane } from './GeneralSettingsPane.tsx';
 import { HandoffsSettingsPane } from './HandoffsSettingsPane.tsx';
 import { ProvidersSettingsPane } from './providers/ProvidersSettingsPane.tsx';
+import { WorkstreamsSettingsPane } from './WorkstreamsSettingsPane.tsx';
 
 /** Shared Settings category pane body (host shells supply chrome). */
 export const SettingsCategoryContent: FC<{ readonly category: SettingsCategoryId }> = ({ category }) => {
@@ -24,6 +25,9 @@ export const SettingsCategoryContent: FC<{ readonly category: SettingsCategoryId
   }
   if (category === 'providers') {
     return <ProvidersSettingsPane />;
+  }
+  if (category === 'workstreams') {
+    return <WorkstreamsSettingsPane />;
   }
   return (
     <>

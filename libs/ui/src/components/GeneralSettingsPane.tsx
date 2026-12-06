@@ -21,19 +21,17 @@ import {
   notifierSupportedAtom,
   notifyOnlyWhenUnfocusedAtom,
   userSettingsAtom,
-  workstreamsSettingAtom,
 } from '../atoms/boundHarnessAtoms.ts';
 import { userSettingsEditsDisabled } from '../atoms/userSettings/userSettings.atoms.ts';
 import type { MidTurnSend } from '../atoms/userSettings/userSettings.atoms.ts';
 import { SettingsRow, SettingsSection } from './SettingsSection.tsx';
+import { VscodeExtensionSettingsSection } from './VscodeExtensionSettingsSection.tsx';
 
 /** Settings → General: User settings toggles shared across hosts. */
 export const GeneralSettingsPane: FC = () => {
   const settingsResult = useAtomValue(userSettingsAtom);
   const confirmSessionDelete = useAtomValue(confirmSessionDeleteAtom);
   const setConfirmSessionDelete = useAtomSet(confirmSessionDeleteAtom);
-  const workstreams = useAtomValue(workstreamsSettingAtom);
-  const setWorkstreams = useAtomSet(workstreamsSettingAtom);
   const developerMode = useAtomValue(developerModeAtom);
   const setDeveloperMode = useAtomSet(developerModeAtom);
   const midTurnSend = useAtomValue(midTurnSendAtom);
@@ -57,6 +55,7 @@ export const GeneralSettingsPane: FC = () => {
 
   return (
     <Stack spacing={1}>
+      <VscodeExtensionSettingsSection />
       <SettingsSection title="Sessions">
         <SettingsRow
           title="Confirm before deleting a session"
@@ -155,19 +154,6 @@ export const GeneralSettingsPane: FC = () => {
         </SettingsRow>
       </SettingsSection>
       <SettingsSection title="Advanced">
-        <SettingsRow
-          title="Experimental: Workstreams"
-          description="Adds a Workstreams page: group sessions into Workstreams that follow external work items. Sessions in a Workstream leave the Sessions page while this is on."
-        >
-          <Switch
-            slotProps={{ input: { 'aria-label': 'Experimental: Workstreams' } }}
-            checked={workstreams}
-            disabled={editsDisabled}
-            onChange={(_event, checked) => {
-              setWorkstreams(checked);
-            }}
-          />
-        </SettingsRow>
         <SettingsRow title="Developer mode" description="Show developer tools and diagnostic panels.">
           <Switch
             slotProps={{ input: { 'aria-label': 'Developer mode' } }}

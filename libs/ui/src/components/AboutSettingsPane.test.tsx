@@ -10,15 +10,6 @@ import { mockHostLayer } from '../atoms/mockHostLayer.testing.ts';
 import { theme } from '../theme/themes.ts';
 import { AboutSettingsPane, GITHUB_REPO_URL } from './AboutSettingsPane.tsx';
 
-const availability = vi.hoisted(() => ({ current: { _tag: 'Hidden' } as unknown }));
-
-vi.mock('./providers/vscodeExtensionShared.tsx', () => ({
-  useVscodeExtensionAvailability: () => availability.current,
-  useInstallVscodeExtension: () => ({ install: vi.fn(), installed: false, installing: false }),
-  ManualInstallSteps: () => null,
-  RELOAD_WINDOW_NOTE: 'Reload window',
-}));
-
 const open = vi.hoisted(() => vi.fn());
 const runtime = vi.hoisted(() => ({
   current: undefined as { runPromiseExit: (e: never) => unknown; dispose: () => Promise<void> } | undefined,
@@ -31,7 +22,6 @@ vi.mock('../hostRuntime.ts', () => ({
 afterEach(async () => {
   cleanup();
   open.mockReset();
-  availability.current = { _tag: 'Hidden' };
   await runtime.current?.dispose();
   runtime.current = undefined;
 });
@@ -46,22 +36,6 @@ const renderPane = () => {
 };
 
 describe('AboutSettingsPane', () => {
-  it('shows the installer in About when available', () => {
-    availability.current = {
-      _tag: 'Ready',
-      state: 'not-installed',
-      bundled: { version: '1.2.3', path: '/extension.vsix' },
-    };
-    renderPane();
-    expect(screen.getByText('VS Code extension')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Install' })).toBeTruthy();
-  });
-
-  it('hides the installer when unavailable', () => {
-    renderPane();
-    expect(screen.queryByText('VS Code extension')).toBeNull();
-  });
-
   it.effect('opens the GitHub repo URL', () =>
     Effect.gen(function* () {
       open.mockReturnValue(Effect.void);

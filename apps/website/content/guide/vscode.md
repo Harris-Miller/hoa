@@ -4,7 +4,7 @@ HOA's VS Code extension renders the same Harness UI in VS Code's **Secondary Sid
 
 ## Install
 
-The extension is not on the Marketplace. The desktop app ships it inside its bundle and offers to install or update it — from the Providers modal and from **Settings › Providers** — using the `code` CLI. The bundled extension is always the same version as the desktop app.
+The extension is not on the Marketplace. The desktop app ships it inside its bundle and offers to install or update it — from the Providers modal and from **Settings › General** — using the `code` CLI. The bundled extension is always the same version as the desktop app.
 
 To install it by hand from a source checkout:
 
