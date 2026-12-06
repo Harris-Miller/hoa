@@ -4,6 +4,7 @@ import type { Workstream } from '@lib/hoa-home';
 import {
   allotmentSashSx,
   createWorkstreamAtomFn,
+  handoffRunningAtom,
   IconTooltipButton,
   LucideMuiIcon,
   ownedSessionKeysAtom,
@@ -12,7 +13,7 @@ import {
   pendingWorkstreamAtom,
   renameWorkstreamAtomFn,
   selectedAtom,
-  selectedSessionIdAtom,
+  selectedSessionLaunchTargetAtom,
   SessionChatBody,
   sessionEntryKey,
   SessionHeader,
@@ -37,6 +38,7 @@ import type { FC } from 'react';
 
 import { AppTitle } from '../workbenchNavRail/AppTitle.tsx';
 import { PageTitle } from '../workbenchNavRail/PageTitle.tsx';
+import { keepSelectionOnPage } from './keepSelectionOnPage.ts';
 import { WorkstreamDialog } from './WorkstreamDialog.tsx';
 import { WorkstreamMenu } from './WorkstreamMenu.tsx';
 import { WorkstreamSessionRow } from './WorkstreamSessionRow.tsx';
@@ -55,7 +57,8 @@ export const WorkstreamsPage: FC<{ readonly onClientError: (error: unknown) => v
   const showArchived = useAtomValue(showArchivedSettingAtom);
   const selected = useAtomValue(selectedAtom);
   const setSelected = useAtomSet(selectedAtom);
-  const selectedSessionId = useAtomValue(selectedSessionIdAtom);
+  const selectedLaunchTarget = useAtomValue(selectedSessionLaunchTargetAtom);
+  const handoffRunning = useAtomValue(handoffRunningAtom);
   const owned = useAtomValue(ownedSessionKeysAtom);
   const pending = useAtomValue(pendingWorkstreamAtom);
   const setPending = useAtomSet(pendingWorkstreamAtom);
@@ -67,17 +70,24 @@ export const WorkstreamsPage: FC<{ readonly onClientError: (error: unknown) => v
   // A Virtual draft is on this page only when "New session in ›" started it (it has a pending Workstream).
   const virtualHere = pending !== null && virtualBlob?.id === pending.blobId;
 
-  // A Selected session no Workstream owns is not on this page: clear it, unless it has Handoff lineage (a lineage link
-  // may open a counterpart no Workstream owns). A Virtual draft nobody started here is only hidden (see
-  // `shownSelected`); the Sessions Page keeps it.
+  // A Selected session no Workstream owns is not on this page: clear it (see `keepSelectionOnPage` for the exceptions). A
+  // Virtual draft nobody started here is only hidden (see `shownSelected`); the Sessions Page keeps it.
   useEffect(() => {
     if (selected?._tag === 'Virtual') return;
     if (pending !== null) setPending(null);
     if (selected?._tag !== 'Session') return;
-    const entry = allHistory.find(candidate => candidate.sessionId === selected.sessionId);
-    if (entry?.handoffFrom !== undefined || entry?.handoffTo !== undefined) return;
-    if (entry === undefined || !owned.has(sessionEntryKey(entry))) setSelected(undefined);
-  }, [selected, allHistory, owned, pending, setSelected, setPending]);
+    if (
+      !keepSelectionOnPage({
+        handoffRunning,
+        history: allHistory,
+        launchTarget: selectedLaunchTarget,
+        owned,
+        sessionId: selected.sessionId,
+      })
+    ) {
+      setSelected(undefined);
+    }
+  }, [selected, selectedLaunchTarget, allHistory, owned, handoffRunning, pending, setSelected, setPending]);
 
   // Leaving the page abandons a pending "New session in ›" join.
   useEffect(
@@ -159,7 +169,11 @@ export const WorkstreamsPage: FC<{ readonly onClientError: (error: unknown) => v
                         entry={entry}
                         key={sessionEntryKey(entry)}
                         onClientError={onClientError}
-                        selected={selectedSessionId === entry.sessionId}
+                        selected={
+                          selected?._tag === 'Session' &&
+                          selected.sessionId === entry.sessionId &&
+                          selectedLaunchTarget === entry.launchTarget
+                        }
                         workstreamArchived={ws.archived}
                       />
                     ))}

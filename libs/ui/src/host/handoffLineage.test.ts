@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest';
 
 import type { UnifiedHistoryEntry } from './acpSessionBootstrap.ts';
-import { handoffChainOf, handoffLineageOf } from './handoffLineage.ts';
+import { handoffLineageOf, handoffMarkerId } from './handoffLineage.ts';
 import type { HandoffRef } from './historyEntry.ts';
 
 const row = (
@@ -13,7 +13,6 @@ const ref = (sessionId: string, mode: HandoffRef['mode'] = 'continue'): HandoffR
   mode,
   sessionId,
 });
-const ids = (links: readonly { readonly sessionId: string }[]) => links.map(link => link.sessionId);
 
 describe('handoffLineageOf', () => {
   it('resolves both sides and marks a missing counterpart unavailable', () => {
@@ -27,36 +26,8 @@ describe('handoffLineageOf', () => {
   });
 });
 
-describe('handoffChainOf', () => {
-  const a = row('a', { handoffTo: [ref('b')] });
-  const b = row('b', { handoffFrom: ref('a'), handoffTo: [ref('c0'), ref('c')] });
-  const c = row('c', { handoffFrom: ref('b') });
-
-  it('lists ancestors, itself and the most-recent-target descendants, counting fan-out', () => {
-    const chain = handoffChainOf([a, b, c], b);
-    assert.deepStrictEqual(ids(chain.links), ['a', 'b', 'c']);
-    assert.deepStrictEqual(
-      chain.links.map(link => link.current),
-      [false, true, false],
-    );
-    assert.strictEqual(chain.more, 1);
-    assert.deepStrictEqual(ids(handoffChainOf([a, b, c], a).links), ['a', 'b', 'c']);
-  });
-
-  it('ends at an unavailable source or target', () => {
-    const noSource = handoffChainOf([b], b);
-    assert.deepStrictEqual(ids(noSource.links), ['a', 'b', 'c']);
-    assert.isUndefined(noSource.links[0].entry);
-    assert.isUndefined(noSource.links[2].entry);
-  });
-
-  it('is a single link without lineage', () => {
-    assert.strictEqual(handoffChainOf([row('x')], row('x')).links.length, 1);
-  });
-
-  it('does not loop on a cycle', () => {
-    const x = row('x', { handoffFrom: ref('y'), handoffTo: [ref('y')] });
-    const y = row('y', { handoffFrom: ref('x'), handoffTo: [ref('x')] });
-    assert.deepStrictEqual(ids(handoffChainOf([x, y], x).links), ['y', 'x']);
+describe('handoffMarkerId', () => {
+  it('is the id the transcript marker of that tool call gets', () => {
+    assert.strictEqual(handoffMarkerId('call-1'), 'handoff:call-1');
   });
 });

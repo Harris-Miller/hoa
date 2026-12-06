@@ -8,7 +8,6 @@ import { CODEX } from '../../../atoms/fakeAgent.testing.ts';
 import { updateHarnessSnapshot } from '../../../atoms/harnessSnapshot.ts';
 import { mockHostLayer } from '../../../atoms/mockHostLayer.testing.ts';
 import { createHostRuntime } from '../../../createHostRuntime.ts';
-import { handoffDocumentKey } from '../../../host/handoffLineage.ts';
 import type { HandoffRef } from '../../../host/historyEntry.ts';
 import type { ChatItem } from '../../../host/sessionUpdateReducer.ts';
 import { bindHostRuntime } from '../../../hostRuntime.ts';
@@ -20,17 +19,18 @@ const { ChatTranscript } = await import('./ChatTranscript.tsx');
 
 afterEach(cleanup);
 
-const ref = (sessionId: string, document: string): HandoffRef => ({
-  documentKey: handoffDocumentKey(document),
+const ref = (sessionId: string, toolCallId?: string): HandoffRef => ({
   launchTarget: CODEX,
   mode: 'continue',
   sessionId,
+  ...(toolCallId === undefined ? {} : { toolCallId }),
 });
+// Every turn submits the very same document: only the tool call tells the markers apart.
 const handoffTurn = (n: string): ChatItem[] => [
   { id: `u${n}`, kind: 'user_message', text: `hand off ${n}` },
   {
     handoffAccepted: true,
-    handoffDocument: `doc ${n}`,
+    handoffDocument: 'same doc',
     id: `t${n}`,
     kind: 'tool_call',
     status: 'completed',
@@ -39,7 +39,10 @@ const handoffTurn = (n: string): ChatItem[] => [
   },
 ];
 
-const renderSource = (items: readonly ChatItem[]) =>
+const buttonsOf = (marker: HTMLElement) =>
+  [...(marker.closest('li')?.querySelectorAll('button') ?? [])].map(button => button.textContent);
+
+const renderSource = (items: readonly ChatItem[], handoffTo = [ref('b', 'h1'), ref('c', 'h2')]) =>
   Effect.gen(function* () {
     const { registry } = yield* renderInSessionChatSurface(
       <SessionChatSurfaceProvider onClientError={() => undefined}>
@@ -51,9 +54,9 @@ const renderSource = (items: readonly ChatItem[]) =>
       updateHarnessSnapshot(registry, CODEX, current => ({
         ...current,
         sessionHistory: [
-          { cwd: '/p', handoffTo: [ref('b', 'doc 1'), ref('c', 'doc 2')], sessionId: 's1', title: 'Source' },
-          { cwd: '/p', handoffFrom: ref('s1', 'doc'), sessionId: 'b', title: 'Beta' },
-          { cwd: '/p', handoffFrom: ref('s1', 'doc'), sessionId: 'c', title: 'Gamma' },
+          { cwd: '/p', handoffTo, sessionId: 's1', title: 'Source' },
+          { cwd: '/p', handoffFrom: ref('s1'), sessionId: 'b', title: 'Beta' },
+          { cwd: '/p', handoffFrom: ref('s1'), sessionId: 'c', title: 'Gamma' },
         ],
       }));
     });
@@ -68,6 +71,9 @@ it.effect('each "Handed off" marker links its own target, and "Continued in" fol
   Effect.gen(function* () {
     yield* renderSource([...handoffTurn('1'), ...handoffTurn('2')]);
     assert.lengthOf(screen.getAllByRole('button', { name: 'Handed off' }), 2);
+    const [first, second] = screen.getAllByRole('button', { name: 'Handed off' });
+    assert.deepStrictEqual(buttonsOf(first), ['Handed off', 'Beta']);
+    assert.deepStrictEqual(buttonsOf(second), ['Handed off', 'Gamma']);
     // Each target: once in its own marker, once in the block.
     assert.lengthOf(screen.getAllByRole('button', { name: 'Gamma' }), 2);
     assert.lengthOf(screen.getAllByRole('button', { name: 'Beta' }), 2);
@@ -81,5 +87,18 @@ it.effect('"Continued in" still shows at the end of a transcript without a Hande
     assert.isNull(screen.queryByRole('button', { name: 'Handed off' }));
     assert.lengthOf(screen.getAllByText('Continued in'), 1);
     assert.isNotNull(screen.getByRole('button', { name: 'Beta' }));
+  }).pipe(Effect.scoped),
+);
+
+it.effect("a marker whose delivery failed links nothing, and never takes an older marker's target", () =>
+  Effect.gen(function* () {
+    // Only the first Handoff completed; the second (identical document) failed, so only `h1` has a target.
+    yield* renderSource([...handoffTurn('1'), ...handoffTurn('2')], [ref('b', 'h1')]);
+    const markers = screen.getAllByRole('button', { name: 'Handed off' });
+    assert.lengthOf(markers, 2);
+    // Beta: once in the first marker, once in the block. Never in the second marker.
+    assert.lengthOf(screen.getAllByRole('button', { name: 'Beta' }), 2);
+    assert.deepStrictEqual(buttonsOf(markers[0]), ['Handed off', 'Beta']);
+    assert.deepStrictEqual(buttonsOf(markers[1]), ['Handed off']);
   }).pipe(Effect.scoped),
 );

@@ -29,6 +29,8 @@ export type HandoffDelivery = HandoffModeChoice & {
   readonly configValues: ConfigOptionValues;
   readonly cwd: string;
   readonly directoriesEdited: boolean;
+  /** The source's `submit_handoff` tool call that produced the document: the "Handed off" marker its target links from. */
+  readonly markerToolCallId?: string;
   /** The closing instruction of the target's first prompt, as chosen for this Handoff (kept for a retry). */
   readonly seedText: string;
   readonly targetLaunchTarget: AgentLaunchTarget;

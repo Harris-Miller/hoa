@@ -33,12 +33,12 @@ it.effect('selects the linked session and records the event with direction and s
       direction: 'to',
       launchTarget: CODEX,
       sessionId: 's1',
-      surface: 'chain',
+      surface: 'block',
     });
 
     assert.deepStrictEqual(registry.get(selectedAtom), { _tag: 'Session', sessionId: 's1' });
     assert.deepStrictEqual(summarize(analytics.events), [
-      { name: 'handoff_lineage_link_opened', properties: { direction: 'to', surface: 'chain' } },
+      { name: 'handoff_lineage_link_opened', properties: { direction: 'to', surface: 'block' } },
     ]);
   }),
 );

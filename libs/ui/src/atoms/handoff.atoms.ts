@@ -21,7 +21,6 @@ import {
   buildTargetHandoffSeedPrompt,
   SOURCE_HANDOFF_PROMPT,
 } from '../host/handoffDocument.ts';
-import { handoffDocumentKey } from '../host/handoffLineage.ts';
 import { handoffTargetDirectories, resolveHandoffSource } from '../host/handoffLocation.ts';
 import type { HandoffMode, HandoffModeChoice } from '../host/handoffMode.ts';
 import { effectiveSeedText, effectiveSourceGuidance } from '../host/handoffMode.ts';
@@ -34,6 +33,7 @@ import { describeError, RequestErrorDetail, requestErrorDetail } from '../host/r
 import { normalizeSessionDirectories } from '../host/sessionDirectories.ts';
 import { createSession } from '../host/sessionRpc.ts';
 import { annotateSessionLogs } from '../host/sessionTelemetry.ts';
+import type { ChatItem } from '../host/sessionUpdateReducer.ts';
 import {
   backendHarnessSnapshotAtom,
   requireLaunchTargetUsable,
@@ -226,10 +226,18 @@ const selectTargetIfViewing = (registry: AtomRegistry.AtomRegistry, source: Hand
  */
 const recordHandoffLineage = (
   registry: AtomRegistry.AtomRegistry,
-  source: HandoffSource,
-  target: HandoffSource,
-  mode: HandoffMode,
-  document: string,
+  {
+    mode,
+    source,
+    target,
+    toolCallId,
+  }: {
+    readonly mode: HandoffMode;
+    readonly source: HandoffSource;
+    readonly target: HandoffSource;
+    /** The source's `submit_handoff` call that produced the document; absent when none was found (e.g. Implement plan). */
+    readonly toolCallId: string | undefined;
+  },
 ) => {
   updateHarnessSnapshot(registry, target.launchTarget, current => ({
     ...current,
@@ -241,11 +249,7 @@ const recordHandoffLineage = (
     ...current,
     sessionHistory: current.sessionHistory.map(entry =>
       entry.sessionId === source.sessionId
-        ? withHandoffTo(entry, {
-            ...target,
-            ...(document === '' ? {} : { documentKey: handoffDocumentKey(document) }),
-            mode,
-          })
+        ? withHandoffTo(entry, { ...target, mode, ...(toolCallId === undefined ? {} : { toolCallId }) })
         : entry,
     ),
   }));
@@ -334,13 +338,12 @@ export const deliverHandoff = Effect.fn('deliverHandoff')(function* (
 
   // Only a completed Handoff is lineage: a target whose delivery failed is not a continuation, and must not take over
   // the link of an earlier Handoff's marker (a retry creates a new target and records that one instead).
-  recordHandoffLineage(
-    registry,
+  recordHandoffLineage(registry, {
+    mode: delivery.mode,
     source,
-    { launchTarget: targetLaunchTarget, sessionId: targetSessionId },
-    delivery.mode,
-    Redacted.value(document),
-  );
+    target: { launchTarget: targetLaunchTarget, sessionId: targetSessionId },
+    toolCallId: delivery.markerToolCallId,
+  });
   yield* captureEvent(handoffCompleted(targetLaunchTarget, delivery.mode));
   yield* Effect.logInfo('Handoff complete').pipe(
     Effect.annotateLogs({ [HANDOFF_SOURCE_SESSION_ID]: source.sessionId }),
@@ -518,13 +521,22 @@ export const createHandoffAtoms = (runtime: HostRuntimeBag) => {
             }),
           );
 
+    // The marker of this very Handoff: the latest accepted `submit_handoff` call carrying this document (an earlier
+    // Handoff with an identical document is an older call). Nothing for Implement plan, which has no document.
+    const markerToolCallId =
+      document === ''
+        ? undefined
+        : sourceSessionRecords(get, arg.sourceLaunchTarget, arg.sourceSessionId).session?.transcript.items.findLast(
+            (item): item is Extract<ChatItem, { kind: 'tool_call' }> =>
+              item.kind === 'tool_call' && item.handoffAccepted === true && item.handoffDocument === document,
+          )?.toolCallId;
     // The new document replaces any saved retry of an earlier Handoff on this source (the user confirmed).
     yield* runDelivery(
       get.registry,
       source,
       { cwd: sourceLocation.cwd, workspaceFile: sourceLocation.workspaceFile },
       Redacted.make(document),
-      delivery,
+      markerToolCallId === undefined ? delivery : { ...delivery, markerToolCallId },
       undefined,
     );
   });

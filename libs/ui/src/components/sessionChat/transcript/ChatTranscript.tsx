@@ -167,7 +167,7 @@ export const ChatTranscript: FC<{
                 <HandoffMarkerView
                   lineageLink={
                     lineageSession === undefined ? undefined : (
-                      <HandoffMarkerLink document={item.document} onClientError={onClientError} {...lineageSession} />
+                      <HandoffMarkerLink markerId={item.id} onClientError={onClientError} {...lineageSession} />
                     )
                   }
                   marker={item}

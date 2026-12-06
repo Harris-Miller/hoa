@@ -14,11 +14,14 @@ import type { HandoffMode } from './handoffMode.ts';
 
 /** One end of a **Handoff lineage** link: the other session, and the Handoff mode that created the target. */
 export type HandoffRef = {
-  /** On a source's `handoffTo`: ties the target to the "Handed off" marker of the document that created it. */
-  readonly documentKey?: string;
   readonly launchTarget: AgentLaunchTarget;
   readonly mode: HandoffMode;
   readonly sessionId: string;
+  /**
+   * On a source's `handoffTo`: the id of the `submit_handoff` tool call that produced the document this target was
+   * created from. It ties the target to exactly one "Handed off" marker, whatever the documents say.
+   */
+  readonly toolCallId?: string;
 };
 
 /** The typed facts a decoded row carries; an AIR-encoded row carries neither. */
@@ -62,10 +65,10 @@ const withAir = <T extends Row>(row: T, { jetbrains, meta }: AirParts, air: Read
 const isArchivedFlag = Schema.is(Schema.Literal(true));
 const isConfigValues = Schema.is(Schema.Record(Schema.String, Schema.Union([Schema.String, Schema.Boolean])));
 const HandoffRefSchema = Schema.Struct({
-  documentKey: Schema.optionalKey(Schema.String),
   launchTarget: Schema.Literals(ALL_AGENT_LAUNCH_TARGETS),
   mode: Schema.Literals(HANDOFF_MODES),
   sessionId: Schema.NonEmptyString,
+  toolCallId: Schema.optionalKey(Schema.NonEmptyString),
 });
 const isHandoffRef = Schema.is(HandoffRefSchema);
 const isHandoffRefs = Schema.is(Schema.NonEmptyArray(HandoffRefSchema));

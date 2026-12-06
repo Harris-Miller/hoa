@@ -23,8 +23,7 @@ import { createHostRuntime } from '../createHostRuntime.ts';
 import { initialSessionSnapshot } from '../host/acpSessionBootstrap.ts';
 import type { HistoryEntry } from '../host/acpSessionBootstrap.ts';
 import { toLaunchTarget } from '../host/agentLaunchTarget.ts';
-import { DEFAULT_SEED_TEXT, HANDOFF_FIXED_SUFFIX, renderHandoffDocument } from '../host/handoffDocument.ts';
-import { handoffDocumentKey } from '../host/handoffLineage.ts';
+import { DEFAULT_SEED_TEXT, HANDOFF_FIXED_SUFFIX } from '../host/handoffDocument.ts';
 import { handleHubToolCall } from '../host/hubSessions.ts';
 import type { HubWireResult } from '../host/hubSessions.ts';
 import { configValue } from '../host/sessionConfiguration.ts';
@@ -1144,19 +1143,38 @@ describe('handoffSessionAtomFn Workstream inheritance', () => {
     const membersOf = (registry: Registry, id: string) =>
       registry.get(workstreamsAtom).find(ws => ws.id === id)?.sessions;
 
-    // What the source agent submitted, rendered the way the marker shows it.
-    const documentKey = handoffDocumentKey(renderHandoffDocument(planFields));
+    /** The source agent's accepted `submit_handoff` call as the Harness event fold records it in the transcript. */
+    const acceptHandoffCall = (registry: Registry, toolCallId: string) =>
+      Effect.sync(() => {
+        makeHarnessEventFold({
+          setModelPickerPrefs: () => undefined,
+          launchTarget: CODEX,
+          registry,
+          runFork: () => undefined,
+        }).onSessionUpdate('bound-1', {
+          content: [{ content: { text: 'Handoff document received.', type: 'text' }, type: 'content' }],
+          rawInput: planFields,
+          sessionUpdate: 'tool_call',
+          status: 'completed',
+          title: 'mcp__hoa_hub__submit_handoff',
+          toolCallId,
+        });
+      });
 
     test.effect('records the Handoff lineage on the target and the source, across agents', () =>
       Effect.gen(function* () {
-        const { handoffSessionAtomFn, registry } = yield* setup();
+        const { handoffSessionAtomFn, registry } = yield* setup(undefined, current =>
+          acceptHandoffCall(current, 'call-A'),
+        );
 
         yield* runAtomFn(registry, handoffSessionAtomFn, handoffArg);
 
         const entryOf = (launchTarget: typeof CODEX | typeof CLAUDE, sessionId: string) =>
           registry.get(backendHarnessSnapshotAtom(launchTarget)).sessionHistory.find(e => e.sessionId === sessionId);
         assert.deepStrictEqual(entryOf(CLAUDE, 'claude-1')?.handoffFrom, { ...source, mode: 'continue' });
-        assert.deepStrictEqual(entryOf(CODEX, 'bound-1')?.handoffTo, [{ ...target, documentKey, mode: 'continue' }]);
+        assert.deepStrictEqual(entryOf(CODEX, 'bound-1')?.handoffTo, [
+          { ...target, mode: 'continue', toolCallId: 'call-A' },
+        ]);
       }),
     );
 
@@ -1164,7 +1182,9 @@ describe('handoffSessionAtomFn Workstream inheritance', () => {
       'the persister writes the lineage: handoffFrom on the target record, handoffTo on the source record',
       () =>
         Effect.gen(function* () {
-          const { handoffSessionAtomFn, registry } = yield* setup();
+          const { handoffSessionAtomFn, registry } = yield* setup(undefined, current =>
+            acceptHandoffCall(current, 'call-A'),
+          );
           const layer = Layer.merge(mockHostLayer, mapFsTestServices(store));
           const stops = yield* Effect.all(
             [CODEX, CLAUDE].map(launchTarget =>
@@ -1183,9 +1203,41 @@ describe('handoffSessionAtomFn Workstream inheritance', () => {
             );
           assert.deepStrictEqual((yield* recordOf(CLAUDE, 'claude-1'))?.handoffFrom, { ...source, mode: 'continue' });
           assert.deepStrictEqual((yield* recordOf(CODEX, 'bound-1'))?.handoffTo, [
-            { ...target, documentKey, mode: 'continue' },
+            { ...target, mode: 'continue', toolCallId: 'call-A' },
           ]);
         }),
+    );
+
+    test.effect('each Handoff with an identical document records its own marker tool call', () =>
+      Effect.gen(function* () {
+        let call = 'call-A';
+        const { handoffSessionAtomFn, registry } = yield* setup(undefined, current => acceptHandoffCall(current, call));
+
+        yield* runAtomFn(registry, handoffSessionAtomFn, handoffArg);
+        call = 'call-B';
+        yield* runAtomFn(registry, handoffSessionAtomFn, handoffArg);
+
+        const sourceEntry = registry
+          .get(backendHarnessSnapshotAtom(CODEX))
+          .sessionHistory.find(e => e.sessionId === 'bound-1');
+        assert.deepStrictEqual(
+          sourceEntry?.handoffTo?.map(ref => ref.toolCallId),
+          ['call-A', 'call-B'],
+        );
+      }),
+    );
+
+    test.effect('a Handoff whose source call is not in the transcript records the link without a marker', () =>
+      Effect.gen(function* () {
+        const { handoffSessionAtomFn, registry } = yield* setup();
+
+        yield* runAtomFn(registry, handoffSessionAtomFn, handoffArg);
+
+        const sourceEntry = registry
+          .get(backendHarnessSnapshotAtom(CODEX))
+          .sessionHistory.find(e => e.sessionId === 'bound-1');
+        assert.deepStrictEqual(sourceEntry?.handoffTo, [{ ...target, mode: 'continue' }]);
+      }),
     );
 
     test.effect('the target joins the Workstream that owns the source', () =>

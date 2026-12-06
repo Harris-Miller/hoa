@@ -6,11 +6,10 @@ import { subagentViewAtom } from '../../atoms/backendState.atoms.ts';
 import { useChatWidthSx } from './chatWidth.ts';
 import { Composer } from './composer/Composer.tsx';
 import { usePreloadSessionFsListing } from './composer/menu/usePreloadSessionFsListing.ts';
-import { HandoffLineageChain } from './handoffLineage/HandoffLineageChain.tsx';
 import { PendingElicitationDock } from './pendingInteractions/PendingElicitationDock.tsx';
 import { SubagentView } from './SubagentView.tsx';
 import { ChatTranscript } from './transcript/ChatTranscript.tsx';
-import { SessionChatSurfaceProvider, useSessionChatSurface } from './useSessionChatSurface.tsx';
+import { SessionChatSurfaceProvider } from './useSessionChatSurface.tsx';
 
 const SessionChatBodyInner: FC<{
   readonly aboveComposer?: ReactNode;
@@ -18,7 +17,6 @@ const SessionChatBodyInner: FC<{
 }> = ({ aboveComposer, virtualEmptyState }) => {
   usePreloadSessionFsListing();
   const chatWidthSx = useChatWidthSx();
-  const { isVirtual, onClientError, selectedLaunchTarget, selectedSession } = useSessionChatSurface();
 
   return (
     <Box
@@ -35,13 +33,6 @@ const SessionChatBodyInner: FC<{
         p: 0.5,
       }}
     >
-      {selectedSession === undefined || selectedLaunchTarget === undefined || isVirtual ? null : (
-        <HandoffLineageChain
-          launchTarget={selectedLaunchTarget}
-          onClientError={onClientError}
-          sessionId={selectedSession.sessionId}
-        />
-      )}
       <ChatTranscript virtualEmptyState={virtualEmptyState} />
       <Box sx={{ ...chatWidthSx, display: 'flex', flexDirection: 'column', gap: 0.5, minWidth: 0 }}>
         <PendingElicitationDock />
