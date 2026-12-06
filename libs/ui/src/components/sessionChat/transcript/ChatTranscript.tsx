@@ -5,7 +5,7 @@ import Button from '@mui/material/Button';
 import List from '@mui/material/List';
 import ListItem from '@mui/material/ListItem';
 import ListItemText from '@mui/material/ListItemText';
-import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import type { FC, ReactNode } from 'react';
 
 import {
@@ -22,6 +22,7 @@ import { PendingPermissionCard } from '../pendingInteractions/PendingPermissionC
 import { WaitingCount } from '../pendingInteractions/WaitingCount.tsx';
 import { useSessionChatSurface } from '../useSessionChatSurface.tsx';
 import { ChatItemView } from './ChatItemView.tsx';
+import { HandoffContinuedInBlock, HandoffContinuesFromBlock } from '../handoffLineage/HandoffLineageBlocks.tsx';
 import { HandoffMarkerView } from './HandoffMarkerView.tsx';
 import { groupChatItems, isFoldedSubagentToolCall, isLiveRegion, isWaitToolCall } from './workRegion/groupChatItems.ts';
 import { WorkRegionView } from './workRegion/WorkRegionView.tsx';
@@ -97,6 +98,7 @@ export const ChatTranscript: FC<{
     () => groupChatItems(chatItems.filter(item => !isWaitToolCall(item) && !isFoldedSubagentToolCall(item))),
     [chatItems],
   );
+  const lastMarkerId = groupedItems.findLast(item => item.kind === 'handoff_marker')?.id;
   const isChatEmpty =
     chatItems.length === 0 && (selectedSession === undefined || !hasPendingInteraction(selectedSession));
   const showVirtualEmptyState = isVirtual && virtualEmptyState !== undefined && isChatEmpty;
@@ -133,6 +135,9 @@ export const ChatTranscript: FC<{
       sx={{ bgcolor: 'transparent', flex: 1, minHeight: 0, overflow: 'auto', pb: 0.5, pt: 0, px: 0.5 }}
     >
       <List dense disablePadding sx={chatWidthSx}>
+        {selectedSession === undefined || isVirtual ? null : (
+          <HandoffContinuesFromBlock onClientError={onClientError} sessionId={selectedSession.sessionId} />
+        )}
         {showVirtualEmptyState ? (
           virtualEmptyState
         ) : isChatEmpty ? (
@@ -153,7 +158,12 @@ export const ChatTranscript: FC<{
                 region={item}
               />
             ) : item.kind === 'handoff_marker' ? (
-              <HandoffMarkerView key={item.id} marker={item} />
+              <Fragment key={item.id}>
+                <HandoffMarkerView marker={item} onClientError={onClientError} sessionId={selectedSession?.sessionId} />
+                {item.id === lastMarkerId && selectedSession !== undefined ? (
+                  <HandoffContinuedInBlock onClientError={onClientError} sessionId={selectedSession.sessionId} />
+                ) : null}
+              </Fragment>
             ) : (
               <ChatItemView availableCommands={availableCommands} item={item} key={item.id} />
             ),

@@ -123,6 +123,7 @@ export const {
   deactivateSessionAtomFn,
   deleteSessionAtomFn,
   forkSessionAtomFn,
+  openHandoffLineageLinkAtomFn,
   reactivateActiveSessionsAtomFn,
   renameSessionAtomFn,
   stopTrackingProjectAtomFn,

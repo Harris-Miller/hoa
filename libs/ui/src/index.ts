@@ -1,5 +1,6 @@
 export * from './atoms/backendState.atoms.ts';
 export * from './atoms/importSessions.atoms.ts';
+export * from './atoms/handoffLineage.atoms.ts';
 export * from './atoms/listedCwds.atoms.ts';
 export * from './atoms/pinnedSessions.atoms.ts';
 export * from './atoms/boundHarnessAtoms.ts';

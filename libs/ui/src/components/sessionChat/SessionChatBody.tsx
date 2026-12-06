@@ -8,8 +8,9 @@ import { Composer } from './composer/Composer.tsx';
 import { usePreloadSessionFsListing } from './composer/menu/usePreloadSessionFsListing.ts';
 import { PendingElicitationDock } from './pendingInteractions/PendingElicitationDock.tsx';
 import { SubagentView } from './SubagentView.tsx';
+import { HandoffLineageChain } from './handoffLineage/HandoffLineageChain.tsx';
 import { ChatTranscript } from './transcript/ChatTranscript.tsx';
-import { SessionChatSurfaceProvider } from './useSessionChatSurface.tsx';
+import { SessionChatSurfaceProvider, useSessionChatSurface } from './useSessionChatSurface.tsx';
 
 const SessionChatBodyInner: FC<{
   readonly aboveComposer?: ReactNode;
@@ -17,6 +18,7 @@ const SessionChatBodyInner: FC<{
 }> = ({ aboveComposer, virtualEmptyState }) => {
   usePreloadSessionFsListing();
   const chatWidthSx = useChatWidthSx();
+  const { isVirtual, onClientError, selectedSession } = useSessionChatSurface();
 
   return (
     <Box
@@ -33,6 +35,9 @@ const SessionChatBodyInner: FC<{
         p: 0.5,
       }}
     >
+      {selectedSession === undefined || isVirtual ? null : (
+        <HandoffLineageChain onClientError={onClientError} sessionId={selectedSession.sessionId} />
+      )}
       <ChatTranscript virtualEmptyState={virtualEmptyState} />
       <Box sx={{ ...chatWidthSx, display: 'flex', flexDirection: 'column', gap: 0.5, minWidth: 0 }}>
         <PendingElicitationDock />

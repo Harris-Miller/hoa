@@ -12,6 +12,7 @@ import {
   sessionArchived,
   sessionDeleted,
   sessionForked,
+  handoffLineageLinkOpened,
   sessionRenamed,
   sessionUnarchived,
 } from '../analytics/catalog.ts';
@@ -51,6 +52,20 @@ export const createSessionLifecycleAtoms = (runtime: HostRuntimeBag, restartBack
   const activateSessionAtomFn = atomRuntime
     .fn((arg: SessionTarget & { readonly keepSelection?: true }, get: Atom.FnContext) =>
       activateSession(get.registry, arg).pipe(rootSpan('activateSessionAtomFn', arg)),
+    )
+    .pipe(Atom.keepAlive);
+
+  /** Follow a Handoff lineage link: select the other session (activation unarchives it), then count the click. */
+  const openHandoffLineageLinkAtomFn = atomRuntime
+    .fn(
+      (
+        arg: SessionTarget & { readonly direction: 'from' | 'to'; readonly surface: 'block' | 'chain' | 'marker' },
+        get: Atom.FnContext,
+      ) =>
+        activateSession(get.registry, { launchTarget: arg.launchTarget, sessionId: arg.sessionId }).pipe(
+          trackEvent(handoffLineageLinkOpened(arg.direction, arg.surface)),
+          rootSpan('openHandoffLineageLinkAtomFn', arg),
+        ),
     )
     .pipe(Atom.keepAlive);
 
@@ -155,6 +170,7 @@ export const createSessionLifecycleAtoms = (runtime: HostRuntimeBag, restartBack
     deactivateSessionAtomFn,
     deleteSessionAtomFn,
     forkSessionAtomFn,
+    openHandoffLineageLinkAtomFn,
     reactivateActiveSessionsAtomFn,
     renameSessionAtomFn,
     stopTrackingProjectAtomFn,
