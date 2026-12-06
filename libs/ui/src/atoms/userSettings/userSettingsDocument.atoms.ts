@@ -43,6 +43,14 @@ export const appOrchestratedAgentsEnabledAtom = Atom.make(get =>
   appOrchestratedAgentsEnabled(unwrapUserSettings(get(userSettingsDocumentAtom))),
 ).pipe(Atom.withLabel('appOrchestratedAgents'), Atom.keepAlive);
 
+/** Nest Handoff targets is on unless the Settings field is `false`. */
+export const nestHandoffTargetsEnabled = (settings: UserSettings): boolean => settings.nestHandoffTargets !== false;
+
+/** Effective Nest Handoff targets, read from the User settings document. Write through `nestHandoffTargetsSettingAtom`. */
+export const nestHandoffTargetsAtom = Atom.make(get =>
+  nestHandoffTargetsEnabled(unwrapUserSettings(get(userSettingsDocumentAtom))),
+).pipe(Atom.withLabel('nestHandoffTargets'), Atom.keepAlive);
+
 /** Experimental: Workstreams is off when the Settings field is unset. */
 export const workstreamsEnabled = (settings: UserSettings): boolean => settings.workstreamsEnabled === true;
 

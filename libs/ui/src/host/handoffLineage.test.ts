@@ -1,7 +1,14 @@
 import { assert, describe, it } from '@effect/vitest';
 
 import type { UnifiedHistoryEntry } from './acpSessionBootstrap.ts';
-import { handoffChainOf, handoffLineageOf, handoffMarkerId, markerTargetsOf } from './handoffLineage.ts';
+import {
+  handoffChainOf,
+  handoffLineageOf,
+  handoffMarkerId,
+  handoffRowsOf,
+  markerTargetsOf,
+  nestHandoffTargets,
+} from './handoffLineage.ts';
 import type { HandoffRef } from './historyEntry.ts';
 
 const row = (
@@ -97,5 +104,99 @@ describe('markerTargetsOf', () => {
   it('never gives the last marker a target anchored to another call', () => {
     const to = lineage([ref('a', 'c1')]);
     assert.deepStrictEqual(markerTargetsOf(to, 'handoff:c2', true), []);
+  });
+});
+
+describe('nestHandoffTargets', () => {
+  it('places targets under their source, one level deeper, in the source recorded order', () => {
+    const a = row('a', { handoffTo: [ref('c'), ref('b')] });
+    const b = row('b', { handoffFrom: { ...ref('a'), mode: 'second_opinion' } });
+    const c = row('c', { handoffFrom: ref('a') });
+    const d = row('d');
+    const rows = nestHandoffTargets([b, d, a, c], [b, d, a, c]);
+    assert.deepStrictEqual(
+      rows.map(r => [r.entry.sessionId, r.depth]),
+      [
+        ['d', 0],
+        ['a', 0],
+        ['c', 1],
+        ['b', 1],
+      ],
+    );
+    assert.strictEqual(rows[3].caption, 'Second opinion');
+  });
+
+  it('keeps a target with a missing source at the root, captioned', () => {
+    const b = row('b', { handoffFrom: ref('gone') });
+    const rows = nestHandoffTargets([b], [b]);
+    assert.deepStrictEqual(
+      rows.map(r => r.depth),
+      [0],
+    );
+    assert.strictEqual(rows[0].caption, 'Continued from an unavailable session');
+  });
+
+  it('keeps a target whose source exists outside this list (filtered or another project) at the root, uncaptioned', () => {
+    const a = row('a', { handoffTo: [ref('b')] });
+    const b = row('b', { handoffFrom: ref('a') });
+    const rows = nestHandoffTargets([b], [a, b]);
+    assert.deepStrictEqual(
+      rows.map(r => r.depth),
+      [0],
+    );
+    assert.isUndefined(rows[0].caption);
+  });
+
+  it('nests grandchildren, shows every session once, and survives a cycle', () => {
+    const a = row('a', { handoffTo: [ref('b')] });
+    const b = row('b', { handoffFrom: ref('a'), handoffTo: [ref('c')] });
+    const c = row('c', { handoffFrom: ref('b') });
+    assert.deepStrictEqual(
+      nestHandoffTargets([c, b, a], [c, b, a]).map(r => r.depth),
+      [0, 1, 2],
+    );
+    const x = row('x', { handoffFrom: ref('y') });
+    const y = row('y', { handoffFrom: ref('x') });
+    assert.deepStrictEqual(
+      nestHandoffTargets([x, y], [x, y]).map(r => r.entry.sessionId),
+      ['x', 'y'],
+    );
+  });
+
+  it('keeps a middle session at the root when only its source is filtered out, with its own target nested', () => {
+    const a = row('a', { handoffTo: [ref('b')] });
+    const b = row('b', { handoffFrom: ref('a'), handoffTo: [ref('c')] });
+    const c = row('c', { handoffFrom: ref('b') });
+    const rows = nestHandoffTargets([c, b], [a, b, c]);
+    assert.deepStrictEqual(
+      rows.map(r => [r.entry.sessionId, r.depth]),
+      [
+        ['b', 0],
+        ['c', 1],
+      ],
+    );
+  });
+});
+
+describe('handoffRowsOf', () => {
+  const a = row('a', { handoffTo: [ref('b')] });
+  const b = row('b', { handoffFrom: ref('a') });
+  it('nests when on', () => {
+    assert.deepStrictEqual(
+      handoffRowsOf([b, a], [a, b], true).map(r => [r.entry.sessionId, r.depth]),
+      [
+        ['a', 0],
+        ['b', 1],
+      ],
+    );
+  });
+  it('is flat, in list order and uncaptioned, when off', () => {
+    assert.deepStrictEqual(
+      handoffRowsOf([b, a], [a, b], false).map(r => [r.entry.sessionId, r.depth, r.caption]),
+      [
+        ['b', 0, undefined],
+        ['a', 0, undefined],
+      ],
+    );
   });
 });
