@@ -5,6 +5,7 @@ import * as vscode from 'vscode';
 
 import { captureStartupOtelEnv } from './host/hostFulfillment';
 import { ProcessTracker } from './host/processTracker';
+import { isRemoteWindow } from './remoteWindow';
 import { SidebarViewProvider } from './sidebarViewProvider';
 
 const processTracker = new ProcessTracker();
@@ -18,9 +19,12 @@ export const activate = function (context: vscode.ExtensionContext): void {
     });
   }
 
-  captureStartupOtelEnv();
+  const remote = isRemoteWindow(vscode.env.remoteName);
+  if (!remote) {
+    captureStartupOtelEnv();
+  }
 
-  const provider = new SidebarViewProvider(context, processTracker);
+  const provider = new SidebarViewProvider(context, processTracker, vscode.env.remoteName);
 
   context.subscriptions.push(
     vscode.window.registerWebviewViewProvider(SidebarViewProvider.viewType, provider, {
