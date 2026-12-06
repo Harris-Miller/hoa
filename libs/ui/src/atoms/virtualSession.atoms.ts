@@ -62,6 +62,8 @@ import { normalizeSessionDirectories, sameDirectories } from '../host/sessionDir
 import type { SessionDirectories } from '../host/sessionDirectories.ts';
 import { historyEntryFromNew } from '../host/sessionMaterialize.ts';
 import { createSession, deleteSession } from '../host/sessionRpc.ts';
+import { normalizeSystemPrompt } from '../host/sessionSystemPrompt.ts';
+import type { SessionSystemPrompt } from '../host/sessionSystemPrompt.ts';
 import { annotateLaunchTargetLogs, annotateSessionLogs } from '../host/sessionTelemetry.ts';
 import type { RequestErrorItem } from '../host/sessionUpdateReducer.ts';
 import {
@@ -93,6 +95,8 @@ export type VirtualSession = SessionDirectories & {
   readonly cwd: string | undefined;
   readonly draft: string;
   readonly requestError?: RequestErrorItem;
+  /** System prompt snapshot the Bound session is created with; part of the Bind key. Programmatic only (no UI yet). */
+  readonly systemPrompt?: SessionSystemPrompt;
   /** Identity of this blob: a new id each time a blob is created, so a discarded blob is never mistaken for its successor. */
   readonly id: string;
   readonly launchTarget: AgentLaunchTarget | undefined;
@@ -135,7 +139,7 @@ type BlobTarget = { readonly cwd?: string; readonly patchCwdIfSelectedVirtual?: 
 
 /** Composer edits on the blob. A cwd or Additional directories (set) change tears down and rebinds; draft, attachment and workspace file edits never Bind. */
 export type VirtualEdit = Partial<
-  Pick<VirtualSession, 'additionalDirectories' | 'attachments' | 'cwd' | 'draft' | 'workspaceFile'>
+  Pick<VirtualSession, 'additionalDirectories' | 'attachments' | 'cwd' | 'draft' | 'systemPrompt' | 'workspaceFile'>
 >;
 
 export type VirtualConfigOptionArg =
@@ -188,6 +192,7 @@ type BindKey = {
   readonly additionalDirectories?: readonly string[];
   readonly cwd: string;
   readonly launchTarget: AgentLaunchTarget;
+  readonly systemPrompt?: SessionSystemPrompt;
 };
 
 /** One Bind attempt. `done` resolves to the Bound id, or `undefined` when failed / superseded. */
@@ -220,10 +225,14 @@ const pendingPicksAtom = Atom.make<readonly PendingPick[]>([]).pipe(Atom.keepAli
 const pickKey = (virtual: VirtualSession): string =>
   `${virtual.id}:${virtual.launchTarget ?? ''}:${virtual.cwd ?? ''}:${virtual.sessionId ?? ''}`;
 
+const sameSystemPrompt = (a: SessionSystemPrompt | undefined, b: SessionSystemPrompt | undefined): boolean =>
+  a?.name === b?.name && a?.text === b?.text;
+
 /** Same Bind key: launch target, cwd and Additional directories (as a set). */
 const sameBindKey = (a: Partial<BindKey> | null | undefined, b: Partial<BindKey> | null | undefined): boolean =>
   a?.launchTarget === b?.launchTarget &&
   a?.cwd === b?.cwd &&
+  sameSystemPrompt(a?.systemPrompt, b?.systemPrompt) &&
   sameDirectories(a?.additionalDirectories, b?.additionalDirectories);
 
 const setBlob = (registry: Registry, blob: null | VirtualSession): void => {
@@ -425,14 +434,16 @@ const isCurrentBind = (
 
 /** One Bind attempt: `session/new` + sessions-map upsert; discards (tears down) its session when superseded. */
 const runBind = Effect.fn('runBind')(function* (registry: Registry, bind: VirtualBind) {
-  const { additionalDirectories, cwd, launchTarget, workspaceFile } = bind;
+  const { additionalDirectories, cwd, launchTarget, systemPrompt: bindPrompt, workspaceFile } = bind;
   yield* Effect.annotateCurrentSpan({ [ACP_LAUNCH_TARGET]: launchTarget });
   yield* Effect.logInfo('UI runBind').pipe(
     Effect.annotateLogs({ cwd: Redacted.make(cwd) }),
     annotateLaunchTargetLogs(launchTarget),
   );
 
-  const createExit = yield* Effect.exit(createSession(launchTarget, cwd, { additionalDirectories, workspaceFile }));
+  const createExit = yield* Effect.exit(
+    createSession(launchTarget, cwd, { additionalDirectories, systemPrompt: bindPrompt, workspaceFile }),
+  );
   if (Exit.isFailure(createExit)) {
     yield* Effect.logError('runBind session/new failed', createExit.cause).pipe(annotateLaunchTargetLogs(launchTarget));
     const error = acpErrorOfCause(createExit.cause);
@@ -493,7 +504,7 @@ const requestBind = Effect.fn('requestBind')(function* (registry: Registry) {
   if (virtual === null) {
     return undefined;
   }
-  const { additionalDirectories, cwd, launchTarget, sessionId, workspaceFile } = virtual;
+  const { additionalDirectories, cwd, launchTarget, sessionId, systemPrompt, workspaceFile } = virtual;
   if (launchTarget === undefined || cwd === undefined || !isAbsoluteCwd(cwd)) {
     return undefined;
   }
@@ -505,7 +516,8 @@ const requestBind = Effect.fn('requestBind')(function* (registry: Registry) {
     sessionId !== undefined &&
     sessionId in snapshot.sessions &&
     snapshot.sessions[sessionId].cwd === cwd &&
-    sameDirectories(snapshot.sessions[sessionId].additionalDirectories, additionalDirectories)
+    sameDirectories(snapshot.sessions[sessionId].additionalDirectories, additionalDirectories) &&
+    sameSystemPrompt(snapshot.sessions[sessionId].systemPrompt, systemPrompt)
   ) {
     return undefined;
   }
@@ -514,7 +526,7 @@ const requestBind = Effect.fn('requestBind')(function* (registry: Registry) {
   if (
     state.current !== undefined &&
     state.current.blobId === virtual.id &&
-    sameBindKey(state.current, { additionalDirectories, cwd, launchTarget })
+    sameBindKey(state.current, { additionalDirectories, cwd, launchTarget, systemPrompt })
   ) {
     return state.current;
   }
@@ -530,6 +542,7 @@ const requestBind = Effect.fn('requestBind')(function* (registry: Registry) {
     done: yield* Deferred.make<string | undefined>(),
     generation: state.latest + 1,
     launchTarget,
+    ...normalizeSystemPrompt(systemPrompt),
     workspaceFile,
   };
   const retryBlob = registry.get(virtualSessionAtom);
@@ -708,8 +721,8 @@ const awaitBoundVirtual = Effect.fn('awaitBoundVirtual')(function* (
     if (virtual?.launchTarget === undefined || virtual.cwd === undefined || !hasComposerContent(virtual)) {
       return undefined;
     }
-    const { additionalDirectories, cwd, launchTarget } = virtual;
-    const key: BindKey = { additionalDirectories, cwd, launchTarget };
+    const { additionalDirectories, cwd, launchTarget, systemPrompt } = virtual;
+    const key: BindKey = { additionalDirectories, cwd, launchTarget, ...normalizeSystemPrompt(systemPrompt) };
     const { failure, phase } = registry.get(backendHarnessSnapshotAtom(launchTarget));
     if (phase === 'error') {
       return yield* new ProviderUnavailable({ message: failure?.message ?? 'Provider unavailable' });
@@ -889,7 +902,8 @@ export const editVirtual = Effect.fn('editVirtual')(function* (registry: Registr
       before !== null &&
       ((edit.cwd !== undefined && edit.cwd !== before.cwd) ||
         (edit.additionalDirectories !== undefined &&
-          !sameDirectories(edit.additionalDirectories, before.additionalDirectories))),
+          !sameDirectories(edit.additionalDirectories, before.additionalDirectories)) ||
+        ('systemPrompt' in edit && !sameSystemPrompt(edit.systemPrompt, before.systemPrompt))),
   });
 });
 
