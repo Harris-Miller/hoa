@@ -118,17 +118,21 @@ export const SubmitHandoffArgs = Schema.Struct(SubmitHandoffFields).check(
 );
 
 /**
- * What the MCP layer advertises and validates for `submit_handoff`: every field optional, so a missing or blank one reaches
- * the tool (which answers with a tool error the agent can fix in the same turn) instead of a JSON-RPC invalid-params error.
+ * What the MCP layer advertises and validates for `submit_handoff`: every field optional and untyped (`Schema.Any`, which keeps the description in the advertised schema), so a missing, blank
+ * or wrong-typed one reaches the tool (which answers with a tool error the agent can fix in the same turn) instead of a
+ * JSON-RPC invalid-params error. The descriptions still advertise each field's meaning; `SubmitHandoffArgs` does the checking.
  */
+const anyText = (field: keyof typeof HANDOFF_FIELD_DESCRIPTIONS) =>
+  Schema.optionalKey(Schema.Any.annotate({ description: HANDOFF_FIELD_DESCRIPTIONS[field] }));
+
 export const SubmitHandoffParams = Schema.Struct({
-  artifacts: optionalText('artifacts'),
-  currentState: optionalText('currentState'),
-  decisions: optionalText('decisions'),
-  goal: optionalText('goal'),
-  nextSteps: optionalText('nextSteps'),
-  notes: optionalText('notes'),
-  openQuestions: optionalText('openQuestions'),
+  artifacts: anyText('artifacts'),
+  currentState: anyText('currentState'),
+  decisions: anyText('decisions'),
+  goal: anyText('goal'),
+  nextSteps: anyText('nextSteps'),
+  notes: anyText('notes'),
+  openQuestions: anyText('openQuestions'),
 });
 
 /** `list_subagent_targets` takes no arguments (the hub declares it with `Tool.EmptyParams`, which an agent calls with `{}`). */

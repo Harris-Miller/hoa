@@ -152,7 +152,11 @@ export const forwardingHandlers = (
       return tool === 'submit_handoff'
         ? Schema.decodeUnknownEffect(SubmitHandoffArgs)(args).pipe(
             Effect.matchEffect({
-              onFailure: error => Effect.fail({ message: error.message, reason: 'invalid_arguments' }),
+              onFailure: error =>
+                Effect.fail({
+                  message: `Invalid submit_handoff arguments, nothing was submitted: ${error.message.replaceAll('\n', ' ')}. Every field must be a string (goal, currentState and nextSteps required); fix it and call again.`,
+                  reason: 'invalid_arguments',
+                }),
               onSuccess: () => routed,
             }),
           )

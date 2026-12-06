@@ -304,13 +304,12 @@ describe('hub', () => {
       const owner = yield* connectTestClient(port);
       yield* registerToken(owner, 'tok-bad');
       const { sessionId } = yield* mcpInitialize(mcpUrl(port), 'tok-bad');
-      yield* mcpCallTool(mcpUrl(port), 'tok-bad', sessionId, 'submit_handoff', { ...handoffFields, goal: 12_345 });
+      yield* mcpCallTool(mcpUrl(port), 'tok-bad', sessionId, 'spawn_subagent', {});
       assert.isUndefined(owner.received.find(m => m.type === 'toolCall'));
       const [span] = toolCallSpans(spans);
       assert.strictEqual(span?.attributes.get('hub.outcome'), 'rejected');
-      assert.strictEqual(span?.attributes.get('hub.tool'), 'submit_handoff');
+      assert.strictEqual(span?.attributes.get('hub.tool'), 'spawn_subagent');
       assert.isTrue(spanFailed(span));
-      assert.notInclude(JSON.stringify([...(span?.attributes ?? [])]), '12345');
     }).pipe(Effect.scoped, Effect.provide(layer));
   });
 
@@ -325,6 +324,10 @@ describe('hub', () => {
       const bad = [
         [{ currentState: 'state', nextSteps: 'next' }, '`goal` is required'],
         [{ ...handoffFields, goal: '  \n ' }, '`goal` is required'],
+        [{ ...handoffFields, goal: 12_345 }, 'goal'],
+        [{ ...handoffFields, goal: 'g', nextSteps: ['a', 'b'] }, 'nextSteps'],
+        [{ ...handoffFields, goal: 'g', notes: 42 }, 'notes'],
+        [{ ...handoffFields, decisions: null, goal: 'g' }, 'decisions'],
         [
           { ...handoffFields, goal: 'x'.repeat(MAX_HANDOFF_DOCUMENT_CHARS + 1) },
           `limit is ${MAX_HANDOFF_DOCUMENT_CHARS}`,
