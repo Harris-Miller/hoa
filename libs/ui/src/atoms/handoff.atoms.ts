@@ -203,6 +203,12 @@ const atStage =
       ),
     );
 
+/** The Workstream that owns `source` right now, whether or not the feature is on. */
+const currentWorkstreamOf = (registry: AtomRegistry.AtomRegistry, source: HandoffSource) =>
+  registry
+    .get(workstreamsAtom)
+    .find(ws => ws.sessions.some(m => m.launchTarget === source.launchTarget && m.sessionId === source.sessionId));
+
 /** Select `target` as its first prompt is sent, only while the user still views the source. */
 const selectTargetIfViewing = (registry: AtomRegistry.AtomRegistry, source: HandoffSource, targetSessionId: string) =>
   Effect.suspend(() => {
@@ -249,13 +255,15 @@ export const deliverHandoff = Effect.fn('deliverHandoff')(function* (
     addCreatedSession(current, { cwd, directories, result }),
   );
   yield* ensureWorkspaceProject(registry, cwd);
-  // The target is owned from creation, so it sits with its siblings even when a later step fails. Ownership is a
-  // convenience, never a reason to fail the Handoff.
-  if (delivery.workstreamId !== undefined) {
-    yield* adoptIntoWorkstream(registry, delivery.workstreamId, {
+  // The target is owned from creation, so it sits with its siblings even when a later step fails. The source's
+  // Workstream is resolved now, every attempt (a retry too): it may have moved or been orphaned since. A failed write
+  // fails the delivery (the target stays tracked) so a retry can adopt again.
+  const owner = currentWorkstreamOf(registry, source);
+  if (owner !== undefined) {
+    yield* adoptIntoWorkstream(registry, owner.id, {
       launchTarget: targetLaunchTarget,
       sessionId: targetSessionId,
-    }).pipe(Effect.catchCause(cause => Effect.logWarning('adopt Handoff target into Workstream failed', cause)));
+    }).pipe(atStage('create'));
   }
 
   const target = { launchTarget: targetLaunchTarget, sessionId: targetSessionId };
@@ -468,20 +476,13 @@ export const createHandoffAtoms = (runtime: HostRuntimeBag) => {
             }),
           );
 
-    // The source's Workstream now (it may have moved during the source turn), whether or not the feature is on.
-    const sourceWorkstream = get.registry
-      .get(workstreamsAtom)
-      .find(ws => ws.sessions.some(m => m.launchTarget === source.launchTarget && m.sessionId === source.sessionId));
-    const deliveryWithOwner: HandoffDelivery =
-      sourceWorkstream === undefined ? delivery : { ...delivery, workstreamId: sourceWorkstream.id };
-
     // The new document replaces any saved retry of an earlier Handoff on this source (the user confirmed).
     yield* runDelivery(
       get.registry,
       source,
       { cwd: sourceLocation.cwd, workspaceFile: sourceLocation.workspaceFile },
       Redacted.make(document),
-      deliveryWithOwner,
+      delivery,
       undefined,
     );
   });
