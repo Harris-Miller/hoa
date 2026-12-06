@@ -8,6 +8,7 @@ import { makeAnalyticsEvent } from '@lib/context-services';
 import type { PermissionOptionKind } from '@lib/effect-acp';
 
 import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
+import type { HandoffMode } from '../host/handoffMode.ts';
 
 const onLaunchTarget = (name: string) => (launchTarget: AgentLaunchTarget) =>
   makeAnalyticsEvent(name, { launch_target: launchTarget });
@@ -17,8 +18,14 @@ export const appOpened = () => makeAnalyticsEvent('app_opened');
 export const sessionCreated = onLaunchTarget('session_created');
 export const sessionForked = onLaunchTarget('session_forked');
 export const sessionArchived = onLaunchTarget('session_archived');
-/** A Handoff's target first turn ended successfully (also after a retry). Only the target launch target. */
-export const handoffCompleted = onLaunchTarget('handoff_completed');
+/** A Handoff's target first turn ended successfully (also after a retry). The target launch target and the mode (a closed union). */
+export const handoffCompleted = (launchTarget: AgentLaunchTarget, mode: HandoffMode) =>
+  makeAnalyticsEvent('handoff_completed', { launch_target: launchTarget, mode });
+/** A Handoff mode's User settings overrides were reset to the built-in defaults. The mode only (a closed union). */
+export const handoffModeReset = (mode: HandoffMode) => makeAnalyticsEvent('handoff_mode_reset', { mode });
+/** A Handoff mode's source prompt or default seed text override was edited and persisted. The mode and field only, never the text. */
+export const handoffModeEdited = (mode: HandoffMode, field: 'seed_text' | 'source_prompt') =>
+  makeAnalyticsEvent('handoff_mode_edited', { field, mode });
 export const sessionUnarchived = onLaunchTarget('session_unarchived');
 export const sessionRenamed = onLaunchTarget('session_renamed');
 export const sessionDeleted = onLaunchTarget('session_deleted');

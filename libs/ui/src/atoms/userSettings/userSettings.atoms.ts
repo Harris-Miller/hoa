@@ -1,11 +1,15 @@
 /** User settings write-through Atom backed by `@lib/hoa-home`. */
 import { normalizeAlwaysHiddenGlobs, readUserSettings, writeUserSettings } from '@lib/hoa-home';
 import type { UserSettings } from '@lib/hoa-home';
-import { Effect, Exit } from 'effect';
+import { Effect, Exit, Semaphore } from 'effect';
 import { AsyncResult, Atom } from 'effect/reactivity';
 
+import { handoffModeEdited, handoffModeReset } from '../../analytics/catalog.ts';
+import { trackEvent } from '../../analytics/trackEvent.ts';
 import type { HostRuntimeBag } from '../../createHostRuntime.ts';
 import type { AgentLaunchTarget } from '../../host/agentLaunchTarget.ts';
+import { withHandoffModeOverride } from '../../host/handoffMode.ts';
+import type { HandoffMode } from '../../host/handoffMode.ts';
 import type { ModelPickerPrefs } from '../../host/modelPickerPrefs.ts';
 import type { PaintedSlotSetting } from '../../theme/themeId.ts';
 import { readPaintThemeSettings, writePaintThemeSettings } from '../../theme/themePaintCache.ts';
@@ -63,16 +67,24 @@ export const notifyOnlyWhenUnfocusedEnabled = (settings: UserSettings): boolean 
 export const createUserSettingsAtoms = (runtime: AtomRuntime) => {
   const loadUserSettingsAtom = runtime.atom(() => readUserSettings()).pipe(Atom.keepAlive);
 
-  /** Subscribe for persist Failure (toast / tests). Not the app write API. */
+  /** Serializes disk writes: a superseded write never interrupts one already writing, so the newest always lands last. */
+  const persistLock = Semaphore.makeUnsafe(1);
+
+  /**
+   * The one writer of `settings.json`. A newer call interrupts an older one that is still queued, but never a write
+   * in flight, so the latest settings always win on disk. Failure is also what `PersistUserSettingsToast` shows.
+   */
   const persistUserSettingsAtomFn = runtime
     .fn((userSettings: UserSettings) =>
-      Effect.gen(function* () {
-        const exit = yield* Effect.exit(writeUserSettings(userSettings));
-        if (Exit.isFailure(exit)) {
-          yield* Effect.logError('Failed to persist User settings', exit.cause);
-          return yield* Effect.failCause(exit.cause);
-        }
-      }),
+      persistLock.withPermits(1)(
+        Effect.gen(function* () {
+          const exit = yield* Effect.exit(Effect.uninterruptible(writeUserSettings(userSettings)));
+          if (Exit.isFailure(exit)) {
+            yield* Effect.logError('Failed to persist User settings', exit.cause);
+            return yield* Effect.failCause(exit.cause);
+          }
+        }),
+      ),
     )
     .pipe(Atom.keepAlive);
 
@@ -228,6 +240,39 @@ export const createUserSettingsAtoms = (runtime: AtomRuntime) => {
     },
   ).pipe(Atom.keepAlive);
 
+  /**
+   * Reset one Handoff mode's source prompt and default seed text to the built-ins. Persists through
+   * `persistUserSettingsAtomFn` (ordered, toasts on failure) and records the reset only once that write succeeded.
+   */
+  const resetHandoffModeAtomFn = runtime
+    .fn((mode: HandoffMode, get: Atom.FnContext) =>
+      Effect.gen(function* () {
+        const next = withHandoffModeOverride(unwrapUserSettings(get.registry.get(userSettingsAtom)), mode, {
+          seedText: undefined,
+          sourceGuidance: undefined,
+        });
+        get.registry.set(userSettingsDocumentAtom, AsyncResult.success(next));
+        yield* get.setResult(persistUserSettingsAtomFn, next);
+      }).pipe(trackEvent(handoffModeReset(mode)), Effect.withSpan('resetHandoffModeAtomFn', { root: true })),
+    )
+    .pipe(Atom.keepAlive);
+
+  /**
+   * An edited Handoff mode field is done (blur): persist the current User settings through
+   * `persistUserSettingsAtomFn` and record the edit once that write succeeded. A newer settings write that supersedes
+   * this one records nothing.
+   */
+  const editHandoffModeAtomFn = runtime
+    .fn((arg: { readonly field: 'seed_text' | 'source_prompt'; readonly mode: HandoffMode }, get: Atom.FnContext) =>
+      get
+        .setResult(persistUserSettingsAtomFn, unwrapUserSettings(get.registry.get(userSettingsAtom)))
+        .pipe(
+          trackEvent(handoffModeEdited(arg.mode, arg.field)),
+          Effect.withSpan('editHandoffModeAtomFn', { root: true }),
+        ),
+    )
+    .pipe(Atom.keepAlive);
+
   /** Resolved light palette / dark palette / Painted slot setting: paint cache until settings load, then User settings. */
   const themeSettingsAtom = Atom.make((get): ThemeSettings => {
     const settings = get(userSettingsAtom);
@@ -297,6 +342,8 @@ export const createUserSettingsAtoms = (runtime: AtomRuntime) => {
     notifyOnlyWhenUnfocusedAtom,
     paintedSlotAtom,
     persistUserSettingsAtomFn,
+    editHandoffModeAtomFn,
+    resetHandoffModeAtomFn,
     setModelPickerPrefsAtom,
     showArchivedSettingAtom,
     themeAtom,

@@ -15,8 +15,15 @@ import type { HostRuntimeBag } from '../createHostRuntime.ts';
 import { isUsablePhase } from '../host/acpSessionBootstrap.ts';
 import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
 import type { ConfigOptionValues } from '../host/configProbe.ts';
-import { buildTargetHandoffSeedPrompt, SOURCE_HANDOFF_PROMPT } from '../host/handoffDocument.ts';
+import {
+  buildPlanSeedPrompt,
+  buildSourceHandoffPrompt,
+  buildTargetHandoffSeedPrompt,
+  SOURCE_HANDOFF_PROMPT,
+} from '../host/handoffDocument.ts';
 import { handoffTargetDirectories, resolveHandoffSource } from '../host/handoffLocation.ts';
+import { effectiveSeedText, effectiveSourceGuidance } from '../host/handoffMode.ts';
+import type { HandoffModeChoice } from '../host/handoffMode.ts';
 import { expectHandoff } from '../host/handoffSubmission.ts';
 import { addCreatedSession } from '../host/harnessStateTransitions.ts';
 import { currentHubUnavailableReason } from '../host/hubSessions.ts';
@@ -122,9 +129,10 @@ export const handoffSourcePrompt = Effect.fnUntraced(function* (
   registry: AtomRegistry.AtomRegistry,
   launchTarget: AgentLaunchTarget,
   sessionId: string,
+  prompt: string = SOURCE_HANDOFF_PROMPT,
 ) {
   const turn = yield* Effect.forkChild(
-    handoffPrompt(registry, launchTarget, sessionId, SOURCE_HANDOFF_PROMPT, { limitCompletes: false }),
+    handoffPrompt(registry, launchTarget, sessionId, prompt, { limitCompletes: false }),
   );
   const finished = yield* Fiber.join(turn).pipe(Effect.timeoutOption(SOURCE_TURN_TIMEOUT));
   if (Option.isNone(finished)) {
@@ -145,10 +153,15 @@ export type HandoffLocation =
     }
   | { readonly _tag: 'Project'; readonly project: string };
 
-export type HandoffArg = {
+/** The mode of a requested Handoff: Implement plan needs its plan file; no mode means Continue. */
+type HandoffArgMode = HandoffModeChoice | { readonly mode?: undefined; readonly planFile?: undefined };
+
+export type HandoffArg = HandoffArgMode & {
   readonly background: boolean;
   readonly configValues: ConfigOptionValues;
   readonly location: HandoffLocation;
+  /** Replaces the closing instruction of the target's first prompt; defaults to the mode's (User settings) default. */
+  readonly seedText?: string;
   readonly sourceLaunchTarget: AgentLaunchTarget;
   readonly sourceSessionId: string;
   readonly targetLaunchTarget: AgentLaunchTarget;
@@ -256,7 +269,9 @@ export const deliverHandoff = Effect.fn('deliverHandoff')(function* (
     registry,
     targetLaunchTarget,
     targetSessionId,
-    buildTargetHandoffSeedPrompt(Redacted.value(document)),
+    delivery.mode === 'implement_plan'
+      ? buildPlanSeedPrompt(delivery.planFile, delivery.seedText)
+      : buildTargetHandoffSeedPrompt(Redacted.value(document), delivery.seedText),
     {
       limitCompletes: true,
       onDispatched: Effect.suspend(() => {
@@ -267,7 +282,7 @@ export const deliverHandoff = Effect.fn('deliverHandoff')(function* (
     },
   ).pipe(atStage('prompt'));
 
-  yield* captureEvent(handoffCompleted(targetLaunchTarget));
+  yield* captureEvent(handoffCompleted(targetLaunchTarget, delivery.mode));
   yield* Effect.logInfo('Handoff complete').pipe(
     Effect.annotateLogs({ [HANDOFF_SOURCE_SESSION_ID]: source.sessionId }),
     annotateSessionLogs(targetLaunchTarget, targetSessionId),
@@ -374,7 +389,22 @@ export const createHandoffAtoms = (runtime: HostRuntimeBag) => {
     if (sourceEntry === undefined) {
       return yield* new HandoffError({ message: 'Source session cwd not found on history' });
     }
-    const unavailable = currentHubUnavailableReason(arg.sourceLaunchTarget, arg.sourceSessionId);
+    const mode = arg.mode ?? 'continue';
+    const settings = currentUserSettings(get.registry);
+    const sourceGuidance = effectiveSourceGuidance(settings, mode);
+    // The trust boundary: the type already ties a plan file to Implement plan, but callers can still pass a blank one.
+    const planFile = arg.planFile?.trim();
+    if (mode === 'implement_plan' && (planFile === undefined || planFile === '')) {
+      return yield* new HandoffError({ message: 'Choose the plan file to implement' });
+    }
+    const seedText = arg.seedText ?? effectiveSeedText(settings, mode);
+    const modeFields: HandoffModeChoice & { readonly seedText: string } =
+      mode === 'implement_plan' ? { mode, planFile: planFile ?? '', seedText } : { mode, seedText };
+    // Only a mode that prompts the source needs the hub (for `submit_handoff`).
+    const unavailable =
+      sourceGuidance === undefined
+        ? undefined
+        : currentHubUnavailableReason(arg.sourceLaunchTarget, arg.sourceSessionId);
     if (unavailable !== undefined) {
       return yield* new HandoffError({ message: `Handoff is unavailable: ${unavailable}` });
     }
@@ -391,6 +421,7 @@ export const createHandoffAtoms = (runtime: HostRuntimeBag) => {
               configValues: arg.configValues,
               cwd: project.cwd,
               directoriesEdited: false,
+              ...modeFields,
               targetLaunchTarget: arg.targetLaunchTarget,
               workspaceFile: project.workspaceFile,
             })),
@@ -400,6 +431,7 @@ export const createHandoffAtoms = (runtime: HostRuntimeBag) => {
             background: arg.background,
             configValues: arg.configValues,
             cwd: sourceLocation.cwd,
+            ...modeFields,
             targetLaunchTarget: arg.targetLaunchTarget,
             workspaceFile: sourceLocation.workspaceFile,
           };
@@ -407,16 +439,25 @@ export const createHandoffAtoms = (runtime: HostRuntimeBag) => {
     // Source handoff prompt is the only hard gate: failure means no target session. Only a `submit_handoff` call
     // made during this turn counts, and only when the turn itself ended well; a turn that fails, is cancelled or ends
     // without one fails (no text fallback), even if the document arrived first.
-    const document = yield* Effect.scoped(
-      Effect.gen(function* () {
-        const submitted = yield* expectHandoff(arg.sourceLaunchTarget, arg.sourceSessionId);
-        yield* handoffSourcePrompt(get.registry, arg.sourceLaunchTarget, arg.sourceSessionId);
-        if (!(yield* Deferred.isDone(submitted))) {
-          return yield* new HandoffError({ message: 'The source agent never called submit_handoff' });
-        }
-        return yield* Deferred.await(submitted);
-      }),
-    );
+    // Implement plan never prompts the source: it has no document, only the plan file.
+    const document =
+      sourceGuidance === undefined
+        ? ''
+        : yield* Effect.scoped(
+            Effect.gen(function* () {
+              const submitted = yield* expectHandoff(arg.sourceLaunchTarget, arg.sourceSessionId);
+              yield* handoffSourcePrompt(
+                get.registry,
+                arg.sourceLaunchTarget,
+                arg.sourceSessionId,
+                buildSourceHandoffPrompt(sourceGuidance),
+              );
+              if (!(yield* Deferred.isDone(submitted))) {
+                return yield* new HandoffError({ message: 'The source agent never called submit_handoff' });
+              }
+              return yield* Deferred.await(submitted);
+            }),
+          );
 
     // The new document replaces any saved retry of an earlier Handoff on this source (the user confirmed).
     yield* runDelivery(

@@ -50,6 +50,7 @@ export {
   type UserSettings,
   UserSettingsJsonString,
   UserSettingsSchema,
+  HANDOFF_MODES,
 } from './UserSettings.ts';
 export {
   ANTIGRAVITY_PROVIDER_ID,

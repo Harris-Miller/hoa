@@ -169,6 +169,7 @@ const useSessionChatSurfaceValue = (onClientError: (error: unknown) => void) => 
     edit,
     forkUnavailableReason,
     getConfigOptionIndex,
+    handoffHubUnavailableReason: hubReason,
     handoffUnavailableReason,
     isVirtual,
     onClientError,

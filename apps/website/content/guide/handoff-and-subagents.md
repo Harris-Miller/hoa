@@ -1,7 +1,7 @@
 # Handoff & subagents
 
 ::: warning Experimental
-Turn on **Settings › Experimental: App Orchestrated Agents** to use Handoff and subagents. It's off by default.
+Turn on **Settings › Handoffs › Experimental: App Orchestrated Agents** to use Handoff and subagents. It's off by default.
 :::
 
 ## Handoff

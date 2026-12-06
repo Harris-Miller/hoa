@@ -7,10 +7,12 @@ import * as PlatformError from 'effect/PlatformError';
 import { AsyncResult, AtomRegistry } from 'effect/reactivity';
 import type { Atom } from 'effect/reactivity';
 
+import { makeRecordingAnalytics, summarize } from '../../analytics/recordingAnalytics.testing.ts';
 import { createHostRuntime } from '../../createHostRuntime.ts';
 import { showArchivedAtom } from '../backendState.atoms.ts';
 import { mockHostLayer } from '../mockHostLayer.testing.ts';
 import { createUserSettingsAtoms, unwrapUserSettings } from './userSettings.atoms.ts';
+import { userSettingsDocumentAtom } from './userSettingsDocument.atoms.ts';
 
 const HOMEDIR = '/home/operator';
 const HOME = `${HOMEDIR}/.hoa`;
@@ -296,6 +298,149 @@ describe('userSettingsAtom', () => {
       const cleared = yield* readUserSettings().pipe(Effect.provide(hostLayer(store)));
       assert.strictEqual(cleared.alwaysHiddenGlobs, undefined);
       registry.dispose();
+    }),
+  );
+});
+
+describe('Handoff mode analytics', () => {
+  /** Seeds a customized Continue mode, runs `act` against the atoms, and returns what was recorded. */
+  const run = (
+    act: (
+      atoms: ReturnType<typeof createUserSettingsAtoms>,
+      registry: AtomRegistry.AtomRegistry,
+    ) => Effect.Effect<AsyncResult.AsyncResult<unknown, unknown>>,
+    overrides?: Parameters<typeof mapFsLayer>[1],
+  ) =>
+    Effect.gen(function* () {
+      const recording = makeRecordingAnalytics();
+      const store = new Map<string, FsEntry>();
+      const { atomRuntime } = createHostRuntime(Layer.merge(hostLayer(store, overrides), recording.layer));
+      const atoms = createUserSettingsAtoms(atomRuntime);
+      const registry = AtomRegistry.make();
+      registry.mount(atoms.userSettingsAtom);
+      yield* awaitSettled(registry, atoms.userSettingsAtom);
+      registry.set(
+        userSettingsDocumentAtom,
+        AsyncResult.success({ handoffModes: { continue: { seedText: 'Mine.' } } }),
+      );
+      const result = yield* act(atoms, registry);
+      registry.dispose();
+      return { events: summarize(recording.events), result, store };
+    });
+  const failWrite = {
+    writeFileString: (path: string) =>
+      Effect.fail(
+        PlatformError.systemError({
+          _tag: 'PermissionDenied',
+          description: 'denied',
+          method: 'writeFileString',
+          module: 'FileSystem',
+          pathOrDescriptor: path,
+        }),
+      ),
+  };
+  const reset = (atoms: ReturnType<typeof createUserSettingsAtoms>, registry: AtomRegistry.AtomRegistry) => {
+    registry.mount(atoms.resetHandoffModeAtomFn);
+    registry.set(atoms.resetHandoffModeAtomFn, 'continue');
+    return awaitSettled(registry, atoms.resetHandoffModeAtomFn);
+  };
+  const edit = (atoms: ReturnType<typeof createUserSettingsAtoms>, registry: AtomRegistry.AtomRegistry) => {
+    registry.mount(atoms.editHandoffModeAtomFn);
+    registry.set(atoms.editHandoffModeAtomFn, { field: 'seed_text', mode: 'continue' });
+    return awaitSettled(registry, atoms.editHandoffModeAtomFn);
+  };
+
+  it.effect('reset records handoff_mode_reset once settings are persisted', () =>
+    Effect.gen(function* () {
+      const { events, result, store } = yield* run(reset);
+      assert.ok(AsyncResult.isSuccess(result));
+      assert.deepStrictEqual(events, [{ name: 'handoff_mode_reset', properties: { mode: 'continue' } }]);
+      assert.notInclude(JSON.stringify([...store.values()]), 'Mine.');
+    }),
+  );
+
+  it.effect('reset records nothing when persisting fails, and the failure reaches the persist toast atom', () =>
+    Effect.gen(function* () {
+      let toast: AsyncResult.AsyncResult<unknown, unknown> | undefined;
+      const { events, result } = yield* run((atoms, registry) => {
+        registry.mount(atoms.persistUserSettingsAtomFn);
+        return reset(atoms, registry).pipe(
+          Effect.tap(() =>
+            Effect.sync(() => {
+              toast = registry.get(atoms.persistUserSettingsAtomFn);
+            }),
+          ),
+        );
+      }, failWrite);
+      assert.ok(AsyncResult.isFailure(result));
+      assert.ok(toast !== undefined && AsyncResult.isFailure(toast));
+      assert.deepStrictEqual(events, []);
+    }),
+  );
+
+  it.effect('edit failure also reaches the persist toast atom', () =>
+    Effect.gen(function* () {
+      let toast: AsyncResult.AsyncResult<unknown, unknown> | undefined;
+      yield* run((atoms, registry) => {
+        registry.mount(atoms.persistUserSettingsAtomFn);
+        return edit(atoms, registry).pipe(
+          Effect.tap(() =>
+            Effect.sync(() => {
+              toast = registry.get(atoms.persistUserSettingsAtomFn);
+            }),
+          ),
+        );
+      }, failWrite);
+      assert.ok(toast !== undefined && AsyncResult.isFailure(toast));
+    }),
+  );
+
+  it.live('overlapping writes never run concurrently, and a slow older write cannot overwrite a later reset', () =>
+    Effect.gen(function* () {
+      let active = 0;
+      let maxActive = 0;
+      let disk = '';
+      yield* run(
+        (atoms, registry) =>
+          Effect.gen(function* () {
+            registry.mount(atoms.persistUserSettingsAtomFn);
+            // An older per-keystroke write is in flight (slow) when the reset lands.
+            registry.set(atoms.persistUserSettingsAtomFn, { handoffModes: { continue: { seedText: 'Mine.' } } });
+            yield* Effect.sleep('5 millis');
+            return yield* reset(atoms, registry);
+          }),
+        {
+          writeFileString: (_path, data) =>
+            Effect.gen(function* () {
+              active += 1;
+              maxActive = Math.max(maxActive, active);
+              yield* Effect.sleep(data.includes('Mine.') ? '40 millis' : '1 millis');
+              disk = data;
+              active -= 1;
+            }),
+        },
+      );
+      assert.strictEqual(maxActive, 1);
+      assert.notInclude(disk, 'Mine.');
+    }),
+  );
+
+  it.effect('edit records handoff_mode_edited (mode and field only) once persisted', () =>
+    Effect.gen(function* () {
+      const { events, result, store } = yield* run(edit);
+      assert.ok(AsyncResult.isSuccess(result));
+      assert.deepStrictEqual(events, [
+        { name: 'handoff_mode_edited', properties: { field: 'seed_text', mode: 'continue' } },
+      ]);
+      assert.include(JSON.stringify([...store.values()]), 'Mine.');
+    }),
+  );
+
+  it.effect('edit records nothing when persisting fails', () =>
+    Effect.gen(function* () {
+      const { events, result } = yield* run(edit, failWrite);
+      assert.ok(AsyncResult.isFailure(result));
+      assert.deepStrictEqual(events, []);
     }),
   );
 });

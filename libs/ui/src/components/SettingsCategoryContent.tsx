@@ -5,6 +5,7 @@ import type { SettingsCategoryId } from '../settings/settingsCategories.ts';
 import { AboutSettingsPane } from './AboutSettingsPane.tsx';
 import { AppearanceSettingsPane } from './AppearanceSettingsPane.tsx';
 import { GeneralSettingsPane } from './GeneralSettingsPane.tsx';
+import { HandoffsSettingsPane } from './HandoffsSettingsPane.tsx';
 import { ProvidersSettingsPane } from './providers/ProvidersSettingsPane.tsx';
 
 /** Shared Settings category pane body (host shells supply chrome). */
@@ -17,6 +18,9 @@ export const SettingsCategoryContent: FC<{ readonly category: SettingsCategoryId
   }
   if (category === 'general') {
     return <GeneralSettingsPane />;
+  }
+  if (category === 'handoffs') {
+    return <HandoffsSettingsPane />;
   }
   if (category === 'providers') {
     return <ProvidersSettingsPane />;

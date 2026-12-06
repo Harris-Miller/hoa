@@ -10,6 +10,9 @@ import DialogTitle from '@mui/material/DialogTitle';
 import FormControlLabel from '@mui/material/FormControlLabel';
 import MenuItem from '@mui/material/MenuItem';
 import Select from '@mui/material/Select';
+import TextField from '@mui/material/TextField';
+import ToggleButton from '@mui/material/ToggleButton';
+import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import { useContext, useState } from 'react';
 import type { FC } from 'react';
 
@@ -17,7 +20,11 @@ import { backendHarnessSnapshotAtom } from '../../../atoms/backendState.atoms.ts
 import { addProjectAtomFn } from '../../../atoms/boundHarnessAtoms.ts';
 import type { HandoffLocation } from '../../../atoms/handoff.atoms.ts';
 import { projectsAtom } from '../../../atoms/projects.atoms.ts';
-import { modelPickerPrefsAtom } from '../../../atoms/userSettings/userSettingsDocument.atoms.ts';
+import {
+  modelPickerPrefsAtom,
+  unwrapUserSettings,
+  userSettingsDocumentAtom,
+} from '../../../atoms/userSettings/userSettingsDocument.atoms.ts';
 import type { AgentLaunchTarget } from '../../../host/agentLaunchTarget.ts';
 import {
   effectiveVirtualValues,
@@ -29,6 +36,13 @@ import {
 import { preserveConfigValuesOnModelChange } from '../../../host/configProbe.ts';
 import type { ConfigOptionIndex, ConfigOptionValues } from '../../../host/configProbe.ts';
 import type { HandoffSourceLocation } from '../../../host/handoffLocation.ts';
+import {
+  effectiveSeedText,
+  HANDOFF_MODE_DEFINITIONS,
+  isHandoffMode,
+  VISIBLE_HANDOFF_MODES,
+} from '../../../host/handoffMode.ts';
+import type { HandoffMode, HandoffModeChoice } from '../../../host/handoffMode.ts';
 import { projectLabel, projectOfRecord } from '../../../host/projectResolution.ts';
 import type { ConfigValueDiff } from '../../../host/sessionConfiguration.ts';
 import { AdditionalDirectoriesDialog } from '../../AdditionalDirectoriesDialog.tsx';
@@ -41,10 +55,12 @@ import { ConfigChipRow } from '../configChips/ConfigChipRow.tsx';
 const SOURCE_PROJECT = '\u0000source-project';
 const ADD_PROJECT = '\u0000add-project';
 
-export type HandoffModalConfirm = {
+export type HandoffModalConfirm = HandoffModeChoice & {
   readonly background: boolean;
   readonly configValues: ConfigOptionValues;
   readonly location: HandoffLocation;
+  /** The closing instruction of the target's first prompt, for this Handoff only. */
+  readonly seedText: string;
   readonly targetLaunchTarget: AgentLaunchTarget;
 };
 
@@ -56,10 +72,14 @@ const initialLaunchTarget = (
 
 export const HandoffModal: FC<{
   readonly getConfigOptionIndex: (launchTarget: AgentLaunchTarget) => ConfigOptionIndex | undefined;
+  /** Why the MCP hub is unavailable: the modes that prompt the source session (all but Implement plan) are disabled. */
+  readonly hubUnavailableReason?: string;
   readonly onCancel: () => void;
   readonly onClientError?: (error: unknown) => void;
   readonly onConfirm: (arg: HandoffModalConfirm) => void;
   readonly open: boolean;
+  /** The source's latest plan file, prefilled for Implement plan. */
+  readonly planFilePath?: string;
   /** The source already has a saved Handoff retry: starting this one discards it, after the user confirms. */
   readonly replacesPendingRetry?: boolean;
   readonly source: HandoffSourceLocation;
@@ -69,10 +89,12 @@ export const HandoffModal: FC<{
   readonly unavailableReasons?: Readonly<Partial<Record<AgentLaunchTarget, string>>>;
 }> = ({
   getConfigOptionIndex,
+  hubUnavailableReason,
   onCancel,
   onClientError,
   onConfirm,
   open,
+  planFilePath,
   replacesPendingRetry = false,
   source,
   usableLaunchTargets,
@@ -91,6 +113,28 @@ export const HandoffModal: FC<{
       registry.get(modelPickerPrefsAtom(launchTarget)),
     ).values;
   });
+
+  const settings = unwrapUserSettings(useAtomValue(userSettingsDocumentAtom));
+  const modeUnavailable = (candidate: HandoffMode) =>
+    hubUnavailableReason !== undefined && HANDOFF_MODE_DEFINITIONS[candidate].sourceGuidance !== undefined;
+  const [mode, setMode] = useState<HandoffMode>(
+    () => VISIBLE_HANDOFF_MODES.find(candidate => !modeUnavailable(candidate)) ?? 'continue',
+  );
+  // One-off edits per mode: they apply to this Handoff only, never to the User settings default.
+  const [seedEdits, setSeedEdits] = useState<Partial<Record<HandoffMode, string>>>({});
+  const seedText = seedEdits[mode] ?? effectiveSeedText(settings, mode);
+  const [planFile, setPlanFile] = useState(planFilePath ?? '');
+
+  const onModeChange = (next: HandoffMode) => {
+    setMode(next);
+    const wanted = HANDOFF_MODE_DEFINITIONS[next].defaultTarget === 'source' ? sourceLaunchTarget : undefined;
+    if (wanted !== undefined && wanted !== targetLaunchTarget && usableLaunchTargets.includes(wanted)) {
+      setTargetLaunchTarget(wanted);
+      setConfigValues(
+        hardResetForAgent(getConfigOptionIndex(wanted), registry.get(modelPickerPrefsAtom(wanted))).values,
+      );
+    }
+  };
 
   const index = targetLaunchTarget === undefined ? undefined : getConfigOptionIndex(targetLaunchTarget);
   const selectedModelId =
@@ -115,7 +159,12 @@ export const HandoffModal: FC<{
   const directoriesApply = keepsSourceProject && targetCapabilities.agentCapabilities.sessionAdditionalDirectories;
   const shownDirectories = directories ?? source.additionalDirectories;
 
-  const canConfirm = targetLaunchTarget !== undefined && usableLaunchTargets.includes(targetLaunchTarget);
+  const canConfirm =
+    targetLaunchTarget !== undefined &&
+    usableLaunchTargets.includes(targetLaunchTarget) &&
+    !modeUnavailable(mode) &&
+    // Implement plan's seed is an optional closing line after `Implement <plan file>`; every other mode needs one.
+    (mode === 'implement_plan' ? planFile.trim() !== '' : seedText.trim() !== '');
 
   const onConfigOptionChange = (diff: ConfigValueDiff) => {
     setConfigValues(current => {
@@ -148,6 +197,8 @@ export const HandoffModal: FC<{
             ...(directoriesApply && directories !== undefined ? { additionalDirectories: directories } : {}),
           }
         : { _tag: 'Project', project },
+      ...(mode === 'implement_plan' ? { mode, planFile: planFile.trim() } : { mode }),
+      seedText,
       targetLaunchTarget,
     });
   };
@@ -156,7 +207,64 @@ export const HandoffModal: FC<{
     <Dialog fullWidth maxWidth="sm" onClose={onCancel} open={open}>
       <DialogTitle>Handoff</DialogTitle>
       <DialogContent>
-        <Box sx={{ alignItems: 'center', display: 'flex', flexWrap: 'wrap', gap: 0.5, mt: 1 }}>
+        <ToggleButtonGroup
+          aria-label="Handoff mode"
+          exclusive
+          onChange={(_event, next: string | null) => {
+            if (next !== null && isHandoffMode(next)) {
+              onModeChange(next);
+            }
+          }}
+          size="small"
+          value={mode}
+        >
+          {VISIBLE_HANDOFF_MODES.map(candidate => (
+            <ToggleButton
+              disabled={modeUnavailable(candidate)}
+              key={candidate}
+              sx={{ textTransform: 'none' }}
+              value={candidate}
+            >
+              {HANDOFF_MODE_DEFINITIONS[candidate].label}
+            </ToggleButton>
+          ))}
+        </ToggleButtonGroup>
+        {hubUnavailableReason === undefined ? null : (
+          <DialogContentText sx={{ fontSize: 12, mt: 0.5 }}>
+            Modes that ask this session for a handoff document are unavailable: {hubUnavailableReason}
+          </DialogContentText>
+        )}
+        {mode === 'implement_plan' ? (
+          <Box sx={{ mt: 1.5 }}>
+            <FieldLabel fullWidth htmlFor="handoff-plan-file" label="Plan file">
+              <TextField
+                fullWidth
+                id="handoff-plan-file"
+                onChange={event => {
+                  setPlanFile(event.target.value);
+                }}
+                size="small"
+                value={planFile}
+              />
+            </FieldLabel>
+          </Box>
+        ) : null}
+        <Box sx={{ mt: 1.5 }}>
+          <FieldLabel fullWidth htmlFor="handoff-seed-text" label="Seed text">
+            <TextField
+              fullWidth
+              id="handoff-seed-text"
+              minRows={2}
+              multiline
+              onChange={event => {
+                setSeedEdits(current => ({ ...current, [mode]: event.target.value }));
+              }}
+              size="small"
+              value={seedText}
+            />
+          </FieldLabel>
+        </Box>
+        <Box sx={{ alignItems: 'center', display: 'flex', flexWrap: 'wrap', gap: 0.5, mt: 2 }}>
           <ConfigChipRow
             agent={{
               disabled: false,

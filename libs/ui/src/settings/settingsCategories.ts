@@ -3,6 +3,7 @@ export const SETTINGS_CATEGORIES = [
   { id: 'appearance', label: 'Appearance' },
   // { id: 'keyboard', label: 'Keyboard shortcuts' },
   { id: 'providers', label: 'Providers' },
+  { id: 'handoffs', label: 'Handoffs' },
   // { id: 'git', label: 'Git' },
   { id: 'about', label: 'About' },
 ] as const;

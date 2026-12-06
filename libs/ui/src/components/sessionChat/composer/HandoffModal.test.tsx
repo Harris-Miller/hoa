@@ -5,15 +5,17 @@ import { RegistryContext } from '@effect/atom-react';
 import { assert, describe, it } from '@effect/vitest';
 import { ThemeProvider } from '@mui/material/styles';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { AtomRegistry } from 'effect/reactivity';
+import { AsyncResult, AtomRegistry } from 'effect/reactivity';
 import type { ComponentProps } from 'react';
 import { afterEach } from 'vitest';
 
 import { advertise, CODEX } from '../../../atoms/fakeAgent.testing.ts';
 import { mockHostLayer } from '../../../atoms/mockHostLayer.testing.ts';
 import { projectsAtom } from '../../../atoms/projects.atoms.ts';
+import { userSettingsDocumentAtom } from '../../../atoms/userSettings/userSettingsDocument.atoms.ts';
 import { createHostRuntime } from '../../../createHostRuntime.ts';
 import type { ConfigOptionIndex } from '../../../host/configProbe.ts';
+import { DEFAULT_SEED_TEXT } from '../../../host/handoffDocument.ts';
 import { bindHostRuntime } from '../../../hostRuntime.ts';
 import { theme } from '../../../theme/themes.ts';
 import { DirectoryPickerContext } from '../../DirectoryPickerContext.tsx';
@@ -106,7 +108,14 @@ describe('HandoffModal location and background', () => {
     assert.strictEqual(screen.getByLabelText<HTMLInputElement>('Run in background').checked, false);
     fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
     assert.deepStrictEqual(confirmed, [
-      { background: false, configValues: {}, location: { _tag: 'SourceProject' }, targetLaunchTarget: CODEX },
+      {
+        background: false,
+        configValues: {},
+        location: { _tag: 'SourceProject' },
+        mode: 'continue',
+        seedText: DEFAULT_SEED_TEXT,
+        targetLaunchTarget: CODEX,
+      },
     ]);
   });
 
@@ -228,8 +237,43 @@ describe('HandoffModal confirm', () => {
         background: false,
         configValues: { effort: 'high', model: 'opus' },
         location: { _tag: 'SourceProject' },
+        mode: 'continue',
+        seedText: DEFAULT_SEED_TEXT,
         targetLaunchTarget: CODEX,
       },
     ]);
+  });
+});
+
+describe('HandoffModal modes', () => {
+  const confirmAfter = (confirmed: HandoffModalConfirm[]) => {
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    return confirmed[0];
+  };
+
+  it('offers visible modes and prefills the seed text with the mode default', () => {
+    renderModal();
+    const names = screen.getAllByRole('button').map(button => button.textContent);
+    for (const label of ['Continue', 'Second opinion', 'Fresh start']) {
+      assert.include(names, label);
+    }
+    assert.isNull(screen.queryByRole('button', { name: 'Implement plan' }));
+    assert.strictEqual(screen.getByLabelText<HTMLTextAreaElement>('Seed text').value, DEFAULT_SEED_TEXT);
+  });
+
+  it('an edited seed text is sent for that mode only', () => {
+    const { confirmed } = renderModal();
+    fireEvent.change(screen.getByLabelText('Seed text'), { target: { value: 'Do X.' } });
+    assert.strictEqual(confirmAfter(confirmed).seedText, 'Do X.');
+  });
+
+  it('uses the User settings default seed text for a mode', () => {
+    const { confirmed, registry } = renderModal();
+    registry.set(
+      userSettingsDocumentAtom,
+      AsyncResult.success({ handoffModes: { fresh_start: { seedText: 'Go on.' } } }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Fresh start' }));
+    assert.strictEqual(confirmAfter(confirmed).seedText, 'Go on.');
   });
 });
