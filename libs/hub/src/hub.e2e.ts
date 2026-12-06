@@ -25,6 +25,8 @@ import {
   testClientQuery,
 } from './testing.ts';
 
+const handoffFields = { currentState: 'state', nextSteps: 'next' };
+
 const SECRET = 'test-secret';
 
 const hubUp = (idleGrace: Duration.Input = '5 seconds', port = 0) => startHub({ idleGrace, port, secret: SECRET });
@@ -100,7 +102,9 @@ const callHandoff = Effect.fnUntraced(function* (
   resultText: string,
 ) {
   const { sessionId } = yield* mcpInitialize(mcpUrl(port), token);
-  const call = yield* Effect.forkChild(mcpCallTool(mcpUrl(port), token, sessionId, 'submit_handoff', { document }));
+  const call = yield* Effect.forkChild(
+    mcpCallTool(mcpUrl(port), token, sessionId, 'submit_handoff', { ...handoffFields, goal: document }),
+  );
   const routed = yield* Effect.promise(() => owner.waitFor(m => m.type === 'toolCall' && m.token === token));
   owner.send({ isError: false, requestId: routed.requestId, result: { message: resultText }, type: 'toolResult' });
   yield* Fiber.join(call);
@@ -159,6 +163,7 @@ describe('hub', () => {
         };
         assert.isTrue(Exit.isFailure(yield* variant('secret', 'nope')));
         assert.isTrue(Exit.isFailure(yield* variant('protocolVersion', '999')));
+        assert.isTrue(Exit.isFailure(yield* variant('protocolVersion', '4'))); // unstructured handoff protocol
         assert.isTrue(Exit.isFailure(yield* variant('protocolVersion', '3'))); // the previous, text-result protocol
         assert.isTrue(Exit.isFailure(yield* variant('clientKind', 'toaster')));
         assert.isTrue(Exit.isFailure(yield* variant('appSessionId', 'has spaces & <free text>')));
@@ -239,7 +244,7 @@ describe('hub', () => {
       yield* registerToken(owner, 'tok-gone');
       const { sessionId } = yield* mcpInitialize(mcpUrl(port), 'tok-gone');
       const call = yield* Effect.forkChild(
-        mcpCallTool(mcpUrl(port), 'tok-gone', sessionId, 'submit_handoff', { document: 'doc' }),
+        mcpCallTool(mcpUrl(port), 'tok-gone', sessionId, 'submit_handoff', { ...handoffFields, goal: 'doc' }),
       );
       yield* Effect.promise(() => owner.waitFor(m => m.type === 'toolCall'));
       owner.close();
@@ -300,15 +305,56 @@ describe('hub', () => {
       const owner = yield* connectTestClient(port);
       yield* registerToken(owner, 'tok-bad');
       const { sessionId } = yield* mcpInitialize(mcpUrl(port), 'tok-bad');
-      yield* mcpCallTool(mcpUrl(port), 'tok-bad', sessionId, 'submit_handoff', { document: 12_345 });
+      yield* mcpCallTool(mcpUrl(port), 'tok-bad', sessionId, 'spawn_subagent', {});
       assert.isUndefined(owner.received.find(m => m.type === 'toolCall'));
       const [span] = toolCallSpans(spans);
       assert.strictEqual(span?.attributes.get('hub.outcome'), 'rejected');
-      assert.strictEqual(span?.attributes.get('hub.tool'), 'submit_handoff');
+      assert.strictEqual(span?.attributes.get('hub.tool'), 'spawn_subagent');
       assert.isTrue(spanFailed(span));
-      assert.notInclude(JSON.stringify([...(span?.attributes ?? [])]), '12345');
     }).pipe(Effect.scoped, Effect.provide(layer));
   });
+
+  it.live('an invalid submit_handoff is a tool error the agent can retry in the same turn, never routed', () =>
+    Effect.gen(function* () {
+      const { port } = yield* hubUp();
+      const owner = yield* connectTestClient(port);
+      yield* registerToken(owner, 'tok-retry');
+      const { sessionId } = yield* mcpInitialize(mcpUrl(port), 'tok-retry');
+      const call = (args: Record<string, unknown>) =>
+        mcpCallTool(mcpUrl(port), 'tok-retry', sessionId, 'submit_handoff', args);
+      const bad = [
+        [{ currentState: 'state', nextSteps: 'next' }, '`goal` is required'],
+        [{ ...handoffFields, goal: '  \n ' }, '`goal` is required'],
+        [{ ...handoffFields, goal: 12_345 }, 'goal'],
+        [{ ...handoffFields, goal: 'g', nextSteps: ['a', 'b'] }, 'nextSteps'],
+        [{ ...handoffFields, goal: 'g', notes: 42 }, 'notes'],
+        [{ ...handoffFields, decisions: null, goal: 'g' }, 'decisions'],
+        [
+          { ...handoffFields, goal: 'x'.repeat(MAX_HANDOFF_DOCUMENT_CHARS + 1) },
+          `limit is ${MAX_HANDOFF_DOCUMENT_CHARS}`,
+        ],
+      ] as const;
+      for (const [args, expected] of bad) {
+        const reply = yield* call(args);
+        assert.isTrue(reply.isError);
+        const failure = JSON.parse((reply.content as { text: string }[])[0]?.text ?? '{}') as {
+          message: string;
+          reason: string;
+        };
+        assert.strictEqual(failure.reason, 'invalid_arguments');
+        assert.include(failure.message, expected);
+      }
+      assert.isUndefined(owner.received.find(m => m.type === 'toolCall'));
+
+      // The same session then retries with a valid call, which routes.
+      const retry = yield* Effect.forkChild(call({ ...handoffFields, goal: 'fixed' }));
+      const routed = yield* Effect.promise(() => owner.waitFor(m => m.type === 'toolCall' && m.token === 'tok-retry'));
+      owner.send({ isError: false, requestId: routed.requestId, result: { message: 'ok' }, type: 'toolResult' });
+      const reply = yield* Fiber.join(retry);
+      assert.isNotTrue(reply.isError);
+      assert.deepStrictEqual(reply.structuredContent, { message: 'ok' });
+    }).pipe(Effect.scoped),
+  );
 
   it.live('an unknown tool name never reaches hub.tool', () => {
     const { layer, spans } = capture();
@@ -332,7 +378,7 @@ describe('hub', () => {
       yield* registerToken(owner, 'tok-err');
       const { sessionId } = yield* mcpInitialize(mcpUrl(port), 'tok-err');
       const call = yield* Effect.forkChild(
-        mcpCallTool(mcpUrl(port), 'tok-err', sessionId, 'submit_handoff', { document: 'doc' }),
+        mcpCallTool(mcpUrl(port), 'tok-err', sessionId, 'submit_handoff', { ...handoffFields, goal: 'doc' }),
       );
       const routed = yield* Effect.promise(() => owner.waitFor(m => m.type === 'toolCall'));
       owner.send({
@@ -382,7 +428,7 @@ describe('hub', () => {
       const { sessionId } = yield* mcpInitialize(mcpUrl(port), 'tok-int');
       const before = yield* interruptedCount;
       const call = yield* Effect.forkChild(
-        mcpCallTool(mcpUrl(port), 'tok-int', sessionId, 'submit_handoff', { document: 'doc' }),
+        mcpCallTool(mcpUrl(port), 'tok-int', sessionId, 'submit_handoff', { ...handoffFields, goal: 'doc' }),
       );
       yield* Effect.promise(() => owner.waitFor(m => m.type === 'toolCall'));
       yield* Fiber.interrupt(call);
@@ -519,12 +565,12 @@ describe('hub', () => {
       );
 
       const call = yield* Effect.forkChild(
-        mcpCallTool(mcpUrl(port), 'tok-a', sessionId, 'submit_handoff', { document: 'the plan' }),
+        mcpCallTool(mcpUrl(port), 'tok-a', sessionId, 'submit_handoff', { ...handoffFields, goal: 'the plan' }),
       );
       const routed = yield* Effect.promise(() => owner.waitFor(m => m.type === 'toolCall'));
       assert.strictEqual(routed.token, 'tok-a');
       assert.strictEqual(routed.tool, 'submit_handoff');
-      assert.deepStrictEqual(routed.args, { document: 'the plan' });
+      assert.deepStrictEqual(routed.args, { ...handoffFields, goal: 'the plan' });
       owner.send({ isError: false, requestId: routed.requestId, result: { message: 'received' }, type: 'toolResult' });
 
       const reply = yield* Fiber.join(call);
@@ -562,7 +608,7 @@ describe('hub', () => {
           ],
           title: 'Spawn Subagent',
         },
-        submit_handoff: { phrases: ['handoff', 'exactly once', 'asked'], title: 'Submit Handoff' },
+        submit_handoff: { phrases: ['handoff', 'required', 'asked'], title: 'Submit Handoff' },
         wait_subagent: {
           phrases: ['spawn_subagent', 'still running', 'timeoutMs', 'no time limit', '<subagent-report>'],
           title: 'Wait for Subagents',
@@ -639,7 +685,7 @@ describe('hub', () => {
   };
   const PER_TOOL = [
     {
-      args: { document: 'doc' },
+      args: { ...handoffFields, goal: 'doc' },
       failure: { message: 'Nothing requested.', reason: 'not_requested' },
       success: { message: 'Handoff document received.' },
       tool: 'submit_handoff',
@@ -702,7 +748,7 @@ describe('hub', () => {
       yield* registerToken(owner, 'tok-bad');
       const { sessionId } = yield* mcpInitialize(mcpUrl(port), 'tok-bad');
       const call = yield* Effect.forkChild(
-        mcpCallTool(mcpUrl(port), 'tok-bad', sessionId, 'submit_handoff', { document: 'doc' }),
+        mcpCallTool(mcpUrl(port), 'tok-bad', sessionId, 'submit_handoff', { ...handoffFields, goal: 'doc' }),
       );
       const routed = yield* Effect.promise(() => owner.waitFor(m => m.type === 'toolCall'));
       owner.send({
@@ -724,38 +770,13 @@ describe('hub', () => {
       yield* registerToken(owner, 'tok-slow');
       const { sessionId } = yield* mcpInitialize(mcpUrl(port), 'tok-slow');
       const call = yield* Effect.forkChild(
-        mcpCallTool(mcpUrl(port), 'tok-slow', sessionId, 'submit_handoff', { document: 'slow' }),
+        mcpCallTool(mcpUrl(port), 'tok-slow', sessionId, 'submit_handoff', { ...handoffFields, goal: 'slow' }),
       );
       const routed = yield* Effect.promise(() => owner.waitFor(m => m.type === 'toolCall'));
       yield* Effect.sleep('1500 millis');
       assert.isUndefined(call.pollUnsafe());
       owner.send({ isError: false, requestId: routed.requestId, result: { message: 'late' }, type: 'toolResult' });
       assert.deepStrictEqual((yield* Fiber.join(call)).structuredContent, { message: 'late' });
-    }).pipe(Effect.scoped),
-  );
-
-  it.live('refuses an oversize handoff document as invalid params, without routing it', () =>
-    Effect.gen(function* () {
-      const { port } = yield* hubUp();
-      const owner = yield* connectTestClient(port);
-      yield* registerToken(owner, 'tok-big');
-      const { sessionId } = yield* mcpInitialize(mcpUrl(port), 'tok-big');
-      const { text } = yield* mcpPost(
-        mcpUrl(port),
-        'tok-big',
-        {
-          id: 3,
-          jsonrpc: '2.0',
-          method: 'tools/call',
-          params: { arguments: { document: 'x'.repeat(MAX_HANDOFF_DOCUMENT_CHARS + 1) }, name: 'submit_handoff' },
-        },
-        { sessionId },
-      );
-      assert.strictEqual((JSON.parse(text) as { error: { code: number } }).error.code, -32602);
-      assert.deepStrictEqual(
-        owner.received.filter(m => m.type === 'toolCall'),
-        [],
-      );
     }).pipe(Effect.scoped),
   );
 
@@ -797,7 +818,7 @@ describe('hub', () => {
       yield* registerToken(owner, 'tok-gone');
       const { sessionId } = yield* mcpInitialize(mcpUrl(port), 'tok-gone');
       const call = yield* Effect.forkChild(
-        mcpCallTool(mcpUrl(port), 'tok-gone', sessionId, 'submit_handoff', { document: 'x' }),
+        mcpCallTool(mcpUrl(port), 'tok-gone', sessionId, 'submit_handoff', { ...handoffFields, goal: 'x' }),
       );
       yield* Effect.promise(() => owner.waitFor(m => m.type === 'toolCall'));
       owner.close();
@@ -854,7 +875,7 @@ describe('hub', () => {
       yield* registerToken(client, 'survivor');
       const { sessionId } = yield* mcpInitialize(mcpUrl(port), 'survivor');
       const call = yield* Effect.forkChild(
-        mcpCallTool(mcpUrl(port), 'survivor', sessionId, 'submit_handoff', { document: 'again' }),
+        mcpCallTool(mcpUrl(port), 'survivor', sessionId, 'submit_handoff', { ...handoffFields, goal: 'again' }),
       );
       const routed = yield* Effect.promise(() => client.waitFor(m => m.type === 'toolCall'));
       client.send({ isError: false, requestId: routed.requestId, result: { message: 'ok' }, type: 'toolResult' });

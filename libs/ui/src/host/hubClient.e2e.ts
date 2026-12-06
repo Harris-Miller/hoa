@@ -24,6 +24,7 @@ import { vi } from 'vitest';
 import { bearerOf, installFakeAgent } from '../atoms/fakeAgent.testing.ts';
 import type { McpReceived } from '../atoms/fakeAgent.testing.ts';
 import { mockHostLayer } from '../atoms/mockHostLayer.testing.ts';
+import { renderHandoffDocument } from './handoffDocument.ts';
 import { expectHandoff } from './handoffSubmission.ts';
 import { HubUnavailable, runHubClient } from './hubClient.ts';
 import { onHubAvailability, setHubAvailability } from './hubConnection.ts';
@@ -31,6 +32,8 @@ import type { HubAvailability } from './hubConnection.ts';
 import { forgetAllMcpTokens } from './hubSessions.ts';
 import { HUB_TOOL_HANDLERS } from './hubTools.ts';
 import { createSession } from './sessionRpc.ts';
+
+const handoffFields = { currentState: 'state', nextSteps: 'next' };
 
 /** A port nothing listens on right now. */
 const freePort = Effect.promise(
@@ -97,7 +100,7 @@ const agentSubmitsHandoff = (url: string, token: string, sessionId: string, docu
     Effect.gen(function* () {
       const waiting = yield* expectHandoff('codex-acp', sessionId);
       const { sessionId: mcpSession } = yield* mcpInitialize(url, token);
-      const result = yield* mcpCallTool(url, token, mcpSession, 'submit_handoff', { document });
+      const result = yield* mcpCallTool(url, token, mcpSession, 'submit_handoff', { ...handoffFields, goal: document });
       assert.isFalse(result.isError ?? false);
       return yield* Deferred.await(waiting);
     }),
@@ -128,7 +131,10 @@ describe('hub client + hub', () => {
 
       const { sessionId, token, url } = yield* sessionWithCredential();
       assert.strictEqual(url, `http://127.0.0.1:${port}/mcp`);
-      assert.strictEqual(yield* agentSubmitsHandoff(url, token, sessionId, 'end to end plan'), 'end to end plan');
+      assert.strictEqual(
+        yield* agentSubmitsHandoff(url, token, sessionId, 'end to end plan'),
+        renderHandoffDocument({ currentState: 'state', goal: 'end to end plan', nextSteps: 'next' }),
+      );
     }).pipe(Effect.scoped, Effect.provide(homeLayer(home)));
   });
 
@@ -151,7 +157,7 @@ describe('hub client + hub', () => {
         const { sessionId: mcpSession } = yield* mcpInitialize(url, token);
         const call = (tool: string, args: Record<string, unknown>) => mcpCallTool(url, token, mcpSession, tool, args);
 
-        const handoff = yield* call('submit_handoff', { document: 'nobody asked' });
+        const handoff = yield* call('submit_handoff', { ...handoffFields, goal: 'nobody asked' });
         assert.isTrue(handoff.isError);
         assert.deepInclude(handoff.structuredContent ?? JSON.parse((handoff.content as { text: string }[])[0].text), {
           reason: 'not_requested',
@@ -219,7 +225,10 @@ describe('hub client + hub', () => {
       yield* Effect.forkScoped(runHubClient({ buildTarget: 'dev', clientKind: 'test', port, registry, startHub }));
       yield* waitFor(isAvailable);
       const { sessionId, token, url } = yield* sessionWithCredential();
-      assert.strictEqual(yield* agentSubmitsHandoff(url, token, sessionId, 'development plan'), 'development plan');
+      assert.strictEqual(
+        yield* agentSubmitsHandoff(url, token, sessionId, 'development plan'),
+        renderHandoffDocument({ currentState: 'state', goal: 'development plan', nextSteps: 'next' }),
+      );
     }).pipe(Effect.scoped, Effect.provide(homeLayer(home)));
   });
 
@@ -297,7 +306,10 @@ describe('hub client + hub', () => {
         Effect.timeout('8 seconds'),
       );
 
-      assert.strictEqual(yield* agentSubmitsHandoff(url, token, sessionId, 'after restart'), 'after restart');
+      assert.strictEqual(
+        yield* agentSubmitsHandoff(url, token, sessionId, 'after restart'),
+        renderHandoffDocument({ currentState: 'state', goal: 'after restart', nextSteps: 'next' }),
+      );
       const restartedCall = hubSpans.filter(span => span.name === 'hub.toolCall').at(-1);
       assert.strictEqual(restartedCall?.attributes.get(ACP_SESSION_ID), sessionId);
       assert.strictEqual(restartedCall?.attributes.get(ACP_PARENT_SESSION_ID), 'parent-1');

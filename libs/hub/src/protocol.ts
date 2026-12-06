@@ -6,7 +6,7 @@ import { Schema } from 'effect';
 
 export const HUB_APP_ID = 'hoa-hub';
 /** Bumped on any incompatible change to `/clients` messages or tool schemas; a mismatch is refused, never half-working. */
-export const PROTOCOL_VERSION = 4;
+export const PROTOCOL_VERSION = 5;
 export const DEFAULT_HUB_PORT = 47821;
 export const DEFAULT_DEV_HUB_PORT = 47822;
 export const HUB_HOST = '127.0.0.1';
@@ -50,19 +50,89 @@ export const AppSessionId = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9-]{
 // Harness handler. The Harness answers with a structured `result` (`toolResult`), which the hub validates against them.
 // ---------------------------------------------------------------------------------------------------------------------
 
-/** Far above any real handoff; an oversize document comes back to the agent as invalid params instead of a 413. */
+/** Far above any real handoff; the limit is on all handoff fields together, and an oversize one comes back to the agent as invalid params instead of a 413. */
 export const MAX_HANDOFF_DOCUMENT_CHARS = 100_000;
 
 /** Cap on a subagent task (request bodies are capped at 1 MiB) and on the result text sent back to an agent. */
 export const MAX_SUBAGENT_TEXT_CHARS = 100_000;
 
-export const SubmitHandoffArgs = Schema.Struct({
-  document: Schema.String.check(
-    Schema.makeFilter(document => document.trim().length > 0 || 'The handoff document must not be empty.'),
-    Schema.isMaxLength(MAX_HANDOFF_DOCUMENT_CHARS),
-  ).annotate({
-    description: `The complete handoff document, as non-empty Markdown (at most ${MAX_HANDOFF_DOCUMENT_CHARS} characters).`,
+const HANDOFF_FIELD_DESCRIPTIONS = {
+  artifacts:
+    'Optional. Specs, plans, ADRs, issues, PRs, commits, diffs and files the next agent should read, one path or URL per line. Reference them here instead of duplicating their content.',
+  currentState: 'Required. Where the work stands now: what is done, what is in progress, what is broken.',
+  decisions: 'Optional. Decisions already made and why, so the next agent does not re-litigate them.',
+  goal: 'Required. What the work is trying to achieve.',
+  nextSteps: 'Required. What the next agent should do first, in order.',
+  notes: 'Optional. Anything else the next agent needs that fits no other field.',
+  openQuestions: 'Optional. Unresolved questions or risks the next agent or the user must settle.',
+} as const;
+
+const requiredText = (field: keyof typeof HANDOFF_FIELD_DESCRIPTIONS) =>
+  Schema.String.check(
+    Schema.makeFilter(text => text.trim().length > 0 || `\`${field}\` is required and must not be blank.`),
+  )
+    .annotate({ description: HANDOFF_FIELD_DESCRIPTIONS[field] })
+    .pipe(Schema.annotateKey({ messageMissingKey: `\`${field}\` is required and must not be blank.` }));
+
+const optionalText = (field: keyof typeof HANDOFF_FIELD_DESCRIPTIONS) =>
+  Schema.optionalKey(Schema.String.annotate({ description: HANDOFF_FIELD_DESCRIPTIONS[field] }));
+
+/** The handoff document's fields, all Markdown text. `goal`, `currentState` and `nextSteps` are required. */
+const SubmitHandoffFields = {
+  artifacts: optionalText('artifacts'),
+  currentState: requiredText('currentState'),
+  decisions: optionalText('decisions'),
+  goal: requiredText('goal'),
+  nextSteps: requiredText('nextSteps'),
+  notes: optionalText('notes'),
+  openQuestions: optionalText('openQuestions'),
+};
+
+/** The handoff document fields, in the order the target's prompt renders them. */
+export const HANDOFF_FIELD_NAMES = [
+  'goal',
+  'currentState',
+  'decisions',
+  'openQuestions',
+  'nextSteps',
+  'artifacts',
+  'notes',
+] as const satisfies readonly (keyof typeof SubmitHandoffFields)[];
+
+/** Compile-time only: errors when a schema field is missing from `HANDOFF_FIELD_NAMES`. */
+export type HandoffFieldNamesComplete = [
+  Exclude<keyof typeof SubmitHandoffFields, (typeof HANDOFF_FIELD_NAMES)[number]>,
+] extends [never]
+  ? true
+  : { missingFieldName: Exclude<keyof typeof SubmitHandoffFields, (typeof HANDOFF_FIELD_NAMES)[number]> };
+export const HANDOFF_FIELD_NAMES_COMPLETE: HandoffFieldNamesComplete = true;
+
+export const SubmitHandoffArgs = Schema.Struct(SubmitHandoffFields).check(
+  Schema.makeFilter(args => {
+    const total = HANDOFF_FIELD_NAMES.reduce((sum, name) => sum + (args[name]?.length ?? 0), 0);
+    return (
+      total <= MAX_HANDOFF_DOCUMENT_CHARS ||
+      `The handoff is ${total} characters across all fields; the limit is ${MAX_HANDOFF_DOCUMENT_CHARS}. Shorten it, and reference large content by path or URL instead.`
+    );
   }),
+);
+
+/**
+ * What the MCP layer advertises and validates for `submit_handoff`: every field optional and untyped (`Schema.Any`, which keeps the description in the advertised schema), so a missing, blank
+ * or wrong-typed one reaches the tool (which answers with a tool error the agent can fix in the same turn) instead of a
+ * JSON-RPC invalid-params error. The descriptions still advertise each field's meaning; `SubmitHandoffArgs` does the checking.
+ */
+const anyText = (field: keyof typeof HANDOFF_FIELD_DESCRIPTIONS) =>
+  Schema.optionalKey(Schema.Any.annotate({ description: HANDOFF_FIELD_DESCRIPTIONS[field] }));
+
+export const SubmitHandoffParams = Schema.Struct({
+  artifacts: anyText('artifacts'),
+  currentState: anyText('currentState'),
+  decisions: anyText('decisions'),
+  goal: anyText('goal'),
+  nextSteps: anyText('nextSteps'),
+  notes: anyText('notes'),
+  openQuestions: anyText('openQuestions'),
 });
 
 /** `list_subagent_targets` takes no arguments (the hub declares it with `Tool.EmptyParams`, which an agent calls with `{}`). */
@@ -163,7 +233,7 @@ const failureOf = <const Reasons extends readonly string[]>(reasons: Reasons) =>
   Schema.Struct({ message: Schema.String, reason: Schema.Literals([...reasons, 'not_connected'] as const) });
 
 export const SubmitHandoffSuccess = Schema.Struct({ message: Schema.String });
-export const SubmitHandoffFailure = failureOf(['not_requested', 'already_submitted']);
+export const SubmitHandoffFailure = failureOf(['not_requested', 'already_submitted', 'invalid_arguments']);
 
 export const ListSubagentTargetsSuccess = Schema.Struct({ targets: Schema.Array(SubagentTarget) });
 export const ListSubagentTargetsFailure = failureOf([]);

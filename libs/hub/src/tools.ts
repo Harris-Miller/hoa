@@ -20,6 +20,7 @@ import {
   SpawnSubagentSuccess,
   SubmitHandoffArgs,
   SubmitHandoffFailure,
+  SubmitHandoffParams,
   SubmitHandoffSuccess,
   WaitSubagentArgs,
   WaitSubagentFailure,
@@ -30,10 +31,10 @@ import type { CallResult } from './state.ts';
 
 export const SubmitHandoff = Tool.make('submit_handoff', {
   description:
-    'Deliver the handoff document you were asked to write, as the whole document in the `document` argument (do not also write it in your reply). Call this exactly once, and only when the user or Harness asked you to prepare a handoff; with no handoff requested, or after a document was already submitted, the call fails and nothing is submitted.',
+    'Deliver the handoff document you were asked to write, as structured fields: goal, currentState and nextSteps are required; decisions, openQuestions, artifacts and notes are optional (do not also write the document in your reply). An invalid call (a missing or blank required field, or too much text) returns an error naming the problem and submits nothing: fix it and call again. Call this only when the user or Harness asked you to prepare a handoff; with no handoff requested, or after a document was already submitted, the call fails and nothing is submitted.',
   failure: SubmitHandoffFailure,
   failureMode: 'return',
-  parameters: SubmitHandoffArgs,
+  parameters: SubmitHandoffParams,
   success: SubmitHandoffSuccess,
 }).annotate(Tool.Title, 'Submit Handoff');
 
@@ -132,8 +133,8 @@ export const forwardingHandlers = (
 ): Handlers => {
   const handler =
     (tool: HubToolName) =>
-    (args: unknown): Effect.Effect<unknown, unknown> =>
-      Effect.flatMap(forward(tool, args), ({ isError, result }) => {
+    (args: unknown): Effect.Effect<unknown, unknown> => {
+      const routed = Effect.flatMap(forward(tool, args), ({ isError, result }) => {
         const schema = isError ? HUB_TOOL_RESULTS[tool].failure : HUB_TOOL_RESULTS[tool].success;
         return Schema.decodeUnknownEffect(schema)(result).pipe(
           Effect.catchTag('SchemaError', error =>
@@ -146,6 +147,21 @@ export const forwardingHandlers = (
           Effect.flatMap(value => (isError ? Effect.fail(value) : Effect.succeed(value))),
         );
       });
+      // The required fields are checked here, not by MCP parameter validation, so a bad call is a tool error the agent
+      // can fix in the same turn. Nothing is routed, so a pending handoff is left untouched.
+      return tool === 'submit_handoff'
+        ? Schema.decodeUnknownEffect(SubmitHandoffArgs)(args).pipe(
+            Effect.matchEffect({
+              onFailure: error =>
+                Effect.fail({
+                  message: `Invalid submit_handoff arguments, nothing was submitted: ${error.message.replaceAll('\n', ' ')}. Every field must be a string (goal, currentState and nextSteps required); fix it and call again.`,
+                  reason: 'invalid_arguments',
+                }),
+              onSuccess: () => routed,
+            }),
+          )
+        : routed;
+    };
   // Same shape for every tool (decoded params in, structured value out), so one generic handler fits each key of the toolkit.
   return Object.fromEntries(HUB_TOOL_NAMES.map(name => [name, handler(name)])) as unknown as Handlers;
 };

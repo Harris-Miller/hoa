@@ -32,7 +32,7 @@ describe('a session/load replay of a Handoff turn', () => {
     updates.reduce(reduceSessionUpdate, emptySessionTranscript());
   const prompt = { content: { text: 'hand off', type: 'text' }, messageId: 'm1', sessionUpdate: 'user_message_chunk' };
   const call = {
-    rawInput: { document: 'the plan' },
+    rawInput: { currentState: 's', goal: 'the plan', nextSteps: 'n' },
     sessionUpdate: 'tool_call',
     status: 'pending',
     title: 'mcp__hoa_hub__submit_handoff',
