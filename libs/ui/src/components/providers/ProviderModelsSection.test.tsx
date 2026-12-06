@@ -3,6 +3,7 @@ import { RegistryContext } from '@effect/atom-react';
 import { assert, describe, it } from '@effect/vitest';
 import { ThemeProvider } from '@mui/material/styles';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { Deferred, Effect } from 'effect';
 import { AsyncResult, AtomRegistry } from 'effect/reactivity';
 import { afterEach, vi } from 'vitest';
 
@@ -164,42 +165,54 @@ describe('orderAfterDrop', () => {
     assert.isUndefined(orderAfterDrop(advertised, [], advertised, 'a', 9));
   });
 
-  it('Rescan models runs the rescan, disables the button while it runs, and clears afterwards', async () => {
-    const { Deferred, Effect } = await import('effect');
-    const gate = Deferred.makeUnsafe<boolean>();
-    let runs = 0;
-    rescan.run = () => {
-      runs += 1;
-      return Deferred.await(gate);
-    };
-    mount(['a', 'b']);
-    fireEvent.click(screen.getByRole('button', { name: 'Rescan models' }));
-    await waitFor(() => {
-      assert.isTrue(screen.getByRole<HTMLButtonElement>('button', { name: 'Rescanning…' }).disabled);
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Rescanning…' }));
-    Effect.runSync(Deferred.succeed(gate, true));
-    await waitFor(() => {
-      assert.isFalse(screen.getByRole<HTMLButtonElement>('button', { name: 'Rescan models' }).disabled);
-    });
-    assert.strictEqual(runs, 1);
-  });
+  it.effect('Rescan models runs the rescan, disables the button while it runs, and clears afterwards', () =>
+    Effect.gen(function* () {
+      const gate = yield* Deferred.make<boolean>();
+      let runs = 0;
+      rescan.run = () => {
+        runs += 1;
+        return Deferred.await(gate);
+      };
+      mount(['a', 'b']);
+      fireEvent.click(screen.getByRole('button', { name: 'Rescan models' }));
+      yield* Effect.promise(() =>
+        waitFor(() => {
+          assert.isTrue(screen.getByRole<HTMLButtonElement>('button', { name: 'Rescanning…' }).disabled);
+        }),
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Rescanning…' }));
+      yield* Deferred.succeed(gate, true);
+      yield* Effect.promise(() =>
+        waitFor(() => {
+          assert.isFalse(screen.getByRole<HTMLButtonElement>('button', { name: 'Rescan models' }).disabled);
+        }),
+      );
+      assert.strictEqual(runs, 1);
+    }),
+  );
 
-  it('shows an error that keeps the models when the rescan fails, and a clear message when the provider is down', async () => {
-    const { Effect } = await import('effect');
-    rescan.run = () => Effect.fail(new Error('boom'));
-    mount(['a', 'b']);
-    fireEvent.click(screen.getByRole('button', { name: 'Rescan models' }));
-    await waitFor(() => {
-      assert.isNotNull(screen.queryByText('Could not rescan models. The previous models were kept.'));
-    });
-    assert.isNotNull(screen.queryByText('2 models · 0 hidden'));
-    rescan.run = () => Effect.fail({ _tag: 'BackendNotConnected' });
-    fireEvent.click(screen.getByRole('button', { name: 'Rescan models' }));
-    await waitFor(() => {
-      assert.isNotNull(screen.queryByText('This provider is not running. Fix its status above, then rescan.'));
-    });
-  });
+  it.effect(
+    'shows an error that keeps the models when the rescan fails, and a clear message when the provider is down',
+    () =>
+      Effect.gen(function* () {
+        rescan.run = () => Effect.fail(new Error('boom'));
+        mount(['a', 'b']);
+        fireEvent.click(screen.getByRole('button', { name: 'Rescan models' }));
+        yield* Effect.promise(() =>
+          waitFor(() => {
+            assert.isNotNull(screen.queryByText('Could not rescan models. The previous models were kept.'));
+          }),
+        );
+        assert.isNotNull(screen.queryByText('2 models · 0 hidden'));
+        rescan.run = () => Effect.fail({ _tag: 'BackendNotConnected' });
+        fireEvent.click(screen.getByRole('button', { name: 'Rescan models' }));
+        yield* Effect.promise(() =>
+          waitFor(() => {
+            assert.isNotNull(screen.queryByText('This provider is not running. Fix its status above, then rescan.'));
+          }),
+        );
+      }),
+  );
 
   it('offers Rescan models from the empty state too', () => {
     mount(undefined);

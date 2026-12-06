@@ -12,6 +12,7 @@ import { trackEvent } from '../analytics/trackEvent.ts';
 import type { HostRuntimeBag } from '../createHostRuntime.ts';
 import { MOUNTED_AGENT_LAUNCH_TARGETS } from '../host/agentLaunchTarget.ts';
 import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
+import { probeFreshConfigOptionIndex } from '../host/backendHarness.ts';
 import { findExecutableOnPath } from '../host/findExecutableOnPath.ts';
 import { launchTargetAvailabilityEqual, withProviderReasons } from '../host/launchTargetAvailability.ts';
 import {
@@ -403,13 +404,13 @@ export const createProvidersAtoms = (
   );
 
   /**
-   * "Rescan models": rerun the Config probe on the live provider and replace its Config option index. Failure surfaces
+   * "Rescan models": run a Full probe on a freshly launched provider process (the live one and its sessions are untouched) and replace its Config option index. Failure surfaces
    * as the fn atom's failure (previous index kept); a repeat call while one runs is a no-op on the connection.
    */
   const rescanModelsAtomFn = Atom.family((familyTarget: AgentLaunchTarget) =>
     atomRuntime
       .fn((launchTarget: AgentLaunchTarget) =>
-        rescanConfigOptionIndex(launchTarget).pipe(
+        rescanConfigOptionIndex(launchTarget, probeFreshConfigOptionIndex(launchTarget)).pipe(
           trackEvent(modelsRescanned(launchTarget), result => result === 'Rescanned'),
           Effect.withSpan('rescanModelsAtomFn', { root: true }),
         ),
