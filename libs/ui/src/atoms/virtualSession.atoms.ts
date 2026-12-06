@@ -454,7 +454,7 @@ const runBind = Effect.fn('runBind')(function* (registry: Registry, bind: Virtua
     return undefined;
   }
 
-  const { cwd: createdCwd, directories, result } = createExit.value;
+  const { cwd: createdCwd, directories, result, systemPrompt } = createExit.value;
   const boundSessionId = result.sessionId;
   yield* Effect.annotateCurrentSpan(ACP_SESSION_ID, boundSessionId);
 
@@ -462,7 +462,7 @@ const runBind = Effect.fn('runBind')(function* (registry: Registry, bind: Virtua
   if (!isCurrentBind(registry, bind, latest)) {
     // Superseded or Virtual churned during Bind — drop the orphan session best-effort.
     updateHarnessSnapshot(registry, launchTarget, snapshot =>
-      bindSession(snapshot, { cwd: createdCwd, directories, result }),
+      bindSession(snapshot, { cwd: createdCwd, directories, result, systemPrompt }),
     );
     yield* teardownBound(registry, { launchTarget, sessionId: boundSessionId });
     return undefined;
@@ -471,7 +471,7 @@ const runBind = Effect.fn('runBind')(function* (registry: Registry, bind: Virtua
   // same step as the blob's Bound id so a synchronous subscriber never sees one without the other.
   Atom.batch(() => {
     updateHarnessSnapshot(registry, launchTarget, snapshot =>
-      bindSession(snapshot, { cwd: createdCwd, directories, result }, latest.workspaceFile),
+      bindSession(snapshot, { cwd: createdCwd, directories, result, systemPrompt }, latest.workspaceFile),
     );
     setBlob(registry, { ...latest, sessionId: boundSessionId });
   });
@@ -800,6 +800,8 @@ const materialize = Effect.fn('materialize')(
       liveSession.cwd ?? cwd,
       // The Virtual blob's own directories, never the Bound session's possibly stale ones.
       normalizeSessionDirectories(target),
+      // The prompt the Bound session was actually created with.
+      liveSession.systemPrompt,
     );
     if (historyEntry !== undefined) {
       yield* trackSession(registry, launchTarget, historyEntry);

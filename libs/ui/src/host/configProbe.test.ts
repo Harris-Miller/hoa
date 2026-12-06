@@ -133,6 +133,7 @@ describe('runConfigProbe', () => {
 
       assert.strictEqual(params.length, 1);
       assert.isFalse('additionalDirectories' in (params[0] as object));
+      assert.isFalse('systemPrompt' in (params[0] as object));
     }).pipe(Effect.provide(probeServices)),
   );
 

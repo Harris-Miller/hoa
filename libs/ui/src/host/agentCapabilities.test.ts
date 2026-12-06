@@ -16,6 +16,8 @@ const ALL: AgentCapabilities = {
   sessionList: true,
   sessionRename: true,
   sessionResume: true,
+  // Neither fixture advertises `systemPrompt`.
+  sessionSystemPrompt: false,
   steeringSupported: true,
 };
 
@@ -57,6 +59,23 @@ describe('agentCapabilitiesFrom sessionAdditionalDirectories', () => {
     assert.isFalse(read({ additionalDirectories: false }));
     assert.isFalse(agentCapabilitiesFrom('codex-acp', undefined).sessionAdditionalDirectories);
     assert.isFalse(NO_AGENT_CAPABILITIES.sessionAdditionalDirectories);
+  });
+});
+
+describe('agentCapabilitiesFrom sessionSystemPrompt', () => {
+  const read = (sessionCapabilities: unknown) =>
+    agentCapabilitiesFrom('codex-acp', { agentCapabilities: { sessionCapabilities } }).sessionSystemPrompt;
+
+  it('is advertised by a present, non-null sessionCapabilities.systemPrompt (append is implied)', () => {
+    assert.isTrue(read({ systemPrompt: {} }));
+    assert.isTrue(read({ systemPrompt: { mode: { override: {} } } }));
+  });
+
+  it('is unsupported when absent, null or false', () => {
+    assert.isFalse(read({}));
+    assert.isFalse(read({ systemPrompt: null }));
+    assert.isFalse(read({ systemPrompt: false }));
+    assert.isFalse(NO_AGENT_CAPABILITIES.sessionSystemPrompt);
   });
 });
 

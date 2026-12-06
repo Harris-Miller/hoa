@@ -25,6 +25,8 @@ export const TrackedSessionRecordSchema = Schema.StructWithRest(
     /** Handoff lineage on a source session: every target created from it (append-only). */
     handoffTo: Schema.optionalKey(Schema.Array(HandoffLinkSchema)),
     sessionId: Schema.String,
+    /** System prompt snapshot: the exact text appended to the Provider's system prompt at creation, and its display name. Re-sent on load/resume. */
+    systemPrompt: Schema.optionalKey(Schema.Struct({ name: Schema.String, text: Schema.String })),
     title: Schema.optionalKey(Schema.UndefinedOr(Schema.String)),
     updatedAt: Schema.optionalKey(Schema.UndefinedOr(Schema.String)),
     /** The `.code-workspace` file the Additional directories came from; never sent to the Agent. */

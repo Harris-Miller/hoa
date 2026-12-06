@@ -37,7 +37,12 @@ import { runConfigProbe } from './configProbe.ts';
 import type { MissingLaunchPrerequisite } from './findExecutableOnPath.ts';
 import type { HarnessFailure } from './harnessFailure.ts';
 import type { BackendConnectionReports } from './sessionRpc.ts';
-import { registerBackendConnection, setBackendAdditionalDirectories, setBackendMcpHttp } from './sessionRpc.ts';
+import {
+  registerBackendConnection,
+  setBackendAdditionalDirectories,
+  setBackendMcpHttp,
+  setBackendSystemPrompt,
+} from './sessionRpc.ts';
 import type { VendorNotAuthenticated } from './vendorCliAuth.ts';
 
 export { AntigravitySignInTimedOut };
@@ -126,6 +131,7 @@ const bootstrapOnce = Effect.fn('bootstrapOnce', { root: true })(
     const capabilities = agentCapabilitiesFrom(launchTarget, initializeResult);
     setBackendMcpHttp(launchTarget, supportsMcpHttp(initializeResult));
     setBackendAdditionalDirectories(launchTarget, capabilities.sessionAdditionalDirectories);
+    setBackendSystemPrompt(launchTarget, capabilities.sessionSystemPrompt);
     handlers.onInitializeResult(initializeResult);
     handlers.onPhase('initialized');
     yield* Effect.logInfo('ACP harness initialized');

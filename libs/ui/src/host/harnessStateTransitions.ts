@@ -49,6 +49,7 @@ import { normalizeSessionDirectories, omitSessionDirectories } from './sessionDi
 import type { SessionDirectories } from './sessionDirectories.ts';
 import { buildActivatedSession, historyEntryFromNew } from './sessionMaterialize.ts';
 import { patchSession, upsertSession } from './sessionSnapshot.ts';
+import type { SessionSystemPrompt } from './sessionSystemPrompt.ts';
 import {
   appendElicitationSummary,
   appendRequestErrorItem,
@@ -599,15 +600,17 @@ export type CreatedSession = {
   readonly cwd: string;
   readonly directories?: SessionDirectories;
   readonly result: { readonly sessionId: string };
+  /** The system prompt snapshot `session/new` was created with; absent for the Provider default. */
+  readonly systemPrompt?: SessionSystemPrompt;
 };
 
-const activatedFromNew = ({ cwd, directories, result }: CreatedSession): SessionSnapshot =>
-  buildActivatedSession(result.sessionId, normalizeConfigOptions(result), { ...directories, cwd });
+const activatedFromNew = ({ cwd, directories, result, systemPrompt }: CreatedSession): SessionSnapshot =>
+  buildActivatedSession(result.sessionId, normalizeConfigOptions(result), { ...directories, cwd, systemPrompt });
 
 /** `session/new` answered outside Bind (handoff target): its active Session and its Session History row join together. */
 export const addCreatedSession = (snapshot: BackendHarnessSnapshot, created: CreatedSession): BackendHarnessSnapshot =>
   upsertIntoSnapshot(snapshot, {
-    historyEntry: historyEntryFromNew(created.result, created.cwd, created.directories),
+    historyEntry: historyEntryFromNew(created.result, created.cwd, created.directories, created.systemPrompt),
     session: activatedFromNew(created),
   });
 

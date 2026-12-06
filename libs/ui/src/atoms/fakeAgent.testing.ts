@@ -14,7 +14,12 @@ import { applyInitializeResult } from '../host/harnessStateTransitions.ts';
 import { installHub, setHubAvailability } from '../host/hubConnection.ts';
 import { forgetAllMcpTokens } from '../host/hubSessions.ts';
 import type { BackendConnectionReports } from '../host/sessionRpc.ts';
-import { registerBackendConnection, setBackendAdditionalDirectories, setBackendMcpHttp } from '../host/sessionRpc.ts';
+import {
+  registerBackendConnection,
+  setBackendAdditionalDirectories,
+  setBackendMcpHttp,
+  setBackendSystemPrompt,
+} from '../host/sessionRpc.ts';
 import { providerBootstrapDoneAtom } from './backendState.atoms.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { userSettingsDocumentAtom } from './userSettings/userSettingsDocument.atoms.ts';
@@ -69,6 +74,8 @@ type FakeSetConfig =
 export type FakeAgentOpts = FakeSetConfig & {
   /** The Agent advertised `sessionCapabilities.additionalDirectories`: session requests may carry them (default: not). */
   readonly additionalDirectories?: boolean;
+  /** The Agent advertised `sessionCapabilities.systemPrompt`: session requests may carry an appended prompt (default: not). */
+  readonly systemPrompt?: boolean;
   /** Collects each session RPC's request params (minus the hub `mcpServers`), to see exactly what went on the wire. */
   readonly requests?: SessionRequest[];
   readonly failArchive?: boolean;
@@ -288,6 +295,7 @@ export const installFakeAgent = (
       Effect.sync(() => {
         setBackendMcpHttp(launchTarget, opts.mcp !== undefined && opts.mcp.http !== false);
         setBackendAdditionalDirectories(launchTarget, opts.additionalDirectories === true);
+        setBackendSystemPrompt(launchTarget, opts.systemPrompt === true);
       }),
     ),
   );

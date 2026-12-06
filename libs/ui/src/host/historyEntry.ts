@@ -11,6 +11,7 @@ import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
 import { ALL_AGENT_LAUNCH_TARGETS } from './agentLaunchTarget.ts';
 import type { ConfigOptionValues } from './configProbe.ts';
 import type { HandoffMode } from './handoffMode.ts';
+import type { SessionSystemPrompt } from './sessionSystemPrompt.ts';
 
 /** One end of a **Handoff lineage** link: the other session, and the Handoff mode that created the target. */
 export type HandoffRef = {
@@ -35,6 +36,8 @@ export type HistoryEntryFields = {
   readonly handoffTo?: readonly HandoffRef[];
   /** **Last prompt time**, ISO string. */
   readonly lastPromptTime?: string;
+  /** **System prompt snapshot** the session was created with; absent for a Provider-default or pre-existing session. */
+  readonly systemPrompt?: SessionSystemPrompt;
 };
 
 type Row = Readonly<Record<string, unknown>>;
@@ -74,6 +77,7 @@ const HandoffRefSchema = Schema.Struct({
 const isHandoffRef = Schema.is(HandoffRefSchema);
 const isHandoffRefs = Schema.is(Schema.NonEmptyArray(HandoffRefSchema));
 const isPromptTime = Schema.is(Schema.NonEmptyString);
+const isSystemPrompt = Schema.is(Schema.Struct({ name: Schema.NonEmptyString, text: Schema.NonEmptyString }));
 
 /**
  * A wire / stored row with its AIR `archived` and `lastPromptAt` lifted into typed fields (and out of `_meta`). Top-level
@@ -86,6 +90,7 @@ export const decodeHistoryEntry = <T extends Row>(row: T): T & HistoryEntryField
     handoffFrom,
     handoffTo,
     lastPromptTime: _lastPromptTime,
+    systemPrompt,
     ...untrusted
   } = row;
   const unfielded = untrusted as T;
@@ -97,6 +102,7 @@ export const decodeHistoryEntry = <T extends Row>(row: T): T & HistoryEntryField
     ...(isConfigValues(configValues) ? { configValues } : {}),
     ...(isHandoffRef(handoffFrom) ? { handoffFrom } : {}),
     ...(isHandoffRefs(handoffTo) ? { handoffTo } : {}),
+    ...(isSystemPrompt(systemPrompt) ? { systemPrompt: { name: systemPrompt.name, text: systemPrompt.text } } : {}),
     ...(isArchivedFlag(archived) ? { archived: true as const } : {}),
     ...(isPromptTime(lastPromptAt) ? { lastPromptTime: lastPromptAt } : {}),
   };

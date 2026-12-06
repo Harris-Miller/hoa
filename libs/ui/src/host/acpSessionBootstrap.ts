@@ -14,6 +14,8 @@ import type { HistoryEntryFields } from './historyEntry.ts';
 import type { PendingElicitation, PendingPermission } from './pendingInteractions.ts';
 import { normalizeSessionDirectories, omitSessionDirectories } from './sessionDirectories.ts';
 import type { SessionDirectories } from './sessionDirectories.ts';
+import { normalizeSystemPrompt } from './sessionSystemPrompt.ts';
+import type { SessionSystemPrompt } from './sessionSystemPrompt.ts';
 import type { AvailableCommand, SessionTranscript } from './sessionUpdateReducer.ts';
 import { emptySessionTranscript } from './sessionUpdateReducer.ts';
 import type { SessionUsage } from './sessionUsage.ts';
@@ -33,6 +35,8 @@ export const isSessionActiveOrActivating = (status: SessionStatus): boolean =>
 export type PendingClientRequestKind = 'config' | 'prompt';
 
 export type SessionSnapshot = SessionDirectories & {
+  /** System prompt snapshot applied at creation (private: never logged or sent to analytics). Absent: Provider default. */
+  readonly systemPrompt?: SessionSystemPrompt;
   readonly availableCommands?: readonly AvailableCommand[];
   /** Session cwd when known (create, handoff, or activate resolve). Absent until stamped. */
   readonly cwd?: string;
@@ -259,8 +263,8 @@ export const normalizeSessionInfo = (entry: unknown): NormalizedSessionInfo | un
     return undefined;
   }
 
-  // Directories only enter through the Harness's own session creation/tracking, never an Agent-supplied list row.
-  const row = omitSessionDirectories(entry);
+  // Directories and the system prompt snapshot only enter through the Harness's own session creation/tracking, never an Agent-supplied list row.
+  const { systemPrompt: _systemPrompt, ...row } = omitSessionDirectories(entry);
   return decodeHistoryEntry({
     ...row,
     cwd: entry.cwd,
@@ -274,15 +278,17 @@ export const normalizeSessionInfoFromNew = (
   result: unknown,
   cwd: string,
   directories?: SessionDirectories,
+  systemPrompt?: SessionSystemPrompt,
 ): NormalizedSessionInfo | undefined => {
   if (!isRecord(result) || typeof result.sessionId !== 'string') {
     return undefined;
   }
 
-  const row = omitSessionDirectories(result);
+  const { systemPrompt: _agentSystemPrompt, ...row } = omitSessionDirectories(result);
   return decodeHistoryEntry({
     ...row,
     ...normalizeSessionDirectories(directories),
+    ...normalizeSystemPrompt(systemPrompt),
     cwd,
     sessionId: result.sessionId,
     title: typeof result.title === 'string' ? result.title : undefined,

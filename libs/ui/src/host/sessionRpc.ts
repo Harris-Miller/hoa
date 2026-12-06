@@ -27,6 +27,8 @@ import {
 import { normalizeSessionDirectories } from './sessionDirectories.ts';
 import type { SessionDirectories } from './sessionDirectories.ts';
 import type { ListSessionsPayload } from './sessionListScope.ts';
+import { normalizeSystemPrompt, systemPromptRefusal, systemPromptWire } from './sessionSystemPrompt.ts';
+import type { SessionSystemPrompt, SystemPromptRefused } from './sessionSystemPrompt.ts';
 import { annotateLaunchTargetLogs, annotateNewSessionLogs, annotateSessionLogs } from './sessionTelemetry.ts';
 
 /** What a Backend connection reports to its owner (the Harness event fold). */
@@ -45,6 +47,8 @@ type ConnectionHandles = Pick<
 type BackendConnection = ConnectionHandles & {
   /** The Agent advertised `sessionCapabilities.additionalDirectories`, so session requests may carry them. */
   additionalDirectories: boolean;
+  /** The Agent advertised `sessionCapabilities.systemPrompt`, so session requests may carry an appended system prompt. */
+  systemPrompt: boolean;
   /** The Agent advertised `mcpCapabilities.http`, so the hub can be injected as an MCP server. */
   mcpHttp: boolean;
   readonly onConfigIndexEvent: BackendConnectionReports['onConfigIndexEvent'];
@@ -86,6 +90,7 @@ export const registerBackendConnection = (
         sessionSteering: connection.sessionSteering,
         sessionUnarchive: connection.sessionUnarchive,
         subagentParents: new Map(),
+        systemPrompt: false,
       };
       backendConnections.set(launchTarget, record);
       return record;
@@ -123,6 +128,33 @@ export const setBackendAdditionalDirectories = (launchTarget: AgentLaunchTarget,
   }
 };
 
+/** Record whether `launchTarget`'s Agent advertised `sessionCapabilities.systemPrompt`; no-op when not connected. */
+export const setBackendSystemPrompt = (launchTarget: AgentLaunchTarget, supported: boolean): void => {
+  const connection = backendConnections.get(launchTarget);
+  if (connection !== undefined) {
+    connection.systemPrompt = supported;
+  }
+};
+
+/**
+ * The wire side of an intended system prompt: absent without one, refused (before any request) when blank or when the
+ * Agent did not advertise support, else the standard append field. The refusal never carries the prompt.
+ */
+const wireSystemPrompt = (
+  launchTarget: AgentLaunchTarget,
+  supported: boolean,
+  systemPrompt: SessionSystemPrompt | undefined,
+): Effect.Effect<
+  { readonly systemPrompt?: ReturnType<typeof systemPromptWire>['systemPrompt'] },
+  SystemPromptRefused
+> => {
+  if (systemPrompt === undefined) {
+    return Effect.succeed({});
+  }
+  const refusal = systemPromptRefusal(launchTarget, supported, systemPrompt);
+  return refusal === undefined ? Effect.succeed(systemPromptWire(systemPrompt)) : Effect.fail(refusal);
+};
+
 /**
  * The wire side of the intended Additional directories: `params` carries `{ additionalDirectories }` only when the Agent
  * is capable and the list is non-empty (the key is never sent otherwise).
@@ -135,6 +167,11 @@ const wireDirectories = (capable: boolean, directories: readonly string[] | unde
 
 /** What a `session/fork`, `session/load` or `session/resume` may carry beyond the cwd. */
 export type SessionDirectoriesOptions = Pick<SessionDirectories, 'additionalDirectories'>;
+
+/** What a `session/load` or `session/resume` may carry beyond the directories: the session's own snapshot, re-sent as created. */
+export type SessionReopenOptions = SessionDirectoriesOptions & {
+  readonly systemPrompt?: SessionSystemPrompt;
+};
 
 /** Child ids resolve to the root ancestor's in-flight Prompt turn; a closed root turn yields undefined (short root). */
 export const getPromptTurn = (launchTarget: AgentLaunchTarget, sessionId: string): PromptTurn | undefined => {
@@ -188,12 +225,14 @@ export const listSessionsPage = Effect.fn('listSessionsPage')(
 
 const createSessionTraced = Effect.fn('createSession')(
   function* (launchTarget: AgentLaunchTarget, cwd: string, options: CreateSessionOptions) {
-    const { additionalDirectories, agent, mcpHttp, onConfigIndexEvent } = yield* requireBackendConnection(launchTarget);
+    const { additionalDirectories, agent, mcpHttp, onConfigIndexEvent, systemPrompt } =
+      yield* requireBackendConnection(launchTarget);
     const { parentSessionId } = options;
     const directories = wireDirectories(additionalDirectories, options.additionalDirectories);
+    const prompt = yield* wireSystemPrompt(launchTarget, systemPrompt, options.systemPrompt);
     yield* Effect.logInfo('Creating ACP session').pipe(Effect.annotateLogs({ cwd: Redacted.make(cwd) }));
     const mcp = yield* beginMcp(launchTarget, mcpHttp, parentSessionId);
-    const result = yield* agent['session/new']({ cwd, ...directories.params, ...mcp.params }).pipe(
+    const result = yield* agent['session/new']({ cwd, ...directories.params, ...mcp.params, ...prompt }).pipe(
       Effect.onError(() => mcp.abandon),
     );
     yield* mcp.bind(result.sessionId);
@@ -208,6 +247,7 @@ const createSessionTraced = Effect.fn('createSession')(
         workspaceFile: options.workspaceFile,
       }),
       result,
+      ...normalizeSystemPrompt(options.systemPrompt),
     };
   },
   (effect, launchTarget, _cwd, options) =>
@@ -220,6 +260,8 @@ export type CreateSessionOptions = SessionDirectoriesOptions & {
   readonly workspaceFile?: string;
   /** Set for a Spawned subagent session. */
   readonly parentSessionId?: string;
+  /** Text appended to the Provider's system prompt; refused when the Agent did not advertise support. Absent: Provider default. */
+  readonly systemPrompt?: SessionSystemPrompt;
 };
 
 /**
@@ -254,14 +296,24 @@ export const forkSession = Effect.fn('forkSession')(
 );
 
 export const loadSession = Effect.fn('loadSession')(
-  function* (launchTarget: AgentLaunchTarget, sessionId: string, cwd: string, options: SessionDirectoriesOptions = {}) {
-    const { additionalDirectories: capable, agent, mcpHttp } = yield* requireBackendConnection(launchTarget);
+  function* (launchTarget: AgentLaunchTarget, sessionId: string, cwd: string, options: SessionReopenOptions = {}) {
+    const {
+      additionalDirectories: capable,
+      agent,
+      mcpHttp,
+      systemPrompt,
+    } = yield* requireBackendConnection(launchTarget);
     const directories = wireDirectories(capable, options.additionalDirectories);
+    const prompt = yield* wireSystemPrompt(launchTarget, systemPrompt, options.systemPrompt);
     yield* Effect.logInfo('Loading ACP session').pipe(Effect.annotateLogs({ cwd: Redacted.make(cwd) }));
     const mcp = yield* beginMcp(launchTarget, mcpHttp);
-    const result = yield* agent['session/load']({ cwd, ...directories.params, ...mcp.params, sessionId }).pipe(
-      Effect.onError(() => mcp.abandon),
-    );
+    const result = yield* agent['session/load']({
+      cwd,
+      ...directories.params,
+      ...mcp.params,
+      ...prompt,
+      sessionId,
+    }).pipe(Effect.onError(() => mcp.abandon));
     yield* mcp.bind(sessionId);
     return result;
   },
@@ -270,14 +322,24 @@ export const loadSession = Effect.fn('loadSession')(
 );
 
 export const resumeSession = Effect.fn('resumeSession')(
-  function* (launchTarget: AgentLaunchTarget, sessionId: string, cwd: string, options: SessionDirectoriesOptions = {}) {
-    const { additionalDirectories: capable, agent, mcpHttp } = yield* requireBackendConnection(launchTarget);
+  function* (launchTarget: AgentLaunchTarget, sessionId: string, cwd: string, options: SessionReopenOptions = {}) {
+    const {
+      additionalDirectories: capable,
+      agent,
+      mcpHttp,
+      systemPrompt,
+    } = yield* requireBackendConnection(launchTarget);
     const directories = wireDirectories(capable, options.additionalDirectories);
+    const prompt = yield* wireSystemPrompt(launchTarget, systemPrompt, options.systemPrompt);
     yield* Effect.logInfo('Resuming ACP session').pipe(Effect.annotateLogs({ cwd: Redacted.make(cwd) }));
     const mcp = yield* beginMcp(launchTarget, mcpHttp);
-    const result = yield* agent['session/resume']({ cwd, ...directories.params, ...mcp.params, sessionId }).pipe(
-      Effect.onError(() => mcp.abandon),
-    );
+    const result = yield* agent['session/resume']({
+      cwd,
+      ...directories.params,
+      ...mcp.params,
+      ...prompt,
+      sessionId,
+    }).pipe(Effect.onError(() => mcp.abandon));
     yield* mcp.bind(sessionId);
     return result;
   },

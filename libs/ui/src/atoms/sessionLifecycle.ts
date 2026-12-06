@@ -61,6 +61,7 @@ import {
   unarchiveSession as unarchiveOnAgent,
 } from '../host/sessionRpc.ts';
 import { sessionsToReactivate } from '../host/sessionsToReactivate.ts';
+import { normalizeSystemPrompt } from '../host/sessionSystemPrompt.ts';
 import { annotateLaunchTargetLogs, annotateSessionLogs } from '../host/sessionTelemetry.ts';
 import { sessionHasLiveWork } from '../host/subagent.ts';
 import {
@@ -251,6 +252,8 @@ export const reopenSession = Effect.fnUntraced(function* (
   const historyEntry = snapshot.sessionHistory.find(entry => entry.sessionId === arg.sessionId) ?? options.candidate;
   const cwd = resolveSessionCwd(existingSession?.cwd, historyEntry?.cwd);
   const storedDirectories = resolveSessionDirectories(existingSession, historyEntry);
+  // The snapshot the session was created with, re-sent as is: never a later edit of any saved prompt. None: no key.
+  const reopenPrompt = normalizeSystemPrompt(existingSession?.systemPrompt ?? historyEntry?.systemPrompt);
   if (historyEntry?.archived === true) {
     // Unarchive first; the agent-side call is best-effort, so a failure never blocks opening the session.
     updateHarnessSnapshot(registry, arg.launchTarget, current => setSessionArchived(current, arg.sessionId, false));
@@ -309,8 +312,8 @@ export const reopenSession = Effect.fnUntraced(function* (
 
   const exit = yield* Effect.exit(
     useResume
-      ? resumeSession(arg.launchTarget, arg.sessionId, cwd, directories)
-      : loadSession(arg.launchTarget, arg.sessionId, cwd, directories),
+      ? resumeSession(arg.launchTarget, arg.sessionId, cwd, { ...directories, ...reopenPrompt })
+      : loadSession(arg.launchTarget, arg.sessionId, cwd, { ...directories, ...reopenPrompt }),
   );
 
   if (!sameConnection()) return { _tag: 'Rejected' } as const satisfies ReopenResult;

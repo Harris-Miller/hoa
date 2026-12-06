@@ -26,6 +26,7 @@ const AGENT_CAPABILITY_KEYS = [
   'sessionList',
   'sessionRename',
   'sessionResume',
+  'sessionSystemPrompt',
   'steeringSupported',
 ] as const;
 
@@ -36,6 +37,7 @@ export type AgentCapability = (typeof AGENT_CAPABILITY_KEYS)[number];
  * - `sessionLoad`: `agentCapabilities.loadSession`
  * - `sessionArchive` / `sessionRename`: AIR `_meta.jetbrains.air.capabilities`
  * - `sessionAdditionalDirectories` / `sessionClose` / `sessionFork` / `sessionResume`: `agentCapabilities.sessionCapabilities.*` (`sessionDelete`: `session/delete`; resume minus never-resume Providers)
+ * - `sessionSystemPrompt`: `agentCapabilities.sessionCapabilities.systemPrompt` present and non-null (append is always implied; `override` is never used)
  * - `steeringSupported`: top-level `_meta.steering.supported === true`
  */
 export type AgentCapabilities = Readonly<Record<AgentCapability, boolean>>;
@@ -52,6 +54,7 @@ export const NO_AGENT_CAPABILITIES: AgentCapabilities = {
   sessionList: false,
   sessionRename: false,
   sessionResume: false,
+  sessionSystemPrompt: false,
   steeringSupported: false,
 };
 
@@ -128,6 +131,7 @@ export const agentCapabilitiesFrom = (
     sessionList: session('list'),
     sessionRename: air.includes(airCapability.sessionRename),
     sessionResume: !PROVIDER_QUIRKS[launchTarget].neverResume && session('resume'),
+    sessionSystemPrompt: session('systemPrompt'),
     steeringSupported: at(initializeResult, ['_meta', 'steering', 'supported']) === true,
   };
 };
