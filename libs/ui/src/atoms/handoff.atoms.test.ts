@@ -636,26 +636,25 @@ describe('handoffSessionAtomFn', () => {
       }),
     );
 
-    it.effect('a failed target seed records no lineage; the successful retry records only its own target', () =>
+    it.effect('a failed target seed is linked, and the retry adds its own target beside it', () =>
       Effect.gen(function* () {
         const { handoffSessionAtomFn, registry, retryHandoffAtomFn } = yield* scenario();
         yield* installFakeAgent([], { prompt: 'fail' }, CLAUDE);
         yield* runAtomFn(registry, handoffSessionAtomFn, handoffArg);
         const sourceOf = () =>
           registry.get(backendHarnessSnapshotAtom(CODEX)).sessionHistory.find(entry => entry.sessionId === 'bound-1');
-        assert.isUndefined(sourceOf()?.handoffTo);
-        assert.isUndefined(
-          registry.get(backendHarnessSnapshotAtom(CLAUDE)).sessionHistory.find(entry => entry.sessionId === 'claude-1')
-            ?.handoffFrom,
+        assert.deepStrictEqual(
+          sourceOf()?.handoffTo?.map(ref => ref.sessionId),
+          ['claude-1'],
         );
 
         yield* installFakeAgent([], {}, CLAUDE);
+        yield* createSession(CLAUDE, resolve('/w'));
         yield* runAtomFn(registry, retryHandoffAtomFn, { launchTarget: CODEX, sessionId: 'bound-1' });
 
         assert.deepStrictEqual(
-          // The reinstalled fake agent numbers its sessions again, so the retry's target is `claude-1` once more.
           sourceOf()?.handoffTo?.map(ref => ref.sessionId),
-          ['claude-1'],
+          ['claude-1', 'claude-2'],
         );
       }),
     );
@@ -835,15 +834,15 @@ describe('handoffSessionAtomFn', () => {
       }),
     );
 
-    it.effect('a failed delivery records no lineage, so it cannot take over an earlier marker', () =>
+    it.effect('a failed delivery still links its tracked target to the source', () =>
       Effect.gen(function* () {
         const { handoffSessionAtomFn, registry } = yield* notifyScenario({ prompt: 'cancelled' });
         yield* runAtomFn(registry, handoffSessionAtomFn, handoffArg);
 
         const history = registry.get(backendHarnessSnapshotAtom(CODEX)).sessionHistory;
-        assert.isUndefined(history.find(e => e.sessionId === 'bound-1')?.handoffTo);
+        assert.strictEqual(history.find(e => e.sessionId === 'bound-1')?.handoffTo?.length, 1);
         const created = registry.get(backendHarnessSnapshotAtom(CLAUDE)).sessionHistory;
-        assert.isTrue(created.every(e => e.handoffFrom === undefined));
+        assert.isTrue(created.every(e => e.handoffFrom !== undefined));
       }),
     );
 
@@ -1276,6 +1275,33 @@ describe('handoffSessionAtomFn Workstream inheritance', () => {
           .get(backendHarnessSnapshotAtom(CODEX))
           .sessionHistory.find(e => e.sessionId === 'bound-1');
         assert.deepStrictEqual(sourceEntry?.handoffTo, [{ ...target, mode: 'continue', toolCallId: 'call-A' }]);
+      }),
+    );
+
+    test.effect('a failed attempt and its retry target hang off the same marker anchor', () =>
+      Effect.gen(function* () {
+        const { handoffSessionAtomFn, registry, retryHandoffAtomFn } = yield* setup(undefined, current =>
+          acceptHandoffCall(current, 'call-A'),
+        );
+        yield* installFakeAgent([], { prompt: 'fail' }, CLAUDE);
+        yield* runAtomFn(registry, handoffSessionAtomFn, handoffArg);
+        const sourceEntry = () =>
+          registry.get(backendHarnessSnapshotAtom(CODEX)).sessionHistory.find(e => e.sessionId === 'bound-1');
+        assert.deepStrictEqual(
+          sourceEntry()?.handoffTo?.map(ref => ref.toolCallId),
+          ['call-A'],
+        );
+
+        yield* installFakeAgent([], {}, CLAUDE);
+        yield* createSession(CLAUDE, resolve('/w'));
+        yield* runAtomFn(registry, retryHandoffAtomFn, source);
+        assert.deepStrictEqual(
+          sourceEntry()?.handoffTo?.map(ref => [ref.sessionId, ref.toolCallId]),
+          [
+            ['claude-1', 'call-A'],
+            ['claude-2', 'call-A'],
+          ],
+        );
       }),
     );
 

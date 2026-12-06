@@ -27,6 +27,8 @@ export const handoffModeReset = (mode: HandoffMode) => makeAnalyticsEvent('hando
 /** A Handoff mode's source prompt or default seed text override was edited and persisted. The mode and field only, never the text. */
 export const handoffModeEdited = (mode: HandoffMode, field: 'seed_text' | 'source_prompt') =>
   makeAnalyticsEvent('handoff_mode_edited', { field, mode });
+/** The Nest Handoff targets setting was changed and persisted. Whether it is now on (a boolean). */
+export const handoffNestingChanged = (enabled: boolean) => makeAnalyticsEvent('handoff_nesting_changed', { enabled });
 /** A Handoff lineage link was followed: which way (to the source `from` or a target `to`) and from which surface. Closed unions only. */
 export const handoffLineageLinkOpened = (direction: HandoffLinkDirection, surface: HandoffLinkSurface) =>
   makeAnalyticsEvent('handoff_lineage_link_opened', { direction, surface });

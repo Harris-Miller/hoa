@@ -64,6 +64,10 @@ describe('handoffChainOf', () => {
     assert.deepStrictEqual(shape(handoffChainOf([t2], t2)), [['s?'], ['t2*']]);
   });
 
+  it('a deleted source still shows its surviving sibling targets, derived from their handoffFrom', () => {
+    assert.deepStrictEqual(shape(handoffChainOf([t1, t2], t2)), [['s?'], ['t1', 't2*']]);
+  });
+
   it('expands siblings at every ancestor level, an unavailable one muted', () => {
     const v = row('v', { handoffFrom: ref('u') });
     const u2 = row('u', { handoffFrom: ref('t1'), handoffTo: [ref('v'), ref('vgone')] });
@@ -175,6 +179,63 @@ describe('nestHandoffTargets', () => {
         ['c', 1],
       ],
     );
+  });
+});
+
+describe('nestHandoffTargets with archived sources', () => {
+  const archived = (id: string, extra: Pick<UnifiedHistoryEntry, 'handoffFrom' | 'handoffTo'> = {}) => ({
+    ...row(id, extra),
+    archived: true as const,
+  });
+  const depths = (rows: ReturnType<typeof nestHandoffTargets>) => rows.map(r => [r.entry.sessionId, r.depth]);
+
+  it('promotes a child of a hidden archived parent to the source level', () => {
+    const s = row('s', { handoffTo: [ref('p')] });
+    const p = archived('p', { handoffFrom: ref('s'), handoffTo: [ref('c')] });
+    const c = row('c', { handoffFrom: ref('p') });
+    assert.deepStrictEqual(depths(nestHandoffTargets([s, c], [s, p, c])), [
+      ['s', 0],
+      ['c', 1],
+    ]);
+  });
+
+  it('skips several archived ancestors, keeping a visible child of the promoted one nested', () => {
+    const s = row('s');
+    const p1 = archived('p1', { handoffFrom: ref('s') });
+    const p2 = archived('p2', { handoffFrom: ref('p1') });
+    const c = row('c', { handoffFrom: ref('p2') });
+    const d = row('d', { handoffFrom: ref('c') });
+    assert.deepStrictEqual(depths(nestHandoffTargets([d, c, s], [s, p1, p2, c, d])), [
+      ['s', 0],
+      ['c', 1],
+      ['d', 2],
+    ]);
+  });
+
+  it('leaves a child of a hidden archived root at the root, uncaptioned', () => {
+    const p = archived('p');
+    const c = row('c', { handoffFrom: ref('p') });
+    const rows = nestHandoffTargets([c], [p, c]);
+    assert.deepStrictEqual(depths(rows), [['c', 0]]);
+    assert.isUndefined(rows[0].caption);
+  });
+
+  it('does not hang on an archived cycle', () => {
+    const x = archived('x', { handoffFrom: ref('y') });
+    const y = archived('y', { handoffFrom: ref('x') });
+    const c = row('c', { handoffFrom: ref('x') });
+    assert.deepStrictEqual(depths(nestHandoffTargets([c], [x, y, c])), [['c', 0]]);
+  });
+
+  it('keeps the archived parent in place while archived sessions are shown', () => {
+    const s = row('s');
+    const p = archived('p', { handoffFrom: ref('s') });
+    const c = row('c', { handoffFrom: ref('p') });
+    assert.deepStrictEqual(depths(nestHandoffTargets([s, p, c], [s, p, c])), [
+      ['s', 0],
+      ['p', 1],
+      ['c', 2],
+    ]);
   });
 });
 

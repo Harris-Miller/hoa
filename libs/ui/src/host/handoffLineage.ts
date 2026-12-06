@@ -119,9 +119,23 @@ export const handoffChainOf = (entries: readonly UnifiedHistoryEntry[], entry: U
     if (parent === undefined) return [pathNode];
     const pathKey = keyOf(pathNode.launchTarget, pathNode.sessionId);
     const shown = new Set<SessionKey>();
-    const siblings = (parent.entry?.handoffTo ?? []).flatMap(sibling => {
+    const parentKey = keyOf(parent.launchTarget, parent.sessionId);
+    // The source's recorded targets, then any surviving entry that names it as its source: a deleted (or unlinked)
+    // source loses its `handoffTo`, but its targets still record `handoffFrom`.
+    const recorded = parent.entry?.handoffTo ?? [];
+    const derived = entries
+      .filter(
+        e => e.handoffFrom !== undefined && keyOf(e.handoffFrom.launchTarget, e.handoffFrom.sessionId) === parentKey,
+      )
+      .map((e): HandoffRef => ({
+        launchTarget: e.launchTarget,
+        mode: e.handoffFrom?.mode ?? 'continue',
+        sessionId: e.sessionId,
+      }));
+    const siblings = [...recorded, ...derived].flatMap(sibling => {
       const key = keyOf(sibling.launchTarget, sibling.sessionId);
       if (key === pathKey) {
+        if (shown.has(key)) return [];
         shown.add(key);
         return [pathNode];
       }
@@ -157,10 +171,23 @@ export const nestHandoffTargets = (
 ): readonly NestedHistoryRow[] => {
   const index = indexOf(entries);
   const known = indexOf(allEntries);
-  const sourceOf = (entry: UnifiedHistoryEntry): UnifiedHistoryEntry | undefined =>
-    entry.handoffFrom === undefined
-      ? undefined
-      : index.get(keyOf(entry.handoffFrom.launchTarget, entry.handoffFrom.sessionId));
+  // The nearest visible ancestor: archived sources between a target and it are skipped, so hiding a parent promotes
+  // its children instead of detaching them. A source that is merely filtered out (not archived) still detaches.
+  const sourceOf = (entry: UnifiedHistoryEntry): UnifiedHistoryEntry | undefined => {
+    const visited = new Set<SessionKey>([keyOf(entry.launchTarget, entry.sessionId)]);
+    let from = entry.handoffFrom;
+    while (from !== undefined) {
+      const key = keyOf(from.launchTarget, from.sessionId);
+      if (visited.has(key)) return undefined;
+      visited.add(key);
+      const visible = index.get(key);
+      if (visible !== undefined) return visible;
+      const hidden = known.get(key);
+      if (hidden?.archived !== true) return undefined;
+      from = hidden.handoffFrom;
+    }
+    return undefined;
+  };
 
   const children = new Map<SessionKey, UnifiedHistoryEntry[]>();
   for (const entry of entries) {

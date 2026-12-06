@@ -180,6 +180,63 @@ describe('transcript blocks and marker', () => {
   );
 });
 
+describe('header chain archived pills', () => {
+  const withArchived = [
+    { cwd: '/p', handoffTo: [ref('p')], sessionId: 's', title: 'Source' },
+    {
+      archived: true as const,
+      cwd: '/p',
+      handoffFrom: ref('s'),
+      handoffTo: [ref('c')],
+      sessionId: 'p',
+      title: 'Old Parent',
+    },
+    { cwd: '/p', handoffFrom: ref('p'), sessionId: 'c', title: 'Child' },
+  ];
+  const mount = (sessionId: string) => {
+    const registry = AtomRegistry.make();
+    enableProviders(registry, ['codex-acp']);
+    updateHarnessSnapshot(registry, 'codex-acp', snapshot => ({ ...snapshot, sessionHistory: withArchived }));
+    render(
+      <RegistryContext.Provider value={registry}>
+        <ThemeProvider theme={theme}>
+          <HandoffLineageChain launchTarget="codex-acp" onClientError={() => undefined} sessionId={sessionId} />
+        </ThemeProvider>
+      </RegistryContext.Provider>,
+    );
+  };
+
+  it.effect('an archived session is an icon-only pill whose title is its accessible name and tooltip', () =>
+    Effect.gen(function* () {
+      analytics.events.length = 0;
+      mount('c');
+      const pill = screen.getByRole('button', { name: 'Old Parent' });
+      assert.isNull(screen.queryByText('Old Parent'));
+      assert.isNotNull(pill.querySelector('svg'));
+      fireEvent.mouseOver(pill);
+      const tip = yield* Effect.promise(() => screen.findByRole('tooltip'));
+      assert.strictEqual(tip.textContent, 'Old Parent');
+      fireEvent.click(pill);
+      yield* Effect.promise(() =>
+        vi.waitFor(() => {
+          assert.lengthOf(opened(), 1);
+        }),
+      );
+      assert.deepStrictEqual(opened()[0].properties, { direction: 'from', surface: 'chain' });
+    }),
+  );
+
+  it.effect('the current archived session keeps its highlight and is not clickable', () =>
+    Effect.sync(() => {
+      mount('p');
+      const current = screen.getByLabelText('Old Parent');
+      assert.strictEqual(current.getAttribute('aria-current'), 'true');
+      assert.isNull(screen.queryByRole('button', { name: 'Old Parent' }));
+      assert.isNotNull(screen.getByRole('button', { name: 'Child' }));
+    }),
+  );
+});
+
 describe('header chain', () => {
   const chain = (sessionId: string) => (
     <HandoffLineageChain launchTarget="codex-acp" onClientError={() => undefined} sessionId={sessionId} />

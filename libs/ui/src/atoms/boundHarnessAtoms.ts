@@ -58,6 +58,7 @@ export const {
   persistUserSettingsAtomFn,
   editHandoffModeAtomFn,
   resetHandoffModeAtomFn,
+  setNestHandoffTargetsAtomFn,
   setModelPickerPrefsAtom,
   showArchivedSettingAtom,
   themeAtom,

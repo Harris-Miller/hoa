@@ -5,6 +5,7 @@ import type { FC } from 'react';
 import {
   appOrchestratedAgentsAtom,
   nestHandoffTargetsSettingAtom,
+  setNestHandoffTargetsAtomFn,
   userSettingsAtom,
 } from '../atoms/boundHarnessAtoms.ts';
 import { userSettingsEditsDisabled } from '../atoms/userSettings/userSettings.atoms.ts';
@@ -17,7 +18,7 @@ export const HandoffsSettingsPane: FC = () => {
   const appOrchestratedAgents = useAtomValue(appOrchestratedAgentsAtom);
   const setAppOrchestratedAgents = useAtomSet(appOrchestratedAgentsAtom);
   const nestTargets = useAtomValue(nestHandoffTargetsSettingAtom);
-  const setNestTargets = useAtomSet(nestHandoffTargetsSettingAtom);
+  const setNestTargets = useAtomSet(setNestHandoffTargetsAtomFn);
   const editsDisabled = userSettingsEditsDisabled(settingsResult);
 
   return (
