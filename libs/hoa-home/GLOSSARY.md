@@ -17,7 +17,7 @@ A User settings `fd` exclude pattern (`alwaysHiddenGlobs`) always applied on Har
 _Avoid_: ignore glob, hide pattern, gitignore entry (when you mean this User settings field)
 
 **Tracked sessions document**:
-The app's own durable record of which sessions it tracks per launch target, grouped by session cwd. Each record holds the session's row snapshot plus the app-owned `archived` flag, its Additional directories and Workspace file, and `directoriesEdited` once the user edited that list (desktop ADR 0024). Shared by desktop and VS Code. Records of a Project that stopped being tracked are kept until the Project is added again. Every running instance polls the file and applies other instances' changes (add, update, archive flag, Delete) to its Session History only, never touching Agent state. See ADR 0008 and 0011.
+The app's own durable record of which sessions it tracks per launch target, grouped by session cwd. Each record holds the session's row snapshot plus the app-owned `archived` flag, its Additional directories and Workspace file, and `directoriesEdited` once the user edited that list (desktop ADR 0024). It also holds the **Handoff lineage** (`handoffFrom` on a Handoff target, `handoffTo` on a source). Shared by desktop and VS Code. Records of a Project that stopped being tracked are kept until the Project is added again. Every running instance polls the file and applies other instances' changes (add, update, archive flag, Delete) to its Session History only, never touching Agent state. See ADR 0008 and 0011.
 _Avoid_: session index, session cache, live session list
 
 **Pinned sessions document**:
@@ -35,6 +35,10 @@ _Avoid_: features file, groups file
 **Experimental: Workstreams**:
 User setting `workstreamsEnabled` in `settings.json` (off when unset). Gates the Workstreams Page and the Sessions Page hiding of owned sessions; the Workstreams document and each Workstream's ownership persist while it is off.
 _Avoid_: Features setting, Missions setting
+
+**Nest Handoff targets**:
+User setting `nestHandoffTargets` in `settings.json` (on when unset; only `false` turns it off). Nests each Handoff target under its source in the Sessions Page session list.
+_Avoid_: Handoff tree setting
 
 **Config option index cache**:
 Durable per-launch-target copy of the Config option index under `providers/<launchTarget>/config-option-index.json`, used to show choices while a Harness probes its agent.
