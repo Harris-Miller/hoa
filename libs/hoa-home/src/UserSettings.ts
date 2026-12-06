@@ -37,8 +37,6 @@ export const UserSettingsSchema = Schema.StructWithRest(
     matchVscodeTheme: Schema.optionalKey(Schema.Boolean),
     midTurnSend: Schema.optionalKey(Schema.Literals(['steer', 'queue'])),
     modelOrder: Schema.optionalKey(Schema.Record(Schema.String, Schema.Array(Schema.String))),
-    /** Nest Handoff targets under their source in the session list; on when unset. */
-    nestHandoffTargets: Schema.optionalKey(Schema.Boolean),
     notificationSoundEnabled: Schema.optionalKey(Schema.Boolean),
     notificationsEnabled: Schema.optionalKey(Schema.Boolean),
     notifyOnlyWhenUnfocused: Schema.optionalKey(Schema.Boolean),

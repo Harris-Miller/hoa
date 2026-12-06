@@ -4,10 +4,8 @@ import type { Workstream } from '@lib/hoa-home';
 import {
   allotmentSashSx,
   createWorkstreamAtomFn,
-  handoffRowsOf,
   IconTooltipButton,
   LucideMuiIcon,
-  nestHandoffTargetsAtom,
   ownedSessionKeysAtom,
   PANEL_HEADER_HEIGHT,
   PanelHeader,
@@ -53,7 +51,6 @@ export const WorkstreamsPage: FC<{ readonly onClientError: (error: unknown) => v
   const { commit: commitLayout, layout } = usePersistedLayout({ key: WORKSTREAMS_LAYOUT_KEY, parse: parseLayout });
   const workstreams = useAtomValue(workstreamsAtom);
   const history = useAtomValue(visibleSessionHistoryAtom);
-  const nestHandoffs = useAtomValue(nestHandoffTargetsAtom);
   const allHistory = useAtomValue(unifiedSessionHistoryAtom);
   const showArchived = useAtomValue(showArchivedSettingAtom);
   const selected = useAtomValue(selectedAtom);
@@ -70,15 +67,17 @@ export const WorkstreamsPage: FC<{ readonly onClientError: (error: unknown) => v
   // A Virtual draft is on this page only when "New session in ›" started it (it has a pending Workstream).
   const virtualHere = pending !== null && virtualBlob?.id === pending.blobId;
 
-  // A Selected session no Workstream owns is not on this page: clear it. A Virtual draft nobody started here is only
-  // hidden (see `shownSelected`); the Sessions Page keeps it.
+  // A Selected session no Workstream owns is not on this page: clear it, unless it has Handoff lineage (a lineage link
+  // may open a counterpart no Workstream owns). A Virtual draft nobody started here is only hidden (see
+  // `shownSelected`); the Sessions Page keeps it.
   useEffect(() => {
     if (selected?._tag === 'Virtual') return;
     if (pending !== null) setPending(null);
     if (selected?._tag !== 'Session') return;
-    const entry = history.find(candidate => candidate.sessionId === selected.sessionId);
+    const entry = allHistory.find(candidate => candidate.sessionId === selected.sessionId);
+    if (entry?.handoffFrom !== undefined || entry?.handoffTo !== undefined) return;
     if (entry === undefined || !owned.has(sessionEntryKey(entry))) setSelected(undefined);
-  }, [selected, history, owned, pending, setSelected, setPending]);
+  }, [selected, allHistory, owned, pending, setSelected, setPending]);
 
   // Leaving the page abandons a pending "New session in ›" join.
   useEffect(
@@ -136,14 +135,10 @@ export const WorkstreamsPage: FC<{ readonly onClientError: (error: unknown) => v
             </Box>
             <Box sx={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
               {shown.map(ws => {
-                const rows = handoffRowsOf(
-                  ws.sessions.flatMap(session => {
-                    const entry = byKey.get(sessionEntryKey(session));
-                    return entry === undefined ? [] : [entry];
-                  }),
-                  allHistory,
-                  nestHandoffs,
-                );
+                const rows = ws.sessions.flatMap(session => {
+                  const entry = byKey.get(sessionEntryKey(session));
+                  return entry === undefined ? [] : [entry];
+                });
                 return (
                   <Box key={ws.id} sx={{ opacity: ws.archived ? 0.6 : 1, pb: 1 }}>
                     <Stack direction="row" sx={{ alignItems: 'center', gap: 1, pl: 2, pr: 1, pt: 1 }}>
@@ -159,10 +154,8 @@ export const WorkstreamsPage: FC<{ readonly onClientError: (error: unknown) => v
                         ws={ws}
                       />
                     </Stack>
-                    {rows.map(({ caption, depth, entry }) => (
+                    {rows.map(entry => (
                       <WorkstreamSessionRow
-                        caption={caption}
-                        depth={depth}
                         entry={entry}
                         key={sessionEntryKey(entry)}
                         onClientError={onClientError}

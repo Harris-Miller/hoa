@@ -6,7 +6,8 @@ import ListItem from '@mui/material/ListItem';
 import Typography from '@mui/material/Typography';
 import type { FC, ReactNode } from 'react';
 
-import { handoffLineageAtom } from '../../../atoms/handoffLineage.atoms.ts';
+import { handoffLineageAtom, handoffLineageKey } from '../../../atoms/handoffLineage.atoms.ts';
+import type { AgentLaunchTarget } from '../../../host/agentLaunchTarget.ts';
 import { HANDOFF_MODE_DEFINITIONS } from '../../../host/handoffMode.ts';
 import { HandoffLineageLink, refTarget } from './HandoffLineageLink.tsx';
 import { useOpenHandoffLineageLink } from './useOpenHandoffLineageLink.ts';
@@ -41,10 +42,11 @@ const ModeChip: FC<{ readonly mode: keyof typeof HANDOFF_MODE_DEFINITIONS }> = (
 
 /** First item of a Handoff target's transcript: the session it continues from. */
 export const HandoffContinuesFromBlock: FC<{
+  readonly launchTarget: AgentLaunchTarget;
   readonly onClientError: (error: unknown) => void;
   readonly sessionId: string;
-}> = ({ onClientError, sessionId }) => {
-  const from = useAtomValue(handoffLineageAtom(sessionId))?.lineage.from;
+}> = ({ launchTarget, onClientError, sessionId }) => {
+  const from = useAtomValue(handoffLineageAtom(handoffLineageKey(launchTarget, sessionId)))?.lineage.from;
   const open = useOpenHandoffLineageLink(onClientError);
   if (from === undefined) return null;
   const target = refTarget(from);
@@ -73,10 +75,11 @@ export const HandoffContinuesFromBlock: FC<{
 
 /** Under a source's "Handed off" marker: every Handoff target created from this session. */
 export const HandoffContinuedInBlock: FC<{
+  readonly launchTarget: AgentLaunchTarget;
   readonly onClientError: (error: unknown) => void;
   readonly sessionId: string;
-}> = ({ onClientError, sessionId }) => {
-  const to = useAtomValue(handoffLineageAtom(sessionId))?.lineage.to ?? [];
+}> = ({ launchTarget, onClientError, sessionId }) => {
+  const to = useAtomValue(handoffLineageAtom(handoffLineageKey(launchTarget, sessionId)))?.lineage.to ?? [];
   if (to.length === 0) return null;
   return (
     <Block label="Continued in">

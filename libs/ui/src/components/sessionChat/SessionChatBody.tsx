@@ -18,7 +18,7 @@ const SessionChatBodyInner: FC<{
 }> = ({ aboveComposer, virtualEmptyState }) => {
   usePreloadSessionFsListing();
   const chatWidthSx = useChatWidthSx();
-  const { isVirtual, onClientError, selectedSession } = useSessionChatSurface();
+  const { isVirtual, onClientError, selectedLaunchTarget, selectedSession } = useSessionChatSurface();
 
   return (
     <Box
@@ -35,8 +35,12 @@ const SessionChatBodyInner: FC<{
         p: 0.5,
       }}
     >
-      {selectedSession === undefined || isVirtual ? null : (
-        <HandoffLineageChain onClientError={onClientError} sessionId={selectedSession.sessionId} />
+      {selectedSession === undefined || selectedLaunchTarget === undefined || isVirtual ? null : (
+        <HandoffLineageChain
+          launchTarget={selectedLaunchTarget}
+          onClientError={onClientError}
+          sessionId={selectedSession.sessionId}
+        />
       )}
       <ChatTranscript virtualEmptyState={virtualEmptyState} />
       <Box sx={{ ...chatWidthSx, display: 'flex', flexDirection: 'column', gap: 0.5, minWidth: 0 }}>

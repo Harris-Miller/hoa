@@ -45,8 +45,6 @@ const sessionCardSx = (selected: boolean, actionsPinned: boolean) =>
 export const SessionHistoryRow: FC<{
   /** Secondary line under the title (Pinned region shows the session's folder). */
   readonly caption?: string;
-  /** Nesting level (Handoff targets under their source); indents the row. */
-  readonly depth?: number;
   readonly onInteractionChange?: (active: boolean) => void;
   readonly entry: UnifiedHistoryEntry;
   readonly onClientError?: (error: unknown) => void;
@@ -59,7 +57,6 @@ export const SessionHistoryRow: FC<{
   readonly selection?: { readonly checked: boolean; readonly onToggle: () => void };
 }> = ({
   caption,
-  depth = 0,
   onInteractionChange,
   entry,
   onClientError = noopClientError,
@@ -114,7 +111,6 @@ export const SessionHistoryRow: FC<{
         if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false);
       }}
       disablePadding
-      sx={depth === 0 ? undefined : { pl: depth * 2 }}
     >
       <Paper
         elevation={0}

@@ -21,6 +21,7 @@ import {
   buildTargetHandoffSeedPrompt,
   SOURCE_HANDOFF_PROMPT,
 } from '../host/handoffDocument.ts';
+import { handoffDocumentKey } from '../host/handoffLineage.ts';
 import { handoffTargetDirectories, resolveHandoffSource } from '../host/handoffLocation.ts';
 import type { HandoffMode, HandoffModeChoice } from '../host/handoffMode.ts';
 import { effectiveSeedText, effectiveSourceGuidance } from '../host/handoffMode.ts';
@@ -228,6 +229,7 @@ const recordHandoffLineage = (
   source: HandoffSource,
   target: HandoffSource,
   mode: HandoffMode,
+  document: string,
 ) => {
   updateHarnessSnapshot(registry, target.launchTarget, current => ({
     ...current,
@@ -238,7 +240,13 @@ const recordHandoffLineage = (
   updateHarnessSnapshot(registry, source.launchTarget, current => ({
     ...current,
     sessionHistory: current.sessionHistory.map(entry =>
-      entry.sessionId === source.sessionId ? withHandoffTo(entry, { ...target, mode }) : entry,
+      entry.sessionId === source.sessionId
+        ? withHandoffTo(entry, {
+            ...target,
+            ...(document === '' ? {} : { documentKey: handoffDocumentKey(document) }),
+            mode,
+          })
+        : entry,
     ),
   }));
 };
@@ -278,12 +286,6 @@ export const deliverHandoff = Effect.fn('deliverHandoff')(function* (
   // and visible, whatever fails next.
   updateHarnessSnapshot(registry, targetLaunchTarget, current =>
     addCreatedSession(current, { cwd, directories, result }),
-  );
-  recordHandoffLineage(
-    registry,
-    source,
-    { launchTarget: targetLaunchTarget, sessionId: targetSessionId },
-    delivery.mode,
   );
   yield* ensureWorkspaceProject(registry, cwd);
   // The target is owned from creation, so it sits with its siblings even when a later step fails. The source's
@@ -330,6 +332,15 @@ export const deliverHandoff = Effect.fn('deliverHandoff')(function* (
     },
   ).pipe(atStage('prompt'));
 
+  // Only a completed Handoff is lineage: a target whose delivery failed is not a continuation, and must not take over
+  // the link of an earlier Handoff's marker (a retry creates a new target and records that one instead).
+  recordHandoffLineage(
+    registry,
+    source,
+    { launchTarget: targetLaunchTarget, sessionId: targetSessionId },
+    delivery.mode,
+    Redacted.value(document),
+  );
   yield* captureEvent(handoffCompleted(targetLaunchTarget, delivery.mode));
   yield* Effect.logInfo('Handoff complete').pipe(
     Effect.annotateLogs({ [HANDOFF_SOURCE_SESSION_ID]: source.sessionId }),

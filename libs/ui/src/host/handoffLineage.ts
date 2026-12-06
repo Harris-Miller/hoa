@@ -3,9 +3,10 @@
  * `historyEntry.ts`) resolved against the sessions in History. A counterpart that is no longer in History resolves to a
  * ref without an `entry`: the UI shows it as unavailable, never throws.
  */
+import { Hash } from 'effect';
+
 import type { UnifiedHistoryEntry } from './acpSessionBootstrap.ts';
 import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
-import { HANDOFF_MODE_DEFINITIONS } from './handoffMode.ts';
 import type { HandoffRef } from './historyEntry.ts';
 
 /** Which way a lineage link points: to the source (`from`) or to a Handoff target (`to`). */
@@ -38,6 +39,12 @@ export type HandoffChain = {
 
 type SessionKey = string;
 const keyOf = (launchTarget: AgentLaunchTarget, sessionId: string): SessionKey => `${launchTarget}\u0000${sessionId}`;
+
+/** Identifies one session by launch target and id: a session id alone is only unique per launch target. */
+export const handoffSessionKey = keyOf;
+
+/** Ties a Handoff target to the "Handed off" marker of the document that created it (the document is never stored). */
+export const handoffDocumentKey = (document: string): string => String(Hash.string(document));
 
 const indexOf = (entries: readonly UnifiedHistoryEntry[]): ReadonlyMap<SessionKey, UnifiedHistoryEntry> =>
   new Map(entries.map(entry => [keyOf(entry.launchTarget, entry.sessionId), entry]));
@@ -102,80 +109,3 @@ export const handoffChainOf = (entries: readonly UnifiedHistoryEntry[], entry: U
     more: Math.max(0, (entry.handoffTo?.length ?? 0) - 1),
   };
 };
-
-/** One row of the nested session list. */
-export type NestedHistoryRow = {
-  /** Under its Handoff source: the Handoff mode; a root whose source is gone: that it continues from one. */
-  readonly caption: string | undefined;
-  readonly depth: number;
-  readonly entry: UnifiedHistoryEntry;
-};
-
-/**
- * `entries` in list order, each Handoff target moved to sit right under its source (children in the source's creation
- * order) one level deeper. A target whose source is not in `entries` stays at the root; its caption says the source is
- * unavailable only when it is also missing from `allEntries` (the full History), not merely from this list.
- * Cycle-safe.
- */
-export const nestHandoffTargets = (
-  entries: readonly UnifiedHistoryEntry[],
-  allEntries: readonly UnifiedHistoryEntry[],
-): readonly NestedHistoryRow[] => {
-  const index = indexOf(entries);
-  const known = indexOf(allEntries);
-  const sourceOf = (entry: UnifiedHistoryEntry): UnifiedHistoryEntry | undefined =>
-    entry.handoffFrom === undefined
-      ? undefined
-      : index.get(keyOf(entry.handoffFrom.launchTarget, entry.handoffFrom.sessionId));
-
-  const children = new Map<SessionKey, UnifiedHistoryEntry[]>();
-  for (const entry of entries) {
-    const source = sourceOf(entry);
-    if (source !== undefined && source !== entry) {
-      const key = keyOf(source.launchTarget, source.sessionId);
-      children.set(key, [...(children.get(key) ?? []), entry]);
-    }
-  }
-  const position = (source: UnifiedHistoryEntry, child: UnifiedHistoryEntry): number => {
-    const at = (source.handoffTo ?? []).findIndex(
-      ref => ref.launchTarget === child.launchTarget && ref.sessionId === child.sessionId,
-    );
-    return at === -1 ? Number.MAX_SAFE_INTEGER : at;
-  };
-
-  const rows: NestedHistoryRow[] = [];
-  const placed = new Set<SessionKey>();
-  const place = (entry: UnifiedHistoryEntry, depth: number, caption: string | undefined): void => {
-    const key = keyOf(entry.launchTarget, entry.sessionId);
-    if (placed.has(key)) return;
-    placed.add(key);
-    rows.push({ caption, depth, entry });
-    const kids = [...(children.get(key) ?? [])].sort((a, b) => position(entry, a) - position(entry, b));
-    for (const kid of kids) {
-      place(
-        kid,
-        depth + 1,
-        kid.handoffFrom === undefined ? undefined : HANDOFF_MODE_DEFINITIONS[kid.handoffFrom.mode].label,
-      );
-    }
-  };
-
-  const rootCaption = (entry: UnifiedHistoryEntry): string | undefined =>
-    entry.handoffFrom !== undefined && !known.has(keyOf(entry.handoffFrom.launchTarget, entry.handoffFrom.sessionId))
-      ? 'Continued from an unavailable session'
-      : undefined;
-  for (const entry of entries) {
-    if (sourceOf(entry) === undefined || sourceOf(entry) === entry) place(entry, 0, rootCaption(entry));
-  }
-  // Only a cycle leaves rows unplaced: surface them at the root rather than losing them.
-  for (const entry of entries) place(entry, 0, undefined);
-  return rows;
-};
-
-/** `nestHandoffTargets` when the setting is on; otherwise `entries` as flat root rows. */
-export const handoffRowsOf = (
-  entries: readonly UnifiedHistoryEntry[],
-  allEntries: readonly UnifiedHistoryEntry[],
-  nest: boolean,
-): readonly NestedHistoryRow[] =>
-  nest ? nestHandoffTargets(entries, allEntries) : entries.map(entry => ({ caption: undefined, depth: 0, entry }));

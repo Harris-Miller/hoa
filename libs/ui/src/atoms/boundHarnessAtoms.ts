@@ -42,7 +42,6 @@ export const {
   alwaysHiddenGlobsAtom,
   appOrchestratedAgentsAtom,
   workstreamsSettingAtom,
-  nestHandoffTargetsSettingAtom,
   chatWidthAtom,
   confirmSessionDeleteAtom,
   darkThemeAtom,

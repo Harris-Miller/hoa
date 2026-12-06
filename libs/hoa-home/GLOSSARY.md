@@ -36,10 +36,6 @@ _Avoid_: features file, groups file
 User setting `workstreamsEnabled` in `settings.json` (off when unset). Gates the Workstreams Page and the Sessions Page hiding of owned sessions; the Workstreams document and each Workstream's ownership persist while it is off.
 _Avoid_: Features setting, Missions setting
 
-**Nest Handoff targets**:
-User setting `nestHandoffTargets` in `settings.json` (on when unset; only `false` turns it off). Nests each Handoff target under its source in the Sessions Page and Workstreams Page session lists.
-_Avoid_: Handoff tree setting
-
 **Config option index cache**:
 Durable per-launch-target copy of the Config option index under `providers/<launchTarget>/config-option-index.json`, used to show choices while a Harness probes its agent.
 _Avoid_: Provider catalog, session configuration

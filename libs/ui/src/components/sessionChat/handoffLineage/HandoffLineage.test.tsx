@@ -18,19 +18,26 @@ import { theme } from '../../../theme/themes.ts';
 
 const analytics = makeRecordingAnalytics();
 bindHostRuntime(createHostRuntime(Layer.merge(mockHostLayer, analytics.layer)));
+const { handoffDocumentKey } = await import('../../../host/handoffLineage.ts');
 const { HandoffContinuedInBlock, HandoffContinuesFromBlock } = await import('./HandoffLineageBlocks.tsx');
 const { HandoffLineageChain } = await import('./HandoffLineageChain.tsx');
 const { HandoffMarkerLink } = await import('./HandoffMarkerLink.tsx');
 
 afterEach(cleanup);
 
-const ref = (sessionId: string) => ({ launchTarget: 'codex-acp', mode: 'continue', sessionId }) as const;
+const ref = (sessionId: string, document?: string) =>
+  ({
+    launchTarget: 'codex-acp',
+    mode: 'continue',
+    sessionId,
+    ...(document === undefined ? {} : { documentKey: handoffDocumentKey(document) }),
+  }) as const;
 
 /** a -> b -> c, where c's own Handoff target `gone` is no longer in History. */
 const history = [
-  { cwd: '/p', handoffTo: [ref('b')], sessionId: 'a', title: 'Alpha' },
+  { cwd: '/p', handoffTo: [ref('b', 'doc'), ref('b3', 'doc 2')], sessionId: 'a', title: 'Alpha' },
   { cwd: '/p', handoffFrom: ref('a'), handoffTo: [ref('b2'), ref('c')], sessionId: 'b', title: 'Beta' },
-  { cwd: '/p', handoffFrom: ref('b'), handoffTo: [ref('gone')], sessionId: 'c', title: 'Gamma' },
+  { cwd: '/p', handoffFrom: ref('b'), handoffTo: [ref('gone', 'doc')], sessionId: 'c', title: 'Gamma' },
 ];
 
 const renderWith = (ui: ReactNode) => {
@@ -50,7 +57,7 @@ describe('HandoffLineageChain', () => {
   it.effect('shows the whole chain; the current chip is not a button, others open their session', () =>
     Effect.gen(function* () {
       analytics.events.length = 0;
-      renderWith(<HandoffLineageChain onClientError={() => undefined} sessionId="b" />);
+      renderWith(<HandoffLineageChain launchTarget="codex-acp" onClientError={() => undefined} sessionId="b" />);
       assert.isNull(screen.queryByRole('button', { name: 'Beta' }));
       assert.isNotNull(screen.getByText('Beta'));
       assert.isNotNull(screen.getByText('+1 more Handoff target'));
@@ -67,7 +74,7 @@ describe('HandoffLineageChain', () => {
 
   it.effect('renders nothing for a session without lineage', () =>
     Effect.sync(() => {
-      renderWith(<HandoffLineageChain onClientError={() => undefined} sessionId="nobody" />);
+      renderWith(<HandoffLineageChain launchTarget="codex-acp" onClientError={() => undefined} sessionId="nobody" />);
       assert.isNull(screen.queryByRole('navigation'));
     }),
   );
@@ -77,7 +84,7 @@ describe('transcript blocks and marker', () => {
   it.effect('the target shows where it continues from, and opens it', () =>
     Effect.gen(function* () {
       analytics.events.length = 0;
-      renderWith(<HandoffContinuesFromBlock onClientError={() => undefined} sessionId="b" />);
+      renderWith(<HandoffContinuesFromBlock launchTarget="codex-acp" onClientError={() => undefined} sessionId="b" />);
       assert.isNotNull(screen.getByText('This session continues from'));
       fireEvent.click(screen.getByRole('button', { name: 'Open' }));
       yield* Effect.promise(() =>
@@ -91,22 +98,54 @@ describe('transcript blocks and marker', () => {
 
   it.effect('the source lists every target, an unavailable one as plain text', () =>
     Effect.sync(() => {
-      renderWith(<HandoffContinuedInBlock onClientError={() => undefined} sessionId="b" />);
+      renderWith(<HandoffContinuedInBlock launchTarget="codex-acp" onClientError={() => undefined} sessionId="b" />);
       assert.isNotNull(screen.getByText('Continued in'));
       assert.isNotNull(screen.getByRole('button', { name: 'Gamma' }));
       assert.isNotNull(screen.getByText('Unavailable session'));
     }),
   );
 
-  it.effect('the marker link follows the latest target, an unavailable one as plain text', () =>
+  it.effect('the marker link follows the target of its own document, an unavailable one as plain text', () =>
     Effect.sync(() => {
-      renderWith(<HandoffMarkerLink onClientError={() => undefined} sessionId="c" />);
+      renderWith(
+        <HandoffMarkerLink document="doc" launchTarget="codex-acp" onClientError={() => undefined} sessionId="c" />,
+      );
       assert.isNotNull(screen.getByText('Unavailable session'));
       cleanup();
-      renderWith(<HandoffMarkerLink onClientError={() => undefined} sessionId="a" />);
+      renderWith(
+        <HandoffMarkerLink document="doc" launchTarget="codex-acp" onClientError={() => undefined} sessionId="a" />,
+      );
       assert.isNotNull(screen.getByRole('button', { name: 'Beta' }));
       cleanup();
-      renderWith(<HandoffMarkerLink onClientError={() => undefined} sessionId="nobody" />);
+      renderWith(
+        <HandoffMarkerLink
+          document="doc"
+          launchTarget="codex-acp"
+          onClientError={() => undefined}
+          sessionId="nobody"
+        />,
+      );
+      assert.isNull(screen.queryByRole('button'));
+      cleanup();
+      // A marker whose document produced no target links nothing; the same session id on another agent is another session.
+      renderWith(
+        <HandoffMarkerLink
+          document="other doc"
+          launchTarget="codex-acp"
+          onClientError={() => undefined}
+          sessionId="a"
+        />,
+      );
+      assert.isNull(screen.queryByRole('button'));
+      cleanup();
+      renderWith(
+        <HandoffMarkerLink
+          document="doc"
+          launchTarget="claude-agent-acp"
+          onClientError={() => undefined}
+          sessionId="a"
+        />,
+      );
       assert.isNull(screen.queryByRole('button'));
     }),
   );

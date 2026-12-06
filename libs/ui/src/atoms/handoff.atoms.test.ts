@@ -23,7 +23,8 @@ import { createHostRuntime } from '../createHostRuntime.ts';
 import { initialSessionSnapshot } from '../host/acpSessionBootstrap.ts';
 import type { HistoryEntry } from '../host/acpSessionBootstrap.ts';
 import { toLaunchTarget } from '../host/agentLaunchTarget.ts';
-import { DEFAULT_SEED_TEXT, HANDOFF_FIXED_SUFFIX } from '../host/handoffDocument.ts';
+import { DEFAULT_SEED_TEXT, HANDOFF_FIXED_SUFFIX, renderHandoffDocument } from '../host/handoffDocument.ts';
+import { handoffDocumentKey } from '../host/handoffLineage.ts';
 import { handleHubToolCall } from '../host/hubSessions.ts';
 import type { HubWireResult } from '../host/hubSessions.ts';
 import { configValue } from '../host/sessionConfiguration.ts';
@@ -631,19 +632,26 @@ describe('handoffSessionAtomFn', () => {
       }),
     );
 
-    it.effect('a retry after a failed target seed gives the source a second handoffTo entry', () =>
+    it.effect('a failed target seed records no lineage; the successful retry records only its own target', () =>
       Effect.gen(function* () {
         const { handoffSessionAtomFn, registry, retryHandoffAtomFn } = yield* scenario();
         yield* installFakeAgent([], { prompt: 'fail' }, CLAUDE);
         yield* runAtomFn(registry, handoffSessionAtomFn, handoffArg);
+        const sourceOf = () =>
+          registry.get(backendHarnessSnapshotAtom(CODEX)).sessionHistory.find(entry => entry.sessionId === 'bound-1');
+        assert.isUndefined(sourceOf()?.handoffTo);
+        assert.isUndefined(
+          registry.get(backendHarnessSnapshotAtom(CLAUDE)).sessionHistory.find(entry => entry.sessionId === 'claude-1')
+            ?.handoffFrom,
+        );
+
+        yield* installFakeAgent([], {}, CLAUDE);
         yield* runAtomFn(registry, retryHandoffAtomFn, { launchTarget: CODEX, sessionId: 'bound-1' });
 
-        const source = registry
-          .get(backendHarnessSnapshotAtom(CODEX))
-          .sessionHistory.find(entry => entry.sessionId === 'bound-1');
         assert.deepStrictEqual(
-          source?.handoffTo?.map(ref => ref.sessionId),
-          ['claude-1', 'claude-2'],
+          // The reinstalled fake agent numbers its sessions again, so the retry's target is `claude-1` once more.
+          sourceOf()?.handoffTo?.map(ref => ref.sessionId),
+          ['claude-1'],
         );
       }),
     );
@@ -820,6 +828,18 @@ describe('handoffSessionAtomFn', () => {
 
         assert.deepStrictEqual(notified, []);
         assert.isDefined(registry.get(handoffSourcesAtom)[sourceKey]?.pending);
+      }),
+    );
+
+    it.effect('a failed delivery records no lineage, so it cannot take over an earlier marker', () =>
+      Effect.gen(function* () {
+        const { handoffSessionAtomFn, registry } = yield* notifyScenario({ prompt: 'cancelled' });
+        yield* runAtomFn(registry, handoffSessionAtomFn, handoffArg);
+
+        const history = registry.get(backendHarnessSnapshotAtom(CODEX)).sessionHistory;
+        assert.isUndefined(history.find(e => e.sessionId === 'bound-1')?.handoffTo);
+        const created = registry.get(backendHarnessSnapshotAtom(CLAUDE)).sessionHistory;
+        assert.isTrue(created.every(e => e.handoffFrom === undefined));
       }),
     );
 
@@ -1124,6 +1144,9 @@ describe('handoffSessionAtomFn Workstream inheritance', () => {
     const membersOf = (registry: Registry, id: string) =>
       registry.get(workstreamsAtom).find(ws => ws.id === id)?.sessions;
 
+    // What the source agent submitted, rendered the way the marker shows it.
+    const documentKey = handoffDocumentKey(renderHandoffDocument(planFields));
+
     test.effect('records the Handoff lineage on the target and the source, across agents', () =>
       Effect.gen(function* () {
         const { handoffSessionAtomFn, registry } = yield* setup();
@@ -1133,7 +1156,7 @@ describe('handoffSessionAtomFn Workstream inheritance', () => {
         const entryOf = (launchTarget: typeof CODEX | typeof CLAUDE, sessionId: string) =>
           registry.get(backendHarnessSnapshotAtom(launchTarget)).sessionHistory.find(e => e.sessionId === sessionId);
         assert.deepStrictEqual(entryOf(CLAUDE, 'claude-1')?.handoffFrom, { ...source, mode: 'continue' });
-        assert.deepStrictEqual(entryOf(CODEX, 'bound-1')?.handoffTo, [{ ...target, mode: 'continue' }]);
+        assert.deepStrictEqual(entryOf(CODEX, 'bound-1')?.handoffTo, [{ ...target, documentKey, mode: 'continue' }]);
       }),
     );
 
@@ -1159,7 +1182,9 @@ describe('handoffSessionAtomFn Workstream inheritance', () => {
               Effect.map(document => trackedSessionRows(document).find(row => row.sessionId === sessionId)),
             );
           assert.deepStrictEqual((yield* recordOf(CLAUDE, 'claude-1'))?.handoffFrom, { ...source, mode: 'continue' });
-          assert.deepStrictEqual((yield* recordOf(CODEX, 'bound-1'))?.handoffTo, [{ ...target, mode: 'continue' }]);
+          assert.deepStrictEqual((yield* recordOf(CODEX, 'bound-1'))?.handoffTo, [
+            { ...target, documentKey, mode: 'continue' },
+          ]);
         }),
     );
 

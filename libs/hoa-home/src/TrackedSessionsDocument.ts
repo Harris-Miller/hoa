@@ -4,6 +4,8 @@ import { HANDOFF_MODES } from './UserSettings.ts';
 
 /** One end of a **Handoff lineage** link: the other session and the Handoff mode that created the target. */
 export const HandoffLinkSchema = Schema.Struct({
+  /** Source side only: ties the target to the "Handed off" marker of the document that created it. */
+  documentKey: Schema.optionalKey(Schema.String),
   launchTarget: Schema.String,
   mode: Schema.Literals(HANDOFF_MODES),
   sessionId: Schema.String,

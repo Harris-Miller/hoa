@@ -100,7 +100,10 @@ export const ChatTranscript: FC<{
     [chatItems],
   );
   const lastMarkerId = groupedItems.findLast(item => item.kind === 'handoff_marker')?.id;
-  const lineageSessionId = selectedSession === undefined || isVirtual ? undefined : selectedSession.sessionId;
+  const lineageSession =
+    selectedSession === undefined || isVirtual || selectedLaunchTarget === undefined
+      ? undefined
+      : { launchTarget: selectedLaunchTarget, sessionId: selectedSession.sessionId };
   const isChatEmpty =
     chatItems.length === 0 && (selectedSession === undefined || !hasPendingInteraction(selectedSession));
   const showVirtualEmptyState = isVirtual && virtualEmptyState !== undefined && isChatEmpty;
@@ -137,8 +140,8 @@ export const ChatTranscript: FC<{
       sx={{ bgcolor: 'transparent', flex: 1, minHeight: 0, overflow: 'auto', pb: 0.5, pt: 0, px: 0.5 }}
     >
       <List dense disablePadding sx={chatWidthSx}>
-        {lineageSessionId === undefined ? null : (
-          <HandoffContinuesFromBlock onClientError={onClientError} sessionId={lineageSessionId} />
+        {lineageSession === undefined ? null : (
+          <HandoffContinuesFromBlock onClientError={onClientError} {...lineageSession} />
         )}
         {showVirtualEmptyState ? (
           virtualEmptyState
@@ -163,14 +166,14 @@ export const ChatTranscript: FC<{
               <Fragment key={item.id}>
                 <HandoffMarkerView
                   lineageLink={
-                    item.id === lastMarkerId && lineageSessionId !== undefined ? (
-                      <HandoffMarkerLink onClientError={onClientError} sessionId={lineageSessionId} />
-                    ) : undefined
+                    lineageSession === undefined ? undefined : (
+                      <HandoffMarkerLink document={item.document} onClientError={onClientError} {...lineageSession} />
+                    )
                   }
                   marker={item}
                 />
-                {item.id === lastMarkerId && lineageSessionId !== undefined ? (
-                  <HandoffContinuedInBlock onClientError={onClientError} sessionId={lineageSessionId} />
+                {item.id === lastMarkerId && lineageSession !== undefined ? (
+                  <HandoffContinuedInBlock onClientError={onClientError} {...lineageSession} />
                 ) : null}
               </Fragment>
             ) : (
@@ -178,8 +181,8 @@ export const ChatTranscript: FC<{
             ),
           )
         )}
-        {lastMarkerId === undefined && lineageSessionId !== undefined ? (
-          <HandoffContinuedInBlock onClientError={onClientError} sessionId={lineageSessionId} />
+        {lastMarkerId === undefined && lineageSession !== undefined ? (
+          <HandoffContinuedInBlock onClientError={onClientError} {...lineageSession} />
         ) : null}
         {selectedSession?.pendingPermission !== undefined && selectedLaunchTarget !== undefined ? (
           <ListItem alignItems="flex-start" sx={{ display: 'block', px: 1, py: 1 }}>

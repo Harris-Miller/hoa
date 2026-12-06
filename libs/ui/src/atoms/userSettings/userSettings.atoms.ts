@@ -22,7 +22,6 @@ import {
   appOrchestratedAgentsEnabledAtom,
   chatWidthModeAtom,
   midTurnSendModeAtom,
-  nestHandoffTargetsAtom,
   showArchivedAtom,
   showArchivedEnabled,
   unwrapUserSettings,
@@ -142,14 +141,6 @@ export const createUserSettingsAtoms = (runtime: AtomRuntime) => {
     get => get(workstreamsEnabledAtom),
     (ctx, enabled: boolean) => {
       ctx.set(userSettingsAtom, { ...unwrapUserSettings(ctx.get(userSettingsAtom)), workstreamsEnabled: enabled });
-    },
-  ).pipe(Atom.keepAlive);
-
-  /** Effective Nest Handoff targets (on when unset). Write patches User settings. */
-  const nestHandoffTargetsSettingAtom = Atom.writable(
-    get => get(nestHandoffTargetsAtom),
-    (ctx, enabled: boolean) => {
-      ctx.set(userSettingsAtom, { ...unwrapUserSettings(ctx.get(userSettingsAtom)), nestHandoffTargets: enabled });
     },
   ).pipe(Atom.keepAlive);
 
@@ -338,7 +329,6 @@ export const createUserSettingsAtoms = (runtime: AtomRuntime) => {
     alwaysHiddenGlobsAtom,
     appOrchestratedAgentsAtom,
     workstreamsSettingAtom,
-    nestHandoffTargetsSettingAtom,
     chatWidthAtom,
     confirmSessionDeleteAtom,
     darkThemeAtom,

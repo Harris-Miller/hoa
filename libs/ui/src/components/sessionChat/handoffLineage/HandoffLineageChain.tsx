@@ -6,7 +6,8 @@ import { ChevronRight } from 'lucide-react';
 import { Fragment } from 'react';
 import type { FC } from 'react';
 
-import { handoffLineageAtom } from '../../../atoms/handoffLineage.atoms.ts';
+import { handoffLineageAtom, handoffLineageKey } from '../../../atoms/handoffLineage.atoms.ts';
+import type { AgentLaunchTarget } from '../../../host/agentLaunchTarget.ts';
 import { LucideMuiIcon } from '../../LucideMuiIcon.tsx';
 import { lineageTitle } from './HandoffLineageLink.tsx';
 import { useOpenHandoffLineageLink } from './useOpenHandoffLineageLink.ts';
@@ -16,10 +17,11 @@ import { useOpenHandoffLineageLink } from './useOpenHandoffLineageLink.ts';
  * (filled), then descendants. Renders nothing without lineage.
  */
 export const HandoffLineageChain: FC<{
+  readonly launchTarget: AgentLaunchTarget;
   readonly onClientError: (error: unknown) => void;
   readonly sessionId: string;
-}> = ({ onClientError, sessionId }) => {
-  const lineage = useAtomValue(handoffLineageAtom(sessionId));
+}> = ({ launchTarget, onClientError, sessionId }) => {
+  const lineage = useAtomValue(handoffLineageAtom(handoffLineageKey(launchTarget, sessionId)));
   const open = useOpenHandoffLineageLink(onClientError);
   if (lineage === undefined || lineage.chain.links.length < 2) return null;
   const { links, more } = lineage.chain;
