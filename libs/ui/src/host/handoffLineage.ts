@@ -77,8 +77,8 @@ export type HandoffChainNode = {
 export type HandoffChain = readonly (readonly HandoffChainNode[])[];
 
 /**
- * The fork-aware chain around `entry`: its ancestors (root first, each one session), then the sibling targets of its
- * source with `entry` among them, then `entry`'s own targets. A session already in the chain is never repeated, so a
+ * The fork-aware chain around `entry`: its ancestors (root first, each one session), then at every level the sibling targets of
+ * the previous session with the path node among them, then `entry`'s own targets. A session already in the chain is never repeated, so a
  * corrupt cycle ends the walk. Empty when `entry` has no lineage.
  */
 export const handoffChainOf = (entries: readonly UnifiedHistoryEntry[], entry: UnifiedHistoryEntry): HandoffChain => {
@@ -90,7 +90,8 @@ export const handoffChainOf = (entries: readonly UnifiedHistoryEntry[], entry: U
     sessionId: ref.sessionId,
   });
   const self = node({ launchTarget: entry.launchTarget, mode: 'continue', sessionId: entry.sessionId }, true);
-  const seen = new Set<SessionKey>([keyOf(entry.launchTarget, entry.sessionId)]);
+  const selfKey = keyOf(self.launchTarget, self.sessionId);
+  const seen = new Set<SessionKey>([selfKey]);
   const unseen = (refs: readonly HandoffRef[]): HandoffRef[] =>
     refs.filter(ref => {
       const key = keyOf(ref.launchTarget, ref.sessionId);
@@ -99,39 +100,38 @@ export const handoffChainOf = (entries: readonly UnifiedHistoryEntry[], entry: U
       return true;
     });
 
-  const ancestors: HandoffChainNode[] = [];
-  let siblings: HandoffChainNode[] = [self];
+  // Path from the root to `entry`; a session already on it ends the walk (corrupt cycle).
+  const path: HandoffChainNode[] = [self];
   let cursor: UnifiedHistoryEntry | undefined = entry;
   while (cursor?.handoffFrom !== undefined) {
     const [parentRef] = unseen([cursor.handoffFrom]);
     if (parentRef === undefined) break;
     const parent = node(parentRef);
-    if (ancestors.length === 0) {
-      // Siblings, in recorded order, with the current session kept in its recorded place.
-      const recorded = parent.entry?.handoffTo ?? [];
-      const mine = recorded.some(
-        ref => keyOf(ref.launchTarget, ref.sessionId) === keyOf(self.launchTarget, self.sessionId),
-      );
-      siblings = [
-        ...recorded.flatMap(ref =>
-          keyOf(ref.launchTarget, ref.sessionId) === keyOf(self.launchTarget, self.sessionId)
-            ? [self]
-            : unseen([ref]).map(other => node(other)),
-        ),
-        ...(mine ? [] : [self]),
-      ];
-    }
-    ancestors.unshift(parent);
+    path.unshift(parent);
     cursor = parent.entry;
   }
+  const onPath = new Set(path.map(n => keyOf(n.launchTarget, n.sessionId)));
+
+  // Below the root, each level shows every sibling target of its parent in recorded order, the path node in its place.
+  const levels = path.map((pathNode, i): HandoffChainNode[] => {
+    const parent = path[i - 1];
+    if (parent === undefined) return [pathNode];
+    const pathKey = keyOf(pathNode.launchTarget, pathNode.sessionId);
+    const shown = new Set<SessionKey>();
+    const siblings = (parent.entry?.handoffTo ?? []).flatMap(sibling => {
+      const key = keyOf(sibling.launchTarget, sibling.sessionId);
+      if (key === pathKey) {
+        shown.add(key);
+        return [pathNode];
+      }
+      if (onPath.has(key) || shown.has(key)) return [];
+      shown.add(key);
+      return [node(sibling)];
+    });
+    return shown.has(pathKey) ? siblings : [...siblings, pathNode];
+  });
 
   const children = unseen(entry.handoffTo ?? []).map(ref => node(ref));
-  const hasLineage = ancestors.length > 0 || children.length > 0;
-  return !hasLineage
-    ? []
-    : [
-        ...ancestors.map(ancestor => [ancestor]),
-        ...(ancestors.length > 0 ? [siblings] : [[self]]),
-        ...(children.length > 0 ? [children] : []),
-      ];
+  const hasLineage = path.length > 1 || children.length > 0;
+  return !hasLineage ? [] : [...levels, ...(children.length > 0 ? [children] : [])];
 };

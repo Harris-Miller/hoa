@@ -50,11 +50,23 @@ describe('handoffChainOf', () => {
   it('a target shows its source and every sibling, itself highlighted, then its own targets', () => {
     assert.deepStrictEqual(shape(handoffChainOf(all, t2)), [['s'], ['t1', 't2*', 'gone?']]);
     assert.deepStrictEqual(shape(handoffChainOf(all, t1)), [['s'], ['t1*', 't2', 'gone?'], ['u']]);
-    assert.deepStrictEqual(shape(handoffChainOf(all, u)), [['s'], ['t1'], ['u*']]);
+    assert.deepStrictEqual(shape(handoffChainOf(all, u)), [['s'], ['t1', 't2', 'gone?'], ['u*']]);
   });
 
   it('a deleted source degrades to an unavailable chip with only the current as sibling', () => {
     assert.deepStrictEqual(shape(handoffChainOf([t2], t2)), [['s?'], ['t2*']]);
+  });
+
+  it('expands siblings at every ancestor level, an unavailable one muted', () => {
+    const v = row('v', { handoffFrom: ref('u') });
+    const u2 = row('u', { handoffFrom: ref('t1'), handoffTo: [ref('v'), ref('vgone')] });
+    const t1b = row('t1', { handoffFrom: ref('s'), handoffTo: [ref('u'), ref('ugone')] });
+    assert.deepStrictEqual(shape(handoffChainOf([s, t1b, t2, u2, v], v)), [
+      ['s'],
+      ['t1', 't2', 'gone?'],
+      ['u', 'ugone?'],
+      ['v*', 'vgone?'],
+    ]);
   });
 
   it('has no chain without lineage, and a cycle ends the walk', () => {
