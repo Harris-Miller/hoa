@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest';
 
-import { DEFAULT_SEED_TEXT, HANDOFF_CONTENT_GUIDANCE } from './handoffDocument.ts';
+import { buildPlanSeedPrompt, DEFAULT_SEED_TEXT, HANDOFF_CONTENT_GUIDANCE } from './handoffDocument.ts';
 import {
   effectiveSeedText,
   effectiveSourceGuidance,
@@ -35,5 +35,14 @@ describe('User settings Handoff mode overrides', () => {
     const set = withHandoffModeOverride({ showArchived: true }, 'continue', { seedText: 'a' });
     const reset = withHandoffModeOverride(set, 'continue', { seedText: undefined, sourceGuidance: undefined });
     assert.deepStrictEqual(reset, { showArchived: true });
+  });
+});
+
+describe('Implement plan prompt', () => {
+  it('always begins with the plan file and closes with the seed, once', () => {
+    const seed = HANDOFF_MODE_DEFINITIONS.implement_plan.seedText;
+    assert.strictEqual(buildPlanSeedPrompt(' /p/a.md ', seed), `Implement /p/a.md\n\n${seed}`);
+    assert.strictEqual(buildPlanSeedPrompt('/p/a.md', '  '), 'Implement /p/a.md');
+    assert.strictEqual(seed.includes('Implement'), false);
   });
 });

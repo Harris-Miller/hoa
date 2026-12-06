@@ -21,6 +21,8 @@ export const sessionArchived = onLaunchTarget('session_archived');
 /** A Handoff's target first turn ended successfully (also after a retry). The target launch target and the mode (a closed union). */
 export const handoffCompleted = (launchTarget: AgentLaunchTarget, mode: HandoffMode) =>
   makeAnalyticsEvent('handoff_completed', { launch_target: launchTarget, mode });
+/** A Handoff mode's User settings overrides were reset to the built-in defaults. The mode only (a closed union). */
+export const handoffModeReset = (mode: HandoffMode) => makeAnalyticsEvent('handoff_mode_reset', { mode });
 export const sessionUnarchived = onLaunchTarget('session_unarchived');
 export const sessionRenamed = onLaunchTarget('session_renamed');
 export const sessionDeleted = onLaunchTarget('session_deleted');

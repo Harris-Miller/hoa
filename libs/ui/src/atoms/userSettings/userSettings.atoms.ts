@@ -4,8 +4,12 @@ import type { UserSettings } from '@lib/hoa-home';
 import { Effect, Exit } from 'effect';
 import { AsyncResult, Atom } from 'effect/reactivity';
 
+import { handoffModeReset } from '../../analytics/catalog.ts';
+import { trackEvent } from '../../analytics/trackEvent.ts';
 import type { HostRuntimeBag } from '../../createHostRuntime.ts';
 import type { AgentLaunchTarget } from '../../host/agentLaunchTarget.ts';
+import { withHandoffModeOverride } from '../../host/handoffMode.ts';
+import type { HandoffMode } from '../../host/handoffMode.ts';
 import type { ModelPickerPrefs } from '../../host/modelPickerPrefs.ts';
 import type { PaintedSlotSetting } from '../../theme/themeId.ts';
 import { readPaintThemeSettings, writePaintThemeSettings } from '../../theme/themePaintCache.ts';
@@ -228,6 +232,21 @@ export const createUserSettingsAtoms = (runtime: AtomRuntime) => {
     },
   ).pipe(Atom.keepAlive);
 
+  /** Reset one Handoff mode's source prompt and default seed text to the built-ins; records the reset on success. */
+  const resetHandoffModeAtomFn = runtime
+    .fn((mode: HandoffMode, get: Atom.FnContext) =>
+      Effect.sync(() => {
+        get.registry.set(
+          userSettingsAtom,
+          withHandoffModeOverride(unwrapUserSettings(get.registry.get(userSettingsAtom)), mode, {
+            seedText: undefined,
+            sourceGuidance: undefined,
+          }),
+        );
+      }).pipe(trackEvent(handoffModeReset(mode)), Effect.withSpan('resetHandoffModeAtomFn', { root: true })),
+    )
+    .pipe(Atom.keepAlive);
+
   /** Resolved light palette / dark palette / Painted slot setting: paint cache until settings load, then User settings. */
   const themeSettingsAtom = Atom.make((get): ThemeSettings => {
     const settings = get(userSettingsAtom);
@@ -297,6 +316,7 @@ export const createUserSettingsAtoms = (runtime: AtomRuntime) => {
     notifyOnlyWhenUnfocusedAtom,
     paintedSlotAtom,
     persistUserSettingsAtomFn,
+    resetHandoffModeAtomFn,
     setModelPickerPrefsAtom,
     showArchivedSettingAtom,
     themeAtom,

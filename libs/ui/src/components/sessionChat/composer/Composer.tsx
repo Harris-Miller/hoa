@@ -57,6 +57,7 @@ export const Composer: FC<{
     configOptions,
     edit,
     getConfigOptionIndex,
+    handoffHubUnavailableReason,
     isVirtual,
     onClientError,
     selectableLaunchTargets,
@@ -381,22 +382,17 @@ export const Composer: FC<{
           onCancel={() => {
             setHandoffModalOpen(false);
           }}
+          {...(handoffHubUnavailableReason === undefined ? {} : { hubUnavailableReason: handoffHubUnavailableReason })}
           onClientError={onClientError}
-          onConfirm={({ background, configValues, location, mode, planFile, seedText, targetLaunchTarget }) => {
+          onConfirm={choice => {
             if (selectedSessionId === undefined) {
               return;
             }
             setHandoffModalOpen(false);
             handoffSession({
-              background,
-              configValues,
-              location,
-              mode,
-              ...(planFile === undefined ? {} : { planFile }),
-              seedText,
+              ...choice,
               sourceLaunchTarget: selectedLaunchTarget,
               sourceSessionId: selectedSessionId,
-              targetLaunchTarget,
             }).catch(onClientError);
           }}
           open

@@ -9,7 +9,7 @@ import type { AtomRegistry } from 'effect/reactivity';
 
 import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
 import type { ConfigOptionValues } from '../host/configProbe.ts';
-import type { HandoffMode } from '../host/handoffMode.ts';
+import type { HandoffModeChoice } from '../host/handoffMode.ts';
 import { projectOfRecord } from '../host/projectResolution.ts';
 
 /**
@@ -22,16 +22,13 @@ export const handoffInProgressAtom = Atom.make(false).pipe(Atom.keepAlive);
 export const handoffRunningAtom = Atom.make(false).pipe(Atom.keepAlive);
 
 /** Everything the target delivery needs, resolved when the Handoff starts and never changed after. */
-export type HandoffDelivery = {
+export type HandoffDelivery = HandoffModeChoice & {
   /** The target session's Additional directories (target only; sent when the target Agent is capable). */
   readonly additionalDirectories: readonly string[];
   readonly background: boolean;
   readonly configValues: ConfigOptionValues;
   readonly cwd: string;
   readonly directoriesEdited: boolean;
-  readonly mode: HandoffMode;
-  /** Implement plan only: the plan file the target is told to implement. */
-  readonly planFile: string | undefined;
   /** The closing instruction of the target's first prompt, as chosen for this Handoff (kept for a retry). */
   readonly seedText: string;
   readonly targetLaunchTarget: AgentLaunchTarget;

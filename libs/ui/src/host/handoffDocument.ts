@@ -42,9 +42,11 @@ ${handoffDocument}
 
 ${seedText.trim()}`;
 
-/** Implement plan's first prompt: no handoff document, only the Seed text and the chosen plan file. */
-export const buildPlanSeedPrompt = (seedText: string, planFile: string): string =>
-  `${seedText.trim()} ${planFile.trim()}`;
+/** Implement plan's first prompt: always begins `Implement <plan file>`, closed by the Seed text; no handoff document. */
+export const buildPlanSeedPrompt = (planFile: string, seedText: string): string => {
+  const head = `Implement ${planFile.trim()}`;
+  return seedText.trim() === '' ? head : `${head}\n\n${seedText.trim()}`;
+};
 
 const FIELD_HEADINGS: Record<(typeof HANDOFF_FIELD_NAMES)[number], string> = {
   artifacts: 'Referenced artifacts',

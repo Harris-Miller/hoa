@@ -547,6 +547,47 @@ describe('handoffSessionAtomFn', () => {
         }),
     );
 
+    it.effect('a retry keeps the mode and edited seed text of the original Handoff', () =>
+      Effect.gen(function* () {
+        const { analytics, handoffSessionAtomFn, registry, retryHandoffAtomFn } = yield* scenario();
+        yield* installFakeAgent([], { failNew: true }, CLAUDE);
+        yield* runAtomFn(registry, handoffSessionAtomFn, {
+          ...handoffArg,
+          mode: 'second_opinion',
+          seedText: 'Be harsh.',
+        });
+        assert.strictEqual(savedRetry(registry).delivery.mode, 'second_opinion');
+
+        const seeds: string[] = [];
+        yield* installFakeAgent([], { promptTexts: seeds }, CLAUDE);
+        yield* runAtomFn(registry, retryHandoffAtomFn, { launchTarget: CODEX, sessionId: 'bound-1' });
+
+        assert.isTrue(seeds[0].endsWith('</handoff>\n\nBe harsh.'));
+        assert.deepStrictEqual(summarize(analytics.events), [
+          { name: 'handoff_completed', properties: { launch_target: CLAUDE, mode: 'second_opinion' } },
+        ]);
+      }),
+    );
+
+    it.effect('an Implement plan retry keeps its plan file and seed text', () =>
+      Effect.gen(function* () {
+        const { handoffSessionAtomFn, registry, retryHandoffAtomFn } = yield* scenario();
+        yield* installFakeAgent([], { failNew: true }, CLAUDE);
+        yield* runAtomFn(registry, handoffSessionAtomFn, {
+          ...handoffArg,
+          mode: 'implement_plan',
+          planFile: '/plans/a.md',
+          seedText: 'Go slowly.',
+        });
+
+        const seeds: string[] = [];
+        yield* installFakeAgent([], { promptTexts: seeds }, CLAUDE);
+        yield* runAtomFn(registry, retryHandoffAtomFn, { launchTarget: CODEX, sessionId: 'bound-1' });
+
+        assert.deepStrictEqual(seeds, ['Implement /plans/a.md\n\nGo slowly.']);
+      }),
+    );
+
     it.effect('fails at the configure stage and never seeds the target', () =>
       Effect.gen(function* () {
         const { handoffSessionAtomFn, registry } = yield* scenario();
@@ -966,14 +1007,22 @@ describe('handoffSessionAtomFn modes', () => {
       const { analytics, seeds, sourceCalls, sourcePrompts } = yield* run({
         mode: 'implement_plan',
         planFile: ' /plans/a.md ',
-        seedText: 'Implement',
+        seedText: 'Do it carefully.',
       });
       assert.deepStrictEqual(sourcePrompts, []);
       assert.deepStrictEqual(sourceCalls, ['new']);
-      assert.deepStrictEqual(seeds, ['Implement /plans/a.md']);
+      assert.deepStrictEqual(seeds, ['Implement /plans/a.md\n\nDo it carefully.']);
       assert.deepStrictEqual(summarize(analytics.events), [
         { name: 'handoff_completed', properties: { launch_target: CLAUDE, mode: 'implement_plan' } },
       ]);
+    }),
+  );
+
+  it.effect('Implement plan always starts with the plan file; the default seed is only the closing instruction', () =>
+    Effect.gen(function* () {
+      const { seeds } = yield* run({ mode: 'implement_plan', planFile: '/plans/a.md' });
+      assert.isTrue(seeds[0].startsWith('Implement /plans/a.md\n\n'));
+      assert.strictEqual(seeds[0].split('Implement').length, 2);
     }),
   );
 

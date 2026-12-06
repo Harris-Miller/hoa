@@ -16,6 +16,7 @@ import { userSettingsDocumentAtom } from '../../../atoms/userSettings/userSettin
 import { createHostRuntime } from '../../../createHostRuntime.ts';
 import type { ConfigOptionIndex } from '../../../host/configProbe.ts';
 import { DEFAULT_SEED_TEXT } from '../../../host/handoffDocument.ts';
+import { HANDOFF_MODE_DEFINITIONS } from '../../../host/handoffMode.ts';
 import { bindHostRuntime } from '../../../hostRuntime.ts';
 import { theme } from '../../../theme/themes.ts';
 import { DirectoryPickerContext } from '../../DirectoryPickerContext.tsx';
@@ -276,7 +277,33 @@ describe('HandoffModal modes', () => {
     const result = confirmAfter(confirmed);
     assert.strictEqual(result.mode, 'implement_plan');
     assert.strictEqual(result.planFile, '/plans/q.md');
-    assert.strictEqual(result.seedText, 'Implement');
+    assert.strictEqual(result.seedText, HANDOFF_MODE_DEFINITIONS.implement_plan.seedText);
+    assert.notInclude(result.seedText, 'Implement');
+  });
+
+  it('without the hub, disables the modes that prompt the source and keeps Implement plan usable', () => {
+    const { confirmed } = renderModal({
+      hubUnavailableReason: 'The hub client has not started.',
+      planFilePath: '/p.md',
+    });
+    for (const label of ['Continue', 'Second opinion', 'Fresh start']) {
+      assert.isTrue(screen.getByRole<HTMLButtonElement>('button', { name: label }).disabled);
+    }
+    assert.isNotNull(screen.getByText(/The hub client has not started\./));
+    // Opens on the first usable mode, with the plan file prefilled.
+    assert.strictEqual(screen.getByLabelText<HTMLInputElement>('Plan file').value, '/p.md');
+    const result = confirmAfter(confirmed);
+    assert.strictEqual(result.mode, 'implement_plan');
+    assert.strictEqual(result.planFile, '/p.md');
+  });
+
+  it('an Implement plan seed may be blank, any other mode needs one', () => {
+    renderModal({ planFilePath: '/p.md' });
+    fireEvent.change(screen.getByLabelText('Seed text'), { target: { value: '' } });
+    assert.isTrue(screen.getByRole<HTMLButtonElement>('button', { name: 'Confirm' }).disabled);
+    fireEvent.click(screen.getByRole('button', { name: 'Implement plan' }));
+    fireEvent.change(screen.getByLabelText('Seed text'), { target: { value: '' } });
+    assert.isFalse(screen.getByRole<HTMLButtonElement>('button', { name: 'Confirm' }).disabled);
   });
 
   it('uses the User settings default seed text for a mode', () => {

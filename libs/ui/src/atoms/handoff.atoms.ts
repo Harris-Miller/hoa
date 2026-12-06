@@ -23,7 +23,7 @@ import {
 } from '../host/handoffDocument.ts';
 import { handoffTargetDirectories, resolveHandoffSource } from '../host/handoffLocation.ts';
 import { effectiveSeedText, effectiveSourceGuidance } from '../host/handoffMode.ts';
-import type { HandoffMode } from '../host/handoffMode.ts';
+import type { HandoffModeChoice } from '../host/handoffMode.ts';
 import { expectHandoff } from '../host/handoffSubmission.ts';
 import { addCreatedSession } from '../host/harnessStateTransitions.ts';
 import { currentHubUnavailableReason } from '../host/hubSessions.ts';
@@ -153,14 +153,13 @@ export type HandoffLocation =
     }
   | { readonly _tag: 'Project'; readonly project: string };
 
-export type HandoffArg = {
+/** The mode of a requested Handoff: Implement plan needs its plan file; no mode means Continue. */
+type HandoffArgMode = HandoffModeChoice | { readonly mode?: undefined; readonly planFile?: undefined };
+
+export type HandoffArg = HandoffArgMode & {
   readonly background: boolean;
   readonly configValues: ConfigOptionValues;
   readonly location: HandoffLocation;
-  /** Defaults to Continue. */
-  readonly mode?: HandoffMode;
-  /** Implement plan: the plan file to implement (required there, ignored otherwise). */
-  readonly planFile?: string;
   /** Replaces the closing instruction of the target's first prompt; defaults to the mode's (User settings) default. */
   readonly seedText?: string;
   readonly sourceLaunchTarget: AgentLaunchTarget;
@@ -271,7 +270,7 @@ export const deliverHandoff = Effect.fn('deliverHandoff')(function* (
     targetLaunchTarget,
     targetSessionId,
     delivery.mode === 'implement_plan'
-      ? buildPlanSeedPrompt(delivery.seedText, delivery.planFile ?? '')
+      ? buildPlanSeedPrompt(delivery.planFile, delivery.seedText)
       : buildTargetHandoffSeedPrompt(Redacted.value(document), delivery.seedText),
     {
       limitCompletes: true,
@@ -393,11 +392,14 @@ export const createHandoffAtoms = (runtime: HostRuntimeBag) => {
     const mode = arg.mode ?? 'continue';
     const settings = currentUserSettings(get.registry);
     const sourceGuidance = effectiveSourceGuidance(settings, mode);
-    const planFile = mode === 'implement_plan' ? arg.planFile?.trim() : undefined;
+    // The trust boundary: the type already ties a plan file to Implement plan, but callers can still pass a blank one.
+    const planFile = arg.planFile?.trim();
     if (mode === 'implement_plan' && (planFile === undefined || planFile === '')) {
       return yield* new HandoffError({ message: 'Choose the plan file to implement' });
     }
-    const modeFields = { mode, planFile, seedText: arg.seedText ?? effectiveSeedText(settings, mode) };
+    const seedText = arg.seedText ?? effectiveSeedText(settings, mode);
+    const modeFields: HandoffModeChoice & { readonly seedText: string } =
+      mode === 'implement_plan' ? { mode, planFile: planFile ?? '', seedText } : { mode, seedText };
     // Only a mode that prompts the source needs the hub (for `submit_handoff`).
     const unavailable =
       sourceGuidance === undefined

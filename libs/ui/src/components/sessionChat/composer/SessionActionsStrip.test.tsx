@@ -87,6 +87,36 @@ describe('SessionActionsStrip', () => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect.each([
+    { disabled: false, hasPlan: true },
+    { disabled: true, hasPlan: false },
+  ])(
+    'without the hub, Handoff is disabled: $disabled when the chat has a plan file: $hasPlan',
+    ({ disabled, hasPlan }) =>
+      Effect.gen(function* () {
+        const session = {
+          ...gatedSession,
+          transcript: {
+            ...gatedSession.transcript,
+            items: [
+              ...gatedSession.transcript.items,
+              {
+                id: 'p1',
+                kind: 'tool_call',
+                status: 'completed',
+                title: 'plan',
+                toolCallId: 'p1',
+                ...(hasPlan ? { planFilePath: '/proj/.claude/plans/p.md' } : {}),
+              },
+            ],
+          },
+        } as never;
+        const { registry } = yield* mount({ session, settings: HANDOFF_ON });
+        assert.strictEqual(screen.getByRole('button', { name: 'Handoff' }).hasAttribute('disabled'), disabled);
+        registry.dispose();
+      }),
+  );
+
   it.effect('Fork asks the agent to fork the session when the agent supports it', () =>
     Effect.gen(function* () {
       const calls: string[] = [];

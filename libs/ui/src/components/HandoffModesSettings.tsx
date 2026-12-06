@@ -4,9 +4,10 @@ import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
+import { useState } from 'react';
 import type { FC } from 'react';
 
-import { userSettingsAtom } from '../atoms/boundHarnessAtoms.ts';
+import { resetHandoffModeAtomFn, userSettingsAtom } from '../atoms/boundHarnessAtoms.ts';
 import { unwrapUserSettings } from '../atoms/userSettings/userSettingsDocument.atoms.ts';
 import { HANDOFF_FIXED_SUFFIX } from '../host/handoffDocument.ts';
 import {
@@ -19,10 +20,44 @@ import {
 import type { HandoffMode } from '../host/handoffMode.ts';
 import { FieldLabel } from './FieldLabel.tsx';
 
+/**
+ * A text field over a stored value. Typing a non-blank value commits it at once; clearing the field keeps the blank
+ * as an in-progress edit (nothing is stored, so select-all + delete does not snap back to the default) and blur
+ * restores the stored value.
+ */
+const OverrideField: FC<{
+  readonly disabled: boolean;
+  readonly id: string;
+  readonly onCommit: (value: string) => void;
+  readonly value: string;
+}> = ({ disabled, id, onCommit, value }) => {
+  const [draft, setDraft] = useState<string | undefined>(undefined);
+  return (
+    <TextField
+      disabled={disabled}
+      fullWidth
+      id={id}
+      multiline
+      onBlur={() => {
+        setDraft(undefined);
+      }}
+      onChange={event => {
+        setDraft(event.target.value);
+        if (event.target.value.trim() !== '') {
+          onCommit(event.target.value);
+        }
+      }}
+      size="small"
+      value={draft ?? value}
+    />
+  );
+};
+
 /** Settings → General: per-mode overrides of a Handoff mode's source guidance and default Seed text, with reset. */
 export const HandoffModesSettings: FC<{ readonly disabled: boolean }> = ({ disabled }) => {
   const settings = unwrapUserSettings(useAtomValue(userSettingsAtom));
   const setSettings = useAtomSet(userSettingsAtom);
+  const resetMode = useAtomSet(resetHandoffModeAtomFn);
   const patch = (mode: HandoffMode, fields: { seedText?: string | undefined; sourceGuidance?: string | undefined }) => {
     setSettings(withHandoffModeOverride(settings, mode, fields));
   };
@@ -44,15 +79,12 @@ export const HandoffModesSettings: FC<{ readonly disabled: boolean }> = ({ disab
               ) : (
                 <>
                   <FieldLabel fullWidth htmlFor={`handoff-${mode}-guidance`} label="Source prompt">
-                    <TextField
+                    <OverrideField
                       disabled={disabled}
-                      fullWidth
                       id={`handoff-${mode}-guidance`}
-                      multiline
-                      onChange={event => {
-                        patch(mode, { sourceGuidance: event.target.value });
+                      onCommit={value => {
+                        patch(mode, { sourceGuidance: value });
                       }}
-                      size="small"
                       value={effectiveSourceGuidance(settings, mode) ?? ''}
                     />
                   </FieldLabel>
@@ -69,15 +101,12 @@ export const HandoffModesSettings: FC<{ readonly disabled: boolean }> = ({ disab
                 </>
               )}
               <FieldLabel fullWidth htmlFor={`handoff-${mode}-seed`} label="Default seed text">
-                <TextField
+                <OverrideField
                   disabled={disabled}
-                  fullWidth
                   id={`handoff-${mode}-seed`}
-                  multiline
-                  onChange={event => {
-                    patch(mode, { seedText: event.target.value });
+                  onCommit={value => {
+                    patch(mode, { seedText: value });
                   }}
-                  size="small"
                   value={effectiveSeedText(settings, mode)}
                 />
               </FieldLabel>
@@ -85,7 +114,7 @@ export const HandoffModesSettings: FC<{ readonly disabled: boolean }> = ({ disab
                 <Button
                   disabled={disabled || !customized}
                   onClick={() => {
-                    patch(mode, { seedText: undefined, sourceGuidance: undefined });
+                    resetMode(mode);
                   }}
                   size="small"
                   sx={{ textTransform: 'none' }}

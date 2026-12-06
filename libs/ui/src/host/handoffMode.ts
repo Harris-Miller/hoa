@@ -36,7 +36,8 @@ Include the goal, what is done, what is in progress, and the exact next step. Re
   implement_plan: {
     defaultTarget: undefined,
     label: 'Implement plan',
-    seedText: 'Implement',
+    // The target's prompt always begins `Implement <plan file>`; the seed is only the closing instruction after it.
+    seedText: 'Ask me before starting if anything in the plan is unclear.',
     sourceGuidance: undefined,
   },
   second_opinion: {
@@ -49,6 +50,14 @@ Include the goal, what is done, what is in progress, and the exact next step. Re
 Cover what was asked for, what was changed and why, the files touched, how it was verified, and the parts you are least sure about. Reference specs, plans, issues and diffs by path or URL instead of copying them.`,
   },
 };
+
+/**
+ * A mode and what that mode needs: only Implement plan carries a plan file. The public shape of a Handoff's mode, so
+ * a plan-less Implement plan (or a stray plan file on another mode) is not representable.
+ */
+export type HandoffModeChoice =
+  | { readonly mode: Exclude<HandoffMode, 'implement_plan'>; readonly planFile?: undefined }
+  | { readonly mode: 'implement_plan'; readonly planFile: string };
 
 export const isHandoffMode = (value: string): value is HandoffMode =>
   (HANDOFF_MODES as readonly string[]).includes(value);
