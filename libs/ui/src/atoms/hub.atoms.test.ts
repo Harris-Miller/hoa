@@ -4,7 +4,8 @@ import { Effect } from 'effect';
 import { AsyncResult } from 'effect/reactivity';
 
 import { createHostRuntime } from '../createHostRuntime.ts';
-import { hubAvailability } from '../host/hubConnection.ts';
+import { hubAvailability, onHubAvailability } from '../host/hubConnection.ts';
+import type { HubAvailability } from '../host/hubConnection.ts';
 import { freshRegistry } from './fakeAgent.testing.ts';
 import { createHubAtoms } from './hub.atoms.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';
@@ -23,19 +24,33 @@ const setup = Effect.fnUntraced(function* () {
   return { mount: () => registry.mount(hubAtom), setHandoff };
 });
 
-const settle = Effect.sleep('20 millis');
+/** Resolves with the first non-`connecting` availability, driven by the change signal (no clock). */
+const awaitTerminal = Effect.callback<HubAvailability>(resume => {
+  const settled = (value: HubAvailability) => {
+    if (value._tag !== 'connecting') {
+      resume(Effect.succeed(value));
+      return true;
+    }
+    return false;
+  };
+  if (settled(hubAvailability())) return Effect.void;
+  const off = onHubAvailability(next => {
+    if (settled(next)) off();
+  });
+  return Effect.sync(off);
+});
 
 describe('hubAtom', () => {
-  it.live('waits for settings to load, then connects with Handoff unset or off', () =>
+  it.effect('waits for settings to load, then makes a real start attempt with Handoff unset or off', () =>
     Effect.gen(function* () {
       for (const handoff of [undefined, false] as const) {
         const s = yield* setup();
         s.mount();
         assert.strictEqual(hubAvailability()._tag, 'connecting');
         s.setHandoff(handoff);
-        yield* settle;
-        const availability = hubAvailability();
-        // The mock host cannot launch a hub, so it ends degraded for that reason, never "Handoff is off".
+        const availability = yield* awaitTerminal;
+        // The mock host cannot launch a hub: the attempt ends degraded for that reason, never "Handoff is off".
+        assert.strictEqual(availability._tag, 'unavailable');
         if (availability._tag === 'unavailable') {
           assert.notInclude(availability.reason, 'Experimental');
         }
@@ -43,18 +58,25 @@ describe('hubAtom', () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live('toggling Handoff leaves the hub connection untouched', () =>
+  it.effect('toggling Handoff after the start attempt settles causes no further hub transitions', () =>
     Effect.gen(function* () {
       const s = yield* setup();
       s.mount();
       s.setHandoff(false);
-      yield* settle;
+      yield* awaitTerminal;
+      // Let the start attempt finish its own notifications before observing toggles.
+      yield* Effect.forEach(Array.from({ length: 10 }), () => Effect.yieldNow);
       const before = hubAvailability();
+      const seen: HubAvailability[] = [];
+      const off = onHubAvailability(next => {
+        seen.push(next);
+      });
       s.setHandoff(true);
-      yield* settle;
-      assert.strictEqual(hubAvailability(), before);
+      yield* Effect.yieldNow;
       s.setHandoff(false);
-      yield* settle;
+      yield* Effect.yieldNow;
+      off();
+      assert.deepStrictEqual(seen, []);
       assert.strictEqual(hubAvailability(), before);
     }).pipe(Effect.scoped),
   );
