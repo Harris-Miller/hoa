@@ -1,5 +1,5 @@
 /**
- * The draft <-> Lexical mapping.
+ * The draft <-> Lexical mapping (ADR-0009, partially superseded by #591).
  *
  * Invariant: the editor's text content IS the draft, and it is the only source. Logical cursor offsets are draft
  * offsets; a chip (command or Markdown link) counts as its source text length, a line break as one character.

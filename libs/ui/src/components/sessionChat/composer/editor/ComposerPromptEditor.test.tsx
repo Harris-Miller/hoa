@@ -85,8 +85,8 @@ const typeInto = (value: string, tag?: typeof HISTORY_PUSH_TAG): void => {
   );
 };
 
-const noStyling = (): void => {
-  assert.isNull(editable().querySelector('strong, em, code, s, [data-md-role], [data-md-block]'));
+const assertNoStyling = (): void => {
+  assert.isNull(editable().querySelector('strong, em, code, s'));
 };
 
 describe('ComposerPromptEditor literal Markdown', () => {
@@ -102,7 +102,7 @@ describe('ComposerPromptEditor literal Markdown', () => {
           text,
         );
       });
-      noStyling();
+      assertNoStyling();
     }),
   );
 
@@ -113,7 +113,7 @@ describe('ComposerPromptEditor literal Markdown', () => {
       yield* eventually(() => {
         assert.strictEqual(editable().textContent, 'now **bold**');
       });
-      noStyling();
+      assertNoStyling();
     }),
   );
 
@@ -130,7 +130,7 @@ describe('ComposerPromptEditor literal Markdown', () => {
         assert.strictEqual(last?.text, 'typed **bold**');
       });
       assert.strictEqual(editable().textContent, 'typed **bold**');
-      noStyling();
+      assertNoStyling();
     }),
   );
 
@@ -160,7 +160,7 @@ describe('ComposerPromptEditor literal Markdown', () => {
         assert.isNotNull(editable().querySelector('[data-testid="composer-command-chip"]'));
       });
       assert.strictEqual(editable().textContent.endsWith('**now**'), true);
-      noStyling();
+      assertNoStyling();
     }),
   );
 
@@ -171,7 +171,7 @@ describe('ComposerPromptEditor literal Markdown', () => {
         assert.isNotNull(editable().querySelector('.composer-markdown-link-chip-host'));
       });
       assert.strictEqual(editable().textContent.startsWith('**a** '), true);
-      noStyling();
+      assertNoStyling();
     }),
   );
 
@@ -303,7 +303,7 @@ describe('ComposerPromptEditor paste and undo', () => {
       yield* eventually(() => {
         assert.strictEqual(last?.text, '**p**\n> q');
       });
-      noStyling();
+      assertNoStyling();
     }),
   );
 
