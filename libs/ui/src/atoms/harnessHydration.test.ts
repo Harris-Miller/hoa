@@ -165,7 +165,7 @@ describe('hydrateHarnessCaches', () => {
         }
         yield* s.settle;
         assert.deepStrictEqual(yield* readValues, saved);
-        const atoms = createSessionLifecycleAtoms(createHostRuntime(layer), () => Effect.void);
+        const atoms = createSessionLifecycleAtoms(createHostRuntime(layer));
         updateHarnessSnapshot(s.registry, fixture.target, snapshot => markSessionInactive(snapshot, 's1'));
         yield* runAtomFn(s.registry, atoms.activateSessionAtomFn, { launchTarget: fixture.target, sessionId: 's1' });
         assert.deepStrictEqual(
@@ -235,7 +235,7 @@ describe('hydrateHarnessCaches', () => {
         ...snapshot,
         sessions: { s1: { ...initialSessionSnapshot('s1', 'inactive'), cwd: '/a' } },
       }));
-      const atoms = createSessionLifecycleAtoms(createHostRuntime(layer), () => Effect.void);
+      const atoms = createSessionLifecycleAtoms(createHostRuntime(layer));
       yield* runAtomFn(s.registry, atoms.activateSessionAtomFn, { launchTarget: CODEX, sessionId: 's1' });
       assert.strictEqual(
         configValuesFromOptions(s.registry.get(backendHarnessSnapshotAtom(CODEX)).sessions.s1.configuration ?? [])

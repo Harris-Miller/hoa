@@ -332,7 +332,7 @@ describe('activating a session created in a Workspace project', () => {
     readonly stored: readonly string[];
   }) {
     const s = yield* setup();
-    const atoms = createSessionLifecycleAtoms(createHostRuntime(s.layer), () => Effect.void);
+    const atoms = createSessionLifecycleAtoms(createHostRuntime(s.layer));
     if (options.file !== undefined) s.store.set(W, { kind: 'file', content: options.file });
     updateHarnessSnapshot(s.registry, CODEX, current => ({
       ...current,

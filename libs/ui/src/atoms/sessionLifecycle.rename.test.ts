@@ -23,7 +23,7 @@ const setup = Effect.fnUntraced(function* (
     sessionRename,
   });
   const runtime = createHostRuntime(mockHostLayer);
-  const { renameSessionAtomFn } = createSessionLifecycleAtoms(runtime, () => Effect.void);
+  const { renameSessionAtomFn } = createSessionLifecycleAtoms(runtime);
   const registry = yield* Effect.acquireRelease(Effect.sync(AtomRegistry.make), r =>
     Effect.sync(() => {
       r.dispose();

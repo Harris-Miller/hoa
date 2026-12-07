@@ -66,7 +66,7 @@ describe('Virtual session System prompt', () => {
         return { ...current, sessions: { ...current.sessions, 'bound-1': { ...rest, status: 'inactive' } } };
       });
       requests.length = 0;
-      const atoms = createSessionLifecycleAtoms(createHostRuntime(mockHostLayer), () => Effect.void);
+      const atoms = createSessionLifecycleAtoms(createHostRuntime(mockHostLayer));
       yield* runAtomFn(registry, atoms.activateSessionAtomFn, { launchTarget: CODEX, sessionId: 'bound-1' });
 
       assert.deepStrictEqual(

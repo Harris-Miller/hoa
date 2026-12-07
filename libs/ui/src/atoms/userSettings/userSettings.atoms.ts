@@ -126,7 +126,7 @@ export const createUserSettingsAtoms = (runtime: AtomRuntime) => {
     },
   ).pipe(Atom.keepAlive);
 
-  /** Effective Experimental: App Orchestrated Agents (off when unset). Write patches User settings. */
+  /** Effective Experimental: Handoff (off when unset). Write patches User settings. */
   const appOrchestratedAgentsAtom = Atom.writable(
     get => get(appOrchestratedAgentsEnabledAtom),
     (ctx, enabled: boolean) => {

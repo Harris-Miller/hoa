@@ -22,7 +22,7 @@ const memoryFs = layerNoop({
   writeFileString: () => Effect.void,
 });
 bindHostRuntime(createHostRuntime(Layer.mergeAll(mockHostLayer, memoryFs, analytics.layer)));
-const { nestHandoffTargetsAtom, userSettingsDocumentAtom } =
+const { appOrchestratedAgentsEnabledAtom, nestHandoffTargetsAtom, userSettingsDocumentAtom } =
   await import('../atoms/userSettings/userSettingsDocument.atoms.ts');
 const { HandoffsSettingsPane } = await import('./HandoffsSettingsPane.tsx');
 
@@ -49,5 +49,25 @@ it.live('the Nest Handoff targets switch starts on, turns the setting off and re
     assert.deepStrictEqual(summarize(analytics.events), [
       { name: 'handoff_nesting_changed', properties: { enabled: false } },
     ]);
+  }),
+);
+
+it.live('the Experimental: Handoff switch starts off, turns the Handoff setting on and enables the mode inputs', () =>
+  Effect.gen(function* () {
+    const registry = AtomRegistry.make();
+    registry.set(userSettingsDocumentAtom, AsyncResult.success({}));
+    render(
+      <RegistryContext.Provider value={registry}>
+        <ThemeProvider theme={theme}>
+          <HandoffsSettingsPane />
+        </ThemeProvider>
+      </RegistryContext.Provider>,
+    );
+    const toggle = screen.getByRole('switch', { name: 'Experimental: Handoff' });
+    assert.isFalse((toggle as HTMLInputElement).checked);
+    assert.isFalse(registry.get(appOrchestratedAgentsEnabledAtom));
+    fireEvent.click(toggle);
+    yield* Effect.sleep('50 millis');
+    assert.isTrue(registry.get(appOrchestratedAgentsEnabledAtom));
   }),
 );

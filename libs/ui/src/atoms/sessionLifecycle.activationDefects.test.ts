@@ -22,7 +22,7 @@ const wireFailure = (defect: unknown) => ({
 
 const failActivation = Effect.fnUntraced(function* (seed: unknown) {
   const runtime = createHostRuntime(mockHostLayer);
-  const atoms = createSessionLifecycleAtoms(runtime, () => Effect.void);
+  const atoms = createSessionLifecycleAtoms(runtime);
   const registry = yield* freshRegistry;
   yield* installFakeAgent([], { failLoad: true });
   updateHarnessSnapshot(registry, CODEX, current => ({
@@ -60,7 +60,7 @@ describe('AIR loadReplayEnd on a failing session/load', () => {
   const run = (withMarker: boolean) =>
     Effect.gen(function* () {
       const runtime = createHostRuntime(mockHostLayer);
-      const atoms = createSessionLifecycleAtoms(runtime, () => Effect.void);
+      const atoms = createSessionLifecycleAtoms(runtime);
       const registry = yield* freshRegistry;
       const fold = makeHarnessEventFold({
         setModelPickerPrefs: () => undefined,

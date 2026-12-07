@@ -49,7 +49,7 @@ const setup = Effect.fnUntraced(function* (options: { readonly active?: boolean 
     },
   }));
   const history = () => registry.get(backendHarnessSnapshotAtom(CODEX)).sessionHistory[0];
-  const lifecycle = createSessionLifecycleAtoms(createHostRuntime(layer), () => Effect.void);
+  const lifecycle = createSessionLifecycleAtoms(createHostRuntime(layer));
   const directories = createSessionDirectoriesAtoms(createHostRuntime(layer));
   return { analytics, calls, directories, history, layer, lifecycle, registry, requests };
 });

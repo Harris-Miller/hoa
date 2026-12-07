@@ -19,7 +19,7 @@ const advertisesArchive = {
 
 const makeAtoms = () => {
   const runtime = createHostRuntime(mockHostLayer);
-  return createSessionLifecycleAtoms(runtime, () => Effect.void);
+  return createSessionLifecycleAtoms(runtime);
 };
 
 const setup = Effect.fnUntraced(function* (

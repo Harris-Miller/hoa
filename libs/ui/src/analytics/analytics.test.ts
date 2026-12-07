@@ -32,7 +32,7 @@ const setup = Effect.fnUntraced(function* () {
     sessions: { s1: { ...initialSessionSnapshot('s1', 'inactive'), cwd: `/${MARKER}` } },
   }));
   advertise(registry, CODEX, {});
-  const lifecycle = createSessionLifecycleAtoms(hostBag, () => Effect.void);
+  const lifecycle = createSessionLifecycleAtoms(hostBag);
   const chat = createChatAtoms(hostBag);
   return { chat, events: recording.events, lifecycle, registry };
 });
