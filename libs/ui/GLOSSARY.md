@@ -264,13 +264,9 @@ _Avoid_: skill definition, skill pill
 An in-progress `/`, `$`, or `@` token in the chat draft that opens a Composer Menu (`/`, `$` and `@` are whitespace-bounded for every Provider; Codex Commands only run at draft start, so a later `/` lists Skills only; `@` opens from `@` alone).
 _Avoid_: autocomplete, slash palette (when you mean the open-menu token)
 
-**Markdown styling**:
-The Composer's live view of Markdown in the draft: bold, italic, strikethrough, inline code, headings, quotes, lists, and fenced code are shown styled as they are typed or pasted. The draft text is unchanged and stays the only source; styling is derived from it, and Command Chips and Markdown Link Chips are never restyled. A quote shows a bar beside every visual line of its text, including lines its text wraps to.
-_Avoid_: rich text, WYSIWYG, formatting (when you mean this view), Markdown mode
-
-**Marker reveal**:
-Markdown styling shows an inline Markdown marker (`**`, `*`, `~~`, `` ` ``) only while the caret is inside that span. Line-leading markers (`#`, `>`, bullets) never show; Backspace at the start of such a line's content removes the marker. Ordered-list numbers and fence lines always show.
-_Avoid_: source mode, marker toggle
+**Literal Markdown**:
+The Composer is a plain-text editor: Markdown typed or pasted into the draft (`**bold**`, `# heading`, `> quote`, lists, fences) is shown as-is, unstyled, with no markers hidden or revealed. Only Command Chips and Markdown Link Chips are derived from the draft text; everything else is the text you typed.
+_Avoid_: rich text, WYSIWYG, Markdown styling, Marker reveal (removed, issue #591)
 
 **Composer Menu**:
 The floating list opened by a Composer Trigger — all Available Commands (including Skills) for `/`, only Skills for `$` (a `$` Trigger with no matching Skill shows no menu), or filesystem paths for `@`. Choosing an item replaces the Composer Trigger under the caret; if the caret is no longer in a matching Trigger, choosing only closes the menu.
