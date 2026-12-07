@@ -233,7 +233,7 @@ const failureOf = <const Reasons extends readonly string[]>(reasons: Reasons) =>
   Schema.Struct({ message: Schema.String, reason: Schema.Literals([...reasons, 'not_connected'] as const) });
 
 export const SubmitHandoffSuccess = Schema.Struct({ message: Schema.String });
-export const SubmitHandoffFailure = failureOf(['not_requested', 'already_submitted', 'invalid_arguments']);
+export const SubmitHandoffFailure = failureOf(['not_requested', 'disabled', 'already_submitted', 'invalid_arguments']);
 
 export const ListSubagentTargetsSuccess = Schema.Struct({ targets: Schema.Array(SubagentTarget) });
 export const ListSubagentTargetsFailure = failureOf([]);

@@ -76,6 +76,7 @@ const planDocument = '## Goal\n\nthe plan\n\n## Current state\n\nhalf done\n\n##
 const submitHandoff = (
   received: McpReceived[],
   fields: Record<string, unknown> | string,
+  registry: AtomRegistry.AtomRegistry = AtomRegistry.make(),
 ): Effect.Effect<HubWireResult> =>
   handleHubToolCall(
     {
@@ -83,8 +84,14 @@ const submitHandoff = (
       token: bearerOf(received[0].servers),
       tool: 'submit_handoff',
     },
-    { registry: AtomRegistry.make() },
+    { registry },
   ).pipe(Effect.provide(mockHostLayer));
+
+const setHandoffEnabled = (registry: AtomRegistry.AtomRegistry, enabled: boolean) => {
+  registry.update(userSettingsDocumentAtom, current =>
+    AsyncResult.success({ ...AsyncResult.getOrElse(current, () => ({})), appOrchestratedAgentsEnabled: enabled }),
+  );
+};
 
 /** A Codex source session `bound-1`, created through the real RPC so it holds a hub credential. */
 const sourceSession = Effect.fnUntraced(function* (
@@ -93,6 +100,7 @@ const sourceSession = Effect.fnUntraced(function* (
   historyExtras: Partial<HistoryEntry> = {},
 ) {
   const registry = yield* freshRegistry;
+  setHandoffEnabled(registry, true);
   advertise(registry, CODEX, {});
   advertise(registry, CLAUDE, {});
   const sourceCalls: string[] = [];
@@ -356,11 +364,77 @@ describe('handoffSessionAtomFn', () => {
     Effect.gen(function* () {
       yield* installFakeHub([]);
       const received: McpReceived[] = [];
-      yield* sourceSession(received, {});
+      const { registry } = yield* sourceSession(received, {});
 
-      const result = yield* submitHandoff(received, 'unsolicited');
+      const result = yield* submitHandoff(received, 'unsolicited', registry);
 
-      assert.isTrue(result.isError);
+      assert.deepStrictEqual(result, {
+        isError: true,
+        value: {
+          message: 'No handoff was requested for this session, so nothing was submitted.',
+          reason: 'not_requested',
+        },
+      });
+    }),
+  );
+
+  it.effect('returns the disabled tool error for an unsolicited submit_handoff while the setting is off', () =>
+    Effect.gen(function* () {
+      yield* installFakeHub([]);
+      const received: McpReceived[] = [];
+      const { registry } = yield* sourceSession(received, {});
+      setHandoffEnabled(registry, false);
+
+      const result = yield* submitHandoff(received, 'unsolicited', registry);
+
+      assert.deepStrictEqual(result, {
+        isError: true,
+        value: { message: 'Handoff is disabled in Settings.', reason: 'disabled' },
+      });
+    }),
+  );
+
+  it.effect('refuses a new Handoff while the setting is off, without prompting the source or creating a target', () =>
+    Effect.gen(function* () {
+      yield* installFakeHub([]);
+      const received: McpReceived[] = [];
+      const { registry, sourceCalls } = yield* sourceSession(received, {});
+      setHandoffEnabled(registry, false);
+      const targetCalls: string[] = [];
+      yield* installFakeAgent(targetCalls, {}, CLAUDE);
+      const { handoffSessionAtomFn } = createHandoffAtoms(createHostRuntime(mockHostLayer));
+      registry.mount(handoffSessionAtomFn);
+      const before = [...sourceCalls];
+
+      const exit = yield* Effect.exit(runAtomFn(registry, handoffSessionAtomFn, handoffArg));
+
+      assert.strictEqual(exit._tag, 'Failure');
+      assert.deepStrictEqual(sourceCalls, before);
+      assert.deepStrictEqual(targetCalls, []);
+    }),
+  );
+
+  it.effect('lets an already requested Handoff finish when the setting is switched off mid-turn', () =>
+    Effect.gen(function* () {
+      yield* installFakeHub([]);
+      const received: McpReceived[] = [];
+      let registryHolder: AtomRegistry.AtomRegistry | undefined;
+      const { registry } = yield* sourceSession(received, {
+        duringPrompt: Effect.suspend(() => {
+          setHandoffEnabled(registryHolder!, false);
+          return submitHandoff(received, 'the plan', registryHolder);
+        }),
+      });
+      registryHolder = registry;
+      const targetCalls: string[] = [];
+      yield* installFakeAgent(targetCalls, {}, CLAUDE);
+      const { handoffSessionAtomFn } = createHandoffAtoms(createHostRuntime(mockHostLayer));
+      registry.mount(handoffSessionAtomFn);
+
+      const exit = yield* Effect.exit(runAtomFn(registry, handoffSessionAtomFn, handoffArg));
+
+      assert.strictEqual(exit._tag, 'Success');
+      assert.isAbove(targetCalls.length, 0);
     }),
   );
 

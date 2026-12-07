@@ -7,6 +7,7 @@ import { SubmitHandoffArgs } from '@lib/hub/protocol';
 import { Deferred, Effect } from 'effect';
 import type { Scope } from 'effect';
 
+import { appOrchestratedAgentsEnabledAtom } from '../atoms/userSettings/userSettingsDocument.atoms.ts';
 import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
 import { renderHandoffDocument } from './handoffDocument.ts';
 import { HANDOFF_RECEIVED_TEXT } from './handoffToolCall.ts';
@@ -38,10 +39,14 @@ export const expectHandoff = (
 
 export const submitHandoffHandler = hubToolHandler<'submit_handoff', typeof SubmitHandoffArgs.Type>(
   SubmitHandoffArgs,
-  (args, caller) =>
+  (args, caller, { registry }) =>
     Effect.gen(function* () {
       const waiting = pending.get(key(caller.launchTarget, caller.sessionId));
       if (waiting === undefined) {
+        // Checked after the pending Handoff, so one already requested can finish if the setting is switched off.
+        if (!registry.get(appOrchestratedAgentsEnabledAtom)) {
+          return toolFailure<'submit_handoff'>({ message: 'Handoff is disabled in Settings.', reason: 'disabled' });
+        }
         return toolFailure<'submit_handoff'>({
           message: 'No handoff was requested for this session, so nothing was submitted.',
           reason: 'not_requested',
