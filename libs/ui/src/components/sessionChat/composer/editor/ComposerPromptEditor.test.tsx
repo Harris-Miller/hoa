@@ -7,12 +7,7 @@ import {
   $createParagraphNode,
   $createTextNode,
   $getRoot,
-  $getSelection,
-  $isRangeSelection,
-  DELETE_CHARACTER_COMMAND,
   HISTORY_PUSH_TAG,
-  KEY_ARROW_LEFT_COMMAND,
-  KEY_ENTER_COMMAND,
   PASTE_COMMAND,
   UNDO_COMMAND,
 } from 'lexical';
@@ -90,58 +85,39 @@ const typeInto = (value: string, tag?: typeof HISTORY_PUSH_TAG): void => {
   );
 };
 
-const selectTextNode = (index: number, offset = 0): void => {
-  lexicalEditor().update(() => {
-    const node = $getRoot().getAllTextNodes().at(index);
-    if (node === undefined) {
-      throw new Error(`No text node at index ${index}`);
-    }
-    node.select(offset, offset);
-  });
+const noStyling = (): void => {
+  assert.isNull(editable().querySelector('strong, em, code, s, [data-md-role], [data-md-block]'));
 };
 
-const markers = (): readonly string[] =>
-  [...editable().querySelectorAll('[data-md-role="marker"]')].map(element => element.textContent ?? '');
-
-describe('ComposerPromptEditor Markdown styling', () => {
-  it.effect('styles inline Markdown in the draft without changing its text', () =>
+describe('ComposerPromptEditor literal Markdown', () => {
+  it.effect('shows Markdown in the draft as unstyled literal text', () =>
     Effect.gen(function* () {
-      mount('**bold** and `code`');
+      const text = '**bold** and `code`\n# Title\n> quote\n- item\n```\n**raw**\n```';
+      mount(text);
       yield* eventually(() => {
-        assert.strictEqual(editable().querySelector('strong')?.textContent, 'bold');
+        assert.strictEqual(
+          lexicalEditor()
+            .getEditorState()
+            .read(() => $getRoot().getTextContent()),
+          text,
+        );
       });
-      assert.strictEqual(editable().querySelector('code')?.textContent, 'code');
-      assert.strictEqual(editable().textContent, '**bold** and `code`');
-      assert.deepStrictEqual(markers(), ['**', '**', '`', '`']);
+      noStyling();
     }),
   );
 
-  it.effect('marks block-level lines', () =>
-    Effect.gen(function* () {
-      mount('# Title\n> quote\n- item\n```\n**raw**\n```');
-      yield* eventually(() => {
-        assert.isNotNull(editable().querySelector('[data-md-block="h1"]'));
-      });
-      assert.isNotNull(editable().querySelector('[data-md-block="quote"]'));
-      assert.isNotNull(editable().querySelector('[data-md-block="bullet"]'));
-      assert.isNotNull(editable().querySelector('[data-md-block="codeBlock"]'));
-      assert.isNull(editable().querySelector('strong'));
-    }),
-  );
-
-  it.effect('restyles when the draft text is replaced from outside', () =>
+  it.effect('keeps Markdown literal when the draft text is replaced from outside', () =>
     Effect.gen(function* () {
       const view = mount('plain');
-      assert.isNull(editable().querySelector('strong'));
       view.rerender('now **bold**');
       yield* eventually(() => {
-        assert.strictEqual(editable().querySelector('strong')?.textContent, 'bold');
+        assert.strictEqual(editable().textContent, 'now **bold**');
       });
-      assert.strictEqual(editable().textContent, 'now **bold**');
+      noStyling();
     }),
   );
 
-  it.effect('restyles after an edit and reports the unchanged text', () =>
+  it.effect('reports typed Markdown unchanged and unstyled', () =>
     Effect.gen(function* () {
       let last: ComposerPromptChange | undefined;
       mount('', {
@@ -151,14 +127,14 @@ describe('ComposerPromptEditor Markdown styling', () => {
       });
       typeInto('typed **bold**');
       yield* eventually(() => {
-        assert.strictEqual(editable().querySelector('strong')?.textContent, 'bold');
+        assert.strictEqual(last?.text, 'typed **bold**');
       });
       assert.strictEqual(editable().textContent, 'typed **bold**');
-      assert.strictEqual(last?.text, 'typed **bold**');
+      noStyling();
     }),
   );
 
-  it.effect('keeps the caret at the same draft offset when an edit restyles the draft', () =>
+  it.effect('keeps the caret at the same draft offset', () =>
     Effect.gen(function* () {
       let last: ComposerPromptChange | undefined;
       mount('', {
@@ -172,20 +148,30 @@ describe('ComposerPromptEditor Markdown styling', () => {
         text.select(5, 5);
       });
       yield* eventually(() => {
-        assert.strictEqual(editable().querySelector('strong')?.textContent, 'b');
+        assert.deepStrictEqual({ cursor: last?.cursor, text: last?.text }, { cursor: 5, text: 'a **b** c' });
       });
-      assert.deepStrictEqual({ cursor: last?.cursor, text: last?.text }, { cursor: 5, text: 'a **b** c' });
     }),
   );
 
-  it.effect('keeps Command Chips alongside styled text', () =>
+  it.effect('keeps Command Chips alongside literal Markdown', () =>
     Effect.gen(function* () {
       mount('/status **now**', { availableCommands: statusCommand });
       yield* eventually(() => {
-        assert.strictEqual(editable().querySelector('strong')?.textContent, 'now');
+        assert.isNotNull(editable().querySelector('[data-testid="composer-command-chip"]'));
       });
-      assert.isNotNull(editable().querySelector('[data-testid="composer-command-chip"]'));
       assert.strictEqual(editable().textContent.endsWith('**now**'), true);
+      noStyling();
+    }),
+  );
+
+  it.effect('keeps Markdown Link Chips alongside literal Markdown', () =>
+    Effect.gen(function* () {
+      mount('**a** [f](/src/f.ts) _b_');
+      yield* eventually(() => {
+        assert.isNotNull(editable().querySelector('.composer-markdown-link-chip-host'));
+      });
+      assert.strictEqual(editable().textContent.startsWith('**a** '), true);
+      noStyling();
     }),
   );
 
@@ -293,7 +279,7 @@ describe('ComposerPromptEditor image paste and drop', () => {
 });
 
 describe('ComposerPromptEditor paste and undo', () => {
-  it.effect('styles Markdown pasted as plain text without changing it', () =>
+  it.effect('keeps Markdown pasted as plain text literal', () =>
     Effect.gen(function* () {
       let last: ComposerPromptChange | undefined;
       mount('', {
@@ -315,14 +301,13 @@ describe('ComposerPromptEditor paste and undo', () => {
       Object.defineProperty(pasteEvent, 'clipboardData', { value: clipboardData });
       lexicalEditor().dispatchCommand(PASTE_COMMAND, pasteEvent);
       yield* eventually(() => {
-        assert.strictEqual(editable().querySelector('strong')?.textContent, 'p');
+        assert.strictEqual(last?.text, '**p**\n> q');
       });
-      assert.isNotNull(editable().querySelector('[data-md-role="blockMarker"][data-md-block="quote"]'));
-      assert.strictEqual(last?.text, '**p**\n> q');
+      noStyling();
     }),
   );
 
-  it.effect('undoes an edit and its restyling in one step', () =>
+  it.effect('undoes an edit', () =>
     Effect.gen(function* () {
       let last: ComposerPromptChange | undefined;
       mount('', {
@@ -337,161 +322,13 @@ describe('ComposerPromptEditor paste and undo', () => {
       });
       typeInto('a **b**', HISTORY_PUSH_TAG);
       yield* eventually(() => {
-        assert.strictEqual(editable().querySelector('strong')?.textContent, 'b');
+        assert.strictEqual(last?.text, 'a **b**');
       });
       lexicalEditor().dispatchCommand(UNDO_COMMAND, undefined);
       yield* eventually(() => {
         assert.strictEqual(last?.text, 'a');
       });
       assert.strictEqual(editable().textContent, 'a');
-    }),
-  );
-});
-
-describe('ComposerPromptEditor Marker reveal', () => {
-  const activeMarkers = (): readonly string[] =>
-    [...editable().querySelectorAll('[data-md-span][data-md-active]')].map(
-      element => `${element.getAttribute('data-md-span')}:${element.textContent}`,
-    );
-
-  it.effect('shows inline markers only while the caret is inside their span, and none when unfocused', () =>
-    Effect.gen(function* () {
-      mount('**a** and _b_ c');
-      yield* eventually(() => {
-        assert.strictEqual(markers().length, 4);
-      });
-      assert.deepStrictEqual(activeMarkers(), []);
-
-      editable().focus();
-      // Text nodes: `**`, `a`, `**`, ` and `, `_`, `b`, `_`, ` c`.
-      selectTextNode(1);
-      yield* eventually(() => {
-        assert.deepStrictEqual(activeMarkers(), ['0:0:**', '0:0:**']);
-      });
-      selectTextNode(5);
-      yield* eventually(() => {
-        assert.deepStrictEqual(activeMarkers(), ['0:1:_', '0:1:_']);
-      });
-      selectTextNode(3, 2);
-      yield* eventually(() => {
-        assert.deepStrictEqual(activeMarkers(), []);
-      });
-
-      selectTextNode(1);
-      yield* eventually(() => {
-        assert.strictEqual(activeMarkers().length, 2);
-      });
-      editable().blur();
-      yield* eventually(() => {
-        assert.deepStrictEqual(activeMarkers(), []);
-      });
-    }),
-  );
-});
-
-describe('ComposerPromptEditor hidden block markers', () => {
-  const caret = (): { readonly offset: number; readonly text: string } | undefined =>
-    lexicalEditor()
-      .getEditorState()
-      .read(() => {
-        const selection = $getSelection();
-        return $isRangeSelection(selection)
-          ? { offset: selection.anchor.offset, text: selection.anchor.getNode().getTextContent() }
-          : undefined;
-      });
-
-  it.effect('never marks block markers for reveal', () =>
-    Effect.gen(function* () {
-      mount('# h\n> q\n- i');
-      yield* eventually(() => {
-        assert.strictEqual(editable().querySelectorAll('[data-md-role="blockMarker"]').length, 3);
-      });
-      assert.strictEqual(editable().querySelectorAll('[data-md-span]').length, 0);
-    }),
-  );
-
-  it.effect('keeps the caret out of a hidden marker', () =>
-    Effect.gen(function* () {
-      mount('> q');
-      yield* eventually(() => {
-        assert.isNotNull(editable().querySelector('[data-md-role="blockMarker"]'));
-      });
-      editable().focus();
-      selectTextNode(0);
-      yield* eventually(() => {
-        assert.deepStrictEqual(caret(), { offset: 2, text: '> ' });
-      });
-    }),
-  );
-
-  it.effect('removes the marker on Backspace at the start of the line content', () =>
-    Effect.gen(function* () {
-      let last: ComposerPromptChange | undefined;
-      mount('> q\nplain', {
-        onChange: next => {
-          last = next;
-        },
-      });
-      yield* eventually(() => {
-        assert.isNotNull(editable().querySelector('[data-md-role="blockMarker"]'));
-      });
-      editable().focus();
-      selectTextNode(1);
-      lexicalEditor().dispatchCommand(DELETE_CHARACTER_COMMAND, true);
-      yield* eventually(() => {
-        assert.strictEqual(last?.text, 'q\nplain');
-      });
-      assert.isNull(editable().querySelector('[data-md-role="blockMarker"]'));
-    }),
-  );
-
-  it.effect('moves ArrowLeft at the start of the line content to the end of the previous line', () =>
-    Effect.gen(function* () {
-      mount('a\n> q');
-      yield* eventually(() => {
-        assert.isNotNull(editable().querySelector('[data-md-role="blockMarker"]'));
-      });
-      editable().focus();
-      // Text nodes: `a`, `> `, `q`.
-      selectTextNode(2);
-      lexicalEditor().dispatchCommand(KEY_ARROW_LEFT_COMMAND, new KeyboardEvent('keydown', { key: 'ArrowLeft' }));
-      yield* eventually(() => {
-        assert.deepStrictEqual(caret(), { offset: 1, text: 'a' });
-      });
-    }),
-  );
-
-  it.effect('continues a quote on Shift+Enter and leaves it on an empty quote line', () =>
-    Effect.gen(function* () {
-      let last: ComposerPromptChange | undefined;
-      mount('> q', {
-        onChange: next => {
-          last = next;
-        },
-      });
-      yield* eventually(() => {
-        assert.isNotNull(editable().querySelector('[data-md-role="blockMarker"]'));
-      });
-      editable().focus();
-      // Text nodes: `> `, `q`.
-      selectTextNode(1, 1);
-      const shiftEnter = () =>
-        lexicalEditor().dispatchCommand(
-          KEY_ENTER_COMMAND,
-          new KeyboardEvent('keydown', { key: 'Enter', shiftKey: true }),
-        );
-      shiftEnter();
-      yield* eventually(() => {
-        assert.strictEqual(last?.text, '> q\n> ');
-        assert.strictEqual(
-          editable().querySelectorAll('[data-md-block="quote"][data-md-role="blockMarker"]').length,
-          2,
-        );
-      });
-      shiftEnter();
-      yield* eventually(() => {
-        assert.strictEqual(last?.text, '> q\n');
-      });
     }),
   );
 });

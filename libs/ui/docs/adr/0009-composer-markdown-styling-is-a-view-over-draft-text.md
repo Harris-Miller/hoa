@@ -1,5 +1,7 @@
 # Composer Markdown styling is a view over the draft text
 
+> **Superseded (issue #591):** the Composer no longer styles Markdown. It shows the draft as literal text; only Command and Markdown Link Chips remain derived from it. The invariant below (editor text content is the draft, offsets are draft offsets) still holds.
+
 The Composer shows Markdown styled (issue #260) by deriving styled text nodes from the draft string; the editor's text content stays the draft and the only source. Cursor offsets, Composer Triggers, chips, Filesystem Mention rewrites, and the send path therefore keep working on plain string offsets, and a styling bug can only mis-style text, never alter the prompt that is sent.
 
 ## Considered options
