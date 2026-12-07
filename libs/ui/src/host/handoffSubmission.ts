@@ -45,7 +45,10 @@ export const submitHandoffHandler = hubToolHandler<'submit_handoff', typeof Subm
       if (waiting === undefined) {
         // Checked after the pending Handoff, so one already requested can finish if the setting is switched off.
         if (!registry.get(appOrchestratedAgentsEnabledAtom)) {
-          return toolFailure<'submit_handoff'>({ message: 'Handoff is disabled in Settings.', reason: 'disabled' });
+          return toolFailure<'submit_handoff'>({
+            message: 'Handoff is disabled in Settings.',
+            reason: 'not_requested',
+          });
         }
         return toolFailure<'submit_handoff'>({
           message: 'No handoff was requested for this session, so nothing was submitted.',

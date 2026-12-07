@@ -389,7 +389,7 @@ describe('handoffSessionAtomFn', () => {
 
       assert.deepStrictEqual(result, {
         isError: true,
-        value: { message: 'Handoff is disabled in Settings.', reason: 'disabled' },
+        value: { message: 'Handoff is disabled in Settings.', reason: 'not_requested' },
       });
     }),
   );

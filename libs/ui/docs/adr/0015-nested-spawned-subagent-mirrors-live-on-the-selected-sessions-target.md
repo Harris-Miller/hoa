@@ -16,4 +16,4 @@ Issue #277 lets a Spawned subagent session start Spawned subagent sessions of it
 ## Consequences
 
 - Restored subagents stay leaves: a replayed transcript rebuilds only the Subagent results it contains, never grandchildren.
-- Nested spawning follows Spawned subagent availability (the Hub client), not Experimental: Handoff, which gates only the Handoff UI.
+- Nested spawning follows Spawned subagent availability (the Hub client), not Experimental: Handoff, which gates Handoff.
