@@ -1,6 +1,9 @@
+/**
+ * A Spawned subagent starts with its parent's cwd and Additional directories unless the call overrides them; the
+ * directories are sent only when the child's Agent is capable.
+ */
 import { posix } from 'node:path';
 
-/** A Spawned subagent starts with its parent's Additional directories, sent only when the child's Agent is capable. */
 import { assert, describe, it } from '@effect/vitest';
 import { Effect } from 'effect';
 

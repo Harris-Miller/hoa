@@ -44,10 +44,11 @@ export const spawnSubagentHandler = hubToolHandler<'spawn_subagent', typeof Spaw
         });
       }
       const path = yield* Path;
-      const relative = [...(args.cwd === undefined ? [] : [args.cwd]), ...(args.additionalDirectories ?? [])].find(
-        directory => directory.includes('\0') || !path.isAbsolute(directory),
-      );
-      if (relative !== undefined) {
+      const invalidDirectory = [
+        ...(args.cwd === undefined ? [] : [args.cwd]),
+        ...(args.additionalDirectories ?? []),
+      ].find(directory => directory.includes('\0') || !path.isAbsolute(directory));
+      if (invalidDirectory !== undefined) {
         return toolFailure<'spawn_subagent'>({
           message: 'cwd and additionalDirectories must be absolute paths without NUL characters.',
           reason: 'invalid_path',

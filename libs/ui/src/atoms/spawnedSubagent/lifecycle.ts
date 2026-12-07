@@ -61,7 +61,7 @@ export class SpawnSubagentError extends Schema.TaggedError<SpawnSubagentError>()
   detail: RequestErrorDetail,
   message: Schema.String,
   /** The tool failure's closed `reason` (`caller_turn_ended` is not a spawn refusal). */
-  reason: Schema.Literals(['unknown_launch_target', 'invalid_config', 'invalid_path', 'start_failed']),
+  reason: Schema.Literals(['unknown_launch_target', 'invalid_config', 'start_failed']),
 }) {}
 
 export type SpawnSubagentInput = {
