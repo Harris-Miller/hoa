@@ -40,7 +40,7 @@ const setup = Effect.fnUntraced(function* (fake: FakeAgentOpts) {
   yield* installFakeAgent(calls, fake);
   const runtime = createHostRuntime(mockHostLayer);
   const chat = createChatAtoms(runtime);
-  const lifecycle = createSessionLifecycleAtoms(runtime, () => Effect.void);
+  const lifecycle = createSessionLifecycleAtoms(runtime);
   updateHarnessSnapshot(registry, CODEX, current => ({
     ...current,
     sessionHistory: [{ cwd: '/proj', sessionId: 's1', title: 'Chat' }],

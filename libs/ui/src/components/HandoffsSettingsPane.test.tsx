@@ -22,13 +22,13 @@ const memoryFs = layerNoop({
   writeFileString: () => Effect.void,
 });
 bindHostRuntime(createHostRuntime(Layer.mergeAll(mockHostLayer, memoryFs, analytics.layer)));
-const { nestHandoffTargetsAtom, userSettingsDocumentAtom } =
+const { appOrchestratedAgentsEnabledAtom, nestHandoffTargetsAtom, userSettingsDocumentAtom } =
   await import('../atoms/userSettings/userSettingsDocument.atoms.ts');
 const { HandoffsSettingsPane } = await import('./HandoffsSettingsPane.tsx');
 
 afterEach(cleanup);
 
-it.live('the Nest Handoff targets switch starts on, turns the setting off and records it', () =>
+it.effect('the Nest Handoff targets switch starts on, turns the setting off and records it', () =>
   Effect.gen(function* () {
     analytics.events.length = 0;
     const registry = AtomRegistry.make();
@@ -44,10 +44,30 @@ it.live('the Nest Handoff targets switch starts on, turns the setting off and re
     assert.isTrue((toggle as HTMLInputElement).checked);
     assert.isTrue(registry.get(nestHandoffTargetsAtom));
     fireEvent.click(toggle);
-    yield* Effect.sleep('50 millis');
+    yield* Effect.yieldNow;
     assert.isFalse(registry.get(nestHandoffTargetsAtom));
     assert.deepStrictEqual(summarize(analytics.events), [
       { name: 'handoff_nesting_changed', properties: { enabled: false } },
     ]);
+  }),
+);
+
+it.effect('the Experimental: Handoff switch starts off, turns the Handoff setting on and enables the mode inputs', () =>
+  Effect.gen(function* () {
+    const registry = AtomRegistry.make();
+    registry.set(userSettingsDocumentAtom, AsyncResult.success({}));
+    render(
+      <RegistryContext.Provider value={registry}>
+        <ThemeProvider theme={theme}>
+          <HandoffsSettingsPane />
+        </ThemeProvider>
+      </RegistryContext.Provider>,
+    );
+    const toggle = screen.getByRole('switch', { name: 'Experimental: Handoff' });
+    assert.isFalse((toggle as HTMLInputElement).checked);
+    assert.isFalse(registry.get(appOrchestratedAgentsEnabledAtom));
+    fireEvent.click(toggle);
+    yield* Effect.yieldNow;
+    assert.isTrue(registry.get(appOrchestratedAgentsEnabledAtom));
   }),
 );

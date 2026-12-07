@@ -27,13 +27,11 @@ import {
   deactivateSession,
   deleteSession,
   forkSession,
-  reactivateActiveSessions,
   renameSession,
   stopTrackingProject,
   unarchiveSession,
   unarchiveSessions,
 } from './sessionLifecycle.ts';
-import type { RestartBackend } from './sessionLifecycle.ts';
 import { select } from './virtualSession.atoms.ts';
 
 /** The action's root span (desktop ADR 0008), carrying the Session it acts on. */
@@ -43,7 +41,7 @@ const rootSpan = (name: string, target?: SessionTarget) =>
     root: true,
   });
 
-export const createSessionLifecycleAtoms = (runtime: HostRuntimeBag, restartBackend: RestartBackend) => {
+export const createSessionLifecycleAtoms = (runtime: HostRuntimeBag) => {
   const { atomRuntime } = runtime;
 
   const clearSelectedAtomFn = atomRuntime
@@ -82,13 +80,6 @@ export const createSessionLifecycleAtoms = (runtime: HostRuntimeBag, restartBack
   const deactivateSessionAtomFn = atomRuntime
     .fn((arg: SessionTarget, get: Atom.FnContext) =>
       deactivateSession(get.registry, arg).pipe(rootSpan('deactivateSessionAtomFn', arg)),
-    )
-    .pipe(Atom.keepAlive);
-
-  /** Latest-wins on purpose: the hub re-runs it on every change (each launch target's group is uninterruptible). */
-  const reactivateActiveSessionsAtomFn = atomRuntime
-    .fn((_arg: undefined, get: Atom.FnContext) =>
-      reactivateActiveSessions(get.registry, restartBackend).pipe(rootSpan('reactivateActiveSessionsAtomFn')),
     )
     .pipe(Atom.keepAlive);
 
@@ -172,7 +163,6 @@ export const createSessionLifecycleAtoms = (runtime: HostRuntimeBag, restartBack
     deleteSessionAtomFn,
     forkSessionAtomFn,
     openHandoffLineageLinkAtomFn,
-    reactivateActiveSessionsAtomFn,
     renameSessionAtomFn,
     stopTrackingProjectAtomFn,
     unarchiveSessionAtomFn,

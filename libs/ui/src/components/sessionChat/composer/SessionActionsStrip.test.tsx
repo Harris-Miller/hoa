@@ -48,7 +48,7 @@ describe('SessionActionsStrip', () => {
     }),
   );
 
-  it.effect('hides Handoff while Experimental: App Orchestrated Agents is off (the default)', () =>
+  it.effect('hides Handoff while Experimental: Handoff is off (the default)', () =>
     Effect.gen(function* () {
       const { registry } = yield* mount({ session: gatedSession });
       assert.isNull(screen.queryByRole('button', { name: 'Handoff' }));

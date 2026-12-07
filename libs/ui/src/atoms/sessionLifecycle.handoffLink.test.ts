@@ -17,10 +17,7 @@ it.effect('selects the linked session and records the event with direction and s
     const registry = yield* freshRegistry;
     yield* connectFakeAgent(CODEX, {});
     const analytics = makeRecordingAnalytics();
-    const atoms = createSessionLifecycleAtoms(
-      createHostRuntime(Layer.merge(mockHostLayer, analytics.layer)),
-      () => Effect.void,
-    );
+    const atoms = createSessionLifecycleAtoms(createHostRuntime(Layer.merge(mockHostLayer, analytics.layer)));
     updateHarnessSnapshot(registry, CODEX, current => ({
       ...current,
       sessionHistory: [{ cwd: '/proj', sessionId: 's1', title: 'Target' }],

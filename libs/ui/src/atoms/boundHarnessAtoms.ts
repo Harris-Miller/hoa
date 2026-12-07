@@ -126,14 +126,13 @@ export const {
   deleteSessionAtomFn,
   forkSessionAtomFn,
   openHandoffLineageLinkAtomFn,
-  reactivateActiveSessionsAtomFn,
   renameSessionAtomFn,
   stopTrackingProjectAtomFn,
   unarchiveSessionAtomFn,
   unarchiveSessionsAtomFn,
-} = createSessionLifecycleAtoms(hostBag, harnessAtoms.restartBackendAwaitingUsable);
+} = createSessionLifecycleAtoms(hostBag);
 
-export const { hubAtom } = createHubAtoms(atomRuntime, reactivateActiveSessionsAtomFn);
+export const { hubAtom } = createHubAtoms(atomRuntime);
 
 export const {
   closeImportAtomFn,

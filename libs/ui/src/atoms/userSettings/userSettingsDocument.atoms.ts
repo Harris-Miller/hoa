@@ -34,11 +34,11 @@ export const showArchivedAtom = Atom.make(get =>
   showArchivedEnabled(unwrapUserSettings(get(userSettingsDocumentAtom))),
 ).pipe(Atom.withLabel('showArchived'), Atom.keepAlive);
 
-/** Experimental: App Orchestrated Agents is off when the Settings field is unset. */
+/** Experimental: Handoff is off when the Settings field is unset. */
 export const appOrchestratedAgentsEnabled = (settings: UserSettings): boolean =>
   settings.appOrchestratedAgentsEnabled === true;
 
-/** Effective Experimental: App Orchestrated Agents, read from the User settings document. Write through `appOrchestratedAgentsAtom`. */
+/** Effective Experimental: Handoff, read from the User settings document. Write through `appOrchestratedAgentsAtom`. */
 export const appOrchestratedAgentsEnabledAtom = Atom.make(get =>
   appOrchestratedAgentsEnabled(unwrapUserSettings(get(userSettingsDocumentAtom))),
 ).pipe(Atom.withLabel('appOrchestratedAgents'), Atom.keepAlive);

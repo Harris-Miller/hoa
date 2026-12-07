@@ -12,7 +12,7 @@ import { userSettingsEditsDisabled } from '../atoms/userSettings/userSettings.at
 import { HandoffModesSettings } from './HandoffModesSettings.tsx';
 import { SettingsRow, SettingsSection } from './SettingsSection.tsx';
 
-/** Settings → Handoffs: the App Orchestrated Agents toggle and per-mode Handoff prompts (inputs disabled while off). */
+/** Settings → Handoffs: the Experimental: Handoff toggle and per-mode Handoff prompts (inputs disabled while off). */
 export const HandoffsSettingsPane: FC = () => {
   const settingsResult = useAtomValue(userSettingsAtom);
   const appOrchestratedAgents = useAtomValue(appOrchestratedAgentsAtom);
@@ -24,11 +24,11 @@ export const HandoffsSettingsPane: FC = () => {
   return (
     <SettingsSection title="Handoffs">
       <SettingsRow
-        title="Experimental: App Orchestrated Agents"
-        description="Adds a Handoff button to the Session actions strip above the Composer, and lets agents start subagents on other providers. Agents call tools on a local MCP hub that HOA runs (a handoff document is delivered this way). Starts the hub, and needs Node.js 22 or later. Changing this restarts the providers of your active sessions and reopens those sessions, which cancels any turn running in them."
+        title="Experimental: Handoff"
+        description="Adds a Handoff button to the Session actions strip above the Composer, to continue a session on another agent. The handoff document is delivered through the local MCP hub that HOA always runs (it needs Node.js 22 or later). Takes effect immediately; running sessions are not restarted."
       >
         <Switch
-          slotProps={{ input: { 'aria-label': 'Experimental: App Orchestrated Agents' } }}
+          slotProps={{ input: { 'aria-label': 'Experimental: Handoff' } }}
           checked={appOrchestratedAgents}
           disabled={editsDisabled}
           onChange={(_event, checked) => {

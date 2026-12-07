@@ -35,7 +35,7 @@ const activate = Effect.fnUntraced(function* (
   const registry = yield* freshRegistry;
   yield* installFakeAgent(calls, fake);
   const runtime = createHostRuntime(mockHostLayer);
-  const atoms = createSessionLifecycleAtoms(runtime, () => Effect.void);
+  const atoms = createSessionLifecycleAtoms(runtime);
   updateHarnessSnapshot(registry, CODEX, current => ({
     ...current,
     sessionHistory: [{ cwd: '/proj', sessionId: 's1', ...(configValues === undefined ? {} : { configValues }) }],

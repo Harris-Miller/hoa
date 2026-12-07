@@ -1,7 +1,7 @@
 # Handoff & subagents
 
 ::: warning Experimental
-Turn on **Settings › Handoffs › Experimental: App Orchestrated Agents** to use Handoff and subagents. It's off by default.
+Turn on **Settings › Handoffs › Experimental: Handoff** to use Handoff. It's off by default. Subagents don't need it; they only need Node.js 22 or later for the local MCP hub.
 :::
 
 ## Handoff

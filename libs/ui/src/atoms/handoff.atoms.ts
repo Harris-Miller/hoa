@@ -53,7 +53,7 @@ import { modifyHarnessSnapshot, updateHarnessSnapshot } from './harnessSnapshot.
 import { cancelPromptTurn, sendPromptTurn } from './promptTurn.ts';
 import { applyRecommendedValues, applySessionConfigValues } from './sessionConfigChange.ts';
 import { ensureWorkspaceProject } from './trackSession.ts';
-import { currentUserSettings } from './userSettings/userSettingsDocument.atoms.ts';
+import { appOrchestratedAgentsEnabledAtom, currentUserSettings } from './userSettings/userSettingsDocument.atoms.ts';
 import { select } from './virtualSession.atoms.ts';
 import { requireProjectReady } from './workspaceFiles.atoms.ts';
 import { adoptIntoWorkstream, workstreamsAtom } from './workstreams.atoms.ts';
@@ -564,6 +564,10 @@ export const createHandoffAtoms = (runtime: HostRuntimeBag) => {
   const handoffSessionAtomFn = atomRuntime
     .fn(
       Effect.fn('handoffSessionAtomFn', { root: true })(function* (arg: HandoffArg, get: Atom.FnContext) {
+        // A new Handoff needs the setting; one already running (or a retry of its saved delivery) is not stopped by it.
+        if (!get.registry.get(appOrchestratedAgentsEnabledAtom)) {
+          return yield* new HandoffError({ message: 'Handoff is disabled in Settings.' });
+        }
         // Shared action boundary: a stale picker selection must not hand off to a disabled / switching provider.
         const blocked = requireLaunchTargetUsable(get, arg.targetLaunchTarget);
         if (blocked !== undefined) {

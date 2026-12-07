@@ -41,7 +41,7 @@ const installSlowAgent = () =>
 
 const setup = () => {
   const runtime = createHostRuntime(mockHostLayer);
-  const lifecycle = createSessionLifecycleAtoms(runtime, () => Effect.void);
+  const lifecycle = createSessionLifecycleAtoms(runtime);
   const { ensureVirtualSessionAtomFn } = createVirtualSessionAtoms(runtime);
   const registry = AtomRegistry.make();
   registry.mount(lifecycle.archiveSessionAtomFn);

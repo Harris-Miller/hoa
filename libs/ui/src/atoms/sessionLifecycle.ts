@@ -759,7 +759,7 @@ const reactivateLockOf = (registry: Registry) => {
 
 /**
  * Reactivate every active session (all launch targets) so its `session/load` / `session/resume` re-reads the current
- * Experimental: App Orchestrated Agents state: Deactivate (cancels a running Prompt turn, ends Spawned subagent
+ * hub state (used by Rescan models): Deactivate (cancels a running Prompt turn, ends Spawned subagent
  * children, closes on the agent, revokes the credential), then restart the Provider (Codex ignores changed MCP
  * servers on a resume after a close) and Activate again. Waits for the hub to leave `connecting` first. Spawned
  * subagent sessions are skipped (they end with their parent); the Bound Virtual session is rebound instead. One
