@@ -25,6 +25,8 @@ import type { ChildMeta } from './report.ts';
 type Registry = AtomRegistry.AtomRegistry;
 
 export type SpawnSubagentRequest = {
+  readonly additionalDirectories?: readonly string[];
+  readonly cwd?: string;
   readonly configOptions: ConfigOptionValues;
   /** The mirror's name. */
   readonly description: string;
@@ -72,6 +74,8 @@ export const spawnSubagent = Effect.fnUntraced(function* (
   // The child's own prompt span nests under the caller's turn.
   const parentSpan = getPromptSpan(caller.launchTarget, caller.sessionId);
   const start = startSpawnedSubagent(registry, {
+    additionalDirectories: request.additionalDirectories,
+    cwd: request.cwd,
     configOptions: request.configOptions,
     description: request.description,
     launchTarget: request.launchTarget,

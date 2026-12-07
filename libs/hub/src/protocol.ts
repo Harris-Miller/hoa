@@ -142,11 +142,18 @@ export const ListSubagentTargetsArgs = Schema.Struct({});
 export const MAX_SUBAGENT_WAIT_MS = 240_000;
 
 export const SpawnSubagentArgs = Schema.Struct({
+  additionalDirectories: Schema.optionalKey(Schema.Array(Schema.String)).annotate({
+    description:
+      'Absolute extra directories for the subagent, beyond its working directory. Omit to inherit yours; an empty list gives it none. Agents that do not support extra directories ignore them.',
+  }),
   configOptions: Schema.optionalKey(
     Schema.Record(Schema.String, Schema.Union([Schema.String, Schema.Boolean])),
   ).annotate({
     description:
       'Config option values for the subagent, keyed by option id (e.g. { "model": "gpt-5", "effort": "high" }), as listed by list_subagent_targets. Omit for the target defaults.',
+  }),
+  cwd: Schema.optionalKey(Schema.String).annotate({
+    description: 'Absolute working directory for the subagent. Omit to use your own.',
   }),
   description: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200)).annotate({
     description: 'A short (3-5 word) name for the subagent, shown to the user.',
@@ -244,7 +251,7 @@ export const SpawnSubagentSuccess = Schema.Struct({
   subagent: SubagentRecord,
 });
 export const SpawnSubagentFailure = Schema.Union([
-  failureOf(['unknown_launch_target', 'invalid_config', 'start_failed', 'caller_turn_ended']),
+  failureOf(['unknown_launch_target', 'invalid_config', 'invalid_path', 'start_failed', 'caller_turn_ended']),
   /** A foreground child that failed or was cancelled: still a failure, with the child's record. */
   Schema.Struct({
     message: Schema.String,

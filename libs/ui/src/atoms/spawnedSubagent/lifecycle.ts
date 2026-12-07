@@ -65,7 +65,11 @@ export class SpawnSubagentError extends Schema.TaggedError<SpawnSubagentError>()
 }) {}
 
 export type SpawnSubagentInput = {
+  /** Replaces the parent's list when set (an empty one clears it); omitted inherits. */
+  readonly additionalDirectories?: readonly string[];
   readonly configOptions: ConfigOptionValues;
+  /** The child's session cwd; omitted inherits the parent's. */
+  readonly cwd?: string;
   /** The mirror's name. */
   readonly description: string;
   /** The child's launch target; may be the parent's own. */
@@ -266,9 +270,11 @@ export const startSpawnedSubagent = Effect.fn('startSpawnedSubagent')(function* 
   }
   const parentSession = parentSnapshot.sessions[parent.sessionId];
   const parentEntry = parentSnapshot.sessionHistory.find(entry => entry.sessionId === parent.sessionId);
-  const cwd = resolveSessionCwd(parentSession.cwd, parentEntry?.cwd);
-  // The child inherits the parent's Additional directories (sent only if the child's Agent is capable).
-  const directories = normalizeSessionDirectories(parentSession);
+  const cwd = input.cwd ?? resolveSessionCwd(parentSession.cwd, parentEntry?.cwd);
+  // Each of cwd and Additional directories is the caller's override, else the parent's (sent only if the child's Agent is capable).
+  const directories = normalizeSessionDirectories(
+    input.additionalDirectories === undefined ? parentSession : { additionalDirectories: input.additionalDirectories },
+  );
   if (cwd === undefined) {
     return yield* refuse('The parent session has no working directory.');
   }
