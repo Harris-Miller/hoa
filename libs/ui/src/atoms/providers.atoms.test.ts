@@ -19,6 +19,10 @@ const npmViewSpawner = (claudeGate: Deferred.Deferred<boolean>) =>
         ChildProcessSpawner.makeHandle({
           all: Stream.empty,
           exitCode: Effect.as(isClaude ? Deferred.await(claudeGate) : Effect.void, ChildProcessSpawner.ExitCode(0)),
+          exitStatus: Effect.as(
+            isClaude ? Deferred.await(claudeGate) : Effect.void,
+            ChildProcessSpawner.ExitCode(0),
+          ).pipe(Effect.map(code => ({ _tag: 'Exited' as const, code }))),
           getInputFd: () => Sink.drain,
           getOutputFd: () => Stream.empty,
           isRunning: Effect.succeed(false),

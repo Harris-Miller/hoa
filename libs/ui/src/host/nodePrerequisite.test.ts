@@ -28,6 +28,12 @@ const spawner = (probes: Record<string, Probe>) =>
         ChildProcessSpawner.makeHandle({
           all: Stream.empty,
           exitCode: probe === 'hang' ? Effect.never : Effect.succeed(ChildProcessSpawner.ExitCode(probe.exitCode)),
+          exitStatus:
+            probe === 'hang'
+              ? Effect.never
+              : Effect.succeed(ChildProcessSpawner.ExitCode(probe.exitCode)).pipe(
+                  Effect.map(code => ({ _tag: 'Exited' as const, code })),
+                ),
           getInputFd: () => Sink.drain,
           getOutputFd: () => Stream.empty,
           isRunning: Effect.succeed(false),

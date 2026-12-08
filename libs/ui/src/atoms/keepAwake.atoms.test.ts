@@ -38,6 +38,7 @@ const recordingSpawner = (events: SpawnEvent[], options: { readonly fail?: boole
             return ChildProcessSpawner.makeHandle({
               all: Stream.empty,
               exitCode: Effect.never,
+              exitStatus: Effect.never.pipe(Effect.map(code => ({ _tag: 'Exited' as const, code }))),
               getInputFd: () => Sink.drain,
               getOutputFd: () => Stream.empty,
               isRunning: Effect.succeed(true),

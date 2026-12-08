@@ -197,7 +197,7 @@ export const SessionChatSurfaceProvider: FC<{
   readonly onClientError: (error: unknown) => void;
 }> = ({ children, onClientError }) => {
   const value = useSessionChatSurfaceValue(onClientError);
-  // oxlint-disable-next-line react-hooks/exhaustive-deps -- memoized over every field of `value`
+  // oxlint-disable-next-line react-hooks/exhaustive-deps, react/use-memo -- memoized over every field of `value`
   const memo = useMemo(() => value, Object.values(value));
   return <SessionChatSurfaceContext.Provider value={memo}>{children}</SessionChatSurfaceContext.Provider>;
 };

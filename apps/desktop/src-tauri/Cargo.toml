@@ -15,10 +15,10 @@ name = "desktop_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
-tauri-build = { version = "2.7.3", features = [] }
+tauri-build = { version = "2.8.0", features = [] }
 
 [dependencies]
-tauri = { version = "2.12.4", features = [] }
+tauri = { version = "2.13.0", features = [] }
 tauri-plugin-opener = "2"
 tauri-plugin-notification = "2"
 serde = { version = "1", features = ["derive"] }
@@ -30,7 +30,7 @@ tauri-plugin-http = "2"
 tauri-plugin-os = "2"
 tauri-plugin-shell = "2"
 tauri-plugin-window-state = "2"
-tauri-plugin-mcp-bridge = "0.13.1"
+tauri-plugin-mcp-bridge = "0.13.3"
 dotenvy = "0.15.7"
 tauri-plugin-process = "2"
 

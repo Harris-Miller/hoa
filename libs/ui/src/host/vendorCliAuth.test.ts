@@ -24,6 +24,9 @@ const mockSpawnerLayer = (opts: { readonly exitCode: number; readonly stdout: st
         ChildProcessSpawner.makeHandle({
           all: Stream.make(bytes),
           exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(opts.exitCode)),
+          exitStatus: Effect.succeed(ChildProcessSpawner.ExitCode(opts.exitCode)).pipe(
+            Effect.map(code => ({ _tag: 'Exited' as const, code })),
+          ),
           getInputFd: () => Sink.drain,
           getOutputFd: () => Stream.empty,
           isRunning: Effect.succeed(false),
@@ -100,6 +103,9 @@ describe('requireVendorCliAuthenticated', () => {
           ChildProcessSpawner.makeHandle({
             all: Stream.empty,
             exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
+            exitStatus: Effect.succeed(ChildProcessSpawner.ExitCode(0)).pipe(
+              Effect.map(code => ({ _tag: 'Exited' as const, code })),
+            ),
             getInputFd: () => Sink.drain,
             getOutputFd: () => Stream.empty,
             isRunning: Effect.succeed(false),

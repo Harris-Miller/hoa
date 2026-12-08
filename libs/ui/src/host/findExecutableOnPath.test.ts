@@ -102,6 +102,9 @@ const authOkSpawnerLayer = Layer.succeed(
       ChildProcessSpawner.makeHandle({
         all: Stream.make(stdout),
         exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
+        exitStatus: Effect.succeed(ChildProcessSpawner.ExitCode(0)).pipe(
+          Effect.map(code => ({ _tag: 'Exited' as const, code })),
+        ),
         getInputFd: () => Sink.drain,
         getOutputFd: () => Stream.empty,
         isRunning: Effect.succeed(false),
@@ -123,6 +126,9 @@ const authFailSpawnerLayer = Layer.succeed(
       ChildProcessSpawner.makeHandle({
         all: Stream.make(new TextEncoder().encode('Not logged in\n')),
         exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(1)),
+        exitStatus: Effect.succeed(ChildProcessSpawner.ExitCode(1)).pipe(
+          Effect.map(code => ({ _tag: 'Exited' as const, code })),
+        ),
         getInputFd: () => Sink.drain,
         getOutputFd: () => Stream.empty,
         isRunning: Effect.succeed(false),
@@ -403,6 +409,9 @@ describe('auth messages through bootstrap publication', () => {
         ChildProcessSpawner.makeHandle({
           all: Stream.make(stdout),
           exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
+          exitStatus: Effect.succeed(ChildProcessSpawner.ExitCode(0)).pipe(
+            Effect.map(code => ({ _tag: 'Exited' as const, code })),
+          ),
           getInputFd: () => Sink.drain,
           getOutputFd: () => Stream.empty,
           isRunning: Effect.succeed(false),

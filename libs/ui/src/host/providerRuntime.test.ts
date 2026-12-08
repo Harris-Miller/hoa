@@ -57,6 +57,9 @@ const spawnerLayer = (
           ChildProcessSpawner.makeHandle({
             all: Stream.empty,
             exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(result.exitCode)),
+            exitStatus: Effect.succeed(ChildProcessSpawner.ExitCode(result.exitCode)).pipe(
+              Effect.map(code => ({ _tag: 'Exited' as const, code })),
+            ),
             getInputFd: () => Sink.drain,
             getOutputFd: () => Stream.empty,
             isRunning: Effect.succeed(false),
