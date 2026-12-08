@@ -17,6 +17,7 @@ import { PersistUserSettingsToast } from './PersistUserSettingsToast.tsx';
 import { ProviderBootstrapGate } from './ProviderBootstrapGate.tsx';
 import { ProvidersStartupMount } from './providers/ProvidersStartupMount.tsx';
 import { ProviderUpdateCheckMount } from './providers/ProviderUpdateCheckMount.tsx';
+import { RecoveryBackupWarning } from './RecoveryBackupWarning.tsx';
 import { TrackedConflictsToast } from './TrackedConflictsToast.tsx';
 import { UserSettingsMount } from './UserSettingsMount.tsx';
 
@@ -46,6 +47,7 @@ export const HarnessMounts: FC<{
     {/* Before the backends: it marks the hub `connecting` first, so their first session RPCs wait for it. */}
     <HubMount />
     <TrackedConflictsToast />
+    <RecoveryBackupWarning />
     <AcpBackendsMount />
     <KeepAwakeMount />
     <IdleSweepMount />

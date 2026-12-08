@@ -2,7 +2,7 @@ import { RegistryContext, useAtomValue } from '@effect/atom-react';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
 import Snackbar from '@mui/material/Snackbar';
-import { Effect } from 'effect';
+import { Effect, Redacted } from 'effect';
 import { useContext, useState } from 'react';
 import type { FC } from 'react';
 
@@ -31,6 +31,7 @@ export const TrackedConflictsToast: FC = () => {
       .runPromise(
         retryTrackedConflict(registry, conflict).pipe(
           trackEvent(trackedConflictRetried(), outcome => outcome === 'saved'),
+          Effect.withSpan('retryTrackedConflict', { root: true }),
         ),
       )
       .then(outcome => {
@@ -38,7 +39,7 @@ export const TrackedConflictsToast: FC = () => {
       })
       .catch((error: unknown) => {
         setFailed(true);
-        return hostRuntime.runPromise(Effect.logWarning('tracked conflict retry failed', error));
+        return hostRuntime.runPromise(Effect.logWarning('tracked conflict retry failed', Redacted.make(error)));
       })
       .finally(() => {
         setRetrying(false);

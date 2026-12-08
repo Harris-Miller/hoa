@@ -108,7 +108,7 @@ export const ProjectGroup: FC<{
   const reload = useAtomSet(reloadProjectAtomFn, { mode: 'promise' });
   const repick = useAtomSet(repickProjectAtomFn, { mode: 'promise' });
   const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
-  const [confirmingStop, setConfirmingStop] = useState(false);
+  const [confirmingArchive, setConfirmingArchive] = useState(false);
   const rows = useHandoffRows(group.sessions);
   const overflowCount = rows.length - CWD_GROUP_ROW_LIMIT;
 
@@ -325,7 +325,7 @@ export const ProjectGroup: FC<{
               if (activeSessions.length === 0) {
                 runArchive();
               } else {
-                setConfirmingStop(true);
+                setConfirmingArchive(true);
               }
             }}
             sx={{ color: 'error.main' }}
@@ -397,9 +397,9 @@ export const ProjectGroup: FC<{
       )}
       <Dialog
         onClose={() => {
-          setConfirmingStop(false);
+          setConfirmingArchive(false);
         }}
-        open={confirmingStop}
+        open={confirmingArchive}
       >
         <DialogTitle>Archive {label}?</DialogTitle>
         <DialogContent>
@@ -412,7 +412,7 @@ export const ProjectGroup: FC<{
         <DialogActions>
           <Button
             onClick={() => {
-              setConfirmingStop(false);
+              setConfirmingArchive(false);
             }}
           >
             Cancel
@@ -420,7 +420,7 @@ export const ProjectGroup: FC<{
           <Button
             color="error"
             onClick={() => {
-              setConfirmingStop(false);
+              setConfirmingArchive(false);
               runArchive();
             }}
             variant="contained"

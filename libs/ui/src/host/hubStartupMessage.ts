@@ -8,6 +8,9 @@ import type { StartupCode } from '@lib/hub/protocol';
 
 const HOME = '~/.hoa';
 
+/** The published "Recover HOA state" guide (`apps/website/content/guide/recover-state.md`), deployed to GitHub Pages. */
+const RECOVERY_DOCS = 'https://harris-miller.github.io/hoa/guide/recover-state';
+
 const DOCUMENT_FILE = {
   pinned: `${HOME}/providers/<agent>/pinned-sessions.json`,
   projects: `${HOME}/projects.json`,
@@ -43,13 +46,13 @@ export const startupMessage = (code: StartupCode, databaseFile = PRODUCTION_DATA
     case 'database-damaged': {
       return branch
         ? `The development database ${database} (and its -wal and -shm files) is damaged. Branch databases are not automatically backed up. Close all HOA windows and wait for their hubs to exit before moving the database and its sidecars aside. Retry to create a new branch copy from production.`
-        : `The HOA database ${database} (and its -wal and -shm files) is damaged. HOA does not replace it. Restore ${HOME}/sql-backups/hoa.backup.sqlite using the recovery steps in the HOA docs, then retry.`;
+        : `The HOA database ${database} (and its -wal and -shm files) is damaged. HOA does not replace it. Restore ${HOME}/sql-backups/hoa.backup.sqlite using the recovery steps at ${RECOVERY_DOCS}, then retry.`;
     }
     case 'database-in-use': {
       return `Another HOA hub is already using ${database}. Close the other HOA versions and retry.`;
     }
     case 'database-missing-backup-exists': {
-      return `${HOME}/hoa.sqlite is missing, but a backup exists in ${HOME}/sql-backups/. HOA will not start empty over it. Restore the backup using the recovery steps in the HOA docs, or delete the backup to start fresh, then retry.`;
+      return `${HOME}/hoa.sqlite is missing, but a backup exists in ${HOME}/sql-backups/. HOA will not start empty over it. Restore the backup using the recovery steps at ${RECOVERY_DOCS}, or delete the backup to start fresh, then retry.`;
     }
     case 'migration-failed': {
       return branch

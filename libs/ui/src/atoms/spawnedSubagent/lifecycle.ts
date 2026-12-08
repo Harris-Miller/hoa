@@ -25,7 +25,7 @@ import {
   projectChildOnto,
   setMirrorWorkState,
 } from '../../host/harnessStateTransitions.ts';
-import { hubStore } from '../../host/hubStore.ts';
+import { recordSessionLinkBestEffort } from '../../host/hubStore.ts';
 import { describeError, isAcpError, RequestErrorDetail, requestErrorDetail } from '../../host/requestError.ts';
 import { normalizeSessionDirectories } from '../../host/sessionDirectories.ts';
 import { createSession } from '../../host/sessionRpc.ts';
@@ -352,9 +352,7 @@ export const startSpawnedSubagent = Effect.fn('startSpawnedSubagent')(function* 
       return yield* refuse('Could not apply the requested config options to the new subagent.');
     }
 
-    yield* hubStore
-      .recordSessionLink({ from: parent, to: child, kind: 'subagent' })
-      .pipe(Effect.mapError(() => refuse('Could not record the subagent link in the HOA hub.')));
+    yield* recordSessionLinkBestEffort({ from: parent, to: child, kind: 'subagent' });
 
     // The turn runs in the spawn's trace, but an attribute is what a query can filter on: it ties the child's turn
     // back to the parent session (ids only), also when both run on one launch target and `acp.launch_target` is the same.

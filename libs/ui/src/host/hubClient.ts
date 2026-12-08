@@ -50,7 +50,7 @@ import type { HubToolContext } from './hubToolHandler.ts';
 import { recordHubWire } from './hubWireLog.ts';
 import { annotateLaunchTargetLogs } from './sessionTelemetry.ts';
 
-/** Why the hub cannot be used; `reason` is what the degraded-mode notice shows. */
+/** Why the hub cannot be used; `reason` is what the blocking screen shows. */
 export class HubUnavailable extends Schema.TaggedError<HubUnavailable>()('HubUnavailable', {
   reason: Schema.String,
 }) {}
@@ -82,8 +82,10 @@ const START_TIMEOUT = Duration.seconds(8);
 const READY_TIMEOUT = Duration.seconds(30);
 /** A hub that fails its startup is stopped and started again this many times in a row, then the blocking screen stays up. */
 const MAX_STARTUP_RESTARTS = 3;
-/** The restart cycle in progress: reset when a hub reaches ready and by the blocking screen's Retry. Exported for tests. */
-export const restartCycle = { attempts: 0 };
+/** The restart cycle in progress of one client: reset when a hub reaches ready and by the blocking screen's Retry. */
+export interface RestartCycle {
+  attempts: number;
+}
 /** How long a session RPC waits for the hub to confirm a new credential. */
 const REGISTER_TIMEOUT = Duration.seconds(2);
 /** How long a Hub store request waits for its response before it is reported as an internal error. */
@@ -144,7 +146,7 @@ const probe = (port: number): Effect.Effect<Probe> =>
     }),
   );
 
-/** The reasons shown in the degraded-mode notice that more than one place reports. */
+/** The reasons shown on the blocking screen that more than one place reports. */
 const differentDatabase = (port: number): string =>
   `A different HOA database is using port ${port}. Set a free port in "devBranchHubPorts" in ~/.hoa/settings.json.`;
 const HUB_DID_NOT_START = 'The HOA hub did not start. Its log is at ~/.hoa/logs/hub.log.';
@@ -176,7 +178,7 @@ const awaitSettledHealth = (port: number) =>
  * accepted only while not ready), waited out, and started again through the normal launcher, which re-runs the whole startup.
  * At most {@link MAX_STARTUP_RESTARTS} times in a row, then the reason stays on the blocking screen until Retry.
  */
-const settledHub = Effect.fnUntraced(function* <R>(options: HubClientOptions<R>, first: HubProbe) {
+const settledHub = Effect.fnUntraced(function* <R>(options: HubClientOptions<R>, cycle: RestartCycle, first: HubProbe) {
   let hub: HubProbe = first;
   while (!hub.ready) {
     if (hub.databaseIdentity !== databaseIdentity(options.databaseFile ?? PRODUCTION_DATABASE_FILE)) {
@@ -199,10 +201,10 @@ const settledHub = Effect.fnUntraced(function* <R>(options: HubClientOptions<R>,
       hub = next.value;
     } else {
       const { code, pid } = hub;
-      if (restartCycle.attempts >= MAX_STARTUP_RESTARTS) {
+      if (cycle.attempts >= MAX_STARTUP_RESTARTS) {
         return yield* new HubUnavailable({ reason: startupMessage(code, options.databaseFile) });
       }
-      restartCycle.attempts += 1;
+      cycle.attempts += 1;
       yield* Effect.logWarning('Hub failed its startup; restarting it', code);
       const expectedIdentity = hub.databaseIdentity;
       const discovery = yield* readDiscovery(options.buildTarget ?? 'prod', options.databaseFile).pipe(
@@ -226,7 +228,7 @@ const settledHub = Effect.fnUntraced(function* <R>(options: HubClientOptions<R>,
       if (gone._tag === 'None') {
         return yield* new HubUnavailable({ reason: startupMessage(code, options.databaseFile) });
       }
-      yield* Effect.sleep(Duration.millis(300 * restartCycle.attempts));
+      yield* Effect.sleep(Duration.millis(300 * cycle.attempts));
       yield* options.startHub;
       const started = yield* probe(options.port).pipe(
         Effect.repeat({ schedule: Schedule.spaced('200 millis'), until: next => next._tag !== 'absent' }),
@@ -244,6 +246,7 @@ const settledHub = Effect.fnUntraced(function* <R>(options: HubClientOptions<R>,
 /** A hub answering on `port` with a matching protocol, and its discovery record; starts one if none answers. */
 const ensureHub = Effect.fnUntraced(function* <R>(
   options: HubClientOptions<R>,
+  cycle: RestartCycle,
 ): Effect.fn.Return<Discovery, HubUnavailable, R | FileSystem | Path | OS> {
   if (options.production !== undefined && options.databaseFile !== undefined) {
     const fs = yield* FileSystem;
@@ -259,20 +262,23 @@ const ensureHub = Effect.fnUntraced(function* <R>(
         packaged.version === PROTOCOL_VERSION &&
         packaged.databaseIdentity === databaseIdentity(PRODUCTION_DATABASE_FILE);
       const productionPort = usePackaged ? options.production.packagedDevPort : options.production.port;
-      const production = yield* ensureHub({
-        clientKind: options.clientKind,
-        registry: options.registry,
-        port: productionPort,
-        startHub: usePackaged
-          ? Effect.fail(
-              new HubUnavailable({
-                reason: 'The packaged development hub stopped. Retrying the branch database copy.',
-              }),
-            )
-          : options.production.startHub,
-        buildTarget: usePackaged ? 'dev' : 'prod',
-        databaseFile: PRODUCTION_DATABASE_FILE,
-      });
+      const production = yield* ensureHub(
+        {
+          clientKind: options.clientKind,
+          registry: options.registry,
+          port: productionPort,
+          startHub: usePackaged
+            ? Effect.fail(
+                new HubUnavailable({
+                  reason: 'The packaged development hub stopped. Retrying the branch database copy.',
+                }),
+              )
+            : options.production.startHub,
+          buildTarget: usePackaged ? 'dev' : 'prod',
+          databaseFile: PRODUCTION_DATABASE_FILE,
+        },
+        cycle,
+      );
       const response = yield* Effect.tryPromise(() =>
         fetch(
           `http://${HUB_HOST}:${productionPort}/bootstrap?secret=${encodeURIComponent(production.secret)}&database=${encodeURIComponent(options.databaseFile ?? '')}`,
@@ -328,13 +334,13 @@ const ensureHub = Effect.fnUntraced(function* <R>(
   if (found._tag !== 'hub') {
     return yield* new HubUnavailable({ reason: HUB_DID_NOT_START });
   }
-  const hub = yield* settledHub(options, found);
+  const hub = yield* settledHub(options, cycle, found);
   if (hub.databaseIdentity !== databaseIdentity(options.databaseFile ?? PRODUCTION_DATABASE_FILE)) {
     return yield* new HubUnavailable({
       reason: differentDatabase(options.port),
     });
   }
-  restartCycle.attempts = 0;
+  cycle.attempts = 0;
   // The hub binds before it writes its discovery file, and a crashed hub leaves its file behind: wait for this
   // hub's own file rather than connect with a dead hub's secret.
   const { pid } = hub;
@@ -389,8 +395,8 @@ const wireSummary = (message: ClientMessage | HubMessage): unknown => {
 };
 
 /** One connection: connect, install, serve until the socket drops (always ends in `HubUnavailable`). */
-const connectOnce = Effect.fnUntraced(function* <R>(options: HubClientOptions<R>) {
-  const discovery = yield* ensureHub(options);
+const connectOnce = Effect.fnUntraced(function* <R>(options: HubClientOptions<R>, cycle: RestartCycle) {
+  const discovery = yield* ensureHub(options, cycle);
   const url = `ws://${HUB_HOST}:${options.port}/clients?${clientsQuery({ appSessionId, clientKind: options.clientKind, secret: discovery.secret })}`;
   const socket = yield* Socket.makeWebSocket(url).pipe(Effect.provide(Socket.layerWebSocketConstructorGlobal));
   // The reader dials and waits for open; the writer is only usable after that.
@@ -570,10 +576,11 @@ const connectOnce = Effect.fnUntraced(function* <R>(options: HubClientOptions<R>
 /**
  * Keep this Harness connected to the hub for the Scope's lifetime, publishing availability through
  * `setHubAvailability`. A dropped connection reconnects at once (starting a new hub if the old one died); repeated
- * failures back off, and the degraded-mode notice clears by itself once the hub becomes reachable.
+ * failures back off, and the blocking screen clears by itself once the hub becomes reachable.
  */
 export const runHubClient = <R>(
   options: HubClientOptions<R>,
+  cycle: RestartCycle = { attempts: 0 },
 ): Effect.Effect<never, never, R | FileSystem | HostServices | OS | Path> =>
   Effect.gen(function* () {
     setHubAvailability({ _tag: 'connecting' });
@@ -581,7 +588,7 @@ export const runHubClient = <R>(
     // The blocking screen's Retry: a fresh cycle of startup restarts, and no more waiting out the backoff.
     let wake: (() => void) | undefined;
     const stopWatchingRetry = onHubRetryRequested(() => {
-      restartCycle.attempts = 0;
+      cycle.attempts = 0;
       failures = 0;
       wake?.();
     });
@@ -599,7 +606,7 @@ export const runHubClient = <R>(
         }),
       );
     while (true) {
-      const error = yield* Effect.flip(connectOnce(options));
+      const error = yield* Effect.flip(connectOnce(options, cycle));
       if (error._tag === 'HubConnectionLost') {
         failures = 0;
         yield* Effect.logWarning('Hub connection lost; reconnecting');

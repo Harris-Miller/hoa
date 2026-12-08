@@ -178,13 +178,12 @@ const registryHistory = (registry: AtomRegistry.AtomRegistry) => [
 ];
 
 describe('startSpawnedSubagent', () => {
-  it.effect('refuses the spawn if the hub cannot record its link', () =>
+  it.effect('still spawns when the hub cannot record the history-only link', () =>
     Effect.gen(function* () {
       const h = yield* setup();
       yield* installHubStore({ ...h.hub.store, recordSessionLink: () => Effect.fail(new StoreNotReady({})) });
-      const error = yield* Effect.flip(h.start());
-      assert.match(error.message, /record the subagent link/);
-      assert.deepStrictEqual(allLinks(h.registry), []);
+      const result = yield* h.start();
+      assert.strictEqual(result.childSessionId, CHILD);
     }).pipe(Effect.scoped),
   );
 

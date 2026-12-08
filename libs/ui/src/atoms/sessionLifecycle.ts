@@ -6,7 +6,7 @@ import {
   sessionAttributes,
 } from '@lib/hub/telemetryKeys';
 /**
- * Session lifecycle verbs: Activate, Deactivate, Delete, Fork, Archive / Unarchive, Rename, Stop tracking a Project, and
+ * Session lifecycle verbs: Activate, Deactivate, Delete, Fork, Archive / Unarchive, Rename, Archive a Project, and
  * reactivating every Active session. Plain `(registry, input) => Effect` functions, so any caller (the AtomFns at the
  * React edge, the Idle session sweep, Workspace folders, Import) composes them with ordinary Effect concurrency: one
  * verb's run never interrupts another's.

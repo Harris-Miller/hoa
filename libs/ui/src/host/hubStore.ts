@@ -8,7 +8,7 @@
  */
 import { STORE_OP_NAMES, StoreNotReady } from '@lib/hub/protocol';
 import type { StoreApi, StoreChange, StoreError, StoreInput, StoreOpName, StoreOutput } from '@lib/hub/protocol';
-import { Effect } from 'effect';
+import { Effect, Redacted } from 'effect';
 import type { Duration, Scope } from 'effect';
 
 import { awaitHubSettled } from './hubConnection.ts';
@@ -65,10 +65,23 @@ const call = <Name extends StoreOpName>(
     return api === undefined ? Effect.fail(new StoreNotReady({})) : api[name](input);
   });
 
-/** Every request, routed to the live connection (or failing with `StoreNotReady`). */
+/**
+ * Every request, routed to the live connection (or failing with `StoreNotReady`). The cast is sound: `STORE_OP_NAMES` is
+ * `Object.keys(StoreOps)`, the very set `StoreApi` has one function for, and `call` is typed per op.
+ */
 export const hubStore: StoreApi = Object.fromEntries(
   STORE_OP_NAMES.map(name => [name, (input: never) => call(name, input)]),
 ) as unknown as StoreApi;
+
+/**
+ * Records a session link. Links are history only and never read back, so a failed write is logged and dropped rather
+ * than failing the import, spawn or Handoff it describes.
+ */
+export const recordSessionLinkBestEffort = (input: StoreInput<'recordSessionLink'>): Effect.Effect<void> =>
+  hubStore.recordSessionLink(input).pipe(
+    Effect.catchCause(cause => Effect.logWarning('session link not recorded', Redacted.make(cause))),
+    Effect.asVoid,
+  );
 
 /** Waits (at most `timeout`) for a connection to settle, for callers that run at startup racing the hub client's first connect. */
 export const awaitHubStore = (timeout: Duration.Input): Effect.Effect<StoreApi> =>

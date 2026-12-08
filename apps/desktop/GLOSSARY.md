@@ -108,6 +108,7 @@ _Avoid_: VS Code workspace (when you mean this file)
 
 **Session History**:
 The view of Tracked sessions from the Hub store, grouped by Project identity and ordered with pinned Projects first. Archived sessions and Projects are hidden unless **Show archived** is enabled.
+_Avoid_: Roster, Session roster, session list, session catalog, session drawer
 
 **Last prompt time**:
 When the user last prompted a session, as the Agent's `session/list` row reports it; a row without one has its `updatedAt` in its place. The Session History order key: agent activity that is not a user prompt (a long turn finishing, a background update) does not move a row. A live Prompt turn end advances it optimistically, never backwards, and only on a row that already carries one (a row without one keeps falling back to `updatedAt`).
@@ -123,6 +124,7 @@ _Avoid_: parent session, origin (a Subagent session has a parent; a fork has non
 
 **Show archived**:
 A Session History toggle that reveals archived sessions and Projects.
+_Avoid_: archive filter, list filter (when you mean this toggle)
 
 **Show more box**:
 Desktop-only control under a long Session History cwd group that toggles the group between its first rows and all of them. Session-only UI state; the Pinned section never has one.
@@ -130,22 +132,23 @@ _Avoid_: pagination, load more (when you mean this local toggle; no fetch happen
 
 **Project**:
 A named, stable identity for a directory and its default **Additional directories**, or a **Workspace project**. Projects can share a name or cwd; identical directory and Additional-directory sets identify one Project.
+_Avoid_: tracked cwd, remembered folder, saved cwd, workspace (say **Workspace project** only for a Project that is a Workspace file)
 
 **Workspace project**:
 A **Project** identified by a **Workspace file**, resolved to a Session cwd and Additional directories.
+_Avoid_: workspace (alone), multi-root project, virtual project
 
 **Project group**:
 A Session History group for one **Project**, showing its Tracked sessions. Pinned Projects sort first; same-name Projects have path captions.
+_Avoid_: Project cwd group, empty cwd group, ghost group
 
 **Tracked session**:
 A session recorded by the Hub store, including its **Project** and optional Workstream membership, snapshot, origin and activity metadata.
+_Avoid_: listed session, cached row, imported session (when you mean any Tracked session)
 
 **Import**:
 Choosing existing agent sessions of a Project cwd to track: a panel mode of Session History fed by `session/list` (see the `@lib/ui` glossary). Confirming a row tracks it only if it loads (nothing is tracked while it loads), and Selects it only if the selection never moved while it loaded (moving away and back counts as moved; editing the same Virtual draft does not). An archived row is unarchived by the load and imports unarchived.
 _Avoid_: sync, reload sessions
-
-**Stop tracking**:
-The former action replaced by **Archive project**.
 
 **Session header**:
 The top row of the chat surface, the same in desktop main chat and VS Code Chat: the agent launch target icon and Session title of what is Selected (`New Session` while Virtual), plus Session actions when they apply (see **Session actions**): Rename right beside the title, the other actions as icon buttons at the far end (no Pin/Unpin there). When the header row is narrow they collapse back into the menu (Rename included, still without Pin/Unpin). Each host adds its own controls before and after it.
@@ -252,12 +255,14 @@ _Avoid_: saved prompt (the user's editable library entry; the snapshot is a copy
 
 **Hub**:
 The local process shared by HOA clients that owns the state database and routes agents’ Harness tool calls.
+_Avoid_: MCP server (ambiguous with servers the user configured), daemon, broker
 
 **Hub store**:
 The shared durable store of Projects, Tracked sessions, Pins, Workstreams and session links, accessed through the **Hub**.
 
 **Archive project**:
 Hide a **Project** while retaining its sessions and settings; unarchiving restores visibility without activating sessions.
+_Avoid_: Stop tracking, untrack, forget project, delete folder (nothing on disk changes)
 
 **Pin project**:
 Mark a **Project** to sort ahead of unpinned Projects.
@@ -282,6 +287,7 @@ Which **Project** a **Tracked session** belongs to, stored in the **Hub store** 
 
 **Hub client**:
 A Harness connection to the required **Hub**, used for store requests, change notifications and routed tool calls.
+_Avoid_: hub connection as a name for the role (in code, `HubConnection` is the transport the client installs; the client is the role)
 
 **Session reactivation**:
 What **Rescan models** does when it finds changes: every active session is Deactivated, its Provider is restarted, and the session is Activated again so it picks up the new state (including the current hub state), cancelling any running Prompt turn. Only Providers with an active session restart, never one the user stopped; a Provider that fails to come back leaves its sessions inactive. Spawned subagent sessions are skipped (they end with their parent) and the Bound Virtual session is rebound; Selected is kept.

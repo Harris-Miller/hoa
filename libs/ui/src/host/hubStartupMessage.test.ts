@@ -24,6 +24,12 @@ describe('startupMessage', () => {
     }
   });
 
+  it('links the recovery guide where it sends the user to restore a backup', () => {
+    for (const code of ['database-damaged', 'database-missing-backup-exists'] as const) {
+      assert.include(startupMessage(code), 'https://harris-miller.github.io/hoa/guide/recover-state');
+    }
+  });
+
   it('names the file of an import failure and whether it could not be read or parsed', () => {
     assert.include(startupMessage('import-unreadable:projects'), 'could not read ~/.hoa/projects.json');
     assert.include(startupMessage('import-malformed:workstreams'), 'could not parse ~/.hoa/workstreams.json');

@@ -16,8 +16,16 @@ export const activeProjectsAtom = Atom.make((get): readonly Project[] =>
   get(projectsAtom).filter(project => project.archivedAt === null),
 ).pipe(Atom.keepAlive);
 
+/** Pinned Projects first (in pin order); the rest keep the hub's order. */
+export const pinnedFirst = (projects: readonly Project[]): readonly Project[] => [
+  ...projects
+    .filter(project => project.pinnedAt !== null)
+    .toSorted((left, right) => (left.pinnedAt ?? 0) - (right.pinnedAt ?? 0)),
+  ...projects.filter(project => project.pinnedAt === null),
+];
+
 export const pickerProjectsAtom = Atom.make((get): readonly Project[] =>
-  get(showArchivedAtom) ? get(projectsAtom) : get(activeProjectsAtom),
+  pinnedFirst(get(showArchivedAtom) ? get(projectsAtom) : get(activeProjectsAtom)),
 ).pipe(Atom.keepAlive);
 
 /**

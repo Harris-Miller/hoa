@@ -19,6 +19,7 @@ import {
   Fiber,
   Layer,
   Option,
+  PubSub,
   Redacted,
   Ref,
   Schema,
@@ -179,10 +180,13 @@ export const startHub = Effect.fnUntraced(function* (
         return yield* respondStoreError(send, frame.requestId, new StoreNotReady({}));
       }
       const committed: StoreChange[] = [];
-      const store = makeHubStore(current.value.sql, change =>
-        Effect.sync(() => {
-          committed.push(change);
-        }),
+      const store = makeHubStore(
+        current.value.sql,
+        change =>
+          Effect.sync(() => {
+            committed.push(change);
+          }),
+        Option.match(current.value.recovery, { onNone: () => Effect.succeed(false), onSome: r => r.failing }),
       );
       const publish = Effect.suspend(() =>
         committed.length === 0
@@ -468,7 +472,26 @@ export const startHub = Effect.fnUntraced(function* (
     // ADR 0002), and the database is not part of the hub's trace.
     Effect.withTracerEnabled(false),
     Effect.tap(opened =>
-      Ref.set(database, Option.some(opened)).pipe(Effect.andThen(Ref.set(status, { _tag: 'ready' }))),
+      Ref.set(database, Option.some(opened)).pipe(
+        Effect.andThen(Ref.set(status, { _tag: 'ready' })),
+        // A recovery backup that starts or stops failing is announced, so clients show or clear their warning at once.
+        Effect.andThen(
+          Option.match(opened.recovery, {
+            onNone: () => Effect.void,
+            onSome: recovery =>
+              Effect.gen(function* () {
+                const flips = yield* PubSub.subscribe(recovery.failingChanges).pipe(
+                  Effect.provideService(Scope.Scope, scope),
+                );
+                yield* Effect.forever(
+                  PubSub.take(flips).pipe(
+                    Effect.andThen(state.broadcast({ change: { ids: [], kind: 'backup' }, type: 'storeChanged' })),
+                  ),
+                ).pipe(Effect.forkIn(scope));
+              }),
+          }),
+        ),
+      ),
     ),
     Effect.tapError(failure =>
       Ref.set(status, { _tag: 'failed', code: failure.code }).pipe(

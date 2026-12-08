@@ -12,7 +12,7 @@ import { airRowMetaOf } from '../host/airMeta.ts';
 import { closeOnAgent } from '../host/closeOnAgent.ts';
 import { dropSessionEntry } from '../host/harnessStateTransitions.ts';
 import { withArchived } from '../host/historyEntry.ts';
-import { hubStore } from '../host/hubStore.ts';
+import { recordSessionLinkBestEffort } from '../host/hubStore.ts';
 import {
   applyImportPage,
   beginImportPage,
@@ -214,13 +214,11 @@ const reopenImported = Effect.fnUntraced(function* (
   }
   const { forkSource } = airRowMetaOf(candidate);
   if (forkSource !== undefined) {
-    yield* hubStore
-      .recordSessionLink({
-        from: { launchTarget, sessionId: forkSource },
-        to: { launchTarget, sessionId },
-        kind: 'fork',
-      })
-      .pipe(Effect.mapError(() => importFailed('Could not record the fork source in the HOA hub')));
+    yield* recordSessionLinkBestEffort({
+      from: { launchTarget, sessionId: forkSource },
+      to: { launchTarget, sessionId },
+      kind: 'fork',
+    });
   }
   // The user may have moved on while it loaded: only then-unchanged selection follows the import.
   if (!selection.moved()) {

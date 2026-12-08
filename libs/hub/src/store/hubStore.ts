@@ -120,7 +120,12 @@ const linkOf = (row: LinkRow): StoreSessionLink => ({
 
 const invalid = (message: string) => new InvalidStoreRequest({ message });
 
-export const makeHubStore = (sql: HubSql, notify: StoreChangeSink): StoreApi => {
+export const makeHubStore = (
+  sql: HubSql,
+  notify: StoreChangeSink,
+  /** Whether the recovery backup is failing; databases that are never backed up (branch databases) are not. */
+  backupFailing: Effect.Effect<boolean> = Effect.succeed(false),
+): StoreApi => {
   const internal = (error: SqlError) =>
     Effect.logError('Hub store query failed').pipe(
       Effect.annotateLogs({ 'db.error.tag': error.reason._tag }),
@@ -574,6 +579,10 @@ export const makeHubStore = (sql: HubSql, notify: StoreChangeSink): StoreApi => 
   // Session links
   // -------------------------------------------------------------------------------------------------------------------
 
+  const recoveryBackupStatus = request<'recoveryBackupStatus', { readonly failing: boolean }>(() =>
+    backupFailing.pipe(Effect.map(failing => ({ failing }))),
+  );
+
   const recordSessionLink = request<'recordSessionLink', Record<string, never>>(input =>
     Clock.currentTimeMillis.pipe(
       Effect.flatMap(
@@ -776,6 +785,7 @@ export const makeHubStore = (sql: HubSql, notify: StoreChangeSink): StoreApi => 
     pinSession,
     recordActivity,
     recordSessionLink,
+    recoveryBackupStatus,
     renameProject,
     renameWorkstream,
     setProjectDirectories,

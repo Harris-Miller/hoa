@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { NodeFileSystem, NodePath } from '@effect/platform-node';
 import { SqliteClient } from '@effect/sql-sqlite-node';
 import { assert, describe, it } from '@effect/vitest';
-import { Context, Effect, Exit, Layer, Option, Scope } from 'effect';
+import { Context, Effect, Exit, Layer, Option, PubSub, Scope } from 'effect';
 import { FileSystem } from 'effect/FileSystem';
 import { Migrator, SqlClient } from 'effect/sql';
 import { TestClock } from 'effect/testing';
@@ -423,18 +423,26 @@ describe('hub database recovery backup', () => {
       const database = yield* start(home, countingImport().importer);
       const recovery = Option.getOrThrow(database.recovery);
       const before = yield* rowCountIn(copyOf(home));
+      const flips = yield* PubSub.subscribe(recovery.failingChanges);
+      assert.isFalse(yield* recovery.failing);
 
       yield* addMetaRow(database, 'unsaved');
       chmodSync(join(home, BACKUPS_DIRNAME), 0o500);
       yield* recovery.refreshNow;
+      yield* recovery.refreshNow;
       chmodSync(join(home, BACKUPS_DIRNAME), 0o700);
 
       assert.isTrue(Option.isSome(yield* recovery.lastFailure));
+      assert.isTrue(yield* recovery.failing);
+      // Announced once when it started failing, not again for a second failed copy.
+      assert.isTrue(yield* PubSub.take(flips));
       assert.strictEqual(yield* rowCountIn(copyOf(home)), before);
       assert.deepStrictEqual(entries(join(home, BACKUPS_DIRNAME)), [RECOVERY_BACKUP_FILENAME]);
 
       yield* recovery.refreshNow;
       assert.isTrue(Option.isNone(yield* recovery.lastFailure));
+      assert.isFalse(yield* recovery.failing);
+      assert.isFalse(yield* PubSub.take(flips));
       assert.strictEqual(yield* rowCountIn(copyOf(home)), before + 1);
     }).pipe(Effect.scoped, Effect.provide(services)),
   );

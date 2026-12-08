@@ -9,7 +9,7 @@ import ListItemText from '@mui/material/ListItemText';
 import Paper from '@mui/material/Paper';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
-import { Effect } from 'effect';
+import { Effect, Redacted } from 'effect';
 import { useEffect, useState } from 'react';
 import type { FC, ReactNode } from 'react';
 
@@ -309,7 +309,17 @@ const SessionLinks: FC<{ readonly sessionId: string }> = ({ sessionId }) => {
       generation += 1;
       const request = generation;
       if (launchTarget === undefined) return;
-      Effect.runPromise(hubStore.listSessionLinks({ launchTarget, sessionId })).then(
+      hostRunPromise(
+        hubStore
+          .listSessionLinks({ launchTarget, sessionId })
+          .pipe(
+            Effect.catchCause(cause =>
+              Effect.logWarning('session links read failed', Redacted.make(cause)).pipe(
+                Effect.as<readonly StoreSessionLink[]>([]),
+              ),
+            ),
+          ),
+      ).then(
         rows => {
           if (request === generation) setLinks(rows);
         },

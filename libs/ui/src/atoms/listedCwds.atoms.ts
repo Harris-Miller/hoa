@@ -1,18 +1,13 @@
-/** The cwds Session History lists on this host, and the rows eligible for its scope. */
+/** The rows Session History lists on this host: those eligible for its scope. */
 import { Atom } from 'effect/reactivity';
 
 import type { UnifiedHistoryEntry } from '../host/acpSessionBootstrap.ts';
-import { listCwdsForScope, rowInSessionListScope } from '../host/sessionListScope.ts';
+import { rowInSessionListScope } from '../host/sessionListScope.ts';
 import { unifiedSessionHistoryAtom, visibleSessionHistoryAtom } from './backendState.atoms.ts';
 import { activeProjectsAtom, windowProjectIdAtom } from './projectsState.atoms.ts';
 import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
 import { workspaceFilesAtom } from './workspaceFiles.atoms.ts';
 import { withoutWorkstreamOwned, workstreamOwnedKeysAtom } from './workstreams.atoms.ts';
-
-/** Every ready Project's Session cwd on desktop (a Workspace project's first folder), the Workspace cwd in VS Code, none when skipped. */
-export const listedCwdsAtom = Atom.make(get =>
-  listCwdsForScope(get(sessionListScopeAtom), get(activeProjectsAtom), get(workspaceFilesAtom)),
-).pipe(Atom.keepAlive);
 
 /**
  * The rows this host lists. On desktop a row must belong to an unarchived Project (its stored `projectId`), so a row that has no group in

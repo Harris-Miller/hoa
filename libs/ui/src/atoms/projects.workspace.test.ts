@@ -17,7 +17,7 @@ import { CODEX, freshRegistry } from './fakeAgent.testing.ts';
 import { hydrateHarnessCaches, settleHarnessSync } from './harnessHydration.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { hubRows, seedHub, seedSession } from './hubProjects.testing.ts';
-import { listedCwdsAtom, listedSessionHistoryAtom } from './listedCwds.atoms.ts';
+import { listedSessionHistoryAtom } from './listedCwds.atoms.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';
 import {
   createProjectInApp,
@@ -69,7 +69,6 @@ describe('creating a Workspace project', () => {
 
       assert.strictEqual(kind, 'workspace_file');
       assert.strictEqual(project.name, 'app');
-      assert.deepStrictEqual(s.registry.get(listedCwdsAtom), [A]);
       yield* hubStore.listTrackedSessions({ launchTarget: CODEX });
       yield* applyExternalTrackedSessions(s.registry, CODEX).pipe(Effect.provide(mockHostLayer));
       assert.sameMembers(s.history(), ['in-ws', 'second-folder']);
@@ -132,7 +131,6 @@ describe('startup with Workspace projects', () => {
         s.registry.get(projectsAtom).map(candidate => candidate.id),
         [project.id],
       );
-      assert.deepStrictEqual(s.registry.get(listedCwdsAtom), []);
       assert.strictEqual(s.registry.get(workspaceFilesAtom)[W]?._tag, 'Failed');
       assert.deepStrictEqual(s.history(), []);
       unsubscribe();
@@ -146,7 +144,6 @@ describe('startup with Workspace projects', () => {
       const [project] = s.projects;
       yield* seedSession(CODEX, project.id, { cwd: A, sessionId: 's1', workspaceFile: W });
       const unsubscribe = yield* s.hydrate;
-      assert.deepStrictEqual(s.registry.get(listedCwdsAtom), [A]);
       assert.deepStrictEqual(s.history(), ['s1']);
       unsubscribe();
     }).pipe(Effect.scoped),

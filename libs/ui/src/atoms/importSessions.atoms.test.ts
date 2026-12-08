@@ -5,10 +5,11 @@ import { assert, describe, it } from '@effect/vitest';
 import type { HostServices } from '@lib/context-services';
 import { mapFsTestServices } from '@lib/hoa-home/testing';
 import type { MapFsEntry } from '@lib/hoa-home/testing';
+import { StoreNotReady } from '@lib/hub/protocol';
 import { Deferred, Effect, Fiber, Layer } from 'effect';
 
 import { createHostRuntime } from '../createHostRuntime.ts';
-import { hubStore } from '../host/hubStore.ts';
+import { hubStore, installHubStore } from '../host/hubStore.ts';
 import { backendHarnessSnapshotAtom, selectedAtom } from './backendState.atoms.ts';
 import { advertise, CLAUDE, CODEX, connectFakeAgent, enableProviders, freshRegistry } from './fakeAgent.testing.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
@@ -48,13 +49,13 @@ const setup = Effect.fnUntraced(function* (layer: Layer.Layer<HostServices> = mo
   const registry = yield* freshRegistry;
   enableProviders(registry, [CLAUDE, CODEX]);
   // Desktop: Import only confirms into a Project that is still in the Projects list.
-  const { projects } = yield* seedHub(registry, ['/proj', resolve('/home/operator/ws/app.code-workspace')]);
+  const { hub, projects } = yield* seedHub(registry, ['/proj', resolve('/home/operator/ws/app.code-workspace')]);
   ids_.proj = projects[0].id;
   ids_.ws = projects[1].id;
   const runtime = createHostRuntime(layer);
   const atoms = createImportSessionsAtoms(runtime);
   const ids = () => registry.get(importRowsAtom).map(entry => `${entry.launchTarget}:${entry.sessionId}`);
-  return { atoms, ids, projects, registry };
+  return { atoms, hub, ids, projects, registry };
 });
 
 describe('Import paging', () => {
@@ -261,6 +262,32 @@ describe('Import confirm', () => {
         links.map(link => [link.kind, link.from.sessionId, link.to.sessionId]),
         [['fork', 'parent', 'a']],
       );
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('still imports when the hub cannot record the fork link', () =>
+    Effect.gen(function* () {
+      const { atoms, hub, registry } = yield* setup();
+      yield* connectFakeAgent(
+        CODEX,
+        pagedAgent(
+          {
+            '': {
+              sessions: [
+                row('a', '2026-01-01T00:00:00Z', {
+                  _meta: { jetbrains: { air: { forkedFrom: 'parent' } } },
+                }),
+              ],
+            },
+          },
+          [],
+        ),
+      );
+      advertise(registry, CODEX, { agentCapabilities: { loadSession: true, sessionCapabilities: { list: {} } } });
+      yield* runAtomFn(registry, atoms.openImportAtomFn, ids_.proj);
+      yield* installHubStore({ ...hub.store, recordSessionLink: () => Effect.fail(new StoreNotReady({})) });
+      yield* runAtomFn(registry, atoms.importSessionAtomFn, { launchTarget: CODEX, sessionId: 'a' });
+      assert.deepStrictEqual(registry.get(selectedAtom), { _tag: 'Session', sessionId: 'a' });
     }).pipe(Effect.scoped),
   );
 

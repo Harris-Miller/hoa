@@ -1,4 +1,3 @@
-import type { HostServices } from '@lib/context-services';
 import { Effect, Exit, Redacted } from 'effect';
 import type { AtomRegistry } from 'effect/reactivity';
 
@@ -21,7 +20,7 @@ import {
 } from './backendState.atoms.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { updateAndClearSelection } from './sessionLifecycle.ts';
-import { enqueue, fingerprint, historyEntryOf, noteHubRows, trackedRowInScope } from './trackedSessions.ts';
+import { enqueueEffect, fingerprint, historyEntryOf, noteHubRows, trackedRowInScope } from './trackedSessions.ts';
 
 const activityByRegistry = new WeakMap<AtomRegistry.AtomRegistry, Map<AgentLaunchTarget, Map<string, number | null>>>();
 
@@ -79,18 +78,13 @@ export const applyExternalTrackedSessions = Effect.fn('applyExternalTrackedSessi
   launchTarget: AgentLaunchTarget,
   isStopped: () => boolean = () => false,
 ) {
-  const context = yield* Effect.context<HostServices>();
-  const run = Effect.runPromiseWith(context);
-  const runExit = Effect.runPromiseExitWith(context);
   let settled = false;
-  yield* Effect.promise(() =>
-    enqueue(launchTarget, async cache => {
-      const exit = await runExit(hubStore.listTrackedSessions({ launchTarget }));
+  yield* enqueueEffect(launchTarget, cache =>
+    Effect.gen(function* () {
+      const exit = yield* Effect.exit(hubStore.listTrackedSessions({ launchTarget }));
       if (Exit.isFailure(exit)) {
-        await run(
-          Effect.logWarning('tracked sessions external sync failed', Redacted.make(exit.cause)).pipe(
-            annotateLaunchTargetLogs(launchTarget),
-          ),
+        yield* Effect.logWarning('tracked sessions external sync failed', Redacted.make(exit.cause)).pipe(
+          annotateLaunchTargetLogs(launchTarget),
         );
         return;
       }
@@ -132,7 +126,7 @@ export const applyExternalTrackedSessions = Effect.fn('applyExternalTrackedSessi
         }
       }
       if (viewedSessionId !== undefined) {
-        const viewed = await runExit(hubStore.markViewed({ launchTarget, sessionId: viewedSessionId }));
+        const viewed = yield* Effect.exit(hubStore.markViewed({ launchTarget, sessionId: viewedSessionId }));
         if (Exit.isSuccess(viewed)) {
           const row = hubRows.find(item => item.sessionId === viewedSessionId);
           if (row !== undefined) activity.set(viewedSessionId, row.lastActivityAt);
@@ -171,12 +165,10 @@ export const applyExternalTrackedSessions = Effect.fn('applyExternalTrackedSessi
           ]);
         });
       }
-      await run(
-        Effect.forEach(
-          removals,
-          id => updateAndClearSelection(registry, launchTarget, id, current => dropSession(current, id)),
-          { discard: true },
-        ),
+      yield* Effect.forEach(
+        removals,
+        id => updateAndClearSelection(registry, launchTarget, id, current => dropSession(current, id)),
+        { discard: true },
       );
       settled = true;
     }),

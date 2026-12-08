@@ -225,6 +225,9 @@ export const StoreOps = {
   unarchiveProject: op(ProjectId, StoreProject),
   unpinProject: op(ProjectId, StoreProject),
 
+  /** Whether the latest recovery backup failed (the hub's one copy of `~/.hoa/sql-backups`; branch databases never do). A boolean only: the failure message can name a path. */
+  recoveryBackupStatus: op(NoInput, Schema.Struct({ failing: Schema.Boolean })),
+
   // Tracked sessions.
   /** Create-if-absent: an existing row comes back unchanged with `created: false`. */
   createTrackedSession: op(
@@ -309,7 +312,7 @@ export type StoreApi = {
 /** What changed, by entity kind: `ids` are Project / Workstream ids, or session ids with the `launchTargets` they are under. */
 export const StoreChange = Schema.Struct({
   ids: Schema.Array(Schema.String),
-  kind: Schema.Literals(['projects', 'sessions', 'workstreams']),
+  kind: Schema.Literals(['backup', 'projects', 'sessions', 'workstreams']),
   launchTargets: Schema.optionalKey(Schema.Array(Schema.String)),
 });
 export type StoreChange = typeof StoreChange.Type;

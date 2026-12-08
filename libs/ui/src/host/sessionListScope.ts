@@ -2,7 +2,7 @@ import type { ListSessionsRequest } from '@lib/effect-acp';
 
 import { declaresSessionIndex } from './agentCapabilities.ts';
 import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
-import { isReadyProjectRecord, resolvedProjectCwds } from './projectResolution.ts';
+import { isReadyProjectRecord } from './projectResolution.ts';
 import type { Project, WorkspaceFileStates } from './projectResolution.ts';
 
 /** Session History scope: desktop uses Projects eligibility; VS Code sets Cwd/Skip from the Workspace. */
@@ -15,22 +15,6 @@ export const projectsSessionListScope: SessionListScope = { _tag: 'Projects' };
 
 /** Only the desktop Projects scope lists every Project; VS Code (Cwd/Skip) lists its window Project's sessions only. */
 export const scopeReadsProjects = (scope: SessionListScope): boolean => scope._tag === 'Projects';
-
-/** The cwds Session History shows under `scope`; a Workspace project lists its resolved first folder (none while errored). */
-export const listCwdsForScope = (
-  scope: SessionListScope,
-  projects: readonly Project[],
-  states: WorkspaceFileStates,
-): readonly string[] => {
-  switch (scope._tag) {
-    case 'Cwd':
-      return [scope.cwd];
-    case 'Projects':
-      return resolvedProjectCwds(projects, states);
-    case 'Skip':
-      return [];
-  }
-};
 
 /**
  * Whether a history row belongs to the current host scope. Desktop lists the rows of its (unarchived) ready Projects; VS Code

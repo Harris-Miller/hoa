@@ -2,7 +2,7 @@
  * Tracking a session: the row joins Session History (the persister writes its Tracked session row, with the Project and
  * origin recorded here) and, in VS Code, the window's Workspace cwd becomes a Project.
  */
-import { Effect } from 'effect';
+import { Effect, Redacted } from 'effect';
 import type { AtomRegistry } from 'effect/reactivity';
 
 import type { NormalizedSessionInfo } from '../host/acpSessionBootstrap.ts';
@@ -39,7 +39,9 @@ export const ensureWorkspaceProject = (
       }),
     ),
     Effect.map(project => project.id),
-    Effect.catchCause(cause => Effect.logWarning('workspace Project ensure failed', cause).pipe(Effect.as(undefined))),
+    Effect.catchCause(cause =>
+      Effect.logWarning('workspace Project ensure failed', Redacted.make(cause)).pipe(Effect.as(undefined)),
+    ),
   );
 };
 
@@ -63,7 +65,9 @@ const projectOfNewSession = (
     }
     const window = yield* ensureWorkspaceProject(registry, historyEntry.cwd);
     if (window !== undefined) return window;
-    return inferProject(registry.get(projectsAtom), historyEntry)?.id;
+    return inferProject(registry.get(projectsAtom), historyEntry, {
+      windowOnly: registry.get(sessionListScopeAtom)._tag === 'Cwd',
+    })?.id;
   });
 
 /** Tracks a created or imported session: registers how it came to exist, upserts its row with its Project, then (VS Code) makes the Workspace cwd a Project. */

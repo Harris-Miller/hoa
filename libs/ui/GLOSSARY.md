@@ -206,12 +206,11 @@ _Avoid_: refresh, re-probe
 
 **Session History**:
 The host view of Tracked sessions loaded from the Hub store and scoped by Project identity or Workstream membership.
-
-**Listed cwds**:
-The former cwd-based history scope, replaced by Project identity and Workstream membership.
+_Avoid_: Roster, Session roster, session snapshot, Listed cwds, scope cwds, visible cwds
 
 **Tracked sessions store**:
 The Hub-owned durable Tracked sessions, synchronized to clients through Hub store requests and notifications.
+_Avoid_: session cache, session index, history file
 
 **Unavailable model**:
 A model id advertised on `session/new` whose `session/set_config_option(model)` soft-failed when picked; kept visible in model selects as disabled `(unavailable)`, with no row. Cleared when a later pick succeeds.

@@ -1,8 +1,7 @@
 import { assert, describe, it } from '@effect/vitest';
 
-import { directoryProject, workspaceProject } from './project.testing.ts';
+import { directoryProject } from './project.testing.ts';
 import {
-  listCwdsForScope,
   listSessionsPayload,
   rowInSessionListScope,
   scopeReadsProjects,
@@ -19,28 +18,6 @@ describe('sessionListScope', () => {
   it('sessionListScopeFromPaths maps empty to Skip and first path to Cwd', () => {
     assert.deepStrictEqual(sessionListScopeFromPaths([]), { _tag: 'Skip' });
     assert.deepStrictEqual(sessionListScopeFromPaths(['/a', '/b']), { _tag: 'Cwd', cwd: '/a' });
-  });
-
-  it('listCwdsForScope lists every Project, the one Workspace cwd, or nothing', () => {
-    const [a, b] = [directoryProject('/a'), directoryProject('/b')];
-    assert.deepStrictEqual(listCwdsForScope({ _tag: 'Projects' }, [a, b], {}), ['/a', '/b']);
-    assert.deepStrictEqual(listCwdsForScope({ _tag: 'Cwd', cwd: '/ws' }, [a], {}), ['/ws']);
-    assert.deepStrictEqual(listCwdsForScope({ _tag: 'Skip' }, [a], {}), []);
-  });
-
-  it('listCwdsForScope lists a Workspace project by its first folder, and an errored one by nothing', () => {
-    const states = {
-      '/w/ok.code-workspace': { _tag: 'Resolved' as const, folders: ['/a', '/b'] },
-      '/w/bad.code-workspace': { _tag: 'Failed' as const, message: 'gone' },
-    };
-    assert.deepStrictEqual(
-      listCwdsForScope(
-        { _tag: 'Projects' },
-        [workspaceProject('/w/ok.code-workspace'), workspaceProject('/w/bad.code-workspace'), directoryProject('/z')],
-        states,
-      ),
-      ['/a', '/z'],
-    );
   });
 
   it('rowInSessionListScope: desktop lists rows of its ready Projects by the stored projectId', () => {

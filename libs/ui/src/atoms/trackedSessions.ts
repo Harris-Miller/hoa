@@ -120,12 +120,27 @@ export const enqueue = (
     .then(() => work(cache))
     .catch((cause: unknown) => {
       Effect.runFork(
-        Effect.logWarning('tracked sessions write failed', cause).pipe(annotateLaunchTargetLogs(launchTarget)),
+        Effect.logWarning('tracked sessions write failed', Redacted.make(cause)).pipe(
+          annotateLaunchTargetLogs(launchTarget),
+        ),
       );
     });
   cache.writes = next;
   return next;
 };
+
+/**
+ * Effect form of {@link enqueue}: `work` runs on the launch target's queue with this fiber's context. A failure of `work`
+ * is logged (redacted) by the queue and the queue carries on, so the returned Effect never fails.
+ */
+export const enqueueEffect = <R>(
+  launchTarget: AgentLaunchTarget,
+  work: (cache: TargetTracked) => Effect.Effect<void, unknown, R>,
+): Effect.Effect<void, never, R> =>
+  Effect.gen(function* () {
+    const run = Effect.runPromiseWith(yield* Effect.context<R>());
+    yield* Effect.promise(() => enqueue(launchTarget, cache => run(work(cache))));
+  });
 
 /** Test/shutdown helper: resolves once every launch target's write queue has drained (including writes queued meanwhile). */
 export const settleTrackedSessionWrites = async (): Promise<void> => {
@@ -216,18 +231,13 @@ export const hydrateTrackedSessions = (
   launchTarget: AgentLaunchTarget,
 ): Effect.Effect<boolean, never, HostServices> =>
   Effect.gen(function* () {
-    const context = yield* Effect.context<HostServices>();
-    const run = Effect.runPromiseWith(context);
-    const runExit = Effect.runPromiseExitWith(context);
     let read = false;
-    yield* Effect.promise(() =>
-      enqueue(launchTarget, async cache => {
-        const exit = await runExit(fetchSnapshot(launchTarget));
+    yield* enqueueEffect(launchTarget, cache =>
+      Effect.gen(function* () {
+        const exit = yield* Effect.exit(fetchSnapshot(launchTarget));
         if (Exit.isFailure(exit)) {
-          await run(
-            Effect.logWarning('tracked sessions hydrate failed', Redacted.make(exit.cause)).pipe(
-              annotateLaunchTargetLogs(launchTarget),
-            ),
+          yield* Effect.logWarning('tracked sessions hydrate failed', Redacted.make(exit.cause)).pipe(
+            annotateLaunchTargetLogs(launchTarget),
           );
           return;
         }
@@ -380,7 +390,13 @@ const resolveProjectOfRow = (
   inherits
     ? Effect.succeed(undefined)
     : ensureWorkspaceProject(registry, row.cwd).pipe(
-        Effect.map(window => window ?? inferProject(registry.get(projectsAtom), row)?.id),
+        Effect.map(
+          window =>
+            window ??
+            inferProject(registry.get(projectsAtom), row, {
+              windowOnly: registry.get(sessionListScopeAtom)._tag === 'Cwd',
+            })?.id,
+        ),
       );
 
 /** Writes one changed row: creates it, or updates it with the revision last read, rebasing on a conflict. */
@@ -562,13 +578,10 @@ export const retryTrackedConflict = (
   conflict: TrackedConflict,
 ): Effect.Effect<RetryOutcome, never, HostServices> =>
   Effect.gen(function* () {
-    const context = yield* Effect.context<HostServices>();
-    const run = Effect.runPromiseWith(context);
-    const runExit = Effect.runPromiseExitWith(context);
     const { launchTarget, sessionId } = conflict;
     let outcome: RetryOutcome = 'kept';
-    yield* Effect.promise(() =>
-      enqueue(launchTarget, async cache => {
+    yield* enqueueEffect(launchTarget, cache =>
+      Effect.gen(function* () {
         // The queue may have changed the conflict (more fields, or some saved) since the click.
         const latest = registry.get(trackedConflictsAtom).find(c => sameSession(c, launchTarget, sessionId));
         if (latest === undefined) {
@@ -596,12 +609,10 @@ export const retryTrackedConflict = (
             applyHubPayload(registry, launchTarget, saved);
             return 'saved';
           });
-        const exit = await runExit(attempt(0));
+        const exit = yield* Effect.exit(attempt(0));
         if (Exit.isFailure(exit)) {
-          await run(
-            Effect.logWarning('tracked session conflict retry failed', Redacted.make(exit.cause)).pipe(
-              annotateLaunchTargetLogs(launchTarget),
-            ),
+          yield* Effect.logWarning('tracked session conflict retry failed', Redacted.make(exit.cause)).pipe(
+            annotateLaunchTargetLogs(launchTarget),
           );
           return;
         }
@@ -620,11 +631,8 @@ export const untrackSession = Effect.fn('untrackSession')(function* (
   launchTarget: AgentLaunchTarget,
   sessionId: string,
 ) {
-  const context = yield* Effect.context<HostServices>();
-  const run = Effect.runPromiseWith(context);
-  const runExit = Effect.runPromiseExitWith(context);
-  yield* Effect.promise(() =>
-    enqueue(launchTarget, async cache => {
+  yield* enqueueEffect(launchTarget, cache =>
+    Effect.gen(function* () {
       const revision = cache.revisions.get(sessionId);
       const forget = () => {
         cache.lastWritten.delete(sessionId);
@@ -643,12 +651,10 @@ export const untrackSession = Effect.fn('untrackSession')(function* (
             current === null ? Effect.void : attempt(current.revision),
           ),
         );
-      const exit = await runExit(attempt(revision));
+      const exit = yield* Effect.exit(attempt(revision));
       if (Exit.isFailure(exit)) {
-        await run(
-          Effect.logWarning('tracked session untrack failed', Redacted.make(exit.cause)).pipe(
-            annotateLaunchTargetLogs(launchTarget),
-          ),
+        yield* Effect.logWarning('tracked session untrack failed', Redacted.make(exit.cause)).pipe(
+          annotateLaunchTargetLogs(launchTarget),
         );
         return;
       }
@@ -665,9 +671,9 @@ export const restampTrackedSessions = Effect.fn('restampTrackedSessions')(functi
   to: string,
 ) {
   let result: Exit.Exit<void, unknown> = Exit.void;
-  yield* Effect.promise(() =>
-    enqueue(launchTarget, async cache => {
-      result = await Effect.runPromiseExit(
+  yield* enqueueEffect(launchTarget, cache =>
+    Effect.gen(function* () {
+      result = yield* Effect.exit(
         Effect.gen(function* () {
           const rows = yield* fetchSnapshot(launchTarget);
           const moved = rows.filter(row => row.payload.workspaceFile === from);

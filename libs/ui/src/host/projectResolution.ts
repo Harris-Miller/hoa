@@ -52,16 +52,6 @@ export const resolveProject = (project: Project, states: WorkspaceFileStates): P
   return { _tag: 'Ready', additionalDirectories, cwd, workspaceFile: file };
 };
 
-/** The Session cwds Session History lists for `projects`: every ready Project's cwd, once. Errored and pending Projects list none. */
-export const resolvedProjectCwds = (projects: readonly Project[], states: WorkspaceFileStates): readonly string[] => {
-  const cwds = new Set<string>();
-  for (const project of projects) {
-    const resolution = resolveProject(project, states);
-    if (resolution._tag === 'Ready') cwds.add(resolution.cwd);
-  }
-  return [...cwds];
-};
-
 /** Whether a record belongs to a Project that can currently be used. Membership is stored: the record's `projectId`. */
 export const isReadyProjectRecord = (
   record: { readonly projectId?: string },
@@ -76,6 +66,9 @@ export const isReadyProjectRecord = (
  * The Project a session created or imported with this cwd and Workspace file belongs to when the caller did not pick one:
  * the Workspace project of its Workspace file, else the directory Project at its cwd with the same Additional directories
  * (any directory Project at that cwd when none matches). `undefined` when there is none.
+ *
+ * `windowOnly` (VS Code) drops that last fallback: a window never gets a Project whose Additional directories its own
+ * session lacks, so only a Project at the cwd with none of its own (or all of the record's) can match.
  */
 export const inferProject = (
   projects: readonly Project[],
@@ -84,6 +77,7 @@ export const inferProject = (
     readonly cwd: string;
     readonly workspaceFile?: string | undefined;
   },
+  options: { readonly windowOnly?: boolean } = {},
 ): Project | undefined => {
   const { workspaceFile } = record;
   if (workspaceFile !== undefined && isWorkspaceFilePath(workspaceFile)) {
@@ -95,7 +89,7 @@ export const inferProject = (
   return (
     atCwd.find(project => project.additionalDirectories.toSorted().join('\n') === wanted) ??
     atCwd.find(project => project.additionalDirectories.length === 0) ??
-    atCwd[0]
+    (options.windowOnly === true ? undefined : atCwd[0])
   );
 };
 

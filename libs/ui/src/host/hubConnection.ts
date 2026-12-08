@@ -24,7 +24,7 @@ export interface HubConnection {
 /**
  * - `connecting`: probing, starting or connecting; session RPCs wait briefly for it to settle.
  * - `available`: connected; sessions get the hub as an MCP server.
- * - `unavailable`: degraded mode, with the reason the UI shows. No MCP server is injected.
+ * - `unavailable`: the blocking "HOA state unavailable" screen shows the reason. No MCP server is injected.
  */
 export type HubAvailability =
   | { readonly _tag: 'available' }

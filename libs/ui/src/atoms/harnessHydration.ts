@@ -19,6 +19,7 @@ import { annotateLaunchTargetLogs } from '../host/sessionTelemetry.ts';
 import { configOptionIndexAtom } from './backendState.atoms.ts';
 import { dropProjectRows, projectMembershipAtom, refreshProjects } from './projects.atoms.ts';
 import { projectsAtom, syncWindowProject } from './projectsState.atoms.ts';
+import { syncRecoveryBackupStatus } from './recoveryBackup.atoms.ts';
 import { archiveProjectLocally } from './sessionLifecycle.ts';
 import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
 import {
@@ -51,7 +52,7 @@ const ARCHIVE_CLEANUP_MAX_RETRIES = 10;
 
 /** Runs a read; on failure logs a warning with `message` and carries on. */
 const warnOnFailure = <A, E, R>(message: string, effect: Effect.Effect<A, E, R>) =>
-  effect.pipe(Effect.catchCause(cause => Effect.logWarning(message, cause)));
+  effect.pipe(Effect.catchCause(cause => Effect.logWarning(message, Redacted.make(cause))));
 
 /**
  * The local cleanup of one archived Project. Its rows leave Session History only once nothing of it is Active any more: a
@@ -116,7 +117,9 @@ const archivedWithActiveSessionsAtom = Atom.make(get =>
 /** A Projects sync that reports whether the archived Projects are clean (a failed sync counts as not clean: it is tried again). */
 const syncProjectsReporting = (registry: AtomRegistry.AtomRegistry, projectsSynced: (clean: boolean) => void) =>
   syncProjects(registry).pipe(
-    Effect.catchCause(cause => Effect.logWarning('projects sync failed', cause).pipe(Effect.map(() => false))),
+    Effect.catchCause(cause =>
+      Effect.logWarning('projects sync failed', Redacted.make(cause)).pipe(Effect.map(() => false)),
+    ),
     Effect.tap(clean =>
       Effect.sync(() => {
         projectsSynced(clean);
@@ -132,6 +135,7 @@ const syncAll = Effect.fn('syncAll')(function* (
 ) {
   yield* syncProjectsReporting(registry, projectsSynced);
   yield* warnOnFailure('workstreams sync failed', refreshWorkstreams(registry));
+  yield* syncRecoveryBackupStatus(registry);
   yield* Effect.forEach(
     MOUNTED_AGENT_LAUNCH_TARGETS,
     launchTarget => applyExternalTrackedSessions(registry, launchTarget),
@@ -150,6 +154,9 @@ const syncChange = (
     }
     case 'workstreams': {
       return warnOnFailure('workstreams sync failed', refreshWorkstreams(registry));
+    }
+    case 'backup': {
+      return syncRecoveryBackupStatus(registry);
     }
     case 'sessions': {
       const targets = (change.launchTargets ?? [])

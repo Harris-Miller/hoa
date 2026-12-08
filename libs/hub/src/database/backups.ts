@@ -3,7 +3,7 @@
  * connection through `node:sqlite`'s online `backup()` into a temporary file and then atomically renamed into place, so
  * a failed copy never replaces the last good one and a copy is never a half-written file. Nothing leaves the machine.
  */
-import { Clock, Effect, Option, Ref, Schema, Semaphore } from 'effect';
+import { Clock, Effect, Option, PubSub, Redacted, Ref, Schema, Semaphore } from 'effect';
 import type { Scope } from 'effect';
 import { FileSystem } from 'effect/FileSystem';
 import { Path } from 'effect/Path';
@@ -55,6 +55,10 @@ export type RecoveryBackups = {
   readonly refreshNow: Effect.Effect<void>;
   /** The message of the most recent failed copy, until a later copy succeeds. */
   readonly lastFailure: Effect.Effect<Option.Option<string>>;
+  /** Whether the latest copy failed: a boolean only, since the failure message can name a path. */
+  readonly failing: Effect.Effect<boolean>;
+  /** Publishes the new `failing` value each time it flips, for the hub to announce. */
+  readonly failingChanges: PubSub.PubSub<boolean>;
 };
 
 type WorkerState = { readonly dirty: boolean; readonly lastAt: Option.Option<number>; readonly running: boolean };
@@ -71,14 +75,26 @@ export const makeRecoveryBackups = Effect.fnUntraced(function* (
   const state = yield* Ref.make<WorkerState>({ dirty: false, lastAt: Option.none(), running: false });
   const failure = yield* Ref.make<Option.Option<string>>(Option.none());
   const oneCopyAtATime = yield* Semaphore.make(1);
+  const failingChanges = yield* PubSub.unbounded<boolean>();
+  /** Stores the outcome of a copy and announces it when `failing` flipped. */
+  const record = (message: Option.Option<string>) =>
+    Ref.getAndSet(failure, message).pipe(
+      Effect.flatMap(previous =>
+        Option.isSome(previous) === Option.isSome(message)
+          ? Effect.void
+          : PubSub.publish(failingChanges, Option.isSome(message)),
+      ),
+    );
 
   const copy = oneCopyAtATime.withPermits(1)(
     publishCopy(sql, destination).pipe(
       Effect.provideContext(context),
-      Effect.andThen(Ref.set(failure, Option.none())),
+      Effect.andThen(record(Option.none())),
       Effect.catch(error =>
-        Ref.set(failure, Option.some(error.message)).pipe(
-          Effect.andThen(Effect.logWarning('Recovery backup failed; keeping the last good copy')),
+        record(Option.some(error.message)).pipe(
+          Effect.andThen(
+            Effect.logWarning('Recovery backup failed; keeping the last good copy', Redacted.make(error.message)),
+          ),
         ),
       ),
       Effect.andThen(Clock.currentTimeMillis),
@@ -112,5 +128,11 @@ export const makeRecoveryBackups = Effect.fnUntraced(function* (
 
   const refreshNow = Ref.update(state, current => ({ ...current, dirty: false })).pipe(Effect.andThen(copy));
 
-  return { lastFailure: Ref.get(failure), markDirty, refreshNow };
+  return {
+    failing: Ref.get(failure).pipe(Effect.map(Option.isSome)),
+    failingChanges,
+    lastFailure: Ref.get(failure),
+    markDirty,
+    refreshNow,
+  };
 });

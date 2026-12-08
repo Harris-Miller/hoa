@@ -26,7 +26,8 @@ import { Effect, Layer } from 'effect';
 import { AtomRegistry } from 'effect/reactivity';
 
 import { mockHostLayer } from '../atoms/mockHostLayer.testing.ts';
-import { restartCycle, runHubClient } from './hubClient.ts';
+import { runHubClient } from './hubClient.ts';
+import type { RestartCycle } from './hubClient.ts';
 import { onHubAvailability, requestHubRetry } from './hubConnection.ts';
 import type { HubAvailability } from './hubConnection.ts';
 import { startupMessage } from './hubStartupMessage.ts';
@@ -142,21 +143,24 @@ const makeHome = (port: number) => {
 };
 
 /** Runs `body` with a fake hub that is ready from its `readyAtStart`th start (never, when infinite), and a client on it. */
-const withClient = (readyAtStart: number, body: (hub: ReturnType<typeof fakeHub>) => Effect.Effect<void, unknown>) =>
+const withClient = (
+  readyAtStart: number,
+  body: (hub: ReturnType<typeof fakeHub>, cycle: RestartCycle) => Effect.Effect<void, unknown>,
+) =>
   Effect.gen(function* () {
     const port = yield* freePort;
     const home = makeHome(port);
     yield* Effect.gen(function* () {
       const hub = fakeHub(port, readyAtStart - 1);
       yield* Effect.addFinalizer(() => hub.stop);
-      restartCycle.attempts = 0;
+      const cycle: RestartCycle = { attempts: 0 };
       // The hub that is already running; only the starts the client asks for are counted.
       yield* hub.start;
       hub.state.started = 0;
       yield* Effect.forkScoped(
-        runHubClient({ clientKind: 'test', port, registry: AtomRegistry.make(), startHub: hub.start }),
+        runHubClient({ clientKind: 'test', port, registry: AtomRegistry.make(), startHub: hub.start }, cycle),
       );
-      yield* body(hub);
+      yield* body(hub, cycle);
     }).pipe(Effect.scoped, Effect.provide(homeLayer(home)));
   });
 
@@ -164,11 +168,11 @@ describe('hub client startup restarts', () => {
   it.live(
     'restarts a hub that fails its startup three times, shows the reason, and Retry runs another cycle',
     () =>
-      withClient(Number.POSITIVE_INFINITY, hub =>
+      withClient(Number.POSITIVE_INFINITY, (hub, cycle) =>
         Effect.gen(function* () {
           yield* waitFor(isMessage(CODE));
           assert.strictEqual(hub.state.started, 3);
-          assert.strictEqual(restartCycle.attempts, 3);
+          assert.strictEqual(cycle.attempts, 3);
 
           // The automatic cycle is spent: the screen stays up until the user presses Retry, which starts another one.
           requestHubRetry();
@@ -184,14 +188,14 @@ describe('hub client startup restarts', () => {
   it.live(
     'resets the restart count once a hub reaches ready',
     () =>
-      withClient(3, hub =>
+      withClient(3, (hub, cycle) =>
         Effect.gen(function* () {
           // Ready on its third start; the fake serves no WebSocket, so the client then reports it cannot connect.
           yield* waitFor(
             availability => availability._tag === 'unavailable' && availability.reason.includes('Could not connect'),
           );
           assert.strictEqual(hub.state.started, 3);
-          assert.strictEqual(restartCycle.attempts, 0);
+          assert.strictEqual(cycle.attempts, 0);
         }),
       ),
     60_000,

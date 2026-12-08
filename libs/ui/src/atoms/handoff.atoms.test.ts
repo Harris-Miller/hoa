@@ -8,6 +8,7 @@ import { resolve } from 'node:path';
 import { assert, describe, it } from '@effect/vitest';
 import { Notifier } from '@lib/context-services';
 import type { OS } from '@lib/context-services';
+import { StoreNotReady } from '@lib/hub/protocol';
 import { Effect, Exit, Fiber, Layer, Redacted } from 'effect';
 import type { FileSystem } from 'effect/FileSystem';
 import type { Path } from 'effect/Path';
@@ -23,7 +24,7 @@ import { toLaunchTarget } from '../host/agentLaunchTarget.ts';
 import { DEFAULT_SEED_TEXT, HANDOFF_FIXED_SUFFIX } from '../host/handoffDocument.ts';
 import { handleHubToolCall } from '../host/hubSessions.ts';
 import type { HubWireResult } from '../host/hubSessions.ts';
-import { hubStore } from '../host/hubStore.ts';
+import { hubStore, installHubStore } from '../host/hubStore.ts';
 import { configValue } from '../host/sessionConfiguration.ts';
 import { createSession } from '../host/sessionRpc.ts';
 import { backendHarnessSnapshotAtom, selectedAtom, selectedHandoffSourceAtom } from './backendState.atoms.ts';
@@ -101,7 +102,7 @@ const sourceSession = Effect.fnUntraced(function* (
   historyExtras: Partial<HistoryEntry> = {},
 ) {
   const registry = yield* freshRegistry;
-  const { projects } = yield* seedHub(registry, [resolve('/w'), resolve('/other')]);
+  const { hub, projects } = yield* seedHub(registry, [resolve('/w'), resolve('/other')]);
   const [home] = projects;
   setHandoffEnabled(registry, true);
   advertise(registry, CODEX, {});
@@ -118,7 +119,7 @@ const sourceSession = Effect.fnUntraced(function* (
     ],
     sessions: { 'bound-1': initialSessionSnapshot('bound-1', 'active') },
   }));
-  return { projects, registry, sourceCalls };
+  return { hub, projects, registry, sourceCalls };
 });
 
 const handoffArg = {
@@ -872,14 +873,14 @@ describe('handoffSessionAtomFn', () => {
     const notifyScenario = Effect.fnUntraced(function* (targetOpts: Parameters<typeof installFakeAgent>[1]) {
       yield* installFakeHub([]);
       const received: McpReceived[] = [];
-      const { registry } = yield* sourceSession(received, {
+      const { hub, registry } = yield* sourceSession(received, {
         duringPrompt: Effect.suspend(() => submitHandoff(received, 'the plan')),
       });
       const recorder = recordNotifications();
       const atoms = createHandoffAtoms(createHostRuntime(Layer.merge(mockHostLayer, recorder.layer)));
       registry.mount(atoms.handoffSessionAtomFn);
       yield* installFakeAgent([], targetOpts, CLAUDE);
-      return { ...atoms, ...recorder, registry };
+      return { ...atoms, ...recorder, hub, registry };
     });
 
     it.effect('raises an Attention notification for a late failure when the user is elsewhere', () =>
@@ -930,6 +931,17 @@ describe('handoffSessionAtomFn', () => {
         const links = yield* hubStore.listSessionLinks({ launchTarget: CODEX, sessionId: 'bound-1' });
         assert.strictEqual(links[0]?.kind, 'handoff');
         assert.strictEqual(links[0]?.to.launchTarget, CLAUDE);
+      }),
+    );
+
+    it.effect('a hub that cannot record the history-only link does not fail the Handoff', () =>
+      Effect.gen(function* () {
+        const { handoffSessionAtomFn, hub, registry } = yield* notifyScenario({ prompt: 'cancelled' });
+        yield* installHubStore({ ...hub.store, recordSessionLink: () => Effect.fail(new StoreNotReady({})) });
+        yield* runAtomFn(registry, handoffSessionAtomFn, handoffArg);
+
+        const created = registry.get(backendHarnessSnapshotAtom(CLAUDE)).sessionHistory;
+        assert.isTrue(created.every(e => e.handoffFrom !== undefined));
       }),
     );
 

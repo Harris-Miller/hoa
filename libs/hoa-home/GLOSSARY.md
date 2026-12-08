@@ -18,15 +18,19 @@ _Avoid_: ignore glob, hide pattern, gitignore entry (when you mean this User set
 
 **Legacy tracked sessions document**:
 Per-launch-target JSON document of tracked session snapshots, read only for first-start import.
+_Avoid_: session index, session cache, live session list
 
 **Legacy pinned sessions document**:
 Per-launch-target JSON document of pinned sessions, read only for first-start import.
+_Avoid_: Pin list, favorites
 
 **Legacy projects document**:
 JSON document of Projects and their default directories, read only for first-start import.
+_Avoid_: tracked cwds, cwd history
 
 **Legacy workstreams document**:
 JSON document of Workstreams and their memberships, read only for first-start import.
+_Avoid_: features file, groups file
 
 **Experimental: Workstreams**:
 User setting `workstreamsEnabled` in `settings.json` (off when unset). Gates the Workstreams Page and the Sessions Page hiding of owned sessions; Workstreams and their ownership persist while it is off.

@@ -7,7 +7,6 @@ import {
   projectLabel,
   projectOfRecord,
   projectPath,
-  resolvedProjectCwds,
   resolveProject,
 } from './projectResolution.ts';
 import type { WorkspaceFileStates } from './projectResolution.ts';
@@ -51,19 +50,6 @@ describe('resolveProject', () => {
   });
 });
 
-describe('resolvedProjectCwds', () => {
-  it('lists the cwd of every ready Project once, skipping errored and pending ones', () => {
-    const projects = [
-      directoryProject('/a'),
-      workspaceProject(W1),
-      workspaceProject(W2),
-      directoryProject('/z'),
-      workspaceProject('/x/new.code-workspace'),
-    ];
-    assert.deepStrictEqual(resolvedProjectCwds(projects, states), ['/a', '/z']);
-  });
-});
-
 describe('isReadyProjectRecord', () => {
   const app = directoryProject('/a');
   const broken = workspaceProject(W2);
@@ -89,6 +75,11 @@ describe('inferProject', () => {
   it('picks the directory Project at its cwd with the same Additional directories, in any order', () => {
     assert.strictEqual(inferProject(projects, { additionalDirectories: ['/y', '/x'], cwd: '/a' })?.id, withDirs.id);
     assert.strictEqual(inferProject(projects, { cwd: '/a' })?.id, plain.id);
+  });
+
+  it('in a VS Code window never falls back to a Project with Additional directories the session lacks', () => {
+    assert.isUndefined(inferProject([withDirs], { cwd: '/a' }, { windowOnly: true }));
+    assert.strictEqual(inferProject(projects, { cwd: '/a' }, { windowOnly: true })?.id, plain.id);
   });
 
   it('falls back to any directory Project at the cwd, and to none', () => {

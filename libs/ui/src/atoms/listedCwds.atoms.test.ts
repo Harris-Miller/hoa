@@ -5,24 +5,12 @@ import { AsyncResult } from 'effect/reactivity';
 import { directoryProject } from '../host/project.testing.ts';
 import { CODEX, freshRegistry } from './fakeAgent.testing.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
-import { listedCwdsAtom, listedSessionHistoryAtom, visibleListedSessionHistoryAtom } from './listedCwds.atoms.ts';
+import { listedSessionHistoryAtom, visibleListedSessionHistoryAtom } from './listedCwds.atoms.ts';
 import { projectsAtom, windowProjectIdAtom } from './projectsState.atoms.ts';
 import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
 import { userSettingsDocumentAtom } from './userSettings/userSettingsDocument.atoms.ts';
 
 describe('listed cwds', () => {
-  it.effect('follows the session list scope', () =>
-    Effect.gen(function* () {
-      const registry = yield* freshRegistry;
-      registry.set(projectsAtom, [directoryProject('/a'), directoryProject('/b')]);
-      assert.deepStrictEqual(registry.get(listedCwdsAtom), ['/a', '/b']);
-      registry.set(sessionListScopeAtom, { _tag: 'Cwd', cwd: '/w' });
-      assert.deepStrictEqual(registry.get(listedCwdsAtom), ['/w']);
-      registry.set(sessionListScopeAtom, { _tag: 'Skip' });
-      assert.deepStrictEqual(registry.get(listedCwdsAtom), []);
-    }).pipe(Effect.scoped),
-  );
-
   it.effect('restricts Session History rows to listed cwds and tracks Projects', () =>
     Effect.gen(function* () {
       const registry = yield* freshRegistry;
