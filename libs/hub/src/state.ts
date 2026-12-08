@@ -52,6 +52,10 @@ export const makeHubState = () => {
       return nextClientId;
     },
 
+    /** Send one frame to every connected client (store change notifications). */
+    broadcast: (message: object): Effect.Effect<void> =>
+      Effect.suspend(() => Effect.forEach([...clients.values()], client => client.send(message), { discard: true })),
+
     /** Close every client socket; upgraded sockets otherwise keep the HTTP server from closing. */
     closeAll: Effect.suspend(() => Effect.forEach([...clients.values()], client => client.close, { discard: true })),
 

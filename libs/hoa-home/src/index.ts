@@ -110,9 +110,13 @@ export {
   updatePinnedSessions,
 } from './pinnedSessions.ts';
 export {
-  addProject,
+  isAbsoluteProjectPath,
   normalizeProjectDirectories,
   normalizeProjectPath,
+  projectDirectoriesKey,
+} from './projectPaths.ts';
+export {
+  addProject,
   projectDefaultsOf,
   projectsPath,
   ProjectsMalformed,

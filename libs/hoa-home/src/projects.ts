@@ -4,6 +4,7 @@ import { Path } from 'effect/Path';
 
 import { writeJsonFile } from './harnessFiles.ts';
 import { resolveHome } from './home.ts';
+import { normalizeProjectDirectories, normalizeProjectPath } from './projectPaths.ts';
 import { emptyProjects, ProjectsDocumentJsonString } from './ProjectsDocument.ts';
 import type { ProjectsDocument } from './ProjectsDocument.ts';
 import { isWorkspaceFilePath } from './workspaceFile.ts';
@@ -17,14 +18,6 @@ export const projectsPath = Effect.fn('projectsPath')(function* () {
   const path = yield* Path;
   return path.join(yield* resolveHome(), 'projects.json');
 });
-
-/** Paths compare exact after trailing-separator normalization; a bare root keeps its separator. */
-export const normalizeProjectPath = (cwd: string): string => {
-  const trimmed = cwd.replace(/[\\/]+$/u, '');
-  if (trimmed.length === 0) return cwd.slice(0, 1) || cwd;
-  // A Windows drive root ("C:\\") keeps its separator; "C:" alone means the drive's current directory.
-  return /^[A-Za-z]:$/u.test(trimmed) ? `${trimmed}${cwd.charAt(trimmed.length)}` : trimmed;
-};
 
 /** Missing file → no Projects; undecodable content fails with {@link ProjectsMalformed}. */
 export const readProjects = Effect.fn('readProjects')(function* () {
@@ -59,10 +52,6 @@ export const addProject = (cwd: string) =>
     return projects.includes(normalized) ? projects : [...projects, normalized];
   });
 
-/** POSIX root, UNC or Windows drive path. */
-const isAbsolutePath = (path: string): boolean =>
-  path.startsWith('/') || path.startsWith('\\\\') || /^[A-Za-z]:[/\\]/u.test(path);
-
 /** The document with `additionalDirectories` set, or left out when no Project has any (the old file shape). */
 const withDefaults = (
   projects: readonly string[],
@@ -84,15 +73,6 @@ export const removeProject = (cwd: string) => {
       kept,
     );
   });
-};
-
-/**
- * A Project's default Additional directories as stored: absolute paths only, trailing separators normalized, the Project
- * itself dropped, duplicates removed, order kept.
- */
-export const normalizeProjectDirectories = (project: string, directories: readonly string[]): readonly string[] => {
-  const self = normalizeProjectPath(project);
-  return [...new Set(directories.filter(isAbsolutePath).map(normalizeProjectPath))].filter(path => path !== self);
 };
 
 /**

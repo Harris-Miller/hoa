@@ -4,9 +4,18 @@
  */
 import { Schema } from 'effect';
 
+import { StoreChangedFrame, StoreRequestFrame, StoreResponseFrame } from './storeProtocol.ts';
+
+export * from './storeProtocol.ts';
+
 export const HUB_APP_ID = 'hoa-hub';
 /** Bumped on any incompatible change to `/clients` messages or tool schemas; a mismatch is refused, never half-working. */
-export const PROTOCOL_VERSION = 5;
+export const PROTOCOL_VERSION = 6;
+/**
+ * Cap on one `/clients` frame, in bytes: a Hub store read returns a whole entity kind per request. `/mcp` request bodies stay
+ * at 1 MiB. Per-entity paging with cursors is the fix if a payload ever outgrows this (root ADR 0005).
+ */
+export const MAX_CLIENT_FRAME_BYTES = 16 * 1024 * 1024;
 export const DEFAULT_HUB_PORT = 47821;
 export const DEFAULT_DEV_HUB_PORT = 47822;
 export const HUB_HOST = '127.0.0.1';
@@ -377,6 +386,7 @@ export const ClientMessage = Schema.Union([
     result: Schema.Unknown,
     type: Schema.Literal('toolResult'),
   }),
+  StoreRequestFrame,
 ]);
 export type ClientMessage = typeof ClientMessage.Type;
 
@@ -413,7 +423,7 @@ export const RegisteredMessage = Schema.Struct({
   type: Schema.Literal('registered'),
 });
 
-export const HubMessage = Schema.Union([ToolCallMessage, RegisteredMessage]);
+export const HubMessage = Schema.Union([ToolCallMessage, RegisteredMessage, StoreResponseFrame, StoreChangedFrame]);
 export type HubMessage = typeof HubMessage.Type;
 
 /** `/clients` handshake query. The secret travels in the query because browser WebSockets cannot set headers. */

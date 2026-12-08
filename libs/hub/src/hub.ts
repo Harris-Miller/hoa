@@ -7,16 +7,31 @@ import { createServer } from 'node:http';
  */
 import { NodeHttpServer } from '@effect/platform-node';
 import type { Duration } from 'effect';
-import { ByteSize, Context, Deferred, Effect, Fiber, Layer, Option, Ref, Schema, Scope, Tracer } from 'effect';
+import { ByteSize, Context, Deferred, Effect, Exit, Fiber, Layer, Option, Ref, Schema, Scope, Tracer } from 'effect';
 import { McpProtocol, McpServer } from 'effect/ai';
 import { HttpMiddleware, HttpRouter, HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http';
 import { Socket } from 'effect/socket';
 
 import type { Database } from './database/startup.ts';
 import type { StartupFailure } from './database/startupFailure.ts';
-import { AppSessionId, ClientKind, ClientMessage, HUB_APP_ID, HUB_HOST, PROTOCOL_VERSION } from './protocol.ts';
-import type { HealthPayload, StartupCode } from './protocol.ts';
+import {
+  AppSessionId,
+  ClientKind,
+  ClientMessage,
+  HUB_APP_ID,
+  HUB_HOST,
+  InvalidStoreRequest,
+  MAX_CLIENT_FRAME_BYTES,
+  PROTOCOL_VERSION,
+  StoreError,
+  StoreInternalError,
+  StoreNotReady,
+  StoreOps,
+} from './protocol.ts';
+import type { HealthPayload, StartupCode, StoreChange, StoreRequestFrame } from './protocol.ts';
 import { makeHubState, notConnected } from './state.ts';
+import { makeHubStore } from './store/hubStore.ts';
+import type { StoreApi } from './storeProtocol.ts';
 import { APP_SESSION_ID, HUB_CLIENT_KIND } from './telemetryKeys.ts';
 import { makeToolCallTelemetry, RoutingMark } from './toolCall.ts';
 import { forwardingHandlers, HubToolkit } from './tools.ts';
@@ -57,8 +72,9 @@ type HubStatus =
   | { readonly _tag: 'starting' };
 
 /**
- * Cap on an agent request body and a `/clients` frame. Far above any legitimate message (a handoff document is capped
- * well below it in the tool schema), so only a runaway or hostile sender hits it.
+ * Cap on an agent's `/mcp` request body. Far above any legitimate message (a handoff document is capped well below it in
+ * the tool schema), so only a runaway or hostile sender hits it. A `/clients` frame has its own, larger cap
+ * ({@link MAX_CLIENT_FRAME_BYTES}): a Hub store read returns a whole entity kind.
  */
 const MAX_MESSAGE_BYTES = 1024 * 1024;
 
@@ -72,6 +88,7 @@ export const startHub = Effect.fnUntraced(function* (
   const idle = yield* Deferred.make<undefined>();
   const idleTimer = yield* Ref.make<Option.Option<Fiber.Fiber<unknown>>>(Option.none());
   const status = yield* Ref.make<HubStatus>({ _tag: 'starting' });
+  const store = yield* Ref.make<Option.Option<StoreApi>>(Option.none());
   const startup = yield* Deferred.make<Database, StartupFailure>();
   const shutdownRequested = yield* Deferred.make<undefined>();
 
@@ -116,6 +133,64 @@ export const startHub = Effect.fnUntraced(function* (
     }),
   );
 
+  const decodeStoreEnvelope = Schema.decodeUnknownOption(
+    Schema.fromJsonString(
+      Schema.Struct({ requestId: Schema.optionalKey(Schema.String), type: Schema.Literal('store') }),
+    ),
+  );
+
+  const respondStoreError = (send: (message: object) => Effect.Effect<void>, requestId: string, error: StoreError) =>
+    Schema.encodeEffect(StoreError)(error).pipe(
+      Effect.flatMap(encoded => send({ error: encoded, ok: false, requestId, type: 'storeResponse' })),
+      Effect.orDie,
+    );
+
+  /** One typed response per request: the value, or a typed error (also for input that does not decode). */
+  const handleStoreRequest = (send: (message: object) => Effect.Effect<void>, frame: StoreRequestFrame) =>
+    Effect.gen(function* () {
+      const current = yield* Ref.get(store);
+      if (Option.isNone(current)) {
+        return yield* respondStoreError(send, frame.requestId, new StoreNotReady({}));
+      }
+      const spec = StoreOps[frame.op];
+      const input = yield* Schema.decodeUnknownEffect(spec.input)(frame.input).pipe(Effect.option);
+      if (Option.isNone(input)) {
+        return yield* respondStoreError(
+          send,
+          frame.requestId,
+          new InvalidStoreRequest({ message: `Invalid input for ${frame.op}.` }),
+        );
+      }
+      const run = current.value[frame.op] as (value: unknown) => Effect.Effect<unknown, StoreError>;
+      const exit = yield* Effect.exit(run(input.value));
+      if (Exit.isSuccess(exit)) {
+        return yield* send({ ok: true, requestId: frame.requestId, type: 'storeResponse', value: exit.value });
+      }
+      const failure = exit.cause.reasons.find(reason => reason._tag === 'Fail');
+      return yield* respondStoreError(
+        send,
+        frame.requestId,
+        failure?._tag === 'Fail' ? failure.error : new StoreInternalError({}),
+      );
+    }).pipe(
+      // The database is not part of the hub's trace (root ADR 0002): its spans carry statement text.
+      Effect.withTracerEnabled(false),
+    );
+
+  /** A store frame that did not decode still gets an answer, so a caller never waits on a request that was dropped. */
+  const rejectUndecodableStoreFrame = (send: (message: object) => Effect.Effect<void>, frame: string) =>
+    decodeStoreEnvelope(frame).pipe(
+      Option.match({
+        onNone: () => Effect.void,
+        onSome: envelope =>
+          respondStoreError(
+            send,
+            envelope.requestId ?? '',
+            new InvalidStoreRequest({ message: 'The request could not be read.' }),
+          ),
+      }),
+    );
+
   const onClientMessage = (
     clientId: number,
     send: (message: object) => Effect.Effect<void>,
@@ -137,6 +212,9 @@ export const startHub = Effect.fnUntraced(function* (
       }
       case 'toolResult': {
         return state.resolve(clientId, message.requestId, { isError: message.isError, result: message.result });
+      }
+      case 'store': {
+        return handleStoreRequest(send, message);
       }
     }
   };
@@ -188,6 +266,8 @@ export const startHub = Effect.fnUntraced(function* (
             const decoded = yield* decodeClientMessage(frame).pipe(Effect.option);
             if (Option.isSome(decoded)) {
               yield* onClientMessage(clientId, send, decoded.value);
+            } else {
+              yield* rejectUndecodableStoreFrame(send, frame);
             }
           }
         }
@@ -265,7 +345,7 @@ export const startHub = Effect.fnUntraced(function* (
     gracefulShutdownTimeout: '3 seconds',
     host: HUB_HOST,
     port: options.port,
-    websocket: { maxPayload: MAX_MESSAGE_BYTES },
+    websocket: { maxPayload: MAX_CLIENT_FRAME_BYTES },
   });
   // `disableLogger`: the per-request `Sent HTTP response` log has no session id and is noise; each tool call logs once
   // (`Hub tool call`, see `toolCall.ts`).
@@ -294,7 +374,19 @@ export const startHub = Effect.fnUntraced(function* (
     // SQL spans record statement text and the migrator's table; the hub's telemetry is allowlisted attributes only (root
     // ADR 0002), and the database is not part of the hub's trace.
     Effect.withTracerEnabled(false),
-    Effect.tap(() => Ref.set(status, { _tag: 'ready' })),
+    Effect.tap(database => {
+      const notify = (change: StoreChange) =>
+        state
+          .broadcast({ change, type: 'storeChanged' })
+          .pipe(
+            Effect.andThen(
+              Option.match(database.recovery, { onNone: () => Effect.void, onSome: recovery => recovery.markDirty }),
+            ),
+          );
+      return Ref.set(store, Option.some(makeHubStore(database.sql, notify))).pipe(
+        Effect.andThen(Ref.set(status, { _tag: 'ready' })),
+      );
+    }),
     Effect.tapError(failure =>
       Ref.set(status, { _tag: 'failed', code: failure.code }).pipe(
         Effect.andThen(

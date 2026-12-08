@@ -1,0 +1,775 @@
+/**
+ * The Hub store: the hub-side implementation of every request in {@link StoreOps}. The hub owns the database, so every
+ * change that touches several rows is one transaction here and clients never see SQL. After a commit it tells
+ * `notify` what changed.
+ */
+import {
+  normalizeProjectDirectories,
+  normalizeProjectPath,
+  projectDirectoriesKey,
+  WORKSPACE_FILE_EXTENSION,
+} from '@lib/hoa-home/projectPaths';
+import { Clock, Effect, Option, Schema } from 'effect';
+import type { SqlError } from 'effect/sql/SqlError';
+
+import type { HubSql } from '../database/hubSql.ts';
+import {
+  InvalidStoreRequest,
+  ProjectCollision,
+  RevisionConflict,
+  StoreInternalError,
+  StoreNotFound,
+  TrackedSessionPayload,
+} from '../storeProtocol.ts';
+import type {
+  ProjectMembership,
+  SessionLinkKind,
+  SessionOrigin,
+  StoreApi,
+  StoreChange,
+  StoreError,
+  StoreInput,
+  StoreOpName,
+  StoreProject,
+  StoreSessionLink,
+  StoreTrackedSession,
+  StoreWorkstream,
+} from '../storeProtocol.ts';
+
+/** Told after each commit what changed (the hub broadcasts it and schedules the recovery backup). */
+export type StoreChangeSink = (change: StoreChange) => Effect.Effect<void>;
+
+type ProjectRow = {
+  readonly archived_at: number | null;
+  readonly created_at: number;
+  readonly cwd: string | null;
+  readonly id: string;
+  readonly kind: 'directory' | 'workspace';
+  readonly name: string;
+  readonly ordinal: number;
+  readonly pinned_at: number | null;
+  readonly workspace_file: string | null;
+};
+
+type SessionRow = {
+  readonly cwd: string;
+  readonly last_activity_at: number | null;
+  readonly last_viewed_at: number | null;
+  readonly launch_target: string;
+  readonly ordinal: number;
+  readonly origin: SessionOrigin;
+  readonly payload: string;
+  readonly pin_ordinal: number | null;
+  readonly pinned_at: number | null;
+  readonly project_id: string | null;
+  readonly project_membership: ProjectMembership;
+  readonly revision: string;
+  readonly session_id: string;
+  readonly workstream_id: string | null;
+  readonly workstream_ordinal: number | null;
+};
+
+type WorkstreamRow = {
+  readonly archived: number;
+  readonly created_at: number;
+  readonly id: string;
+  readonly name: string;
+  readonly ordinal: number;
+};
+
+type LinkRow = {
+  readonly created_at: number | null;
+  readonly from_launch_target: string;
+  readonly from_session_id: string;
+  readonly handoff_mode: string | null;
+  readonly kind: SessionLinkKind;
+  readonly to_launch_target: string;
+  readonly to_session_id: string;
+  readonly tool_call_id: string | null;
+};
+
+const decodePayload = Schema.decodeUnknownSync(Schema.fromJsonString(TrackedSessionPayload));
+const encodePayload = Schema.encodeSync(Schema.fromJsonString(TrackedSessionPayload));
+
+const sessionOf = (row: SessionRow): StoreTrackedSession => ({
+  cwd: row.cwd,
+  lastActivityAt: row.last_activity_at,
+  lastViewedAt: row.last_viewed_at,
+  launchTarget: row.launch_target,
+  ordinal: row.ordinal,
+  origin: row.origin,
+  payload: decodePayload(row.payload),
+  pinnedAt: row.pinned_at,
+  pinOrdinal: row.pin_ordinal,
+  projectId: row.project_id,
+  projectMembership: row.project_membership,
+  revision: row.revision,
+  sessionId: row.session_id,
+  workstreamId: row.workstream_id,
+  workstreamOrdinal: row.workstream_ordinal,
+});
+
+const linkOf = (row: LinkRow): StoreSessionLink => ({
+  createdAt: row.created_at,
+  from: { launchTarget: row.from_launch_target, sessionId: row.from_session_id },
+  handoffMode: row.handoff_mode,
+  kind: row.kind,
+  to: { launchTarget: row.to_launch_target, sessionId: row.to_session_id },
+  toolCallId: row.tool_call_id,
+});
+
+/** The last path segment (either separator); a Workspace file also loses its extension. The default Project name. */
+export const defaultProjectName = (path: string, kind: 'directory' | 'workspace'): string => {
+  const segments = normalizeProjectPath(path).split(/[\\/]/u);
+  const last = segments.at(-1) ?? '';
+  const base = last === '' ? path : last;
+  return kind === 'workspace' && base.toLowerCase().endsWith(WORKSPACE_FILE_EXTENSION)
+    ? base.slice(0, -WORKSPACE_FILE_EXTENSION.length)
+    : base;
+};
+
+const invalid = (message: string) => new InvalidStoreRequest({ message });
+
+export const makeHubStore = (sql: HubSql, notify: StoreChangeSink): StoreApi => {
+  const internal = (error: SqlError) =>
+    Effect.logError('Hub store query failed').pipe(
+      Effect.annotateLogs({ 'db.error.tag': error.reason._tag }),
+      Effect.andThen(Effect.fail(new StoreInternalError({}))),
+    );
+
+  /** A request: decode failures never reach here (the hub validates the frame); SQL failures become the opaque `StoreInternalError`. */
+  const request =
+    <Name extends StoreOpName, A>(run: (input: StoreInput<Name>) => Effect.Effect<A, StoreError | SqlError>) =>
+    (input: StoreInput<Name>) =>
+      run(input).pipe(Effect.catchTag('SqlError', internal));
+
+  const transact = <A, E>(effect: Effect.Effect<A, E | SqlError>) => sql.withTransaction(effect);
+
+  // -------------------------------------------------------------------------------------------------------------------
+  // Projects
+  // -------------------------------------------------------------------------------------------------------------------
+
+  const loadProjects = Effect.gen(function* () {
+    const rows = yield* sql<ProjectRow>`
+      SELECT id, name, kind, cwd, workspace_file, ordinal, pinned_at, archived_at, created_at
+      FROM projects ORDER BY ordinal
+    `;
+    const directories = yield* sql<{ readonly path: string; readonly project_id: string }>`
+      SELECT project_id, path FROM project_directories ORDER BY project_id, ordinal
+    `;
+    return rows.map((row): StoreProject => ({
+      additionalDirectories: directories.filter(entry => entry.project_id === row.id).map(entry => entry.path),
+      archivedAt: row.archived_at,
+      createdAt: row.created_at,
+      cwd: row.cwd,
+      id: row.id,
+      kind: row.kind,
+      name: row.name,
+      ordinal: row.ordinal,
+      pinnedAt: row.pinned_at,
+      workspaceFile: row.workspace_file,
+    }));
+  });
+
+  const loadProject = Effect.fnUntraced(function* (id: string) {
+    const project = (yield* loadProjects).find(candidate => candidate.id === id);
+    return project ?? (yield* new StoreNotFound({ entity: 'project' }));
+  });
+
+  const nextProjectOrdinal = sql<{
+    readonly next: number;
+  }>`SELECT coalesce(max(ordinal), 0) + 1 AS next FROM projects`.pipe(Effect.map(([row]) => row?.next ?? 1));
+
+  const projectsChanged = (ids: readonly string[]) => notify({ ids, kind: 'projects' });
+
+  /** The Project that already has this identity, if any (excluding `except`). */
+  const findCollision = Effect.fnUntraced(function* (
+    identity: { readonly cwd: string; readonly dirsKey: string } | { readonly workspaceFile: string },
+    except?: string,
+  ) {
+    const rows =
+      'workspaceFile' in identity
+        ? yield* sql<ProjectRow>`SELECT id, archived_at FROM projects WHERE kind = 'workspace' AND workspace_file = ${identity.workspaceFile}`
+        : yield* sql<ProjectRow>`SELECT id, archived_at FROM projects WHERE kind = 'directory' AND cwd = ${identity.cwd} AND dirs_key = ${identity.dirsKey}`;
+    return rows.find(row => row.id !== except);
+  });
+
+  const collision = (row: Pick<ProjectRow, 'archived_at' | 'id'>) =>
+    new ProjectCollision({ archived: row.archived_at !== null, existingProjectId: row.id });
+
+  const insertDirectoryProject = Effect.fnUntraced(function* (
+    name: string,
+    cwd: string,
+    directories: readonly string[],
+  ) {
+    const id = crypto.randomUUID();
+    const now = yield* Clock.currentTimeMillis;
+    const ordinal = yield* nextProjectOrdinal;
+    yield* sql`
+      INSERT INTO projects (id, name, kind, cwd, workspace_file, dirs_key, ordinal, created_at)
+      VALUES (${id}, ${name}, 'directory', ${cwd}, NULL, ${projectDirectoriesKey(directories)}, ${ordinal}, ${now})
+    `;
+    for (const [index, path] of directories.entries()) {
+      yield* sql`INSERT INTO project_directories (project_id, ordinal, path) VALUES (${id}, ${index}, ${path})`;
+    }
+    return id;
+  });
+
+  /** A unique-index violation is the database's backstop for two instances creating the same Project at once. */
+  const asCollision = <A>(
+    effect: Effect.Effect<A, StoreError | SqlError>,
+    lookup: Effect.Effect<Option.Option<ProjectCollision>, SqlError>,
+  ): Effect.Effect<A, StoreError | SqlError> =>
+    effect.pipe(
+      Effect.catchTag('SqlError', (error): Effect.Effect<never, StoreError | SqlError> =>
+        error.reason._tag === 'UniqueViolation'
+          ? lookup.pipe(
+              Effect.flatMap((found): Effect.Effect<never, StoreError | SqlError> =>
+                Option.isSome(found) ? Effect.fail(found.value) : Effect.fail(error),
+              ),
+            )
+          : Effect.fail(error),
+      ),
+    );
+
+  const createProject = request<'createProject', StoreProject>(input => {
+    const name = input.name.trim();
+    if (name === '') {
+      return Effect.fail(invalid('A Project needs a name.'));
+    }
+    if (input._tag === 'workspace') {
+      const workspaceFile = normalizeProjectPath(input.workspaceFile);
+      const create: Effect.Effect<string, StoreError | SqlError> = transact(
+        Effect.gen(function* () {
+          const existing = yield* findCollision({ workspaceFile });
+          if (existing !== undefined) {
+            return yield* collision(existing);
+          }
+          const id = crypto.randomUUID();
+          const now = yield* Clock.currentTimeMillis;
+          const ordinal = yield* nextProjectOrdinal;
+          yield* sql`
+            INSERT INTO projects (id, name, kind, cwd, workspace_file, dirs_key, ordinal, created_at)
+            VALUES (${id}, ${name}, 'workspace', NULL, ${workspaceFile}, '', ${ordinal}, ${now})
+          `;
+          return id;
+        }),
+      );
+      return asCollision(
+        create,
+        findCollision({ workspaceFile }).pipe(Effect.map(row => Option.fromNullishOr(row).pipe(Option.map(collision)))),
+      ).pipe(
+        Effect.tap(id => projectsChanged([id])),
+        Effect.flatMap(loadProject),
+      );
+    }
+    const cwd = normalizeProjectPath(input.cwd);
+    const directories = normalizeProjectDirectories(cwd, input.additionalDirectories);
+    const dirsKey = projectDirectoriesKey(directories);
+    const create: Effect.Effect<string, StoreError | SqlError> = transact(
+      Effect.gen(function* () {
+        const existing = yield* findCollision({ cwd, dirsKey });
+        if (existing !== undefined) {
+          return yield* collision(existing);
+        }
+        return yield* insertDirectoryProject(name, cwd, directories);
+      }),
+    );
+    return asCollision(
+      create,
+      findCollision({ cwd, dirsKey }).pipe(Effect.map(row => Option.fromNullishOr(row).pipe(Option.map(collision)))),
+    ).pipe(
+      Effect.tap(id => projectsChanged([id])),
+      Effect.flatMap(loadProject),
+    );
+  });
+
+  const ensureProject = request<'ensureProject', StoreProject>(input => {
+    const cwd = normalizeProjectPath(input.cwd);
+    return transact(
+      Effect.gen(function* () {
+        const existing = yield* findCollision({ cwd, dirsKey: '' });
+        if (existing !== undefined) {
+          return { created: false, id: existing.id };
+        }
+        return { created: true, id: yield* insertDirectoryProject(defaultProjectName(cwd, 'directory'), cwd, []) };
+      }),
+    ).pipe(
+      Effect.tap(({ created, id }) => (created ? projectsChanged([id]) : Effect.void)),
+      Effect.flatMap(({ id }) => loadProject(id)),
+    );
+  });
+
+  /** Changes one Project row, then answers with it. */
+  const updateProject = (id: string, change: Effect.Effect<void, SqlError>) =>
+    transact(
+      Effect.gen(function* () {
+        yield* loadProject(id);
+        yield* change;
+      }),
+    ).pipe(Effect.andThen(projectsChanged([id])), Effect.andThen(loadProject(id)));
+
+  const renameProject = request<'renameProject', StoreProject>(input => {
+    const name = input.name.trim();
+    return name === ''
+      ? Effect.fail(invalid('A Project needs a name.'))
+      : updateProject(input.id, sql`UPDATE projects SET name = ${name} WHERE id = ${input.id}`.pipe(Effect.asVoid));
+  });
+
+  const setProjectDirectories = request<'setProjectDirectories', StoreProject>(input =>
+    transact(
+      Effect.gen(function* () {
+        const project = yield* loadProject(input.id);
+        if (project.kind !== 'directory' || project.cwd === null) {
+          return yield* invalid('Only a directory Project has Additional directories.');
+        }
+        const directories = normalizeProjectDirectories(project.cwd, input.additionalDirectories);
+        const dirsKey = projectDirectoriesKey(directories);
+        const existing = yield* findCollision({ cwd: project.cwd, dirsKey }, project.id);
+        if (existing !== undefined) {
+          return yield* collision(existing);
+        }
+        yield* sql`UPDATE projects SET dirs_key = ${dirsKey} WHERE id = ${project.id}`;
+        yield* sql`DELETE FROM project_directories WHERE project_id = ${project.id}`;
+        for (const [index, path] of directories.entries()) {
+          yield* sql`INSERT INTO project_directories (project_id, ordinal, path) VALUES (${project.id}, ${index}, ${path})`;
+        }
+        return project.id;
+      }),
+    ).pipe(
+      Effect.tap(id => projectsChanged([id])),
+      Effect.flatMap(loadProject),
+    ),
+  );
+
+  const pinProject = request<'pinProject', StoreProject>(input =>
+    Clock.currentTimeMillis.pipe(
+      Effect.flatMap(now =>
+        updateProject(
+          input.id,
+          sql`UPDATE projects SET pinned_at = coalesce(pinned_at, ${now}) WHERE id = ${input.id}`.pipe(Effect.asVoid),
+        ),
+      ),
+    ),
+  );
+
+  const unpinProject = request<'unpinProject', StoreProject>(input =>
+    updateProject(input.id, sql`UPDATE projects SET pinned_at = NULL WHERE id = ${input.id}`.pipe(Effect.asVoid)),
+  );
+
+  const archiveProject = request<'archiveProject', StoreProject>(input =>
+    Clock.currentTimeMillis.pipe(
+      Effect.flatMap(now =>
+        updateProject(
+          input.id,
+          sql`UPDATE projects SET archived_at = coalesce(archived_at, ${now}) WHERE id = ${input.id}`.pipe(
+            Effect.asVoid,
+          ),
+        ),
+      ),
+    ),
+  );
+
+  const unarchiveProject = request<'unarchiveProject', StoreProject>(input =>
+    updateProject(input.id, sql`UPDATE projects SET archived_at = NULL WHERE id = ${input.id}`.pipe(Effect.asVoid)),
+  );
+
+  const listProjects = request<'listProjects', readonly StoreProject[]>(() => loadProjects);
+
+  // -------------------------------------------------------------------------------------------------------------------
+  // Tracked sessions
+  // -------------------------------------------------------------------------------------------------------------------
+
+  const selectSession = (launchTarget: string, sessionId: string) =>
+    sql<SessionRow>`SELECT * FROM sessions WHERE launch_target = ${launchTarget} AND session_id = ${sessionId}`.pipe(
+      Effect.map(([row]) => Option.fromNullishOr(row).pipe(Option.map(sessionOf))),
+    );
+
+  const sessionsChanged = (launchTarget: string, sessionIds: readonly string[]) =>
+    notify({ ids: sessionIds, kind: 'sessions', launchTargets: [launchTarget] });
+
+  const listTrackedSessions = request<'listTrackedSessions', readonly StoreTrackedSession[]>(input =>
+    (input.projectIds === undefined
+      ? sql<SessionRow>`SELECT * FROM sessions WHERE launch_target = ${input.launchTarget} ORDER BY rowid`
+      : sql<SessionRow>`SELECT * FROM sessions WHERE launch_target = ${input.launchTarget} AND ${sql.in('project_id', input.projectIds)} ORDER BY rowid`
+    ).pipe(Effect.map(rows => rows.map(sessionOf))),
+  );
+
+  const createTrackedSession = request<
+    'createTrackedSession',
+    { readonly created: boolean; readonly session: StoreTrackedSession }
+  >(input =>
+    transact(
+      Effect.gen(function* () {
+        const { launchTarget, record } = input;
+        const existing = yield* selectSession(launchTarget, record.sessionId);
+        if (Option.isSome(existing)) {
+          return { created: false, session: existing.value };
+        }
+
+        let projectId: string | null = null;
+        let membership: ProjectMembership = 'projectless';
+        let workstreamId: string | null = input.workstreamId ?? null;
+        if (input.membership._tag === 'project') {
+          ({ projectId } = input.membership);
+          yield* loadProject(projectId);
+          membership = 'project';
+        } else if (input.membership._tag === 'inherit') {
+          const source = yield* selectSession(input.membership.launchTarget, input.membership.sessionId);
+          if (Option.isNone(source)) {
+            return yield* new StoreNotFound({ entity: 'session' });
+          }
+          ({ projectId, projectMembership: membership } = source.value);
+          workstreamId = input.workstreamId ?? source.value.workstreamId;
+        }
+        if (workstreamId !== null) {
+          const [workstream] = yield* sql<{
+            readonly id: string;
+          }>`SELECT id FROM workstreams WHERE id = ${workstreamId}`;
+          if (workstream === undefined) {
+            return yield* new StoreNotFound({ entity: 'workstream' });
+          }
+        }
+
+        const [position] = yield* sql<{ readonly next: number }>`
+            SELECT count(*) AS next FROM sessions WHERE launch_target = ${launchTarget} AND cwd = ${record.cwd}
+          `;
+        const [member] =
+          workstreamId === null
+            ? [undefined]
+            : yield* sql<{ readonly next: number }>`
+                  SELECT coalesce(max(workstream_ordinal), 0) + 1 AS next FROM sessions WHERE workstream_id = ${workstreamId}
+                `;
+        yield* sql`
+            INSERT INTO sessions (
+              launch_target, session_id, cwd, revision, project_id, workstream_id, ordinal, workstream_ordinal,
+              project_membership, origin, payload
+            ) VALUES (
+              ${launchTarget}, ${record.sessionId}, ${record.cwd}, ${crypto.randomUUID()}, ${projectId}, ${workstreamId},
+              ${position?.next ?? 0}, ${member?.next ?? null}, ${membership}, ${input.origin}, ${encodePayload(record)}
+            )
+          `;
+        return { created: true, session: Option.getOrThrow(yield* selectSession(launchTarget, record.sessionId)) };
+      }),
+    ).pipe(
+      Effect.tap(({ created, session }) =>
+        created ? sessionsChanged(session.launchTarget, [session.sessionId]) : Effect.void,
+      ),
+    ),
+  );
+
+  /** The conflict an update or delete with a stale `revision` reports: the row as it is now, or `null` when it is gone. */
+  const staleRevision = (launchTarget: string, sessionId: string) =>
+    selectSession(launchTarget, sessionId).pipe(
+      Effect.flatMap(current => Effect.fail(new RevisionConflict({ current: Option.getOrNull(current) }))),
+    );
+
+  const updateTrackedSession = request<'updateTrackedSession', StoreTrackedSession>(input => {
+    if (input.payload.sessionId !== input.sessionId) {
+      return Effect.fail(invalid('The record is for a different session.'));
+    }
+    return sql<{ readonly session_id: string }>`
+      UPDATE sessions SET payload = ${encodePayload(input.payload)}, cwd = ${input.payload.cwd}, revision = ${crypto.randomUUID()}
+      WHERE launch_target = ${input.launchTarget} AND session_id = ${input.sessionId} AND revision = ${input.revision}
+      RETURNING session_id
+    `.pipe(
+      Effect.flatMap(rows =>
+        rows.length === 0
+          ? staleRevision(input.launchTarget, input.sessionId)
+          : selectSession(input.launchTarget, input.sessionId).pipe(Effect.map(Option.getOrThrow)),
+      ),
+      Effect.tap(session => sessionsChanged(session.launchTarget, [session.sessionId])),
+    );
+  });
+
+  const deleteTrackedSession = request<'deleteTrackedSession', Record<string, never>>(input =>
+    sql<{ readonly session_id: string }>`
+      DELETE FROM sessions
+      WHERE launch_target = ${input.launchTarget} AND session_id = ${input.sessionId} AND revision = ${input.revision}
+      RETURNING session_id
+    `.pipe(
+      Effect.flatMap(rows =>
+        rows.length === 0
+          ? staleRevision(input.launchTarget, input.sessionId)
+          : sessionsChanged(input.launchTarget, [input.sessionId]).pipe(Effect.as({})),
+      ),
+    ),
+  );
+
+  const pinSession = request<'pinSession', StoreTrackedSession | null>(input =>
+    Clock.currentTimeMillis.pipe(
+      Effect.flatMap(now =>
+        transact(
+          Effect.gen(function* () {
+            const [next] = yield* sql<{ readonly next: number }>`
+              SELECT coalesce(max(pin_ordinal), 0) + 1 AS next FROM sessions WHERE launch_target = ${input.launchTarget}
+            `;
+            yield* sql`
+              UPDATE sessions SET pinned_at = ${now}, pin_ordinal = ${next?.next ?? 1}
+              WHERE launch_target = ${input.launchTarget} AND session_id = ${input.sessionId} AND pinned_at IS NULL
+            `;
+            return Option.getOrNull(yield* selectSession(input.launchTarget, input.sessionId));
+          }),
+        ),
+      ),
+      Effect.tap(session => (session === null ? Effect.void : sessionsChanged(input.launchTarget, [input.sessionId]))),
+    ),
+  );
+
+  const unpinSessions = request<'unpinSessions', Record<string, never>>(input =>
+    input.sessionIds.length === 0
+      ? Effect.succeed({})
+      : sql`
+          UPDATE sessions SET pinned_at = NULL, pin_ordinal = NULL
+          WHERE launch_target = ${input.launchTarget} AND ${sql.in('session_id', input.sessionIds)}
+        `.pipe(Effect.andThen(sessionsChanged(input.launchTarget, input.sessionIds)), Effect.as({})),
+  );
+
+  const stampSession =
+    (column: 'last_activity_at' | 'last_viewed_at') =>
+    (input: { readonly launchTarget: string; readonly sessionId: string }) =>
+      Clock.currentTimeMillis.pipe(
+        Effect.flatMap(now =>
+          column === 'last_activity_at'
+            ? sql<{ readonly session_id: string }>`
+              UPDATE sessions SET last_activity_at = ${now}
+              WHERE launch_target = ${input.launchTarget} AND session_id = ${input.sessionId} RETURNING session_id
+            `
+            : sql<{ readonly session_id: string }>`
+              UPDATE sessions SET last_viewed_at = ${now}
+              WHERE launch_target = ${input.launchTarget} AND session_id = ${input.sessionId} RETURNING session_id
+            `,
+        ),
+        Effect.tap(rows => (rows.length === 0 ? Effect.void : sessionsChanged(input.launchTarget, [input.sessionId]))),
+        Effect.as({}),
+      );
+  const recordActivity = request<'recordActivity', Record<string, never>>(stampSession('last_activity_at'));
+  const markViewed = request<'markViewed', Record<string, never>>(stampSession('last_viewed_at'));
+
+  // -------------------------------------------------------------------------------------------------------------------
+  // Session links
+  // -------------------------------------------------------------------------------------------------------------------
+
+  const recordSessionLink = request<'recordSessionLink', Record<string, never>>(input =>
+    Clock.currentTimeMillis.pipe(
+      Effect.flatMap(
+        now => sql`
+        INSERT OR IGNORE INTO session_links (
+          from_launch_target, from_session_id, to_launch_target, to_session_id, kind, handoff_mode, tool_call_id, created_at
+        ) VALUES (
+          ${input.from.launchTarget}, ${input.from.sessionId}, ${input.to.launchTarget}, ${input.to.sessionId},
+          ${input.kind}, ${input.handoffMode ?? null}, ${input.toolCallId ?? null}, ${now}
+        )
+      `,
+      ),
+      Effect.as({}),
+    ),
+  );
+
+  const listSessionLinks = request<'listSessionLinks', readonly StoreSessionLink[]>(input =>
+    sql<LinkRow>`
+      SELECT * FROM session_links
+      WHERE (from_launch_target = ${input.launchTarget} AND from_session_id = ${input.sessionId})
+         OR (to_launch_target = ${input.launchTarget} AND to_session_id = ${input.sessionId})
+      ORDER BY id
+    `.pipe(Effect.map(rows => rows.map(linkOf))),
+  );
+
+  // -------------------------------------------------------------------------------------------------------------------
+  // Workstreams
+  // -------------------------------------------------------------------------------------------------------------------
+
+  const loadWorkstreams = Effect.gen(function* () {
+    const rows =
+      yield* sql<WorkstreamRow>`SELECT id, name, archived, ordinal, created_at FROM workstreams ORDER BY ordinal`;
+    const members = yield* sql<{
+      readonly launch_target: string;
+      readonly session_id: string;
+      readonly workstream_id: string;
+    }>`
+      SELECT workstream_id, launch_target, session_id FROM sessions
+      WHERE workstream_id IS NOT NULL ORDER BY workstream_id, workstream_ordinal
+    `;
+    return rows.map((row): StoreWorkstream => ({
+      archived: row.archived === 1,
+      createdAt: row.created_at,
+      id: row.id,
+      name: row.name,
+      ordinal: row.ordinal,
+      sessions: members
+        .filter(member => member.workstream_id === row.id)
+        .map(member => ({ launchTarget: member.launch_target, sessionId: member.session_id })),
+    }));
+  });
+
+  const loadWorkstream = Effect.fnUntraced(function* (id: string) {
+    const found = (yield* loadWorkstreams).find(candidate => candidate.id === id);
+    return found ?? (yield* new StoreNotFound({ entity: 'workstream' }));
+  });
+
+  const workstreamsChanged = (ids: readonly string[]) => notify({ ids, kind: 'workstreams' });
+
+  const listWorkstreams = request<'listWorkstreams', readonly StoreWorkstream[]>(() => loadWorkstreams);
+
+  const createWorkstream = request<'createWorkstream', StoreWorkstream>(input => {
+    const name = input.name.trim();
+    if (name === '') {
+      return Effect.fail(invalid('A Workstream needs a name.'));
+    }
+    const id = crypto.randomUUID();
+    return Clock.currentTimeMillis.pipe(
+      Effect.flatMap(
+        now =>
+          sql`
+          INSERT INTO workstreams (id, name, archived, ordinal, created_at)
+          VALUES (${id}, ${name}, 0, (SELECT coalesce(max(ordinal), 0) + 1 FROM workstreams), ${now})
+        `,
+      ),
+      Effect.andThen(workstreamsChanged([id])),
+      Effect.andThen(loadWorkstream(id)),
+    );
+  });
+
+  const renameWorkstream = request<'renameWorkstream', StoreWorkstream>(input => {
+    const name = input.name.trim();
+    return name === ''
+      ? Effect.fail(invalid('A Workstream needs a name.'))
+      : loadWorkstream(input.id).pipe(
+          Effect.andThen(sql`UPDATE workstreams SET name = ${name} WHERE id = ${input.id}`),
+          Effect.andThen(workstreamsChanged([input.id])),
+          Effect.andThen(loadWorkstream(input.id)),
+        );
+  });
+
+  const setWorkstreamArchived = request<'setWorkstreamArchived', StoreWorkstream>(input =>
+    loadWorkstream(input.id).pipe(
+      Effect.andThen(sql`UPDATE workstreams SET archived = ${input.archived ? 1 : 0} WHERE id = ${input.id}`),
+      Effect.andThen(workstreamsChanged([input.id])),
+      Effect.andThen(loadWorkstream(input.id)),
+    ),
+  );
+
+  /** Deleting a Workstream orphans its sessions (they return to the Sessions page). */
+  const deleteWorkstream = request<'deleteWorkstream', Record<string, never>>(input =>
+    transact(
+      Effect.gen(function* () {
+        const workstream = yield* loadWorkstream(input.id);
+        yield* sql`UPDATE sessions SET workstream_id = NULL, workstream_ordinal = NULL WHERE workstream_id = ${input.id}`;
+        yield* sql`DELETE FROM workstreams WHERE id = ${input.id}`;
+        return workstream;
+      }),
+    ).pipe(
+      Effect.tap(workstream => workstreamsChanged([workstream.id])),
+      Effect.tap(workstream =>
+        Effect.forEach(
+          [...new Set(workstream.sessions.map(session => session.launchTarget))],
+          launchTarget =>
+            sessionsChanged(
+              launchTarget,
+              workstream.sessions
+                .filter(session => session.launchTarget === launchTarget)
+                .map(session => session.sessionId),
+            ),
+          { discard: true },
+        ),
+      ),
+      Effect.as({}),
+    ),
+  );
+
+  /** A session belongs to at most one Workstream: adopting moves it. */
+  const adoptSession = request<'adoptSession', StoreTrackedSession>(input =>
+    transact(
+      Effect.gen(function* () {
+        yield* loadWorkstream(input.workstreamId);
+        const session = yield* selectSession(input.launchTarget, input.sessionId);
+        if (Option.isNone(session)) {
+          return yield* new StoreNotFound({ entity: 'session' });
+        }
+        const previous = session.value.workstreamId;
+        const [next] = yield* sql<{ readonly next: number }>`
+          SELECT coalesce(max(workstream_ordinal), 0) + 1 AS next FROM sessions WHERE workstream_id = ${input.workstreamId}
+        `;
+        yield* sql`
+          UPDATE sessions SET workstream_id = ${input.workstreamId}, workstream_ordinal = ${next?.next ?? 1}
+          WHERE launch_target = ${input.launchTarget} AND session_id = ${input.sessionId}
+        `;
+        return { adopted: Option.getOrThrow(yield* selectSession(input.launchTarget, input.sessionId)), previous };
+      }),
+    ).pipe(
+      Effect.tap(({ previous }) =>
+        workstreamsChanged(previous === null ? [input.workstreamId] : [previous, input.workstreamId]),
+      ),
+      Effect.tap(() => sessionsChanged(input.launchTarget, [input.sessionId])),
+      Effect.map(({ adopted }) => adopted),
+    ),
+  );
+
+  const orphanSession = request<'orphanSession', StoreTrackedSession | null>(input =>
+    transact(
+      Effect.gen(function* () {
+        const session = yield* selectSession(input.launchTarget, input.sessionId);
+        if (Option.isNone(session) || session.value.workstreamId === null) {
+          return { orphaned: Option.getOrNull(session), previous: null };
+        }
+        yield* sql`
+          UPDATE sessions SET workstream_id = NULL, workstream_ordinal = NULL
+          WHERE launch_target = ${input.launchTarget} AND session_id = ${input.sessionId}
+        `;
+        return {
+          orphaned: Option.getOrNull(yield* selectSession(input.launchTarget, input.sessionId)),
+          previous: session.value.workstreamId,
+        };
+      }),
+    ).pipe(
+      Effect.tap(({ previous }) =>
+        previous === null
+          ? Effect.void
+          : workstreamsChanged([previous]).pipe(Effect.andThen(sessionsChanged(input.launchTarget, [input.sessionId]))),
+      ),
+      Effect.map(({ orphaned }) => orphaned),
+    ),
+  );
+
+  const api: StoreApi = {
+    adoptSession,
+    archiveProject,
+    createProject,
+    createTrackedSession,
+    createWorkstream,
+    deleteTrackedSession,
+    deleteWorkstream,
+    ensureProject,
+    listProjects,
+    listSessionLinks,
+    listTrackedSessions,
+    listWorkstreams,
+    markViewed,
+    orphanSession,
+    pinProject,
+    pinSession,
+    recordActivity,
+    recordSessionLink,
+    renameProject,
+    renameWorkstream,
+    setProjectDirectories,
+    setWorkstreamArchived,
+    unarchiveProject,
+    unpinProject,
+    unpinSessions,
+    updateTrackedSession,
+  };
+  return api;
+};
+
+/** The hub-side lookup an agent's caller needs without any connected UI: a Tracked session's Project and Workstream (#569). */
+export const findTrackedSession = (sql: HubSql, launchTarget: string, sessionId: string) =>
+  sql<{ readonly project_id: string | null; readonly workstream_id: string | null }>`
+    SELECT project_id, workstream_id FROM sessions WHERE launch_target = ${launchTarget} AND session_id = ${sessionId}
+  `.pipe(
+    Effect.map(([row]) =>
+      Option.fromNullishOr(row).pipe(
+        Option.map(found => ({ projectId: found.project_id, workstreamId: found.workstream_id })),
+      ),
+    ),
+  );

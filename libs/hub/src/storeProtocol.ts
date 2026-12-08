@@ -1,0 +1,319 @@
+/**
+ * The Hub store: typed requests over the hub's `/clients` WebSocket for the state the hub's database owns (Projects,
+ * Tracked sessions, Pins, Workstreams, Session links). Every request carries an id and gets one typed response (a value
+ * or a typed error); after each commit the hub pushes a `storeChanged` notification naming what changed. No Node
+ * imports: Harness WebViews import this through `@lib/hub/protocol`.
+ *
+ * Adding a request: add its entry to {@link StoreOps} and a handler in the hub's `store/hubStore.ts`; the frame, the
+ * dispatch and both typed APIs follow from the table.
+ */
+import { Schema } from 'effect';
+import type { Effect } from 'effect';
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Entities
+// ---------------------------------------------------------------------------------------------------------------------
+
+export const ProjectKind = Schema.Literals(['directory', 'workspace']);
+export type ProjectKind = typeof ProjectKind.Type;
+
+/** Where a Tracked session came from. `unknown` for legacy rows that cannot be classified. */
+export const SessionOrigin = Schema.Literals(['unknown', 'created', 'imported', 'handoff', 'fork']);
+export type SessionOrigin = typeof SessionOrigin.Type;
+
+/**
+ * Why `projectId` is set or null: `project`, an unmatched legacy session (stays dormant; a future No Folder view must not
+ * treat it as projectless), or an intentionally `projectless` (Workstream) session. Consistent with `projectId` by
+ * construction.
+ */
+export const ProjectMembership = Schema.Literals(['project', 'unmatched_legacy', 'projectless']);
+export type ProjectMembership = typeof ProjectMembership.Type;
+
+export const SessionLinkKind = Schema.Literals(['handoff', 'subagent', 'fork']);
+export type SessionLinkKind = typeof SessionLinkKind.Type;
+
+export const StoreProject = Schema.Struct({
+  /** A directory Project's default Additional directories, in display order; always empty for a Workspace project. */
+  additionalDirectories: Schema.Array(Schema.String),
+  archivedAt: Schema.NullOr(Schema.Number),
+  createdAt: Schema.Number,
+  /** Required for a directory Project, null for a Workspace project. */
+  cwd: Schema.NullOr(Schema.String),
+  /** Stable: unchanged by renames and edits to the Additional directories. */
+  id: Schema.String,
+  kind: ProjectKind,
+  /** Free text, not unique. */
+  name: Schema.String,
+  ordinal: Schema.Number,
+  pinnedAt: Schema.NullOr(Schema.Number),
+  workspaceFile: Schema.NullOr(Schema.String),
+});
+export type StoreProject = typeof StoreProject.Type;
+
+/** The Tracked session record as the app writes it: open shape (`_meta.archived`, handoff lineage …), keyed by `cwd` and `sessionId`. */
+export const TrackedSessionPayload = Schema.StructWithRest(
+  Schema.Struct({ cwd: Schema.String, sessionId: Schema.String }),
+  [Schema.Record(Schema.String, Schema.Unknown)],
+);
+export type TrackedSessionPayload = typeof TrackedSessionPayload.Type;
+
+export const StoreTrackedSession = Schema.Struct({
+  cwd: Schema.String,
+  lastActivityAt: Schema.NullOr(Schema.Number),
+  lastViewedAt: Schema.NullOr(Schema.Number),
+  launchTarget: Schema.String,
+  /** What created the session. */
+  origin: SessionOrigin,
+  /** The record as the app stores it. */
+  payload: TrackedSessionPayload,
+  pinnedAt: Schema.NullOr(Schema.Number),
+  pinOrdinal: Schema.NullOr(Schema.Number),
+  projectId: Schema.NullOr(Schema.String),
+  projectMembership: ProjectMembership,
+  /** Opaque and never reused across row incarnations; changes on every payload update. Updates and deletes must send the last one read. */
+  revision: Schema.String,
+  ordinal: Schema.Number,
+  sessionId: Schema.String,
+  workstreamId: Schema.NullOr(Schema.String),
+  workstreamOrdinal: Schema.NullOr(Schema.Number),
+});
+export type StoreTrackedSession = typeof StoreTrackedSession.Type;
+
+export const StoreSessionRef = Schema.Struct({ launchTarget: Schema.String, sessionId: Schema.String });
+export type StoreSessionRef = typeof StoreSessionRef.Type;
+
+export const StoreWorkstream = Schema.Struct({
+  archived: Schema.Boolean,
+  createdAt: Schema.Number,
+  id: Schema.String,
+  name: Schema.String,
+  ordinal: Schema.Number,
+  /** The Workstream's sessions in member order; spans launch targets. */
+  sessions: Schema.Array(StoreSessionRef),
+});
+export type StoreWorkstream = typeof StoreWorkstream.Type;
+
+export const StoreSessionLink = Schema.Struct({
+  createdAt: Schema.NullOr(Schema.Number),
+  from: StoreSessionRef,
+  handoffMode: Schema.NullOr(Schema.String),
+  kind: SessionLinkKind,
+  to: StoreSessionRef,
+  toolCallId: Schema.NullOr(Schema.String),
+});
+export type StoreSessionLink = typeof StoreSessionLink.Type;
+
+/** Which Project and Workstream a new Tracked session belongs to. `inherit` copies both from the source session (Handoff target, in-app fork). */
+export const StoreMembershipInput = Schema.Union([
+  Schema.TaggedStruct('project', { projectId: Schema.String }),
+  Schema.TaggedStruct('projectless', {}),
+  Schema.TaggedStruct('inherit', { launchTarget: Schema.String, sessionId: Schema.String }),
+]);
+export type StoreMembershipInput = typeof StoreMembershipInput.Type;
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Typed errors
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** Another Project has the same cwd and the same set of Additional directories (or the same Workspace file). `archived`: the match is archived, so the user can be offered Unarchive. */
+export class ProjectCollision extends Schema.TaggedError<ProjectCollision>()('ProjectCollision', {
+  archived: Schema.Boolean,
+  existingProjectId: Schema.String,
+}) {}
+
+export class StoreNotFound extends Schema.TaggedError<StoreNotFound>()('StoreNotFound', {
+  entity: Schema.Literals(['project', 'session', 'workstream']),
+}) {}
+
+/** The row changed or was deleted since it was read. `current` is the row now (null: it was deleted), so the client can rebase. */
+export class RevisionConflict extends Schema.TaggedError<RevisionConflict>()('RevisionConflict', {
+  current: Schema.NullOr(StoreTrackedSession),
+}) {}
+
+/** The request did not decode, or broke a rule no client should send. `message` never carries stored data. */
+export class InvalidStoreRequest extends Schema.TaggedError<InvalidStoreRequest>()('InvalidStoreRequest', {
+  message: Schema.String,
+}) {}
+
+/** The hub's database is not open (starting, or failed with a startup code). */
+export class StoreNotReady extends Schema.TaggedError<StoreNotReady>()('StoreNotReady', {}) {}
+
+/** The database's schema is newer than this hub understands. */
+export class StoreSchemaTooNew extends Schema.TaggedError<StoreSchemaTooNew>()('StoreSchemaTooNew', {}) {}
+
+/** An unexpected hub-side failure; the details are in the hub's log, never on the wire. */
+export class StoreInternalError extends Schema.TaggedError<StoreInternalError>()('StoreInternalError', {}) {}
+
+export const StoreError = Schema.Union([
+  ProjectCollision,
+  StoreNotFound,
+  RevisionConflict,
+  InvalidStoreRequest,
+  StoreNotReady,
+  StoreSchemaTooNew,
+  StoreInternalError,
+]);
+export type StoreError = typeof StoreError.Type;
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Requests
+// ---------------------------------------------------------------------------------------------------------------------
+
+const op = <const Input extends Schema.Top, const Output extends Schema.Top>(input: Input, output: Output) => ({
+  input,
+  output,
+});
+
+const NoInput = Schema.Struct({});
+const Ack = Schema.Struct({});
+const ProjectId = Schema.Struct({ id: Schema.String });
+const MaybeSession = Schema.NullOr(StoreTrackedSession);
+
+/** Every request: its input and output schemas. */
+export const StoreOps = {
+  // Projects. Archive replaces Stop tracking; nothing is ever deleted.
+  archiveProject: op(ProjectId, StoreProject),
+  createProject: op(
+    Schema.Union([
+      Schema.TaggedStruct('directory', {
+        additionalDirectories: Schema.Array(Schema.String),
+        cwd: Schema.String,
+        name: Schema.String,
+      }),
+      Schema.TaggedStruct('workspace', { name: Schema.String, workspaceFile: Schema.String }),
+    ]),
+    StoreProject,
+  ),
+  /** Get-or-create the directory Project with this cwd and no Additional directories; idempotent, and an archived match counts as existing (returned unchanged). */
+  ensureProject: op(Schema.Struct({ cwd: Schema.String }), StoreProject),
+  listProjects: op(NoInput, Schema.Array(StoreProject)),
+  pinProject: op(ProjectId, StoreProject),
+  renameProject: op(Schema.Struct({ id: Schema.String, name: Schema.String }), StoreProject),
+  setProjectDirectories: op(
+    Schema.Struct({ additionalDirectories: Schema.Array(Schema.String), id: Schema.String }),
+    StoreProject,
+  ),
+  unarchiveProject: op(ProjectId, StoreProject),
+  unpinProject: op(ProjectId, StoreProject),
+
+  // Tracked sessions.
+  /** Create-if-absent: an existing row comes back unchanged with `created: false`. */
+  createTrackedSession: op(
+    Schema.Struct({
+      launchTarget: Schema.String,
+      membership: StoreMembershipInput,
+      origin: SessionOrigin,
+      record: TrackedSessionPayload,
+      workstreamId: Schema.optionalKey(Schema.String),
+    }),
+    Schema.Struct({ created: Schema.Boolean, session: StoreTrackedSession }),
+  ),
+  /** Fails with `RevisionConflict` unless `revision` is the row's current one. */
+  deleteTrackedSession: op(
+    Schema.Struct({ launchTarget: Schema.String, revision: Schema.String, sessionId: Schema.String }),
+    Ack,
+  ),
+  /** Pins come back on the rows. `projectIds` limits the rows to those Projects. */
+  listTrackedSessions: op(
+    Schema.Struct({ launchTarget: Schema.String, projectIds: Schema.optionalKey(Schema.Array(Schema.String)) }),
+    Schema.Array(StoreTrackedSession),
+  ),
+  /** Pins a session without touching its payload; null when it is not tracked. */
+  pinSession: op(StoreSessionRef, MaybeSession),
+  /** Writes `last_activity_at = now`. */
+  recordActivity: op(StoreSessionRef, Ack),
+  /** Writes `last_viewed_at = now`. */
+  markViewed: op(StoreSessionRef, Ack),
+  unpinSessions: op(Schema.Struct({ launchTarget: Schema.String, sessionIds: Schema.Array(Schema.String) }), Ack),
+  /** Fails with `RevisionConflict` unless `revision` is the row's current one. */
+  updateTrackedSession: op(
+    Schema.Struct({
+      launchTarget: Schema.String,
+      payload: TrackedSessionPayload,
+      revision: Schema.String,
+      sessionId: Schema.String,
+    }),
+    StoreTrackedSession,
+  ),
+
+  // Session links (history only).
+  listSessionLinks: op(StoreSessionRef, Schema.Array(StoreSessionLink)),
+  recordSessionLink: op(
+    Schema.Struct({
+      from: StoreSessionRef,
+      handoffMode: Schema.optionalKey(Schema.String),
+      kind: SessionLinkKind,
+      to: StoreSessionRef,
+      toolCallId: Schema.optionalKey(Schema.String),
+    }),
+    Ack,
+  ),
+
+  // Workstreams. A session belongs to at most one Workstream, by construction.
+  adoptSession: op(
+    Schema.Struct({ launchTarget: Schema.String, sessionId: Schema.String, workstreamId: Schema.String }),
+    StoreTrackedSession,
+  ),
+  createWorkstream: op(Schema.Struct({ name: Schema.String }), StoreWorkstream),
+  deleteWorkstream: op(ProjectId, Ack),
+  listWorkstreams: op(NoInput, Schema.Array(StoreWorkstream)),
+  /** Null when the session is not tracked. */
+  orphanSession: op(StoreSessionRef, MaybeSession),
+  renameWorkstream: op(Schema.Struct({ id: Schema.String, name: Schema.String }), StoreWorkstream),
+  setWorkstreamArchived: op(Schema.Struct({ archived: Schema.Boolean, id: Schema.String }), StoreWorkstream),
+} as const;
+
+export type StoreOpName = keyof typeof StoreOps;
+export const STORE_OP_NAMES = Object.keys(StoreOps) as readonly StoreOpName[];
+export type StoreInput<Name extends StoreOpName> = (typeof StoreOps)[Name]['input']['Type'];
+export type StoreOutput<Name extends StoreOpName> = (typeof StoreOps)[Name]['output']['Type'];
+
+/** One function per request: what the hub implements and what a client calls. */
+export type StoreApi = {
+  readonly [Name in StoreOpName]: (input: StoreInput<Name>) => Effect.Effect<StoreOutput<Name>, StoreError>;
+};
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Frames
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** What changed, by entity kind: `ids` are Project / Workstream ids, or session ids with the `launchTargets` they are under. */
+export const StoreChange = Schema.Struct({
+  ids: Schema.Array(Schema.String),
+  kind: Schema.Literals(['projects', 'sessions', 'workstreams']),
+  launchTargets: Schema.optionalKey(Schema.Array(Schema.String)),
+});
+export type StoreChange = typeof StoreChange.Type;
+
+/** Client → hub. `input` is decoded against the named request's schema once the envelope has an id to answer. */
+export const StoreRequestFrame = Schema.Struct({
+  input: Schema.Unknown,
+  op: Schema.Literals(STORE_OP_NAMES),
+  requestId: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)),
+  type: Schema.Literal('store'),
+});
+export type StoreRequestFrame = typeof StoreRequestFrame.Type;
+
+/** Hub → client, exactly one per request frame (also for a frame that did not decode, with an empty id when it had none). */
+export const StoreResponseFrame = Schema.Union([
+  Schema.Struct({
+    ok: Schema.Literal(true),
+    requestId: Schema.String,
+    type: Schema.Literal('storeResponse'),
+    value: Schema.Unknown,
+  }),
+  Schema.Struct({
+    error: StoreError,
+    ok: Schema.Literal(false),
+    requestId: Schema.String,
+    type: Schema.Literal('storeResponse'),
+  }),
+]);
+export type StoreResponseFrame = typeof StoreResponseFrame.Type;
+
+/** Hub → every connected client, after each commit. */
+export const StoreChangedFrame = Schema.Struct({
+  change: StoreChange,
+  type: Schema.Literal('storeChanged'),
+});
+export type StoreChangedFrame = typeof StoreChangedFrame.Type;
