@@ -11,11 +11,12 @@ import { afterEach } from 'vitest';
 
 import { advertise, CODEX } from '../../../atoms/fakeAgent.testing.ts';
 import { mockHostLayer } from '../../../atoms/mockHostLayer.testing.ts';
-import { projectsAtom } from '../../../atoms/projects.atoms.ts';
+import { projectsAtom } from '../../../atoms/projectsState.atoms.ts';
 import { userSettingsDocumentAtom } from '../../../atoms/userSettings/userSettingsDocument.atoms.ts';
 import { createHostRuntime } from '../../../createHostRuntime.ts';
 import type { ConfigOptionIndex } from '../../../host/configProbe.ts';
 import { DEFAULT_SEED_TEXT } from '../../../host/handoffDocument.ts';
+import { directoryProject } from '../../../host/project.testing.ts';
 import { bindHostRuntime } from '../../../hostRuntime.ts';
 import { theme } from '../../../theme/themes.ts';
 import { DirectoryPickerContext } from '../../DirectoryPickerContext.tsx';
@@ -65,6 +66,8 @@ const openProjectMenu = () => {
 const chooseProject = (name: string) => {
   fireEvent.click(openProjectMenu().find(option => option.textContent === name)!);
 };
+/** The ids of the Projects the modal under test lists, by cwd. */
+const projectIds = new Map<string, string>();
 const SOURCE = { additionalDirectories: [resolve('/lib/a')], cwd: resolve('/p/main') };
 
 const renderModal = (
@@ -73,7 +76,10 @@ const renderModal = (
 ) => {
   const confirmed: HandoffModalConfirm[] = [];
   const registry = AtomRegistry.make();
-  registry.set(projectsAtom, options.projects ?? [resolve('/p/main'), resolve('/p/other')]);
+  const projects = (options.projects ?? [resolve('/p/main'), resolve('/p/other')]).map(cwd => directoryProject(cwd));
+  registry.set(projectsAtom, projects);
+  projectIds.clear();
+  for (const project of projects) projectIds.set(project.cwd ?? '', project.id);
   advertise(
     registry,
     CODEX,
@@ -129,7 +135,10 @@ describe('HandoffModal location and background', () => {
     );
     fireEvent.click(screen.getByRole('option', { name: 'other' }));
     fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
-    assert.deepStrictEqual(confirmed[0].location, { _tag: 'Project', project: resolve('/p/other') });
+    assert.deepStrictEqual(confirmed[0].location, {
+      _tag: 'Project',
+      project: projectIds.get(resolve('/p/other')) ?? '',
+    });
   });
 
   it('offers Add Project only where the host has a directory picker', () => {

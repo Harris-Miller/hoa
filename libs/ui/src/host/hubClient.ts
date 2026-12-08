@@ -24,6 +24,7 @@ import {
 import type {
   ClientKind,
   ClientMessage,
+  StartupCode,
   StoreApi,
   StoreError,
   StoreInput,
@@ -38,9 +39,10 @@ import { FileSystem } from 'effect/FileSystem';
 import { Path } from 'effect/Path';
 import { Socket } from 'effect/socket';
 
-import { installHub, setHubAvailability } from './hubConnection.ts';
+import { installHub, onHubRetryRequested, setHubAvailability } from './hubConnection.ts';
 import type { HubConnection } from './hubConnection.ts';
 import { handleHubToolCall, registeredTokens } from './hubSessions.ts';
+import { startupMessage } from './hubStartupMessage.ts';
 import { emitHubStoreChange, installHubStore } from './hubStore.ts';
 import type { HubToolContext } from './hubToolHandler.ts';
 import { recordHubWire } from './hubWireLog.ts';
@@ -64,6 +66,12 @@ export type HubClientOptions<R> = HubToolContext & {
 
 /** How long a started hub gets to answer `/health` and publish its discovery file. */
 const START_TIMEOUT = Duration.seconds(8);
+/** How long a hub that bound its port gets to open (and migrate, and import into) its database. */
+const READY_TIMEOUT = Duration.seconds(30);
+/** A hub that fails its startup is stopped and started again this many times in a row, then the blocking screen stays up. */
+const MAX_STARTUP_RESTARTS = 3;
+/** The restart cycle in progress: reset when a hub reaches ready and by the blocking screen's Retry. */
+const restartCycle = { attempts: 0 };
 /** How long a session RPC waits for the hub to confirm a new credential. */
 const REGISTER_TIMEOUT = Duration.seconds(2);
 /** How long a Hub store request waits for its response before it is reported as an internal error. */
@@ -76,8 +84,23 @@ const RESTORE_ATTEMPTS = 10;
 type Probe =
   | { readonly _tag: 'absent' }
   | { readonly _tag: 'foreign' }
-  | { readonly _tag: 'hub'; readonly pid: number; readonly version: number };
+  | {
+      readonly _tag: 'hub';
+      /** Why its database could not be opened (a closed code); absent while it is starting or serving. */
+      readonly code: StartupCode | undefined;
+      readonly pid: number;
+      /** False while the hub opens, migrates or imports its database, or after that failed. */
+      readonly ready: boolean;
+      readonly version: number;
+    };
 
+/** What every hub version says about itself; an older hub answers with this alone. */
+const HealthIdentity = Schema.Struct({
+  app: HealthPayload.fields.app,
+  pid: Schema.Number,
+  protocolVersion: Schema.Number,
+});
+const decodeIdentity = Schema.decodeUnknownOption(HealthIdentity);
 const decodeHealth = Schema.decodeUnknownOption(HealthPayload);
 
 /** What answers on the hub port: nothing, something else, or a hub (and which protocol it speaks). */
@@ -90,10 +113,17 @@ const probe = (port: number): Effect.Effect<Probe> =>
       onSuccess: response =>
         Effect.tryPromise(() => response.json() as Promise<unknown>).pipe(
           Effect.map((body): Probe => {
+            const identity = decodeIdentity(body);
+            if (!response.ok || identity._tag === 'None') return { _tag: 'foreign' };
             const health = decodeHealth(body);
-            return response.ok && health._tag === 'Some'
-              ? { _tag: 'hub', pid: health.value.pid, version: health.value.protocolVersion }
-              : { _tag: 'foreign' };
+            return {
+              _tag: 'hub',
+              code: health._tag === 'Some' ? health.value.code : undefined,
+              pid: identity.value.pid,
+              // A hub of another protocol is refused below; only a current one reports readiness.
+              ready: health._tag === 'Some' && health.value.ready,
+              version: identity.value.protocolVersion,
+            };
           }),
           Effect.orElseSucceed((): Probe => ({ _tag: 'foreign' })),
         ),
@@ -107,6 +137,83 @@ const readDiscovery = (target: 'dev' | 'prod') =>
     const raw = yield* fs.readFileString(path.join(yield* resolveHome(), discoveryFilename(target)));
     return yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Discovery))(raw);
   });
+
+type HubProbe = Extract<Probe, { readonly _tag: 'hub' }>;
+
+/** The hub's `/health` until it is ready or has a startup code, or goes away. */
+const awaitSettledHealth = (port: number) =>
+  probe(port).pipe(
+    Effect.repeat({
+      schedule: Schedule.spaced('200 millis'),
+      until: next => next._tag !== 'hub' || next.ready || next.code !== undefined,
+    }),
+    Effect.timeoutOption(READY_TIMEOUT),
+  );
+
+/**
+ * A hub that is ready. One still opening its database is waited for (longer than the 8 s a bare start gets). One that
+ * failed its startup keeps serving its closed code: it is asked to shut down (`POST /shutdown`, same secret as `/clients`,
+ * accepted only while not ready), waited out, and started again through the normal launcher, which re-runs the whole startup.
+ * At most {@link MAX_STARTUP_RESTARTS} times in a row, then the reason stays on the blocking screen until Retry.
+ */
+const settledHub = Effect.fnUntraced(function* <R>(options: HubClientOptions<R>, first: HubProbe) {
+  let hub: HubProbe = first;
+  while (!hub.ready) {
+    if (hub.code === undefined) {
+      const next = yield* awaitSettledHealth(options.port);
+      if (next._tag === 'None') {
+        return yield* new HubUnavailable({
+          reason: 'The HOA hub is taking too long to open its database. Its log is at ~/.hoa/logs/hub.log.',
+        });
+      }
+      if (next.value._tag !== 'hub') {
+        return yield* new HubUnavailable({
+          reason: 'The HOA hub stopped while opening its database. Its log is at ~/.hoa/logs/hub.log.',
+        });
+      }
+      hub = next.value;
+    } else {
+      const { code, pid } = hub;
+      if (restartCycle.attempts >= MAX_STARTUP_RESTARTS) {
+        return yield* new HubUnavailable({ reason: startupMessage(code) });
+      }
+      restartCycle.attempts += 1;
+      yield* Effect.logWarning('Hub failed its startup; restarting it', code);
+      const discovery = yield* readDiscovery(options.buildTarget ?? 'prod').pipe(
+        Effect.filterOrFail(
+          candidate => candidate.pid === pid,
+          () => new HubUnavailable({ reason: startupMessage(code) }),
+        ),
+        Effect.retry({ schedule: Schedule.spaced('200 millis'), times: 10 }),
+        Effect.mapError(() => new HubUnavailable({ reason: startupMessage(code) })),
+      );
+      yield* Effect.tryPromise(() =>
+        fetch(`http://${HUB_HOST}:${options.port}/shutdown?secret=${encodeURIComponent(discovery.secret)}`, {
+          method: 'POST',
+          signal: AbortSignal.timeout(3000),
+        }),
+      ).pipe(Effect.ignore);
+      const gone = yield* probe(options.port).pipe(
+        Effect.repeat({ schedule: Schedule.spaced('150 millis'), until: next => next._tag === 'absent' }),
+        Effect.timeoutOption(Duration.seconds(8)),
+      );
+      if (gone._tag === 'None') {
+        return yield* new HubUnavailable({ reason: startupMessage(code) });
+      }
+      yield* Effect.sleep(Duration.millis(300 * restartCycle.attempts));
+      yield* options.startHub;
+      const started = yield* probe(options.port).pipe(
+        Effect.repeat({ schedule: Schedule.spaced('200 millis'), until: next => next._tag !== 'absent' }),
+        Effect.timeoutOption(START_TIMEOUT),
+      );
+      if (started._tag === 'None' || started.value._tag !== 'hub') {
+        return yield* new HubUnavailable({ reason: 'The HOA hub did not start. Its log is at ~/.hoa/logs/hub.log.' });
+      }
+      hub = started.value;
+    }
+  }
+  return hub;
+});
 
 /** A hub answering on `port` with a matching protocol, and its discovery record; starts one if none answers. */
 const ensureHub = Effect.fnUntraced(function* <R>(options: HubClientOptions<R>) {
@@ -145,9 +252,15 @@ const ensureHub = Effect.fnUntraced(function* <R>(options: HubClientOptions<R>) 
       }
     }
   }
+  // The hub binds before it opens its database: wait for it to be ready, restarting it when it failed its startup.
+  if (found._tag !== 'hub') {
+    return yield* new HubUnavailable({ reason: 'The HOA hub did not start. Its log is at ~/.hoa/logs/hub.log.' });
+  }
+  const hub = yield* settledHub(options, found);
+  restartCycle.attempts = 0;
   // The hub binds before it writes its discovery file, and a crashed hub leaves its file behind: wait for this
   // hub's own file rather than connect with a dead hub's secret.
-  const { pid } = found;
+  const { pid } = hub;
   return yield* readDiscovery(options.buildTarget ?? 'prod').pipe(
     Effect.filterOrFail(
       discovery => discovery.pid === pid && discovery.port === options.port,
@@ -385,6 +498,26 @@ export const runHubClient = <R>(
   Effect.gen(function* () {
     setHubAvailability({ _tag: 'connecting' });
     let failures = 0;
+    // The blocking screen's Retry: a fresh cycle of startup restarts, and no more waiting out the backoff.
+    let wake: (() => void) | undefined;
+    const stopWatchingRetry = onHubRetryRequested(() => {
+      restartCycle.attempts = 0;
+      failures = 0;
+      wake?.();
+    });
+    yield* Effect.addFinalizer(() => Effect.sync(stopWatchingRetry));
+    const backoff = (delay: Duration.Duration) =>
+      Effect.race(
+        Effect.sleep(delay),
+        Effect.callback<undefined>(resume => {
+          wake = () => {
+            resume(Effect.succeed(undefined));
+          };
+          return Effect.sync(() => {
+            wake = undefined;
+          });
+        }),
+      );
     while (true) {
       const error = yield* Effect.flip(connectOnce(options));
       if (error._tag === 'HubConnectionLost') {
@@ -395,7 +528,7 @@ export const runHubClient = <R>(
         failures += 1;
         yield* Effect.logWarning('Hub unavailable', error.reason);
         setHubAvailability({ _tag: 'unavailable', reason: error.reason });
-        yield* Effect.sleep(Duration.min(Duration.seconds(2 ** (failures - 1)), Duration.seconds(30)));
+        yield* backoff(Duration.min(Duration.seconds(2 ** (failures - 1)), Duration.seconds(30)));
       }
     }
-  });
+  }).pipe(Effect.scoped);

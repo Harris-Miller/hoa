@@ -1,40 +1,35 @@
-import type { HostServices } from '@lib/context-services';
-import { readTrackedSessions, trackedSessionRows, trackedSessionsPath } from '@lib/hoa-home';
-import { Duration, Effect, FileSystem, Option, Schedule } from 'effect';
+import { Effect, Exit } from 'effect';
 import type { AtomRegistry } from 'effect/reactivity';
 
 import type { HistoryEntry } from '../host/acpSessionBootstrap.ts';
-import { toLaunchTarget } from '../host/agentLaunchTarget.ts';
 import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
 import { dropSession, replaceSessionHistory } from '../host/harnessStateTransitions.ts';
-import { decodeHistoryEntry } from '../host/historyEntry.ts';
+import { hubStore } from '../host/hubStore.ts';
 /**
- * Watches the tracked-sessions file for changes made by other app instances (desktop, VS Code): polls its `stat`
- * signature and reconciles Session History rows with it (add, update, archive flag, remove) without touching Agent state.
- * See `trackedSessions.ts` for `lastWritten`, and ADR 0011.
+ * Applies what other app instances (desktop, VS Code) changed in the hub's Tracked sessions to Session History (add,
+ * update, archive flag, remove) without touching Agent state. A notification or a (re)connect refetches the complete
+ * launch-target snapshot and reconciles with it; a partial list would make unrelated rows look deleted. It runs on the
+ * target's write queue, so it never overtakes a local write's acknowledgement. See `trackedSessions.ts` for `lastWritten`.
  */
 import { annotateLaunchTargetLogs } from '../host/sessionTelemetry.ts';
 import { backendHarnessSnapshotAtom } from './backendState.atoms.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { updateAndClearSelection } from './sessionLifecycle.ts';
-import { enqueue, fingerprint, trackedRowInScope } from './trackedSessions.ts';
-
-/** Poll period for the file signature: neither Host can `FileSystem.watch`, but both can `stat`. */
-export const TRACKED_SESSIONS_POLL_MS = 1000;
+import { enqueue, fingerprint, historyEntryOf, noteHubRows, trackedRowInScope } from './trackedSessions.ts';
 
 export type ExternalChanges = {
   /** Rows to add or replace in place (decoded), in file order. */
   readonly upserts: readonly HistoryEntry[];
   /** Session ids to drop (Deleted elsewhere). */
   readonly removals: readonly string[];
-  /** File rows now known to be in the file and equal to memory; recorded in `lastWritten` so a later Delete is seen. */
+  /** Hub rows now known to be in the hub and equal to memory; recorded in `lastWritten` so a later Delete is seen. */
   readonly synced: readonly HistoryEntry[];
 };
 
 /**
- * Pure reconcile of the file's rows with Session History. See ADR 0011. A file row equal to `lastWritten` is no
- * external change (protects a pending local edit from a stale file); a memory row known to `lastWritten` but absent from
- * the file was Deleted elsewhere; unknown memory rows are pending local creates and stay.
+ * Pure reconcile of the hub's rows with Session History. A hub row equal to `lastWritten` is no
+ * external change (protects a pending local edit from a stale read); a memory row known to `lastWritten` but absent from
+ * the hub was Deleted elsewhere; unknown memory rows are pending local creates and stay.
  */
 export const reconcileExternalTracked = (
   fileRows: readonly HistoryEntry[],
@@ -67,119 +62,72 @@ export const reconcileExternalTracked = (
 };
 
 /**
- * Reads the file once and applies what other instances changed to Session History, behind queued writes. Never calls the
- * Agent. Resolves whether the file's state was settled (applied, or malformed and logged): `false` when the file was
- * missing or unreadable, so the caller retries. A missing file is "no change", never an empty document to reconcile with.
+ * Fetches the launch target's complete snapshot once and applies what other instances changed to Session History, behind
+ * queued writes. Never calls the Agent. Resolves whether the snapshot was applied (`false` when the hub could not be
+ * read, so the caller can retry on the next notification or reconnect).
  */
 export const applyExternalTrackedSessions = Effect.fn('applyExternalTrackedSessions')(function* (
   registry: AtomRegistry.AtomRegistry,
   launchTarget: AgentLaunchTarget,
   isStopped: () => boolean = () => false,
 ) {
-  const context = yield* Effect.context<HostServices>();
-  const run = Effect.runPromiseWith(context);
   let settled = false;
   yield* Effect.promise(() =>
-    enqueue(launchTarget, cache =>
-      run(
-        Effect.gen(function* () {
-          const fs = yield* FileSystem.FileSystem;
-          const target = toLaunchTarget(launchTarget);
-          // `readTrackedSessions` reads a missing file as empty; here that would look like "everything Deleted".
-          if (!(yield* fs.exists(yield* trackedSessionsPath(target)))) return;
-          const document = yield* readTrackedSessions(target);
-          // The watch was unsubscribed while this work was queued or reading: apply nothing.
-          if (isStopped()) return;
-          const allRows = trackedSessionRows(document).map(decodeHistoryEntry);
-          const memory = registry.get(backendHarnessSnapshotAtom(launchTarget)).sessionHistory;
-          const { removals, synced, upserts } = reconcileExternalTracked(allRows, memory, cache.lastWritten, row =>
-            trackedRowInScope(registry, row),
-          );
-          // Mark as known first, so the persister (subscribed to the snapshot) sees nothing to write back.
-          for (const row of [...synced, ...upserts]) cache.lastWritten.set(row.sessionId, fingerprint(row));
-          for (const id of removals) cache.lastWritten.delete(id);
-          if (upserts.length > 0) {
-            updateHarnessSnapshot(registry, launchTarget, current => {
-              const incoming = new Map(upserts.map(row => [row.sessionId, row]));
-              const present = new Set(current.sessionHistory.map(row => row.sessionId));
-              return replaceSessionHistory(current, [
-                ...current.sessionHistory.map(row => {
-                  const next = incoming.get(row.sessionId);
-                  return next === undefined ? row : { ...next, unavailable: row.unavailable };
-                }),
-                ...upserts.filter(row => !present.has(row.sessionId)),
-              ]);
-            });
-          }
-          for (const id of removals) {
-            yield* updateAndClearSelection(registry, launchTarget, id, current => dropSession(current, id));
-          }
-          settled = true;
-        }).pipe(
-          // A malformed file stays malformed until someone rewrites it: settled, so the poll does not re-log each tick.
-          Effect.catchTag('TrackedSessionsMalformed', cause =>
-            Effect.logWarning('tracked sessions file malformed', cause).pipe(
-              annotateLaunchTargetLogs(launchTarget),
-              Effect.andThen(
-                Effect.sync(() => {
-                  settled = true;
-                }),
-              ),
-            ),
+    enqueue(launchTarget, async cache => {
+      const exit = await Effect.runPromiseExit(hubStore.listTrackedSessions({ launchTarget }));
+      if (Exit.isFailure(exit)) {
+        await Effect.runPromise(
+          Effect.logWarning('tracked sessions external sync failed', exit.cause).pipe(
+            annotateLaunchTargetLogs(launchTarget),
           ),
-          Effect.catchCause(cause =>
-            Effect.logWarning('tracked sessions external sync failed', cause).pipe(
-              annotateLaunchTargetLogs(launchTarget),
-            ),
-          ),
+        );
+        return;
+      }
+      // The sync was stopped while this work was queued or reading: apply nothing.
+      if (isStopped()) return;
+      const hubRows = exit.value;
+      const allRows = hubRows.map(historyEntryOf);
+      const memory = registry.get(backendHarnessSnapshotAtom(launchTarget)).sessionHistory;
+      const { removals, synced, upserts } = reconcileExternalTracked(allRows, memory, cache.lastWritten, row =>
+        trackedRowInScope(registry, launchTarget, row),
+      );
+      // Mark as known first, so the persister (subscribed to the snapshot) sees nothing to write back.
+      const known = new Set([...synced, ...upserts].map(row => row.sessionId));
+      noteHubRows(registry, launchTarget, cache, hubRows, { trackFingerprints: id => known.has(id) });
+      const inHub = new Set(hubRows.map(row => row.sessionId));
+      for (const id of removals) {
+        cache.lastWritten.delete(id);
+        cache.revisions.delete(id);
+        cache.bases.delete(id);
+      }
+      for (const id of [...cache.revisions.keys()]) {
+        if (!inHub.has(id)) {
+          cache.revisions.delete(id);
+          cache.bases.delete(id);
+        }
+      }
+      if (upserts.length > 0) {
+        updateHarnessSnapshot(registry, launchTarget, current => {
+          const incoming = new Map(upserts.map(row => [row.sessionId, row]));
+          const present = new Set(current.sessionHistory.map(row => row.sessionId));
+          return replaceSessionHistory(current, [
+            ...current.sessionHistory.map(row => {
+              const next = incoming.get(row.sessionId);
+              return next === undefined ? row : { ...next, unavailable: row.unavailable };
+            }),
+            ...upserts.filter(row => !present.has(row.sessionId)),
+          ]);
+        });
+      }
+      await Effect.runPromise(
+        Effect.forEach(
+          removals,
+          id => updateAndClearSelection(registry, launchTarget, id, current => dropSession(current, id)),
+          { discard: true },
         ),
-      ),
-    ),
+      );
+      settled = true;
+    }),
   );
   return settled;
-});
-
-/** The file's `mtime:size` signature; a failed `stat` is `None` ("no change"). */
-const signatureOf = (info: FileSystem.File.Info): string =>
-  `${String(
-    Option.getOrElse(
-      Option.map(info.mtime, date => date.getTime()),
-      () => 0,
-    ),
-  )}:${String(info.size)}`;
-
-/**
- * Polls the launch target's file signature (`mtime:size`) and applies external changes when it moves. A missing file or
- * failed `stat` is "no change"; a signature is remembered only once its content was settled, so an IO failure retries.
- * Returns the unsubscribe, which interrupts the poll.
- */
-export const startTrackedSessionsWatch = Effect.fn('startTrackedSessionsWatch')(function* (
-  registry: AtomRegistry.AtomRegistry,
-  launchTarget: AgentLaunchTarget,
-) {
-  const fs = yield* FileSystem.FileSystem;
-  const filePath = yield* trackedSessionsPath(toLaunchTarget(launchTarget));
-  let seen: string | undefined;
-  let stopped = false;
-  const poll = Effect.gen(function* () {
-    const info = yield* Effect.option(fs.stat(filePath));
-    if (Option.isNone(info)) return;
-    const signature = signatureOf(info.value);
-    if (signature === seen) return;
-    if (yield* applyExternalTrackedSessions(registry, launchTarget, () => stopped)) {
-      seen = signature;
-    }
-  }).pipe(
-    Effect.catchCause(cause =>
-      Effect.logWarning('tracked sessions poll failed', cause).pipe(annotateLaunchTargetLogs(launchTarget)),
-    ),
-  );
-  // Forked from this fiber so it inherits the clock; detached so it outlives the hydrating fiber.
-  const fiber = yield* Effect.forkDetach(
-    poll.pipe(Effect.repeat(Schedule.spaced(Duration.millis(TRACKED_SESSIONS_POLL_MS)))),
-  );
-  return () => {
-    stopped = true;
-    fiber.interruptUnsafe();
-  };
 });

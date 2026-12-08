@@ -2,18 +2,18 @@
 import { join, resolve } from 'node:path/posix';
 
 import { assert, describe, it } from '@effect/vitest';
-import { projectsPath, readProjects, readTrackedSessions, trackedSessionRows } from '@lib/hoa-home';
-import { mapFsTestServices } from '@lib/hoa-home/testing';
-import type { MapFsEntry } from '@lib/hoa-home/testing';
-import { Effect, Layer } from 'effect';
+import { Effect } from 'effect';
 import type { AtomRegistry } from 'effect/reactivity';
 
 import { initialSessionSnapshot } from '../host/acpSessionBootstrap.ts';
 import { toLaunchTarget } from '../host/agentLaunchTarget.ts';
+import { hubStore } from '../host/hubStore.ts';
 import { backendHarnessSnapshotAtom } from './backendState.atoms.ts';
 import type { SessionRequest } from './fakeAgent.testing.ts';
 import { CODEX, freshRegistry, installFakeAgent, setPhase } from './fakeAgent.testing.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
+import { seedHub } from './hubProjects.testing.ts';
+import { readTrackedSessions, trackedSessionRows } from './legacyStores.testing.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';
 import { settleTrackedSessionWrites, startTrackedSessionsPersistence } from './trackedSessions.ts';
 import {
@@ -111,11 +111,10 @@ describe('a set change with the same first folder', () => {
 
   it.effect('a workspace file change on a Bound blob updates the Bound session in place and reaches Materialize', () =>
     Effect.gen(function* () {
-      const store = new Map<string, MapFsEntry>();
-      const layer = Layer.mergeAll(mockHostLayer, mapFsTestServices(store));
       yield* installFakeAgent([], { additionalDirectories: true });
       const registry = yield* freshRegistry;
-      yield* startTrackedSessionsPersistence(registry, CODEX).pipe(Effect.provide(layer));
+      yield* seedHub(registry);
+      yield* startTrackedSessionsPersistence(registry, CODEX);
       yield* boot(registry, { paths: [W] });
       yield* bindVirtualOnUsable(registry, CODEX);
       const sessionId = registry.get(virtualSessionAtom)?.sessionId;
@@ -137,11 +136,9 @@ describe('a set change with the same first folder', () => {
         Effect.provide(mockHostLayer),
       );
       yield* editVirtual(registry, { draft: 'hello' });
-      yield* sendVirtual(registry, () => Effect.void).pipe(Effect.provide(layer));
+      yield* sendVirtual(registry, () => Effect.void).pipe(Effect.provide(mockHostLayer));
       yield* Effect.promise(settleTrackedSessionWrites);
-      const [record] = trackedSessionRows(
-        yield* readTrackedSessions(toLaunchTarget(CODEX)).pipe(Effect.provide(layer)),
-      );
+      const [record] = trackedSessionRows(yield* readTrackedSessions(toLaunchTarget(CODEX)));
       assert.strictEqual(record.workspaceFile, WORKSPACE_FILE);
     }).pipe(Effect.scoped),
   );
@@ -190,27 +187,26 @@ describe('ensureVirtual without a Workspace', () => {
 
 describe('Materialize in a workspace', () => {
   const run = Effect.fnUntraced(function* (folders: Parameters<typeof bootWorkspaceFolders>[1]) {
-    const store = new Map<string, MapFsEntry>();
-    const layer = Layer.mergeAll(mockHostLayer, mapFsTestServices(store));
     const calls: string[] = [];
     const requests: SessionRequest[] = [];
     yield* installFakeAgent(calls, { additionalDirectories: true, requests });
     const registry = yield* freshRegistry;
-    yield* startTrackedSessionsPersistence(registry, CODEX).pipe(Effect.provide(layer));
+    yield* seedHub(registry);
+    yield* startTrackedSessionsPersistence(registry, CODEX);
     yield* boot(registry, folders);
     yield* editVirtual(registry, { draft: 'hello' });
     yield* bindVirtualOnUsable(registry, CODEX);
-    yield* sendVirtual(registry, () => Effect.void).pipe(Effect.provide(layer));
+    yield* sendVirtual(registry, () => Effect.void).pipe(Effect.provide(mockHostLayer));
     yield* Effect.promise(settleTrackedSessionWrites);
-    const [record] = trackedSessionRows(yield* readTrackedSessions(toLaunchTarget(CODEX)).pipe(Effect.provide(layer)));
-    const projects = yield* readProjects().pipe(Effect.provide(layer));
-    const projectsFile = store.get(yield* projectsPath().pipe(Effect.provide(layer)));
-    return { projects, projectsFile, record, requests };
+    const [record] = trackedSessionRows(yield* readTrackedSessions(toLaunchTarget(CODEX)));
+    const [row] = yield* hubStore.listTrackedSessions({ launchTarget: CODEX });
+    const projects = yield* hubStore.listProjects({});
+    return { projects, record, requests, row };
   });
 
   it.effect('a saved multi-root workspace records its Additional directories and workspace file', () =>
     Effect.gen(function* () {
-      const { projects, projectsFile, record, requests } = yield* run({
+      const { projects, record, requests, row } = yield* run({
         paths: [W, A, B],
         workspaceFile: WORKSPACE_FILE,
       });
@@ -218,8 +214,14 @@ describe('Materialize in a workspace', () => {
       assert.deepStrictEqual(requests[0].params.additionalDirectories, [A, B]);
       assert.deepStrictEqual(record.additionalDirectories, [A, B]);
       assert.strictEqual(record.workspaceFile, WORKSPACE_FILE);
-      assert.deepStrictEqual(projects.projects, [W]);
-      const text = JSON.stringify(projectsFile);
+      // The window's Project is the Workspace cwd only; the session belongs to it, by identity.
+      assert.deepStrictEqual(
+        projects.map(project => [project.cwd, project.additionalDirectories]),
+        [[W, []]],
+      );
+      assert.strictEqual(row.projectId, projects[0]?.id);
+      assert.strictEqual(row.origin, 'created');
+      const text = JSON.stringify(projects);
       assert.notInclude(text, A);
       assert.notInclude(text, B);
       assert.notInclude(text, WORKSPACE_FILE);

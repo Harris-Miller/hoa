@@ -1,23 +1,39 @@
 import { assert, describe, it } from '@effect/vitest';
 
-import { projectParentCaption } from './projectParentCaption.ts';
+import { directoryProject, workspaceProject } from './project.testing.ts';
+import { projectCaption } from './projectParentCaption.ts';
 
-describe('projectParentCaption', () => {
-  it('is only present when another Project shares the basename (case-insensitive)', () => {
-    const projects = ['/a/app', '/b/App', '/c/other'];
-    assert.strictEqual(projectParentCaption('/a/app', projects), '/a');
-    assert.strictEqual(projectParentCaption('/b/App', projects), '/b');
-    assert.isUndefined(projectParentCaption('/c/other', projects));
+describe('projectCaption', () => {
+  it('is only present when another Project shares the name (case-insensitive), and then shows where it lives', () => {
+    const a = directoryProject('/a/app');
+    const b = directoryProject('/b/App');
+    const other = directoryProject('/c/other');
+    const projects = [a, b, other];
+    assert.strictEqual(projectCaption(a, projects), '/a');
+    assert.strictEqual(projectCaption(b, projects), '/b');
+    assert.isUndefined(projectCaption(other, projects));
   });
 
-  it('ignores trailing separators', () => {
-    assert.strictEqual(projectParentCaption('/a/app/', ['/a/app/', '/b/app']), '/a');
+  it('compares the stored names, so a renamed Project no longer collides', () => {
+    const a = directoryProject('/a/app');
+    const b = directoryProject('/b/app', { name: 'Billing' });
+    assert.isUndefined(projectCaption(a, [a, b]));
+    assert.isUndefined(projectCaption(b, [a, b]));
   });
 
-  it('compares Workspace project labels (the file name without extension)', () => {
-    const projects = ['/a/app', '/b/app.code-workspace', '/c/other.code-workspace'];
-    assert.strictEqual(projectParentCaption('/b/app.code-workspace', projects), '/b');
-    assert.strictEqual(projectParentCaption('/a/app', projects), '/a');
-    assert.isUndefined(projectParentCaption('/c/other.code-workspace', projects));
+  it('compares Workspace project names (the file name without extension)', () => {
+    const a = directoryProject('/a/app');
+    const b = workspaceProject('/b/app.code-workspace');
+    const c = workspaceProject('/c/other.code-workspace');
+    assert.strictEqual(projectCaption(b, [a, b, c]), '/b');
+    assert.strictEqual(projectCaption(a, [a, b, c]), '/a');
+    assert.isUndefined(projectCaption(c, [a, b, c]));
+  });
+
+  it('tells two same-name Projects at the same path apart by their Additional directories', () => {
+    const plain = directoryProject('/a/app');
+    const withDirs = directoryProject('/a/app', { additionalDirectories: ['/x/lib', '/y/docs'] });
+    assert.strictEqual(projectCaption(plain, [plain, withDirs]), '/a · no additional directories');
+    assert.strictEqual(projectCaption(withDirs, [plain, withDirs]), '/a · + lib, docs');
   });
 });

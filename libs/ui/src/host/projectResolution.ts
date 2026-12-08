@@ -1,26 +1,31 @@
 /**
- * The Project resolution seam (desktop glossary: Workspace project). A Project path is either a directory or a
- * Workspace file; this module turns it into the `{cwd, additionalDirectories, workspaceFile?}` a session is created
- * with, so a Workspace file path is never used as a Session cwd. A directory Project is the identity case.
- * Pure: reading the files is `workspaceFiles.atoms.ts`.
+ * The Project resolution seam (desktop glossary: Workspace project). A Project is a Hub store row with a stable id: a
+ * directory (its cwd and default Additional directories) or a Workspace file. This module turns one into the
+ * `{cwd, additionalDirectories, workspaceFile?}` a session is created with, so a Workspace file path is never used as a
+ * Session cwd. Pure: reading the files is `workspaceFiles.atoms.ts`.
  */
 import { isWorkspaceFilePath, WORKSPACE_FILE_EXTENSION } from '@lib/hoa-home';
+import type { StoreProject } from '@lib/hub/protocol';
 
 import { directoryBasename } from './directoryBasename.ts';
 
-/** What a Project path is: a directory, or a Workspace file. The `project_added` event's only property. */
-export const projectKind = (project: string): 'directory' | 'workspace_file' =>
-  isWorkspaceFilePath(project) ? 'workspace_file' : 'directory';
+/** A Project as the Hub store holds it (id, name, kind, cwd or Workspace file, default Additional directories, pin and archive times). */
+export type Project = StoreProject;
 
-/** Default Additional directories by directory Project path. */
-export type ProjectDefaults = Readonly<Record<string, readonly string[]>>;
+/** The path a Project is rooted at: a directory, or its Workspace file. */
+export const projectPath = (project: Project): string =>
+  project.kind === 'workspace' ? (project.workspaceFile ?? '') : (project.cwd ?? '');
+
+/** What a Project is: a directory, or a Workspace file. The `project_added` event's only property. */
+export const projectKind = (project: Pick<Project, 'kind'>): 'directory' | 'workspace_file' =>
+  project.kind === 'workspace' ? 'workspace_file' : 'directory';
 
 /** What reading one Workspace file gave: its folders (in order), or why it cannot be used. */
 export type WorkspaceFileState =
   | { readonly _tag: 'Failed'; readonly message: string }
   | { readonly _tag: 'Resolved'; readonly folders: readonly string[] };
 
-/** The read state of every Workspace project by path; an absent path was not read yet. */
+/** The read state of every Workspace project by Workspace file path; an absent path was not read yet. */
 export type WorkspaceFileStates = Readonly<Record<string, WorkspaceFileState>>;
 
 export type ProjectResolution =
@@ -35,31 +40,20 @@ export type ProjectResolution =
       readonly workspaceFile?: string;
     };
 
-/** A directory Project's default Additional directories (none when it has no entry). */
-export const projectDefaultsFor = (defaults: ProjectDefaults, project: string): readonly string[] =>
-  Object.hasOwn(defaults, project) ? defaults[project] : [];
-
-export const resolveProject = (
-  project: string,
-  states: WorkspaceFileStates,
-  defaults: ProjectDefaults = {},
-): ProjectResolution => {
-  if (!isWorkspaceFilePath(project)) {
-    return {
-      _tag: 'Ready',
-      additionalDirectories: projectDefaultsFor(defaults, project),
-      cwd: project,
-    };
+export const resolveProject = (project: Project, states: WorkspaceFileStates): ProjectResolution => {
+  if (project.kind === 'directory') {
+    return { _tag: 'Ready', additionalDirectories: project.additionalDirectories, cwd: project.cwd ?? '' };
   }
-  const state = Object.hasOwn(states, project) ? states[project] : undefined;
+  const file = project.workspaceFile ?? '';
+  const state = Object.hasOwn(states, file) ? states[file] : undefined;
   if (state === undefined) return { _tag: 'Pending' };
   if (state._tag === 'Failed') return { _tag: 'Error', message: state.message };
   const [cwd, ...additionalDirectories] = state.folders;
-  return { _tag: 'Ready', additionalDirectories, cwd, workspaceFile: project };
+  return { _tag: 'Ready', additionalDirectories, cwd, workspaceFile: file };
 };
 
 /** The Session cwds Session History lists for `projects`: every ready Project's cwd, once. Errored and pending Projects list none. */
-export const resolvedProjectCwds = (projects: readonly string[], states: WorkspaceFileStates): readonly string[] => {
+export const resolvedProjectCwds = (projects: readonly Project[], states: WorkspaceFileStates): readonly string[] => {
   const cwds = new Set<string>();
   for (const project of projects) {
     const resolution = resolveProject(project, states);
@@ -68,36 +62,54 @@ export const resolvedProjectCwds = (projects: readonly string[], states: Workspa
   return [...cwds];
 };
 
-/** The Project a Tracked session or session belongs to, or `undefined`. One rule for grouping, listing, membership and Stop tracking. */
-export const projectOfRecord = (
-  record: { readonly cwd: string; readonly workspaceFile?: string },
-  projects: readonly string[],
-): string | undefined => {
-  const { workspaceFile } = record;
-  if (workspaceFile !== undefined && isWorkspaceFilePath(workspaceFile) && projects.includes(workspaceFile)) {
-    return workspaceFile;
-  }
-  return projects.includes(record.cwd) ? record.cwd : undefined;
-};
-
-/** Whether a record belongs to a Project that can currently be used. */
+/** Whether a record belongs to a Project that can currently be used. Membership is stored: the record's `projectId`. */
 export const isReadyProjectRecord = (
-  record: { readonly cwd: string; readonly workspaceFile?: string },
-  projects: readonly string[],
+  record: { readonly projectId?: string },
+  projects: readonly Project[],
   states: WorkspaceFileStates,
 ): boolean => {
-  const project = projectOfRecord(record, projects);
+  const project = projects.find(candidate => candidate.id === record.projectId);
   return project !== undefined && resolveProject(project, states)._tag === 'Ready';
 };
 
-/** A Project's display name: a Workspace file's name without its extension, else the directory's basename. */
-export const projectLabel = (project: string): string => {
-  const base = directoryBasename(project);
-  return isWorkspaceFilePath(project) ? base.slice(0, base.length - WORKSPACE_FILE_EXTENSION.length) : base;
+/**
+ * The Project a session created or imported with this cwd and Workspace file belongs to when the caller did not pick one:
+ * the Workspace project of its Workspace file, else the directory Project at its cwd with the same Additional directories
+ * (any directory Project at that cwd when none matches). `undefined` when there is none.
+ */
+export const inferProject = (
+  projects: readonly Project[],
+  record: {
+    readonly additionalDirectories?: readonly string[] | undefined;
+    readonly cwd: string;
+    readonly workspaceFile?: string | undefined;
+  },
+): Project | undefined => {
+  const { workspaceFile } = record;
+  if (workspaceFile !== undefined && isWorkspaceFilePath(workspaceFile)) {
+    const workspace = projects.find(project => project.workspaceFile === workspaceFile);
+    if (workspace !== undefined) return workspace;
+  }
+  const atCwd = projects.filter(project => project.kind === 'directory' && project.cwd === record.cwd);
+  const wanted = [...new Set(record.additionalDirectories ?? [])].toSorted().join('\n');
+  return (
+    atCwd.find(project => project.additionalDirectories.toSorted().join('\n') === wanted) ??
+    atCwd.find(project => project.additionalDirectories.length === 0) ??
+    atCwd[0]
+  );
 };
 
-/** The directory a Project lives in (a Workspace file's directory, a directory's parent), trailing separators stripped. */
-export const projectParentPath = (project: string): string => {
-  const trimmed = project.replace(/[/\\]+$/u, '');
-  return trimmed.slice(0, Math.max(0, trimmed.length - directoryBasename(project).length)).replace(/[/\\]+$/u, '');
+/** A Project's display name: its stored name. */
+export const projectLabel = (project: Pick<Project, 'name'>): string => project.name;
+
+/** The default name for a Project created at `path`: a Workspace file's name without its extension, else the directory's basename. */
+export const defaultProjectLabel = (path: string): string => {
+  const base = directoryBasename(path);
+  return isWorkspaceFilePath(path) ? base.slice(0, base.length - WORKSPACE_FILE_EXTENSION.length) : base;
+};
+
+/** The directory a path lives in (a Workspace file's directory, a directory's parent), trailing separators stripped. */
+export const projectParentPath = (path: string): string => {
+  const trimmed = path.replace(/[/\\]+$/u, '');
+  return trimmed.slice(0, Math.max(0, trimmed.length - directoryBasename(path).length)).replace(/[/\\]+$/u, '');
 };

@@ -31,6 +31,23 @@ export type HubAvailability =
   | { readonly _tag: 'connecting' }
   | { readonly _tag: 'unavailable'; readonly reason: string };
 
+const retryListeners = new Set<() => void>();
+
+/** The blocking screen's Retry: wakes the hub client now and starts a fresh cycle of startup restarts. */
+export const requestHubRetry = (): void => {
+  for (const listener of retryListeners) {
+    listener();
+  }
+};
+
+/** Subscribe to {@link requestHubRetry}; returns the unsubscribe. */
+export const onHubRetryRequested = (listener: () => void): (() => void) => {
+  retryListeners.add(listener);
+  return () => {
+    retryListeners.delete(listener);
+  };
+};
+
 let current: HubConnection | undefined;
 let availability: HubAvailability = { _tag: 'unavailable', reason: 'The hub client has not started.' };
 const listeners = new Set<(next: HubAvailability) => void>();

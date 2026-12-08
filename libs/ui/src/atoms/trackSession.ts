@@ -1,37 +1,89 @@
-import type { HostServices } from '@lib/context-services';
-/** Tracking a session: the row joins Session History (the persister writes its Tracked session record) and VS Code's Workspace cwd becomes a Project. */
-import { addProject } from '@lib/hoa-home';
+/**
+ * Tracking a session: the row joins Session History (the persister writes its Tracked session row, with the Project and
+ * origin recorded here) and, in VS Code, the window's Workspace cwd becomes a Project.
+ */
 import { Effect } from 'effect';
 import type { AtomRegistry } from 'effect/reactivity';
 
 import type { NormalizedSessionInfo } from '../host/acpSessionBootstrap.ts';
 import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
 import { upsertIntoSnapshot } from '../host/harnessStateTransitions.ts';
+import { hubStore } from '../host/hubStore.ts';
+import { inferProject } from '../host/projectResolution.ts';
+import { backendHarnessSnapshotAtom } from './backendState.atoms.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
+import { projectsAtom, windowProjectIdAtom } from './projectsState.atoms.ts';
 import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
+import { registerPendingCreate } from './trackedSessions.ts';
+import type { PendingCreate } from './trackedSessions.ts';
 
 /**
- * VS Code (Cwd scope): the first Tracked session under the Workspace cwd makes it a Project, if it is not one already.
- * Desktop already requires a Project. A failure (e.g. a malformed Projects file) is logged and never blocks tracking.
+ * VS Code (Cwd scope): the first Tracked session under the Workspace cwd makes it a Project, if it is not one already. The
+ * window's Project is the directory Project at that cwd with no Additional directories; `ensureProject` is get-or-create
+ * and idempotent (an archived match counts as existing). Desktop already requires a Project. Returns the window's Project
+ * id, or `undefined` when this is not the Workspace cwd or the hub could not be reached (logged, never blocks tracking).
  */
 export const ensureWorkspaceProject = (
   registry: AtomRegistry.AtomRegistry,
   cwd: string,
-): Effect.Effect<void, never, HostServices> => {
+): Effect.Effect<string | undefined> => {
   const scope = registry.get(sessionListScopeAtom);
-  if (scope._tag !== 'Cwd' || scope.cwd !== cwd) return Effect.void;
-  return addProject(cwd).pipe(
-    Effect.asVoid,
-    Effect.catchCause(cause => Effect.logWarning('workspace Project add failed', cause)),
+  if (scope._tag !== 'Cwd' || scope.cwd !== cwd) return Effect.succeed(undefined);
+  return hubStore.ensureProject({ cwd }).pipe(
+    Effect.tap(project =>
+      Effect.sync(() => {
+        registry.set(windowProjectIdAtom, project.id);
+        if (!registry.get(projectsAtom).some(known => known.id === project.id)) {
+          registry.set(projectsAtom, [...registry.get(projectsAtom), project]);
+        }
+      }),
+    ),
+    Effect.map(project => project.id),
+    Effect.catchCause(cause => Effect.logWarning('workspace Project ensure failed', cause).pipe(Effect.as(undefined))),
   );
 };
 
-/** Tracks a created or imported session: upserts its row, then applies {@link ensureWorkspaceProject}. */
+export type TrackOptions = PendingCreate & {
+  /** The Project the session belongs to, when the caller knows it (the Virtual session's, a Handoff's destination); otherwise inferred. */
+  readonly projectId?: string;
+};
+
+/** The Project a session being tracked belongs to: the caller's, the window's (VS Code), its source's (Handoff, fork), else the one its cwd names. */
+const projectOfNewSession = (
+  registry: AtomRegistry.AtomRegistry,
+  historyEntry: NormalizedSessionInfo,
+  options: TrackOptions,
+) =>
+  Effect.gen(function* () {
+    if (options.projectId !== undefined) return options.projectId;
+    const window = yield* ensureWorkspaceProject(registry, historyEntry.cwd);
+    if (window !== undefined) return window;
+    if (options.inheritFrom !== undefined) {
+      const source = options.inheritFrom;
+      const entry = registry
+        .get(backendHarnessSnapshotAtom(source.launchTarget as AgentLaunchTarget))
+        .sessionHistory.find(row => row.sessionId === source.sessionId);
+      if (entry?.projectId !== undefined) return entry.projectId;
+    }
+    return inferProject(registry.get(projectsAtom), historyEntry)?.id;
+  });
+
+/** Tracks a created or imported session: registers how it came to exist, upserts its row with its Project, then (VS Code) makes the Workspace cwd a Project. */
 export const trackSession = Effect.fn('trackSession')(function* (
   registry: AtomRegistry.AtomRegistry,
   launchTarget: AgentLaunchTarget,
   historyEntry: NormalizedSessionInfo,
+  options: TrackOptions = { origin: 'unknown' },
 ) {
-  updateHarnessSnapshot(registry, launchTarget, current => upsertIntoSnapshot(current, { historyEntry }));
-  yield* ensureWorkspaceProject(registry, historyEntry.cwd);
+  const projectId = yield* projectOfNewSession(registry, historyEntry, options);
+  registerPendingCreate(launchTarget, historyEntry.sessionId, {
+    origin: options.origin,
+    ...(options.inheritFrom === undefined ? {} : { inheritFrom: options.inheritFrom }),
+    ...(options.workstreamId === undefined ? {} : { workstreamId: options.workstreamId }),
+  });
+  updateHarnessSnapshot(registry, launchTarget, current =>
+    upsertIntoSnapshot(current, {
+      historyEntry: projectId === undefined ? historyEntry : { ...historyEntry, projectId },
+    }),
+  );
 });

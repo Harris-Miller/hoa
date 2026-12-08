@@ -119,16 +119,31 @@ export type StoreMembershipInput = typeof StoreMembershipInput.Type;
 export class ProjectCollision extends Schema.TaggedError<ProjectCollision>()('ProjectCollision', {
   archived: Schema.Boolean,
   existingProjectId: Schema.String,
-}) {}
+}) {
+  /** What the user is told. */
+  override get message(): string {
+    return this.archived
+      ? 'An archived Project with the same folder and Additional directories already exists. Unarchive it instead.'
+      : 'A Project with the same folder and Additional directories already exists.';
+  }
+}
 
 export class StoreNotFound extends Schema.TaggedError<StoreNotFound>()('StoreNotFound', {
   entity: Schema.Literals(['project', 'session', 'workstream']),
-}) {}
+}) {
+  override get message(): string {
+    return `This ${this.entity} no longer exists.`;
+  }
+}
 
 /** The row changed or was deleted since it was read. `current` is the row now (null: it was deleted), so the client can rebase. */
 export class RevisionConflict extends Schema.TaggedError<RevisionConflict>()('RevisionConflict', {
   current: Schema.NullOr(StoreTrackedSession),
-}) {}
+}) {
+  override get message(): string {
+    return 'This session was changed in another window.';
+  }
+}
 
 /** The request did not decode, or broke a rule no client should send. `message` never carries stored data. */
 export class InvalidStoreRequest extends Schema.TaggedError<InvalidStoreRequest>()('InvalidStoreRequest', {
@@ -136,13 +151,25 @@ export class InvalidStoreRequest extends Schema.TaggedError<InvalidStoreRequest>
 }) {}
 
 /** The hub's database is not open (starting, or failed with a startup code). */
-export class StoreNotReady extends Schema.TaggedError<StoreNotReady>()('StoreNotReady', {}) {}
+export class StoreNotReady extends Schema.TaggedError<StoreNotReady>()('StoreNotReady', {}) {
+  override get message(): string {
+    return 'HOA state is unavailable right now.';
+  }
+}
 
 /** The database's schema is newer than this hub understands. */
-export class StoreSchemaTooNew extends Schema.TaggedError<StoreSchemaTooNew>()('StoreSchemaTooNew', {}) {}
+export class StoreSchemaTooNew extends Schema.TaggedError<StoreSchemaTooNew>()('StoreSchemaTooNew', {}) {
+  override get message(): string {
+    return 'The HOA database was written by a newer HOA. Update this app.';
+  }
+}
 
 /** An unexpected hub-side failure; the details are in the hub's log, never on the wire. */
-export class StoreInternalError extends Schema.TaggedError<StoreInternalError>()('StoreInternalError', {}) {}
+export class StoreInternalError extends Schema.TaggedError<StoreInternalError>()('StoreInternalError', {}) {
+  override get message(): string {
+    return 'HOA state could not be changed. See the hub log.';
+  }
+}
 
 export const StoreError = Schema.Union([
   ProjectCollision,

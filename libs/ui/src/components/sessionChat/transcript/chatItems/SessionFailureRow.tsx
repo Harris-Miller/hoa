@@ -8,7 +8,7 @@ import {
   signInAntigravityAtomFn,
 } from '../../../../atoms/boundHarnessAtoms.ts';
 import { projectsAtom } from '../../../../atoms/projects.atoms.ts';
-import { projectOfRecord } from '../../../../host/projectResolution.ts';
+import { inferProject } from '../../../../host/projectResolution.ts';
 import { PROVIDER_META } from '../../../../host/providerView.ts';
 import {
   canContinueFailure,
@@ -61,8 +61,8 @@ export const SessionFailureRow: FC<{ readonly item: ChatItemOf<'session_failure'
       const project =
         selectedSession.cwd === undefined
           ? undefined
-          : projectOfRecord({ ...selectedSession, cwd: selectedSession.cwd }, projects);
-      ensureVirtualSession(project === undefined ? { cwd: selectedSession.cwd } : { project })
+          : inferProject(projects, { ...selectedSession, cwd: selectedSession.cwd });
+      ensureVirtualSession(project === undefined ? { cwd: selectedSession.cwd } : { project: project.id })
         .then(() => setVirtualLaunchTarget(selectedLaunchTarget))
         .catch(onClientError);
     },

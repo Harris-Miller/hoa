@@ -3,7 +3,7 @@ import type { ListSessionsRequest } from '@lib/effect-acp';
 import { declaresSessionIndex } from './agentCapabilities.ts';
 import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
 import { isReadyProjectRecord, resolvedProjectCwds } from './projectResolution.ts';
-import type { WorkspaceFileStates } from './projectResolution.ts';
+import type { Project, WorkspaceFileStates } from './projectResolution.ts';
 
 /** Session History scope: desktop uses Projects eligibility; VS Code sets Cwd/Skip from the Workspace. */
 export type SessionListScope =
@@ -13,13 +13,13 @@ export type SessionListScope =
 
 export const projectsSessionListScope: SessionListScope = { _tag: 'Projects' };
 
-/** Only the desktop Projects scope reads `projects.json`; VS Code (Cwd/Skip) never reads it, it only adds its Workspace cwd as a Project. */
+/** Only the desktop Projects scope lists every Project; VS Code (Cwd/Skip) lists its window Project's sessions only. */
 export const scopeReadsProjects = (scope: SessionListScope): boolean => scope._tag === 'Projects';
 
 /** The cwds Session History shows under `scope`; a Workspace project lists its resolved first folder (none while errored). */
 export const listCwdsForScope = (
   scope: SessionListScope,
-  projects: readonly string[],
+  projects: readonly Project[],
   states: WorkspaceFileStates,
 ): readonly string[] => {
   switch (scope._tag) {
@@ -32,18 +32,22 @@ export const listCwdsForScope = (
   }
 };
 
-/** Whether a history row belongs to the current host scope. */
+/**
+ * Whether a history row belongs to the current host scope. Desktop lists the rows of its (unarchived) ready Projects; VS Code
+ * lists the rows of its window's Project (`windowProjectId`), whether or not that Project is archived on desktop.
+ */
 export const rowInSessionListScope = (
   scope: SessionListScope,
-  projects: readonly string[],
+  projects: readonly Project[],
   states: WorkspaceFileStates,
-  row: { readonly cwd: string; readonly workspaceFile?: string },
+  row: { readonly projectId?: string },
+  windowProjectId?: string,
 ): boolean => {
   switch (scope._tag) {
     case 'Projects':
       return isReadyProjectRecord(row, projects, states);
     case 'Cwd':
-      return row.cwd === scope.cwd;
+      return windowProjectId !== undefined && row.projectId === windowProjectId;
     case 'Skip':
       return false;
   }

@@ -1,11 +1,11 @@
 import { useAtomSet, useAtomValue } from '@effect/atom-react';
 import {
-  addProjectAtomFn,
+  activeProjectsAtom,
   extraFoldersIgnoredAtom,
+  inferProject,
   LucideMuiIcon,
+  projectCaption,
   projectLabel,
-  projectOfRecord,
-  projectsAtom,
   selectedAtom,
   selectedSessionAtom,
   selectVirtualProjectAtomFn,
@@ -14,12 +14,13 @@ import {
   virtualSessionAtom,
 } from '@lib/ui';
 import Box from '@mui/material/Box';
+import ListItemText from '@mui/material/ListItemText';
+import Menu from '@mui/material/Menu';
+import MenuItem from '@mui/material/MenuItem';
 import Tooltip from '@mui/material/Tooltip';
 import { FolderOpen } from 'lucide-react';
 import { useState } from 'react';
-import type { FC } from 'react';
-
-import { CreateSessionDirectoryPicker } from './workbenchNavRail/CreateSessionDirectoryPicker.tsx';
+import type { FC, MouseEvent } from 'react';
 
 /** Desktop Session cwd strip (tucked by SessionChatBody aboveComposer). Clickable only for Virtual. */
 export const SessionCwdStrip: FC<{ readonly onClientError: (error: unknown) => void }> = ({ onClientError }) => {
@@ -28,10 +29,9 @@ export const SessionCwdStrip: FC<{ readonly onClientError: (error: unknown) => v
   const virtual = useAtomValue(virtualSessionAtom);
   const inFlight = useAtomValue(virtualMaterializingAtom);
   const extraFoldersIgnored = useAtomValue(extraFoldersIgnoredAtom);
-  const projects = useAtomValue(projectsAtom);
+  const projects = useAtomValue(activeProjectsAtom);
   const selectProject = useAtomSet(selectVirtualProjectAtomFn, { mode: 'promise' });
-  const addProject = useAtomSet(addProjectAtomFn, { mode: 'promise' });
-  const [pickerOpen, setPickerOpen] = useState(false);
+  const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
 
   if (selected === undefined) {
     return null;
@@ -41,8 +41,12 @@ export const SessionCwdStrip: FC<{ readonly onClientError: (error: unknown) => v
   const record = isVirtual ? virtual : selectedSession;
   const cwd = record?.cwd;
   // A session in a Workspace project reads as that Project (the cwd is its first folder), else as its cwd.
-  const label =
-    cwd === undefined ? 'Choose Project' : projectLabel(projectOfRecord({ ...record, cwd }, projects) ?? cwd);
+  const current =
+    record === undefined || cwd === undefined
+      ? undefined
+      : (projects.find(candidate => candidate.id === (isVirtual ? virtual?.projectId : undefined)) ??
+        inferProject(projects, { ...record, cwd }));
+  const label = cwd === undefined ? 'Choose Project' : current === undefined ? cwd : projectLabel(current);
   const canPick = isVirtual && !inFlight;
 
   return (
@@ -52,8 +56,8 @@ export const SessionCwdStrip: FC<{ readonly onClientError: (error: unknown) => v
         disabled={canPick ? false : undefined}
         onClick={
           canPick
-            ? () => {
-                setPickerOpen(true);
+            ? (event: MouseEvent<HTMLElement>) => {
+                setMenuAnchor(event.currentTarget);
               }
             : undefined
         }
@@ -85,24 +89,26 @@ export const SessionCwdStrip: FC<{ readonly onClientError: (error: unknown) => v
         ) : null}
       </Box>
       {isVirtual ? <VirtualDirectoriesButton onClientError={onClientError} /> : null}
-      {pickerOpen && isVirtual ? (
-        <CreateSessionDirectoryPicker
-          confirmLabel="Select"
-          onClose={() => {
-            setPickerOpen(false);
-          }}
-          onSelectDirectory={nextCwd => {
-            addProject(nextCwd)
-              .then(result => {
-                if (result.error !== undefined) {
-                  return;
-                }
-                return selectProject(nextCwd);
-              })
-              .catch(onClientError);
-          }}
-        />
-      ) : null}
+      <Menu
+        anchorEl={menuAnchor}
+        onClose={() => {
+          setMenuAnchor(null);
+        }}
+        open={menuAnchor !== null && isVirtual}
+      >
+        {projects.map(project => (
+          <MenuItem
+            key={project.id}
+            onClick={() => {
+              setMenuAnchor(null);
+              selectProject(project.id).catch(onClientError);
+            }}
+            selected={project.id === current?.id}
+          >
+            <ListItemText primary={projectLabel(project)} secondary={projectCaption(project, projects)} />
+          </MenuItem>
+        ))}
+      </Menu>
     </>
   );
 };

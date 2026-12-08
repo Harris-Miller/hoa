@@ -1,13 +1,20 @@
-import { projectLabel, projectParentPath } from './projectResolution.ts';
+import { directoryBasename } from './directoryBasename.ts';
+import { projectLabel, projectParentPath, projectPath } from './projectResolution.ts';
+import type { Project } from './projectResolution.ts';
 
 /**
- * Parent path shown under a Project's label, only when another Project shares its label (case-insensitive);
- * otherwise undefined. The tooltip always carries the full path.
+ * What distinguishes a Project from the others that share its name (case-insensitive), or `undefined` when its name is
+ * unique. Same-name Projects show their cwd or Workspace file's directory; when another same-name Project also sits at that
+ * path, the Additional directories tell them apart (the tooltip always carries the full path).
  */
-export const projectParentCaption = (project: string, projects: readonly string[]): string | undefined => {
+export const projectCaption = (project: Project, projects: readonly Project[]): string | undefined => {
   const name = projectLabel(project).toLowerCase();
-  const shared = projects.some(other => other !== project && projectLabel(other).toLowerCase() === name);
-  if (!shared) return undefined;
-  const parent = projectParentPath(project);
-  return parent.length > 0 ? parent : undefined;
+  const sameName = projects.filter(other => other.id !== project.id && projectLabel(other).toLowerCase() === name);
+  if (sameName.length === 0) return undefined;
+  const parent = projectParentPath(projectPath(project));
+  const where = parent.length > 0 ? parent : projectPath(project);
+  const alsoHere = sameName.some(other => projectPath(other) === projectPath(project));
+  if (!alsoHere) return where;
+  const directories = project.additionalDirectories.map(directory => directoryBasename(directory));
+  return directories.length === 0 ? `${where} · no additional directories` : `${where} · + ${directories.join(', ')}`;
 };

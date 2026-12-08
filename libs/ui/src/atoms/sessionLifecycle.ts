@@ -48,6 +48,7 @@ import {
   upsertIntoSnapshot,
 } from '../host/harnessStateTransitions.ts';
 import { awaitHubSettled } from '../host/hubConnection.ts';
+import { hubStore } from '../host/hubStore.ts';
 import type { SessionTarget } from '../host/projectSessions.ts';
 import { normalizeSessionDirectories, resolveSessionDirectories } from '../host/sessionDirectories.ts';
 import type { SessionDirectories } from '../host/sessionDirectories.ts';
@@ -79,7 +80,8 @@ import { clearHandoffSource, clearHandoffSourcesOfProject } from './handoffState
 import type { BackendRestartFailed } from './harness.atoms.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { removePins } from './pinnedSessions.atoms.ts';
-import { projectMembershipAtom, removeProjectEverywhere } from './projects.atoms.ts';
+import { dropProjectRows, projectMembershipAtom, refreshProjects } from './projects.atoms.ts';
+import { projectsLoadedAtom } from './projectsState.atoms.ts';
 import { reportRequestError } from './reportRequestError.ts';
 import { rpcWireLogAtom } from './rpcWireLog.ts';
 import { applySessionConfigValues } from './sessionConfigChange.ts';
@@ -475,19 +477,12 @@ export const deleteSession = Effect.fn('deleteSession')(
 
     const session = arg.sessionId in snapshot.sessions ? snapshot.sessions[arg.sessionId] : undefined;
     const needsClose = session !== undefined && session.status !== 'inactive';
-    const cwd = resolveSessionCwd(
-      session?.cwd,
-      snapshot.sessionHistory.find(entry => entry.sessionId === arg.sessionId)?.cwd,
-    );
-
     yield* endSpawnedChildren(registry, arg);
 
     yield* updateAndClearSelection(registry, arg.launchTarget, arg.sessionId, current =>
       dropSession(current, arg.sessionId),
     );
-    if (cwd !== undefined) {
-      yield* untrackSession(arg.launchTarget, cwd, arg.sessionId);
-    }
+    yield* untrackSession(arg.launchTarget, arg.sessionId);
     // Its saved Handoff retry and archive offer go with it.
     clearHandoffSource(registry, arg.launchTarget, arg.sessionId);
     yield* removePins(registry, arg.launchTarget, [arg.sessionId]);
@@ -553,7 +548,10 @@ export const forkSession = Effect.fn('forkSession')(
     const historyEntry =
       sourceEntry?.title !== undefined ? { ...createdEntry, title: sourceEntry.title } : createdEntry;
 
-    yield* trackSession(registry, arg.launchTarget, historyEntry);
+    yield* trackSession(registry, arg.launchTarget, historyEntry, {
+      inheritFrom: { launchTarget: arg.launchTarget, sessionId: arg.sessionId },
+      origin: 'fork',
+    });
     yield* activateSession(registry, { launchTarget: arg.launchTarget, sessionId: forkedSessionId });
     yield* Effect.logInfo('UI forkSession complete').pipe(
       Effect.annotateLogs({ [ACP_FORK_SOURCE_SESSION_ID]: arg.sessionId }),
@@ -638,12 +636,17 @@ export const renameSession = Effect.fn('renameSession')(
 );
 
 /**
- * Stop tracking a Project: Deactivates each of its Active sessions concurrently (each Deactivate logs its own failure; the
- * first is raised at the end, never blocking the stop), resets Selected to a fresh Virtual draft when it belonged to the Project,
- * then removes the Project with its rows. Never deletes sessions or pins.
+ * The local half of archiving a Project, run by every connected instance when the archive reaches it (and again after a
+ * reconnect, for an archive it missed): Deactivates each of the Project's Active sessions concurrently (each Deactivate
+ * logs its own failure; the first is raised at the end, never blocking the cleanup), resets Selected to a fresh Virtual
+ * draft when it belonged to the Project, and clears the Handoff sources of its sessions. Never deletes sessions or pins, and
+ * never touches the agent-side sessions. Idempotent.
  */
-export const stopTrackingProject = Effect.fn('stopTrackingProject')(function* (registry: Registry, cwd: string) {
-  const { activeSessions, selectedInProject, virtualBoundInProject } = registry.get(projectMembershipAtom(cwd));
+export const archiveProjectLocally = Effect.fn('archiveProjectLocally')(function* (
+  registry: Registry,
+  projectId: string,
+) {
+  const { activeSessions, selectedInProject, virtualBoundInProject } = registry.get(projectMembershipAtom(projectId));
   const virtual = registry.get(virtualSessionAtom);
   // The Bound Virtual session is closed by discarding the blob below, not here; see `projectMembership` for the rule.
   const toDeactivate = activeSessions.filter(
@@ -663,13 +666,27 @@ export const stopTrackingProject = Effect.fn('stopTrackingProject')(function* (r
   if (selectedInProject || (virtualBoundInProject && registry.get(selectedAtom) === undefined)) {
     yield* ensureVirtual(registry, {});
   }
-  clearHandoffSourcesOfProject(registry, cwd);
-  yield* removeProjectEverywhere(registry, cwd);
+  clearHandoffSourcesOfProject(registry, projectId);
   clearSelectedIfMissing(registry);
   const failed = exits.find(Exit.isFailure);
   if (failed !== undefined) {
     return yield* failed;
   }
+});
+
+/**
+ * Archive a Project: archives it in the hub (it leaves Session History and the pickers; its sessions, their archived flags and
+ * pins stay as they are), then runs the local cleanup. Other connected instances run the cleanup when the change reaches them.
+ */
+export const archiveProject = Effect.fn('archiveProject')(function* (registry: Registry, projectId: string) {
+  if (!registry.get(projectsLoadedAtom)) {
+    return yield* Effect.die(new Error('HOA state is unavailable; Projects cannot be changed right now.'));
+  }
+  yield* hubStore.archiveProject({ id: projectId });
+  // Rereading the Projects also runs the cleanup (it is the same path an archive from another instance takes).
+  yield* refreshProjects(registry);
+  yield* archiveProjectLocally(registry, projectId);
+  dropProjectRows(registry, projectId);
 });
 
 /** Options of one launch target's reactivation. */

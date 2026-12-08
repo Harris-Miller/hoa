@@ -1,6 +1,15 @@
 import { assert, describe, it } from '@effect/vitest';
 
-import { projectLabel, projectOfRecord, resolvedProjectCwds, resolveProject } from './projectResolution.ts';
+import { directoryProject, workspaceProject } from './project.testing.ts';
+import {
+  defaultProjectLabel,
+  inferProject,
+  isReadyProjectRecord,
+  projectLabel,
+  projectPath,
+  resolvedProjectCwds,
+  resolveProject,
+} from './projectResolution.ts';
 import type { WorkspaceFileStates } from './projectResolution.ts';
 
 const W1 = '/ws/one.code-workspace';
@@ -11,12 +20,21 @@ const states: WorkspaceFileStates = {
 };
 
 describe('resolveProject', () => {
-  it('is the identity for a directory Project', () => {
-    assert.deepStrictEqual(resolveProject('/a', states), { _tag: 'Ready', additionalDirectories: [], cwd: '/a' });
+  it('is the identity for a directory Project, carrying its default Additional directories', () => {
+    assert.deepStrictEqual(resolveProject(directoryProject('/a'), states), {
+      _tag: 'Ready',
+      additionalDirectories: [],
+      cwd: '/a',
+    });
+    assert.deepStrictEqual(resolveProject(directoryProject('/a', { additionalDirectories: ['/x'] }), states), {
+      _tag: 'Ready',
+      additionalDirectories: ['/x'],
+      cwd: '/a',
+    });
   });
 
   it('resolves a Workspace project to its first folder, the rest and the file', () => {
-    assert.deepStrictEqual(resolveProject(W1, states), {
+    assert.deepStrictEqual(resolveProject(workspaceProject(W1), states), {
       _tag: 'Ready',
       additionalDirectories: ['/b', '/c'],
       cwd: '/a',
@@ -25,44 +43,71 @@ describe('resolveProject', () => {
   });
 
   it('is an error when the file failed and pending when it was never read', () => {
-    assert.deepStrictEqual(resolveProject(W2, states), {
+    assert.deepStrictEqual(resolveProject(workspaceProject(W2), states), {
       _tag: 'Error',
       message: 'The workspace file could not be read',
     });
-    assert.deepStrictEqual(resolveProject('/x/new.code-workspace', states), { _tag: 'Pending' });
+    assert.deepStrictEqual(resolveProject(workspaceProject('/x/new.code-workspace'), states), { _tag: 'Pending' });
   });
 });
 
 describe('resolvedProjectCwds', () => {
   it('lists the cwd of every ready Project once, skipping errored and pending ones', () => {
-    assert.deepStrictEqual(resolvedProjectCwds(['/a', W1, W2, '/z', '/x/new.code-workspace'], states), ['/a', '/z']);
-    assert.deepStrictEqual(resolvedProjectCwds([W1, '/q'], states), ['/a', '/q']);
+    const projects = [
+      directoryProject('/a'),
+      workspaceProject(W1),
+      workspaceProject(W2),
+      directoryProject('/z'),
+      workspaceProject('/x/new.code-workspace'),
+    ];
+    assert.deepStrictEqual(resolvedProjectCwds(projects, states), ['/a', '/z']);
   });
 });
 
-describe('projectOfRecord', () => {
-  const projects = ['/a', W1, W2];
+describe('isReadyProjectRecord', () => {
+  const app = directoryProject('/a');
+  const broken = workspaceProject(W2);
 
-  it('puts a record stamped with a Workspace project there, even when it is errored', () => {
-    assert.strictEqual(projectOfRecord({ cwd: '/a', workspaceFile: W1 }, projects), W1);
-    assert.strictEqual(projectOfRecord({ cwd: '/a', workspaceFile: W2 }, projects), W2);
-  });
-
-  it('falls back to the directory Project of its cwd, so a directory Project loses nothing', () => {
-    assert.strictEqual(projectOfRecord({ cwd: '/a' }, projects), '/a');
-    assert.strictEqual(projectOfRecord({ cwd: '/a', workspaceFile: '/other.code-workspace' }, projects), '/a');
-  });
-
-  it('belongs to no Project when neither matches', () => {
-    assert.isUndefined(projectOfRecord({ cwd: '/b' }, projects));
-    assert.isUndefined(projectOfRecord({ cwd: '/b', workspaceFile: '/other.code-workspace' }, projects));
+  it('is membership by the stored projectId, and needs the Project to be usable', () => {
+    assert.isTrue(isReadyProjectRecord({ projectId: app.id }, [app, broken], states));
+    assert.isFalse(isReadyProjectRecord({ projectId: broken.id }, [app, broken], states));
+    assert.isFalse(isReadyProjectRecord({}, [app, broken], states));
+    assert.isFalse(isReadyProjectRecord({ projectId: 'gone' }, [app, broken], states));
   });
 });
 
-describe('projectLabel', () => {
-  it('is the file name without the extension for a Workspace project, else the basename', () => {
-    assert.strictEqual(projectLabel(W1), 'one');
-    assert.strictEqual(projectLabel('/x/My App.Code-Workspace'), 'My App');
-    assert.strictEqual(projectLabel('/a/app/'), 'app');
+describe('inferProject', () => {
+  const plain = directoryProject('/a');
+  const withDirs = directoryProject('/a', { additionalDirectories: ['/x', '/y'] });
+  const workspace = workspaceProject(W1);
+  const projects = [plain, withDirs, workspace];
+
+  it("prefers the Workspace project of the record's Workspace file", () => {
+    assert.strictEqual(inferProject(projects, { cwd: '/a', workspaceFile: W1 })?.id, workspace.id);
+  });
+
+  it('picks the directory Project at its cwd with the same Additional directories, in any order', () => {
+    assert.strictEqual(inferProject(projects, { additionalDirectories: ['/y', '/x'], cwd: '/a' })?.id, withDirs.id);
+    assert.strictEqual(inferProject(projects, { cwd: '/a' })?.id, plain.id);
+  });
+
+  it('falls back to any directory Project at the cwd, and to none', () => {
+    assert.strictEqual(inferProject([withDirs], { cwd: '/a' })?.id, withDirs.id);
+    assert.isUndefined(inferProject(projects, { cwd: '/b' }));
+    assert.isUndefined(inferProject(projects, { cwd: '/b', workspaceFile: '/other.code-workspace' }));
+  });
+});
+
+describe('labels and paths', () => {
+  it('a Project is labelled by its stored name, and rooted at its directory or Workspace file', () => {
+    assert.strictEqual(projectLabel(directoryProject('/a/app', { name: 'Renamed' })), 'Renamed');
+    assert.strictEqual(projectPath(directoryProject('/a/app')), '/a/app');
+    assert.strictEqual(projectPath(workspaceProject(W1)), W1);
+  });
+
+  it('the default name is the file name without the extension for a Workspace file, else the basename', () => {
+    assert.strictEqual(defaultProjectLabel(W1), 'one');
+    assert.strictEqual(defaultProjectLabel('/x/My App.Code-Workspace'), 'My App');
+    assert.strictEqual(defaultProjectLabel('/a/app/'), 'app');
   });
 });

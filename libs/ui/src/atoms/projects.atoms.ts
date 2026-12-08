@@ -1,35 +1,42 @@
-/** Projects: one hoa-home list for all launch targets, hydrated by `hydrateHarnessCaches`. Never grown from rows or probe cwds. */
-import {
-  addProject,
-  normalizeProjectPath,
-  projectDefaultsOf,
-  ProjectsMalformed,
-  removeProject,
-  setProjectAdditionalDirectories,
-} from '@lib/hoa-home';
+/**
+ * Projects: the Hub store's Projects for all launch targets, hydrated and kept current by `harnessHydration.ts`. A Project has a
+ * stable id and a name; sessions belong to it by `projectId`, never by cwd. Never grown from rows or probe cwds.
+ */
+import { WORKSPACE_FILE_EXTENSION } from '@lib/hoa-home';
+import type { StoreError } from '@lib/hub/protocol';
 import { Effect } from 'effect';
 import { Atom } from 'effect/reactivity';
 import type { AtomRegistry } from 'effect/reactivity';
 
-import { projectAdded, projectDirectoriesChanged, projectReloaded, projectRepicked } from '../analytics/catalog.ts';
+import {
+  projectCreated,
+  projectDirectoriesChanged,
+  projectPinned,
+  projectReloaded,
+  projectRenamed,
+  projectRepicked,
+  projectUnarchived,
+  projectUnpinned,
+} from '../analytics/catalog.ts';
 import { captureEvent, trackEvent } from '../analytics/trackEvent.ts';
 import type { HostRuntimeBag } from '../createHostRuntime.ts';
 import { MOUNTED_AGENT_LAUNCH_TARGETS } from '../host/agentLaunchTarget.ts';
 import { replaceSessionHistory } from '../host/harnessStateTransitions.ts';
-import { projectParentCaption } from '../host/projectParentCaption.ts';
+import { hubStore } from '../host/hubStore.ts';
+import { projectCaption } from '../host/projectParentCaption.ts';
 import {
-  projectDefaultsFor,
+  defaultProjectLabel,
   projectKind,
   projectLabel,
-  projectOfRecord,
-  resolvedProjectCwds,
+  projectPath,
   resolveProject,
 } from '../host/projectResolution.ts';
+import type { Project } from '../host/projectResolution.ts';
 import { projectMembership } from '../host/projectSessions.ts';
 import type { ProjectMembership } from '../host/projectSessions.ts';
 import { backendHarnessSnapshotAtom, selectedAtom } from './backendState.atoms.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
-import { projectDefaultsAtom } from './projectDefaults.atoms.ts';
+import { findProject, projectsAtom, projectsLoadedAtom } from './projectsState.atoms.ts';
 import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
 import { isChildIn, subagentLinksAtom } from './spawnedSubagent/links.ts';
 import { hydrateTrackedSessions, restampTrackedSessions } from './trackedSessions.ts';
@@ -41,29 +48,37 @@ import {
   setWorkspaceFileState,
   workspaceFilesAtom,
 } from './workspaceFiles.atoms.ts';
+import { ownedSessionKeysAtom } from './workstreams.atoms.ts';
 
-export const projectsAtom = Atom.make<readonly string[]>([]).pipe(Atom.withLabel('projects'), Atom.keepAlive);
+export { activeProjectsAtom, projectsAtom, projectsLoadedAtom, windowProjectIdAtom } from './projectsState.atoms.ts';
 
-/** True once the file was read. Stays false when it is malformed, so adding and Stop tracking never overwrite it. */
-export const projectsLoadedAtom = Atom.make(false).pipe(Atom.withLabel('projectsLoaded'), Atom.keepAlive);
+/** The hub is not connected, so Projects cannot change; the blocking screen says why. */
+export class ProjectsUnavailable extends Error {
+  readonly _tag = 'ProjectsUnavailable';
+  constructor() {
+    super('HOA state is unavailable; Projects cannot be changed right now.');
+  }
+}
 
 /**
- * How a Project is presented: its label (a Workspace file's name without extension, else the directory's basename), the
- * parent path when another Project shares that label, and the reason a Workspace project cannot be used (`error`).
+ * How a Project is presented: its name, what tells it apart from same-name Projects (its caption), and the reason a
+ * Workspace project cannot be used (`error`).
  */
-export const projectDisplayAtom = Atom.family((project: string) =>
+export const projectDisplayAtom = Atom.family((projectId: string) =>
   Atom.make(get => {
-    const resolution = resolveProject(project, get(workspaceFilesAtom), get(projectDefaultsAtom));
+    const project = get(projectsAtom).find(candidate => candidate.id === projectId);
+    if (project === undefined) return { caption: undefined, error: undefined, label: '' };
+    const resolution = resolveProject(project, get(workspaceFilesAtom));
     return {
+      caption: projectCaption(project, get(projectsAtom)),
       error: resolution._tag === 'Error' ? resolution.message : undefined,
       label: projectLabel(project),
-      parentCaption: projectParentCaption(project, get(projectsAtom)),
     };
   }).pipe(Atom.keepAlive),
 );
 
-/** Membership of a Project: its active sessions (what Stop tracking closes) and whether Selected / the Bound Virtual belong to it. */
-export const projectMembershipAtom = Atom.family((project: string) =>
+/** Membership of a Project: its active sessions (what Archive closes) and whether Selected / the Bound Virtual belong to it. */
+export const projectMembershipAtom = Atom.family((projectId: string) =>
   Atom.make((get): ProjectMembership => {
     const links = get(subagentLinksAtom);
     return projectMembership(
@@ -73,176 +88,216 @@ export const projectMembershipAtom = Atom.family((project: string) =>
       })),
       get(virtualSessionAtom),
       get(selectedAtom),
-      project,
+      projectId,
       session => isChildIn(links, session),
-      get(projectsAtom),
     );
   }).pipe(Atom.keepAlive),
 );
 
-/**
- * Stop tracking, the data half: removes the Project and drops its rows from in-app Session History. Its Tracked sessions
- * stay dormant in the file until the Project is added again. Never touches sessions on the agent or pins. No-op until the
- * Projects file was read.
- */
-export const removeProjectEverywhere = Effect.fn('removeProjectEverywhere')(function* (
-  registry: AtomRegistry.AtomRegistry,
-  project: string,
-) {
-  if (!registry.get(projectsLoadedAtom)) {
-    return;
-  }
-  // Rows leave by the membership the Project had before it was removed: another Project at the same cwd keeps its own.
-  const before = registry.get(projectsAtom);
-  const document = yield* removeProject(project);
-  registry.set(projectsAtom, document.projects);
-  registry.set(projectDefaultsAtom, projectDefaultsOf(document));
-  const { [project]: _removed, ...remainingStates } = registry.get(workspaceFilesAtom);
-  registry.set(workspaceFilesAtom, remainingStates);
+/** Rereads the Hub store's Projects into state, and each new Workspace project's file. */
+export const refreshProjects = Effect.fn('refreshProjects')(function* (registry: AtomRegistry.AtomRegistry) {
+  const projects = yield* hubStore.listProjects({});
+  registry.set(projectsAtom, projects);
+  registry.set(projectsLoadedAtom, true);
+  return projects;
+});
+
+/** Drops a Project's rows from in-app Session History (they stay in the hub); Workstream-owned sessions stay, as does anything not in the Project. */
+export const dropProjectRows = (registry: AtomRegistry.AtomRegistry, projectId: string): void => {
+  const owned = registry.get(ownedSessionKeysAtom);
   for (const launchTarget of MOUNTED_AGENT_LAUNCH_TARGETS) {
     updateHarnessSnapshot(registry, launchTarget, current =>
       replaceSessionHistory(
         current,
         current.sessionHistory.filter(
-          entry =>
-            projectOfRecord(entry, before) !== project || projectOfRecord(entry, document.projects) !== undefined,
+          entry => entry.projectId !== projectId || owned.has(`${launchTarget}:${entry.sessionId}`),
         ),
       ),
     );
   }
-  if (projectKind(project) === 'workspace_file' && document.projects.length > 0) {
-    yield* Effect.forEach(
-      MOUNTED_AGENT_LAUNCH_TARGETS,
-      launchTarget => hydrateTrackedSessions(registry, launchTarget),
-      { discard: true },
-    );
-  }
-});
+};
 
-/** What adding a Project did: whether it was new, and its kind (the telemetry property). */
+/** What creating a Project did (the telemetry property is its kind). */
 export type ProjectAddResult = {
-  readonly added: boolean;
   readonly kind: 'directory' | 'workspace_file';
+  readonly project: Project;
   readonly error?: string;
 };
 
+/** What the New Project dialog (and Handoff's add-destination) hands over. */
+export type NewProject =
+  | {
+      readonly _tag: 'directory';
+      readonly additionalDirectories?: readonly string[];
+      readonly cwd: string;
+      /** Defaults to the directory's name. */
+      readonly name?: string;
+    }
+  | {
+      readonly _tag: 'workspace';
+      /** Defaults to the Workspace file's name without its extension. */
+      readonly name?: string;
+      readonly workspaceFile: string;
+    };
+
+const requireLoaded = (registry: AtomRegistry.AtomRegistry) =>
+  registry.get(projectsLoadedAtom) ? Effect.void : Effect.die(new ProjectsUnavailable());
+
 /**
- * Adds a Project (idempotent) and hydrates its Tracked sessions. Fails until the file was read. A Workspace file is read
- * first: an unreadable file remains registered as an errored Project.
+ * Creates a Project (refused with `ProjectCollision` when one with the same cwd and Additional directories exists) and
+ * hydrates its Tracked sessions. A Workspace file is read first: an unreadable file remains registered as an errored Project.
  */
-export const addProjectToApp = Effect.fn('addProjectToApp')(function* (
+export const createProjectInApp = Effect.fn('createProjectInApp')(function* (
   registry: AtomRegistry.AtomRegistry,
-  project: string,
+  input: NewProject,
 ) {
-  if (!registry.get(projectsLoadedAtom)) {
-    return yield* new ProjectsMalformed({
-      message: 'Projects file could not be read; fix or remove projects.json to add Projects.',
-    });
-  }
-  const kind = projectKind(project);
-  if (kind === 'workspace_file') {
+  yield* requireLoaded(registry);
+  const path = input._tag === 'workspace' ? input.workspaceFile : input.cwd;
+  const typed = input.name?.trim() ?? '';
+  const name = typed === '' ? defaultProjectLabel(path) : typed;
+  const homeScoped = registry.get(sessionListScopeAtom)._tag === 'Projects';
+  if (input._tag === 'workspace') {
     setWorkspaceFileState(
       registry,
-      project,
-      yield* readWorkspaceFileState(project, registry.get(sessionListScopeAtom)._tag === 'Projects'),
+      input.workspaceFile,
+      yield* readWorkspaceFileState(input.workspaceFile, homeScoped),
     );
   }
-  const known = registry.get(projectsAtom);
-  const document = yield* addProject(project);
-  registry.set(projectsAtom, document.projects);
-  const added = document.projects.filter(item => !known.includes(item));
-  // An already-added Workspace project is re-read above, so its sessions hydrate again (rows in memory win).
-  const toHydrate = resolvedProjectCwds(
-    kind === 'workspace_file' ? [...new Set([...added, project])] : added,
-    registry.get(workspaceFilesAtom),
+  const created = yield* hubStore.createProject(
+    input._tag === 'workspace'
+      ? { _tag: 'workspace', name, workspaceFile: input.workspaceFile }
+      : { _tag: 'directory', additionalDirectories: input.additionalDirectories ?? [], cwd: input.cwd, name },
   );
-  if (toHydrate.length > 0) {
-    yield* Effect.forEach(
-      MOUNTED_AGENT_LAUNCH_TARGETS,
-      launchTarget => hydrateTrackedSessions(registry, launchTarget),
-      { discard: true },
-    );
-  }
-  const state = registry.get(workspaceFilesAtom)[project];
+  yield* refreshProjects(registry);
+  yield* Effect.forEach(MOUNTED_AGENT_LAUNCH_TARGETS, launchTarget => hydrateTrackedSessions(registry, launchTarget), {
+    discard: true,
+  });
+  const state = created.workspaceFile === null ? undefined : registry.get(workspaceFilesAtom)[created.workspaceFile];
   return state?._tag === 'Failed'
-    ? ({ added: added.length > 0, kind, error: state.message } satisfies ProjectAddResult)
-    : ({ added: added.length > 0, kind } satisfies ProjectAddResult);
+    ? ({ error: state.message, kind: projectKind(created), project: created } satisfies ProjectAddResult)
+    : ({ kind: projectKind(created), project: created } satisfies ProjectAddResult);
 });
 
 /**
- * Re-pick for a Workspace project (typically errored): adds `to` as a Project, moves the sessions stamped with `from` onto
- * it (the stamp is the Project's identity, so they would otherwise vanish with `from`), then removes `from`.
+ * The Project for a path, created when there is none: a directory path gets the idempotent get-or-create (an archived match
+ * counts as existing and is returned unchanged); a Workspace file path gets the Workspace project of that file.
+ */
+export const ensureProjectForPath = Effect.fn('ensureProjectForPath')(function* (
+  registry: AtomRegistry.AtomRegistry,
+  path: string,
+) {
+  yield* requireLoaded(registry);
+  if (!path.toLowerCase().endsWith(WORKSPACE_FILE_EXTENSION)) {
+    const project = yield* hubStore.ensureProject({ cwd: path });
+    yield* refreshProjects(registry);
+    return project;
+  }
+  const existing = registry.get(projectsAtom).find(project => project.workspaceFile === path);
+  if (existing !== undefined) return existing;
+  return (yield* createProjectInApp(registry, { _tag: 'workspace', workspaceFile: path })).project;
+});
+
+/**
+ * Re-pick for a Workspace project (typically errored): points it at `to`. The Project keeps its id, so its sessions stay
+ * attached; their stored Workspace-file stamp moves with it.
  */
 export const repickProject = Effect.fn('repickProject')(function* (
   registry: AtomRegistry.AtomRegistry,
-  from: string,
+  projectId: string,
   to: string,
 ) {
+  const project = findProject(registry, projectId);
+  if (project?.workspaceFile == null) return;
+  const from = project.workspaceFile;
   const state = yield* readWorkspaceFileState(to, registry.get(sessionListScopeAtom)._tag === 'Projects');
   if (state._tag === 'Failed') {
     if (from === to) setWorkspaceFileState(registry, from, state);
     return yield* new ProjectUnresolved({ message: state.message });
   }
-  if (!registry.get(projectsLoadedAtom)) {
-    return yield* new ProjectsMalformed({
-      message: 'Projects file could not be read; fix or remove projects.json to add Projects.',
-    });
+  yield* requireLoaded(registry);
+  if (from !== to) {
+    yield* hubStore.setProjectWorkspaceFile({ id: projectId, workspaceFile: to });
+    for (const launchTarget of MOUNTED_AGENT_LAUNCH_TARGETS) {
+      yield* restampTrackedSessions(registry, launchTarget, from, to);
+    }
   }
-  const document = yield* addProject(to);
-  registry.set(projectsAtom, document.projects);
   setWorkspaceFileState(registry, to, state);
-  if (from === to) {
-    yield* Effect.forEach(
-      MOUNTED_AGENT_LAUNCH_TARGETS,
-      launchTarget => hydrateTrackedSessions(registry, launchTarget),
-      { discard: true },
-    );
-    return;
-  }
-  for (const launchTarget of MOUNTED_AGENT_LAUNCH_TARGETS) {
-    yield* restampTrackedSessions(registry, launchTarget, from, to);
-  }
-  yield* removeProjectEverywhere(registry, from);
+  yield* refreshProjects(registry);
+  yield* Effect.forEach(MOUNTED_AGENT_LAUNCH_TARGETS, launchTarget => hydrateTrackedSessions(registry, launchTarget), {
+    discard: true,
+  });
 });
 
 /**
  * Sets (or clears, with an empty list) a directory Project's default Additional directories. Only new sessions read them:
- * Tracked sessions keep the list they were created with. Fails until the Projects file was read.
+ * Tracked sessions keep the list they were created with. An edit that would make two Projects identical is refused with
+ * `ProjectCollision`.
  */
 export const setProjectDirectories = Effect.fn('setProjectDirectories')(function* (
   registry: AtomRegistry.AtomRegistry,
-  project: string,
+  projectId: string,
   directories: readonly string[],
 ) {
-  if (!registry.get(projectsLoadedAtom)) {
-    return yield* new ProjectsMalformed({
-      message: 'Projects file could not be read; fix or remove projects.json to change Projects.',
-    });
-  }
-  const before = registry.get(projectDefaultsAtom);
-  const document = yield* setProjectAdditionalDirectories(project, directories);
-  const after = projectDefaultsOf(document);
-  registry.set(projectDefaultsAtom, after);
-  const key = normalizeProjectPath(project);
-  const stored = projectDefaultsFor(after, key);
-  return { changed: stored.join('\n') !== projectDefaultsFor(before, key).join('\n'), count: stored.length };
+  yield* requireLoaded(registry);
+  const before = findProject(registry, projectId)?.additionalDirectories ?? [];
+  const updated = yield* hubStore.setProjectDirectories({ additionalDirectories: directories, id: projectId });
+  yield* refreshProjects(registry);
+  return {
+    changed: updated.additionalDirectories.join('\n') !== before.join('\n'),
+    count: updated.additionalDirectories.length,
+  };
+});
+
+/** Runs one Project change in the hub and rereads the Projects. */
+const changeProject = (registry: AtomRegistry.AtomRegistry, change: Effect.Effect<Project, StoreError>) =>
+  requireLoaded(registry).pipe(
+    Effect.andThen(change),
+    Effect.tap(() => refreshProjects(registry)),
+  );
+
+export const renameProjectIn = (registry: AtomRegistry.AtomRegistry, projectId: string, name: string) =>
+  changeProject(registry, hubStore.renameProject({ id: projectId, name }));
+export const pinProjectIn = (registry: AtomRegistry.AtomRegistry, projectId: string) =>
+  changeProject(registry, hubStore.pinProject({ id: projectId }));
+export const unpinProjectIn = (registry: AtomRegistry.AtomRegistry, projectId: string) =>
+  changeProject(registry, hubStore.unpinProject({ id: projectId }));
+/** Unarchive restores the Project's sessions to Session History as they were; it reactivates nothing. */
+export const unarchiveProjectIn = Effect.fn('unarchiveProjectIn')(function* (
+  registry: AtomRegistry.AtomRegistry,
+  projectId: string,
+) {
+  const project = yield* changeProject(registry, hubStore.unarchiveProject({ id: projectId }));
+  yield* Effect.forEach(MOUNTED_AGENT_LAUNCH_TARGETS, launchTarget => hydrateTrackedSessions(registry, launchTarget), {
+    discard: true,
+  });
+  return project;
 });
 
 export const createProjectsAtoms = ({ atomRuntime }: Pick<HostRuntimeBag, 'atomRuntime'>) => {
-  /** Adds a Project: {@link addProjectToApp} under its root span, with the `project_added` event when it was new. */
-  const addProjectAtomFn = atomRuntime
-    .fn((project: string, get: Atom.FnContext) =>
-      addProjectToApp(get.registry, project).pipe(
-        trackEvent<ProjectAddResult>(projectAdded(projectKind(project)), result => result.added),
-        Effect.withSpan('addProjectAtomFn', { root: true }),
+  /** Creates a Project: {@link createProjectInApp} under its root span, with the `project_created` event. */
+  const createProjectAtomFn = atomRuntime
+    .fn((input: NewProject, get: Atom.FnContext) =>
+      createProjectInApp(get.registry, input).pipe(
+        trackEvent<ProjectAddResult>(
+          projectCreated(input._tag === 'workspace' ? 'workspace_file' : 'directory'),
+          () => true,
+        ),
+        Effect.withSpan('createProjectAtomFn', { root: true }),
       ),
+    )
+    .pipe(Atom.keepAlive);
+
+  /** The Project for a path, created when there is none (Handoff's add-destination; idempotent). */
+  const ensureProjectForPathAtomFn = atomRuntime
+    .fn((path: string, get: Atom.FnContext) =>
+      ensureProjectForPath(get.registry, path).pipe(Effect.withSpan('ensureProjectForPathAtomFn', { root: true })),
     )
     .pipe(Atom.keepAlive);
 
   /** Re-reads a Workspace project's file (the errored state's "Reload"); sessions hydrate once it is usable. */
   const reloadProjectAtomFn = atomRuntime
-    .fn((project: string, get: Atom.FnContext) =>
-      refreshWorkspaceProject(get.registry, project).pipe(
+    .fn((projectId: string, get: Atom.FnContext) =>
+      refreshWorkspaceProject(get.registry, projectId).pipe(
         trackEvent<boolean>(projectReloaded(), ready => ready),
         Effect.withSpan('reloadProjectAtomFn', { root: true }),
       ),
@@ -250,8 +305,8 @@ export const createProjectsAtoms = ({ atomRuntime }: Pick<HostRuntimeBag, 'atomR
     .pipe(Atom.keepAlive);
 
   const repickProjectAtomFn = atomRuntime
-    .fn((arg: { readonly from: string; readonly to: string }, get: Atom.FnContext) =>
-      repickProject(get.registry, arg.from, arg.to).pipe(
+    .fn((arg: { readonly projectId: string; readonly to: string }, get: Atom.FnContext) =>
+      repickProject(get.registry, arg.projectId, arg.to).pipe(
         trackEvent(projectRepicked()),
         Effect.withSpan('repickProjectAtomFn', { root: true }),
       ),
@@ -259,9 +314,9 @@ export const createProjectsAtoms = ({ atomRuntime }: Pick<HostRuntimeBag, 'atomR
     .pipe(Atom.keepAlive);
 
   const setProjectDirectoriesAtomFn = atomRuntime
-    .fn((arg: { readonly directories: readonly string[]; readonly project: string }, get: Atom.FnContext) =>
-      setProjectDirectories(get.registry, arg.project, arg.directories).pipe(
-        // Only a real change counts: a no-op (not a Project, a Workspace file, same list) records nothing.
+    .fn((arg: { readonly directories: readonly string[]; readonly projectId: string }, get: Atom.FnContext) =>
+      setProjectDirectories(get.registry, arg.projectId, arg.directories).pipe(
+        // Only a real change counts: a no-op (same list) records nothing.
         Effect.tap(({ changed, count }) => (changed ? captureEvent(projectDirectoriesChanged(count)) : Effect.void)),
         Effect.asVoid,
         Effect.withSpan('setProjectDirectoriesAtomFn', { root: true }),
@@ -269,5 +324,57 @@ export const createProjectsAtoms = ({ atomRuntime }: Pick<HostRuntimeBag, 'atomR
     )
     .pipe(Atom.keepAlive);
 
-  return { addProjectAtomFn, reloadProjectAtomFn, repickProjectAtomFn, setProjectDirectoriesAtomFn };
+  const renameProjectAtomFn = atomRuntime
+    .fn((arg: { readonly name: string; readonly projectId: string }, get: Atom.FnContext) =>
+      renameProjectIn(get.registry, arg.projectId, arg.name).pipe(
+        trackEvent(projectRenamed()),
+        Effect.asVoid,
+        Effect.withSpan('renameProjectAtomFn', { root: true }),
+      ),
+    )
+    .pipe(Atom.keepAlive);
+
+  const pinProjectAtomFn = atomRuntime
+    .fn((projectId: string, get: Atom.FnContext) =>
+      pinProjectIn(get.registry, projectId).pipe(
+        trackEvent(projectPinned()),
+        Effect.asVoid,
+        Effect.withSpan('pinProjectAtomFn', { root: true }),
+      ),
+    )
+    .pipe(Atom.keepAlive);
+
+  const unpinProjectAtomFn = atomRuntime
+    .fn((projectId: string, get: Atom.FnContext) =>
+      unpinProjectIn(get.registry, projectId).pipe(
+        trackEvent(projectUnpinned()),
+        Effect.asVoid,
+        Effect.withSpan('unpinProjectAtomFn', { root: true }),
+      ),
+    )
+    .pipe(Atom.keepAlive);
+
+  const unarchiveProjectAtomFn = atomRuntime
+    .fn((projectId: string, get: Atom.FnContext) =>
+      unarchiveProjectIn(get.registry, projectId).pipe(
+        trackEvent(projectUnarchived()),
+        Effect.asVoid,
+        Effect.withSpan('unarchiveProjectAtomFn', { root: true }),
+      ),
+    )
+    .pipe(Atom.keepAlive);
+
+  return {
+    createProjectAtomFn,
+    ensureProjectForPathAtomFn,
+    pinProjectAtomFn,
+    reloadProjectAtomFn,
+    renameProjectAtomFn,
+    repickProjectAtomFn,
+    setProjectDirectoriesAtomFn,
+    unarchiveProjectAtomFn,
+    unpinProjectAtomFn,
+  };
 };
+
+export { projectPath };

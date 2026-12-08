@@ -52,6 +52,7 @@ import type { HandoffDelivery, HandoffFailure, HandoffFailureStage, HandoffSourc
 import { modifyHarnessSnapshot, updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { cancelPromptTurn, sendPromptTurn } from './promptTurn.ts';
 import { applyRecommendedValues, applySessionConfigValues } from './sessionConfigChange.ts';
+import { registerPendingCreate } from './trackedSessions.ts';
 import { ensureWorkspaceProject } from './trackSession.ts';
 import { appOrchestratedAgentsEnabledAtom, currentUserSettings } from './userSettings/userSettingsDocument.atoms.ts';
 import { select } from './virtualSession.atoms.ts';
@@ -313,6 +314,24 @@ export const deliverHandoff = Effect.fn('deliverHandoff')(function* (
     addCreatedSession(current, { cwd, directories, result }),
   );
   const target = { launchTarget: targetLaunchTarget, sessionId: targetSessionId };
+  // The target belongs to the destination Project the user picked, else it inherits the source's Project and Workstream.
+  registerPendingCreate(targetLaunchTarget, targetSessionId, {
+    origin: 'handoff',
+    ...(delivery.projectId === undefined ? { inheritFrom: source } : { projectId: delivery.projectId }),
+  });
+  const targetProjectId =
+    delivery.projectId ??
+    registry
+      .get(backendHarnessSnapshotAtom(source.launchTarget))
+      .sessionHistory.find(row => row.sessionId === source.sessionId)?.projectId;
+  if (targetProjectId !== undefined) {
+    updateHarnessSnapshot(registry, targetLaunchTarget, current => ({
+      ...current,
+      sessionHistory: current.sessionHistory.map(row =>
+        row.sessionId === targetSessionId ? { ...row, projectId: targetProjectId } : row,
+      ),
+    }));
+  }
   // Record every tracked target, including attempts that fail before configuration or delivery.
   yield* recordHandoffLineage(registry, {
     mode: delivery.mode,
@@ -379,7 +398,7 @@ export const deliverHandoff = Effect.fn('deliverHandoff')(function* (
 const runDelivery = Effect.fnUntraced(function* (
   registry: AtomRegistry.AtomRegistry,
   source: HandoffSource,
-  sourceRecord: { readonly cwd: string; readonly workspaceFile?: string },
+  sourceRecord: { readonly projectId?: string },
   document: Redacted.Redacted,
   delivery: HandoffDelivery,
   previous: HandoffFailure | undefined,
@@ -391,9 +410,8 @@ const runDelivery = Effect.fnUntraced(function* (
   };
   updateHandoffSource(registry, key, current => ({
     archiveOffer: current?.archiveOffer ?? false,
-    cwd: sourceRecord.cwd,
     pending: { delivery, document, failure: failure0, retrying: true },
-    ...(sourceRecord.workspaceFile === undefined ? {} : { workspaceFile: sourceRecord.workspaceFile }),
+    ...(sourceRecord.projectId === undefined ? {} : { projectId: sourceRecord.projectId }),
   }));
   yield* deliverHandoff(registry, source, document, delivery).pipe(
     Effect.onExit(exit =>
@@ -493,9 +511,10 @@ export const createHandoffAtoms = (runtime: HostRuntimeBag) => {
 
     // Resolve where the target goes now, so an unusable Project fails before the source agent spends a turn.
     const sourceLocation = resolveHandoffSource(sourceSession, sourceEntry);
+    const { location } = arg;
     const delivery: HandoffDelivery =
-      arg.location._tag === 'Project'
-        ? yield* requireProjectReady(get.registry, arg.location.project).pipe(
+      location._tag === 'Project'
+        ? yield* requireProjectReady(get.registry, location.project).pipe(
             Effect.mapError(error => new HandoffError({ message: error.message })),
             Effect.map(project => ({
               additionalDirectories: project.additionalDirectories,
@@ -503,13 +522,14 @@ export const createHandoffAtoms = (runtime: HostRuntimeBag) => {
               configValues: arg.configValues,
               cwd: project.cwd,
               directoriesEdited: false,
+              projectId: location.project,
               ...modeFields,
               targetLaunchTarget: arg.targetLaunchTarget,
               workspaceFile: project.workspaceFile,
             })),
           )
         : {
-            ...handoffTargetDirectories(sourceLocation, arg.location.additionalDirectories),
+            ...handoffTargetDirectories(sourceLocation, location.additionalDirectories),
             background: arg.background,
             configValues: arg.configValues,
             cwd: sourceLocation.cwd,
@@ -554,7 +574,7 @@ export const createHandoffAtoms = (runtime: HostRuntimeBag) => {
     yield* runDelivery(
       get.registry,
       source,
-      { cwd: sourceLocation.cwd, workspaceFile: sourceLocation.workspaceFile },
+      sourceEntry.projectId === undefined ? {} : { projectId: sourceEntry.projectId },
       Redacted.make(document),
       markerToolCallId === undefined ? delivery : { ...delivery, markerToolCallId },
       undefined,

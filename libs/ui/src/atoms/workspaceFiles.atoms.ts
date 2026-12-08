@@ -3,7 +3,7 @@
  * when a Workspace project is added or re-read; read by everything that resolves a Project to a Session cwd.
  */
 import { OS } from '@lib/context-services';
-import { isWorkspaceFilePath, readWorkspaceFolders } from '@lib/hoa-home';
+import { readWorkspaceFolders } from '@lib/hoa-home';
 import { Effect, Redacted, Schema } from 'effect';
 import type { FileSystem } from 'effect/FileSystem';
 import { Path } from 'effect/Path';
@@ -12,8 +12,8 @@ import type { AtomRegistry } from 'effect/reactivity';
 
 import { MOUNTED_AGENT_LAUNCH_TARGETS } from '../host/agentLaunchTarget.ts';
 import { resolveProject } from '../host/projectResolution.ts';
-import type { ProjectResolution, WorkspaceFileState, WorkspaceFileStates } from '../host/projectResolution.ts';
-import { projectDefaultsAtom } from './projectDefaults.atoms.ts';
+import type { Project, ProjectResolution, WorkspaceFileState, WorkspaceFileStates } from '../host/projectResolution.ts';
+import { findProject } from './projectsState.atoms.ts';
 import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
 import { hydrateTrackedSessions } from './trackedSessions.ts';
 
@@ -65,10 +65,12 @@ export const setWorkspaceFileState = (
 /** (Re)reads every Workspace file among `projects` concurrently and stores the states. */
 export const loadWorkspaceFileStates = (
   registry: AtomRegistry.AtomRegistry,
-  projects: readonly string[],
+  projects: readonly Project[],
 ): Effect.Effect<void, never, FileSystem | Path | OS> =>
   Effect.forEach(
-    projects.filter(isWorkspaceFilePath),
+    projects.flatMap(project =>
+      project.kind === 'workspace' && project.workspaceFile !== null ? [project.workspaceFile] : [],
+    ),
     workspaceFile =>
       Effect.flatMap(readWorkspaceFileState(workspaceFile, true), state =>
         Effect.sync(() => {
@@ -78,9 +80,13 @@ export const loadWorkspaceFileStates = (
     { concurrency: 'unbounded', discard: true },
   );
 
-/** `project` resolved against the stored states. */
-export const resolveProjectIn = (registry: AtomRegistry.AtomRegistry, project: string): ProjectResolution =>
-  resolveProject(project, registry.get(workspaceFilesAtom), registry.get(projectDefaultsAtom));
+/** `projectId`'s Project resolved against the stored states; `Error` when there is no such Project. */
+export const resolveProjectIn = (registry: AtomRegistry.AtomRegistry, projectId: string): ProjectResolution => {
+  const project = findProject(registry, projectId);
+  return project === undefined
+    ? { _tag: 'Error', message: 'This Project no longer exists.' }
+    : resolveProject(project, registry.get(workspaceFilesAtom));
+};
 
 /**
  * Re-reads a Workspace project's file, so a session created or imported now sees the file's current folders and an errored
@@ -89,16 +95,17 @@ export const resolveProjectIn = (registry: AtomRegistry.AtomRegistry, project: s
  */
 export const refreshWorkspaceProject = Effect.fn('refreshWorkspaceProject')(function* (
   registry: AtomRegistry.AtomRegistry,
-  project: string,
+  projectId: string,
 ) {
-  if (!isWorkspaceFilePath(project)) return false;
-  const wasReady = resolveProjectIn(registry, project)._tag === 'Ready';
+  const project = findProject(registry, projectId);
+  if (project?.kind !== 'workspace' || project.workspaceFile === null) return false;
+  const wasReady = resolveProjectIn(registry, projectId)._tag === 'Ready';
   setWorkspaceFileState(
     registry,
-    project,
-    yield* readWorkspaceFileState(project, registry.get(sessionListScopeAtom)._tag === 'Projects'),
+    project.workspaceFile,
+    yield* readWorkspaceFileState(project.workspaceFile, registry.get(sessionListScopeAtom)._tag === 'Projects'),
   );
-  const now = resolveProjectIn(registry, project);
+  const now = resolveProjectIn(registry, projectId);
   if (!wasReady && now._tag === 'Ready') {
     yield* Effect.forEach(
       MOUNTED_AGENT_LAUNCH_TARGETS,
@@ -109,12 +116,12 @@ export const refreshWorkspaceProject = Effect.fn('refreshWorkspaceProject')(func
   return now._tag === 'Ready';
 });
 
-/** The ready resolution of `project`, or a {@link ProjectUnresolved} failure naming why it cannot start a session. */
+/** The ready resolution of `projectId`, or a {@link ProjectUnresolved} failure naming why it cannot start a session. */
 export const requireProjectReady = Effect.fn('requireProjectReady')(function* (
   registry: AtomRegistry.AtomRegistry,
-  project: string,
+  projectId: string,
 ) {
-  const resolution = resolveProjectIn(registry, project);
+  const resolution = resolveProjectIn(registry, projectId);
   if (resolution._tag === 'Ready') return resolution;
   return yield* new ProjectUnresolved({
     message: resolution._tag === 'Error' ? resolution.message : 'The workspace file has not been read yet',

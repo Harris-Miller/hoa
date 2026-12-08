@@ -5,6 +5,7 @@ import { createChatAtoms } from '../atoms/chat.atoms.ts';
 import { createComposerAtoms } from '../atoms/composer.atoms.ts';
 import { advertise, CODEX, freshRegistry, installFakeAgent } from '../atoms/fakeAgent.testing.ts';
 import { updateHarnessSnapshot } from '../atoms/harnessSnapshot.ts';
+import { seedHub } from '../atoms/hubProjects.testing.ts';
 import { mockHostLayer } from '../atoms/mockHostLayer.testing.ts';
 import { runAtomFn } from '../atoms/runAtomFn.testing.ts';
 import { createSessionLifecycleAtoms } from '../atoms/sessionLifecycle.atoms.ts';
@@ -68,17 +69,18 @@ describe('trackEvent', () => {
 });
 
 describe('action triggers', () => {
-  it.effect('archive, unarchive, delete and stop-tracking capture their events, and nothing free-text', () =>
+  it.effect('archive, unarchive, delete and Project archive capture their events, and nothing free-text', () =>
     Effect.gen(function* () {
       const s = yield* setup();
       yield* runAtomFn(s.registry, s.lifecycle.archiveSessionAtomFn, target);
       yield* runAtomFn(s.registry, s.lifecycle.unarchiveSessionAtomFn, target);
-      yield* runAtomFn(s.registry, s.lifecycle.stopTrackingProjectAtomFn, `/${MARKER}`);
+      const { projects } = yield* seedHub(s.registry, [`/${MARKER}`]);
+      yield* runAtomFn(s.registry, s.lifecycle.archiveProjectAtomFn, projects[0].id);
       yield* runAtomFn(s.registry, s.lifecycle.deleteSessionAtomFn, target);
       assert.deepStrictEqual(summarize(s.events), [
         { name: 'session_archived', properties: { launch_target: CODEX } },
         { name: 'session_unarchived', properties: { launch_target: CODEX } },
-        { name: 'project_tracking_stopped', properties: {} },
+        { name: 'project_archived', properties: {} },
         { name: 'session_deleted', properties: { launch_target: CODEX } },
       ]);
       assert.notInclude(JSON.stringify(summarize(s.events)), MARKER);

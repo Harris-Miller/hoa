@@ -2,7 +2,6 @@
 import { resolve } from 'node:path';
 
 import { assert, describe, it } from '@effect/vitest';
-import { readProjects, trackedSessionsPath } from '@lib/hoa-home';
 import { mapFsTestServices } from '@lib/hoa-home/testing';
 import type { MapFsEntry } from '@lib/hoa-home/testing';
 import { Deferred, Effect, Exit, Fiber, Layer } from 'effect';
@@ -13,13 +12,16 @@ import { createHostRuntime } from '../createHostRuntime.ts';
 import { initialSessionSnapshot } from '../host/acpSessionBootstrap.ts';
 import { toLaunchTarget } from '../host/agentLaunchTarget.ts';
 import { applyLiveSessionUpdate, reconcileConnectionLost } from '../host/harnessStateTransitions.ts';
+import { hubStore } from '../host/hubStore.ts';
 import { backendHarnessSnapshotAtom, selectedAtom } from './backendState.atoms.ts';
 import { advertise, CODEX, connectFakeAgent, enableProviders, freshRegistry } from './fakeAgent.testing.ts';
 import { hydrateHarnessCaches } from './harnessHydration.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
+import { seedHub } from './hubProjects.testing.ts';
 import { createImportSessionsAtoms, importSession } from './importSessions.atoms.ts';
+import { readTrackedSessions, trackedSessionRows } from './legacyStores.testing.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';
-import { projectsAtom } from './projects.atoms.ts';
+import { projectsAtom } from './projectsState.atoms.ts';
 import { runAtomFn } from './runAtomFn.testing.ts';
 import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
 import { settleTrackedSessionWrites } from './trackedSessions.ts';
@@ -82,23 +84,30 @@ const setup = Effect.fnUntraced(function* (
   });
   const capabilities = { agentCapabilities: { loadSession: true, sessionCapabilities: { list: {} } } };
   advertise(registry, CODEX, capabilities);
+  // Desktop starts with the Project it imports into; VS Code's window Project is created when the session is tracked.
+  const { projects: seeded } = yield* seedHub(
+    registry,
+    options.scope === 'Projects' || options.project !== undefined ? [options.project ?? PROJ] : [],
+  );
   const unsubscribe = yield* hydrateHarnessCaches(registry).pipe(Effect.provide(layer));
   yield* Effect.addFinalizer(() => Effect.sync(unsubscribe));
-  if (options.scope === 'Projects') registry.set(projectsAtom, [PROJ]);
-  yield* runAtomFn(registry, atoms.openImportAtomFn, options.project ?? PROJ);
+  yield* runAtomFn(registry, atoms.openImportAtomFn, seeded[0] === undefined ? { cwd: PROJ } : seeded[0].id);
   const snapshot = () => registry.get(backendHarnessSnapshotAtom(CODEX));
   const settle = Effect.gen(function* () {
     yield* flush;
     yield* Effect.promise(settleTrackedSessionWrites);
     yield* flush;
   });
+  /** What the hub holds for the launch target, as JSON (empty when it holds nothing). */
   const onDisk = Effect.gen(function* () {
     yield* settle;
-    const path = yield* trackedSessionsPath(toLaunchTarget(CODEX)).pipe(Effect.provide(layer));
-    const entry = store.get(path);
-    return entry?.kind === 'file' ? entry.content : '';
+    const rows = trackedSessionRows(yield* readTrackedSessions(toLaunchTarget(CODEX)));
+    return rows.length === 0 ? '' : JSON.stringify(rows);
   });
-  const projects = readProjects().pipe(Effect.provide(layer));
+  /** The Projects in the hub (cwd, or Workspace file). */
+  const projects = hubStore
+    .listProjects({})
+    .pipe(Effect.map(listed => listed.map(project => project.cwd ?? project.workspaceFile ?? '')));
   const confirm = (sessionId = 'a') =>
     importSession(registry, { launchTarget: CODEX, sessionId }).pipe(Effect.provide(layer));
   return {
@@ -129,7 +138,7 @@ describe('Import confirm commits only on success', () => {
       assert.deepStrictEqual(s.snapshot().sessionHistory, []);
       assert.strictEqual(s.snapshot().sessions.a.status, 'activating');
       assert.notInclude(yield* s.onDisk, '"a"');
-      assert.deepStrictEqual((yield* s.projects).projects, []);
+      assert.deepStrictEqual(yield* s.projects, []);
       assert.deepStrictEqual(s.registry.get(selectedAtom), { _tag: 'Session', sessionId: 'other' });
 
       yield* Deferred.succeed(s.release, true);
@@ -140,7 +149,7 @@ describe('Import confirm commits only on success', () => {
       );
       assert.strictEqual(s.snapshot().sessions.a.status, 'active');
       assert.include(yield* s.onDisk, '"a"');
-      assert.deepStrictEqual((yield* s.projects).projects, [PROJ]);
+      assert.deepStrictEqual(yield* s.projects, [PROJ]);
       assert.deepStrictEqual(s.registry.get(selectedAtom), { _tag: 'Session', sessionId: 'a' });
     }).pipe(Effect.scoped),
   );
@@ -228,7 +237,7 @@ describe('Import confirm commits only on success', () => {
       assert.deepStrictEqual(s.snapshot().sessionHistory, []);
       assert.notStrictEqual(s.snapshot().sessions.a?.status, 'active'); // the new connection's entries are not Import's to drop
       assert.notInclude(yield* s.onDisk, '"a"');
-      assert.deepStrictEqual((yield* s.projects).projects, []);
+      assert.deepStrictEqual(yield* s.projects, []);
     }).pipe(Effect.scoped),
   );
 
@@ -431,7 +440,7 @@ describe('Import confirm commits only on success', () => {
       }));
       yield* Deferred.succeed(s.release, true);
       yield* s.confirm();
-      assert.deepStrictEqual((yield* s.projects).projects, [PROJ]);
+      assert.deepStrictEqual(yield* s.projects, [PROJ]);
     }).pipe(Effect.scoped),
   );
 

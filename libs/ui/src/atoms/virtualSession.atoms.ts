@@ -25,7 +25,7 @@
  */
 import type { HostServices } from '@lib/context-services';
 import { acpErrorMessage } from '@lib/effect-acp';
-import { normalizeProjectDirectories, readProjects } from '@lib/hoa-home';
+import { normalizeProjectDirectories } from '@lib/hoa-home';
 import { ACP_LAUNCH_TARGET, ACP_SESSION_ID } from '@lib/hub/telemetryKeys';
 import { Cause, Deferred, Effect, Exit, Redacted } from 'effect';
 import { Atom } from 'effect/reactivity';
@@ -55,8 +55,7 @@ import {
   dropSessionIfPresent,
   setSessionWorkspaceFile,
 } from '../host/harnessStateTransitions.ts';
-import { projectOfRecord } from '../host/projectResolution.ts';
-import type { ProjectDefaults } from '../host/projectResolution.ts';
+import { inferProject } from '../host/projectResolution.ts';
 import { acpErrorOfCause, requestErrorDetails } from '../host/requestError.ts';
 import { normalizeSessionDirectories, sameDirectories } from '../host/sessionDirectories.ts';
 import type { SessionDirectories } from '../host/sessionDirectories.ts';
@@ -77,8 +76,7 @@ import {
 } from './backendState.atoms.ts';
 import type { Selected } from './backendState.atoms.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
-import { projectDefaultsAtom } from './projectDefaults.atoms.ts';
-import { projectsAtom } from './projects.atoms.ts';
+import { projectsAtom } from './projectsState.atoms.ts';
 import { applyRecommendedValues, applySessionConfigValue, applySessionConfigValues } from './sessionConfigChange.ts';
 import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
 import { trackSession } from './trackSession.ts';
@@ -94,6 +92,8 @@ export type VirtualSession = SessionDirectories & {
   readonly configValues: ConfigOptionValues;
   readonly cwd: string | undefined;
   readonly draft: string;
+  /** The Project the session will belong to (the one picked, or the window's); cleared when the cwd is edited by hand. */
+  readonly projectId?: string;
   readonly requestError?: RequestErrorItem;
   /** System prompt snapshot the Bound session is created with; part of the Bind key. Programmatic only (no UI yet). */
   readonly systemPrompt?: SessionSystemPrompt;
@@ -119,7 +119,7 @@ type EnsureVirtualSessionTarget =
   | {
       readonly cwd?: never;
       /**
-       * A desktop Project (a directory or a Workspace file) to start in: resolved here (`resolveProject`) so only its first
+       * A desktop Project's id (a directory or a Workspace file) to start in: resolved here (`resolveProject`) so only its first
        * folder is ever the cwd, with the other folders and the file replacing the blob's directories (a directory Project
        * clears them). Fails with {@link ProjectUnresolved} when the Project cannot be resolved.
        */
@@ -135,11 +135,19 @@ export type EnsureVirtualSessionArg = EnsureVirtualSessionTarget & {
 };
 
 /** What {@link ensureBlob} writes: the resolved cwd (never a Project path). */
-type BlobTarget = { readonly cwd?: string; readonly patchCwdIfSelectedVirtual?: boolean };
+type BlobTarget = {
+  readonly cwd?: string;
+  readonly patchCwdIfSelectedVirtual?: boolean;
+  /** The Project the cwd was resolved from. */
+  readonly projectId?: string;
+};
 
 /** Composer edits on the blob. A cwd or Additional directories (set) change tears down and rebinds; draft, attachment and workspace file edits never Bind. */
 export type VirtualEdit = Partial<
-  Pick<VirtualSession, 'additionalDirectories' | 'attachments' | 'cwd' | 'draft' | 'systemPrompt' | 'workspaceFile'>
+  Pick<
+    VirtualSession,
+    'additionalDirectories' | 'attachments' | 'cwd' | 'draft' | 'projectId' | 'systemPrompt' | 'workspaceFile'
+  >
 >;
 
 export type VirtualConfigOptionArg =
@@ -296,9 +304,10 @@ const ensureBlob = (registry: Registry, arg: BlobTarget, directories?: SessionDi
       (arg.cwd !== undefined && arg.cwd === registry.get(sessionCwdAtom)
         ? registry.get(workspaceDirectoriesAtom)
         : undefined);
+    const withProject = arg.projectId === undefined ? blob : { ...blob, projectId: arg.projectId };
     return carried === undefined
-      ? blob
-      : { ...blob, additionalDirectories: carried.additionalDirectories, workspaceFile: carried.workspaceFile };
+      ? withProject
+      : { ...withProject, additionalDirectories: carried.additionalDirectories, workspaceFile: carried.workspaceFile };
   };
 
   if (selected?._tag === 'Virtual') {
@@ -833,7 +842,12 @@ const materialize = Effect.fn('materialize')(
       liveSession.systemPrompt,
     );
     if (historyEntry !== undefined) {
-      yield* trackSession(registry, launchTarget, historyEntry);
+      yield* trackSession(registry, launchTarget, historyEntry, {
+        origin: 'created',
+        ...(registry.get(virtualSessionAtom)?.projectId === undefined
+          ? {}
+          : { projectId: registry.get(virtualSessionAtom)?.projectId }),
+      });
       // A session started from "New session in Workstream" belongs to it from creation.
       const pending = registry.get(pendingWorkstreamAtom);
       if (pending !== null && pending.blobId === registry.get(virtualSessionAtom)?.id) {
@@ -880,6 +894,7 @@ export const ensureVirtual = Effect.fn('ensureVirtual')(function* (
         {
           cwd: project === undefined ? arg.cwd : project.cwd,
           patchCwdIfSelectedVirtual: arg.patchCwdIfSelectedVirtual,
+          ...(arg.project === undefined ? {} : { projectId: arg.project }),
         },
         project === undefined
           ? undefined
@@ -912,7 +927,8 @@ export const editVirtual = Effect.fn('editVirtual')(function* (registry: Registr
   const before = registry.get(virtualSessionAtom);
   yield* mutateThenRebind(registry, {
     mutate: () => {
-      patchBlob(registry, edit);
+      // A cwd edited by hand no longer names the Project it was picked from.
+      patchBlob(registry, edit.cwd !== undefined && !('projectId' in edit) ? { ...edit, projectId: undefined } : edit);
     },
     rebind:
       before !== null &&
@@ -928,11 +944,15 @@ export const editVirtual = Effect.fn('editVirtual')(function* (registry: Registr
  * Workspace file replace the blob's, so a directory Project clears a Workspace project's. Fails with
  * {@link ProjectUnresolved} for a Workspace project whose file cannot be resolved.
  */
-export const selectVirtualProject = Effect.fn('selectVirtualProject')(function* (registry: Registry, project: string) {
-  const resolved = yield* requireProjectReady(registry, project);
+export const selectVirtualProject = Effect.fn('selectVirtualProject')(function* (
+  registry: Registry,
+  projectId: string,
+) {
+  const resolved = yield* requireProjectReady(registry, projectId);
   yield* editVirtual(registry, {
     additionalDirectories: [...resolved.additionalDirectories],
     cwd: resolved.cwd,
+    projectId,
     workspaceFile: resolved.workspaceFile,
   });
 });
@@ -1276,52 +1296,14 @@ export const clearSelectedIfMissing = (registry: Registry): void => {
 
 // AtomFns
 
-/**
- * VS Code: stores the default Additional directories of the Workspace cwd's Project. A Virtual draft on the Workspace cwd
- * takes the resulting set (a changed set re-Binds).
- */
-export const setWorkspaceDefaults = Effect.fn('setWorkspaceDefaults')(function* (
-  registry: Registry,
-  defaults: ProjectDefaults,
-) {
-  const before = registry.get(workspaceDirectoriesAtom);
-  registry.set(projectDefaultsAtom, defaults);
-  const after = registry.get(workspaceDirectoriesAtom);
-  const virtual = registry.get(virtualSessionAtom);
-  if (
-    virtual?.cwd !== undefined &&
-    virtual.cwd === registry.get(sessionCwdAtom) &&
-    !sameDirectories(before.additionalDirectories, after.additionalDirectories)
-  ) {
-    yield* editVirtual(registry, { additionalDirectories: after.additionalDirectories ?? [] });
-  }
-});
-
-/**
- * VS Code: re-reads the default Additional directories of the Workspace cwd's Project, so a change made on desktop reaches
- * the next new session ({@link setWorkspaceDefaults}). Never fails.
- */
-const refreshWorkspaceDefaults = Effect.fn('refreshWorkspaceDefaults')(
-  function* (registry: Registry) {
-    if (registry.get(sessionListScopeAtom)._tag !== 'Cwd') return;
-    const { additionalDirectories } = yield* readProjects();
-    yield* setWorkspaceDefaults(registry, additionalDirectories ?? {});
-  },
-  Effect.catchCause(cause => Effect.logWarning('workspace project defaults refresh failed', Redacted.make(cause))),
-);
-
 export const createVirtualSessionAtoms = (runtime: HostRuntimeBag) => {
   const { atomRuntime } = runtime;
 
   const ensureVirtualSessionAtomFn = atomRuntime
     .fn((arg: EnsureVirtualSessionArg | undefined, get: Atom.FnContext) =>
-      (arg?.project === undefined ? refreshWorkspaceDefaults(get.registry) : Effect.void).pipe(
-        Effect.andThen(
-          arg?.project === undefined
-            ? ensureVirtual(get.registry, arg)
-            : ensureVirtualInProject(get.registry, { ...arg, project: arg.project }),
-        ),
-      ),
+      arg?.project === undefined
+        ? ensureVirtual(get.registry, arg)
+        : ensureVirtualInProject(get.registry, { ...arg, project: arg.project }),
     )
     .pipe(Atom.keepAlive);
 
@@ -1356,11 +1338,11 @@ export const createVirtualSessionAtoms = (runtime: HostRuntimeBag) => {
         if (registry.get(sessionListScopeAtom)._tag !== 'Projects') {
           return registry.get(workspaceDirectoriesAtom).additionalDirectories ?? [];
         }
-        const project =
-          projectOfRecord({ cwd: virtual.cwd, workspaceFile: virtual.workspaceFile }, registry.get(projectsAtom)) ??
-          virtual.cwd;
-        yield* refreshWorkspaceProject(registry, project);
-        const resolved = yield* requireProjectReady(registry, project);
+        const projectId =
+          virtual.projectId ?? inferProject(registry.get(projectsAtom), { ...virtual, cwd: virtual.cwd })?.id;
+        if (projectId === undefined) return [];
+        yield* refreshWorkspaceProject(registry, projectId);
+        const resolved = yield* requireProjectReady(registry, projectId);
         return normalizeProjectDirectories(virtual.cwd, [resolved.cwd, ...resolved.additionalDirectories]);
       }),
     )

@@ -1,0 +1,16 @@
+/** Session pins as the Hub store holds them (a column of the Tracked session row), per launch target. State only: the verbs are in `pinnedSessions.atoms.ts`. */
+import { Atom } from 'effect/reactivity';
+
+import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
+
+/** One pinned session. `cwd` is the row's, for display; order is the pin order. */
+export type PinnedSession = { readonly cwd: string; readonly sessionId: string };
+
+export const pinnedSessionsAtom = Atom.family((launchTarget: AgentLaunchTarget) =>
+  Atom.make<readonly PinnedSession[]>([]).pipe(Atom.withLabel(`pinnedSessions:${launchTarget}`), Atom.keepAlive),
+);
+
+/** True once this target's pins were read from the Hub store. Stays false while the hub is unavailable, so Pin / Unpin stay disabled. */
+export const pinsLoadedAtom = Atom.family((launchTarget: AgentLaunchTarget) =>
+  Atom.make(false).pipe(Atom.withLabel(`pinsLoaded:${launchTarget}`), Atom.keepAlive),
+);

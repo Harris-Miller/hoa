@@ -1,6 +1,6 @@
 import { Atom } from 'effect/reactivity';
 
-import { projectOfRecord, resolveProject } from '../host/projectResolution.ts';
+import { inferProject, resolveProject } from '../host/projectResolution.ts';
 import { sameDirectories } from '../host/sessionDirectories.ts';
 import {
   backendHarnessSnapshotAtom,
@@ -8,8 +8,7 @@ import {
   selectedSessionAtom,
   selectedSessionLaunchTargetAtom,
 } from './backendState.atoms.ts';
-import { projectDefaultsAtom } from './projectDefaults.atoms.ts';
-import { projectsAtom } from './projects.atoms.ts';
+import { projectsAtom } from './projectsState.atoms.ts';
 import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
 import { virtualSessionAtom } from './virtualSession.atoms.ts';
 import { workspaceFilesAtom } from './workspaceFiles.atoms.ts';
@@ -40,8 +39,10 @@ export const virtualDirectoryDefaultsAtom = Atom.make((get): readonly string[] =
   const virtual = get(virtualSessionAtom);
   if (virtual?.cwd === undefined) return [];
   if (get(sessionListScopeAtom)._tag !== 'Projects') return get(workspaceDirectoriesAtom).additionalDirectories ?? [];
+  const projects = get(projectsAtom);
   const project =
-    projectOfRecord({ cwd: virtual.cwd, workspaceFile: virtual.workspaceFile }, get(projectsAtom)) ?? virtual.cwd;
-  const resolved = resolveProject(project, get(workspaceFilesAtom), get(projectDefaultsAtom));
-  return resolved._tag === 'Ready' ? resolved.additionalDirectories : [];
+    projects.find(candidate => candidate.id === virtual.projectId) ??
+    inferProject(projects, { ...virtual, cwd: virtual.cwd });
+  const resolved = project === undefined ? undefined : resolveProject(project, get(workspaceFilesAtom));
+  return resolved?._tag === 'Ready' ? resolved.additionalDirectories : [];
 }).pipe(Atom.keepAlive);

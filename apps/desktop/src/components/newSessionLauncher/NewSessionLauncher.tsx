@@ -1,5 +1,6 @@
 import { useAtomSet, useAtomValue } from '@effect/atom-react';
 import {
+  activeProjectsAtom,
   AgentLaunchTargetIcon,
   agentLaunchTargetLabel,
   composerAtom,
@@ -7,13 +8,12 @@ import {
   launchTargetAvailabilityAtom,
   LucideMuiIcon,
   projectDisplayAtom,
-  projectsAtom,
   projectsLoadedAtom,
   selectVirtualProjectAtomFn,
   setVirtualLaunchTargetAtomFn,
   virtualSessionAtom,
 } from '@lib/ui';
-import type { AgentLaunchTarget } from '@lib/ui';
+import type { AgentLaunchTarget, Project } from '@lib/ui';
 import Box from '@mui/material/Box';
 import ButtonBase from '@mui/material/ButtonBase';
 import type { Theme } from '@mui/material/styles';
@@ -33,19 +33,19 @@ const selectableSx = (selected: boolean, theme: Theme) =>
 
 const ProjectPill: FC<{
   readonly disabled: boolean;
-  readonly onPick: (project: string) => void;
-  /** A directory or a Workspace file. */
-  readonly project: string;
+  readonly onPick: (projectId: string) => void;
+  readonly project: Project;
   readonly selected: boolean;
 }> = ({ disabled, onPick, project, selected }) => {
-  const { error, label, parentCaption } = useAtomValue(projectDisplayAtom(project));
+  const { caption, error } = useAtomValue(projectDisplayAtom(project.id));
+  const label = project.name;
   return (
     <ButtonBase
       aria-pressed={selected}
       disabled={disabled || error !== undefined}
       title={error}
       onClick={() => {
-        onPick(project);
+        onPick(project.id);
       }}
       sx={theme => ({
         ...selectableSx(selected, theme),
@@ -61,9 +61,9 @@ const ProjectPill: FC<{
       <Typography component="span" variant="body2">
         {label}
       </Typography>
-      {parentCaption === undefined ? null : (
+      {caption === undefined ? null : (
         <Typography color="text.secondary" component="span" variant="caption">
-          {parentCaption}
+          {caption}
         </Typography>
       )}
     </ButtonBase>
@@ -71,13 +71,13 @@ const ProjectPill: FC<{
 };
 
 export type NewSessionLauncherViewProps = {
-  /** The picked Project: the Virtual draft's Workspace file, else its cwd. */
-  readonly cwd: string | undefined;
+  /** The picked Project's id (the Virtual draft's). */
+  readonly projectId: string | undefined;
   readonly disabled: boolean;
   readonly launchTarget: AgentLaunchTarget | undefined;
   readonly onPickProject: (project: string) => void;
   readonly onPickTarget: (launchTarget: AgentLaunchTarget) => void;
-  readonly projects: readonly string[];
+  readonly projects: readonly Project[];
   /** False until projects have loaded; the empty hint is withheld so it cannot flash at startup. */
   readonly projectsLoaded: boolean;
   readonly targets: readonly AgentLaunchTarget[];
@@ -88,11 +88,11 @@ export type NewSessionLauncherViewProps = {
 
 /** Presentational part, kept prop-driven so it renders without atoms. */
 export const NewSessionLauncherView: FC<NewSessionLauncherViewProps> = ({
-  cwd,
   disabled,
   launchTarget,
   onPickProject,
   onPickTarget,
+  projectId,
   projects,
   projectsLoaded,
   usableTargets,
@@ -175,10 +175,10 @@ export const NewSessionLauncherView: FC<NewSessionLauncherViewProps> = ({
         {projects.map(project => (
           <ProjectPill
             disabled={disabled}
-            key={project}
+            key={project.id}
             onPick={onPickProject}
             project={project}
-            selected={cwd === project}
+            selected={projectId === project.id}
           />
         ))}
       </Box>
@@ -189,7 +189,7 @@ export const NewSessionLauncherView: FC<NewSessionLauncherViewProps> = ({
 export const NewSessionLauncher: FC<{ readonly onClientError: (error: unknown) => void }> = ({ onClientError }) => {
   const virtual = useAtomValue(virtualSessionAtom);
   const targets = useAtomValue(enabledLaunchTargetsAtom);
-  const projects = useAtomValue(projectsAtom);
+  const projects = useAtomValue(activeProjectsAtom);
   const projectsLoaded = useAtomValue(projectsLoadedAtom);
   const { locked } = useAtomValue(composerAtom);
   const { reasons, usable } = useAtomValue(launchTargetAvailabilityAtom);
@@ -198,17 +198,17 @@ export const NewSessionLauncher: FC<{ readonly onClientError: (error: unknown) =
 
   return (
     <NewSessionLauncherView
-      cwd={virtual?.workspaceFile ?? virtual?.cwd}
       disabled={locked || virtual == null}
       launchTarget={virtual?.launchTarget}
       onPickProject={project => {
-        if (project === (virtual?.workspaceFile ?? virtual?.cwd)) return;
+        if (project === virtual?.projectId) return;
         selectProject(project).catch(onClientError);
       }}
       onPickTarget={target => {
         if (target === virtual?.launchTarget) return;
         setLaunchTarget(target).catch(onClientError);
       }}
+      projectId={virtual?.projectId}
       projects={projects}
       projectsLoaded={projectsLoaded}
       usableTargets={usable}
