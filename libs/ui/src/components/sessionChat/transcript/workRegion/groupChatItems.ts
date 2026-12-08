@@ -81,25 +81,39 @@ const splitAtSummaries = (body: readonly ChatItem[]): readonly (readonly ChatIte
     [[]],
   );
 
+/**
+ * Index of the run's last Work item that belongs in its region, or -1 for none. A failure after the final agent
+ * message (replay) must not swallow that answer into the region.
+ */
+const regionEnd = (run: readonly ChatItem[]): number => {
+  const lastWork = run.findLastIndex(isWork);
+  const lastNonFailureWork = run.findLastIndex(item => isWork(item) && item.kind !== 'session_failure');
+  const answerBeforeFailure =
+    lastNonFailureWork < lastWork &&
+    run.slice(lastNonFailureWork + 1, lastWork).some(item => item.kind === 'agent_message');
+  return answerBeforeFailure ? lastNonFailureWork : lastWork;
+};
+
 const groupTurn = (
   userMessage: WorkRegion['userMessage'],
   body: readonly ChatItem[],
   isLastTurn: boolean,
 ): readonly (ChatItem | WorkRegion)[] => {
   const runs = splitAtSummaries(body);
-  const lastWorkRun = runs.findLastIndex(run => run.some(isWork));
+  const ends = runs.map(regionEnd);
+  const lastRegionRun = ends.findLastIndex(end => end !== -1);
   return runs.flatMap<ChatItem | WorkRegion>((run, index) => {
-    const lastWork = run.findLastIndex(isWork);
-    if (lastWork === -1) return run;
+    const end = ends[index];
+    if (end === -1) return run;
     const region: WorkRegion = {
       id: run.find(isWork)!.id,
-      isLastInTurn: index === lastWorkRun,
+      isLastInTurn: index === lastRegionRun,
       isLastTurn,
-      items: run.slice(0, lastWork + 1),
+      items: run.slice(0, end + 1),
       kind: 'work_region',
       userMessage,
     };
-    return [region, ...run.slice(lastWork + 1)];
+    return [region, ...run.slice(end + 1)];
   });
 };
 
