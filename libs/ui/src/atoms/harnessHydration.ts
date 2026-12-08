@@ -1,7 +1,8 @@
 import type { HostServices } from '@lib/context-services';
 import { readConfigOptionIndexCache } from '@lib/hoa-home';
 import type { StoreChange } from '@lib/hub/protocol';
-import { Effect, Option } from 'effect';
+import { Effect, Exit, Option } from 'effect';
+import { Atom } from 'effect/reactivity';
 import type { AtomRegistry } from 'effect/reactivity';
 
 import { knownLaunchTarget, MOUNTED_AGENT_LAUNCH_TARGETS, toLaunchTarget } from '../host/agentLaunchTarget.ts';
@@ -16,8 +17,8 @@ import type { HubStoreEvent } from '../host/hubStore.ts';
 import { scopeReadsProjects } from '../host/sessionListScope.ts';
 import { annotateLaunchTargetLogs } from '../host/sessionTelemetry.ts';
 import { configOptionIndexAtom } from './backendState.atoms.ts';
-import { dropProjectRows, refreshProjects } from './projects.atoms.ts';
-import { syncWindowProject } from './projectsState.atoms.ts';
+import { dropProjectRows, projectMembershipAtom, refreshProjects } from './projects.atoms.ts';
+import { projectsAtom, syncWindowProject } from './projectsState.atoms.ts';
 import { archiveProjectLocally } from './sessionLifecycle.ts';
 import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
 import {
@@ -41,16 +42,39 @@ export const settleHarnessSync = async (): Promise<void> => {
   await settleTrackedSessionWrites();
 };
 
-/** Archived Projects this instance has already cleaned up after (deactivated sessions, reset Selected, cleared Handoff sources). */
+/** Archived Projects this instance has fully cleaned up after (no Active session left, Selected reset, Handoff sources cleared). */
 const cleanedUpArchived = new Set<string>();
+
+/** How long a failed or raced cleanup waits before it is tried again, and how many tries in a row before it waits for the next Projects change or reconnect. */
+export const ARCHIVE_CLEANUP_RETRY_MS = 5000;
+const ARCHIVE_CLEANUP_MAX_RETRIES = 10;
 
 /** Runs a read; on failure logs a warning with `message` and carries on. */
 const warnOnFailure = <A, E, R>(message: string, effect: Effect.Effect<A, E, R>) =>
   effect.pipe(Effect.catchCause(cause => Effect.logWarning(message, cause)));
 
 /**
+ * The local cleanup of one archived Project. Its rows leave Session History only once nothing of it is Active any more: a
+ * session whose Deactivate failed (or that was activated meanwhile) keeps its row, because the row is how the session is
+ * known to belong to the Project, so it can be found and Deactivated again. Resolves whether the Project is clean.
+ */
+const cleanUpArchivedProject = (registry: AtomRegistry.AtomRegistry, projectId: string): Effect.Effect<boolean> =>
+  Effect.gen(function* () {
+    const exit = yield* Effect.exit(archiveProjectLocally(registry, projectId));
+    if (Exit.isFailure(exit)) {
+      yield* Effect.logWarning('archived project cleanup failed', exit.cause);
+      return false;
+    }
+    if (registry.get(projectMembershipAtom(projectId)).activeSessions.length > 0) return false;
+    dropProjectRows(registry, projectId);
+    return true;
+  });
+
+/**
  * Rereads Projects and applies what changed: the Workspace files of Projects now known, the cleanup of Projects archived
- * (here or in another instance, now or while this one was disconnected), and Session History's eligible rows.
+ * (here or in another instance, now or while this one was disconnected), and Session History's eligible rows. A Project is
+ * remembered as cleaned only after its cleanup succeeded; one that failed, or that got an Active session again (an
+ * activation that finished after the archive), is cleaned again by the next sync. Resolves whether every archived Project is clean.
  */
 const syncProjects = Effect.fn('syncProjects')(function* (registry: AtomRegistry.AtomRegistry) {
   const projects = yield* refreshProjects(registry);
@@ -59,23 +83,54 @@ const syncProjects = Effect.fn('syncProjects')(function* (registry: AtomRegistry
   if (scopeReadsProjects(registry.get(sessionListScopeAtom))) {
     yield* loadWorkspaceFileStates(registry, projects);
   }
+  let clean = true;
   for (const project of projects) {
     if (project.archivedAt === null) {
       cleanedUpArchived.delete(project.id);
-    } else if (!cleanedUpArchived.has(project.id)) {
-      cleanedUpArchived.add(project.id);
-      yield* warnOnFailure('archived project cleanup failed', archiveProjectLocally(registry, project.id));
-      dropProjectRows(registry, project.id);
+    } else if (
+      !cleanedUpArchived.has(project.id) ||
+      registry.get(projectMembershipAtom(project.id)).activeSessions.length > 0
+    ) {
+      cleanedUpArchived.delete(project.id);
+      if (yield* cleanUpArchivedProject(registry, project.id)) {
+        cleanedUpArchived.add(project.id);
+      } else {
+        clean = false;
+      }
     }
   }
   yield* Effect.forEach(MOUNTED_AGENT_LAUNCH_TARGETS, launchTarget => hydrateTrackedSessions(registry, launchTarget), {
     discard: true,
   });
+  return clean;
 });
 
+/** Archived Projects that have an Active session, as one comparable value: it changes when an activation lands in one. */
+const archivedWithActiveSessionsAtom = Atom.make(get =>
+  get(projectsAtom)
+    .filter(project => project.archivedAt !== null && get(projectMembershipAtom(project.id)).activeSessions.length > 0)
+    .map(project => project.id)
+    .join(','),
+);
+
+/** A Projects sync that reports whether the archived Projects are clean (a failed sync counts as not clean: it is tried again). */
+const syncProjectsReporting = (registry: AtomRegistry.AtomRegistry, projectsSynced: (clean: boolean) => void) =>
+  syncProjects(registry).pipe(
+    Effect.catchCause(cause => Effect.logWarning('projects sync failed', cause).pipe(Effect.map(() => false))),
+    Effect.tap(clean =>
+      Effect.sync(() => {
+        projectsSynced(clean);
+      }),
+    ),
+    Effect.asVoid,
+  );
+
 /** Everything, after a (re)connect or at startup: Projects, Workstreams, and each launch target's rows and pins. */
-const syncAll = Effect.fn('syncAll')(function* (registry: AtomRegistry.AtomRegistry) {
-  yield* warnOnFailure('projects sync failed', syncProjects(registry));
+const syncAll = Effect.fn('syncAll')(function* (
+  registry: AtomRegistry.AtomRegistry,
+  projectsSynced: (clean: boolean) => void,
+) {
+  yield* syncProjectsReporting(registry, projectsSynced);
   yield* warnOnFailure('workstreams sync failed', refreshWorkstreams(registry));
   yield* Effect.forEach(
     MOUNTED_AGENT_LAUNCH_TARGETS,
@@ -84,10 +139,14 @@ const syncAll = Effect.fn('syncAll')(function* (registry: AtomRegistry.AtomRegis
   );
 });
 
-const syncChange = (registry: AtomRegistry.AtomRegistry, change: StoreChange) => {
+const syncChange = (
+  registry: AtomRegistry.AtomRegistry,
+  change: StoreChange,
+  projectsSynced: (clean: boolean) => void,
+) => {
   switch (change.kind) {
     case 'projects': {
-      return warnOnFailure('projects sync failed', syncProjects(registry));
+      return syncProjectsReporting(registry, projectsSynced);
     }
     case 'workstreams': {
       return warnOnFailure('workstreams sync failed', refreshWorkstreams(registry));
@@ -118,6 +177,22 @@ export const hydrateHarnessCaches = (
     const later = (work: Effect.Effect<void, never, HostServices>) => {
       syncChain = syncChain.then(() => (stopped ? undefined : run(work))).catch(() => undefined);
     };
+    // An archived Project whose cleanup failed or raced is tried again after a pause (and by every Projects change, reconnect
+    // and activation landing in an archived Project), a bounded number of times in a row.
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    let retries = 0;
+    const projectsSynced = (clean: boolean) => {
+      if (clean) {
+        retries = 0;
+        return;
+      }
+      if (retryTimer !== undefined || stopped || retries >= ARCHIVE_CLEANUP_MAX_RETRIES) return;
+      retries += 1;
+      retryTimer = setTimeout(() => {
+        retryTimer = undefined;
+        later(syncProjectsReporting(registry, projectsSynced));
+      }, ARCHIVE_CLEANUP_RETRY_MS);
+    };
 
     // The config option index is a file the Harness keeps, not hub state.
     yield* Effect.forEach(
@@ -144,14 +219,26 @@ export const hydrateHarnessCaches = (
     }
 
     const handle = (event: HubStoreEvent) => {
-      later(event._tag === 'connected' ? syncAll(registry) : syncChange(registry, event.change));
+      retries = 0;
+      later(
+        event._tag === 'connected'
+          ? syncAll(registry, projectsSynced)
+          : syncChange(registry, event.change, projectsSynced),
+      );
     };
     unsubscribers.push(onHubStoreEvent(handle));
+    // A session activated in an archived Project after its cleanup (an activation that was still running) is Deactivated again.
+    unsubscribers.push(
+      registry.subscribe(archivedWithActiveSessionsAtom, ids => {
+        if (ids !== '') later(syncProjectsReporting(registry, projectsSynced));
+      }),
+    );
     if (hubStoreConnected()) {
-      later(syncAll(registry));
+      later(syncAll(registry, projectsSynced));
     }
     return () => {
       stopped = true;
+      clearTimeout(retryTimer);
       for (const unsubscribe of unsubscribers) {
         unsubscribe();
       }

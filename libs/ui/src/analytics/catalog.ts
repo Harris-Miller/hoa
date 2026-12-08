@@ -67,6 +67,9 @@ export const projectRenamed = () => makeAnalyticsEvent('project_renamed');
 export const projectCreated = (kind: 'directory' | 'workspace_file') => makeAnalyticsEvent('project_created', { kind });
 
 export const projectReloaded = () => makeAnalyticsEvent('project_reloaded');
+
+/** A pending edit that lost to another window's change was applied again. No properties. */
+export const trackedConflictRetried = () => makeAnalyticsEvent('tracked_conflict_retried');
 export const projectRepicked = () => makeAnalyticsEvent('project_repicked');
 
 /** How many default Additional directories the Project now has (0 = cleared), never their paths. */

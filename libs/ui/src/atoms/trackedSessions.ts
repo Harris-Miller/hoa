@@ -53,11 +53,15 @@ export type PendingCreate = {
   readonly workstreamId?: string;
 };
 
-/** A local edit the hub's row beat: the fields both sides changed. The hub's value is kept; the edit waits here to be retried. */
+/**
+ * A local edit the hub's row beat, or one that could not be saved after repeated conflicts. The hub's value is kept; only
+ * the fields that were not saved wait here (`pendingFields`: their local values, `undefined` meaning "remove") to be retried
+ * with {@link retryTrackedConflict} on top of whatever the hub holds by then, so a retry never rewrites other fields.
+ */
 export type TrackedConflict = {
   readonly keys: readonly string[];
   readonly launchTarget: AgentLaunchTarget;
-  readonly pendingEdit: Payload;
+  readonly pendingFields: Readonly<Record<string, unknown>>;
   readonly sessionId: string;
 };
 
@@ -240,6 +244,58 @@ const noteSaved = (cache: TargetTracked, saved: StoreTrackedSession): void => {
 
 const sameJson = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
+const pick = (from: Readonly<Record<string, unknown>>, keys: readonly string[]): Record<string, unknown> =>
+  Object.fromEntries(keys.map(key => [key, from[key]]));
+
+/** The payload with the pending fields applied over it (`undefined` removes the field). */
+const applyFields = (payload: Payload, fields: Readonly<Record<string, unknown>>): Payload => {
+  const changed = new Set(Object.keys(fields));
+  const kept = Object.entries(payload).filter(([key]) => !changed.has(key));
+  const set = Object.entries(fields).filter(([, value]) => value !== undefined);
+  return Object.fromEntries([...kept, ...set]) as Payload;
+};
+
+const sameSession = (c: TrackedConflict, launchTarget: AgentLaunchTarget, sessionId: string): boolean =>
+  c.launchTarget === launchTarget && c.sessionId === sessionId;
+
+/** Records fields of a session's edit that wait for a retry, merged with what already waits for the same session. */
+const addConflict = (
+  registry: AtomRegistry.AtomRegistry,
+  launchTarget: AgentLaunchTarget,
+  sessionId: string,
+  fields: Readonly<Record<string, unknown>>,
+): void => {
+  const all = registry.get(trackedConflictsAtom);
+  const pendingFields = { ...all.find(c => sameSession(c, launchTarget, sessionId))?.pendingFields, ...fields };
+  registry.set(trackedConflictsAtom, [
+    ...all.filter(c => !sameSession(c, launchTarget, sessionId)),
+    { keys: Object.keys(pendingFields), launchTarget, pendingFields, sessionId },
+  ]);
+};
+
+/** Drops pending fields (all of them when `keys` is omitted) of a session's conflict; the conflict goes when none are left. */
+const clearConflict = (
+  registry: AtomRegistry.AtomRegistry,
+  launchTarget: AgentLaunchTarget,
+  sessionId: string,
+  keys?: readonly string[],
+): void => {
+  const all = registry.get(trackedConflictsAtom);
+  const existing = all.find(c => sameSession(c, launchTarget, sessionId));
+  if (existing === undefined) return;
+  const pendingFields =
+    keys === undefined
+      ? {}
+      : Object.fromEntries(Object.entries(existing.pendingFields).filter(([key]) => !keys.includes(key)));
+  const rest = all.filter(c => c !== existing);
+  registry.set(
+    trackedConflictsAtom,
+    Object.keys(pendingFields).length === 0
+      ? rest
+      : [...rest, { ...existing, keys: Object.keys(pendingFields), pendingFields }],
+  );
+};
+
 /**
  * Rebase a local edit onto the hub's row: per top-level field, the side that changed it since `base` wins; a field both sides
  * changed to different values keeps the hub's value and is reported, so neither edit is silently discarded.
@@ -337,12 +393,27 @@ const writeRow = (
     let attempt = 0;
     let sendRevision = revision;
     let payload: Payload = record;
+    const baseAtStart = cache.bases.get(sessionId);
+    // The fields this edit changed: a pending edit of the same field from an earlier conflict is superseded once they are saved.
+    const edited =
+      baseAtStart === undefined
+        ? []
+        : [...new Set([...Object.keys(record), ...Object.keys(baseAtStart)])].filter(
+            key => !sameJson(record[key], baseAtStart[key]),
+          );
+    const conflicted = new Set<string>();
     while (true) {
       const result = yield* Effect.exit(
         hubStore.updateTrackedSession({ launchTarget, payload, revision: sendRevision, sessionId }),
       );
       if (Exit.isSuccess(result)) {
         noteSaved(cache, result.value);
+        clearConflict(
+          registry,
+          launchTarget,
+          sessionId,
+          edited.filter(key => !conflicted.has(key)),
+        );
         // A rebased write saved more than this window's edit: memory takes what the hub now has.
         if (attempt > 0) applyHubPayload(registry, launchTarget, result.value);
         return { kind: 'saved' };
@@ -357,15 +428,11 @@ const writeRow = (
         // Deleted elsewhere: the reconcile that follows its notification removes the row; nothing to write.
         return { kind: 'gone' };
       }
-      const base = cache.bases.get(sessionId) ?? current.payload;
-      const { conflicts, merged } = rebasePayload(base, record, current.payload);
+      // Always against the row this edit was made on: the later rereads are other windows' changes, not part of the edit.
+      const { conflicts, merged } = rebasePayload(baseAtStart ?? current.payload, record, current.payload);
+      for (const key of conflicts) conflicted.add(key);
       if (conflicts.length > 0) {
-        registry.set(trackedConflictsAtom, [
-          ...registry
-            .get(trackedConflictsAtom)
-            .filter(c => !(c.launchTarget === launchTarget && c.sessionId === sessionId)),
-          { keys: conflicts, launchTarget, pendingEdit: record, sessionId },
-        ]);
+        addConflict(registry, launchTarget, sessionId, pick(record, conflicts));
         yield* Effect.logWarning('tracked session edit conflicts with a change from another window').pipe(
           annotateLaunchTargetLogs(launchTarget),
           Effect.annotateLogs({ fields: conflicts.join(',') }),
@@ -374,10 +441,21 @@ const writeRow = (
       // Take the hub's row as known, then write whatever of the local edit still differs from it.
       cache.revisions.set(sessionId, current.revision);
       cache.bases.set(sessionId, current.payload);
-      if (sameJson(merged, current.payload) || attempt >= MAX_REBASES) {
+      const unsaved = [...new Set([...Object.keys(merged), ...Object.keys(current.payload)])].filter(
+        key => !sameJson(merged[key], current.payload[key]),
+      );
+      if (unsaved.length === 0 || attempt >= MAX_REBASES) {
+        // Too many rebases in a row: the edit is not dropped, it waits for a retry like a conflicting one.
+        if (unsaved.length > 0) {
+          addConflict(registry, launchTarget, sessionId, pick(merged, unsaved));
+          yield* Effect.logWarning('tracked session edit kept pending after repeated conflicts').pipe(
+            annotateLaunchTargetLogs(launchTarget),
+            Effect.annotateLogs({ fields: unsaved.join(',') }),
+          );
+        }
         noteSaved(cache, current);
         applyHubPayload(registry, launchTarget, current);
-        return conflicts.length > 0 ? { kind: 'conflict-pending' } : { kind: 'saved' };
+        return conflicts.length > 0 || unsaved.length > 0 ? { kind: 'conflict-pending' } : { kind: 'saved' };
       }
       payload = merged;
       sendRevision = current.revision;
@@ -437,25 +515,68 @@ export const flushTrackedWrites = (
   launchTarget: AgentLaunchTarget,
 ): Promise<void> => enqueue(launchTarget, cache => persistChanged(registry, launchTarget, cache));
 
-/** Retries a conflicting local edit on top of the hub's current row (the user re-applies it after seeing the hub's value). */
+/** What a retry did: saved the pending fields (or the hub already had them), found the row deleted, or kept them pending. */
+export type RetryOutcome = 'gone' | 'kept' | 'saved';
+
+/** Gives up a conflicting local edit: the hub's value stays. */
+export const dismissTrackedConflict = (registry: AtomRegistry.AtomRegistry, conflict: TrackedConflict): void => {
+  clearConflict(registry, conflict.launchTarget, conflict.sessionId);
+};
+
+/**
+ * Retries a conflict's pending fields on top of the hub's current row, on the launch target's queue: only those fields are
+ * written (never the rest of an old copy of the row), with the revision just read. The conflict is cleared only once the hub
+ * has them (or the row is gone); a failed attempt, a conflict again after several rereads, or an unreachable hub leaves it
+ * pending to retry later.
+ */
 export const retryTrackedConflict = (
   registry: AtomRegistry.AtomRegistry,
   conflict: TrackedConflict,
-): Effect.Effect<void> =>
+): Effect.Effect<RetryOutcome> =>
   Effect.promise(async () => {
-    registry.set(
-      trackedConflictsAtom,
-      registry.get(trackedConflictsAtom).filter(c => c !== conflict),
-    );
-    updateHarnessSnapshot(registry, conflict.launchTarget, snapshot =>
-      replaceSessionHistory(
-        snapshot,
-        snapshot.sessionHistory.map(entry =>
-          entry.sessionId === conflict.sessionId ? { ...entry, ...decodeHistoryEntry(conflict.pendingEdit) } : entry,
-        ),
-      ),
-    );
-    await enqueue(conflict.launchTarget, () => Promise.resolve());
+    const { launchTarget, sessionId } = conflict;
+    let outcome: RetryOutcome = 'kept';
+    await enqueue(launchTarget, async cache => {
+      // The queue may have changed the conflict (more fields, or some saved) since the click.
+      const latest = registry.get(trackedConflictsAtom).find(c => sameSession(c, launchTarget, sessionId));
+      if (latest === undefined) {
+        outcome = 'saved';
+        return;
+      }
+      const attempt = (n: number): Effect.Effect<RetryOutcome, StoreError> =>
+        Effect.gen(function* () {
+          const row = (yield* fetchSnapshot(launchTarget)).find(item => item.sessionId === sessionId);
+          if (row === undefined) return 'gone';
+          const payload = applyFields(row.payload, latest.pendingFields);
+          if (sameJson(payload, row.payload)) {
+            noteSaved(cache, row);
+            applyHubPayload(registry, launchTarget, row);
+            return 'saved';
+          }
+          const saved = yield* hubStore
+            .updateTrackedSession({ launchTarget, payload, revision: row.revision, sessionId })
+            .pipe(
+              Effect.map((value): StoreTrackedSession | undefined => value),
+              Effect.catchTag('RevisionConflict', () => Effect.succeed(undefined)),
+            );
+          if (saved === undefined) return n < MAX_REBASES ? yield* attempt(n + 1) : 'kept';
+          noteSaved(cache, saved);
+          applyHubPayload(registry, launchTarget, saved);
+          return 'saved';
+        });
+      const exit = await Effect.runPromiseExit(attempt(0));
+      if (Exit.isFailure(exit)) {
+        await Effect.runPromise(
+          Effect.logWarning('tracked session conflict retry failed', exit.cause).pipe(
+            annotateLaunchTargetLogs(launchTarget),
+          ),
+        );
+        return;
+      }
+      outcome = exit.value;
+      if (outcome !== 'kept') clearConflict(registry, launchTarget, sessionId, latest.keys);
+    });
+    return outcome;
   });
 
 /**

@@ -1,24 +1,30 @@
 /** Archiving a Project Deactivates every one of its Active sessions locally; every connected instance does the same cleanup. */
 import { assert, describe, it } from '@effect/vitest';
-import { Effect, Fiber } from 'effect';
+import { Deferred, Effect, Fiber, Layer } from 'effect';
+import { layerNoop } from 'effect/FileSystem';
 import { TestClock } from 'effect/testing';
+import { vi } from 'vitest';
 
+import { createHostRuntime } from '../createHostRuntime.ts';
 import { initialSessionSnapshot } from '../host/acpSessionBootstrap.ts';
 import { hubStore } from '../host/hubStore.ts';
 import { backendHarnessSnapshotAtom } from './backendState.atoms.ts';
 import { advertise, CODEX, freshRegistry, installFakeAgent } from './fakeAgent.testing.ts';
 import { handoffSourceKey, handoffSourcesAtom, updateHandoffSource } from './handoffState.atoms.ts';
-import { hydrateHarnessCaches, settleHarnessSync } from './harnessHydration.ts';
+import { ARCHIVE_CLEANUP_RETRY_MS, hydrateHarnessCaches, settleHarnessSync } from './harnessHydration.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { seedHub } from './hubProjects.testing.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';
+import { projectMembershipAtom } from './projects.atoms.ts';
 import { projectsAtom } from './projectsState.atoms.ts';
+import { runAtomFn } from './runAtomFn.testing.ts';
+import { createSessionLifecycleAtoms } from './sessionLifecycle.atoms.ts';
 import { archiveProject, archiveProjectLocally } from './sessionLifecycle.ts';
 
-const setup = Effect.fnUntraced(function* () {
+const setup = Effect.fnUntraced(function* (agentOptions: { readonly failClose?: boolean } = {}) {
   const calls: string[] = [];
   const registry = yield* freshRegistry;
-  yield* installFakeAgent(calls, { duringClose: Effect.sleep('5 millis') });
+  yield* installFakeAgent(calls, { duringClose: Effect.sleep('5 millis'), ...agentOptions });
   advertise(registry, CODEX, { agentCapabilities: { sessionCapabilities: { close: {} } } });
   const { hub, projects } = yield* seedHub(registry, ['/proj', '/keep']);
   const [proj, keep] = projects;
@@ -122,6 +128,136 @@ describe('Archiving a Project', () => {
       yield* Fiber.join(cleaning);
       assert.isNull((yield* hubStore.listProjects({})).find(project => project.id === s.proj.id)?.archivedAt);
       assert.strictEqual(s.status('a'), 'inactive');
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('a failed Deactivate keeps the rows that find the session, and the reconnect retries the cleanup', () =>
+    Effect.gen(function* () {
+      const s = yield* setup({ failClose: true });
+      const unsubscribe = yield* hydrateHarnessCaches(s.registry).pipe(Effect.provide(mockHostLayer));
+      yield* Effect.promise(settleHarnessSync);
+      const archiving = yield* Effect.forkChild(
+        hubStore.archiveProject({ id: s.proj.id }).pipe(Effect.andThen(Effect.promise(settleHarnessSync))),
+      );
+      yield* TestClock.adjust('1 second');
+      yield* Fiber.join(archiving);
+      const rows = () => s.registry.get(backendHarnessSnapshotAtom(CODEX)).sessionHistory.map(row => row.sessionId);
+      // The session is still Active on the agent: its row stays, so it stays known to belong to the archived Project.
+      assert.includeMembers(rows(), ['a', 'b']);
+      assert.notStrictEqual(s.status('a'), 'inactive');
+      // The agent works again; the reconnect runs the cleanup again (it was not marked done).
+      yield* installFakeAgent(s.calls, { duringClose: Effect.sleep('5 millis') });
+      const reconnecting = yield* Effect.forkChild(
+        s.hub.reconnect.pipe(Effect.andThen(Effect.promise(settleHarnessSync))),
+      );
+      yield* TestClock.adjust('1 second');
+      yield* Fiber.join(reconnecting);
+      assert.strictEqual(s.status('a'), 'inactive');
+      assert.strictEqual(s.status('b'), 'inactive');
+      assert.deepStrictEqual(rows(), ['kept']);
+      unsubscribe();
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('a failed Deactivate is retried after a pause, without a reconnect', () =>
+    Effect.gen(function* () {
+      const s = yield* setup({ failClose: true });
+      const unsubscribe = yield* hydrateHarnessCaches(s.registry).pipe(Effect.provide(mockHostLayer));
+      yield* Effect.promise(settleHarnessSync);
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          vi.useRealTimers();
+        }),
+      );
+      const archiving = yield* Effect.forkChild(
+        hubStore.archiveProject({ id: s.proj.id }).pipe(Effect.andThen(Effect.promise(settleHarnessSync))),
+      );
+      yield* TestClock.adjust('1 second');
+      yield* Fiber.join(archiving);
+      assert.notStrictEqual(s.status('a'), 'inactive');
+      yield* installFakeAgent(s.calls, { duringClose: Effect.sleep('5 millis') });
+      const retrying = yield* Effect.forkChild(
+        Effect.sync(() => vi.advanceTimersByTime(ARCHIVE_CLEANUP_RETRY_MS)).pipe(
+          Effect.andThen(Effect.promise(settleHarnessSync)),
+        ),
+      );
+      yield* TestClock.adjust('1 second');
+      yield* Fiber.join(retrying);
+      assert.strictEqual(s.status('a'), 'inactive');
+      unsubscribe();
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('a session activated in an archived Project after its cleanup is Deactivated too', () =>
+    Effect.gen(function* () {
+      const s = yield* setup();
+      const unsubscribe = yield* hydrateHarnessCaches(s.registry).pipe(Effect.provide(mockHostLayer));
+      yield* Effect.promise(settleHarnessSync);
+      const archiving = yield* Effect.forkChild(
+        hubStore.archiveProject({ id: s.proj.id }).pipe(Effect.andThen(Effect.promise(settleHarnessSync))),
+      );
+      yield* TestClock.adjust('1 second');
+      yield* Fiber.join(archiving);
+      // An activation that was already running finishes after the cleanup.
+      updateHarnessSnapshot(s.registry, CODEX, current => ({
+        ...current,
+        sessionHistory: [...current.sessionHistory, { cwd: '/proj', projectId: s.proj.id, sessionId: 'late' }],
+        sessions: { ...current.sessions, late: { ...initialSessionSnapshot('late', 'active'), cwd: '/proj' } },
+      }));
+      const cleaning = yield* Effect.forkChild(Effect.promise(settleHarnessSync));
+      yield* TestClock.adjust('1 second');
+      yield* Fiber.join(cleaning);
+      assert.include(s.calls, 'close:late');
+      assert.strictEqual(s.status('late'), 'inactive');
+      assert.deepStrictEqual(
+        s.registry.get(backendHarnessSnapshotAtom(CODEX)).sessionHistory.map(row => row.sessionId),
+        ['kept'],
+      );
+      unsubscribe();
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('an activation still reading its Workspace file when the Project is archived never starts', () =>
+    Effect.gen(function* () {
+      const s = yield* setup();
+      const WS = '/proj/app.code-workspace';
+      advertise(s.registry, CODEX, { agentCapabilities: { loadSession: true, sessionCapabilities: { close: {} } } });
+      const reading = yield* Deferred.make<boolean>();
+      const gate = yield* Deferred.make<boolean>();
+      const layer = Layer.merge(
+        mockHostLayer,
+        layerNoop({
+          readFileString: () =>
+            Deferred.succeed(reading, true).pipe(
+              Effect.andThen(Deferred.await(gate)),
+              Effect.as('{"folders":[{"path":"/proj"},{"path":"/extra"}]}'),
+            ),
+        }),
+      );
+      const atoms = createSessionLifecycleAtoms(createHostRuntime(layer));
+      updateHarnessSnapshot(s.registry, CODEX, current => ({
+        ...current,
+        sessionHistory: [
+          ...current.sessionHistory,
+          { cwd: '/proj', projectId: s.proj.id, sessionId: 'idle', workspaceFile: WS },
+        ],
+      }));
+      // The activation read its History row, then waits on the Workspace file; the Project is archived meanwhile.
+      const activating = yield* Effect.forkChild(
+        runAtomFn(s.registry, atoms.activateSessionAtomFn, { launchTarget: CODEX, sessionId: 'idle' }),
+      );
+      yield* Deferred.await(reading);
+      const archiving = yield* Effect.forkChild(s.archive);
+      yield* TestClock.adjust('1 second');
+      yield* Fiber.join(archiving);
+      yield* Deferred.succeed(gate, true);
+      yield* Fiber.join(activating);
+      const snapshot = s.registry.get(backendHarnessSnapshotAtom(CODEX));
+      assert.notInclude(s.calls, 'load:idle');
+      assert.notInclude(['active', 'activating'], snapshot.sessions.idle?.status);
+      assert.isFalse(snapshot.sessionHistory.some(row => row.sessionId === 'idle'));
+      assert.deepStrictEqual(s.registry.get(projectMembershipAtom(s.proj.id)).activeSessions, []);
     }).pipe(Effect.scoped),
   );
 });

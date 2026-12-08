@@ -303,6 +303,21 @@ export const reopenSession = Effect.fnUntraced(function* (
   const directories = yield* currentWorkspaceDirectories(storedDirectories, cwd);
   // The directories lookup yields: a reconnect meanwhile means this connection's session must not start on the new one.
   if (!sameConnection()) return { _tag: 'Rejected' } as const satisfies ReopenResult;
+  // The History row read above is how the Session is known to belong to its Project. An archive cleanup that ran during
+  // the yields since (unarchive, directories lookup) dropped it, and a Session activated now would be Active with no owner
+  // to find it by: never start it. (A candidate row is committed with the activation, so it is not subject to this.)
+  if (
+    historyEntry !== undefined &&
+    historyEntry !== options.candidate &&
+    !registry
+      .get(backendHarnessSnapshotAtom(arg.launchTarget))
+      .sessionHistory.some(entry => entry.sessionId === arg.sessionId)
+  ) {
+    yield* Effect.logWarning('Session activation rejected; its History row left meanwhile').pipe(
+      annotateSessionLogs(arg.launchTarget, arg.sessionId),
+    );
+    return { _tag: 'Rejected' } as const satisfies ReopenResult;
+  }
   const previousTranscript = existingSession?.transcript;
   updateHarnessSnapshot(registry, arg.launchTarget, current =>
     beginActivation(

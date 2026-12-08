@@ -6,6 +6,7 @@ import { Effect, Layer } from 'effect';
 import type { HistoryEntry } from '../host/acpSessionBootstrap.ts';
 import { toLaunchTarget } from '../host/agentLaunchTarget.ts';
 import { setSessionArchived } from '../host/harnessStateTransitions.ts';
+import type { TestHub } from '../host/hubStore.testing.ts';
 import { installHubStore } from '../host/hubStore.ts';
 import { backendHarnessSnapshotAtom, selectedAtom } from './backendState.atoms.ts';
 import { CODEX, freshRegistry, installFakeAgent } from './fakeAgent.testing.ts';
@@ -15,7 +16,7 @@ import { hubRows, seedHub } from './hubProjects.testing.ts';
 import { addProject, removeTrackedSession, upsertTrackedSessions } from './legacyStores.testing.ts';
 import { listedSessionHistoryAtom, visibleListedSessionHistoryAtom } from './listedCwds.atoms.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';
-import { trackedConflictsAtom } from './trackedSessions.ts';
+import { retryTrackedConflict, trackedConflictsAtom } from './trackedSessions.ts';
 import { applyExternalTrackedSessions, reconcileExternalTracked } from './trackedSessionsWatch.ts';
 import { select } from './virtualSession.atoms.ts';
 
@@ -321,9 +322,115 @@ describe('this instance changing Tracked sessions', () => {
       assert.strictEqual(s.registry.get(backendHarnessSnapshotAtom(CODEX)).sessionHistory[0]?.title, 'theirs');
       const [conflict] = s.registry.get(trackedConflictsAtom);
       assert.deepStrictEqual(
-        [conflict?.sessionId, conflict?.keys, conflict?.pendingEdit.title],
+        [conflict?.sessionId, conflict?.keys, conflict?.pendingFields.title],
         ['x1', ['title'], 'mine'],
       );
+    }).pipe(Effect.scoped),
+  );
+
+  /** Another window's write to the hub row, bypassing this window's queue. */
+  const externalPatch = (s: { readonly hub: TestHub }, patch: object) =>
+    Effect.gen(function* () {
+      const [current] = yield* hubRows(CODEX);
+      yield* s.hub.store.updateTrackedSession({
+        launchTarget: CODEX,
+        payload: { ...current.payload, ...patch },
+        revision: current.revision,
+        sessionId: 'x1',
+      });
+    });
+
+  it.effect('retrying a conflict writes only its fields on top of the hub row, never a stale copy of the rest', () =>
+    Effect.gen(function* () {
+      const s = yield* setup();
+      yield* s.external([{ cwd: '/a', sessionId: 'x1', title: 'one' }]);
+      yield* s.settle;
+      yield* externalPatch(s, { title: 'theirs' });
+      // Local: title conflicts, archive does not.
+      s.edit(history => history.map(r => ({ ...r, title: 'mine' })));
+      updateHarnessSnapshot(s.registry, CODEX, current => setSessionArchived(current, 'x1', true));
+      yield* s.settle;
+      const [conflict] = s.registry.get(trackedConflictsAtom);
+      assert.deepStrictEqual(conflict?.pendingFields, { title: 'mine' });
+      // Meanwhile another window changes a field this edit never touched.
+      yield* externalPatch(s, { configValues: { model: 'x' } });
+      const outcome = yield* retryTrackedConflict(s.registry, conflict);
+      yield* s.settle;
+      assert.strictEqual(outcome, 'saved');
+      const [stored] = yield* hubRows(CODEX);
+      assert.deepStrictEqual([stored?.payload.title, stored?.payload.configValues], ['mine', { model: 'x' }]);
+      assert.deepStrictEqual(s.registry.get(trackedConflictsAtom), []);
+      assert.strictEqual(s.registry.get(backendHarnessSnapshotAtom(CODEX)).sessionHistory[0]?.title, 'mine');
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('a failed retry keeps the pending edit, and a later retry saves it', () =>
+    Effect.gen(function* () {
+      const s = yield* setup();
+      yield* s.external([{ cwd: '/a', sessionId: 'x1', title: 'one' }]);
+      yield* s.settle;
+      yield* externalPatch(s, { title: 'theirs' });
+      s.edit(history => history.map(r => ({ ...r, title: 'mine' })));
+      yield* s.settle;
+      const [conflict] = s.registry.get(trackedConflictsAtom);
+      yield* installHubStore({ ...s.hub.store, updateTrackedSession: () => Effect.fail(new StoreNotReady({})) });
+      assert.strictEqual(yield* retryTrackedConflict(s.registry, conflict), 'kept');
+      assert.deepStrictEqual(
+        s.registry.get(trackedConflictsAtom).map(c => c.pendingFields),
+        [{ title: 'mine' }],
+      );
+      assert.strictEqual((yield* hubRows(CODEX))[0]?.payload.title, 'theirs');
+      yield* installHubStore(s.hub.store);
+      assert.strictEqual(yield* retryTrackedConflict(s.registry, s.registry.get(trackedConflictsAtom)[0]), 'saved');
+      assert.strictEqual((yield* hubRows(CODEX))[0]?.payload.title, 'mine');
+      assert.deepStrictEqual(s.registry.get(trackedConflictsAtom), []);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('a newer local edit of the same field supersedes the pending one', () =>
+    Effect.gen(function* () {
+      const s = yield* setup();
+      yield* s.external([{ cwd: '/a', sessionId: 'x1', title: 'one' }]);
+      yield* s.settle;
+      yield* externalPatch(s, { title: 'theirs' });
+      s.edit(history => history.map(r => ({ ...r, title: 'mine' })));
+      yield* s.settle;
+      assert.lengthOf(s.registry.get(trackedConflictsAtom), 1);
+      s.edit(history => history.map(r => ({ ...r, title: 'newer' })));
+      yield* s.settle;
+      assert.strictEqual((yield* hubRows(CODEX))[0]?.payload.title, 'newer');
+      assert.deepStrictEqual(s.registry.get(trackedConflictsAtom), []);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('repeated conflicts over other fields keep the local edit pending instead of dropping it', () =>
+    Effect.gen(function* () {
+      const s = yield* setup();
+      yield* s.external([{ cwd: '/a', sessionId: 'x1', title: 'one' }]);
+      yield* s.settle;
+      // Every write of this window loses to another window's write of an unrelated field.
+      let bumps = 0;
+      yield* installHubStore({
+        ...s.hub.store,
+        updateTrackedSession: input =>
+          Effect.gen(function* () {
+            bumps += 1;
+            yield* externalPatch(s, { counter: bumps });
+            return yield* s.hub.store.updateTrackedSession(input);
+          }),
+      });
+      s.edit(history => history.map(r => ({ ...r, title: 'mine' })));
+      yield* s.settle;
+      assert.isAbove(bumps, 1);
+      assert.deepStrictEqual(
+        s.registry.get(trackedConflictsAtom).map(c => c.pendingFields),
+        [{ title: 'mine' }],
+      );
+      assert.strictEqual((yield* hubRows(CODEX))[0]?.payload.title, 'one');
+      yield* installHubStore(s.hub.store);
+      assert.strictEqual(yield* retryTrackedConflict(s.registry, s.registry.get(trackedConflictsAtom)[0]), 'saved');
+      const [stored] = yield* hubRows(CODEX);
+      assert.deepStrictEqual([stored?.payload.title, stored?.payload.counter], ['mine', bumps]);
     }).pipe(Effect.scoped),
   );
 

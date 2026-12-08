@@ -21,6 +21,8 @@ import { useState } from 'react';
 import type { FC } from 'react';
 
 import { CreateSessionDirectoryPicker } from './CreateSessionDirectoryPicker.tsx';
+import { collisionOf } from './projectCollision.ts';
+import type { Collision } from './projectCollision.ts';
 
 const WORKSPACE_EXTENSION = '.code-workspace';
 
@@ -32,22 +34,6 @@ const defaultName = (path: string): string => {
       .split(/[/\\]/u)
       .pop() ?? path;
   return base.toLowerCase().endsWith(WORKSPACE_EXTENSION) ? base.slice(0, -WORKSPACE_EXTENSION.length) : base;
-};
-
-type Collision = { readonly archived: boolean; readonly existingProjectId: string };
-
-/** What the hub's typed error carries when a Project with the same identity exists. */
-const collisionOf = (error: unknown): Collision | undefined => {
-  const candidate = error as {
-    readonly _tag?: string;
-    readonly archived?: boolean;
-    readonly existingProjectId?: string;
-  };
-  return candidate._tag === 'ProjectCollision' &&
-    typeof candidate.archived === 'boolean' &&
-    typeof candidate.existingProjectId === 'string'
-    ? { archived: candidate.archived, existingProjectId: candidate.existingProjectId }
-    : undefined;
 };
 
 /**
