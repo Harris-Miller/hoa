@@ -149,27 +149,30 @@ export const makeHubStore = (sql: HubSql, notify: StoreChangeSink): StoreApi => 
   // Projects
   // -------------------------------------------------------------------------------------------------------------------
 
-  const loadProjects = Effect.gen(function* () {
-    const rows = yield* sql<ProjectRow>`
+  // Reads that take several statements are one transaction, so another client's write never lands between them.
+  const loadProjects = sql.withTransaction(
+    Effect.gen(function* () {
+      const rows = yield* sql<ProjectRow>`
       SELECT id, name, kind, cwd, workspace_file, ordinal, pinned_at, archived_at, created_at
       FROM projects ORDER BY ordinal
     `;
-    const directories = yield* sql<{ readonly path: string; readonly project_id: string }>`
+      const directories = yield* sql<{ readonly path: string; readonly project_id: string }>`
       SELECT project_id, path FROM project_directories ORDER BY project_id, ordinal
     `;
-    return rows.map((row): StoreProject => ({
-      additionalDirectories: directories.filter(entry => entry.project_id === row.id).map(entry => entry.path),
-      archivedAt: row.archived_at,
-      createdAt: row.created_at,
-      cwd: row.cwd,
-      id: row.id,
-      kind: row.kind,
-      name: row.name,
-      ordinal: row.ordinal,
-      pinnedAt: row.pinned_at,
-      workspaceFile: row.workspace_file,
-    }));
-  });
+      return rows.map((row): StoreProject => ({
+        additionalDirectories: directories.filter(entry => entry.project_id === row.id).map(entry => entry.path),
+        archivedAt: row.archived_at,
+        createdAt: row.created_at,
+        cwd: row.cwd,
+        id: row.id,
+        kind: row.kind,
+        name: row.name,
+        ordinal: row.ordinal,
+        pinnedAt: row.pinned_at,
+        workspaceFile: row.workspace_file,
+      }));
+    }),
+  );
 
   const loadProject = Effect.fnUntraced(function* (id: string) {
     const project = (yield* loadProjects).find(candidate => candidate.id === id);
@@ -579,28 +582,30 @@ export const makeHubStore = (sql: HubSql, notify: StoreChangeSink): StoreApi => 
   // Workstreams
   // -------------------------------------------------------------------------------------------------------------------
 
-  const loadWorkstreams = Effect.gen(function* () {
-    const rows =
-      yield* sql<WorkstreamRow>`SELECT id, name, archived, ordinal, created_at FROM workstreams ORDER BY ordinal`;
-    const members = yield* sql<{
-      readonly launch_target: string;
-      readonly session_id: string;
-      readonly workstream_id: string;
-    }>`
+  const loadWorkstreams = sql.withTransaction(
+    Effect.gen(function* () {
+      const rows =
+        yield* sql<WorkstreamRow>`SELECT id, name, archived, ordinal, created_at FROM workstreams ORDER BY ordinal`;
+      const members = yield* sql<{
+        readonly launch_target: string;
+        readonly session_id: string;
+        readonly workstream_id: string;
+      }>`
       SELECT workstream_id, launch_target, session_id FROM sessions
       WHERE workstream_id IS NOT NULL ORDER BY workstream_id, workstream_ordinal
     `;
-    return rows.map((row): StoreWorkstream => ({
-      archived: row.archived === 1,
-      createdAt: row.created_at,
-      id: row.id,
-      name: row.name,
-      ordinal: row.ordinal,
-      sessions: members
-        .filter(member => member.workstream_id === row.id)
-        .map(member => ({ launchTarget: member.launch_target, sessionId: member.session_id })),
-    }));
-  });
+      return rows.map((row): StoreWorkstream => ({
+        archived: row.archived === 1,
+        createdAt: row.created_at,
+        id: row.id,
+        name: row.name,
+        ordinal: row.ordinal,
+        sessions: members
+          .filter(member => member.workstream_id === row.id)
+          .map(member => ({ launchTarget: member.launch_target, sessionId: member.session_id })),
+      }));
+    }),
+  );
 
   const loadWorkstream = Effect.fnUntraced(function* (id: string) {
     const found = (yield* loadWorkstreams).find(candidate => candidate.id === id);

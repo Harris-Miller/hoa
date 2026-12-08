@@ -1,4 +1,4 @@
-/** Global Node (>= 22.16) and npm prerequisite for provider runtimes. Pre-alpha: we rely on the user's own install. */
+/** Global Node (>= 22.16, see below) and npm prerequisite for provider runtimes. Pre-alpha: we rely on the user's own install. */
 import { Effect, Option, Schema } from 'effect';
 import type { PlatformError } from 'effect/PlatformError';
 import type { ChildProcessSpawner } from 'effect/process';
@@ -6,19 +6,19 @@ import type { ChildProcessSpawner } from 'effect/process';
 import { runCapturedProcess } from './runCapturedProcess.ts';
 
 /**
- * 22.16 is where `node:sqlite` gained `backup()` and the `DatabaseSync` `timeout` option, both used by the hub's
- * state database (root ADR 0003, #518).
+ * The hub's state database needs `node:sqlite`'s `backup()` and the `DatabaseSync` `timeout` option: added in 22.16 and,
+ * on the odd 23 line, in 23.8 and 23.10; every 24+ has both. A Node outside that fails when the hub loads the driver.
  */
-export const MIN_NODE_VERSION = { major: 22, minor: 16 } as const;
+export const MIN_NODE_VERSION_LABEL = '22.16';
 
-/** `22.16`, for messages. */
-export const MIN_NODE_VERSION_LABEL = `${String(MIN_NODE_VERSION.major)}.${String(MIN_NODE_VERSION.minor)}`;
-
-const isBelowMinNodeVersion = (major: number, minor: number): boolean =>
-  major < MIN_NODE_VERSION.major || (major === MIN_NODE_VERSION.major && minor < MIN_NODE_VERSION.minor);
+/** The requirement as a user reads it in the "too old" line. */
+export const NODE_VERSION_REQUIREMENT = '22.16 or later (on 23.x, 23.10 or later)';
 
 /** Bound each probe so a hung shim can never block app bootstrap forever. */
 const CHECK_TIMEOUT = '10 seconds' as const;
+
+const isSupportedNodeVersion = (major: number, minor: number): boolean =>
+  major > 23 || (major === 23 && minor >= 10) || (major === 22 && minor >= 16);
 
 export type ToolStatus =
   | { readonly _tag: 'CheckFailed'; readonly message: string }
@@ -66,7 +66,7 @@ const probe = (
       }
       const [prefix, major, , minor] = parsed.value;
       const version = output.slice(prefix.length);
-      return enforceMinNodeVersion && isBelowMinNodeVersion(major, minor)
+      return enforceMinNodeVersion && !isSupportedNodeVersion(major, minor)
         ? { _tag: 'TooOld', version }
         : { _tag: 'Ok', version };
     }),
@@ -91,7 +91,7 @@ export const describeToolStatus = (name: string, status: ToolStatus): string => 
     case 'Missing':
       return `${name} not found`;
     case 'TooOld':
-      return `${name} ${status.version} is too old (need >= ${MIN_NODE_VERSION_LABEL})`;
+      return `${name} ${status.version} is too old (need ${NODE_VERSION_REQUIREMENT})`;
     case 'InvalidOutput':
       return `${name} reported an unrecognised version`;
     case 'NonZeroExit':

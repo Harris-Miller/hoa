@@ -31,7 +31,6 @@ import {
 import type { HealthPayload, StartupCode, StoreChange, StoreRequestFrame } from './protocol.ts';
 import { makeHubState, notConnected } from './state.ts';
 import { makeHubStore } from './store/hubStore.ts';
-import type { StoreApi } from './storeProtocol.ts';
 import { APP_SESSION_ID, HUB_CLIENT_KIND } from './telemetryKeys.ts';
 import { makeToolCallTelemetry, RoutingMark } from './toolCall.ts';
 import { forwardingHandlers, HubToolkit } from './tools.ts';
@@ -88,7 +87,7 @@ export const startHub = Effect.fnUntraced(function* (
   const idle = yield* Deferred.make<undefined>();
   const idleTimer = yield* Ref.make<Option.Option<Fiber.Fiber<unknown>>>(Option.none());
   const status = yield* Ref.make<HubStatus>({ _tag: 'starting' });
-  const store = yield* Ref.make<Option.Option<StoreApi>>(Option.none());
+  const database = yield* Ref.make<Option.Option<Database>>(Option.none());
   const startup = yield* Deferred.make<Database, StartupFailure>();
   const shutdownRequested = yield* Deferred.make<undefined>();
 
@@ -145,13 +144,37 @@ export const startHub = Effect.fnUntraced(function* (
       Effect.orDie,
     );
 
-  /** One typed response per request: the value, or a typed error (also for input that does not decode). */
+  /**
+   * One typed response per request: the value, or a typed error (also for input that does not decode). The change
+   * notifications for what the request committed go out after its response, so the writer applies its own
+   * acknowledgement before it sees the notification about it.
+   */
   const handleStoreRequest = (send: (message: object) => Effect.Effect<void>, frame: StoreRequestFrame) =>
     Effect.gen(function* () {
-      const current = yield* Ref.get(store);
+      const current = yield* Ref.get(database);
       if (Option.isNone(current)) {
         return yield* respondStoreError(send, frame.requestId, new StoreNotReady({}));
       }
+      const committed: StoreChange[] = [];
+      const store = makeHubStore(current.value.sql, change =>
+        Effect.sync(() => {
+          committed.push(change);
+        }),
+      );
+      const publish = Effect.suspend(() =>
+        committed.length === 0
+          ? Effect.void
+          : Effect.forEach(committed, change => state.broadcast({ change, type: 'storeChanged' }), {
+              discard: true,
+            }).pipe(
+              Effect.andThen(
+                Option.match(current.value.recovery, {
+                  onNone: () => Effect.void,
+                  onSome: recovery => recovery.markDirty,
+                }),
+              ),
+            ),
+      );
       const spec = StoreOps[frame.op];
       const input = yield* Schema.decodeUnknownEffect(spec.input)(frame.input).pipe(Effect.option);
       if (Option.isNone(input)) {
@@ -161,16 +184,21 @@ export const startHub = Effect.fnUntraced(function* (
           new InvalidStoreRequest({ message: `Invalid input for ${frame.op}.` }),
         );
       }
-      const run = current.value[frame.op] as (value: unknown) => Effect.Effect<unknown, StoreError>;
-      const exit = yield* Effect.exit(run(input.value));
-      if (Exit.isSuccess(exit)) {
-        return yield* send({ ok: true, requestId: frame.requestId, type: 'storeResponse', value: exit.value });
-      }
-      const failure = exit.cause.reasons.find(reason => reason._tag === 'Fail');
-      return yield* respondStoreError(
-        send,
-        frame.requestId,
-        failure?._tag === 'Fail' ? failure.error : new StoreInternalError({}),
+      const run = store[frame.op] as (value: unknown) => Effect.Effect<unknown, StoreError>;
+      return yield* Effect.exit(run(input.value)).pipe(
+        Effect.flatMap(exit => {
+          if (Exit.isSuccess(exit)) {
+            return send({ ok: true, requestId: frame.requestId, type: 'storeResponse', value: exit.value });
+          }
+          const failure = exit.cause.reasons.find(reason => reason._tag === 'Fail');
+          return respondStoreError(
+            send,
+            frame.requestId,
+            failure?._tag === 'Fail' ? failure.error : new StoreInternalError({}),
+          );
+        }),
+        // Whatever the outcome, what was committed is announced (after the response).
+        Effect.ensuring(publish),
       );
     }).pipe(
       // The database is not part of the hub's trace (root ADR 0002): its spans carry statement text.
@@ -374,19 +402,9 @@ export const startHub = Effect.fnUntraced(function* (
     // SQL spans record statement text and the migrator's table; the hub's telemetry is allowlisted attributes only (root
     // ADR 0002), and the database is not part of the hub's trace.
     Effect.withTracerEnabled(false),
-    Effect.tap(database => {
-      const notify = (change: StoreChange) =>
-        state
-          .broadcast({ change, type: 'storeChanged' })
-          .pipe(
-            Effect.andThen(
-              Option.match(database.recovery, { onNone: () => Effect.void, onSome: recovery => recovery.markDirty }),
-            ),
-          );
-      return Ref.set(store, Option.some(makeHubStore(database.sql, notify))).pipe(
-        Effect.andThen(Ref.set(status, { _tag: 'ready' })),
-      );
-    }),
+    Effect.tap(opened =>
+      Ref.set(database, Option.some(opened)).pipe(Effect.andThen(Ref.set(status, { _tag: 'ready' }))),
+    ),
     Effect.tapError(failure =>
       Ref.set(status, { _tag: 'failed', code: failure.code }).pipe(
         Effect.andThen(

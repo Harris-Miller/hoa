@@ -63,18 +63,20 @@ describe('checkNodePrerequisite', () => {
     }),
   );
 
-  it.effect('compares the minor within the minimum major: 22.15 is too old, 22.16 and 23.0 pass', () =>
+  it.effect('needs node:sqlite backup(): 22.16+, 23.10+ or 24+; 22.15, 23.7 and 20 are too old', () =>
     Effect.gen(function* () {
       const npm = { exitCode: 0, stdout: '10.0.0' };
-      const tooOld = yield* check({ node: { exitCode: 0, stdout: 'v22.15.9' }, npm });
-      assert.deepStrictEqual(tooOld.node, { _tag: 'TooOld', version: '22.15.9' });
-      assert.isFalse(isNodePrerequisiteMet(tooOld));
+      const status = (stdout: string) =>
+        check({ node: { exitCode: 0, stdout }, npm }).pipe(Effect.map(result => result));
 
-      const exact = yield* check({ node: { exitCode: 0, stdout: 'v22.16.0' }, npm });
-      assert.isTrue(isNodePrerequisiteMet(exact));
-
-      const newer = yield* check({ node: { exitCode: 0, stdout: 'v23.0.0' }, npm });
-      assert.isTrue(isNodePrerequisiteMet(newer));
+      for (const tooOld of ['v22.15.9', 'v23.0.0', 'v23.7.0', 'v23.9.9', 'v21.7.3']) {
+        const result = yield* status(tooOld);
+        assert.strictEqual(result.node._tag, 'TooOld', tooOld);
+        assert.isFalse(isNodePrerequisiteMet(result));
+      }
+      for (const supported of ['v22.16.0', 'v22.20.1', 'v23.10.0', 'v24.0.0', 'v26.14.0']) {
+        assert.isTrue(isNodePrerequisiteMet(yield* status(supported)), supported);
+      }
     }),
   );
 

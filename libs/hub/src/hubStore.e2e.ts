@@ -37,6 +37,39 @@ describe('Hub store over /clients', () => {
     }).pipe(Effect.scoped),
   );
 
+  it.live('the writer gets its response first and the notification for that change after it', () =>
+    Effect.gen(function* () {
+      const { port } = yield* hubUp;
+      const writer = yield* connectTestClient(port, testClientQuery('app-writer'));
+
+      yield* storeCall(writer, 'createProject', createProject('/work/app'), 'write-1');
+      yield* Effect.promise(() => writer.waitFor(m => m.type === 'storeChanged'));
+
+      assert.deepStrictEqual(
+        writer.received.map(message => message.type),
+        ['storeResponse', 'storeChanged'],
+      );
+    }).pipe(Effect.scoped),
+  );
+
+  it.live('a write that fails publishes no notification', () =>
+    Effect.gen(function* () {
+      const { port } = yield* hubUp;
+      const client = yield* connectTestClient(port);
+      yield* storeCall(client, 'createProject', createProject('/work/app'));
+      yield* Effect.promise(() => client.waitFor(m => m.type === 'storeChanged'));
+
+      const refused = yield* storeCall(client, 'createProject', createProject('/work/app'));
+      assert.isFalse(refused.ok);
+      yield* storeCall(client, 'listProjects', {});
+
+      assert.deepStrictEqual(
+        client.received.map(message => message.type),
+        ['storeResponse', 'storeChanged', 'storeResponse', 'storeResponse'],
+      );
+    }).pipe(Effect.scoped),
+  );
+
   it.live('concurrent identical createProject requests from two clients leave exactly one Project', () =>
     Effect.gen(function* () {
       const { port } = yield* hubUp;
