@@ -341,7 +341,21 @@ describe('hub database migrations', () => {
       const first = yield* startInScope(home, countingImport().importer, 'hoa-feature-0a1b2c3d.sqlite');
       assert.isTrue(Exit.isSuccess(first.result));
       yield* Scope.close(first.scope, Exit.void);
-      assert.deepStrictEqual(entries(home), ['hoa-feature-0a1b2c3d.sqlite']);
+      const production = yield* start(home, countingImport().importer);
+      const branch = yield* openExisting(join(home, 'hoa-feature-0a1b2c3d.sqlite'));
+      yield* migrateDatabase(branch, {
+        backupsDirectory: Option.none(),
+        migrations: { latestVersion: 2, loader: second },
+      });
+      const branchTables = yield* branch<{
+        readonly name: string;
+      }>`SELECT name FROM sqlite_master WHERE name = 'extra'`.pipe(Effect.orDie);
+      const productionTables = yield* production.sql<{
+        readonly name: string;
+      }>`SELECT name FROM sqlite_master WHERE name = 'extra'`.pipe(Effect.orDie);
+      assert.lengthOf(branchTables, 1);
+      assert.lengthOf(productionTables, 0);
+      assert.deepStrictEqual(entries(join(home, BACKUPS_DIRNAME)), [RECOVERY_BACKUP_FILENAME]);
     }).pipe(Effect.scoped, Effect.provide(services)),
   );
 });

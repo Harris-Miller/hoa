@@ -1,5 +1,7 @@
 # One shared MCP hub per machine; clients never own its process
 
+> **Update:** Live development uses a separate Hub and database for each Git branch. Packaged builds use the shared production database. The Hub is now required for application state, and clients block when it is unavailable. This ADR's earlier descriptions of degraded operation, state ownership, and frame limits are superseded by the Hub store implementation; a replacement ADR is planned in issue #518.
+
 Agents reach Harness tools (first: `submit_handoff`) through MCP, injected into every session as an HTTP server. A WebView cannot listen on a socket, so a Node **hub** listens and routes each tool call, by per-session bearer credential, over a WebSocket to the Harness client that owns the session. Tool logic stays in the Harness; the hub holds only credentials (pending or bound to a session), connected clients and calls in flight.
 
 There is **one hub per machine**, shared by the desktop app and every local VS Code window, bound to a fixed `127.0.0.1` port (the bind is the single-instance lock). It exits after a grace period with no connected clients. Any client that finds no hub on `/health` starts one; nobody owns it.

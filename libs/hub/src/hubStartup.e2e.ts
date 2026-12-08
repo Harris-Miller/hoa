@@ -79,6 +79,32 @@ describe('hub startup', () => {
         (yield* branch.listProjects({})).map(project => project.name),
         ['First'],
       );
+      const concurrentDestination = 'hoa-concurrent-12345678.sqlite';
+      const [response] = yield* Effect.all(
+        [
+          Effect.promise(
+            async () =>
+              (
+                await fetch(url(hub.port, `/bootstrap?secret=${SECRET}&database=${concurrentDestination}`), {
+                  method: 'POST',
+                })
+              ).status,
+          ),
+          production.createProject({
+            _tag: 'directory',
+            additionalDirectories: [],
+            cwd: join(home, 'third'),
+            name: 'Third',
+          }),
+        ],
+        { concurrency: 'unbounded' },
+      );
+      assert.strictEqual(response, 200);
+      const concurrentDatabase = yield* testHubDatabase(home, concurrentDestination).database;
+      const concurrentBranch = makeHubStore(concurrentDatabase.sql, () => Effect.void);
+      const names = (yield* concurrentBranch.listProjects({})).map(project => project.name);
+      assert.include(names, 'First');
+      assert.include(names, 'Second');
     }).pipe(Effect.scoped),
   );
   it.live('while starting: health is not ready, /clients is 503, and /shutdown needs the secret', () =>
