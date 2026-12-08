@@ -19,6 +19,7 @@ import type { Database } from './database/startup.ts';
 import type { StartupFailure } from './database/startupFailure.ts';
 import {
   AppSessionId,
+  BranchDatabaseFile,
   ClientKind,
   ClientMessage,
   databaseIdentity,
@@ -370,8 +371,8 @@ export const startHub = Effect.fnUntraced(function* (
       const request = yield* HttpServerRequest.HttpServerRequest;
       const query = new URL(request.url, 'http://hub.local').searchParams;
       if (query.get('secret') !== options.secret) return HttpServerResponse.text('Bad secret', { status: 401 });
-      const name = query.get('database');
-      if (name === null || !/^hoa-[a-z0-9]+(?:-[a-z0-9]+)*-[a-f0-9]{8}\.sqlite$/u.test(name)) {
+      const name = Schema.decodeUnknownOption(BranchDatabaseFile)(query.get('database'));
+      if (Option.isNone(name)) {
         return HttpServerResponse.text('Invalid database name', { status: 400 });
       }
       const current = yield* Ref.get(database);
@@ -382,7 +383,7 @@ export const startHub = Effect.fnUntraced(function* (
       ) {
         return HttpServerResponse.text('Production database unavailable', { status: 503 });
       }
-      const destination = join(options.home, name);
+      const destination = join(options.home, name.value);
       const staging = `${destination}.${randomUUID()}.tmp`;
       const copied = yield* current.value.sql
         .backup(staging)

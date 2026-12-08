@@ -115,7 +115,9 @@ export const hostHubClientOptions = Effect.fnUntraced(function* (
     databaseFile,
     ...(branchInfo === undefined
       ? {}
-      : { production: { port: prodPort, startHub: launchHub(prodPort, 'hoa.sqlite', 'prod') } }),
+      : {
+          production: { port: prodPort, packagedDevPort: devPort, startHub: launchHub(prodPort, 'hoa.sqlite', 'prod') },
+        }),
     registry,
     startHub: launchHub(port, databaseFile, target),
   } satisfies HubClientOptions<unknown>;

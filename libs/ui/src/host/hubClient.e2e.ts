@@ -153,7 +153,11 @@ describe('hub client + hub', () => {
           registry,
           buildTarget: 'dev',
           startHub: start(databaseFile, port, 'dev'),
-          production: { port: productionPort, startHub: start('hoa.sqlite', productionPort, 'prod') },
+          production: {
+            port: productionPort,
+            packagedDevPort: 1,
+            startHub: start('hoa.sqlite', productionPort, 'prod'),
+          },
         }),
       );
       yield* waitFor(isAvailable);
@@ -179,6 +183,57 @@ describe('hub client + hub', () => {
       );
       const result = yield* waitFor(value => value._tag === 'unavailable');
       assert.include(result._tag === 'unavailable' ? result.reason : '', 'different HOA database');
+    }).pipe(Effect.scoped, Effect.provide(homeLayer(home)), TestClock.withLive);
+  });
+
+  it.effect('bootstraps from the packaged development hub when it owns production', () => {
+    const home = mkdtempSync(join(tmpdir(), 'hoa-e2e-'));
+    return Effect.gen(function* () {
+      yield* Effect.addFinalizer(() => reset);
+      const packagedPort = yield* freePort;
+      const productionPort = yield* freePort;
+      const branchPort = yield* freePort;
+      const scope = yield* Effect.scope;
+      const start = (databaseFile: string, port: number) =>
+        runHubProcess({
+          databaseFile,
+          home: join(home, '.hoa'),
+          idleGrace: '10 seconds',
+          legacyImport: Effect.void,
+          port,
+          buildTarget: 'dev',
+        }).pipe(
+          Scope.provide(scope),
+          Effect.asVoid,
+          Effect.mapError(() => new HubUnavailable({ reason: 'start failed' })),
+        );
+      const packaged = yield* runHubProcess({
+        databaseFile: 'hoa.sqlite',
+        home: join(home, '.hoa'),
+        idleGrace: '10 seconds',
+        legacyImport: Effect.void,
+        port: packagedPort,
+        buildTarget: 'dev',
+      }).pipe(Scope.provide(scope));
+      yield* packaged.awaitStartup;
+      const databaseFile = branchDatabase('feature/packaged').file;
+      yield* Effect.forkScoped(
+        runHubClient({
+          clientKind: 'test',
+          buildTarget: 'dev',
+          databaseFile,
+          port: branchPort,
+          registry,
+          startHub: start(databaseFile, branchPort),
+          production: {
+            port: productionPort,
+            packagedDevPort: packagedPort,
+            startHub: Effect.fail(new HubUnavailable({ reason: 'production must not start' })),
+          },
+        }),
+      );
+      yield* waitFor(isAvailable);
+      assert.isTrue(existsSync(join(home, '.hoa', databaseFile)));
     }).pipe(Effect.scoped, Effect.provide(homeLayer(home)), TestClock.withLive);
   });
   it.live('starts a hub when none answers, then routes an agent tool call to the owning session', () => {

@@ -64,7 +64,7 @@ describe('hub startup', () => {
             .status,
       );
       assert.strictEqual(invalid, 400);
-      assert.strictEqual(yield* post(SECRET), 200);
+      assert.deepStrictEqual(yield* Effect.all([post(SECRET), post(SECRET)], { concurrency: 'unbounded' }), [200, 200]);
       assert.isTrue(existsSync(join(home, destination)));
       yield* production.createProject({
         _tag: 'directory',

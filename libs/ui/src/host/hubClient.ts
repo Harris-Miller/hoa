@@ -61,11 +61,19 @@ export type HubClientOptions<R> = HubToolContext & {
   readonly clientKind: ClientKind;
   readonly buildTarget?: 'dev' | 'prod';
   readonly port: number;
-  readonly databaseFile?: string;
-  readonly production?: { readonly port: number; readonly startHub: Effect.Effect<void, HubUnavailable, R> };
   /** Start a hub when none answers (the launcher); fails with why it cannot (Node missing, bundle missing…). */
   readonly startHub: Effect.Effect<void, HubUnavailable, R>;
-};
+} & (
+    | { readonly databaseFile?: string; readonly production?: never }
+    | {
+        readonly databaseFile: string;
+        readonly production: {
+          readonly port: number;
+          readonly packagedDevPort: number;
+          readonly startHub: Effect.Effect<void, HubUnavailable, R>;
+        };
+      }
+  );
 
 /** How long a started hub gets to answer `/health` and publish its discovery file. */
 const START_TIMEOUT = Duration.seconds(8);
@@ -237,16 +245,30 @@ const ensureHub = Effect.fnUntraced(function* <R>(
       .exists(path.join(yield* resolveHome(), options.databaseFile))
       .pipe(Effect.mapError(() => new HubUnavailable({ reason: 'Could not check the branch database.' })));
     if (!exists) {
+      const packaged = yield* probe(options.production.packagedDevPort);
+      const usePackaged =
+        packaged._tag === 'hub' &&
+        packaged.ready &&
+        packaged.version === PROTOCOL_VERSION &&
+        packaged.databaseIdentity === databaseIdentity('hoa.sqlite');
+      const productionPort = usePackaged ? options.production.packagedDevPort : options.production.port;
       const production = yield* ensureHub({
         clientKind: options.clientKind,
         registry: options.registry,
-        ...options.production,
-        buildTarget: 'prod',
+        port: productionPort,
+        startHub: usePackaged
+          ? Effect.fail(
+              new HubUnavailable({
+                reason: 'The packaged development hub stopped. Retrying the branch database copy.',
+              }),
+            )
+          : options.production.startHub,
+        buildTarget: usePackaged ? 'dev' : 'prod',
         databaseFile: 'hoa.sqlite',
       });
       const response = yield* Effect.tryPromise(() =>
         fetch(
-          `http://${HUB_HOST}:${options.production?.port}/bootstrap?secret=${encodeURIComponent(production.secret)}&database=${encodeURIComponent(options.databaseFile ?? '')}`,
+          `http://${HUB_HOST}:${productionPort}/bootstrap?secret=${encodeURIComponent(production.secret)}&database=${encodeURIComponent(options.databaseFile ?? '')}`,
           { method: 'POST' },
         ),
       ).pipe(

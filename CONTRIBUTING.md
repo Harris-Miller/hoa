@@ -64,7 +64,7 @@ Frontend changes (`apps/desktop/src`, `libs/*`) hot-reload; Rust changes (`apps/
 
 Live desktop and VS Code development use a separate SQLite database for each Git branch. The dev server reads the branch name at startup; restart it after switching branches. A detached HEAD is not supported.
 
-On first use, the production Hub starts if needed and copies its database into the branch database. Later starts reuse the copy and apply pending migrations. Changes persist across commits, restarts, and worktrees on the same branch. Packaged development builds use the production `hoa.sqlite` database instead.
+On first use, the Hub that owns the production database copies it into the branch database. If no Hub owns it, the production Hub starts first. Later starts reuse the copy and apply pending migrations. Changes persist across commits, restarts, and worktrees on the same branch. Packaged development builds use the production `hoa.sqlite` database instead.
 
 Each branch has a stable Hub port and discovery file. If its port collides with another Hub, set a per-branch override in `~/.hoa/settings.json`, for example `"devBranchHubPorts": { "feature/example": 49000 }`, then restart the dev server. The port must differ from both `hubPort` and `devHubPort`.
 

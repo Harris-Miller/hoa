@@ -2,12 +2,12 @@
  * The hub's database startup, run after it has bound its port: open or stage the database, migrate, and set up the
  * recovery backup. Fails with a {@link StartupFailure} whose closed code `/health` reports.
  */
-import { Effect, Option } from 'effect';
+import { Effect, Option, Schema } from 'effect';
 import type { Scope } from 'effect';
 import { FileSystem } from 'effect/FileSystem';
 import { Path } from 'effect/Path';
 
-import { databaseIdentity } from '../protocol.ts';
+import { BranchDatabaseFile, databaseIdentity } from '../protocol.ts';
 import { BACKUPS_DIRNAME, makeRecoveryBackups } from './backups.ts';
 import type { RecoveryBackups } from './backups.ts';
 import { planFirstStart, stageAndPublish } from './firstStart.ts';
@@ -56,7 +56,7 @@ export const startDatabase = Effect.fnUntraced(function* (
     if (exists) {
       break;
     }
-    if (/^hoa-[a-z0-9]+(?:-[a-z0-9]+)*-[a-f0-9]{8}\.sqlite$/u.test(options.databaseFile)) {
+    if (Option.isSome(Schema.decodeUnknownOption(BranchDatabaseFile)(options.databaseFile))) {
       return yield* new StartupFailure({
         code: 'database-incomplete',
         detail: 'the branch database has not been bootstrapped',

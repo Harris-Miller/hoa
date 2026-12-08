@@ -24,6 +24,9 @@ export const MCP_SERVER_NAME = 'hoa-hub';
 /** Discovery file under the HOA home (`~/.hoa`), written by the hub after it binds, readable only by the owner. */
 export const DISCOVERY_FILENAME = 'hub.json';
 export const DEV_DISCOVERY_FILENAME = 'hub-dev.json';
+export const BranchDatabaseFile = Schema.String.check(
+  Schema.isPattern(/^hoa-[a-z0-9]+(?:-[a-z0-9]+)*-[a-f0-9]{8}\.sqlite$/u),
+);
 export const discoveryFilename = (target: 'dev' | 'prod', databaseFile = 'hoa.sqlite') => {
   const branchHash = /^hoa-.*-([a-f0-9]{8})\.sqlite$/u.exec(databaseFile)?.[1];
   return branchHash === undefined
