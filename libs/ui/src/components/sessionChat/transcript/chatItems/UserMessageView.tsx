@@ -240,7 +240,7 @@ export const UserMessageView: FC<{
         <Box
           sx={{
             bgcolor: theme => theme.palette.userMessageBackground,
-            borderRadius: 1,
+            borderRadius: 3,
             minWidth: 0,
             maxWidth: '100%',
             px: 1.75,
