@@ -1,7 +1,7 @@
 import type { HostServices } from '@lib/context-services';
 import { readConfigOptionIndexCache } from '@lib/hoa-home';
 import type { StoreChange } from '@lib/hub/protocol';
-import { Effect, Exit, Option } from 'effect';
+import { Effect, Exit, Option, Redacted } from 'effect';
 import { Atom } from 'effect/reactivity';
 import type { AtomRegistry } from 'effect/reactivity';
 
@@ -62,7 +62,7 @@ const cleanUpArchivedProject = (registry: AtomRegistry.AtomRegistry, projectId: 
   Effect.gen(function* () {
     const exit = yield* Effect.exit(archiveProjectLocally(registry, projectId));
     if (Exit.isFailure(exit)) {
-      yield* Effect.logWarning('archived project cleanup failed', exit.cause);
+      yield* Effect.logWarning('archived project cleanup failed', Redacted.make(exit.cause));
       return false;
     }
     if (registry.get(projectMembershipAtom(projectId)).activeSessions.length > 0) return false;

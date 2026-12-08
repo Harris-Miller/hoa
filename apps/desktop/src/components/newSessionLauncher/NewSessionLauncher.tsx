@@ -1,12 +1,12 @@
 import { useAtomSet, useAtomValue } from '@effect/atom-react';
 import {
-  activeProjectsAtom,
   AgentLaunchTargetIcon,
   agentLaunchTargetLabel,
   composerAtom,
   enabledLaunchTargetsAtom,
   launchTargetAvailabilityAtom,
   LucideMuiIcon,
+  pickerProjectsAtom,
   projectDisplayAtom,
   projectsLoadedAtom,
   selectVirtualProjectAtomFn,
@@ -52,6 +52,7 @@ const ProjectPill: FC<{
         alignItems: 'center',
         borderRadius: 99,
         gap: 0.75,
+        opacity: project.archivedAt === null ? 1 : 0.6,
         px: 1.5,
         py: 0.5,
       })}
@@ -189,7 +190,7 @@ export const NewSessionLauncherView: FC<NewSessionLauncherViewProps> = ({
 export const NewSessionLauncher: FC<{ readonly onClientError: (error: unknown) => void }> = ({ onClientError }) => {
   const virtual = useAtomValue(virtualSessionAtom);
   const targets = useAtomValue(enabledLaunchTargetsAtom);
-  const projects = useAtomValue(activeProjectsAtom);
+  const projects = useAtomValue(pickerProjectsAtom);
   const projectsLoaded = useAtomValue(projectsLoadedAtom);
   const { locked } = useAtomValue(composerAtom);
   const { reasons, usable } = useAtomValue(launchTargetAvailabilityAtom);

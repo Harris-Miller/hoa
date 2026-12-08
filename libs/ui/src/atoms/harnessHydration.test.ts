@@ -387,4 +387,18 @@ describe('hydrateHarnessCaches', () => {
       unsubscribe();
     }).pipe(Effect.scoped),
   );
+
+  it.effect('a reconnect applies changes to an existing tracked session', () =>
+    Effect.gen(function* () {
+      const s = yield* setup();
+      yield* addProject('/a');
+      yield* upsertTrackedSessions(codex, [{ cwd: '/a', sessionId: 'a1', title: 'Original' }]);
+      const unsubscribe = yield* s.hydrate;
+      yield* upsertTrackedSessions(codex, [{ cwd: '/a', sessionId: 'a1', title: 'Remote' }]);
+      yield* s.hub.reconnect;
+      yield* s.settle;
+      assert.strictEqual(s.registry.get(backendHarnessSnapshotAtom(CODEX)).sessionHistory[0].title, 'Remote');
+      unsubscribe();
+    }).pipe(Effect.scoped),
+  );
 });

@@ -1,12 +1,23 @@
 import { assert, describe, it } from '@effect/vitest';
-import { AtomRegistry } from 'effect/reactivity';
+import { defaultSettings } from '@lib/hoa-home';
+import { AsyncResult, AtomRegistry } from 'effect/reactivity';
 
 import { directoryProject, workspaceProject } from '../host/project.testing.ts';
 import { projectDisplayAtom } from './projects.atoms.ts';
-import { projectsAtom } from './projectsState.atoms.ts';
+import { pickerProjectsAtom, projectsAtom } from './projectsState.atoms.ts';
+import { userSettingsDocumentAtom } from './userSettings/userSettingsDocument.atoms.ts';
 import { workspaceFilesAtom } from './workspaceFiles.atoms.ts';
 
 describe('projectDisplayAtom', () => {
+  it('includes archived Projects in pickers when Show archived is enabled', () => {
+    const registry = AtomRegistry.make();
+    const active = directoryProject('/a');
+    const archived = { ...directoryProject('/b'), archivedAt: 1 };
+    registry.set(projectsAtom, [active, archived]);
+    assert.deepStrictEqual(registry.get(pickerProjectsAtom), [active]);
+    registry.set(userSettingsDocumentAtom, AsyncResult.success({ ...defaultSettings, showArchived: true }));
+    assert.deepStrictEqual(registry.get(pickerProjectsAtom), [active, archived]);
+  });
   it('shows the name with no caption for a unique name', () => {
     const registry = AtomRegistry.make();
     const alpha = directoryProject('/work/alpha');

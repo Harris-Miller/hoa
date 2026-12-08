@@ -6,15 +6,18 @@ import { Effect } from 'effect';
 import { AtomRegistry } from 'effect/reactivity';
 import { afterEach, describe, expect, vi } from 'vitest';
 
+import { makeRecordingAnalytics, summarize } from '../analytics/recordingAnalytics.testing.ts';
 import { trackedConflictsAtom } from '../atoms/trackedSessions.ts';
 import { TrackedConflictsToast } from './TrackedConflictsToast.tsx';
 
 const retry = vi.hoisted(() => vi.fn());
+const analytics = makeRecordingAnalytics();
 
 vi.mock('../hostRuntime.ts', () => ({
-  hostRuntime: { runPromise: (effect: Effect.Effect<unknown>) => Effect.runPromise(effect) },
+  hostRuntime: {
+    runPromise: (effect: Effect.Effect<unknown>) => Effect.runPromise(Effect.provide(effect, analytics.layer)),
+  },
 }));
-vi.mock('../analytics/trackEvent.ts', () => ({ trackEvent: () => (effect: Effect.Effect<unknown>) => effect }));
 vi.mock('../atoms/trackedSessions.ts', async importOriginal => ({
   ...(await importOriginal<typeof import('../atoms/trackedSessions.ts')>()),
   retryTrackedConflict: retry,
@@ -23,6 +26,7 @@ vi.mock('../atoms/trackedSessions.ts', async importOriginal => ({
 afterEach(() => {
   cleanup();
   retry.mockReset();
+  analytics.events.length = 0;
 });
 
 const conflict = {
@@ -84,9 +88,16 @@ describe('TrackedConflictsToast', () => {
     }),
   );
 
-  it('Keep theirs gives the edit up', () => {
-    const registry = renderToast();
-    fireEvent.click(screen.getByText('Keep theirs'));
-    expect(registry.get(trackedConflictsAtom)).toEqual([]);
-  });
+  it.effect('Keep theirs gives the edit up and records the action', () =>
+    Effect.gen(function* () {
+      const registry = renderToast();
+      fireEvent.click(screen.getByText('Keep theirs'));
+      yield* Effect.promise(() =>
+        waitFor(() => {
+          expect(registry.get(trackedConflictsAtom)).toEqual([]);
+          expect(summarize(analytics.events)).toEqual([{ name: 'tracked_conflict_dismissed', properties: {} }]);
+        }),
+      );
+    }),
+  );
 });

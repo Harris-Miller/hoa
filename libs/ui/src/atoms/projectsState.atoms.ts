@@ -3,6 +3,7 @@ import { Atom } from 'effect/reactivity';
 import type { AtomRegistry } from 'effect/reactivity';
 
 import type { Project } from '../host/projectResolution.ts';
+import { showArchivedAtom } from './userSettings/userSettingsDocument.atoms.ts';
 
 /** Every Project in the Hub store, archived ones included (they appear with Show archived). */
 export const projectsAtom = Atom.make<readonly Project[]>([]).pipe(Atom.withLabel('projects'), Atom.keepAlive);
@@ -13,6 +14,10 @@ export const projectsLoadedAtom = Atom.make(false).pipe(Atom.withLabel('projects
 /** The Projects Session History and the pickers show: every Project that is not archived. */
 export const activeProjectsAtom = Atom.make((get): readonly Project[] =>
   get(projectsAtom).filter(project => project.archivedAt === null),
+).pipe(Atom.keepAlive);
+
+export const pickerProjectsAtom = Atom.make((get): readonly Project[] =>
+  get(showArchivedAtom) ? get(projectsAtom) : get(activeProjectsAtom),
 ).pipe(Atom.keepAlive);
 
 /**

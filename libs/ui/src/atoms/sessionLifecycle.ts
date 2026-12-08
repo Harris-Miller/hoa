@@ -113,7 +113,9 @@ export type RestartBackend = (
 /** Logs a verb's failure with its Session; the verb still fails. */
 export const logSessionFailure = (label: string, target: SessionTarget) =>
   Effect.tapError((error: unknown) =>
-    Effect.logError(`${label} failed`, error).pipe(annotateSessionLogs(target.launchTarget, target.sessionId)),
+    Effect.logError(`${label} failed`, Redacted.make(error)).pipe(
+      annotateSessionLogs(target.launchTarget, target.sessionId),
+    ),
   );
 
 const sessionSpan = (target: SessionTarget) =>

@@ -6,7 +6,7 @@ import { Effect } from 'effect';
 import { useContext, useState } from 'react';
 import type { FC } from 'react';
 
-import { trackedConflictRetried } from '../analytics/catalog.ts';
+import { trackedConflictDismissed, trackedConflictRetried } from '../analytics/catalog.ts';
 import { trackEvent } from '../analytics/trackEvent.ts';
 import { dismissTrackedConflict, retryTrackedConflict, trackedConflictsAtom } from '../atoms/trackedSessions.ts';
 import { hostRuntime } from '../hostRuntime.ts';
@@ -57,7 +57,16 @@ export const TrackedConflictsToast: FC = () => {
               disabled={retrying}
               onClick={() => {
                 setFailed(false);
-                dismissTrackedConflict(registry, conflict);
+                hostRuntime
+                  .runPromise(
+                    Effect.sync(() => {
+                      dismissTrackedConflict(registry, conflict);
+                    }).pipe(
+                      trackEvent(trackedConflictDismissed()),
+                      Effect.withSpan('dismissTrackedConflict', { root: true }),
+                    ),
+                  )
+                  .catch(() => undefined);
               }}
               size="small"
             >

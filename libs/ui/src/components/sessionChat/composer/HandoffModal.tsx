@@ -19,7 +19,7 @@ import type { FC } from 'react';
 import { backendHarnessSnapshotAtom } from '../../../atoms/backendState.atoms.ts';
 import { ensureProjectForPathAtomFn } from '../../../atoms/boundHarnessAtoms.ts';
 import type { HandoffLocation } from '../../../atoms/handoff.atoms.ts';
-import { activeProjectsAtom } from '../../../atoms/projectsState.atoms.ts';
+import { pickerProjectsAtom } from '../../../atoms/projectsState.atoms.ts';
 import {
   modelPickerPrefsAtom,
   unwrapUserSettings,
@@ -144,7 +144,7 @@ export const HandoffModal: FC<{
       : index && startingModelId(index, registry.get(modelPickerPrefsAtom(targetLaunchTarget)));
   const configOptions = optionsWithValues(rowForModel(index, selectedModelId), configValues);
 
-  const projects = useAtomValue(activeProjectsAtom);
+  const projects = useAtomValue(pickerProjectsAtom);
   const ensureProjectForPath = useAtomSet(ensureProjectForPathAtomFn, { mode: 'promise' });
   const renderDirectoryPicker = useDirectoryPicker();
   const targetCapabilities = useAtomValue(backendHarnessSnapshotAtom(targetLaunchTarget ?? sourceLaunchTarget));
@@ -308,7 +308,11 @@ export const HandoffModal: FC<{
               {projects
                 .filter(candidate => candidate.id !== sourceProject?.id)
                 .map(candidate => (
-                  <MenuItem key={candidate.id} value={candidate.id}>
+                  <MenuItem
+                    key={candidate.id}
+                    sx={{ opacity: candidate.archivedAt === null ? 1 : 0.6 }}
+                    value={candidate.id}
+                  >
                     {projectLabelWithCaption(candidate, projects)}
                   </MenuItem>
                 ))}

@@ -34,7 +34,13 @@ describe('projectCaption', () => {
     const plain = directoryProject('/a/app');
     const withDirs = directoryProject('/a/app', { additionalDirectories: ['/x/lib', '/y/docs'] });
     assert.strictEqual(projectCaption(plain, [plain, withDirs]), '/a · no additional directories');
-    assert.strictEqual(projectCaption(withDirs, [plain, withDirs]), '/a · + lib, docs');
+    assert.strictEqual(projectCaption(withDirs, [plain, withDirs]), '/a · + /x/lib, /y/docs');
+  });
+
+  it('distinguishes Additional directories with the same basename', () => {
+    const a = directoryProject('/a/app', { id: 'a', additionalDirectories: ['/x/lib'] });
+    const b = directoryProject('/a/app', { id: 'b', additionalDirectories: ['/y/lib'] });
+    assert.notStrictEqual(projectCaption(a, [a, b]), projectCaption(b, [a, b]));
   });
 });
 

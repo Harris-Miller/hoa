@@ -1,4 +1,3 @@
-import { directoryBasename } from './directoryBasename.ts';
 import { projectLabel, projectParentPath, projectPath } from './projectResolution.ts';
 import type { Project } from './projectResolution.ts';
 
@@ -15,7 +14,7 @@ export const projectCaption = (project: Project, projects: readonly Project[]): 
   const where = parent.length > 0 ? parent : projectPath(project);
   const alsoHere = sameName.some(other => projectPath(other) === projectPath(project));
   if (!alsoHere) return where;
-  const directories = project.additionalDirectories.map(directory => directoryBasename(directory));
+  const directories = project.additionalDirectories;
   return directories.length === 0 ? `${where} · no additional directories` : `${where} · + ${directories.join(', ')}`;
 };
 

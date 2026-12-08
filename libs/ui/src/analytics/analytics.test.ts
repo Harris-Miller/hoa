@@ -72,6 +72,15 @@ describe('trackEvent', () => {
 });
 
 describe('action triggers', () => {
+  it.effect('Handoff destination creation records one event only when a Project is created', () =>
+    Effect.gen(function* () {
+      const s = yield* setup();
+      yield* seedHub(s.registry);
+      yield* runAtomFn(s.registry, s.projectAtoms.ensureProjectForPathAtomFn, '/handoff');
+      yield* runAtomFn(s.registry, s.projectAtoms.ensureProjectForPathAtomFn, '/handoff');
+      assert.deepStrictEqual(summarize(s.events), [{ name: 'project_created', properties: { kind: 'directory' } }]);
+    }).pipe(Effect.scoped),
+  );
   it.effect('archive, unarchive, delete and Project archive capture their events, and nothing free-text', () =>
     Effect.gen(function* () {
       const s = yield* setup();

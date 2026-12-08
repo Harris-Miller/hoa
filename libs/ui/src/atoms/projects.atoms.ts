@@ -50,7 +50,13 @@ import {
 } from './workspaceFiles.atoms.ts';
 import { ownedSessionKeysAtom } from './workstreams.atoms.ts';
 
-export { activeProjectsAtom, projectsAtom, projectsLoadedAtom, windowProjectIdAtom } from './projectsState.atoms.ts';
+export {
+  activeProjectsAtom,
+  pickerProjectsAtom,
+  projectsAtom,
+  projectsLoadedAtom,
+  windowProjectIdAtom,
+} from './projectsState.atoms.ts';
 
 /** The hub is not connected, so Projects cannot change; the blocking screen says why. */
 export class ProjectsUnavailable extends Error {
@@ -187,14 +193,20 @@ export const ensureProjectForPath = Effect.fn('ensureProjectForPath')(function* 
   path: string,
 ) {
   yield* requireLoaded(registry);
-  if (!path.toLowerCase().endsWith(WORKSPACE_FILE_EXTENSION)) {
-    const project = yield* hubStore.ensureProject({ cwd: path });
-    yield* refreshProjects(registry);
-    return project;
-  }
-  const existing = registry.get(projectsAtom).find(project => project.workspaceFile === path);
-  if (existing !== undefined) return existing;
-  return (yield* createProjectInApp(registry, { _tag: 'workspace', workspaceFile: path })).project;
+  const input: NewProject = path.toLowerCase().endsWith(WORKSPACE_FILE_EXTENSION)
+    ? { _tag: 'workspace', workspaceFile: path }
+    : { _tag: 'directory', cwd: path };
+  return yield* createProjectInApp(registry, input).pipe(
+    Effect.map(result => ({ created: true, project: result.project })),
+    Effect.catchTag('ProjectCollision', error =>
+      refreshProjects(registry).pipe(
+        Effect.flatMap(projects => {
+          const project = projects.find(candidate => candidate.id === error.existingProjectId);
+          return project === undefined ? Effect.fail(error) : Effect.succeed({ created: false, project });
+        }),
+      ),
+    ),
+  );
 });
 
 /**
@@ -290,7 +302,13 @@ export const createProjectsAtoms = ({ atomRuntime }: Pick<HostRuntimeBag, 'atomR
   /** The Project for a path, created when there is none (Handoff's add-destination; idempotent). */
   const ensureProjectForPathAtomFn = atomRuntime
     .fn((path: string, get: Atom.FnContext) =>
-      ensureProjectForPath(get.registry, path).pipe(Effect.withSpan('ensureProjectForPathAtomFn', { root: true })),
+      ensureProjectForPath(get.registry, path).pipe(
+        Effect.tap(result =>
+          result.created ? captureEvent(projectCreated(projectKind(result.project))) : Effect.void,
+        ),
+        Effect.map(result => result.project),
+        Effect.withSpan('ensureProjectForPathAtomFn', { root: true }),
+      ),
     )
     .pipe(Atom.keepAlive);
 

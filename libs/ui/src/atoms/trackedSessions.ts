@@ -218,8 +218,20 @@ export const hydrateTrackedSessions = (
       const rows = exit.value;
       const stored = rows.map(historyEntryOf).filter(row => trackedRowInScope(registry, launchTarget, row));
       const eligible = new Set(stored.map(row => row.sessionId));
+      const existingIds = new Set(
+        registry.get(backendHarnessSnapshotAtom(launchTarget)).sessionHistory.map(row => row.sessionId),
+      );
       // Compared against what the persister would write for the row, so a row unchanged since hydrate is not rewritten.
-      noteHubRows(registry, launchTarget, cache, rows, { trackFingerprints: id => eligible.has(id) });
+      noteHubRows(
+        registry,
+        launchTarget,
+        cache,
+        rows.filter(row => !existingIds.has(row.sessionId) || !cache.revisions.has(row.sessionId)),
+        {
+          trackFingerprints: id => eligible.has(id),
+        },
+      );
+      setPins(registry, launchTarget, rows);
       updateHarnessSnapshot(registry, launchTarget, current => {
         const present = new Set(current.sessionHistory.map(entry => entry.sessionId));
         return replaceSessionHistory(current, [
