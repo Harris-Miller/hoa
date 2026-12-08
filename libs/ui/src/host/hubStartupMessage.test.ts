@@ -41,4 +41,12 @@ describe('startupMessage', () => {
     assert.include(startupMessage('home-unwritable'), 'permissions');
     assert.include(startupMessage('database-unavailable'), 'not known to be damaged');
   });
+
+  it('identifies the damaged branch database without suggesting a production restore', () => {
+    const message = startupMessage('database-damaged', 'hoa-feature-12345678.sqlite');
+    assert.include(message, '~/.hoa/hoa-feature-12345678.sqlite');
+    assert.include(message, 'not automatically backed up');
+    assert.notInclude(message, 'hoa.backup.sqlite');
+    assert.notInclude(message, '~/.hoa/hoa.sqlite');
+  });
 });

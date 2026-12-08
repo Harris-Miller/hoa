@@ -606,7 +606,7 @@ export const runHubClient = <R>(
         setHubAvailability({ _tag: 'connecting' });
       } else {
         failures += 1;
-        yield* Effect.logWarning('Hub unavailable', error.reason);
+        yield* Effect.logWarning('Hub unavailable', Redacted.make(error.reason));
         setHubAvailability({ _tag: 'unavailable', reason: error.reason });
         yield* backoff(Duration.min(Duration.seconds(2 ** (failures - 1)), Duration.seconds(30)));
       }

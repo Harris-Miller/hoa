@@ -635,6 +635,27 @@ describe('Workstreams', () => {
 });
 
 describe('change notifications', () => {
+  it.effect('notifies Workstream readers when a member is created or deleted', () =>
+    Effect.gen(function* () {
+      const { changes, store } = yield* makeTestHubStore();
+      const workstream = yield* store.createWorkstream({ name: 'Stream' });
+      changes.length = 0;
+      const created = yield* store.createTrackedSession({
+        launchTarget: TARGET,
+        membership: { _tag: 'projectless' },
+        origin: 'created',
+        record: record('s1'),
+        workstreamId: workstream.id,
+      });
+      assert.includeDeepMembers(changes, [{ ids: [workstream.id], kind: 'workstreams' }]);
+      assert.lengthOf((yield* store.listWorkstreams({}))[0].sessions, 1);
+      changes.length = 0;
+      yield* store.deleteTrackedSession({ launchTarget: TARGET, revision: created.session.revision, sessionId: 's1' });
+      assert.includeDeepMembers(changes, [{ ids: [workstream.id], kind: 'workstreams' }]);
+      assert.lengthOf((yield* store.listWorkstreams({}))[0].sessions, 0);
+    }).pipe(Effect.scoped),
+  );
+
   it.effect('every committed write names what changed, and a failed write publishes nothing', () =>
     Effect.gen(function* () {
       const { changes, store } = yield* makeTestHubStore();
