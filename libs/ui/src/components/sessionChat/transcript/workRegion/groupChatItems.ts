@@ -89,8 +89,14 @@ const groupTurn = (
   const runs = splitAtSummaries(body);
   const lastWorkRun = runs.findLastIndex(run => run.some(isWork));
   return runs.flatMap<ChatItem | WorkRegion>((run, index) => {
-    const lastWork = run.findLastIndex(isWork);
+    let lastWork = run.findLastIndex(isWork);
     if (lastWork === -1) return run;
+    // A failure after the final agent message (replay) must not swallow that answer into the region.
+    const lastRealWork = run.findLastIndex(item => isWork(item) && item.kind !== 'session_failure');
+    if (lastRealWork < lastWork && run.slice(lastRealWork + 1, lastWork).some(item => item.kind === 'agent_message')) {
+      lastWork = lastRealWork;
+      if (lastWork === -1) return run;
+    }
     const region: WorkRegion = {
       id: run.find(isWork)!.id,
       isLastInTurn: index === lastWorkRun,
