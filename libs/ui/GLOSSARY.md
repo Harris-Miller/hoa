@@ -205,16 +205,13 @@ Keeping the Config option index current from live agent responses instead of pro
 _Avoid_: refresh, re-probe
 
 **Session History**:
-Per-launch-target Harness view of the Tracked sessions (desktop glossary) for the Listed cwds, hydrated from hoa-home before Backend Harnesses mount. A row enters it when its session is created in-app or an Import is confirmed, and leaves it only by Delete or Stop tracking (which keeps its record dormant). Archived rows are kept. Each row also carries the Agent's row metadata as it was when tracked (Last prompt time as the order key; Activity state, model, cost and Fork source are only in the Developer panel's Session State tab; desktop glossary); title and Last prompt time then update only from live signals for loaded sessions. Browsing hides archived rows unless Show archived is on (ADR-0008); Session History search includes them regardless of that toggle. Canonical definition in the desktop glossary.
-_Avoid_: Roster, Session roster, session snapshot
+The host view of Tracked sessions loaded from the Hub store and scoped by Project identity or Workstream membership.
 
 **Listed cwds**:
-The cwds whose Tracked sessions this host shows: every Project on desktop, the Workspace cwd in VS Code.
-_Avoid_: scope cwds, visible cwds
+The former cwd-based history scope, replaced by Project identity and Workstream membership.
 
 **Tracked sessions store**:
-The on-disk record of a launch target's Tracked sessions, hydrated for the Listed cwds at startup and when a Project is added. hoa-home calls the document it lives in the Tracked sessions document.
-_Avoid_: session cache, session index, history file
+The Hub-owned durable Tracked sessions, synchronized to clients through Hub store requests and notifications.
 
 **Unavailable model**:
 A model id advertised on `session/new` whose `session/set_config_option(model)` soft-failed when picked; kept visible in model selects as disabled `(unavailable)`, with no row. Cleared when a later pick succeeds.

@@ -1,5 +1,7 @@
 # The Tracked sessions store replaces the session index cache
 
+_Superseded for current storage and membership by [ADR 0012](./0012-project-identity-and-archive.md) and the [Hub store ADR](../../../../docs/adr/0006-hub-store-over-clients.md). This record describes the legacy JSON design._
+
 The app records the sessions it tracks in `~/.hoa/providers/<launchTarget>/tracked-sessions.json` (`{ cwds: { <cwd>: records[] } }`, uncapped), the single source for Session History. Supersedes the index parts of [desktop ADR 0016](../../../../apps/desktop/docs/adr/0016-cache-harness-history-and-config-option-index.md) and [desktop ADR 0021](../../../../apps/desktop/docs/adr/0021-per-cwd-session-index-merge-on-write.md); `session-index.json` is no longer read or written.
 
 - **Track what to show, not what to hide.** The index was a rebuildable cache of every `session/list` row, so anything the app created that also appeared in `session/list` (planned tickets #185, #28, a contextless cwd #400) would need a "do not show" list. A session is now tracked only when created in-app or imported by the user, and `session/list` runs only from Import.

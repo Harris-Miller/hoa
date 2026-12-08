@@ -1,6 +1,6 @@
 # Per-cwd session index with merge-on-write
 
-_Superseded by [hoa-home ADR 0008](../../../../libs/hoa-home/docs/adr/0008-tracked-sessions-store-replaces-session-index.md): the Tracked sessions store keeps per-cwd merge-on-write, but is uncapped, per-record and authoritative._
+_Superseded by [hoa-home ADR 0008](../../../../libs/hoa-home/docs/adr/0008-tracked-sessions-store-replaces-session-index.md): the former Tracked sessions JSON store replaced this index. Current state lives in the [Hub store](../../../../docs/adr/0006-hub-store-over-clients.md)._
 
 Amends [ADR 0016](./0016-cache-harness-history-and-config-option-index.md), which described the application session index as one flat list of rows, whole file rewritten from in-memory state, and reconciled by list scope.
 

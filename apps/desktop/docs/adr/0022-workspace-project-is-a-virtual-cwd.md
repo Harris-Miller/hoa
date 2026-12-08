@@ -1,5 +1,7 @@
 # Workspace project is a virtual cwd
 
+_Amendment: Project membership is now stored by Project id; JSON storage and path-derived membership below are historical._
+
 A **Project** may be a `.code-workspace` file (a **Workspace project**). It is never used as a Session cwd: a single resolution seam (`resolveProject`) turns a Project path into `{cwd, additionalDirectories, workspaceFile?}` (a directory is the identity case), and every place that treated a Project as a cwd goes through it. ACP ties a session to its cwd on load/resume (ADR 0005), so the cwd is the file's first `file:` folder and the other folders are **Additional directories**.
 
 - **`projects.json` keeps its shape.** A path ending `.code-workspace` is a Workspace project; no migration. Reading the files is separate from resolving: each Workspace file is read at startup and on add into one atom of states (`Resolved` folders, or `Failed`), and the pure seam derives everything from it.

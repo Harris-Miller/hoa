@@ -1,5 +1,7 @@
 # Projects replace Tracked cwds
 
+_Superseded for current storage and membership by [ADR 0012](./0012-project-identity-and-archive.md) and the [Hub store ADR](../../../../docs/adr/0006-hub-store-over-clients.md). This record describes the legacy JSON design._
+
 _Partly superseded by [ADR 0009](./0009-vscode-adds-its-workspace-cwd-as-a-project.md): VS Code also writes the file. Amended: a Project path may also be a `.code-workspace` file (a Workspace project), see desktop ADR 0022._
 
 Supersedes [ADR 0006](./0006-tracked-cwds-in-one-root-file.md). The user's chosen directories are **Projects**, stored in `~/.hoa/projects.json` as `{ projects: string[] }` (provisional shape). `tracked-cwds.json` is no longer read or written.
