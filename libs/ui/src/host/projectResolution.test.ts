@@ -2,10 +2,10 @@ import { assert, describe, it } from '@effect/vitest';
 
 import { directoryProject, workspaceProject } from './project.testing.ts';
 import {
-  defaultProjectLabel,
   inferProject,
   isReadyProjectRecord,
   projectLabel,
+  projectOfRecord,
   projectPath,
   resolvedProjectCwds,
   resolveProject,
@@ -104,10 +104,22 @@ describe('labels and paths', () => {
     assert.strictEqual(projectPath(directoryProject('/a/app')), '/a/app');
     assert.strictEqual(projectPath(workspaceProject(W1)), W1);
   });
+});
 
-  it('the default name is the file name without the extension for a Workspace file, else the basename', () => {
-    assert.strictEqual(defaultProjectLabel(W1), 'one');
-    assert.strictEqual(defaultProjectLabel('/x/My App.Code-Workspace'), 'My App');
-    assert.strictEqual(defaultProjectLabel('/a/app/'), 'app');
+describe('projectOfRecord', () => {
+  const plain = directoryProject('/a');
+  const other = directoryProject('/a', { additionalDirectories: ['/x'] });
+
+  it('uses the stored projectId, not the cwd', () => {
+    assert.strictEqual(projectOfRecord([plain, other], { cwd: '/a', projectId: other.id })?.id, other.id);
+    assert.strictEqual(projectOfRecord([plain, other], { cwd: '/elsewhere', projectId: plain.id })?.id, plain.id);
+  });
+
+  it('does not fall back to cwd when the stored Project is missing', () => {
+    assert.isUndefined(projectOfRecord([plain], { cwd: '/a', projectId: 'gone' }));
+  });
+
+  it('infers from the cwd only when membership is absent', () => {
+    assert.strictEqual(projectOfRecord([plain], { cwd: '/a' })?.id, plain.id);
   });
 });

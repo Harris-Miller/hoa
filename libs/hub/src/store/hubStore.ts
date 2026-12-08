@@ -4,10 +4,10 @@
  * `notify` what changed.
  */
 import {
+  defaultProjectName,
   normalizeProjectDirectories,
   normalizeProjectPath,
   projectDirectoriesKey,
-  WORKSPACE_FILE_EXTENSION,
 } from '@lib/hoa-home/projectPaths';
 import { Clock, Effect, Option, Schema } from 'effect';
 import type { SqlError } from 'effect/sql/SqlError';
@@ -117,16 +117,6 @@ const linkOf = (row: LinkRow): StoreSessionLink => ({
   to: { launchTarget: row.to_launch_target, sessionId: row.to_session_id },
   toolCallId: row.tool_call_id,
 });
-
-/** The last path segment (either separator); a Workspace file also loses its extension. The default Project name. */
-export const defaultProjectName = (path: string, kind: 'directory' | 'workspace'): string => {
-  const segments = normalizeProjectPath(path).split(/[\\/]/u);
-  const last = segments.at(-1) ?? '';
-  const base = last === '' ? path : last;
-  return kind === 'workspace' && base.toLowerCase().endsWith(WORKSPACE_FILE_EXTENSION)
-    ? base.slice(0, -WORKSPACE_FILE_EXTENSION.length)
-    : base;
-};
 
 const invalid = (message: string) => new InvalidStoreRequest({ message });
 

@@ -344,6 +344,14 @@ describe('legacy JSON import', () => {
         orphan.map(link => link.from.sessionId),
         ['long-gone'],
       );
+      // A record that names its source imports as a Handoff; the rest have no recorded origin.
+      const origins = Object.fromEntries(
+        [
+          ...(yield* store.listTrackedSessions({ launchTarget: CLAUDE })),
+          ...(yield* store.listTrackedSessions({ launchTarget: CODEX })),
+        ].map(row => [row.sessionId, row.origin]),
+      );
+      assert.deepStrictEqual(origins, { 'orphan-target': 'handoff', source: 'unknown', target: 'handoff' });
       // The lineage stays in the payload as well.
       const [target] = yield* store.listTrackedSessions({ launchTarget: CODEX });
       assert.deepStrictEqual(target?.payload.handoffFrom, {

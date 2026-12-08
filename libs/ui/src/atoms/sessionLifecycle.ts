@@ -47,6 +47,7 @@ import {
   setSessionArchived,
   upsertIntoSnapshot,
 } from '../host/harnessStateTransitions.ts';
+import { HoaStateUnavailable } from '../host/hoaStateUnavailable.ts';
 import { awaitHubSettled } from '../host/hubConnection.ts';
 import { hubStore } from '../host/hubStore.ts';
 import type { SessionTarget } from '../host/projectSessions.ts';
@@ -697,7 +698,7 @@ export const archiveProjectLocally = Effect.fn('archiveProjectLocally')(function
  */
 export const archiveProject = Effect.fn('archiveProject')(function* (registry: Registry, projectId: string) {
   if (!registry.get(projectsLoadedAtom)) {
-    return yield* Effect.die(new Error('HOA state is unavailable; Projects cannot be changed right now.'));
+    return yield* Effect.die(HoaStateUnavailable.for('Projects'));
   }
   yield* hubStore.archiveProject({ id: projectId });
   // Rereading the Projects also runs the cleanup (it is the same path an archive from another instance takes).

@@ -1,4 +1,5 @@
-import { Effect, Exit } from 'effect';
+import type { HostServices } from '@lib/context-services';
+import { Effect, Exit, Redacted } from 'effect';
 import type { AtomRegistry } from 'effect/reactivity';
 
 import type { HistoryEntry } from '../host/acpSessionBootstrap.ts';
@@ -78,13 +79,16 @@ export const applyExternalTrackedSessions = Effect.fn('applyExternalTrackedSessi
   launchTarget: AgentLaunchTarget,
   isStopped: () => boolean = () => false,
 ) {
+  const context = yield* Effect.context<HostServices>();
+  const run = Effect.runPromiseWith(context);
+  const runExit = Effect.runPromiseExitWith(context);
   let settled = false;
   yield* Effect.promise(() =>
     enqueue(launchTarget, async cache => {
-      const exit = await Effect.runPromiseExit(hubStore.listTrackedSessions({ launchTarget }));
+      const exit = await runExit(hubStore.listTrackedSessions({ launchTarget }));
       if (Exit.isFailure(exit)) {
-        await Effect.runPromise(
-          Effect.logWarning('tracked sessions external sync failed', exit.cause).pipe(
+        await run(
+          Effect.logWarning('tracked sessions external sync failed', Redacted.make(exit.cause)).pipe(
             annotateLaunchTargetLogs(launchTarget),
           ),
         );
@@ -128,7 +132,7 @@ export const applyExternalTrackedSessions = Effect.fn('applyExternalTrackedSessi
         }
       }
       if (viewedSessionId !== undefined) {
-        const viewed = await Effect.runPromiseExit(hubStore.markViewed({ launchTarget, sessionId: viewedSessionId }));
+        const viewed = await runExit(hubStore.markViewed({ launchTarget, sessionId: viewedSessionId }));
         if (Exit.isSuccess(viewed)) {
           const row = hubRows.find(item => item.sessionId === viewedSessionId);
           if (row !== undefined) activity.set(viewedSessionId, row.lastActivityAt);
@@ -167,7 +171,7 @@ export const applyExternalTrackedSessions = Effect.fn('applyExternalTrackedSessi
           ]);
         });
       }
-      await Effect.runPromise(
+      await run(
         Effect.forEach(
           removals,
           id => updateAndClearSelection(registry, launchTarget, id, current => dropSession(current, id)),

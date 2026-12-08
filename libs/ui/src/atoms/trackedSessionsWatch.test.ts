@@ -145,10 +145,10 @@ describe('another instance changing Tracked sessions', () => {
         ...s.hub.store,
         markViewed: input => (fail ? Effect.fail(new StoreNotReady({})) : s.hub.store.markViewed(input)),
       });
-      yield* applyExternalTrackedSessions(s.registry, CODEX);
+      yield* applyExternalTrackedSessions(s.registry, CODEX).pipe(Effect.provide(mockHostLayer));
       assert.isNull((yield* s.hub.store.listTrackedSessions({ launchTarget: CODEX }))[0].lastViewedAt);
       fail = false;
-      yield* applyExternalTrackedSessions(s.registry, CODEX);
+      yield* applyExternalTrackedSessions(s.registry, CODEX).pipe(Effect.provide(mockHostLayer));
       assert.strictEqual(
         typeof (yield* s.hub.store.listTrackedSessions({ launchTarget: CODEX }))[0].lastViewedAt,
         'number',
@@ -174,7 +174,7 @@ describe('another instance changing Tracked sessions', () => {
       yield* s.settle;
       s.registry.set(selectedAtom, { _tag: 'Session', sessionId: 'x1' });
       yield* s.hub.store.recordActivity({ launchTarget: codex, sessionId: 'x1' });
-      yield* applyExternalTrackedSessions(s.registry, CODEX);
+      yield* applyExternalTrackedSessions(s.registry, CODEX).pipe(Effect.provide(mockHostLayer));
       const [updated] = yield* hubRows(CODEX);
       assert.strictEqual(typeof updated?.lastViewedAt, 'number');
     }).pipe(Effect.scoped),
@@ -354,7 +354,7 @@ describe('this instance changing Tracked sessions', () => {
       assert.deepStrictEqual(conflict?.pendingFields, { title: 'mine' });
       // Meanwhile another window changes a field this edit never touched.
       yield* externalPatch(s, { configValues: { model: 'x' } });
-      const outcome = yield* retryTrackedConflict(s.registry, conflict);
+      const outcome = yield* retryTrackedConflict(s.registry, conflict).pipe(Effect.provide(mockHostLayer));
       yield* s.settle;
       assert.strictEqual(outcome, 'saved');
       const [stored] = yield* hubRows(CODEX);
@@ -374,14 +374,19 @@ describe('this instance changing Tracked sessions', () => {
       yield* s.settle;
       const [conflict] = s.registry.get(trackedConflictsAtom);
       yield* installHubStore({ ...s.hub.store, updateTrackedSession: () => Effect.fail(new StoreNotReady({})) });
-      assert.strictEqual(yield* retryTrackedConflict(s.registry, conflict), 'kept');
+      assert.strictEqual(yield* retryTrackedConflict(s.registry, conflict).pipe(Effect.provide(mockHostLayer)), 'kept');
       assert.deepStrictEqual(
         s.registry.get(trackedConflictsAtom).map(c => c.pendingFields),
         [{ title: 'mine' }],
       );
       assert.strictEqual((yield* hubRows(CODEX))[0]?.payload.title, 'theirs');
       yield* installHubStore(s.hub.store);
-      assert.strictEqual(yield* retryTrackedConflict(s.registry, s.registry.get(trackedConflictsAtom)[0]), 'saved');
+      assert.strictEqual(
+        yield* retryTrackedConflict(s.registry, s.registry.get(trackedConflictsAtom)[0]).pipe(
+          Effect.provide(mockHostLayer),
+        ),
+        'saved',
+      );
       assert.strictEqual((yield* hubRows(CODEX))[0]?.payload.title, 'mine');
       assert.deepStrictEqual(s.registry.get(trackedConflictsAtom), []);
     }).pipe(Effect.scoped),
@@ -428,7 +433,12 @@ describe('this instance changing Tracked sessions', () => {
       );
       assert.strictEqual((yield* hubRows(CODEX))[0]?.payload.title, 'one');
       yield* installHubStore(s.hub.store);
-      assert.strictEqual(yield* retryTrackedConflict(s.registry, s.registry.get(trackedConflictsAtom)[0]), 'saved');
+      assert.strictEqual(
+        yield* retryTrackedConflict(s.registry, s.registry.get(trackedConflictsAtom)[0]).pipe(
+          Effect.provide(mockHostLayer),
+        ),
+        'saved',
+      );
       const [stored] = yield* hubRows(CODEX);
       assert.deepStrictEqual([stored?.payload.title, stored?.payload.counter], ['mine', bumps]);
     }).pipe(Effect.scoped),
@@ -457,7 +467,7 @@ describe('this instance changing Tracked sessions', () => {
       // The notification is lost: nothing is applied until the connection comes back.
       yield* s.hub.reconnect;
       yield* s.settle;
-      const settled = yield* applyExternalTrackedSessions(s.registry, CODEX);
+      const settled = yield* applyExternalTrackedSessions(s.registry, CODEX).pipe(Effect.provide(mockHostLayer));
       assert.isTrue(settled);
       assert.deepStrictEqual(s.ids(), []);
     }).pipe(Effect.scoped),

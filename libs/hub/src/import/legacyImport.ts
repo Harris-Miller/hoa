@@ -154,7 +154,7 @@ const writePlan = (plan: ImportPlan, now: number) =>
         ) VALUES (
           ${session.launchTarget}, ${session.sessionId}, ${session.cwd}, ${crypto.randomUUID()}, ${session.projectId},
           ${session.workstreamId}, ${session.ordinal}, ${session.pinOrdinal}, ${session.workstreamOrdinal},
-          ${session.projectMembership}, ${session.pinOrdinal === null ? null : now}, 'unknown', ${session.lastActivityAt},
+          ${session.projectMembership}, ${session.pinOrdinal === null ? null : now}, ${session.origin}, ${session.lastActivityAt},
           ${JSON.stringify(session.payload)}
         )
       `;

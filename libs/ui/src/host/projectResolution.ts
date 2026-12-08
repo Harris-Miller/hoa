@@ -4,7 +4,7 @@
  * `{cwd, additionalDirectories, workspaceFile?}` a session is created with, so a Workspace file path is never used as a
  * Session cwd. Pure: reading the files is `workspaceFiles.atoms.ts`.
  */
-import { isWorkspaceFilePath, WORKSPACE_FILE_EXTENSION } from '@lib/hoa-home';
+import { isWorkspaceFilePath } from '@lib/hoa-home';
 import type { StoreProject } from '@lib/hub/protocol';
 
 import { directoryBasename } from './directoryBasename.ts';
@@ -16,7 +16,7 @@ export type Project = StoreProject;
 export const projectPath = (project: Project): string =>
   project.kind === 'workspace' ? (project.workspaceFile ?? '') : (project.cwd ?? '');
 
-/** What a Project is: a directory, or a Workspace file. The `project_added` event's only property. */
+/** What a Project is: a directory, or a Workspace file. The `project_created` event's only property. */
 export const projectKind = (project: Pick<Project, 'kind'>): 'directory' | 'workspace_file' =>
   project.kind === 'workspace' ? 'workspace_file' : 'directory';
 
@@ -99,14 +99,20 @@ export const inferProject = (
   );
 };
 
+/**
+ * The Project a record belongs to: its stored `projectId` (no cwd matching, so an archived or missing Project reads as
+ * none), else {@link inferProject} for a record with no stored membership.
+ */
+export const projectOfRecord = (
+  projects: readonly Project[],
+  record: Parameters<typeof inferProject>[1] & { readonly projectId?: string | undefined },
+): Project | undefined =>
+  record.projectId === undefined
+    ? inferProject(projects, record)
+    : projects.find(project => project.id === record.projectId);
+
 /** A Project's display name: its stored name. */
 export const projectLabel = (project: Pick<Project, 'name'>): string => project.name;
-
-/** The default name for a Project created at `path`: a Workspace file's name without its extension, else the directory's basename. */
-export const defaultProjectLabel = (path: string): string => {
-  const base = directoryBasename(path);
-  return isWorkspaceFilePath(path) ? base.slice(0, base.length - WORKSPACE_FILE_EXTENSION.length) : base;
-};
 
 /** The directory a path lives in (a Workspace file's directory, a directory's parent), trailing separators stripped. */
 export const projectParentPath = (path: string): string => {

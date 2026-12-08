@@ -10,6 +10,7 @@ import type { AtomRegistry } from 'effect/reactivity';
 
 import type { UnifiedHistoryEntry } from '../host/acpSessionBootstrap.ts';
 import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
+import { HoaStateUnavailable } from '../host/hoaStateUnavailable.ts';
 import { hubStore } from '../host/hubStore.ts';
 import { sessionEntryKey } from '../host/sessionEntryKey.ts';
 import { flushTrackedWrites } from './trackedSessions.ts';
@@ -47,9 +48,7 @@ export const refreshWorkstreams = Effect.fn('refreshWorkstreams')(function* (reg
 
 /** Fails until the Workstreams were read (the hub is unavailable), so nothing is written blind. */
 const requireWorkstreamsLoaded = (registry: AtomRegistry.AtomRegistry) =>
-  registry.get(workstreamsLoadedAtom)
-    ? Effect.void
-    : Effect.die(new Error('HOA state is unavailable; Workstreams cannot be changed right now.'));
+  registry.get(workstreamsLoadedAtom) ? Effect.void : Effect.die(HoaStateUnavailable.for('Workstreams'));
 
 /** Runs one Workstream change in the hub, then rereads the Workstreams. */
 export const mutateWorkstreams = <A, E>(registry: AtomRegistry.AtomRegistry, change: Effect.Effect<A, E>) =>

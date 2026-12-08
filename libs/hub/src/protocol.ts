@@ -13,7 +13,7 @@ export const HUB_APP_ID = 'hoa-hub';
 export const PROTOCOL_VERSION = 6;
 /**
  * Cap on one `/clients` frame, in bytes: a Hub store read returns a whole entity kind per request. `/mcp` request bodies stay
- * at 1 MiB. Per-entity paging with cursors is the fix if a payload ever outgrows this (root ADR 0005).
+ * at 1 MiB. Per-entity paging with cursors is the fix if a payload ever outgrows this (root ADR 0006).
  */
 export const MAX_CLIENT_FRAME_BYTES = 16 * 1024 * 1024;
 export const DEFAULT_HUB_PORT = 47821;
@@ -27,7 +27,10 @@ export const DEV_DISCOVERY_FILENAME = 'hub-dev.json';
 export const BranchDatabaseFile = Schema.String.check(
   Schema.isPattern(/^hoa-[a-z0-9]+(?:-[a-z0-9]+)*-[a-f0-9]{8}\.sqlite$/u),
 );
-export const discoveryFilename = (target: 'dev' | 'prod', databaseFile = 'hoa.sqlite') => {
+/** The production database's file name in the HOA home; every branch database is named from {@link branchDatabase}. */
+export const PRODUCTION_DATABASE_FILE = 'hoa.sqlite';
+
+export const discoveryFilename = (target: 'dev' | 'prod', databaseFile = PRODUCTION_DATABASE_FILE) => {
   const branchHash = /^hoa-.*-([a-f0-9]{8})\.sqlite$/u.exec(databaseFile)?.[1];
   return branchHash === undefined
     ? target === 'dev'
@@ -36,7 +39,7 @@ export const discoveryFilename = (target: 'dev' | 'prod', databaseFile = 'hoa.sq
     : `hub-dev-${branchHash}.json`;
 };
 
-/** The four legacy JSON documents the first-start import reads (root ADR 0003; removed with the import, #594). */
+/** The four legacy JSON documents the first-start import reads (root ADR 0005; removed with the import, #594). */
 export const LEGACY_DOCUMENTS = ['projects', 'tracked-sessions', 'pinned-sessions', 'workstreams'] as const;
 export const LegacyDocument = Schema.Literals(LEGACY_DOCUMENTS);
 export type LegacyDocument = typeof LegacyDocument.Type;
@@ -62,6 +65,7 @@ export const StartupCode = Schema.Literals([
   'migration-failed',
   'database-incomplete',
   'home-unwritable',
+  'database-unavailable',
 ]);
 export type StartupCode = typeof StartupCode.Type;
 

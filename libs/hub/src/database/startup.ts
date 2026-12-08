@@ -7,7 +7,7 @@ import type { Scope } from 'effect';
 import { FileSystem } from 'effect/FileSystem';
 import { Path } from 'effect/Path';
 
-import { BranchDatabaseFile, databaseIdentity } from '../protocol.ts';
+import { BranchDatabaseFile, databaseIdentity, PRODUCTION_DATABASE_FILE } from '../protocol.ts';
 import { BACKUPS_DIRNAME, makeRecoveryBackups } from './backups.ts';
 import type { RecoveryBackups } from './backups.ts';
 import { planFirstStart, stageAndPublish } from './firstStart.ts';
@@ -17,7 +17,7 @@ import { migrateDatabase, openDatabase, readCompletion, readSchemaVersion } from
 import { StartupFailure } from './startupFailure.ts';
 
 /** The production and packaged-dev database, and the only one that is backed up. Branch databases are not. */
-export const PRODUCTION_DATABASE_FILE = 'hoa.sqlite';
+export { PRODUCTION_DATABASE_FILE };
 
 export type DatabaseOptions = {
   /** The file name (no directory) inside `home`. */

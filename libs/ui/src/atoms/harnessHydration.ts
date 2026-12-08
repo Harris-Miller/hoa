@@ -209,7 +209,7 @@ export const hydrateHarnessCaches = (
                 : Effect.void,
             ),
           ),
-        ).pipe(Effect.annotateLogs({}), annotateLaunchTargetLogs(launchTarget)),
+        ).pipe(annotateLaunchTargetLogs(launchTarget)),
       { concurrency: 'unbounded', discard: true },
     );
 

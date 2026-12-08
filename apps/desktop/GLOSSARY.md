@@ -268,6 +268,18 @@ How a Tracked session was created: created, imported, handoff, fork, or unknown 
 **Session link**:
 A durable relationship between sessions recording a Handoff, fork, or spawned subagent.
 
+**Branch database**:
+The persistent database a live development build uses for one Git branch (`hoa-<branch>-<hash>.sqlite`, with its own Hub port and discovery file). It is copied once from the production database through the production **Hub**'s online backup and then evolves on its own. Never backed up or deleted automatically. Packaged builds use the production `hoa.sqlite` instead.
+
+**Recovery backup**:
+The consistent online copy of the production database the **Hub** keeps at `~/.hoa/sql-backups/hoa.backup.sqlite`, plus a `pre-migration-v<N>.sqlite` copy kept until a migration succeeds. It can lag behind recent changes. Recovery is an offline manual copy, never an interactive restore (see the Recover HOA state guide).
+
+**Tracked conflict**:
+A local edit to a **Tracked session** that the **Hub store**'s newer row beat, or that could not be saved after repeated revision conflicts. The Hub's value is kept; only the unsaved fields wait to be retried on top of whatever the Hub then holds, so a retry never rewrites other fields.
+
+**Project membership**:
+Which **Project** a **Tracked session** belongs to, stored in the **Hub store** (`project`: it names a Project; `unmatched_legacy`: imported from the old files with no matching Project; `projectless`: created with none). The stored `projectId` decides which Project a session reads as; the session's cwd is never used to guess it once it has one. A Handoff target or fork inherits its source's membership.
+
 **Hub client**:
 A Harness connection to the required **Hub**, used for store requests, change notifications and routed tool calls.
 

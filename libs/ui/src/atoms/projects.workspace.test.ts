@@ -71,7 +71,7 @@ describe('creating a Workspace project', () => {
       assert.strictEqual(project.name, 'app');
       assert.deepStrictEqual(s.registry.get(listedCwdsAtom), [A]);
       yield* hubStore.listTrackedSessions({ launchTarget: CODEX });
-      yield* applyExternalTrackedSessions(s.registry, CODEX);
+      yield* applyExternalTrackedSessions(s.registry, CODEX).pipe(Effect.provide(mockHostLayer));
       assert.sameMembers(s.history(), ['in-ws', 'second-folder']);
       assert.deepStrictEqual(summarize(s.analytics.events), [
         { name: 'project_created', properties: { kind: 'workspace_file' } },
@@ -162,7 +162,7 @@ describe('another instance tracking a session in a Workspace project', () => {
       yield* refreshWorkspaceProject(s.registry, project.id).pipe(Effect.provide(s.layer));
       yield* seedSession(CODEX, project.id, { cwd: B, sessionId: 'external', workspaceFile: W });
 
-      const settled = yield* applyExternalTrackedSessions(s.registry, CODEX);
+      const settled = yield* applyExternalTrackedSessions(s.registry, CODEX).pipe(Effect.provide(mockHostLayer));
       assert.isTrue(settled);
       const [entry] = s.registry.get(listedSessionHistoryAtom);
       assert.deepStrictEqual([entry.sessionId, entry.cwd, entry.workspaceFile], ['external', B, W]);
@@ -238,7 +238,7 @@ describe('Projects sharing a first folder', () => {
       assert.deepStrictEqual(s.history(), []);
       yield* hubStore.unarchiveProject({ id: project.id });
       yield* refreshProjects(s.registry);
-      yield* applyExternalTrackedSessions(s.registry, CODEX);
+      yield* applyExternalTrackedSessions(s.registry, CODEX).pipe(Effect.provide(mockHostLayer));
       assert.deepStrictEqual(s.history(), ['dormant']);
       unsubscribe();
     }).pipe(Effect.scoped),

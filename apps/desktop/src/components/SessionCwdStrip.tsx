@@ -1,13 +1,14 @@
 import { useAtomSet, useAtomValue } from '@effect/atom-react';
 import {
   extraFoldersIgnoredAtom,
-  inferProject,
   LucideMuiIcon,
   pickerProjectsAtom,
   projectCaption,
   projectLabel,
+  projectOfRecord,
   selectedAtom,
   selectedSessionAtom,
+  selectedSessionProjectIdAtom,
   selectVirtualProjectAtomFn,
   VirtualDirectoriesButton,
   virtualMaterializingAtom,
@@ -26,6 +27,7 @@ import type { FC, MouseEvent } from 'react';
 export const SessionCwdStrip: FC<{ readonly onClientError: (error: unknown) => void }> = ({ onClientError }) => {
   const selected = useAtomValue(selectedAtom);
   const selectedSession = useAtomValue(selectedSessionAtom);
+  const selectedProjectId = useAtomValue(selectedSessionProjectIdAtom);
   const virtual = useAtomValue(virtualSessionAtom);
   const inFlight = useAtomValue(virtualMaterializingAtom);
   const extraFoldersIgnored = useAtomValue(extraFoldersIgnoredAtom);
@@ -44,8 +46,7 @@ export const SessionCwdStrip: FC<{ readonly onClientError: (error: unknown) => v
   const current =
     record === undefined || cwd === undefined
       ? undefined
-      : (projects.find(candidate => candidate.id === (isVirtual ? virtual?.projectId : undefined)) ??
-        inferProject(projects, { ...record, cwd }));
+      : projectOfRecord(projects, { ...record, cwd, projectId: isVirtual ? virtual?.projectId : selectedProjectId });
   const label = cwd === undefined ? 'Choose Project' : current === undefined ? cwd : projectLabel(current);
   const canPick = isVirtual && !inFlight;
 

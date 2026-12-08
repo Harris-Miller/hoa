@@ -1,3 +1,4 @@
+import type { HostServices } from '@lib/context-services';
 /**
  * Tracked sessions store, owned in one place: the Hub store's Tracked session rows per launch target. Hydrates the
  * eligible rows into the Backend harness snapshot, writes every changed Session History row (creating it, or updating it
@@ -13,7 +14,7 @@
  * sends the revision, and a conflict rebases the local edit onto the hub's row field by field against that base.
  */
 import type { StoreError, StoreTrackedSession, TrackedSessionPayload } from '@lib/hub/protocol';
-import { Effect, Exit } from 'effect';
+import { Effect, Exit, Redacted } from 'effect';
 import type { AtomRegistry } from 'effect/reactivity';
 import { Atom } from 'effect/reactivity';
 
@@ -46,12 +47,21 @@ export const fingerprint = (row: HistoryEntry): string => JSON.stringify(tracked
 /** How a session came to exist, and what it joins: what the hub's create needs beyond the record. Registered by the creation point. */
 export type PendingCreate = {
   readonly origin: 'created' | 'fork' | 'handoff' | 'imported' | 'unknown';
-  /** A Handoff target or fork inherits its source's Project and Workstream. */
-  readonly inheritFrom?: { readonly launchTarget: string; readonly sessionId: string };
-  /** The Project the session was created in, when it is known (a Handoff's destination Project). */
-  readonly projectId?: string;
   readonly workstreamId?: string;
-};
+} & PendingMembership;
+
+/** Exclusive: inherit a source's Project and Workstream, or name the Project (when known), never both. */
+export type PendingMembership =
+  | {
+      /** A Handoff target or fork inherits its source's Project and Workstream. */
+      readonly inheritFrom: { readonly launchTarget: string; readonly sessionId: string };
+      readonly projectId?: never;
+    }
+  | {
+      readonly inheritFrom?: never;
+      /** The Project the session was created in, when it is known (a Handoff's destination Project). */
+      readonly projectId?: string;
+    };
 
 /**
  * A local edit the hub's row beat, or one that could not be saved after repeated conflicts. The hub's value is kept; only
@@ -204,43 +214,50 @@ const noteHubRows = (
 export const hydrateTrackedSessions = (
   registry: AtomRegistry.AtomRegistry,
   launchTarget: AgentLaunchTarget,
-): Effect.Effect<boolean> =>
-  Effect.promise(async () => {
+): Effect.Effect<boolean, never, HostServices> =>
+  Effect.gen(function* () {
+    const context = yield* Effect.context<HostServices>();
+    const run = Effect.runPromiseWith(context);
+    const runExit = Effect.runPromiseExitWith(context);
     let read = false;
-    await enqueue(launchTarget, async cache => {
-      const exit = await Effect.runPromiseExit(fetchSnapshot(launchTarget));
-      if (Exit.isFailure(exit)) {
-        await Effect.runPromise(
-          Effect.logWarning('tracked sessions hydrate failed', exit.cause).pipe(annotateLaunchTargetLogs(launchTarget)),
+    yield* Effect.promise(() =>
+      enqueue(launchTarget, async cache => {
+        const exit = await runExit(fetchSnapshot(launchTarget));
+        if (Exit.isFailure(exit)) {
+          await run(
+            Effect.logWarning('tracked sessions hydrate failed', Redacted.make(exit.cause)).pipe(
+              annotateLaunchTargetLogs(launchTarget),
+            ),
+          );
+          return;
+        }
+        const rows = exit.value;
+        const stored = rows.map(historyEntryOf).filter(row => trackedRowInScope(registry, launchTarget, row));
+        const eligible = new Set(stored.map(row => row.sessionId));
+        const existingIds = new Set(
+          registry.get(backendHarnessSnapshotAtom(launchTarget)).sessionHistory.map(row => row.sessionId),
         );
-        return;
-      }
-      const rows = exit.value;
-      const stored = rows.map(historyEntryOf).filter(row => trackedRowInScope(registry, launchTarget, row));
-      const eligible = new Set(stored.map(row => row.sessionId));
-      const existingIds = new Set(
-        registry.get(backendHarnessSnapshotAtom(launchTarget)).sessionHistory.map(row => row.sessionId),
-      );
-      // Compared against what the persister would write for the row, so a row unchanged since hydrate is not rewritten.
-      noteHubRows(
-        registry,
-        launchTarget,
-        cache,
-        rows.filter(row => !existingIds.has(row.sessionId) || !cache.revisions.has(row.sessionId)),
-        {
-          trackFingerprints: id => eligible.has(id),
-        },
-      );
-      setPins(registry, launchTarget, rows);
-      updateHarnessSnapshot(registry, launchTarget, current => {
-        const present = new Set(current.sessionHistory.map(entry => entry.sessionId));
-        return replaceSessionHistory(current, [
-          ...current.sessionHistory,
-          ...stored.filter(row => !present.has(row.sessionId)),
-        ]);
-      });
-      read = true;
-    });
+        // Compared against what the persister would write for the row, so a row unchanged since hydrate is not rewritten.
+        noteHubRows(
+          registry,
+          launchTarget,
+          cache,
+          rows.filter(row => !existingIds.has(row.sessionId) || !cache.revisions.has(row.sessionId)),
+          {
+            trackFingerprints: id => eligible.has(id),
+          },
+        );
+        setPins(registry, launchTarget, rows);
+        updateHarnessSnapshot(registry, launchTarget, current => {
+          const present = new Set(current.sessionHistory.map(entry => entry.sessionId));
+          return replaceSessionHistory(current, [
+            ...current.sessionHistory,
+            ...stored.filter(row => !present.has(row.sessionId)),
+          ]);
+        });
+        read = true;
+      }),
+    );
     return read;
   });
 
@@ -380,18 +397,17 @@ const writeRow = (
     if (revision === undefined) {
       const pending = cache.pending.get(sessionId);
       // A row with no Project yet (VS Code's first session in a window, or a path that never named one) gets its Project here.
+      const inheritFrom = pending?.inheritFrom;
       const projectId =
-        pending?.projectId ??
-        row.projectId ??
-        (yield* resolveProjectOfRow(registry, row, pending?.inheritFrom !== undefined));
+        pending?.projectId ?? row.projectId ?? (yield* resolveProjectOfRow(registry, row, inheritFrom !== undefined));
       const created = yield* hubStore.createTrackedSession({
         launchTarget,
         membership:
-          projectId === undefined && pending?.inheritFrom !== undefined
-            ? { _tag: 'inherit', ...pending.inheritFrom }
-            : projectId === undefined
-              ? { _tag: 'projectless' }
-              : { _tag: 'project', projectId },
+          projectId !== undefined
+            ? { _tag: 'project', projectId }
+            : inheritFrom !== undefined
+              ? { _tag: 'inherit', ...inheritFrom }
+              : { _tag: 'projectless' },
         origin: pending?.origin ?? 'unknown',
         record,
         ...(pending?.workstreamId === undefined ? {} : { workstreamId: pending.workstreamId }),
@@ -544,50 +560,55 @@ export const dismissTrackedConflict = (registry: AtomRegistry.AtomRegistry, conf
 export const retryTrackedConflict = (
   registry: AtomRegistry.AtomRegistry,
   conflict: TrackedConflict,
-): Effect.Effect<RetryOutcome> =>
-  Effect.promise(async () => {
+): Effect.Effect<RetryOutcome, never, HostServices> =>
+  Effect.gen(function* () {
+    const context = yield* Effect.context<HostServices>();
+    const run = Effect.runPromiseWith(context);
+    const runExit = Effect.runPromiseExitWith(context);
     const { launchTarget, sessionId } = conflict;
     let outcome: RetryOutcome = 'kept';
-    await enqueue(launchTarget, async cache => {
-      // The queue may have changed the conflict (more fields, or some saved) since the click.
-      const latest = registry.get(trackedConflictsAtom).find(c => sameSession(c, launchTarget, sessionId));
-      if (latest === undefined) {
-        outcome = 'saved';
-        return;
-      }
-      const attempt = (n: number): Effect.Effect<RetryOutcome, StoreError> =>
-        Effect.gen(function* () {
-          const row = (yield* fetchSnapshot(launchTarget)).find(item => item.sessionId === sessionId);
-          if (row === undefined) return 'gone';
-          const payload = applyFields(row.payload, latest.pendingFields);
-          if (sameJson(payload, row.payload)) {
-            noteSaved(cache, row);
-            applyHubPayload(registry, launchTarget, row);
+    yield* Effect.promise(() =>
+      enqueue(launchTarget, async cache => {
+        // The queue may have changed the conflict (more fields, or some saved) since the click.
+        const latest = registry.get(trackedConflictsAtom).find(c => sameSession(c, launchTarget, sessionId));
+        if (latest === undefined) {
+          outcome = 'saved';
+          return;
+        }
+        const attempt = (n: number): Effect.Effect<RetryOutcome, StoreError> =>
+          Effect.gen(function* () {
+            const row = (yield* fetchSnapshot(launchTarget)).find(item => item.sessionId === sessionId);
+            if (row === undefined) return 'gone';
+            const payload = applyFields(row.payload, latest.pendingFields);
+            if (sameJson(payload, row.payload)) {
+              noteSaved(cache, row);
+              applyHubPayload(registry, launchTarget, row);
+              return 'saved';
+            }
+            const saved = yield* hubStore
+              .updateTrackedSession({ launchTarget, payload, revision: row.revision, sessionId })
+              .pipe(
+                Effect.map((value): StoreTrackedSession | undefined => value),
+                Effect.catchTag('RevisionConflict', () => Effect.succeed(undefined)),
+              );
+            if (saved === undefined) return n < MAX_REBASES ? yield* attempt(n + 1) : 'kept';
+            noteSaved(cache, saved);
+            applyHubPayload(registry, launchTarget, saved);
             return 'saved';
-          }
-          const saved = yield* hubStore
-            .updateTrackedSession({ launchTarget, payload, revision: row.revision, sessionId })
-            .pipe(
-              Effect.map((value): StoreTrackedSession | undefined => value),
-              Effect.catchTag('RevisionConflict', () => Effect.succeed(undefined)),
-            );
-          if (saved === undefined) return n < MAX_REBASES ? yield* attempt(n + 1) : 'kept';
-          noteSaved(cache, saved);
-          applyHubPayload(registry, launchTarget, saved);
-          return 'saved';
-        });
-      const exit = await Effect.runPromiseExit(attempt(0));
-      if (Exit.isFailure(exit)) {
-        await Effect.runPromise(
-          Effect.logWarning('tracked session conflict retry failed', exit.cause).pipe(
-            annotateLaunchTargetLogs(launchTarget),
-          ),
-        );
-        return;
-      }
-      outcome = exit.value;
-      if (outcome !== 'kept') clearConflict(registry, launchTarget, sessionId, latest.keys);
-    });
+          });
+        const exit = await runExit(attempt(0));
+        if (Exit.isFailure(exit)) {
+          await run(
+            Effect.logWarning('tracked session conflict retry failed', Redacted.make(exit.cause)).pipe(
+              annotateLaunchTargetLogs(launchTarget),
+            ),
+          );
+          return;
+        }
+        outcome = exit.value;
+        if (outcome !== 'kept') clearConflict(registry, launchTarget, sessionId, latest.keys);
+      }),
+    );
     return outcome;
   });
 
@@ -599,6 +620,9 @@ export const untrackSession = Effect.fn('untrackSession')(function* (
   launchTarget: AgentLaunchTarget,
   sessionId: string,
 ) {
+  const context = yield* Effect.context<HostServices>();
+  const run = Effect.runPromiseWith(context);
+  const runExit = Effect.runPromiseExitWith(context);
   yield* Effect.promise(() =>
     enqueue(launchTarget, async cache => {
       const revision = cache.revisions.get(sessionId);
@@ -619,10 +643,12 @@ export const untrackSession = Effect.fn('untrackSession')(function* (
             current === null ? Effect.void : attempt(current.revision),
           ),
         );
-      const exit = await Effect.runPromiseExit(attempt(revision));
+      const exit = await runExit(attempt(revision));
       if (Exit.isFailure(exit)) {
-        await Effect.runPromise(
-          Effect.logWarning('tracked session untrack failed', exit.cause).pipe(annotateLaunchTargetLogs(launchTarget)),
+        await run(
+          Effect.logWarning('tracked session untrack failed', Redacted.make(exit.cause)).pipe(
+            annotateLaunchTargetLogs(launchTarget),
+          ),
         );
         return;
       }

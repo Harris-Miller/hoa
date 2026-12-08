@@ -1,4 +1,5 @@
 import { useAtomSet } from '@effect/atom-react';
+import { defaultProjectName, WORKSPACE_FILE_EXTENSION } from '@lib/hoa-home';
 import {
   AdditionalDirectoriesDialog,
   createProjectAtomFn,
@@ -24,18 +25,6 @@ import { CreateSessionDirectoryPicker } from './CreateSessionDirectoryPicker.tsx
 import { collisionOf } from './projectCollision.ts';
 import type { Collision } from './projectCollision.ts';
 
-const WORKSPACE_EXTENSION = '.code-workspace';
-
-/** The default Name: the directory's name, or the Workspace file's name without its extension. */
-const defaultName = (path: string): string => {
-  const base =
-    path
-      .replace(/[/\\]+$/u, '')
-      .split(/[/\\]/u)
-      .pop() ?? path;
-  return base.toLowerCase().endsWith(WORKSPACE_EXTENSION) ? base.slice(0, -WORKSPACE_EXTENSION.length) : base;
-};
-
 /**
  * New Project: Folder (or a Workspace file), Name (prefilled with the folder's name) and optional Additional directories.
  * An identical Project (same folder, same Additional directories in any order) is refused with an explanation, or, when the
@@ -56,12 +45,12 @@ export const NewProjectDialog: FC<{
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState<{ readonly collision: Collision; readonly message: string } | undefined>();
 
-  const isWorkspace = folder?.toLowerCase().endsWith(WORKSPACE_EXTENSION) === true;
+  const isWorkspace = folder?.toLowerCase().endsWith(WORKSPACE_FILE_EXTENSION) === true;
   const choose = (path: string) => {
     setFolder(path);
     setRefusal(undefined);
-    if (!nameEdited) setName(defaultName(path));
-    if (path.toLowerCase().endsWith(WORKSPACE_EXTENSION)) setDirectories([]);
+    if (!nameEdited) setName(defaultProjectName(path));
+    if (path.toLowerCase().endsWith(WORKSPACE_FILE_EXTENSION)) setDirectories([]);
   };
 
   const create = () => {

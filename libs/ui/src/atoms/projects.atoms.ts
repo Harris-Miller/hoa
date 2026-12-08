@@ -2,7 +2,7 @@
  * Projects: the Hub store's Projects for all launch targets, hydrated and kept current by `harnessHydration.ts`. A Project has a
  * stable id and a name; sessions belong to it by `projectId`, never by cwd. Never grown from rows or probe cwds.
  */
-import { WORKSPACE_FILE_EXTENSION } from '@lib/hoa-home';
+import { defaultProjectName, WORKSPACE_FILE_EXTENSION } from '@lib/hoa-home';
 import type { StoreError } from '@lib/hub/protocol';
 import { Effect } from 'effect';
 import { Atom } from 'effect/reactivity';
@@ -22,15 +22,10 @@ import { captureEvent, trackEvent } from '../analytics/trackEvent.ts';
 import type { HostRuntimeBag } from '../createHostRuntime.ts';
 import { MOUNTED_AGENT_LAUNCH_TARGETS } from '../host/agentLaunchTarget.ts';
 import { replaceSessionHistory } from '../host/harnessStateTransitions.ts';
+import { HoaStateUnavailable } from '../host/hoaStateUnavailable.ts';
 import { hubStore } from '../host/hubStore.ts';
 import { projectCaption } from '../host/projectParentCaption.ts';
-import {
-  defaultProjectLabel,
-  projectKind,
-  projectLabel,
-  projectPath,
-  resolveProject,
-} from '../host/projectResolution.ts';
+import { projectKind, projectLabel, projectPath, resolveProject } from '../host/projectResolution.ts';
 import type { Project } from '../host/projectResolution.ts';
 import { projectMembership } from '../host/projectSessions.ts';
 import type { ProjectMembership } from '../host/projectSessions.ts';
@@ -57,14 +52,6 @@ export {
   projectsLoadedAtom,
   windowProjectIdAtom,
 } from './projectsState.atoms.ts';
-
-/** The hub is not connected, so Projects cannot change; the blocking screen says why. */
-export class ProjectsUnavailable extends Error {
-  readonly _tag = 'ProjectsUnavailable';
-  constructor() {
-    super('HOA state is unavailable; Projects cannot be changed right now.');
-  }
-}
 
 /**
  * How a Project is presented: its name, what tells it apart from same-name Projects (its caption), and the reason a
@@ -147,7 +134,7 @@ export type NewProject =
     };
 
 const requireLoaded = (registry: AtomRegistry.AtomRegistry) =>
-  registry.get(projectsLoadedAtom) ? Effect.void : Effect.die(new ProjectsUnavailable());
+  registry.get(projectsLoadedAtom) ? Effect.void : Effect.die(HoaStateUnavailable.for('Projects'));
 
 /**
  * Creates a Project (refused with `ProjectCollision` when one with the same cwd and Additional directories exists) and
@@ -160,7 +147,7 @@ export const createProjectInApp = Effect.fn('createProjectInApp')(function* (
   yield* requireLoaded(registry);
   const path = input._tag === 'workspace' ? input.workspaceFile : input.cwd;
   const typed = input.name?.trim() ?? '';
-  const name = typed === '' ? defaultProjectLabel(path) : typed;
+  const name = typed === '' ? defaultProjectName(path) : typed;
   const homeScoped = registry.get(sessionListScopeAtom)._tag === 'Projects';
   if (input._tag === 'workspace') {
     setWorkspaceFileState(

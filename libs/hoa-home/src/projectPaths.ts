@@ -16,6 +16,19 @@ export const normalizeProjectPath = (cwd: string): string => {
   return /^[A-Za-z]:$/u.test(trimmed) ? `${trimmed}${cwd.charAt(trimmed.length)}` : trimmed;
 };
 
+/**
+ * The default Project name: the last path segment (either separator); with `kind` `workspace` (default: by the path's
+ * extension) a Workspace file also loses its extension.
+ */
+export const defaultProjectName = (
+  path: string,
+  kind: 'directory' | 'workspace' = isWorkspaceFilePath(path) ? 'workspace' : 'directory',
+): string => {
+  const last = normalizeProjectPath(path).split(/[\\/]/u).at(-1) ?? '';
+  const base = last === '' ? path : last;
+  return kind === 'workspace' && isWorkspaceFilePath(base) ? base.slice(0, -WORKSPACE_FILE_EXTENSION.length) : base;
+};
+
 /** POSIX root, UNC or Windows drive path. */
 export const isAbsoluteProjectPath = (path: string): boolean =>
   path.startsWith('/') || path.startsWith('\\\\') || /^[A-Za-z]:[/\\]/u.test(path);

@@ -478,11 +478,14 @@ describe('handoffSessionAtomFn', () => {
     it.effect('previews the edited record, an explicitly emptied one included, and the target gets the same', () =>
       Effect.gen(function* () {
         const { handoffSessionAtomFn, registry, requests } = yield* divergent({});
-        assert.deepStrictEqual(registry.get(selectedHandoffSourceAtom), {
+        const { projectId, ...location } = registry.get(selectedHandoffSourceAtom) ?? {};
+        assert.deepStrictEqual(location, {
           additionalDirectories: [],
           cwd: resolve('/w'),
           directoriesEdited: true,
         });
+        // The History row's stored Project rides along, so the modal never guesses it from the cwd.
+        assert.isString(projectId);
 
         yield* runAtomFn(registry, handoffSessionAtomFn, handoffArg);
 
@@ -1301,7 +1304,9 @@ describe('handoffSessionAtomFn Workstream inheritance', () => {
       restarted.set(sessionListScopeAtom, { _tag: 'Cwd', cwd: resolve('/w') });
       yield* refreshProjects(restarted);
       restarted.set(windowProjectIdAtom, registry.get(projectsAtom)[0]?.id);
-      yield* Effect.forEach([CODEX, CLAUDE], launchTarget => hydrateTrackedSessions(restarted, launchTarget));
+      yield* Effect.forEach([CODEX, CLAUDE], launchTarget =>
+        hydrateTrackedSessions(restarted, launchTarget).pipe(Effect.provide(mockHostLayer)),
+      );
       const entryOf = (launchTarget: typeof CODEX | typeof CLAUDE, sessionId: string) =>
         restarted.get(backendHarnessSnapshotAtom(launchTarget)).sessionHistory.find(e => e.sessionId === sessionId);
       assert.deepStrictEqual(entryOf(CLAUDE, 'claude-1')?.handoffFrom, { ...source, mode: 'continue' });

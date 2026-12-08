@@ -44,7 +44,7 @@ import {
 } from '../../../host/handoffMode.ts';
 import type { HandoffMode, HandoffModeChoice } from '../../../host/handoffMode.ts';
 import { projectLabelWithCaption } from '../../../host/projectParentCaption.ts';
-import { inferProject } from '../../../host/projectResolution.ts';
+import { projectOfRecord } from '../../../host/projectResolution.ts';
 import type { ConfigValueDiff } from '../../../host/sessionConfiguration.ts';
 import { AdditionalDirectoriesDialog } from '../../AdditionalDirectoriesDialog.tsx';
 import { useDirectoryPicker } from '../../DirectoryPickerContext.tsx';
@@ -148,7 +148,7 @@ export const HandoffModal: FC<{
   const ensureProjectForPath = useAtomSet(ensureProjectForPathAtomFn, { mode: 'promise' });
   const renderDirectoryPicker = useDirectoryPicker();
   const targetCapabilities = useAtomValue(backendHarnessSnapshotAtom(targetLaunchTarget ?? sourceLaunchTarget));
-  const sourceProject = inferProject(projects, source);
+  const sourceProject = projectOfRecord(projects, source);
   const [project, setProject] = useState(SOURCE_PROJECT);
   const [background, setBackground] = useState(false);
   // Target-only directory edits: kept while switching Project or agent, sent only where they apply.

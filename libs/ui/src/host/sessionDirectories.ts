@@ -1,4 +1,4 @@
-import { directoryBasename } from './directoryBasename.ts';
+import { defaultProjectName } from '@lib/hoa-home';
 
 /**
  * Additional directories (glossary): absolute directories handed to the Agent beyond the Session cwd, and the optional
@@ -55,9 +55,7 @@ export const resolveSessionDirectories = (
       };
 
 /** The label of a Workspace file: its file name without the extension. */
-const workspaceFileLabel = (workspaceFile: string): string => {
-  return directoryBasename(workspaceFile).replace(/\.code-workspace$/iu, '');
-};
+const workspaceFileLabel = (workspaceFile: string): string => defaultProjectName(workspaceFile, 'workspace');
 
 /** Session History's badge text for a session with a Workspace file and/or Additional directories; `undefined` for a plain one. */
 export const sessionDirectoriesBadge = (directories: SessionDirectories): string | undefined => {

@@ -43,10 +43,8 @@ export const ensureWorkspaceProject = (
   );
 };
 
-export type TrackOptions = PendingCreate & {
-  /** The Project the session belongs to, when the caller knows it (the Virtual session's, a Handoff's destination); otherwise inferred. */
-  readonly projectId?: string;
-};
+/** `projectId` is the Project the caller knows (the Virtual session's, a Handoff's destination); otherwise inferred. Exclusive with `inheritFrom`. */
+export type TrackOptions = PendingCreate;
 
 /** The Project a session being tracked belongs to: the caller's, the window's (VS Code), its source's (Handoff, fork), else the one its cwd names. */
 const projectOfNewSession = (
@@ -76,11 +74,15 @@ export const trackSession = Effect.fn('trackSession')(function* (
   options: TrackOptions = { origin: 'unknown' },
 ) {
   const projectId = yield* projectOfNewSession(registry, historyEntry, options);
-  registerPendingCreate(launchTarget, historyEntry.sessionId, {
+  const base = {
     origin: options.origin,
-    ...(options.inheritFrom === undefined ? {} : { inheritFrom: options.inheritFrom }),
     ...(options.workstreamId === undefined ? {} : { workstreamId: options.workstreamId }),
-  });
+  };
+  registerPendingCreate(
+    launchTarget,
+    historyEntry.sessionId,
+    options.inheritFrom === undefined ? base : { ...base, inheritFrom: options.inheritFrom },
+  );
   updateHarnessSnapshot(registry, launchTarget, current =>
     upsertIntoSnapshot(current, {
       historyEntry: projectId === undefined ? historyEntry : { ...historyEntry, projectId },

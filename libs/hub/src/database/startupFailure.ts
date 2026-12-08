@@ -15,6 +15,9 @@ export class StartupFailure extends Schema.TaggedError<StartupFailure>()('Startu
 /** SQLITE_CORRUPT and SQLITE_NOTADB (and their extended codes). */
 const DAMAGED_ERROR_CODES = new Set([11, 26]);
 
+/** SQLITE_PERM, SQLITE_READONLY, SQLITE_IOERR, SQLITE_FULL, SQLITE_CANTOPEN: the file is fine, the home is not writable. */
+const UNWRITABLE_ERROR_CODES = new Set([3, 8, 10, 13, 14]);
+
 const errorCodeOf = (error: SqlError): number | undefined => {
   const cause: unknown = error.reason.cause;
   if (typeof cause === 'object' && cause !== null && 'errcode' in cause && typeof cause.errcode === 'number') {
@@ -33,8 +36,13 @@ export const classifyOpenFailure = (error: SqlError): StartupFailure => {
   if (code !== undefined && DAMAGED_ERROR_CODES.has(code)) {
     return new StartupFailure({ code: 'database-damaged', detail });
   }
-  if (error.reason._tag === 'ConnectionError' || error.reason._tag === 'AuthorizationError') {
+  if (
+    error.reason._tag === 'ConnectionError' ||
+    error.reason._tag === 'AuthorizationError' ||
+    (code !== undefined && UNWRITABLE_ERROR_CODES.has(code))
+  ) {
     return new StartupFailure({ code: 'home-unwritable', detail });
   }
-  return new StartupFailure({ code: 'database-damaged', detail });
+  // Anything unrecognised is not evidence of damage, so it never tells the user to restore a backup.
+  return new StartupFailure({ code: 'database-unavailable', detail });
 };

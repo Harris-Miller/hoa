@@ -10,7 +10,21 @@ import { join } from 'node:path';
  */
 import { NodeHttpServer } from '@effect/platform-node';
 import type { Duration } from 'effect';
-import { ByteSize, Context, Deferred, Effect, Exit, Fiber, Layer, Option, Ref, Schema, Scope, Tracer } from 'effect';
+import {
+  ByteSize,
+  Context,
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Option,
+  Redacted,
+  Ref,
+  Schema,
+  Scope,
+  Tracer,
+} from 'effect';
 import { McpProtocol, McpServer } from 'effect/ai';
 import { HttpMiddleware, HttpRouter, HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http';
 import { Socket } from 'effect/socket';
@@ -27,6 +41,7 @@ import {
   HUB_HOST,
   InvalidStoreRequest,
   MAX_CLIENT_FRAME_BYTES,
+  PRODUCTION_DATABASE_FILE,
   PROTOCOL_VERSION,
   StoreError,
   StoreInternalError,
@@ -379,7 +394,7 @@ export const startHub = Effect.fnUntraced(function* (
       if (
         Option.isNone(current) ||
         options.home === undefined ||
-        current.value.identity !== databaseIdentity('hoa.sqlite')
+        current.value.identity !== databaseIdentity(PRODUCTION_DATABASE_FILE)
       ) {
         return HttpServerResponse.text('Production database unavailable', { status: 503 });
       }
@@ -458,7 +473,9 @@ export const startHub = Effect.fnUntraced(function* (
     Effect.tapError(failure =>
       Ref.set(status, { _tag: 'failed', code: failure.code }).pipe(
         Effect.andThen(
-          Effect.logError('Hub startup failed').pipe(Effect.annotateLogs({ 'hub.startup.code': failure.code })),
+          Effect.logError('Hub startup failed', Redacted.make(failure.detail)).pipe(
+            Effect.annotateLogs({ 'hub.startup.code': failure.code }),
+          ),
         ),
       ),
     ),

@@ -18,11 +18,11 @@ import type {
   WorkstreamsDocument,
 } from '@lib/hoa-home/legacy';
 import {
+  defaultProjectName,
   isWorkspaceFilePath,
   normalizeProjectDirectories,
   normalizeProjectPath,
   projectDirectoriesKey,
-  WORKSPACE_FILE_EXTENSION,
 } from '@lib/hoa-home/projectPaths';
 import { Predicate } from 'effect';
 
@@ -58,6 +58,8 @@ export type PlannedSession = {
   readonly lastActivityAt: number | null;
   readonly launchTarget: string;
   readonly ordinal: number;
+  /** `handoff` for a record that names its source (`handoffFrom`), else `unknown`: the old stores recorded nothing else. */
+  readonly origin: 'handoff' | 'unknown';
   readonly payload: TrackedSessionRecord;
   readonly pinOrdinal: number | null;
   readonly projectId: string | null;
@@ -88,20 +90,6 @@ export type ImportPlan = {
   readonly workstreams: readonly PlannedWorkstream[];
 };
 
-const lastSegment = (path: string): string => {
-  const segments = normalizeProjectPath(path).split(/[\\/]/u);
-  const last = segments.at(-1) ?? '';
-  return last === '' ? path : last;
-};
-
-/** The default Project name: the directory's name, or the Workspace file's name without its extension. */
-const defaultName = (path: string, kind: 'directory' | 'workspace'): string => {
-  const base = lastSegment(path);
-  return kind === 'workspace' && base.toLowerCase().endsWith(WORKSPACE_FILE_EXTENSION)
-    ? base.slice(0, -WORKSPACE_FILE_EXTENSION.length)
-    : base;
-};
-
 /** A timestamp, or `undefined` when the value is absent or not a date. */
 const timeOf = (value: unknown): number | undefined => {
   if (typeof value !== 'string' || value === '') {
@@ -127,7 +115,7 @@ const directoryProject = (path: string, document: ProjectsDocument, id: string, 
     dirsKey: projectDirectoriesKey(directories),
     id,
     kind: 'directory',
-    name: defaultName(path, 'directory'),
+    name: defaultProjectName(path, 'directory'),
     ordinal,
     workspaceFile: null,
   };
@@ -153,7 +141,7 @@ const planProjects = (document: ProjectsDocument, newId: () => string) => {
               dirsKey: '',
               id,
               kind: 'workspace',
-              name: defaultName(path, 'workspace'),
+              name: defaultProjectName(path, 'workspace'),
               ordinal: projects.length + 1,
               workspaceFile: path,
             }
@@ -307,6 +295,7 @@ export const planLegacyImport = (documents: LegacyDocuments, newId: () => string
       lastActivityAt: lastPromptAtOf(record) ?? null,
       launchTarget,
       ordinal,
+      origin: record.handoffFrom === undefined ? 'unknown' : 'handoff',
       payload: record,
       pinOrdinal: pinOrdinal.get(key) ?? null,
       projectId: projectId ?? null,

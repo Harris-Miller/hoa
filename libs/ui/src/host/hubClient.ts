@@ -15,6 +15,7 @@ import {
   HealthPayload,
   HUB_HOST,
   HubMessage,
+  PRODUCTION_DATABASE_FILE,
   PROTOCOL_VERSION,
   STORE_OP_NAMES,
   StoreInternalError,
@@ -81,8 +82,8 @@ const START_TIMEOUT = Duration.seconds(8);
 const READY_TIMEOUT = Duration.seconds(30);
 /** A hub that fails its startup is stopped and started again this many times in a row, then the blocking screen stays up. */
 const MAX_STARTUP_RESTARTS = 3;
-/** The restart cycle in progress: reset when a hub reaches ready and by the blocking screen's Retry. */
-const restartCycle = { attempts: 0 };
+/** The restart cycle in progress: reset when a hub reaches ready and by the blocking screen's Retry. Exported for tests. */
+export const restartCycle = { attempts: 0 };
 /** How long a session RPC waits for the hub to confirm a new credential. */
 const REGISTER_TIMEOUT = Duration.seconds(2);
 /** How long a Hub store request waits for its response before it is reported as an internal error. */
@@ -143,7 +144,13 @@ const probe = (port: number): Effect.Effect<Probe> =>
     }),
   );
 
-const readDiscovery = (target: 'dev' | 'prod', databaseFile = 'hoa.sqlite') =>
+/** The reasons shown in the degraded-mode notice that more than one place reports. */
+const differentDatabase = (port: number): string =>
+  `A different HOA database is using port ${port}. Set a free port in "devBranchHubPorts" in ~/.hoa/settings.json.`;
+const HUB_DID_NOT_START = 'The HOA hub did not start. Its log is at ~/.hoa/logs/hub.log.';
+const BRANCH_COPY_FAILED = 'Could not copy the production database for this branch.';
+
+const readDiscovery = (target: 'dev' | 'prod', databaseFile = PRODUCTION_DATABASE_FILE) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem;
     const path = yield* Path;
@@ -172,9 +179,9 @@ const awaitSettledHealth = (port: number) =>
 const settledHub = Effect.fnUntraced(function* <R>(options: HubClientOptions<R>, first: HubProbe) {
   let hub: HubProbe = first;
   while (!hub.ready) {
-    if (hub.databaseIdentity !== databaseIdentity(options.databaseFile ?? 'hoa.sqlite')) {
+    if (hub.databaseIdentity !== databaseIdentity(options.databaseFile ?? PRODUCTION_DATABASE_FILE)) {
       return yield* new HubUnavailable({
-        reason: `A different HOA database is using port ${options.port}. Set a free port in "devBranchHubPorts" in ~/.hoa/settings.json.`,
+        reason: differentDatabase(options.port),
       });
     }
     if (hub.code === undefined) {
@@ -226,7 +233,7 @@ const settledHub = Effect.fnUntraced(function* <R>(options: HubClientOptions<R>,
         Effect.timeoutOption(START_TIMEOUT),
       );
       if (started._tag === 'None' || started.value._tag !== 'hub') {
-        return yield* new HubUnavailable({ reason: 'The HOA hub did not start. Its log is at ~/.hoa/logs/hub.log.' });
+        return yield* new HubUnavailable({ reason: HUB_DID_NOT_START });
       }
       hub = started.value;
     }
@@ -250,7 +257,7 @@ const ensureHub = Effect.fnUntraced(function* <R>(
         packaged._tag === 'hub' &&
         packaged.ready &&
         packaged.version === PROTOCOL_VERSION &&
-        packaged.databaseIdentity === databaseIdentity('hoa.sqlite');
+        packaged.databaseIdentity === databaseIdentity(PRODUCTION_DATABASE_FILE);
       const productionPort = usePackaged ? options.production.packagedDevPort : options.production.port;
       const production = yield* ensureHub({
         clientKind: options.clientKind,
@@ -264,20 +271,16 @@ const ensureHub = Effect.fnUntraced(function* <R>(
             )
           : options.production.startHub,
         buildTarget: usePackaged ? 'dev' : 'prod',
-        databaseFile: 'hoa.sqlite',
+        databaseFile: PRODUCTION_DATABASE_FILE,
       });
       const response = yield* Effect.tryPromise(() =>
         fetch(
           `http://${HUB_HOST}:${productionPort}/bootstrap?secret=${encodeURIComponent(production.secret)}&database=${encodeURIComponent(options.databaseFile ?? '')}`,
           { method: 'POST' },
         ),
-      ).pipe(
-        Effect.mapError(
-          () => new HubUnavailable({ reason: 'Could not copy the production database for this branch.' }),
-        ),
-      );
+      ).pipe(Effect.mapError(() => new HubUnavailable({ reason: BRANCH_COPY_FAILED })));
       if (!response.ok) {
-        return yield* new HubUnavailable({ reason: 'Could not copy the production database for this branch.' });
+        return yield* new HubUnavailable({ reason: BRANCH_COPY_FAILED });
       }
     }
   }
@@ -294,7 +297,7 @@ const ensureHub = Effect.fnUntraced(function* <R>(
   }
   switch (found._tag) {
     case 'absent': {
-      return yield* new HubUnavailable({ reason: 'The HOA hub did not start. Its log is at ~/.hoa/logs/hub.log.' });
+      return yield* new HubUnavailable({ reason: HUB_DID_NOT_START });
     }
     case 'foreign': {
       return yield* new HubUnavailable({
@@ -314,21 +317,21 @@ const ensureHub = Effect.fnUntraced(function* <R>(
           reason: `A newer HOA window is running the HOA hub (protocol ${found.version}; this window speaks ${PROTOCOL_VERSION}). Update this app, or close the newer windows.`,
         });
       }
-      if (found.databaseIdentity !== databaseIdentity(options.databaseFile ?? 'hoa.sqlite')) {
+      if (found.databaseIdentity !== databaseIdentity(options.databaseFile ?? PRODUCTION_DATABASE_FILE)) {
         return yield* new HubUnavailable({
-          reason: `A different HOA database is using port ${options.port}. Set a free port in "devBranchHubPorts" in ~/.hoa/settings.json.`,
+          reason: differentDatabase(options.port),
         });
       }
     }
   }
   // The hub binds before it opens its database: wait for it to be ready, restarting it when it failed its startup.
   if (found._tag !== 'hub') {
-    return yield* new HubUnavailable({ reason: 'The HOA hub did not start. Its log is at ~/.hoa/logs/hub.log.' });
+    return yield* new HubUnavailable({ reason: HUB_DID_NOT_START });
   }
   const hub = yield* settledHub(options, found);
-  if (hub.databaseIdentity !== databaseIdentity(options.databaseFile ?? 'hoa.sqlite')) {
+  if (hub.databaseIdentity !== databaseIdentity(options.databaseFile ?? PRODUCTION_DATABASE_FILE)) {
     return yield* new HubUnavailable({
-      reason: `A different HOA database is using port ${options.port}. Set a free port in "devBranchHubPorts" in ~/.hoa/settings.json.`,
+      reason: differentDatabase(options.port),
     });
   }
   restartCycle.attempts = 0;
@@ -340,7 +343,7 @@ const ensureHub = Effect.fnUntraced(function* <R>(
       discovery =>
         discovery.pid === pid &&
         discovery.port === options.port &&
-        discovery.databaseIdentity === databaseIdentity(options.databaseFile ?? 'hoa.sqlite'),
+        discovery.databaseIdentity === databaseIdentity(options.databaseFile ?? PRODUCTION_DATABASE_FILE),
       () => new HubUnavailable({ reason: 'The HOA hub did not publish its connection details. Retrying.' }),
     ),
     Effect.retry({ schedule: Schedule.spaced('200 millis'), times: 25 }),

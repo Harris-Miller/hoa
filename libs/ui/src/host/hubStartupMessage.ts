@@ -55,6 +55,9 @@ export const startupMessage = (code: StartupCode): string => {
     case 'home-unwritable': {
       return `HOA cannot write to ${HOME}. Check its permissions and free disk space, then retry.`;
     }
+    case 'database-unavailable': {
+      return `HOA could not open ${HOME}/hoa.sqlite for an unexpected reason. The database is not known to be damaged, so do not restore a backup. Check the HOA logs, then retry.`;
+    }
     default: {
       const [kind, document = ''] = code.split(':');
       return `HOA could not ${kind === 'import-unreadable' ? 'read' : 'parse'} ${fileOf(document)} while importing your existing Projects and sessions. Fix or remove it, then retry. The file is not modified.`;

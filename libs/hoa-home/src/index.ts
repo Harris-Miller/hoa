@@ -93,6 +93,7 @@ export {
   writeProviderRuntimeDocument,
 } from './providerRuntimeState.ts';
 export {
+  defaultProjectName,
   isAbsoluteProjectPath,
   normalizeProjectDirectories,
   normalizeProjectPath,
