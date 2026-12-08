@@ -220,7 +220,7 @@ const reopenImported = Effect.fnUntraced(function* (
         to: { launchTarget, sessionId },
         kind: 'fork',
       })
-      .pipe(Effect.ignore);
+      .pipe(Effect.mapError(() => importFailed('Could not record the fork source in the HOA hub')));
   }
   // The user may have moved on while it loaded: only then-unchanged selection follows the import.
   if (!selection.moved()) {

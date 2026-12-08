@@ -109,7 +109,6 @@ export const applyExternalTrackedSessions = Effect.fn('applyExternalTrackedSessi
       for (const row of hubRows) {
         const key = row.sessionId;
         const previous = activity.get(key);
-        activity.set(key, row.lastActivityAt);
         if (
           row.lastActivityAt !== null &&
           (previous === undefined || previous === null || row.lastActivityAt > previous) &&
@@ -118,6 +117,8 @@ export const applyExternalTrackedSessions = Effect.fn('applyExternalTrackedSessi
           findLaunchTargetForSessionId(getSnapshot, row.sessionId, registry.get(showArchivedAtom)) === launchTarget
         ) {
           viewedSessionId = row.sessionId;
+        } else {
+          activity.set(key, row.lastActivityAt);
         }
       }
       const currentKeys = new Set(hubRows.map(row => row.sessionId));
@@ -127,7 +128,11 @@ export const applyExternalTrackedSessions = Effect.fn('applyExternalTrackedSessi
         }
       }
       if (viewedSessionId !== undefined) {
-        await Effect.runPromise(hubStore.markViewed({ launchTarget, sessionId: viewedSessionId }).pipe(Effect.ignore));
+        const viewed = await Effect.runPromiseExit(hubStore.markViewed({ launchTarget, sessionId: viewedSessionId }));
+        if (Exit.isSuccess(viewed)) {
+          const row = hubRows.find(item => item.sessionId === viewedSessionId);
+          if (row !== undefined) activity.set(viewedSessionId, row.lastActivityAt);
+        }
       }
       const allRows = hubRows.map(historyEntryOf);
       const memory = registry.get(backendHarnessSnapshotAtom(launchTarget)).sessionHistory;

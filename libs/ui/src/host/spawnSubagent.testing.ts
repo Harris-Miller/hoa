@@ -1,4 +1,3 @@
-/** Test support for the Hub's subagent tools: a Codex parent holding a hub credential and a Claude child target. */
 import { Effect } from 'effect';
 
 import { configOptionIndexAtom } from '../atoms/backendState.atoms.ts';
@@ -20,6 +19,8 @@ import { allLinks } from '../atoms/spawnedSubagent/links.ts';
 import { initialSessionSnapshot } from './acpSessionBootstrap.ts';
 import { configOptionIndexFromProbeResponses } from './configOptionIndexFixtures.ts';
 import { handleHubToolCall } from './hubSessions.ts';
+/** Test support for the Hub's subagent tools: a Codex parent holding a hub credential and a Claude child target. */
+import { installTestHubStore } from './hubStore.testing.ts';
 import { createSession } from './sessionRpc.ts';
 
 export const CHILD = 'claude-1';
@@ -48,6 +49,7 @@ export const answer = (value: string) => ({
 
 /** A Codex parent holding a hub credential and a Claude child target, both with fake agents. */
 export const setup = Effect.fnUntraced(function* (childOpts: FakeAgentOpts = {}, parentOpts: FakeAgentOpts = {}) {
+  yield* installTestHubStore();
   yield* installFakeHub([]);
   const registry = yield* freshRegistry;
   const received: McpReceived[] = [];

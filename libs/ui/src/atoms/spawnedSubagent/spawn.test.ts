@@ -5,6 +5,7 @@
 import { assert, describe, it } from '@effect/vitest';
 import { Notifier } from '@lib/context-services';
 import type { HostServices } from '@lib/context-services';
+import { StoreNotReady } from '@lib/hub/protocol';
 import { ACP_CHILD_SESSION_ID, ACP_PARENT_SESSION_ID, ACP_SESSION_ID } from '@lib/hub/telemetryKeys';
 import { Deferred, Effect, Fiber, Layer, Logger, References, Tracer } from 'effect';
 import type { AtomRegistry } from 'effect/reactivity';
@@ -14,6 +15,7 @@ import { initialSessionSnapshot } from '../../host/acpSessionBootstrap.ts';
 import { withTurnCorrelatedSpan } from '../../host/clientHandlers.ts';
 import { configOptionIndexFromProbeResponses } from '../../host/configOptionIndexFixtures.ts';
 import { installTestHubStore } from '../../host/hubStore.testing.ts';
+import { installHubStore } from '../../host/hubStore.ts';
 import type { PendingPermission } from '../../host/pendingInteractions.ts';
 import { getSubagent, subagentTranscriptItems } from '../../host/subagent.ts';
 import { anyPromptTurnWorking } from '../../host/turnActivity.ts';
@@ -125,6 +127,7 @@ const until = (condition: () => boolean) =>
   Effect.yieldNow.pipe(Effect.repeat({ times: 200, until: () => condition() }), Effect.asVoid);
 
 const setup = Effect.fnUntraced(function* (childOpts: FakeAgentOpts = {}) {
+  const hub = yield* installTestHubStore();
   notified.length = 0;
   const hubCalls: string[] = [];
   yield* installFakeHub(hubCalls);
@@ -167,7 +170,7 @@ const setup = Effect.fnUntraced(function* (childOpts: FakeAgentOpts = {}) {
     const { sessions } = registry.get(backendHarnessSnapshotAtom(CLAUDE));
     return CHILD in sessions ? sessions[CHILD] : undefined;
   };
-  return { childCalls, childFold, hubCalls, mirror, prompts, registry, root, start };
+  return { childCalls, childFold, hub, hubCalls, mirror, prompts, registry, root, start };
 });
 
 const registryHistory = (registry: AtomRegistry.AtomRegistry) => [
@@ -175,12 +178,21 @@ const registryHistory = (registry: AtomRegistry.AtomRegistry) => [
 ];
 
 describe('startSpawnedSubagent', () => {
+  it.effect('refuses the spawn if the hub cannot record its link', () =>
+    Effect.gen(function* () {
+      const h = yield* setup();
+      yield* installHubStore({ ...h.hub.store, recordSessionLink: () => Effect.fail(new StoreNotReady({})) });
+      const error = yield* Effect.flip(h.start());
+      assert.match(error.message, /record the subagent link/);
+      assert.deepStrictEqual(allLinks(h.registry), []);
+    }).pipe(Effect.scoped),
+  );
+
   it.effect('records the parent and spawned child link', () =>
     Effect.gen(function* () {
-      const hub = yield* installTestHubStore();
       const h = yield* setup();
       yield* h.start();
-      const links = yield* hub.store.listSessionLinks({ launchTarget: CODEX, sessionId: PARENT });
+      const links = yield* h.hub.store.listSessionLinks({ launchTarget: CODEX, sessionId: PARENT });
       assert.deepStrictEqual(
         links.map(link => [link.kind, link.to.launchTarget, link.to.sessionId]),
         [['subagent', CLAUDE, CHILD]],
@@ -469,6 +481,7 @@ describe('startSpawnedSubagent on the parent own launch target (#456)', () => {
     'starts a child beside its parent: root entry, mirror and link are distinct, and the child cannot spawn',
     () =>
       Effect.gen(function* () {
+        yield* installTestHubStore();
         yield* installFakeHub([]);
         const registry = yield* freshRegistry;
         advertise(registry, CODEX, {});

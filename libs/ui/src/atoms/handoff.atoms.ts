@@ -348,7 +348,7 @@ export const deliverHandoff = Effect.fn('deliverHandoff')(function* (
       handoffMode: delivery.mode,
       ...(delivery.markerToolCallId === undefined ? {} : { toolCallId: delivery.markerToolCallId }),
     })
-    .pipe(Effect.ignore);
+    .pipe(atStage('create'));
   yield* ensureWorkspaceProject(registry, cwd);
   // The target is owned from creation, so it sits with its siblings even when a later step fails. The source's
   // Workstream is resolved now, every attempt (a retry too): it may have moved or been orphaned since. A failed write

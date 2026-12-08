@@ -552,13 +552,6 @@ export const forkSession = Effect.fn('forkSession')(
       inheritFrom: { launchTarget: arg.launchTarget, sessionId: arg.sessionId },
       origin: 'fork',
     });
-    yield* hubStore
-      .recordSessionLink({
-        from: { launchTarget: arg.launchTarget, sessionId: arg.sessionId },
-        to: { launchTarget: arg.launchTarget, sessionId: forkedSessionId },
-        kind: 'fork',
-      })
-      .pipe(Effect.ignore);
     yield* activateSession(registry, { launchTarget: arg.launchTarget, sessionId: forkedSessionId });
     yield* Effect.logInfo('UI forkSession complete').pipe(
       Effect.annotateLogs({ [ACP_FORK_SOURCE_SESSION_ID]: arg.sessionId }),

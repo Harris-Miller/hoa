@@ -1,10 +1,12 @@
 import { assert, describe, it } from '@effect/vitest';
 import { mapFsTestServices } from '@lib/hoa-home/testing';
+import { StoreNotReady } from '@lib/hub/protocol';
 import { Effect, Layer } from 'effect';
 
 import type { HistoryEntry } from '../host/acpSessionBootstrap.ts';
 import { toLaunchTarget } from '../host/agentLaunchTarget.ts';
 import { setSessionArchived } from '../host/harnessStateTransitions.ts';
+import { installHubStore } from '../host/hubStore.ts';
 import { backendHarnessSnapshotAtom, selectedAtom } from './backendState.atoms.ts';
 import { CODEX, freshRegistry, installFakeAgent } from './fakeAgent.testing.ts';
 import { hydrateHarnessCaches, settleHarnessSync } from './harnessHydration.ts';
@@ -127,6 +129,29 @@ describe('another instance changing Tracked sessions', () => {
         ['x1'],
       );
       assert.deepStrictEqual(s.calls, []);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('retries marking viewed after the hub rejects the write', () =>
+    Effect.gen(function* () {
+      const s = yield* setup();
+      yield* s.external([{ cwd: '/a', sessionId: 'x1' }]);
+      yield* s.settle;
+      s.registry.set(selectedAtom, { _tag: 'Session', sessionId: 'x1' });
+      yield* s.hub.store.recordActivity({ launchTarget: codex, sessionId: 'x1' });
+      let fail = true;
+      yield* installHubStore({
+        ...s.hub.store,
+        markViewed: input => (fail ? Effect.fail(new StoreNotReady({})) : s.hub.store.markViewed(input)),
+      });
+      yield* applyExternalTrackedSessions(s.registry, CODEX);
+      assert.isNull((yield* s.hub.store.listTrackedSessions({ launchTarget: CODEX }))[0].lastViewedAt);
+      fail = false;
+      yield* applyExternalTrackedSessions(s.registry, CODEX);
+      assert.strictEqual(
+        typeof (yield* s.hub.store.listTrackedSessions({ launchTarget: CODEX }))[0].lastViewedAt,
+        'number',
+      );
     }).pipe(Effect.scoped),
   );
 
