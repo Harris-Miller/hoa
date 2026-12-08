@@ -3,6 +3,7 @@
  * mutating stores that wrote these files are gone, and the package index is not imported here so the hub bundles this
  * alone.
  */
+export { type LaunchTarget, LaunchTargetSchema } from './LaunchTarget.ts';
 export {
   HandoffLinkSchema,
   TrackedSessionRecordSchema,

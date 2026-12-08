@@ -10,6 +10,7 @@ import { Effect, Layer } from 'effect';
 import { PRODUCTION_DATABASE_FILE } from './database/startup.ts';
 import { hubHome } from './home.ts';
 import { runHubProcess } from './hubProcess.ts';
+import { legacyImport } from './import/legacyImport.ts';
 import { hubServiceVersion, makeHubObservabilityLive } from './observability.ts';
 import { DEFAULT_DEV_HUB_PORT, DEFAULT_HUB_PORT } from './protocol.ts';
 
@@ -37,8 +38,7 @@ const program = Effect.gen(function* () {
   const hub = yield* runHubProcess({
     databaseFile: values.db,
     home: hubHome(),
-    // The legacy JSON import arrives with its own commit; until then a first start begins empty.
-    legacyImport: Effect.void,
+    legacyImport: legacyImport(hubHome()),
     buildTarget,
     idleGrace: Number(values['idle-grace-ms']),
     port:

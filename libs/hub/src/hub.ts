@@ -104,6 +104,8 @@ export const startHub = Effect.fnUntraced(function* (
     }
   });
   yield* armIdle; // nobody has connected yet: don't linger if the starter never shows up
+  // A shutdown request (or any early exit) must not leave the detached grace timer holding the process open.
+  yield* Effect.addFinalizer(() => disarmIdle);
 
   const ToolHandlers = HubToolkit.toLayer(
     forwardingHandlers((tool, args) =>
