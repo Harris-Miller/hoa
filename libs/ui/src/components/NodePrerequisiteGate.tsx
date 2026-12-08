@@ -1,4 +1,4 @@
-/** Blocking bootstrap gate: require a global Node >= 22 and npm. Cannot be dismissed; Retry re-runs the check. */
+/** Blocking bootstrap gate: require a global Node >= 22.16 and npm. Cannot be dismissed; Retry re-runs the check. */
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
 import Dialog from '@mui/material/Dialog';
@@ -14,7 +14,7 @@ import {
   checkNodePrerequisite,
   describeToolStatus,
   isNodePrerequisiteMet,
-  MIN_NODE_MAJOR,
+  MIN_NODE_VERSION_LABEL,
 } from '../host/nodePrerequisite.ts';
 import type { NodePrerequisite } from '../host/nodePrerequisite.ts';
 import { hostRuntime } from '../hostRuntime.ts';
@@ -54,7 +54,8 @@ export const NodePrerequisiteGate: FC<{ readonly children: ReactNode }> = ({ chi
       <DialogContent>
         <Stack spacing={2}>
           <Typography>
-            This application requires Node &gt;= {MIN_NODE_MAJOR} and npm to be installed. Install them, then retry.
+            This application requires Node &gt;= {MIN_NODE_VERSION_LABEL} and npm to be installed. Install them, then
+            retry.
           </Typography>
           <Stack component="ul" spacing={0.5} sx={{ m: 0, pl: 2 }}>
             <Typography component="li" variant="body2">

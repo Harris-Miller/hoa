@@ -1,7 +1,7 @@
 import { useAtomSet, useAtomValue } from '@effect/atom-react';
-import type { UnifiedHistoryEntry } from '@lib/ui';
+import type { Project, UnifiedHistoryEntry } from '@lib/ui';
 import {
-  addProjectAtomFn,
+  activeProjectsAtom,
   BulkActionBar,
   BulkSelectToggle,
   ConfirmSessionDeleteDialog,
@@ -15,12 +15,13 @@ import {
   PanelHeader,
   pinnedEntriesAtom,
   projectLabel,
-  projectOfRecord,
+  projectLabelWithCaption,
   projectsAtom,
   resolveProject,
   selectedSessionIdAtom,
   sessionEntryKey,
   SessionHistoryRow,
+  showArchivedAtom,
   ShowArchivedToggle,
   useBulkSessionSelection,
   useSessionDeleteRequest,
@@ -46,13 +47,13 @@ import type { FC } from 'react';
 
 import { UpdatesIndicatorHost } from '../UpdatesIndicatorHost.tsx';
 import { AppTitle } from './AppTitle.tsx';
-import { CreateSessionDirectoryPicker } from './CreateSessionDirectoryPicker.tsx';
+import { NewProjectDialog } from './NewProjectDialog.tsx';
 import { PageTitle } from './PageTitle.tsx';
 import { ProjectGroup } from './ProjectGroup.tsx';
 
 export const WORKBENCH_NAV_RAIL_WIDTH = 400;
 
-/** Never a cwd (absolute paths), so it cannot clash with `navSessionGroupStableKey`. */
+/** Never a Project id (a UUID), so it cannot clash with `navSessionGroupStableKey`. */
 const PINNED_SECTION_KEY = '__pinned__';
 
 const withKey = (keys: ReadonlySet<string>, key: string, present: boolean): ReadonlySet<string> => {
@@ -64,9 +65,11 @@ const withKey = (keys: ReadonlySet<string>, key: string, present: boolean): Read
 
 /** A pinned row's caption: the Project it belongs to, else its directory. */
 const pinnedCaption =
-  (projects: readonly string[]) =>
-  (entry: UnifiedHistoryEntry): string =>
-    projectLabel(projectOfRecord(entry, projects) ?? entry.cwd);
+  (projects: readonly Project[]) =>
+  (entry: UnifiedHistoryEntry): string => {
+    const project = projects.find(candidate => candidate.id === entry.projectId);
+    return project === undefined ? entry.cwd : projectLabelWithCaption(project, projects);
+  };
 
 export const WorkbenchNavRail: FC<{
   readonly onClientError: (error: unknown) => void;
@@ -76,14 +79,16 @@ export const WorkbenchNavRail: FC<{
   const listedHistory = useAtomValue(listedSessionHistoryAtom);
   const pinnedEntries = useAtomValue(pinnedEntriesAtom);
   const selectedSessionId = useAtomValue(selectedSessionIdAtom);
-  const projects = useAtomValue(projectsAtom);
+  const allProjects = useAtomValue(projectsAtom);
+  const activeProjects = useAtomValue(activeProjectsAtom);
+  const showArchived = useAtomValue(showArchivedAtom);
+  const projects = showArchived ? allProjects : activeProjects;
   const workspaceFiles = useAtomValue(workspaceFilesAtom);
   const workstreamsEnabled = useAtomValue(workstreamsEnabledAtom);
   const ensureVirtualSession = useAtomSet(ensureVirtualSessionAtomFn, { mode: 'promise' });
-  const addProject = useAtomSet(addProjectAtomFn, { mode: 'promise' });
   const [addingProject, setAddingProject] = useState(false);
-  /** The Project cwd whose Import replaces the rail body; undefined while Session History shows. */
-  const [importing, setImporting] = useState<{ readonly cwd: string } | undefined>();
+  /** The Project whose Import replaces the rail body; undefined while Session History shows. */
+  const [importing, setImporting] = useState<{ readonly projectId: string } | undefined>();
   const { clearDeleteTarget, deleteTarget, requestDelete } = useSessionDeleteRequest(onClientError);
   const navigate = useNavigate();
   // Each Workspace project that cannot be resolved is surfaced once as a client error (the group itself shows the reason).
@@ -92,12 +97,17 @@ export const WorkbenchNavRail: FC<{
     const errored = new Map<string, string>();
     for (const project of projects) {
       const resolution = resolveProject(project, workspaceFiles);
-      if (resolution._tag === 'Error') errored.set(project, resolution.message);
+      if (resolution._tag === 'Error') errored.set(project.id, resolution.message);
     }
-    for (const [project, message] of errored) {
-      if (!reportedErrors.current.has(project)) {
-        reportedErrors.current.add(project);
-        onClientError(new Error(`Workspace project "${projectLabel(project)}" cannot be used: ${message}`));
+    for (const [projectId, message] of errored) {
+      if (!reportedErrors.current.has(projectId)) {
+        reportedErrors.current.add(projectId);
+        const project = projects.find(candidate => candidate.id === projectId);
+        onClientError(
+          new Error(
+            `Workspace project "${project === undefined ? '' : projectLabel(project)}" cannot be used: ${message}`,
+          ),
+        );
       }
     }
     // A fixed (or removed) Project reports again if it breaks later.
@@ -201,7 +211,7 @@ export const WorkbenchNavRail: FC<{
                 <ListItemIcon sx={{ color: 'text.secondary', minWidth: 32 }}>
                   <LucideMuiIcon fontSize="small" icon={FolderPlus} />
                 </ListItemIcon>
-                <ListItemText primary="Add Project" slotProps={{ primary: { variant: 'body2' } }} />
+                <ListItemText primary="New Project" slotProps={{ primary: { variant: 'body2' } }} />
               </ListItemButton>
             </Box>
             <Box sx={{ pl: 2 }}>{search.field}</Box>
@@ -210,7 +220,7 @@ export const WorkbenchNavRail: FC<{
                 <Box sx={{ pl: 2, height: '100%', minHeight: 0 }}>{search.results}</Box>
               ) : navGroups.length === 0 && pinnedEntries.length === 0 ? (
                 <Typography color="text.secondary" sx={{ p: 2 }} variant="body2">
-                  No Projects yet. Add a Project to see its sessions.
+                  No Projects yet. Create a Project to see its sessions.
                 </Typography>
               ) : (
                 <Box sx={{ py: 0.5 }}>
@@ -259,8 +269,8 @@ export const WorkbenchNavRail: FC<{
                         key={key}
                         onClientError={onClientError}
                         onDeleteRequest={requestDelete}
-                        onImport={cwd => {
-                          setImporting({ cwd });
+                        onImport={projectId => {
+                          setImporting({ projectId });
                         }}
                         onToggleShowMore={() => {
                           toggleShowMoreBox(key);
@@ -278,8 +288,8 @@ export const WorkbenchNavRail: FC<{
         ) : (
           <Box sx={{ flex: 1, minHeight: 0 }}>
             <ImportSessionsPanel
-              cwd={importing.cwd}
               onClientError={onClientError}
+              projectId={importing.projectId}
               onDone={() => {
                 setImporting(undefined);
               }}
@@ -304,13 +314,10 @@ export const WorkbenchNavRail: FC<{
       </Box>
 
       {addingProject ? (
-        <CreateSessionDirectoryPicker
-          confirmLabel="Add Project"
+        <NewProjectDialog
+          onClientError={onClientError}
           onClose={() => {
             setAddingProject(false);
-          }}
-          onSelectDirectory={cwd => {
-            addProject(cwd).catch(onClientError);
           }}
         />
       ) : null}

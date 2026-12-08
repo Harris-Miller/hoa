@@ -3,6 +3,9 @@ import { Effect } from 'effect';
 
 import { clientsQuery } from './protocol.ts';
 
+export { makeTestHubStore, testHubDatabase } from './databaseTesting.ts';
+export type { TestHubStore } from './databaseTesting.ts';
+
 export type HubTestMessage = Record<string, unknown>;
 
 export const mcpPost = (
@@ -157,4 +160,11 @@ export const registerToken = (client: TestClient, token: string) =>
   Effect.promise(() => {
     client.send({ token, type: 'register' });
     return client.waitFor(m => m.type === 'registered' && m.token === token);
+  });
+
+/** Send a Hub store request from `client` and wait for the hub's one response to it. */
+export const storeCall = (client: TestClient, op: string, input: unknown, requestId: string = crypto.randomUUID()) =>
+  Effect.promise(() => {
+    client.send({ input, op, requestId, type: 'store' });
+    return client.waitFor(m => m.type === 'storeResponse' && m.requestId === requestId);
   });

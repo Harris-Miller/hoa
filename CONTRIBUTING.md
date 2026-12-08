@@ -6,13 +6,13 @@ Using a coding agent? It reads [`AGENTS.md`](./AGENTS.md) (`CLAUDE.md` is a syml
 
 ## Prerequisites
 
-| Requirement                                                                                   | Notes                                                                                     |
-| --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| **Node.js 26.14+** and **npm**                                                                | CI uses Node 26. The apps need Node.js 22+ and npm at runtime to download and run agents. |
-| **pnpm**, at the version in `package.json` → `devEngines.packageManager`                      | Install pnpm before running the setup commands.                                           |
-| **Rust** and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your OS | Only for the desktop app. Not needed for the VS Code extension, the website or tests.     |
-| **VS Code 1.140+**                                                                            | Only for the VS Code extension.                                                           |
-| An account with at least one agent provider (Codex or Claude)                                 | To actually run agents.                                                                   |
+| Requirement                                                                                   | Notes                                                                                        |
+| --------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| **Node.js 26.14+** and **npm**                                                                | CI uses Node 26. The apps need Node.js 22.16+ and npm at runtime to download and run agents. |
+| **pnpm**, at the version in `package.json` → `devEngines.packageManager`                      | Install pnpm before running the setup commands.                                              |
+| **Rust** and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your OS | Only for the desktop app. Not needed for the VS Code extension, the website or tests.        |
+| **VS Code 1.140+**                                                                            | Only for the VS Code extension.                                                              |
+| An account with at least one agent provider (Codex or Claude)                                 | To actually run agents.                                                                      |
 
 ## Setup
 
@@ -59,6 +59,16 @@ Frontend changes (`apps/desktop/src`, `libs/*`) hot-reload; Rust changes (`apps/
 > **Don't use a `tauri:dev` HOA to have agents edit this same checkout.** Every edit an agent makes triggers a reload or a Rust rebuild, which restarts the app and kills the agent sessions mid-turn. To work on HOA with HOA, run the dev app from a separate clone or git worktree, or use a built app (`pnpm run tauri:build`, or an installed release).
 
 `pnpm run tauri:build` produces an installable bundle (it also packages the VS Code extension, which the desktop app ships with). `pnpm run tauri:build:dev` does the same as a development build (frontend and extension webview built in development mode), stamped `0.0.0-local.<unix seconds>` instead of `0.0.0` so the app offers to update a VS Code extension installed from an earlier local build.
+
+### Live development databases
+
+Live desktop and VS Code development use a separate SQLite database for each Git branch. The dev server reads the branch name at startup; restart it after switching branches. A detached HEAD is not supported.
+
+On first use, the Hub that owns the production database copies it into the branch database. If no Hub owns it, the production Hub starts first. Later starts reuse the copy and apply pending migrations. Changes persist across commits, restarts, and worktrees on the same branch. Packaged development builds use the production `hoa.sqlite` database instead.
+
+Each branch has a stable Hub port and discovery file. If its port collides with another Hub, set a per-branch override in `~/.hoa/settings.json`, for example `"devBranchHubPorts": { "feature/example": 49000 }`, then restart the dev server. The port must differ from both `hubPort` and `devHubPort`.
+
+Branch databases are not backed up or deleted automatically. To remove one, close all apps using the branch and wait for its Hub to exit. Then remove its `hoa-<branch>-<hash>.sqlite` file and any matching `-wal` and `-shm` files together. Keep `hoa.sqlite` and its sidecars.
 
 ### VS Code extension
 

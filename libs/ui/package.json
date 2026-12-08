@@ -8,7 +8,8 @@
     "./acp-session-bootstrap": "./src/host/acpSessionBootstrap.ts",
     "./agent-launch-target": "./src/host/agentLaunchTarget.ts",
     "./fd-listing": "./src/host/fdListing.ts",
-    "./host-runtime": "./src/hostRuntimeEntry.ts"
+    "./host-runtime": "./src/hostRuntimeEntry.ts",
+    "./testing": "./src/testingEntry.ts"
   },
   "scripts": {
     "lint": "pnpm run lint:check --fix",

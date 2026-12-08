@@ -1,4 +1,7 @@
+import { randomUUID } from 'node:crypto';
+import { link, unlink } from 'node:fs/promises';
 import { createServer } from 'node:http';
+import { join } from 'node:path';
 
 /**
  * The MCP hub: a thin router. Agents call tools on `/mcp` with a per-session bearer token; the hub forwards each call
@@ -6,14 +9,49 @@ import { createServer } from 'node:http';
  * session state beyond token → owning client, so everything in it can be rebuilt from the clients.
  */
 import { NodeHttpServer } from '@effect/platform-node';
-import type { Duration, Scope } from 'effect';
-import { ByteSize, Context, Deferred, Effect, Fiber, Layer, Option, Ref, Schema, Tracer } from 'effect';
+import type { Duration } from 'effect';
+import {
+  ByteSize,
+  Context,
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Option,
+  PubSub,
+  Redacted,
+  Ref,
+  Schema,
+  Scope,
+  Tracer,
+} from 'effect';
 import { McpProtocol, McpServer } from 'effect/ai';
 import { HttpMiddleware, HttpRouter, HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http';
 import { Socket } from 'effect/socket';
 
-import { AppSessionId, ClientKind, ClientMessage, HUB_APP_ID, HUB_HOST, PROTOCOL_VERSION } from './protocol.ts';
+import type { Database } from './database/startup.ts';
+import type { StartupFailure } from './database/startupFailure.ts';
+import {
+  AppSessionId,
+  BranchDatabaseFile,
+  ClientKind,
+  ClientMessage,
+  databaseIdentity,
+  HUB_APP_ID,
+  HUB_HOST,
+  InvalidStoreRequest,
+  MAX_CLIENT_FRAME_BYTES,
+  PRODUCTION_DATABASE_FILE,
+  PROTOCOL_VERSION,
+  StoreError,
+  StoreInternalError,
+  StoreNotReady,
+  StoreOps,
+} from './protocol.ts';
+import type { HealthPayload, StartupCode, StoreChange, StoreRequestFrame } from './protocol.ts';
 import { makeHubState, notConnected } from './state.ts';
+import { makeHubStore } from './store/hubStore.ts';
 import { APP_SESSION_ID, HUB_CLIENT_KIND } from './telemetryKeys.ts';
 import { makeToolCallTelemetry, RoutingMark } from './toolCall.ts';
 import { forwardingHandlers, HubToolkit } from './tools.ts';
@@ -22,6 +60,14 @@ import { forwardingHandlers, HubToolkit } from './tools.ts';
 class CallerToken extends Context.Service<CallerToken, string>()('@lib/hub/CallerToken') {}
 
 export type HubOptions = {
+  /**
+   * Opens (or stages, migrates and imports) the database once the port is bound: the bind is the single-instance lock,
+   * so only one hub ever runs this for a given port. Its outcome is what `/health` reports as `ready` / `code`.
+   */
+  readonly database: Effect.Effect<Database, StartupFailure, Scope.Scope>;
+  /** The non-secret, path-free name of the database `database` opens; `/health` reports it from the first request. */
+  readonly databaseIdentity: string;
+  readonly home?: string;
   /** Grace once no client is connected (also from start), before `awaitIdle` completes. */
   readonly idleGrace: Duration.Input;
   /** `0` binds an ephemeral port (tests). */
@@ -31,13 +77,25 @@ export type HubOptions = {
 
 export type RunningHub = {
   readonly port: number;
-  /** Completes once no client has been connected for `idleGrace` (the process then exits). */
+  /**
+   * Completes once no client has been connected for `idleGrace`, or an authenticated `POST /shutdown` arrived while the
+   * database was not ready (the process then exits).
+   */
   readonly awaitIdle: Effect.Effect<void>;
+  /** The database once startup succeeded; the failure (a closed code) when it did not. Never completes while starting. */
+  readonly awaitStartup: Effect.Effect<Database, StartupFailure>;
 };
 
+/** What `/health` and `/clients` upgrades report: starting up, serving, or failed with a closed code. */
+type HubStatus =
+  | { readonly _tag: 'failed'; readonly code: StartupCode }
+  | { readonly _tag: 'ready' }
+  | { readonly _tag: 'starting' };
+
 /**
- * Cap on an agent request body and a `/clients` frame. Far above any legitimate message (a handoff document is capped
- * well below it in the tool schema), so only a runaway or hostile sender hits it.
+ * Cap on an agent's `/mcp` request body. Far above any legitimate message (a handoff document is capped well below it in
+ * the tool schema), so only a runaway or hostile sender hits it. A `/clients` frame has its own, larger cap
+ * ({@link MAX_CLIENT_FRAME_BYTES}): a Hub store read returns a whole entity kind.
  */
 const MAX_MESSAGE_BYTES = 1024 * 1024;
 
@@ -50,6 +108,10 @@ export const startHub = Effect.fnUntraced(function* (
   const state = makeHubState();
   const idle = yield* Deferred.make<undefined>();
   const idleTimer = yield* Ref.make<Option.Option<Fiber.Fiber<unknown>>>(Option.none());
+  const status = yield* Ref.make<HubStatus>({ _tag: 'starting' });
+  const database = yield* Ref.make<Option.Option<Database>>(Option.none());
+  const startup = yield* Deferred.make<Database, StartupFailure>();
+  const shutdownRequested = yield* Deferred.make<undefined>();
 
   const armIdle = Effect.gen(function* () {
     const fiber = yield* Effect.forkDetach(
@@ -64,6 +126,8 @@ export const startHub = Effect.fnUntraced(function* (
     }
   });
   yield* armIdle; // nobody has connected yet: don't linger if the starter never shows up
+  // A shutdown request (or any early exit) must not leave the detached grace timer holding the process open.
+  yield* Effect.addFinalizer(() => disarmIdle);
 
   const ToolHandlers = HubToolkit.toLayer(
     forwardingHandlers((tool, args) =>
@@ -92,6 +156,96 @@ export const startHub = Effect.fnUntraced(function* (
     }),
   );
 
+  const decodeStoreEnvelope = Schema.decodeUnknownOption(
+    Schema.fromJsonString(
+      Schema.Struct({ requestId: Schema.optionalKey(Schema.String), type: Schema.Literal('store') }),
+    ),
+  );
+
+  const respondStoreError = (send: (message: object) => Effect.Effect<void>, requestId: string, error: StoreError) =>
+    Schema.encodeEffect(StoreError)(error).pipe(
+      Effect.flatMap(encoded => send({ error: encoded, ok: false, requestId, type: 'storeResponse' })),
+      Effect.orDie,
+    );
+
+  /**
+   * One typed response per request: the value, or a typed error (also for input that does not decode). The change
+   * notifications for what the request committed go out after its response, so the writer applies its own
+   * acknowledgement before it sees the notification about it.
+   */
+  const handleStoreRequest = (send: (message: object) => Effect.Effect<void>, frame: StoreRequestFrame) =>
+    Effect.gen(function* () {
+      const current = yield* Ref.get(database);
+      if (Option.isNone(current)) {
+        return yield* respondStoreError(send, frame.requestId, new StoreNotReady({}));
+      }
+      const committed: StoreChange[] = [];
+      const store = makeHubStore(
+        current.value.sql,
+        change =>
+          Effect.sync(() => {
+            committed.push(change);
+          }),
+        Option.match(current.value.recovery, { onNone: () => Effect.succeed(false), onSome: r => r.failing }),
+      );
+      const publish = Effect.suspend(() =>
+        committed.length === 0
+          ? Effect.void
+          : Effect.forEach(committed, change => state.broadcast({ change, type: 'storeChanged' }), {
+              discard: true,
+            }).pipe(
+              Effect.andThen(
+                Option.match(current.value.recovery, {
+                  onNone: () => Effect.void,
+                  onSome: recovery => recovery.markDirty,
+                }),
+              ),
+            ),
+      );
+      const spec = StoreOps[frame.op];
+      const input = yield* Schema.decodeUnknownEffect(spec.input)(frame.input).pipe(Effect.option);
+      if (Option.isNone(input)) {
+        return yield* respondStoreError(
+          send,
+          frame.requestId,
+          new InvalidStoreRequest({ message: `Invalid input for ${frame.op}.` }),
+        );
+      }
+      const run = store[frame.op] as (value: unknown) => Effect.Effect<unknown, StoreError>;
+      return yield* Effect.exit(run(input.value)).pipe(
+        Effect.flatMap(exit => {
+          if (Exit.isSuccess(exit)) {
+            return send({ ok: true, requestId: frame.requestId, type: 'storeResponse', value: exit.value });
+          }
+          const failure = exit.cause.reasons.find(reason => reason._tag === 'Fail');
+          return respondStoreError(
+            send,
+            frame.requestId,
+            failure?._tag === 'Fail' ? failure.error : new StoreInternalError({}),
+          );
+        }),
+        // Whatever the outcome, what was committed is announced (after the response).
+        Effect.ensuring(publish),
+      );
+    }).pipe(
+      // The database is not part of the hub's trace (root ADR 0002): its spans carry statement text.
+      Effect.withTracerEnabled(false),
+    );
+
+  /** A store frame that did not decode still gets an answer, so a caller never waits on a request that was dropped. */
+  const rejectUndecodableStoreFrame = (send: (message: object) => Effect.Effect<void>, frame: string) =>
+    decodeStoreEnvelope(frame).pipe(
+      Option.match({
+        onNone: () => Effect.void,
+        onSome: envelope =>
+          respondStoreError(
+            send,
+            envelope.requestId ?? '',
+            new InvalidStoreRequest({ message: 'The request could not be read.' }),
+          ),
+      }),
+    );
+
   const onClientMessage = (
     clientId: number,
     send: (message: object) => Effect.Effect<void>,
@@ -114,6 +268,9 @@ export const startHub = Effect.fnUntraced(function* (
       case 'toolResult': {
         return state.resolve(clientId, message.requestId, { isError: message.isError, result: message.result });
       }
+      case 'store': {
+        return handleStoreRequest(send, message);
+      }
     }
   };
 
@@ -132,6 +289,9 @@ export const startHub = Effect.fnUntraced(function* (
       }
       if (query.get('protocolVersion') !== String(PROTOCOL_VERSION)) {
         return HttpServerResponse.text('Protocol version mismatch', { status: 426 });
+      }
+      if ((yield* Ref.get(status))._tag !== 'ready') {
+        return HttpServerResponse.text('Hub not ready', { status: 503 });
       }
       const kind = decodeClientKind(query.get('clientKind'));
       if (Option.isNone(kind)) {
@@ -161,6 +321,8 @@ export const startHub = Effect.fnUntraced(function* (
             const decoded = yield* decodeClientMessage(frame).pipe(Effect.option);
             if (Option.isSome(decoded)) {
               yield* onClientMessage(clientId, send, decoded.value);
+            } else {
+              yield* rejectUndecodableStoreFrame(send, frame);
             }
           }
         }
@@ -183,14 +345,84 @@ export const startHub = Effect.fnUntraced(function* (
     }),
   );
 
-  // Clients in a WebView probe this cross-origin before connecting; it only says what is listening.
+  // Clients in a WebView probe this cross-origin before connecting; it only says what is listening and whether it is
+  // ready. `code` is a closed enum, never a path or message: this route is unauthenticated with CORS `*`.
   const healthRoute = HttpRouter.add(
     'GET',
     '/health',
-    HttpServerResponse.jsonUnsafe(
-      { app: HUB_APP_ID, pid: process.pid, protocolVersion: PROTOCOL_VERSION },
-      { headers: { 'access-control-allow-origin': '*' } },
-    ),
+    Effect.gen(function* () {
+      const current = yield* Ref.get(status);
+      const payload: HealthPayload = {
+        app: HUB_APP_ID,
+        ...(current._tag === 'failed' ? { code: current.code } : {}),
+        databaseIdentity: options.databaseIdentity,
+        pid: process.pid,
+        protocolVersion: PROTOCOL_VERSION,
+        ready: current._tag === 'ready',
+      };
+      return HttpServerResponse.jsonUnsafe(payload, { headers: { 'access-control-allow-origin': '*' } });
+    }),
+  );
+
+  // A client restarts a hub that failed its startup: it sends this (same secret as `/clients`), waits for the hub to go
+  // away and launches a fresh one. Accepted only while not ready, so it can never stop a healthy hub other windows use.
+  const shutdownRoute = HttpRouter.add(
+    'POST',
+    '/shutdown',
+    Effect.gen(function* () {
+      const request = yield* HttpServerRequest.HttpServerRequest;
+      const query = new URL(request.url, 'http://hub.local').searchParams;
+      if (query.get('secret') !== options.secret) {
+        return HttpServerResponse.text('Bad secret', { status: 401 });
+      }
+      if ((yield* Ref.get(status))._tag === 'ready') {
+        return HttpServerResponse.text('Hub is ready', { status: 409 });
+      }
+      yield* Deferred.succeed(shutdownRequested, undefined);
+      return HttpServerResponse.text('Shutting down', { status: 202 });
+    }),
+  );
+
+  const bootstrapRoute = HttpRouter.add(
+    'POST',
+    '/bootstrap',
+    Effect.gen(function* () {
+      const request = yield* HttpServerRequest.HttpServerRequest;
+      const query = new URL(request.url, 'http://hub.local').searchParams;
+      if (query.get('secret') !== options.secret) return HttpServerResponse.text('Bad secret', { status: 401 });
+      const name = Schema.decodeUnknownOption(BranchDatabaseFile)(query.get('database'));
+      if (Option.isNone(name)) {
+        return HttpServerResponse.text('Invalid database name', { status: 400 });
+      }
+      const current = yield* Ref.get(database);
+      if (
+        Option.isNone(current) ||
+        options.home === undefined ||
+        current.value.identity !== databaseIdentity(PRODUCTION_DATABASE_FILE)
+      ) {
+        return HttpServerResponse.text('Production database unavailable', { status: 503 });
+      }
+      const destination = join(options.home, name.value);
+      const staging = `${destination}.${randomUUID()}.tmp`;
+      const copied = yield* current.value.sql
+        .backup(staging)
+        .pipe(
+          Effect.andThen(
+            Effect.tryPromise(() => link(staging, destination)).pipe(
+              Effect.catch(error =>
+                error.cause instanceof Error && 'code' in error.cause && error.cause.code === 'EEXIST'
+                  ? Effect.void
+                  : Effect.fail(error),
+              ),
+            ),
+          ),
+          Effect.ensuring(Effect.promise(() => unlink(staging).catch(() => undefined))),
+          Effect.option,
+        );
+      return Option.isSome(copied)
+        ? HttpServerResponse.text('Ready')
+        : HttpServerResponse.text('Backup failed', { status: 500 });
+    }).pipe(Effect.map(response => HttpServerResponse.setHeader(response, 'access-control-allow-origin', '*'))),
   );
 
   // `allowedOrigins` left undefined: `layerHttp` refuses any request carrying an `Origin` header (DNS rebinding).
@@ -205,12 +437,12 @@ export const startHub = Effect.fnUntraced(function* (
     version: '0.1.0',
   }).pipe(Layer.provide(BearerAuth.layer));
 
-  const app = Layer.mergeAll(mcpLayer, clientsRoute, healthRoute);
+  const app = Layer.mergeAll(mcpLayer, clientsRoute, healthRoute, shutdownRoute, bootstrapRoute);
   const serverLayer = NodeHttpServer.layer(createServer, {
     gracefulShutdownTimeout: '3 seconds',
     host: HUB_HOST,
     port: options.port,
-    websocket: { maxPayload: MAX_MESSAGE_BYTES },
+    websocket: { maxPayload: MAX_CLIENT_FRAME_BYTES },
   });
   // `disableLogger`: the per-request `Sent HTTP response` log has no session id and is noise; each tool call logs once
   // (`Hub tool call`, see `toolCall.ts`).
@@ -231,5 +463,53 @@ export const startHub = Effect.fnUntraced(function* (
   yield* Effect.addFinalizer(() => state.closeAll);
   const { address } = Context.get(context, HttpServer.HttpServer);
   const port = 'port' in address ? address.port : options.port;
-  return { awaitIdle: Deferred.await(idle), port } satisfies RunningHub;
+
+  // Bound: now open the database. It lives as long as the hub; its outcome is the status `/health` reports.
+  const scope = yield* Scope.Scope;
+  yield* options.database.pipe(
+    Effect.provideService(Scope.Scope, scope),
+    // SQL spans record statement text and the migrator's table; the hub's telemetry is allowlisted attributes only (root
+    // ADR 0002), and the database is not part of the hub's trace.
+    Effect.withTracerEnabled(false),
+    Effect.tap(opened =>
+      Ref.set(database, Option.some(opened)).pipe(
+        Effect.andThen(Ref.set(status, { _tag: 'ready' })),
+        // A recovery backup that starts or stops failing is announced, so clients show or clear their warning at once.
+        Effect.andThen(
+          Option.match(opened.recovery, {
+            onNone: () => Effect.void,
+            onSome: recovery =>
+              Effect.gen(function* () {
+                const flips = yield* PubSub.subscribe(recovery.failingChanges).pipe(
+                  Effect.provideService(Scope.Scope, scope),
+                );
+                yield* Effect.forever(
+                  PubSub.take(flips).pipe(
+                    Effect.andThen(state.broadcast({ change: { ids: [], kind: 'backup' }, type: 'storeChanged' })),
+                  ),
+                ).pipe(Effect.forkIn(scope));
+              }),
+          }),
+        ),
+      ),
+    ),
+    Effect.tapError(failure =>
+      Ref.set(status, { _tag: 'failed', code: failure.code }).pipe(
+        Effect.andThen(
+          Effect.logError('Hub startup failed', Redacted.make(failure.detail)).pipe(
+            Effect.annotateLogs({ 'hub.startup.code': failure.code }),
+          ),
+        ),
+      ),
+    ),
+    Effect.exit,
+    Effect.flatMap(exit => Deferred.done(startup, exit)),
+    Effect.forkIn(scope),
+  );
+
+  return {
+    awaitIdle: Effect.race(Deferred.await(idle), Deferred.await(shutdownRequested)),
+    awaitStartup: Deferred.await(startup),
+    port,
+  } satisfies RunningHub;
 });

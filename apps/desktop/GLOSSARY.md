@@ -107,7 +107,7 @@ A `.code-workspace` file listing folders (JSONC; relative paths resolve against 
 _Avoid_: VS Code workspace (when you mean this file)
 
 **Session History**:
-The Tracked sessions across mounted backend harnesses, and the list UI that presents them (desktop nav rail panel; VS Code sidebar view). Hydrated from hoa-home before startup and grouped by Project cwd (groups ordered alphabetically by directory name, case-insensitive; sessions within a group unarchived before archived, each newest Last prompt time first); each row carries its agent launch target. Only sessions the user created in-app or chose to **Import** appear; `session/list` is never run in the background. When browsing, the UI hides archived rows (an app-owned flag once tracked) unless Show archived is on; while it is off, archived rows count as missing for selection. Lists sessions — not a session's transcript or ACP conversation replay. Desktop cwd groups cap their rows (see **Show more box**). A row shows a folder-tree badge when its session has a **Workspace file** and/or **Additional directories**.
+The view of Tracked sessions from the Hub store, grouped by Project identity and ordered with pinned Projects first. Archived sessions and Projects are hidden unless **Show archived** is enabled.
 _Avoid_: Roster, Session roster, session list, session catalog, session drawer
 
 **Last prompt time**:
@@ -123,7 +123,7 @@ The session an Agent's `session/list` row says a forked session was forked from.
 _Avoid_: parent session, origin (a Subagent session has a parent; a fork has none)
 
 **Show archived**:
-User settings toggle, set from the Session History header, that includes archived History entries when browsing Session History, marked as archived. Session History search includes archived entries regardless of this toggle. Off when unset. Filters the Tracked sessions only, and Import's list the same way (`@lib/ui` ADR-0008). Archive flips the app-owned flag and also calls the agent's archive where it declares one; activating an archived History entry unarchives it first.
+A Session History toggle that reveals archived sessions and Projects.
 _Avoid_: archive filter, list filter (when you mean this toggle)
 
 **Show more box**:
@@ -131,35 +131,31 @@ Desktop-only control under a long Session History cwd group that toggles the gro
 _Avoid_: pagination, load more (when you mean this local toggle; no fetch happens)
 
 **Project**:
-An absolute directory, or a **Workspace file** (a **Workspace project**), the user chose to bring into the app, persisted in hoa-home (one list shared across launch targets and host apps). Desktop Session History shows Tracked sessions only for Projects. Added through the Project Selection Modal (the "Add Project" row or the Composer's "Choose Project", idempotent; "Open workspace file…" picks a Workspace file) and removed only by **Stop tracking**. Never added from Config probe cwds; VS Code adds its Workspace cwd the first time a session is tracked there. Paths compare exact after trailing-separator normalization. A directory Project can carry default **Additional directories** ("Additional directories…" in its `⋯` menu); it stays a directory, not a set of folders.
+A named, stable identity for a directory and its default **Additional directories**, or a **Workspace project**. Projects can share a name or cwd; identical directory and Additional-directory sets identify one Project.
 _Avoid_: tracked cwd, remembered folder, saved cwd, workspace (say **Workspace project** only for a Project that is a Workspace file)
 
 **Workspace project**:
-A **Project** whose path is a **Workspace file**. A virtual cwd: it resolves to a Session cwd (the file's first `file:` folder), **Additional directories** (the other folders, in order) and the Workspace file itself, and a Workspace file path is never used as a Session cwd. A Tracked session belongs to the Workspace project it was stamped with, else to the Project at its cwd. When its file is missing, moved, unreadable, outside the readable filesystem scope or lists no `file:` folder, the Project stays in an error state (re-pick or remove) and its Tracked sessions stay dormant.
+A **Project** identified by a **Workspace file**, resolved to a Session cwd and Additional directories.
 _Avoid_: workspace (alone), multi-root project, virtual project
 
-**Project cwd group**:
-A desktop Session History accordion group for one Project, always shown (blank when it has no sessions), sorted alphabetically by label (a directory's name, a Workspace file's name without extension; a parent-path caption appears only when two Projects share a label). Header: "+" (create a session there) and a `⋯` menu (Import, Stop tracking).
-_Avoid_: empty cwd group, ghost group
+**Project group**:
+A Session History group for one **Project**, showing its Tracked sessions. Pinned Projects sort first; same-name Projects have path captions.
+_Avoid_: Project cwd group, empty cwd group, ghost group
 
 **Tracked session**:
-A session the app owns a record of: created in-app (when its Virtual session materializes, or a fork or handoff creates it) or chosen through **Import**. Persisted per launch target and cwd (hoa-home Tracked sessions document), with its optional **Additional directories**, **Workspace file**, **System prompt snapshot**, and non-mode Config option values from its last Send. The only source for Session History, Recent sessions and Session History search. Delete is the only way to fully remove one; Archive never un-imports it. Title and Last prompt time change only from live signals for loaded sessions; a never-loaded one keeps its import-time snapshot.
+A session recorded by the Hub store, including its **Project** and optional Workstream membership, snapshot, origin and activity metadata.
 _Avoid_: listed session, cached row, imported session (when you mean any Tracked session)
 
 **Import**:
 Choosing existing agent sessions of a Project cwd to track: a panel mode of Session History fed by `session/list` (see the `@lib/ui` glossary). Confirming a row tracks it only if it loads (nothing is tracked while it loads), and Selects it only if the selection never moved while it loaded (moving away and back counts as moved; editing the same Virtual draft does not). An archived row is unarchived by the load and imports unarchived.
 _Avoid_: sync, reload sessions
 
-**Stop tracking**:
-The user action, on any Project, that removes it: its rows leave in-app Session History, while its Tracked sessions stay dormant (hidden, still in hoa-home) and come back when the Project is added again. Never deletes sessions on the agent and never deletes pins. With Active sessions in the Project, asks for confirmation, then cancels in-flight prompts and Deactivates each (an agent without `sessionCapabilities.close` is marked inactive locally; a close failure is reported and does not block). If the Selected session belonged to the Project, Selected resets to a fresh Virtual draft. VS Code still shows the Workspace cwd's Tracked sessions.
-_Avoid_: untrack, forget project, delete folder (nothing on disk changes)
-
 **Session header**:
 The top row of the chat surface, the same in desktop main chat and VS Code Chat: the agent launch target icon and Session title of what is Selected (`New Session` while Virtual), plus Session actions when they apply (see **Session actions**): Rename right beside the title, the other actions as icon buttons at the far end (no Pin/Unpin there). When the header row is narrow they collapse back into the menu (Rename included, still without Pin/Unpin). Each host adds its own controls before and after it.
 _Avoid_: chat header, title bar
 
 **Pin**:
-A user mark on a History entry (per launch target, persisted in hoa-home). A pinned session renders once, in the Pinned section, not in its cwd group. Pinned+archived sessions stay pinned; they are hidden unless Show archived is on. Only Tracked sessions can render pinned; a pin whose session is not tracked (or whose cwd is not a loaded Project) is hidden but kept, and a pin is removed when its session is deleted in the UI.
+A user mark on a History entry (per launch target, persisted in the Hub store). A pinned session renders once, in the Pinned section, not in its cwd group. Pinned+archived sessions stay pinned; they are hidden unless Show archived is on. Only Tracked sessions can render pinned; a pin whose session is not tracked (or whose cwd is not a loaded Project) is hidden but kept, and a pin is removed when its session is deleted in the UI.
 _Avoid_: favorite, star, bookmark
 
 **Pinned section**:
@@ -251,18 +247,46 @@ Harness action that asks the source active session to call the hub's `submit_han
 _Avoid_: Transfer, migrate session, export chat
 
 **Handoff lineage**:
-The durable, app-written record that a target session was created from a source session by a **Handoff**, kept on both sessions' **Tracked session** records (the target knows its source and the **Handoff mode**; the source knows every target, since a **Handoff retry** creates a new one). Written once the Handoff completes (a target whose delivery failed is not recorded; a **Handoff retry** records its own new target), whichever Agent either session runs on, and independent of the Agent: distinct from **Fork source**, which the Agent reports. A source may have several targets (a mid-conversation Handoff, then a final one), so the lineage branches. The user sees links only: a header chain above the transcript showing the source and every sibling target as chips (the current session highlighted, one gone from History muted as unavailable, wrapping so none is hidden; from a target it shows the source and its siblings too, and the target's own targets after them), a "continues from" block at the start of the target and a "Continued in" block in the source (after the last "Handed off" marker, or at the end of the transcript without one). Each "Handed off" marker links every target created from it, tied by the `toolCallId` of its `submit_handoff` call, which a **Handoff retry**'s extra target shares (a marker with no recorded target, e.g. a failed delivery, links nothing). A record written before the anchor existed has none: its most recent marker links its latest unanchored target, and no marker takes a target anchored to another call. A selected session in lineage stays selected on the Workstreams page even when no Workstream owns it, as does an unowned Handoff target while its Handoff runs. A counterpart no longer in History shows as an unavailable session, not a link.
+The durable, app-written record that a target session was created from a source session by a **Handoff**, kept on both sessions' **Tracked session** records (the target knows its source and the **Handoff mode**; the source knows every target, since a **Handoff retry** creates a new one). Recorded when the target is created, including attempts whose later delivery fails, whichever Agent either session runs on, and independent of the Agent: distinct from **Fork source**, which the Agent reports. A source may have several targets (a mid-conversation Handoff, then a final one), so the lineage branches. The user sees links only: a header chain above the transcript showing the source and every sibling target as chips (the current session highlighted, one gone from History muted as unavailable, wrapping so none is hidden; from a target it shows the source and its siblings too, and the target's own targets after them), a "continues from" block at the start of the target and a "Continued in" block in the source (after the last "Handed off" marker, or at the end of the transcript without one). Each "Handed off" marker links every target created from it, tied by the `toolCallId` of its `submit_handoff` call, which a **Handoff retry**'s extra target shares (a marker with no recorded target, e.g. a failed delivery, links nothing). A record written before the anchor existed has none: its most recent marker links its latest unanchored target, and no marker takes a target anchored to another call. A selected session in lineage stays selected on the Workstreams page even when no Workstream owns it, as does an unowned Handoff target while its Handoff runs. A counterpart no longer in History shows as an unavailable session, not a link.
 
 **System prompt snapshot**:
 The exact text appended to a Provider's system prompt and the display name it was chosen under, stamped on a session when it is created and kept on its **Tracked session**. Only the standard ACP `systemPrompt` field in `append` mode is used, and only when the Provider advertises `sessionCapabilities.systemPrompt`; a request on an unsupported Provider is refused before any session exists, never sent through a vendor mechanism. Re-sent unchanged on every `session/load` and `session/resume`, so it survives later edits or deletion of any saved prompt; a session reopened on a Provider that no longer advertises support fails to open rather than dropping it. Absent for Provider-default sessions, existing sessions, forks, **Handoff** targets and Config probe sessions, which send no field. Private: the text and name are redacted in logs and the RPC wire log and never reach analytics.
 _Avoid_: saved prompt (the user's editable library entry; the snapshot is a copy), system prompt override
 
 **Hub**:
-The one machine-wide local process that agents call Harness tools on (hand a Handoff document back, list usable launch targets, spawn or cancel a Spawned subagent session). It only routes: each session's credential names the Harness client that owns the session, and the tool's logic runs in that Harness. Whichever client finds none running starts it; it exits shortly after its last client disconnects. Shared by the desktop app and every local VS Code window.
+The local process shared by HOA clients that owns the state database and routes agents’ Harness tool calls.
 _Avoid_: MCP server (ambiguous with servers the user configured), daemon, broker
 
+**Hub store**:
+The shared durable store of Projects, Tracked sessions, Pins, Workstreams and session links, accessed through the **Hub**.
+
+**Archive project**:
+Hide a **Project** while retaining its sessions and settings; unarchiving restores visibility without activating sessions.
+_Avoid_: Stop tracking, untrack, forget project, delete folder (nothing on disk changes)
+
+**Pin project**:
+Mark a **Project** to sort ahead of unpinned Projects.
+
+**Session origin**:
+How a Tracked session was created: created, imported, handoff, fork, or unknown for legacy data.
+
+**Session link**:
+A durable relationship between sessions recording a Handoff, fork, or spawned subagent.
+
+**Branch database**:
+The persistent database a live development build uses for one Git branch (`hoa-<branch>-<hash>.sqlite`, with its own Hub port and discovery file). It is copied once from the production database through the production **Hub**'s online backup and then evolves on its own. Never backed up or deleted automatically. Packaged builds use the production `hoa.sqlite` instead.
+
+**Recovery backup**:
+The consistent online copy of the production database the **Hub** keeps at `~/.hoa/sql-backups/hoa.backup.sqlite`, plus a `pre-migration-v<N>.sqlite` copy kept until a migration succeeds. It can lag behind recent changes. Recovery is an offline manual copy, never an interactive restore (see the Recover HOA state guide).
+
+**Tracked conflict**:
+A local edit to a **Tracked session** that the **Hub store**'s newer row beat, or that could not be saved after repeated revision conflicts. The Hub's value is kept; only the unsaved fields wait to be retried on top of whatever the Hub then holds, so a retry never rewrites other fields.
+
+**Project membership**:
+Which **Project** a **Tracked session** belongs to, stored in the **Hub store** (`project`: it names a Project; `unmatched_legacy`: imported from the old files with no matching Project; `projectless`: created with none). The stored `projectId` decides which Project a session reads as; the session's cwd is never used to guess it once it has one. A Handoff target or fork inherits its source's membership.
+
 **Hub client**:
-A Harness's connection to the Hub: makes sure one is running, issues and revokes session credentials (a credential's secret is its bearer token), answers the tool calls routed to its sessions, and reports whether the Hub is available. While it is not, sessions start without a credential and Handoff is unavailable, with the reason; such a session stays unconnected until it is reopened or reactivated (see **Session reactivation**).
+A Harness connection to the required **Hub**, used for store requests, change notifications and routed tool calls.
 _Avoid_: hub connection as a name for the role (in code, `HubConnection` is the transport the client installs; the client is the role)
 
 **Session reactivation**:

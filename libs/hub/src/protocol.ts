@@ -4,9 +4,18 @@
  */
 import { Schema } from 'effect';
 
+import { StoreChangedFrame, StoreRequestFrame, StoreResponseFrame } from './storeProtocol.ts';
+
+export * from './storeProtocol.ts';
+
 export const HUB_APP_ID = 'hoa-hub';
 /** Bumped on any incompatible change to `/clients` messages or tool schemas; a mismatch is refused, never half-working. */
-export const PROTOCOL_VERSION = 5;
+export const PROTOCOL_VERSION = 6;
+/**
+ * Cap on one `/clients` frame, in bytes: a Hub store read returns a whole entity kind per request. `/mcp` request bodies stay
+ * at 1 MiB. Per-entity paging with cursors is the fix if a payload ever outgrows this (root ADR 0006).
+ */
+export const MAX_CLIENT_FRAME_BYTES = 16 * 1024 * 1024;
 export const DEFAULT_HUB_PORT = 47821;
 export const DEFAULT_DEV_HUB_PORT = 47822;
 export const HUB_HOST = '127.0.0.1';
@@ -15,18 +24,94 @@ export const MCP_SERVER_NAME = 'hoa-hub';
 /** Discovery file under the HOA home (`~/.hoa`), written by the hub after it binds, readable only by the owner. */
 export const DISCOVERY_FILENAME = 'hub.json';
 export const DEV_DISCOVERY_FILENAME = 'hub-dev.json';
-export const discoveryFilename = (target: 'dev' | 'prod') =>
-  target === 'dev' ? DEV_DISCOVERY_FILENAME : DISCOVERY_FILENAME;
+export const BranchDatabaseFile = Schema.String.check(
+  Schema.isPattern(/^hoa-[a-z0-9]+(?:-[a-z0-9]+)*-[a-f0-9]{8}\.sqlite$/u),
+);
+/** The production database's file name in the HOA home; every branch database is named from {@link branchDatabase}. */
+export const PRODUCTION_DATABASE_FILE = 'hoa.sqlite';
+
+export const discoveryFilename = (target: 'dev' | 'prod', databaseFile = PRODUCTION_DATABASE_FILE) => {
+  const branchHash = /^hoa-.*-([a-f0-9]{8})\.sqlite$/u.exec(databaseFile)?.[1];
+  return branchHash === undefined
+    ? target === 'dev'
+      ? DEV_DISCOVERY_FILENAME
+      : DISCOVERY_FILENAME
+    : `hub-dev-${branchHash}.json`;
+};
+
+/** The four legacy JSON documents the first-start import reads (root ADR 0005; removed with the import, #594). */
+export const LEGACY_DOCUMENTS = ['projects', 'tracked-sessions', 'pinned-sessions', 'workstreams'] as const;
+export const LegacyDocument = Schema.Literals(LEGACY_DOCUMENTS);
+export type LegacyDocument = typeof LegacyDocument.Type;
+
+/**
+ * Why a hub that bound its port could not open its database: a closed enum, never a path or message, because `/health`
+ * is unauthenticated with CORS `*` (ADR 0003, root ADR 0002). The client builds the human message from the code and the
+ * paths it already knows.
+ */
+export const StartupCode = Schema.Literals([
+  'schema-too-new',
+  'database-damaged',
+  'database-in-use',
+  'database-missing-backup-exists',
+  'import-unreadable:projects',
+  'import-unreadable:tracked-sessions',
+  'import-unreadable:pinned-sessions',
+  'import-unreadable:workstreams',
+  'import-malformed:projects',
+  'import-malformed:tracked-sessions',
+  'import-malformed:pinned-sessions',
+  'import-malformed:workstreams',
+  'migration-failed',
+  'database-incomplete',
+  'home-unwritable',
+  'database-unavailable',
+]);
+export type StartupCode = typeof StartupCode.Type;
+
+/**
+ * A non-secret, path-free identifier for a database file, from its file name only (`hoa.sqlite`,
+ * `hoa-<slug>-<hash>.sqlite`): a 64-bit polynomial hash as 16 hex digits. Lets a client tell which database a hub on a
+ * port owns (branch-port collisions) without the hub ever sending a path or a branch name. Pure TypeScript so the hub
+ * and the WebViews compute the same value.
+ */
+export const databaseIdentity = (databaseFileName: string): string => {
+  const modulus = 2n ** 64n;
+  let hash = 14_695_981_039_346_656_037n;
+  for (const byte of new TextEncoder().encode(databaseFileName)) {
+    hash = (hash * 1_099_511_628_211n + BigInt(byte) + 1n) % modulus;
+  }
+  return hash.toString(16).padStart(16, '0');
+};
+
+export const branchDatabase = (branch: string) => {
+  const hash = databaseIdentity(branch).slice(-8);
+  const slug =
+    branch
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/gu, '-')
+      .replace(/^-+|-+$/gu, '')
+      .slice(0, 48)
+      .replace(/-+$/u, '') || 'branch';
+  return { file: `hoa-${slug}-${hash}.sqlite`, port: DEFAULT_DEV_HUB_PORT + (Number.parseInt(hash, 16) % 1000) };
+};
 
 export const HealthPayload = Schema.Struct({
   app: Schema.Literal(HUB_APP_ID),
+  /** Absent while `ready` is true. */
+  code: Schema.optionalKey(StartupCode),
+  databaseIdentity: Schema.String,
   /** Lets a client tell this hub's discovery file from one a crashed predecessor left behind. */
   pid: Schema.Number,
   protocolVersion: Schema.Number,
+  /** False while the hub is opening, migrating or importing its database, or after startup failed (then `code` says why). */
+  ready: Schema.Boolean,
 });
 export type HealthPayload = typeof HealthPayload.Type;
 
 export const Discovery = Schema.Struct({
+  /** Names the database this hub owns (see {@link databaseIdentity}), so a client can tell hubs on a shared port apart. */
+  databaseIdentity: Schema.String,
   pid: Schema.Number,
   port: Schema.Number,
   protocolVersion: Schema.Number,
@@ -326,6 +411,7 @@ export const ClientMessage = Schema.Union([
     result: Schema.Unknown,
     type: Schema.Literal('toolResult'),
   }),
+  StoreRequestFrame,
 ]);
 export type ClientMessage = typeof ClientMessage.Type;
 
@@ -362,7 +448,7 @@ export const RegisteredMessage = Schema.Struct({
   type: Schema.Literal('registered'),
 });
 
-export const HubMessage = Schema.Union([ToolCallMessage, RegisteredMessage]);
+export const HubMessage = Schema.Union([ToolCallMessage, RegisteredMessage, StoreResponseFrame, StoreChangedFrame]);
 export type HubMessage = typeof HubMessage.Type;
 
 /** `/clients` handshake query. The secret travels in the query because browser WebSockets cannot set headers. */

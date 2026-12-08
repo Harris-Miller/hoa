@@ -1,5 +1,7 @@
 # VS Code adds its Workspace cwd as a Project
 
+_Superseded for current storage and membership by [ADR 0012](./0012-project-identity-and-archive.md) and the [Hub store ADR](../../../../docs/adr/0006-hub-store-over-clients.md). This record describes the legacy JSON design._
+
 Supersedes the "Desktop only" rule of [ADR 0007](./0007-projects-replace-tracked-cwds.md): VS Code now writes `projects.json`, but only to add its Workspace cwd, the first time a session is tracked there (a Virtual session materializes, or an Import is confirmed) and the cwd is not already a Project.
 
 - **Why.** Tracked sessions are keyed by cwd and desktop shows only Projects. Without the add, a session created in VS Code would be invisible on desktop; with it, both hosts see the same Tracked sessions for that folder.

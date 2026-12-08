@@ -10,7 +10,6 @@ import type { AtomRegistry } from 'effect/reactivity';
 import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
 import type { ConfigOptionValues } from '../host/configProbe.ts';
 import type { HandoffModeChoice } from '../host/handoffMode.ts';
-import { projectOfRecord } from '../host/projectResolution.ts';
 
 /**
  * Locks Send (and the Idle session sweep) while a Handoff runs: set for the source turn and the target's setup, and
@@ -29,6 +28,8 @@ export type HandoffDelivery = HandoffModeChoice & {
   readonly configValues: ConfigOptionValues;
   readonly cwd: string;
   readonly directoriesEdited: boolean;
+  /** The destination Project the user picked; absent: the target inherits the source's Project and Workstream. */
+  readonly projectId?: string;
   /** The source's `submit_handoff` tool call that produced the document: the "Handed off" marker its target links from. */
   readonly markerToolCallId?: string;
   /** The closing instruction of the target's first prompt, as chosen for this Handoff (kept for a retry). */
@@ -58,10 +59,9 @@ export type HandoffPending = {
 export type HandoffSourceState = {
   /** Offer to archive the source: its Handoff completed. */
   readonly archiveOffer: boolean;
-  /** The source's cwd and Workspace file, to drop the state with its Project. */
-  readonly cwd: string;
+  /** The source's Project, to drop the state when the Project is archived. */
+  readonly projectId?: string;
   readonly pending?: HandoffPending;
-  readonly workspaceFile?: string;
 };
 
 export const handoffSourceKey = (launchTarget: AgentLaunchTarget, sessionId: string): string =>
@@ -114,9 +114,9 @@ export const clearArchiveOffer = (registry: Registry, launchTarget: AgentLaunchT
   );
 };
 
-/** Stop tracking a Project: drop the state of every source session that belonged to it. */
-export const clearHandoffSourcesOfProject = (registry: Registry, project: string): void => {
+/** Archive a Project: drop the state of every source session that belonged to it. */
+export const clearHandoffSourcesOfProject = (registry: Registry, projectId: string): void => {
   registry.update(handoffSourcesAtom, sources =>
-    Object.fromEntries(Object.entries(sources).filter(([, state]) => projectOfRecord(state, [project]) === undefined)),
+    Object.fromEntries(Object.entries(sources).filter(([, state]) => state.projectId !== projectId)),
   );
 };

@@ -8,8 +8,9 @@ import { afterEach, vi } from 'vitest';
 
 import { advertise, CLAUDE, CODEX, connectFakeAgent, enableProviders } from '../../atoms/fakeAgent.testing.ts';
 import { mockHostLayer } from '../../atoms/mockHostLayer.testing.ts';
-import { projectsAtom } from '../../atoms/projects.atoms.ts';
+import { projectsAtom } from '../../atoms/projectsState.atoms.ts';
 import { createHostRuntime } from '../../createHostRuntime.ts';
+import { directoryProject } from '../../host/project.testing.ts';
 import { bindHostRuntime } from '../../hostRuntime.ts';
 
 bindHostRuntime(createHostRuntime(mockHostLayer));
@@ -28,7 +29,8 @@ const renderPanel = (onDone: () => void, supportsList = true) => {
   const registry = AtomRegistry.make();
   enableProviders(registry, [CODEX]);
   // Desktop: Import confirms only into a Project still in the Projects list.
-  registry.set(projectsAtom, ['/proj']);
+  const project = directoryProject('/proj');
+  registry.set(projectsAtom, [project]);
   advertise(
     registry,
     CODEX,
@@ -38,7 +40,7 @@ const renderPanel = (onDone: () => void, supportsList = true) => {
   );
   render(
     <RegistryContext.Provider value={registry}>
-      <ImportSessionsPanel cwd="/proj" onClientError={vi.fn()} onDone={onDone} />
+      <ImportSessionsPanel onClientError={vi.fn()} onDone={onDone} projectId={project.id} />
     </RegistryContext.Provider>,
   );
   return registry;

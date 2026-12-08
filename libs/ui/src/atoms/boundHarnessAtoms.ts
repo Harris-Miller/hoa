@@ -127,7 +127,7 @@ export const {
   forkSessionAtomFn,
   openHandoffLineageLinkAtomFn,
   renameSessionAtomFn,
-  stopTrackingProjectAtomFn,
+  archiveProjectAtomFn,
   unarchiveSessionAtomFn,
   unarchiveSessionsAtomFn,
 } = createSessionLifecycleAtoms(hostBag);
@@ -159,8 +159,17 @@ export const {
 
 export const { pinSessionAtomFn, unpinSessionAtomFn } = createPinnedSessionsAtoms(hostBag);
 
-export const { addProjectAtomFn, reloadProjectAtomFn, repickProjectAtomFn, setProjectDirectoriesAtomFn } =
-  createProjectsAtoms(hostBag);
+export const {
+  createProjectAtomFn,
+  ensureProjectForPathAtomFn,
+  pinProjectAtomFn,
+  reloadProjectAtomFn,
+  renameProjectAtomFn,
+  repickProjectAtomFn,
+  setProjectDirectoriesAtomFn,
+  unarchiveProjectAtomFn,
+  unpinProjectAtomFn,
+} = createProjectsAtoms(hostBag);
 
 export const {
   adoptSessionAtomFn,

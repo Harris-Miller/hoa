@@ -1,4 +1,5 @@
 import { useAtomValue } from '@effect/atom-react';
+import type { StoreSessionLink } from '@lib/hub/protocol';
 import Button from '@mui/material/Button';
 import Chip from '@mui/material/Chip';
 import Divider from '@mui/material/Divider';
@@ -8,9 +9,11 @@ import ListItemText from '@mui/material/ListItemText';
 import Paper from '@mui/material/Paper';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
+import { Effect, Redacted } from 'effect';
+import { useEffect, useState } from 'react';
 import type { FC, ReactNode } from 'react';
 
-import { selectedBackendHarnessSnapshotAtom } from '../../atoms/backendState.atoms.ts';
+import { selectedBackendHarnessSnapshotAtom, selectedSessionLaunchTargetAtom } from '../../atoms/backendState.atoms.ts';
 import type {
   NormalizedConfigChoice,
   NormalizedConfigOption,
@@ -19,6 +22,7 @@ import type {
   SessionSnapshot,
 } from '../../host/acpSessionBootstrap.ts';
 import { airRowMetaOf } from '../../host/airMeta.ts';
+import { hubStore, onHubStoreEvent } from '../../host/hubStore.ts';
 import type { AvailableCommand } from '../../host/sessionUpdateReducer.ts';
 import { writeTextToClipboard } from '../../host/writeTextToClipboard.ts';
 import { hostRunPromise } from '../../hostRuntime.ts';
@@ -296,6 +300,63 @@ const HistoryRowState: FC<{ readonly sessionId: string }> = ({ sessionId }) => {
   );
 };
 
+const SessionLinks: FC<{ readonly sessionId: string }> = ({ sessionId }) => {
+  const launchTarget = useAtomValue(selectedSessionLaunchTargetAtom);
+  const [links, setLinks] = useState<readonly StoreSessionLink[]>([]);
+  useEffect(() => {
+    let generation = 0;
+    const refresh = () => {
+      generation += 1;
+      const request = generation;
+      if (launchTarget === undefined) return;
+      hostRunPromise(
+        hubStore
+          .listSessionLinks({ launchTarget, sessionId })
+          .pipe(
+            Effect.catchCause(cause =>
+              Effect.logWarning('session links read failed', Redacted.make(cause)).pipe(
+                Effect.as<readonly StoreSessionLink[]>([]),
+              ),
+            ),
+          ),
+      ).then(
+        rows => {
+          if (request === generation) setLinks(rows);
+        },
+        () => {
+          if (request === generation) setLinks([]);
+        },
+      );
+    };
+    refresh();
+    const unsubscribe = onHubStoreEvent(event => {
+      if (event._tag === 'connected' || (event.change.kind === 'sessions' && event.change.ids.includes(sessionId))) {
+        refresh();
+      }
+    });
+    return () => {
+      generation += 1;
+      unsubscribe();
+    };
+  }, [launchTarget, sessionId]);
+  return (
+    <Section title="Session links">
+      {links.length === 0 ? (
+        <Typography variant="body2">None</Typography>
+      ) : (
+        links.map(link => (
+          <Typography key={JSON.stringify([link.kind, link.from, link.to])} variant="body2">
+            {link.kind}: {link.from.launchTarget} / {link.from.sessionId} → {link.to.launchTarget} / {link.to.sessionId}
+            {link.handoffMode === null ? '' : ` (${link.handoffMode})`}
+            {link.toolCallId === null ? '' : ` · tool call ${link.toolCallId}`}
+            {link.createdAt === null ? '' : ` · ${new Date(link.createdAt).toISOString()}`}
+          </Typography>
+        ))
+      )}
+    </Section>
+  );
+};
+
 /** Session State body for the Developer panel tab. */
 export const SessionStateView: FC<{
   readonly session?: SessionSnapshot;
@@ -308,6 +369,8 @@ export const SessionStateView: FC<{
     />
     {session === undefined ? null : (
       <>
+        <Divider />
+        <SessionLinks key={session.sessionId} sessionId={session.sessionId} />
         <Divider />
         <Section title="History row">
           <HistoryRowState sessionId={session.sessionId} />

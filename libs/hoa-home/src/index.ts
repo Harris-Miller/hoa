@@ -1,13 +1,4 @@
 export {
-  readTrackedSessions,
-  removeTrackedSession,
-  TrackedSessionsMalformed,
-  trackedSessionRows,
-  trackedSessionsPath,
-  updateTrackedSessions,
-  upsertTrackedSessions,
-} from './trackedSessions.ts';
-export {
   emptyTrackedSessions,
   HandoffLinkSchema,
   TrackedSessionRecordSchema,
@@ -102,26 +93,12 @@ export {
   writeProviderRuntimeDocument,
 } from './providerRuntimeState.ts';
 export {
-  pinnedSessionsPath,
-  PinnedSessionsMalformed,
-  pinSession,
-  readPinnedSessions,
-  unpinSessions,
-  updatePinnedSessions,
-} from './pinnedSessions.ts';
-export {
-  addProject,
+  defaultProjectName,
+  isAbsoluteProjectPath,
   normalizeProjectDirectories,
   normalizeProjectPath,
-  projectDefaultsOf,
-  projectsPath,
-  ProjectsMalformed,
-  readProjects,
-  removeProject,
-  setProjectAdditionalDirectories,
-  updateProjects,
-  updateProjectsDocument,
-} from './projects.ts';
+  projectDirectoriesKey,
+} from './projectPaths.ts';
 export {
   emptyProjects,
   type ProjectsDocument,
@@ -136,20 +113,6 @@ export {
   PinnedSessionsDocumentJsonString,
   PinnedSessionsDocumentSchema,
 } from './PinnedSessionsDocument.ts';
-export {
-  addWorkstream,
-  adoptSession,
-  createWorkstream,
-  deleteWorkstream,
-  makeWorkstream,
-  orphanSession,
-  readWorkstreams,
-  setWorkstreamArchived,
-  renameWorkstream,
-  updateWorkstreams,
-  workstreamsPath,
-  WorkstreamsMalformed,
-} from './workstreams.ts';
 export {
   emptyWorkstreams,
   type Workstream,

@@ -173,7 +173,7 @@ An enabled Provider that cannot launch (CLI not on PATH, no Active runtime, fail
 _Avoid_: disabled, error (bootstrap phase)
 
 **Node prerequisite**:
-A global Node >= 22 and npm, checked at startup. The blocking Node modal (detected versions, Download Node.js, Retry) cannot be dismissed and ignores "Don't show me again".
+A global Node >= 22.16 and npm, checked at startup. The blocking Node modal (detected versions, Download Node.js, Retry) cannot be dismissed and ignores "Don't show me again".
 
 **Startup Providers modal**:
 The compact provider matrix shown on every launch while "Show Providers on startup" is on, after the Node prerequisite and settings load. Closing it never unmounts providers.
@@ -205,15 +205,11 @@ Keeping the Config option index current from live agent responses instead of pro
 _Avoid_: refresh, re-probe
 
 **Session History**:
-Per-launch-target Harness view of the Tracked sessions (desktop glossary) for the Listed cwds, hydrated from hoa-home before Backend Harnesses mount. A row enters it when its session is created in-app or an Import is confirmed, and leaves it only by Delete or Stop tracking (which keeps its record dormant). Archived rows are kept. Each row also carries the Agent's row metadata as it was when tracked (Last prompt time as the order key; Activity state, model, cost and Fork source are only in the Developer panel's Session State tab; desktop glossary); title and Last prompt time then update only from live signals for loaded sessions. Browsing hides archived rows unless Show archived is on (ADR-0008); Session History search includes them regardless of that toggle. Canonical definition in the desktop glossary.
-_Avoid_: Roster, Session roster, session snapshot
-
-**Listed cwds**:
-The cwds whose Tracked sessions this host shows: every Project on desktop, the Workspace cwd in VS Code.
-_Avoid_: scope cwds, visible cwds
+The host view of Tracked sessions loaded from the Hub store and scoped by Project identity or Workstream membership.
+_Avoid_: Roster, Session roster, session snapshot, Listed cwds, scope cwds, visible cwds
 
 **Tracked sessions store**:
-The on-disk record of a launch target's Tracked sessions, hydrated for the Listed cwds at startup and when a Project is added. hoa-home calls the document it lives in the Tracked sessions document.
+The Hub-owned durable Tracked sessions, synchronized to clients through Hub store requests and notifications.
 _Avoid_: session cache, session index, history file
 
 **Unavailable model**:

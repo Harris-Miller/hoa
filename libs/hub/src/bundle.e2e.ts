@@ -13,7 +13,8 @@ import { join } from 'node:path';
 import { assert, describe, it } from '@effect/vitest';
 import { Effect, Schedule, Schema } from 'effect';
 
-import { DEV_DISCOVERY_FILENAME, Discovery, DISCOVERY_FILENAME, HealthPayload } from './protocol.ts';
+import { clientsQuery, DEV_DISCOVERY_FILENAME, Discovery, DISCOVERY_FILENAME, HealthPayload } from './protocol.ts';
+import { connectTestClient, storeCall } from './testing.ts';
 
 const built = join(import.meta.dirname, '..', 'dist');
 
@@ -69,6 +70,18 @@ describe('hub bundles', () => {
       assert.strictEqual(Schema.decodeUnknownSync(HealthPayload)(health).pid, discovery.pid);
       assert.isTrue(existsSync(join(home, 'logs', 'hub.log')));
 
+      // The bundled hub opens its database on `node:sqlite`: ready, with the file published in the HOA home.
+      yield* eventually(() => {
+        assert.isTrue(existsSync(join(home, 'hoa.sqlite')));
+      });
+      const ready = yield* Effect.promise(() =>
+        fetch(`http://127.0.0.1:${discovery.port}/health`).then(response => response.json()),
+      ).pipe(
+        Effect.map(Schema.decodeUnknownSync(HealthPayload)),
+        Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: payload => payload.ready, times: 100 }),
+      );
+      assert.isTrue(ready.ready);
+
       // No client ever connects: the hub exits after its grace and takes its discovery file with it.
       yield* eventually(() => {
         assert.isFalse(existsSync(join(home, DISCOVERY_FILENAME)));
@@ -77,6 +90,75 @@ describe('hub bundles', () => {
         assert.isFalse(isAlive(discovery.pid));
       });
     }),
+  );
+
+  it.live('the shipped hub imports the legacy JSON on its first start and serves it through the Hub store', () =>
+    Effect.gen(function* () {
+      const home = mkdtempSync(join(tmpdir(), 'hoa-hub-import-'));
+      writeFileSync(join(home, 'projects.json'), JSON.stringify({ projects: ['/work/app'] }));
+      yield* launch(home, ['--idle-grace-ms', '3000']);
+      const discovery = yield* readDiscovery(home);
+      yield* Effect.promise(() =>
+        fetch(`http://127.0.0.1:${discovery.port}/health`).then(response => response.json()),
+      ).pipe(
+        Effect.map(Schema.decodeUnknownSync(HealthPayload)),
+        Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: payload => payload.ready, times: 100 }),
+      );
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const query = clientsQuery({ appSessionId: 'bundle-test', clientKind: 'test', secret: discovery.secret });
+          const client = yield* connectTestClient(discovery.port, query);
+          const listed = yield* storeCall(client, 'listProjects', {});
+          assert.deepStrictEqual(
+            (listed.value as { cwd: string; name: string }[]).map(project => [project.cwd, project.name]),
+            [['/work/app', 'app']],
+          );
+        }),
+      );
+      assert.strictEqual(
+        readFileSync(join(home, 'projects.json'), 'utf8'),
+        JSON.stringify({ projects: ['/work/app'] }),
+      );
+      yield* eventually(() => {
+        assert.isFalse(isAlive(discovery.pid));
+      });
+    }),
+  );
+
+  it.live(
+    'a hub whose import fails reports the closed code, is restartable with /shutdown, and leaves the files alone',
+    () =>
+      Effect.gen(function* () {
+        const home = mkdtempSync(join(tmpdir(), 'hoa-hub-import-'));
+        writeFileSync(join(home, 'projects.json'), '{ broken');
+        yield* launch(home, ['--idle-grace-ms', '30000']);
+        const discovery = yield* readDiscovery(home);
+        const failed = yield* Effect.promise(() =>
+          fetch(`http://127.0.0.1:${discovery.port}/health`).then(response => response.json()),
+        ).pipe(
+          Effect.map(Schema.decodeUnknownSync(HealthPayload)),
+          Effect.repeat({
+            schedule: Schedule.spaced('50 millis'),
+            until: payload => payload.code !== undefined,
+            times: 100,
+          }),
+        );
+        assert.strictEqual(failed.code, 'import-malformed:projects');
+        assert.isFalse(failed.ready);
+        assert.isFalse(existsSync(join(home, 'hoa.sqlite')));
+        assert.strictEqual(readFileSync(join(home, 'projects.json'), 'utf8'), '{ broken');
+
+        const status = yield* Effect.promise(() =>
+          fetch(`http://127.0.0.1:${discovery.port}/shutdown?secret=${discovery.secret}`, { method: 'POST' }).then(
+            response => response.status,
+          ),
+        );
+        assert.strictEqual(status, 202);
+        yield* eventually(() => {
+          assert.isFalse(isAlive(discovery.pid));
+        });
+      }),
   );
 
   it.live(

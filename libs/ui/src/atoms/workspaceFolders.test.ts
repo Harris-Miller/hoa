@@ -1,10 +1,7 @@
 import { join, resolve } from 'node:path/posix';
 
 import { assert, describe, it } from '@effect/vitest';
-import { upsertTrackedSessions } from '@lib/hoa-home';
-import { mapFsTestServices } from '@lib/hoa-home/testing';
-import type { MapFsEntry } from '@lib/hoa-home/testing';
-import { Effect, Layer } from 'effect';
+import { Effect } from 'effect';
 import { AtomRegistry } from 'effect/reactivity';
 
 import { createHostRuntime } from '../createHostRuntime.ts';
@@ -12,7 +9,10 @@ import { toLaunchTarget } from '../host/agentLaunchTarget.ts';
 import { emptySessionTranscript } from '../host/sessionUpdateReducer.ts';
 import { bindHostRuntime } from '../hostRuntime.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
+import { seedHub } from './hubProjects.testing.ts';
+import { addProject, upsertTrackedSessions } from './legacyStores.testing.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';
+import { refreshProjects } from './projects.atoms.ts';
 import { sessionHistorySearchAtom } from './sessionHistorySearch.atoms.ts';
 
 const WORKSPACE_FILE = join(resolve('/workspace'), 'x.code-workspace');
@@ -91,24 +91,26 @@ describe('workspace folder policy', () => {
 
   it.effect('a changed first folder with a ready backend hydrates the new Workspace cwd from the tracked store', () =>
     Effect.gen(function* () {
-      const store = new Map<string, MapFsEntry>();
-      const layer = Layer.mergeAll(mockHostLayer, mapFsTestServices(store));
       const registry = AtomRegistry.make();
+      yield* seedHub(registry);
+      yield* addProject('/new');
+      yield* addProject('/elsewhere');
+      yield* refreshProjects(registry);
       registry.set(workspaceFolderPathsAtom, ['/old']);
       updateHarnessSnapshot(registry, 'codex-acp', current => ({ ...current, phase: 'ready' }));
       yield* upsertTrackedSessions(toLaunchTarget('codex-acp'), [
         { cwd: '/new', sessionId: 'tracked' },
         { cwd: '/elsewhere', sessionId: 'other' },
-      ]).pipe(Effect.provide(layer));
+      ]);
 
-      yield* handleWorkspaceFoldersChanged(registry, { paths: ['/new'] }).pipe(Effect.provide(layer));
+      yield* handleWorkspaceFoldersChanged(registry, { paths: ['/new'] }).pipe(Effect.provide(mockHostLayer));
 
       assert.deepStrictEqual(
         registry.get(backendHarnessSnapshotAtom('codex-acp')).sessionHistory.map(entry => entry.sessionId),
         ['tracked'],
       );
       registry.dispose();
-    }),
+    }).pipe(Effect.scoped),
   );
 
   it.effect('clearing first folder clears Virtual and Selected without a ready backend', () =>

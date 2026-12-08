@@ -1,15 +1,9 @@
-/** Workstream verbs (registry-taking, like `sessionLifecycle.ts`): each re-reads the hoa-home file, applies one change, mirrors it into state. */
-import {
-  addWorkstream,
-  deleteWorkstream,
-  makeWorkstream,
-  renameWorkstream,
-  setWorkstreamArchived,
-} from '@lib/hoa-home';
+/** Workstream verbs (registry-taking, like `sessionLifecycle.ts`): each applies one change in the Hub store and rereads the Workstreams into state. */
 import { Effect } from 'effect';
 import type { AtomRegistry } from 'effect/reactivity';
 
 import { knownLaunchTarget } from '../host/agentLaunchTarget.ts';
+import { hubStore } from '../host/hubStore.ts';
 import { sessionEntryKey } from '../host/sessionEntryKey.ts';
 import { unifiedSessionHistoryAtom } from './backendState.atoms.ts';
 import { archiveSessions, unarchiveSessions } from './sessionLifecycle.ts';
@@ -19,15 +13,14 @@ import { mutateWorkstreams, pendingWorkstreamAtom, workstreamsAtom } from './wor
 type Registry = AtomRegistry.AtomRegistry;
 
 export const createWorkstreamIn = Effect.fn('createWorkstreamIn')(function* (registry: Registry, name: string) {
-  const workstream = makeWorkstream(name);
-  yield* mutateWorkstreams(registry, addWorkstream(workstream));
-  return workstream;
+  return yield* mutateWorkstreams(registry, hubStore.createWorkstream({ name }));
 });
 
 export const renameWorkstreamIn = (registry: Registry, id: string, name: string) =>
-  mutateWorkstreams(registry, renameWorkstream(id, name));
+  mutateWorkstreams(registry, hubStore.renameWorkstream({ id, name }));
 
-export const deleteWorkstreamIn = (registry: Registry, id: string) => mutateWorkstreams(registry, deleteWorkstream(id));
+export const deleteWorkstreamIn = (registry: Registry, id: string) =>
+  mutateWorkstreams(registry, hubStore.deleteWorkstream({ id }));
 
 /**
  * Archive Workstream: sets the flag, then archives every member session still in Session History. Unarchive restores all
@@ -38,7 +31,7 @@ export const setWorkstreamArchivedIn = Effect.fn('setWorkstreamArchivedIn')(func
   id: string,
   archived: boolean,
 ) {
-  yield* mutateWorkstreams(registry, setWorkstreamArchived(id, archived));
+  yield* mutateWorkstreams(registry, hubStore.setWorkstreamArchived({ archived, id }));
   const members = registry.get(workstreamsAtom).find(ws => ws.id === id)?.sessions ?? [];
   const inHistory = new Set(registry.get(unifiedSessionHistoryAtom).map(sessionEntryKey));
   const targets = members.flatMap(member => {
@@ -54,9 +47,9 @@ export const setWorkstreamArchivedIn = Effect.fn('setWorkstreamArchivedIn')(func
 export const startSessionInWorkstream = Effect.fn('startSessionInWorkstream')(function* (
   registry: Registry,
   id: string,
-  project: string,
+  projectId: string,
 ) {
-  const applied = yield* ensureVirtualInProject(registry, { patchCwdIfSelectedVirtual: true, project });
+  const applied = yield* ensureVirtualInProject(registry, { patchCwdIfSelectedVirtual: true, project: projectId });
   if (!applied) return;
   const blob = registry.get(virtualSessionAtom);
   registry.set(pendingWorkstreamAtom, blob === null ? null : { blobId: blob.id, workstreamId: id });

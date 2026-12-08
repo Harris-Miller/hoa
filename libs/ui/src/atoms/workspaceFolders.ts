@@ -10,6 +10,7 @@ import { sessionListScopeFromPaths } from '../host/sessionListScope.ts';
 import { firstFolderPath, sessionsMatchingSessionCwd } from '../host/sessionsMatchingSessionCwd.ts';
 import { backendHarnessSnapshotAtom, selectedAtom } from './backendState.atoms.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
+import { syncWindowProject, windowProjectIdAtom } from './projectsState.atoms.ts';
 import { sessionHistorySearchAtom } from './sessionHistorySearch.atoms.ts';
 import { deactivateSession } from './sessionLifecycle.ts';
 import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
@@ -73,7 +74,10 @@ const storeWorkspaceFolders = (
 const applyWorkspaceFolders = (registry: AtomRegistry.AtomRegistry, folders: WorkspaceFolders): void => {
   storeWorkspaceFolders(registry, folders);
   const { paths } = folders;
-  registry.set(sessionListScopeAtom, sessionListScopeFromPaths(paths));
+  const scope = sessionListScopeFromPaths(paths);
+  registry.set(sessionListScopeAtom, scope);
+  registry.set(windowProjectIdAtom, undefined);
+  syncWindowProject(registry, scope);
 };
 
 /** Apply the initial folder paths and ensure the Virtual session for the first folder. */

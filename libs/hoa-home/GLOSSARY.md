@@ -1,6 +1,6 @@
 # hoa-home
 
-Product filesystem home for Harness Orchestrating Agents (`~/.hoa`): the only package that reads or writes under that tree.
+Product filesystem home for Harness Orchestrating Agents (`~/.hoa`): the home for settings, provider runtimes, legacy documents and the Hub database.
 
 ## Language
 
@@ -16,24 +16,24 @@ _Avoid_: Settings document, config, configuration, session configuration, config
 A User settings `fd` exclude pattern (`alwaysHiddenGlobs`) always applied on Harness `fd` listings (New Session shallow picker and composer `@` recursive listing), in addition to the hardcoded `.git` exclude. Beats Show hidden — matching paths stay excluded when Show hidden is on. Not removable via Settings for `.git` itself.
 _Avoid_: ignore glob, hide pattern, gitignore entry (when you mean this User settings field)
 
-**Tracked sessions document**:
-The app's own durable record of which sessions it tracks per launch target, grouped by session cwd. Each record holds the session's row snapshot plus the app-owned `archived` flag, its Additional directories and Workspace file, and `directoriesEdited` once the user edited that list (desktop ADR 0024). It also holds the **Handoff lineage** (`handoffFrom` on a Handoff target, `handoffTo` on a source). Shared by desktop and VS Code. Records of a Project that stopped being tracked are kept until the Project is added again. Every running instance polls the file and applies other instances' changes (add, update, archive flag, Delete) to its Session History only, never touching Agent state. See ADR 0008 and 0011.
+**Legacy tracked sessions document**:
+Per-launch-target JSON document of tracked session snapshots, read only for first-start import.
 _Avoid_: session index, session cache, live session list
 
-**Pinned sessions document**:
-Per-launch-target `providers/<launchTarget>/pinned-sessions.json` listing pinned `{ sessionId, cwd }`. Each change re-reads the file and applies only that change; an undecodable file is never overwritten (see ADR 0004).
+**Legacy pinned sessions document**:
+Per-launch-target JSON document of pinned sessions, read only for first-start import.
 _Avoid_: Pin list, favorites
 
-**Projects document**:
-`projects.json` at the HOA home root listing the Projects (desktop glossary) as `{ projects: string[], additionalDirectories?: Record<Project path, string[]> }` (provisional shape; `additionalDirectories` holds a directory Project's default Additional directories and is absent when none has any). One file for all launch targets, since cwd groups are unified across them (see ADR 0007). Paths are normalized for trailing separators. Each change re-reads the file and applies only that change; an undecodable file is never overwritten. Desktop reads and writes it; VS Code adds its Workspace cwd and reads that Project's default Additional directories (see ADR 0009).
+**Legacy projects document**:
+JSON document of Projects and their default directories, read only for first-start import.
 _Avoid_: tracked cwds, cwd history
 
-**Workstreams document**:
-`workstreams.json` at the HOA home root listing the Workstreams (desktop glossary) as `{ workstreams: [...] }` (provisional shape), each with its name, archived flag and the sessions it owns as `{ launchTarget, sessionId }`. One file for all launch targets, since a Workstream spans them (see ADR 0010). Each change re-reads the file and applies only that change; an undecodable file is never overwritten.
+**Legacy workstreams document**:
+JSON document of Workstreams and their memberships, read only for first-start import.
 _Avoid_: features file, groups file
 
 **Experimental: Workstreams**:
-User setting `workstreamsEnabled` in `settings.json` (off when unset). Gates the Workstreams Page and the Sessions Page hiding of owned sessions; the Workstreams document and each Workstream's ownership persist while it is off.
+User setting `workstreamsEnabled` in `settings.json` (off when unset). Gates the Workstreams Page and the Sessions Page hiding of owned sessions; Workstreams and their ownership persist while it is off.
 _Avoid_: Features setting, Missions setting
 
 **Config option index cache**:
@@ -41,7 +41,7 @@ Durable per-launch-target copy of the Config option index under `providers/<laun
 _Avoid_: Provider catalog, session configuration
 
 **Provider directory**:
-`providers/<launch target>/` inside the HOA home — the single per-launch-target directory. Holds `runtime/<version>/` directories, the `current.json` Provider runtime document, and the Harness-owned files for that launch target (Application session index, Pinned sessions document, Config option index cache).
+`providers/<launch target>/` inside the HOA home — the single per-launch-target directory. Holds `runtime/<version>/` directories, the `current.json` Provider runtime document, and the Harness-owned files for that launch target (legacy session documents and the Config option index cache).
 _Avoid_: adapter dir, harness dir
 
 **Provider runtime document**:
@@ -64,6 +64,6 @@ _Avoid_: system browser, Host OpenUrl (when you mean the helper path)
 
 ## Package law
 
-Every filesystem read or write under the HOA home goes through `@lib/hoa-home`. Apps must not perform ad-hoc `FileSystem` I/O against that tree.
+The Hub owns database I/O under the HOA home. Other home filesystem access goes through `@lib/hoa-home`; apps must not perform ad-hoc `FileSystem` I/O against that tree.
 
 A path segment that comes from an id (Session id, Workstream id, Launch target, runtime version) must pass an allowlist schema, or be hashed. Reject a value that fails the schema. Do not strip characters from it (`sanitize-filename`): two different ids can then give the same name. Do not use `encodeURIComponent`: it does not change `..`. Today the Launch target (`LaunchTargetSchema`) and the runtime version (`isSafeRuntimeVersion`) follow this rule. All other paths in the HOA home are fixed names. No Session id is a path segment.

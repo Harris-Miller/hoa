@@ -45,11 +45,14 @@ const errorMessage = (error: unknown): string =>
  * (one merged list, newest Last prompt time first) and turns a confirmed row into a Tracked session.
  */
 export const ImportSessionsPanel: FC<{
-  readonly cwd: string;
+  /** Desktop: the Project whose cwd is listed; imported sessions join it. */
+  readonly projectId?: string;
+  /** VS Code: the Workspace cwd to list; imported sessions join the window's Project. Exactly one of `projectId` and `cwd`. */
+  readonly cwd?: string;
   readonly onClientError: (error: unknown) => void;
   /** Back arrow, or a confirmed Import: return to Session History. */
   readonly onDone: () => void;
-}> = ({ cwd, onClientError, onDone }) => {
+}> = ({ cwd, onClientError, onDone, projectId }) => {
   const openImport = useAtomSet(openImportAtomFn, { mode: 'promise' });
   const closeImport = useAtomSet(closeImportAtomFn, { mode: 'promise' });
   const loadMore = useAtomSet(importLoadMoreAtomFn, { mode: 'promise' });
@@ -67,11 +70,11 @@ export const ImportSessionsPanel: FC<{
   const sentinel = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    openImport(cwd).catch(onClientError);
+    openImport(projectId ?? { cwd: cwd ?? '' }).catch(onClientError);
     return () => {
       closeImport(undefined).catch(onClientError);
     };
-  }, [closeImport, cwd, onClientError, openImport]);
+  }, [closeImport, cwd, onClientError, openImport, projectId]);
 
   useEffect(() => {
     if (state.cwd !== undefined) refreshConnections(undefined).catch(onClientError);

@@ -51,15 +51,32 @@ const spawner = (probes: Record<string, Probe>) =>
 const check = (probes: Record<string, Probe>) => checkNodePrerequisite().pipe(Effect.provide(spawner(probes)));
 
 describe('checkNodePrerequisite', () => {
-  it.effect('passes with node >= 22 and npm present, retaining both versions', () =>
+  it.effect('passes with node >= 22.16 and npm present, retaining both versions', () =>
     Effect.gen(function* () {
       const result = yield* check({
-        node: { exitCode: 0, stdout: 'v22.3.0\n' },
+        node: { exitCode: 0, stdout: 'v22.16.0\n' },
         npm: { exitCode: 0, stdout: '10.8.1\n' },
       });
       assert.isTrue(isNodePrerequisiteMet(result));
-      assert.deepStrictEqual(result.node, { _tag: 'Ok', version: '22.3.0' });
+      assert.deepStrictEqual(result.node, { _tag: 'Ok', version: '22.16.0' });
       assert.deepStrictEqual(result.npm, { _tag: 'Ok', version: '10.8.1' });
+    }),
+  );
+
+  it.effect('needs node:sqlite backup(): 22.16+, 23.10+ or 24+; 22.15, 23.7 and 20 are too old', () =>
+    Effect.gen(function* () {
+      const npm = { exitCode: 0, stdout: '10.0.0' };
+      const status = (stdout: string) =>
+        check({ node: { exitCode: 0, stdout }, npm }).pipe(Effect.map(result => result));
+
+      for (const tooOld of ['v22.15.9', 'v23.0.0', 'v23.7.0', 'v23.9.9', 'v21.7.3']) {
+        const result = yield* status(tooOld);
+        assert.strictEqual(result.node._tag, 'TooOld', tooOld);
+        assert.isFalse(isNodePrerequisiteMet(result));
+      }
+      for (const supported of ['v22.16.0', 'v22.20.1', 'v23.10.0', 'v24.0.0', 'v26.14.0']) {
+        assert.isTrue(isNodePrerequisiteMet(yield* status(supported)), supported);
+      }
     }),
   );
 
@@ -69,7 +86,7 @@ describe('checkNodePrerequisite', () => {
       assert.isFalse(isNodePrerequisiteMet(old));
       assert.deepStrictEqual(old.node, { _tag: 'TooOld', version: '20.11.0' });
 
-      const noNpm = yield* check({ node: { exitCode: 0, stdout: 'v22.0.0' } });
+      const noNpm = yield* check({ node: { exitCode: 0, stdout: 'v22.16.0' } });
       assert.isFalse(isNodePrerequisiteMet(noNpm));
       assert.deepStrictEqual(noNpm.npm, { _tag: 'Missing' });
 

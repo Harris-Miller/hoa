@@ -1,6 +1,6 @@
 import 'allotment/dist/style.css';
 import { useAtomSet, useAtomValue } from '@effect/atom-react';
-import type { Workstream } from '@lib/hoa-home';
+import type { Workstream } from '@lib/ui';
 import {
   allotmentSashSx,
   createWorkstreamAtomFn,

@@ -1,4 +1,4 @@
-import type { WorkstreamSession } from '@lib/hoa-home';
+import type { StoreSessionRef as WorkstreamSession } from '@lib/hub/protocol';
 import { Atom } from 'effect/reactivity';
 
 import type { HostRuntimeBag } from '../createHostRuntime.ts';

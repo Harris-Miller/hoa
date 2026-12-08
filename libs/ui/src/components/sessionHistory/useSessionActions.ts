@@ -61,7 +61,7 @@ export const useSessionActions = ({
     },
     // Pinning is local-only: it works for unavailable rows and must not run onBeforeAction.
     runPin: () => {
-      (pinned ? unpinSession(target) : pinSession({ ...target, cwd: entry.cwd })).catch(onClientError);
+      (pinned ? unpinSession(target) : pinSession(target)).catch(onClientError);
     },
     runDeactivate: () => {
       onBeforeAction?.();

@@ -9,7 +9,7 @@ import { Atom } from 'effect/reactivity';
 
 import {
   handoffLineageLinkOpened,
-  projectTrackingStopped,
+  projectArchived,
   sessionArchived,
   sessionDeleted,
   sessionForked,
@@ -22,13 +22,13 @@ import type { HandoffLinkDirection, HandoffLinkSurface } from '../host/handoffLi
 import type { SessionTarget } from '../host/projectSessions.ts';
 import {
   activateSession,
+  archiveProject,
   archiveSession,
   archiveSessions,
   deactivateSession,
   deleteSession,
   forkSession,
   renameSession,
-  stopTrackingProject,
   unarchiveSession,
   unarchiveSessions,
 } from './sessionLifecycle.ts';
@@ -83,12 +83,9 @@ export const createSessionLifecycleAtoms = (runtime: HostRuntimeBag) => {
     )
     .pipe(Atom.keepAlive);
 
-  const stopTrackingProjectAtomFn = atomRuntime
-    .fn((cwd: string, get: Atom.FnContext) =>
-      stopTrackingProject(get.registry, cwd).pipe(
-        trackEvent(projectTrackingStopped()),
-        rootSpan('stopTrackingProjectAtomFn'),
-      ),
+  const archiveProjectAtomFn = atomRuntime
+    .fn((projectId: string, get: Atom.FnContext) =>
+      archiveProject(get.registry, projectId).pipe(trackEvent(projectArchived()), rootSpan('archiveProjectAtomFn')),
     )
     .pipe(Atom.keepAlive);
 
@@ -164,7 +161,7 @@ export const createSessionLifecycleAtoms = (runtime: HostRuntimeBag) => {
     forkSessionAtomFn,
     openHandoffLineageLinkAtomFn,
     renameSessionAtomFn,
-    stopTrackingProjectAtomFn,
+    archiveProjectAtomFn,
     unarchiveSessionAtomFn,
     unarchiveSessionsAtomFn,
   };

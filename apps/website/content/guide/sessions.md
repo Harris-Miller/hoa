@@ -2,15 +2,15 @@
 
 ## Projects
 
-A **Project** is an absolute directory you bring into HOA. Add one with **Add Project** or from the composer's **Choose Project**. Projects are shared by every agent and by both the desktop app and VS Code.
+A **Project** has a name and a folder, or a Workspace file. Create one with **New Project**; use the composer’s **Choose Project** to select an existing one. Projects are shared by every agent and by both the desktop app and VS Code.
 
-Remove a Project with **Stop tracking**. Its sessions stay on disk with the agent; HOA just stops listing them.
+Use **Archive** in a Project’s menu to hide it while keeping its sessions and settings. Turn on **Show archived** to find and unarchive it.
 
 ## Session History
 
 **Session History** lists the sessions HOA owns a record of, grouped by Project:
 
-- groups are ordered alphabetically by directory name,
+- pinned Projects come first, followed by other Projects by name,
 - inside a group, unarchived sessions come before archived ones, newest prompt first,
 - every row shows which agent it runs on.
 
@@ -32,4 +32,4 @@ Enter **bulk select** from the Session History header to check several rows — 
 
 ## A session's folder
 
-Every session works in one folder, chosen when you create it; it can't change afterwards. A Handoff or subagent always starts in the same folder as the session it came from.
+Every session works in one folder, chosen when you create it; it can't change afterwards. A Handoff defaults to the source session’s Project, but you can choose another destination.

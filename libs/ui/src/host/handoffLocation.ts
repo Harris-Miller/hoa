@@ -7,6 +7,8 @@ export type HandoffSourceLocation = {
   readonly cwd: string;
   /** The source's list was edited by the user: the target inherits the marker. */
   readonly directoriesEdited?: true;
+  /** The Project the source's History row is stored under; absent when it has none. */
+  readonly projectId?: string;
   readonly workspaceFile?: string;
 };
 
@@ -18,12 +20,13 @@ export type HandoffSourceLocation = {
  */
 export const resolveHandoffSource = (
   snapshotSession: (SessionDirectories & { readonly cwd?: string }) | undefined,
-  historyEntry: (SessionDirectories & { readonly cwd: string }) | undefined,
+  historyEntry: (SessionDirectories & { readonly cwd: string; readonly projectId?: string | undefined }) | undefined,
 ): HandoffSourceLocation => {
   const directories = resolveSessionDirectories(snapshotSession, historyEntry);
   return {
     additionalDirectories: directories.additionalDirectories ?? [],
     cwd: historyEntry?.cwd ?? snapshotSession?.cwd ?? '',
+    ...(historyEntry?.projectId === undefined ? {} : { projectId: historyEntry.projectId }),
     ...(directories.directoriesEdited === true ? { directoriesEdited: true as const } : {}),
     ...(directories.workspaceFile === undefined ? {} : { workspaceFile: directories.workspaceFile }),
   };

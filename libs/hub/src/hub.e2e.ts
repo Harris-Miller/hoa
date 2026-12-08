@@ -11,9 +11,16 @@ import { assert, describe, it } from '@effect/vitest';
 import { Cause, Effect, Exit, Fiber, Layer, Logger, Metric, Option, References, Schedule, Scope, Tracer } from 'effect';
 import type { Duration } from 'effect';
 
+import { testHubDatabase } from './databaseTesting.ts';
 import { startHub } from './hub.ts';
 import { runHubProcess } from './hubProcess.ts';
-import { clientsQuery, HUB_APP_ID, MAX_HANDOFF_DOCUMENT_CHARS, PROTOCOL_VERSION } from './protocol.ts';
+import {
+  clientsQuery,
+  databaseIdentity,
+  HUB_APP_ID,
+  MAX_HANDOFF_DOCUMENT_CHARS,
+  PROTOCOL_VERSION,
+} from './protocol.ts';
 import type { TestClient } from './testing.ts';
 import {
   connectTestClient,
@@ -29,7 +36,9 @@ const handoffFields = { currentState: 'state', nextSteps: 'next' };
 
 const SECRET = 'test-secret';
 
-const hubUp = (idleGrace: Duration.Input = '5 seconds', port = 0) => startHub({ idleGrace, port, secret: SECRET });
+/** A hub with its (throwaway) database up: these tests exercise the ready hub; startup itself is in `hubStartup.e2e.ts`. */
+const hubUp = (idleGrace: Duration.Input = '5 seconds', port = 0) =>
+  startHub({ ...testHubDatabase(), idleGrace, port, secret: SECRET }).pipe(Effect.tap(hub => hub.awaitStartup));
 const mcpUrl = (port: number) => `http://127.0.0.1:${port}/mcp`;
 const listTools = { id: 2, jsonrpc: '2.0', method: 'tools/list' };
 
@@ -137,15 +146,17 @@ const durationCount = (outcome: string) =>
   );
 
 describe('hub', () => {
-  it.live('/health identifies the hub and its protocol version, readable cross-origin', () =>
+  it.live('/health identifies the hub, its protocol version and database, readable cross-origin', () =>
     Effect.gen(function* () {
       const { port } = yield* hubUp();
       const response = yield* Effect.promise(() => fetch(`http://127.0.0.1:${port}/health`));
       assert.strictEqual(response.headers.get('access-control-allow-origin'), '*');
       assert.deepStrictEqual(yield* Effect.promise(() => response.json()), {
         app: HUB_APP_ID,
+        databaseIdentity: databaseIdentity('hoa-test.sqlite'),
         pid: process.pid,
         protocolVersion: PROTOCOL_VERSION,
+        ready: true,
       });
     }).pipe(Effect.scoped),
   );
@@ -909,7 +920,13 @@ describe('hub', () => {
       const discovery = join(home, 'hub.json');
       yield* Effect.scoped(
         Effect.gen(function* () {
-          yield* runHubProcess({ home, idleGrace: '5 seconds', port: 0 });
+          yield* runHubProcess({
+            databaseFile: 'hoa-test.sqlite',
+            home,
+            idleGrace: '5 seconds',
+            legacyImport: Effect.void,
+            port: 0,
+          });
           assert.isTrue(existsSync(discovery));
           if (process.platform !== 'win32') {
             assert.strictEqual((statSync(discovery).mode % 0o1000).toString(8), '600');

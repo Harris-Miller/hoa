@@ -1,9 +1,8 @@
-import { normalizeProjectDirectories, normalizeProjectPath } from '@lib/hoa-home';
+import { normalizeProjectDirectories } from '@lib/hoa-home';
 import { Atom } from 'effect/reactivity';
 
 import { normalizeSessionDirectories } from '../host/sessionDirectories.ts';
 import type { SessionDirectories } from '../host/sessionDirectories.ts';
-import { projectDefaultsAtom } from './projectDefaults.atoms.ts';
 
 /** Absolute file-scheme Workspace folder paths (extension order). Empty = no folder. */
 export const workspaceFolderPathsAtom = Atom.make<readonly string[]>([]).pipe(Atom.keepAlive);
@@ -17,15 +16,14 @@ export const sessionCwdAtom = Atom.make((get): string | undefined => get(workspa
 );
 
 /**
- * What a new session in this workspace carries beyond its cwd: the other Workspace folders, then the default Additional
- * directories of the Workspace cwd's Project that are not among them, and the workspace file (desktop ADR 0023).
+ * What a new session in this workspace carries beyond its cwd: the window's other workspace folders (minus the cwd,
+ * de-duplicated), and the workspace file. Never the Additional directories of any Project: VS Code selects its Project by
+ * exact identity and a Project's defaults never leak into a window that does not have those folders.
  */
 export const workspaceDirectoriesAtom = Atom.make((get): SessionDirectories => {
   const [cwd, ...otherFolders] = get(workspaceFolderPathsAtom);
-  const defaults = cwd === undefined ? undefined : get(projectDefaultsAtom)[normalizeProjectPath(cwd)];
   return normalizeSessionDirectories({
-    additionalDirectories:
-      cwd === undefined ? otherFolders : normalizeProjectDirectories(cwd, [...otherFolders, ...(defaults ?? [])]),
+    additionalDirectories: cwd === undefined ? otherFolders : normalizeProjectDirectories(cwd, otherFolders),
     workspaceFile: get(workspaceFileAtom),
   });
 }).pipe(Atom.keepAlive);

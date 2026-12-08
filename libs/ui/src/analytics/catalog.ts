@@ -56,12 +56,21 @@ export const elicitationResponded = (input: {
   readonly mode: 'form' | 'unknown' | 'url';
 }) => makeAnalyticsEvent('elicitation_responded', { action: input.action, mode: input.mode });
 
-export const projectTrackingStopped = () => makeAnalyticsEvent('project_tracking_stopped');
+/** A Project was archived (replaces Stop tracking). No properties. */
+export const projectArchived = () => makeAnalyticsEvent('project_archived');
+export const projectUnarchived = () => makeAnalyticsEvent('project_unarchived');
+export const projectPinned = () => makeAnalyticsEvent('project_pinned');
+export const projectUnpinned = () => makeAnalyticsEvent('project_unpinned');
+export const projectRenamed = () => makeAnalyticsEvent('project_renamed');
 
 /** The Project kind only, never its path: a directory, or a `.code-workspace` file. */
-export const projectAdded = (kind: 'directory' | 'workspace_file') => makeAnalyticsEvent('project_added', { kind });
+export const projectCreated = (kind: 'directory' | 'workspace_file') => makeAnalyticsEvent('project_created', { kind });
 
 export const projectReloaded = () => makeAnalyticsEvent('project_reloaded');
+
+/** A pending edit that lost to another window's change was applied again. No properties. */
+export const trackedConflictRetried = () => makeAnalyticsEvent('tracked_conflict_retried');
+export const trackedConflictDismissed = () => makeAnalyticsEvent('tracked_conflict_dismissed');
 export const projectRepicked = () => makeAnalyticsEvent('project_repicked');
 
 /** How many default Additional directories the Project now has (0 = cleared), never their paths. */

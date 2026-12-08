@@ -2,13 +2,13 @@
 
 ## Install HOA
 
-1. Make sure **Node.js 22+** and **npm** are on your `PATH`. HOA uses them to download and run agents; it checks at startup and tells you what's missing.
+1. Make sure **Node.js 22.16+** and **npm** are on your `PATH`. HOA uses them to download and run agents; it checks at startup and tells you what's missing.
 2. Download the installer for your OS from [GitHub Releases](https://github.com/Harris-Miller/hoa/releases):
    - **macOS** (Apple Silicon or Intel): the `.dmg`. HOA isn't notarized by Apple yet, so the first time you open it, allow it in **System Settings › Privacy & Security**.
    - **Windows:** the `-setup.exe`.
 3. You need an account with at least one agent provider. Codex and Claude sign in through their own CLIs or keys.
 
-HOA checks for updates when it starts and offers to install them.
+HOA checks for updates when it starts and offers to install them. When upgrading from the old JSON state files, follow the [one-time upgrade steps](./recover-state#upgrade-from-the-old-state-files).
 
 ## Build from source
 

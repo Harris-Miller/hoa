@@ -2,6 +2,7 @@ import { useAtomSet, useAtomValue } from '@effect/atom-react';
 import { Option } from 'effect';
 import type { FC } from 'react';
 
+import { selectedSessionProjectIdAtom } from '../../../../atoms/backendState.atoms.ts';
 import {
   ensureVirtualSessionAtomFn,
   resendPromptAtomFn,
@@ -31,6 +32,7 @@ export const SessionFailureRow: FC<{ readonly item: ChatItemOf<'session_failure'
   const ensureVirtualSession = useAtomSet(ensureVirtualSessionAtomFn, { mode: 'promise' });
   const signIn = useAtomSet(signInAntigravityAtomFn, { mode: 'promise' });
   const projects = useAtomValue(projectsAtom);
+  const selectedProjectId = useAtomValue(selectedSessionProjectIdAtom);
 
   const owned = selectedSession !== undefined && selectedLaunchTarget !== undefined && chatItems.includes(item);
   if (!owned) {
@@ -61,8 +63,8 @@ export const SessionFailureRow: FC<{ readonly item: ChatItemOf<'session_failure'
       const project =
         selectedSession.cwd === undefined
           ? undefined
-          : projectOfRecord({ ...selectedSession, cwd: selectedSession.cwd }, projects);
-      ensureVirtualSession(project === undefined ? { cwd: selectedSession.cwd } : { project })
+          : projectOfRecord(projects, { ...selectedSession, cwd: selectedSession.cwd, projectId: selectedProjectId });
+      ensureVirtualSession(project === undefined ? { cwd: selectedSession.cwd } : { project: project.id })
         .then(() => setVirtualLaunchTarget(selectedLaunchTarget))
         .catch(onClientError);
     },

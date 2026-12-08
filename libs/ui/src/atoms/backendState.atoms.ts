@@ -223,6 +223,7 @@ export const selectedHandoffSourceAtom = Atom.make(get => {
       (a !== undefined &&
         b !== undefined &&
         a.cwd === b.cwd &&
+        a.projectId === b.projectId &&
         a.workspaceFile === b.workspaceFile &&
         a.directoriesEdited === b.directoriesEdited &&
         a.additionalDirectories.length === b.additionalDirectories.length &&
@@ -230,6 +231,16 @@ export const selectedHandoffSourceAtom = Atom.make(get => {
   ),
   Atom.keepAlive,
 );
+
+/** The Project id the selected Session's History row is stored under; `undefined` without a row or a Project. */
+export const selectedSessionProjectIdAtom = Atom.make(get => {
+  const sessionId = get(selectedSessionIdAtom);
+  const launchTarget = get(selectedSessionLaunchTargetAtom);
+  if (sessionId === undefined || launchTarget === undefined) {
+    return undefined;
+  }
+  return sourceSessionRecords(get, launchTarget, sessionId).entry?.projectId;
+}).pipe(Atom.keepAlive);
 
 export const selectedBackendHarnessSnapshotAtom = Atom.make(get => {
   const launchTarget = get(selectedSessionLaunchTargetAtom);

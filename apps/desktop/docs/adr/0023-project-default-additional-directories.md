@@ -1,5 +1,7 @@
 # Project default Additional directories
 
+_Amendment: Defaults are now stored in the Hub store and VS Code uses its window folders, not Project defaults. See [VS Code ADR 0006](../../../vscode/docs/adr/0006-select-project-by-exact-identity.md)._
+
 A directory **Project** may carry default **Additional directories**, stored beside it in `projects.json` (`additionalDirectories` keyed by Project path; a Project with none has no key, so the file keeps its old shape). They are not a property of a session: the Project resolution seam (ADR 0022) hands them to every new session in the Project, and each **Tracked session** keeps the list it was created with, so editing the defaults never changes existing sessions or an already open draft.
 
 - **Directory Projects only.** A **Workspace project**'s folders come from its file; it has no defaults and the key is ignored for it.

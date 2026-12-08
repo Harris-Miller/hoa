@@ -12,6 +12,7 @@ catalog:
   '@effect/tsgo': ^0.74.2
   '@effect/opentelemetry': '^4.0.5'
   '@effect/platform-node': ^4.2.1
+  '@effect/sql-sqlite-node': ^4.2.1
   '@effect/vitest': ^4.2.1
   '@types/node': ^24.19.4
   '@vitest/coverage-v8': ^5.1.2

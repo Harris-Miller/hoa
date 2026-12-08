@@ -17,9 +17,9 @@ import { useContext, useState } from 'react';
 import type { FC } from 'react';
 
 import { backendHarnessSnapshotAtom } from '../../../atoms/backendState.atoms.ts';
-import { addProjectAtomFn } from '../../../atoms/boundHarnessAtoms.ts';
+import { ensureProjectForPathAtomFn } from '../../../atoms/boundHarnessAtoms.ts';
 import type { HandoffLocation } from '../../../atoms/handoff.atoms.ts';
-import { projectsAtom } from '../../../atoms/projects.atoms.ts';
+import { pickerProjectsAtom } from '../../../atoms/projectsState.atoms.ts';
 import {
   modelPickerPrefsAtom,
   unwrapUserSettings,
@@ -43,7 +43,8 @@ import {
   VISIBLE_HANDOFF_MODES,
 } from '../../../host/handoffMode.ts';
 import type { HandoffMode, HandoffModeChoice } from '../../../host/handoffMode.ts';
-import { projectLabel, projectOfRecord } from '../../../host/projectResolution.ts';
+import { projectLabelWithCaption } from '../../../host/projectParentCaption.ts';
+import { projectOfRecord } from '../../../host/projectResolution.ts';
 import type { ConfigValueDiff } from '../../../host/sessionConfiguration.ts';
 import { AdditionalDirectoriesDialog } from '../../AdditionalDirectoriesDialog.tsx';
 import { useDirectoryPicker } from '../../DirectoryPickerContext.tsx';
@@ -143,11 +144,11 @@ export const HandoffModal: FC<{
       : index && startingModelId(index, registry.get(modelPickerPrefsAtom(targetLaunchTarget)));
   const configOptions = optionsWithValues(rowForModel(index, selectedModelId), configValues);
 
-  const projects = useAtomValue(projectsAtom);
-  const addProject = useAtomSet(addProjectAtomFn, { mode: 'promise' });
+  const projects = useAtomValue(pickerProjectsAtom);
+  const ensureProjectForPath = useAtomSet(ensureProjectForPathAtomFn, { mode: 'promise' });
   const renderDirectoryPicker = useDirectoryPicker();
   const targetCapabilities = useAtomValue(backendHarnessSnapshotAtom(targetLaunchTarget ?? sourceLaunchTarget));
-  const sourceProject = projectOfRecord(source, projects);
+  const sourceProject = projectOfRecord(projects, source);
   const [project, setProject] = useState(SOURCE_PROJECT);
   const [background, setBackground] = useState(false);
   // Target-only directory edits: kept while switching Project or agent, sent only where they apply.
@@ -155,7 +156,7 @@ export const HandoffModal: FC<{
   const [editingDirectories, setEditingDirectories] = useState(false);
   const [pickingProject, setPickingProject] = useState(false);
   const [confirmingReplace, setConfirmingReplace] = useState(false);
-  const keepsSourceProject = project === SOURCE_PROJECT || project === sourceProject;
+  const keepsSourceProject = project === SOURCE_PROJECT || project === sourceProject?.id;
   const directoriesApply = keepsSourceProject && targetCapabilities.agentCapabilities.sessionAdditionalDirectories;
   const shownDirectories = directories ?? source.additionalDirectories;
 
@@ -301,12 +302,19 @@ export const HandoffModal: FC<{
               sx={{ minWidth: 200 }}
               value={project}
             >
-              <MenuItem value={SOURCE_PROJECT}>{projectLabel(sourceProject ?? source.cwd)} (current)</MenuItem>
+              <MenuItem value={SOURCE_PROJECT}>
+                {sourceProject === undefined ? source.cwd : projectLabelWithCaption(sourceProject, projects)} (current)
+              </MenuItem>
               {projects
-                .filter(candidate => candidate !== sourceProject)
+                .filter(candidate => candidate.id !== sourceProject?.id)
                 .map(candidate => (
-                  <MenuItem key={candidate} value={candidate}>
-                    {projectLabel(candidate)}
+                  <MenuItem
+                    key={candidate.id}
+                    disabled={candidate.archivedAt !== null}
+                    sx={{ opacity: candidate.archivedAt === null ? 1 : 0.6 }}
+                    value={candidate.id}
+                  >
+                    {projectLabelWithCaption(candidate, projects)}
                   </MenuItem>
                 ))}
               {renderDirectoryPicker === undefined ? null : <MenuItem value={ADD_PROJECT}>Add Project…</MenuItem>}
@@ -361,11 +369,13 @@ export const HandoffModal: FC<{
               onSelect: directory => {
                 setPickingProject(false);
                 // A new Project is a normal, immediate Project action: it stays even if this modal is cancelled.
-                addProject(directory)
-                  .then(result => {
-                    if (result.error === undefined) {
-                      setProject(directory);
+                ensureProjectForPath(directory)
+                  .then(created => {
+                    if (created.archivedAt !== null) {
+                      onClientError?.(new Error('Unarchive this Project before starting a Handoff.'));
+                      return;
                     }
+                    setProject(created.id);
                   })
                   .catch(onClientError ?? (() => undefined));
               },

@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,8 +16,15 @@ const appVersion =
 const host = process.env.TAURI_DEV_HOST;
 
 // https://vite.dev/config/
-export default defineConfig(({ mode }) => {
+export default defineConfig(({ command, mode }) => {
   const env = loadEnv(mode, rootDir, '');
+  const branch =
+    command === 'serve'
+      ? execFileSync('git', ['branch', '--show-current'], { cwd: rootDir, encoding: 'utf8' }).trim()
+      : '';
+  if (command === 'serve' && branch === '') {
+    throw new Error('Live development requires a Git branch; detached HEAD is not supported.');
+  }
   return {
     // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`
     //
@@ -28,6 +36,7 @@ export default defineConfig(({ mode }) => {
       'process.env.HOA_APP_VERSION': JSON.stringify(appVersion ?? 'unknown'),
       'process.env.HOA_BUILD_TARGET': JSON.stringify(mode === 'development' ? 'dev' : 'prod'),
       'process.env.HOA_CURSOR_BETA': JSON.stringify(env.HOA_CURSOR_BETA || ''),
+      'process.env.HOA_DEV_BRANCH': JSON.stringify(branch),
       'process.env.POSTHOG_PROJECT_TOKEN': JSON.stringify(
         mode === 'development' ? env.POSTHOG_PROJECT_TOKEN || '' : '',
       ),

@@ -8,9 +8,11 @@ import { isUsablePhase, touchHistoryUpdatedAt } from '../host/acpSessionBootstra
 import type { NormalizedSessionInfo, UnifiedHistoryEntry } from '../host/acpSessionBootstrap.ts';
 import { MOUNTED_AGENT_LAUNCH_TARGETS } from '../host/agentLaunchTarget.ts';
 import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
+import { airRowMetaOf } from '../host/airMeta.ts';
 import { closeOnAgent } from '../host/closeOnAgent.ts';
 import { dropSessionEntry } from '../host/harnessStateTransitions.ts';
 import { withArchived } from '../host/historyEntry.ts';
+import { recordSessionLinkBestEffort } from '../host/hubStore.ts';
 import {
   applyImportPage,
   beginImportPage,
@@ -34,11 +36,12 @@ import {
   unifiedSessionHistoryAtom,
 } from './backendState.atoms.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
-import { projectsAtom } from './projects.atoms.ts';
+import { activeProjectsAtom } from './projectsState.atoms.ts';
 import { reopenSession } from './sessionLifecycle.ts';
 import type { ReopenResult } from './sessionLifecycle.ts';
 import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
 import { spawnedChildrenSnapshotAtom, wasSpawnedChildIn } from './spawnedSubagent/links.ts';
+import { registerPendingCreate } from './trackedSessions.ts';
 import { ensureWorkspaceProject } from './trackSession.ts';
 import { select, virtualSessionAtom } from './virtualSession.atoms.ts';
 import { refreshWorkspaceProject, requireProjectReady, resolveProjectIn } from './workspaceFiles.atoms.ts';
@@ -104,7 +107,8 @@ const trackSelection = (registry: Registry) => {
 const projectEligible = (registry: Registry, project: string | undefined): boolean =>
   project === undefined ||
   (resolveProjectIn(registry, project)._tag === 'Ready' &&
-    (registry.get(sessionListScopeAtom)._tag !== 'Projects' || registry.get(projectsAtom).includes(project)));
+    (registry.get(sessionListScopeAtom)._tag !== 'Projects' ||
+      registry.get(activeProjectsAtom).some(candidate => candidate.id === project)));
 
 /**
  * The Import-owned leftover of an unsuccessful confirm: its own sessions-map entry on the connection it started on, never
@@ -177,9 +181,15 @@ const reopenImported = Effect.fnUntraced(function* (
             false,
           );
           const titled = replay?.title === undefined ? unarchived : { ...unarchived, title: replay.title };
-          const [historyEntry] =
+          const [touched] =
             replay?.updatedAt === undefined ? [titled] : touchHistoryUpdatedAt([titled], sessionId, replay.updatedAt);
-          return { continuation, historyEntry };
+          // Imported into the Project it was confirmed in (VS Code: the window's, resolved when the row is written).
+          registerPendingCreate(launchTarget, sessionId, {
+            origin: 'imported',
+            ...(project === undefined ? {} : { projectId: project }),
+          });
+          const historyEntry = project === undefined ? touched : { ...touched, projectId: project };
+          return { continuation: continuation.pipe(Effect.asVoid), historyEntry };
         },
       },
     ).pipe(
@@ -201,6 +211,14 @@ const reopenImported = Effect.fnUntraced(function* (
       }
     }
     if (result._tag !== 'Activated') return yield* failed(result);
+  }
+  const { forkSource } = airRowMetaOf(candidate);
+  if (forkSource !== undefined) {
+    yield* recordSessionLinkBestEffort({
+      from: { launchTarget, sessionId: forkSource },
+      to: { launchTarget, sessionId },
+      kind: 'fork',
+    });
   }
   // The user may have moved on while it loaded: only then-unchanged selection follows the import.
   if (!selection.moved()) {
@@ -348,10 +366,22 @@ export const createImportSessionsAtoms = ({ atomRuntime }: Pick<HostRuntimeBag, 
       { concurrency: 'unbounded', discard: true },
     );
 
-  /** Opens Import for `cwd`: resets the state and fetches the first page of every usable launch target. */
+  /** Opens Import for a Project (desktop) or a Workspace cwd (VS Code): resets the state and fetches the first page of every usable launch target. */
   const openImportAtomFn = atomRuntime
     .fn(
-      Effect.fn('openImportAtomFn', { root: true })(function* (project: string, get: Atom.FnContext) {
+      Effect.fn('openImportAtomFn', { root: true })(function* (
+        target: string | { readonly cwd: string },
+        get: Atom.FnContext,
+      ) {
+        // VS Code lists its Workspace cwd; its Project is the window's, created when the session is tracked.
+        if (typeof target !== 'string') {
+          get.registry.update(importStateAtom, current =>
+            initialImportState(target.cwd, current.generation + 1, undefined),
+          );
+          yield* loadPages(get, targetsWithMorePages(get.registry.get(importStateAtom)));
+          return;
+        }
+        const project = target;
         // Only the Session cwd is listed (`session/list` is cwd-only); rows are attributed to `project` when confirmed.
         yield* refreshWorkspaceProject(get.registry, project);
         const { cwd } = yield* requireProjectReady(get.registry, project);

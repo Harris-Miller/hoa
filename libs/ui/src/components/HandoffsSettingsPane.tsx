@@ -25,7 +25,7 @@ export const HandoffsSettingsPane: FC = () => {
     <SettingsSection title="Handoffs">
       <SettingsRow
         title="Experimental: Handoff"
-        description="Adds a Handoff button to the Session actions strip above the Composer, to continue a session on another agent. The handoff document is delivered through the local MCP hub that HOA always runs (it needs Node.js 22 or later). Takes effect immediately; running sessions are not restarted."
+        description="Adds a Handoff button to the Session actions strip above the Composer, to continue a session on another agent. The handoff document is delivered through the local MCP hub that HOA always runs (it needs Node.js 22.16 or later). Takes effect immediately; running sessions are not restarted."
       >
         <Switch
           slotProps={{ input: { 'aria-label': 'Experimental: Handoff' } }}
