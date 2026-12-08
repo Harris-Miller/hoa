@@ -1,10 +1,10 @@
-import type { HostServices } from '@lib/context-services';
 /**
  * Spawned subagent session core (libs/ui ADR 0011): a child the Harness starts on any usable launch target (including the parent's own) for a parent.
  * It is a root Session on its own target (so the Prompt turn machinery works) and a mirror in the parent's target's
  * `subagents`, kept equal to the root entry by a projection fiber for the link's lifetime. Work state is written by the
  * Harness at turn end.
  */
+import type { HostServices } from '@lib/context-services';
 import { MAX_SUBAGENT_TEXT_CHARS } from '@lib/hub/protocol';
 import { ACP_CHILD_SESSION_ID, ACP_PARENT_SESSION_ID, sessionAttributes } from '@lib/hub/telemetryKeys';
 import { Deferred, Effect, Exit, Schema, Stream } from 'effect';
@@ -25,6 +25,7 @@ import {
   projectChildOnto,
   setMirrorWorkState,
 } from '../../host/harnessStateTransitions.ts';
+import { hubStore } from '../../host/hubStore.ts';
 import { describeError, isAcpError, RequestErrorDetail, requestErrorDetail } from '../../host/requestError.ts';
 import { normalizeSessionDirectories } from '../../host/sessionDirectories.ts';
 import { createSession } from '../../host/sessionRpc.ts';
@@ -350,6 +351,8 @@ export const startSpawnedSubagent = Effect.fn('startSpawnedSubagent')(function* 
       yield* abandonSpawn(registry, child);
       return yield* refuse('Could not apply the requested config options to the new subagent.');
     }
+
+    yield* hubStore.recordSessionLink({ from: parent, to: child, kind: 'subagent' }).pipe(Effect.ignore);
 
     // The turn runs in the spawn's trace, but an attribute is what a query can filter on: it ties the child's turn
     // back to the parent session (ids only), also when both run on one launch target and `acp.launch_target` is the same.

@@ -586,6 +586,8 @@ export const makeHubStore = (sql: HubSql, notify: StoreChangeSink): StoreApi => 
         )
       `,
       ),
+      Effect.andThen(sessionsChanged(input.from.launchTarget, [input.from.sessionId])),
+      Effect.andThen(sessionsChanged(input.to.launchTarget, [input.to.sessionId])),
       Effect.as({}),
     ),
   );

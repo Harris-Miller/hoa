@@ -13,6 +13,7 @@ import { createHostRuntime } from '../../createHostRuntime.ts';
 import { initialSessionSnapshot } from '../../host/acpSessionBootstrap.ts';
 import { withTurnCorrelatedSpan } from '../../host/clientHandlers.ts';
 import { configOptionIndexFromProbeResponses } from '../../host/configOptionIndexFixtures.ts';
+import { installTestHubStore } from '../../host/hubStore.testing.ts';
 import type { PendingPermission } from '../../host/pendingInteractions.ts';
 import { getSubagent, subagentTranscriptItems } from '../../host/subagent.ts';
 import { anyPromptTurnWorking } from '../../host/turnActivity.ts';
@@ -174,6 +175,19 @@ const registryHistory = (registry: AtomRegistry.AtomRegistry) => [
 ];
 
 describe('startSpawnedSubagent', () => {
+  it.effect('records the parent and spawned child link', () =>
+    Effect.gen(function* () {
+      const hub = yield* installTestHubStore();
+      const h = yield* setup();
+      yield* h.start();
+      const links = yield* hub.store.listSessionLinks({ launchTarget: CODEX, sessionId: PARENT });
+      assert.deepStrictEqual(
+        links.map(link => [link.kind, link.to.launchTarget, link.to.sessionId]),
+        [['subagent', CLAUDE, CHILD]],
+      );
+    }).pipe(Effect.scoped),
+  );
+
   it.effect('binds a root on the child target and mirrors it into the parent with its Work state', () =>
     Effect.gen(function* () {
       let seenMirror: ReturnType<typeof getSubagent>;

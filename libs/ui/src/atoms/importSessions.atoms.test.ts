@@ -8,6 +8,7 @@ import type { MapFsEntry } from '@lib/hoa-home/testing';
 import { Deferred, Effect, Fiber, Layer } from 'effect';
 
 import { createHostRuntime } from '../createHostRuntime.ts';
+import { hubStore } from '../host/hubStore.ts';
 import { backendHarnessSnapshotAtom, selectedAtom } from './backendState.atoms.ts';
 import { advertise, CLAUDE, CODEX, connectFakeAgent, enableProviders, freshRegistry } from './fakeAgent.testing.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
@@ -231,6 +232,35 @@ describe('Import confirm', () => {
       assert.strictEqual(snapshot.sessions.a.status, 'active');
       assert.deepStrictEqual(registry.get(selectedAtom), { _tag: 'Session', sessionId: 'a' });
       assert.deepStrictEqual(ids(), []);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('records the fork source reported by the agent', () =>
+    Effect.gen(function* () {
+      const { atoms, registry } = yield* setup();
+      yield* connectFakeAgent(
+        CODEX,
+        pagedAgent(
+          {
+            '': {
+              sessions: [
+                row('a', '2026-01-01T00:00:00Z', {
+                  _meta: { jetbrains: { air: { forkedFrom: 'parent' } } },
+                }),
+              ],
+            },
+          },
+          [],
+        ),
+      );
+      advertise(registry, CODEX, { agentCapabilities: { loadSession: true, sessionCapabilities: { list: {} } } });
+      yield* runAtomFn(registry, atoms.openImportAtomFn, ids_.proj);
+      yield* runAtomFn(registry, atoms.importSessionAtomFn, { launchTarget: CODEX, sessionId: 'a' });
+      const links = yield* hubStore.listSessionLinks({ launchTarget: CODEX, sessionId: 'a' });
+      assert.deepStrictEqual(
+        links.map(link => [link.kind, link.from.sessionId, link.to.sessionId]),
+        [['fork', 'parent', 'a']],
+      );
     }).pipe(Effect.scoped),
   );
 

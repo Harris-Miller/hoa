@@ -55,6 +55,7 @@ import {
   dropSessionIfPresent,
   setSessionWorkspaceFile,
 } from '../host/harnessStateTransitions.ts';
+import { hubStore } from '../host/hubStore.ts';
 import { inferProject } from '../host/projectResolution.ts';
 import { acpErrorOfCause, requestErrorDetails } from '../host/requestError.ts';
 import { normalizeSessionDirectories, sameDirectories } from '../host/sessionDirectories.ts';
@@ -79,6 +80,7 @@ import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { projectsAtom } from './projectsState.atoms.ts';
 import { applyRecommendedValues, applySessionConfigValue, applySessionConfigValues } from './sessionConfigChange.ts';
 import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
+import { flushTrackedWrites } from './trackedSessions.ts';
 import { trackSession } from './trackSession.ts';
 import { modelPickerPrefsAtom } from './userSettings/userSettingsDocument.atoms.ts';
 import { refreshWorkspaceProject, requireProjectReady } from './workspaceFiles.atoms.ts';
@@ -863,6 +865,8 @@ const materialize = Effect.fn('materialize')(
     // User may have navigated away mid-Materialize; only follow the draft if still on Virtual.
     if (registry.get(selectedAtom)?._tag === 'Virtual') {
       registry.set(selectedAtom, { _tag: 'Session', sessionId });
+      yield* Effect.promise(() => flushTrackedWrites(registry, launchTarget));
+      yield* hubStore.markViewed({ launchTarget, sessionId }).pipe(Effect.ignore);
     }
     yield* captureEvent(sessionCreated(launchTarget));
     return { attachments, draft, launchTarget, sessionId } satisfies MaterializedVirtual;
@@ -1134,9 +1138,17 @@ export const select = Effect.fn('select')(function* (
 ) {
   if (registry.get(selectedAtom)?._tag === 'Virtual') {
     yield* leaveVirtual(registry, next);
-    return;
+  } else {
+    registry.set(selectedAtom, next);
   }
-  registry.set(selectedAtom, next);
+  if (next !== undefined) {
+    const getSnapshot = (launchTarget: AgentLaunchTarget) => registry.get(backendHarnessSnapshotAtom(launchTarget));
+    const launchTarget = findLaunchTargetForSessionId(getSnapshot, next.sessionId, registry.get(showArchivedAtom));
+    if (launchTarget !== undefined) {
+      yield* Effect.promise(() => flushTrackedWrites(registry, launchTarget));
+      yield* hubStore.markViewed({ launchTarget, sessionId: next.sessionId }).pipe(Effect.ignore);
+    }
+  }
 });
 
 /** Resolves once no Bind is in flight and no Materialize holds the Lifecycle lock. */

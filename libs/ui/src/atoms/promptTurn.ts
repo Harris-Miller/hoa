@@ -60,6 +60,7 @@ import {
   requestPromptCancel,
   sessionTurnAction,
 } from '../host/harnessStateTransitions.ts';
+import { hubStore } from '../host/hubStore.ts';
 import { isAttentionStopReason, notifySessionAttention } from '../host/notifyAttention.ts';
 import { elicitationsOf, permissionsOf } from '../host/pendingInteractions.ts';
 import { acpErrorOfCause } from '../host/requestError.ts';
@@ -70,6 +71,7 @@ import { sessionHasLiveWork } from '../host/subagent.ts';
 import { backendHarnessSnapshotAtom } from './backendState.atoms.ts';
 import { modifyHarnessSnapshot, updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { reportRequestError } from './reportRequestError.ts';
+import { flushTrackedWrites } from './trackedSessions.ts';
 import { currentUserSettings } from './userSettings/userSettingsDocument.atoms.ts';
 
 type Registry = AtomRegistry.AtomRegistry;
@@ -214,6 +216,12 @@ export const sendPromptTurn = Effect.fn('sendPromptTurn')(function* (registry: R
       if (begun._tag === 'Refused') {
         return yield* refusal('Sending', begun.action);
       }
+      if (
+        registry.get(backendHarnessSnapshotAtom(launchTarget)).sessionHistory.some(row => row.sessionId === sessionId)
+      ) {
+        yield* Effect.promise(() => flushTrackedWrites(registry, launchTarget));
+      }
+      yield* hubStore.recordActivity({ launchTarget, sessionId }).pipe(Effect.ignore);
       // Captured once the Harness accepted the send, not when the turn ends. Never the text.
       if (input.trackAnalytics === true) {
         yield* captureEvent(promptSent({ attachmentCount: attachments.length, launchTarget }));
@@ -233,10 +241,9 @@ export const sendPromptTurn = Effect.fn('sendPromptTurn')(function* (registry: R
                 if (result?._tag === 'Rejected') {
                   return appendRequestError(ended, sessionId, { error: result.error, method: 'session/prompt' });
                 }
-                // Same write as the turn end (invariant 2); a failure already seen via `session_info_update` is a no-op.
                 return result?.failure === undefined ? ended : applySessionFailure(ended, sessionId, result.failure);
               });
-            }),
+            }).pipe(Effect.andThen(hubStore.recordActivity({ launchTarget, sessionId }).pipe(Effect.ignore))),
           ),
         ),
       );

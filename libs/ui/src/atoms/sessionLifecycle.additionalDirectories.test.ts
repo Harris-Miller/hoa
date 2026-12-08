@@ -7,6 +7,7 @@ import { Effect } from 'effect';
 import { createHostRuntime } from '../createHostRuntime.ts';
 import { initialSessionSnapshot } from '../host/acpSessionBootstrap.ts';
 import type { HistoryEntry, SessionSnapshot } from '../host/acpSessionBootstrap.ts';
+import { installTestHubStore } from '../host/hubStore.testing.ts';
 import { appendUserChatMessage } from '../host/sessionUpdateReducer.ts';
 import { backendHarnessSnapshotAtom } from './backendState.atoms.ts';
 import type { SessionRequest } from './fakeAgent.testing.ts';
@@ -135,6 +136,19 @@ describe('Activate', () => {
 });
 
 describe('Fork', () => {
+  it.effect('records a link from the source to the fork', () =>
+    Effect.gen(function* () {
+      const hub = yield* installTestHubStore();
+      const s = yield* setup({ capable: true });
+      yield* runAtomFn(s.registry, s.atoms.forkSessionAtomFn, { ...s.target, cwd: '/proj' });
+      const links = yield* hub.store.listSessionLinks(s.target);
+      assert.deepStrictEqual(
+        links.map(link => [link.kind, link.from.sessionId, link.to.sessionId]),
+        [['fork', 's1', 'fork-1']],
+      );
+    }).pipe(Effect.scoped),
+  );
+
   it.effect('sends the source list on session/fork; the fork entry, then its Activate, inherit it', () =>
     Effect.gen(function* () {
       const s = yield* setup({

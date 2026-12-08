@@ -12,10 +12,17 @@ import { hubStore } from '../host/hubStore.ts';
  * target's write queue, so it never overtakes a local write's acknowledgement. See `trackedSessions.ts` for `lastWritten`.
  */
 import { annotateLaunchTargetLogs } from '../host/sessionTelemetry.ts';
-import { backendHarnessSnapshotAtom } from './backendState.atoms.ts';
+import {
+  backendHarnessSnapshotAtom,
+  findLaunchTargetForSessionId,
+  selectedAtom,
+  showArchivedAtom,
+} from './backendState.atoms.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { updateAndClearSelection } from './sessionLifecycle.ts';
 import { enqueue, fingerprint, historyEntryOf, noteHubRows, trackedRowInScope } from './trackedSessions.ts';
+
+const activityByRegistry = new WeakMap<AtomRegistry.AtomRegistry, Map<AgentLaunchTarget, Map<string, number | null>>>();
 
 export type ExternalChanges = {
   /** Rows to add or replace in place (decoded), in file order. */
@@ -86,6 +93,42 @@ export const applyExternalTrackedSessions = Effect.fn('applyExternalTrackedSessi
       // The sync was stopped while this work was queued or reading: apply nothing.
       if (isStopped()) return;
       const hubRows = exit.value;
+      let targets = activityByRegistry.get(registry);
+      if (targets === undefined) {
+        targets = new Map();
+        activityByRegistry.set(registry, targets);
+      }
+      let activity = targets.get(launchTarget);
+      if (activity === undefined) {
+        activity = new Map();
+        targets.set(launchTarget, activity);
+      }
+      const selected = registry.get(selectedAtom);
+      const getSnapshot = (target: AgentLaunchTarget) => registry.get(backendHarnessSnapshotAtom(target));
+      let viewedSessionId: string | undefined;
+      for (const row of hubRows) {
+        const key = row.sessionId;
+        const previous = activity.get(key);
+        activity.set(key, row.lastActivityAt);
+        if (
+          row.lastActivityAt !== null &&
+          (previous === undefined || previous === null || row.lastActivityAt > previous) &&
+          selected?._tag === 'Session' &&
+          selected.sessionId === row.sessionId &&
+          findLaunchTargetForSessionId(getSnapshot, row.sessionId, registry.get(showArchivedAtom)) === launchTarget
+        ) {
+          viewedSessionId = row.sessionId;
+        }
+      }
+      const currentKeys = new Set(hubRows.map(row => row.sessionId));
+      for (const key of activity.keys()) {
+        if (!currentKeys.has(key)) {
+          activity.delete(key);
+        }
+      }
+      if (viewedSessionId !== undefined) {
+        await Effect.runPromise(hubStore.markViewed({ launchTarget, sessionId: viewedSessionId }).pipe(Effect.ignore));
+      }
       const allRows = hubRows.map(historyEntryOf);
       const memory = registry.get(backendHarnessSnapshotAtom(launchTarget)).sessionHistory;
       const { removals, synced, upserts } = reconcileExternalTracked(allRows, memory, cache.lastWritten, row =>

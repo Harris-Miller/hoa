@@ -29,6 +29,7 @@ import { expectHandoff } from '../host/handoffSubmission.ts';
 import { addCreatedSession } from '../host/harnessStateTransitions.ts';
 import { withHandoffFrom, withHandoffTo } from '../host/historyEntry.ts';
 import { currentHubUnavailableReason } from '../host/hubSessions.ts';
+import { hubStore } from '../host/hubStore.ts';
 import { notifySessionAttention } from '../host/notifyAttention.ts';
 import { describeError, RequestErrorDetail, requestErrorDetail } from '../host/requestError.ts';
 import { normalizeSessionDirectories } from '../host/sessionDirectories.ts';
@@ -339,6 +340,15 @@ export const deliverHandoff = Effect.fn('deliverHandoff')(function* (
     target,
     toolCallId: delivery.markerToolCallId,
   });
+  yield* hubStore
+    .recordSessionLink({
+      from: source,
+      to: target,
+      kind: 'handoff',
+      handoffMode: delivery.mode,
+      ...(delivery.markerToolCallId === undefined ? {} : { toolCallId: delivery.markerToolCallId }),
+    })
+    .pipe(Effect.ignore);
   yield* ensureWorkspaceProject(registry, cwd);
   // The target is owned from creation, so it sits with its siblings even when a later step fails. The source's
   // Workstream is resolved now, every attempt (a retry too): it may have moved or been orphaned since. A failed write

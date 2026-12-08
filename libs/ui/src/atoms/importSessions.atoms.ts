@@ -8,9 +8,11 @@ import { isUsablePhase, touchHistoryUpdatedAt } from '../host/acpSessionBootstra
 import type { NormalizedSessionInfo, UnifiedHistoryEntry } from '../host/acpSessionBootstrap.ts';
 import { MOUNTED_AGENT_LAUNCH_TARGETS } from '../host/agentLaunchTarget.ts';
 import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
+import { airRowMetaOf } from '../host/airMeta.ts';
 import { closeOnAgent } from '../host/closeOnAgent.ts';
 import { dropSessionEntry } from '../host/harnessStateTransitions.ts';
 import { withArchived } from '../host/historyEntry.ts';
+import { hubStore } from '../host/hubStore.ts';
 import {
   applyImportPage,
   beginImportPage,
@@ -209,6 +211,16 @@ const reopenImported = Effect.fnUntraced(function* (
       }
     }
     if (result._tag !== 'Activated') return yield* failed(result);
+  }
+  const { forkSource } = airRowMetaOf(candidate);
+  if (forkSource !== undefined) {
+    yield* hubStore
+      .recordSessionLink({
+        from: { launchTarget, sessionId: forkSource },
+        to: { launchTarget, sessionId },
+        kind: 'fork',
+      })
+      .pipe(Effect.ignore);
   }
   // The user may have moved on while it loaded: only then-unchanged selection follows the import.
   if (!selection.moved()) {

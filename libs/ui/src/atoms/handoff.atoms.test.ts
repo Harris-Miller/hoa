@@ -924,6 +924,9 @@ describe('handoffSessionAtomFn', () => {
         assert.strictEqual(history.find(e => e.sessionId === 'bound-1')?.handoffTo?.length, 1);
         const created = registry.get(backendHarnessSnapshotAtom(CLAUDE)).sessionHistory;
         assert.isTrue(created.every(e => e.handoffFrom !== undefined));
+        const links = yield* hubStore.listSessionLinks({ launchTarget: CODEX, sessionId: 'bound-1' });
+        assert.strictEqual(links[0]?.kind, 'handoff');
+        assert.strictEqual(links[0]?.to.launchTarget, CLAUDE);
       }),
     );
 

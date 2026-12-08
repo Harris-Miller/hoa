@@ -15,6 +15,7 @@ import { listedSessionHistoryAtom, visibleListedSessionHistoryAtom } from './lis
 import { mockHostLayer } from './mockHostLayer.testing.ts';
 import { trackedConflictsAtom } from './trackedSessions.ts';
 import { applyExternalTrackedSessions, reconcileExternalTracked } from './trackedSessionsWatch.ts';
+import { select } from './virtualSession.atoms.ts';
 
 const codex = toLaunchTarget(CODEX);
 const row = (sessionId: string, extra: Partial<HistoryEntry> = {}): HistoryEntry => ({
@@ -126,6 +127,30 @@ describe('another instance changing Tracked sessions', () => {
         ['x1'],
       );
       assert.deepStrictEqual(s.calls, []);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('marks a session viewed when selected', () =>
+    Effect.gen(function* () {
+      const s = yield* setup();
+      yield* s.external([{ cwd: '/a', sessionId: 'x1' }]);
+      yield* s.settle;
+      yield* select(s.registry, { _tag: 'Session', sessionId: 'x1' });
+      const [updated] = yield* hubRows(CODEX);
+      assert.strictEqual(typeof updated?.lastViewedAt, 'number');
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('marks the selected session viewed when another instance records activity', () =>
+    Effect.gen(function* () {
+      const s = yield* setup();
+      yield* s.external([{ cwd: '/a', sessionId: 'x1' }]);
+      yield* s.settle;
+      s.registry.set(selectedAtom, { _tag: 'Session', sessionId: 'x1' });
+      yield* s.hub.store.recordActivity({ launchTarget: codex, sessionId: 'x1' });
+      yield* applyExternalTrackedSessions(s.registry, CODEX);
+      const [updated] = yield* hubRows(CODEX);
+      assert.strictEqual(typeof updated?.lastViewedAt, 'number');
     }).pipe(Effect.scoped),
   );
 
