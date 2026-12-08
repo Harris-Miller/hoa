@@ -11,30 +11,6 @@ const HOME = '~/.hoa';
 /** The published "Recover HOA state" guide (`apps/website/content/guide/recover-state.md`), deployed to GitHub Pages. */
 const RECOVERY_DOCS = 'https://harris-miller.github.io/hoa/guide/recover-state';
 
-const DOCUMENT_FILE = {
-  pinned: `${HOME}/providers/<agent>/pinned-sessions.json`,
-  projects: `${HOME}/projects.json`,
-  tracked: `${HOME}/providers/<agent>/tracked-sessions.json`,
-  workstreams: `${HOME}/workstreams.json`,
-} as const;
-
-const fileOf = (document: string): string => {
-  switch (document) {
-    case 'projects': {
-      return DOCUMENT_FILE.projects;
-    }
-    case 'workstreams': {
-      return DOCUMENT_FILE.workstreams;
-    }
-    case 'pinned-sessions': {
-      return DOCUMENT_FILE.pinned;
-    }
-    default: {
-      return DOCUMENT_FILE.tracked;
-    }
-  }
-};
-
 /** What the blocking "HOA state unavailable" screen says for a startup code, and what the user can do about it. */
 export const startupMessage = (code: StartupCode, databaseFile = PRODUCTION_DATABASE_FILE): string => {
   const database = `${HOME}/${databaseFile}`;
@@ -67,10 +43,6 @@ export const startupMessage = (code: StartupCode, databaseFile = PRODUCTION_DATA
     }
     case 'database-unavailable': {
       return `HOA could not open ${database} for an unexpected reason. The database is not known to be damaged, so do not restore a backup. Check the HOA logs, then retry.`;
-    }
-    default: {
-      const [kind, document = ''] = code.split(':');
-      return `HOA could not ${kind === 'import-unreadable' ? 'read' : 'parse'} ${fileOf(document)} while importing your existing Projects and sessions. Fix or remove it, then retry. The file is not modified.`;
     }
   }
 };

@@ -1,8 +1,8 @@
 # Recover HOA state
 
-## Upgrade from the old state files
+## Rolling back to an older version
 
-Before opening the updated desktop app or VS Code extension for the first time, close every older HOA desktop and VS Code window and [check that the Hub has exited](#check-that-the-hub-has-exited). Update both apps, then open the new version. The Hub imports the old JSON state once and leaves the files in place. If import fails, fix the named file and retry. Changes made by an older version after this import stay in JSON and do not return to the database. If you roll back, that older version reads the old JSON, not changes made in SQLite.
+Versions that stored state in JSON files are not imported. If you roll back to one, it reads its own JSON files and does not see anything saved in SQLite.
 
 ## Check that the Hub has exited
 

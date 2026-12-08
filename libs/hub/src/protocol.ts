@@ -39,11 +39,6 @@ export const discoveryFilename = (target: 'dev' | 'prod', databaseFile = PRODUCT
     : `hub-dev-${branchHash}.json`;
 };
 
-/** The four legacy JSON documents the first-start import reads (root ADR 0005; removed with the import, #594). */
-export const LEGACY_DOCUMENTS = ['projects', 'tracked-sessions', 'pinned-sessions', 'workstreams'] as const;
-export const LegacyDocument = Schema.Literals(LEGACY_DOCUMENTS);
-export type LegacyDocument = typeof LegacyDocument.Type;
-
 /**
  * Why a hub that bound its port could not open its database: a closed enum, never a path or message, because `/health`
  * is unauthenticated with CORS `*` (ADR 0003, root ADR 0002). The client builds the human message from the code and the
@@ -54,14 +49,6 @@ export const StartupCode = Schema.Literals([
   'database-damaged',
   'database-in-use',
   'database-missing-backup-exists',
-  'import-unreadable:projects',
-  'import-unreadable:tracked-sessions',
-  'import-unreadable:pinned-sessions',
-  'import-unreadable:workstreams',
-  'import-malformed:projects',
-  'import-malformed:tracked-sessions',
-  'import-malformed:pinned-sessions',
-  'import-malformed:workstreams',
   'migration-failed',
   'database-incomplete',
   'home-unwritable',

@@ -24,7 +24,7 @@ export const testHubDatabase = (
   home = mkdtempSync(join(tmpdir(), 'hoa-hub-db-')),
   databaseFile = 'hoa-test.sqlite',
 ) => ({
-  database: startDatabase({ databaseFile, home, legacyImport: Effect.void }).pipe(Effect.provide(NodeServices)),
+  database: startDatabase({ databaseFile, home }).pipe(Effect.provide(NodeServices)),
   databaseIdentity: databaseIdentity(databaseFile),
 });
 
@@ -46,7 +46,7 @@ export const makeTestHubStore = Effect.fnUntraced(function* (): Effect.fn.Return
     Effect.provideService(SqlClient.SqlClient, sql),
     Effect.orDie,
   );
-  yield* writeCompletion(sql, 'fresh').pipe(Effect.orDie);
+  yield* writeCompletion(sql).pipe(Effect.orDie);
   const changes: StoreChange[] = [];
   const store = makeHubStore(sql, change =>
     Effect.sync(() => {

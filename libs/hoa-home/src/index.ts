@@ -1,12 +1,4 @@
-export {
-  emptyTrackedSessions,
-  HandoffLinkSchema,
-  TrackedSessionRecordSchema,
-  type TrackedSessionRecord,
-  TrackedSessionsDocumentJsonString,
-  TrackedSessionsDocumentSchema,
-  type TrackedSessionsDocument,
-} from './TrackedSessionsDocument.ts';
+export { HandoffLinkSchema } from './HandoffLink.ts';
 export {
   configOptionIndexCachePath,
   readConfigOptionIndexCache,
@@ -99,30 +91,6 @@ export {
   normalizeProjectPath,
   projectDirectoriesKey,
 } from './projectPaths.ts';
-export {
-  emptyProjects,
-  type ProjectsDocument,
-  ProjectsDocumentJsonString,
-  ProjectsDocumentSchema,
-} from './ProjectsDocument.ts';
-export {
-  emptyPinnedSessions,
-  type PinnedSession,
-  PinnedSessionSchema,
-  type PinnedSessionsDocument,
-  PinnedSessionsDocumentJsonString,
-  PinnedSessionsDocumentSchema,
-} from './PinnedSessionsDocument.ts';
-export {
-  emptyWorkstreams,
-  type Workstream,
-  WorkstreamSchema,
-  type WorkstreamSession,
-  WorkstreamSessionSchema,
-  type WorkstreamsDocument,
-  WorkstreamsDocumentJsonString,
-  WorkstreamsDocumentSchema,
-} from './WorkstreamsDocument.ts';
 export {
   isWorkspaceFilePath,
   parseWorkspaceFolders,

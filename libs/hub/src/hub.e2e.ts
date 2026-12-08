@@ -924,7 +924,6 @@ describe('hub', () => {
             databaseFile: 'hoa-test.sqlite',
             home,
             idleGrace: '5 seconds',
-            legacyImport: Effect.void,
             port: 0,
           });
           assert.isTrue(existsSync(discovery));
