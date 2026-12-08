@@ -89,6 +89,16 @@ describe('groupChatItems', () => {
   it('still folds an interim message when work follows it past a failure', () => {
     assert.deepStrictEqual(shape([u('u'), t('t'), a('a'), fail('f'), t('t2'), a('b')]), ['u', 'R[t,a,f,t2]', 'b']);
   });
+  it('a trailing failure-only run does not steal isLastInTurn from the real last region', () => {
+    const regions = groupChatItems([u('u'), t('t'), s('s'), a('a'), fail('f')]).filter(
+      (i): i is WorkRegion => i.kind === 'work_region',
+    );
+    assert.deepStrictEqual(
+      regions.map(r => [r.id, r.isLastInTurn]),
+      [['t', true]],
+    );
+    assert.deepStrictEqual(shape([u('u'), t('t'), s('s'), a('a'), fail('f')]), ['u', 'R[t]', 's', 'a', 'f']);
+  });
   it('answer-only turn has no region', () => {
     assert.deepStrictEqual(shape([u('u'), a('a')]), ['u', 'a']);
   });
