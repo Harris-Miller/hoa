@@ -12,7 +12,6 @@ import { TestClock } from 'effect/testing';
 import { databaseIdentity } from '../protocol.ts';
 import type { StartupCode } from '../protocol.ts';
 import { BACKUPS_DIRNAME, RECOVERY_BACKUP_FILENAME, RECOVERY_BACKUP_INTERVAL_MS } from './backups.ts';
-import type { LegacyImport } from './firstStart.ts';
 import { stageAndPublish } from './firstStart.ts';
 import { migrateDatabase, openDatabase } from './open.ts';
 import { PRODUCTION_DATABASE_FILE, startDatabase } from './startup.ts';
@@ -26,24 +25,12 @@ const makeHome = Effect.gen(function* () {
   return yield* fs.makeTempDirectoryScoped({ prefix: 'hoa-hub-db-' });
 });
 
-/** Counts runs of the legacy import and writes one marker row, so a test can see which database got it. */
-const countingImport = () => {
-  const state = { runs: 0 };
-  const importer: LegacyImport = Effect.gen(function* () {
-    const sql = yield* SqlClient.SqlClient;
-    state.runs += 1;
-    yield* sql`INSERT INTO meta (key, value) VALUES ('imported', 'yes')`.pipe(Effect.orDie);
-  });
-  return { importer, state };
-};
-
-const start = (home: string, importer: LegacyImport, databaseFile = PRODUCTION_DATABASE_FILE) =>
-  startDatabase({ databaseFile, home, legacyImport: importer });
+const start = (home: string, databaseFile = PRODUCTION_DATABASE_FILE) => startDatabase({ databaseFile, home });
 
 /** Starts the database in its own scope; the caller closes the scope to simulate the hub exiting. */
-const startInScope = Effect.fnUntraced(function* (home: string, importer: LegacyImport, databaseFile?: string) {
+const startInScope = Effect.fnUntraced(function* (home: string, databaseFile?: string) {
   const scope = yield* Scope.make();
-  const result = yield* start(home, importer, databaseFile).pipe(Scope.provide(scope), Effect.exit);
+  const result = yield* start(home, databaseFile).pipe(Scope.provide(scope), Effect.exit);
   return { result, scope };
 });
 
@@ -77,29 +64,36 @@ const realDelay = (ms: number) =>
   );
 
 describe('hub database first start', () => {
-  it.effect('an absent database with no sql-backups imports, publishes, then creates sql-backups', () =>
+  it.effect('an absent database with no sql-backups creates an empty, complete database and sql-backups', () =>
     Effect.gen(function* () {
       const home = yield* makeHome;
-      const { importer, state } = countingImport();
-      const database = yield* start(home, importer);
+      const database = yield* start(home);
 
-      assert.strictEqual(state.runs, 1);
-      assert.strictEqual(yield* metaValue(database, 'imported'), 'yes');
-      assert.deepStrictEqual(JSON.parse((yield* metaValue(database, 'completion')) ?? 'null'), { mode: 'import' });
+      assert.isDefined(yield* metaValue(database, 'completion'));
       assert.strictEqual(database.identity, databaseIdentity(PRODUCTION_DATABASE_FILE));
       assert.deepStrictEqual(entries(home), [PRODUCTION_DATABASE_FILE, BACKUPS_DIRNAME]);
     }).pipe(Effect.scoped, Effect.provide(services)),
   );
 
-  it.effect('an absent database with an empty sql-backups is a deliberate fresh start: no import', () =>
+  it.effect('an absent database with an empty sql-backups creates an empty database', () =>
     Effect.gen(function* () {
       const home = yield* makeHome;
       mkdirSync(join(home, BACKUPS_DIRNAME));
-      const { importer, state } = countingImport();
-      const database = yield* start(home, importer);
+      const database = yield* start(home);
 
-      assert.strictEqual(state.runs, 0);
-      assert.deepStrictEqual(JSON.parse((yield* metaValue(database, 'completion')) ?? 'null'), { mode: 'fresh' });
+      assert.isDefined(yield* metaValue(database, 'completion'));
+    }).pipe(Effect.scoped, Effect.provide(services)),
+  );
+
+  it.effect('a branch database is bootstrapped empty and never creates sql-backups', () =>
+    Effect.gen(function* () {
+      const home = yield* makeHome;
+      const file = 'hoa-feature-0a1b2c3d.sqlite';
+      yield* stageAndPublish({ databaseFile: file, home });
+      const database = yield* start(home, file);
+
+      assert.isDefined(yield* metaValue(database, 'completion'));
+      assert.deepStrictEqual(entries(home), [file]);
     }).pipe(Effect.scoped, Effect.provide(services)),
   );
 
@@ -108,72 +102,45 @@ describe('hub database first start', () => {
       const home = yield* makeHome;
       mkdirSync(join(home, BACKUPS_DIRNAME));
       writeFileSync(join(home, BACKUPS_DIRNAME, RECOVERY_BACKUP_FILENAME), 'backup');
-      const { importer, state } = countingImport();
-      const exit = yield* Effect.exit(start(home, importer));
+      const exit = yield* Effect.exit(start(home));
 
       assert.strictEqual(failureCode(exit), 'database-missing-backup-exists');
-      assert.strictEqual(state.runs, 0);
       assert.deepStrictEqual(entries(home), [BACKUPS_DIRNAME]);
       assert.deepStrictEqual(entries(join(home, BACKUPS_DIRNAME)), [RECOVERY_BACKUP_FILENAME]);
     }).pipe(Effect.scoped, Effect.provide(services)),
   );
 
-  it.effect('a failed import publishes nothing and leaves no files; the retry imports again and succeeds', () =>
+  it.effect('databases created by the earlier importer ({"mode":...} completion) still open', () =>
     Effect.gen(function* () {
-      const home = yield* makeHome;
-      const failing: LegacyImport = Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-        yield* sql`INSERT INTO meta (key, value) VALUES ('imported', 'half')`.pipe(Effect.orDie);
-        return yield* Effect.fail(
-          new (yield* Effect.promise(() => import('./startupFailure.ts'))).StartupFailure({
-            code: 'import-malformed:projects',
-            detail: 'bad json',
-          }),
-        );
-      });
-      const first = yield* Effect.exit(start(home, failing));
-      assert.strictEqual(failureCode(first), 'import-malformed:projects');
-      assert.deepStrictEqual(entries(home), []);
+      for (const mode of ['import', 'fresh']) {
+        const home = yield* makeHome;
+        const first = yield* startInScope(home);
+        assert.isTrue(Exit.isSuccess(first.result));
+        if (Exit.isSuccess(first.result)) {
+          yield* first.result.value
+            .sql`UPDATE meta SET value = ${JSON.stringify({ mode })} WHERE key = 'completion'`.pipe(Effect.orDie);
+        }
+        yield* Scope.close(first.scope, Exit.void);
 
-      const { importer, state } = countingImport();
-      const database = yield* start(home, importer);
-      assert.strictEqual(state.runs, 1);
-      assert.strictEqual(yield* metaValue(database, 'imported'), 'yes');
+        const second = yield* startInScope(home);
+        assert.isTrue(Exit.isSuccess(second.result), mode);
+        yield* Scope.close(second.scope, Exit.void);
+      }
     }).pipe(Effect.scoped, Effect.provide(services)),
   );
 
-  it.effect('a published database is never imported into again, even without its sql-backups directory', () =>
+  it.effect('a missing completion marker is database-incomplete', () =>
     Effect.gen(function* () {
       const home = yield* makeHome;
-      const { importer, state } = countingImport();
-      const first = yield* startInScope(home, importer);
-      assert.isTrue(Exit.isSuccess(first.result));
-      yield* Scope.close(first.scope, Exit.void);
-
-      // A crash after publication but before the backup directory existed looks like this.
-      yield* (yield* FileSystem).remove(join(home, BACKUPS_DIRNAME), { force: true, recursive: true });
-
-      const second = yield* startInScope(home, importer);
-      assert.isTrue(Exit.isSuccess(second.result));
-      assert.strictEqual(state.runs, 1);
-      yield* Scope.close(second.scope, Exit.void);
-    }).pipe(Effect.scoped, Effect.provide(services)),
-  );
-
-  it.effect('a missing completion marker is database-incomplete, not permission to import', () =>
-    Effect.gen(function* () {
-      const home = yield* makeHome;
-      const { importer, state } = countingImport();
-      const first = yield* startInScope(home, importer);
+      const first = yield* startInScope(home);
       assert.isTrue(Exit.isSuccess(first.result));
       if (Exit.isSuccess(first.result)) {
         yield* first.result.value.sql`DELETE FROM meta WHERE key = 'completion'`.pipe(Effect.orDie);
       }
       yield* Scope.close(first.scope, Exit.void);
 
-      const second = yield* startInScope(home, importer);
+      const second = yield* startInScope(home);
       assert.strictEqual(failureCode(second.result), 'database-incomplete');
-      assert.strictEqual(state.runs, 1);
       yield* Scope.close(second.scope, Exit.void);
     }).pipe(Effect.scoped, Effect.provide(services)),
   );
@@ -182,11 +149,9 @@ describe('hub database first start', () => {
     Effect.gen(function* () {
       const home = yield* makeHome;
       writeFileSync(join(home, PRODUCTION_DATABASE_FILE), '');
-      const { importer, state } = countingImport();
-      const exit = yield* Effect.exit(start(home, importer));
+      const exit = yield* Effect.exit(start(home));
 
       assert.strictEqual(failureCode(exit), 'database-incomplete');
-      assert.strictEqual(state.runs, 0);
     }).pipe(Effect.scoped, Effect.provide(services)),
   );
 
@@ -195,7 +160,7 @@ describe('hub database first start', () => {
       const home = yield* makeHome;
       const garbage = 'this is not an sqlite database '.repeat(40);
       writeFileSync(join(home, PRODUCTION_DATABASE_FILE), garbage);
-      const exit = yield* Effect.exit(start(home, countingImport().importer));
+      const exit = yield* Effect.exit(start(home));
 
       assert.strictEqual(failureCode(exit), 'database-damaged');
       const fs = yield* FileSystem;
@@ -206,9 +171,8 @@ describe('hub database first start', () => {
   it.live('a second hub on the same file fails with database-in-use while the first stays healthy', () =>
     Effect.gen(function* () {
       const home = yield* makeHome;
-      const { importer } = countingImport();
-      const first = yield* start(home, importer);
-      const exit = yield* Effect.exit(start(home, importer));
+      const first = yield* start(home);
+      const exit = yield* Effect.exit(start(home));
 
       assert.strictEqual(failureCode(exit), 'database-in-use');
       const rows = yield* first.sql`SELECT count(*) AS count FROM meta`.pipe(Effect.orDie);
@@ -219,8 +183,7 @@ describe('hub database first start', () => {
   it.live('two starters racing on an absent database: exactly one wins, the database is published once', () =>
     Effect.gen(function* () {
       const home = yield* makeHome;
-      const { importer } = countingImport();
-      const [a, b] = yield* Effect.all([startInScope(home, importer), startInScope(home, importer)], {
+      const [a, b] = yield* Effect.all([startInScope(home), startInScope(home)], {
         concurrency: 'unbounded',
       });
       const outcomes = [a.result, b.result];
@@ -241,7 +204,7 @@ describe('hub database first start', () => {
       for (const name of [dead, `${dead}-wal`, `${dead}-shm`, live]) {
         writeFileSync(join(home, name), 'x');
       }
-      yield* start(home, countingImport().importer);
+      yield* start(home);
 
       assert.deepStrictEqual(
         entries(home).filter(name => name.includes('.starting-')),
@@ -269,7 +232,7 @@ describe('hub database migrations', () => {
   it.effect('a newer schema than this build knows is schema-too-new and is not modified', () =>
     Effect.gen(function* () {
       const home = yield* makeHome;
-      const first = yield* startInScope(home, countingImport().importer);
+      const first = yield* startInScope(home);
       if (Exit.isSuccess(first.result)) {
         yield* first.result.value
           .sql`INSERT INTO effect_sql_migrations (migration_id, name) VALUES (999, 'from_the_future')`.pipe(
@@ -278,7 +241,7 @@ describe('hub database migrations', () => {
       }
       yield* Scope.close(first.scope, Exit.void);
 
-      const exit = yield* Effect.exit(start(home, countingImport().importer));
+      const exit = yield* Effect.exit(start(home));
       assert.strictEqual(failureCode(exit), 'schema-too-new');
     }).pipe(Effect.scoped, Effect.provide(services)),
   );
@@ -287,7 +250,7 @@ describe('hub database migrations', () => {
     Effect.gen(function* () {
       const home = yield* makeHome;
       const backups = join(home, BACKUPS_DIRNAME);
-      const first = yield* startInScope(home, countingImport().importer);
+      const first = yield* startInScope(home);
       yield* Scope.close(first.scope, Exit.void);
 
       const sql = yield* openExisting(join(home, PRODUCTION_DATABASE_FILE));
@@ -307,7 +270,7 @@ describe('hub database migrations', () => {
     Effect.gen(function* () {
       const home = yield* makeHome;
       const backups = join(home, BACKUPS_DIRNAME);
-      const first = yield* startInScope(home, countingImport().importer);
+      const first = yield* startInScope(home);
       yield* Scope.close(first.scope, Exit.void);
 
       const sql = yield* openExisting(join(home, PRODUCTION_DATABASE_FILE));
@@ -335,13 +298,11 @@ describe('hub database migrations', () => {
       yield* stageAndPublish({
         home,
         databaseFile: 'hoa-feature-0a1b2c3d.sqlite',
-        legacyImport: Effect.void,
-        mode: 'fresh',
       });
-      const first = yield* startInScope(home, countingImport().importer, 'hoa-feature-0a1b2c3d.sqlite');
+      const first = yield* startInScope(home, 'hoa-feature-0a1b2c3d.sqlite');
       assert.isTrue(Exit.isSuccess(first.result));
       yield* Scope.close(first.scope, Exit.void);
-      const production = yield* start(home, countingImport().importer);
+      const production = yield* start(home);
       const branch = yield* openExisting(join(home, 'hoa-feature-0a1b2c3d.sqlite'));
       yield* migrateDatabase(branch, {
         backupsDirectory: Option.none(),
@@ -379,15 +340,15 @@ describe('hub database recovery backup', () => {
   it.effect('writes a consistent recovery copy at startup', () =>
     Effect.gen(function* () {
       const home = yield* makeHome;
-      yield* start(home, countingImport().importer);
-      assert.strictEqual(yield* rowCountIn(copyOf(home)), 2);
+      yield* start(home);
+      assert.strictEqual(yield* rowCountIn(copyOf(home)), 1);
     }).pipe(Effect.scoped, Effect.provide(services)),
   );
 
   it.effect('coalesces changes into one copy per interval', () =>
     Effect.gen(function* () {
       const home = yield* makeHome;
-      const database = yield* start(home, countingImport().importer);
+      const database = yield* start(home);
       const recovery = Option.getOrThrow(database.recovery);
       const before = yield* rowCountIn(copyOf(home));
 
@@ -407,20 +368,20 @@ describe('hub database recovery backup', () => {
   it.effect('refreshes the copy on a clean shutdown', () =>
     Effect.gen(function* () {
       const home = yield* makeHome;
-      const { result, scope } = yield* startInScope(home, countingImport().importer);
+      const { result, scope } = yield* startInScope(home);
       assert.isTrue(Exit.isSuccess(result));
       if (Exit.isSuccess(result)) {
         yield* addMetaRow(result.value, 'late');
       }
       yield* Scope.close(scope, Exit.void);
-      assert.strictEqual(yield* rowCountIn(copyOf(home)), 3);
+      assert.strictEqual(yield* rowCountIn(copyOf(home)), 2);
     }).pipe(Effect.scoped, Effect.provide(services)),
   );
 
   it.effect.skipIf(process.platform === 'win32')('a failed copy reports and keeps the last good copy', () =>
     Effect.gen(function* () {
       const home = yield* makeHome;
-      const database = yield* start(home, countingImport().importer);
+      const database = yield* start(home);
       const recovery = Option.getOrThrow(database.recovery);
       const before = yield* rowCountIn(copyOf(home));
       const flips = yield* PubSub.subscribe(recovery.failingChanges);
@@ -453,10 +414,8 @@ describe('hub database recovery backup', () => {
       yield* stageAndPublish({
         home,
         databaseFile: 'hoa-branch-12345678.sqlite',
-        legacyImport: Effect.void,
-        mode: 'fresh',
       });
-      const database = yield* start(home, countingImport().importer, 'hoa-branch-12345678.sqlite');
+      const database = yield* start(home, 'hoa-branch-12345678.sqlite');
       assert.isTrue(Option.isNone(database.recovery));
       assert.notInclude(entries(home), BACKUPS_DIRNAME);
     }).pipe(Effect.scoped, Effect.provide(services)),

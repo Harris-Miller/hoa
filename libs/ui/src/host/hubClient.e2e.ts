@@ -75,7 +75,6 @@ const startHubIn = (home: string, port: number) =>
       databaseFile: TEST_DATABASE_FILE,
       home: join(home, '.hoa'),
       idleGrace: '10 seconds',
-      legacyImport: Effect.void,
       port,
     }).pipe(Scope.provide(scope));
     yield* hub.awaitStartup;
@@ -137,7 +136,6 @@ describe('hub client + hub', () => {
           databaseFile: file,
           home: join(home, '.hoa'),
           idleGrace: '10 seconds',
-          legacyImport: Effect.void,
           port: hubPort,
           buildTarget: target,
         }).pipe(
@@ -199,7 +197,6 @@ describe('hub client + hub', () => {
           databaseFile,
           home: join(home, '.hoa'),
           idleGrace: '10 seconds',
-          legacyImport: Effect.void,
           port,
           buildTarget: 'dev',
         }).pipe(
@@ -211,7 +208,6 @@ describe('hub client + hub', () => {
         databaseFile: 'hoa.sqlite',
         home: join(home, '.hoa'),
         idleGrace: '10 seconds',
-        legacyImport: Effect.void,
         port: packagedPort,
         buildTarget: 'dev',
       }).pipe(Scope.provide(scope));
@@ -351,7 +347,6 @@ describe('hub client + hub', () => {
           databaseFile: TEST_DATABASE_FILE,
           home: join(home, '.hoa'),
           idleGrace: '10 seconds',
-          legacyImport: Effect.void,
           port,
         }).pipe(Scope.provide(hub));
         yield* running.awaitStartup;

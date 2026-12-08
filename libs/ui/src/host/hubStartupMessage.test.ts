@@ -9,7 +9,7 @@ describe('startupMessage', () => {
   it('says something specific for every startup code', () => {
     const messages = codes.map(code => startupMessage(code));
     assert.isTrue(messages.every(message => message.length > 0));
-    // Distinct codes that call for different actions never share a message (documents of one kind differ by file).
+    // Distinct codes that call for different actions never share a message.
     assert.strictEqual(new Set(messages).size, codes.length);
   });
 
@@ -28,19 +28,6 @@ describe('startupMessage', () => {
     for (const code of ['database-damaged', 'database-missing-backup-exists'] as const) {
       assert.include(startupMessage(code), 'https://harris-miller.github.io/hoa/guide/recover-state');
     }
-  });
-
-  it('names the file of an import failure and whether it could not be read or parsed', () => {
-    assert.include(startupMessage('import-unreadable:projects'), 'could not read ~/.hoa/projects.json');
-    assert.include(startupMessage('import-malformed:workstreams'), 'could not parse ~/.hoa/workstreams.json');
-    assert.include(
-      startupMessage('import-malformed:tracked-sessions'),
-      '~/.hoa/providers/<agent>/tracked-sessions.json',
-    );
-    assert.include(
-      startupMessage('import-unreadable:pinned-sessions'),
-      '~/.hoa/providers/<agent>/pinned-sessions.json',
-    );
   });
 
   it('points at permissions for an unwritable home and says an unknown failure is not known damage', () => {

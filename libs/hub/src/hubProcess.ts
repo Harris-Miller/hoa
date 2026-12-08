@@ -5,7 +5,6 @@ import type { Duration } from 'effect';
 import { FileSystem } from 'effect/FileSystem';
 import { Path } from 'effect/Path';
 
-import type { LegacyImport } from './database/firstStart.ts';
 import { startDatabase } from './database/startup.ts';
 import { startHub } from './hub.ts';
 import { databaseIdentity, Discovery, discoveryFilename, PROTOCOL_VERSION } from './protocol.ts';
@@ -21,8 +20,6 @@ export type HubProcessOptions = {
   readonly databaseFile: string;
   /** HOA home directory (`~/.hoa`) the discovery file and the database go in. */
   readonly home: string;
-  /** Reads the legacy JSON documents on a first start (throwaway, #594). */
-  readonly legacyImport: LegacyImport;
   readonly buildTarget?: 'dev' | 'prod';
   readonly idleGrace: Duration.Input;
   readonly port: number;
@@ -35,11 +32,9 @@ export const runHubProcess = Effect.fn('runHubProcess')(function* (options: HubP
   const identity = databaseIdentity(options.databaseFile);
   const services = yield* Effect.context<FileSystem | Path>();
   const hub = yield* startHub({
-    database: startDatabase({
-      databaseFile: options.databaseFile,
-      home: options.home,
-      legacyImport: options.legacyImport,
-    }).pipe(Effect.provideContext(services)),
+    database: startDatabase({ databaseFile: options.databaseFile, home: options.home }).pipe(
+      Effect.provideContext(services),
+    ),
     databaseIdentity: identity,
     home: options.home,
     idleGrace: options.idleGrace,

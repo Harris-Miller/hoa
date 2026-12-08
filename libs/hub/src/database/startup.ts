@@ -11,7 +11,6 @@ import { BranchDatabaseFile, databaseIdentity, PRODUCTION_DATABASE_FILE } from '
 import { BACKUPS_DIRNAME, makeRecoveryBackups } from './backups.ts';
 import type { RecoveryBackups } from './backups.ts';
 import { planFirstStart, stageAndPublish } from './firstStart.ts';
-import type { LegacyImport } from './firstStart.ts';
 import type { HubSql } from './hubSql.ts';
 import { migrateDatabase, openDatabase, readCompletion, readSchemaVersion } from './open.ts';
 import { StartupFailure } from './startupFailure.ts';
@@ -23,7 +22,6 @@ export type DatabaseOptions = {
   /** The file name (no directory) inside `home`. */
   readonly databaseFile: string;
   readonly home: string;
-  readonly legacyImport: LegacyImport;
 };
 
 export type Database = {
@@ -62,18 +60,11 @@ export const startDatabase = Effect.fnUntraced(function* (
         detail: 'the branch database has not been bootstrapped',
       });
     }
-    const mode = production ? yield* planFirstStart(backupsDirectory) : 'fresh';
-    const result = yield* stageAndPublish({
-      databaseFile: options.databaseFile,
-      home: options.home,
-      legacyImport: options.legacyImport,
-      mode,
-    });
+    if (production) {
+      yield* planFirstStart(backupsDirectory);
+    }
+    const result = yield* stageAndPublish({ databaseFile: options.databaseFile, home: options.home });
     if (result === 'published') {
-      if (production) {
-        // After publication only: a crash before this line still cannot cause a re-import, the database exists.
-        yield* fs.makeDirectory(backupsDirectory, { recursive: true }).pipe(Effect.ignore);
-      }
       break;
     }
   }

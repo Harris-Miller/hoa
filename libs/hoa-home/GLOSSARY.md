@@ -1,6 +1,6 @@
 # hoa-home
 
-Product filesystem home for Harness Orchestrating Agents (`~/.hoa`): the home for settings, provider runtimes, legacy documents and the Hub database.
+Product filesystem home for Harness Orchestrating Agents (`~/.hoa`): the home for settings, provider runtimes and the Hub database.
 
 ## Language
 
@@ -16,22 +16,6 @@ _Avoid_: Settings document, config, configuration, session configuration, config
 A User settings `fd` exclude pattern (`alwaysHiddenGlobs`) always applied on Harness `fd` listings (New Session shallow picker and composer `@` recursive listing), in addition to the hardcoded `.git` exclude. Beats Show hidden — matching paths stay excluded when Show hidden is on. Not removable via Settings for `.git` itself.
 _Avoid_: ignore glob, hide pattern, gitignore entry (when you mean this User settings field)
 
-**Legacy tracked sessions document**:
-Per-launch-target JSON document of tracked session snapshots, read only for first-start import.
-_Avoid_: session index, session cache, live session list
-
-**Legacy pinned sessions document**:
-Per-launch-target JSON document of pinned sessions, read only for first-start import.
-_Avoid_: Pin list, favorites
-
-**Legacy projects document**:
-JSON document of Projects and their default directories, read only for first-start import.
-_Avoid_: tracked cwds, cwd history
-
-**Legacy workstreams document**:
-JSON document of Workstreams and their memberships, read only for first-start import.
-_Avoid_: features file, groups file
-
 **Experimental: Workstreams**:
 User setting `workstreamsEnabled` in `settings.json` (off when unset). Gates the Workstreams Page and the Sessions Page hiding of owned sessions; Workstreams and their ownership persist while it is off.
 _Avoid_: Features setting, Missions setting
@@ -41,7 +25,7 @@ Durable per-launch-target copy of the Config option index under `providers/<laun
 _Avoid_: Provider catalog, session configuration
 
 **Provider directory**:
-`providers/<launch target>/` inside the HOA home — the single per-launch-target directory. Holds `runtime/<version>/` directories, the `current.json` Provider runtime document, and the Harness-owned files for that launch target (legacy session documents and the Config option index cache).
+`providers/<launch target>/` inside the HOA home — the single per-launch-target directory. Holds `runtime/<version>/` directories, the `current.json` Provider runtime document, and the Harness-owned files for that launch target (the Config option index cache).
 _Avoid_: adapter dir, harness dir
 
 **Provider runtime document**:
