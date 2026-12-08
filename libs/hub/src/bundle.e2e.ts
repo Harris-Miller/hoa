@@ -69,6 +69,18 @@ describe('hub bundles', () => {
       assert.strictEqual(Schema.decodeUnknownSync(HealthPayload)(health).pid, discovery.pid);
       assert.isTrue(existsSync(join(home, 'logs', 'hub.log')));
 
+      // The bundled hub opens its database on `node:sqlite`: ready, with the file published in the HOA home.
+      yield* eventually(() => {
+        assert.isTrue(existsSync(join(home, 'hoa.sqlite')));
+      });
+      const ready = yield* Effect.promise(() =>
+        fetch(`http://127.0.0.1:${discovery.port}/health`).then(response => response.json()),
+      ).pipe(
+        Effect.map(Schema.decodeUnknownSync(HealthPayload)),
+        Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: payload => payload.ready, times: 100 }),
+      );
+      assert.isTrue(ready.ready);
+
       // No client ever connects: the hub exits after its grace and takes its discovery file with it.
       yield* eventually(() => {
         assert.isFalse(existsSync(join(home, DISCOVERY_FILENAME)));

@@ -14,9 +14,9 @@ import { NodeFileSystem, NodePath } from '@effect/platform-node';
 import { assert, describe, it } from '@effect/vitest';
 import { OS } from '@lib/context-services';
 import { runHubProcess, startHub as startHubServer } from '@lib/hub';
-import { PROTOCOL_VERSION } from '@lib/hub/protocol';
+import { databaseIdentity, PROTOCOL_VERSION } from '@lib/hub/protocol';
 import { ACP_PARENT_SESSION_ID, ACP_SESSION_ID } from '@lib/hub/telemetryKeys';
-import { mcpCallTool, mcpInitialize } from '@lib/hub/testing';
+import { mcpCallTool, mcpInitialize, testHubDatabase } from '@lib/hub/testing';
 import { Deferred, Effect, Exit, Layer, Option, Scope, Tracer } from 'effect';
 import { AtomRegistry } from 'effect/reactivity';
 import { vi } from 'vitest';
@@ -64,11 +64,20 @@ const homeLayer = (home: string) =>
     }),
   );
 
+const TEST_DATABASE_FILE = 'hoa-test.sqlite';
+
 /** Run a hub process (discovery file included) in its own scope; close the scope to stop it. */
 const startHubIn = (home: string, port: number) =>
   Effect.gen(function* () {
     const scope = yield* Scope.make();
-    yield* runHubProcess({ home: join(home, '.hoa'), idleGrace: '10 seconds', port }).pipe(Scope.provide(scope));
+    const hub = yield* runHubProcess({
+      databaseFile: TEST_DATABASE_FILE,
+      home: join(home, '.hoa'),
+      idleGrace: '10 seconds',
+      legacyImport: Effect.void,
+      port,
+    }).pipe(Scope.provide(scope));
+    yield* hub.awaitStartup;
     return scope;
   });
 
@@ -218,9 +227,15 @@ describe('hub client + hub', () => {
       yield* Effect.addFinalizer(() => (hub === undefined ? Effect.void : Scope.close(hub, Exit.void)));
       const startHub = Effect.gen(function* () {
         hub = yield* Scope.make();
-        yield* runHubProcess({ buildTarget: 'dev', home: join(home, '.hoa'), idleGrace: '10 seconds', port }).pipe(
-          Scope.provide(hub),
-        );
+        const running = yield* runHubProcess({
+          buildTarget: 'dev',
+          databaseFile: TEST_DATABASE_FILE,
+          home: join(home, '.hoa'),
+          idleGrace: '10 seconds',
+          legacyImport: Effect.void,
+          port,
+        }).pipe(Scope.provide(hub));
+        yield* running.awaitStartup;
       }).pipe(Effect.mapError(() => new HubUnavailable({ reason: 'start failed' })));
       yield* Effect.forkScoped(runHubClient({ buildTarget: 'dev', clientKind: 'test', port, registry, startHub }));
       yield* waitFor(isAvailable);
@@ -325,19 +340,32 @@ describe('hub client + hub', () => {
       mkdirSync(join(home, '.hoa'), { recursive: true });
       writeFileSync(
         join(home, '.hoa', 'hub.json'),
-        JSON.stringify({ pid: 999_999, port, protocolVersion: PROTOCOL_VERSION, secret: 'dead' }),
+        JSON.stringify({
+          databaseIdentity: databaseIdentity(TEST_DATABASE_FILE),
+          pid: 999_999,
+          port,
+          protocolVersion: PROTOCOL_VERSION,
+          secret: 'dead',
+        }),
       );
       // A detached hub answers /health as soon as it binds, a moment before it publishes its own discovery file.
       const testScope = yield* Effect.scope;
       const startHub = Effect.gen(function* () {
-        yield* startHubServer({ idleGrace: '10 seconds', port, secret: 'live' });
+        const running = yield* startHubServer({ ...testHubDatabase(), idleGrace: '10 seconds', port, secret: 'live' });
+        yield* running.awaitStartup;
         yield* Effect.forkIn(
           Effect.andThen(
             Effect.sleep('500 millis'),
             Effect.sync(() => {
               writeFileSync(
                 join(home, '.hoa', 'hub.json'),
-                JSON.stringify({ pid: hubPid, port, protocolVersion: PROTOCOL_VERSION, secret: 'live' }),
+                JSON.stringify({
+                  databaseIdentity: databaseIdentity(TEST_DATABASE_FILE),
+                  pid: hubPid,
+                  port,
+                  protocolVersion: PROTOCOL_VERSION,
+                  secret: 'live',
+                }),
               );
             }),
           ),

@@ -1,0 +1,40 @@
+import { Schema } from 'effect';
+import type { SqlError } from 'effect/sql/SqlError';
+
+import { StartupCode } from '../protocol.ts';
+
+/**
+ * The hub bound its port but could not bring its database up. `code` is the closed value `/health` reports; `detail`
+ * is for the hub log only (it can name files), so it is never sent over the wire.
+ */
+export class StartupFailure extends Schema.TaggedError<StartupFailure>()('StartupFailure', {
+  code: StartupCode,
+  detail: Schema.String,
+}) {}
+
+/** SQLITE_CORRUPT and SQLITE_NOTADB (and their extended codes). */
+const DAMAGED_ERROR_CODES = new Set([11, 26]);
+
+const errorCodeOf = (error: SqlError): number | undefined => {
+  const cause: unknown = error.reason.cause;
+  if (typeof cause === 'object' && cause !== null && 'errcode' in cause && typeof cause.errcode === 'number') {
+    return cause.errcode % 256;
+  }
+  return undefined;
+};
+
+/** Maps a driver failure while opening or reading an existing database to the code that explains it. */
+export const classifyOpenFailure = (error: SqlError): StartupFailure => {
+  const code = errorCodeOf(error);
+  const detail = `${error.reason._tag}: ${error.reason.message ?? error.message}`;
+  if (error.reason._tag === 'LockTimeoutError') {
+    return new StartupFailure({ code: 'database-in-use', detail });
+  }
+  if (code !== undefined && DAMAGED_ERROR_CODES.has(code)) {
+    return new StartupFailure({ code: 'database-damaged', detail });
+  }
+  if (error.reason._tag === 'ConnectionError' || error.reason._tag === 'AuthorizationError') {
+    return new StartupFailure({ code: 'home-unwritable', detail });
+  }
+  return new StartupFailure({ code: 'database-damaged', detail });
+};

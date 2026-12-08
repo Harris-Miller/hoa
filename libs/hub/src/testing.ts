@@ -3,6 +3,8 @@ import { Effect } from 'effect';
 
 import { clientsQuery } from './protocol.ts';
 
+export { testHubDatabase } from './databaseTesting.ts';
+
 export type HubTestMessage = Record<string, unknown>;
 
 export const mcpPost = (

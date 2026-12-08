@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest';
 import { Effect, Schema } from 'effect';
 
-import { MAX_HANDOFF_DOCUMENT_CHARS, SubmitHandoffArgs } from './protocol.ts';
+import { databaseIdentity, MAX_HANDOFF_DOCUMENT_CHARS, SubmitHandoffArgs } from './protocol.ts';
 
 const valid = { currentState: 'half done', goal: 'ship it', nextSteps: 'finish' };
 const decode = (input: unknown) => Effect.flip(Schema.decodeUnknownEffect(SubmitHandoffArgs)(input));
@@ -41,4 +41,15 @@ describe('submit_handoff arguments', () => {
       assert.include(error.message, `limit is ${MAX_HANDOFF_DOCUMENT_CHARS}`);
     }),
   );
+});
+
+describe('databaseIdentity', () => {
+  it('is stable, 16 hex digits, and tells database file names apart without containing them', () => {
+    const production = databaseIdentity('hoa.sqlite');
+    assert.match(production, /^[0-9a-f]{16}$/);
+    assert.strictEqual(databaseIdentity('hoa.sqlite'), production);
+    const branch = databaseIdentity('hoa-feature-login-1a2b3c4d.sqlite');
+    assert.notStrictEqual(branch, production);
+    assert.notInclude(branch, 'feature');
+  });
 });

@@ -18,15 +18,66 @@ export const DEV_DISCOVERY_FILENAME = 'hub-dev.json';
 export const discoveryFilename = (target: 'dev' | 'prod') =>
   target === 'dev' ? DEV_DISCOVERY_FILENAME : DISCOVERY_FILENAME;
 
+/** The four legacy JSON documents the first-start import reads (root ADR 0003; removed with the import, #594). */
+export const LEGACY_DOCUMENTS = ['projects', 'tracked-sessions', 'pinned-sessions', 'workstreams'] as const;
+export const LegacyDocument = Schema.Literals(LEGACY_DOCUMENTS);
+export type LegacyDocument = typeof LegacyDocument.Type;
+
+/**
+ * Why a hub that bound its port could not open its database: a closed enum, never a path or message, because `/health`
+ * is unauthenticated with CORS `*` (ADR 0003, root ADR 0002). The client builds the human message from the code and the
+ * paths it already knows.
+ */
+export const StartupCode = Schema.Literals([
+  'schema-too-new',
+  'database-damaged',
+  'database-in-use',
+  'database-missing-backup-exists',
+  'import-unreadable:projects',
+  'import-unreadable:tracked-sessions',
+  'import-unreadable:pinned-sessions',
+  'import-unreadable:workstreams',
+  'import-malformed:projects',
+  'import-malformed:tracked-sessions',
+  'import-malformed:pinned-sessions',
+  'import-malformed:workstreams',
+  'migration-failed',
+  'database-incomplete',
+  'home-unwritable',
+]);
+export type StartupCode = typeof StartupCode.Type;
+
+/**
+ * A non-secret, path-free identifier for a database file, from its file name only (`hoa.sqlite`,
+ * `hoa-<slug>-<hash>.sqlite`): a 64-bit polynomial hash as 16 hex digits. Lets a client tell which database a hub on a
+ * port owns (branch-port collisions) without the hub ever sending a path or a branch name. Pure TypeScript so the hub
+ * and the WebViews compute the same value.
+ */
+export const databaseIdentity = (databaseFileName: string): string => {
+  const modulus = 2n ** 64n;
+  let hash = 14_695_981_039_346_656_037n;
+  for (const byte of new TextEncoder().encode(databaseFileName)) {
+    hash = (hash * 1_099_511_628_211n + BigInt(byte) + 1n) % modulus;
+  }
+  return hash.toString(16).padStart(16, '0');
+};
+
 export const HealthPayload = Schema.Struct({
   app: Schema.Literal(HUB_APP_ID),
+  /** Absent while `ready` is true. */
+  code: Schema.optionalKey(StartupCode),
+  databaseIdentity: Schema.String,
   /** Lets a client tell this hub's discovery file from one a crashed predecessor left behind. */
   pid: Schema.Number,
   protocolVersion: Schema.Number,
+  /** False while the hub is opening, migrating or importing its database, or after startup failed (then `code` says why). */
+  ready: Schema.Boolean,
 });
 export type HealthPayload = typeof HealthPayload.Type;
 
 export const Discovery = Schema.Struct({
+  /** Names the database this hub owns (see {@link databaseIdentity}), so a client can tell hubs on a shared port apart. */
+  databaseIdentity: Schema.String,
   pid: Schema.Number,
   port: Schema.Number,
   protocolVersion: Schema.Number,

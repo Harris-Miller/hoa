@@ -6,13 +6,16 @@ import { createServer } from 'node:http';
  * session state beyond token → owning client, so everything in it can be rebuilt from the clients.
  */
 import { NodeHttpServer } from '@effect/platform-node';
-import type { Duration, Scope } from 'effect';
-import { ByteSize, Context, Deferred, Effect, Fiber, Layer, Option, Ref, Schema, Tracer } from 'effect';
+import type { Duration } from 'effect';
+import { ByteSize, Context, Deferred, Effect, Fiber, Layer, Option, Ref, Schema, Scope, Tracer } from 'effect';
 import { McpProtocol, McpServer } from 'effect/ai';
 import { HttpMiddleware, HttpRouter, HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http';
 import { Socket } from 'effect/socket';
 
+import type { Database } from './database/startup.ts';
+import type { StartupFailure } from './database/startupFailure.ts';
 import { AppSessionId, ClientKind, ClientMessage, HUB_APP_ID, HUB_HOST, PROTOCOL_VERSION } from './protocol.ts';
+import type { HealthPayload, StartupCode } from './protocol.ts';
 import { makeHubState, notConnected } from './state.ts';
 import { APP_SESSION_ID, HUB_CLIENT_KIND } from './telemetryKeys.ts';
 import { makeToolCallTelemetry, RoutingMark } from './toolCall.ts';
@@ -22,6 +25,13 @@ import { forwardingHandlers, HubToolkit } from './tools.ts';
 class CallerToken extends Context.Service<CallerToken, string>()('@lib/hub/CallerToken') {}
 
 export type HubOptions = {
+  /**
+   * Opens (or stages, migrates and imports) the database once the port is bound: the bind is the single-instance lock,
+   * so only one hub ever runs this for a given port. Its outcome is what `/health` reports as `ready` / `code`.
+   */
+  readonly database: Effect.Effect<Database, StartupFailure, Scope.Scope>;
+  /** The non-secret, path-free name of the database `database` opens; `/health` reports it from the first request. */
+  readonly databaseIdentity: string;
   /** Grace once no client is connected (also from start), before `awaitIdle` completes. */
   readonly idleGrace: Duration.Input;
   /** `0` binds an ephemeral port (tests). */
@@ -31,9 +41,20 @@ export type HubOptions = {
 
 export type RunningHub = {
   readonly port: number;
-  /** Completes once no client has been connected for `idleGrace` (the process then exits). */
+  /**
+   * Completes once no client has been connected for `idleGrace`, or an authenticated `POST /shutdown` arrived while the
+   * database was not ready (the process then exits).
+   */
   readonly awaitIdle: Effect.Effect<void>;
+  /** The database once startup succeeded; the failure (a closed code) when it did not. Never completes while starting. */
+  readonly awaitStartup: Effect.Effect<Database, StartupFailure>;
 };
+
+/** What `/health` and `/clients` upgrades report: starting up, serving, or failed with a closed code. */
+type HubStatus =
+  | { readonly _tag: 'failed'; readonly code: StartupCode }
+  | { readonly _tag: 'ready' }
+  | { readonly _tag: 'starting' };
 
 /**
  * Cap on an agent request body and a `/clients` frame. Far above any legitimate message (a handoff document is capped
@@ -50,6 +71,9 @@ export const startHub = Effect.fnUntraced(function* (
   const state = makeHubState();
   const idle = yield* Deferred.make<undefined>();
   const idleTimer = yield* Ref.make<Option.Option<Fiber.Fiber<unknown>>>(Option.none());
+  const status = yield* Ref.make<HubStatus>({ _tag: 'starting' });
+  const startup = yield* Deferred.make<Database, StartupFailure>();
+  const shutdownRequested = yield* Deferred.make<undefined>();
 
   const armIdle = Effect.gen(function* () {
     const fiber = yield* Effect.forkDetach(
@@ -133,6 +157,9 @@ export const startHub = Effect.fnUntraced(function* (
       if (query.get('protocolVersion') !== String(PROTOCOL_VERSION)) {
         return HttpServerResponse.text('Protocol version mismatch', { status: 426 });
       }
+      if ((yield* Ref.get(status))._tag !== 'ready') {
+        return HttpServerResponse.text('Hub not ready', { status: 503 });
+      }
       const kind = decodeClientKind(query.get('clientKind'));
       if (Option.isNone(kind)) {
         return HttpServerResponse.text('Unknown client kind', { status: 400 });
@@ -183,14 +210,42 @@ export const startHub = Effect.fnUntraced(function* (
     }),
   );
 
-  // Clients in a WebView probe this cross-origin before connecting; it only says what is listening.
+  // Clients in a WebView probe this cross-origin before connecting; it only says what is listening and whether it is
+  // ready. `code` is a closed enum, never a path or message: this route is unauthenticated with CORS `*`.
   const healthRoute = HttpRouter.add(
     'GET',
     '/health',
-    HttpServerResponse.jsonUnsafe(
-      { app: HUB_APP_ID, pid: process.pid, protocolVersion: PROTOCOL_VERSION },
-      { headers: { 'access-control-allow-origin': '*' } },
-    ),
+    Effect.gen(function* () {
+      const current = yield* Ref.get(status);
+      const payload: HealthPayload = {
+        app: HUB_APP_ID,
+        ...(current._tag === 'failed' ? { code: current.code } : {}),
+        databaseIdentity: options.databaseIdentity,
+        pid: process.pid,
+        protocolVersion: PROTOCOL_VERSION,
+        ready: current._tag === 'ready',
+      };
+      return HttpServerResponse.jsonUnsafe(payload, { headers: { 'access-control-allow-origin': '*' } });
+    }),
+  );
+
+  // A client restarts a hub that failed its startup: it sends this (same secret as `/clients`), waits for the hub to go
+  // away and launches a fresh one. Accepted only while not ready, so it can never stop a healthy hub other windows use.
+  const shutdownRoute = HttpRouter.add(
+    'POST',
+    '/shutdown',
+    Effect.gen(function* () {
+      const request = yield* HttpServerRequest.HttpServerRequest;
+      const query = new URL(request.url, 'http://hub.local').searchParams;
+      if (query.get('secret') !== options.secret) {
+        return HttpServerResponse.text('Bad secret', { status: 401 });
+      }
+      if ((yield* Ref.get(status))._tag === 'ready') {
+        return HttpServerResponse.text('Hub is ready', { status: 409 });
+      }
+      yield* Deferred.succeed(shutdownRequested, undefined);
+      return HttpServerResponse.text('Shutting down', { status: 202 });
+    }),
   );
 
   // `allowedOrigins` left undefined: `layerHttp` refuses any request carrying an `Origin` header (DNS rebinding).
@@ -205,7 +260,7 @@ export const startHub = Effect.fnUntraced(function* (
     version: '0.1.0',
   }).pipe(Layer.provide(BearerAuth.layer));
 
-  const app = Layer.mergeAll(mcpLayer, clientsRoute, healthRoute);
+  const app = Layer.mergeAll(mcpLayer, clientsRoute, healthRoute, shutdownRoute);
   const serverLayer = NodeHttpServer.layer(createServer, {
     gracefulShutdownTimeout: '3 seconds',
     host: HUB_HOST,
@@ -231,5 +286,30 @@ export const startHub = Effect.fnUntraced(function* (
   yield* Effect.addFinalizer(() => state.closeAll);
   const { address } = Context.get(context, HttpServer.HttpServer);
   const port = 'port' in address ? address.port : options.port;
-  return { awaitIdle: Deferred.await(idle), port } satisfies RunningHub;
+
+  // Bound: now open the database. It lives as long as the hub; its outcome is the status `/health` reports.
+  const scope = yield* Scope.Scope;
+  yield* options.database.pipe(
+    Effect.provideService(Scope.Scope, scope),
+    // SQL spans record statement text and the migrator's table; the hub's telemetry is allowlisted attributes only (root
+    // ADR 0002), and the database is not part of the hub's trace.
+    Effect.withTracerEnabled(false),
+    Effect.tap(() => Ref.set(status, { _tag: 'ready' })),
+    Effect.tapError(failure =>
+      Ref.set(status, { _tag: 'failed', code: failure.code }).pipe(
+        Effect.andThen(
+          Effect.logError('Hub startup failed').pipe(Effect.annotateLogs({ 'hub.startup.code': failure.code })),
+        ),
+      ),
+    ),
+    Effect.exit,
+    Effect.flatMap(exit => Deferred.done(startup, exit)),
+    Effect.forkIn(scope),
+  );
+
+  return {
+    awaitIdle: Effect.race(Deferred.await(idle), Deferred.await(shutdownRequested)),
+    awaitStartup: Deferred.await(startup),
+    port,
+  } satisfies RunningHub;
 });
