@@ -401,6 +401,7 @@ export const makeHubStore = (sql: HubSql, notify: StoreChangeSink): StoreApi => 
 
   const sessionsChanged = (launchTarget: string, sessionIds: readonly string[]) =>
     notify({ ids: sessionIds, kind: 'sessions', launchTargets: [launchTarget] });
+  const workstreamsChanged = (ids: readonly string[]) => notify({ ids, kind: 'workstreams' });
 
   const listTrackedSessions = request<'listTrackedSessions', readonly StoreTrackedSession[]>(input =>
     (input.projectIds === undefined
@@ -467,7 +468,11 @@ export const makeHubStore = (sql: HubSql, notify: StoreChangeSink): StoreApi => 
       }),
     ).pipe(
       Effect.tap(({ created, session }) =>
-        created ? sessionsChanged(session.launchTarget, [session.sessionId]) : Effect.void,
+        created
+          ? sessionsChanged(session.launchTarget, [session.sessionId]).pipe(
+              Effect.andThen(session.workstreamId === null ? Effect.void : workstreamsChanged([session.workstreamId])),
+            )
+          : Effect.void,
       ),
     ),
   );
@@ -497,15 +502,20 @@ export const makeHubStore = (sql: HubSql, notify: StoreChangeSink): StoreApi => 
   });
 
   const deleteTrackedSession = request<'deleteTrackedSession', Record<string, never>>(input =>
-    sql<{ readonly session_id: string }>`
+    sql<{ readonly session_id: string; readonly workstream_id: string | null }>`
       DELETE FROM sessions
       WHERE launch_target = ${input.launchTarget} AND session_id = ${input.sessionId} AND revision = ${input.revision}
-      RETURNING session_id
+      RETURNING session_id, workstream_id
     `.pipe(
       Effect.flatMap(rows =>
         rows.length === 0
           ? staleRevision(input.launchTarget, input.sessionId)
-          : sessionsChanged(input.launchTarget, [input.sessionId]).pipe(Effect.as({})),
+          : sessionsChanged(input.launchTarget, [input.sessionId]).pipe(
+              Effect.andThen(
+                rows[0]?.workstream_id == null ? Effect.void : workstreamsChanged([rows[0].workstream_id]),
+              ),
+              Effect.as({}),
+            ),
       ),
     ),
   );
@@ -624,8 +634,6 @@ export const makeHubStore = (sql: HubSql, notify: StoreChangeSink): StoreApi => 
     const found = (yield* loadWorkstreams).find(candidate => candidate.id === id);
     return found ?? (yield* new StoreNotFound({ entity: 'workstream' }));
   });
-
-  const workstreamsChanged = (ids: readonly string[]) => notify({ ids, kind: 'workstreams' });
 
   const listWorkstreams = request<'listWorkstreams', readonly StoreWorkstream[]>(() => loadWorkstreams);
 

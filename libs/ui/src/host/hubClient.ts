@@ -200,7 +200,7 @@ const settledHub = Effect.fnUntraced(function* <R>(options: HubClientOptions<R>,
     } else {
       const { code, pid } = hub;
       if (restartCycle.attempts >= MAX_STARTUP_RESTARTS) {
-        return yield* new HubUnavailable({ reason: startupMessage(code) });
+        return yield* new HubUnavailable({ reason: startupMessage(code, options.databaseFile) });
       }
       restartCycle.attempts += 1;
       yield* Effect.logWarning('Hub failed its startup; restarting it', code);
@@ -208,10 +208,10 @@ const settledHub = Effect.fnUntraced(function* <R>(options: HubClientOptions<R>,
       const discovery = yield* readDiscovery(options.buildTarget ?? 'prod', options.databaseFile).pipe(
         Effect.filterOrFail(
           candidate => candidate.pid === pid && candidate.databaseIdentity === expectedIdentity,
-          () => new HubUnavailable({ reason: startupMessage(code) }),
+          () => new HubUnavailable({ reason: startupMessage(code, options.databaseFile) }),
         ),
         Effect.retry({ schedule: Schedule.spaced('200 millis'), times: 10 }),
-        Effect.mapError(() => new HubUnavailable({ reason: startupMessage(code) })),
+        Effect.mapError(() => new HubUnavailable({ reason: startupMessage(code, options.databaseFile) })),
       );
       yield* Effect.tryPromise(() =>
         fetch(`http://${HUB_HOST}:${options.port}/shutdown?secret=${encodeURIComponent(discovery.secret)}`, {
@@ -224,7 +224,7 @@ const settledHub = Effect.fnUntraced(function* <R>(options: HubClientOptions<R>,
         Effect.timeoutOption(Duration.seconds(8)),
       );
       if (gone._tag === 'None') {
-        return yield* new HubUnavailable({ reason: startupMessage(code) });
+        return yield* new HubUnavailable({ reason: startupMessage(code, options.databaseFile) });
       }
       yield* Effect.sleep(Duration.millis(300 * restartCycle.attempts));
       yield* options.startHub;

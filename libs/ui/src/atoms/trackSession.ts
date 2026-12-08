@@ -54,15 +54,15 @@ const projectOfNewSession = (
 ) =>
   Effect.gen(function* () {
     if (options.projectId !== undefined) return options.projectId;
-    const window = yield* ensureWorkspaceProject(registry, historyEntry.cwd);
-    if (window !== undefined) return window;
     if (options.inheritFrom !== undefined) {
       const source = options.inheritFrom;
       const entry = registry
         .get(backendHarnessSnapshotAtom(source.launchTarget as AgentLaunchTarget))
         .sessionHistory.find(row => row.sessionId === source.sessionId);
-      if (entry?.projectId !== undefined) return entry.projectId;
+      return entry?.projectId;
     }
+    const window = yield* ensureWorkspaceProject(registry, historyEntry.cwd);
+    if (window !== undefined) return window;
     return inferProject(registry.get(projectsAtom), historyEntry)?.id;
   });
 

@@ -7,7 +7,7 @@ const codes = StartupCode.literals;
 
 describe('startupMessage', () => {
   it('says something specific for every startup code', () => {
-    const messages = codes.map(startupMessage);
+    const messages = codes.map(code => startupMessage(code));
     assert.isTrue(messages.every(message => message.length > 0));
     // Distinct codes that call for different actions never share a message (documents of one kind differ by file).
     assert.strictEqual(new Set(messages).size, codes.length);

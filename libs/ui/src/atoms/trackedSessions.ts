@@ -403,10 +403,10 @@ const writeRow = (
       const created = yield* hubStore.createTrackedSession({
         launchTarget,
         membership:
-          projectId !== undefined
-            ? { _tag: 'project', projectId }
-            : inheritFrom !== undefined
-              ? { _tag: 'inherit', ...inheritFrom }
+          inheritFrom !== undefined
+            ? { _tag: 'inherit', ...inheritFrom }
+            : projectId !== undefined
+              ? { _tag: 'project', projectId }
               : { _tag: 'projectless' },
         origin: pending?.origin ?? 'unknown',
         record,
@@ -463,7 +463,7 @@ const writeRow = (
         addConflict(registry, launchTarget, sessionId, pick(record, conflicts));
         yield* Effect.logWarning('tracked session edit conflicts with a change from another window').pipe(
           annotateLaunchTargetLogs(launchTarget),
-          Effect.annotateLogs({ fields: conflicts.join(',') }),
+          Effect.annotateLogs({ fieldCount: conflicts.length }),
         );
       }
       // Take the hub's row as known, then write whatever of the local edit still differs from it.
@@ -478,7 +478,7 @@ const writeRow = (
           addConflict(registry, launchTarget, sessionId, pick(merged, unsaved));
           yield* Effect.logWarning('tracked session edit kept pending after repeated conflicts').pipe(
             annotateLaunchTargetLogs(launchTarget),
-            Effect.annotateLogs({ fields: unsaved.join(',') }),
+            Effect.annotateLogs({ fieldCount: unsaved.length }),
           );
         }
         noteSaved(cache, current);
