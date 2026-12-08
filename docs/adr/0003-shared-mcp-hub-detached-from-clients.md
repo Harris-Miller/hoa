@@ -28,4 +28,4 @@ There is **one hub per machine**, shared by the desktop app and every local VS C
 
 ## Not built yet
 
-A stdio shim for agents without HTTP MCP, MCP-over-ACP, cross-client tools (the hub records client kind and session bindings for them), .
+A stdio shim for agents without HTTP MCP, MCP-over-ACP, and cross-client tools (the hub records client kind and session bindings for them).
