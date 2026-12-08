@@ -1,3 +1,5 @@
+import { join } from 'node:path';
+
 import { assert, describe, it } from '@effect/vitest';
 
 import { directoryProject, workspaceProject } from './project.testing.ts';
@@ -32,14 +34,20 @@ describe('projectCaption', () => {
 
   it('tells two same-name Projects at the same path apart by their Additional directories', () => {
     const plain = directoryProject('/a/app');
-    const withDirs = directoryProject('/a/app', { additionalDirectories: ['/x/lib', '/y/docs'] });
+    const withDirs = directoryProject('/a/app', { additionalDirectories: [join('x', 'lib'), join('y', 'docs')] });
     assert.strictEqual(projectCaption(plain, [plain, withDirs]), '/a · no additional directories');
-    assert.strictEqual(projectCaption(withDirs, [plain, withDirs]), '/a · + /x/lib, /y/docs');
+    assert.strictEqual(projectCaption(withDirs, [plain, withDirs]), `/a · + ${join('x', 'lib')}, ${join('y', 'docs')}`);
   });
 
   it('distinguishes Additional directories with the same basename', () => {
-    const a = directoryProject('/a/app', { id: 'a', additionalDirectories: ['/x/lib'] });
-    const b = directoryProject('/a/app', { id: 'b', additionalDirectories: ['/y/lib'] });
+    const a = directoryProject(join('a', 'app'), { id: 'a', additionalDirectories: [join('x', 'lib')] });
+    const b = directoryProject(join('a', 'app'), { id: 'b', additionalDirectories: [join('y', 'lib')] });
+    assert.notStrictEqual(projectCaption(a, [a, b]), projectCaption(b, [a, b]));
+  });
+
+  it('distinguishes same-named Projects in sibling folders', () => {
+    const a = directoryProject(join('a', 'one'), { name: 'Shared' });
+    const b = directoryProject(join('a', 'two'), { name: 'Shared' });
     assert.notStrictEqual(projectCaption(a, [a, b]), projectCaption(b, [a, b]));
   });
 });

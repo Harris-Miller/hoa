@@ -1,9 +1,9 @@
 import { useAtomSet, useAtomValue } from '@effect/atom-react';
 import {
-  activeProjectsAtom,
   extraFoldersIgnoredAtom,
   inferProject,
   LucideMuiIcon,
+  pickerProjectsAtom,
   projectCaption,
   projectLabel,
   selectedAtom,
@@ -29,7 +29,7 @@ export const SessionCwdStrip: FC<{ readonly onClientError: (error: unknown) => v
   const virtual = useAtomValue(virtualSessionAtom);
   const inFlight = useAtomValue(virtualMaterializingAtom);
   const extraFoldersIgnored = useAtomValue(extraFoldersIgnoredAtom);
-  const projects = useAtomValue(activeProjectsAtom);
+  const projects = useAtomValue(pickerProjectsAtom);
   const selectProject = useAtomSet(selectVirtualProjectAtomFn, { mode: 'promise' });
   const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
 
@@ -99,6 +99,7 @@ export const SessionCwdStrip: FC<{ readonly onClientError: (error: unknown) => v
         {projects.map(project => (
           <MenuItem
             key={project.id}
+            disabled={project.archivedAt !== null}
             onClick={() => {
               setMenuAnchor(null);
               selectProject(project.id).catch(onClientError);

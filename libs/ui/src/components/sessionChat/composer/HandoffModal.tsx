@@ -310,6 +310,7 @@ export const HandoffModal: FC<{
                 .map(candidate => (
                   <MenuItem
                     key={candidate.id}
+                    disabled={candidate.archivedAt !== null}
                     sx={{ opacity: candidate.archivedAt === null ? 1 : 0.6 }}
                     value={candidate.id}
                   >
@@ -370,6 +371,10 @@ export const HandoffModal: FC<{
                 // A new Project is a normal, immediate Project action: it stays even if this modal is cancelled.
                 ensureProjectForPath(directory)
                   .then(created => {
+                    if (created.archivedAt !== null) {
+                      onClientError?.(new Error('Unarchive this Project before starting a Handoff.'));
+                      return;
+                    }
                     setProject(created.id);
                   })
                   .catch(onClientError ?? (() => undefined));

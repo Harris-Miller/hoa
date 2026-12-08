@@ -1,3 +1,5 @@
+import { join } from 'node:path';
+
 import { assert, describe, it } from '@effect/vitest';
 import { mapFsTestServices } from '@lib/hoa-home/testing';
 import type { MapFsEntry } from '@lib/hoa-home/testing';
@@ -391,10 +393,11 @@ describe('hydrateHarnessCaches', () => {
   it.effect('a reconnect applies changes to an existing tracked session', () =>
     Effect.gen(function* () {
       const s = yield* setup();
-      yield* addProject('/a');
-      yield* upsertTrackedSessions(codex, [{ cwd: '/a', sessionId: 'a1', title: 'Original' }]);
+      const cwd = join('home', 'project');
+      yield* addProject(cwd);
+      yield* upsertTrackedSessions(codex, [{ cwd, sessionId: 'a1', title: 'Original' }]);
       const unsubscribe = yield* s.hydrate;
-      yield* upsertTrackedSessions(codex, [{ cwd: '/a', sessionId: 'a1', title: 'Remote' }]);
+      yield* upsertTrackedSessions(codex, [{ cwd, sessionId: 'a1', title: 'Remote' }]);
       yield* s.hub.reconnect;
       yield* s.settle;
       assert.strictEqual(s.registry.get(backendHarnessSnapshotAtom(CODEX)).sessionHistory[0].title, 'Remote');

@@ -1,3 +1,5 @@
+import { join } from 'node:path';
+
 import { assert, describe, it } from '@effect/vitest';
 import { Effect, Layer } from 'effect';
 
@@ -76,8 +78,8 @@ describe('action triggers', () => {
     Effect.gen(function* () {
       const s = yield* setup();
       yield* seedHub(s.registry);
-      yield* runAtomFn(s.registry, s.projectAtoms.ensureProjectForPathAtomFn, '/handoff');
-      yield* runAtomFn(s.registry, s.projectAtoms.ensureProjectForPathAtomFn, '/handoff');
+      yield* runAtomFn(s.registry, s.projectAtoms.ensureProjectForPathAtomFn, join('home', 'handoff'));
+      yield* runAtomFn(s.registry, s.projectAtoms.ensureProjectForPathAtomFn, join('home', 'handoff'));
       assert.deepStrictEqual(summarize(s.events), [{ name: 'project_created', properties: { kind: 'directory' } }]);
     }).pipe(Effect.scoped),
   );

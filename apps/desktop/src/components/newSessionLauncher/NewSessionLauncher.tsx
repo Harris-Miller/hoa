@@ -42,8 +42,8 @@ const ProjectPill: FC<{
   return (
     <ButtonBase
       aria-pressed={selected}
-      disabled={disabled || error !== undefined}
-      title={error}
+      disabled={disabled || error !== undefined || project.archivedAt !== null}
+      title={project.archivedAt !== null ? 'Unarchive this Project to start a session' : error}
       onClick={() => {
         onPick(project.id);
       }}

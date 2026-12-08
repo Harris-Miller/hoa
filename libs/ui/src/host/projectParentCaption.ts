@@ -11,7 +11,10 @@ export const projectCaption = (project: Project, projects: readonly Project[]): 
   const sameName = projects.filter(other => other.id !== project.id && projectLabel(other).toLowerCase() === name);
   if (sameName.length === 0) return undefined;
   const parent = projectParentPath(projectPath(project));
-  const where = parent.length > 0 ? parent : projectPath(project);
+  const parentClashes = sameName.some(
+    other => projectPath(other) !== projectPath(project) && projectParentPath(projectPath(other)) === parent,
+  );
+  const where = parent.length > 0 && !parentClashes ? parent : projectPath(project);
   const alsoHere = sameName.some(other => projectPath(other) === projectPath(project));
   if (!alsoHere) return where;
   const directories = project.additionalDirectories;

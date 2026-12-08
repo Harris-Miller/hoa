@@ -1,11 +1,11 @@
 import { useAtomSet, useAtomValue } from '@effect/atom-react';
 import type { Workstream } from '@lib/ui';
 import {
-  activeProjectsAtom,
   adoptSessionAtomFn,
   cwdCaption,
   deleteWorkstreamAtomFn,
   LucideMuiIcon,
+  pickerProjectsAtom,
   projectLabelWithCaption,
   sessionEntryKey,
   setWorkstreamArchivedAtomFn,
@@ -30,7 +30,7 @@ export const WorkstreamMenu: FC<{
 }> = ({ onClientError, onEdit, ws }) => {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [sub, setSub] = useState<{ readonly anchor: HTMLElement; readonly kind: Submenu } | null>(null);
-  const projects = useAtomValue(activeProjectsAtom);
+  const projects = useAtomValue(pickerProjectsAtom);
   const adoptable = useAtomValue(visibleListedSessionHistoryAtom);
   const startSession = useAtomSet(startSessionInWorkstreamAtomFn, { mode: 'promise' });
   const adopt = useAtomSet(adoptSessionAtomFn, { mode: 'promise' });
@@ -106,6 +106,7 @@ export const WorkstreamMenu: FC<{
           ? projects.map(project => (
               <MenuItem
                 key={project.id}
+                disabled={project.archivedAt !== null}
                 onClick={() => {
                   run(startSession({ project: project.id, workstreamId: ws.id }));
                 }}

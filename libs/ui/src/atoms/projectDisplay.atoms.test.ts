@@ -1,3 +1,5 @@
+import { join } from 'node:path';
+
 import { assert, describe, it } from '@effect/vitest';
 import { defaultSettings } from '@lib/hoa-home';
 import { AsyncResult, AtomRegistry } from 'effect/reactivity';
@@ -11,8 +13,8 @@ import { workspaceFilesAtom } from './workspaceFiles.atoms.ts';
 describe('projectDisplayAtom', () => {
   it('includes archived Projects in pickers when Show archived is enabled', () => {
     const registry = AtomRegistry.make();
-    const active = directoryProject('/a');
-    const archived = { ...directoryProject('/b'), archivedAt: 1 };
+    const active = directoryProject(join('root', 'a'));
+    const archived = { ...directoryProject(join('root', 'b')), archivedAt: 1 };
     registry.set(projectsAtom, [active, archived]);
     assert.deepStrictEqual(registry.get(pickerProjectsAtom), [active]);
     registry.set(userSettingsDocumentAtom, AsyncResult.success({ ...defaultSettings, showArchived: true }));
