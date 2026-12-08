@@ -60,6 +60,16 @@ Frontend changes (`apps/desktop/src`, `libs/*`) hot-reload; Rust changes (`apps/
 
 `pnpm run tauri:build` produces an installable bundle (it also packages the VS Code extension, which the desktop app ships with). `pnpm run tauri:build:dev` does the same as a development build (frontend and extension webview built in development mode), stamped `0.0.0-local.<unix seconds>` instead of `0.0.0` so the app offers to update a VS Code extension installed from an earlier local build.
 
+### Live development databases
+
+Live desktop and VS Code development use a separate SQLite database for each Git branch. The dev server reads the branch name at startup; restart it after switching branches. A detached HEAD is not supported.
+
+On first use, the production Hub starts if needed and copies its database into the branch database. Later starts reuse the copy and apply pending migrations. Changes persist across commits, restarts, and worktrees on the same branch. Packaged development builds use the production `hoa.sqlite` database instead.
+
+Each branch has a stable Hub port and discovery file. If its port collides with another Hub, set a per-branch override in `~/.hoa/settings.json`, for example `"devBranchHubPorts": { "feature/example": 49000 }`, then restart the dev server. The port must differ from both `hubPort` and `devHubPort`.
+
+Branch databases are not backed up or deleted automatically. To remove one, close all apps using the branch and wait for its Hub to exit. Then remove its `hoa-<branch>-<hash>.sqlite` file and any matching `-wal` and `-shm` files together. Keep `hoa.sqlite` and its sidecars.
+
 ### VS Code extension
 
 ```sh

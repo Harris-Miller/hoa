@@ -41,12 +41,13 @@ export const runHubProcess = Effect.fn('runHubProcess')(function* (options: HubP
       legacyImport: options.legacyImport,
     }).pipe(Effect.provideContext(services)),
     databaseIdentity: identity,
+    home: options.home,
     idleGrace: options.idleGrace,
     port: options.port,
     secret,
   });
 
-  const discoveryPath = path.join(options.home, discoveryFilename(options.buildTarget ?? 'prod'));
+  const discoveryPath = path.join(options.home, discoveryFilename(options.buildTarget ?? 'prod', options.databaseFile));
   const discovery: Discovery = {
     databaseIdentity: identity,
     pid: process.pid,

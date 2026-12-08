@@ -13,6 +13,7 @@ import { databaseIdentity } from '../protocol.ts';
 import type { StartupCode } from '../protocol.ts';
 import { BACKUPS_DIRNAME, RECOVERY_BACKUP_FILENAME, RECOVERY_BACKUP_INTERVAL_MS } from './backups.ts';
 import type { LegacyImport } from './firstStart.ts';
+import { stageAndPublish } from './firstStart.ts';
 import { migrateDatabase, openDatabase } from './open.ts';
 import { PRODUCTION_DATABASE_FILE, startDatabase } from './startup.ts';
 import type { Database } from './startup.ts';
@@ -331,7 +332,14 @@ describe('hub database migrations', () => {
   it.effect('a database that is not backed up (a branch database) migrates without a pre-migration copy', () =>
     Effect.gen(function* () {
       const home = yield* makeHome;
+      yield* stageAndPublish({
+        home,
+        databaseFile: 'hoa-feature-0a1b2c3d.sqlite',
+        legacyImport: Effect.void,
+        mode: 'fresh',
+      });
       const first = yield* startInScope(home, countingImport().importer, 'hoa-feature-0a1b2c3d.sqlite');
+      assert.isTrue(Exit.isSuccess(first.result));
       yield* Scope.close(first.scope, Exit.void);
       assert.deepStrictEqual(entries(home), ['hoa-feature-0a1b2c3d.sqlite']);
     }).pipe(Effect.scoped, Effect.provide(services)),
@@ -420,6 +428,12 @@ describe('hub database recovery backup', () => {
   it.effect('branch databases are never backed up', () =>
     Effect.gen(function* () {
       const home = yield* makeHome;
+      yield* stageAndPublish({
+        home,
+        databaseFile: 'hoa-branch-12345678.sqlite',
+        legacyImport: Effect.void,
+        mode: 'fresh',
+      });
       const database = yield* start(home, countingImport().importer, 'hoa-branch-12345678.sqlite');
       assert.isTrue(Option.isNone(database.recovery));
       assert.notInclude(entries(home), BACKUPS_DIRNAME);

@@ -1,4 +1,7 @@
+import { randomUUID } from 'node:crypto';
+import { link, unlink } from 'node:fs/promises';
 import { createServer } from 'node:http';
+import { join } from 'node:path';
 
 /**
  * The MCP hub: a thin router. Agents call tools on `/mcp` with a per-session bearer token; the hub forwards each call
@@ -18,6 +21,7 @@ import {
   AppSessionId,
   ClientKind,
   ClientMessage,
+  databaseIdentity,
   HUB_APP_ID,
   HUB_HOST,
   InvalidStoreRequest,
@@ -46,6 +50,7 @@ export type HubOptions = {
   readonly database: Effect.Effect<Database, StartupFailure, Scope.Scope>;
   /** The non-secret, path-free name of the database `database` opens; `/health` reports it from the first request. */
   readonly databaseIdentity: string;
+  readonly home?: string;
   /** Grace once no client is connected (also from start), before `awaitIdle` completes. */
   readonly idleGrace: Duration.Input;
   /** `0` binds an ephemeral port (tests). */
@@ -358,6 +363,48 @@ export const startHub = Effect.fnUntraced(function* (
     }),
   );
 
+  const bootstrapRoute = HttpRouter.add(
+    'POST',
+    '/bootstrap',
+    Effect.gen(function* () {
+      const request = yield* HttpServerRequest.HttpServerRequest;
+      const query = new URL(request.url, 'http://hub.local').searchParams;
+      if (query.get('secret') !== options.secret) return HttpServerResponse.text('Bad secret', { status: 401 });
+      const name = query.get('database');
+      if (name === null || !/^hoa-[a-z0-9]+(?:-[a-z0-9]+)*-[a-f0-9]{8}\.sqlite$/u.test(name)) {
+        return HttpServerResponse.text('Invalid database name', { status: 400 });
+      }
+      const current = yield* Ref.get(database);
+      if (
+        Option.isNone(current) ||
+        options.home === undefined ||
+        current.value.identity !== databaseIdentity('hoa.sqlite')
+      ) {
+        return HttpServerResponse.text('Production database unavailable', { status: 503 });
+      }
+      const destination = join(options.home, name);
+      const staging = `${destination}.${randomUUID()}.tmp`;
+      const copied = yield* current.value.sql
+        .backup(staging)
+        .pipe(
+          Effect.andThen(
+            Effect.tryPromise(() => link(staging, destination)).pipe(
+              Effect.catch(error =>
+                error.cause instanceof Error && 'code' in error.cause && error.cause.code === 'EEXIST'
+                  ? Effect.void
+                  : Effect.fail(error),
+              ),
+            ),
+          ),
+          Effect.ensuring(Effect.promise(() => unlink(staging).catch(() => undefined))),
+          Effect.option,
+        );
+      return Option.isSome(copied)
+        ? HttpServerResponse.text('Ready')
+        : HttpServerResponse.text('Backup failed', { status: 500 });
+    }).pipe(Effect.map(response => HttpServerResponse.setHeader(response, 'access-control-allow-origin', '*'))),
+  );
+
   // `allowedOrigins` left undefined: `layerHttp` refuses any request carrying an `Origin` header (DNS rebinding).
   const mcpLayer = McpServer.layerHttp({
     name: 'HOA Hub',
@@ -370,7 +417,7 @@ export const startHub = Effect.fnUntraced(function* (
     version: '0.1.0',
   }).pipe(Layer.provide(BearerAuth.layer));
 
-  const app = Layer.mergeAll(mcpLayer, clientsRoute, healthRoute, shutdownRoute);
+  const app = Layer.mergeAll(mcpLayer, clientsRoute, healthRoute, shutdownRoute, bootstrapRoute);
   const serverLayer = NodeHttpServer.layer(createServer, {
     gracefulShutdownTimeout: '3 seconds',
     host: HUB_HOST,

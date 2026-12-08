@@ -24,8 +24,14 @@ export const MCP_SERVER_NAME = 'hoa-hub';
 /** Discovery file under the HOA home (`~/.hoa`), written by the hub after it binds, readable only by the owner. */
 export const DISCOVERY_FILENAME = 'hub.json';
 export const DEV_DISCOVERY_FILENAME = 'hub-dev.json';
-export const discoveryFilename = (target: 'dev' | 'prod') =>
-  target === 'dev' ? DEV_DISCOVERY_FILENAME : DISCOVERY_FILENAME;
+export const discoveryFilename = (target: 'dev' | 'prod', databaseFile = 'hoa.sqlite') => {
+  const branchHash = /^hoa-.*-([a-f0-9]{8})\.sqlite$/u.exec(databaseFile)?.[1];
+  return branchHash === undefined
+    ? target === 'dev'
+      ? DEV_DISCOVERY_FILENAME
+      : DISCOVERY_FILENAME
+    : `hub-dev-${branchHash}.json`;
+};
 
 /** The four legacy JSON documents the first-start import reads (root ADR 0003; removed with the import, #594). */
 export const LEGACY_DOCUMENTS = ['projects', 'tracked-sessions', 'pinned-sessions', 'workstreams'] as const;
@@ -69,6 +75,18 @@ export const databaseIdentity = (databaseFileName: string): string => {
     hash = (hash * 1_099_511_628_211n + BigInt(byte) + 1n) % modulus;
   }
   return hash.toString(16).padStart(16, '0');
+};
+
+export const branchDatabase = (branch: string) => {
+  const hash = databaseIdentity(branch).slice(-8);
+  const slug =
+    branch
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/gu, '-')
+      .replace(/^-+|-+$/gu, '')
+      .slice(0, 48)
+      .replace(/-+$/u, '') || 'branch';
+  return { file: `hoa-${slug}-${hash}.sqlite`, port: DEFAULT_DEV_HUB_PORT + (Number.parseInt(hash, 16) % 1000) };
 };
 
 export const HealthPayload = Schema.Struct({

@@ -3,6 +3,10 @@
  * with a closed code, `/clients` answers 503, and an authenticated `POST /shutdown` lets a client restart the hub.
  * A real hub on an ephemeral port; `it.live`: real sockets and timers.
  */
+import { existsSync, mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { assert, describe, it } from '@effect/vitest';
 import { Effect, Exit, Schema } from 'effect';
 
@@ -10,6 +14,7 @@ import { StartupFailure } from './database/startupFailure.ts';
 import { testHubDatabase } from './databaseTesting.ts';
 import { startHub } from './hub.ts';
 import { clientsQuery, databaseIdentity, HealthPayload, PROTOCOL_VERSION } from './protocol.ts';
+import { makeHubStore } from './store/hubStore.ts';
 import { connectTestClient } from './testing.ts';
 
 const SECRET = 'test-secret';
@@ -32,6 +37,50 @@ const postShutdown = (port: number, secret: string) =>
   Effect.promise(async () => (await fetch(url(port, `/shutdown?secret=${secret}`), { method: 'POST' })).status);
 
 describe('hub startup', () => {
+  it.effect('only an authenticated client can bootstrap a branch database', () =>
+    Effect.gen(function* () {
+      const home = mkdtempSync(join(tmpdir(), 'hoa-branch-backup-'));
+      const hub = yield* startHub({ ...base, ...testHubDatabase(home, 'hoa.sqlite'), home });
+      const database = yield* hub.awaitStartup;
+      const production = makeHubStore(database.sql, () => Effect.void);
+      yield* production.createProject({
+        _tag: 'directory',
+        additionalDirectories: [],
+        cwd: join(home, 'first'),
+        name: 'First',
+      });
+      const destination = 'hoa-feature-12345678.sqlite';
+      const post = (secret: string) =>
+        Effect.promise(
+          async () =>
+            (await fetch(url(hub.port, `/bootstrap?secret=${secret}&database=${destination}`), { method: 'POST' }))
+              .status,
+        );
+      assert.strictEqual(yield* post('wrong'), 401);
+      assert.isFalse(existsSync(join(home, destination)));
+      const invalid = yield* Effect.promise(
+        async () =>
+          (await fetch(url(hub.port, `/bootstrap?secret=${SECRET}&database=..%2Fhoa.sqlite`), { method: 'POST' }))
+            .status,
+      );
+      assert.strictEqual(invalid, 400);
+      assert.strictEqual(yield* post(SECRET), 200);
+      assert.isTrue(existsSync(join(home, destination)));
+      yield* production.createProject({
+        _tag: 'directory',
+        additionalDirectories: [],
+        cwd: join(home, 'second'),
+        name: 'Second',
+      });
+      assert.strictEqual(yield* post(SECRET), 200);
+      const branchDatabase = yield* testHubDatabase(home, destination).database;
+      const branch = makeHubStore(branchDatabase.sql, () => Effect.void);
+      assert.deepStrictEqual(
+        (yield* branch.listProjects({})).map(project => project.name),
+        ['First'],
+      );
+    }).pipe(Effect.scoped),
+  );
   it.live('while starting: health is not ready, /clients is 503, and /shutdown needs the secret', () =>
     Effect.gen(function* () {
       const hub = yield* startHub({ ...base, database: Effect.never });

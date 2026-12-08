@@ -56,6 +56,12 @@ export const startDatabase = Effect.fnUntraced(function* (
     if (exists) {
       break;
     }
+    if (/^hoa-[a-z0-9]+(?:-[a-z0-9]+)*-[a-f0-9]{8}\.sqlite$/u.test(options.databaseFile)) {
+      return yield* new StartupFailure({
+        code: 'database-incomplete',
+        detail: 'the branch database has not been bootstrapped',
+      });
+    }
     const mode = production ? yield* planFirstStart(backupsDirectory) : 'fresh';
     const result = yield* stageAndPublish({
       databaseFile: options.databaseFile,

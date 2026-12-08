@@ -29,6 +29,29 @@ const hostLayer = (settings: string | undefined, env: Record<string, string> = {
 const registry = AtomRegistry.make();
 
 describe('hostHubClientOptions', () => {
+  it.effect('isolates live development branches from packaged development', () =>
+    Effect.gen(function* () {
+      const branch = yield* hostHubClientOptions(registry, 'dev', 'feature/login');
+      const other = yield* hostHubClientOptions(registry, 'dev', 'feature/logout');
+      const packaged = yield* hostHubClientOptions(registry, 'dev');
+      assert.notStrictEqual(branch.port, other.port);
+      assert.notStrictEqual(branch.databaseFile, other.databaseFile);
+      assert.match(branch.databaseFile, /^hoa-feature-login-[a-f0-9]{8}\.sqlite$/u);
+      assert.strictEqual(packaged.databaseFile, 'hoa.sqlite');
+    }).pipe(Effect.provide(hostLayer(undefined))),
+  );
+
+  it.effect('accepts a branch port override and rejects ports used by packaged hubs', () =>
+    Effect.gen(function* () {
+      assert.strictEqual((yield* hostHubClientOptions(registry, 'dev', 'feature/login')).port, 50124);
+      const conflict = yield* Effect.flip(hostHubClientOptions(registry, 'dev', 'feature/other'));
+      assert.include(conflict.reason, 'devBranchHubPorts');
+    }).pipe(
+      Effect.provide(
+        hostLayer('{ "hubPort": 50123, "devBranchHubPorts": { "feature/login": 50124, "feature/other": 50123 } }'),
+      ),
+    ),
+  );
   it.effect('uses the default port when the user has not set one', () =>
     Effect.gen(function* () {
       const options = yield* hostHubClientOptions(registry);

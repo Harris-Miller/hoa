@@ -1,6 +1,6 @@
-import { appVersion, buildTarget, BundledResource, OS } from '@lib/context-services';
+import { appVersion, buildTarget, BundledResource, devBranch, OS } from '@lib/context-services';
 import { defaultSettings, readUserSettings } from '@lib/hoa-home';
-import { DEFAULT_DEV_HUB_PORT, DEFAULT_HUB_PORT } from '@lib/hub/protocol';
+import { branchDatabase, DEFAULT_DEV_HUB_PORT, DEFAULT_HUB_PORT } from '@lib/hub/protocol';
 import type { ClientKind } from '@lib/hub/protocol';
 /**
  * Starting the hub from a Harness. The client spawns the bundled launcher through the normal `ChildProcessSpawner`;
@@ -33,7 +33,7 @@ const decodeHubPort = Schema.decodeUnknownOption(Schema.Int.check(Schema.isBetwe
 const cannotStart = () =>
   new HubUnavailable({ reason: 'Could not start the HOA hub. Its log is at ~/.hoa/logs/hub.log.' });
 
-export const launchHub = Effect.fnUntraced(function* (port: number) {
+export const launchHub = Effect.fnUntraced(function* (port: number, databaseFile = 'hoa.sqlite', target = buildTarget) {
   yield* requireExecutableOnPath('node').pipe(
     Effect.mapError(
       () =>
@@ -51,7 +51,9 @@ export const launchHub = Effect.fnUntraced(function* (port: number) {
     '--port',
     String(port),
     '--build-target',
-    buildTarget,
+    target,
+    '--db',
+    databaseFile,
     '--service-version',
     appVersion,
   ]).pipe(Effect.mapError(cannotStart));
@@ -70,6 +72,7 @@ export const launchHub = Effect.fnUntraced(function* (port: number) {
 export const hostHubClientOptions = Effect.fnUntraced(function* (
   registry: HubToolContext['registry'],
   target: 'dev' | 'prod' = buildTarget,
+  branch: string | undefined = target === 'dev' ? devBranch : undefined,
 ) {
   const env = (yield* OS).env();
   const remote = env[VSCODE_REMOTE_ENV];
@@ -82,18 +85,38 @@ export const hostHubClientOptions = Effect.fnUntraced(function* (
   const settings = yield* readUserSettings().pipe(Effect.orElseSucceed(() => defaultSettings));
   const prodPort = Option.getOrElse(decodeHubPort(settings.hubPort), () => DEFAULT_HUB_PORT);
   const devPort = Option.getOrElse(decodeHubPort(settings.devHubPort), () => DEFAULT_DEV_HUB_PORT);
+  const branchInfo = branch === undefined ? undefined : branchDatabase(branch);
+  const branchPorts = Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.Unknown))(
+    settings.devBranchHubPorts,
+  );
+  const override =
+    branchPorts._tag === 'Some' && branch !== undefined
+      ? decodeHubPort(branchPorts.value[branch])
+      : Option.none<number>();
+  const branchPort = branchInfo === undefined ? undefined : Option.getOrElse(override, () => branchInfo.port);
+  if (branchPort !== undefined && (branchPort === prodPort || branchPort === devPort)) {
+    return yield* new HubUnavailable({
+      reason:
+        'The branch hub port conflicts with the production or packaged development hub port. Set a different port in "devBranchHubPorts" in ~/.hoa/settings.json.',
+    });
+  }
   if (target === 'dev' && devPort === prodPort) {
     return yield* new HubUnavailable({
       reason:
         'The development hub port conflicts with the production hub port. Set "devHubPort" in ~/.hoa/settings.json to a different port.',
     });
   }
-  const port = target === 'dev' ? devPort : prodPort;
+  const port = branchPort ?? (target === 'dev' ? devPort : prodPort);
+  const databaseFile = branchInfo?.file ?? 'hoa.sqlite';
   return {
     clientKind,
     buildTarget: target,
     port,
+    databaseFile,
+    ...(branchInfo === undefined
+      ? {}
+      : { production: { port: prodPort, startHub: launchHub(prodPort, 'hoa.sqlite', 'prod') } }),
     registry,
-    startHub: launchHub(port),
+    startHub: launchHub(port, databaseFile, target),
   } satisfies HubClientOptions<unknown>;
 });

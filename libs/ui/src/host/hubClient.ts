@@ -9,6 +9,7 @@ import type { HostServices, OS } from '@lib/context-services';
 import { resolveHome } from '@lib/hoa-home';
 import {
   clientsQuery,
+  databaseIdentity,
   Discovery,
   discoveryFilename,
   HealthPayload,
@@ -60,6 +61,8 @@ export type HubClientOptions<R> = HubToolContext & {
   readonly clientKind: ClientKind;
   readonly buildTarget?: 'dev' | 'prod';
   readonly port: number;
+  readonly databaseFile?: string;
+  readonly production?: { readonly port: number; readonly startHub: Effect.Effect<void, HubUnavailable, R> };
   /** Start a hub when none answers (the launcher); fails with why it cannot (Node missing, bundle missing…). */
   readonly startHub: Effect.Effect<void, HubUnavailable, R>;
 };
@@ -88,6 +91,7 @@ type Probe =
       readonly _tag: 'hub';
       /** Why its database could not be opened (a closed code); absent while it is starting or serving. */
       readonly code: StartupCode | undefined;
+      readonly databaseIdentity: string | undefined;
       readonly pid: number;
       /** False while the hub opens, migrates or imports its database, or after that failed. */
       readonly ready: boolean;
@@ -119,6 +123,7 @@ const probe = (port: number): Effect.Effect<Probe> =>
             return {
               _tag: 'hub',
               code: health._tag === 'Some' ? health.value.code : undefined,
+              databaseIdentity: health._tag === 'Some' ? health.value.databaseIdentity : undefined,
               pid: identity.value.pid,
               // A hub of another protocol is refused below; only a current one reports readiness.
               ready: health._tag === 'Some' && health.value.ready,
@@ -130,11 +135,11 @@ const probe = (port: number): Effect.Effect<Probe> =>
     }),
   );
 
-const readDiscovery = (target: 'dev' | 'prod') =>
+const readDiscovery = (target: 'dev' | 'prod', databaseFile = 'hoa.sqlite') =>
   Effect.gen(function* () {
     const fs = yield* FileSystem;
     const path = yield* Path;
-    const raw = yield* fs.readFileString(path.join(yield* resolveHome(), discoveryFilename(target)));
+    const raw = yield* fs.readFileString(path.join(yield* resolveHome(), discoveryFilename(target, databaseFile)));
     return yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Discovery))(raw);
   });
 
@@ -159,6 +164,11 @@ const awaitSettledHealth = (port: number) =>
 const settledHub = Effect.fnUntraced(function* <R>(options: HubClientOptions<R>, first: HubProbe) {
   let hub: HubProbe = first;
   while (!hub.ready) {
+    if (hub.databaseIdentity !== databaseIdentity(options.databaseFile ?? 'hoa.sqlite')) {
+      return yield* new HubUnavailable({
+        reason: `A different HOA database is using port ${options.port}. Set a free port in "devBranchHubPorts" in ~/.hoa/settings.json.`,
+      });
+    }
     if (hub.code === undefined) {
       const next = yield* awaitSettledHealth(options.port);
       if (next._tag === 'None') {
@@ -179,9 +189,10 @@ const settledHub = Effect.fnUntraced(function* <R>(options: HubClientOptions<R>,
       }
       restartCycle.attempts += 1;
       yield* Effect.logWarning('Hub failed its startup; restarting it', code);
-      const discovery = yield* readDiscovery(options.buildTarget ?? 'prod').pipe(
+      const expectedIdentity = hub.databaseIdentity;
+      const discovery = yield* readDiscovery(options.buildTarget ?? 'prod', options.databaseFile).pipe(
         Effect.filterOrFail(
-          candidate => candidate.pid === pid,
+          candidate => candidate.pid === pid && candidate.databaseIdentity === expectedIdentity,
           () => new HubUnavailable({ reason: startupMessage(code) }),
         ),
         Effect.retry({ schedule: Schedule.spaced('200 millis'), times: 10 }),
@@ -216,7 +227,38 @@ const settledHub = Effect.fnUntraced(function* <R>(options: HubClientOptions<R>,
 });
 
 /** A hub answering on `port` with a matching protocol, and its discovery record; starts one if none answers. */
-const ensureHub = Effect.fnUntraced(function* <R>(options: HubClientOptions<R>) {
+const ensureHub = Effect.fnUntraced(function* <R>(
+  options: HubClientOptions<R>,
+): Effect.fn.Return<Discovery, HubUnavailable, R | FileSystem | Path | OS> {
+  if (options.production !== undefined && options.databaseFile !== undefined) {
+    const fs = yield* FileSystem;
+    const path = yield* Path;
+    const exists = yield* fs
+      .exists(path.join(yield* resolveHome(), options.databaseFile))
+      .pipe(Effect.mapError(() => new HubUnavailable({ reason: 'Could not check the branch database.' })));
+    if (!exists) {
+      const production = yield* ensureHub({
+        clientKind: options.clientKind,
+        registry: options.registry,
+        ...options.production,
+        buildTarget: 'prod',
+        databaseFile: 'hoa.sqlite',
+      });
+      const response = yield* Effect.tryPromise(() =>
+        fetch(
+          `http://${HUB_HOST}:${options.production?.port}/bootstrap?secret=${encodeURIComponent(production.secret)}&database=${encodeURIComponent(options.databaseFile ?? '')}`,
+          { method: 'POST' },
+        ),
+      ).pipe(
+        Effect.mapError(
+          () => new HubUnavailable({ reason: 'Could not copy the production database for this branch.' }),
+        ),
+      );
+      if (!response.ok) {
+        return yield* new HubUnavailable({ reason: 'Could not copy the production database for this branch.' });
+      }
+    }
+  }
   let found = yield* probe(options.port);
   if (found._tag === 'absent') {
     yield* Effect.logInfo('No hub answering; starting one', options.port);
@@ -234,7 +276,7 @@ const ensureHub = Effect.fnUntraced(function* <R>(options: HubClientOptions<R>) 
     }
     case 'foreign': {
       return yield* new HubUnavailable({
-        reason: `Another program is using port ${options.port}, which the HOA hub needs. Quit that program, or set "${options.buildTarget === 'dev' ? 'devHubPort' : 'hubPort'}" in ~/.hoa/settings.json to a free port and reopen every HOA window.`,
+        reason: `Another program is using port ${options.port}, which the HOA hub needs. Quit that program, or set "${options.production !== undefined ? 'devBranchHubPorts' : options.buildTarget === 'dev' ? 'devHubPort' : 'hubPort'}" in ~/.hoa/settings.json to a free port and reopen every HOA window.`,
       });
     }
     case 'hub': {
@@ -250,6 +292,11 @@ const ensureHub = Effect.fnUntraced(function* <R>(options: HubClientOptions<R>) 
           reason: `A newer HOA window is running the HOA hub (protocol ${found.version}; this window speaks ${PROTOCOL_VERSION}). Update this app, or close the newer windows.`,
         });
       }
+      if (found.databaseIdentity !== databaseIdentity(options.databaseFile ?? 'hoa.sqlite')) {
+        return yield* new HubUnavailable({
+          reason: `A different HOA database is using port ${options.port}. Set a free port in "devBranchHubPorts" in ~/.hoa/settings.json.`,
+        });
+      }
     }
   }
   // The hub binds before it opens its database: wait for it to be ready, restarting it when it failed its startup.
@@ -257,13 +304,21 @@ const ensureHub = Effect.fnUntraced(function* <R>(options: HubClientOptions<R>) 
     return yield* new HubUnavailable({ reason: 'The HOA hub did not start. Its log is at ~/.hoa/logs/hub.log.' });
   }
   const hub = yield* settledHub(options, found);
+  if (hub.databaseIdentity !== databaseIdentity(options.databaseFile ?? 'hoa.sqlite')) {
+    return yield* new HubUnavailable({
+      reason: `A different HOA database is using port ${options.port}. Set a free port in "devBranchHubPorts" in ~/.hoa/settings.json.`,
+    });
+  }
   restartCycle.attempts = 0;
   // The hub binds before it writes its discovery file, and a crashed hub leaves its file behind: wait for this
   // hub's own file rather than connect with a dead hub's secret.
   const { pid } = hub;
-  return yield* readDiscovery(options.buildTarget ?? 'prod').pipe(
+  return yield* readDiscovery(options.buildTarget ?? 'prod', options.databaseFile).pipe(
     Effect.filterOrFail(
-      discovery => discovery.pid === pid && discovery.port === options.port,
+      discovery =>
+        discovery.pid === pid &&
+        discovery.port === options.port &&
+        discovery.databaseIdentity === databaseIdentity(options.databaseFile ?? 'hoa.sqlite'),
       () => new HubUnavailable({ reason: 'The HOA hub did not publish its connection details. Retrying.' }),
     ),
     Effect.retry({ schedule: Schedule.spaced('200 millis'), times: 25 }),
@@ -271,7 +326,7 @@ const ensureHub = Effect.fnUntraced(function* <R>(options: HubClientOptions<R>) 
       error._tag === 'HubUnavailable'
         ? error
         : new HubUnavailable({
-            reason: `Could not read the HOA hub connection details (~/.hoa/${discoveryFilename(options.buildTarget ?? 'prod')}). Retrying.`,
+            reason: `Could not read the HOA hub connection details (~/.hoa/${discoveryFilename(options.buildTarget ?? 'prod', options.databaseFile)}). Retrying.`,
           }),
     ),
   );
