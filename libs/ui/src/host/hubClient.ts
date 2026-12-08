@@ -15,9 +15,23 @@ import {
   HUB_HOST,
   HubMessage,
   PROTOCOL_VERSION,
+  STORE_OP_NAMES,
+  StoreInternalError,
+  StoreNotReady,
+  StoreOps,
   toolLabel,
 } from '@lib/hub/protocol';
-import type { ClientKind, ClientMessage, ToolCallMessage } from '@lib/hub/protocol';
+import type {
+  ClientKind,
+  ClientMessage,
+  StoreApi,
+  StoreError,
+  StoreInput,
+  StoreOpName,
+  StoreOutput,
+  StoreResponseFrame,
+  ToolCallMessage,
+} from '@lib/hub/protocol';
 import { HUB_TOOL } from '@lib/hub/telemetryKeys';
 import { Deferred, Duration, Effect, Redacted, Schedule, Schema, Tracer } from 'effect';
 import { FileSystem } from 'effect/FileSystem';
@@ -27,6 +41,7 @@ import { Socket } from 'effect/socket';
 import { installHub, setHubAvailability } from './hubConnection.ts';
 import type { HubConnection } from './hubConnection.ts';
 import { handleHubToolCall, registeredTokens } from './hubSessions.ts';
+import { emitHubStoreChange, installHubStore } from './hubStore.ts';
 import type { HubToolContext } from './hubToolHandler.ts';
 import { recordHubWire } from './hubWireLog.ts';
 import { annotateLaunchTargetLogs } from './sessionTelemetry.ts';
@@ -51,6 +66,8 @@ export type HubClientOptions<R> = HubToolContext & {
 const START_TIMEOUT = Duration.seconds(8);
 /** How long a session RPC waits for the hub to confirm a new credential. */
 const REGISTER_TIMEOUT = Duration.seconds(2);
+/** How long a Hub store request waits for its response before it is reported as an internal error. */
+const STORE_TIMEOUT = Duration.seconds(30);
 
 /** A refused restore after a reconnect is retried this often, this many times in all (about 2 s). */
 const RESTORE_RETRY_DELAY = Duration.millis(200);
@@ -157,6 +174,27 @@ const withHubTrace = (call: ToolCallMessage) =>
     ...(call.trace === undefined ? {} : { parent: Tracer.externalSpan(call.trace) }),
   });
 
+/**
+ * What the Developer panel's wire log keeps of a frame: Hub store frames only as their kind, request id and outcome, never
+ * their data (paths, titles, whole sessions), and without growing the log by megabytes.
+ */
+const wireSummary = (message: ClientMessage | HubMessage): unknown => {
+  switch (message.type) {
+    case 'store': {
+      return { op: message.op, requestId: message.requestId, type: message.type };
+    }
+    case 'storeResponse': {
+      return { ok: message.ok, requestId: message.requestId, type: message.type };
+    }
+    case 'storeChanged': {
+      return { ids: message.change.ids.length, kind: message.change.kind, type: message.type };
+    }
+    default: {
+      return message;
+    }
+  }
+};
+
 /** One connection: connect, install, serve until the socket drops (always ends in `HubUnavailable`). */
 const connectOnce = Effect.fnUntraced(function* <R>(options: HubClientOptions<R>) {
   const discovery = yield* ensureHub(options);
@@ -170,13 +208,43 @@ const connectOnce = Effect.fnUntraced(function* <R>(options: HubClientOptions<R>
   const send = (message: ClientMessage) =>
     Effect.andThen(
       Effect.sync(() => {
-        recordHubWire('sent', message);
+        recordHubWire('sent', wireSummary(message));
       }),
       writer.write(JSON.stringify(message)).pipe(Effect.ignore),
     );
 
   /** token → the hub's answer to its `register`. */
   const answers = new Map<string, Deferred.Deferred<boolean>>();
+  /** request id → the hub's response to a Hub store request. */
+  const storePending = new Map<string, Deferred.Deferred<StoreResponseFrame>>();
+
+  const storeCall = <Name extends StoreOpName>(
+    name: Name,
+    input: StoreInput<Name>,
+  ): Effect.Effect<StoreOutput<Name>, StoreError> =>
+    Effect.gen(function* () {
+      const requestId = crypto.randomUUID();
+      const answer = Deferred.makeUnsafe<StoreResponseFrame>();
+      storePending.set(requestId, answer);
+      yield* send({ input, op: name, requestId, type: 'store' });
+      const response = yield* Deferred.await(answer).pipe(
+        Effect.timeoutOption(STORE_TIMEOUT),
+        Effect.ensuring(Effect.sync(() => storePending.delete(requestId))),
+      );
+      if (response._tag === 'None') {
+        return yield* new StoreInternalError({});
+      }
+      if (!response.value.ok) {
+        return yield* response.value.error;
+      }
+      return yield* Schema.decodeUnknownEffect(StoreOps[name].output)(response.value.value).pipe(
+        Effect.mapError(() => new StoreInternalError({})),
+        Effect.map(value => value as StoreOutput<Name>),
+      );
+    });
+  const storeApi = Object.fromEntries(
+    STORE_OP_NAMES.map(name => [name, (input: never) => storeCall(name, input)]),
+  ) as unknown as StoreApi;
   const hub: HubConnection = {
     bind: (token, launchTarget, sessionId, parentSessionId) =>
       send({
@@ -211,6 +279,18 @@ const connectOnce = Effect.fnUntraced(function* <R>(options: HubClientOptions<R>
     yield* send({ token, type: 'register' });
   }
   yield* installHub(hub);
+  // Whatever the socket ends with, a request still waiting never hangs.
+  yield* Effect.addFinalizer(() =>
+    Effect.sync(() => {
+      for (const [requestId, answer] of storePending) {
+        Deferred.doneUnsafe(
+          answer,
+          Effect.succeed({ error: new StoreNotReady({}), ok: false, requestId, type: 'storeResponse' }),
+        );
+      }
+    }),
+  );
+  yield* installHubStore(storeApi);
   setHubAvailability({ _tag: 'available' });
   yield* Effect.logInfo('Hub client connected', { clientKind: options.clientKind, port: options.port });
 
@@ -243,35 +323,51 @@ const connectOnce = Effect.fnUntraced(function* <R>(options: HubClientOptions<R>
     yield* Effect.sleep(RESTORE_RETRY_DELAY).pipe(Effect.andThen(send({ token, type: 'register' })), Effect.forkScoped);
   });
   const dispatch = (message: HubMessage) =>
-    message.type === 'registered'
-      ? Effect.suspend(() => {
-          const answer = answers.get(message.token);
-          if (answer === undefined) {
-            return restored(message.token, message.accepted);
+    message.type === 'storeResponse'
+      ? Effect.sync(() => {
+          const answer = storePending.get(message.requestId);
+          if (answer !== undefined) {
+            Deferred.doneUnsafe(answer, Effect.succeed(message));
           }
-          Deferred.doneUnsafe(answer, Effect.succeed(message.accepted));
-          return Effect.void;
         })
-      : handleHubToolCall(message, { registry: options.registry }).pipe(
-          withHubTrace(message),
-          // A defect in a handler still answers the call rather than hanging it: `null` fails the hub's result schema (an
-          // internal error) and, unlike `undefined`, survives JSON serialization onto the wire.
-          Effect.catchCause(cause =>
-            Effect.logError('Hub tool handler failed', Redacted.make(cause)).pipe(
-              Effect.as({ isError: false, value: null }),
-            ),
-          ),
-          Effect.flatMap(result =>
-            send({ isError: result.isError, requestId: message.requestId, result: result.value, type: 'toolResult' }),
-          ),
-          Effect.forkScoped,
-        );
+      : message.type === 'storeChanged'
+        ? Effect.sync(() => {
+            emitHubStoreChange(message.change);
+          })
+        : message.type === 'registered'
+          ? Effect.suspend(() => {
+              const answer = answers.get(message.token);
+              if (answer === undefined) {
+                return restored(message.token, message.accepted);
+              }
+              Deferred.doneUnsafe(answer, Effect.succeed(message.accepted));
+              return Effect.void;
+            })
+          : handleHubToolCall(message, { registry: options.registry }).pipe(
+              withHubTrace(message),
+              // A defect in a handler still answers the call rather than hanging it: `null` fails the hub's result schema (an
+              // internal error) and, unlike `undefined`, survives JSON serialization onto the wire.
+              Effect.catchCause(cause =>
+                Effect.logError('Hub tool handler failed', Redacted.make(cause)).pipe(
+                  Effect.as({ isError: false, value: null }),
+                ),
+              ),
+              Effect.flatMap(result =>
+                send({
+                  isError: result.isError,
+                  requestId: message.requestId,
+                  result: result.value,
+                  type: 'toolResult',
+                }),
+              ),
+              Effect.forkScoped,
+            );
   while (true) {
     const frames = yield* pull.pipe(Effect.mapError(() => new HubConnectionLost()));
     for (const frame of frames) {
       const incoming = yield* decode(frame).pipe(Effect.option);
       if (incoming._tag === 'Some') {
-        recordHubWire('received', incoming.value);
+        recordHubWire('received', wireSummary(incoming.value));
         yield* dispatch(incoming.value);
       }
     }

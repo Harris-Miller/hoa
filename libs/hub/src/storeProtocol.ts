@@ -193,6 +193,8 @@ export const StoreOps = {
     Schema.Struct({ additionalDirectories: Schema.Array(Schema.String), id: Schema.String }),
     StoreProject,
   ),
+  /** Points a Workspace project at another Workspace file (re-pick), keeping its id and sessions. */
+  setProjectWorkspaceFile: op(Schema.Struct({ id: Schema.String, workspaceFile: Schema.String }), StoreProject),
   unarchiveProject: op(ProjectId, StoreProject),
   unpinProject: op(ProjectId, StoreProject),
 

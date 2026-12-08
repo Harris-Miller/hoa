@@ -83,6 +83,34 @@ describe('Projects', () => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect(
+    're-pointing a Workspace project keeps its id, refuses a taken file, and is only for Workspace projects',
+    () =>
+      Effect.gen(function* () {
+        const { store } = yield* makeTestHubStore();
+        const first = yield* store.createProject({
+          _tag: 'workspace',
+          name: 'A',
+          workspaceFile: '/w/a.code-workspace',
+        });
+        yield* store.createProject({ _tag: 'workspace', name: 'B', workspaceFile: '/w/b.code-workspace' });
+        const dir = yield* directory(store, '/work/app');
+
+        const moved = yield* store.setProjectWorkspaceFile({ id: first.id, workspaceFile: '/moved/a.code-workspace/' });
+        assert.strictEqual(moved.id, first.id);
+        assert.strictEqual(moved.workspaceFile, '/moved/a.code-workspace');
+        assert.strictEqual(
+          (yield* failureOf(store.setProjectWorkspaceFile({ id: first.id, workspaceFile: '/w/b.code-workspace' })))
+            ?._tag,
+          'ProjectCollision',
+        );
+        assert.strictEqual(
+          (yield* failureOf(store.setProjectWorkspaceFile({ id: dir.id, workspaceFile: '/x.code-workspace' })))?._tag,
+          'InvalidStoreRequest',
+        );
+      }).pipe(Effect.scoped),
+  );
+
   it.effect('two Projects may share a name and a cwd when their Additional directories differ', () =>
     Effect.gen(function* () {
       const { store } = yield* makeTestHubStore();

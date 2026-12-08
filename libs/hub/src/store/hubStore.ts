@@ -345,6 +345,27 @@ export const makeHubStore = (sql: HubSql, notify: StoreChangeSink): StoreApi => 
     ),
   );
 
+  const setProjectWorkspaceFile = request<'setProjectWorkspaceFile', StoreProject>(input =>
+    transact(
+      Effect.gen(function* () {
+        const project = yield* loadProject(input.id);
+        if (project.kind !== 'workspace') {
+          return yield* invalid('Only a Workspace project has a Workspace file.');
+        }
+        const workspaceFile = normalizeProjectPath(input.workspaceFile);
+        const existing = yield* findCollision({ workspaceFile }, project.id);
+        if (existing !== undefined) {
+          return yield* collision(existing);
+        }
+        yield* sql`UPDATE projects SET workspace_file = ${workspaceFile} WHERE id = ${project.id}`;
+        return project.id;
+      }),
+    ).pipe(
+      Effect.tap(id => projectsChanged([id])),
+      Effect.flatMap(loadProject),
+    ),
+  );
+
   const pinProject = request<'pinProject', StoreProject>(input =>
     Clock.currentTimeMillis.pipe(
       Effect.flatMap(now =>
@@ -758,6 +779,7 @@ export const makeHubStore = (sql: HubSql, notify: StoreChangeSink): StoreApi => 
     renameProject,
     renameWorkstream,
     setProjectDirectories,
+    setProjectWorkspaceFile,
     setWorkstreamArchived,
     unarchiveProject,
     unpinProject,
