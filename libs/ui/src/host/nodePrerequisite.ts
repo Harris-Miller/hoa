@@ -1,11 +1,21 @@
-/** Global Node (>= 22) and npm prerequisite for provider runtimes. Pre-alpha: we rely on the user's own install. */
+/** Global Node (>= 22.16) and npm prerequisite for provider runtimes. Pre-alpha: we rely on the user's own install. */
 import { Effect, Option, Schema } from 'effect';
 import type { PlatformError } from 'effect/PlatformError';
 import type { ChildProcessSpawner } from 'effect/process';
 
 import { runCapturedProcess } from './runCapturedProcess.ts';
 
-export const MIN_NODE_MAJOR = 22;
+/**
+ * 22.16 is where `node:sqlite` gained `backup()` and the `DatabaseSync` `timeout` option, both used by the hub's
+ * state database (root ADR 0003, #518).
+ */
+export const MIN_NODE_VERSION = { major: 22, minor: 16 } as const;
+
+/** `22.16`, for messages. */
+export const MIN_NODE_VERSION_LABEL = `${String(MIN_NODE_VERSION.major)}.${String(MIN_NODE_VERSION.minor)}`;
+
+const isBelowMinNodeVersion = (major: number, minor: number): boolean =>
+  major < MIN_NODE_VERSION.major || (major === MIN_NODE_VERSION.major && minor < MIN_NODE_VERSION.minor);
 
 /** Bound each probe so a hung shim can never block app bootstrap forever. */
 const CHECK_TIMEOUT = '10 seconds' as const;
@@ -37,7 +47,7 @@ const isMissingExecutable = (error: PlatformError): boolean =>
 
 const probe = (
   command: 'node' | 'npm',
-  minMajor: number | undefined,
+  enforceMinNodeVersion: boolean,
 ): Effect.Effect<ToolStatus, never, ChildProcessSpawner.ChildProcessSpawner> =>
   runCapturedProcess(command, ['--version']).pipe(
     Effect.timeoutOption(CHECK_TIMEOUT),
@@ -54,9 +64,11 @@ const probe = (
       if (Option.isNone(parsed)) {
         return { _tag: 'InvalidOutput', output: output.slice(0, 200) };
       }
-      const [prefix, major] = parsed.value;
+      const [prefix, major, , minor] = parsed.value;
       const version = output.slice(prefix.length);
-      return minMajor !== undefined && major < minMajor ? { _tag: 'TooOld', version } : { _tag: 'Ok', version };
+      return enforceMinNodeVersion && isBelowMinNodeVersion(major, minor)
+        ? { _tag: 'TooOld', version }
+        : { _tag: 'Ok', version };
     }),
     Effect.catch(error =>
       Effect.succeed<ToolStatus>(
@@ -67,7 +79,7 @@ const probe = (
 
 /** Probe `node --version` and `npm --version`. Never fails: every outcome is a typed status. */
 export const checkNodePrerequisite = Effect.fn('checkNodePrerequisite')(function* () {
-  const [node, npm] = yield* Effect.all([probe('node', MIN_NODE_MAJOR), probe('npm', undefined)], { concurrency: 2 });
+  const [node, npm] = yield* Effect.all([probe('node', true), probe('npm', false)], { concurrency: 2 });
   return { node, npm } satisfies NodePrerequisite;
 });
 
@@ -79,7 +91,7 @@ export const describeToolStatus = (name: string, status: ToolStatus): string => 
     case 'Missing':
       return `${name} not found`;
     case 'TooOld':
-      return `${name} ${status.version} is too old (need >= ${String(MIN_NODE_MAJOR)})`;
+      return `${name} ${status.version} is too old (need >= ${MIN_NODE_VERSION_LABEL})`;
     case 'InvalidOutput':
       return `${name} reported an unrecognised version`;
     case 'NonZeroExit':

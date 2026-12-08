@@ -26,7 +26,7 @@ HOA is in **Alpha**. Expect settings and features to change between versions.
 - **Download** the macOS or Windows installer from [GitHub Releases](https://github.com/Harris-Miller/hoa/releases). Installed apps update themselves from there.
 - **Or build from source:** see [Getting started](https://harris-miller.github.io/hoa/guide/getting-started).
 
-HOA needs **Node.js 22+** and **npm** on your `PATH` (it uses them to download and run agents) and an account with at least one agent provider. See [Agent providers](https://harris-miller.github.io/hoa/guide/providers).
+HOA needs **Node.js 22.16+** and **npm** on your `PATH` (it uses them to download and run agents) and an account with at least one agent provider. See [Agent providers](https://harris-miller.github.io/hoa/guide/providers).
 
 ## Feedback and contributing
 

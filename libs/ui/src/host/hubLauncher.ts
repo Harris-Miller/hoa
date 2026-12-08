@@ -36,7 +36,8 @@ const cannotStart = () =>
 export const launchHub = Effect.fnUntraced(function* (port: number) {
   yield* requireExecutableOnPath('node').pipe(
     Effect.mapError(
-      () => new HubUnavailable({ reason: 'Node.js was not found on PATH. Install Node.js 22 or later, then restart.' }),
+      () =>
+        new HubUnavailable({ reason: 'Node.js was not found on PATH. Install Node.js 22.16 or later, then restart.' }),
     ),
   );
   const resources = yield* BundledResource;

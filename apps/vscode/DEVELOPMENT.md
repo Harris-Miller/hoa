@@ -6,7 +6,7 @@ Renders a React webview in the **Secondary Side Bar** (`viewsContainers.secondar
 
 ## Provider runtimes
 
-The extension bundles no ACP adapters. A global **Node >= 22** and **npm** are required (a blocking modal shows what is missing); runtimes are downloaded from Settings > Providers into `~/.hoa/providers/<id>/` and selected by `current.json`, shared with the desktop app. See [desktop ADR 0017](../desktop/docs/adr/0017-user-installed-provider-runtimes.md). The VSIX contains no `acp-adapter-resources`.
+The extension bundles no ACP adapters. A global **Node >= 22.16** and **npm** are required (a blocking modal shows what is missing); runtimes are downloaded from Settings > Providers into `~/.hoa/providers/<id>/` and selected by `current.json`, shared with the desktop app. See [desktop ADR 0017](../desktop/docs/adr/0017-user-installed-provider-runtimes.md). The VSIX contains no `acp-adapter-resources`.
 
 ## Load locally (no Marketplace)
 

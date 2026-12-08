@@ -23,4 +23,4 @@ Then run **View: Toggle Secondary Side Bar Visibility** if the HOA view isn't sh
 
 ## Requirements
 
-The same as the desktop app: a global Node ≥ 22 and npm. Provider runtimes are not bundled in the `.vsix`; download them from Settings › Providers.
+The same as the desktop app: a global Node ≥ 22.16 and npm. Provider runtimes are not bundled in the `.vsix`; download them from Settings › Providers.

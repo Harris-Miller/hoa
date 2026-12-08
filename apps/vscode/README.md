@@ -4,7 +4,7 @@ Run and orchestrate coding agents from VS Code. Harness Orchestrating Agents (HO
 
 ## Getting started
 
-1. Install [Node.js](https://nodejs.org) 22 or newer (with npm). HOA shows a message if either is missing.
+1. Install [Node.js](https://nodejs.org) 22.16 or newer (with npm). HOA shows a message if either is missing.
 2. Open the **Secondary Side Bar** (**View: Toggle Secondary Side Bar Visibility**) and select the **HOA** icon. You can also run **HOA: Focus Sidebar** from the Command Palette.
 3. Open **Settings > Providers** in the HOA sidebar and install the agent providers you want. They are downloaded once and shared with the HOA desktop app.
 
@@ -17,7 +17,7 @@ Run and orchestrate coding agents from VS Code. Harness Orchestrating Agents (HO
 ## Requirements
 
 - VS Code 1.140 or newer
-- Node.js 22 or newer and npm
+- Node.js 22.16 or newer and npm
 
 ## Feedback
 

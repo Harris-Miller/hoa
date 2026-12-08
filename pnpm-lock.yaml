@@ -201,6 +201,9 @@ catalogs:
     '@effect/platform-node':
       specifier: ^4.2.1
       version: 4.2.1
+    '@effect/sql-sqlite-node':
+      specifier: ^4.2.1
+      version: 4.2.1
     '@effect/tsgo':
       specifier: ^0.74.2
       version: 0.74.2
@@ -1001,6 +1004,12 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(redis@6.2.1(@opentelemetry/api@1.10.0))
+      '@effect/sql-sqlite-node':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)
+      '@lib/hoa-home':
+        specifier: workspace:^
+        version: link:../hoa-home
       effect:
         specifier: 'catalog:'
         version: 4.2.1
@@ -1471,6 +1480,11 @@ packages:
     peerDependencies:
       effect: ^4.2.1
       redis: '>=5.1.0 <7.0.0'
+
+  '@effect/sql-sqlite-node@4.2.1':
+    resolution: {integrity: sha512-0GB2+aieNykbrC2IDNURRm1elicgk7TVxXRK0kIB1c50RCrE7XaVUKtzisXFsBt5+GY92gqwx7f32h8eNjb/0Q==}
+    peerDependencies:
+      effect: ^4.2.1
 
   '@effect/tsgo-darwin-arm64@0.74.2':
     resolution: {integrity: sha512-N5Bum7S3tOAGOY6mASmOepa1ULoc3Q8QgvWAuYImQMyqGDzruVHVHPMC2gxdG6o9gJ70A92j6LVQ6uIde6Vz/A==}
@@ -6895,6 +6909,10 @@ snapshots:
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
+
+  '@effect/sql-sqlite-node@4.2.1(effect@4.2.1)':
+    dependencies:
+      effect: 4.2.1
 
   '@effect/tsgo-darwin-arm64@0.74.2':
     optional: true

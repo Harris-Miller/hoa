@@ -51,15 +51,30 @@ const spawner = (probes: Record<string, Probe>) =>
 const check = (probes: Record<string, Probe>) => checkNodePrerequisite().pipe(Effect.provide(spawner(probes)));
 
 describe('checkNodePrerequisite', () => {
-  it.effect('passes with node >= 22 and npm present, retaining both versions', () =>
+  it.effect('passes with node >= 22.16 and npm present, retaining both versions', () =>
     Effect.gen(function* () {
       const result = yield* check({
-        node: { exitCode: 0, stdout: 'v22.3.0\n' },
+        node: { exitCode: 0, stdout: 'v22.16.0\n' },
         npm: { exitCode: 0, stdout: '10.8.1\n' },
       });
       assert.isTrue(isNodePrerequisiteMet(result));
-      assert.deepStrictEqual(result.node, { _tag: 'Ok', version: '22.3.0' });
+      assert.deepStrictEqual(result.node, { _tag: 'Ok', version: '22.16.0' });
       assert.deepStrictEqual(result.npm, { _tag: 'Ok', version: '10.8.1' });
+    }),
+  );
+
+  it.effect('compares the minor within the minimum major: 22.15 is too old, 22.16 and 23.0 pass', () =>
+    Effect.gen(function* () {
+      const npm = { exitCode: 0, stdout: '10.0.0' };
+      const tooOld = yield* check({ node: { exitCode: 0, stdout: 'v22.15.9' }, npm });
+      assert.deepStrictEqual(tooOld.node, { _tag: 'TooOld', version: '22.15.9' });
+      assert.isFalse(isNodePrerequisiteMet(tooOld));
+
+      const exact = yield* check({ node: { exitCode: 0, stdout: 'v22.16.0' }, npm });
+      assert.isTrue(isNodePrerequisiteMet(exact));
+
+      const newer = yield* check({ node: { exitCode: 0, stdout: 'v23.0.0' }, npm });
+      assert.isTrue(isNodePrerequisiteMet(newer));
     }),
   );
 
@@ -69,7 +84,7 @@ describe('checkNodePrerequisite', () => {
       assert.isFalse(isNodePrerequisiteMet(old));
       assert.deepStrictEqual(old.node, { _tag: 'TooOld', version: '20.11.0' });
 
-      const noNpm = yield* check({ node: { exitCode: 0, stdout: 'v22.0.0' } });
+      const noNpm = yield* check({ node: { exitCode: 0, stdout: 'v22.16.0' } });
       assert.isFalse(isNodePrerequisiteMet(noNpm));
       assert.deepStrictEqual(noNpm.npm, { _tag: 'Missing' });
 
