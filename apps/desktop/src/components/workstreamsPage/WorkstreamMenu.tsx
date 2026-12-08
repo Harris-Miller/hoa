@@ -6,7 +6,7 @@ import {
   cwdCaption,
   deleteWorkstreamAtomFn,
   LucideMuiIcon,
-  projectLabel,
+  projectLabelWithCaption,
   sessionEntryKey,
   setWorkstreamArchivedAtomFn,
   startSessionInWorkstreamAtomFn,
@@ -110,7 +110,7 @@ export const WorkstreamMenu: FC<{
                   run(startSession({ project: project.id, workstreamId: ws.id }));
                 }}
               >
-                {projectLabel(project)}
+                {projectLabelWithCaption(project, projects)}
               </MenuItem>
             ))
           : adoptable.map(entry => (

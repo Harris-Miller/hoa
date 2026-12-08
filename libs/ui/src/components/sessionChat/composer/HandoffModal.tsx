@@ -43,7 +43,8 @@ import {
   VISIBLE_HANDOFF_MODES,
 } from '../../../host/handoffMode.ts';
 import type { HandoffMode, HandoffModeChoice } from '../../../host/handoffMode.ts';
-import { inferProject, projectLabel } from '../../../host/projectResolution.ts';
+import { projectLabelWithCaption } from '../../../host/projectParentCaption.ts';
+import { inferProject } from '../../../host/projectResolution.ts';
 import type { ConfigValueDiff } from '../../../host/sessionConfiguration.ts';
 import { AdditionalDirectoriesDialog } from '../../AdditionalDirectoriesDialog.tsx';
 import { useDirectoryPicker } from '../../DirectoryPickerContext.tsx';
@@ -302,13 +303,13 @@ export const HandoffModal: FC<{
               value={project}
             >
               <MenuItem value={SOURCE_PROJECT}>
-                {sourceProject === undefined ? source.cwd : projectLabel(sourceProject)} (current)
+                {sourceProject === undefined ? source.cwd : projectLabelWithCaption(sourceProject, projects)} (current)
               </MenuItem>
               {projects
                 .filter(candidate => candidate.id !== sourceProject?.id)
                 .map(candidate => (
                   <MenuItem key={candidate.id} value={candidate.id}>
-                    {projectLabel(candidate)}
+                    {projectLabelWithCaption(candidate, projects)}
                   </MenuItem>
                 ))}
               {renderDirectoryPicker === undefined ? null : <MenuItem value={ADD_PROJECT}>Add Project…</MenuItem>}

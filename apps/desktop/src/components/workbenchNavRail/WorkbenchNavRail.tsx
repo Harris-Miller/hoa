@@ -15,6 +15,7 @@ import {
   PanelHeader,
   pinnedEntriesAtom,
   projectLabel,
+  projectLabelWithCaption,
   projectsAtom,
   resolveProject,
   selectedSessionIdAtom,
@@ -67,7 +68,7 @@ const pinnedCaption =
   (projects: readonly Project[]) =>
   (entry: UnifiedHistoryEntry): string => {
     const project = projects.find(candidate => candidate.id === entry.projectId);
-    return project === undefined ? entry.cwd : projectLabel(project);
+    return project === undefined ? entry.cwd : projectLabelWithCaption(project, projects);
   };
 
 export const WorkbenchNavRail: FC<{

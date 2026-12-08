@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest';
 
 import { directoryProject, workspaceProject } from './project.testing.ts';
-import { projectCaption } from './projectParentCaption.ts';
+import { projectCaption, projectLabelWithCaption } from './projectParentCaption.ts';
 
 describe('projectCaption', () => {
   it('is only present when another Project shares the name (case-insensitive), and then shows where it lives', () => {
@@ -35,5 +35,15 @@ describe('projectCaption', () => {
     const withDirs = directoryProject('/a/app', { additionalDirectories: ['/x/lib', '/y/docs'] });
     assert.strictEqual(projectCaption(plain, [plain, withDirs]), '/a · no additional directories');
     assert.strictEqual(projectCaption(withDirs, [plain, withDirs]), '/a · + lib, docs');
+  });
+});
+
+describe('projectLabelWithCaption', () => {
+  it('is the bare name when unique, else the name and its caption', () => {
+    const a = directoryProject('/a/app');
+    const b = directoryProject('/b/app');
+    const other = directoryProject('/c/other');
+    assert.strictEqual(projectLabelWithCaption(other, [a, b, other]), 'other');
+    assert.strictEqual(projectLabelWithCaption(a, [a, b, other]), 'app — /a');
   });
 });

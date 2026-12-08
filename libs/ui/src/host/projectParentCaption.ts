@@ -18,3 +18,9 @@ export const projectCaption = (project: Project, projects: readonly Project[]): 
   const directories = project.additionalDirectories.map(directory => directoryBasename(directory));
   return directories.length === 0 ? `${where} · no additional directories` : `${where} · + ${directories.join(', ')}`;
 };
+
+/** A Project's name for a flat list (menu item, select option, row caption): the name, plus its caption when it needs one. */
+export const projectLabelWithCaption = (project: Project, projects: readonly Project[]): string => {
+  const caption = projectCaption(project, projects);
+  return caption === undefined ? projectLabel(project) : `${projectLabel(project)} — ${caption}`;
+};

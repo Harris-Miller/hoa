@@ -7,6 +7,8 @@ import { advertise, CODEX, freshRegistry, installFakeAgent } from '../atoms/fake
 import { updateHarnessSnapshot } from '../atoms/harnessSnapshot.ts';
 import { seedHub } from '../atoms/hubProjects.testing.ts';
 import { mockHostLayer } from '../atoms/mockHostLayer.testing.ts';
+import { createProjectsAtoms } from '../atoms/projects.atoms.ts';
+import { projectsAtom } from '../atoms/projectsState.atoms.ts';
 import { runAtomFn } from '../atoms/runAtomFn.testing.ts';
 import { createSessionLifecycleAtoms } from '../atoms/sessionLifecycle.atoms.ts';
 import { createVirtualSessionAtoms } from '../atoms/virtualSession.atoms.ts';
@@ -35,7 +37,8 @@ const setup = Effect.fnUntraced(function* () {
   advertise(registry, CODEX, {});
   const lifecycle = createSessionLifecycleAtoms(hostBag);
   const chat = createChatAtoms(hostBag);
-  return { chat, events: recording.events, lifecycle, registry };
+  const projectAtoms = createProjectsAtoms(hostBag);
+  return { chat, events: recording.events, lifecycle, projectAtoms, registry };
 });
 
 const target = { launchTarget: CODEX, sessionId: 's1' };
@@ -82,6 +85,35 @@ describe('action triggers', () => {
         { name: 'session_unarchived', properties: { launch_target: CODEX } },
         { name: 'project_archived', properties: {} },
         { name: 'session_deleted', properties: { launch_target: CODEX } },
+      ]);
+      assert.notInclude(JSON.stringify(summarize(s.events)), MARKER);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('Project create, rename, pin, unpin and unarchive capture their events, and nothing free-text', () =>
+    Effect.gen(function* () {
+      const s = yield* setup();
+      yield* seedHub(s.registry);
+      const { projectAtoms: atoms } = s;
+      yield* runAtomFn(s.registry, atoms.createProjectAtomFn, {
+        _tag: 'directory',
+        additionalDirectories: [],
+        cwd: `/${MARKER}`,
+        name: MARKER,
+      });
+      const [project] = s.registry.get(projectsAtom);
+      yield* runAtomFn(s.registry, atoms.renameProjectAtomFn, { name: `${MARKER}-2`, projectId: project.id });
+      yield* runAtomFn(s.registry, atoms.pinProjectAtomFn, project.id);
+      yield* runAtomFn(s.registry, atoms.unpinProjectAtomFn, project.id);
+      yield* runAtomFn(s.registry, s.lifecycle.archiveProjectAtomFn, project.id);
+      yield* runAtomFn(s.registry, atoms.unarchiveProjectAtomFn, project.id);
+      assert.deepStrictEqual(summarize(s.events), [
+        { name: 'project_created', properties: { kind: 'directory' } },
+        { name: 'project_renamed', properties: {} },
+        { name: 'project_pinned', properties: {} },
+        { name: 'project_unpinned', properties: {} },
+        { name: 'project_archived', properties: {} },
+        { name: 'project_unarchived', properties: {} },
       ]);
       assert.notInclude(JSON.stringify(summarize(s.events)), MARKER);
     }).pipe(Effect.scoped),
