@@ -1,8 +1,8 @@
 # Recover HOA state
 
-## Older JSON-only versions
+## Rolling back to an older version
 
-HOA does not import JSON state from older versions. If you roll back to one, it reads its own JSON files, not changes made in SQLite.
+Versions that stored state in JSON files are not imported. If you roll back to one, it reads its own JSON files and does not see anything saved in SQLite.
 
 ## Check that the Hub has exited
 

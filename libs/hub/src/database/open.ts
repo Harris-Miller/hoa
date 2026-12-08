@@ -18,7 +18,7 @@ import { classifyOpenFailure, StartupFailure } from './startupFailure.ts';
 /** How long a second hub waits on a held database before reporting it in use. The driver blocks the event loop meanwhile. */
 const BUSY_TIMEOUT = '1 second' as const;
 
-/** The key of the `meta` row that marks a database whose first start completed (its value is `{}`; databases created earlier hold `{"mode":...}`, and only presence is checked). */
+/** The key of the `meta` row that marks a database whose first start completed. Only its presence is checked; the value is unused (`{}` today, `{"mode":...}` in databases created earlier). */
 export const COMPLETION_KEY = 'completion';
 
 export type OpenOptions = {
@@ -125,7 +125,6 @@ export const readCompletion = (sql: HubSql) =>
   );
 
 export const writeCompletion = (sql: HubSql) =>
-  // Only the row's presence is validated; earlier databases hold {"mode":...}.
   sql`INSERT INTO meta (key, value) VALUES (${COMPLETION_KEY}, '{}')`.pipe(
     Effect.asVoid,
     Effect.mapError(error => new StartupFailure({ code: 'migration-failed', detail: error.message })),

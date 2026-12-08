@@ -97,7 +97,7 @@ const initial = Effect.gen(function* () {
   yield* sql`CREATE INDEX session_links_from ON session_links (from_launch_target, from_session_id)`;
   yield* sql`CREATE INDEX session_links_to ON session_links (to_launch_target, to_session_id)`;
 
-  // The completion marker (`completion`) and the import marker with the legacy document hashes (`import`).
+  // The completion marker (`completion`).
   yield* sql`
     CREATE TABLE meta (
       key   TEXT PRIMARY KEY NOT NULL,
