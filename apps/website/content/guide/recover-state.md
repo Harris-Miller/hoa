@@ -1,5 +1,7 @@
 # Recover HOA state
 
+HOA stores Projects, tracked sessions, pins, Workstreams, and session links in the Hub's SQLite database. See [Check that the Hub has exited](#check-that-the-hub-has-exited) before restoring it.
+
 ## Rolling back to an older version
 
 Versions that stored state in JSON files are not imported. If you roll back to one, it reads its own JSON files and does not see anything saved in SQLite.

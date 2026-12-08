@@ -24,7 +24,11 @@ Choose in Settings which of the two the **Send** button does; the other is alway
 
 ## Session settings
 
-Each agent offers its own settings for a session — usually a model and a mode, sometimes on/off options. HOA shows whatever the agent offers and remembers the choices, so they're ready before the agent has finished starting. In Settings you can hide models you never use and reorder the rest.
+Each agent offers its own settings for a session — usually a model and a mode, sometimes on/off options. HOA shows the options the agent offers and remembers your choices. When no saved choice applies, new sessions use the agent's recommended model and effort when available. In **Settings › Providers** you can hide and reorder models or rescan them. If a rescan finds changes, active sessions for affected providers restart and running turns are cancelled.
+
+## Images
+
+You can paste or drop images into the composer when the agent supports image prompts. You can also attach an image file from the composer.
 
 ## Usage
 

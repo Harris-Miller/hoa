@@ -48,7 +48,7 @@ const rows = [
   {
     eyebrow: 'Handoff',
     title: 'Move the work to another agent',
-    body: 'Ask Claude to write a handoff document and continue on Codex, in the same directory, with the model and mode you pick. No copy-paste, no lost context.',
+    body: 'Ask Claude to write a handoff document and continue on Codex, with the Project, directories, model and mode you pick.',
     link: '/guide/handoff-and-subagents#handoff',
     demo: 'handoff',
   },

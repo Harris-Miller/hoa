@@ -41,8 +41,8 @@ See [Agent providers](./providers) for what each provider needs.
 
 ## Start a session
 
-1. Choose **Add Project** and pick a directory. A Project is any directory you want agents to work in.
+1. Choose **New Project** and pick a directory or a `.code-workspace` file.
 2. Start a new session in that Project and pick the agent.
 3. Type a prompt and send it.
 
-The session appears in **Session History** under its Project as soon as it is created. Next: [Projects & Session History](./sessions).
+The session appears in **Session History** under its Project when you send its first prompt. Next: [Projects & Session History](./sessions).
