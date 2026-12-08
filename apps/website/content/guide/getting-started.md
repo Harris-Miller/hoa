@@ -8,7 +8,7 @@
    - **Windows:** the `-setup.exe`.
 3. You need an account with at least one agent provider. Codex and Claude sign in through their own CLIs or keys.
 
-HOA checks for updates when it starts and offers to install them. When upgrading from the old JSON state files, follow the [one-time upgrade steps](./recover-state#upgrade-from-the-old-state-files).
+HOA checks for updates when it starts and offers to install them.
 
 ## Build from source
 

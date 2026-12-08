@@ -93,6 +93,7 @@ describe('hub database first start', () => {
       const database = yield* start(home, file);
 
       assert.isDefined(yield* metaValue(database, 'completion'));
+      assert.isTrue(Option.isNone(database.recovery));
       assert.deepStrictEqual(entries(home), [file]);
     }).pipe(Effect.scoped, Effect.provide(services)),
   );
@@ -110,9 +111,10 @@ describe('hub database first start', () => {
     }).pipe(Effect.scoped, Effect.provide(services)),
   );
 
-  it.effect('databases created by the earlier importer ({"mode":...} completion) still open', () =>
-    Effect.gen(function* () {
-      for (const mode of ['import', 'fresh']) {
+  it.effect.each(['import', 'fresh'])(
+    'a database created by the earlier importer (completion mode %s) still opens',
+    mode =>
+      Effect.gen(function* () {
         const home = yield* makeHome;
         const first = yield* startInScope(home);
         assert.isTrue(Exit.isSuccess(first.result));
@@ -123,10 +125,9 @@ describe('hub database first start', () => {
         yield* Scope.close(first.scope, Exit.void);
 
         const second = yield* startInScope(home);
-        assert.isTrue(Exit.isSuccess(second.result), mode);
+        assert.isTrue(Exit.isSuccess(second.result));
         yield* Scope.close(second.scope, Exit.void);
-      }
-    }).pipe(Effect.scoped, Effect.provide(services)),
+      }).pipe(Effect.scoped, Effect.provide(services)),
   );
 
   it.effect('a missing completion marker is database-incomplete', () =>
@@ -405,19 +406,6 @@ describe('hub database recovery backup', () => {
       assert.isFalse(yield* recovery.failing);
       assert.isFalse(yield* PubSub.take(flips));
       assert.strictEqual(yield* rowCountIn(copyOf(home)), before + 1);
-    }).pipe(Effect.scoped, Effect.provide(services)),
-  );
-
-  it.effect('branch databases are never backed up', () =>
-    Effect.gen(function* () {
-      const home = yield* makeHome;
-      yield* stageAndPublish({
-        home,
-        databaseFile: 'hoa-branch-12345678.sqlite',
-      });
-      const database = yield* start(home, 'hoa-branch-12345678.sqlite');
-      assert.isTrue(Option.isNone(database.recovery));
-      assert.notInclude(entries(home), BACKUPS_DIRNAME);
     }).pipe(Effect.scoped, Effect.provide(services)),
   );
 });

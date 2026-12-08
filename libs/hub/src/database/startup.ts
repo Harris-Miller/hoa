@@ -10,7 +10,7 @@ import { Path } from 'effect/Path';
 import { BranchDatabaseFile, databaseIdentity, PRODUCTION_DATABASE_FILE } from '../protocol.ts';
 import { BACKUPS_DIRNAME, makeRecoveryBackups } from './backups.ts';
 import type { RecoveryBackups } from './backups.ts';
-import { planFirstStart, stageAndPublish } from './firstStart.ts';
+import { assertNoRecoveryBackup, stageAndPublish } from './firstStart.ts';
 import type { HubSql } from './hubSql.ts';
 import { migrateDatabase, openDatabase, readCompletion, readSchemaVersion } from './open.ts';
 import { StartupFailure } from './startupFailure.ts';
@@ -61,7 +61,7 @@ export const startDatabase = Effect.fnUntraced(function* (
       });
     }
     if (production) {
-      yield* planFirstStart(backupsDirectory);
+      yield* assertNoRecoveryBackup(backupsDirectory);
     }
     const result = yield* stageAndPublish({ databaseFile: options.databaseFile, home: options.home });
     if (result === 'published') {

@@ -125,6 +125,7 @@ export const readCompletion = (sql: HubSql) =>
   );
 
 export const writeCompletion = (sql: HubSql) =>
+  // Only the row's presence is validated; earlier databases hold {"mode":...}.
   sql`INSERT INTO meta (key, value) VALUES (${COMPLETION_KEY}, '{}')`.pipe(
     Effect.asVoid,
     Effect.mapError(error => new StartupFailure({ code: 'migration-failed', detail: error.message })),

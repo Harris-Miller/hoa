@@ -63,7 +63,7 @@ export const discardAbandonedStaging = Effect.fnUntraced(function* (home: string
  * No database file yet: a first start creates an empty one, but if `sql-backups/` holds a backup the database went
  * missing and HOA must not start empty over it. An absent or empty `sql-backups/` is fine.
  */
-export const planFirstStart = Effect.fnUntraced(function* (
+export const assertNoRecoveryBackup = Effect.fnUntraced(function* (
   backupsDirectory: string,
 ): Effect.fn.Return<void, StartupFailure, FileSystem> {
   const fs = yield* FileSystem;
