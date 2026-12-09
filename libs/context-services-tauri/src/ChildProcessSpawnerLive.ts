@@ -120,7 +120,7 @@ const spawnStandard = Effect.fnUntraced(
   function* (
     command: Extract<EffectCommand, { readonly _tag: 'StandardCommand' }>,
     hostEnv: Readonly<Record<string, string>>,
-    bundledNode: Effect.Effect<BundledNodePaths | undefined>,
+    bundledNode: BundledNodeLookup,
   ) {
     const displayArgs = command.args.map(arg => (Redacted.isRedacted(arg) ? '<redacted>' : arg)).join(' ');
     yield* Effect.logInfo('Spawning child process', Redacted.make(`${command.command} ${displayArgs}`));
@@ -147,31 +147,21 @@ const spawnStandard = Effect.fnUntraced(
       encoding: 'raw',
       ...(Object.keys(env).length > 0 ? { env } : {}),
     } as const;
-    const bundled = bundledNodeSpawnFor(yield* bundledNode, command.command, args);
-    if (bundled._tag === 'refused') {
+    // `npm` is spawned only as one of the three provider operations, each with its own pinned scope.
+    const scopeName = command.command === 'npm' ? npmScopeNameFor(args) : command.command;
+    if (scopeName === undefined) {
       return yield* PlatformError.badArgument({
         description: `Refusing to spawn npm with arguments outside the provider operations: ${displayArgs}`,
         method: 'spawn',
         module: 'ChildProcess',
       });
     }
-
-    let tauriCommand;
-    if (bundled._tag === 'sidecar') {
-      // Packaged build: `node` / `npm` run on the Bundled Node sidecar (ADR 0028), never a system Node.
-      tauriCommand = Command.sidecar('binaries/node', [...bundled.args], spawnOptions);
-    } else {
-      // `npm` is spawned only as one of the three provider operations, each with its own pinned scope.
-      const scopeName = command.command === 'npm' ? npmScopeNameFor(args) : command.command;
-      if (scopeName === undefined) {
-        return yield* PlatformError.badArgument({
-          description: `Refusing to spawn npm with arguments outside the provider operations: ${displayArgs}`,
-          method: 'spawn',
-          module: 'ChildProcess',
-        });
-      }
-      tauriCommand = Command.create(scopeName, args, spawnOptions);
-    }
+    const bundled = bundledNodeSpawnFor(yield* bundledNode, command.command, args);
+    // Packaged build: `node` / `npm` run on the Bundled Node sidecar (ADR 0028), never a system Node.
+    const tauriCommand =
+      bundled._tag === 'sidecar'
+        ? Command.sidecar('binaries/node', [...bundled.args], spawnOptions)
+        : Command.create(scopeName, args, spawnOptions);
 
     const stdio = yield* openQueuedChildProcessStdio();
     const trackedPid = { current: undefined as number | undefined };
@@ -248,18 +238,25 @@ const spawnStandard = Effect.fnUntraced(
   Effect.annotateLogs({ module: 'ChildProcessSpawnerLive' }),
 );
 
-/** Asked once: `null` / failure (dev build, old host) means "no Bundled Node" and keeps the PATH behaviour. */
-const lookupBundledNode: Effect.Effect<BundledNodePaths | undefined> = Effect.promise(() =>
-  invoke<BundledNodePaths | null>('bundled_node_paths').then(
-    paths => paths ?? undefined,
-    () => undefined,
-  ),
+type BundledNodeLookup = Effect.Effect<BundledNodePaths | undefined, PlatformError.PlatformError>;
+
+/**
+ * Asked once. `null` means "no Bundled Node" (dev build): keep the PATH behaviour. A failure (packaged build with a
+ * missing sidecar, or the command unavailable) is NOT "no Bundled Node": it fails the spawn so the Node gate shows the
+ * reinstall dialog instead of silently using a system Node (ADR 0028).
+ */
+const lookupBundledNode: BundledNodeLookup = Effect.tryPromise({
+  catch: cause => mapSpawnError('spawn', cause),
+  try: () => invoke<BundledNodePaths | null>('bundled_node_paths'),
+}).pipe(
+  Effect.tapError(error => Effect.logError('Bundled Node lookup failed', error.message)),
+  Effect.map(paths => paths ?? undefined),
 );
 
 const makeSpawn =
   (
     hostEnv: Readonly<Record<string, string>>,
-    bundledNode: Effect.Effect<BundledNodePaths | undefined>,
+    bundledNode: BundledNodeLookup,
   ): ChildProcessSpawner.ChildProcessSpawner['Service']['spawn'] =>
   command => {
     if (command._tag === 'PipedCommand') {

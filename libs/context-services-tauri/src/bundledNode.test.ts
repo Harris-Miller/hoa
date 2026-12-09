@@ -22,7 +22,7 @@ describe('bundledNodeSpawnFor', () => {
     });
   });
 
-  it('runs the three provider npm operations through the bundled npm-cli', () => {
+  it('runs npm through the bundled npm-cli', () => {
     assert.deepStrictEqual(bundledNodeSpawnFor(paths, 'npm', ['--version']), {
       _tag: 'sidecar',
       args: [paths.npmCli, '--version'],
@@ -39,9 +39,5 @@ describe('bundledNodeSpawnFor', () => {
       _tag: 'sidecar',
       args: [paths.npmCli, ...install],
     });
-  });
-
-  it('refuses any other npm invocation', () => {
-    assert.deepStrictEqual(bundledNodeSpawnFor(paths, 'npm', ['exec', 'evil']), { _tag: 'refused' });
   });
 });

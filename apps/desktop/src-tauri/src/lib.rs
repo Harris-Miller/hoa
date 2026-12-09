@@ -377,27 +377,36 @@ struct BundledNodePaths {
     npm_cli: String,
 }
 
-/// The sidecar sits next to the executable; npm is a Resource. `None` unless both exist (`tauri dev`).
-/// `is_file` is injected for tests.
+const BUNDLED_NODE_MISSING: &str = "HOA's bundled Node is missing; reinstall HOA";
+
+/// The sidecar sits next to the executable; npm is a Resource. In a debug build (`tauri dev`) there is no bundled
+/// Node, so `Ok(None)`; in a packaged build both must exist or it is an error (no silent fallback to a system Node,
+/// ADR 0028). `is_file` and `debug` are injected for tests.
 fn resolve_bundled_node(
     exe_dir: Option<&Path>,
     npm_cli: Option<PathBuf>,
     is_file: impl Fn(&Path) -> bool,
-) -> Option<BundledNodePaths> {
-    let node = exe_dir?.join(if cfg!(target_os = "windows") { "node.exe" } else { "node" });
-    let npm_cli = npm_cli?;
-    (is_file(&node) && is_file(&npm_cli)).then(|| BundledNodePaths {
-        node: node.to_string_lossy().into_owned(),
-        npm_cli: npm_cli.to_string_lossy().into_owned(),
-    })
+    debug: bool,
+) -> Result<Option<BundledNodePaths>, String> {
+    if debug {
+        return Ok(None);
+    }
+    let node = exe_dir.map(|dir| dir.join(if cfg!(target_os = "windows") { "node.exe" } else { "node" }));
+    match (node, npm_cli) {
+        (Some(node), Some(npm_cli)) if is_file(&node) && is_file(&npm_cli) => Ok(Some(BundledNodePaths {
+            node: node.to_string_lossy().into_owned(),
+            npm_cli: npm_cli.to_string_lossy().into_owned(),
+        })),
+        _ => Err(BUNDLED_NODE_MISSING.into()),
+    }
 }
 
-/// Where the Bundled Node lives in a packaged build, or `None` in dev (system Node is used).
+/// Where the Bundled Node lives in a packaged build; `None` in dev (system Node is used).
 #[tauri::command]
-fn bundled_node_paths(app: tauri::AppHandle) -> Option<BundledNodePaths> {
-    let exe_dir = std::env::current_exe().ok()?.parent().map(Path::to_path_buf);
+fn bundled_node_paths(app: tauri::AppHandle) -> Result<Option<BundledNodePaths>, String> {
+    let exe_dir = std::env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_path_buf));
     let npm_cli = app.path().resolve("npm/bin/npm-cli.js", tauri::path::BaseDirectory::Resource).ok();
-    resolve_bundled_node(exe_dir.as_deref(), npm_cli, Path::is_file)
+    resolve_bundled_node(exe_dir.as_deref(), npm_cli, Path::is_file, cfg!(debug_assertions))
 }
 
 #[tauri::command(async)]
@@ -568,21 +577,24 @@ mod tests {
         let dir = PathBuf::from("/app/bin");
         let node = dir.join(name);
         let npm = PathBuf::from("/app/res/npm/bin/npm-cli.js");
-        let with = |existing: Vec<PathBuf>, dir: Option<&Path>, npm: Option<PathBuf>| {
-            resolve_bundled_node(dir, npm, |path| existing.iter().any(|e| e == path))
+        let with = |existing: Vec<PathBuf>, dir: Option<&Path>, npm: Option<PathBuf>, debug: bool| {
+            resolve_bundled_node(dir, npm, |path| existing.iter().any(|e| e == path), debug)
         };
         assert_eq!(
-            with(vec![node.clone(), npm.clone()], Some(&dir), Some(npm.clone())),
-            Some(BundledNodePaths {
+            with(vec![node.clone(), npm.clone()], Some(&dir), Some(npm.clone()), false),
+            Ok(Some(BundledNodePaths {
                 node: node.to_string_lossy().into_owned(),
                 npm_cli: npm.to_string_lossy().into_owned()
-            })
+            }))
         );
-        // Dev: neither the sidecar nor the npm resource exists.
-        assert_eq!(with(vec![], Some(&dir), Some(npm.clone())), None);
-        assert_eq!(with(vec![npm.clone()], Some(&dir), Some(npm.clone())), None);
-        assert_eq!(with(vec![node.clone()], Some(&dir), Some(npm.clone())), None);
-        assert_eq!(with(vec![node, npm.clone()], None, Some(npm)), None);
+        // Dev: no bundled Node, whatever exists.
+        assert_eq!(with(vec![], Some(&dir), Some(npm.clone()), true), Ok(None));
+        // Packaged: anything missing is an error, never a silent fallback.
+        let missing = Err(BUNDLED_NODE_MISSING.to_string());
+        assert_eq!(with(vec![], Some(&dir), Some(npm.clone()), false), missing);
+        assert_eq!(with(vec![npm.clone()], Some(&dir), Some(npm.clone()), false), missing);
+        assert_eq!(with(vec![node.clone()], Some(&dir), Some(npm.clone()), false), missing);
+        assert_eq!(with(vec![node, npm.clone()], None, Some(npm), false), missing);
     }
 
     #[test]

@@ -1,7 +1,7 @@
 import { assert, describe, it, layer } from '@effect/vitest';
 import { OS } from '@lib/context-services';
 import { invoke } from '@tauri-apps/api/core';
-import { Effect, Layer, Option, Redacted, Stream } from 'effect';
+import { Effect, Exit, Layer, Option, Redacted, Stream } from 'effect';
 import { ChildProcess, ChildProcessSpawner } from 'effect/process';
 import { beforeEach, vi } from 'vitest';
 
@@ -174,6 +174,28 @@ describe('ChildProcessSpawnerLive', () => {
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
       yield* spawner.string(ChildProcess.make('node', ['hub.mjs'], { cwd: '/tmp' }));
       assert.deepStrictEqual(commands[0], { args: ['hub.mjs'], env: undefined, sidecar: true });
+    }).pipe(Effect.provide(SpawnerTestLive)),
+  );
+
+  it.effect('fails the spawn, without a PATH fallback, when the Bundled Node lookup fails', () =>
+    Effect.gen(function* () {
+      mockedInvoke.mockImplementation(command =>
+        command === 'bundled_node_paths' ? Promise.reject(new Error('missing')) : Promise.resolve(undefined),
+      );
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const exit = yield* Effect.exit(spawner.string(ChildProcess.make('node', ['--version'], { cwd: '/tmp' })));
+      assert.isTrue(Exit.isFailure(exit));
+      assert.strictEqual(commands.length, 0);
+    }).pipe(Effect.provide(SpawnerTestLive)),
+  );
+
+  it.effect('passes through to PATH when the host reports no Bundled Node (dev)', () =>
+    Effect.gen(function* () {
+      mockedInvoke.mockImplementation(command => Promise.resolve(command === 'bundled_node_paths' ? null : undefined));
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      yield* spawner.string(ChildProcess.make('node', ['hub.mjs'], { cwd: '/tmp' }));
+      assert.strictEqual(commands.length, 1);
+      assert.notProperty(commands[0], 'sidecar');
     }).pipe(Effect.provide(SpawnerTestLive)),
   );
 });
