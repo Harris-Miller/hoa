@@ -511,6 +511,10 @@ A subagent's open-union state: `running`, `requires_action`, `idle`, `completed`
 **Inter-session message**:
 A directed message between sessions (`session_message` / `session_message_chunk`), upserted by `messageId` within its owning transcript. Shown with sender/recipient; never rendered as a user prompt or tool call.
 
+**Left panel**:
+The one resizable panel left of page content, shared by the **Sessions Page** and **Workstreams Page**. Its width and open state persist across both and survive switching pages; only its contents swap by page.
+_Avoid_: nav rail (for this panel), session history panel, workstreams panel
+
 **Sessions Page**:
 The page of Session History grouped by Project with the Selected session's chat. The default page. While Experimental: Workstreams is on, it lists only sessions no Workstream owns.
 _Avoid_: home page, main page

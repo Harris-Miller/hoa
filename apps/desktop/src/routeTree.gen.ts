@@ -9,14 +9,14 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
-import { Route as IndexRouteImport } from './routes/index'
+import { Route as PagesRouteImport } from './routes/_pages'
 import { Route as SettingsRouteRouteImport } from './routes/settings/route'
-import { Route as WorkstreamsRouteImport } from './routes/workstreams'
+import { Route as PagesIndexRouteImport } from './routes/_pages/index'
+import { Route as PagesWorkstreamsRouteImport } from './routes/_pages/workstreams'
 import { Route as SettingsCategoryRouteImport } from './routes/settings/$category'
 
-const IndexRoute = IndexRouteImport.update({
-  id: '/',
-  path: '/',
+const PagesRoute = PagesRouteImport.update({
+  id: '/_pages',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SettingsRouteRoute = SettingsRouteRouteImport.update({
@@ -24,10 +24,15 @@ const SettingsRouteRoute = SettingsRouteRouteImport.update({
   path: '/settings',
   getParentRoute: () => rootRouteImport,
 } as any)
-const WorkstreamsRoute = WorkstreamsRouteImport.update({
+const PagesIndexRoute = PagesIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => PagesRoute,
+} as any)
+const PagesWorkstreamsRoute = PagesWorkstreamsRouteImport.update({
   id: '/workstreams',
   path: '/workstreams',
-  getParentRoute: () => rootRouteImport,
+  getParentRoute: () => PagesRoute,
 } as any)
 const SettingsCategoryRoute = SettingsCategoryRouteImport.update({
   id: '/$category',
@@ -36,45 +41,51 @@ const SettingsCategoryRoute = SettingsCategoryRouteImport.update({
 } as any)
 
 export interface FileRoutesByFullPath {
-  '/': typeof IndexRoute
   '/settings': typeof SettingsRouteRouteWithChildren
-  '/workstreams': typeof WorkstreamsRoute
+  '/': typeof PagesIndexRoute
+  '/workstreams': typeof PagesWorkstreamsRoute
   '/settings/$category': typeof SettingsCategoryRoute
 }
 export interface FileRoutesByTo {
-  '/': typeof IndexRoute
   '/settings': typeof SettingsRouteRouteWithChildren
-  '/workstreams': typeof WorkstreamsRoute
+  '/workstreams': typeof PagesWorkstreamsRoute
   '/settings/$category': typeof SettingsCategoryRoute
+  '/': typeof PagesIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
-  '/': typeof IndexRoute
   '/settings': typeof SettingsRouteRouteWithChildren
-  '/workstreams': typeof WorkstreamsRoute
+  '/_pages': typeof PagesRouteWithChildren
+  '/_pages/workstreams': typeof PagesWorkstreamsRoute
   '/settings/$category': typeof SettingsCategoryRoute
+  '/_pages/': typeof PagesIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/settings' | '/workstreams' | '/settings/$category'
+  fullPaths: '/settings' | '/' | '/workstreams' | '/settings/$category'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/settings' | '/workstreams' | '/settings/$category'
-  id: '__root__' | '/' | '/settings' | '/workstreams' | '/settings/$category'
+  to: '/settings' | '/workstreams' | '/settings/$category' | '/'
+  id:
+    | '__root__'
+    | '/settings'
+    | '/_pages'
+    | '/_pages/workstreams'
+    | '/settings/$category'
+    | '/_pages/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
-  IndexRoute: typeof IndexRoute
   SettingsRouteRoute: typeof SettingsRouteRouteWithChildren
-  WorkstreamsRoute: typeof WorkstreamsRoute
+  PagesRoute: typeof PagesRouteWithChildren
 }
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
-    '/': {
-      id: '/'
-      path: '/'
+    '/_pages': {
+      id: '/_pages'
+      path: ''
       fullPath: '/'
-      preLoaderRoute: typeof IndexRouteImport
+      preLoaderRoute: typeof PagesRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/settings': {
@@ -84,12 +95,19 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SettingsRouteRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/workstreams': {
-      id: '/workstreams'
+    '/_pages/': {
+      id: '/_pages/'
+      path: '/'
+      fullPath: '/'
+      preLoaderRoute: typeof PagesIndexRouteImport
+      parentRoute: typeof PagesRoute
+    }
+    '/_pages/workstreams': {
+      id: '/_pages/workstreams'
       path: '/workstreams'
       fullPath: '/workstreams'
-      preLoaderRoute: typeof WorkstreamsRouteImport
-      parentRoute: typeof rootRouteImport
+      preLoaderRoute: typeof PagesWorkstreamsRouteImport
+      parentRoute: typeof PagesRoute
     }
     '/settings/$category': {
       id: '/settings/$category'
@@ -113,10 +131,21 @@ const SettingsRouteRouteWithChildren = SettingsRouteRoute._addFileChildren(
   SettingsRouteRouteChildren,
 )
 
+interface PagesRouteChildren {
+  PagesWorkstreamsRoute: typeof PagesWorkstreamsRoute
+  PagesIndexRoute: typeof PagesIndexRoute
+}
+
+const PagesRouteChildren: PagesRouteChildren = {
+  PagesWorkstreamsRoute: PagesWorkstreamsRoute,
+  PagesIndexRoute: PagesIndexRoute,
+}
+
+const PagesRouteWithChildren = PagesRoute._addFileChildren(PagesRouteChildren)
+
 const rootRouteChildren: RootRouteChildren = {
-  IndexRoute: IndexRoute,
   SettingsRouteRoute: SettingsRouteRouteWithChildren,
-  WorkstreamsRoute: WorkstreamsRoute,
+  PagesRoute: PagesRouteWithChildren,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
