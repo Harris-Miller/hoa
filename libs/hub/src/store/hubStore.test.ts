@@ -2,6 +2,8 @@
  * The Hub store through its public interface (`StoreApi`): what a client can request and what it sees afterwards, against a
  * real in-memory SQLite database. No SQL, table layout or log assertions.
  */
+import { resolve, sep } from 'node:path';
+
 import { assert, describe, it } from '@effect/vitest';
 import { Effect, Exit, Schema } from 'effect';
 import { TestClock } from 'effect/testing';
@@ -12,6 +14,9 @@ import type { StoreApi, StoreProject, StoreTrackedSession } from '../protocol.ts
 import { findTrackedSession } from './hubStore.ts';
 
 const TARGET = 'claude-agent-acp';
+const APP = resolve('work', 'app');
+const LIB = resolve('work', 'lib');
+const OTHER = resolve('other');
 const record = (sessionId: string, cwd = '/work/app', extra: Record<string, unknown> = {}) => ({
   cwd,
   sessionId,
@@ -627,20 +632,20 @@ describe('Workstreams', () => {
         id: workstream.id,
         value: {
           _tag: 'directories',
-          additionalDirectories: ['/work/lib/', 'relative', '/work/app', '/work/lib'],
-          cwd: '/work/app/',
+          additionalDirectories: [`${LIB}${sep}`, 'relative', APP, LIB],
+          cwd: `${APP}${sep}`,
         },
       });
-      assert.strictEqual(set.defaultCwd, '/work/app');
-      assert.deepStrictEqual(set.defaultAdditionalDirectories, ['/work/lib']);
+      assert.strictEqual(set.defaultCwd, APP);
+      assert.deepStrictEqual(set.defaultAdditionalDirectories, [LIB]);
       assert.deepStrictEqual((yield* store.listWorkstreams({}))[0], set);
       assert.isTrue(changes.some(change => change.kind === 'workstreams' && change.ids.includes(workstream.id)));
 
       const changed = yield* store.setWorkstreamDefault({
         id: workstream.id,
-        value: { _tag: 'directories', additionalDirectories: [], cwd: '/other' },
+        value: { _tag: 'directories', additionalDirectories: [], cwd: OTHER },
       });
-      assert.strictEqual(changed.defaultCwd, '/other');
+      assert.strictEqual(changed.defaultCwd, OTHER);
       assert.deepStrictEqual(changed.defaultAdditionalDirectories, []);
 
       const cleared = yield* store.setWorkstreamDefault({ id: workstream.id, value: { _tag: 'none' } });
@@ -657,7 +662,7 @@ describe('Workstreams', () => {
         yield* failureOf(
           store.setWorkstreamDefault({
             id: 'missing',
-            value: { _tag: 'directories', additionalDirectories: [], cwd: '/work/app' },
+            value: { _tag: 'directories', additionalDirectories: [], cwd: APP },
           }),
         ),
         { _tag: 'StoreNotFound', entity: 'workstream' },
@@ -679,7 +684,7 @@ describe('Workstreams', () => {
   it.effect('a default is a copy: archiving or deleting the Project it was prefilled from leaves it unchanged', () =>
     Effect.gen(function* () {
       const { store } = yield* makeTestHubStore();
-      const project = yield* directory(store, '/work/app', ['/work/lib']);
+      const project = yield* directory(store, APP, [LIB]);
       const workstream = yield* store.createWorkstream({ name: 'Stream' });
       const set = yield* store.setWorkstreamDefault({
         id: workstream.id,

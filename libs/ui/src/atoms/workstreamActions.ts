@@ -32,19 +32,19 @@ export class OrphanNeedsProject extends Schema.TaggedError<OrphanNeedsProject>()
   message: Schema.String,
 }) {}
 
-const noProjectOf = (registry: Registry, session: StoreSessionRef) =>
-  registry
-    .get(unifiedSessionHistoryAtom)
-    .some(
-      entry =>
-        entry.launchTarget === session.launchTarget &&
-        entry.sessionId === session.sessionId &&
-        entry.projectId === undefined,
-    );
+/** The sessions among `sessions` the Hub store holds with no Project (read from the store, not Session History, which may not have loaded them). */
+const withoutProject = Effect.fn('withoutProject')(function* (sessions: readonly StoreSessionRef[]) {
+  const projectless = new Set<string>();
+  for (const launchTarget of new Set(sessions.map(session => session.launchTarget))) {
+    const rows = yield* hubStore.listTrackedSessions({ launchTarget });
+    for (const row of rows) if (row.projectId === null) projectless.add(`${launchTarget}:${row.sessionId}`);
+  }
+  return sessions.filter(session => projectless.has(`${session.launchTarget}:${session.sessionId}`));
+});
 
 /** Orphan, as the user asks for it: blocked for a session with no Project (it has no Project to return under). */
 export const orphanSessionIn = Effect.fn('orphanSessionIn')(function* (registry: Registry, session: StoreSessionRef) {
-  if (noProjectOf(registry, session)) {
+  if ((yield* withoutProject([session])).length > 0) {
     return yield* new OrphanNeedsProject({
       message:
         'This session has no Project, so it has nowhere to return to on the Sessions Page. Keep it in the Workstream, or delete it.',
@@ -56,7 +56,7 @@ export const orphanSessionIn = Effect.fn('orphanSessionIn')(function* (registry:
 /** Delete Workstream orphans its sessions, so it is blocked while it owns a session with no Project. */
 export const deleteWorkstreamIn = Effect.fn('deleteWorkstreamIn')(function* (registry: Registry, id: string) {
   const members = registry.get(workstreamsAtom).find(ws => ws.id === id)?.sessions ?? [];
-  if (members.some(member => noProjectOf(registry, member))) {
+  if ((yield* withoutProject(members)).length > 0) {
     return yield* new OrphanNeedsProject({
       message:
         'This Workstream owns sessions with no Project, which would have nowhere to return to. Delete those sessions first.',
@@ -127,7 +127,12 @@ export const startSessionInWorkstream = Effect.fn('startSessionInWorkstream')(fu
       : yield* ensureVirtualInDirectories(registry, target);
   if (!applied) return;
   const blob = registry.get(virtualSessionAtom);
-  registry.set(pendingWorkstreamAtom, blob === null ? null : { blobId: blob.id, workstreamId: id });
+  registry.set(
+    pendingWorkstreamAtom,
+    blob === null
+      ? null
+      : { blobId: blob.id, workstreamId: id, ...(target._tag === 'directory' ? { exactProject: true } : {}) },
+  );
 });
 
 /** New session in Workstream at its default; does nothing when it has none (the menu offers the fallback then). */

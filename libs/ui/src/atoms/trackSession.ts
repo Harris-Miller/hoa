@@ -66,6 +66,7 @@ const projectOfNewSession = (
     const window = yield* ensureWorkspaceProject(registry, historyEntry.cwd);
     if (window !== undefined) return window;
     return inferProject(registry.get(projectsAtom), historyEntry, {
+      exact: options.projectMatch === 'exact',
       windowOnly: registry.get(sessionListScopeAtom)._tag === 'Cwd',
     })?.id;
   });
@@ -80,6 +81,7 @@ export const trackSession = Effect.fn('trackSession')(function* (
   const projectId = yield* projectOfNewSession(registry, historyEntry, options);
   const base = {
     origin: options.origin,
+    ...(options.projectMatch === 'exact' && projectId === undefined ? { projectless: true as const } : {}),
     ...(options.workstreamId === undefined ? {} : { workstreamId: options.workstreamId }),
   };
   registerPendingCreate(

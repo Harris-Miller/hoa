@@ -1,6 +1,9 @@
 import type { StoreSessionRef as WorkstreamSession } from '@lib/hub/protocol';
+import { Effect } from 'effect';
 import { Atom } from 'effect/reactivity';
 
+import { workstreamDefaultChanged } from '../analytics/catalog.ts';
+import { trackEvent } from '../analytics/trackEvent.ts';
 import type { HostRuntimeBag } from '../createHostRuntime.ts';
 import {
   createWorkstreamIn,
@@ -65,7 +68,11 @@ export const createWorkstreamActionAtoms = ({ atomRuntime }: Pick<HostRuntimeBag
           readonly value: { readonly additionalDirectories: readonly string[]; readonly cwd: string } | null;
         },
         get: Atom.FnContext,
-      ) => setWorkstreamDefaultIn(get.registry, arg.id, arg.value),
+      ) =>
+        setWorkstreamDefaultIn(get.registry, arg.id, arg.value).pipe(
+          trackEvent(workstreamDefaultChanged(arg.value === null ? 'cleared' : 'set')),
+          Effect.withSpan('setWorkstreamDefaultAtomFn', { root: true }),
+        ),
     )
     .pipe(Atom.keepAlive);
 

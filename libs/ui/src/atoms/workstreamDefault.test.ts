@@ -9,6 +9,7 @@ import { Effect, Layer } from 'effect';
 import { unifiedSessionHistoryAtom } from './backendState.atoms.ts';
 import type { SessionRequest } from './fakeAgent.testing.ts';
 import { CODEX, enableProviders, freshRegistry, installFakeAgent, setPhase } from './fakeAgent.testing.ts';
+import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { hubRows, seedHub } from './hubProjects.testing.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';
 import { flushTrackedWrites, settleTrackedSessionWrites, startTrackedSessionsPersistence } from './trackedSessions.ts';
@@ -29,12 +30,12 @@ import {
   setWorkstreamDefaultIn,
   startSessionInWorkstream,
 } from './workstreamActions.ts';
-import { workstreamsAtom } from './workstreams.atoms.ts';
+import { ownsProjectlessSessionAtom, workstreamsAtom, workstreamsAvailableAtom } from './workstreams.atoms.ts';
 
-const APP = resolve('/work/app');
-const LIB = resolve('/work/lib');
-const DOCS = resolve('/work/docs');
-const ELSEWHERE = resolve('/elsewhere');
+const APP = resolve('work', 'app');
+const LIB = resolve('work', 'lib');
+const DOCS = resolve('work', 'docs');
+const ELSEWHERE = resolve('elsewhere');
 const WS = resolve('/home/operator/ws/app.code-workspace');
 
 const setup = Effect.fnUntraced(function* () {
@@ -120,6 +121,27 @@ describe('starting a session in a directory', () => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect('different Additional directories at a Project cwd are not that Project', () =>
+    Effect.gen(function* () {
+      const s = yield* setup();
+      // The Project is APP with [LIB]: neither APP with [DOCS] nor APP alone is it.
+      yield* s.start({ _tag: 'directory', additionalDirectories: [DOCS], cwd: APP });
+      yield* s.start({ _tag: 'directory', additionalDirectories: [], cwd: APP });
+      yield* s.start({ _tag: 'directory', additionalDirectories: [LIB], cwd: APP });
+      const rows = yield* hubRows(CODEX);
+      assert.lengthOf(rows, 3);
+      assert.deepStrictEqual(
+        rows.map(row => [row.payload.additionalDirectories, row.projectId]),
+        [
+          [[DOCS], null],
+          [undefined, null],
+          [[LIB], s.app.id],
+        ],
+      );
+      assert.isTrue(rows.every(row => row.workstreamId === s.ws.id));
+    }).pipe(Effect.scoped),
+  );
+
   it.effect('does not keep the Project or directories of a draft started from a Project', () =>
     Effect.gen(function* () {
       const s = yield* setup();
@@ -169,6 +191,29 @@ describe('Orphaning a session without a Project', () => {
       const withProject = (yield* hubRows(CODEX)).find(row => row.projectId !== null);
       yield* orphanSessionIn(s.registry, { launchTarget: CODEX, sessionId: withProject?.sessionId ?? '' });
       assert.strictEqual(s.registry.get(workstreamsAtom)[0]?.sessions.length, 1);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('a Project-less owned session keeps the Workstreams Page available while the flag is off', () =>
+    Effect.gen(function* () {
+      const s = yield* setup();
+      assert.isFalse(s.registry.get(workstreamsAvailableAtom));
+      yield* s.start({ _tag: 'directory', additionalDirectories: [LIB], cwd: APP });
+      assert.isFalse(s.registry.get(ownsProjectlessSessionAtom));
+      assert.isFalse(s.registry.get(workstreamsAvailableAtom));
+      yield* s.start({ _tag: 'directory', additionalDirectories: [], cwd: ELSEWHERE });
+      assert.isTrue(s.registry.get(ownsProjectlessSessionAtom));
+      assert.isTrue(s.registry.get(workstreamsAvailableAtom));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('deleting the Workstream is blocked even when Session History does not list the session', () =>
+    Effect.gen(function* () {
+      const s = yield* setup();
+      yield* s.start({ _tag: 'directory', additionalDirectories: [], cwd: ELSEWHERE });
+      updateHarnessSnapshot(s.registry, CODEX, current => ({ ...current, sessionHistory: [] }));
+      const error = yield* Effect.flip(deleteWorkstreamIn(s.registry, s.ws.id));
+      assert.strictEqual(error._tag, 'OrphanNeedsProject');
     }).pipe(Effect.scoped),
   );
 

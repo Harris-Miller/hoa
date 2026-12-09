@@ -79,6 +79,14 @@ describe('inferProject', () => {
 
   it('in a VS Code window never falls back to a Project with Additional directories the session lacks', () => {
     assert.isUndefined(inferProject([withDirs], { cwd: '/a' }, { windowOnly: true }));
+    // `exact` (a chosen directory) matches only the same cwd and Additional directories, never a fallback or a Workspace file.
+    assert.isUndefined(inferProject([withDirs], { cwd: '/a' }, { exact: true }));
+    assert.isUndefined(inferProject([withDirs], { additionalDirectories: ['/x'], cwd: '/a' }, { exact: true }));
+    assert.strictEqual(
+      inferProject([withDirs], { additionalDirectories: ['/y', '/x'], cwd: '/a' }, { exact: true })?.id,
+      withDirs.id,
+    );
+    assert.isUndefined(inferProject(projects, { cwd: '/zzz', workspaceFile: W1 }, { exact: true }));
     assert.strictEqual(inferProject(projects, { cwd: '/a' }, { windowOnly: true })?.id, plain.id);
   });
 

@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { resolve } from 'node:path';
+
 import { RegistryContext } from '@effect/atom-react';
 import { assert, describe, it } from '@effect/vitest';
 import { bindHostRuntime, createHostRuntime } from '@lib/ui/host-runtime';
@@ -21,6 +23,10 @@ const {
 const { WorkstreamMenu } = await import('./WorkstreamMenu.tsx');
 
 afterEach(cleanup);
+
+const APP = resolve('work', 'app');
+const LIB = resolve('work', 'lib');
+const ANYWHERE = resolve('anywhere');
 
 /** A stand-in for the host's directory picker: "Pick" selects one fixed folder, as the real picker's Select does. */
 const fakePicker = (directory: string) => {
@@ -76,45 +82,49 @@ const mount = Effect.fnUntraced(function* (options: {
 });
 
 describe('New session on a Workstream', () => {
-  it.live('starts directly in the default, with no Project picker', () =>
+  it.effect('starts directly in the default, with no Project picker', () =>
     Effect.gen(function* () {
       const { errors, registry, ws } = yield* mount({
-        default: { additionalDirectories: ['/work/lib'], cwd: '/work/app' },
-        projects: ['/work/app'],
+        default: { additionalDirectories: [LIB], cwd: APP },
+        projects: [APP],
       });
       fireEvent.click(screen.getByRole('menuitem', { name: 'New session' }));
       yield* Effect.promise(() =>
         waitFor(() => {
-          assert.strictEqual(registry.get(virtualSessionAtom)?.cwd, '/work/app');
+          assert.strictEqual(registry.get(virtualSessionAtom)?.cwd, APP);
         }),
       );
       const blob = registry.get(virtualSessionAtom);
-      assert.deepStrictEqual(blob?.additionalDirectories, ['/work/lib']);
-      assert.deepStrictEqual(registry.get(pendingWorkstreamAtom), { blobId: blob?.id, workstreamId: ws.id });
+      assert.deepStrictEqual(blob?.additionalDirectories, [LIB]);
+      assert.deepStrictEqual(registry.get(pendingWorkstreamAtom), {
+        blobId: blob?.id ?? '',
+        exactProject: true,
+        workstreamId: ws.id,
+      });
       assert.isNull(screen.queryByRole('menuitem', { name: 'app' }));
       assert.deepStrictEqual(errors, []);
     }).pipe(Effect.scoped),
   );
 
-  it.live('without a default only the "New session in" fallback exists', () =>
+  it.effect('without a default only the "New session in" fallback exists', () =>
     Effect.gen(function* () {
-      yield* mount({ projects: ['/work/app'] });
+      yield* mount({ projects: [APP] });
       assert.isNull(screen.queryByRole('menuitem', { name: 'New session' }));
       assert.isNotNull(screen.getByRole('menuitem', { name: /New session in/u }));
     }).pipe(Effect.scoped),
   );
 
-  it.live('offers "Choose a directory…" even with no Projects, and starts there', () =>
+  it.effect('offers "Choose a directory…" even with no Projects, and starts there', () =>
     Effect.gen(function* () {
-      const { errors, registry, ws } = yield* mount({ picker: '/anywhere', projects: [] });
+      const { errors, registry, ws } = yield* mount({ picker: ANYWHERE, projects: [] });
       const item = screen.getByRole('menuitem', { name: /New session in/u });
       assert.isFalse(item.hasAttribute('aria-disabled'));
       fireEvent.click(item);
       fireEvent.click(screen.getByRole('menuitem', { name: 'Choose a directory…' }));
-      fireEvent.click(screen.getByText('Pick /anywhere'));
+      fireEvent.click(screen.getByText(`Pick ${ANYWHERE}`));
       yield* Effect.promise(() =>
         waitFor(() => {
-          assert.strictEqual(registry.get(virtualSessionAtom)?.cwd, '/anywhere');
+          assert.strictEqual(registry.get(virtualSessionAtom)?.cwd, ANYWHERE);
         }),
       );
       assert.strictEqual(registry.get(pendingWorkstreamAtom)?.workstreamId, ws.id);
@@ -123,16 +133,16 @@ describe('New session on a Workstream', () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live('without a host directory picker the option is not offered', () =>
+  it.effect('without a host directory picker the option is not offered', () =>
     Effect.gen(function* () {
-      yield* mount({ projects: ['/work/app'] });
+      yield* mount({ projects: [APP] });
       fireEvent.click(screen.getByRole('menuitem', { name: /New session in/u }));
       assert.isNotNull(screen.getByRole('menuitem', { name: 'app' }));
       assert.isNull(screen.queryByRole('menuitem', { name: 'Choose a directory…' }));
     }).pipe(Effect.scoped),
   );
 
-  it.live('without a picker and without Projects there is nowhere to start', () =>
+  it.effect('without a picker and without Projects there is nowhere to start', () =>
     Effect.gen(function* () {
       yield* mount({ projects: [] });
       assert.isTrue(screen.getByRole('menuitem', { name: /New session in/u }).hasAttribute('aria-disabled'));
@@ -141,49 +151,49 @@ describe('New session on a Workstream', () => {
 });
 
 describe('the default folders dialog', () => {
-  it.live('prefills from a Project, saves a copy, and survives the Project being archived', () =>
+  it.effect('prefills from a Project, saves a copy, and survives the Project being archived', () =>
     Effect.gen(function* () {
       const { errors, hub, projects, registry } = yield* mount({
-        projects: [{ additionalDirectories: ['/work/lib'], cwd: '/work/app', name: 'App' }],
+        projects: [{ additionalDirectories: [LIB], cwd: APP, name: 'App' }],
       });
       fireEvent.click(screen.getByRole('menuitem', { name: 'Default folders…' }));
       fireEvent.mouseDown(screen.getByRole('combobox'));
       fireEvent.click(yield* Effect.promise(() => screen.findByRole('option', { name: /App/u })));
-      yield* Effect.promise(() => screen.findByText('/work/app'));
+      yield* Effect.promise(() => screen.findByText(APP));
       fireEvent.click(screen.getByRole('button', { name: 'Save' }));
       yield* Effect.promise(() =>
         waitFor(() => {
-          assert.strictEqual(registry.get(workstreamsAtom)[0]?.defaultCwd, '/work/app');
+          assert.strictEqual(registry.get(workstreamsAtom)[0]?.defaultCwd, APP);
         }),
       );
-      assert.deepStrictEqual(registry.get(workstreamsAtom)[0]?.defaultAdditionalDirectories, ['/work/lib']);
+      assert.deepStrictEqual(registry.get(workstreamsAtom)[0]?.defaultAdditionalDirectories, [LIB]);
       yield* hub.store.archiveProject({ id: projects[0].id }).pipe(Effect.orDie);
       yield* refreshWorkstreams(registry).pipe(Effect.orDie);
-      assert.strictEqual(registry.get(workstreamsAtom)[0]?.defaultCwd, '/work/app');
+      assert.strictEqual(registry.get(workstreamsAtom)[0]?.defaultCwd, APP);
       assert.deepStrictEqual(errors, []);
     }).pipe(Effect.scoped),
   );
 
-  it.live('chooses folders directly', () =>
+  it.effect('chooses folders directly', () =>
     Effect.gen(function* () {
-      const { errors, registry } = yield* mount({ picker: '/anywhere', projects: [] });
+      const { errors, registry } = yield* mount({ picker: ANYWHERE, projects: [] });
       fireEvent.click(screen.getByRole('menuitem', { name: 'Default folders…' }));
       fireEvent.click(screen.getByRole('button', { name: 'Choose folder…' }));
-      fireEvent.click(screen.getByText('Pick /anywhere'));
+      fireEvent.click(screen.getByText(`Pick ${ANYWHERE}`));
       fireEvent.click(screen.getByRole('button', { name: 'Save' }));
       yield* Effect.promise(() =>
         waitFor(() => {
-          assert.strictEqual(registry.get(workstreamsAtom)[0]?.defaultCwd, '/anywhere');
+          assert.strictEqual(registry.get(workstreamsAtom)[0]?.defaultCwd, ANYWHERE);
         }),
       );
       assert.deepStrictEqual(errors, []);
     }).pipe(Effect.scoped),
   );
 
-  it.live('clears the default', () =>
+  it.effect('clears the default', () =>
     Effect.gen(function* () {
       const { errors, registry } = yield* mount({
-        default: { additionalDirectories: [], cwd: '/work/app' },
+        default: { additionalDirectories: [], cwd: APP },
         projects: [],
       });
       fireEvent.click(screen.getByRole('menuitem', { name: 'Default folders…' }));

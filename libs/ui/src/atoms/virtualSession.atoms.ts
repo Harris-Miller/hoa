@@ -851,14 +851,16 @@ const materialize = Effect.fn('materialize')(
       liveSession.systemPrompt,
     );
     if (historyEntry !== undefined) {
+      const pending = registry.get(pendingWorkstreamAtom);
       yield* trackSession(registry, launchTarget, historyEntry, {
         origin: 'created',
         ...(registry.get(virtualSessionAtom)?.projectId === undefined
-          ? {}
+          ? pending?.exactProject === true && pending.blobId === registry.get(virtualSessionAtom)?.id
+            ? { projectMatch: 'exact' as const }
+            : {}
           : { projectId: registry.get(virtualSessionAtom)?.projectId }),
       });
       // A session started from "New session in Workstream" belongs to it from creation.
-      const pending = registry.get(pendingWorkstreamAtom);
       if (pending !== null && pending.blobId === registry.get(virtualSessionAtom)?.id) {
         yield* adoptIntoWorkstream(registry, pending.workstreamId, { launchTarget, sessionId }).pipe(
           Effect.catchCause(cause => Effect.logWarning('adopt new session into Workstream failed', cause)),

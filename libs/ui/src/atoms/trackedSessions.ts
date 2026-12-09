@@ -48,6 +48,10 @@ export const fingerprint = (row: HistoryEntry): string => JSON.stringify(tracked
 export type PendingCreate = {
   readonly origin: 'created' | 'fork' | 'handoff' | 'imported' | 'unknown';
   readonly workstreamId?: string;
+  /** Input to `trackSession`: the Project is the one with exactly this cwd and Additional directories, else none. */
+  readonly projectMatch?: 'exact';
+  /** Stored: the session has no Project and is never given one by its cwd. */
+  readonly projectless?: true;
 } & PendingMembership;
 
 /** Exclusive: inherit a source's Project and Workstream, or name the Project (when known), never both. */
@@ -415,7 +419,11 @@ const writeRow = (
       // A row with no Project yet (VS Code's first session in a window, or a path that never named one) gets its Project here.
       const inheritFrom = pending?.inheritFrom;
       const projectId =
-        pending?.projectId ?? row.projectId ?? (yield* resolveProjectOfRow(registry, row, inheritFrom !== undefined));
+        pending?.projectId ??
+        row.projectId ??
+        (pending?.projectless === true
+          ? undefined
+          : yield* resolveProjectOfRow(registry, row, inheritFrom !== undefined));
       const created = yield* hubStore.createTrackedSession({
         launchTarget,
         membership:
