@@ -7,6 +7,7 @@ import type { AtomRegistry } from 'effect/reactivity';
 
 import { knownLaunchTarget, MOUNTED_AGENT_LAUNCH_TARGETS, toLaunchTarget } from '../host/agentLaunchTarget.ts';
 import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
+import { dropSession } from '../host/harnessStateTransitions.ts';
 import { hubStoreConnected, onHubStoreEvent } from '../host/hubStore.ts';
 import type { HubStoreEvent } from '../host/hubStore.ts';
 /**
@@ -20,17 +21,23 @@ import { configOptionIndexAtom } from './backendState.atoms.ts';
 import { dropProjectRows, projectMembershipAtom, refreshProjects } from './projects.atoms.ts';
 import { projectsAtom, syncWindowProject } from './projectsState.atoms.ts';
 import { syncRecoveryBackupStatus } from './recoveryBackup.atoms.ts';
-import { archiveProjectLocally } from './sessionLifecycle.ts';
+import { archiveProjectLocally, updateAndClearSelection } from './sessionLifecycle.ts';
 import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
 import {
   hydrateTrackedSessions,
-  resetTrackedSessionWrites,
   settleTrackedSessionWrites,
-  startTrackedSessionsPersistence,
-} from './trackedSessions.ts';
-import { applyExternalTrackedSessions } from './trackedSessionsWatch.ts';
+  startTrackedSessions,
+  syncExternalTrackedSessions,
+} from './trackedSessions/index.ts';
 import { loadWorkspaceFileStates } from './workspaceFiles.atoms.ts';
 import { refreshWorkstreams } from './workstreams.atoms.ts';
+
+/** A session Deleted elsewhere leaves Session History and the selection. */
+export const dropTrackedRow =
+  (registry: AtomRegistry.AtomRegistry) => (launchTarget: AgentLaunchTarget, sessionId: string) =>
+    updateAndClearSelection(registry, launchTarget, sessionId, current => dropSession(current, sessionId));
+
+const externalSyncOptions = (registry: AtomRegistry.AtomRegistry) => ({ dropRow: dropTrackedRow(registry) });
 
 /** Syncs run one at a time, in event order, so a notification never overtakes the (re)connect resync that precedes it. */
 let syncChain: Promise<void> = Promise.resolve();
@@ -138,7 +145,7 @@ const syncAll = Effect.fn('syncAll')(function* (
   yield* syncRecoveryBackupStatus(registry);
   yield* Effect.forEach(
     MOUNTED_AGENT_LAUNCH_TARGETS,
-    launchTarget => applyExternalTrackedSessions(registry, launchTarget),
+    launchTarget => syncExternalTrackedSessions(registry, launchTarget, externalSyncOptions(registry)),
     { concurrency: 'unbounded', discard: true },
   );
 });
@@ -162,10 +169,14 @@ const syncChange = (
       const targets = (change.launchTargets ?? [])
         .map(knownLaunchTarget)
         .filter((target): target is AgentLaunchTarget => target !== undefined);
-      return Effect.forEach(targets, launchTarget => applyExternalTrackedSessions(registry, launchTarget), {
-        concurrency: 'unbounded',
-        discard: true,
-      });
+      return Effect.forEach(
+        targets,
+        launchTarget => syncExternalTrackedSessions(registry, launchTarget, externalSyncOptions(registry)),
+        {
+          concurrency: 'unbounded',
+          discard: true,
+        },
+      );
     }
   }
 };
@@ -221,8 +232,7 @@ export const hydrateHarnessCaches = (
     );
 
     for (const launchTarget of MOUNTED_AGENT_LAUNCH_TARGETS) {
-      resetTrackedSessionWrites(launchTarget);
-      unsubscribers.push(yield* startTrackedSessionsPersistence(registry, launchTarget));
+      unsubscribers.push(yield* startTrackedSessions(registry, launchTarget));
     }
 
     const handle = (event: HubStoreEvent) => {

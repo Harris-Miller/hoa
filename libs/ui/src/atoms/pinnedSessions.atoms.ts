@@ -1,5 +1,5 @@
 /** Pinned sessions: a column of the Hub store's Tracked session rows, per launch target, kept current by `harnessHydration.ts`. */
-import { Effect, Redacted } from 'effect';
+import { Effect } from 'effect';
 import { Atom } from 'effect/reactivity';
 import type { AtomRegistry } from 'effect/reactivity';
 
@@ -8,10 +8,9 @@ import { compareHistoryEntries } from '../host/acpSessionBootstrap.ts';
 import type { UnifiedHistoryEntry } from '../host/acpSessionBootstrap.ts';
 import { MOUNTED_AGENT_LAUNCH_TARGETS } from '../host/agentLaunchTarget.ts';
 import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
-import { hubStore } from '../host/hubStore.ts';
 import { visibleListedSessionHistoryAtom } from './listedCwds.atoms.ts';
-import { pinnedSessionsAtom, pinsLoadedAtom } from './pinsState.atoms.ts';
-import { applyPinAck, enqueueEffect } from './trackedSessions.ts';
+import { pinnedSessionsAtom } from './pinsState.atoms.ts';
+import { pinTracked, unpinTracked } from './trackedSessions/index.ts';
 
 export { pinnedSessionsAtom, pinsLoadedAtom } from './pinsState.atoms.ts';
 export type { PinnedSession } from './pinsState.atoms.ts';
@@ -38,19 +37,7 @@ export const removePins = Effect.fn('removePins')(function* (
   launchTarget: AgentLaunchTarget,
   sessionIds: readonly string[],
 ) {
-  if (sessionIds.length === 0 || !registry.get(pinsLoadedAtom(launchTarget))) {
-    return;
-  }
-  yield* enqueueEffect(launchTarget, () =>
-    Effect.gen(function* () {
-      yield* hubStore.unpinSessions({ launchTarget, sessionIds });
-      const dropped = new Set(sessionIds);
-      registry.set(
-        pinnedSessionsAtom(launchTarget),
-        registry.get(pinnedSessionsAtom(launchTarget)).filter(pin => !dropped.has(pin.sessionId)),
-      );
-    }).pipe(Effect.catchCause(cause => Effect.logWarning('unpin sessions failed', Redacted.make(cause)))),
-  );
+  yield* unpinTracked(registry, launchTarget, sessionIds);
 });
 
 export type PinTarget = {
@@ -62,15 +49,7 @@ export const createPinnedSessionsAtoms = ({ atomRuntime }: Pick<HostRuntimeBag, 
   const pinSessionAtomFn = atomRuntime
     .fn(
       Effect.fn('pinSessionAtomFn')(function* (arg: PinTarget, get: Atom.FnContext) {
-        if (!get(pinsLoadedAtom(arg.launchTarget))) {
-          return;
-        }
-        yield* enqueueEffect(arg.launchTarget, () =>
-          Effect.gen(function* () {
-            const row = yield* hubStore.pinSession({ launchTarget: arg.launchTarget, sessionId: arg.sessionId });
-            applyPinAck(get.registry, arg.launchTarget, arg.sessionId, row);
-          }),
-        );
+        yield* pinTracked(get.registry, arg.launchTarget, arg.sessionId);
       }),
     )
     .pipe(Atom.keepAlive);

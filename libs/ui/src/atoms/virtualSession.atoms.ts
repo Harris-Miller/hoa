@@ -80,7 +80,7 @@ import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { projectsAtom } from './projectsState.atoms.ts';
 import { applySessionConfigValue, configureNewSession } from './sessionConfigChange.ts';
 import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
-import { flushTrackedWrites } from './trackedSessions.ts';
+import { afterTrackedWrites } from './trackedSessions/index.ts';
 import { trackSession } from './trackSession.ts';
 import { modelPickerPrefsAtom } from './userSettings/userSettingsDocument.atoms.ts';
 import { refreshWorkspaceProject, requireProjectReady } from './workspaceFiles.atoms.ts';
@@ -808,7 +808,7 @@ const markSessionViewed = Effect.fn('markSessionViewed')(function* (
   launchTarget: AgentLaunchTarget,
   sessionId: string,
 ) {
-  yield* Effect.promise(() => flushTrackedWrites(registry, launchTarget));
+  yield* afterTrackedWrites(registry, launchTarget);
   yield* hubStore.markViewed({ launchTarget, sessionId }).pipe(Effect.ignore);
 });
 

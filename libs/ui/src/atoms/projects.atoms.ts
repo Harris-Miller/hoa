@@ -34,7 +34,7 @@ import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { findProject, projectsAtom, projectsLoadedAtom } from './projectsState.atoms.ts';
 import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
 import { isChildIn, subagentLinksAtom } from './spawnedSubagent/links.ts';
-import { hydrateTrackedSessions, restampTrackedSessions } from './trackedSessions.ts';
+import { hydrateTrackedSessions, restampTrackedSessions } from './trackedSessions/index.ts';
 import { virtualSessionAtom } from './virtualSession.atoms.ts';
 import {
   ProjectUnresolved,

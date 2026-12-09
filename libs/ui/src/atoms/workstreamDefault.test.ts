@@ -12,7 +12,7 @@ import { CODEX, enableProviders, freshRegistry, installFakeAgent, setPhase } fro
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { hubRows, seedHub } from './hubProjects.testing.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';
-import { flushTrackedWrites, settleTrackedSessionWrites, startTrackedSessionsPersistence } from './trackedSessions.ts';
+import { afterTrackedWrites, settleTrackedSessionWrites, startTrackedSessions } from './trackedSessions/index.ts';
 import {
   bindVirtualOnUsable,
   editVirtual,
@@ -49,7 +49,7 @@ const setup = Effect.fnUntraced(function* () {
   const { projects } = yield* seedHub(registry, [{ additionalDirectories: [LIB], cwd: APP }, WS]);
   const [app, workspace] = projects;
   const ws = yield* createWorkstreamIn(registry, 'W');
-  const stop = yield* startTrackedSessionsPersistence(registry, CODEX);
+  const stop = yield* startTrackedSessions(registry, CODEX);
   // A test's queued writes never run into the next one's state.
   yield* Effect.addFinalizer(() => Effect.promise(settleTrackedSessionWrites).pipe(Effect.andThen(Effect.sync(stop))));
   /** Start a session through the public actions, send it, and wait for the hub to hold it. */
@@ -61,7 +61,7 @@ const setup = Effect.fnUntraced(function* () {
     yield* bindVirtualOnUsable(registry, CODEX);
     yield* editVirtual(registry, { draft: 'hello' });
     const sent = yield* sendVirtual(registry, () => Effect.void).pipe(Effect.provide(layer));
-    yield* Effect.promise(() => flushTrackedWrites(registry, CODEX));
+    yield* afterTrackedWrites(registry, CODEX);
     return sent;
   });
   return { app, layer, registry, requests, start, store, workspace, ws };

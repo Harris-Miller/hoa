@@ -35,7 +35,7 @@ import { projectsAtom, projectsLoadedAtom, windowProjectIdAtom } from './project
 import { runAtomFn } from './runAtomFn.testing.ts';
 import { createSessionLifecycleAtoms } from './sessionLifecycle.atoms.ts';
 import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
-import { settleTrackedSessionWrites } from './trackedSessions.ts';
+import { settleTrackedSessionWrites } from './trackedSessions/index.ts';
 
 const codex = toLaunchTarget(CODEX);
 

@@ -15,7 +15,7 @@ import { sessionHistorySearchAtom } from './sessionHistorySearch.atoms.ts';
 import { deactivateSession } from './sessionLifecycle.ts';
 import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
 import { isChild } from './spawnedSubagent/index.ts';
-import { hydrateTrackedSessions } from './trackedSessions.ts';
+import { hydrateTrackedSessions } from './trackedSessions/index.ts';
 import {
   clearSelectedIfMissing,
   discardVirtual,
