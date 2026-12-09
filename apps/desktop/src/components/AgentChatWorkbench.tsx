@@ -20,43 +20,39 @@ import {
 import Box from '@mui/material/Box';
 import { TanStackRouterDevtoolsPanel } from '@tanstack/react-router-devtools';
 import { Allotment } from 'allotment';
-import { PanelLeftOpen, PanelRightOpen } from 'lucide-react';
+import { PanelRightOpen } from 'lucide-react';
 import { useEffect, useMemo } from 'react';
 import type { FC } from 'react';
 
 import { NewSessionLauncher } from './newSessionLauncher/NewSessionLauncher.tsx';
+import { OpenLeftPanelButton } from './pagesLayout/OpenLeftPanelButton.tsx';
+import { usePagesLayout } from './pagesLayout/PagesLayoutContext.ts';
 import { RIGHT_PANEL_ENABLED, RIGHT_PANEL_WIDTH, RightPanelPlaceholder } from './rightPanel/BootstrapStatePanel.tsx';
 import { SessionCwdStrip } from './SessionCwdStrip.tsx';
-import { WORKBENCH_NAV_RAIL_WIDTH, WorkbenchNavRail } from './workbenchNavRail/WorkbenchNavRail.tsx';
 
 const WORKBENCH_LAYOUT_KEY = 'agent-chat-workbench-layout';
 const TANSTACK_ROUTER_TAB = 'tanstack-router' as const;
-const HORIZONTAL_PANE_COUNT = RIGHT_PANEL_ENABLED ? 3 : 2;
+const HORIZONTAL_PANE_COUNT = RIGHT_PANEL_ENABLED ? 2 : 1;
 
 type WorkbenchLayout = {
   readonly horizontalSizes?: readonly number[];
-  readonly sessionHistoryOpen: boolean;
   readonly sessionStateOpen: boolean;
   readonly verticalSizes?: readonly number[];
 };
 
 const DEFAULT_WORKBENCH_LAYOUT: WorkbenchLayout = {
-  sessionHistoryOpen: true,
   sessionStateOpen: true,
 };
 
 const parseWorkbenchLayout = (raw: Record<string, unknown>): WorkbenchLayout => ({
   horizontalSizes: isFiniteNumberArray(raw.horizontalSizes, HORIZONTAL_PANE_COUNT) ? raw.horizontalSizes : undefined,
-  sessionHistoryOpen:
-    typeof raw.sessionHistoryOpen === 'boolean' ? raw.sessionHistoryOpen : DEFAULT_WORKBENCH_LAYOUT.sessionHistoryOpen,
   sessionStateOpen:
     typeof raw.sessionStateOpen === 'boolean' ? raw.sessionStateOpen : DEFAULT_WORKBENCH_LAYOUT.sessionStateOpen,
   verticalSizes: isFiniteNumberArray(raw.verticalSizes, 2) ? raw.verticalSizes : undefined,
 });
 
-export const AgentChatWorkbench: FC<{
-  readonly onClientError: (error: unknown) => void;
-}> = ({ onClientError }) => {
+export const AgentChatWorkbench: FC = () => {
+  const { onClientError } = usePagesLayout();
   const { commit: commitLayout, layout } = usePersistedLayout({
     key: WORKBENCH_LAYOUT_KEY,
     parse: parseWorkbenchLayout,
@@ -102,27 +98,9 @@ export const AgentChatWorkbench: FC<{
               commitLayout({ horizontalSizes: sizes }, false);
             }}
             onVisibleChange={(index, visible) => {
-              if (index === 0) {
-                commitLayout({ sessionHistoryOpen: visible });
-              } else if (index === 2) {
-                commitLayout({ sessionStateOpen: visible });
-              }
+              if (index === 1) commitLayout({ sessionStateOpen: visible });
             }}
           >
-            <Allotment.Pane
-              minSize={200}
-              preferredSize={WORKBENCH_NAV_RAIL_WIDTH}
-              snap
-              visible={layout.sessionHistoryOpen}
-            >
-              <WorkbenchNavRail
-                onClientError={onClientError}
-                onClose={() => {
-                  commitLayout({ sessionHistoryOpen: false });
-                }}
-              />
-            </Allotment.Pane>
-
             <Allotment.Pane minSize={280}>
               <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, overflow: 'hidden' }}>
                 <Box
@@ -138,15 +116,7 @@ export const AgentChatWorkbench: FC<{
                     px: 2,
                   }}
                 >
-                  {layout.sessionHistoryOpen ? null : (
-                    <IconTooltipButton
-                      icon={PanelLeftOpen}
-                      label="Open session history panel"
-                      onClick={() => {
-                        commitLayout({ sessionHistoryOpen: true });
-                      }}
-                    />
-                  )}
+                  <OpenLeftPanelButton />
                   <SessionHeader onClientError={onClientError} titleProps={{ variant: 'h6' }} />
                   {RIGHT_PANEL_ENABLED && layout.sessionStateOpen ? null : (
                     <>
