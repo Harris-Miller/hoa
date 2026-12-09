@@ -20,7 +20,7 @@ You don't have to wait for a turn to end.
 - **Steer** sends your message into the turn that's running. The agent sees it right away, and it shows in the transcript labelled _Steering_. Steering is offered when the agent supports it and nothing is waiting for your answer.
 - **Queue** holds one message and sends it as soon as the current turn ends. Queue again and the messages are combined. Cancelling the turn puts the queued message back in your draft.
 
-Choose in Settings which of the two the **Send** button does; the other is always one click away.
+When the agent supports steering, choose in Settings which of the two the **Send** button does; the other is one click away. Otherwise, your draft stays in the composer until the turn ends.
 
 ## Session settings
 
@@ -29,6 +29,14 @@ Each agent offers its own settings for a session — usually a model and a mode,
 ## Images
 
 You can paste or drop images into the composer when the agent supports image prompts. You can also attach an image file from the composer.
+
+## Files and directories
+
+Type `@` in the composer to find a file or directory. Select a result to add a link to your prompt. Selecting an image adds it as an attachment instead.
+
+## Session failures
+
+When an agent offers a retry after a failure, use **Retry** to send your last message again. For a usage limit, **Continue** sends a new message asking the agent to continue where it left off.
 
 ## Usage
 

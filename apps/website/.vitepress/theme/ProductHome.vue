@@ -25,7 +25,7 @@ const workItems = ['Read apps/desktop/src/main.tsx', 'Searched “SessionHistory
 const steps = [
   {
     title: 'You pick the agent',
-    body: 'Codex, Claude, Cursor or Antigravity. HOA downloads it for you and runs it on your machine.',
+    body: 'Codex or Claude. HOA downloads it for you and runs it on your machine.',
   },
   {
     title: 'HOA speaks ACP to it',
@@ -48,7 +48,7 @@ const rows = [
   {
     eyebrow: 'Handoff',
     title: 'Move the work to another agent',
-    body: 'Ask Claude to write a handoff document and continue on Codex, with the Project, directories, model and mode you pick.',
+    body: 'Turn on experimental Handoff to ask Claude to write a handoff document and continue on Codex, with the Project, directories, model and mode you pick.',
     link: '/guide/handoff-and-subagents#handoff',
     demo: 'handoff',
   },
@@ -64,8 +64,8 @@ const rows = [
 const providers = [
   { name: 'Codex', via: 'codex-acp adapter', beta: false },
   { name: 'Claude', via: 'claude-agent-acp adapter', beta: false },
-  { name: 'Cursor', via: 'cursor-agent acp', beta: true },
-  { name: 'Antigravity', via: 'managed ACP binary', beta: true },
+  // { name: 'Cursor', via: 'cursor-agent acp', beta: true },
+  // { name: 'Antigravity', via: 'managed ACP binary', beta: true },
 ];
 </script>
 
@@ -94,7 +94,7 @@ const providers = [
             <div class="h-group">agent-orchestrator</div>
             <div class="h-row active"><b>Session rows show agent</b><small>Claude · running</small></div>
             <div class="h-row"><b>Fix RPC wire filtering</b><small>Codex</small></div>
-            <div class="h-row"><b>Workstreams page</b><small>Cursor</small></div>
+            <!-- <div class="h-row"><b>Workstreams page</b><small>Cursor</small></div> -->
             <div class="h-group">website</div>
             <div class="h-row"><b>VitePress variants</b><small>Codex</small></div>
           </aside>
@@ -189,7 +189,7 @@ const providers = [
     <!-- CTA -->
     <section class="cta">
       <h2>Try it today</h2>
-      <p>Download the macOS or Windows installer. HOA needs Node ≥ 22 and npm to run agents.</p>
+      <p>Download the macOS or Windows installer. HOA needs Node ≥ 22.16, npm, and fd to run.</p>
       <div class="ctas">
         <a class="btn primary" :href="`${REPO}/releases`" target="_blank" rel="noreferrer">Download</a>
         <a class="btn" :href="withBase('/guide/getting-started')">Getting-started guide</a>

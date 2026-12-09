@@ -30,6 +30,10 @@ Agents keep their own session stores. **Import** asks agents that support listin
 
 Enter **bulk select** from the Session History header to check several rows — across Projects — and archive, unarchive or delete them together.
 
+### Fork a session
+
+When the agent supports it, use **Fork** above the composer to create a new session from the current session. The original session remains available.
+
 ## A session's folder
 
 Every session has a working folder. It can also have **Additional directories** that a supported agent can access. A directory Project can set defaults for new sessions; changing those defaults does not change existing sessions. To change a tracked session's directories, choose **Directories…** in its menu. The change takes effect when the session is next activated.
