@@ -1,16 +1,22 @@
 // @vitest-environment happy-dom
-import { it } from '@effect/vitest';
+import { assert, it } from '@effect/vitest';
+import type { Analytics } from '@lib/context-services';
 import { ThemeProvider } from '@mui/material/styles';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Effect } from 'effect';
 import { afterEach, describe, expect, vi } from 'vitest';
 
+import { makeRecordingAnalytics, summarize } from '../analytics/recordingAnalytics.testing.ts';
 import { theme } from '../theme/themes.ts';
 import { NodePrerequisiteGate } from './NodePrerequisiteGate.tsx';
 
 const runtime = vi.hoisted(() => ({ runPromise: vi.fn() }));
 
 vi.mock('../hostRuntime.ts', () => ({ hostRuntime: runtime }));
+vi.mock('../host/nodePrerequisite.ts', async importOriginal => ({
+  ...(await importOriginal<typeof import('../host/nodePrerequisite.ts')>()),
+  checkNodePrerequisite: () => Effect.succeed({ node: { _tag: 'Missing' }, npm: { _tag: 'Missing' } }),
+}));
 
 afterEach(() => {
   cleanup();
@@ -39,7 +45,37 @@ describe('NodePrerequisiteGate', () => {
       expect(screen.queryByRole('button', { name: 'Download Node.js' })).toBeNull();
       expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
       fireEvent.click(screen.getByRole('button', { name: 'Quit' }));
-      expect(onExit).toHaveBeenCalledOnce();
+      yield* Effect.promise(() =>
+        waitFor(() => {
+          expect(onExit).toHaveBeenCalledOnce();
+        }),
+      );
+    }),
+  );
+
+  it.effect('Retry and Quit each capture their catalog event', () =>
+    Effect.gen(function* () {
+      const recording = makeRecordingAnalytics();
+      // Run the real effects against the recording Analytics; the node/npm probe itself is stubbed (see vi.mock).
+      runtime.runPromise.mockImplementation((effect: Effect.Effect<unknown, never, Analytics>) =>
+        Effect.runPromise(Effect.provide(effect, recording.layer)),
+      );
+      const onExit = vi.fn();
+      renderGate('desktop', onExit);
+      yield* Effect.promise(() => screen.findByText("HOA's Bundled Node failed to start"));
+      assert.deepStrictEqual(recording.events, []);
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+      yield* Effect.promise(() => screen.findByRole('button', { name: 'Quit' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Quit' }));
+      yield* Effect.promise(() =>
+        waitFor(() => {
+          expect(onExit).toHaveBeenCalledOnce();
+        }),
+      );
+      assert.deepStrictEqual(
+        summarize(recording.events).map(event => event.name),
+        ['bundled_node_retried', 'bundled_node_quit'],
+      );
     }),
   );
 

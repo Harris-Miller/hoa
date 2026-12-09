@@ -1,43 +1,31 @@
+import { join, resolve } from 'node:path';
+
 import { assert, describe, it } from 'vitest';
 
-import { bundledNodeSpawnFor } from './bundledNode.ts';
+import { bundledNodeSpawnFor, isBundledNodeCommand } from './bundledNode.ts';
 
-const paths = { node: '/app/node', npmCli: '/app/npm/bin/npm-cli.js' };
-const PREFIX = '/Users/a/.hoa/providers/claude-agent-acp/runtime/1.2.3';
+const root = resolve('app');
+const paths = { node: join(root, 'node'), npmCli: join(root, 'npm', 'bin', 'npm-cli.js') };
 
 describe('bundledNodeSpawnFor', () => {
   it('passes everything through when there is no Bundled Node (dev)', () => {
-    assert.deepStrictEqual(bundledNodeSpawnFor(undefined, 'node', ['x.js']), { _tag: 'passthrough' });
-    assert.deepStrictEqual(bundledNodeSpawnFor(undefined, 'npm', ['--version']), { _tag: 'passthrough' });
+    assert.strictEqual(bundledNodeSpawnFor(undefined, 'node'), 'passthrough');
+    assert.strictEqual(bundledNodeSpawnFor(undefined, 'npm'), 'passthrough');
   });
 
   it('passes other commands through even with a Bundled Node', () => {
-    assert.deepStrictEqual(bundledNodeSpawnFor(paths, 'claude', ['--version']), { _tag: 'passthrough' });
+    assert.strictEqual(bundledNodeSpawnFor(paths, 'claude'), 'passthrough');
+    assert.strictEqual(bundledNodeSpawnFor(paths, 'fd'), 'passthrough');
   });
 
-  it('runs node on the sidecar with the args as given', () => {
-    assert.deepStrictEqual(bundledNodeSpawnFor(paths, 'node', ['a.mjs', '--x']), {
-      _tag: 'sidecar',
-      args: ['a.mjs', '--x'],
-    });
+  it('runs node and npm on the Bundled Node', () => {
+    assert.strictEqual(bundledNodeSpawnFor(paths, 'node'), 'bundled');
+    assert.strictEqual(bundledNodeSpawnFor(paths, 'npm'), 'bundled');
   });
 
-  it('runs npm through the bundled npm-cli', () => {
-    assert.deepStrictEqual(bundledNodeSpawnFor(paths, 'npm', ['--version']), {
-      _tag: 'sidecar',
-      args: [paths.npmCli, '--version'],
-    });
-    const install = [
-      'install',
-      '--prefix',
-      PREFIX,
-      '--omit=optional',
-      '--ignore-scripts',
-      '@agentclientprotocol/claude-agent-acp@1.2.3',
-    ];
-    assert.deepStrictEqual(bundledNodeSpawnFor(paths, 'npm', install), {
-      _tag: 'sidecar',
-      args: [paths.npmCli, ...install],
-    });
+  it('only node and npm depend on the Bundled Node lookup', () => {
+    assert.isTrue(isBundledNodeCommand('node'));
+    assert.isTrue(isBundledNodeCommand('npm'));
+    assert.isFalse(isBundledNodeCommand('fd'));
   });
 });

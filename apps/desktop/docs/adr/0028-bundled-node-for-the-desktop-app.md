@@ -6,6 +6,7 @@ The desktop app ships its own Node and npm (**Bundled Node**) and uses them for 
 
 - **Private to HOA.** The Bundled Node is not put on agents' PATH. An MCP server a user configures through `npx` still needs the user's own Node, and Vendor CLIs (`claude`, `codex`, `cursor-agent`) stay user-installed.
 - **Fails loudly.** If the Bundled Node cannot start (blocked by the OS or antivirus, damaged), a blocking error says so and asks the user to reinstall HOA. There is no fallback to a system Node, so there is only one runtime to reason about.
+- **Webview cannot start it directly.** The Bundled Node has no shell scope; the webview can only call the Rust `spawn_bundled_node`, which accepts just `--version`, the vetted `npm` view/install operations on the two ACP adapter packages, the bundled hub launcher, and an installed adapter entry, and drops `NODE_OPTIONS`, `NODE_PATH` and `npm_config_*` from the environment. (Tauri shell scopes are looked up by name, so one sidecar entry cannot pin per-operation arguments.)
 - **Version moves with the app.** The Node version is fixed per release; security patches arrive through the normal auto-update.
 - **Dev builds use the contributor's system Node.** `tauri:dev` keeps the PATH Node; a local `tauri:build` exercises the shipped path.
 - **No migration.** Provider runtimes already installed with a system npm keep working and now launch on the Bundled Node.
@@ -18,4 +19,4 @@ The desktop app ships its own Node and npm (**Bundled Node**) and uses them for 
 
 ## Consequences
 
-About 40-100 MB per platform for Node plus roughly 10-15 MB for npm, and the bundled Node must be signed and notarized on macOS. Shipped for macOS arm64 and x64 and Windows x64.
+About 40-100 MB per platform for Node plus roughly 10-15 MB for npm, and the bundled Node must be signed and notarized on macOS: the release workflow does this when the `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`, `APPLE_ID`, `APPLE_PASSWORD` and `APPLE_TEAM_ID` repository secrets exist, and otherwise warns and ships ad-hoc signed. Shipped for macOS arm64 and x64 and Windows x64.

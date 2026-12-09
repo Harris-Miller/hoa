@@ -10,9 +10,12 @@ import DialogContent from '@mui/material/DialogContent';
 import DialogTitle from '@mui/material/DialogTitle';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
+import { Effect } from 'effect';
 import { useCallback, useState } from 'react';
 import type { FC, ReactNode } from 'react';
 
+import { bundledNodeQuit, bundledNodeRetried } from '../analytics/catalog.ts';
+import { captureEvent, trackEvent } from '../analytics/trackEvent.ts';
 import {
   checkNodePrerequisite,
   describeToolStatus,
@@ -39,11 +42,26 @@ export const NodePrerequisiteGate: FC<{
 }> = ({ children, host, onExit }) => {
   const [phase, setPhase] = useState<GatePhase>({ _tag: 'checking' });
 
-  const probe = useCallback(async () => {
+  const runCheck = useCallback(async (retried: boolean) => {
     setPhase({ _tag: 'checking' });
-    const result = await hostRuntime.runPromise(checkNodePrerequisite());
+    const check = checkNodePrerequisite();
+    const result = await hostRuntime.runPromise(
+      retried
+        ? check.pipe(trackEvent(bundledNodeRetried()), Effect.withSpan('retryBundledNode', { root: true }))
+        : check,
+    );
     setPhase(isNodePrerequisiteMet(result) ? { _tag: 'ready' } : { _tag: 'failed', result });
   }, []);
+  const probe = useCallback(() => runCheck(false), [runCheck]);
+  const retryBundledNode = useCallback(() => runCheck(true), [runCheck]);
+
+  const quit = useCallback(() => {
+    // Capture first; quitting must not wait on (or be blocked by) analytics.
+    hostRuntime
+      .runPromise(captureEvent(bundledNodeQuit()).pipe(Effect.withSpan('quitBundledNode', { root: true })))
+      .catch(() => undefined)
+      .finally(onExit);
+  }, [onExit]);
 
   useStartupTask(probe, [probe]);
 
@@ -68,13 +86,13 @@ export const NodePrerequisiteGate: FC<{
         <DialogActions sx={{ gap: 1, justifyContent: 'flex-start', pb: 2, px: 3 }}>
           <Button
             onClick={() => {
-              probe().catch(() => undefined);
+              retryBundledNode().catch(() => undefined);
             }}
             variant="contained"
           >
             Retry
           </Button>
-          <Button onClick={onExit} variant="outlined">
+          <Button onClick={quit} variant="outlined">
             Quit
           </Button>
         </DialogActions>
