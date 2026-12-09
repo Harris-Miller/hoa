@@ -75,6 +75,16 @@ describe('FileSystemLive', () => {
       }),
     );
 
+    it.effect('remove with force ignores a Windows missing parent directory (os error 3)', () =>
+      Effect.gen(function* () {
+        mockedRemove.mockRejectedValue(
+          'failed to get metadata of path: C:\\Users\\me\\.hoa\\providers\\x\\runtime\\1.0.0 with error: The system cannot find the path specified. (os error 3)',
+        );
+        const fs = yield* FileSystem.FileSystem;
+        yield* fs.remove('C:\\Users\\me\\.hoa\\providers\\x\\runtime\\1.0.0', { force: true, recursive: true });
+      }),
+    );
+
     it.effect('unsupported open fails with PlatformError', () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;

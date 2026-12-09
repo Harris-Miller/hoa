@@ -1,0 +1,40 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "npm-windows",
+  "description": "Provider npm operations on Windows: npm ships as npm.cmd and Rust resolves only .exe, so the scope must name npm.cmd. Same scope names as npm-unix.json; install prefix accepts either slash.",
+  "windows": ["main"],
+  "platforms": ["windows"],
+  "permissions": [
+    {
+      "identifier": "shell:allow-spawn",
+      "allow": [
+        {
+          "name": "provider-npm-version",
+          "cmd": "npm.cmd",
+          "args": ["--version"]
+        },
+        {
+          "name": "provider-npm-view",
+          "cmd": "npm.cmd",
+          "args": ["view", { "validator": "^@agentclientprotocol/(claude-agent-acp|codex-acp)@latest$" }, "version"]
+        },
+        {
+          "name": "provider-npm-install",
+          "cmd": "npm.cmd",
+          "args": [
+            "install",
+            "--prefix",
+            {
+              "validator": "^[^\\n]*[/\\\\]\\.hoa[/\\\\]providers[/\\\\](claude-agent-acp|codex-acp)[/\\\\]runtime[/\\\\][0-9A-Za-z][0-9A-Za-z._+-]*$"
+            },
+            "--omit=optional",
+            "--ignore-scripts",
+            {
+              "validator": "^@agentclientprotocol/(claude-agent-acp|codex-acp)@[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?$"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

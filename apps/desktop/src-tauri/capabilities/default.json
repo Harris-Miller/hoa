@@ -97,32 +97,6 @@
           ],
           "cmd": "/usr/bin/systemd-inhibit",
           "name": "/usr/bin/systemd-inhibit"
-        },
-        {
-          "name": "provider-npm-version",
-          "cmd": "npm",
-          "args": ["--version"]
-        },
-        {
-          "name": "provider-npm-view",
-          "cmd": "npm",
-          "args": ["view", { "validator": "^@agentclientprotocol/(claude-agent-acp|codex-acp)@latest$" }, "version"]
-        },
-        {
-          "name": "provider-npm-install",
-          "cmd": "npm",
-          "args": [
-            "install",
-            "--prefix",
-            {
-              "validator": "^[^\\n]*/\\.hoa/providers/(claude-agent-acp|codex-acp)/runtime/[0-9A-Za-z][0-9A-Za-z._+-]*$"
-            },
-            "--omit=optional",
-            "--ignore-scripts",
-            {
-              "validator": "^@agentclientprotocol/(claude-agent-acp|codex-acp)@[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?$"
-            }
-          ]
         }
       ]
     }

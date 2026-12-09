@@ -1,0 +1,40 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "npm-unix",
+  "description": "Provider npm operations on macOS/Linux. Same scope names as npm-windows.json, which spawns npm.cmd (Rust resolves only .exe, so bare `npm` is not found on Windows).",
+  "windows": ["main"],
+  "platforms": ["macOS", "linux"],
+  "permissions": [
+    {
+      "identifier": "shell:allow-spawn",
+      "allow": [
+        {
+          "name": "provider-npm-version",
+          "cmd": "npm",
+          "args": ["--version"]
+        },
+        {
+          "name": "provider-npm-view",
+          "cmd": "npm",
+          "args": ["view", { "validator": "^@agentclientprotocol/(claude-agent-acp|codex-acp)@latest$" }, "version"]
+        },
+        {
+          "name": "provider-npm-install",
+          "cmd": "npm",
+          "args": [
+            "install",
+            "--prefix",
+            {
+              "validator": "^[^\\n]*/\\.hoa/providers/(claude-agent-acp|codex-acp)/runtime/[0-9A-Za-z][0-9A-Za-z._+-]*$"
+            },
+            "--omit=optional",
+            "--ignore-scripts",
+            {
+              "validator": "^@agentclientprotocol/(claude-agent-acp|codex-acp)@[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?$"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
