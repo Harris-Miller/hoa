@@ -30,7 +30,7 @@ import {
   resetTrackedSessionWrites,
   trackedRecordOf,
 } from './store.ts';
-import type { Payload, TargetTracked } from './store.ts';
+import type { TargetTracked, TrackedPayload } from './store.ts';
 
 type Written = { readonly kind: 'conflict-pending' } | { readonly kind: 'gone' } | { readonly kind: 'saved' };
 
@@ -58,11 +58,11 @@ const pick = (from: Readonly<Record<string, unknown>>, keys: readonly string[]):
   Object.fromEntries(keys.map(key => [key, from[key]]));
 
 /** The payload with the pending fields applied over it (`undefined` removes the field). */
-const applyFields = (payload: Payload, fields: Readonly<Record<string, unknown>>): Payload => {
+const applyFields = (payload: TrackedPayload, fields: Readonly<Record<string, unknown>>): TrackedPayload => {
   const changed = new Set(Object.keys(fields));
   const kept = Object.entries(payload).filter(([key]) => !changed.has(key));
   const set = Object.entries(fields).filter(([, value]) => value !== undefined);
-  return Object.fromEntries([...kept, ...set]) as Payload;
+  return Object.fromEntries([...kept, ...set]) as TrackedPayload;
 };
 
 const sameSession = (c: TrackedConflict, launchTarget: AgentLaunchTarget, sessionId: string): boolean =>
@@ -111,10 +111,10 @@ const clearConflict = (
  * changed to different values keeps the hub's value and is reported, so neither edit is silently discarded.
  */
 export const rebasePayload = (
-  base: Payload,
-  local: Payload,
-  remote: Payload,
-): { readonly conflicts: readonly string[]; readonly merged: Payload } => {
+  base: TrackedPayload,
+  local: TrackedPayload,
+  remote: TrackedPayload,
+): { readonly conflicts: readonly string[]; readonly merged: TrackedPayload } => {
   const merged: Record<string, unknown> = {};
   const conflicts: string[] = [];
   for (const key of new Set([...Object.keys(base), ...Object.keys(local), ...Object.keys(remote)])) {
@@ -124,7 +124,7 @@ export const rebasePayload = (
     if (localChanged && remoteChanged && !sameJson(local[key], remote[key])) conflicts.push(key);
     if (key in winner) merged[key] = winner[key];
   }
-  return { conflicts, merged: merged as Payload };
+  return { conflicts, merged: merged as TrackedPayload };
 };
 
 const MAX_REBASES = 5;
@@ -211,7 +211,7 @@ const writeRow = (
     }
     let attempt = 0;
     let sendRevision = revision;
-    let payload: Payload = record;
+    let payload: TrackedPayload = record;
     const baseAtStart = cache.bases.get(sessionId);
     // The fields this edit changed: a pending edit of the same field from an earlier conflict is superseded once they are saved.
     const edited =
@@ -297,7 +297,9 @@ const persistChanged = async (
       row =>
         writeRow(registry, launchTarget, cache, row).pipe(
           Effect.catchCause(cause =>
-            Effect.logWarning('tracked sessions persist failed', cause).pipe(annotateLaunchTargetLogs(launchTarget)),
+            Effect.logWarning('tracked sessions persist failed', Redacted.make(cause)).pipe(
+              annotateLaunchTargetLogs(launchTarget),
+            ),
           ),
         ),
       { concurrency: 1, discard: true },

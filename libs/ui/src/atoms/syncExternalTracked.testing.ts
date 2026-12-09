@@ -5,12 +5,5 @@ import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
 import { dropTrackedRow } from './harnessHydration.ts';
 import { syncExternalTrackedSessions } from './trackedSessions/index.ts';
 
-export const syncExternalTracked = (
-  registry: AtomRegistry.AtomRegistry,
-  launchTarget: AgentLaunchTarget,
-  isStopped?: () => boolean,
-) =>
-  syncExternalTrackedSessions(registry, launchTarget, {
-    dropRow: dropTrackedRow(registry),
-    ...(isStopped === undefined ? {} : { isStopped }),
-  });
+export const syncExternalTracked = (registry: AtomRegistry.AtomRegistry, launchTarget: AgentLaunchTarget) =>
+  syncExternalTrackedSessions(registry, launchTarget, { dropRow: dropTrackedRow(registry) });

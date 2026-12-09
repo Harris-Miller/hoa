@@ -18,11 +18,11 @@ import { sessionListScopeAtom } from '../sessionListScope.atoms.ts';
 import { workspaceFilesAtom } from '../workspaceFiles.atoms.ts';
 import { ownedSessionKeysAtom } from '../workstreamsState.atoms.ts';
 
-export type Payload = TrackedSessionPayload;
+export type TrackedPayload = TrackedSessionPayload;
 
 /** A Session History row as stored: encoded (`historyEntry.ts`), without the live-only `unavailable` marker. */
-export const trackedRecordOf = ({ unavailable: _unavailable, ...row }: HistoryEntry): Payload =>
-  encodeHistoryEntry(row) as Payload;
+export const trackedRecordOf = ({ unavailable: _unavailable, ...row }: HistoryEntry): TrackedPayload =>
+  encodeHistoryEntry(row) as TrackedPayload;
 
 /** What the persister compares against `lastWritten` for a row: the JSON of its stored encoding (`undefined` fields drop out, as they do on the wire). */
 export const fingerprint = (row: HistoryEntry): string => JSON.stringify(trackedRecordOf(row));
@@ -69,7 +69,7 @@ export type TargetTracked = {
   writes: Promise<void>;
   lastWritten: Map<string, string>;
   revisions: Map<string, string>;
-  bases: Map<string, Payload>;
+  bases: Map<string, TrackedPayload>;
   pending: Map<string, PendingCreate>;
 };
 
@@ -174,7 +174,7 @@ export const trackedRowInScope = (
 export const fetchSnapshot = (launchTarget: AgentLaunchTarget) => hubStore.listTrackedSessions({ launchTarget });
 
 /** The pins among a complete launch-target snapshot, in pin order. */
-export const setPins = (
+export const mirrorPins = (
   registry: AtomRegistry.AtomRegistry,
   launchTarget: AgentLaunchTarget,
   rows: readonly StoreTrackedSession[],
@@ -202,7 +202,7 @@ export const noteHubRows = (
       cache.lastWritten.set(row.sessionId, fingerprint(historyEntryOf(row)));
     }
   }
-  setPins(registry, launchTarget, rows);
+  mirrorPins(registry, launchTarget, rows);
 };
 
 /** Remember a saved row as what the hub has now. */

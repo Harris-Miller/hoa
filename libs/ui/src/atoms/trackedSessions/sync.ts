@@ -28,12 +28,12 @@ import {
   fetchSnapshot,
   fingerprint,
   historyEntryOf,
+  mirrorPins,
   noteHubRows,
   noteSaved,
-  setPins,
   trackedRowInScope,
 } from './store.ts';
-import type { Payload } from './store.ts';
+import type { TrackedPayload } from './store.ts';
 
 /**
  * Merges eligible Tracked sessions into the launch target's snapshot. Rows already in the snapshot win; stored rows are
@@ -70,7 +70,7 @@ export const hydrateTrackedSessions = (
             trackFingerprints: id => eligible.has(id),
           },
         );
-        setPins(registry, launchTarget, rows);
+        mirrorPins(registry, launchTarget, rows);
         updateHarnessSnapshot(registry, launchTarget, current => {
           const present = new Set(current.sessionHistory.map(entry => entry.sessionId));
           return replaceSessionHistory(current, [
@@ -89,8 +89,6 @@ const activityByRegistry = new WeakMap<AtomRegistry.AtomRegistry, Map<AgentLaunc
 export type SyncExternalOptions = {
   /** Removes a session Deleted elsewhere from Session History, clearing any selection of it. */
   readonly dropRow: (launchTarget: AgentLaunchTarget, sessionId: string) => Effect.Effect<void>;
-  /** The sync was stopped: apply nothing. */
-  readonly isStopped?: () => boolean;
 };
 
 export type ExternalChanges = {
@@ -147,19 +145,17 @@ export const syncExternalTrackedSessions = Effect.fn('syncExternalTrackedSession
   launchTarget: AgentLaunchTarget,
   options: SyncExternalOptions,
 ) {
-  const { dropRow, isStopped = () => false } = options;
+  const { dropRow } = options;
   let settled = false;
   yield* enqueueEffect(launchTarget, cache =>
     Effect.gen(function* () {
-      const exit = yield* Effect.exit(hubStore.listTrackedSessions({ launchTarget }));
+      const exit = yield* Effect.exit(fetchSnapshot(launchTarget));
       if (Exit.isFailure(exit)) {
         yield* Effect.logWarning('tracked sessions external sync failed', Redacted.make(exit.cause)).pipe(
           annotateLaunchTargetLogs(launchTarget),
         );
         return;
       }
-      // The sync was stopped while this work was queued or reading: apply nothing.
-      if (isStopped()) return;
       const hubRows = exit.value;
       let targets = activityByRegistry.get(registry);
       if (targets === undefined) {
@@ -298,7 +294,10 @@ export const restampTrackedSessions = Effect.fn('restampTrackedSessions')(functi
           const moved = rows.filter(row => row.payload.workspaceFile === from);
           const saved: StoreTrackedSession[] = [];
           for (const row of moved) {
-            const restamp = (revision: string, payload: Payload): Effect.Effect<StoreTrackedSession, StoreError> =>
+            const restamp = (
+              revision: string,
+              payload: TrackedPayload,
+            ): Effect.Effect<StoreTrackedSession, StoreError> =>
               hubStore
                 .updateTrackedSession({ launchTarget, payload, revision, sessionId: row.sessionId })
                 .pipe(
