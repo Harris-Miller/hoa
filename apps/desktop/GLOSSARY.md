@@ -536,7 +536,7 @@ Move a session from the Sessions Page into a Workstream, which removes it from a
 _Avoid_: assign, add to group
 
 **Orphan**:
-Take a session out of its Workstream so it returns to the Sessions Page, under its Project. A session with no Project (started in a directory that names none) cannot be Orphaned: it has no Project to return under, so it stays in its Workstream until deleted. The Hub enforces this, so no client can bypass it.
+Take a session out of its Workstream so it returns to the Sessions Page, under its Project. A session with no Project (started in a directory that names none) cannot be Orphaned: it has no Project to return under, so it stays in its Workstream until deleted. The Hub enforces this, so no client can bypass it. The user-facing action is labelled "Unlink" in the session's ⋯ menu.
 _Avoid_: unassign, detach, remove
 
 **Experimental: Workstreams**:
