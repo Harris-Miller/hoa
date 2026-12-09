@@ -11,6 +11,9 @@ import { archiveProjectLocally } from './sessionLifecycle.ts';
 export const ARCHIVE_CLEANUP_RETRY_MS = 5000;
 export const ARCHIVE_CLEANUP_MAX_RETRIES = 10;
 
+const hasActiveSessions = (registry: AtomRegistry.AtomRegistry, projectId: string): boolean =>
+  registry.get(projectMembershipAtom(projectId)).activeSessions.length > 0;
+
 /**
  * The local cleanup of one archived Project. Its rows leave Session History only once nothing of it is Active any more: a
  * session whose Deactivate failed (or that was activated meanwhile) keeps its row, because the row is how the session is
@@ -23,7 +26,7 @@ const cleanUpArchivedProject = (registry: AtomRegistry.AtomRegistry, projectId: 
       yield* Effect.logWarning('archived project cleanup failed', Redacted.make(exit.cause));
       return false;
     }
-    if (registry.get(projectMembershipAtom(projectId)).activeSessions.length > 0) return false;
+    if (hasActiveSessions(registry, projectId)) return false;
     dropProjectRows(registry, projectId);
     return true;
   });
@@ -58,10 +61,7 @@ export const makeArchivedProjectCleanup = (registry: AtomRegistry.AtomRegistry, 
       for (const project of projects) {
         if (project.archivedAt === null) {
           cleanedUp.delete(project.id);
-        } else if (
-          !cleanedUp.has(project.id) ||
-          registry.get(projectMembershipAtom(project.id)).activeSessions.length > 0
-        ) {
+        } else if (!cleanedUp.has(project.id) || hasActiveSessions(registry, project.id)) {
           cleanedUp.delete(project.id);
           if (yield* cleanUpArchivedProject(registry, project.id)) {
             cleanedUp.add(project.id);
