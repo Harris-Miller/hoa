@@ -1,5 +1,5 @@
 /**
- * The desktop Tauri shell scope (`capabilities/default.json`) and the Rust host (`lib.rs`) repeat strings that live in
+ * The desktop Tauri shell scopes (`capabilities/default.json`, `npm-unix.json`, `npm-windows.json`) and the Rust host (`lib.rs`) repeat strings that live in
  * TypeScript. A mismatch compiles but fails at runtime (Tauri refuses the spawn), so pin them to the TS constants here.
  */
 import { readFileSync } from 'node:fs';

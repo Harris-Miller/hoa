@@ -9,7 +9,7 @@ use tauri::webview::PageLoadEvent;
 use tauri::{Manager, State};
 
 /// HOA home directory name under the OS home. Must equal `HOA_HOME_DIRNAME` in `@lib/hoa-home` and the `.hoa` in the
-/// `capabilities/default.json` shell scope (guarded by `tauriShellScope.test.ts`).
+/// `capabilities/*.json` shell scopes (guarded by `tauriShellScope.test.ts`).
 const HOA_HOME_DIRNAME: &str = ".hoa";
 
 #[derive(Serialize)]
