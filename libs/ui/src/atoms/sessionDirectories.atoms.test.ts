@@ -138,12 +138,16 @@ describe('saving on an open session', () => {
     }).pipe(Effect.scoped),
   );
 
-  it.effect('a busy session is only recorded: no close, no reload', () =>
+  it.effect('a busy open session is refused: no close, no reload, record unchanged', () =>
     Effect.gen(function* () {
       const s = yield* setup({ active: true, session: { pendingClientRequest: 'prompt' } });
-      yield* runAtomFn(s.registry, s.directories.applySessionDirectoriesAtomFn, { ...target, directories: [D] });
+      const exit = yield* Effect.exit(
+        runAtomFn(s.registry, s.directories.applySessionDirectoriesAtomFn, { ...target, directories: [D] }),
+      );
+      assert.isTrue(exit._tag === 'Failure');
       assert.deepStrictEqual(s.calls, []);
-      assert.deepStrictEqual(s.history().additionalDirectories, [D]);
+      assert.deepStrictEqual(s.history().additionalDirectories, [B, C]);
+      assert.isUndefined(s.history().directoriesEdited);
     }).pipe(Effect.scoped),
   );
 

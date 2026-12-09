@@ -160,7 +160,11 @@ describe('Fork', () => {
   it.effect('an override list goes on session/fork and marks the fork edited; no override inherits, unmarked', () =>
     Effect.gen(function* () {
       const s = yield* setup({ capable: true, history: { additionalDirectories: FROM_HISTORY } });
-      yield* runAtomFn(s.registry, s.atoms.forkSessionAtomFn, { ...s.target, cwd: '/proj', directories: ['/new/a'] });
+      yield* runAtomFn(s.registry, s.atoms.forkSessionAtomFn, {
+        ...s.target,
+        cwd: '/proj',
+        directories: [resolve('/new/a')],
+      });
       assert.deepStrictEqual(s.requests[0].params.additionalDirectories, [resolve('/new/a')]);
       const forked = s.snapshot().sessionHistory.find(entry => entry.sessionId === 'fork-1');
       assert.deepStrictEqual(forked?.additionalDirectories, [resolve('/new/a')]);

@@ -11,7 +11,7 @@ import { closeOnAgent } from '../host/closeOnAgent.ts';
 import { markSessionInactive, replaceSessionHistory } from '../host/harnessStateTransitions.ts';
 import type { SessionTarget } from '../host/projectSessions.ts';
 import { resolveSessionDirectories, sameDirectories } from '../host/sessionDirectories.ts';
-import { canApplySessionDirectoriesLive } from '../host/sessionDirectoriesLive.ts';
+import { canApplySessionDirectoriesLive, sessionDirectoriesBusyReason } from '../host/sessionDirectoriesLive.ts';
 import { backendHarnessSnapshotAtom } from './backendState.atoms.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { reopenSession } from './sessionLifecycle.ts';
@@ -53,7 +53,7 @@ export const setSessionDirectories = (
 /**
  * Saves a directory edit (ADR 0027). An open, idle session whose Agent takes directories on resume/load reloads in place:
  * `session/close` first (a failure changes nothing and is raised), then the record edit, then `session/resume` (or `load`)
- * with the new list; Selection stays. If that reopen fails the old record is restored and reopened, and the failure is raised. Any other session gets the record-only edit and picks it up on its next activation.
+ * with the new list; Selection stays. If that reopen fails the old record is restored and reopened, and the failure is raised. A busy open session is refused. Any other session gets the record-only edit and picks it up on its next activation.
  */
 export const applySessionDirectories = Effect.fn('applySessionDirectories')(function* (
   registry: AtomRegistry.AtomRegistry,
@@ -66,6 +66,9 @@ export const applySessionDirectories = Effect.fn('applySessionDirectories')(func
   if (entry === undefined) return { changed: false, count: 0 };
   const wanted = normalizeProjectDirectories(entry.cwd, directories);
   const unchanged = sameDirectories(wanted, resolveSessionDirectories(session, entry).additionalDirectories);
+  // The session may have become busy while the dialog was open: refuse rather than leave the live session out of sync.
+  const busy = session === undefined ? undefined : sessionDirectoriesBusyReason(snapshot, session);
+  if (!unchanged && busy !== undefined) return yield* Effect.fail(new Error(busy));
   if (unchanged || session === undefined || !canApplySessionDirectoriesLive(snapshot, session)) {
     return setSessionDirectories(registry, target, directories);
   }

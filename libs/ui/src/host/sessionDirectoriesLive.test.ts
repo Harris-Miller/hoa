@@ -16,9 +16,13 @@ const session = (patch: Partial<SessionSnapshot> = {}): SessionSnapshot => ({
 });
 
 describe('sessionDirectoriesBusyReason', () => {
-  it('is undefined when busy but the Agent cannot reload (record-only edit)', () => {
+  it('is defined when busy even if the Agent cannot reload (record-only edit would desync)', () => {
     const plain = { ...snapshot(), agentCapabilities: NO_AGENT_CAPABILITIES };
-    assert.isUndefined(sessionDirectoriesBusyReason(plain, session({ pendingClientRequest: 'prompt' })));
+    assert.isDefined(sessionDirectoriesBusyReason(plain, session({ pendingClientRequest: 'prompt' })));
+    assert.isUndefined(sessionDirectoriesBusyReason(plain, session()));
+    assert.isUndefined(
+      sessionDirectoriesBusyReason(plain, session({ status: 'inactive', pendingClientRequest: 'prompt' })),
+    );
   });
 });
 
