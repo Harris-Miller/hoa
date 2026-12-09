@@ -15,7 +15,7 @@ Branching: see [`docs/gitflow.md`](../../../docs/gitflow.md). Release CI runs on
 
 ## Release notes
 
-semantic-release builds the notes from the same commits that decided the version, grouped by tag. Each squash commit title ends in `(#123)`, which becomes a link to the PR. CI passes the notes to `gh release create --notes-file`. After all builds, `finalize` appends a **Downloads** block (`.dmg` ×2, `-setup.exe`, `.vsix`) linking to `releases/download/<tag>/<asset>`, and fails if a `.dmg`, `-setup.exe` or `.vsix` is missing.
+semantic-release builds the notes from the same commits that decided the version, grouped by tag. Each squash commit title ends in `(#123)`, which becomes a link to the PR. CI passes the notes to `gh release create --notes-file`. After all builds, `finalize` appends a **Downloads** block (`.dmg` ×2, `-setup.exe`) linking to `releases/download/<tag>/<asset>`, and fails if a `.dmg` or `-setup.exe` is missing. The `.vsix` is intentionally not linked: the desktop app installs the extension.
 
 ## Ship a build
 
