@@ -363,6 +363,10 @@ _Avoid_: Bridge, wrapper, proxy, shim
 The user-downloaded program that backs a launch target (an npm install of `claude-agent-acp` / `codex-acp`, or the extracted Antigravity binaries), stored under `~/.hoa/providers/<id>/runtime/<version>/`. Replaces the former bundled adapter resource tree.
 _Avoid_: Adapter resource tree, bundled adapters, node_modules
 
+**Bundled Node**:
+The Node runtime and npm shipped inside the desktop app. The desktop app uses it, and never a system Node, for the **Hub**, for installing **Provider runtimes**, and for running Node-based Provider runtimes. It is private to HOA: it is not offered to agents or their MCP servers, and **Vendor CLIs** stay the user's to install. The VS Code extension does not use it and still requires a global Node (**Node prerequisite**). The desktop **Node prerequisite** gate checks that the Bundled Node starts.
+_Avoid_: sidecar (a Tauri packaging mechanism, not the concept), system Node, global Node (the VS Code requirement)
+
 **Vendor CLI**:
 User-installed agent CLI on PATH (`codex`, `claude`, `cursor-agent`) that an ACP adapter or native ACP agent requires. The Harness detects it and does not install it.
 _Avoid_: Agent binary, provider CLI, global install

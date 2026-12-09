@@ -1,7 +1,7 @@
 # Handoff & subagents
 
 ::: warning Experimental
-Turn on **Settings › Handoffs › Experimental: Handoff** to use Handoff. It's off by default. Subagents don't need it; they only need Node.js 22.16 or later for the local MCP hub.
+Turn on **Settings › Handoffs › Experimental: Handoff** to use Handoff. It's off by default. Subagents don't need it; they run on the local MCP hub, which the desktop app starts on its bundled Node (VS Code needs Node.js 22.16 or later).
 :::
 
 ## Handoff
@@ -24,7 +24,7 @@ An agent can ask HOA to start a subagent on any available agent, including the s
 
 The Hub is a background process shared by the desktop app and VS Code. It stores shared state and handles Handoff and subagent requests. HOA needs it to access Projects and sessions. Common startup problems include:
 
-- **Node isn't installed** — see [Getting started](./getting-started#install-hoa).
+- **Node isn't installed (VS Code)** — see [Getting started](./getting-started#install-hoa).
 - **Another program uses its port** — set `hubPort` (or `devHubPort` for development builds) to a free port number in `~/.hoa/settings.json` and restart HOA.
 - **A remote VS Code window** (SSH, containers) — HOA only runs in local windows.
 - **Different HOA versions open at once** — HOA tells you which windows to close.

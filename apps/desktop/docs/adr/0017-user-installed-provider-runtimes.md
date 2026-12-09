@@ -2,7 +2,7 @@
 
 **Supersedes [ADR 0006](./0006-acp-adapters-as-tauri-resources.md); amends [ADR 0014](./0014-managed-antigravity-acp-runtime.md).**
 
-The bundled `acp-adapter-resources` tree was about 664 MB, roughly 95% of it vendor CLI binaries that npm pulls in as platform optional dependencies and that the launch path never runs (`CLAUDE_CODE_EXECUTABLE` / `CODEX_PATH` already point at the PATH CLIs). Provider runtimes are now **user-initiated installs** under `~/.hoa/providers/<launch-target>/`, relying on a **global Node >= 22 and npm** for now (managing Node ourselves is deferred to a production release). The same layout and flow serve desktop and VS Code through `@lib/ui`.
+The bundled `acp-adapter-resources` tree was about 664 MB, roughly 95% of it vendor CLI binaries that npm pulls in as platform optional dependencies and that the launch path never runs (`CLAUDE_CODE_EXECUTABLE` / `CODEX_PATH` already point at the PATH CLIs). Provider runtimes are now **user-initiated installs** under `~/.hoa/providers/<launch-target>/`, relying on a **global Node >= 22 and npm** for now (superseded for the desktop app by [ADR 0028](./0028-bundled-node-for-the-desktop-app.md): it runs these on a Bundled Node; VS Code still relies on the global Node). The same layout and flow serve desktop and VS Code through `@lib/ui`.
 
 ## Decisions
 
@@ -22,5 +22,5 @@ Desktop and VS Code share `~/.hoa` but do **not** coordinate. Other running inst
 ## Considered options
 
 - **Keep bundling, trim optional dependencies:** still ships a Node dependency graph in every package and pins versions to app releases.
-- **Sidecar Node / Node in HOA home:** deferred; adds platform matrix work before there is a production release.
+- **Sidecar Node / Node in HOA home:** deferred at the time; adopted for the desktop app in ADR 0028.
 - **Symlink `current`:** unsupported on the VS Code webview FS and awkward on Windows; `current.json` also carries the catalog.
