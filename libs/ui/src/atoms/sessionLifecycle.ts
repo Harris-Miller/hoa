@@ -2,8 +2,8 @@ import type { HostServices } from '@lib/context-services';
 import { normalizeProjectDirectories } from '@lib/hoa-home';
 import { ACP_FORK_SOURCE_SESSION_ID, ACP_FORKED_SESSION_ID, ACP_SESSION_LOAD_MODE } from '@lib/hub/telemetryKeys';
 /**
- * Session lifecycle verbs: Activate, Deactivate, Fork, Archive / Unarchive and Rename (Delete and Archive a Project live in
- * `sessionTeardown.ts`, reactivating every Active session in `sessionReactivation.ts`). Plain `(registry, input) => Effect` functions, so any caller (the AtomFns at the
+ * Session lifecycle verbs: Activate, Deactivate, Fork, Archive / Unarchive and Rename. Delete and Archive a Project are in
+ * `sessionTeardown.ts`; reactivation and rescan are in `sessionReactivation.ts`. Plain `(registry, input) => Effect` functions, so any caller (the AtomFns at the
  * React edge, the Idle session sweep, Workspace folders, Import) composes them with ordinary Effect concurrency: one
  * verb's run never interrupts another's.
  */

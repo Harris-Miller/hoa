@@ -1,6 +1,6 @@
 import { sessionAttributes } from '@lib/hub/telemetryKeys';
 /**
- * Session lifecycle AtomFns: the React edge over the verbs in `sessionLifecycle.ts`. Each runs one verb under the
+ * Session lifecycle AtomFns: the React edge over the verbs in `sessionLifecycle.ts`, `sessionTeardown.ts` and `sessionReactivation.ts`. Each runs one verb under the
  * action's root span; the verbs log their own failures. Non-React callers use the verbs directly, never these AtomFns (a non-concurrent AtomFn
  * interrupts its previous run when set again).
  */
