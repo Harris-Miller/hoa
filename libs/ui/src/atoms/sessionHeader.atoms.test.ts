@@ -39,7 +39,7 @@ describe('sessionHeaderAtom', () => {
   it('Subagent view of the Selected session → Session actions hidden', () => {
     const registry = setup();
     registry.set(selectedAtom, { _tag: 'Session', sessionId: 's1' });
-    registry.set(viewedSubagentAtom, { childId: 'c1', launchTarget: 'claude-agent-acp', rootSessionId: 's1' });
+    registry.set(viewedSubagentAtom, { childId: 'c1', selectedLaunchTarget: 'claude-agent-acp', rootSessionId: 's1' });
     const header = registry.get(sessionHeaderAtom);
     assert.strictEqual(header.title, 'Fix the build');
     assert.isUndefined(header.actionsEntry);
@@ -48,14 +48,22 @@ describe('sessionHeaderAtom', () => {
   it('viewed child no longer exists → Session actions shown (body shows the root transcript)', () => {
     const registry = setup();
     registry.set(selectedAtom, { _tag: 'Session', sessionId: 's1' });
-    registry.set(viewedSubagentAtom, { childId: 'gone', launchTarget: 'claude-agent-acp', rootSessionId: 's1' });
+    registry.set(viewedSubagentAtom, {
+      childId: 'gone',
+      selectedLaunchTarget: 'claude-agent-acp',
+      rootSessionId: 's1',
+    });
     assert.isDefined(registry.get(sessionHeaderAtom).actionsEntry);
   });
 
   it('viewed subagent belongs to another root → Session actions shown', () => {
     const registry = setup();
     registry.set(selectedAtom, { _tag: 'Session', sessionId: 's1' });
-    registry.set(viewedSubagentAtom, { childId: 'c1', launchTarget: 'claude-agent-acp', rootSessionId: 'other' });
+    registry.set(viewedSubagentAtom, {
+      childId: 'c1',
+      selectedLaunchTarget: 'claude-agent-acp',
+      rootSessionId: 'other',
+    });
     assert.isDefined(registry.get(sessionHeaderAtom).actionsEntry);
   });
 

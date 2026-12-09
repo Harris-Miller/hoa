@@ -5,6 +5,7 @@ import type { FC, KeyboardEvent, ReactNode } from 'react';
 import { memo, useRef } from 'react';
 
 import {
+  selectedSessionLaunchTargetAtom,
   selectedSubagentActivityAtom,
   selectedSubagentConfigurationAtom,
   selectedSubagentLaunchTargetAtom,
@@ -40,13 +41,21 @@ export const SubagentRow: FC<{
   const configuration = useAtomValue(selectedSubagentConfigurationAtom(childId));
   const rootSessionId = useAtomValue(selectedSubagentRootIdAtom(childId));
   const rollUp = useAtomValue(selectedSubagentRollUpAtom(childId));
+  const selectedLaunchTarget = useAtomValue(selectedSessionLaunchTargetAtom);
   const setViewed = useAtomSet(viewedSubagentAtom);
   const actionRef = useRef<HTMLDivElement>(null);
-  if (launchTarget === undefined || rootSessionId === undefined || status === undefined) return null;
+  if (
+    launchTarget === undefined ||
+    selectedLaunchTarget === undefined ||
+    rootSessionId === undefined ||
+    status === undefined
+  ) {
+    return null;
+  }
   const modelEffort = configuration === undefined ? undefined : subagentModelEffortLabel(launchTarget, configuration);
   const showRunning = rollUp.running > 0;
   const open = () => {
-    setViewed({ childId, launchTarget, rootSessionId });
+    setViewed({ childId, selectedLaunchTarget, rootSessionId });
   };
   const onKeyDown = (event: KeyboardEvent) => {
     // Keys on the nested action (Cancel) belong to it.

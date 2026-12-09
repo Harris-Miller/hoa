@@ -43,15 +43,15 @@ const SubagentViewBody: FC<{
   readonly onClientError: (error: unknown) => void;
   readonly viewed: {
     readonly childId: string;
-    readonly launchTarget: AgentLaunchTarget;
+    readonly selectedLaunchTarget: AgentLaunchTarget;
     readonly rootSessionId: string;
   };
 }> = ({ onClientError, viewed }) => {
   const setViewed = useAtomSet(viewedSubagentAtom);
-  const snapshot = useAtomValue(backendHarnessSnapshotAtom(viewed.launchTarget));
+  const snapshot = useAtomValue(backendHarnessSnapshotAtom(viewed.selectedLaunchTarget));
   const configOptionIndexes = useAtomValue(configOptionIndexByLaunchTargetAtom);
   const chatWidthSx = useChatWidthSx();
-  const { cancel, cancelRequested } = useCancelSubagent(viewed.launchTarget, viewed.childId, onClientError);
+  const { cancel, cancelRequested } = useCancelSubagent(viewed.selectedLaunchTarget, viewed.childId, onClientError);
   const respondPermission = useAtomSet(respondPermissionAtomFn, { mode: 'promise' });
   const respondElicitation = useAtomSet(respondElicitationAtomFn, { mode: 'promise' });
   const rootTitle = useAtomValue(sessionHeaderAtom).title;
@@ -59,7 +59,7 @@ const SubagentViewBody: FC<{
   const child = getSubagent(snapshot.subagents, viewed.childId);
   // A Spawned subagent session's Pending interactions live on its own launch target; answering there clears the mirror.
   const childLaunchTarget =
-    child === undefined ? viewed.launchTarget : subagentLaunchTarget(child, viewed.launchTarget);
+    child === undefined ? viewed.selectedLaunchTarget : subagentLaunchTarget(child, viewed.selectedLaunchTarget);
   // Hook must run before the `child === undefined` early return (rules of hooks).
   const childSnapshot = useAtomValue(backendHarnessSnapshotAtom(childLaunchTarget));
   if (child === undefined) return null;
