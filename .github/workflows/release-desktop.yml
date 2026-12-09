@@ -209,12 +209,13 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: ${{ needs.create-release.outputs.tag }}
         run: |
+          set -euo pipefail
           assets=$(gh release view "$TAG" --json assets --jq '.assets[].name')
           base="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}"
-          dmg_arm=$(grep -E 'aarch64\.dmg$' <<<"$assets" || true)
-          dmg_x64=$(grep -E 'x64\.dmg$' <<<"$assets" || true)
-          exe=$(grep -E -- '-setup\.exe$' <<<"$assets" || true)
-          vsix=$(grep -E '\.vsix$' <<<"$assets" || true)
+          dmg_arm=$(grep -E 'aarch64\.dmg$' <<<"$assets" | head -n1 || true)
+          dmg_x64=$(grep -E 'x64\.dmg$' <<<"$assets" | head -n1 || true)
+          exe=$(grep -E -- '-setup\.exe$' <<<"$assets" | head -n1 || true)
+          vsix=$(grep -E '\.vsix$' <<<"$assets" | head -n1 || true)
           for pair in "macOS Apple Silicon .dmg:$dmg_arm" "macOS Intel .dmg:$dmg_x64" "Windows -setup.exe:$exe" "VS Code .vsix:$vsix"; do
             if [ -z "${pair#*:}" ]; then
               echo "No asset found for ${pair%%:*}." >&2
@@ -232,7 +233,7 @@ jobs:
             echo '<!-- downloads:end -->'
           } > "$RUNNER_TEMP/downloads.md"
           # Replace a previous block (re-run) and keep any hand edits to the rest of the notes
-          gh release view "$TAG" --json body --jq .body \
+          gh release view "$TAG" --json body --jq '.body // ""' \
             | perl -0pe 's/\n*<!-- downloads:start -->.*?<!-- downloads:end -->\n*/\n/s' > "$RUNNER_TEMP/notes.md"
           printf '\n' >> "$RUNNER_TEMP/notes.md"
           cat "$RUNNER_TEMP/downloads.md" >> "$RUNNER_TEMP/notes.md"
