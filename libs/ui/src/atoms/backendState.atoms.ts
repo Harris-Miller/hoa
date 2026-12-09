@@ -281,6 +281,11 @@ export const selectedBackendHarnessCanForkAtom = Atom.make(
   get => get(selectedBackendHarnessSnapshotAtom)?.agentCapabilities.sessionFork === true,
 ).pipe(Atom.keepAlive);
 
+/** Whether the selected Backend harness's Agent takes Additional directories (Fork then offers a per-fork list). */
+export const selectedBackendHarnessCanTakeDirectoriesAtom = Atom.make(
+  get => get(selectedBackendHarnessSnapshotAtom)?.agentCapabilities.sessionAdditionalDirectories === true,
+).pipe(Atom.keepAlive);
+
 /** Whether the selected Backend harness's Agent accepts image prompt content (primitive, so subscribers skip unrelated updates). */
 export const selectedBackendHarnessImagePromptSupportedAtom = Atom.make(
   get => get(selectedBackendHarnessSnapshotAtom)?.agentCapabilities.promptImage === true,

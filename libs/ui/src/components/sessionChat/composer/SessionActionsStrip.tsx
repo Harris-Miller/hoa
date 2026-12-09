@@ -3,13 +3,17 @@ import Box from '@mui/material/Box';
 import IconButton from '@mui/material/IconButton';
 import Tooltip from '@mui/material/Tooltip';
 import { ArrowRightLeft, FolderOpen, GitFork } from 'lucide-react';
+import { useState } from 'react';
 import type { FC, ReactNode } from 'react';
 
+import { selectedBackendHarnessCanTakeDirectoriesAtom } from '../../../atoms/backendState.atoms.ts';
 import { appOrchestratedAgentsEnabledAtom } from '../../../atoms/userSettings/userSettingsDocument.atoms.ts';
 import { virtualSessionAtom } from '../../../atoms/virtualSession.atoms.ts';
 import { directoryBasename } from '../../../host/directoryBasename.ts';
 import { LucideMuiIcon } from '../../LucideMuiIcon.tsx';
 import { useSessionChatSurface } from '../useSessionChatSurface.tsx';
+import { ForkDialog } from './ForkDialog.tsx';
+import { SessionDirectoriesButton } from './SessionDirectoriesButton.tsx';
 import { VirtualDirectoriesButton } from './VirtualDirectoriesButton.tsx';
 
 const CwdLabel: FC = () => {
@@ -20,7 +24,11 @@ const CwdLabel: FC = () => {
     <Box sx={{ alignItems: 'center', display: 'inline-flex', gap: 0.75 }}>
       <LucideMuiIcon icon={FolderOpen} sx={{ fontSize: 14 }} />
       <span>{cwd === undefined ? 'No project' : directoryBasename(cwd)}</span>
-      {isVirtual ? <VirtualDirectoriesButton onClientError={onClientError} /> : null}
+      {isVirtual ? (
+        <VirtualDirectoriesButton onClientError={onClientError} />
+      ) : (
+        <SessionDirectoriesButton onClientError={onClientError} />
+      )}
     </Box>
   );
 };
@@ -42,7 +50,10 @@ export const SessionActionsStrip: FC<{
     isVirtual,
     onClientError,
     requestFork,
+    selectedLaunchTarget,
   } = useSessionChatSurface();
+  const canTakeDirectories = useAtomValue(selectedBackendHarnessCanTakeDirectoriesAtom);
+  const [forking, setForking] = useState(false);
   const handoffEnabled = useAtomValue(appOrchestratedAgentsEnabledAtom);
 
   return (
@@ -52,13 +63,22 @@ export const SessionActionsStrip: FC<{
       </Box>
       {isVirtual ? null : (
         <>
+          {forking && selectedLaunchTarget !== undefined ? (
+            <ForkDialog
+              launchTarget={selectedLaunchTarget}
+              onClose={() => {
+                setForking(false);
+              }}
+            />
+          ) : null}
           <Tooltip title={forkUnavailableReason ?? 'Fork this session'}>
             <span>
               <IconButton
                 aria-label="Fork"
                 disabled={!canForkBase}
                 onClick={() => {
-                  requestFork()?.catch(onClientError);
+                  if (canTakeDirectories) setForking(true);
+                  else requestFork()?.catch(onClientError);
                 }}
                 size="small"
               >

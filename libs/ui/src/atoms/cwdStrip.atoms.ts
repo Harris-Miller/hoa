@@ -1,7 +1,8 @@
 import { Atom } from 'effect/reactivity';
 
 import { inferProject, resolveProject } from '../host/projectResolution.ts';
-import { sameDirectories } from '../host/sessionDirectories.ts';
+import { resolveSessionDirectories, sameDirectories } from '../host/sessionDirectories.ts';
+import { sessionDirectoriesBusyReason } from '../host/sessionDirectoriesLive.ts';
 import {
   backendHarnessSnapshotAtom,
   selectedAtom,
@@ -45,4 +46,29 @@ export const virtualDirectoryDefaultsAtom = Atom.make((get): readonly string[] =
     inferProject(projects, { ...virtual, cwd: virtual.cwd });
   const resolved = project === undefined ? undefined : resolveProject(project, get(workspaceFilesAtom));
   return resolved?._tag === 'Ready' ? resolved.additionalDirectories : [];
+}).pipe(Atom.keepAlive);
+
+/**
+ * The selected session's directories button, as primitives only: a Subagent's streamed chunks change the snapshot, never
+ * these, so the Composer strip does not re-render per chunk. `undefined` count: nothing to show (no History row).
+ */
+export const selectedSessionDirectoryCountAtom = Atom.make(get => {
+  const session = get(selectedSessionAtom);
+  const launchTarget = get(selectedSessionLaunchTargetAtom);
+  if (session === undefined || launchTarget === undefined) return undefined;
+  const entry = get(backendHarnessSnapshotAtom(launchTarget)).sessionHistory.find(
+    row => row.sessionId === session.sessionId,
+  );
+  return entry === undefined
+    ? undefined
+    : (resolveSessionDirectories(session, entry).additionalDirectories?.length ?? 0);
+}).pipe(Atom.keepAlive);
+
+/** Why the selected session's directories cannot be edited right now (a primitive; see {@link selectedSessionDirectoryCountAtom}). */
+export const selectedSessionDirectoriesBusyReasonAtom = Atom.make(get => {
+  const session = get(selectedSessionAtom);
+  const launchTarget = get(selectedSessionLaunchTargetAtom);
+  return session === undefined || launchTarget === undefined
+    ? undefined
+    : sessionDirectoriesBusyReason(get(backendHarnessSnapshotAtom(launchTarget)), session);
 }).pipe(Atom.keepAlive);

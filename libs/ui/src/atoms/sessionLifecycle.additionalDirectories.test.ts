@@ -157,6 +157,30 @@ describe('Fork', () => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect('an override list goes on session/fork and marks the fork edited; no override inherits, unmarked', () =>
+    Effect.gen(function* () {
+      const s = yield* setup({ capable: true, history: { additionalDirectories: FROM_HISTORY } });
+      yield* runAtomFn(s.registry, s.atoms.forkSessionAtomFn, {
+        ...s.target,
+        cwd: '/proj',
+        directories: [resolve('/new/a')],
+      });
+      assert.deepStrictEqual(s.requests[0].params.additionalDirectories, [resolve('/new/a')]);
+      const forked = s.snapshot().sessionHistory.find(entry => entry.sessionId === 'fork-1');
+      assert.deepStrictEqual(forked?.additionalDirectories, [resolve('/new/a')]);
+      assert.isTrue(forked?.directoriesEdited);
+
+      const same = yield* setup({ capable: true, history: { additionalDirectories: FROM_HISTORY } });
+      yield* runAtomFn(same.registry, same.atoms.forkSessionAtomFn, {
+        ...same.target,
+        cwd: '/proj',
+        directories: FROM_HISTORY,
+      });
+      const inherited = same.snapshot().sessionHistory.find(entry => entry.sessionId === 'fork-1');
+      assert.isUndefined(inherited?.directoriesEdited);
+    }).pipe(Effect.scoped),
+  );
+
   it.effect('omits the list on the wire when not capable, but the fork still carries it', () =>
     Effect.gen(function* () {
       const s = yield* setup({ capable: false, history: { additionalDirectories: FROM_HISTORY } });

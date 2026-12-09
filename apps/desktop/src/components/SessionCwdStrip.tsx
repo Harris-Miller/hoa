@@ -10,6 +10,7 @@ import {
   selectedSessionAtom,
   selectedSessionProjectIdAtom,
   selectVirtualProjectAtomFn,
+  SessionDirectoriesButton,
   VirtualDirectoriesButton,
   virtualMaterializingAtom,
   virtualSessionAtom,
@@ -89,7 +90,11 @@ export const SessionCwdStrip: FC<{ readonly onClientError: (error: unknown) => v
           </Tooltip>
         ) : null}
       </Box>
-      {isVirtual ? <VirtualDirectoriesButton onClientError={onClientError} /> : null}
+      {isVirtual ? (
+        <VirtualDirectoriesButton onClientError={onClientError} />
+      ) : (
+        <SessionDirectoriesButton onClientError={onClientError} />
+      )}
       <Menu
         anchorEl={menuAnchor}
         onClose={() => {

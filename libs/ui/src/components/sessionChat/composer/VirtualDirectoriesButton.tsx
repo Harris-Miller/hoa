@@ -6,6 +6,7 @@ import type { FC } from 'react';
 import { patchVirtualSessionAtomFn, resetVirtualDirectoriesAtomFn } from '../../../atoms/boundHarnessAtoms.ts';
 import { virtualDirectoryDefaultsAtom } from '../../../atoms/cwdStrip.atoms.ts';
 import { virtualMaterializingAtom, virtualSessionAtom } from '../../../atoms/virtualSession.atoms.ts';
+import { directoriesButtonLabel } from '../../../host/sessionDirectories.ts';
 import { AdditionalDirectoriesDialog } from '../../AdditionalDirectoriesDialog.tsx';
 import { useDirectoryPicker } from '../../DirectoryPickerContext.tsx';
 
@@ -38,7 +39,7 @@ export const VirtualDirectoriesButton: FC<{ readonly onClientError: (error: unkn
         size="small"
         sx={{ color: 'text.secondary', fontSize: 12, minWidth: 0, ml: 1, p: 0, textTransform: 'none' }}
       >
-        {count === 0 ? '+ directories' : `+${String(count)} directories`}
+        {directoriesButtonLabel(count)}
       </Button>
       {open ? (
         <AdditionalDirectoriesDialog

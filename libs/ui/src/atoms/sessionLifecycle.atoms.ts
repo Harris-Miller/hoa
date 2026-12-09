@@ -69,11 +69,12 @@ export const createSessionLifecycleAtoms = (runtime: HostRuntimeBag) => {
     .pipe(Atom.keepAlive);
 
   const forkSessionAtomFn = atomRuntime
-    .fn((arg: SessionTarget & { readonly cwd: string }, get: Atom.FnContext) =>
-      forkSession(get.registry, arg).pipe(
-        trackEvent(sessionForked(arg.launchTarget), Boolean),
-        rootSpan('forkSessionAtomFn', arg),
-      ),
+    .fn(
+      (arg: SessionTarget & { readonly cwd: string; readonly directories?: readonly string[] }, get: Atom.FnContext) =>
+        forkSession(get.registry, arg).pipe(
+          trackEvent(sessionForked(arg.launchTarget), Boolean),
+          rootSpan('forkSessionAtomFn', arg),
+        ),
     )
     .pipe(Atom.keepAlive);
 

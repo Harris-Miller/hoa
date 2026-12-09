@@ -3,7 +3,12 @@ import { resolve } from 'node:path';
 import { assert, describe, it } from '@effect/vitest';
 
 import { normalizeSessionInfo } from './acpSessionBootstrap.ts';
-import { resolveSessionDirectories, sameDirectories, sessionDirectoriesBadge } from './sessionDirectories.ts';
+import {
+  directoriesButtonLabel,
+  resolveSessionDirectories,
+  sameDirectories,
+  sessionDirectoriesBadge,
+} from './sessionDirectories.ts';
 
 describe('resolveSessionDirectories', () => {
   it('prefers the snapshot Session, else the History entry', () => {
@@ -123,5 +128,12 @@ describe('normalizeSessionInfo directories', () => {
     const row = normalizeSessionInfo({ cwd: resolve('/w'), directoriesEdited: true, sessionId: 's1' });
     assert.isOk(row);
     assert.notProperty(row, 'directoriesEdited');
+  });
+});
+
+describe('directoriesButtonLabel', () => {
+  it('invites when empty, else shows the count', () => {
+    assert.strictEqual(directoriesButtonLabel(0), '+ directories');
+    assert.strictEqual(directoriesButtonLabel(2), '+2 directories');
   });
 });

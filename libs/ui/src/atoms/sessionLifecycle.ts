@@ -1,4 +1,5 @@
 import type { HostServices } from '@lib/context-services';
+import { normalizeProjectDirectories } from '@lib/hoa-home';
 import {
   ACP_FORK_SOURCE_SESSION_ID,
   ACP_FORKED_SESSION_ID,
@@ -51,7 +52,7 @@ import { HoaStateUnavailable } from '../host/hoaStateUnavailable.ts';
 import { awaitHubSettled } from '../host/hubConnection.ts';
 import { hubStore } from '../host/hubStore.ts';
 import type { SessionTarget } from '../host/projectSessions.ts';
-import { normalizeSessionDirectories, resolveSessionDirectories } from '../host/sessionDirectories.ts';
+import { normalizeSessionDirectories, resolveSessionDirectories, sameDirectories } from '../host/sessionDirectories.ts';
 import type { SessionDirectories } from '../host/sessionDirectories.ts';
 import { historyEntryFromNew } from '../host/sessionMaterialize.ts';
 import {
@@ -534,7 +535,10 @@ export const deleteSession = Effect.fn('deleteSession')(
  * the new id live the way the unstable spec implies.
  */
 export const forkSession = Effect.fn('forkSession')(
-  function* (registry: Registry, arg: SessionTarget & { readonly cwd: string }) {
+  function* (
+    registry: Registry,
+    arg: SessionTarget & { readonly cwd: string; readonly directories?: readonly string[] },
+  ) {
     yield* sessionSpan(arg);
     const snapshot = yield* usableHarnessOrSkip(registry, arg.launchTarget, 'forkSession');
     if (snapshot === undefined) {
@@ -542,10 +546,19 @@ export const forkSession = Effect.fn('forkSession')(
     }
     yield* requireAgentCapability(snapshot.agentCapabilities, arg.launchTarget, 'sessionFork');
 
-    // The fork inherits the source's Additional directories (and workspace file).
+    // The fork inherits the source's Additional directories (and workspace file) unless the user changed them for it.
     const sourceEntry = snapshot.sessionHistory.find(entry => entry.sessionId === arg.sessionId);
     const sourceSession = arg.sessionId in snapshot.sessions ? snapshot.sessions[arg.sessionId] : undefined;
-    const directories = resolveSessionDirectories(sourceSession, sourceEntry);
+    const inherited = resolveSessionDirectories(sourceSession, sourceEntry);
+    const wanted = arg.directories === undefined ? undefined : normalizeProjectDirectories(arg.cwd, arg.directories);
+    const directories =
+      wanted === undefined || sameDirectories(wanted, inherited.additionalDirectories)
+        ? inherited
+        : normalizeSessionDirectories({
+            additionalDirectories: wanted,
+            directoriesEdited: true,
+            ...(inherited.workspaceFile === undefined ? {} : { workspaceFile: inherited.workspaceFile }),
+          });
 
     const result = yield* forkOnAgent(arg.launchTarget, arg.sessionId, arg.cwd, directories).pipe(
       reportRequestError(registry, arg, 'session/fork'),
