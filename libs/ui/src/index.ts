@@ -18,6 +18,7 @@ export {
 export { hostThemeAtom } from './atoms/theme.atoms.ts';
 export { createChatAtoms } from './atoms/chat.atoms.ts';
 export * from './atoms/developerPanelOpen.atoms.ts';
+export * from './atoms/navCollapsedSections.atoms.ts';
 export { createHandoffAtoms, HandoffError, handoffInProgressAtom } from './atoms/handoff.atoms.ts';
 export { handoffRunningAtom } from './atoms/handoffState.atoms.ts';
 export { createHarnessAtoms } from './atoms/harness.atoms.ts';
