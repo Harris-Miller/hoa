@@ -26,10 +26,10 @@ import {
   refreshProjects,
   repickProject,
 } from './projects.atoms.ts';
-import { activeProjectsAtom, projectsAtom } from './projectsState.atoms.ts';
+import { activeProjectsAtom, projectsAtom, workspaceFilesAtom } from './projectsState.atoms.ts';
 import { syncExternalTracked } from './syncExternalTracked.testing.ts';
 import { settleTrackedSessionWrites } from './trackedSessions/index.ts';
-import { refreshWorkspaceProject, workspaceFilesAtom } from './workspaceFiles.atoms.ts';
+import { refreshWorkspaceProject } from './workspaceFiles.atoms.ts';
 
 const W = resolve('/home/operator/work/app.code-workspace');
 const [A, B] = [resolve('/home/operator/a'), resolve('/home/operator/b')];

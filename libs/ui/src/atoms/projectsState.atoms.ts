@@ -1,9 +1,9 @@
-/** Project state read by many modules, kept apart from the verbs in `projects.atoms.ts` so the two never import each other in a cycle. */
+/** Project state read by many modules, kept apart from the verbs in `projects.atoms.ts` so the two never import each other in a cycle. Why this is a separate file: `docs/adr/0017-read-side-state-files-keep-entity-verbs-acyclic.md`. */
 import { Atom } from 'effect/reactivity';
 import type { AtomRegistry } from 'effect/reactivity';
 
 import { compareProjects } from '../host/groupAndSortSessionsForNav.ts';
-import type { Project } from '../host/projectResolution.ts';
+import type { Project, WorkspaceFileStates } from '../host/projectResolution.ts';
 import { showArchivedAtom } from './userSettings/userSettingsDocument.atoms.ts';
 
 /** Every Project in the Hub store, archived ones included (they appear with Show archived). */
@@ -27,6 +27,12 @@ export const pickerProjectsAtom = Atom.make((get): readonly Project[] =>
  */
 export const windowProjectIdAtom = Atom.make<string | undefined>(undefined).pipe(
   Atom.withLabel('windowProjectId'),
+  Atom.keepAlive,
+);
+
+/** The Workspace file of each Workspace project as last read, keyed by file path. Verbs that (re)read them are in `workspaceFiles.atoms.ts`. */
+export const workspaceFilesAtom = Atom.make<WorkspaceFileStates>({}).pipe(
+  Atom.withLabel('workspaceFiles'),
   Atom.keepAlive,
 );
 

@@ -12,6 +12,7 @@ import { CODEX, enableProviders, freshRegistry, installFakeAgent, setPhase } fro
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { hubRows, seedHub } from './hubProjects.testing.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';
+import { workspaceFilesAtom } from './projectsState.atoms.ts';
 import { afterTrackedWrites, settleTrackedSessionWrites, startTrackedSessions } from './trackedSessions/index.ts';
 import {
   bindVirtualOnUsable,
@@ -21,7 +22,6 @@ import {
   setVirtualLaunchTarget,
   virtualSessionAtom,
 } from './virtualSession.atoms.ts';
-import { workspaceFilesAtom } from './workspaceFiles.atoms.ts';
 import {
   createWorkstreamIn,
   deleteWorkstreamIn,

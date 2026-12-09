@@ -9,10 +9,9 @@ import {
   selectedSessionAtom,
   selectedSessionLaunchTargetAtom,
 } from './backendState.atoms.ts';
-import { projectsAtom } from './projectsState.atoms.ts';
+import { projectsAtom, workspaceFilesAtom } from './projectsState.atoms.ts';
 import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
 import { virtualSessionAtom } from './virtualSession.atoms.ts';
-import { workspaceFilesAtom } from './workspaceFiles.atoms.ts';
 import { workspaceDirectoriesAtom } from './workspaceFolderPaths.atoms.ts';
 
 /**

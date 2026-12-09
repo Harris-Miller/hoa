@@ -13,9 +13,8 @@ import { hubStore } from '../../host/hubStore.ts';
 import { rowInSessionListScope } from '../../host/sessionListScope.ts';
 import { annotateLaunchTargetLogs } from '../../host/sessionTelemetry.ts';
 import { pinnedSessionsAtom, pinsLoadedAtom } from '../pinsState.atoms.ts';
-import { activeProjectsAtom, windowProjectIdAtom } from '../projectsState.atoms.ts';
+import { activeProjectsAtom, windowProjectIdAtom, workspaceFilesAtom } from '../projectsState.atoms.ts';
 import { sessionListScopeAtom } from '../sessionListScope.atoms.ts';
-import { workspaceFilesAtom } from '../workspaceFiles.atoms.ts';
 import { ownedSessionKeysAtom } from '../workstreamsState.atoms.ts';
 
 export type TrackedPayload = TrackedSessionPayload;

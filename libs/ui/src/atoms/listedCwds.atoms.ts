@@ -4,9 +4,8 @@ import { Atom } from 'effect/reactivity';
 import type { UnifiedHistoryEntry } from '../host/acpSessionBootstrap.ts';
 import { rowInSessionListScope } from '../host/sessionListScope.ts';
 import { unifiedSessionHistoryAtom, visibleSessionHistoryAtom } from './backendState.atoms.ts';
-import { activeProjectsAtom, windowProjectIdAtom } from './projectsState.atoms.ts';
+import { activeProjectsAtom, windowProjectIdAtom, workspaceFilesAtom } from './projectsState.atoms.ts';
 import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
-import { workspaceFilesAtom } from './workspaceFiles.atoms.ts';
 import { withoutWorkstreamOwned, workstreamOwnedKeysAtom } from './workstreams.atoms.ts';
 
 /**
