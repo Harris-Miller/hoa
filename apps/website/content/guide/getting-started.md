@@ -4,7 +4,7 @@
 
 1. Make sure **Node.js 22.16+**, **npm**, and **fd** (or `fdfind`) are on your `PATH`. HOA checks these at startup and offers to help install fd if it is missing.
 2. Download the installer for your OS from [GitHub Releases](https://github.com/Harris-Miller/hoa/releases):
-   - **macOS** (Apple Silicon or Intel): the `.dmg`. HOA isn't notarized by Apple yet, so the first time you open it, allow it in **System Settings › Privacy & Security**.
+   - **macOS** (Apple Silicon or Intel): the `.dmg`. HOA isn't notarized by Apple yet, so the first time you open it, macOS shows a security warning. Go to **System Settings › Privacy & Security › Security** and accept the risks for HOA there. After that it opens normally.
    - **Windows:** the `-setup.exe`.
 3. You need an account with at least one agent provider. Codex and Claude sign in through their own CLIs or keys.
 
