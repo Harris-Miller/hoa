@@ -4,7 +4,7 @@ import { Layer } from 'effect';
 
 // Loading @lib/ui needs a bound Host runtime; the helpers read no atoms, so an empty layer is enough.
 bindHostRuntime(createHostRuntime(Layer.empty as Parameters<typeof createHostRuntime>[0]));
-const { pageOfPathname, parsePagesLayout } = await import('./pagesLayout.ts');
+const { LEFT_PANE_MIN_SIZE, pageOfPathname, parsePagesLayout, shouldPersistSizes } = await import('./pagesLayout.ts');
 
 describe('parsePagesLayout', () => {
   it('defaults to an open panel with no sizes', () => {
@@ -37,5 +37,16 @@ describe('pageOfPathname', () => {
   it('maps everything else to sessions', () => {
     assert.strictEqual(pageOfPathname('/'), 'sessions');
     assert.strictEqual(pageOfPathname('/workstreamsish'), 'sessions');
+  });
+});
+
+describe('shouldPersistSizes', () => {
+  it('persists an open panel at or above the min size', () => {
+    assert.isTrue(shouldPersistSizes([LEFT_PANE_MIN_SIZE, 700], true));
+  });
+
+  it('skips a collapsed width or a closed panel', () => {
+    assert.isFalse(shouldPersistSizes([0, 1000], true));
+    assert.isFalse(shouldPersistSizes([300, 700], false));
   });
 });

@@ -9,7 +9,13 @@ import type { FC } from 'react';
 import { PagesShell } from '../PagesShell.tsx';
 import { WORKBENCH_NAV_RAIL_WIDTH, WorkbenchNavRail } from '../workbenchNavRail/WorkbenchNavRail.tsx';
 import { WorkstreamsRail } from '../workstreamsPage/WorkstreamsRail.tsx';
-import { pageOfPathname, PAGES_LAYOUT_KEY, parsePagesLayout } from './pagesLayout.ts';
+import {
+  LEFT_PANE_MIN_SIZE,
+  pageOfPathname,
+  PAGES_LAYOUT_KEY,
+  parsePagesLayout,
+  shouldPersistSizes,
+} from './pagesLayout.ts';
 import { PagesLayoutContext } from './PagesLayoutContext.ts';
 
 /** One resizable left panel shared by the Sessions Page and Workstreams Page: it never remounts when switching, so its width and open state carry over. */
@@ -41,13 +47,18 @@ export const PagesLayout: FC = () => {
           <Allotment
             defaultSizes={layout.horizontalSizes === undefined ? undefined : [...layout.horizontalSizes]}
             onChange={sizes => {
-              commit({ horizontalSizes: sizes }, false);
+              if (shouldPersistSizes(sizes, leftPanelOpen)) commit({ horizontalSizes: sizes }, false);
             }}
             onVisibleChange={(index, visible) => {
               if (index === 0) commit({ leftPanelOpen: visible });
             }}
           >
-            <Allotment.Pane minSize={280} preferredSize={WORKBENCH_NAV_RAIL_WIDTH} snap visible={leftPanelOpen}>
+            <Allotment.Pane
+              minSize={LEFT_PANE_MIN_SIZE}
+              preferredSize={WORKBENCH_NAV_RAIL_WIDTH}
+              snap
+              visible={leftPanelOpen}
+            >
               <Box
                 sx={{
                   bgcolor: 'background.paper',
