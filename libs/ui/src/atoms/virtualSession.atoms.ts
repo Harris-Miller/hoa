@@ -802,15 +802,12 @@ const awaitBoundVirtual = Effect.fn('awaitBoundVirtual')(function* (
 const isLiveActive = (snapshot: BackendHarnessSnapshot, sessionId: string): boolean =>
   sessionId in snapshot.sessions && snapshot.sessions[sessionId].status === 'active';
 
-/** Wait for the persister to write the Tracked session row, then mark the Session viewed (best effort). */
-const markSessionViewed = Effect.fn('markSessionViewed')(function* (
-  registry: Registry,
-  launchTarget: AgentLaunchTarget,
-  sessionId: string,
-) {
-  yield* Effect.promise(() => flushTrackedWrites(registry, launchTarget));
-  yield* hubStore.markViewed({ launchTarget, sessionId }).pipe(Effect.ignore);
-});
+/** Wait for the persister to write the Tracked session row, then mark the Session viewed (a `markViewed` failure is ignored). */
+const markSessionViewed = (registry: Registry, launchTarget: AgentLaunchTarget, sessionId: string) =>
+  Effect.gen(function* () {
+    yield* Effect.promise(() => flushTrackedWrites(registry, launchTarget));
+    yield* hubStore.markViewed({ launchTarget, sessionId }).pipe(Effect.ignore);
+  });
 
 /**
  * Under the Lifecycle lock: apply Virtual Config diffs to the Bound session (each response folded into the latest

@@ -1419,7 +1419,8 @@ describe('handoffSessionAtomFn Workstream inheritance', () => {
       yield* Effect.promise(() => flushTrackedWrites(registry, CLAUDE));
 
       const row = (yield* hubRows(CLAUDE)).find(r => r.sessionId === 'claude-1');
-      assert.strictEqual(row?.projectId, other.id);
+      assert.isDefined(row);
+      assert.strictEqual(row.projectId, other.id);
     }),
   );
 
@@ -1429,6 +1430,7 @@ describe('handoffSessionAtomFn Workstream inheritance', () => {
       Effect.gen(function* () {
         const { handoffSessionAtomFn, registry } = yield* setup();
         const home = registry.get(projectsAtom).find(project => project.cwd === resolve('/w'));
+        assert.isDefined(home);
         const ws = yield* createWorkstreamIn(registry, 'W');
         yield* adoptIntoWorkstream(registry, ws.id, source);
 
@@ -1436,8 +1438,9 @@ describe('handoffSessionAtomFn Workstream inheritance', () => {
         yield* Effect.promise(() => flushTrackedWrites(registry, CLAUDE));
 
         const row = (yield* hubRows(CLAUDE)).find(r => r.sessionId === 'claude-1');
-        assert.strictEqual(row?.projectId, home?.id);
-        assert.strictEqual(row?.workstreamId, ws.id);
+        assert.isDefined(row);
+        assert.strictEqual(row.projectId, home.id);
+        assert.strictEqual(row.workstreamId, ws.id);
       }),
   );
 

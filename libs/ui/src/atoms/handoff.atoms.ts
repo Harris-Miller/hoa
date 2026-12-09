@@ -319,16 +319,14 @@ export const deliverHandoff = Effect.fn('deliverHandoff')(function* (
   const targetRow = registry
     .get(backendHarnessSnapshotAtom(targetLaunchTarget))
     .sessionHistory.find(row => row.sessionId === targetSessionId);
-  if (targetRow !== undefined) {
-    yield* trackSession(registry, targetLaunchTarget, targetRow, {
-      origin: 'handoff',
-      ...(delivery.projectId === undefined ? { inheritFrom: source } : { projectId: delivery.projectId }),
-    });
-  } else {
-    yield* Effect.logError('Handoff target row missing from Session History after create').pipe(
-      annotateSessionLogs(targetLaunchTarget, targetSessionId),
-    );
+  if (targetRow === undefined) {
+    // addCreatedSession just inserted it: a missing row is a broken invariant, not a case to skip tracking for.
+    return yield* Effect.die(new Error('Handoff target row missing from Session History after create'));
   }
+  yield* trackSession(registry, targetLaunchTarget, targetRow, {
+    origin: 'handoff',
+    ...(delivery.projectId === undefined ? { inheritFrom: source } : { projectId: delivery.projectId }),
+  });
   // Record every tracked target, including attempts that fail before configuration or delivery.
   yield* recordHandoffLineage(registry, {
     mode: delivery.mode,
@@ -355,12 +353,7 @@ export const deliverHandoff = Effect.fn('deliverHandoff')(function* (
     }).pipe(atStage('create'));
   }
 
-  const configured = yield* configureNewSession(
-    registry,
-    target,
-    delivery.configValues,
-    new Set(Object.keys(delivery.configValues)),
-  ).pipe(atStage('configure'));
+  const configured = yield* configureNewSession(registry, target, delivery.configValues).pipe(atStage('configure'));
   if (configured.stoppedEarly) {
     return yield* new HandoffDeliveryError({
       message: 'The target session could not be configured',
