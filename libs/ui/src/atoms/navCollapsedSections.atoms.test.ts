@@ -1,10 +1,17 @@
-import { assert, describe, it } from '@effect/vitest';
+import { afterEach, assert, describe, it } from '@effect/vitest';
 
 import {
   NAV_COLLAPSED_SECTIONS_STORAGE_KEY,
   readCollapsedNavSections,
   writeCollapsedNavSections,
 } from './navCollapsedSections.atoms.ts';
+
+const originalLocalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+
+afterEach(() => {
+  if (originalLocalStorage === undefined) Reflect.deleteProperty(globalThis, 'localStorage');
+  else Object.defineProperty(globalThis, 'localStorage', originalLocalStorage);
+});
 
 const installMemoryLocalStorage = (): void => {
   const store = new Map<string, string>();
