@@ -51,7 +51,7 @@ import {
 import type { HandoffPending, HandoffSourceState } from './handoffState.atoms.ts';
 import { makeHarnessEventFold } from './harnessEventFold.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
-import { seedHub, seedSession } from './hubProjects.testing.ts';
+import { hubRows, seedHub, seedSession } from './hubProjects.testing.ts';
 import { readTrackedSessions, trackedSessionRows } from './legacyStores.testing.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';
 import { refreshProjects } from './projects.atoms.ts';
@@ -59,6 +59,7 @@ import { projectsAtom, windowProjectIdAtom } from './projectsState.atoms.ts';
 import { runAtomFn } from './runAtomFn.testing.ts';
 import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
 import {
+  flushTrackedWrites,
   hydrateTrackedSessions,
   settleTrackedSessionWrites,
   startTrackedSessionsPersistence,
@@ -1403,6 +1404,41 @@ describe('handoffSessionAtomFn Workstream inheritance', () => {
         .sessionHistory.find(e => e.sessionId === 'bound-1');
       assert.deepStrictEqual(sourceEntry?.handoffTo, [{ ...target, mode: 'continue' }]);
     }),
+  );
+
+  test.effect('with a destination Project, the target row in the hub lands in that Project', () =>
+    Effect.gen(function* () {
+      const { handoffSessionAtomFn, registry } = yield* setup();
+      const other = registry.get(projectsAtom).find(project => project.cwd === resolve('/other'));
+      assert.isDefined(other);
+
+      yield* runAtomFn(registry, handoffSessionAtomFn, {
+        ...handoffArg,
+        location: { _tag: 'Project', project: other.id },
+      });
+      yield* Effect.promise(() => flushTrackedWrites(registry, CLAUDE));
+
+      const row = (yield* hubRows(CLAUDE)).find(r => r.sessionId === 'claude-1');
+      assert.strictEqual(row?.projectId, other.id);
+    }),
+  );
+
+  test.effect(
+    'without a destination Project, the target row in the hub inherits the source Project and Workstream',
+    () =>
+      Effect.gen(function* () {
+        const { handoffSessionAtomFn, registry } = yield* setup();
+        const home = registry.get(projectsAtom).find(project => project.cwd === resolve('/w'));
+        const ws = yield* createWorkstreamIn(registry, 'W');
+        yield* adoptIntoWorkstream(registry, ws.id, source);
+
+        yield* runAtomFn(registry, handoffSessionAtomFn, handoffArg);
+        yield* Effect.promise(() => flushTrackedWrites(registry, CLAUDE));
+
+        const row = (yield* hubRows(CLAUDE)).find(r => r.sessionId === 'claude-1');
+        assert.strictEqual(row?.projectId, home?.id);
+        assert.strictEqual(row?.workstreamId, ws.id);
+      }),
   );
 
   test.effect('the target joins the Workstream that owns the source', () =>

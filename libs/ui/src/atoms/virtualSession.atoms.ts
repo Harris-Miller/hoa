@@ -802,12 +802,8 @@ const awaitBoundVirtual = Effect.fn('awaitBoundVirtual')(function* (
 const isLiveActive = (snapshot: BackendHarnessSnapshot, sessionId: string): boolean =>
   sessionId in snapshot.sessions && snapshot.sessions[sessionId].status === 'active';
 
-/**
- * Under the Lifecycle lock: apply Virtual Config diffs to the Bound session (each response folded into the latest
- * snapshot; `stoppedEarly` continues), upsert the History row, record last-create defaults, clear the blob, and Select the Session only if Selected is still Virtual.
- */
 /** Wait for the persister to write the Tracked session row, then mark the Session viewed (best effort). */
-const markSessionViewed = Effect.fnUntraced(function* (
+const markSessionViewed = Effect.fn('markSessionViewed')(function* (
   registry: Registry,
   launchTarget: AgentLaunchTarget,
   sessionId: string,
@@ -816,6 +812,10 @@ const markSessionViewed = Effect.fnUntraced(function* (
   yield* hubStore.markViewed({ launchTarget, sessionId }).pipe(Effect.ignore);
 });
 
+/**
+ * Under the Lifecycle lock: apply Virtual Config diffs to the Bound session (each response folded into the latest
+ * snapshot; `stoppedEarly` continues), upsert the History row, record last-create defaults, clear the blob, and Select the Session only if Selected is still Virtual.
+ */
 const materialize = Effect.fn('materialize')(
   function* (registry: Registry, target: BoundVirtualTarget) {
     const { attachments, cwd, draft, launchTarget, sessionId } = target;
@@ -841,13 +841,13 @@ const materialize = Effect.fn('materialize')(
     const liveSession = liveSnapshot.sessions[sessionId];
 
     // Options the model set revealed (not hydrated in the index) still start on their Recommended value.
-    const afterRecommended = yield* configureNewSession(
+    const configured = yield* configureNewSession(
       registry,
       { launchTarget, sessionId },
       configValues,
       new Set(Object.keys(target.configValues)),
     );
-    if (afterRecommended.stoppedEarly) {
+    if (configured.stoppedEarly) {
       yield* Effect.logWarning('materialize Config diffs stopped early').pipe(
         annotateSessionLogs(launchTarget, sessionId),
       );

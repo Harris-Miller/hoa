@@ -385,4 +385,18 @@ describe('configureNewSession (values, then Recommended values)', () => {
       assert.deepStrictEqual(h.calls, ['set:model:o1']);
     }).pipe(Effect.scoped),
   );
+
+  it.effect('stops early when the Recommended pass itself fails', () =>
+    Effect.gen(function* () {
+      const h = yield* setup(() => ({
+        setConfig: configId => (configId === 'mode' ? Effect.fail('set-fail') : Effect.succeed({})),
+      }));
+      prime(h.registry);
+
+      const result = yield* configureNewSession(h.registry, target, { model: 'o1' }, new Set(['model']));
+
+      assert.deepStrictEqual(result, { stoppedEarly: true });
+      assert.deepStrictEqual(h.calls, ['set:model:o1', 'set:mode:plan']);
+    }).pipe(Effect.scoped),
+  );
 });

@@ -324,6 +324,10 @@ export const deliverHandoff = Effect.fn('deliverHandoff')(function* (
       origin: 'handoff',
       ...(delivery.projectId === undefined ? { inheritFrom: source } : { projectId: delivery.projectId }),
     });
+  } else {
+    yield* Effect.logError('Handoff target row missing from Session History after create').pipe(
+      annotateSessionLogs(targetLaunchTarget, targetSessionId),
+    );
   }
   // Record every tracked target, including attempts that fail before configuration or delivery.
   yield* recordHandoffLineage(registry, {
@@ -351,13 +355,13 @@ export const deliverHandoff = Effect.fn('deliverHandoff')(function* (
     }).pipe(atStage('create'));
   }
 
-  const recommended = yield* configureNewSession(
+  const configured = yield* configureNewSession(
     registry,
     target,
     delivery.configValues,
     new Set(Object.keys(delivery.configValues)),
   ).pipe(atStage('configure'));
-  if (recommended.stoppedEarly) {
+  if (configured.stoppedEarly) {
     return yield* new HandoffDeliveryError({
       message: 'The target session could not be configured',
       stage: 'configure',
