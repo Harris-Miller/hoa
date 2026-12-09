@@ -11,7 +11,12 @@ import { advertise, CODEX, freshRegistry, gated, installFakeAgent } from './fake
 import { makeHarnessEventFold } from './harnessEventFold.ts';
 import type { HarnessEventFold } from './harnessEventFold.ts';
 import { backendHarnessSnapshotAtom, updateHarnessSnapshot } from './harnessSnapshot.ts';
-import { applySessionConfigValues, SessionConfigUnavailable, setSessionConfigOption } from './sessionConfigChange.ts';
+import {
+  applySessionConfigValues,
+  configureNewSession,
+  SessionConfigUnavailable,
+  setSessionConfigOption,
+} from './sessionConfigChange.ts';
 
 type Registry = AtomRegistry.AtomRegistry;
 
@@ -324,6 +329,60 @@ describe('applySessionConfigValues (Config diffs)', () => {
 
       assert.deepStrictEqual(result, { stoppedEarly: true });
       assert.isFalse('s1' in h.snapshot().sessions);
+    }).pipe(Effect.scoped),
+  );
+});
+
+describe('configureNewSession (values, then Recommended values)', () => {
+  /** `model` plus a `mode` the agent recommends `plan` for. */
+  const withRecommendedMode = () => {
+    const configOptions = report('gpt', 'default').configOptions.map(option =>
+      option.id === 'mode' ? { ...option, _meta: { jetbrains: { air: { recommendedValue: 'plan' } } } } : option,
+    );
+    return { configOptions };
+  };
+  const prime = (registry: Registry) => {
+    updateHarnessSnapshot(registry, CODEX, current => ({
+      ...current,
+      sessions: {
+        s1: { ...current.sessions.s1, configuration: normalizeConfigOptions(withRecommendedMode()) },
+      },
+    }));
+  };
+
+  it.effect('applies the values, then moves options the user did not set onto their Recommended value', () =>
+    Effect.gen(function* () {
+      const h = yield* setup(() => ({ setConfig: () => Effect.succeed({}) }));
+      prime(h.registry);
+
+      const result = yield* configureNewSession(h.registry, target, { model: 'o1' }, new Set(['model']));
+
+      assert.deepStrictEqual(result, { stoppedEarly: false });
+      assert.deepStrictEqual(h.calls, ['set:model:o1', 'set:mode:plan']);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('leaves an option the user set alone', () =>
+    Effect.gen(function* () {
+      const h = yield* setup(() => ({ setConfig: () => Effect.succeed({}) }));
+      prime(h.registry);
+
+      const result = yield* configureNewSession(h.registry, target, {}, new Set(['mode']));
+
+      assert.deepStrictEqual(result, { stoppedEarly: false });
+      assert.deepStrictEqual(h.calls, []);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('skips the Recommended pass when the values stopped early', () =>
+    Effect.gen(function* () {
+      const h = yield* setup(() => ({ setConfig: () => Effect.fail('set-fail') }));
+      prime(h.registry);
+
+      const result = yield* configureNewSession(h.registry, target, { model: 'o1' }, new Set(['model']));
+
+      assert.isTrue(result.stoppedEarly);
+      assert.deepStrictEqual(h.calls, ['set:model:o1']);
     }).pipe(Effect.scoped),
   );
 });

@@ -52,9 +52,8 @@ import {
 import type { HandoffDelivery, HandoffFailure, HandoffFailureStage, HandoffSourceState } from './handoffState.atoms.ts';
 import { modifyHarnessSnapshot, updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { cancelPromptTurn, sendPromptTurn } from './promptTurn.ts';
-import { applyRecommendedValues, applySessionConfigValues } from './sessionConfigChange.ts';
-import { registerPendingCreate } from './trackedSessions.ts';
-import { ensureWorkspaceProject } from './trackSession.ts';
+import { configureNewSession } from './sessionConfigChange.ts';
+import { ensureWorkspaceProject, trackSession } from './trackSession.ts';
 import { appOrchestratedAgentsEnabledAtom, currentUserSettings } from './userSettings/userSettingsDocument.atoms.ts';
 import { select } from './virtualSession.atoms.ts';
 import { requireProjectReady } from './workspaceFiles.atoms.ts';
@@ -316,22 +315,15 @@ export const deliverHandoff = Effect.fn('deliverHandoff')(function* (
   );
   const target = { launchTarget: targetLaunchTarget, sessionId: targetSessionId };
   // The target belongs to the destination Project the user picked, else it inherits the source's Project and Workstream.
-  registerPendingCreate(targetLaunchTarget, targetSessionId, {
-    origin: 'handoff',
-    ...(delivery.projectId === undefined ? { inheritFrom: source } : { projectId: delivery.projectId }),
-  });
-  const targetProjectId =
-    delivery.projectId ??
-    registry
-      .get(backendHarnessSnapshotAtom(source.launchTarget))
-      .sessionHistory.find(row => row.sessionId === source.sessionId)?.projectId;
-  if (targetProjectId !== undefined) {
-    updateHarnessSnapshot(registry, targetLaunchTarget, current => ({
-      ...current,
-      sessionHistory: current.sessionHistory.map(row =>
-        row.sessionId === targetSessionId ? { ...row, projectId: targetProjectId } : row,
-      ),
-    }));
+  // The row is the one just added, read back so tracking stamps the Project on exactly what the snapshot holds.
+  const targetRow = registry
+    .get(backendHarnessSnapshotAtom(targetLaunchTarget))
+    .sessionHistory.find(row => row.sessionId === targetSessionId);
+  if (targetRow !== undefined) {
+    yield* trackSession(registry, targetLaunchTarget, targetRow, {
+      origin: 'handoff',
+      ...(delivery.projectId === undefined ? { inheritFrom: source } : { projectId: delivery.projectId }),
+    });
   }
   // Record every tracked target, including attempts that fail before configuration or delivery.
   yield* recordHandoffLineage(registry, {
@@ -359,14 +351,12 @@ export const deliverHandoff = Effect.fn('deliverHandoff')(function* (
     }).pipe(atStage('create'));
   }
 
-  const configured = yield* applySessionConfigValues(registry, target, delivery.configValues).pipe(
-    atStage('configure'),
-  );
-  const recommended = configured.stoppedEarly
-    ? configured
-    : yield* applyRecommendedValues(registry, target, new Set(Object.keys(delivery.configValues))).pipe(
-        atStage('configure'),
-      );
+  const recommended = yield* configureNewSession(
+    registry,
+    target,
+    delivery.configValues,
+    new Set(Object.keys(delivery.configValues)),
+  ).pipe(atStage('configure'));
   if (recommended.stoppedEarly) {
     return yield* new HandoffDeliveryError({
       message: 'The target session could not be configured',
