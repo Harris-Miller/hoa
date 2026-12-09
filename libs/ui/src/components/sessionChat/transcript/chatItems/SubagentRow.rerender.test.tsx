@@ -4,6 +4,8 @@ import { assert, it } from '@effect/vitest';
 import { ThemeProvider } from '@mui/material/styles';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { AtomRegistry } from 'effect/reactivity';
+import type { FC, ReactNode } from 'react';
+import { useState } from 'react';
 import { afterEach, vi } from 'vitest';
 
 import { CODEX } from '../../../../atoms/fakeAgent.testing.ts';
@@ -46,15 +48,15 @@ vi.mock('../../useCancelSubagent.ts', async () => {
   };
 });
 
-// Counts renders that get past the row's memo (a wrapper that re-renders only when the row's props change).
-vi.mock('./SubagentRow.tsx', async importOriginal => {
-  const actual = await importOriginal<typeof import('./SubagentRow.tsx')>();
-  const { memo } = await import('react');
-  const Counted: typeof actual.SubagentRow = memo(props => {
+// Counts real SubagentRow renders without wrapping it: the row renders this un-memoized icon on every render,
+// so the count moves exactly when the production row re-renders (and its memo is left intact to be tested).
+vi.mock('../../../AgentLaunchTargetIcon.tsx', async importOriginal => {
+  const actual = await importOriginal<typeof import('../../../AgentLaunchTargetIcon.tsx')>();
+  const Counted: typeof actual.AgentLaunchTargetIcon = props => {
     rowRenders.count += 1;
-    return <actual.SubagentRow {...props} />;
-  });
-  return { SubagentRow: Counted };
+    return <actual.AgentLaunchTargetIcon {...props} />;
+  };
+  return { AgentLaunchTargetIcon: Counted };
 });
 
 // Counts real renders of the indicator (the memo wrapper is kept by rendering the real one inside a counter).
@@ -71,6 +73,7 @@ vi.mock('./SubagentStatusIndicator.tsx', async importOriginal => {
 bindHostRuntime(createHostRuntime(mockHostLayer));
 const { selectedAtom } = await import('../../../../atoms/backendState.atoms.ts');
 const { SubagentItemView } = await import('./SubagentItemView.tsx');
+const { SubagentRow } = await import('./SubagentRow.tsx');
 const { SessionChatSurfaceProvider } = await import('../../useSessionChatSurface.tsx');
 
 afterEach(() => {
@@ -86,25 +89,34 @@ const onClientError = () => undefined;
 const ITEM = { id: 'subagent:c1', kind: 'subagent', subagentSessionId: 'c1' } as const;
 
 const mount = (
+  renderChild: (tick: number) => ReactNode = () => <SubagentItemView item={{ ...ITEM }} />,
   child: Parameters<typeof subagent>[2] = { capabilities: { cancel: {} }, name: 'Worker', state: { state: 'running' } },
 ) => {
   const registry = AtomRegistry.make();
   updateHarnessSnapshot(registry, CODEX, () => harness([session('s1')], [subagent('c1', 's1', child)]));
   registry.set(selectedAtom, { _tag: 'Session', sessionId: 's1' });
-  const tree = (
+  // A stateful parent: bumping it re-renders for real, handing the children fresh (equal) props each time.
+  let bump = () => undefined;
+  const Parent: FC<{ readonly children: (tick: number) => ReactNode }> = ({ children }) => {
+    const [tick, setTick] = useState(0);
+    bump = () => {
+      setTick(t => t + 1);
+    };
+    return children(tick);
+  };
+  render(
     <RegistryContext.Provider value={registry}>
       <ThemeProvider theme={theme}>
         <SessionChatSurfaceProvider onClientError={onClientError}>
-          <SubagentItemView item={ITEM} />
+          <Parent>{renderChild}</Parent>
         </SessionChatSurfaceProvider>
       </ThemeProvider>
-    </RegistryContext.Provider>
+    </RegistryContext.Provider>,
   );
-  const { rerender } = render(tree);
   return {
     registry,
     rerender: () => {
-      rerender(tree);
+      act(bump);
     },
   };
 };
@@ -143,10 +155,19 @@ it('a state change still updates the status indicator', () => {
   assert.isNotNull(screen.getByLabelText('Finished'));
 });
 
-it('a parent re-render with nothing changed does not re-render the row', () => {
+it('a parent re-render with equal props does not re-render the row (via the item view)', () => {
   const { rerender } = mount();
   const before = rowRenders.count;
-  for (let i = 0; i < 5; i += 1) act(rerender);
+  assert.isAbove(before, 0);
+  for (let i = 0; i < 5; i += 1) rerender();
+  assert.strictEqual(rowRenders.count, before);
+});
+
+it('a parent re-render with equal props does not re-render a bare row', () => {
+  const { rerender } = mount(() => <SubagentRow childId="c1" />);
+  const before = rowRenders.count;
+  assert.isAbove(before, 0);
+  for (let i = 0; i < 5; i += 1) rerender();
   assert.strictEqual(rowRenders.count, before);
 });
 
@@ -175,6 +196,6 @@ it('a finished child drops the Cancel button', () => {
 });
 
 it('a row for an unnamed child renders the fallback name', () => {
-  mount({ state: { state: 'running' } });
+  mount(undefined, { state: { state: 'running' } });
   assert.isNotNull(screen.queryByText('Subagent'));
 });
