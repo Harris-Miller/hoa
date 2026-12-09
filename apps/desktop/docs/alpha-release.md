@@ -15,7 +15,7 @@ Branching: see [`docs/gitflow.md`](../../../docs/gitflow.md). Release CI runs on
 
 ## Release notes
 
-semantic-release builds the notes from the same commits that decided the version, grouped by tag. Each squash commit title ends in `(#123)`, which becomes a link to the PR. CI passes the notes to `gh release create --notes-file`. After all builds, `finalize` appends a **Downloads** block (`.dmg` ×2, `-setup.exe`, `.vsix`) linking to `releases/download/<tag>/<asset>`, and fails if an installer is missing.
+semantic-release builds the notes from the same commits that decided the version, grouped by tag. Each squash commit title ends in `(#123)`, which becomes a link to the PR. CI passes the notes to `gh release create --notes-file`. After all builds, `finalize` appends a **Downloads** block (`.dmg` ×2, `-setup.exe`, `.vsix`) linking to `releases/download/<tag>/<asset>`, and fails if a `.dmg`, `-setup.exe` or `.vsix` is missing.
 
 ## Ship a build
 
@@ -27,7 +27,7 @@ A draft has no git tag, so until it is published (or deleted) every re-run compu
 
 ## Verify auto-update
 
-`finalize` checks that `latest.json` has the release version and a signed url under the tag for every platform. The update flow itself needs two published releases, so test it by hand after each stage change:
+`finalize` checks that `latest.json` has the release version and a signed url for every platform (tauri-action writes API asset URLs, not `/download/<tag>/` ones). The update flow itself needs two published releases, so test it by hand after each stage change:
 
 1. Install the previous release (a production build; dev builds never check).
 2. Release the next version and publish the draft as a **normal** release.

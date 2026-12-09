@@ -193,10 +193,10 @@ jobs:
             missing=1
           fi
           for platform in darwin-aarch64 darwin-x86_64 windows-x86_64; do
-            if ! jq -e --arg p "$platform" --arg t "/download/${TAG}/" \
-              '.platforms[$p] | (.url // "" | contains($t)) and (.signature // "" | length > 0)' \
+            if ! jq -e --arg p "$platform" \
+              '.platforms[$p] | (.url // "" | length > 0) and (.signature // "" | length > 0)' \
               "$RUNNER_TEMP/latest.json" >/dev/null; then
-              echo "latest.json is missing a signature, or a url under ${TAG}, for ${platform}." >&2
+              echo "latest.json is missing a url or signature for ${platform}." >&2
               missing=1
             fi
           done
