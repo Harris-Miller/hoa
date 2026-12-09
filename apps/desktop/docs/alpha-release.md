@@ -40,7 +40,7 @@ If nothing shows: the draft isn't published, or the updater pubkey in `tauri.con
 
 `tauri.conf.json` sets `"targets": ["app", "dmg", "nsis"]`; the bundler drops targets that don't match the build host.
 
-- **macOS:** `.dmg` (installer) and `.app.tar.gz` + `.sig` (update asset). Release CI requires the Apple Developer ID signing and notarization secrets and fails without them. Local builds stay ad-hoc signed (`bundle.macOS.signingIdentity: "-"`).
+- **macOS:** `.dmg` (installer) and `.app.tar.gz` + `.sig` (update asset). Builds, in CI and locally, are ad-hoc signed (`bundle.macOS.signingIdentity: "-"`); Developer ID signing and notarization are not set up yet.
 - **Windows:** NSIS `-setup.exe` + `.sig`. The installer is also the update asset. No MSI.
 - No Linux build.
 
