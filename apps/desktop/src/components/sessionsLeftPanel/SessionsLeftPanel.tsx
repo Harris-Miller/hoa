@@ -1,9 +1,10 @@
-import { useAtomSet, useAtomValue } from '@effect/atom-react';
+import { useAtom, useAtomSet, useAtomValue } from '@effect/atom-react';
 import type { Project, UnifiedHistoryEntry } from '@lib/ui';
 import {
   activeProjectsAtom,
   BulkActionBar,
   BulkSelectToggle,
+  collapsedNavSectionsAtom,
   ConfirmSessionDeleteDialog,
   ensureVirtualSessionAtomFn,
   groupAndSortSessionsForNav,
@@ -144,9 +145,10 @@ export const SessionsLeftPanel: FC<{
           },
         }
       : undefined;
-  // Section keys the user collapsed. Held here, not in each Accordion, so a section that unmounts and remounts (Show
-  // archived, a list refresh) keeps its state; only a header click changes it.
-  const [collapsedSections, setCollapsedSections] = useState<ReadonlySet<string>>(new Set());
+  // Section keys the user collapsed. Held in an atom persisted to localStorage, not in each Accordion, so a section
+  // that unmounts and remounts (Show archived, a list refresh) or an app reload keeps its state; only a header click
+  // changes it.
+  const [collapsedSections, setCollapsedSections] = useAtom(collapsedNavSectionsAtom);
   const sectionExpansion = (key: string) => ({
     expanded: !collapsedSections.has(key),
     onChange: (_event: unknown, expanded: boolean) => {
