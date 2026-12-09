@@ -16,6 +16,8 @@ import * as PlatformError from 'effect/PlatformError';
 import { ChildProcessSpawner } from 'effect/process';
 import type { Command as EffectCommand } from 'effect/process/ChildProcess';
 
+import { bundledNodeSpawnFor } from './bundledNode.ts';
+import type { BundledNodePaths } from './bundledNode.ts';
 import { npmScopeNameFor } from './mapNpmScope.ts';
 
 const trackChildProcess = (pid: number): void => {
@@ -118,6 +120,7 @@ const spawnStandard = Effect.fnUntraced(
   function* (
     command: Extract<EffectCommand, { readonly _tag: 'StandardCommand' }>,
     hostEnv: Readonly<Record<string, string>>,
+    bundledNode: Effect.Effect<BundledNodePaths | undefined>,
   ) {
     const displayArgs = command.args.map(arg => (Redacted.isRedacted(arg) ? '<redacted>' : arg)).join(' ');
     yield* Effect.logInfo('Spawning child process', Redacted.make(`${command.command} ${displayArgs}`));
@@ -139,9 +142,13 @@ const spawnStandard = Effect.fnUntraced(
 
     const args = command.args.map(arg => (Redacted.isRedacted(arg) ? Redacted.value(arg) : arg));
 
-    // `npm` is spawned only as one of the three provider operations, each with its own pinned scope.
-    const scopeName = command.command === 'npm' ? npmScopeNameFor(args) : command.command;
-    if (scopeName === undefined) {
+    const spawnOptions = {
+      cwd: command.options.cwd,
+      encoding: 'raw',
+      ...(Object.keys(env).length > 0 ? { env } : {}),
+    } as const;
+    const bundled = bundledNodeSpawnFor(yield* bundledNode, command.command, args);
+    if (bundled._tag === 'refused') {
       return yield* PlatformError.badArgument({
         description: `Refusing to spawn npm with arguments outside the provider operations: ${displayArgs}`,
         method: 'spawn',
@@ -149,11 +156,22 @@ const spawnStandard = Effect.fnUntraced(
       });
     }
 
-    const tauriCommand = Command.create(scopeName, args, {
-      cwd: command.options.cwd,
-      encoding: 'raw',
-      ...(Object.keys(env).length > 0 ? { env } : {}),
-    });
+    let tauriCommand;
+    if (bundled._tag === 'sidecar') {
+      // Packaged build: `node` / `npm` run on the Bundled Node sidecar (ADR 0028), never a system Node.
+      tauriCommand = Command.sidecar('binaries/node', [...bundled.args], spawnOptions);
+    } else {
+      // `npm` is spawned only as one of the three provider operations, each with its own pinned scope.
+      const scopeName = command.command === 'npm' ? npmScopeNameFor(args) : command.command;
+      if (scopeName === undefined) {
+        return yield* PlatformError.badArgument({
+          description: `Refusing to spawn npm with arguments outside the provider operations: ${displayArgs}`,
+          method: 'spawn',
+          module: 'ChildProcess',
+        });
+      }
+      tauriCommand = Command.create(scopeName, args, spawnOptions);
+    }
 
     const stdio = yield* openQueuedChildProcessStdio();
     const trackedPid = { current: undefined as number | undefined };
@@ -230,8 +248,19 @@ const spawnStandard = Effect.fnUntraced(
   Effect.annotateLogs({ module: 'ChildProcessSpawnerLive' }),
 );
 
+/** Asked once: `null` / failure (dev build, old host) means "no Bundled Node" and keeps the PATH behaviour. */
+const lookupBundledNode: Effect.Effect<BundledNodePaths | undefined> = Effect.promise(() =>
+  invoke<BundledNodePaths | null>('bundled_node_paths').then(
+    paths => paths ?? undefined,
+    () => undefined,
+  ),
+);
+
 const makeSpawn =
-  (hostEnv: Readonly<Record<string, string>>): ChildProcessSpawner.ChildProcessSpawner['Service']['spawn'] =>
+  (
+    hostEnv: Readonly<Record<string, string>>,
+    bundledNode: Effect.Effect<BundledNodePaths | undefined>,
+  ): ChildProcessSpawner.ChildProcessSpawner['Service']['spawn'] =>
   command => {
     if (command._tag === 'PipedCommand') {
       return Effect.logWarning('Piped commands are not supported by Tauri ChildProcessSpawner').pipe(
@@ -248,7 +277,7 @@ const makeSpawn =
     }
     return command.command === ANTIGRAVITY_SPAWN_NAME
       ? spawnAntigravityProvider(command)
-      : spawnStandard(command, hostEnv);
+      : spawnStandard(command, hostEnv, bundledNode);
   };
 
 /** Tauri `ChildProcessSpawner` Layer (requires {@link OS} for extendEnv). */
@@ -257,6 +286,7 @@ export const ChildProcessSpawnerLive: Layer.Layer<ChildProcessSpawner.ChildProce
   Effect.gen(function* () {
     yield* Effect.logDebug('Installing Tauri ChildProcessSpawner');
     const os = yield* OS;
-    return ChildProcessSpawner.make(makeSpawn(os.env()));
+    const bundledNode = yield* Effect.cached(lookupBundledNode);
+    return ChildProcessSpawner.make(makeSpawn(os.env(), bundledNode));
   }),
 );

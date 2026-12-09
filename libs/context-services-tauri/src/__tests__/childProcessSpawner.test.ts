@@ -1,4 +1,4 @@
-import { assert, describe, layer } from '@effect/vitest';
+import { assert, describe, it, layer } from '@effect/vitest';
 import { OS } from '@lib/context-services';
 import { invoke } from '@tauri-apps/api/core';
 import { Effect, Layer, Option, Redacted, Stream } from 'effect';
@@ -9,7 +9,7 @@ import { ChildProcessSpawnerLive } from '../ChildProcessSpawnerLive.ts';
 
 const writes: number[][] = [];
 const kills: number[] = [];
-const commands: { args: string[]; env: Record<string, string> | undefined }[] = [];
+const commands: { args: string[]; env: Record<string, string> | undefined; sidecar?: boolean }[] = [];
 
 vi.mock('@tauri-apps/api/core', () => ({
   invoke: vi.fn(() => Promise.resolve()),
@@ -72,6 +72,11 @@ vi.mock('@tauri-apps/plugin-shell', () => {
       return new MockCommand();
     }
 
+    static sidecar(_program: string, args: string[] = [], options?: { env?: Record<string, string> }): MockCommand {
+      commands.push({ args, env: options?.env, sidecar: true });
+      return new MockCommand();
+    }
+
     async spawn(): Promise<MockChild> {
       setTimeout(() => {
         // Match Tauri IPC: raw encoding delivers number[], not Uint8Array.
@@ -95,8 +100,8 @@ describe('ChildProcessSpawnerLive', () => {
   });
   const SpawnerTestLive = ChildProcessSpawnerLive.pipe(Layer.provide(OsTest));
 
-  layer(SpawnerTestLive)(it => {
-    it.effect('spawns, reads one stdout chunk, and observes exit code', () =>
+  layer(SpawnerTestLive)(t => {
+    t.effect('spawns, reads one stdout chunk, and observes exit code', () =>
       Effect.gen(function* () {
         const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
         const handle = yield* spawner.spawn(
@@ -111,7 +116,7 @@ describe('ChildProcessSpawnerLive', () => {
       }),
     );
 
-    it.effect('string completes when the process closes (stdout queue ends)', () =>
+    t.effect('string completes when the process closes (stdout queue ends)', () =>
       Effect.gen(function* () {
         const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
         const stdout = yield* spawner.string(ChildProcess.make('agent', ['acp'], { cwd: '/tmp' }));
@@ -119,7 +124,7 @@ describe('ChildProcessSpawnerLive', () => {
       }),
     );
 
-    it.effect('lines splits stdout after process close', () =>
+    t.effect('lines splits stdout after process close', () =>
       Effect.gen(function* () {
         const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
         const lines = yield* spawner.lines(ChildProcess.make('agent', ['acp'], { cwd: '/tmp' }));
@@ -127,7 +132,7 @@ describe('ChildProcessSpawnerLive', () => {
       }),
     );
 
-    it.effect('stdin writes bytes to the Tauri child', () =>
+    t.effect('stdin writes bytes to the Tauri child', () =>
       Effect.gen(function* () {
         const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
         const handle = yield* spawner.spawn(ChildProcess.make('git', ['status']));
@@ -138,7 +143,7 @@ describe('ChildProcessSpawnerLive', () => {
       }),
     );
 
-    it.effect('tracks spawned pid with the host so reload can reap orphans', () =>
+    t.effect('tracks spawned pid with the host so reload can reap orphans', () =>
       Effect.gen(function* () {
         const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
         const handle = yield* spawner.spawn(ChildProcess.make('agent', ['acp'], { cwd: '/tmp' }));
@@ -158,4 +163,15 @@ describe('ChildProcessSpawnerLive', () => {
       }),
     );
   });
+
+  it.effect('runs node on the Bundled Node sidecar when the host reports one', () =>
+    Effect.gen(function* () {
+      mockedInvoke.mockImplementation(command =>
+        Promise.resolve(command === 'bundled_node_paths' ? { node: '/app/node', npmCli: '/app/npm-cli.js' } : undefined),
+      );
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      yield* spawner.string(ChildProcess.make('node', ['hub.mjs'], { cwd: '/tmp' }));
+      assert.deepStrictEqual(commands[0], { args: ['hub.mjs'], env: undefined, sidecar: true });
+    }).pipe(Effect.provide(SpawnerTestLive)),
+  );
 });
