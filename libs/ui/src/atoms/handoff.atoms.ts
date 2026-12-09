@@ -54,10 +54,11 @@ import type { HandoffDelivery, HandoffFailure, HandoffFailureStage, HandoffSourc
 import { modifyHarnessSnapshot, updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { cancelPromptTurn, sendPromptTurn } from './promptTurn.ts';
 import { configureNewSession } from './sessionConfigChange.ts';
-import { ensureWorkspaceProject, trackSession } from './trackSession.ts';
+import { trackSession } from './trackSession.ts';
 import { appOrchestratedAgentsEnabledAtom, currentUserSettings } from './userSettings/userSettingsDocument.atoms.ts';
 import { select } from './virtualSession.atoms.ts';
 import { requireProjectReady } from './workspaceFiles.atoms.ts';
+import { ensureWorkspaceProject } from './workspaceProject.ts';
 import { adoptIntoWorkstream, workstreamsAtom } from './workstreams.atoms.ts';
 
 export { handoffInProgressAtom };

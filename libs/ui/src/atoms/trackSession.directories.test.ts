@@ -11,7 +11,7 @@ import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { seedHub } from './hubProjects.testing.ts';
 import { windowProjectIdAtom } from './projectsState.atoms.ts';
 import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
-import { settleTrackedSessionWrites, startTrackedSessionsPersistence } from './trackedSessions.ts';
+import { settleTrackedSessionWrites, startTrackedSessions } from './trackedSessions/index.ts';
 import { trackSession } from './trackSession.ts';
 
 const W = resolve('/w');
@@ -44,7 +44,7 @@ describe('trackSession in a Workspace', () => {
           ],
         }));
       }
-      const stop = yield* startTrackedSessionsPersistence(registry, CODEX);
+      const stop = yield* startTrackedSessions(registry, CODEX);
       yield* Effect.addFinalizer(() => Effect.sync(stop));
       for (const source of ['source-project', 'source-projectless']) {
         yield* trackSession(

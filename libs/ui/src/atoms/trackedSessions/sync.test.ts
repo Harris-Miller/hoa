@@ -3,22 +3,23 @@ import { mapFsTestServices } from '@lib/hoa-home/testing';
 import { StoreNotReady } from '@lib/hub/protocol';
 import { Effect, Layer } from 'effect';
 
-import type { HistoryEntry } from '../host/acpSessionBootstrap.ts';
-import { toLaunchTarget } from '../host/agentLaunchTarget.ts';
-import { setSessionArchived } from '../host/harnessStateTransitions.ts';
-import type { TestHub } from '../host/hubStore.testing.ts';
-import { installHubStore } from '../host/hubStore.ts';
-import { backendHarnessSnapshotAtom, selectedAtom } from './backendState.atoms.ts';
-import { CODEX, freshRegistry, installFakeAgent } from './fakeAgent.testing.ts';
-import { hydrateHarnessCaches, settleHarnessSync } from './harnessHydration.ts';
-import { updateHarnessSnapshot } from './harnessSnapshot.ts';
-import { hubRows, seedHub } from './hubProjects.testing.ts';
-import { addProject, removeTrackedSession, upsertTrackedSessions } from './legacyStores.testing.ts';
-import { listedSessionHistoryAtom, visibleListedSessionHistoryAtom } from './listedCwds.atoms.ts';
-import { mockHostLayer } from './mockHostLayer.testing.ts';
-import { retryTrackedConflict, trackedConflictsAtom } from './trackedSessions.ts';
-import { applyExternalTrackedSessions, reconcileExternalTracked } from './trackedSessionsWatch.ts';
-import { select } from './virtualSession.atoms.ts';
+import type { HistoryEntry } from '../../host/acpSessionBootstrap.ts';
+import { toLaunchTarget } from '../../host/agentLaunchTarget.ts';
+import { setSessionArchived } from '../../host/harnessStateTransitions.ts';
+import type { TestHub } from '../../host/hubStore.testing.ts';
+import { installHubStore } from '../../host/hubStore.ts';
+import { backendHarnessSnapshotAtom, selectedAtom } from '../backendState.atoms.ts';
+import { CODEX, freshRegistry, installFakeAgent } from '../fakeAgent.testing.ts';
+import { hydrateHarnessCaches, settleHarnessSync } from '../harnessHydration.ts';
+import { updateHarnessSnapshot } from '../harnessSnapshot.ts';
+import { hubRows, seedHub } from '../hubProjects.testing.ts';
+import { addProject, removeTrackedSession, upsertTrackedSessions } from '../legacyStores.testing.ts';
+import { listedSessionHistoryAtom, visibleListedSessionHistoryAtom } from '../listedCwds.atoms.ts';
+import { mockHostLayer } from '../mockHostLayer.testing.ts';
+import { syncExternalTracked } from '../syncExternalTracked.testing.ts';
+import { select } from '../virtualSession.atoms.ts';
+import { retryTrackedConflict, trackedConflictsAtom } from './index.ts';
+import { reconcileExternalTracked } from './sync.ts';
 
 const codex = toLaunchTarget(CODEX);
 const row = (sessionId: string, extra: Partial<HistoryEntry> = {}): HistoryEntry => ({
@@ -145,10 +146,10 @@ describe('another instance changing Tracked sessions', () => {
         ...s.hub.store,
         markViewed: input => (fail ? Effect.fail(new StoreNotReady({})) : s.hub.store.markViewed(input)),
       });
-      yield* applyExternalTrackedSessions(s.registry, CODEX).pipe(Effect.provide(mockHostLayer));
+      yield* syncExternalTracked(s.registry, CODEX).pipe(Effect.provide(mockHostLayer));
       assert.isNull((yield* s.hub.store.listTrackedSessions({ launchTarget: CODEX }))[0].lastViewedAt);
       fail = false;
-      yield* applyExternalTrackedSessions(s.registry, CODEX).pipe(Effect.provide(mockHostLayer));
+      yield* syncExternalTracked(s.registry, CODEX).pipe(Effect.provide(mockHostLayer));
       assert.strictEqual(
         typeof (yield* s.hub.store.listTrackedSessions({ launchTarget: CODEX }))[0].lastViewedAt,
         'number',
@@ -174,7 +175,7 @@ describe('another instance changing Tracked sessions', () => {
       yield* s.settle;
       s.registry.set(selectedAtom, { _tag: 'Session', sessionId: 'x1' });
       yield* s.hub.store.recordActivity({ launchTarget: codex, sessionId: 'x1' });
-      yield* applyExternalTrackedSessions(s.registry, CODEX).pipe(Effect.provide(mockHostLayer));
+      yield* syncExternalTracked(s.registry, CODEX).pipe(Effect.provide(mockHostLayer));
       const [updated] = yield* hubRows(CODEX);
       assert.strictEqual(typeof updated?.lastViewedAt, 'number');
     }).pipe(Effect.scoped),
@@ -467,7 +468,7 @@ describe('this instance changing Tracked sessions', () => {
       // The notification is lost: nothing is applied until the connection comes back.
       yield* s.hub.reconnect;
       yield* s.settle;
-      const settled = yield* applyExternalTrackedSessions(s.registry, CODEX).pipe(Effect.provide(mockHostLayer));
+      const settled = yield* syncExternalTracked(s.registry, CODEX).pipe(Effect.provide(mockHostLayer));
       assert.isTrue(settled);
       assert.deepStrictEqual(s.ids(), []);
     }).pipe(Effect.scoped),

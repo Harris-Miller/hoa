@@ -24,7 +24,7 @@ import { mockHostLayer } from './mockHostLayer.testing.ts';
 import { projectsAtom } from './projectsState.atoms.ts';
 import { runAtomFn } from './runAtomFn.testing.ts';
 import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
-import { settleTrackedSessionWrites } from './trackedSessions.ts';
+import { settleTrackedSessionWrites } from './trackedSessions/index.ts';
 import { discardVirtual, ensureVirtual, updateVirtualDraft, virtualSessionAtom } from './virtualSession.atoms.ts';
 
 const PROJ = resolve('/proj');

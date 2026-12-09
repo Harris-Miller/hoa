@@ -71,7 +71,7 @@ import { sessionHasLiveWork } from '../host/subagent.ts';
 import { backendHarnessSnapshotAtom } from './backendState.atoms.ts';
 import { modifyHarnessSnapshot, updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { reportRequestError } from './reportRequestError.ts';
-import { flushTrackedWrites } from './trackedSessions.ts';
+import { afterTrackedWrites } from './trackedSessions/index.ts';
 import { currentUserSettings } from './userSettings/userSettingsDocument.atoms.ts';
 
 type Registry = AtomRegistry.AtomRegistry;
@@ -219,7 +219,7 @@ export const sendPromptTurn = Effect.fn('sendPromptTurn')(function* (registry: R
       if (
         registry.get(backendHarnessSnapshotAtom(launchTarget)).sessionHistory.some(row => row.sessionId === sessionId)
       ) {
-        yield* Effect.promise(() => flushTrackedWrites(registry, launchTarget));
+        yield* afterTrackedWrites(registry, launchTarget);
       }
       yield* hubStore.recordActivity({ launchTarget, sessionId }).pipe(Effect.ignore);
       // Captured once the Harness accepted the send, not when the turn ends. Never the text.

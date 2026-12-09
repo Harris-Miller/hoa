@@ -59,11 +59,11 @@ import { projectsAtom, windowProjectIdAtom } from './projectsState.atoms.ts';
 import { runAtomFn } from './runAtomFn.testing.ts';
 import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
 import {
-  flushTrackedWrites,
+  afterTrackedWrites,
   hydrateTrackedSessions,
   settleTrackedSessionWrites,
-  startTrackedSessionsPersistence,
-} from './trackedSessions.ts';
+  startTrackedSessions,
+} from './trackedSessions/index.ts';
 import { userSettingsDocumentAtom } from './userSettings/userSettingsDocument.atoms.ts';
 import { createWorkstreamIn } from './workstreamActions.ts';
 import {
@@ -1229,7 +1229,7 @@ describe('handoffSessionAtomFn Workstream inheritance', () => {
     });
     registryHolder = registry;
     for (const launchTarget of [CODEX, CLAUDE]) {
-      const stop = yield* startTrackedSessionsPersistence(registry, launchTarget);
+      const stop = yield* startTrackedSessions(registry, launchTarget);
       // A test's queued writes never run into the next one's state.
       yield* Effect.addFinalizer(() =>
         Effect.promise(settleTrackedSessionWrites).pipe(Effect.andThen(Effect.sync(stop))),
@@ -1416,7 +1416,7 @@ describe('handoffSessionAtomFn Workstream inheritance', () => {
         ...handoffArg,
         location: { _tag: 'Project', project: other.id },
       });
-      yield* Effect.promise(() => flushTrackedWrites(registry, CLAUDE));
+      yield* afterTrackedWrites(registry, CLAUDE);
 
       const row = (yield* hubRows(CLAUDE)).find(r => r.sessionId === 'claude-1');
       assert.isDefined(row);
@@ -1435,7 +1435,7 @@ describe('handoffSessionAtomFn Workstream inheritance', () => {
         yield* adoptIntoWorkstream(registry, ws.id, source);
 
         yield* runAtomFn(registry, handoffSessionAtomFn, handoffArg);
-        yield* Effect.promise(() => flushTrackedWrites(registry, CLAUDE));
+        yield* afterTrackedWrites(registry, CLAUDE);
 
         const row = (yield* hubRows(CLAUDE)).find(r => r.sessionId === 'claude-1');
         assert.isDefined(row);

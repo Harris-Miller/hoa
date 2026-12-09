@@ -2,48 +2,20 @@
  * Tracking a session: the row joins Session History (the persister writes its Tracked session row, with the Project and
  * origin recorded here) and, in VS Code, the window's Workspace cwd becomes a Project.
  */
-import { Effect, Redacted } from 'effect';
+import { Effect } from 'effect';
 import type { AtomRegistry } from 'effect/reactivity';
 
 import type { NormalizedSessionInfo } from '../host/acpSessionBootstrap.ts';
 import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
 import { upsertIntoSnapshot } from '../host/harnessStateTransitions.ts';
-import { hubStore } from '../host/hubStore.ts';
 import { inferProject } from '../host/projectResolution.ts';
 import { backendHarnessSnapshotAtom } from './backendState.atoms.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
-import { projectsAtom, windowProjectIdAtom } from './projectsState.atoms.ts';
+import { projectsAtom } from './projectsState.atoms.ts';
 import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
-import { registerPendingCreate } from './trackedSessions.ts';
-import type { PendingCreate, PendingMembership } from './trackedSessions.ts';
-
-/**
- * VS Code (Cwd scope): the first Tracked session under the Workspace cwd makes it a Project, if it is not one already. The
- * window's Project is the directory Project at that cwd with no Additional directories; `ensureProject` is get-or-create
- * and idempotent (an archived match counts as existing). Desktop already requires a Project. Returns the window's Project
- * id, or `undefined` when this is not the Workspace cwd or the hub could not be reached (logged, never blocks tracking).
- */
-export const ensureWorkspaceProject = (
-  registry: AtomRegistry.AtomRegistry,
-  cwd: string,
-): Effect.Effect<string | undefined> => {
-  const scope = registry.get(sessionListScopeAtom);
-  if (scope._tag !== 'Cwd' || scope.cwd !== cwd) return Effect.succeed(undefined);
-  return hubStore.ensureProject({ cwd }).pipe(
-    Effect.tap(project =>
-      Effect.sync(() => {
-        registry.set(windowProjectIdAtom, project.id);
-        if (!registry.get(projectsAtom).some(known => known.id === project.id)) {
-          registry.set(projectsAtom, [...registry.get(projectsAtom), project]);
-        }
-      }),
-    ),
-    Effect.map(project => project.id),
-    Effect.catchCause(cause =>
-      Effect.logWarning('workspace Project ensure failed', Redacted.make(cause)).pipe(Effect.as(undefined)),
-    ),
-  );
-};
+import { registerPendingCreate } from './trackedSessions/index.ts';
+import type { PendingCreate, PendingMembership } from './trackedSessions/index.ts';
+import { ensureWorkspaceProject } from './workspaceProject.ts';
 
 /** `projectId` is the Project the caller knows (the Virtual session's, a Handoff's destination); otherwise inferred. Exclusive with `inheritFrom`. */
 export type TrackOptions = PendingCreate;

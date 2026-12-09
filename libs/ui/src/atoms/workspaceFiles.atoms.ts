@@ -15,7 +15,7 @@ import { resolveProject } from '../host/projectResolution.ts';
 import type { Project, ProjectResolution, WorkspaceFileState, WorkspaceFileStates } from '../host/projectResolution.ts';
 import { findProject } from './projectsState.atoms.ts';
 import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
-import { hydrateTrackedSessions } from './trackedSessions.ts';
+import { hydrateTrackedSessions } from './trackedSessions/index.ts';
 
 export const workspaceFilesAtom = Atom.make<WorkspaceFileStates>({}).pipe(
   Atom.withLabel('workspaceFiles'),

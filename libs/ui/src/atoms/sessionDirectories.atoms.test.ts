@@ -18,7 +18,7 @@ import { mockHostLayer } from './mockHostLayer.testing.ts';
 import { runAtomFn } from './runAtomFn.testing.ts';
 import { createSessionDirectoriesAtoms, setSessionDirectories } from './sessionDirectories.atoms.ts';
 import { createSessionLifecycleAtoms } from './sessionLifecycle.atoms.ts';
-import { trackedRecordOf } from './trackedSessions.ts';
+import { trackedRecordOf } from './trackedSessions/store.ts';
 
 const W = posix.resolve('/ws/app.code-workspace');
 const [A, B, C, D] = [posix.resolve('/ws/a'), posix.resolve('/ws/b'), posix.resolve('/ws/c'), posix.resolve('/ws/d')];

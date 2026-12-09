@@ -7,7 +7,7 @@ import { AtomRegistry } from 'effect/reactivity';
 import { afterEach, describe, expect, vi } from 'vitest';
 
 import { makeRecordingAnalytics, summarize } from '../analytics/recordingAnalytics.testing.ts';
-import { trackedConflictsAtom } from '../atoms/trackedSessions.ts';
+import { trackedConflictsAtom } from '../atoms/trackedSessions/index.ts';
 import { TrackedConflictsToast } from './TrackedConflictsToast.tsx';
 
 const retry = vi.hoisted(() => vi.fn());
@@ -18,8 +18,8 @@ vi.mock('../hostRuntime.ts', () => ({
     runPromise: (effect: Effect.Effect<unknown>) => Effect.runPromise(Effect.provide(effect, analytics.layer)),
   },
 }));
-vi.mock('../atoms/trackedSessions.ts', async importOriginal => ({
-  ...(await importOriginal<typeof import('../atoms/trackedSessions.ts')>()),
+vi.mock('../atoms/trackedSessions/index.ts', async importOriginal => ({
+  ...(await importOriginal<typeof import('../atoms/trackedSessions/index.ts')>()),
   retryTrackedConflict: retry,
 }));
 

@@ -14,7 +14,7 @@ import { HoaStateUnavailable } from '../host/hoaStateUnavailable.ts';
 import { hubStore } from '../host/hubStore.ts';
 import { sessionEntryKey } from '../host/sessionEntryKey.ts';
 import { unifiedSessionHistoryAtom } from './backendState.atoms.ts';
-import { flushTrackedWrites } from './trackedSessions.ts';
+import { afterTrackedWrites } from './trackedSessions/index.ts';
 import { workstreamsEnabledAtom } from './userSettings/userSettingsDocument.atoms.ts';
 import { ownedSessionKeysAtom, workstreamsAtom, workstreamsLoadedAtom } from './workstreamsState.atoms.ts';
 
@@ -84,7 +84,7 @@ export const adoptIntoWorkstream = (registry: AtomRegistry.AtomRegistry, id: str
     registry,
     // A session this window just created is written to the hub by its launch target's queue: write it now and wait, so the
     // hub knows the session before it is asked to adopt it.
-    Effect.promise(() => flushTrackedWrites(registry, session.launchTarget as AgentLaunchTarget)).pipe(
+    afterTrackedWrites(registry, session.launchTarget as AgentLaunchTarget).pipe(
       Effect.andThen(hubStore.adoptSession({ ...session, workstreamId: id })),
     ),
   );
