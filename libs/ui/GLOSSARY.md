@@ -347,3 +347,7 @@ _Avoid_: hidden session, grouped session
 **Archived Project cleanup**:
 What every connected instance does locally once a Project is archived: its Active sessions are Deactivated, Selected moves off it, its Handoff sources are cleared, and its rows leave Session History. It is complete only once none of its sessions is Active.
 _Avoid_: archive sync, project teardown
+
+**Session teardown**:
+What deleting a Session removes locally: its Spawned subagent sessions are closed, and it leaves Session History, Selected, Tracked sessions, Handoff source, Pinned section and its Workstream. Applies to one Session only; Archived Project cleanup is a different concept and never deletes sessions.
+_Avoid_: delete cleanup, End session (Deactivate's term to avoid)

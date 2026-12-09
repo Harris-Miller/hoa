@@ -5,7 +5,7 @@ import type { AtomRegistry } from 'effect/reactivity';
 import type { Project } from '../host/projectResolution.ts';
 import { dropProjectRows, projectMembershipAtom } from './projects.atoms.ts';
 import { projectsAtom } from './projectsState.atoms.ts';
-import { archiveProjectLocally } from './sessionLifecycle.ts';
+import { archiveProjectLocally } from './sessionTeardown.ts';
 
 /** How long a failed or raced cleanup waits before it is tried again, and how many tries in a row before it waits for the next Projects change or reconnect. */
 export const ARCHIVE_CLEANUP_RETRY_MS = 5000;

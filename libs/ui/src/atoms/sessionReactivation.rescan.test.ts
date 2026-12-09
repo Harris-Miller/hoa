@@ -18,7 +18,7 @@ import { advertise, CLAUDE, CODEX, freshRegistry, installFakeAgent, installFakeH
 import { BackendRestartFailed } from './harness.atoms.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';
-import { rescanModels, RescanRestartFailed } from './sessionLifecycle.ts';
+import { rescanModels, RescanRestartFailed } from './sessionReactivation.ts';
 import { reserveSlot } from './spawnedSubagent/links.ts';
 
 /** Lets forked fibers run to their next suspension (the TestClock never advances on its own). */

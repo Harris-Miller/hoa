@@ -20,7 +20,7 @@ import { projectMembershipAtom } from './projects.atoms.ts';
 import { projectsAtom } from './projectsState.atoms.ts';
 import { runAtomFn } from './runAtomFn.testing.ts';
 import { createSessionLifecycleAtoms } from './sessionLifecycle.atoms.ts';
-import { archiveProject, archiveProjectLocally } from './sessionLifecycle.ts';
+import { archiveProject, archiveProjectLocally } from './sessionTeardown.ts';
 
 const setup = Effect.fnUntraced(function* (agentOptions: { readonly failClose?: boolean } = {}) {
   const calls: string[] = [];

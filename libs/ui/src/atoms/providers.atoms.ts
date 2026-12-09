@@ -36,7 +36,7 @@ import {
   providerJobAtom,
 } from './backendState.atoms.ts';
 import type { createHarnessAtoms } from './harness.atoms.ts';
-import { rescanModels } from './sessionLifecycle.ts';
+import { rescanModels } from './sessionReactivation.ts';
 import { unwrapUserSettings } from './userSettings/userSettings.atoms.ts';
 import type { createUserSettingsAtoms } from './userSettings/userSettings.atoms.ts';
 
