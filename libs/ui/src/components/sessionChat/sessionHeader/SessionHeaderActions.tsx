@@ -1,5 +1,5 @@
 import Box from '@mui/material/Box';
-import { Archive, ArchiveRestore, Pencil, Trash2, X } from 'lucide-react';
+import { Archive, ArchiveRestore, Moon, Pencil, Trash2 } from 'lucide-react';
 import type { FC } from 'react';
 
 import type { UnifiedHistoryEntry } from '../../../host/acpSessionBootstrap.ts';
@@ -58,8 +58,8 @@ export const SessionHeaderActions: FC<{
           {actions.deactivate === undefined ? null : (
             <IconTooltipButton
               disabled={actions.deactivate.disabled}
-              icon={X}
-              label="Close"
+              icon={Moon}
+              label="Snooze"
               onClick={actions.runDeactivate}
             />
           )}
