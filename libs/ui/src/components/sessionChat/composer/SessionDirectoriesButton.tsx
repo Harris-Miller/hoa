@@ -61,15 +61,17 @@ export const SessionDirectoriesButton: FC<{ readonly onClientError: (error: unkn
   const busyReason = useAtomValue(selectedSessionDirectoriesBusyReasonAtom);
   const picker = useDirectoryPicker();
   const [open, setOpen] = useState(false);
+  if (count === undefined) return null;
   // Without a picker the editor can only remove: nothing to offer while there is nothing to remove.
-  if (count === undefined || (picker === undefined && count === 0)) return null;
+  const nothingToDo = picker === undefined && count === 0 ? 'This host cannot add directories' : undefined;
+  const disabledReason = busyReason ?? nothingToDo;
 
   return (
     <>
-      <Tooltip title={busyReason ?? ''}>
+      <Tooltip title={disabledReason ?? ''}>
         <span>
           <Button
-            disabled={busyReason !== undefined}
+            disabled={disabledReason !== undefined}
             onClick={() => {
               setOpen(true);
             }}

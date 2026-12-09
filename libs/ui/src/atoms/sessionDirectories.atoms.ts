@@ -53,7 +53,7 @@ export const setSessionDirectories = (
 /**
  * Saves a directory edit (ADR 0027). An open, idle session whose Agent takes directories on resume/load reloads in place:
  * `session/close` first (a failure changes nothing and is raised), then the record edit, then `session/resume` (or `load`)
- * with the new list; Selection stays. Any other session gets the record-only edit and picks it up on its next activation.
+ * with the new list; Selection stays. If that reopen fails the old record is restored and reopened, and the failure is raised. Any other session gets the record-only edit and picks it up on its next activation.
  */
 export const applySessionDirectories = Effect.fn('applySessionDirectories')(function* (
   registry: AtomRegistry.AtomRegistry,
@@ -72,8 +72,31 @@ export const applySessionDirectories = Effect.fn('applySessionDirectories')(func
   yield* closeOnAgent(snapshot.agentCapabilities, target.launchTarget, target.sessionId);
   updateHarnessSnapshot(registry, target.launchTarget, current => markSessionInactive(current, target.sessionId));
   const edit = setSessionDirectories(registry, target, directories);
+  const reopened = yield* reopenSession(registry, { ...target, keepSelection: true });
+  if (reopened._tag === 'Activated') return edit;
+  // The new list did not open: put the old record back and reopen with it, so the conversation is not left closed.
+  const previous = resolveSessionDirectories(session, entry).additionalDirectories;
+  updateHarnessSnapshot(registry, target.launchTarget, current => {
+    const restored = replaceSessionHistory(
+      current,
+      current.sessionHistory.map(row => (row.sessionId === target.sessionId ? entry : row)),
+    );
+    // The failed activation left the new list on the Session snapshot, which would win over the restored row.
+    const failed = restored.sessions[target.sessionId];
+    if (failed === undefined) return restored;
+    const { additionalDirectories: _failed, ...rest } = failed;
+    return {
+      ...restored,
+      sessions: {
+        ...restored.sessions,
+        [target.sessionId]: previous === undefined ? rest : { ...rest, additionalDirectories: previous },
+      },
+    };
+  });
   yield* reopenSession(registry, { ...target, keepSelection: true });
-  return edit;
+  return yield* Effect.fail(
+    new Error('Could not reopen the session with the new directories; the previous ones were restored.'),
+  );
 });
 
 export const createSessionDirectoriesAtoms = ({ atomRuntime }: Pick<HostRuntimeBag, 'atomRuntime'>) => {

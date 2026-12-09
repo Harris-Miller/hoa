@@ -29,6 +29,7 @@ const setup = Effect.fnUntraced(function* (
     readonly active?: boolean;
     readonly capable?: boolean;
     readonly failClose?: boolean;
+    readonly failLoad?: boolean;
     readonly session?: Partial<SessionSnapshot>;
   } = {},
 ) {
@@ -44,6 +45,7 @@ const setup = Effect.fnUntraced(function* (
   yield* installFakeAgent(calls, {
     additionalDirectories: options.capable !== false,
     failClose: options.failClose,
+    failLoad: options.failLoad,
     requests,
   });
   advertise(registry, CODEX, {
@@ -155,6 +157,20 @@ describe('saving on an open session', () => {
       assert.deepStrictEqual(s.history().additionalDirectories, [B, C]);
       assert.isUndefined(s.history().directoriesEdited);
       assert.strictEqual(s.registry.get(backendHarnessSnapshotAtom(CODEX)).sessions.s1.status, 'active');
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('a failed reopen restores the old record, retries with it and raises', () =>
+    Effect.gen(function* () {
+      const s = yield* setup({ active: true, failLoad: true });
+      const exit = yield* Effect.exit(
+        runAtomFn(s.registry, s.directories.applySessionDirectoriesAtomFn, { ...target, directories: [D] }),
+      );
+      assert.isTrue(exit._tag === 'Failure');
+      assert.deepStrictEqual(s.calls, ['close:s1', 'load:s1', 'load:s1']);
+      assert.deepStrictEqual(s.requests[1].params.additionalDirectories, [B, C]);
+      assert.deepStrictEqual(s.history().additionalDirectories, [B, C]);
+      assert.isUndefined(s.history().directoriesEdited);
     }).pipe(Effect.scoped),
   );
 
