@@ -48,23 +48,37 @@ export const fingerprint = (row: HistoryEntry): string => JSON.stringify(tracked
 export type PendingCreate = {
   readonly origin: 'created' | 'fork' | 'handoff' | 'imported' | 'unknown';
   readonly workstreamId?: string;
-  /** Input to `trackSession`: the Project is the one with exactly this cwd and Additional directories, else none. */
-  readonly projectMatch?: 'exact';
-  /** Stored: the session has no Project and is never given one by its cwd. */
-  readonly projectless?: true;
 } & PendingMembership;
 
-/** Exclusive: inherit a source's Project and Workstream, or name the Project (when known), never both. */
+/** Exclusive: inherit a source's Project and Workstream, name the Project (when known), match one exactly, or have none. */
 export type PendingMembership =
   | {
       /** A Handoff target or fork inherits its source's Project and Workstream. */
       readonly inheritFrom: { readonly launchTarget: string; readonly sessionId: string };
       readonly projectId?: never;
+      readonly projectless?: never;
+      readonly projectMatch?: never;
     }
   | {
       readonly inheritFrom?: never;
       /** The Project the session was created in, when it is known (a Handoff's destination Project). */
       readonly projectId?: string;
+      readonly projectless?: never;
+      readonly projectMatch?: never;
+    }
+  | {
+      readonly inheritFrom?: never;
+      readonly projectId?: never;
+      readonly projectless?: never;
+      /** Input to `trackSession`: the Project is the one with exactly this cwd and Additional directories, else none. */
+      readonly projectMatch: 'exact';
+    }
+  | {
+      readonly inheritFrom?: never;
+      readonly projectId?: never;
+      /** Stored: the session has no Project and is never given one by its cwd. */
+      readonly projectless: true;
+      readonly projectMatch?: never;
     };
 
 /**

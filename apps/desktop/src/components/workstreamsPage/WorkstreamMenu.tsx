@@ -74,6 +74,8 @@ export const WorkstreamMenu: FC<{
           Edit…
         </MenuItem>
         <MenuItem
+          // Nothing to set: no Project to prefill, no directory picker (VS Code), and no default to change or clear.
+          disabled={projects.length === 0 && renderPicker === undefined && ws.defaultCwd === null}
           onClick={() => {
             close();
             setDefaultDialog(true);

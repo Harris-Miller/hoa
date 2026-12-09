@@ -136,15 +136,24 @@ export type EnsureVirtualSessionArg = EnsureVirtualSessionTarget & {
   readonly patchCwdIfSelectedVirtual?: boolean;
 };
 
+/** Exclusive: keep or set the blob's Project, or drop it (a directory start), never both. */
+type BlobProject =
+  | {
+      /** The Project the cwd was resolved from. */
+      readonly projectId?: string;
+      readonly detachProject?: never;
+    }
+  | {
+      /** A directory start: the blob drops the Project it was last picked from (the directories given replace its own). */
+      readonly detachProject: true;
+      readonly projectId?: never;
+    };
+
 /** What {@link ensureBlob} writes: the resolved cwd (never a Project path). */
 type BlobTarget = {
   readonly cwd?: string;
   readonly patchCwdIfSelectedVirtual?: boolean;
-  /** The Project the cwd was resolved from. */
-  readonly projectId?: string;
-  /** A directory start: the blob drops the Project it was last picked from (the directories given replace its own). */
-  readonly detachProject?: boolean;
-};
+} & BlobProject;
 
 /** Composer edits on the blob. A cwd or Additional directories (set) change tears down and rebinds; draft, attachment and workspace file edits never Bind. */
 export type VirtualEdit = Partial<

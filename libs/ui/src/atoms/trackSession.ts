@@ -15,7 +15,7 @@ import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { projectsAtom, windowProjectIdAtom } from './projectsState.atoms.ts';
 import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
 import { registerPendingCreate } from './trackedSessions.ts';
-import type { PendingCreate } from './trackedSessions.ts';
+import type { PendingCreate, PendingMembership } from './trackedSessions.ts';
 
 /**
  * VS Code (Cwd scope): the first Tracked session under the Workspace cwd makes it a Project, if it is not one already. The
@@ -79,16 +79,17 @@ export const trackSession = Effect.fn('trackSession')(function* (
   options: TrackOptions = { origin: 'unknown' },
 ) {
   const projectId = yield* projectOfNewSession(registry, historyEntry, options);
-  const base = {
+  const membership: PendingMembership =
+    options.inheritFrom !== undefined
+      ? { inheritFrom: options.inheritFrom }
+      : options.projectMatch === 'exact' && projectId === undefined
+        ? { projectless: true }
+        : {};
+  registerPendingCreate(launchTarget, historyEntry.sessionId, {
     origin: options.origin,
-    ...(options.projectMatch === 'exact' && projectId === undefined ? { projectless: true as const } : {}),
     ...(options.workstreamId === undefined ? {} : { workstreamId: options.workstreamId }),
-  };
-  registerPendingCreate(
-    launchTarget,
-    historyEntry.sessionId,
-    options.inheritFrom === undefined ? base : { ...base, inheritFrom: options.inheritFrom },
-  );
+    ...membership,
+  });
   updateHarnessSnapshot(registry, launchTarget, current =>
     upsertIntoSnapshot(current, {
       historyEntry: projectId === undefined ? historyEntry : { ...historyEntry, projectId },
