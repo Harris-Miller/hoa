@@ -21,8 +21,8 @@ import { configOptionIndexAtom } from './backendState.atoms.ts';
 import { refreshProjects } from './projects.atoms.ts';
 import { syncWindowProject } from './projectsState.atoms.ts';
 import { syncRecoveryBackupStatus } from './recoveryBackup.atoms.ts';
-import { updateAndClearSelection } from './sessionLifecycle.ts';
 import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
+import { updateAndClearSelection } from './sessionVerb.ts';
 import {
   hydrateTrackedSessions,
   settleTrackedSessionWrites,

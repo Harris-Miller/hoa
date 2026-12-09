@@ -22,16 +22,15 @@ import type { HandoffLinkDirection, HandoffLinkSurface } from '../host/handoffLi
 import type { SessionTarget } from '../host/projectSessions.ts';
 import {
   activateSession,
-  archiveProject,
   archiveSession,
   archiveSessions,
   deactivateSession,
-  deleteSession,
   forkSession,
   renameSession,
   unarchiveSession,
   unarchiveSessions,
 } from './sessionLifecycle.ts';
+import { archiveProject, deleteSession } from './sessionTeardown.ts';
 import { select } from './virtualSession.atoms.ts';
 
 /** The action's root span (desktop ADR 0008), carrying the Session it acts on. */

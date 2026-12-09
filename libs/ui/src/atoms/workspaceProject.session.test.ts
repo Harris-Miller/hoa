@@ -27,8 +27,8 @@ import { projectMembershipAtom } from './projects.atoms.ts';
 import { workspaceFilesAtom } from './projectsState.atoms.ts';
 import { runAtomFn } from './runAtomFn.testing.ts';
 import { createSessionLifecycleAtoms } from './sessionLifecycle.atoms.ts';
-import { archiveProject } from './sessionLifecycle.ts';
 import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
+import { archiveProject } from './sessionTeardown.ts';
 import {
   bindVirtualOnUsable,
   createVirtualSessionAtoms,

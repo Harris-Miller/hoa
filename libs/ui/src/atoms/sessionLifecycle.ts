@@ -1,31 +1,23 @@
 import type { HostServices } from '@lib/context-services';
 import { normalizeProjectDirectories } from '@lib/hoa-home';
-import {
-  ACP_FORK_SOURCE_SESSION_ID,
-  ACP_FORKED_SESSION_ID,
-  ACP_SESSION_LOAD_MODE,
-  sessionAttributes,
-} from '@lib/hub/telemetryKeys';
+import { ACP_FORK_SOURCE_SESSION_ID, ACP_FORKED_SESSION_ID, ACP_SESSION_LOAD_MODE } from '@lib/hub/telemetryKeys';
 /**
- * Session lifecycle verbs: Activate, Deactivate, Delete, Fork, Archive / Unarchive, Rename, Archive a Project, and
- * reactivating every Active session. Plain `(registry, input) => Effect` functions, so any caller (the AtomFns at the
+ * Session lifecycle verbs: Activate, Deactivate, Fork, Archive / Unarchive and Rename (Delete and Archive a Project live in
+ * `sessionTeardown.ts`, reactivating every Active session in `sessionReactivation.ts`). Plain `(registry, input) => Effect` functions, so any caller (the AtomFns at the
  * React edge, the Idle session sweep, Workspace folders, Import) composes them with ordinary Effect concurrency: one
  * verb's run never interrupts another's.
  */
-import { Duration, Effect, Exit, Redacted, Schema, Semaphore } from 'effect';
-import type { AtomRegistry } from 'effect/reactivity';
+import { Effect, Exit, Redacted } from 'effect';
 
 import {
   applySessionInfoTitle,
   defectsFromActivationFailure,
   isSessionActiveOrActivating,
-  isUsablePhase,
   normalizeConfigOptions,
   resolveSessionCwd,
 } from '../host/acpSessionBootstrap.ts';
 import type { BackendHarnessSnapshot, NormalizedSessionInfo } from '../host/acpSessionBootstrap.ts';
 import { AgentCapabilityMissing, requireAgentCapability } from '../host/agentCapabilities.ts';
-import { MOUNTED_AGENT_LAUNCH_TARGETS } from '../host/agentLaunchTarget.ts';
 import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
 import { closeOnAgent } from '../host/closeOnAgent.ts';
 import {
@@ -34,11 +26,9 @@ import {
   unavailableModelReset,
 } from '../host/configOptionIndexUi.ts';
 import { configValuesFromOptions } from '../host/configProbe.ts';
-import type { ConfigOptionIndex } from '../host/configProbe.ts';
 import {
   applyLoadedConfiguration,
   beginActivation,
-  dropSession,
   failActivation,
   finishActivation,
   markActivationCwdMissing,
@@ -48,116 +38,41 @@ import {
   setSessionArchived,
   upsertIntoSnapshot,
 } from '../host/harnessStateTransitions.ts';
-import { HoaStateUnavailable } from '../host/hoaStateUnavailable.ts';
-import { awaitHubSettled } from '../host/hubConnection.ts';
-import { hubStore } from '../host/hubStore.ts';
 import type { SessionTarget } from '../host/projectSessions.ts';
 import { normalizeSessionDirectories, resolveSessionDirectories, sameDirectories } from '../host/sessionDirectories.ts';
 import type { SessionDirectories } from '../host/sessionDirectories.ts';
 import { historyEntryFromNew } from '../host/sessionMaterialize.ts';
 import {
   archiveSession as archiveOnAgent,
-  deleteSession as deleteOnAgent,
   forkSession as forkOnAgent,
   loadSession,
-  probeConfigOptionIndex,
-  publishRescannedIndex,
   renameSession as renameOnAgent,
   resumeSession,
   unarchiveSession as unarchiveOnAgent,
 } from '../host/sessionRpc.ts';
-import { sessionsToReactivate } from '../host/sessionsToReactivate.ts';
 import { normalizeSystemPrompt } from '../host/sessionSystemPrompt.ts';
 import { annotateLaunchTargetLogs, annotateSessionLogs } from '../host/sessionTelemetry.ts';
 import { sessionHasLiveWork } from '../host/subagent.ts';
-import {
-  backendDesiredStateAtom,
-  backendHarnessSnapshotAtom,
-  configOptionIndexAtom,
-  requireLaunchTargetUsable,
-  selectedAtom,
-} from './backendState.atoms.ts';
+import { backendHarnessSnapshotAtom, configOptionIndexAtom, requireLaunchTargetUsable } from './backendState.atoms.ts';
 import { cancelPrompt } from './chat.atoms.ts';
-import { clearHandoffSource, clearHandoffSourcesOfProject } from './handoffState.atoms.ts';
-import type { BackendRestartFailed } from './harness.atoms.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
-import { removePins } from './pinnedSessions.atoms.ts';
-import { dropProjectRows, projectMembershipAtom, refreshProjects } from './projects.atoms.ts';
-import { projectsLoadedAtom } from './projectsState.atoms.ts';
 import { reportRequestError } from './reportRequestError.ts';
 import { rpcWireLogAtom } from './rpcWireLog.ts';
 import { applySessionConfigValues } from './sessionConfigChange.ts';
-import { endSpawnedChildren, isChildIn, subagentLinksAtom } from './spawnedSubagent/index.ts';
-import { untrackSession } from './trackedSessions/index.ts';
+import {
+  clearSelectionOf,
+  logSessionFailure,
+  sessionSpan,
+  updateAndClearSelection,
+  usableHarness,
+  usableHarnessOrSkip,
+} from './sessionVerb.ts';
+import type { Registry } from './sessionVerb.ts';
+import { endSpawnedChildren } from './spawnedSubagent/index.ts';
 import { trackSession } from './trackSession.ts';
 import { modelPickerPrefsAtom } from './userSettings/userSettingsDocument.atoms.ts';
-import {
-  awaitVirtualSettled,
-  clearSelectedIfMissing,
-  discardVirtual,
-  ensureVirtual,
-  rebindVirtual,
-  restoreVirtualAfterProviderRestart,
-  select,
-  virtualSessionAtom,
-} from './virtualSession.atoms.ts';
+import { select } from './virtualSession.atoms.ts';
 import { readWorkspaceFileState } from './workspaceFiles.atoms.ts';
-import { orphanFromWorkstream } from './workstreams.atoms.ts';
-
-type Registry = AtomRegistry.AtomRegistry;
-
-/** Stop then start a Provider and wait until usable again; see `restartBackendAwaitingUsable`. */
-export type RestartBackend = (
-  launchTarget: AgentLaunchTarget,
-  registry: Registry,
-) => Effect.Effect<void, BackendRestartFailed>;
-
-/** Logs a verb's failure with its Session; the verb still fails. */
-export const logSessionFailure = (label: string, target: SessionTarget) =>
-  Effect.tapError((error: unknown) =>
-    Effect.logError(`${label} failed`, Redacted.make(error)).pipe(
-      annotateSessionLogs(target.launchTarget, target.sessionId),
-    ),
-  );
-
-const sessionSpan = (target: SessionTarget) =>
-  Effect.annotateCurrentSpan(sessionAttributes(target.launchTarget, target.sessionId));
-
-const usableHarness = (registry: Registry, launchTarget: AgentLaunchTarget) => {
-  const snapshot = registry.get(backendHarnessSnapshotAtom(launchTarget));
-  return isUsablePhase(snapshot.phase) ? snapshot : undefined;
-};
-
-/** The usable Backend harness snapshot, or `undefined` after warning that `action` was skipped. */
-const usableHarnessOrSkip = Effect.fnUntraced(function* (
-  registry: Registry,
-  launchTarget: AgentLaunchTarget,
-  action: string,
-) {
-  const snapshot = usableHarness(registry, launchTarget);
-  if (snapshot === undefined) {
-    yield* Effect.logWarning(`${action} skipped; backend not usable`).pipe(annotateLaunchTargetLogs(launchTarget));
-  }
-  return snapshot;
-});
-
-const clearSelectionOf = Effect.fnUntraced(function* (registry: Registry, sessionId: string) {
-  const selected = registry.get(selectedAtom);
-  if (selected?._tag === 'Session' && selected.sessionId === sessionId) {
-    yield* select(registry, undefined);
-  }
-});
-
-export const updateAndClearSelection = Effect.fnUntraced(function* (
-  registry: Registry,
-  launchTarget: AgentLaunchTarget,
-  sessionId: string,
-  update: (snapshot: BackendHarnessSnapshot) => BackendHarnessSnapshot,
-) {
-  // Re-read: a concurrent Bind or list may have changed the snapshot while the RPC was in flight.
-  updateHarnessSnapshot(registry, launchTarget, update);
-  yield* clearSelectionOf(registry, sessionId);
-});
 
 /** Whether the harness is usable and declares the AIR archive capability: the only case an archive RPC is sent. */
 const canCallArchive = (registry: Registry, launchTarget: AgentLaunchTarget): boolean =>
@@ -484,52 +399,6 @@ export const deactivateSession = Effect.fn('deactivateSession')(
 );
 
 /**
- * Delete: always untracks (the row, its Tracked session record and its pin go whatever the agent-side calls do), ends
- * its Spawned subagent children, closes an open Session on the agent best-effort, then `session/delete` where
- * advertised (its failure is raised after the untrack). Without a usable backend it only untracks.
- */
-export const deleteSession = Effect.fn('deleteSession')(
-  function* (registry: Registry, arg: SessionTarget) {
-    yield* sessionSpan(arg);
-    const snapshot = registry.get(backendHarnessSnapshotAtom(arg.launchTarget));
-    const usable = isUsablePhase(snapshot.phase);
-
-    const session = arg.sessionId in snapshot.sessions ? snapshot.sessions[arg.sessionId] : undefined;
-    const needsClose = session !== undefined && session.status !== 'inactive';
-    yield* endSpawnedChildren(registry, arg);
-
-    yield* updateAndClearSelection(registry, arg.launchTarget, arg.sessionId, current =>
-      dropSession(current, arg.sessionId),
-    );
-    yield* untrackSession(arg.launchTarget, arg.sessionId);
-    // Its saved Handoff retry and archive offer go with it.
-    clearHandoffSource(registry, arg.launchTarget, arg.sessionId);
-    yield* removePins(registry, arg.launchTarget, [arg.sessionId]);
-    yield* orphanFromWorkstream(registry, arg).pipe(
-      Effect.catchCause(cause => Effect.logWarning('orphan deleted session failed', cause)),
-    );
-
-    if (!usable) {
-      yield* Effect.logWarning('deleteSession untracked only; backend not usable').pipe(
-        annotateLaunchTargetLogs(arg.launchTarget),
-      );
-      return;
-    }
-
-    // An active session is closed on the agent whether or not it advertises `session/delete`.
-    if (needsClose) {
-      yield* Effect.logInfo('Closing session before delete').pipe(annotateSessionLogs(arg.launchTarget, arg.sessionId));
-      yield* closeOnAgent(snapshot.agentCapabilities, arg.launchTarget, arg.sessionId).pipe(Effect.ignore);
-    }
-    if (snapshot.agentCapabilities.sessionDelete) {
-      yield* Effect.logInfo('Deleting session').pipe(annotateSessionLogs(arg.launchTarget, arg.sessionId));
-      yield* deleteOnAgent(arg.launchTarget, arg.sessionId);
-    }
-  },
-  (effect, _registry, arg) => effect.pipe(logSessionFailure('deleteSession', arg)),
-);
-
-/**
  * Fork: `session/fork`, then treat the result like a `session/list` row (tracked, not active) and Activate it through
  * the normal path (empty local transcript ⇒ `session/load`) so the agent hydrates / replays — vendors' fork may not leave
  * the new id live the way the unstable spec implies.
@@ -665,274 +534,3 @@ export const renameSession = Effect.fn('renameSession')(
   },
   (effect, _registry, arg) => effect.pipe(logSessionFailure('renameSession', arg)),
 );
-
-/**
- * The local half of archiving a Project, run by every connected instance when the archive reaches it (and again after a
- * reconnect, for an archive it missed): Deactivates each of the Project's Active sessions concurrently (each Deactivate
- * logs its own failure; the first is raised at the end, never blocking the cleanup), resets Selected to a fresh Virtual
- * draft when it belonged to the Project, and clears the Handoff sources of its sessions. Never deletes sessions or pins, and
- * never touches the agent-side sessions. Idempotent.
- */
-export const archiveProjectLocally = Effect.fn('archiveProjectLocally')(function* (
-  registry: Registry,
-  projectId: string,
-) {
-  const { activeSessions, selectedInProject, virtualBoundInProject } = registry.get(projectMembershipAtom(projectId));
-  const virtual = registry.get(virtualSessionAtom);
-  // The Bound Virtual session is closed by discarding the blob below, not here; see `projectMembership` for the rule.
-  const toDeactivate = activeSessions.filter(
-    target => !(virtualBoundInProject && target.sessionId === virtual?.sessionId),
-  );
-  const exits = yield* Effect.forEach(toDeactivate, target => Effect.exit(deactivateSession(registry, target)), {
-    concurrency: 'unbounded',
-  });
-  const selectedBefore = registry.get(selectedAtom);
-  if (virtualBoundInProject) {
-    yield* discardVirtual(registry);
-    // The discard clears Selected unconditionally; an unrelated Selected session must survive it.
-    if (!selectedInProject && selectedBefore !== undefined) registry.set(selectedAtom, selectedBefore);
-  }
-  // Selected belonged to the Project (or was just cleared by the discard): fall back to a Virtual draft, keeping
-  // an existing unrelated one.
-  if (selectedInProject || (virtualBoundInProject && registry.get(selectedAtom) === undefined)) {
-    yield* ensureVirtual(registry, {});
-  }
-  clearHandoffSourcesOfProject(registry, projectId);
-  clearSelectedIfMissing(registry);
-  const failed = exits.find(Exit.isFailure);
-  if (failed !== undefined) {
-    return yield* failed;
-  }
-});
-
-/**
- * Archive a Project: archives it in the hub (it leaves Session History and the pickers; its sessions, their archived flags and
- * pins stay as they are), then runs the local cleanup. Other connected instances run the cleanup when the change reaches them.
- */
-export const archiveProject = Effect.fn('archiveProject')(function* (registry: Registry, projectId: string) {
-  if (!registry.get(projectsLoadedAtom)) {
-    return yield* Effect.die(HoaStateUnavailable.for('Projects'));
-  }
-  yield* hubStore.archiveProject({ id: projectId });
-  // Rereading the Projects also runs the cleanup (it is the same path an archive from another instance takes).
-  yield* refreshProjects(registry);
-  yield* archiveProjectLocally(registry, projectId);
-  dropProjectRows(registry, projectId);
-});
-
-/** Options of one launch target's reactivation. */
-type GroupOptions = {
-  /** Runs right after the restart succeeded, before the sessions are Activated; its failure counts as a restart failure. */
-  readonly afterRestart?: Effect.Effect<void, { readonly message: string }>;
-};
-
-type ReactivateOptions = GroupOptions & {
-  /** Only this launch target, restarted even with no active sessions (Rescan models: the live Provider is stale). */
-  readonly only?: AgentLaunchTarget;
-};
-
-/** How a launch target's group ended. */
-type GroupOutcome = 'Restarted' | { readonly restartFailed: string };
-
-const activateGroup = (registry: Registry, launchTarget: AgentLaunchTarget, group: readonly SessionTarget[]) =>
-  Effect.forEach(
-    group,
-    target =>
-      activateSession(registry, { ...target, keepSelection: true }).pipe(
-        Effect.catchTag('AgentCapabilityMissing', error =>
-          Effect.sync(() => {
-            updateHarnessSnapshot(registry, launchTarget, current =>
-              failActivation(
-                current,
-                target.sessionId,
-                [{ message: `${error.message} Start a new session to continue.` }],
-                undefined,
-              ),
-            );
-          }),
-        ),
-        logSessionFailure('reactivateActiveSessions activate', target),
-        Effect.ignore,
-      ),
-    { concurrency: 1 },
-  );
-
-/** Deactivate every session of one launch target, restart its Provider, then Activate them again. */
-const reactivateTargetGroup = Effect.fnUntraced(function* (
-  registry: Registry,
-  restartBackend: RestartBackend,
-  launchTarget: AgentLaunchTarget,
-  group: readonly SessionTarget[],
-  options: GroupOptions,
-) {
-  yield* Effect.forEach(group, target => deactivateSession(registry, target).pipe(Effect.ignore), { concurrency: 1 });
-  // The restart drops a Bound Virtual draft's target and Config; capture them to restore it after.
-  const virtualBefore = registry.get(virtualSessionAtom);
-  // Restart rather than only close and resume: a Provider (Codex) may ignore changed MCP servers on a resume after a close.
-  const restartError = yield* restartBackend(launchTarget, registry).pipe(
-    Effect.andThen(options.afterRestart ?? Effect.void),
-    Effect.as(undefined),
-    Effect.catch(error => Effect.succeed(error)),
-  );
-  if (restartError !== undefined) {
-    yield* Effect.logError('reactivateActiveSessions restart failed', restartError).pipe(
-      annotateLaunchTargetLogs(launchTarget),
-    );
-    // The sessions stay inactive: say so in each one's chat (the "Activation failed" banner with Retry).
-    const reason = 'reason' in restartError ? restartError.reason : restartError.message;
-    const message = `Provider restart failed: ${reason}`;
-    updateHarnessSnapshot(registry, launchTarget, current =>
-      group.reduce((next, target) => failActivation(next, target.sessionId, [{ message }], undefined), current),
-    );
-    return { restartFailed: reason };
-  }
-  yield* activateGroup(registry, launchTarget, group);
-  if (virtualBefore?.launchTarget === launchTarget) {
-    yield* restoreVirtualAfterProviderRestart(registry, virtualBefore);
-  }
-  return 'Restarted' as const;
-});
-
-/** Generous: a cold hub start (Node spawn) can outlast a session RPC's own settle window. */
-const HUB_SETTLE_TIMEOUT = Duration.minutes(1);
-/** One reactivation at a time per registry, so a second change never starts while the first holds a session between steps. */
-const reactivateLocks = new WeakMap<Registry, Semaphore.Semaphore>();
-const reactivateLockOf = (registry: Registry) => {
-  const existing = reactivateLocks.get(registry);
-  if (existing !== undefined) return existing;
-  const lock = Semaphore.makeUnsafe(1);
-  reactivateLocks.set(registry, lock);
-  return lock;
-};
-
-/**
- * Reactivate every active session (all launch targets) so its `session/load` / `session/resume` re-reads the current
- * hub state (used by Rescan models): Deactivate (cancels a running Prompt turn, ends Spawned subagent
- * children, closes on the agent, revokes the credential), then restart the Provider (Codex ignores changed MCP
- * servers on a resume after a close) and Activate again. Waits for the hub to leave `connecting` first. Spawned
- * subagent sessions are skipped (they end with their parent); the Bound Virtual session is rebound instead. One
- * session's failure is logged and never blocks the others; a Provider that fails to restart keeps its sessions inactive
- * and never blocks other Providers; Selected is kept. Only Providers with sessions to reactivate restart, never a
- * stopped one. Each launch target's Deactivate + restart + Activate group is uninterruptible and serialized, so a second
- * change mid-run never leaves a session Deactivated.
- */
-export const reactivateActiveSessions = Effect.fn('reactivateActiveSessions')(function* (
-  registry: Registry,
-  restartBackend: RestartBackend,
-  options: ReactivateOptions = {},
-) {
-  const { only } = options;
-  yield* awaitHubSettled(HUB_SETTLE_TIMEOUT);
-  // An in-flight Bind / Materialize decides whether the Virtual session counts as Bound below.
-  yield* awaitVirtualSettled(registry);
-  return yield* reactivateLockOf(registry).withPermits(1)(
-    Effect.gen(function* () {
-      const virtual = registry.get(virtualSessionAtom);
-      const links = registry.get(subagentLinksAtom);
-      // A Provider the user stopped is never started by this; its sessions are already inactive.
-      const targets = sessionsToReactivate(
-        MOUNTED_AGENT_LAUNCH_TARGETS.filter(launchTarget => only === undefined || launchTarget === only).map(
-          launchTarget => ({
-            launchTarget,
-            snapshot: registry.get(backendHarnessSnapshotAtom(launchTarget)),
-          }),
-        ),
-        target =>
-          registry.get(backendDesiredStateAtom(target.launchTarget)) === 'stopped' ||
-          isChildIn(links, target) ||
-          (virtual?.launchTarget === target.launchTarget && virtual.sessionId === target.sessionId),
-      );
-      const selectedBefore = registry.get(selectedAtom);
-      // A Spawned subagent child on another target would otherwise die with that target's restart before its
-      // parent's group ends its links.
-      yield* Effect.forEach(targets, target => endSpawnedChildren(registry, target), { concurrency: 1 });
-      const groups = Map.groupBy(targets, target => target.launchTarget);
-      if (only !== undefined && !groups.has(only) && registry.get(backendDesiredStateAtom(only)) !== 'stopped') {
-        groups.set(only, []);
-      }
-      const outcomes = new Map<AgentLaunchTarget, GroupOutcome>();
-      yield* Effect.forEach(
-        [...groups],
-        ([launchTarget, group]) =>
-          reactivateTargetGroup(registry, restartBackend, launchTarget, group, options).pipe(
-            Effect.uninterruptible,
-            Effect.tap(outcome => Effect.sync(() => outcomes.set(launchTarget, outcome))),
-          ),
-        { concurrency: 1 },
-      );
-      // Deactivate clears Selected when it was the reactivated session; put it back unless the user moved meanwhile.
-      if (selectedBefore?._tag === 'Session' && registry.get(selectedAtom) === undefined) {
-        registry.set(selectedAtom, selectedBefore);
-      }
-      yield* rebindVirtual(registry);
-      return outcomes;
-    }),
-  );
-});
-
-/** What a Rescan models run did. */
-export type RescanModelsOutcome = 'AlreadyRunning' | 'Rescanned';
-
-/** The Rescan found changes but could not apply them: the Provider did not come back, so its sessions are inactive and the previous models were kept. */
-export class RescanRestartFailed extends Schema.TaggedError<RescanRestartFailed>()('RescanRestartFailed', {
-  launchTarget: Schema.String,
-  reason: Schema.String,
-}) {}
-
-/** One Rescan per registry and launch target at a time (the restart replaces the Backend connection, so the flag lives here). */
-const rescansInFlight = new WeakMap<Registry, Set<AgentLaunchTarget>>();
-
-/**
- * Rescan models for a launch target: probe a fresh Provider process, then, when the catalog changed, restart the live
- * Provider (it predates the scan: it would refuse the new models and its next `session/new` would put the stale list
- * back) and reactivate its sessions (`reactivateActiveSessions`). The fresh index is published only after the restart,
- * on the new connection and before the sessions Activate, so no RPC of the old process can overwrite it. A failed probe
- * touches nothing; a failed restart fails `RescanRestartFailed` and keeps the previous index. The restart cancels any
- * in-flight Prompt turn and ends Spawned children (also ones started while the probe runs), so callers must get the
- * user's explicit consent before calling this; there is deliberately no turn check here to race against.
- */
-export const rescanModels = Effect.fn('rescanModels')(function* <E, R>(
-  registry: Registry,
-  restartBackend: RestartBackend,
-  launchTarget: AgentLaunchTarget,
-  probe: Effect.Effect<ConfigOptionIndex, E, R>,
-) {
-  const inFlight = rescansInFlight.get(registry) ?? new Set<AgentLaunchTarget>();
-  rescansInFlight.set(registry, inFlight);
-  if (inFlight.has(launchTarget)) {
-    return 'AlreadyRunning' as const;
-  }
-  inFlight.add(launchTarget);
-  return yield* Effect.gen(function* () {
-    const index = yield* probeConfigOptionIndex(launchTarget, probe);
-    if (JSON.stringify(registry.get(configOptionIndexAtom(launchTarget))) === JSON.stringify(index)) {
-      return 'Rescanned' as const;
-    }
-    // A session with no transcript has nothing for `session/load` to read (Codex: "no rollout found"), so the restart would
-    // strand it inactive and unopenable. Refuse before touching anything; the user sends a first prompt or closes it.
-    const empty = Object.values(registry.get(backendHarnessSnapshotAtom(launchTarget)).sessions).some(
-      session => isSessionActiveOrActivating(session.status) && session.transcript.items.length === 0,
-    );
-    if (empty) {
-      return yield* new RescanRestartFailed({
-        launchTarget,
-        reason:
-          'a session has no messages yet and could not be reopened; send a message in it or snooze it, then rescan',
-      });
-    }
-    const publish = publishRescannedIndex(launchTarget, index).pipe(
-      Effect.mapError(error => ({ message: `${error._tag}: ${launchTarget} is not connected` })),
-    );
-    const outcome = (yield* reactivateActiveSessions(registry, restartBackend, {
-      afterRestart: publish,
-      only: launchTarget,
-    })).get(launchTarget);
-    if (outcome === 'Restarted') {
-      return 'Rescanned' as const;
-    }
-    return yield* new RescanRestartFailed({
-      launchTarget,
-      reason: outcome === undefined ? 'the provider is stopped' : outcome.restartFailed,
-    });
-  }).pipe(Effect.ensuring(Effect.sync(() => inFlight.delete(launchTarget))));
-});
