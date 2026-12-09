@@ -185,19 +185,19 @@ export const applyRecommendedValues = Effect.fn('applyRecommendedValues')(functi
 
 /**
  * The configuration steps of every new Session (Materialize, Handoff): apply `values`, then, unless that stopped early,
- * move every select option not in `userKeys` onto its Recommended value. `values` may carry more than the user picked
- * (Materialize fills in Recommended ones), so `userKeys` is separate; it defaults to the keys of `values`. Returns whether
+ * move every select option not in `explicitKeys` onto its Recommended value. `values` may carry more than the user picked
+ * (Materialize fills in Recommended ones), so `explicitKeys` is separate; it defaults to the keys of `values`. Returns whether
  * either step stopped early.
  */
 export const configureNewSession = Effect.fn('configureNewSession')(function* (
   registry: Registry,
   target: SessionConfigTarget,
   values: ConfigOptionValues,
-  userKeys: ReadonlySet<string> = new Set(Object.keys(values)),
+  explicitKeys: ReadonlySet<string> = new Set(Object.keys(values)),
 ): Effect.fn.Return<{ readonly stoppedEarly: boolean }> {
   const applied = yield* applySessionConfigValues(registry, target, values);
   if (applied.stoppedEarly) {
     return { stoppedEarly: true };
   }
-  return yield* applyRecommendedValues(registry, target, userKeys);
+  return yield* applyRecommendedValues(registry, target, explicitKeys);
 });

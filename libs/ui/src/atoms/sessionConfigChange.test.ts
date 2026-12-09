@@ -362,6 +362,19 @@ describe('configureNewSession (values, then Recommended values)', () => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect('defaults the explicit keys to the keys of the values', () =>
+    Effect.gen(function* () {
+      const h = yield* setup(() => ({ setConfig: () => Effect.succeed({}) }));
+      prime(h.registry);
+
+      // `mode` is already `default`, so the value is a no-op; as an explicit key it must not move to Recommended `plan`.
+      const result = yield* configureNewSession(h.registry, target, { mode: 'default' });
+
+      assert.deepStrictEqual(result, { stoppedEarly: false });
+      assert.deepStrictEqual(h.calls, []);
+    }).pipe(Effect.scoped),
+  );
+
   it.effect('leaves an option the user set alone', () =>
     Effect.gen(function* () {
       const h = yield* setup(() => ({ setConfig: () => Effect.succeed({}) }));

@@ -72,9 +72,10 @@ const projectOfNewSession = (
   });
 
 /**
- * Tracks a created, forked or handed-off session: registers how it came to exist, upserts its row with its Project,
- * then makes the Workspace cwd a Project (VS Code).
- * That last step runs only when neither `projectId` nor `inheritFrom` is given.
+ * Tracks a created, forked or handed-off session: finds its Project, registers how it came to exist, then upserts its
+ * row with that Project.
+ * Finding the Project makes the Workspace cwd a Project first (VS Code), only when neither `projectId` nor `inheritFrom`
+ * is given.
  */
 export const trackSession = Effect.fn('trackSession')(function* (
   registry: AtomRegistry.AtomRegistry,

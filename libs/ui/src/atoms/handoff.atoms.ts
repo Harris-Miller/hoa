@@ -33,6 +33,7 @@ import { recordSessionLinkBestEffort } from '../host/hubStore.ts';
 import { notifySessionAttention } from '../host/notifyAttention.ts';
 import { describeError, RequestErrorDetail, requestErrorDetail } from '../host/requestError.ts';
 import { normalizeSessionDirectories } from '../host/sessionDirectories.ts';
+import { historyEntryFromNew } from '../host/sessionMaterialize.ts';
 import { createSession } from '../host/sessionRpc.ts';
 import { annotateSessionLogs } from '../host/sessionTelemetry.ts';
 import type { ChatItem } from '../host/sessionUpdateReducer.ts';
@@ -307,6 +308,14 @@ export const deliverHandoff = Effect.fn('deliverHandoff')(function* (
     ...(delivery.workspaceFile === undefined ? {} : { workspaceFile: delivery.workspaceFile }),
   });
   const { sessionId: targetSessionId } = result;
+  // The same entry `addCreatedSession` upserts below, built once so tracking stamps the Project on that exact row.
+  const targetRow = historyEntryFromNew(result, cwd, directories);
+  if (targetRow === undefined) {
+    return yield* new HandoffDeliveryError({
+      message: 'The target agent returned an unusable session',
+      stage: 'create',
+    });
+  }
 
   // The target Session is in the map before its Config diffs, so each response folds into it. It stays there, tracked
   // and visible, whatever fails next.
@@ -315,14 +324,6 @@ export const deliverHandoff = Effect.fn('deliverHandoff')(function* (
   );
   const target = { launchTarget: targetLaunchTarget, sessionId: targetSessionId };
   // The target belongs to the destination Project the user picked, else it inherits the source's Project and Workstream.
-  // The row is the one just added, read back so tracking stamps the Project on exactly what the snapshot holds.
-  const targetRow = registry
-    .get(backendHarnessSnapshotAtom(targetLaunchTarget))
-    .sessionHistory.find(row => row.sessionId === targetSessionId);
-  if (targetRow === undefined) {
-    // addCreatedSession just inserted it: a missing row is a broken invariant, not a case to skip tracking for.
-    return yield* Effect.die(new Error('Handoff target row missing from Session History after create'));
-  }
   yield* trackSession(registry, targetLaunchTarget, targetRow, {
     origin: 'handoff',
     ...(delivery.projectId === undefined ? { inheritFrom: source } : { projectId: delivery.projectId }),
