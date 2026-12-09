@@ -727,6 +727,13 @@ export const makeHubStore = (
     transact(
       Effect.gen(function* () {
         const workstream = yield* loadWorkstream(input.id);
+        const projectless =
+          yield* sql`SELECT 1 FROM sessions WHERE workstream_id = ${input.id} AND project_id IS NULL LIMIT 1`;
+        if (projectless.length > 0) {
+          return yield* invalid(
+            'This Workstream owns sessions with no Project, which would have nowhere to return to.',
+          );
+        }
         yield* sql`UPDATE sessions SET workstream_id = NULL, workstream_ordinal = NULL WHERE workstream_id = ${input.id}`;
         yield* sql`DELETE FROM workstreams WHERE id = ${input.id}`;
         return workstream;
@@ -784,6 +791,9 @@ export const makeHubStore = (
         const session = yield* selectSession(input.launchTarget, input.sessionId);
         if (Option.isNone(session) || session.value.workstreamId === null) {
           return { orphaned: Option.getOrNull(session), previous: null };
+        }
+        if (session.value.projectId === null) {
+          return yield* invalid('A session with no Project has nowhere to return to, so it cannot be orphaned.');
         }
         yield* sql`
           UPDATE sessions SET workstream_id = NULL, workstream_ordinal = NULL

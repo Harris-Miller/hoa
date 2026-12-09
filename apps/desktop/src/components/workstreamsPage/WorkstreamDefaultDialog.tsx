@@ -22,7 +22,7 @@ import MenuItem from '@mui/material/MenuItem';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { FolderPlus, X } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { FC } from 'react';
 
 /**
@@ -40,11 +40,12 @@ export const WorkstreamDefaultDialog: FC<{
   const setDefault = useAtomSet(setWorkstreamDefaultAtomFn, { mode: 'promise' });
   const [cwd, setCwd] = useState<string | undefined>(ws.defaultCwd ?? undefined);
   const [directories, setDirectories] = useState<readonly string[]>(ws.defaultAdditionalDirectories);
+  // Only the latest Project pick may prefill: an older one resolving late must not overwrite it.
+  const latestPick = useRef(0);
   const [picking, setPicking] = useState<'cwd' | 'directory' | undefined>(undefined);
 
   const save = (value: { readonly additionalDirectories: readonly string[]; readonly cwd: string } | null) => {
-    setDefault({ id: ws.id, value }).catch(onClientError);
-    onClose();
+    setDefault({ id: ws.id, value }).then(onClose).catch(onClientError);
   };
 
   return (
@@ -62,8 +63,10 @@ export const WorkstreamDefaultDialog: FC<{
                 fullWidth
                 id="workstream-default-project"
                 onChange={event => {
+                  const pick = latestPick.current;
                   resolveProject(event.target.value)
                     .then(resolved => {
+                      if (pick !== latestPick.current) return;
                       setCwd(resolved.cwd);
                       setDirectories(resolved.additionalDirectories);
                     })

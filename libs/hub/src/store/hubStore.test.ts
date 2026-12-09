@@ -714,6 +714,32 @@ describe('Workstreams', () => {
   );
 });
 
+describe('Workstream sessions with no Project', () => {
+  it.effect('the store refuses to orphan one, or to delete a Workstream that owns one', () =>
+    Effect.gen(function* () {
+      const { store } = yield* makeTestHubStore();
+      const workstream = yield* store.createWorkstream({ name: 'Stream' });
+      yield* store.createTrackedSession({
+        launchTarget: TARGET,
+        membership: { _tag: 'projectless' },
+        origin: 'created',
+        record: record('free', '/elsewhere'),
+        workstreamId: workstream.id,
+      });
+
+      assert.strictEqual(
+        (yield* failureOf(store.orphanSession({ launchTarget: TARGET, sessionId: 'free' })))?._tag,
+        'InvalidStoreRequest',
+      );
+      assert.strictEqual(
+        (yield* failureOf(store.deleteWorkstream({ id: workstream.id })))?._tag,
+        'InvalidStoreRequest',
+      );
+      assert.lengthOf((yield* store.listWorkstreams({}))[0].sessions, 1);
+    }).pipe(Effect.scoped),
+  );
+});
+
 describe('change notifications', () => {
   it.effect('notifies Workstream readers when a member is created or deleted', () =>
     Effect.gen(function* () {

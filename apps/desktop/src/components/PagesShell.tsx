@@ -19,11 +19,11 @@ export type Page = (typeof PAGES)[number]['page'] | 'settings';
 
 /** Left page switcher (with the Settings gear at the bottom) beside the active page, including Settings; hidden unless Experimental: Workstreams is on or a Workstream owns a session with no Project. */
 export const PagesShell: FC<{ readonly children: ReactNode; readonly page: Page }> = ({ children, page }) => {
-  const enabled = useAtomValue(workstreamsAvailableAtom);
+  const available = useAtomValue(workstreamsAvailableAtom);
   const navigate = useNavigate();
   return (
     <Box sx={{ bgcolor: 'background.default', display: 'flex', height: '100vh', overflow: 'hidden' }}>
-      {enabled ? (
+      {available ? (
         <Stack
           sx={{
             alignItems: 'center',

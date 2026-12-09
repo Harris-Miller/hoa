@@ -37,9 +37,11 @@ const withoutProject = Effect.fn('withoutProject')(function* (sessions: readonly
   const projectless = new Set<string>();
   for (const launchTarget of new Set(sessions.map(session => session.launchTarget))) {
     const rows = yield* hubStore.listTrackedSessions({ launchTarget });
-    for (const row of rows) if (row.projectId === null) projectless.add(`${launchTarget}:${row.sessionId}`);
+    for (const row of rows) {
+      if (row.projectId === null) projectless.add(sessionEntryKey({ launchTarget, sessionId: row.sessionId }));
+    }
   }
-  return sessions.filter(session => projectless.has(`${session.launchTarget}:${session.sessionId}`));
+  return sessions.filter(session => projectless.has(sessionEntryKey(session)));
 });
 
 /** Orphan, as the user asks for it: blocked for a session with no Project (it has no Project to return under). */

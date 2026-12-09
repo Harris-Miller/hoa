@@ -57,7 +57,11 @@ export const createWorkstreamActionAtoms = ({ atomRuntime }: Pick<HostRuntimeBag
     .pipe(Atom.keepAlive);
 
   const startSessionInWorkstreamDefaultAtomFn = atomRuntime
-    .fn((workstreamId: string, get: Atom.FnContext) => startSessionInWorkstreamDefault(get.registry, workstreamId))
+    .fn((workstreamId: string, get: Atom.FnContext) =>
+      startSessionInWorkstreamDefault(get.registry, workstreamId).pipe(
+        Effect.withSpan('startSessionInWorkstreamDefaultAtomFn', { root: true }),
+      ),
+    )
     .pipe(Atom.keepAlive);
 
   const setWorkstreamDefaultAtomFn = atomRuntime
