@@ -5,8 +5,8 @@ import { CircleCheck, CircleHelp, CircleX, TriangleAlert } from 'lucide-react';
 import type { FC, ReactNode } from 'react';
 import { memo } from 'react';
 
+import type { SubagentStatus } from '../../../../host/subagent.ts';
 import { LucideMuiIcon } from '../../../LucideMuiIcon.tsx';
-import type { SubagentStatus } from './subagentStateLabel.ts';
 
 const TOOLTIPS: Record<SubagentStatus, string> = {
   cancelled: 'Cancelled',

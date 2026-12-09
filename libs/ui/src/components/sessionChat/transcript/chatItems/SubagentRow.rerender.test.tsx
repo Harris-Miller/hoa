@@ -15,11 +15,47 @@ import { applyLiveSessionUpdate } from '../../../../host/harnessStateTransitions
 import { bindHostRuntime } from '../../../../hostRuntime.ts';
 import { theme } from '../../../../theme/themes.ts';
 
-const { indicatorRenders } = vi.hoisted(() => ({ indicatorRenders: { count: 0 } }));
-
-vi.mock('../../useCancelSubagent.ts', () => ({
-  useCancelSubagent: () => ({ cancel: vi.fn(), cancelRequested: false }),
+const { cancelState, indicatorRenders, rowRenders } = vi.hoisted(() => ({
+  cancelState: {
+    cancel: () => undefined,
+    cancelRequested: false,
+    listeners: new Set<() => void>(),
+    set(value: boolean) {
+      this.cancelRequested = value;
+      for (const listener of this.listeners) listener();
+    },
+  },
+  indicatorRenders: { count: 0 },
+  rowRenders: { count: 0 },
 }));
+
+// Stable `cancel` like the real hook; `cancelRequested` behaves like state (a change re-renders the subscriber).
+vi.mock('../../useCancelSubagent.ts', async () => {
+  const { useSyncExternalStore } = await import('react');
+  return {
+    useCancelSubagent: () => ({
+      cancel: cancelState.cancel,
+      cancelRequested: useSyncExternalStore(
+        listener => {
+          cancelState.listeners.add(listener);
+          return () => cancelState.listeners.delete(listener);
+        },
+        () => cancelState.cancelRequested,
+      ),
+    }),
+  };
+});
+
+// Counts renders that get past the row's memo (a wrapper that re-renders only when the row's props change).
+vi.mock('./SubagentRow.tsx', async importOriginal => {
+  const actual = await importOriginal<typeof import('./SubagentRow.tsx')>();
+  const { memo } = await import('react');
+  const Counted: typeof actual.SubagentRow = memo(props => {
+    rowRenders.count += 1;
+    return <actual.SubagentRow {...props} />;
+  });
+  return { SubagentRow: Counted };
+});
 
 // Counts real renders of the indicator (the memo wrapper is kept by rendering the real one inside a counter).
 vi.mock('./SubagentStatusIndicator.tsx', async importOriginal => {
@@ -40,24 +76,37 @@ const { SessionChatSurfaceProvider } = await import('../../useSessionChatSurface
 afterEach(() => {
   cleanup();
   indicatorRenders.count = 0;
+  rowRenders.count = 0;
+  cancelState.cancelRequested = false;
+  cancelState.listeners.clear();
 });
 
-const mount = () => {
+const onClientError = () => undefined;
+
+const ITEM = { id: 'subagent:c1', kind: 'subagent', subagentSessionId: 'c1' } as const;
+
+const mount = (
+  child: Parameters<typeof subagent>[2] = { capabilities: { cancel: {} }, name: 'Worker', state: { state: 'running' } },
+) => {
   const registry = AtomRegistry.make();
-  updateHarnessSnapshot(registry, CODEX, () =>
-    harness([session('s1')], [subagent('c1', 's1', { name: 'Worker', state: { state: 'running' } })]),
-  );
+  updateHarnessSnapshot(registry, CODEX, () => harness([session('s1')], [subagent('c1', 's1', child)]));
   registry.set(selectedAtom, { _tag: 'Session', sessionId: 's1' });
-  render(
+  const tree = (
     <RegistryContext.Provider value={registry}>
       <ThemeProvider theme={theme}>
-        <SessionChatSurfaceProvider onClientError={() => undefined}>
-          <SubagentItemView item={{ id: 'subagent:c1', kind: 'subagent', subagentSessionId: 'c1' }} />
+        <SessionChatSurfaceProvider onClientError={onClientError}>
+          <SubagentItemView item={ITEM} />
         </SessionChatSurfaceProvider>
       </ThemeProvider>
-    </RegistryContext.Provider>,
+    </RegistryContext.Provider>
   );
-  return registry;
+  const { rerender } = render(tree);
+  return {
+    registry,
+    rerender: () => {
+      rerender(tree);
+    },
+  };
 };
 
 const activity = (i: number) => ({
@@ -68,7 +117,7 @@ const activity = (i: number) => ({
 });
 
 it('an activity change re-renders only the activity line, never the status indicator', () => {
-  const registry = mount();
+  const { registry } = mount();
   const spinner = screen.getByRole('progressbar');
   const before = indicatorRenders.count;
   for (let i = 0; i < 20; i += 1) {
@@ -82,7 +131,7 @@ it('an activity change re-renders only the activity line, never the status indic
 });
 
 it('a state change still updates the status indicator', () => {
-  const registry = mount();
+  const { registry } = mount();
   assert.isNotNull(screen.queryByRole('progressbar'));
   act(() => {
     updateHarnessSnapshot(registry, CODEX, current => ({
@@ -92,4 +141,40 @@ it('a state change still updates the status indicator', () => {
   });
   assert.isNull(screen.queryByRole('progressbar'));
   assert.isNotNull(screen.getByLabelText('Finished'));
+});
+
+it('a parent re-render with nothing changed does not re-render the row', () => {
+  const { rerender } = mount();
+  const before = rowRenders.count;
+  for (let i = 0; i < 5; i += 1) act(rerender);
+  assert.strictEqual(rowRenders.count, before);
+});
+
+it('a cancel-state flip still updates the Cancel button', () => {
+  mount();
+  assert.isFalse(screen.getByRole<HTMLButtonElement>('button', { name: 'Cancel' }).disabled);
+  act(() => {
+    cancelState.set(true);
+  });
+  assert.isTrue(screen.getByRole<HTMLButtonElement>('button', { name: 'Cancel' }).disabled);
+});
+
+it('a finished child drops the Cancel button', () => {
+  const { registry } = mount();
+  assert.isNotNull(screen.queryByRole('button', { name: 'Cancel' }));
+  act(() => {
+    updateHarnessSnapshot(registry, CODEX, current => ({
+      ...current,
+      subagents: harness(
+        [],
+        [subagent('c1', 's1', { capabilities: { cancel: {} }, name: 'Worker', state: { state: 'completed' } })],
+      ).subagents,
+    }));
+  });
+  assert.isNull(screen.queryByRole('button', { name: 'Cancel' }));
+});
+
+it('a row for an unnamed child renders the fallback name', () => {
+  mount({ state: { state: 'running' } });
+  assert.isNotNull(screen.queryByText('Subagent'));
 });

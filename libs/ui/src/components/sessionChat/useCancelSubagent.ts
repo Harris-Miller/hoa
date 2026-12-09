@@ -1,5 +1,5 @@
 import { useAtomSet } from '@effect/atom-react';
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 
 import { cancelSubagentAtomFn } from '../../atoms/boundHarnessAtoms.ts';
 import type { AgentLaunchTarget } from '../../host/agentLaunchTarget.ts';
@@ -12,12 +12,12 @@ export const useCancelSubagent = (
 ) => {
   const [cancelRequested, setCancelRequested] = useState(false);
   const cancelAtom = useAtomSet(cancelSubagentAtomFn, { mode: 'promise' });
-  const cancel = () => {
+  const cancel = useCallback(() => {
     setCancelRequested(true);
     cancelAtom({ launchTarget, sessionId: childId }).catch((error: unknown) => {
       setCancelRequested(false);
       onClientError(error);
     });
-  };
+  }, [cancelAtom, launchTarget, childId, onClientError]);
   return { cancel, cancelRequested };
 };

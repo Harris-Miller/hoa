@@ -2,8 +2,6 @@
 import { Schema } from 'effect';
 import { Atom } from 'effect/reactivity';
 
-import { subagentStatus } from '../components/sessionChat/transcript/chatItems/subagentStateLabel.ts';
-import type { SubagentStatus } from '../components/sessionChat/transcript/chatItems/subagentStateLabel.ts';
 import type {
   BackendHarnessSnapshot,
   SessionConfiguration,
@@ -34,7 +32,9 @@ import {
   subagentLatestActivity,
   subagentLaunchTarget,
   subagentRollUp,
+  subagentStatus,
 } from '../host/subagent.ts';
+import type { SubagentStatus } from '../host/subagent.ts';
 import { backendHarnessSnapshotAtom } from './harnessSnapshot.ts';
 import { rpcWireLogAtom } from './rpcWireLog.ts';
 import { spawnedChildrenSnapshotAtom, wasSpawnedChildIn } from './spawnedSubagent/links.ts';

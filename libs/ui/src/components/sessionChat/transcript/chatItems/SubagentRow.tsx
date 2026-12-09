@@ -2,7 +2,7 @@ import { useAtomSet, useAtomValue } from '@effect/atom-react';
 import Box from '@mui/material/Box';
 import Typography from '@mui/material/Typography';
 import type { FC, KeyboardEvent, ReactNode } from 'react';
-import { useRef } from 'react';
+import { memo, useRef } from 'react';
 
 import {
   selectedSubagentActivityAtom,
@@ -14,6 +14,7 @@ import {
   selectedSubagentStatusAtom,
   viewedSubagentAtom,
 } from '../../../../atoms/backendState.atoms.ts';
+import { SUBAGENT_FALLBACK_NAME } from '../../../../host/subagent.ts';
 import { AgentLaunchTargetIcon } from '../../../AgentLaunchTargetIcon.tsx';
 import { subagentModelEffortLabel } from './subagentModelEffort.ts';
 import { SubagentStatusIndicator } from './SubagentStatusIndicator.tsx';
@@ -32,7 +33,7 @@ const SubagentActivity: FC<{ readonly childId: string }> = ({ childId }) => {
 export const SubagentRow: FC<{
   readonly action?: ReactNode;
   readonly childId: string;
-}> = ({ action, childId }) => {
+}> = memo(({ action, childId }) => {
   const status = useAtomValue(selectedSubagentStatusAtom(childId));
   const name = useAtomValue(selectedSubagentNameAtom(childId));
   const launchTarget = useAtomValue(selectedSubagentLaunchTargetAtom(childId));
@@ -82,7 +83,7 @@ export const SubagentRow: FC<{
             <AgentLaunchTargetIcon launchTarget={launchTarget} size={14} />
           </Box>
           <Typography noWrap sx={{ fontWeight: 600, minWidth: 0 }} variant="body2">
-            {name ?? 'Subagent'}
+            {name ?? SUBAGENT_FALLBACK_NAME}
           </Typography>
           {modelEffort === undefined ? null : (
             <Typography color="text.secondary" noWrap sx={{ minWidth: 0 }} variant="caption">
@@ -110,4 +111,5 @@ export const SubagentRow: FC<{
       )}
     </Box>
   );
-};
+});
+SubagentRow.displayName = 'SubagentRow';
