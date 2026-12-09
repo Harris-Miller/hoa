@@ -7,8 +7,8 @@ import { useMemo } from 'react';
 import type { FC } from 'react';
 
 import { PagesShell } from '../PagesShell.tsx';
-import { WORKBENCH_NAV_RAIL_WIDTH, WorkbenchNavRail } from '../workbenchNavRail/WorkbenchNavRail.tsx';
-import { WorkstreamsRail } from '../workstreamsPage/WorkstreamsRail.tsx';
+import { LEFT_PANEL_WIDTH, SessionsLeftPanel } from '../sessionsLeftPanel/SessionsLeftPanel.tsx';
+import { WorkstreamsLeftPanel } from '../workstreamsPage/WorkstreamsLeftPanel.tsx';
 import {
   LEFT_PANE_MIN_SIZE,
   pageOfPathname,
@@ -53,12 +53,7 @@ export const PagesLayout: FC = () => {
               if (index === 0) commit({ leftPanelOpen: visible });
             }}
           >
-            <Allotment.Pane
-              minSize={LEFT_PANE_MIN_SIZE}
-              preferredSize={WORKBENCH_NAV_RAIL_WIDTH}
-              snap
-              visible={leftPanelOpen}
-            >
+            <Allotment.Pane minSize={LEFT_PANE_MIN_SIZE} preferredSize={LEFT_PANEL_WIDTH} snap visible={leftPanelOpen}>
               <Box
                 sx={{
                   bgcolor: 'background.paper',
@@ -71,9 +66,9 @@ export const PagesLayout: FC = () => {
                 }}
               >
                 {page === 'workstreams' ? (
-                  <WorkstreamsRail onClientError={onClientError} onClose={context.closeLeftPanel} />
+                  <WorkstreamsLeftPanel onClientError={onClientError} onClose={context.closeLeftPanel} />
                 ) : (
-                  <WorkbenchNavRail onClientError={onClientError} onClose={context.closeLeftPanel} />
+                  <SessionsLeftPanel onClientError={onClientError} onClose={context.closeLeftPanel} />
                 )}
               </Box>
             </Allotment.Pane>

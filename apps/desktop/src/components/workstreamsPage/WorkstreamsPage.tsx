@@ -21,7 +21,7 @@ import type { FC } from 'react';
 import { usePagesLayout } from '../pagesLayout/PagesLayoutContext.ts';
 import { keepSelectionOnPage } from './keepSelectionOnPage.ts';
 
-/** The Workstreams Page's main pane; its list lives in the shared left panel (`WorkstreamsRail`). */
+/** The Workstreams Page's main pane; its list lives in the shared left panel (`WorkstreamsLeftPanel`). */
 export const WorkstreamsPage: FC = () => {
   const { leftPanelOpen, onClientError, openLeftPanel } = usePagesLayout();
   const allHistory = useAtomValue(unifiedSessionHistoryAtom);

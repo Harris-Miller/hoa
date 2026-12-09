@@ -26,14 +26,14 @@ import { PanelLeftClose, Plus } from 'lucide-react';
 import { useState } from 'react';
 import type { FC } from 'react';
 
-import { AppTitle } from '../workbenchNavRail/AppTitle.tsx';
-import { PageTitle } from '../workbenchNavRail/PageTitle.tsx';
+import { AppTitle } from '../sessionsLeftPanel/AppTitle.tsx';
+import { PageTitle } from '../sessionsLeftPanel/PageTitle.tsx';
 import { WorkstreamDialog } from './WorkstreamDialog.tsx';
 import { WorkstreamMenu } from './WorkstreamMenu.tsx';
 import { WorkstreamSessionRow } from './WorkstreamSessionRow.tsx';
 
 /** The Workstreams Page's contents of the shared left panel. */
-export const WorkstreamsRail: FC<{
+export const WorkstreamsLeftPanel: FC<{
   readonly onClientError: (error: unknown) => void;
   readonly onClose: () => void;
 }> = ({ onClientError, onClose }) => {

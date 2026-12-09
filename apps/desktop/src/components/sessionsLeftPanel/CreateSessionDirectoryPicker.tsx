@@ -66,7 +66,7 @@ const Keycap: FC<{ readonly label: string }> = ({ label }) => (
 export const CreateSessionDirectoryPicker: FC<{
   /** Offer "Open workspace file…" (a Project can be a Workspace file); off when picking a plain directory. Default on. */
   readonly allowWorkspaceFile?: boolean;
-  /** Label of the confirm button ("Select" in the Composer, "Add Project" in the rail). */
+  /** Label of the confirm button ("Select" in the Composer, "Add Project" in the left panel). */
   readonly confirmLabel: string;
   readonly onClose: () => void;
   /** The chosen Project path: a directory, or a Workspace file. */

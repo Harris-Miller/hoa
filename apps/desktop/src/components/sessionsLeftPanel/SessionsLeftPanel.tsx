@@ -51,7 +51,7 @@ import { NewProjectDialog } from './NewProjectDialog.tsx';
 import { PageTitle } from './PageTitle.tsx';
 import { ProjectGroup } from './ProjectGroup.tsx';
 
-export const WORKBENCH_NAV_RAIL_WIDTH = 400;
+export const LEFT_PANEL_WIDTH = 400;
 
 /** Never a Project id (a UUID), so it cannot clash with `navSessionGroupStableKey`. */
 const PINNED_SECTION_KEY = '__pinned__';
@@ -71,7 +71,7 @@ const pinnedCaption =
     return project === undefined ? entry.cwd : projectLabelWithCaption(project, projects);
   };
 
-export const WorkbenchNavRail: FC<{
+export const SessionsLeftPanel: FC<{
   readonly onClientError: (error: unknown) => void;
   readonly onClose: () => void;
 }> = ({ onClientError, onClose }) => {
@@ -87,7 +87,7 @@ export const WorkbenchNavRail: FC<{
   const workstreamsEnabled = useAtomValue(workstreamsEnabledAtom);
   const ensureVirtualSession = useAtomSet(ensureVirtualSessionAtomFn, { mode: 'promise' });
   const [addingProject, setAddingProject] = useState(false);
-  /** The Project whose Import replaces the rail body; undefined while Session History shows. */
+  /** The Project whose Import replaces the left panel body; undefined while Session History shows. */
   const [importing, setImporting] = useState<{ readonly projectId: string } | undefined>();
   const { clearDeleteTarget, deleteTarget, requestDelete } = useSessionDeleteRequest(onClientError);
   const navigate = useNavigate();
@@ -130,7 +130,7 @@ export const WorkbenchNavRail: FC<{
     sessions: withoutPinned(group.sessions, pinnedEntries),
   }));
 
-  // Exactly the rows the rail renders (rows behind Show more or a collapsed section stay selectable).
+  // Exactly the rows the left panel renders (rows behind Show more or a collapsed section stay selectable).
   const bulk = useBulkSessionSelection(
     [...pinnedEntries, ...navGroups.flatMap(group => group.sessions)],
     search.active,
