@@ -1,5 +1,5 @@
 /**
- * Logical `npm` operations → the unique Tauri shell scope names in `capabilities/default.json`.
+ * Logical `npm` operations → the unique Tauri shell scope names in `capabilities/npm-unix.json` and `npm-windows.json`.
  * Tauri selects scopes by name, and each scope pins a positional argument array (never `args: true`), so the host
  * maps the operation first and rejects anything that is not one of the three provider operations.
  */

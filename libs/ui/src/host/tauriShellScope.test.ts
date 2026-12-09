@@ -1,5 +1,5 @@
 /**
- * The desktop Tauri shell scope (`capabilities/default.json`) and the Rust host (`lib.rs`) repeat strings that live in
+ * The desktop Tauri shell scopes (`capabilities/default.json`, `npm-unix.json`, `npm-windows.json`) and the Rust host (`lib.rs`) repeat strings that live in
  * TypeScript. A mismatch compiles but fails at runtime (Tauri refuses the spawn), so pin them to the TS constants here.
  */
 import { readFileSync } from 'node:fs';
@@ -8,6 +8,8 @@ import { assert, describe, it } from '@effect/vitest';
 import { HOA_HOME_DIRNAME, PROVIDER_RUNTIME_DIRNAME, PROVIDERS_DIRNAME } from '@lib/hoa-home';
 
 import capabilities from '../../../../apps/desktop/src-tauri/capabilities/default.json' with { type: 'json' };
+import npmUnix from '../../../../apps/desktop/src-tauri/capabilities/npm-unix.json' with { type: 'json' };
+import npmWindows from '../../../../apps/desktop/src-tauri/capabilities/npm-windows.json' with { type: 'json' };
 import { keepAwakeHoldCommand } from './keepAwake.ts';
 
 describe('Tauri window permissions', () => {
@@ -19,8 +21,8 @@ describe('Tauri window permissions', () => {
 type ScopeArg = string | { readonly validator: string };
 type ScopeEntry = { readonly args?: boolean | readonly ScopeArg[]; readonly cmd?: string; readonly name: string };
 
-const spawnScope = (): readonly ScopeEntry[] => {
-  const permissions: readonly unknown[] = capabilities.permissions;
+const spawnScope = (file: { readonly permissions: readonly unknown[] } = capabilities): readonly ScopeEntry[] => {
+  const permissions: readonly unknown[] = file.permissions;
   const permission = permissions.find(
     (entry): entry is { allow: readonly ScopeEntry[]; identifier: string } =>
       typeof entry === 'object' && entry !== null && 'identifier' in entry && entry.identifier === 'shell:allow-spawn',
@@ -39,8 +41,27 @@ describe('Tauri shell scope', () => {
     assert.deepStrictEqual(entry.args, hold.args);
   });
 
-  it('validates provider runtime install prefixes under the HOA home', () => {
-    const install = spawnScope().find(candidate => candidate.name === 'provider-npm-install');
+  it.each([
+    ['unix', npmUnix, 'npm'],
+    ['windows', npmWindows, 'npm.cmd'],
+  ] as const)('names the %s npm scopes after the same operations, spawning %s', (_platform, file, cmd) => {
+    const entries = spawnScope(file);
+    assert.deepStrictEqual(entries.map(entry => entry.name).sort(), [
+      'provider-npm-install',
+      'provider-npm-version',
+      'provider-npm-view',
+    ]);
+    for (const entry of entries) {
+      assert.strictEqual(entry.cmd, cmd);
+    }
+  });
+
+  it.each([
+    ['unix', npmUnix, '/'],
+    ['windows', npmWindows, '\\'],
+    ['windows', npmWindows, '/'],
+  ] as const)('validates %s provider runtime install prefixes under the HOA home (%s)', (_platform, file, sep) => {
+    const install = spawnScope(file).find(candidate => candidate.name === 'provider-npm-install');
     assert.isDefined(install);
     assert.isTrue(Array.isArray(install.args));
     const prefixValidator = (install.args as readonly ScopeArg[]).find(
@@ -49,11 +70,12 @@ describe('Tauri shell scope', () => {
     assert.isDefined(prefixValidator);
     const prefix = new RegExp(prefixValidator.validator);
     const runtimeDir = (home: string, id: string) =>
-      [home, HOA_HOME_DIRNAME, PROVIDERS_DIRNAME, id, PROVIDER_RUNTIME_DIRNAME, '1.2.3'].join('/');
-    assert.isTrue(prefix.test(runtimeDir('/Users/me', 'claude-agent-acp')));
-    assert.isTrue(prefix.test(runtimeDir('/home/me', 'codex-acp')));
-    assert.isFalse(prefix.test(runtimeDir('/Users/me', 'other-acp')));
-    assert.isFalse(prefix.test('/Users/me/.ao/providers/codex-acp/runtime/1.2.3'));
+      [home, HOA_HOME_DIRNAME, PROVIDERS_DIRNAME, id, PROVIDER_RUNTIME_DIRNAME, '1.2.3'].join(sep);
+    const home = sep === '\\' ? 'C:\\Users\\me' : '/Users/me';
+    assert.isTrue(prefix.test(runtimeDir(home, 'claude-agent-acp')));
+    assert.isTrue(prefix.test(runtimeDir(home, 'codex-acp')));
+    assert.isFalse(prefix.test(runtimeDir(home, 'other-acp')));
+    assert.isFalse(prefix.test(['', 'Users', 'me', '.ao', 'providers', 'codex-acp', 'runtime', '1.2.3'].join(sep)));
   });
 });
 
