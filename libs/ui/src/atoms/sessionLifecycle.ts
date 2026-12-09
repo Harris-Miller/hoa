@@ -904,7 +904,7 @@ export const rescanModels = Effect.fn('rescanModels')(function* <E, R>(
       return yield* new RescanRestartFailed({
         launchTarget,
         reason:
-          'a session has no messages yet and could not be reopened; send a message in it or close it, then rescan',
+          'a session has no messages yet and could not be reopened; send a message in it or snooze it, then rescan',
       });
     }
     const publish = publishRescannedIndex(launchTarget, index).pipe(

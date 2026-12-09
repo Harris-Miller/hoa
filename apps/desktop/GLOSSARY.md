@@ -162,7 +162,7 @@ _Avoid_: favorite, star, bookmark
 The top Session History region listing visible pinned entries, unarchived before archived, each newest Last prompt time first. Desktop: a default-expanded accordion above the cwd groups with no "+", hidden when empty, each row captioned with its cwd basename. VS Code: the same region above the rest, no caption, filtered to the Workspace cwd.
 
 **Session actions**:
-The per-session actions (a menu on a History entry row, icon buttons without Pin/Unpin in the Session header): Pin/Unpin (always shown; local only, works for unavailable rows), Deactivate (UI label "Close"), Archive and Rename (Deactivate and Rename only when the agent supports them; Archive always, flipping the app-owned flag locally and calling the agent's archive best-effort where it declares one), plus Delete (always shown; optimistic: the confirm dialog closes, Selected clears and the entry, its Tracked session record and its Pin go at once; the agent's delete runs in the background only where the provider supports it, a failure is shown as an error toast and the session stays untracked; where unsupported the dialog says the transcript stays on the agent). Archive keeps the History entry, marked archived, and drops only the session snapshot. On an archived History entry they are Unarchive (which also opens it), Pin/Unpin, and Delete. Both presentations share the same actions and availability rules. Available on a History entry row and in the Session header (hidden while Virtual is Selected and while a Subagent view is shown, since they act on the Selected session, not the Subagent session).
+The per-session actions (a menu on a History entry row, icon buttons without Pin/Unpin in the Session header): Pin/Unpin (always shown; local only, works for unavailable rows), Deactivate (UI label "Snooze"), Archive and Rename (Deactivate and Rename only when the agent supports them; Archive always, flipping the app-owned flag locally and calling the agent's archive best-effort where it declares one), plus Delete (always shown; optimistic: the confirm dialog closes, Selected clears and the entry, its Tracked session record and its Pin go at once; the agent's delete runs in the background only where the provider supports it, a failure is shown as an error toast and the session stays untracked; where unsupported the dialog says the transcript stays on the agent). Archive keeps the History entry, marked archived, and drops only the session snapshot. On an archived History entry they are Unarchive (which also opens it), Pin/Unpin, and Delete. Both presentations share the same actions and availability rules. Available on a History entry row and in the Session header (hidden while Virtual is Selected and while a Subagent view is shown, since they act on the Selected session, not the Subagent session).
 _Avoid_: dotdotdot menu, kebab menu, session options
 
 **Bulk select**:
@@ -299,7 +299,7 @@ _Avoid_: In flight, loading, busy flag
 
 **Prompt turn cancel**:
 Harness action that sends ACP `session/cancel` for an in-flight prompt turn on a session. The session stays active. Distinct from Deactivate (`session/close`), elicitation cancel, and `$/cancel_request`.
-_Avoid_: Stop generation (vendor-specific), abort session, Close (that is Deactivate)
+_Avoid_: Stop generation (vendor-specific), abort session, Close (that is Deactivate, labeled Snooze)
 
 **Steering**:
 Harness action that injects a new user message into the in-flight prompt turn via `_session/steering` instead of waiting for the turn to end. Only offered when Steering supported and no pending interaction; the steered message joins the same turn (no turn timing of its own, shown with a Steering label). If the Agent reports no running turn (`promptRequired`), the Harness sends the draft as a new prompt turn once the ended turn's `session/prompt` response has arrived; if it does not arrive within a few seconds, the Steering fails. Distinct from a Queued message, which waits for the turn to end instead of joining it.
@@ -342,8 +342,8 @@ A session loaded on the ACP Agent (`session/new`, `session/load`, or `session/re
 _Avoid_: Open session, live session
 
 **Deactivate**:
-Harness action that sends ACP `session/close` for an Active session (after a Prompt turn cancel if a prompt is in flight) and marks it `inactive`. The session stays in Session History with its transcript; clicking the row reactivates it. Labeled **Close** in the Harness UI and shown only when the agent advertises `sessionCapabilities.close`. Close failure policy: ADR 0013/0014. Memory savings depend on the adapter.
-_Avoid_: End session, Close (UI label only — use Deactivate in code/docs)
+Harness action that sends ACP `session/close` for an Active session (after a Prompt turn cancel if a prompt is in flight) and marks it `inactive`. The session stays in Session History with its transcript; clicking the row reactivates it. Labeled **Snooze** in the Harness UI and shown only when the agent advertises `sessionCapabilities.close`. Close failure policy: ADR 0013/0014. Memory savings depend on the adapter.
+_Avoid_: End session, Close (use Snooze in the UI, Deactivate in code/docs)
 
 ## Agent backends
 

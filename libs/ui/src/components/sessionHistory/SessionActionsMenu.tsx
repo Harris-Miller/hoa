@@ -4,7 +4,7 @@ import ListItemIcon from '@mui/material/ListItemIcon';
 import ListItemText from '@mui/material/ListItemText';
 import Menu from '@mui/material/Menu';
 import MenuItem from '@mui/material/MenuItem';
-import { Archive, ArchiveRestore, Ellipsis, FolderTree, Pencil, Pin, PinOff, Trash2, X } from 'lucide-react';
+import { Archive, ArchiveRestore, Ellipsis, FolderTree, Moon, Pencil, Pin, PinOff, Trash2 } from 'lucide-react';
 import { useRef, useState } from 'react';
 import type { FC, SyntheticEvent } from 'react';
 
@@ -140,9 +140,9 @@ export const SessionActionsMenu: FC<{
             }}
           >
             <ListItemIcon>
-              <LucideMuiIcon fontSize="small" icon={X} />
+              <LucideMuiIcon fontSize="small" icon={Moon} />
             </ListItemIcon>
-            <ListItemText>Close</ListItemText>
+            <ListItemText>Snooze</ListItemText>
           </MenuItem>
         )}
         {actions.archive === undefined ? null : (
