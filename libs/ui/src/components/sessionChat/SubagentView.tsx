@@ -20,8 +20,10 @@ import type { AgentLaunchTarget } from '../../host/agentLaunchTarget.ts';
 import {
   canCancelSubagent,
   getSubagent,
+  SUBAGENT_FALLBACK_NAME,
   subagentAncestry,
   subagentLaunchTarget,
+  subagentStatus,
   subagentTranscriptItems,
 } from '../../host/subagent.ts';
 import { useChatWidthSx } from './chatWidth.ts';
@@ -29,7 +31,6 @@ import { PendingElicitationCard } from './pendingInteractions/PendingElicitation
 import { PendingPermissionCard } from './pendingInteractions/PendingPermissionCard.tsx';
 import { WaitingCount } from './pendingInteractions/WaitingCount.tsx';
 import { SubagentDock } from './SubagentDock.tsx';
-import { subagentStatus } from './transcript/chatItems/subagentStateLabel.ts';
 import { SubagentStatusIndicator } from './transcript/chatItems/SubagentStatusIndicator.tsx';
 import { SubagentTaskView } from './transcript/chatItems/SubagentTaskView.tsx';
 import { ChatItemView } from './transcript/ChatItemView.tsx';
@@ -88,7 +89,7 @@ const SubagentViewBody: FC<{
         {crumbs.map((crumb, index) =>
           index === crumbs.length - 1 ? (
             <Typography aria-current="page" key={crumb.sessionId} variant="body2">
-              {crumb.name ?? 'Subagent'}
+              {crumb.name ?? SUBAGENT_FALLBACK_NAME}
             </Typography>
           ) : (
             <Button
@@ -99,7 +100,7 @@ const SubagentViewBody: FC<{
               size="small"
               sx={{ minWidth: 0, textTransform: 'none' }}
             >
-              {crumb.name ?? 'Subagent'}
+              {crumb.name ?? SUBAGENT_FALLBACK_NAME}
             </Button>
           ),
         )}
@@ -113,8 +114,8 @@ const SubagentViewBody: FC<{
         >
           ← {parent?.name ?? 'Back'}
         </Button>
-        <SubagentStatusIndicator child={child} />
-        <Typography sx={{ fontWeight: 600 }}>{child.name ?? 'Subagent'}</Typography>
+        <SubagentStatusIndicator status={subagentStatus(child)} />
+        <Typography sx={{ fontWeight: 600 }}>{child.name ?? SUBAGENT_FALLBACK_NAME}</Typography>
         {running && canCancelSubagent(child) ? (
           <Button color="warning" disabled={cancelRequested} onClick={cancel} size="small">
             Cancel
@@ -131,7 +132,7 @@ const SubagentViewBody: FC<{
             <ListItem sx={{ display: 'block' }}>
               <WaitingCount count={child.waitingPermissions?.length ?? 0} />
               <PendingPermissionCard
-                agentTitle={child.name ?? 'Subagent'}
+                agentTitle={child.name ?? SUBAGENT_FALLBACK_NAME}
                 onSelect={optionId => {
                   respondPermission({
                     launchTarget: childLaunchTarget,
@@ -149,7 +150,7 @@ const SubagentViewBody: FC<{
         <Box sx={{ ...chatWidthSx, maxHeight: '40%', overflowY: 'auto', px: 1, py: 0.5 }}>
           <WaitingCount count={child.waitingElicitations?.length ?? 0} />
           <PendingElicitationCard
-            agentTitle={child.name ?? 'Subagent'}
+            agentTitle={child.name ?? SUBAGENT_FALLBACK_NAME}
             key={child.pendingElicitation.id}
             onAccept={(content, summary) => {
               respond({ response: { action: 'accept', content }, summary });

@@ -36,6 +36,7 @@ export const sidebar: DefaultTheme.SidebarItem[] = [
       { text: 'Handoff & subagents', link: '/guide/handoff-and-subagents' },
       { text: 'Workstreams (experimental)', link: '/guide/workstreams' },
       { text: 'VS Code extension', link: '/guide/vscode' },
+      { text: 'Recover HOA state', link: '/guide/recover-state' },
     ],
   },
   { text: 'Contributing', items: [{ text: 'Develop HOA', link: '/contributing' }] },
@@ -58,8 +59,7 @@ export const siteConfig = (): UserConfig<DefaultTheme.Config> => {
   return {
     title: 'HOA',
     titleTemplate: ':title · Harness Orchestrating Agents',
-    description:
-      'A desktop home for your coding agents — Codex, Claude, Cursor and more, over the Agent Client Protocol.',
+    description: 'A desktop home for Codex and Claude, over the Agent Client Protocol.',
     lang: 'en-US',
     base: root,
     srcDir: contentDir,

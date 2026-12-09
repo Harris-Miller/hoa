@@ -38,7 +38,7 @@ const Counted = ({ children, id }: { readonly children: ReactNode; readonly id: 
   </Profiler>
 );
 
-it.effect('subagent child chunks do not re-render the Composer; each row renders only for its own child', () =>
+it.effect('subagent child chunks do not re-render the Composer; no row re-renders for child chunks', () =>
   Effect.gen(function* () {
     const items = childIds.map(id => ({ id: `subagent:${id}`, kind: 'subagent' as const, subagentSessionId: id }));
     const { registry } = yield* renderInSessionChatSurface(
@@ -99,6 +99,6 @@ it.effect('subagent child chunks do not re-render the Composer; each row renders
     }
 
     assert.strictEqual(commits.get('Composer') ?? 0, 0);
-    assert.strictEqual(commits.get('SubagentRow'), CHUNKS);
+    assert.strictEqual(commits.get('SubagentRow') ?? 0, 0);
   }).pipe(Effect.scoped),
 );

@@ -5,8 +5,8 @@ import Box from '@mui/material/Box';
 import { createFileRoute, Outlet, redirect, useMatch, useNavigate } from '@tanstack/react-router';
 
 import { PagesShell } from '../../components/PagesShell.tsx';
-import { AppTitle } from '../../components/workbenchNavRail/AppTitle.tsx';
-import { PageTitle } from '../../components/workbenchNavRail/PageTitle.tsx';
+import { AppTitle } from '../../components/sessionsLeftPanel/AppTitle.tsx';
+import { PageTitle } from '../../components/sessionsLeftPanel/PageTitle.tsx';
 
 const SettingsRoute = () => {
   const navigate = useNavigate();

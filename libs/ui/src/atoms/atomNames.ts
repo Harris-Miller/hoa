@@ -4,6 +4,7 @@ import type { Atom } from 'effect/reactivity';
 import * as backendState from './backendState.atoms.ts';
 import * as boundHarness from './boundHarnessAtoms.ts';
 import * as developerPanelOpen from './developerPanelOpen.atoms.ts';
+import * as navCollapsedSections from './navCollapsedSections.atoms.ts';
 import * as pinnedSessions from './pinnedSessions.atoms.ts';
 import * as projects from './projects.atoms.ts';
 import * as selectedActiveSession from './selectedActiveSession.atoms.ts';
@@ -15,6 +16,7 @@ const modules: readonly Record<string, unknown>[] = [
   backendState,
   boundHarness,
   developerPanelOpen,
+  navCollapsedSections,
   pinnedSessions,
   selectedActiveSession,
   sessionListScope,

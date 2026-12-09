@@ -9,10 +9,10 @@ Turn on **Settings › Handoffs › Experimental: Handoff** to use Handoff. It's
 **Handoff** starts a new session with context from an existing session:
 
 1. Choose **Handoff** on the session, then pick a mode, an agent, and its settings.
-2. The current agent writes a handoff document summarizing where things stand.
-3. HOA starts a new session on the agent you picked and sends the handoff document with the first prompt. The source Project and Additional directories are selected by default; you can change them.
+2. For Continue, Fresh start, or Second opinion, the current agent writes a handoff document summarizing where things stand. Implement plan uses an available plan file instead.
+3. HOA starts a new session on the agent you picked and sends the handoff document or plan with the first prompt. The source Project and Additional directories are selected by default; you can change them.
 
-Choose **Continue** to carry on the work, **Fresh start** for a clean context, or **Second opinion** for a review. You can customize each mode's instructions in **Settings › Handoffs**. Handoff links appear in both sessions, and **Nest Handoff targets** groups targets under their source in session lists.
+Choose **Continue** to carry on the work, **Fresh start** for a clean context, or **Second opinion** for a review. For **Implement plan**, enter a plan file path or use the prefilled path when available. You can customize the other modes' instructions in **Settings › Handoffs**. Handoff links appear in both sessions, and **Nest Handoff targets** groups targets under their source in session lists.
 
 If the source turn ends without submitting a valid document, HOA does not create a target. If delivery fails after the document is submitted, the source session offers a retry while HOA remains open.
 

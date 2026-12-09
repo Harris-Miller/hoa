@@ -11,7 +11,7 @@ import {
 import type { BackendHarnessSnapshot } from './acpSessionBootstrap.ts';
 import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
 import { sessionChatTitle } from './sessionChatTitle.ts';
-import { getSubagent, rootAncestorId } from './subagent.ts';
+import { getSubagent, rootAncestorId, SUBAGENT_FALLBACK_NAME } from './subagent.ts';
 
 /** A moment the user should notice (see ui GLOSSARY Attention event). */
 export type AttentionEvent =
@@ -79,7 +79,7 @@ const attentionTitle = (
     return rootTitle;
   }
   const parent = getSubagent(snapshot.subagents, child.parentSessionId);
-  return `${parent === undefined ? rootTitle : (parent.name ?? 'Subagent')} · ${child.name ?? 'Subagent'}`;
+  return `${parent === undefined ? rootTitle : (parent.name ?? SUBAGENT_FALLBACK_NAME)} · ${child.name ?? SUBAGENT_FALLBACK_NAME}`;
 };
 
 /** {@link notifyAttention} titled with the session's chat title (history entry title or launch target label; `Chat` before a history entry exists). */

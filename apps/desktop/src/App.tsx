@@ -6,7 +6,7 @@ import CssBaseline from '@mui/material/CssBaseline';
 import { createRouter, RouterProvider } from '@tanstack/react-router';
 import { useEffect } from 'react';
 
-import { CreateSessionDirectoryPicker } from './components/workbenchNavRail/CreateSessionDirectoryPicker.tsx';
+import { CreateSessionDirectoryPicker } from './components/sessionsLeftPanel/CreateSessionDirectoryPicker.tsx';
 import { installContextMenu } from './contextMenu.ts';
 import { routeTree } from './routeTree.gen';
 

@@ -3,7 +3,6 @@ import {
   ownedSessionKeysAtom,
   selectedAtom,
   sessionEntryKey,
-  useClientErrorSnackbar,
   visibleSessionHistoryAtom,
   workstreamsEnabledAtom,
 } from '@lib/ui';
@@ -11,11 +10,9 @@ import { createFileRoute } from '@tanstack/react-router';
 import { useEffect } from 'react';
 import type { FC } from 'react';
 
-import { AgentChatWorkbench } from '../components/AgentChatWorkbench.tsx';
-import { PagesShell } from '../components/PagesShell.tsx';
+import { AgentChatWorkbench } from '../../components/AgentChatWorkbench.tsx';
 
 const Index: FC = () => {
-  const { clientErrorSnackbar, onClientError } = useClientErrorSnackbar();
   const enabled = useAtomValue(workstreamsEnabledAtom);
   const owned = useAtomValue(ownedSessionKeysAtom);
   const history = useAtomValue(visibleSessionHistoryAtom);
@@ -29,14 +26,9 @@ const Index: FC = () => {
     if (entry !== undefined && owned.has(sessionEntryKey(entry))) setSelected(undefined);
   }, [enabled, selected, history, owned, setSelected]);
 
-  return (
-    <PagesShell page="sessions">
-      <AgentChatWorkbench onClientError={onClientError} />
-      {clientErrorSnackbar}
-    </PagesShell>
-  );
+  return <AgentChatWorkbench />;
 };
 
-export const Route = createFileRoute('/')({
+export const Route = createFileRoute('/_pages/')({
   component: Index,
 });
