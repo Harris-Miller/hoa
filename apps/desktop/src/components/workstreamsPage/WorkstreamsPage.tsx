@@ -1,7 +1,6 @@
 import { useAtomSet, useAtomValue } from '@effect/atom-react';
 import {
   handoffRunningAtom,
-  IconTooltipButton,
   ownedSessionKeysAtom,
   PANEL_HEADER_HEIGHT,
   pendingWorkstreamAtom,
@@ -14,16 +13,16 @@ import {
 } from '@lib/ui';
 import Box from '@mui/material/Box';
 import Typography from '@mui/material/Typography';
-import { PanelLeftOpen } from 'lucide-react';
 import { useEffect } from 'react';
 import type { FC } from 'react';
 
+import { OpenLeftPanelButton } from '../pagesLayout/OpenLeftPanelButton.tsx';
 import { usePagesLayout } from '../pagesLayout/PagesLayoutContext.ts';
 import { keepSelectionOnPage } from './keepSelectionOnPage.ts';
 
 /** The Workstreams Page's main pane; its list lives in the shared left panel (`WorkstreamsLeftPanel`). */
 export const WorkstreamsPage: FC = () => {
-  const { leftPanelOpen, onClientError, openLeftPanel } = usePagesLayout();
+  const { onClientError } = usePagesLayout();
   const allHistory = useAtomValue(unifiedSessionHistoryAtom);
   const selected = useAtomValue(selectedAtom);
   const setSelected = useAtomSet(selectedAtom);
@@ -79,9 +78,7 @@ export const WorkstreamsPage: FC = () => {
           px: 2,
         }}
       >
-        {leftPanelOpen ? null : (
-          <IconTooltipButton icon={PanelLeftOpen} label="Open workstreams panel" onClick={openLeftPanel} />
-        )}
+        <OpenLeftPanelButton />
         {shownSelected === undefined ? null : (
           <SessionHeader onClientError={onClientError} titleProps={{ variant: 'h6' }} />
         )}

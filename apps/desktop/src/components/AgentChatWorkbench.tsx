@@ -20,11 +20,12 @@ import {
 import Box from '@mui/material/Box';
 import { TanStackRouterDevtoolsPanel } from '@tanstack/react-router-devtools';
 import { Allotment } from 'allotment';
-import { PanelLeftOpen, PanelRightOpen } from 'lucide-react';
+import { PanelRightOpen } from 'lucide-react';
 import { useEffect, useMemo } from 'react';
 import type { FC } from 'react';
 
 import { NewSessionLauncher } from './newSessionLauncher/NewSessionLauncher.tsx';
+import { OpenLeftPanelButton } from './pagesLayout/OpenLeftPanelButton.tsx';
 import { usePagesLayout } from './pagesLayout/PagesLayoutContext.ts';
 import { RIGHT_PANEL_ENABLED, RIGHT_PANEL_WIDTH, RightPanelPlaceholder } from './rightPanel/BootstrapStatePanel.tsx';
 import { SessionCwdStrip } from './SessionCwdStrip.tsx';
@@ -51,7 +52,7 @@ const parseWorkbenchLayout = (raw: Record<string, unknown>): WorkbenchLayout => 
 });
 
 export const AgentChatWorkbench: FC = () => {
-  const { leftPanelOpen, onClientError, openLeftPanel } = usePagesLayout();
+  const { onClientError } = usePagesLayout();
   const { commit: commitLayout, layout } = usePersistedLayout({
     key: WORKBENCH_LAYOUT_KEY,
     parse: parseWorkbenchLayout,
@@ -115,13 +116,7 @@ export const AgentChatWorkbench: FC = () => {
                     px: 2,
                   }}
                 >
-                  {leftPanelOpen ? null : (
-                    <IconTooltipButton
-                      icon={PanelLeftOpen}
-                      label="Open session history panel"
-                      onClick={openLeftPanel}
-                    />
-                  )}
+                  <OpenLeftPanelButton />
                   <SessionHeader onClientError={onClientError} titleProps={{ variant: 'h6' }} />
                   {RIGHT_PANEL_ENABLED && layout.sessionStateOpen ? null : (
                     <>
