@@ -3,6 +3,7 @@ import type { Workstream } from '@lib/ui';
 import {
   ConfirmSessionDeleteDialog,
   createWorkstreamAtomFn,
+  cwdCaption,
   handoffRowsOf,
   LucideMuiIcon,
   nestHandoffTargetsAtom,
@@ -102,22 +103,26 @@ export const WorkstreamsLeftPanel: FC<{
                   ws={ws}
                 />
               </Stack>
-              {rows.map(({ caption, depth, entry }) => (
-                <SessionHistoryRow
-                  caption={caption}
-                  depth={depth}
-                  entry={entry}
-                  key={sessionEntryKey(entry)}
-                  onClientError={onClientError}
-                  onDeleteRequest={requestDelete}
-                  selected={
-                    selected?._tag === 'Session' &&
-                    selected.sessionId === entry.sessionId &&
-                    selectedLaunchTarget === entry.launchTarget
-                  }
-                  workstream={{ archived: ws.archived }}
-                />
-              ))}
+              <Box sx={{ pl: 2 }}>
+                {rows.map(({ caption, depth, entry }) => (
+                  <SessionHistoryRow
+                    caption={[cwdCaption(entry.cwd), caption]
+                      .filter(part => part !== undefined && part !== '')
+                      .join(' · ')}
+                    depth={depth}
+                    entry={entry}
+                    key={sessionEntryKey(entry)}
+                    onClientError={onClientError}
+                    onDeleteRequest={requestDelete}
+                    selected={
+                      selected?._tag === 'Session' &&
+                      selected.sessionId === entry.sessionId &&
+                      selectedLaunchTarget === entry.launchTarget
+                    }
+                    workstream={{ archived: ws.archived }}
+                  />
+                ))}
+              </Box>
               {rows.length === 0 ? (
                 <Typography color="text.disabled" sx={{ display: 'block', pl: 3 }} variant="caption">
                   No sessions. Start one, or adopt one from the Sessions Page.
