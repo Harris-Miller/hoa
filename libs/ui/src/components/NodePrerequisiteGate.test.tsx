@@ -34,7 +34,7 @@ describe('NodePrerequisiteGate', () => {
       const onExit = vi.fn();
       runtime.runPromise.mockResolvedValue(missing);
       renderGate('desktop', onExit);
-      yield* Effect.promise(() => screen.findByText("HOA's built-in Node failed to start"));
+      yield* Effect.promise(() => screen.findByText("HOA's Bundled Node failed to start"));
       expect(screen.getByText(/Reinstall HOA/)).toBeTruthy();
       expect(screen.queryByRole('button', { name: 'Download Node.js' })).toBeNull();
       expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();

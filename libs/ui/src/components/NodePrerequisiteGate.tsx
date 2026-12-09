@@ -59,7 +59,7 @@ export const NodePrerequisiteGate: FC<{
   if (host === 'desktop') {
     return (
       <Dialog fullWidth maxWidth="sm" open>
-        <DialogTitle>HOA&apos;s built-in Node failed to start</DialogTitle>
+        <DialogTitle>HOA&apos;s Bundled Node failed to start</DialogTitle>
         <DialogContent>
           <Typography>
             HOA ships its own Node and cannot run without it. Reinstall HOA to repair the installation.

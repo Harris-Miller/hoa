@@ -79,8 +79,11 @@ const work = mkdtempSync(join(tmpdir(), 'hoa-node-'));
 try {
   const archivePath = join(work, archiveName);
   writeFileSync(archivePath, archive);
-  // bsdtar (macOS, Windows 10+) and GNU tar both extract tar.gz; bsdtar also extracts zip.
-  run('tar', ['-xf', archivePath, '-C', work]);
+  // Only bsdtar extracts the Windows zip. On Windows, `tar` on PATH can be Git's GNU tar (CI runners), so use the
+  // system bsdtar (Windows 10+) by full path.
+  const tar =
+    process.platform === 'win32' ? join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe') : 'tar';
+  run(tar, ['-xf', archivePath, '-C', work]);
   const root = join(work, archiveName.replace(`.${platform.ext}`, ''));
 
   mkdirSync(dirname(nodeOut), { recursive: true });

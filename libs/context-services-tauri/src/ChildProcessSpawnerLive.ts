@@ -156,11 +156,11 @@ const spawnStandard = Effect.fnUntraced(
         module: 'ChildProcess',
       });
     }
-    const bundled = bundledNodeSpawnFor(yield* bundledNode, command.command, args);
+    const spawnPlan = bundledNodeSpawnFor(yield* bundledNode, command.command, args);
     // Packaged build: `node` / `npm` run on the Bundled Node sidecar (ADR 0028), never a system Node.
     const tauriCommand =
-      bundled._tag === 'sidecar'
-        ? Command.sidecar('binaries/node', [...bundled.args], spawnOptions)
+      spawnPlan._tag === 'sidecar'
+        ? Command.sidecar('binaries/node', [...spawnPlan.args], spawnOptions)
         : Command.create(scopeName, args, spawnOptions);
 
     const stdio = yield* openQueuedChildProcessStdio();
@@ -241,7 +241,7 @@ const spawnStandard = Effect.fnUntraced(
 type BundledNodeLookup = Effect.Effect<BundledNodePaths | undefined, PlatformError.PlatformError>;
 
 /**
- * Asked once. `null` means "no Bundled Node" (dev build): keep the PATH behaviour. A failure (packaged build with a
+ * Asked until it succeeds, then remembered (see {@link rememberSuccess}). `null` means "no Bundled Node" (dev build): keep the PATH behaviour. A failure (packaged build with a
  * missing sidecar, or the command unavailable) is NOT "no Bundled Node": it fails the spawn so the Node gate shows the
  * reinstall dialog instead of silently using a system Node (ADR 0028).
  */
@@ -252,6 +252,23 @@ const lookupBundledNode: BundledNodeLookup = Effect.tryPromise({
   Effect.tapError(error => Effect.logError('Bundled Node lookup failed', error.message)),
   Effect.map(paths => paths ?? undefined),
 );
+
+/** Like `Effect.cached`, but a failure is not remembered, so the gate's Retry can recover without an app restart. */
+const rememberSuccess = <A, E>(effect: Effect.Effect<A, E>): Effect.Effect<Effect.Effect<A, E>> =>
+  Effect.sync(() => {
+    let remembered: { readonly value: A } | undefined;
+    return Effect.suspend(() =>
+      remembered === undefined
+        ? effect.pipe(
+            Effect.tap(value =>
+              Effect.sync(() => {
+                remembered = { value };
+              }),
+            ),
+          )
+        : Effect.succeed(remembered.value),
+    );
+  });
 
 const makeSpawn =
   (
@@ -283,7 +300,7 @@ export const ChildProcessSpawnerLive: Layer.Layer<ChildProcessSpawner.ChildProce
   Effect.gen(function* () {
     yield* Effect.logDebug('Installing Tauri ChildProcessSpawner');
     const os = yield* OS;
-    const bundledNode = yield* Effect.cached(lookupBundledNode);
+    const bundledNode = yield* rememberSuccess(lookupBundledNode);
     return ChildProcessSpawner.make(makeSpawn(os.env(), bundledNode));
   }),
 );

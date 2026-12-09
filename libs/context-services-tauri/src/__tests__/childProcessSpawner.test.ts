@@ -164,6 +164,7 @@ describe('ChildProcessSpawnerLive', () => {
     );
   });
 
+  // The Bundled Node lookup is remembered per Layer build, so each test below provides its own fresh spawner.
   it.effect('runs node on the Bundled Node sidecar when the host reports one', () =>
     Effect.gen(function* () {
       mockedInvoke.mockImplementation(command =>
@@ -186,6 +187,26 @@ describe('ChildProcessSpawnerLive', () => {
       const exit = yield* Effect.exit(spawner.string(ChildProcess.make('node', ['--version'], { cwd: '/tmp' })));
       assert.isTrue(Exit.isFailure(exit));
       assert.strictEqual(commands.length, 0);
+    }).pipe(Effect.provide(SpawnerTestLive)),
+  );
+
+  it.effect('retries the Bundled Node lookup after a failure', () =>
+    Effect.gen(function* () {
+      let attempts = 0;
+      mockedInvoke.mockImplementation(command => {
+        if (command !== 'bundled_node_paths') {
+          return Promise.resolve(undefined);
+        }
+        attempts += 1;
+        return attempts === 1
+          ? Promise.reject(new Error('missing'))
+          : Promise.resolve({ node: '/app/node', npmCli: '/app/npm-cli.js' });
+      });
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const first = yield* Effect.exit(spawner.string(ChildProcess.make('node', ['--version'], { cwd: '/tmp' })));
+      assert.isTrue(Exit.isFailure(first));
+      yield* spawner.string(ChildProcess.make('node', ['--version'], { cwd: '/tmp' }));
+      assert.strictEqual(commands[0]?.sidecar, true);
     }).pipe(Effect.provide(SpawnerTestLive)),
   );
 
