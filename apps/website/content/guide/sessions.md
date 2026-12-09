@@ -14,28 +14,31 @@ Use **Archive** in a Project’s menu to hide it while keeping its sessions and 
 - inside a group, unarchived sessions come before archived ones, newest prompt first,
 - every row shows which agent it runs on.
 
+HOA remembers which Project and Pinned groups you've collapsed.
+
 A session appears here when you create it in HOA (or a fork or Handoff creates it), or when you **Import** it.
 
 ### Import
 
 Agents keep their own session stores. **Import** asks agents that support listing sessions for sessions in a Project's directory. Choose one to load and track it in HOA, including sessions started in a terminal. An archived session imports as archived. An agent must support loading a session to continue it in HOA.
 
-### Pin, archive, delete
+### Pin, snooze, archive, delete
 
-| Action      | Effect                                                                                                                               |
-| ----------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| **Pin**     | Shows the session once, in the Pinned section at the top, instead of in its Project group.                                           |
-| **Archive** | Hides the session unless **Show archived** is on, and archives it with the agent too when the agent supports that. It stays tracked. |
-| **Delete**  | Removes the session from HOA and, when supported, deletes it from the agent. Otherwise, the agent keeps its transcript.              |
+| Action      | Effect                                                                                                                                                                                        |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Pin**     | Shows the session once, in the Pinned section at the top, instead of in its Project group.                                                                                                    |
+| **Snooze**  | Unloads the session from its agent to free memory. It stays in Session History with its transcript, and clicking the row reactivates it. Shown only when the agent supports closing sessions. |
+| **Archive** | Hides the session unless **Show archived** is on, and archives it with the agent too when the agent supports that. It stays tracked.                                                          |
+| **Delete**  | Removes the session from HOA and, when supported, deletes it from the agent. Otherwise, the agent keeps its transcript.                                                                       |
 
 Enter **bulk select** from the Session History header to check several rows — across Projects — and archive, unarchive or delete them together.
 
 ### Fork a session
 
-When the agent supports it, use **Fork** above the composer to create a new session from the current session. The original session remains available.
+When the agent supports it, use **Fork** above the composer to create a new session from the current session. The original session remains available. If the agent supports Additional directories, Fork opens a dialog where you can change the new session's directories first.
 
 ## A session's folder
 
-Every session has a working folder. It can also have **Additional directories** that a supported agent can access. A directory Project can set defaults for new sessions; changing those defaults does not change existing sessions. To change a tracked session's directories, choose **Directories…** in its menu. The change takes effect when the session is next activated.
+Every session has a working folder. It can also have **Additional directories** that a supported agent can access. A directory Project can set defaults for new sessions; changing those defaults does not change existing sessions. To change a tracked session's directories, choose **Directories…** in its menu, or use the directories button on the composer strip (available after the first prompt too). If the session is open and idle and its agent supports Additional directories, it reloads with the new list when you save. The composer button is disabled while a prompt, approval, question or subagent is running. Any other session picks up the change the next time it is activated.
 
 A `.code-workspace` Project resolves its folders into a working folder and Additional directories. A Handoff defaults to the source session's Project and directories, but you can choose another destination.
