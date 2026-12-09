@@ -5,34 +5,47 @@ import type { FC, KeyboardEvent, ReactNode } from 'react';
 import { useRef } from 'react';
 
 import {
-  selectedSessionLaunchTargetAtom,
-  selectedSubagentAtom,
+  selectedSubagentActivityAtom,
   selectedSubagentConfigurationAtom,
+  selectedSubagentLaunchTargetAtom,
+  selectedSubagentNameAtom,
   selectedSubagentRollUpAtom,
   selectedSubagentRootIdAtom,
+  selectedSubagentStatusAtom,
   viewedSubagentAtom,
 } from '../../../../atoms/backendState.atoms.ts';
 import { AgentLaunchTargetIcon } from '../../../AgentLaunchTargetIcon.tsx';
-import { subagentRowFields } from './subagentRowFields.ts';
+import { subagentModelEffortLabel } from './subagentModelEffort.ts';
 import { SubagentStatusIndicator } from './SubagentStatusIndicator.tsx';
+
+/** The latest-activity line, split out so an activity change re-renders only this. */
+const SubagentActivity: FC<{ readonly childId: string }> = ({ childId }) => {
+  const activity = useAtomValue(selectedSubagentActivityAtom(childId));
+  return (
+    <Typography color="text.secondary" noWrap variant="caption">
+      {activity ?? ''}
+    </Typography>
+  );
+};
 
 /** One Subagent row (glossary): status, provider, name, Model/Effort and latest activity; click opens the Subagent view. */
 export const SubagentRow: FC<{
   readonly action?: ReactNode;
   readonly childId: string;
 }> = ({ action, childId }) => {
-  const child = useAtomValue(selectedSubagentAtom(childId));
-  const launchTarget = useAtomValue(selectedSessionLaunchTargetAtom);
+  const status = useAtomValue(selectedSubagentStatusAtom(childId));
+  const name = useAtomValue(selectedSubagentNameAtom(childId));
+  const launchTarget = useAtomValue(selectedSubagentLaunchTargetAtom(childId));
   const configuration = useAtomValue(selectedSubagentConfigurationAtom(childId));
   const rootSessionId = useAtomValue(selectedSubagentRootIdAtom(childId));
   const rollUp = useAtomValue(selectedSubagentRollUpAtom(childId));
   const setViewed = useAtomSet(viewedSubagentAtom);
   const actionRef = useRef<HTMLDivElement>(null);
-  if (launchTarget === undefined || rootSessionId === undefined || child === undefined) return null;
-  const fields = subagentRowFields(child, launchTarget, configuration);
+  if (launchTarget === undefined || rootSessionId === undefined || status === undefined) return null;
+  const modelEffort = configuration === undefined ? undefined : subagentModelEffortLabel(launchTarget, configuration);
   const showRunning = rollUp.running > 0;
   const open = () => {
-    setViewed({ childId: child.sessionId, launchTarget, rootSessionId });
+    setViewed({ childId, launchTarget, rootSessionId });
   };
   const onKeyDown = (event: KeyboardEvent) => {
     // Keys on the nested action (Cancel) belong to it.
@@ -63,17 +76,17 @@ export const SubagentRow: FC<{
         <Box sx={{ alignItems: 'center', display: 'flex', gap: 1, minWidth: 0 }}>
           {/* A descendant that needs input wins over this child's own state. */}
           <Box sx={{ display: 'flex', flexShrink: 0 }}>
-            <SubagentStatusIndicator child={child} needsInput={rollUp.needsInput} />
+            <SubagentStatusIndicator status={status} />
           </Box>
           <Box sx={{ display: 'flex', flexShrink: 0 }}>
-            <AgentLaunchTargetIcon launchTarget={fields.launchTarget} size={14} />
+            <AgentLaunchTargetIcon launchTarget={launchTarget} size={14} />
           </Box>
           <Typography noWrap sx={{ fontWeight: 600, minWidth: 0 }} variant="body2">
-            {fields.name}
+            {name ?? 'Subagent'}
           </Typography>
-          {fields.modelEffort === undefined ? null : (
+          {modelEffort === undefined ? null : (
             <Typography color="text.secondary" noWrap sx={{ minWidth: 0 }} variant="caption">
-              {fields.modelEffort}
+              {modelEffort}
             </Typography>
           )}
           {showRunning ? (
@@ -82,9 +95,7 @@ export const SubagentRow: FC<{
             </Typography>
           ) : null}
         </Box>
-        <Typography color="text.secondary" noWrap variant="caption">
-          {fields.activity ?? ''}
-        </Typography>
+        <SubagentActivity childId={childId} />
       </Box>
       {action === undefined ? null : (
         <Box

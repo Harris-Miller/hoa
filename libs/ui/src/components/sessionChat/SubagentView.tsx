@@ -113,7 +113,7 @@ const SubagentViewBody: FC<{
         >
           ← {parent?.name ?? 'Back'}
         </Button>
-        <SubagentStatusIndicator child={child} />
+        <SubagentStatusIndicator status={subagentStatus(child)} />
         <Typography sx={{ fontWeight: 600 }}>{child.name ?? 'Subagent'}</Typography>
         {running && canCancelSubagent(child) ? (
           <Button color="warning" disabled={cancelRequested} onClick={cancel} size="small">

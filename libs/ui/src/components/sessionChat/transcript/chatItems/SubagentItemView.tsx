@@ -3,9 +3,11 @@ import Button from '@mui/material/Button';
 import ListItem from '@mui/material/ListItem';
 import type { FC } from 'react';
 
-import { selectedSessionLaunchTargetAtom, selectedSubagentAtom } from '../../../../atoms/backendState.atoms.ts';
+import {
+  selectedSessionLaunchTargetAtom,
+  selectedSubagentCancellableAtom,
+} from '../../../../atoms/backendState.atoms.ts';
 import type { AgentLaunchTarget } from '../../../../host/agentLaunchTarget.ts';
-import { canCancelSubagent, isWorking } from '../../../../host/subagent.ts';
 import { useCancelSubagent } from '../../useCancelSubagent.ts';
 import { useSessionChatSurface } from '../../useSessionChatSurface.tsx';
 import type { ChatItemOf } from './chatItemOf.ts';
@@ -15,10 +17,9 @@ const SubagentItemRow: FC<{ readonly childId: string; readonly launchTarget: Age
   childId,
   launchTarget,
 }) => {
-  const child = useAtomValue(selectedSubagentAtom(childId));
+  const cancellable = useAtomValue(selectedSubagentCancellableAtom(childId));
   const { onClientError } = useSessionChatSurface();
   const { cancel, cancelRequested } = useCancelSubagent(launchTarget, childId, onClientError);
-  const cancellable = child !== undefined && isWorking(child) && canCancelSubagent(child);
   return (
     <ListItem sx={{ display: 'block', py: 0.25 }}>
       <SubagentRow

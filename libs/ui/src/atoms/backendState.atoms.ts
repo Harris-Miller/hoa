@@ -2,6 +2,8 @@
 import { Schema } from 'effect';
 import { Atom } from 'effect/reactivity';
 
+import { subagentStatus } from '../components/sessionChat/transcript/chatItems/subagentStateLabel.ts';
+import type { SubagentStatus } from '../components/sessionChat/transcript/chatItems/subagentStateLabel.ts';
 import type {
   BackendHarnessSnapshot,
   SessionConfiguration,
@@ -23,7 +25,16 @@ import { harnessAvailabilityEqual, harnessUnavailableReason } from '../host/laun
 import type { HarnessAvailability } from '../host/launchTargetAvailability.ts';
 import { isSwitchingJob } from '../host/providerView.ts';
 import type { RuntimeJob } from '../host/providerView.ts';
-import { getSubagent, hasBackgroundActivity, rootAncestorId, subagentRollUp } from '../host/subagent.ts';
+import {
+  canCancelSubagent,
+  getSubagent,
+  hasBackgroundActivity,
+  isWorking,
+  rootAncestorId,
+  subagentLatestActivity,
+  subagentLaunchTarget,
+  subagentRollUp,
+} from '../host/subagent.ts';
 import { backendHarnessSnapshotAtom } from './harnessSnapshot.ts';
 import { rpcWireLogAtom } from './rpcWireLog.ts';
 import { spawnedChildrenSnapshotAtom, wasSpawnedChildIn } from './spawnedSubagent/links.ts';
@@ -314,6 +325,53 @@ export const selectedSubagentRollUpAtom = Atom.family((childId: string) =>
       (a, b) => a.needsInput === b.needsInput && a.running === b.running,
     ),
   ),
+);
+
+/**
+ * Narrows to a child's presentation status; a descendant that needs input wins over the child's own state. A primitive,
+ * so a status indicator re-renders only when the status changes. Not `keepAlive`: entries are keyed by child id and are
+ * collected once nothing subscribes.
+ */
+export const selectedSubagentStatusAtom = Atom.family((childId: string) =>
+  Atom.make((get): SubagentStatus | undefined => {
+    const child = get(selectedSubagentAtom(childId));
+    if (child === undefined) return undefined;
+    return get(selectedSubagentRollUpAtom(childId)).needsInput ? 'needs_input' : subagentStatus(child);
+  }),
+);
+
+/**
+ * Narrows to a child's one-line latest activity, so only the activity line re-renders when it changes.
+ * Not `keepAlive`: entries are keyed by child id and are collected once nothing subscribes.
+ */
+export const selectedSubagentActivityAtom = Atom.family((childId: string) =>
+  Atom.make(get => {
+    const child = get(selectedSubagentAtom(childId));
+    return child === undefined ? undefined : subagentLatestActivity(child);
+  }),
+);
+
+/**
+ * Narrows to whether a child can be cancelled now (working and advertises cancel).
+ * Not `keepAlive`: entries are keyed by child id and are collected once nothing subscribes.
+ */
+export const selectedSubagentCancellableAtom = Atom.family((childId: string) =>
+  Atom.make(get => {
+    const child = get(selectedSubagentAtom(childId));
+    return child !== undefined && isWorking(child) && canCancelSubagent(child);
+  }),
+);
+
+/**
+ * Narrows to the launch target a child lives on (its own when spawned, else the Selected session's).
+ * Not `keepAlive`: entries are keyed by child id and are collected once nothing subscribes.
+ */
+export const selectedSubagentLaunchTargetAtom = Atom.family((childId: string) =>
+  Atom.make(get => {
+    const child = get(selectedSubagentAtom(childId));
+    const parent = get(selectedSessionLaunchTargetAtom);
+    return child === undefined || parent === undefined ? undefined : subagentLaunchTarget(child, parent);
+  }),
 );
 
 /**

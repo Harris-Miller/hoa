@@ -3,10 +3,9 @@ import CircularProgress from '@mui/material/CircularProgress';
 import Tooltip from '@mui/material/Tooltip';
 import { CircleCheck, CircleHelp, CircleX, TriangleAlert } from 'lucide-react';
 import type { FC, ReactNode } from 'react';
+import { memo } from 'react';
 
-import type { SubagentSnapshot } from '../../../../host/subagent.ts';
 import { LucideMuiIcon } from '../../../LucideMuiIcon.tsx';
-import { subagentStatus } from './subagentStateLabel.ts';
 import type { SubagentStatus } from './subagentStateLabel.ts';
 
 const TOOLTIPS: Record<SubagentStatus, string> = {
@@ -27,12 +26,7 @@ const ICONS: Record<Exclude<SubagentStatus, 'needs_input'>, ReactNode> = {
 };
 
 /** Icon-only status (spinner, check, X) shown left of a subagent's title; only "needs input" is a pill. */
-export const SubagentStatusIndicator: FC<{
-  readonly child: SubagentSnapshot;
-  /** A descendant needs input: shown as this child's own "needs input". */
-  readonly needsInput?: boolean;
-}> = ({ child, needsInput = false }) => {
-  const status = needsInput ? 'needs_input' : subagentStatus(child);
+export const SubagentStatusIndicator: FC<{ readonly status: SubagentStatus }> = memo(({ status }) => {
   if (status === 'needs_input') {
     return (
       <Chip
@@ -52,4 +46,5 @@ export const SubagentStatusIndicator: FC<{
       </span>
     </Tooltip>
   );
-};
+});
+SubagentStatusIndicator.displayName = 'SubagentStatusIndicator';
