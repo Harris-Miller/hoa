@@ -369,6 +369,37 @@ fn bundled_vscode_extension(app: tauri::AppHandle) -> Option<BundledVscodeExtens
     })
 }
 
+/// Paths of the Bundled Node (sidecar binary and bundled npm CLI), present only in packaged builds.
+#[derive(Serialize, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+struct BundledNodePaths {
+    node: String,
+    npm_cli: String,
+}
+
+/// The sidecar sits next to the executable; npm is a Resource. `None` unless both exist (`tauri dev`).
+/// `is_file` is injected for tests.
+fn resolve_bundled_node(
+    exe_dir: Option<&Path>,
+    npm_cli: Option<PathBuf>,
+    is_file: impl Fn(&Path) -> bool,
+) -> Option<BundledNodePaths> {
+    let node = exe_dir?.join(if cfg!(target_os = "windows") { "node.exe" } else { "node" });
+    let npm_cli = npm_cli?;
+    (is_file(&node) && is_file(&npm_cli)).then(|| BundledNodePaths {
+        node: node.to_string_lossy().into_owned(),
+        npm_cli: npm_cli.to_string_lossy().into_owned(),
+    })
+}
+
+/// Where the Bundled Node lives in a packaged build, or `None` in dev (system Node is used).
+#[tauri::command]
+fn bundled_node_paths(app: tauri::AppHandle) -> Option<BundledNodePaths> {
+    let exe_dir = std::env::current_exe().ok()?.parent().map(Path::to_path_buf);
+    let npm_cli = app.path().resolve("npm/bin/npm-cli.js", tauri::path::BaseDirectory::Resource).ok();
+    resolve_bundled_node(exe_dir.as_deref(), npm_cli, Path::is_file)
+}
+
 #[tauri::command(async)]
 fn detect_vscode() -> VscodeDetection {
     detect_vscode_cli()
@@ -475,6 +506,7 @@ pub fn run() {
     builder
         .invoke_handler(tauri::generate_handler![
             atomic_replace_provider_state,
+            bundled_node_paths,
             bundled_vscode_extension,
             detect_vscode,
             greet,
@@ -528,6 +560,29 @@ mod tests {
         ] {
             assert!(!is_provider_current_json(home, Path::new(bad)), "{bad}");
         }
+    }
+
+    #[test]
+    fn resolves_the_bundled_node() {
+        let name = if cfg!(target_os = "windows") { "node.exe" } else { "node" };
+        let dir = PathBuf::from("/app/bin");
+        let node = dir.join(name);
+        let npm = PathBuf::from("/app/res/npm/bin/npm-cli.js");
+        let with = |existing: Vec<PathBuf>, dir: Option<&Path>, npm: Option<PathBuf>| {
+            resolve_bundled_node(dir, npm, |path| existing.iter().any(|e| e == path))
+        };
+        assert_eq!(
+            with(vec![node.clone(), npm.clone()], Some(&dir), Some(npm.clone())),
+            Some(BundledNodePaths {
+                node: node.to_string_lossy().into_owned(),
+                npm_cli: npm.to_string_lossy().into_owned()
+            })
+        );
+        // Dev: neither the sidecar nor the npm resource exists.
+        assert_eq!(with(vec![], Some(&dir), Some(npm.clone())), None);
+        assert_eq!(with(vec![npm.clone()], Some(&dir), Some(npm.clone())), None);
+        assert_eq!(with(vec![node.clone()], Some(&dir), Some(npm.clone())), None);
+        assert_eq!(with(vec![node, npm.clone()], None, Some(npm)), None);
     }
 
     #[test]
