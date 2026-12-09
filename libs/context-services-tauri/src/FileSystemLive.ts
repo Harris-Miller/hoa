@@ -35,7 +35,10 @@ const notSupported = (method: string): PlatformError.PlatformError =>
 const mapFsError = (method: string, pathOrDescriptor: number | string, cause: unknown): PlatformError.PlatformError => {
   const message = cause instanceof Error ? cause.message : String(cause);
   const notFound =
-    /not found|os error 2|No such file|ENOENT|path not allowed.*does not exist/i.test(message) ||
+    // `os error 3` is Windows ERROR_PATH_NOT_FOUND (a parent directory is missing); `os error 2` is the file itself.
+    /not found|os error [23]\b|cannot find the path specified|No such file|ENOENT|path not allowed.*does not exist/i.test(
+      message,
+    ) ||
     (typeof cause === 'object' &&
       cause !== null &&
       'kind' in cause &&
