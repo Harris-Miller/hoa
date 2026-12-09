@@ -1,18 +1,23 @@
 import { assert, describe, it } from '@effect/vitest';
 
-import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
 import { agentCapabilitiesFrom, clientCapabilitiesFor, NO_AGENT_CAPABILITIES } from './agentCapabilities.ts';
 import type { AgentCapabilities } from './agentCapabilities.ts';
+import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
 
 const ALL: AgentCapabilities = {
   promptEmbeddedContext: true,
   promptImage: true,
+  sessionAdditionalDirectories: true,
   sessionArchive: true,
   sessionClose: true,
   sessionDelete: true,
   sessionFork: true,
+  sessionLoad: true,
+  sessionList: true,
   sessionRename: true,
   sessionResume: true,
+  // Neither fixture advertises `systemPrompt`.
+  sessionSystemPrompt: false,
   steeringSupported: true,
 };
 
@@ -22,21 +27,57 @@ const claudeWithAir = {
     steering: { supported: true },
   },
   agentCapabilities: {
+    loadSession: true,
     promptCapabilities: { embeddedContext: true, image: true },
-    sessionCapabilities: { close: {}, delete: {}, fork: {}, list: {}, resume: {} },
+    sessionCapabilities: { additionalDirectories: {}, close: {}, delete: {}, fork: {}, list: {}, resume: {} },
   },
   protocolVersion: 1,
 };
 
 const codexWithoutAir = {
   agentCapabilities: {
+    loadSession: true,
     promptCapabilities: { embeddedContext: true, image: true },
-    sessionCapabilities: { close: {}, delete: {}, fork: {}, list: {}, resume: {} },
+    sessionCapabilities: { additionalDirectories: {}, close: {}, delete: {}, fork: {}, list: {}, resume: {} },
   },
   protocolVersion: 1,
 };
 
 const withSessionCapability = (close: unknown) => ({ agentCapabilities: { sessionCapabilities: { close } } });
+
+describe('agentCapabilitiesFrom sessionAdditionalDirectories', () => {
+  const read = (sessionCapabilities: unknown) =>
+    agentCapabilitiesFrom('codex-acp', { agentCapabilities: { sessionCapabilities } }).sessionAdditionalDirectories;
+
+  it('is advertised when sessionCapabilities.additionalDirectories is true or an object', () => {
+    assert.isTrue(read({ additionalDirectories: true }));
+    assert.isTrue(read({ additionalDirectories: {} }));
+  });
+
+  it('defaults to not advertised', () => {
+    assert.isFalse(read({}));
+    assert.isFalse(read({ additionalDirectories: false }));
+    assert.isFalse(agentCapabilitiesFrom('codex-acp', undefined).sessionAdditionalDirectories);
+    assert.isFalse(NO_AGENT_CAPABILITIES.sessionAdditionalDirectories);
+  });
+});
+
+describe('agentCapabilitiesFrom sessionSystemPrompt', () => {
+  const read = (sessionCapabilities: unknown) =>
+    agentCapabilitiesFrom('codex-acp', { agentCapabilities: { sessionCapabilities } }).sessionSystemPrompt;
+
+  it('is advertised by a present, non-null sessionCapabilities.systemPrompt (append is implied)', () => {
+    assert.isTrue(read({ systemPrompt: {} }));
+    assert.isTrue(read({ systemPrompt: { mode: { override: {} } } }));
+  });
+
+  it('is unsupported when absent, null or false', () => {
+    assert.isFalse(read({}));
+    assert.isFalse(read({ systemPrompt: null }));
+    assert.isFalse(read({ systemPrompt: false }));
+    assert.isFalse(NO_AGENT_CAPABILITIES.sessionSystemPrompt);
+  });
+});
 
 describe('agentCapabilitiesFrom', () => {
   const table: readonly (readonly [string, AgentLaunchTarget, unknown, AgentCapabilities])[] = [
@@ -51,7 +92,7 @@ describe('agentCapabilitiesFrom', () => {
       'Antigravity-like list + resume only',
       'antigravity-acp',
       { agentCapabilities: { sessionCapabilities: { list: {}, resume: {} } } },
-      { ...NO_AGENT_CAPABILITIES, sessionResume: true },
+      { ...NO_AGENT_CAPABILITIES, sessionList: true, sessionResume: true },
     ],
     [
       'Cursor advertising resume never resumes',

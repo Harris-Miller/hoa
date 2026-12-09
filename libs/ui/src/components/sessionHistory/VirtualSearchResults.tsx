@@ -3,6 +3,7 @@ import Typography from '@mui/material/Typography';
 import { defaultRangeExtractor, useVirtualizer } from '@tanstack/react-virtual';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+
 import type { UnifiedHistoryEntry } from '../../host/acpSessionBootstrap.ts';
 import { sessionEntryKey } from '../../host/sessionEntryKey.ts';
 import type { filterSessionHistoryMatches } from './filterSessionHistoryMatches.ts';

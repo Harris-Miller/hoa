@@ -18,10 +18,9 @@ import type { FC } from 'react';
 
 import { showProvidersOnStartupAtom } from '../../atoms/boundHarnessAtoms.ts';
 import { overallStatus, STATUS_META } from '../../host/providerView.ts';
-
 import { ProviderItem } from './ProvidersSettingsPane.tsx';
-import { VscodeExtensionRow } from './VscodeExtensionRow.tsx';
 import { ProviderEnabledSwitch, ProviderHelp, ProviderPrimaryAction, useProviderControls } from './providerUi.tsx';
+import { VscodeExtensionRow } from './VscodeExtensionRow.tsx';
 
 export const ProvidersStartupMount: FC = () => {
   const { dialog, providers, request } = useProviderControls();

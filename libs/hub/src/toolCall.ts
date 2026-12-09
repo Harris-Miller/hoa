@@ -3,9 +3,9 @@
  * an id, a count, a duration or a closed discriminator (root ADR 0002): never args, results, error text or the token.
  */
 import { Cause, Context, Data, Duration, Effect, Exit, Metric, Option, Predicate } from 'effect';
-import type { Headers } from 'effect/http';
 import { McpServer } from 'effect/ai';
 import type { McpSchema } from 'effect/ai';
+import type { Headers } from 'effect/http';
 
 import { toolLabel } from './protocol.ts';
 import { DURATION_MS, HUB_OUTCOME, HUB_TOOL } from './telemetryKeys.ts';

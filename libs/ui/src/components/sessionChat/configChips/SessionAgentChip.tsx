@@ -8,7 +8,6 @@ import type { FC } from 'react';
 import type { AgentLaunchTarget } from '../../../host/agentLaunchTarget.ts';
 import { agentLaunchTargetLabel } from '../../../host/agentLaunchTarget.ts';
 import { AgentLaunchTargetIcon } from '../../AgentLaunchTargetIcon.tsx';
-
 import { ComposerChromeChip } from './ComposerChromeChip.tsx';
 import { useComposerChromeMenu } from './composerChromeMenu.ts';
 

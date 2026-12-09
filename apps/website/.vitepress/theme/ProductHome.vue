@@ -4,8 +4,9 @@
  * a live-looking mock of the app, then explains the model in steps, then sends you to the docs.
  */
 import { withBase } from 'vitepress';
-import { REPO_URL } from '../../shared/site.ts';
 import { onBeforeUnmount, onMounted, ref } from 'vue';
+
+import { REPO_URL } from '../../shared/site.ts';
 
 const REPO = REPO_URL;
 
@@ -47,7 +48,7 @@ const rows = [
   {
     eyebrow: 'Handoff',
     title: 'Move the work to another agent',
-    body: 'Ask Claude to write a handoff document and continue on Codex, in the same directory, with the model and mode you pick. No copy-paste, no lost context.',
+    body: 'Ask Claude to write a handoff document and continue on Codex, with the Project, directories, model and mode you pick.',
     link: '/guide/handoff-and-subagents#handoff',
     demo: 'handoff',
   },

@@ -6,73 +6,75 @@ packages:
 catalogMode: 'strict'
 
 catalog:
-  '@effect/atom-react': '^4.0.5'
+  '@effect/atom-react': ^4.2.1
   '@cursor/sdk': '^1.0.23'
   '@dnd-kit/react': '^0.5.3'
-  '@effect/tsgo': ^0.70.0
+  '@effect/tsgo': ^0.74.2
   '@effect/opentelemetry': '^4.0.5'
-  '@effect/platform-node': ^4.1.4
-  '@effect/vitest': ^4.1.4
-  '@types/node': ^24.19.2
-  '@vitest/coverage-v8': ^5.0.5
-  effect: ^4.1.4
-  oxlint: ^1.94.0
-  oxfmt: ^0.79.0
-  oxlint-tsgolint: ^7.0.2007
-  oxlint-config-harris: ^0.2.0
+  '@effect/platform-node': ^4.2.1
+  '@effect/sql-sqlite-node': ^4.2.1
+  '@effect/vitest': ^4.2.1
+  '@types/node': ^24.19.4
+  '@vitest/coverage-v8': ^5.1.2
+  effect: ^4.2.1
+  oxlint: ^1.96.0
+  oxfmt: ^0.81.0
+  oxlint-tsgolint: ^7.0.2009
+  oxlint-config-harris: ^0.2.1
   rimraf: ^6.1.4
   semantic-release: ^25.0.9
   conventional-changelog-eslint: ^6.1.0
   typescript: '^7.0.2'
-  turbo: ^2.11.13
-  vitest: ^5.0.5
-  '@agentclientprotocol/sdk': ^1.9.0
-  '@vitejs/plugin-react': ^6.1.2
-  vite: ^8.3.4
-  '@mui/material': ^9.5.0
+  turbo: ^2.11.14
+  vitest: ^5.1.2
+  '@agentclientprotocol/sdk': ^2.12.1
+  '@vitejs/plugin-react': ^6.3.1
+  vite: ^8.4.1
+  '@mui/material': ^9.6.0
   '@emotion/react': ^11.14.0
   '@emotion/styled': ^11.14.1
-  '@tanstack/react-router-devtools': ^1.167.2
-  '@tanstack/react-router': ^1.170.45
-  '@tanstack/router-cli': ^1.167.45
-  '@tanstack/router-plugin': ^1.168.47
+  '@tanstack/react-router-devtools': ^1.167.5
+  '@tanstack/react-router': ^1.171.0
+  '@tanstack/router-cli': ^1.168.2
+  '@tanstack/router-plugin': ^1.170.1
   '@tauri-apps/plugin-clipboard-manager': ~2.5.0
-  '@tauri-apps/plugin-dialog': ~2.8.3
-  '@tauri-apps/plugin-fs': ~2.7.1
-  '@tauri-apps/plugin-http': ~2.8.3
-  '@tauri-apps/plugin-notification': ~2.8.0
-  '@tauri-apps/plugin-opener': ~2.7.2
+  '@tauri-apps/plugin-dialog': ~2.9.0
+  '@tauri-apps/plugin-fs': ~2.8.0
+  '@tauri-apps/plugin-http': ~2.10.0
+  '@tauri-apps/plugin-notification': ~2.8.1
+  '@tauri-apps/plugin-opener': ~2.7.3
   '@tauri-apps/plugin-os': ~2.4.0
   '@tauri-apps/plugin-process': ~2.4.0
-  '@tauri-apps/plugin-shell': ~2.5.0
+  '@tauri-apps/plugin-shell': ~2.6.0
   '@tauri-apps/plugin-updater': ~2.14.0
   '@tanstack/react-query': ^5.102.8
   '@tanstack/react-query-devtools': ^5.102.8
-  '@tanstack/react-virtual': ^3.14.21
+  '@tanstack/react-virtual': ^3.14.32
   allotment: ^1.20.6
   react-markdown: ^10.1.0
   remark-gfm: ^4.0.1
-  lexical: ^0.52.0
-  '@lexical/react': ^0.52.0
-  lucide-react: ^1.61.0
+  lexical: ^0.54.0
+  '@lexical/react': ^0.54.0
+  lucide-react: ^1.88.0
   fzf: ^0.5.2
-  tsdown: ^0.23.1
+  jsonc-parser: ^3.3.1
+  tsdown: ^0.23.8
   tsx: ^4.20.5
   react: ^19.3.1
   react-dom: ^19.3.1
-  '@types/react': ^19.3.0
+  '@types/react': ^19.3.3
   '@types/react-dom': ^19.3.0
   '@types/vscode-webview': ^1.57.5
-  '@tauri-apps/cli': ^2.12.3
-  '@tauri-apps/api': ^2.12.4
+  '@tauri-apps/cli': ^2.13.0
+  '@tauri-apps/api': ^2.13.0
   '@tauri-apps/plugin-window-state': ~2.5.0
-  dotenv: ^18.0.8
-  '@agentclientprotocol/claude-agent-acp': ^0.108.1
-  '@agentclientprotocol/codex-acp': ^2.7.0
+  dotenv: ^18.0.10
+  '@agentclientprotocol/claude-agent-acp': ^0.115.0
+  '@agentclientprotocol/codex-acp': ^2.13.0
   '@testing-library/react': ^16.3.3
   happy-dom: ^21.0.4
   vitepress: 2.0.0-alpha.21
-  vue: ^3.5.46
+  vue: ^3.5.47
 
 allowBuilds:
   '@vscode/vsce-sign': false # optional; only needed to sign Marketplace VSIX

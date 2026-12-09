@@ -5,7 +5,6 @@ import type { AtomRegistry } from 'effect/reactivity';
 import { initialSessionSnapshot, normalizeConfigOptions } from '../host/acpSessionBootstrap.ts';
 import type { ConfigOptionIndex } from '../host/configProbe.ts';
 import { configValue } from '../host/sessionConfiguration.ts';
-
 import { configOptionIndexAtom } from './backendState.atoms.ts';
 import type { FakeAgentOpts } from './fakeAgent.testing.ts';
 import { advertise, CODEX, freshRegistry, gated, installFakeAgent } from './fakeAgent.testing.ts';
@@ -279,7 +278,7 @@ describe('applySessionConfigValues (Config diffs)', () => {
 
       const result = yield* applySessionConfigValues(h.registry, target, { mode: 'plan', model: 'o1' });
 
-      assert.deepStrictEqual(result, { stoppedEarly: true });
+      assert.deepStrictEqual(result, { stoppedEarly: true, failedConfigId: 'model' });
       assert.deepStrictEqual(h.calls, ['set:model:o1']);
       assert.deepStrictEqual(h.s1().configuration, before);
     }).pipe(Effect.scoped),

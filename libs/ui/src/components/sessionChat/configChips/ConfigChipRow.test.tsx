@@ -11,7 +11,6 @@ import type { NormalizedConfigOption } from '../../../host/acpSessionBootstrap.t
 import type { AgentLaunchTarget } from '../../../host/agentLaunchTarget.ts';
 import type { ConfigValueDiff } from '../../../host/sessionConfiguration.ts';
 import { theme } from '../../../theme/themes.ts';
-
 import { ConfigChipRow } from './ConfigChipRow.tsx';
 import type { SessionAgentChipProps } from './SessionAgentChip.tsx';
 

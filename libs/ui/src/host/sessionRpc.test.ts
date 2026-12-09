@@ -1,8 +1,8 @@
 import { assert, describe, it } from '@effect/vitest';
 import { Effect, Exit, Scope } from 'effect';
 
-import type { BackendConnectionReports } from './sessionRpc.ts';
 import { listSessionsPayload } from './sessionListScope.ts';
+import type { BackendConnectionReports } from './sessionRpc.ts';
 import { BackendNotConnected, listSessionsPage, registerBackendConnection } from './sessionRpc.ts';
 
 const LT = 'codex-acp' as const;

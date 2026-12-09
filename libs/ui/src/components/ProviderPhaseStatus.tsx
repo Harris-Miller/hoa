@@ -9,14 +9,13 @@ import Typography from '@mui/material/Typography';
 import type { FC } from 'react';
 
 import { restartBackendAtomFn } from '../atoms/boundHarnessAtoms.ts';
-import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
 import type { AcpBootstrapPhase } from '../host/acpSessionBootstrap.ts';
+import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
 import { isNotSignedIn } from '../host/harnessFailure.ts';
 import type { HarnessFailure } from '../host/harnessFailure.ts';
 import { writeTextToClipboard } from '../host/writeTextToClipboard.ts';
 import { hostRunPromise } from '../hostRuntime.ts';
 import { FONT_FAMILY_MONO } from '../theme/tokens.ts';
-
 import { AntigravitySignInControls } from './AntigravitySignInControls.tsx';
 
 export type ProviderPhaseEntry = {

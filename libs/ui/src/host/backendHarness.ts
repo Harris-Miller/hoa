@@ -10,7 +10,6 @@ import type {
   RequestPermissionRequest,
   RequestPermissionResponse,
 } from '@lib/effect-acp';
-import { Cause, Effect, Exit, Ref } from 'effect';
 import {
   ACP_LAUNCH_TARGET,
   CODE_NAMESPACE,
@@ -19,11 +18,12 @@ import {
   PROCESS_PID,
   RETRY_MAX_ATTEMPTS,
 } from '@lib/hub/telemetryKeys';
+import { Cause, Effect, Exit, Ref } from 'effect';
 
 import { makeAcpLaunchCommand } from './acpLaunchCommand.ts';
 import type { AcpBootstrapPhase } from './acpSessionBootstrap.ts';
+import { agentCapabilitiesFrom, clientCapabilitiesFor, supportsMcpHttp } from './agentCapabilities.ts';
 import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
-import { clientCapabilitiesFor, supportsMcpHttp } from './agentCapabilities.ts';
 import {
   ANTIGRAVITY_OAUTH_PERSONAL,
   ANTIGRAVITY_SIGN_IN_TIMEOUT,
@@ -33,12 +33,17 @@ import {
 } from './antigravityAuth.ts';
 import { makeClientHandlers } from './clientHandlers.ts';
 import type { ConfigOptionIndex } from './configProbe.ts';
-import { runConfigProbe } from './configProbe.ts';
+import { runConfigProbe, runFullConfigProbe } from './configProbe.ts';
 import type { MissingLaunchPrerequisite } from './findExecutableOnPath.ts';
 import type { HarnessFailure } from './harnessFailure.ts';
-import type { VendorNotAuthenticated } from './vendorCliAuth.ts';
 import type { BackendConnectionReports } from './sessionRpc.ts';
-import { registerBackendConnection, setBackendMcpHttp } from './sessionRpc.ts';
+import {
+  registerBackendConnection,
+  setBackendAdditionalDirectories,
+  setBackendMcpHttp,
+  setBackendSystemPrompt,
+} from './sessionRpc.ts';
+import type { VendorNotAuthenticated } from './vendorCliAuth.ts';
 
 export { AntigravitySignInTimedOut };
 
@@ -91,6 +96,40 @@ export const requestAntigravitySignIn = Effect.fn('requestAntigravitySignIn')(fu
 
 const MAX_CONNECT_ATTEMPTS = 3;
 
+/** A hung CLI (auth prompt, wedged startup) must not leave a Rescan running, or its process alive, forever. */
+const RESCAN_PROBE_TIMEOUT = '2 minutes';
+
+/**
+ * Rescan models' probe: a separate, short-lived provider process (so an updated CLI or runtime is picked up: the launch
+ * command is re-resolved here) connected, initialized and fully probed, then killed when the scope closes. It is never
+ * registered as the Backend connection and reports no phase, so the live process and its sessions are untouched. Its
+ * Client handlers refuse every request: a probe session never prompts.
+ */
+export const probeFreshConfigOptionIndex = Effect.fn('probeFreshConfigOptionIndex')(
+  function* (launchTarget: AgentLaunchTarget) {
+    const command = yield* makeAcpLaunchCommand(launchTarget);
+    const { agent } = yield* connectAcpAgent(
+      command,
+      makeClientHandlers(
+        launchTarget,
+        () => undefined,
+        (_sessionId, _request, resolve) => {
+          resolve({ action: 'cancel' });
+        },
+        (_sessionId, _request, resolve) => {
+          resolve({ outcome: { outcome: 'cancelled' } });
+        },
+      ),
+    );
+    yield* agent.initialize({ clientCapabilities: clientCapabilitiesFor(launchTarget), protocolVersion: 1 });
+    return yield* runFullConfigProbe(agent);
+  },
+  Effect.scoped,
+  Effect.timeout(RESCAN_PROBE_TIMEOUT),
+  (effect, launchTarget) =>
+    effect.pipe(Effect.annotateLogs({ [ACP_LAUNCH_TARGET]: launchTarget, [CODE_NAMESPACE]: 'backendHarness' })),
+);
+
 /** Connect + initialize + optional Sign in + Config probe when the index cache is missing (`usable`), then `ready`. Session History is never listed here: `session/list` runs only from Import. */
 const bootstrapOnce = Effect.fn('bootstrapOnce', { root: true })(
   function* (launchTarget: AgentLaunchTarget, handlers: BackendHarnessCallbacks, onReady: () => void) {
@@ -123,7 +162,10 @@ const bootstrapOnce = Effect.fn('bootstrapOnce', { root: true })(
       clientCapabilities: clientCapabilitiesFor(launchTarget),
       protocolVersion: 1,
     });
+    const capabilities = agentCapabilitiesFrom(launchTarget, initializeResult);
     setBackendMcpHttp(launchTarget, supportsMcpHttp(initializeResult));
+    setBackendAdditionalDirectories(launchTarget, capabilities.sessionAdditionalDirectories);
+    setBackendSystemPrompt(launchTarget, capabilities.sessionSystemPrompt);
     handlers.onInitializeResult(initializeResult);
     handlers.onPhase('initialized');
     yield* Effect.logInfo('ACP harness initialized');
@@ -150,7 +192,11 @@ const bootstrapOnce = Effect.fn('bootstrapOnce', { root: true })(
 
     // Cold cache only: one probe session seeds the index; later rows arrive by Lazy hydrate.
     if (!handlers.hasConfigOptionIndex()) {
-      handlers.onConfigOptionIndexPublish(yield* runConfigProbe(agent));
+      const probed = yield* runConfigProbe(agent);
+      // A Rescan may have published a fuller index while this probe ran: never replace it with the default row only.
+      if (!handlers.hasConfigOptionIndex()) {
+        handlers.onConfigOptionIndexPublish(probed);
+      }
     }
 
     handlers.onPhase('usable');

@@ -11,7 +11,6 @@ import {
 import { pinnedSessionsAtom, pinsLoadedAtom } from '../../atoms/pinnedSessions.atoms.ts';
 import { isUsablePhase } from '../../host/acpSessionBootstrap.ts';
 import type { UnifiedHistoryEntry } from '../../host/acpSessionBootstrap.ts';
-
 import { isSessionHistoryEntryAvailable } from './isSessionHistoryEntryAvailable.ts';
 import { noopClientError } from './noopClientError.ts';
 import { sessionActionAvailability } from './sessionActionAvailability.ts';
@@ -62,7 +61,7 @@ export const useSessionActions = ({
     },
     // Pinning is local-only: it works for unavailable rows and must not run onBeforeAction.
     runPin: () => {
-      (pinned ? unpinSession(target) : pinSession({ ...target, cwd: entry.cwd })).catch(onClientError);
+      (pinned ? unpinSession(target) : pinSession(target)).catch(onClientError);
     },
     runDeactivate: () => {
       onBeforeAction?.();

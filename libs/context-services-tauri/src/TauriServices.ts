@@ -1,9 +1,9 @@
+import { makeAnalyticsLive } from '@lib/analytics-posthog';
 import { buildTarget } from '@lib/context-services';
 import type { HostServices } from '@lib/context-services';
 import { Layer } from 'effect';
 import { FetchHttpClient } from 'effect/http';
 
-import { makeAnalyticsLive } from '@lib/analytics-posthog';
 import { AtomicFileLive } from './AtomicFileLive.ts';
 import { BundledResourceLive } from './BundledResourceLive.ts';
 import { ChildProcessSpawnerLive } from './ChildProcessSpawnerLive.ts';
@@ -13,8 +13,8 @@ import { FileDialogLive } from './FileDialogLive.ts';
 import { FileSystemLive } from './FileSystemLive.ts';
 import { NotifierLive } from './NotifierLive.ts';
 import { ObservabilityLive } from './ObservabilityLive.ts';
-import { OpenUrlLive } from './OpenUrlLive.ts';
 import { OpenFileLive } from './OpenFileLive.ts';
+import { OpenUrlLive } from './OpenUrlLive.ts';
 import { OSLive } from './OSLive.ts';
 import { PathLive } from './PathLive.ts';
 import { TauriFetchLive } from './TauriFetchLive.ts';

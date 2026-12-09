@@ -1,5 +1,7 @@
 # ACP system-prompt injection: Untitled-1 validation + this repo’s path
 
+> **Superseded (2026-12-05, #486 / #581):** this note's claim that ACP v1 has no system-prompt field is out of date. ACP now stabilizes `systemPrompt` (`mode` + text `content`) on `session/new`, `session/load` and `session/resume`, gated by `agentCapabilities.sessionCapabilities.systemPrompt`. HOA uses that standard field in `append` mode only, never the vendor `_meta` mechanisms recorded below. The adapter-behavior findings (e.g. Claude reverting to its preset on load/resume) still hold and are why HOA re-sends the snapshot. See [session setup](https://agentclientprotocol.com/protocol/v1/session-setup#system-prompt).
+
 Date: 2026-09-10  
 Question: Which Untitled-1 claims about injecting custom system prompts for Gemini CLI (`gemini --acp`), Claude ACP (`@agentclientprotocol/claude-agent-acp`), and Codex ACP (`@agentclientprotocol/codex-acp`) are correct? And how should **agent-orchestrator** inject a custom system prompt using its existing ACP communications paradigm (`libs/effect-acp` → `session/new` / spawn env), not only offline CLI config files?
 

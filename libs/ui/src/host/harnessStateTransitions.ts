@@ -6,6 +6,7 @@ import { acpErrorMessage } from '@lib/effect-acp';
 import type { AcpError, SessionFailure } from '@lib/effect-acp';
 import { Option, Predicate } from 'effect';
 
+import { withoutUndefined } from '../optionalFields.ts';
 import type {
   AcpBootstrapPhase,
   BackendHarnessSnapshot,
@@ -28,10 +29,11 @@ import {
 import { agentCapabilitiesFrom } from './agentCapabilities.ts';
 import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
 import { isLoadReplayEnd } from './airMeta.ts';
-import { withArchived } from './historyEntry.ts';
 import { turnAction } from './composerAction.ts';
 import type { ComposerAction, TurnActionInput } from './composerAction.ts';
+import { configValuesFromOptions } from './configProbe.ts';
 import type { HarnessFailure } from './harnessFailure.ts';
+import { withArchived } from './historyEntry.ts';
 import type { PendingElicitation, PendingPermission } from './pendingInteractions.ts';
 import {
   permissionsOf,
@@ -43,8 +45,11 @@ import {
 import { requestErrorDetails } from './requestError.ts';
 import { configValue, foldConfigOptions, withConfigValue } from './sessionConfiguration.ts';
 import type { ConfigValueDiff } from './sessionConfiguration.ts';
+import { normalizeSessionDirectories, omitSessionDirectories } from './sessionDirectories.ts';
+import type { SessionDirectories } from './sessionDirectories.ts';
 import { buildActivatedSession, historyEntryFromNew } from './sessionMaterialize.ts';
 import { patchSession, upsertSession } from './sessionSnapshot.ts';
+import type { SessionSystemPrompt } from './sessionSystemPrompt.ts';
 import {
   appendElicitationSummary,
   appendRequestErrorItem,
@@ -73,15 +78,14 @@ import {
   withSubagentWorkState,
 } from './subagent.ts';
 import type { SubagentWorkState } from './subagent.ts';
+import { hasSubagentReport, parseSubagentReports } from './subagentResult.ts';
+import type { KnownSubagentResult, SubagentReport } from './subagentResult.ts';
 import {
   patchSessionOrSubagent,
   resetSubagentsOfRoot,
   sessionOrSubagentOf,
   withParentChatItem,
 } from './subagentRouting.ts';
-import { withoutUndefined } from '../optionalFields.ts';
-import { hasSubagentReport, parseSubagentReports } from './subagentResult.ts';
-import type { KnownSubagentResult, SubagentReport } from './subagentResult.ts';
 
 export const markHistoryUnavailable = (history: readonly HistoryEntry[]): readonly HistoryEntry[] =>
   history.map(entry => ({ ...entry, unavailable: true }));
@@ -128,6 +132,18 @@ export const dropSession = (snapshot: BackendHarnessSnapshot, sessionId: string)
     ...snapshot,
     sessionHistory: snapshot.sessionHistory.filter(entry => entry.sessionId !== sessionId),
     sessions: remainingSessions,
+  };
+};
+
+/** Removes only the sessions-map entry and the Subagents under it, never its History row (Import's cleanup). */
+export const dropSessionEntry = (snapshot: BackendHarnessSnapshot, sessionId: string): BackendHarnessSnapshot => {
+  const { [sessionId]: _removed, ...sessions } = snapshot.sessions;
+  return {
+    ...snapshot,
+    sessions,
+    subagents: Object.fromEntries(
+      Object.entries(snapshot.subagents).filter(([id]) => rootAncestorId(snapshot.subagents, id) !== sessionId),
+    ),
   };
 };
 
@@ -250,6 +266,7 @@ export const beginConfigChange = (
       sessions: upsertSession(snapshot.sessions, {
         ...session,
         configuration: withConfigValue(session.configuration ?? [], change.configId, change.value),
+        configRestoreNotices: undefined,
         pendingClientRequest: 'config',
       }),
     },
@@ -328,8 +345,21 @@ export const beginPromptTurn = (
     _tag: 'Begun',
     snapshot: {
       ...snapshot,
+      sessionHistory: snapshot.sessionHistory.map(entry =>
+        entry.sessionId === sessionId
+          ? {
+              ...entry,
+              configValues: configValuesFromOptions(
+                (session.configuration ?? []).filter(
+                  option => option.category !== 'mode' && option.id !== 'collaboration_mode',
+                ),
+              ),
+            }
+          : entry,
+      ),
       sessions: upsertSession(snapshot.sessions, {
         ...session,
+        configRestoreNotices: undefined,
         pendingClientRequest: 'prompt',
         transcript: stampUserMessageTiming(appended, turnId, { startedAt: turn.startedAt }),
       }),
@@ -418,13 +448,7 @@ export const applyInitializeResult = (
   phase: 'initialized',
 });
 
-/**
- * Connection lost: local state once the provider's ACP Connection is gone. Every session inactive with pendings
- * cleared, history and transcripts preserved (history marked unavailable), connection-scoped state reset to a fresh
- * bootstrap (phase, failure, initialize result and Agent capabilities, Sign in URL). Idempotent. Sessions are not
- * reopened; the caller cancels pending interactions and unbinds the Virtual session.
- */
-export const reconcileConnectionLost = (snapshot: BackendHarnessSnapshot): BackendHarnessSnapshot => {
+const reconcileKeptConnectionLost = (snapshot: BackendHarnessSnapshot): BackendHarnessSnapshot => {
   const stripped = stripSessionPendings(snapshot, Object.keys(snapshot.sessions));
   return {
     ...initialBackendHarnessSnapshot(),
@@ -442,6 +466,21 @@ export const reconcileConnectionLost = (snapshot: BackendHarnessSnapshot): Backe
   };
 };
 
+/**
+ * Connection lost: local state once the provider's ACP Connection is gone. Every session inactive with pendings
+ * cleared, history and transcripts preserved (history marked unavailable), connection-scoped state reset to a fresh
+ * bootstrap (phase, failure, initialize result and Agent capabilities, Sign in URL). Idempotent. Sessions are not
+ * reopened; the caller cancels pending interactions and unbinds the Virtual session.
+ */
+export const reconcileConnectionLost = (snapshot: BackendHarnessSnapshot): BackendHarnessSnapshot => {
+  // An Import's provisional entry (and its Subagents) is not kept: nothing of it was ever committed.
+  const kept = Object.keys(snapshot.sessions).reduce(
+    (current, id) => (current.sessions[id]?.provisional === true ? dropSessionEntry(current, id) : current),
+    snapshot,
+  );
+  return reconcileKeptConnectionLost(kept);
+};
+
 /** Bootstrap phase reported with its failure; the Sign in URL is dropped once the attempt is past signing in. */
 export const applyBootstrapPhase = (
   snapshot: BackendHarnessSnapshot,
@@ -452,6 +491,9 @@ export const applyBootstrapPhase = (
   ...(isUsablePhase(phase) || phase === 'error' || phase === 'connecting' ? { antigravityAuthUrl: undefined } : {}),
   failure,
   phase,
+  sessionHistory: isUsablePhase(phase)
+    ? snapshot.sessionHistory.map(({ unavailable: _unavailable, ...entry }) => entry)
+    : snapshot.sessionHistory,
 });
 
 /** Antigravity Sign in URL captured from the BROWSER helper. */
@@ -461,7 +503,7 @@ export const setAntigravityAuthUrl = (snapshot: BackendHarnessSnapshot, url: str
 });
 
 /**
- * Activation begins: cwd stamped, defects, usage and `replayComplete` cleared, status `activating`, descendant Subagents reset. A `load`
+ * Activation begins: cwd (and Additional directories, when resolved) stamped, defects, usage and `replayComplete` cleared, status `activating`, descendant Subagents reset. A `load`
  * replays the whole history, so it starts from an empty transcript; a `resume` keeps the local one.
  */
 export const beginActivation = (
@@ -469,16 +511,22 @@ export const beginActivation = (
   sessionId: string,
   cwd: string,
   mode: 'load' | 'resume',
+  directories?: SessionDirectories,
+  provisional = false,
 ): BackendHarnessSnapshot =>
   resetSubagentsOfRoot(
     {
       ...snapshot,
       sessions: patchSession(snapshot.sessions, sessionId, session => ({
-        ...session,
+        ...(directories === undefined ? session : omitSessionDirectories(session)),
+        ...normalizeSessionDirectories(directories),
         cwd,
         defects: undefined,
+        configRestoreNotices: undefined,
         status: 'activating',
         replayComplete: undefined,
+        replayInfo: undefined,
+        provisional: provisional ? true : undefined,
         ...(mode === 'load' ? { transcript: emptySessionTranscript() } : {}),
         usage: undefined,
       })),
@@ -550,22 +598,59 @@ export const finishActivation = (snapshot: BackendHarnessSnapshot, sessionId: st
 /** A `session/new` answer: its id and the cwd it was created for. */
 export type CreatedSession = {
   readonly cwd: string;
+  readonly directories?: SessionDirectories;
   readonly result: { readonly sessionId: string };
+  /** The system prompt snapshot `session/new` was created with; absent for the Provider default. */
+  readonly systemPrompt?: SessionSystemPrompt;
 };
 
-const activatedFromNew = ({ cwd, result }: CreatedSession): SessionSnapshot =>
-  buildActivatedSession(result.sessionId, normalizeConfigOptions(result), { cwd });
+const activatedFromNew = ({ cwd, directories, result, systemPrompt }: CreatedSession): SessionSnapshot =>
+  buildActivatedSession(result.sessionId, normalizeConfigOptions(result), { ...directories, cwd, systemPrompt });
 
 /** `session/new` answered outside Bind (handoff target): its active Session and its Session History row join together. */
 export const addCreatedSession = (snapshot: BackendHarnessSnapshot, created: CreatedSession): BackendHarnessSnapshot =>
   upsertIntoSnapshot(snapshot, {
-    historyEntry: historyEntryFromNew(created.result, created.cwd),
+    historyEntry: historyEntryFromNew(created.result, created.cwd, created.directories, created.systemPrompt),
     session: activatedFromNew(created),
   });
 
-/** Bind created a session: it joins the sessions map only — not a History entry, not Materialize. */
-export const bindSession = (snapshot: BackendHarnessSnapshot, created: CreatedSession): BackendHarnessSnapshot =>
-  upsertIntoSnapshot(snapshot, { session: activatedFromNew(created) });
+/**
+ * Bind created a session: it joins the sessions map only — not a History entry, not Materialize. `workspaceFile` is the
+ * draft's latest one (the Bind key excludes it); absent omits the key.
+ */
+export const bindSession = (
+  snapshot: BackendHarnessSnapshot,
+  created: CreatedSession,
+  workspaceFile?: string,
+): BackendHarnessSnapshot => {
+  // The request's own Workspace file is superseded by the draft's latest (or its absence).
+  const { workspaceFile: _requested, ...directories } = created.directories ?? {};
+  return upsertIntoSnapshot(snapshot, {
+    session: activatedFromNew({
+      ...created,
+      directories: { ...directories, ...(workspaceFile === undefined ? {} : { workspaceFile }) },
+    }),
+  });
+};
+
+/**
+ * A still-Bound Session's Workspace file changed (it is metadata, not part of the Bind key): the Session records `workspaceFile`,
+ * or omits the key when cleared. A Session no longer in the map is a no-op (returns `snapshot`).
+ */
+export const setSessionWorkspaceFile = (
+  snapshot: BackendHarnessSnapshot,
+  sessionId: string,
+  workspaceFile: string | undefined,
+): BackendHarnessSnapshot => {
+  if (!(sessionId in snapshot.sessions) || snapshot.sessions[sessionId].workspaceFile === workspaceFile) {
+    return snapshot;
+  }
+  const { workspaceFile: _previous, ...rest } = snapshot.sessions[sessionId];
+  return {
+    ...snapshot,
+    sessions: { ...snapshot.sessions, [sessionId]: workspaceFile === undefined ? rest : { ...rest, workspaceFile } },
+  };
+};
 
 /** {@link dropSession} only while the Session or its History row is still there (a no-op returns `snapshot`). */
 export const dropSessionIfPresent = (snapshot: BackendHarnessSnapshot, sessionId: string): BackendHarnessSnapshot =>
@@ -906,6 +991,23 @@ const routeSubagentUpdate = (
   };
 };
 
+/** The latest title and the newest *valid* updated time a replay reported; an invalid or older time never replaces one. */
+const mergeReplayInfo = (
+  previous: SessionSnapshot['replayInfo'],
+  update: { readonly title?: unknown; readonly updatedAt?: unknown },
+): SessionSnapshot['replayInfo'] => {
+  const title = typeof update.title === 'string' ? update.title : previous?.title;
+  const incoming = typeof update.updatedAt === 'string' ? Date.parse(update.updatedAt) : Number.NaN;
+  const kept = previous?.updatedAt === undefined ? Number.NaN : Date.parse(previous.updatedAt);
+  const newer = !Number.isNaN(incoming) && (Number.isNaN(kept) || incoming > kept);
+  const updatedAt = newer && typeof update.updatedAt === 'string' ? update.updatedAt : previous?.updatedAt;
+  if (title === previous?.title && updatedAt === previous?.updatedAt) return previous;
+  return {
+    ...(title === undefined ? {} : { title }),
+    ...(updatedAt === undefined ? {} : { updatedAt }),
+  };
+};
+
 /** One root-session update: the transcript, the non-transcript kinds, and the History row's title / updated time. */
 const applyRootSessionUpdate = (
   snapshot: BackendHarnessSnapshot,
@@ -940,6 +1042,15 @@ const applyRootSessionUpdate = (
             sessionChanged = true;
           }
         } else {
+          // No History row yet (an Import still loading): keep what the replay says for the commit.
+          const replayInfo =
+            base.status === 'activating' && !history.some(entry => entry.sessionId === sessionId)
+              ? mergeReplayInfo(next.replayInfo, update)
+              : next.replayInfo;
+          if (replayInfo !== next.replayInfo) {
+            next = { ...next, replayInfo };
+            sessionChanged = true;
+          }
           if (typeof update.title === 'string') {
             sessionHistory = applySessionInfoTitle(history, sessionId, update.title);
           }
@@ -1053,3 +1164,13 @@ export const applyLiveSessionUpdate = (
   const withToolCallChildren = restoreSubagentsOfToolCall(next, sessionId, update);
   return { snapshot: restoreSubagentsOfReports(withToolCallChildren, sessionId, update) };
 };
+
+/** Record activation fallback notices in memory. */
+export const setConfigRestoreNotices = (
+  snapshot: BackendHarnessSnapshot,
+  sessionId: string,
+  notices: readonly string[],
+): BackendHarnessSnapshot => ({
+  ...snapshot,
+  sessions: patchSession(snapshot.sessions, sessionId, session => ({ ...session, configRestoreNotices: notices })),
+});

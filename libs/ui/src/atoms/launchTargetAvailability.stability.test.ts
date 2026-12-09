@@ -4,8 +4,8 @@ import { Atom, AtomRegistry } from 'effect/reactivity';
 
 import { createHostRuntime } from '../createHostRuntime.ts';
 import { initialBackendHarnessSnapshot } from '../host/acpSessionBootstrap.ts';
-import { initialSubagentSnapshot } from '../host/subagent.ts';
 import { configOptionIndexFromProbeResponses } from '../host/configOptionIndexFixtures.ts';
+import { initialSubagentSnapshot } from '../host/subagent.ts';
 import { configOptionIndexAtom, harnessAvailabilityAtom } from './backendState.atoms.ts';
 import { enableProviders } from './fakeAgent.testing.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';

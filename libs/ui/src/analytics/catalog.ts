@@ -8,15 +8,33 @@ import { makeAnalyticsEvent } from '@lib/context-services';
 import type { PermissionOptionKind } from '@lib/effect-acp';
 
 import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
+import type { HandoffLinkDirection, HandoffLinkSurface } from '../host/handoffLineage.ts';
+import type { HandoffMode } from '../host/handoffMode.ts';
 
 const onLaunchTarget = (name: string) => (launchTarget: AgentLaunchTarget) =>
   makeAnalyticsEvent(name, { launch_target: launchTarget });
 
 export const appOpened = () => makeAnalyticsEvent('app_opened');
 
+/** A provider's models were rescanned from Settings > Providers. */
+export const modelsRescanned = onLaunchTarget('models_rescanned');
+
 export const sessionCreated = onLaunchTarget('session_created');
 export const sessionForked = onLaunchTarget('session_forked');
 export const sessionArchived = onLaunchTarget('session_archived');
+/** A Handoff's target first turn ended successfully (also after a retry). The target launch target and the mode (a closed union). */
+export const handoffCompleted = (launchTarget: AgentLaunchTarget, mode: HandoffMode) =>
+  makeAnalyticsEvent('handoff_completed', { launch_target: launchTarget, mode });
+/** A Handoff mode's User settings overrides were reset to the built-in defaults. The mode only (a closed union). */
+export const handoffModeReset = (mode: HandoffMode) => makeAnalyticsEvent('handoff_mode_reset', { mode });
+/** A Handoff mode's source prompt or default seed text override was edited and persisted. The mode and field only, never the text. */
+export const handoffModeEdited = (mode: HandoffMode, field: 'seed_text' | 'source_prompt') =>
+  makeAnalyticsEvent('handoff_mode_edited', { field, mode });
+/** The Nest Handoff targets setting was changed and persisted. Whether it is now on (a boolean). */
+export const handoffNestingChanged = (enabled: boolean) => makeAnalyticsEvent('handoff_nesting_changed', { enabled });
+/** A Handoff lineage link was followed: which way (to the source `from` or a target `to`) and from which surface. Closed unions only. */
+export const handoffLineageLinkOpened = (direction: HandoffLinkDirection, surface: HandoffLinkSurface) =>
+  makeAnalyticsEvent('handoff_lineage_link_opened', { direction, surface });
 export const sessionUnarchived = onLaunchTarget('session_unarchived');
 export const sessionRenamed = onLaunchTarget('session_renamed');
 export const sessionDeleted = onLaunchTarget('session_deleted');
@@ -38,4 +56,27 @@ export const elicitationResponded = (input: {
   readonly mode: 'form' | 'unknown' | 'url';
 }) => makeAnalyticsEvent('elicitation_responded', { action: input.action, mode: input.mode });
 
-export const projectTrackingStopped = () => makeAnalyticsEvent('project_tracking_stopped');
+/** A Project was archived (replaces Stop tracking). No properties. */
+export const projectArchived = () => makeAnalyticsEvent('project_archived');
+export const projectUnarchived = () => makeAnalyticsEvent('project_unarchived');
+export const projectPinned = () => makeAnalyticsEvent('project_pinned');
+export const projectUnpinned = () => makeAnalyticsEvent('project_unpinned');
+export const projectRenamed = () => makeAnalyticsEvent('project_renamed');
+
+/** The Project kind only, never its path: a directory, or a `.code-workspace` file. */
+export const projectCreated = (kind: 'directory' | 'workspace_file') => makeAnalyticsEvent('project_created', { kind });
+
+export const projectReloaded = () => makeAnalyticsEvent('project_reloaded');
+
+/** A pending edit that lost to another window's change was applied again. No properties. */
+export const trackedConflictRetried = () => makeAnalyticsEvent('tracked_conflict_retried');
+export const trackedConflictDismissed = () => makeAnalyticsEvent('tracked_conflict_dismissed');
+export const projectRepicked = () => makeAnalyticsEvent('project_repicked');
+
+/** How many default Additional directories the Project now has (0 = cleared), never their paths. */
+export const projectDirectoriesChanged = (directoryCount: number) =>
+  makeAnalyticsEvent('project_directories_changed', { directory_count: directoryCount });
+
+/** How many Additional directories the session now has (0 = none), never their paths. */
+export const sessionDirectoriesChanged = (directoryCount: number) =>
+  makeAnalyticsEvent('session_directories_changed', { directory_count: directoryCount });

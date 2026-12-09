@@ -1,8 +1,8 @@
-import { OS } from '@lib/context-services';
-import { Layer } from 'effect';
-
 import * as os from 'node:os';
 import * as process from 'node:process';
+
+import { OS } from '@lib/context-services';
+import { Layer } from 'effect';
 
 const processEnvRecord = (): Record<string, string> => {
   const env: Record<string, string> = {};

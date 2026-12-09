@@ -8,7 +8,6 @@ import { afterEach, vi } from 'vitest';
 
 import { hostRunPromise } from '../../../hostRuntime.ts';
 import { theme } from '../../../theme/themes.ts';
-
 import { PendingElicitationCard } from './PendingElicitationCard.tsx';
 
 vi.mock('../../../hostRuntime.ts', () => ({ hostRunPromise: vi.fn(() => Promise.resolve()) }));

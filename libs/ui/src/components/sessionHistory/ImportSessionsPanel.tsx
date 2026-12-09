@@ -19,11 +19,12 @@ import { showArchivedAtom } from '../../atoms/backendState.atoms.ts';
 import {
   closeImportAtomFn,
   importLoadMoreAtomFn,
+  importRefreshConnectionsAtomFn,
   importRetryTargetAtomFn,
   importSessionAtomFn,
   openImportAtomFn,
 } from '../../atoms/boundHarnessAtoms.ts';
-import { importRowsAtom, importStateAtom } from '../../atoms/importSessions.atoms.ts';
+import { importConnectionsAtom, importRowsAtom, importStateAtom } from '../../atoms/importSessions.atoms.ts';
 import type { UnifiedHistoryEntry } from '../../host/acpSessionBootstrap.ts';
 import { agentLaunchTargetLabel, MOUNTED_AGENT_LAUNCH_TARGETS } from '../../host/agentLaunchTarget.ts';
 import { importRowTime } from '../../host/importRowTime.ts';
@@ -31,7 +32,6 @@ import { sessionEntryKey } from '../../host/sessionEntryKey.ts';
 import { AgentLaunchTargetIcon } from '../AgentLaunchTargetIcon.tsx';
 import { HighlightFzfChars } from '../HighlightFzfChars.tsx';
 import { LucideMuiIcon } from '../LucideMuiIcon.tsx';
-
 import { filterSessionHistoryMatches } from './filterSessionHistoryMatches.ts';
 import { DEFAULT_SESSION_TITLE } from './sessionRowMeta.ts';
 
@@ -45,17 +45,22 @@ const errorMessage = (error: unknown): string =>
  * (one merged list, newest Last prompt time first) and turns a confirmed row into a Tracked session.
  */
 export const ImportSessionsPanel: FC<{
-  readonly cwd: string;
+  /** Desktop: the Project whose cwd is listed; imported sessions join it. */
+  readonly projectId?: string;
+  /** VS Code: the Workspace cwd to list; imported sessions join the window's Project. Exactly one of `projectId` and `cwd`. */
+  readonly cwd?: string;
   readonly onClientError: (error: unknown) => void;
   /** Back arrow, or a confirmed Import: return to Session History. */
   readonly onDone: () => void;
-}> = ({ cwd, onClientError, onDone }) => {
+}> = ({ cwd, onClientError, onDone, projectId }) => {
   const openImport = useAtomSet(openImportAtomFn, { mode: 'promise' });
   const closeImport = useAtomSet(closeImportAtomFn, { mode: 'promise' });
   const loadMore = useAtomSet(importLoadMoreAtomFn, { mode: 'promise' });
+  const refreshConnections = useAtomSet(importRefreshConnectionsAtomFn, { mode: 'promise' });
   const retry = useAtomSet(importRetryTargetAtomFn, { mode: 'promise' });
   const importSession = useAtomSet(importSessionAtomFn, { mode: 'promise' });
   const state = useAtomValue(importStateAtom);
+  const connections = useAtomValue(importConnectionsAtom);
   const rows = useAtomValue(importRowsAtom);
   const showArchived = useAtomValue(showArchivedAtom);
   const [query, setQuery] = useState('');
@@ -65,11 +70,15 @@ export const ImportSessionsPanel: FC<{
   const sentinel = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    openImport(cwd).catch(onClientError);
+    openImport(projectId ?? { cwd: cwd ?? '' }).catch(onClientError);
     return () => {
       closeImport(undefined).catch(onClientError);
     };
-  }, [closeImport, cwd, onClientError, openImport]);
+  }, [closeImport, cwd, onClientError, openImport, projectId]);
+
+  useEffect(() => {
+    if (state.cwd !== undefined) refreshConnections(undefined).catch(onClientError);
+  }, [connections, refreshConnections, onClientError, state.cwd]);
 
   const trimmed = query.trim();
   const matches: readonly Match[] = useMemo(() => {
@@ -84,6 +93,9 @@ export const ImportSessionsPanel: FC<{
 
   const loading = MOUNTED_AGENT_LAUNCH_TARGETS.some(launchTarget => state.targets[launchTarget].status === 'loading');
   const hasMore = MOUNTED_AGENT_LAUNCH_TARGETS.some(launchTarget => state.targets[launchTarget].status === 'idle');
+  const unsupported = MOUNTED_AGENT_LAUNCH_TARGETS.filter(
+    launchTarget => state.targets[launchTarget].status === 'unsupported',
+  );
   const failed = MOUNTED_AGENT_LAUNCH_TARGETS.filter(launchTarget => state.targets[launchTarget].status === 'error');
 
   // The end of the list scrolls into view: fetch the next page of every target that still has one.
@@ -159,6 +171,11 @@ export const ImportSessionsPanel: FC<{
           value={query}
         />
       </Stack>
+      {unsupported.map(launchTarget => (
+        <Typography color="text.secondary" key={launchTarget} sx={{ px: 1 }} variant="body2">
+          {agentLaunchTargetLabel(launchTarget)} does not support listing sessions.
+        </Typography>
+      ))}
       {failed.length === 0 ? null : (
         <Stack direction="row" sx={{ flexShrink: 0, flexWrap: 'wrap', gap: 0.5, px: 1, pb: 0.5 }}>
           {failed.map(launchTarget => (

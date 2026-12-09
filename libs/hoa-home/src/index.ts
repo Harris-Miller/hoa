@@ -1,20 +1,4 @@
-export {
-  readTrackedSessions,
-  removeTrackedSession,
-  TrackedSessionsMalformed,
-  trackedSessionRows,
-  trackedSessionsPath,
-  updateTrackedSessions,
-  upsertTrackedSessions,
-} from './trackedSessions.ts';
-export {
-  emptyTrackedSessions,
-  TrackedSessionRecordSchema,
-  type TrackedSessionRecord,
-  TrackedSessionsDocumentJsonString,
-  TrackedSessionsDocumentSchema,
-  type TrackedSessionsDocument,
-} from './TrackedSessionsDocument.ts';
+export { HandoffLinkSchema } from './HandoffLink.ts';
 export {
   configOptionIndexCachePath,
   readConfigOptionIndexCache,
@@ -50,6 +34,7 @@ export {
   type UserSettings,
   UserSettingsJsonString,
   UserSettingsSchema,
+  HANDOFF_MODES,
 } from './UserSettings.ts';
 export {
   ANTIGRAVITY_PROVIDER_ID,
@@ -100,57 +85,16 @@ export {
   writeProviderRuntimeDocument,
 } from './providerRuntimeState.ts';
 export {
-  pinnedSessionsPath,
-  PinnedSessionsMalformed,
-  pinSession,
-  readPinnedSessions,
-  unpinSessions,
-  updatePinnedSessions,
-} from './pinnedSessions.ts';
-export {
-  addProject,
+  defaultProjectName,
+  isAbsoluteProjectPath,
+  normalizeProjectDirectories,
   normalizeProjectPath,
-  projectsPath,
-  ProjectsMalformed,
-  readProjects,
-  removeProject,
-  updateProjects,
-} from './projects.ts';
+  projectDirectoriesKey,
+} from './projectPaths.ts';
 export {
-  emptyProjects,
-  type ProjectsDocument,
-  ProjectsDocumentJsonString,
-  ProjectsDocumentSchema,
-} from './ProjectsDocument.ts';
-export {
-  emptyPinnedSessions,
-  type PinnedSession,
-  PinnedSessionSchema,
-  type PinnedSessionsDocument,
-  PinnedSessionsDocumentJsonString,
-  PinnedSessionsDocumentSchema,
-} from './PinnedSessionsDocument.ts';
-export {
-  addWorkstream,
-  adoptSession,
-  createWorkstream,
-  deleteWorkstream,
-  makeWorkstream,
-  orphanSession,
-  readWorkstreams,
-  setWorkstreamArchived,
-  renameWorkstream,
-  updateWorkstreams,
-  workstreamsPath,
-  WorkstreamsMalformed,
-} from './workstreams.ts';
-export {
-  emptyWorkstreams,
-  type Workstream,
-  WorkstreamSchema,
-  type WorkstreamSession,
-  WorkstreamSessionSchema,
-  type WorkstreamsDocument,
-  WorkstreamsDocumentJsonString,
-  WorkstreamsDocumentSchema,
-} from './WorkstreamsDocument.ts';
+  isWorkspaceFilePath,
+  parseWorkspaceFolders,
+  readWorkspaceFolders,
+  WORKSPACE_FILE_EXTENSION,
+  WorkspaceFileUnresolvable,
+} from './workspaceFile.ts';

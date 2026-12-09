@@ -1,16 +1,14 @@
-/** Reactivating active sessions when Experimental: App Orchestrated Agents changes: `session/load` re-reads the hub state. */
+/** `reactivateActiveSessions` (Rescan models): `session/load` re-reads the hub state. */
 import { assert, describe, it } from '@effect/vitest';
 import { Effect, Fiber } from 'effect';
 import type { AtomRegistry } from 'effect/reactivity';
 
-import { createHostRuntime } from '../createHostRuntime.ts';
 import { initialSessionSnapshot } from '../host/acpSessionBootstrap.ts';
+import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
 import { reconcileConnectionLost } from '../host/harnessStateTransitions.ts';
 import { setHubAvailability } from '../host/hubConnection.ts';
 import { createSession } from '../host/sessionRpc.ts';
-import { isChildIn, reserveSlot, subagentLinksAtom } from './spawnedSubagent/links.ts';
 import { appendUserChatMessage } from '../host/sessionUpdateReducer.ts';
-
 import { backendDesiredStateAtom, backendHarnessSnapshotAtom, selectedAtom } from './backendState.atoms.ts';
 import {
   advertise,
@@ -25,15 +23,14 @@ import type { McpReceived } from './fakeAgent.testing.ts';
 import { BackendRestartFailed } from './harness.atoms.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';
-import { runAtomFn } from './runAtomFn.testing.ts';
-import { createSessionLifecycleAtoms } from './sessionLifecycle.atoms.ts';
+import { reactivateActiveSessions } from './sessionLifecycle.ts';
+import { isChildIn, reserveSlot, subagentLinksAtom } from './spawnedSubagent/links.ts';
 import {
   ensureVirtual,
   resetVirtualOnProviderStopped,
   setVirtualLaunchTarget,
   virtualSessionAtom,
 } from './virtualSession.atoms.ts';
-import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
 
 const HUB_TOOLS_META = 'mcp__hoa-hub__submit_handoff';
 
@@ -48,9 +45,9 @@ const setup = Effect.fnUntraced(function* (
     readonly failClaudeClose?: boolean;
     readonly failClaudeLoad?: boolean;
     readonly failRestart?: readonly AgentLaunchTarget[];
+    readonly unsupportedRestart?: AgentLaunchTarget;
   } = {},
 ) {
-  const runtime = createHostRuntime(mockHostLayer);
   const calls: string[] = [];
   // Stand-in for `restartBackendAwaitingUsable`: the real Stop reconcile, then (unless failing) usable again.
   const restartBackend = (launchTarget: AgentLaunchTarget, registry: AtomRegistry.AtomRegistry) =>
@@ -65,9 +62,12 @@ const setup = Effect.fnUntraced(function* (
         return yield* new BackendRestartFailed({ launchTarget, reason: 'restart-fail' });
       }
       calls.push(`start:${launchTarget}`);
-      advertise(registry, launchTarget, {});
+      advertise(
+        registry,
+        launchTarget,
+        options.unsupportedRestart === launchTarget ? {} : { agentCapabilities: { loadSession: true } },
+      );
     });
-  const atoms = createSessionLifecycleAtoms(runtime, restartBackend);
   const registry = yield* freshRegistry;
   yield* installFakeHub([]);
   const claudeReceived: McpReceived[] = [];
@@ -83,8 +83,8 @@ const setup = Effect.fnUntraced(function* (
     CLAUDE,
   );
   yield* installFakeAgent(calls, { mcp: { received: codexReceived } }, CODEX);
-  advertise(registry, CLAUDE, {});
-  advertise(registry, CODEX, {});
+  advertise(registry, CLAUDE, { agentCapabilities: { loadSession: true } });
+  advertise(registry, CODEX, { agentCapabilities: { loadSession: true } });
   updateHarnessSnapshot(registry, CLAUDE, current => ({
     ...current,
     sessions: {
@@ -97,42 +97,40 @@ const setup = Effect.fnUntraced(function* (
     ...current,
     sessions: { x1: { ...initialSessionSnapshot('x1', 'active'), cwd: '/w' } },
   }));
-  const reactivate = runAtomFn(registry, atoms.reactivateActiveSessionsAtomFn, undefined);
+  const reactivate = reactivateActiveSessions(registry, restartBackend).pipe(Effect.provide(mockHostLayer));
   return { calls, claudeReceived, codexReceived, registry, reactivate };
 });
 
-describe('reactivateActiveSessionsAtomFn', () => {
-  it.effect(
-    'turning the setting on: reactivated sessions carry the hub server and, for Claude, the tool pre-approval',
-    () =>
-      Effect.gen(function* () {
-        const s = yield* setup();
-        setHubAvailability({ _tag: 'unavailable', reason: 'off' });
-        // The setting flips on: the hub becomes available, then the reactivate runs.
-        setHubAvailability({ _tag: 'available' });
-        s.registry.set(selectedAtom, { _tag: 'Session', sessionId: 'c1' });
-        yield* s.reactivate;
-
-        const loads = s.claudeReceived.filter(r => r.rpc === 'load');
-        assert.isAbove(loads.length, 0);
-        for (const load of loads) {
-          assert.deepStrictEqual(hubServerNames(load), ['hoa-hub']);
-          assert.include(allowedTools(load) ?? [], HUB_TOOLS_META);
-        }
-        assert.deepStrictEqual(
-          s.codexReceived.map(r => [r.rpc, hubServerNames(r)]),
-          [['load', ['hoa-hub']]],
-        );
-        assert.strictEqual(s.registry.get(backendHarnessSnapshotAtom(CLAUDE)).sessions.c1?.status, 'active');
-        assert.strictEqual(s.registry.get(backendHarnessSnapshotAtom(CLAUDE)).sessions.idle?.status, 'inactive');
-        assert.deepStrictEqual(s.registry.get(selectedAtom), { _tag: 'Session', sessionId: 'c1' });
-      }).pipe(Effect.scoped),
-  );
-
-  it.effect('turning the setting off: reactivated sessions carry no mcpServers and no tool pre-approval', () =>
+describe('reactivateActiveSessions', () => {
+  it.effect('hub available: reactivated sessions carry the hub server and, for Claude, the tool pre-approval', () =>
     Effect.gen(function* () {
       const s = yield* setup();
-      setHubAvailability({ _tag: 'unavailable', reason: 'Experimental: App Orchestrated Agents is off in Settings.' });
+      setHubAvailability({ _tag: 'unavailable', reason: 'off' });
+      // The hub becomes available, then the reactivate runs.
+      setHubAvailability({ _tag: 'available' });
+      s.registry.set(selectedAtom, { _tag: 'Session', sessionId: 'c1' });
+      yield* s.reactivate;
+
+      const loads = s.claudeReceived.filter(r => r.rpc === 'load');
+      assert.isAbove(loads.length, 0);
+      for (const load of loads) {
+        assert.deepStrictEqual(hubServerNames(load), ['hoa-hub']);
+        assert.include(allowedTools(load) ?? [], HUB_TOOLS_META);
+      }
+      assert.deepStrictEqual(
+        s.codexReceived.map(r => [r.rpc, hubServerNames(r)]),
+        [['load', ['hoa-hub']]],
+      );
+      assert.strictEqual(s.registry.get(backendHarnessSnapshotAtom(CLAUDE)).sessions.c1?.status, 'active');
+      assert.strictEqual(s.registry.get(backendHarnessSnapshotAtom(CLAUDE)).sessions.idle?.status, 'inactive');
+      assert.deepStrictEqual(s.registry.get(selectedAtom), { _tag: 'Session', sessionId: 'c1' });
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('hub unavailable: reactivated sessions carry no mcpServers and no tool pre-approval', () =>
+    Effect.gen(function* () {
+      const s = yield* setup();
+      setHubAvailability({ _tag: 'unavailable', reason: 'hub unavailable' });
       yield* s.reactivate;
 
       const loads = s.claudeReceived.filter(r => r.rpc === 'load');
@@ -153,7 +151,7 @@ describe('reactivateActiveSessionsAtomFn', () => {
     () =>
       Effect.gen(function* () {
         const s = yield* setup({ failClaudeClose: true });
-        // `advertise(..., {})` leaves sessionClose unadvertised: the close is best-effort and its failure is swallowed.
+        // sessionClose is unadvertised: the close is best-effort and its failure is swallowed.
         assert.isFalse(s.registry.get(backendHarnessSnapshotAtom(CLAUDE)).agentCapabilities.sessionClose);
         setHubAvailability({ _tag: 'available' });
         yield* s.reactivate;
@@ -201,6 +199,32 @@ describe('reactivateActiveSessionsAtomFn', () => {
       assert.include(s.calls, 'load:c1');
       assert.include(s.calls, 'load:x1');
       assert.strictEqual(s.registry.get(backendHarnessSnapshotAtom(CODEX)).sessions.x1?.status, 'active');
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('reports unsupported reactivation and preserves the transcript', () =>
+    Effect.gen(function* () {
+      const s = yield* setup({ unsupportedRestart: CLAUDE });
+      updateHarnessSnapshot(s.registry, CLAUDE, current => ({
+        ...current,
+        sessions: {
+          ...current.sessions,
+          c1: { ...current.sessions.c1, transcript: appendUserChatMessage(current.sessions.c1.transcript, 'hello') },
+        },
+      }));
+      const before = s.registry.get(backendHarnessSnapshotAtom(CLAUDE)).sessions.c1.transcript;
+      yield* s.reactivate;
+      const session = s.registry.get(backendHarnessSnapshotAtom(CLAUDE)).sessions.c1;
+      assert.strictEqual(session.status, 'inactive');
+      assert.deepStrictEqual(session.transcript, before);
+      assert.deepStrictEqual(session.defects, [
+        {
+          message:
+            'This agent cannot reopen this session because it does not support loading its history. Start a new session to continue.',
+        },
+      ]);
+      assert.notInclude(s.calls, 'load:c1');
+      assert.include(s.calls, 'load:x1');
     }).pipe(Effect.scoped),
   );
 

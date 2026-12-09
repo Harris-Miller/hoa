@@ -3,12 +3,9 @@ import type { Atom } from 'effect/reactivity';
 import { AtomRegistry } from 'effect/reactivity';
 
 import fixture from '../../fixtures/claude_subagent_session_updates.json' with { type: 'json' };
-
 import { initialBackendHarnessSnapshot, initialSessionSnapshot } from '../host/acpSessionBootstrap.ts';
-import { initialSubagentSnapshot } from '../host/subagent.ts';
 import { applyLiveSessionUpdate } from '../host/harnessStateTransitions.ts';
-import { composerAtom } from './composer.atoms.ts';
-import { selectedActiveSessionAtom } from './selectedActiveSession.atoms.ts';
+import { initialSubagentSnapshot } from '../host/subagent.ts';
 import {
   selectedAtom,
   selectedBackendHarnessAntigravityAuthUrlAtom,
@@ -20,7 +17,9 @@ import {
   selectedSubagentNameAtom,
   selectedSubagentRootIdAtom,
 } from './backendState.atoms.ts';
+import { composerAtom } from './composer.atoms.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
+import { selectedActiveSessionAtom } from './selectedActiveSession.atoms.ts';
 
 const setup = () => {
   const registry = AtomRegistry.make();

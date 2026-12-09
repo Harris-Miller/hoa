@@ -10,6 +10,12 @@ import { HOA_HOME_DIRNAME, PROVIDER_RUNTIME_DIRNAME, PROVIDERS_DIRNAME } from '@
 import capabilities from '../../../../apps/desktop/src-tauri/capabilities/default.json' with { type: 'json' };
 import { keepAwakeHoldCommand } from './keepAwake.ts';
 
+describe('Tauri window permissions', () => {
+  it('allows the prerequisite gate to close the desktop window', () => {
+    assert.include(capabilities.permissions, 'core:window:allow-close');
+  });
+});
+
 type ScopeArg = string | { readonly validator: string };
 type ScopeEntry = { readonly args?: boolean | readonly ScopeArg[]; readonly cmd?: string; readonly name: string };
 

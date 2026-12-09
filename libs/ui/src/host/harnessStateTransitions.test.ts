@@ -1,3 +1,5 @@
+import { resolve } from 'node:path';
+
 import { assert, describe, it } from '@effect/vitest';
 
 import {
@@ -7,7 +9,6 @@ import {
 } from './acpSessionBootstrap.ts';
 import type { BackendHarnessSnapshot, SessionSnapshot } from './acpSessionBootstrap.ts';
 import { agentCapabilitiesFrom, NO_AGENT_CAPABILITIES } from './agentCapabilities.ts';
-import { configValue } from './sessionConfiguration.ts';
 import {
   addCreatedSession,
   answerElicitation,
@@ -40,12 +41,14 @@ import {
   requestPromptCancel,
   restoreSubagentFromResult,
   setAntigravityAuthUrl,
+  setSessionWorkspaceFile,
   stripSessionPendings,
   upsertIntoSnapshot,
 } from './harnessStateTransitions.ts';
+import { configValue } from './sessionConfiguration.ts';
 import { appendUserChatMessage } from './sessionUpdateReducer.ts';
 import { initialSpawnedSubagentSnapshot } from './subagent.ts';
-import { buildSubagentResult } from './subagentResult.ts';
+import { buildLegacySubagentResult as buildSubagentResult } from './subagentResult.testing.ts';
 
 describe('markHistoryUnavailable', () => {
   const current = [
@@ -212,6 +215,41 @@ describe('endClientRequest', () => {
 });
 
 describe('beginPromptTurn', () => {
+  it('captures non-mode configuration on the history row at Send', () => {
+    const snapshot = {
+      ...readySnapshot({
+        s1: activeSession('s1', {
+          configuration: [
+            { id: 'model', name: 'Model', type: 'select', currentValue: 'a', choices: [{ id: 'a', name: 'A' }] },
+            { id: 'mode', name: 'Mode', type: 'boolean', currentValue: true, category: 'mode' },
+            { id: 'collaboration_mode', name: 'Collaboration', type: 'boolean', currentValue: true },
+          ],
+        }),
+      }),
+      sessionHistory: [{ sessionId: 's1', cwd: '/project' }],
+    };
+    const result = beginPromptTurn(snapshot, 's1', { startedAt: 1, text: 'hello' });
+    assert.strictEqual(result._tag, 'Begun');
+    if (result._tag === 'Begun') assert.deepStrictEqual(result.snapshot.sessionHistory[0].configValues, { model: 'a' });
+  });
+
+  it('clears restore notices on Send and picker change without changing history on picker change', () => {
+    const snapshot = {
+      ...readySnapshot({
+        s1: activeSession('s1', { configuration: modelOption('gpt'), configRestoreNotices: ['old'] }),
+      }),
+      sessionHistory: [{ sessionId: 's1', cwd: '/project', configValues: { model: 'gpt' } }],
+    };
+    const changed = beginConfigChange(snapshot, 's1', modelToO1);
+    assert.strictEqual(changed._tag, 'Begun');
+    if (changed._tag !== 'Begun') return;
+    assert.strictEqual(changed.snapshot.sessions.s1.configRestoreNotices, undefined);
+    assert.deepStrictEqual(changed.snapshot.sessionHistory, snapshot.sessionHistory);
+    const sent = beginPromptTurn(snapshot, 's1', { startedAt: 1, text: 'hello' });
+    assert.strictEqual(sent._tag, 'Begun');
+    if (sent._tag === 'Begun') assert.strictEqual(sent.snapshot.sessions.s1.configRestoreNotices, undefined);
+  });
+
   it('refuses with the decided action when Bootstrap is not usable', () => {
     const snapshot: BackendHarnessSnapshot = { ...readySnapshot({ s1: activeSession('s1') }), phase: 'initialized' };
     assert.deepStrictEqual(beginPromptTurn(snapshot, 's1', { startedAt: 1, text: 'hi' }), {
@@ -516,7 +554,7 @@ describe('reconcileConnectionLost', () => {
 describe('applyInitializeResult', () => {
   const initializeResult = {
     _meta: { steering: { supported: true } },
-    agentCapabilities: { sessionCapabilities: { close: {}, fork: {} } },
+    agentCapabilities: { loadSession: true, sessionCapabilities: { close: {}, fork: {}, list: {} } },
   };
 
   it('stores the raw result and the Agent capabilities read from it, and leaves sessions and history alone', () => {
@@ -531,6 +569,8 @@ describe('applyInitializeResult', () => {
       ...NO_AGENT_CAPABILITIES,
       sessionClose: true,
       sessionFork: true,
+      sessionLoad: true,
+      sessionList: true,
       steeringSupported: true,
     });
     assert.deepStrictEqual(after.agentCapabilities, agentCapabilitiesFrom('claude-agent-acp', initializeResult));
@@ -888,5 +928,15 @@ describe('restoreSubagentFromResult', () => {
     const restored = restoreSubagentFromResult(snapshot, 's1', { ...result, body: inner });
     assert.deepStrictEqual(Object.keys(restored.subagents), ['c1']);
     assert.strictEqual(restored.sessions.s1.transcript.items.filter(item => item.kind === 'subagent').length, 1);
+  });
+
+  it('setSessionWorkspaceFile sets, clears (omitting the key) and ignores an absent Session', () => {
+    const snapshot = readySnapshot({ s1: activeSession('s1') });
+    const file = resolve('/ws/app.code-workspace');
+    const set = setSessionWorkspaceFile(snapshot, 's1', file);
+    assert.strictEqual(set.sessions.s1.workspaceFile, file);
+    assert.strictEqual(setSessionWorkspaceFile(set, 's1', file), set);
+    assert.isFalse('workspaceFile' in setSessionWorkspaceFile(set, 's1', undefined).sessions.s1);
+    assert.strictEqual(setSessionWorkspaceFile(snapshot, 'gone', file), snapshot);
   });
 });

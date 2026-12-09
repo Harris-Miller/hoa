@@ -1,13 +1,14 @@
 /**
- * The draft <-> Lexical mapping (ADR-0009).
+ * The draft <-> Lexical mapping (ADR-0009, partially superseded by #591).
  *
  * Invariant: the editor's text content IS the draft, and it is the only source. Logical cursor offsets are draft
  * offsets; a chip (command or Markdown link) counts as its source text length, a line break as one character.
- * Chips and Markdown styling are a view derived from that text via `buildComposerPieces`.
+ * Chips are a view derived from that text via `buildComposerPieces`; all other text, Markdown included, is literal.
  */
 import {
   $createLineBreakNode,
   $createParagraphNode,
+  $createTextNode,
   $getRoot,
   $getSelection,
   $isElementNode,
@@ -18,13 +19,11 @@ import {
 import type { LexicalNode } from 'lexical';
 
 import type { AvailableCommand } from '../../../../host/sessionUpdateReducer.ts';
-
-import { $createComposerCommandNode, $isComposerCommandNode } from './nodes/ComposerCommandNode.tsx';
-import { $createComposerMarkdownLinkNode, $isComposerMarkdownLinkNode } from './nodes/ComposerMarkdownLinkNode.tsx';
-import { $isComposerChipNode } from './nodes/composerChipNode.ts';
-import { $createComposerMarkdownTextNode, $readComposerTextStyle } from './nodes/ComposerMarkdownTextNode.ts';
 import { buildComposerPieces } from './composerPieces.ts';
 import type { ComposerPiece } from './composerPieces.ts';
+import { $isComposerChipNode } from './nodes/composerChipNode.ts';
+import { $createComposerCommandNode, $isComposerCommandNode } from './nodes/ComposerCommandNode.tsx';
+import { $createComposerMarkdownLinkNode, $isComposerMarkdownLinkNode } from './nodes/ComposerMarkdownLinkNode.tsx';
 
 export const $readEditorPieces = (): readonly ComposerPiece[] => {
   const pieces: ComposerPiece[] = [];
@@ -38,7 +37,7 @@ export const $readEditorPieces = (): readonly ComposerPiece[] => {
       return;
     }
     if ($isTextNode(node)) {
-      pieces.push({ kind: 'text', style: $readComposerTextStyle(node), value: node.getTextContent() });
+      pieces.push({ kind: 'text', value: node.getTextContent() });
       return;
     }
     if ($isLineBreakNode(node)) {
@@ -74,7 +73,7 @@ export const $setComposerContent = (text: string, availableCommands: readonly Av
         break;
       }
       case 'text': {
-        paragraph.append($createComposerMarkdownTextNode(piece.value, piece.style));
+        paragraph.append($createTextNode(piece.value));
         break;
       }
     }

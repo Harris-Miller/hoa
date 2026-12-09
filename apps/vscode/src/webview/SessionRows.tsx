@@ -1,10 +1,10 @@
 import { ConfirmSessionDeleteDialog, sessionEntryKey, SessionHistoryRow, useSessionDeleteRequest } from '@lib/ui';
 import type { BulkSessionSelection, UnifiedHistoryEntry } from '@lib/ui';
-import { useContext } from 'react';
-import type { FC } from 'react';
 import Divider from '@mui/material/Divider';
 import ListItem from '@mui/material/ListItem';
 import Typography from '@mui/material/Typography';
+import { useContext } from 'react';
+import type { FC } from 'react';
 
 import { OnClientErrorContext } from './onClientError.tsx';
 

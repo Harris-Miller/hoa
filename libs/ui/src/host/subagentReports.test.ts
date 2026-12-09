@@ -5,14 +5,13 @@ import type { AtomRegistry } from 'effect/reactivity';
 
 import { backendHarnessSnapshotAtom } from '../atoms/backendState.atoms.ts';
 import { composerAtom, createComposerAtoms } from '../atoms/composer.atoms.ts';
-import { runAtomFn } from '../atoms/runAtomFn.testing.ts';
-import { createHostRuntime } from '../createHostRuntime.ts';
 import { advertise, CODEX } from '../atoms/fakeAgent.testing.ts';
 import { mockHostLayer } from '../atoms/mockHostLayer.testing.ts';
-import { select } from '../atoms/virtualSession.atoms.ts';
+import { runAtomFn } from '../atoms/runAtomFn.testing.ts';
 import { endSpawnedChildren } from '../atoms/spawnedSubagent/index.ts';
 import { allLinks } from '../atoms/spawnedSubagent/links.ts';
-
+import { select } from '../atoms/virtualSession.atoms.ts';
+import { createHostRuntime } from '../createHostRuntime.ts';
 import { answer, CHILD, PARENT, setup, until } from './spawnSubagent.testing.ts';
 import { parseSubagentResults } from './subagentResult.ts';
 
@@ -295,9 +294,12 @@ describe('cancel_subagent', () => {
       yield* h.spawn({ runInBackground: true });
       yield* until(() => h.childCalls.includes(`prompt:${CHILD}`));
 
-      assert.deepStrictEqual(yield* h.call('cancel_subagent', { subagentId: 'someone-elses' }), {
-        isError: true,
-        text: 'You have no subagent with id "someone-elses".',
+      const refused = yield* h.call('cancel_subagent', { subagentId: 'someone-elses' });
+      assert.isTrue(refused.isError);
+      assert.deepStrictEqual(refused.value, {
+        message: 'You have no subagent with id "someone-elses".',
+        reason: 'unknown_subagent',
+        unknownIds: ['someone-elses'],
       });
       assert.isFalse((yield* h.call('cancel_subagent', { subagentId: CHILD })).isError);
       assert.include(h.childCalls, `cancel:${CHILD}`);

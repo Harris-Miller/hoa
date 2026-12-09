@@ -1,7 +1,6 @@
 import { assert, describe, it } from '@effect/vitest';
 
 import { agentLaunchTargetLabel } from '../../../host/agentLaunchTarget.ts';
-
 import { composerPlaceholder } from './composerPlaceholder.ts';
 
 describe('composerPlaceholder', () => {

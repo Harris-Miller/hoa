@@ -7,9 +7,12 @@ import type { ProviderDistribution } from '@lib/hoa-home';
 import { Cause, Effect } from 'effect';
 import { Atom } from 'effect/reactivity';
 
+import { modelsRescanned } from '../analytics/catalog.ts';
+import { trackEvent } from '../analytics/trackEvent.ts';
 import type { HostRuntimeBag } from '../createHostRuntime.ts';
 import { MOUNTED_AGENT_LAUNCH_TARGETS } from '../host/agentLaunchTarget.ts';
 import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
+import { probeFreshConfigOptionIndex } from '../host/backendHarness.ts';
 import { findExecutableOnPath } from '../host/findExecutableOnPath.ts';
 import { launchTargetAvailabilityEqual, withProviderReasons } from '../host/launchTargetAvailability.ts';
 import {
@@ -25,7 +28,6 @@ import {
 import type { RuntimeSnapshot } from '../host/providerRuntime.ts';
 import { authFromHarness, PROVIDER_META } from '../host/providerView.ts';
 import type { CliState, LatestCheck, ProviderView, RuntimeJob } from '../host/providerView.ts';
-
 import {
   backendDesiredStateAtom,
   backendHarnessSnapshotAtom,
@@ -34,6 +36,7 @@ import {
   providerJobAtom,
 } from './backendState.atoms.ts';
 import type { createHarnessAtoms } from './harness.atoms.ts';
+import { rescanModels } from './sessionLifecycle.ts';
 import { unwrapUserSettings } from './userSettings/userSettings.atoms.ts';
 import type { createUserSettingsAtoms } from './userSettings/userSettings.atoms.ts';
 
@@ -400,8 +403,30 @@ export const createProvidersAtoms = (
       .pipe(Atom.withLabel(`recheckAtomFn:${familyTarget}`), Atom.keepAlive),
   );
 
+  /**
+   * "Rescan models": a Full probe on a freshly launched provider process replaces the Config option index (failure keeps
+   * the previous one). A changed catalog restarts the live provider and reactivates its sessions (see `rescanModels`),
+   * cancelling in-flight turns and ending Spawned children: only run it after the user explicitly agreed to that.
+   */
+  const rescanModelsAtomFn = Atom.family((familyTarget: AgentLaunchTarget) =>
+    atomRuntime
+      .fn((_arg: undefined, get: Atom.FnContext) =>
+        rescanModels(
+          get.registry,
+          harness.restartBackendAwaitingUsable,
+          familyTarget,
+          probeFreshConfigOptionIndex(familyTarget),
+        ).pipe(
+          trackEvent(modelsRescanned(familyTarget), result => result === 'Rescanned'),
+          Effect.withSpan('rescanModelsAtomFn', { root: true }),
+        ),
+      )
+      .pipe(Atom.withLabel(`rescanModelsAtomFn:${familyTarget}`), Atom.keepAlive),
+  );
+
   return {
     checkLatestAtomFn,
+    rescanModelsAtomFn,
     downloadAtomFn,
     installAtomFn,
     launchTargetAvailabilityAtom,

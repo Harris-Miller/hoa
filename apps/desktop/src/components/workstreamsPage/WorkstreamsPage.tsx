@@ -1,29 +1,32 @@
 import 'allotment/dist/style.css';
-
 import { useAtomSet, useAtomValue } from '@effect/atom-react';
+import type { Workstream } from '@lib/ui';
 import {
   allotmentSashSx,
   createWorkstreamAtomFn,
+  handoffRowsOf,
+  handoffRunningAtom,
   IconTooltipButton,
   LucideMuiIcon,
+  nestHandoffTargetsAtom,
   ownedSessionKeysAtom,
   PANEL_HEADER_HEIGHT,
   PanelHeader,
   pendingWorkstreamAtom,
   renameWorkstreamAtomFn,
   selectedAtom,
-  selectedSessionIdAtom,
+  selectedSessionLaunchTargetAtom,
   SessionChatBody,
   sessionEntryKey,
   SessionHeader,
   showArchivedSettingAtom,
   ShowArchivedToggle,
+  unifiedSessionHistoryAtom,
   usePersistedLayout,
   virtualSessionAtom,
   visibleSessionHistoryAtom,
   workstreamsAtom,
 } from '@lib/ui';
-import type { Workstream } from '@lib/hoa-home';
 import Box from '@mui/material/Box';
 import ListItemButton from '@mui/material/ListItemButton';
 import ListItemIcon from '@mui/material/ListItemIcon';
@@ -37,6 +40,7 @@ import type { FC } from 'react';
 
 import { AppTitle } from '../workbenchNavRail/AppTitle.tsx';
 import { PageTitle } from '../workbenchNavRail/PageTitle.tsx';
+import { keepSelectionOnPage } from './keepSelectionOnPage.ts';
 import { WorkstreamDialog } from './WorkstreamDialog.tsx';
 import { WorkstreamMenu } from './WorkstreamMenu.tsx';
 import { WorkstreamSessionRow } from './WorkstreamSessionRow.tsx';
@@ -51,10 +55,13 @@ export const WorkstreamsPage: FC<{ readonly onClientError: (error: unknown) => v
   const { commit: commitLayout, layout } = usePersistedLayout({ key: WORKSTREAMS_LAYOUT_KEY, parse: parseLayout });
   const workstreams = useAtomValue(workstreamsAtom);
   const history = useAtomValue(visibleSessionHistoryAtom);
+  const nestHandoffs = useAtomValue(nestHandoffTargetsAtom);
+  const allHistory = useAtomValue(unifiedSessionHistoryAtom);
   const showArchived = useAtomValue(showArchivedSettingAtom);
   const selected = useAtomValue(selectedAtom);
   const setSelected = useAtomSet(selectedAtom);
-  const selectedSessionId = useAtomValue(selectedSessionIdAtom);
+  const selectedLaunchTarget = useAtomValue(selectedSessionLaunchTargetAtom);
+  const handoffRunning = useAtomValue(handoffRunningAtom);
   const owned = useAtomValue(ownedSessionKeysAtom);
   const pending = useAtomValue(pendingWorkstreamAtom);
   const setPending = useAtomSet(pendingWorkstreamAtom);
@@ -66,15 +73,24 @@ export const WorkstreamsPage: FC<{ readonly onClientError: (error: unknown) => v
   // A Virtual draft is on this page only when "New session in ›" started it (it has a pending Workstream).
   const virtualHere = pending !== null && virtualBlob?.id === pending.blobId;
 
-  // A Selected session no Workstream owns is not on this page: clear it. A Virtual draft nobody started here is only
-  // hidden (see `shownSelected`); the Sessions Page keeps it.
+  // A Selected session no Workstream owns is not on this page: clear it (see `keepSelectionOnPage` for the exceptions). A
+  // Virtual draft nobody started here is only hidden (see `shownSelected`); the Sessions Page keeps it.
   useEffect(() => {
     if (selected?._tag === 'Virtual') return;
     if (pending !== null) setPending(null);
     if (selected?._tag !== 'Session') return;
-    const entry = history.find(candidate => candidate.sessionId === selected.sessionId);
-    if (entry === undefined || !owned.has(sessionEntryKey(entry))) setSelected(undefined);
-  }, [selected, history, owned, pending, setSelected, setPending]);
+    if (
+      !keepSelectionOnPage({
+        handoffRunning,
+        history: allHistory,
+        launchTarget: selectedLaunchTarget,
+        owned,
+        sessionId: selected.sessionId,
+      })
+    ) {
+      setSelected(undefined);
+    }
+  }, [selected, selectedLaunchTarget, allHistory, owned, handoffRunning, pending, setSelected, setPending]);
 
   // Leaving the page abandons a pending "New session in ›" join.
   useEffect(
@@ -132,10 +148,14 @@ export const WorkstreamsPage: FC<{ readonly onClientError: (error: unknown) => v
             </Box>
             <Box sx={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
               {shown.map(ws => {
-                const rows = ws.sessions.flatMap(session => {
-                  const entry = byKey.get(sessionEntryKey(session));
-                  return entry === undefined ? [] : [entry];
-                });
+                const rows = handoffRowsOf(
+                  ws.sessions.flatMap(session => {
+                    const entry = byKey.get(sessionEntryKey(session));
+                    return entry === undefined ? [] : [entry];
+                  }),
+                  allHistory,
+                  nestHandoffs,
+                );
                 return (
                   <Box key={ws.id} sx={{ opacity: ws.archived ? 0.6 : 1, pb: 1 }}>
                     <Stack direction="row" sx={{ alignItems: 'center', gap: 1, pl: 2, pr: 1, pt: 1 }}>
@@ -151,12 +171,18 @@ export const WorkstreamsPage: FC<{ readonly onClientError: (error: unknown) => v
                         ws={ws}
                       />
                     </Stack>
-                    {rows.map(entry => (
+                    {rows.map(({ caption, depth, entry }) => (
                       <WorkstreamSessionRow
+                        caption={caption}
+                        depth={depth}
                         entry={entry}
                         key={sessionEntryKey(entry)}
                         onClientError={onClientError}
-                        selected={selectedSessionId === entry.sessionId}
+                        selected={
+                          selected?._tag === 'Session' &&
+                          selected.sessionId === entry.sessionId &&
+                          selectedLaunchTarget === entry.launchTarget
+                        }
                         workstreamArchived={ws.archived}
                       />
                     ))}

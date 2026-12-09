@@ -6,14 +6,14 @@ import {
   enabledLaunchTargetsAtom,
   launchTargetAvailabilityAtom,
   LucideMuiIcon,
-  patchVirtualSessionAtomFn,
+  pickerProjectsAtom,
   projectDisplayAtom,
-  projectsAtom,
   projectsLoadedAtom,
+  selectVirtualProjectAtomFn,
   setVirtualLaunchTargetAtomFn,
   virtualSessionAtom,
 } from '@lib/ui';
-import type { AgentLaunchTarget } from '@lib/ui';
+import type { AgentLaunchTarget, Project } from '@lib/ui';
 import Box from '@mui/material/Box';
 import ButtonBase from '@mui/material/ButtonBase';
 import type { Theme } from '@mui/material/styles';
@@ -32,24 +32,27 @@ const selectableSx = (selected: boolean, theme: Theme) =>
   }) as const;
 
 const ProjectPill: FC<{
-  readonly cwd: string;
   readonly disabled: boolean;
-  readonly onPick: (cwd: string) => void;
+  readonly onPick: (projectId: string) => void;
+  readonly project: Project;
   readonly selected: boolean;
-}> = ({ cwd, disabled, onPick, selected }) => {
-  const { label, parentCaption } = useAtomValue(projectDisplayAtom(cwd));
+}> = ({ disabled, onPick, project, selected }) => {
+  const { caption, error } = useAtomValue(projectDisplayAtom(project.id));
+  const label = project.name;
   return (
     <ButtonBase
       aria-pressed={selected}
-      disabled={disabled}
+      disabled={disabled || error !== undefined || project.archivedAt !== null}
+      title={project.archivedAt !== null ? 'Unarchive this Project to start a session' : error}
       onClick={() => {
-        onPick(cwd);
+        onPick(project.id);
       }}
       sx={theme => ({
         ...selectableSx(selected, theme),
         alignItems: 'center',
         borderRadius: 99,
         gap: 0.75,
+        opacity: project.archivedAt === null ? 1 : 0.6,
         px: 1.5,
         py: 0.5,
       })}
@@ -59,9 +62,9 @@ const ProjectPill: FC<{
       <Typography component="span" variant="body2">
         {label}
       </Typography>
-      {parentCaption === undefined ? null : (
+      {caption === undefined ? null : (
         <Typography color="text.secondary" component="span" variant="caption">
-          {parentCaption}
+          {caption}
         </Typography>
       )}
     </ButtonBase>
@@ -69,12 +72,13 @@ const ProjectPill: FC<{
 };
 
 export type NewSessionLauncherViewProps = {
-  readonly cwd: string | undefined;
+  /** The picked Project's id (the Virtual draft's). */
+  readonly projectId: string | undefined;
   readonly disabled: boolean;
   readonly launchTarget: AgentLaunchTarget | undefined;
-  readonly onPickProject: (cwd: string) => void;
+  readonly onPickProject: (project: string) => void;
   readonly onPickTarget: (launchTarget: AgentLaunchTarget) => void;
-  readonly projects: readonly string[];
+  readonly projects: readonly Project[];
   /** False until projects have loaded; the empty hint is withheld so it cannot flash at startup. */
   readonly projectsLoaded: boolean;
   readonly targets: readonly AgentLaunchTarget[];
@@ -85,11 +89,11 @@ export type NewSessionLauncherViewProps = {
 
 /** Presentational part, kept prop-driven so it renders without atoms. */
 export const NewSessionLauncherView: FC<NewSessionLauncherViewProps> = ({
-  cwd,
   disabled,
   launchTarget,
   onPickProject,
   onPickTarget,
+  projectId,
   projects,
   projectsLoaded,
   usableTargets,
@@ -171,11 +175,11 @@ export const NewSessionLauncherView: FC<NewSessionLauncherViewProps> = ({
       >
         {projects.map(project => (
           <ProjectPill
-            cwd={project}
             disabled={disabled}
-            key={project}
+            key={project.id}
             onPick={onPickProject}
-            selected={cwd === project}
+            project={project}
+            selected={projectId === project.id}
           />
         ))}
       </Box>
@@ -186,26 +190,26 @@ export const NewSessionLauncherView: FC<NewSessionLauncherViewProps> = ({
 export const NewSessionLauncher: FC<{ readonly onClientError: (error: unknown) => void }> = ({ onClientError }) => {
   const virtual = useAtomValue(virtualSessionAtom);
   const targets = useAtomValue(enabledLaunchTargetsAtom);
-  const projects = useAtomValue(projectsAtom);
+  const projects = useAtomValue(pickerProjectsAtom);
   const projectsLoaded = useAtomValue(projectsLoadedAtom);
   const { locked } = useAtomValue(composerAtom);
   const { reasons, usable } = useAtomValue(launchTargetAvailabilityAtom);
   const setLaunchTarget = useAtomSet(setVirtualLaunchTargetAtomFn, { mode: 'promise' });
-  const patchVirtual = useAtomSet(patchVirtualSessionAtomFn, { mode: 'promise' });
+  const selectProject = useAtomSet(selectVirtualProjectAtomFn, { mode: 'promise' });
 
   return (
     <NewSessionLauncherView
-      cwd={virtual?.cwd}
       disabled={locked || virtual == null}
       launchTarget={virtual?.launchTarget}
-      onPickProject={cwd => {
-        if (cwd === virtual?.cwd) return;
-        patchVirtual({ cwd }).catch(onClientError);
+      onPickProject={project => {
+        if (project === virtual?.projectId) return;
+        selectProject(project).catch(onClientError);
       }}
       onPickTarget={target => {
         if (target === virtual?.launchTarget) return;
         setLaunchTarget(target).catch(onClientError);
       }}
+      projectId={virtual?.projectId}
       projects={projects}
       projectsLoaded={projectsLoaded}
       usableTargets={usable}

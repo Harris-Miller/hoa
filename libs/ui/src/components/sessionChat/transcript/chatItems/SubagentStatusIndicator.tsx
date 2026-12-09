@@ -6,7 +6,6 @@ import type { FC, ReactNode } from 'react';
 
 import type { SubagentSnapshot } from '../../../../host/subagent.ts';
 import { LucideMuiIcon } from '../../../LucideMuiIcon.tsx';
-
 import { subagentStatus } from './subagentStateLabel.ts';
 import type { SubagentStatus } from './subagentStateLabel.ts';
 

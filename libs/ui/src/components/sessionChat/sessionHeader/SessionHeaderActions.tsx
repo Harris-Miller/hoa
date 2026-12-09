@@ -6,7 +6,6 @@ import type { UnifiedHistoryEntry } from '../../../host/acpSessionBootstrap.ts';
 import { IconTooltipButton } from '../../IconTooltipButton.tsx';
 import { SessionActionsMenu } from '../../sessionHistory/SessionActionsMenu.tsx';
 import { useSessionActions } from '../../sessionHistory/useSessionActions.ts';
-
 import { useParentNarrow } from './useParentNarrow.ts';
 
 /** Header row width (px) below which the icon buttons collapse back into the dotdotdot menu. */

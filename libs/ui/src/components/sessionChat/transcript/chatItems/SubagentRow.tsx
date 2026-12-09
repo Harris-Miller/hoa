@@ -13,8 +13,8 @@ import {
   viewedSubagentAtom,
 } from '../../../../atoms/backendState.atoms.ts';
 import { AgentLaunchTargetIcon } from '../../../AgentLaunchTargetIcon.tsx';
-import { SubagentStatusIndicator } from './SubagentStatusIndicator.tsx';
 import { subagentRowFields } from './subagentRowFields.ts';
+import { SubagentStatusIndicator } from './SubagentStatusIndicator.tsx';
 
 /** One Subagent row (glossary): status, provider, name, Model/Effort and latest activity; click opens the Subagent view. */
 export const SubagentRow: FC<{

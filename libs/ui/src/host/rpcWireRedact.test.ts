@@ -37,4 +37,31 @@ describe('redactRpcWireMessage', () => {
     const message = { _tag: 'Request', payload: { sessionId: 's' }, tag: 'session/prompt' };
     assert.strictEqual(redactRpcWireMessage(message), message);
   });
+
+  it('masks system prompt text on new, load and resume, with or without mcpServers, keeping its shape', () => {
+    for (const [tag, extra] of [
+      ['session/new', { mcpServers: [] }],
+      ['session/load', { mcpServers: [], sessionId: 's' }],
+      ['session/resume', { sessionId: 's' }],
+    ] as const) {
+      const message = {
+        _tag: 'Request',
+        payload: {
+          cwd: '/w',
+          ...extra,
+          systemPrompt: { content: [{ text: 'secret instructions', type: 'text' }], mode: 'append' },
+        },
+        tag,
+      };
+      const redacted = redactRpcWireMessage(message);
+      assert.deepStrictEqual(redacted, {
+        ...message,
+        payload: {
+          ...message.payload,
+          systemPrompt: { content: [{ text: REDACTED, type: 'text' }], mode: 'append' },
+        },
+      });
+      assert.notInclude(JSON.stringify(redacted), 'secret');
+    }
+  });
 });

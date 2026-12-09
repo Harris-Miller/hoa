@@ -1,21 +1,26 @@
+import { randomBytes } from 'node:crypto';
+
+import { Effect, Option, Schema } from 'effect';
+import type { Duration } from 'effect';
+import { FileSystem } from 'effect/FileSystem';
+import { Path } from 'effect/Path';
+
+import { startDatabase } from './database/startup.ts';
+import { startHub } from './hub.ts';
+import { databaseIdentity, Discovery, discoveryFilename, PROTOCOL_VERSION } from './protocol.ts';
 /**
  * What the hub process does around {@link startHub}: bind (the single-instance lock: a second hub fails with
  * EADDRINUSE), publish the owner-only discovery file, then exit once idle. The file is removed on the way out only if it
  * is still this process's, so a successor hub's file survives.
  */
 import { HUB_PORT } from './telemetryKeys.ts';
-import { Effect, Option, Schema } from 'effect';
-import type { Duration } from 'effect';
-import { FileSystem } from 'effect/FileSystem';
-import { Path } from 'effect/Path';
-import { randomBytes } from 'node:crypto';
-
-import { startHub } from './hub.ts';
-import { Discovery, DISCOVERY_FILENAME, PROTOCOL_VERSION } from './protocol.ts';
 
 export type HubProcessOptions = {
-  /** HOA home directory (`~/.hoa`) the discovery file goes in. */
+  /** The database file name (no directory) inside `home`: `hoa.sqlite`, or a branch database's name. */
+  readonly databaseFile: string;
+  /** HOA home directory (`~/.hoa`) the discovery file and the database go in. */
   readonly home: string;
+  readonly buildTarget?: 'dev' | 'prod';
   readonly idleGrace: Duration.Input;
   readonly port: number;
 };
@@ -24,10 +29,27 @@ export const runHubProcess = Effect.fn('runHubProcess')(function* (options: HubP
   const fs = yield* FileSystem;
   const path = yield* Path;
   const secret = randomBytes(32).toString('base64url');
-  const hub = yield* startHub({ idleGrace: options.idleGrace, port: options.port, secret });
+  const identity = databaseIdentity(options.databaseFile);
+  const services = yield* Effect.context<FileSystem | Path>();
+  const hub = yield* startHub({
+    database: startDatabase({ databaseFile: options.databaseFile, home: options.home }).pipe(
+      Effect.provideContext(services),
+    ),
+    databaseIdentity: identity,
+    home: options.home,
+    idleGrace: options.idleGrace,
+    port: options.port,
+    secret,
+  });
 
-  const discoveryPath = path.join(options.home, DISCOVERY_FILENAME);
-  const discovery: Discovery = { pid: process.pid, port: hub.port, protocolVersion: PROTOCOL_VERSION, secret };
+  const discoveryPath = path.join(options.home, discoveryFilename(options.buildTarget ?? 'prod', options.databaseFile));
+  const discovery: Discovery = {
+    databaseIdentity: identity,
+    pid: process.pid,
+    port: hub.port,
+    protocolVersion: PROTOCOL_VERSION,
+    secret,
+  };
   yield* fs.makeDirectory(options.home, { recursive: true });
   // Write-then-rename so a client never reads a half-written file; mode 0600: the secret is a credential.
   const staging = `${discoveryPath}.${process.pid}.tmp`;

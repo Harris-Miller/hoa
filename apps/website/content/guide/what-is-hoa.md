@@ -13,8 +13,8 @@ HOA talks to every agent through the open [Agent Client Protocol](https://agentc
 - **One Session History for every agent.** Sessions are grouped by Project, across all agents, newest first. Pin, archive, and import sessions an agent already has on disk.
 - **Agents that keep working while you type.** Steer a running turn with a new message, or queue one to send when the turn ends.
 - **Permission prompts and questions in one place.** When an agent asks to run a command or needs input, the request waits on the session until you answer it — and HOA can notify you.
-- **Handoff between agents.** Ask one agent to write up where it is and continue the work on another agent, in the same folder.
-- **Agents that ask other agents for help.** An agent can start a session on a _different_ agent and get its result back.
+- **Handoff between sessions.** Ask an agent to write up its work and start a new session to continue it or review it.
+- **Agents that ask other agents for help.** An agent can start a subagent on any available agent and get its result back.
 - **The same app in VS Code.** A VS Code extension shows the same app in the Secondary Side Bar and shares your sessions with the desktop app.
 
 ## Status

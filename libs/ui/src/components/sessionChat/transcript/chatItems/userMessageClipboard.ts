@@ -1,6 +1,5 @@
-import type { ChipSegment } from '../../chips/chipSegments.ts';
 import type { AvailableCommand } from '../../../../host/sessionUpdateReducer.ts';
-
+import type { ChipSegment } from '../../chips/chipSegments.ts';
 import { segmentText, splitChipSegments } from '../../chips/chipSegments.ts';
 import { prepareChatMarkdownText } from '../markdown/stripEmbeddedContextBlocks.ts';
 

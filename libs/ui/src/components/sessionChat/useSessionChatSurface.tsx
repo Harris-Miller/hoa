@@ -23,19 +23,22 @@ import {
   submitComposerAtomFn,
   unqueueComposerAtomFn,
 } from '../../atoms/boundHarnessAtoms.ts';
-import { modelPickerPrefsAtom } from '../../atoms/userSettings/userSettingsDocument.atoms.ts';
 import { composerAtom } from '../../atoms/composer.atoms.ts';
 import { hubAvailabilityAtom, sessionHubStatusesAtom } from '../../atoms/hub.atoms.ts';
+import type { MidTurnSend } from '../../atoms/userSettings/userSettings.atoms.ts';
+import { modelPickerPrefsAtom } from '../../atoms/userSettings/userSettingsDocument.atoms.ts';
 import { useSelectedSessionFsListing } from '../../atoms/useSelectedSessionFsListing.ts';
 import { virtualSessionAtom } from '../../atoms/virtualSession.atoms.ts';
-import type { MidTurnSend } from '../../atoms/userSettings/userSettings.atoms.ts';
 import type { SessionConfiguration } from '../../host/acpSessionBootstrap.ts';
 import type { AgentLaunchTarget } from '../../host/agentLaunchTarget.ts';
-import { optionsWithValues, rowForModel, startingModelId } from '../../host/configOptionIndexUi.ts';
+import { effectiveVirtualValues, optionsWithValues, rowForModel } from '../../host/configOptionIndexUi.ts';
+import type { ConfigOptionValues } from '../../host/configProbe.ts';
 import { hubUnavailableReason } from '../../host/hubSessions.ts';
 
 /** Stable empty configuration, so memoized consumers do not re-run before the agent reports one. */
 const EMPTY_CONFIGURATION: SessionConfiguration = [];
+/** Stable empty Virtual blob values. */
+const EMPTY_VALUES: ConfigOptionValues = {};
 
 const useSessionChatSurfaceValue = (onClientError: (error: unknown) => void) => {
   const composer = useAtomValue(composerAtom);
@@ -80,20 +83,30 @@ const useSessionChatSurfaceValue = (onClientError: (error: unknown) => void) => 
   }, [cancelPrompt, composer.action._tag, target]);
 
   const chatItems = useMemo(
-    () => (isVirtual ? [] : (selectedSession?.transcript.items ?? [])),
-    [isVirtual, selectedSession?.transcript],
+    () =>
+      isVirtual
+        ? virtualSession?.requestError === undefined
+          ? []
+          : [virtualSession.requestError]
+        : (selectedSession?.transcript.items ?? []),
+    [isVirtual, virtualSession?.requestError, selectedSession?.transcript],
   );
   const virtualConfigIndex =
     isVirtual && selectedLaunchTarget !== undefined ? getConfigOptionIndex(selectedLaunchTarget) : undefined;
-  const virtualConfigValues = virtualSession?.configValues ?? {};
   const virtualPrefs = useAtomValue(modelPickerPrefsAtom(selectedLaunchTarget));
-  const virtualSelectedModelId =
-    typeof virtualConfigValues.model === 'string'
-      ? virtualConfigValues.model
-      : virtualConfigIndex && startingModelId(virtualConfigIndex, virtualPrefs);
-  const configOptions = isVirtual
-    ? optionsWithValues(rowForModel(virtualConfigIndex, virtualSelectedModelId), virtualConfigValues)
-    : (selectedSession?.configuration ?? EMPTY_CONFIGURATION);
+  const virtualBlobValues = virtualSession?.configValues ?? EMPTY_VALUES;
+  const sessionConfiguration = selectedSession?.configuration ?? EMPTY_CONFIGURATION;
+  // Recommended values fill what the Virtual blob leaves unset (same values Materialize sends).
+  const configOptions = useMemo(() => {
+    if (!isVirtual) {
+      return sessionConfiguration;
+    }
+    const values = effectiveVirtualValues(virtualConfigIndex, virtualPrefs, virtualBlobValues);
+    return optionsWithValues(
+      rowForModel(virtualConfigIndex, typeof values.model === 'string' ? values.model : undefined),
+      values,
+    );
+  }, [isVirtual, sessionConfiguration, virtualBlobValues, virtualConfigIndex, virtualPrefs]);
   const hasTranscriptMessage = chatItems.some(
     item => item.kind === 'user_message' || item.kind === 'agent_message' || item.kind === 'agent_thought',
   );
@@ -156,6 +169,7 @@ const useSessionChatSurfaceValue = (onClientError: (error: unknown) => void) => 
     edit,
     forkUnavailableReason,
     getConfigOptionIndex,
+    handoffHubUnavailableReason: hubReason,
     handoffUnavailableReason,
     isVirtual,
     onClientError,
@@ -183,7 +197,7 @@ export const SessionChatSurfaceProvider: FC<{
   readonly onClientError: (error: unknown) => void;
 }> = ({ children, onClientError }) => {
   const value = useSessionChatSurfaceValue(onClientError);
-  // oxlint-disable-next-line react-hooks/exhaustive-deps -- memoized over every field of `value`
+  // oxlint-disable-next-line react-hooks/exhaustive-deps, react/use-memo -- memoized over every field of `value`
   const memo = useMemo(() => value, Object.values(value));
   return <SessionChatSurfaceContext.Provider value={memo}>{children}</SessionChatSurfaceContext.Provider>;
 };

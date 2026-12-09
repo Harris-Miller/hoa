@@ -6,11 +6,11 @@ import { defaultSettings } from '@lib/hoa-home';
 import type { readUserSettings, UserSettings } from '@lib/hoa-home';
 import type { Effect } from 'effect';
 import { AsyncResult, Atom } from 'effect/reactivity';
+import type { AtomRegistry } from 'effect/reactivity';
 
 import type { AgentLaunchTarget } from '../../host/agentLaunchTarget.ts';
 import { EMPTY_MODEL_PICKER_PREFS } from '../../host/modelPickerPrefs.ts';
 import type { ModelPickerPrefs } from '../../host/modelPickerPrefs.ts';
-import type { AtomRegistry } from 'effect/reactivity';
 
 export type UserSettingsLoadError = Effect.Error<ReturnType<typeof readUserSettings>>;
 
@@ -34,14 +34,22 @@ export const showArchivedAtom = Atom.make(get =>
   showArchivedEnabled(unwrapUserSettings(get(userSettingsDocumentAtom))),
 ).pipe(Atom.withLabel('showArchived'), Atom.keepAlive);
 
-/** Experimental: App Orchestrated Agents is off when the Settings field is unset. */
+/** Experimental: Handoff is off when the Settings field is unset. */
 export const appOrchestratedAgentsEnabled = (settings: UserSettings): boolean =>
   settings.appOrchestratedAgentsEnabled === true;
 
-/** Effective Experimental: App Orchestrated Agents, read from the User settings document. Write through `appOrchestratedAgentsAtom`. */
+/** Effective Experimental: Handoff, read from the User settings document. Write through `appOrchestratedAgentsAtom`. */
 export const appOrchestratedAgentsEnabledAtom = Atom.make(get =>
   appOrchestratedAgentsEnabled(unwrapUserSettings(get(userSettingsDocumentAtom))),
 ).pipe(Atom.withLabel('appOrchestratedAgents'), Atom.keepAlive);
+
+/** Nest Handoff targets is on unless the Settings field is `false`. */
+export const nestHandoffTargetsEnabled = (settings: UserSettings): boolean => settings.nestHandoffTargets !== false;
+
+/** Effective Nest Handoff targets, read from the User settings document. Write through `nestHandoffTargetsSettingAtom`. */
+export const nestHandoffTargetsAtom = Atom.make(get =>
+  nestHandoffTargetsEnabled(unwrapUserSettings(get(userSettingsDocumentAtom))),
+).pipe(Atom.withLabel('nestHandoffTargets'), Atom.keepAlive);
 
 /** Experimental: Workstreams is off when the Settings field is unset. */
 export const workstreamsEnabled = (settings: UserSettings): boolean => settings.workstreamsEnabled === true;

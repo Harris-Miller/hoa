@@ -13,9 +13,10 @@ import { MAX_LIST_PAGES } from './listSessionPages.ts';
 import { sessionEntryKey } from './sessionEntryKey.ts';
 
 /** `idle`: more pages may follow (a cursor, or the first page not yet fetched); `done`: cursor exhausted. */
-export type ImportTargetStatus = 'done' | 'error' | 'idle' | 'loading';
+export type ImportTargetStatus = 'done' | 'error' | 'idle' | 'loading' | 'unsupported';
 
 export type ImportTargetState = {
+  readonly connection: unknown;
   readonly cursor: string | undefined;
   readonly error: string | undefined;
   readonly pages: number;
@@ -24,18 +25,29 @@ export type ImportTargetState = {
 };
 
 export type ImportState = {
+  /** The Session cwd listed: the Project itself, or a Workspace project's first folder. */
   readonly cwd: string | undefined;
   /** Bumped by every open of Import, so a page answered for an earlier open is dropped. */
   readonly generation: number;
+  /** The Project the Import was opened for (what confirmed rows are attributed to); absent for a plain cwd. */
+  readonly project?: string;
   readonly rows: readonly UnifiedHistoryEntry[];
   readonly targets: Readonly<Record<AgentLaunchTarget, ImportTargetState>>;
 };
 
-const idleTarget: ImportTargetState = { cursor: undefined, error: undefined, pages: 0, seen: [], status: 'idle' };
+const idleTarget: ImportTargetState = {
+  connection: undefined,
+  cursor: undefined,
+  error: undefined,
+  pages: 0,
+  seen: [],
+  status: 'idle',
+};
 
-export const initialImportState = (cwd: string | undefined, generation: number): ImportState => ({
+export const initialImportState = (cwd: string | undefined, generation: number, project?: string): ImportState => ({
   cwd,
   generation,
+  ...(project === undefined ? {} : { project }),
   rows: [],
   targets: Object.fromEntries(
     MOUNTED_AGENT_LAUNCH_TARGETS.map(launchTarget => [launchTarget, idleTarget]),
@@ -51,6 +63,17 @@ const withTarget = (
   targets: { ...state.targets, [launchTarget]: { ...state.targets[launchTarget], ...patch } },
 });
 
+/** A new connection invalidates this target's pages and rows. */
+export const resetImportTargetConnection = (
+  state: ImportState,
+  launchTarget: AgentLaunchTarget,
+  connection: unknown,
+): ImportState => ({
+  ...state,
+  rows: state.rows.filter(row => row.launchTarget !== launchTarget),
+  targets: { ...state.targets, [launchTarget]: { ...idleTarget, connection } },
+});
+
 /** The target starts fetching a page (an earlier error is cleared). */
 export const beginImportPage = (state: ImportState, launchTarget: AgentLaunchTarget): ImportState =>
   withTarget(state, launchTarget, { error: undefined, status: 'loading' });
@@ -58,6 +81,9 @@ export const beginImportPage = (state: ImportState, launchTarget: AgentLaunchTar
 /** The target's page failed: only that target errors; the others keep paging. */
 export const failImportPage = (state: ImportState, launchTarget: AgentLaunchTarget, error: string): ImportState =>
   withTarget(state, launchTarget, { error, status: 'error' });
+
+export const unsupportedImportTarget = (state: ImportState, launchTarget: AgentLaunchTarget): ImportState =>
+  withTarget(state, launchTarget, { error: undefined, status: 'unsupported' });
 
 /** Retry: the target pages again from where it stopped. */
 export const resetImportTargetError = (state: ImportState, launchTarget: AgentLaunchTarget): ImportState =>

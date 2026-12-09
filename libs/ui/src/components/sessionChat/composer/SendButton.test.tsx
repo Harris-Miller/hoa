@@ -5,8 +5,8 @@ import { Effect } from 'effect';
 import { useEffect } from 'react';
 import { afterEach, vi } from 'vitest';
 
-import type { MidTurnSend } from '../../../atoms/userSettings/userSettings.atoms.ts';
 import { mockHostLayer } from '../../../atoms/mockHostLayer.testing.ts';
+import type { MidTurnSend } from '../../../atoms/userSettings/userSettings.atoms.ts';
 import { createHostRuntime } from '../../../createHostRuntime.ts';
 import { bindHostRuntime } from '../../../hostRuntime.ts';
 import { renderInSessionChatSurface } from '../sessionChatSurface.testing.tsx';

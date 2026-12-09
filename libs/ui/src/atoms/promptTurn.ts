@@ -39,13 +39,14 @@
  * callers can tell it apart.
  */
 import type { AcpError, SessionFailure, StopReason } from '@lib/effect-acp';
+import { sessionAttributes, STEERING_OUTCOME } from '@lib/hub/telemetryKeys';
 import { Clock, Effect, Exit, Option, Schema, Stream } from 'effect';
 import { AtomRegistry } from 'effect/reactivity';
-import { sessionAttributes, STEERING_OUTCOME } from '@lib/hub/telemetryKeys';
 
 import { promptSent } from '../analytics/catalog.ts';
 import { captureEvent } from '../analytics/trackEvent.ts';
 import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
+import { sessionFailureOf } from '../host/airMeta.ts';
 import type { ComposerAction } from '../host/composerAction.ts';
 import type { ComposerImageAttachment } from '../host/composerImageAttachment.ts';
 import { promptBlocksFromComposerDraft } from '../host/draftToContentBlocks.ts';
@@ -59,19 +60,19 @@ import {
   requestPromptCancel,
   sessionTurnAction,
 } from '../host/harnessStateTransitions.ts';
-import { sessionFailureOf } from '../host/airMeta.ts';
+import { hubStore } from '../host/hubStore.ts';
 import { isAttentionStopReason, notifySessionAttention } from '../host/notifyAttention.ts';
 import { elicitationsOf, permissionsOf } from '../host/pendingInteractions.ts';
 import { acpErrorOfCause } from '../host/requestError.ts';
-import { sessionHasLiveWork } from '../host/subagent.ts';
 import { cancelSession, sendPrompt, steerSession } from '../host/sessionRpc.ts';
+import { annotateSessionLogs } from '../host/sessionTelemetry.ts';
 import type { UserMessageImageRef } from '../host/sessionUpdateReducer.ts';
-
+import { sessionHasLiveWork } from '../host/subagent.ts';
 import { backendHarnessSnapshotAtom } from './backendState.atoms.ts';
 import { modifyHarnessSnapshot, updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { reportRequestError } from './reportRequestError.ts';
+import { flushTrackedWrites } from './trackedSessions.ts';
 import { currentUserSettings } from './userSettings/userSettingsDocument.atoms.ts';
-import { annotateSessionLogs } from '../host/sessionTelemetry.ts';
 
 type Registry = AtomRegistry.AtomRegistry;
 
@@ -101,6 +102,11 @@ export type PromptTurnInput = {
   readonly launchTarget: AgentLaunchTarget;
   /** `false` only for a Spawned subagent session's turn: no turn-ended Attention event (default on). */
   readonly notifyTurnEnd?: false;
+  /**
+   * Runs once the Harness accepted the Send (the user message is in the transcript), before the Agent answers. Handoff
+   * selects its target here, so the user sees the first prompt go out rather than waiting for the whole turn.
+   */
+  readonly onDispatched?: Effect.Effect<void>;
   readonly sessionId: string;
   readonly text: string;
   /** `true` only for a prompt the user sent from the Composer: captures `prompt_sent` (never Handoff or subagent prompts). */
@@ -117,7 +123,7 @@ const slimImageRefsFromAttachments = (
     mimeType: attachment.mimeType,
     name: attachment.name,
     previewDataUrl: attachment.previewDataUrl,
-    uri: attachment.uri,
+    ...(attachment.uri === undefined ? {} : { uri: attachment.uri }),
   }));
 
 const refusal = (verb: 'Sending' | 'Steering', action: ComposerAction) =>
@@ -139,7 +145,12 @@ export const sessionIn = (registry: Registry, launchTarget: AgentLaunchTarget, s
 /** Prompt blocks → `session/prompt` → soft-cancel → turn-end Attention event. */
 const runPrompt = Effect.fnUntraced(function* (
   registry: Registry,
-  { attachments, launchTarget, sessionId, text }: Required<Omit<PromptTurnInput, 'notifyTurnEnd' | 'trackAnalytics'>>,
+  {
+    attachments,
+    launchTarget,
+    sessionId,
+    text,
+  }: Required<Omit<PromptTurnInput, 'notifyTurnEnd' | 'onDispatched' | 'trackAnalytics'>>,
   notifyTurnEnd: boolean,
 ) {
   const prompt = yield* promptBlocksFromComposerDraft(text, {
@@ -205,9 +216,18 @@ export const sendPromptTurn = Effect.fn('sendPromptTurn')(function* (registry: R
       if (begun._tag === 'Refused') {
         return yield* refusal('Sending', begun.action);
       }
+      if (
+        registry.get(backendHarnessSnapshotAtom(launchTarget)).sessionHistory.some(row => row.sessionId === sessionId)
+      ) {
+        yield* Effect.promise(() => flushTrackedWrites(registry, launchTarget));
+      }
+      yield* hubStore.recordActivity({ launchTarget, sessionId }).pipe(Effect.ignore);
       // Captured once the Harness accepted the send, not when the turn ends. Never the text.
       if (input.trackAnalytics === true) {
         yield* captureEvent(promptSent({ attachmentCount: attachments.length, launchTarget }));
+      }
+      if (input.onDispatched !== undefined) {
+        yield* input.onDispatched;
       }
       return yield* restore(
         runPrompt(registry, { attachments, launchTarget, sessionId, text }, input.notifyTurnEnd !== false),
@@ -221,10 +241,9 @@ export const sendPromptTurn = Effect.fn('sendPromptTurn')(function* (registry: R
                 if (result?._tag === 'Rejected') {
                   return appendRequestError(ended, sessionId, { error: result.error, method: 'session/prompt' });
                 }
-                // Same write as the turn end (invariant 2); a failure already seen via `session_info_update` is a no-op.
                 return result?.failure === undefined ? ended : applySessionFailure(ended, sessionId, result.failure);
               });
-            }),
+            }).pipe(Effect.andThen(hubStore.recordActivity({ launchTarget, sessionId }).pipe(Effect.ignore))),
           ),
         ),
       );

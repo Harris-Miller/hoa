@@ -11,11 +11,15 @@ import { AsyncResult, AtomRegistry } from 'effect/reactivity';
 import type { AcpBootstrapPhase } from '../host/acpSessionBootstrap.ts';
 import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
 import { applyInitializeResult } from '../host/harnessStateTransitions.ts';
-import { forgetAllMcpTokens } from '../host/hubSessions.ts';
 import { installHub, setHubAvailability } from '../host/hubConnection.ts';
+import { forgetAllMcpTokens } from '../host/hubSessions.ts';
 import type { BackendConnectionReports } from '../host/sessionRpc.ts';
-import { registerBackendConnection, setBackendMcpHttp } from '../host/sessionRpc.ts';
-
+import {
+  registerBackendConnection,
+  setBackendAdditionalDirectories,
+  setBackendMcpHttp,
+  setBackendSystemPrompt,
+} from '../host/sessionRpc.ts';
 import { providerBootstrapDoneAtom } from './backendState.atoms.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { userSettingsDocumentAtom } from './userSettings/userSettingsDocument.atoms.ts';
@@ -68,11 +72,21 @@ type FakeSetConfig =
     };
 
 export type FakeAgentOpts = FakeSetConfig & {
+  /** The Agent advertised `sessionCapabilities.additionalDirectories`: session requests may carry them (default: not). */
+  readonly additionalDirectories?: boolean;
+  /** The Agent advertised `sessionCapabilities.systemPrompt`: session requests may carry an appended prompt (default: not). */
+  readonly systemPrompt?: boolean;
+  /** Collects each session RPC's request params (minus the hub `mcpServers`), to see exactly what went on the wire. */
+  readonly requests?: SessionRequest[];
   readonly failArchive?: boolean;
   readonly failClose?: boolean;
   readonly failDelete?: boolean;
   readonly failLoad?: boolean;
+  readonly loadConfig?: unknown;
   readonly failNew?: boolean;
+  /** What `session/new` advertises (default {@link selectableConfig}). */
+  readonly newConfig?: typeof selectableConfig;
+  readonly rejectNew?: boolean;
   readonly failUnarchive?: boolean;
   /** `session/fork` answers with {@link REJECTION}. */
   readonly rejectFork?: boolean;
@@ -100,6 +114,20 @@ export type FakeAgentOpts = FakeSetConfig & {
   readonly duringSteering?: Effect.Effect<void>;
   /** `_session/steering` result (default `injected`); `fail` makes the RPC fail; `reject` answers with {@link REJECTION}. */
   readonly steering?: 'fail' | 'reject' | SessionSteeringResponse['outcome'];
+};
+
+/** One session RPC's request params as the fake agent received them (without `mcpServers` / `_meta`). */
+export type SessionRequest = {
+  readonly params: Readonly<Record<string, unknown>>;
+  readonly rpc: 'fork' | 'load' | 'new' | 'resume';
+};
+
+const recordRequest = (
+  opts: FakeAgentOpts,
+  rpc: SessionRequest['rpc'],
+  { _meta, mcpServers: _mcpServers, ...params }: Record<string, unknown>,
+): void => {
+  opts.requests?.push({ params, rpc });
 };
 
 /** One session RPC's `mcpServers`, as the fake agent received it. */
@@ -156,30 +184,29 @@ export const installFakeAgent = (
           calls.push(`delete:${sessionId}`);
           return opts.failDelete === true ? Effect.fail('delete-fail') : Effect.void;
         },
-        'session/load': ({
-          _meta,
-          mcpServers,
-          sessionId,
-        }: {
-          _meta?: unknown;
-          mcpServers: readonly unknown[];
-          sessionId: string;
-        }) => {
+        'session/load': (request: { _meta?: unknown; mcpServers: readonly unknown[]; sessionId: string }) => {
+          const { _meta, mcpServers, sessionId } = request;
+          recordRequest(opts, 'load', request);
           calls.push(`load:${sessionId}`);
           opts.mcp?.received.push({ meta: _meta, rpc: 'load', servers: mcpServers });
           return opts.failLoad === true
             ? Effect.andThen(opts.duringLoad ?? Effect.void, Effect.fail('load-fail'))
-            : Effect.as(opts.duringLoad ?? Effect.void, selectableConfig);
+            : Effect.as(opts.duringLoad ?? Effect.void, opts.loadConfig ?? selectableConfig);
         },
-        'session/new': ({ _meta, mcpServers }: { _meta?: unknown; mcpServers: readonly unknown[] }) => {
+        'session/new': (request: { _meta?: unknown; mcpServers: readonly unknown[] }) => {
+          const { _meta, mcpServers } = request;
+          recordRequest(opts, 'new', request);
           calls.push(isClaude ? 'new:claude' : 'new');
           opts.mcp?.received.push({ meta: _meta, rpc: 'new', servers: mcpServers });
+          if (opts.rejectNew === true) {
+            return Effect.andThen(opts.duringNew ?? Effect.void, Effect.fail(REJECTED));
+          }
           if (opts.failNew === true) {
             return Effect.fail('new-fail');
           }
           const sessionId = `${isClaude ? 'claude' : 'bound'}-${nextId}`;
           nextId += 1;
-          return Effect.as(opts.duringNew ?? Effect.void, { ...selectableConfig, sessionId });
+          return Effect.as(opts.duringNew ?? Effect.void, { ...(opts.newConfig ?? selectableConfig), sessionId });
         },
         'session/prompt': ({
           prompt,
@@ -202,15 +229,9 @@ export const installFakeAgent = (
                 stopReason: opts.prompt ?? 'end_turn',
               });
         },
-        'session/resume': ({
-          _meta,
-          mcpServers,
-          sessionId,
-        }: {
-          _meta?: unknown;
-          mcpServers?: readonly unknown[];
-          sessionId: string;
-        }) => {
+        'session/resume': (request: { _meta?: unknown; mcpServers?: readonly unknown[]; sessionId: string }) => {
+          const { _meta, mcpServers, sessionId } = request;
+          recordRequest(opts, 'resume', request);
           calls.push(`resume:${sessionId}`);
           opts.mcp?.received.push({ meta: _meta, rpc: 'resume', servers: mcpServers ?? [] });
           return Effect.succeed(selectableConfig);
@@ -241,15 +262,9 @@ export const installFakeAgent = (
         calls.push(`archive:${sessionId}`);
         return opts.failArchive === true ? Effect.die('archive-fail') : Effect.void;
       },
-      sessionFork: ({
-        _meta,
-        mcpServers,
-        sessionId,
-      }: {
-        _meta?: unknown;
-        mcpServers: readonly unknown[];
-        sessionId: string;
-      }) => {
+      sessionFork: (request: { _meta?: unknown; mcpServers: readonly unknown[]; sessionId: string }) => {
+        const { _meta, mcpServers, sessionId } = request;
+        recordRequest(opts, 'fork', request);
         calls.push(`fork:${sessionId}`);
         opts.mcp?.received.push({ meta: _meta, rpc: 'fork', servers: mcpServers });
         return opts.rejectFork === true
@@ -281,6 +296,8 @@ export const installFakeAgent = (
     Effect.tap(() =>
       Effect.sync(() => {
         setBackendMcpHttp(launchTarget, opts.mcp !== undefined && opts.mcp.http !== false);
+        setBackendAdditionalDirectories(launchTarget, opts.additionalDirectories === true);
+        setBackendSystemPrompt(launchTarget, opts.systemPrompt === true);
       }),
     ),
   );
@@ -323,7 +340,7 @@ export const setPhase = (registry: Registry, launchTarget: AgentLaunchTarget, ph
   updateHarnessSnapshot(registry, launchTarget, current => ({ ...current, phase }));
 };
 
-/** What the Agent advertises: apply a raw initialize result through the real Harness state transition, then go `ready`. */
+/** Apply the supplied fake initialize result. */
 export const advertise = (registry: Registry, launchTarget: AgentLaunchTarget, initializeResult: unknown) => {
   updateHarnessSnapshot(registry, launchTarget, current => ({
     ...applyInitializeResult(current, launchTarget, initializeResult),

@@ -1,10 +1,7 @@
-import type { WorkstreamSession } from '@lib/hoa-home';
+import type { StoreSessionRef as WorkstreamSession } from '@lib/hub/protocol';
 import { Atom } from 'effect/reactivity';
 
 import type { HostRuntimeBag } from '../createHostRuntime.ts';
-
-import { adoptIntoWorkstream, orphanFromWorkstream } from './workstreams.atoms.ts';
-
 import {
   createWorkstreamIn,
   deleteWorkstreamIn,
@@ -12,6 +9,7 @@ import {
   setWorkstreamArchivedIn,
   startSessionInWorkstream,
 } from './workstreamActions.ts';
+import { adoptIntoWorkstream, orphanFromWorkstream } from './workstreams.atoms.ts';
 
 export const createWorkstreamActionAtoms = ({ atomRuntime }: Pick<HostRuntimeBag, 'atomRuntime'>) => {
   const createWorkstreamAtomFn = atomRuntime
@@ -45,8 +43,8 @@ export const createWorkstreamActionAtoms = ({ atomRuntime }: Pick<HostRuntimeBag
     .pipe(Atom.keepAlive);
 
   const startSessionInWorkstreamAtomFn = atomRuntime
-    .fn((arg: { readonly workstreamId: string; readonly cwd: string }, get: Atom.FnContext) =>
-      startSessionInWorkstream(get.registry, arg.workstreamId, arg.cwd),
+    .fn((arg: { readonly project: string; readonly workstreamId: string }, get: Atom.FnContext) =>
+      startSessionInWorkstream(get.registry, arg.workstreamId, arg.project),
     )
     .pipe(Atom.keepAlive);
 

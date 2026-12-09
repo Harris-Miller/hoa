@@ -27,6 +27,15 @@ describe('vscodeExtensionInstallState', () => {
     assert.strictEqual(vscodeExtensionInstallState('0.1.0-alpha.2', '0.1.0-alpha.10'), 'newer-installed');
   });
 
+  it('orders a local dev build above its release and other prereleases, and by timestamp among local builds', () => {
+    assert.strictEqual(vscodeExtensionInstallState('0.0.0-local.1796406177', '0.0.0'), 'outdated');
+    assert.strictEqual(vscodeExtensionInstallState('0.0.0', '0.0.0-local.1796406177'), 'newer-installed');
+    assert.strictEqual(vscodeExtensionInstallState('0.1.0-local.1796406177', '0.1.0-alpha.1'), 'outdated');
+    assert.strictEqual(vscodeExtensionInstallState('0.0.0-local.1796406177', '0.0.0-local.999'), 'outdated');
+    assert.strictEqual(vscodeExtensionInstallState('0.0.0-local.999', '0.0.0-local.1796406177'), 'newer-installed');
+    assert.strictEqual(vscodeExtensionInstallState('0.1.0', '0.0.0-local.1796406177'), 'outdated');
+  });
+
   it('treats an unparseable installed version as outdated, never a downgrade', () => {
     assert.strictEqual(vscodeExtensionInstallState('0.1.0', 'garbage'), 'outdated');
   });

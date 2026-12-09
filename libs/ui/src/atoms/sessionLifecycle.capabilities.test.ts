@@ -9,11 +9,11 @@ import { AgentCapabilityMissing } from '../host/agentCapabilities.ts';
 import type { AgentCapability } from '../host/agentCapabilities.ts';
 import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
 import { appendUserChatMessage, reduceSessionUpdate } from '../host/sessionUpdateReducer.ts';
-
 import { backendHarnessSnapshotAtom } from './backendState.atoms.ts';
 import type { FakeAgentOpts } from './fakeAgent.testing.ts';
-import { makeHarnessEventFold } from './harnessEventFold.ts';
 import { advertise, CLAUDE, CODEX, enableProviders, freshRegistry, installFakeAgent } from './fakeAgent.testing.ts';
+import { handoffSourceKey, handoffSourcesAtom, updateHandoffSource } from './handoffState.atoms.ts';
+import { makeHarnessEventFold } from './harnessEventFold.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';
 import { runAtomFn } from './runAtomFn.testing.ts';
@@ -22,7 +22,7 @@ import { createSessionLifecycleAtoms } from './sessionLifecycle.atoms.ts';
 const CURSOR = 'cursor-acp' as const;
 
 const sessionCapabilities = (capabilities: Record<string, unknown>) => ({
-  agentCapabilities: { sessionCapabilities: capabilities },
+  agentCapabilities: { loadSession: true, sessionCapabilities: capabilities },
 });
 
 /** Everything Fork, Archive and Rename need: `sessionCapabilities.fork` plus AIR archive / rename. */
@@ -54,7 +54,7 @@ const setup = Effect.fnUntraced(function* (
   enableProviders(registry, [CLAUDE, CODEX, CURSOR]);
   yield* installFakeAgent(calls, options.fake, launchTarget);
   const runtime = createHostRuntime(mockHostLayer);
-  const atoms = createSessionLifecycleAtoms(runtime, () => Effect.void);
+  const atoms = createSessionLifecycleAtoms(runtime);
   updateHarnessSnapshot(registry, launchTarget, current => ({
     ...current,
     sessionHistory: [{ cwd: '/proj', sessionId: 's1', title: 'Old' }],
@@ -172,6 +172,18 @@ describe('Deactivate fails on an advertised close that fails; Delete always untr
     }).pipe(Effect.scoped),
   );
 
+  it.effect("Delete drops the source session's saved Handoff retry and archive offer", () =>
+    Effect.gen(function* () {
+      const s = yield* setup({}, { session: session('inactive') });
+      updateHandoffSource(s.registry, handoffSourceKey(s.target.launchTarget, 's1'), () => ({
+        archiveOffer: true,
+        cwd: '/w',
+      }));
+      yield* runAtomFn(s.registry, s.atoms.deleteSessionAtomFn, s.target);
+      assert.deepStrictEqual(s.registry.get(handoffSourcesAtom), {});
+    }).pipe(Effect.scoped),
+  );
+
   it.effect('Delete without session/delete makes no RPC for an inactive session', () =>
     Effect.gen(function* () {
       const s = yield* setup({}, { session: session('inactive') });
@@ -211,6 +223,31 @@ describe('Activate resumes only when the Agent capabilities allow it', () => {
   const resume = sessionCapabilities({ resume: {} });
   const activate = (s: Setup) => runAtomFn(s.registry, s.atoms.activateSessionAtomFn, s.target);
 
+  it.effect('refuses reopening without load or usable resume and preserves the transcript', () =>
+    Effect.gen(function* () {
+      const s = yield* setup({ agentCapabilities: { loadSession: false } }, { session: session('inactive', true) });
+      const before = s.snapshot();
+      const error = yield* Effect.flip(activate(s));
+      assert.include(error.message, 'cannot reopen');
+      assert.deepStrictEqual(s.calls, []);
+      assert.deepStrictEqual(s.snapshot().sessions, before.sessions);
+      assert.deepStrictEqual(s.snapshot().sessionHistory, before.sessionHistory);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('refuses a resume-only Agent when no local history exists', () =>
+    Effect.gen(function* () {
+      const s = yield* setup(
+        { agentCapabilities: { loadSession: false, sessionCapabilities: { resume: {} } } },
+        { session: session('inactive') },
+      );
+      const error = yield* Effect.flip(activate(s));
+      assert.include(error.message, 'cannot reopen');
+      assert.deepStrictEqual(s.calls, []);
+      assert.strictEqual(s.snapshot().sessions.s1.status, 'inactive');
+    }).pipe(Effect.scoped),
+  );
+
   const cases: readonly {
     readonly expected: string;
     readonly initializeResult: unknown;
@@ -220,7 +257,7 @@ describe('Activate resumes only when the Agent capabilities allow it', () => {
   }[] = [
     {
       expected: 'resume:s1',
-      initializeResult: resume,
+      initializeResult: { agentCapabilities: { loadSession: false, sessionCapabilities: { resume: {} } } },
       launchTarget: CODEX,
       name: 'resume advertised, local transcript → session/resume',
       withTranscript: true,
@@ -234,7 +271,7 @@ describe('Activate resumes only when the Agent capabilities allow it', () => {
     },
     {
       expected: 'load:s1',
-      initializeResult: {},
+      initializeResult: { agentCapabilities: { loadSession: true } },
       launchTarget: CODEX,
       name: 'resume not advertised, local transcript → session/load',
       withTranscript: true,
@@ -301,7 +338,7 @@ describe('#278 F5: no-resume session/load replays into a clean transcript', () =
           CODEX,
         );
         const runtime = createHostRuntime(mockHostLayer);
-        const atoms = createSessionLifecycleAtoms(runtime, () => Effect.void);
+        const atoms = createSessionLifecycleAtoms(runtime);
         // Local transcript already holds the same exchange (user + agent), as after a completed turn.
         const base = session('inactive');
         let { transcript } = base;
@@ -312,7 +349,7 @@ describe('#278 F5: no-resume session/load replays into a clean transcript', () =
           sessionHistory: [{ cwd: '/proj', sessionId: 's1', title: 'Old' }],
           sessions: { s1: { ...base, transcript } },
         }));
-        advertise(registry, CODEX, {});
+        advertise(registry, CODEX, { agentCapabilities: { loadSession: true } });
         const target = { launchTarget: CODEX, sessionId: 's1' } as const;
         const texts = () =>
           registry

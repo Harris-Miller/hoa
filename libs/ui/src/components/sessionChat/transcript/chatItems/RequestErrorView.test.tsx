@@ -5,7 +5,6 @@ import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach } from 'vitest';
 
 import { theme } from '../../../../theme/themes.ts';
-
 import { RequestErrorView } from './RequestErrorView.tsx';
 
 afterEach(cleanup);

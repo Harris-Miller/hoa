@@ -1,3 +1,4 @@
+import { sessionAttributes } from '@lib/hub/telemetryKeys';
 /**
  * Session lifecycle AtomFns: the React edge over the verbs in `sessionLifecycle.ts`. Each runs one verb under the
  * action's root span; the verbs log their own failures. Non-React callers use the verbs directly, never these AtomFns (a non-concurrent AtomFn
@@ -5,10 +6,10 @@
  */
 import { Effect } from 'effect';
 import { Atom } from 'effect/reactivity';
-import { sessionAttributes } from '@lib/hub/telemetryKeys';
 
 import {
-  projectTrackingStopped,
+  handoffLineageLinkOpened,
+  projectArchived,
   sessionArchived,
   sessionDeleted,
   sessionForked,
@@ -17,23 +18,21 @@ import {
 } from '../analytics/catalog.ts';
 import { captureEvent, trackEvent } from '../analytics/trackEvent.ts';
 import type { HostRuntimeBag } from '../createHostRuntime.ts';
+import type { HandoffLinkDirection, HandoffLinkSurface } from '../host/handoffLineage.ts';
 import type { SessionTarget } from '../host/projectSessions.ts';
-
-import { select } from './virtualSession.atoms.ts';
 import {
   activateSession,
+  archiveProject,
   archiveSession,
   archiveSessions,
   deactivateSession,
   deleteSession,
   forkSession,
-  reactivateActiveSessions,
   renameSession,
-  stopTrackingProject,
   unarchiveSession,
   unarchiveSessions,
 } from './sessionLifecycle.ts';
-import type { RestartBackend } from './sessionLifecycle.ts';
+import { select } from './virtualSession.atoms.ts';
 
 /** The action's root span (desktop ADR 0008), carrying the Session it acts on. */
 const rootSpan = (name: string, target?: SessionTarget) =>
@@ -42,7 +41,7 @@ const rootSpan = (name: string, target?: SessionTarget) =>
     root: true,
   });
 
-export const createSessionLifecycleAtoms = (runtime: HostRuntimeBag, restartBackend: RestartBackend) => {
+export const createSessionLifecycleAtoms = (runtime: HostRuntimeBag) => {
   const { atomRuntime } = runtime;
 
   const clearSelectedAtomFn = atomRuntime
@@ -52,6 +51,20 @@ export const createSessionLifecycleAtoms = (runtime: HostRuntimeBag, restartBack
   const activateSessionAtomFn = atomRuntime
     .fn((arg: SessionTarget & { readonly keepSelection?: true }, get: Atom.FnContext) =>
       activateSession(get.registry, arg).pipe(rootSpan('activateSessionAtomFn', arg)),
+    )
+    .pipe(Atom.keepAlive);
+
+  /** Follow a Handoff lineage link: select the other session (activation unarchives it), then count the click. */
+  const openHandoffLineageLinkAtomFn = atomRuntime
+    .fn(
+      (
+        arg: SessionTarget & { readonly direction: HandoffLinkDirection; readonly surface: HandoffLinkSurface },
+        get: Atom.FnContext,
+      ) =>
+        activateSession(get.registry, { launchTarget: arg.launchTarget, sessionId: arg.sessionId }).pipe(
+          trackEvent(handoffLineageLinkOpened(arg.direction, arg.surface)),
+          rootSpan('openHandoffLineageLinkAtomFn', arg),
+        ),
     )
     .pipe(Atom.keepAlive);
 
@@ -70,19 +83,9 @@ export const createSessionLifecycleAtoms = (runtime: HostRuntimeBag, restartBack
     )
     .pipe(Atom.keepAlive);
 
-  /** Latest-wins on purpose: the hub re-runs it on every change (each launch target's group is uninterruptible). */
-  const reactivateActiveSessionsAtomFn = atomRuntime
-    .fn((_arg: undefined, get: Atom.FnContext) =>
-      reactivateActiveSessions(get.registry, restartBackend).pipe(rootSpan('reactivateActiveSessionsAtomFn')),
-    )
-    .pipe(Atom.keepAlive);
-
-  const stopTrackingProjectAtomFn = atomRuntime
-    .fn((cwd: string, get: Atom.FnContext) =>
-      stopTrackingProject(get.registry, cwd).pipe(
-        trackEvent(projectTrackingStopped()),
-        rootSpan('stopTrackingProjectAtomFn'),
-      ),
+  const archiveProjectAtomFn = atomRuntime
+    .fn((projectId: string, get: Atom.FnContext) =>
+      archiveProject(get.registry, projectId).pipe(trackEvent(projectArchived()), rootSpan('archiveProjectAtomFn')),
     )
     .pipe(Atom.keepAlive);
 
@@ -156,9 +159,9 @@ export const createSessionLifecycleAtoms = (runtime: HostRuntimeBag, restartBack
     deactivateSessionAtomFn,
     deleteSessionAtomFn,
     forkSessionAtomFn,
-    reactivateActiveSessionsAtomFn,
+    openHandoffLineageLinkAtomFn,
     renameSessionAtomFn,
-    stopTrackingProjectAtomFn,
+    archiveProjectAtomFn,
     unarchiveSessionAtomFn,
     unarchiveSessionsAtomFn,
   };

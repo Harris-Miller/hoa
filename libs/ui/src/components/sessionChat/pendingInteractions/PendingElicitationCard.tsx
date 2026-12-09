@@ -10,8 +10,6 @@ import { useRef, useState } from 'react';
 import type { FC } from 'react';
 
 import type { ElicitationSummary } from '../../../host/sessionUpdateReducer.ts';
-import { elicitationKeyDown, ElicitationQuestionBody, KeyHints, useQuestionFocus } from './ElicitationQuestionBody.tsx';
-import { ElicitationTabbedForm } from './ElicitationTabbedForm.tsx';
 import {
   canAcceptElicitation,
   elicitationContent,
@@ -20,7 +18,9 @@ import {
   initialElicitationValues,
 } from './elicitationFormViews.ts';
 import type { ElicitationValues } from './elicitationFormViews.ts';
+import { elicitationKeyDown, ElicitationQuestionBody, KeyHints, useQuestionFocus } from './ElicitationQuestionBody.tsx';
 import { isFlagged } from './elicitationQuestionNav.ts';
+import { ElicitationTabbedForm } from './ElicitationTabbedForm.tsx';
 import { PendingUrlElicitationCard } from './PendingUrlElicitationCard.tsx';
 
 export const PendingElicitationCard: FC<{

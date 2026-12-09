@@ -3,9 +3,8 @@ import { AtomicFile, OS } from '@lib/context-services';
 import { Effect, FileSystem } from 'effect';
 
 import { makeHostServicesLive } from '../makeHostServicesLive.ts';
-import { decodeIpcMessage, encodeIpcMessage } from '../protocol/index.ts';
-
 import { connectFakePeers } from '../protocol/fakePeer.testing.ts';
+import { decodeIpcMessage, encodeIpcMessage } from '../protocol/index.ts';
 
 describe('makeHostServicesLive (fake peer)', () => {
   it.effect('OS snapshot + exists round-trip through IPC', () =>

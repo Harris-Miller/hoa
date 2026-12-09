@@ -152,6 +152,7 @@ export const openQueuedChildProcessStdio = Effect.fnUntraced(function* (
       return ChildProcessSpawner.makeHandle({
         all: Stream.merge(stdout, stderr),
         exitCode: Deferred.await(exitDeferred),
+        exitStatus: Deferred.await(exitDeferred).pipe(Effect.map(code => ({ _tag: 'Exited' as const, code }))),
         getInputFd: () => Sink.drain,
         getOutputFd: () => Stream.empty,
         isRunning: Effect.sync(() => runningRef.current),

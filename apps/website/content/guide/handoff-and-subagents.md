@@ -1,32 +1,32 @@
 # Handoff & subagents
 
 ::: warning Experimental
-Turn on **Settings › Experimental: App Orchestrated Agents** to use Handoff and subagents. It's off by default.
+Turn on **Settings › Handoffs › Experimental: Handoff** to use Handoff. It's off by default. Subagents don't need it; they only need Node.js 22.16 or later for the local MCP hub.
 :::
 
 ## Handoff
 
-**Handoff** moves work from one agent to another without copy-paste:
+**Handoff** starts a new session with context from an existing session:
 
-1. Choose **Handoff** on the session and pick the agent to continue on, plus its settings.
+1. Choose **Handoff** on the session, then pick a mode, an agent, and its settings.
 2. The current agent writes a handoff document summarizing where things stand.
-3. HOA starts a new session on the agent you picked, in the same folder, and gives it the handoff document as its first message.
+3. HOA starts a new session on the agent you picked and sends the handoff document with the first prompt. The source Project and Additional directories are selected by default; you can change them.
 
-If the agent finishes its turn without writing the document, the Handoff stops and nothing is created — just try again.
+Choose **Continue** to carry on the work, **Fresh start** for a clean context, or **Second opinion** for a review. You can customize each mode's instructions in **Settings › Handoffs**. Handoff links appear in both sessions, and **Nest Handoff targets** groups targets under their source in session lists.
+
+If the source turn ends without submitting a valid document, HOA does not create a target. If delivery fails after the document is submitted, the source session offers a retry while HOA remains open.
 
 ## Subagents
 
-An agent can ask a **different** agent for help — for example, Claude asking Codex for a second opinion. HOA starts that subagent session in the same folder, shows it nested under the session that asked for it, and hands its result back when it finishes.
-
-(When an agent wants help from another copy of _itself_, it uses its own built-in subagents instead.)
+An agent can ask HOA to start a subagent on any available agent, including the same agent. The subagent inherits the parent's working folder and Additional directories unless the request overrides them. HOA shows subagents nested under their parent and returns their results when they finish. Agents can also create their own native subagents.
 
 ## Troubleshooting
 
-Handoff and subagents rely on a small helper process HOA runs in the background on your machine, shared by the desktop app and VS Code. When it can't run, HOA keeps working without these features and shows why Handoff is unavailable. Common causes:
+The Hub is a background process shared by the desktop app and VS Code. It stores shared state and handles Handoff and subagent requests. HOA needs it to access Projects and sessions. Common startup problems include:
 
-- **Node isn't installed** — see [Getting started](./getting-started#prerequisites).
-- **Another program uses its port** — set `hubPort` to a free port number in `~/.hoa/settings.json` and restart HOA.
-- **A remote VS Code window** (SSH, containers) — these features only work in local windows.
+- **Node isn't installed** — see [Getting started](./getting-started#install-hoa).
+- **Another program uses its port** — set `hubPort` (or `devHubPort` for development builds) to a free port number in `~/.hoa/settings.json` and restart HOA.
+- **A remote VS Code window** (SSH, containers) — HOA only runs in local windows.
 - **Different HOA versions open at once** — HOA tells you which windows to close.
 
-Sessions opened before you turned the setting on need to be reopened to use these features.
+The Handoff setting takes effect immediately without restarting sessions.

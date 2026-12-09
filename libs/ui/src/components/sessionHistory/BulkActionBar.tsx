@@ -13,7 +13,6 @@ import {
   unarchiveSessionsAtomFn,
 } from '../../atoms/boundHarnessAtoms.ts';
 import type { UnifiedHistoryEntry } from '../../host/acpSessionBootstrap.ts';
-
 import { partitionForBulk } from './bulkSelection.ts';
 import { ConfirmBulkSessionDeleteDialog } from './ConfirmBulkSessionDeleteDialog.tsx';
 import { noopClientError } from './noopClientError.ts';

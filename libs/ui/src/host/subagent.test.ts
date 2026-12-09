@@ -1,9 +1,9 @@
 import { assert, describe, it } from '@effect/vitest';
 import { Option } from 'effect';
 
-import { harness, session, subagent } from './harnessSnapshot.testing.ts';
 import fixture from '../../fixtures/claude_subagent_session_updates.json' with { type: 'json' };
-
+import { harness, session, subagent } from './harnessSnapshot.testing.ts';
+import { emptySessionTranscript, reduceSessionUpdate, upsertSubagentChatItem } from './sessionUpdateReducer.ts';
 import {
   applySubagentPatch,
   canCancelSubagent,
@@ -22,7 +22,6 @@ import {
   subagentRollUp,
 } from './subagent.ts';
 import type { SubagentSnapshot } from './subagent.ts';
-import { emptySessionTranscript, reduceSessionUpdate, upsertSubagentChatItem } from './sessionUpdateReducer.ts';
 
 const [, fixtureMessage] = fixture;
 const child = (): SubagentSnapshot => initialSubagentSnapshot('c1', 'p1');

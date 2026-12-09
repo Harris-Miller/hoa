@@ -6,16 +6,16 @@
  * A Provider process that dies after `ready` is not yet noticed: its registration stays until one of those.
  */
 import type { AcpAgentConnection, ContentBlock, StopReason } from '@lib/effect-acp';
-import { Clock, Effect, Exit, Predicate, Redacted, Schedule, Schema } from 'effect';
+import { ACP_FORK_SOURCE_SESSION_ID, sessionAttributes } from '@lib/hub/telemetryKeys';
+import { Clock, Effect, Exit, Redacted, Schedule, Schema } from 'effect';
 import type { Scope, Tracer } from 'effect';
 
-import { ACP_FORK_SOURCE_SESSION_ID, sessionAttributes } from '@lib/hub/telemetryKeys';
-
 import { promptResponseTelemetry } from './acpTelemetry.ts';
-
 import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
 import { rootAncestor } from './ancestry.ts';
 import type { ConfigIndexEvent } from './configOptionIndexHydrate.ts';
+import { isTransportFailure } from './configProbe.ts';
+import type { ConfigOptionIndex } from './configProbe.ts';
 import { beginMcp, revokeLaunchTargetMcp, revokeSessionMcp } from './hubSessions.ts';
 import { listSessionPage } from './listSessionPages.ts';
 import type { PromptTurn } from './promptTurnTelemetry.ts';
@@ -26,7 +26,11 @@ import {
   recordCancelRequested,
   takeDueTurnAlarms,
 } from './promptTurnTelemetry.ts';
+import { normalizeSessionDirectories } from './sessionDirectories.ts';
+import type { SessionDirectories } from './sessionDirectories.ts';
 import type { ListSessionsPayload } from './sessionListScope.ts';
+import { normalizeSystemPrompt, systemPromptRefusal, systemPromptWire } from './sessionSystemPrompt.ts';
+import type { SessionSystemPrompt, SystemPromptRefused } from './sessionSystemPrompt.ts';
 import { annotateLaunchTargetLogs, annotateNewSessionLogs, annotateSessionLogs } from './sessionTelemetry.ts';
 
 /** What a Backend connection reports to its owner (the Harness event fold). */
@@ -43,11 +47,19 @@ type ConnectionHandles = Pick<
 >;
 
 type BackendConnection = ConnectionHandles & {
+  /** The Agent advertised `sessionCapabilities.additionalDirectories`, so session requests may carry them. */
+  additionalDirectories: boolean;
+  /** The Agent advertised `sessionCapabilities.systemPrompt`, so session requests may carry an appended system prompt. */
+  systemPrompt: boolean;
   /** The Agent advertised `mcpCapabilities.http`, so the hub can be injected as an MCP server. */
   mcpHttp: boolean;
   readonly onConfigIndexEvent: BackendConnectionReports['onConfigIndexEvent'];
   /** In-flight Prompt turns by session id: their span parents turn-correlated Agent→Client work. */
   readonly promptTurns: Map<string, PromptTurn>;
+  /** Bumped when a Rescan replaces the index: a Lazy hydrate response from an RPC begun earlier is stale and dropped. */
+  indexGeneration: number;
+  /** Set when the registration is released (restart / loss): RPCs begun on it must not report into the index anymore. */
+  closed: boolean;
   /** child session id → announcing parent, so child work parents under the root ancestor's prompt span. */
   readonly subagentParents: Map<string, string>;
 };
@@ -72,23 +84,28 @@ export const registerBackendConnection = (
   Effect.acquireRelease(
     Effect.sync(() => {
       const record: BackendConnection = {
+        additionalDirectories: false,
         agent: connection.agent,
         mcpHttp: false,
         notify: connection.notify,
         onConfigIndexEvent: reports.onConfigIndexEvent,
         promptTurns: new Map(),
+        indexGeneration: 0,
+        closed: false,
         sessionArchive: connection.sessionArchive,
         sessionFork: connection.sessionFork,
         sessionRename: connection.sessionRename,
         sessionSteering: connection.sessionSteering,
         sessionUnarchive: connection.sessionUnarchive,
         subagentParents: new Map(),
+        systemPrompt: false,
       };
       backendConnections.set(launchTarget, record);
       return record;
     }),
     record =>
       Effect.suspend(() => {
+        record.closed = true;
         if (backendConnections.get(launchTarget) !== record) {
           return Effect.void;
         }
@@ -112,6 +129,59 @@ export const setBackendMcpHttp = (launchTarget: AgentLaunchTarget, supported: bo
   }
 };
 
+/** Record whether `launchTarget`'s Agent advertised `sessionCapabilities.additionalDirectories`; no-op when not connected. */
+export const setBackendAdditionalDirectories = (launchTarget: AgentLaunchTarget, supported: boolean): void => {
+  const connection = backendConnections.get(launchTarget);
+  if (connection !== undefined) {
+    connection.additionalDirectories = supported;
+  }
+};
+
+/** Record whether `launchTarget`'s Agent advertised `sessionCapabilities.systemPrompt`; no-op when not connected. */
+export const setBackendSystemPrompt = (launchTarget: AgentLaunchTarget, supported: boolean): void => {
+  const connection = backendConnections.get(launchTarget);
+  if (connection !== undefined) {
+    connection.systemPrompt = supported;
+  }
+};
+
+/**
+ * The wire side of an intended system prompt: absent without one, refused (before any request) when blank or when the
+ * Agent did not advertise support, else the standard append field. The refusal never carries the prompt.
+ */
+const wireSystemPrompt = (
+  launchTarget: AgentLaunchTarget,
+  supported: boolean,
+  systemPrompt: SessionSystemPrompt | undefined,
+): Effect.Effect<
+  { readonly systemPrompt?: ReturnType<typeof systemPromptWire>['systemPrompt'] },
+  SystemPromptRefused
+> => {
+  if (systemPrompt === undefined) {
+    return Effect.succeed({});
+  }
+  const refusal = systemPromptRefusal(launchTarget, supported, systemPrompt);
+  return refusal === undefined ? Effect.succeed(systemPromptWire(systemPrompt)) : Effect.fail(refusal);
+};
+
+/**
+ * The wire side of the intended Additional directories: `params` carries `{ additionalDirectories }` only when the Agent
+ * is capable and the list is non-empty (the key is never sent otherwise).
+ */
+const wireDirectories = (capable: boolean, directories: readonly string[] | undefined) => {
+  const params: { readonly additionalDirectories?: string[] } =
+    capable && directories !== undefined && directories.length > 0 ? { additionalDirectories: [...directories] } : {};
+  return { params };
+};
+
+/** What a `session/fork`, `session/load` or `session/resume` may carry beyond the cwd. */
+export type SessionDirectoriesOptions = Pick<SessionDirectories, 'additionalDirectories'>;
+
+/** What a `session/load` or `session/resume` may carry beyond the directories: the session's own snapshot, re-sent as created. */
+export type SessionReopenOptions = SessionDirectoriesOptions & {
+  readonly systemPrompt?: SessionSystemPrompt;
+};
+
 /** Child ids resolve to the root ancestor's in-flight Prompt turn; a closed root turn yields undefined (short root). */
 export const getPromptTurn = (launchTarget: AgentLaunchTarget, sessionId: string): PromptTurn | undefined => {
   const connection = backendConnections.get(launchTarget);
@@ -130,12 +200,6 @@ export const setSubagentParent = (launchTarget: AgentLaunchTarget, childId: stri
   }
 };
 
-/** Transport-level failures say nothing about the model, so they never mark it unavailable. */
-const isTransportFailure = (error: unknown): boolean =>
-  Predicate.isTagged(error, 'RpcClientError') ||
-  Predicate.isTagged(error, 'TransportError') ||
-  Predicate.isTagged(error, 'BackendNotConnected');
-
 /** Log a typed failure of an RPC. Not `tapCause`: that also fires on interruption, and a user cancel is not an error. */
 const logFailure =
   (label: string) =>
@@ -152,6 +216,17 @@ const requireBackendConnection = (
   return Effect.succeed(connection);
 };
 
+/** Lazy hydrate report, dropped when a Rescan replaced the index after the RPC that produced it began, or its connection was released (a restart's old process). */
+const reportConfigIndexEvent = (
+  connection: BackendConnection,
+  generation: number,
+  event: Exclude<ConfigIndexEvent, { readonly _tag: 'Rescan' }>,
+): void => {
+  if (!connection.closed && connection.indexGeneration === generation) {
+    connection.onConfigIndexEvent(event);
+  }
+};
+
 /** One `session/list` page of a launch target (`cursor` omitted: the first). */
 export const listSessionsPage = Effect.fn('listSessionsPage')(
   function* (launchTarget: AgentLaunchTarget, payload: ListSessionsPayload, cursor: string | undefined) {
@@ -163,33 +238,64 @@ export const listSessionsPage = Effect.fn('listSessionsPage')(
 );
 
 const createSessionTraced = Effect.fn('createSession')(
-  function* (launchTarget: AgentLaunchTarget, cwd: string, parentSessionId: string | undefined) {
-    const { agent, mcpHttp, onConfigIndexEvent } = yield* requireBackendConnection(launchTarget);
+  function* (launchTarget: AgentLaunchTarget, cwd: string, options: CreateSessionOptions) {
+    const connection = yield* requireBackendConnection(launchTarget);
+    const { additionalDirectories, agent, mcpHttp, systemPrompt } = connection;
+    const generation = connection.indexGeneration;
+    const { parentSessionId } = options;
+    const directories = wireDirectories(additionalDirectories, options.additionalDirectories);
+    const prompt = yield* wireSystemPrompt(launchTarget, systemPrompt, options.systemPrompt);
     yield* Effect.logInfo('Creating ACP session').pipe(Effect.annotateLogs({ cwd: Redacted.make(cwd) }));
     const mcp = yield* beginMcp(launchTarget, mcpHttp, parentSessionId);
-    const result = yield* agent['session/new']({ cwd, ...mcp.params }).pipe(Effect.onError(() => mcp.abandon));
+    const result = yield* agent['session/new']({ cwd, ...directories.params, ...mcp.params, ...prompt }).pipe(
+      Effect.onError(() => mcp.abandon),
+    );
     yield* mcp.bind(result.sessionId);
     yield* Effect.logInfo('Created ACP session').pipe(
       annotateSessionLogs(launchTarget, result.sessionId, parentSessionId),
     );
-    onConfigIndexEvent({ _tag: 'SessionNew', response: result });
-    return { cwd, result };
+    reportConfigIndexEvent(connection, generation, { _tag: 'SessionNew', response: result });
+    return {
+      cwd,
+      directories: normalizeSessionDirectories({
+        additionalDirectories: options.additionalDirectories,
+        workspaceFile: options.workspaceFile,
+      }),
+      result,
+      ...normalizeSystemPrompt(options.systemPrompt),
+    };
   },
-  (effect, launchTarget, _cwd, parentSessionId) =>
-    effect.pipe(logFailure('session/new failed'), annotateNewSessionLogs(launchTarget, parentSessionId)),
+  (effect, launchTarget, _cwd, options) =>
+    effect.pipe(logFailure('session/new failed'), annotateNewSessionLogs(launchTarget, options.parentSessionId)),
 );
 
-/** `session/new`; `parentSessionId` is set for a Spawned subagent session. The failure log runs inside the span. */
-export const createSession = (launchTarget: AgentLaunchTarget, cwd: string, parentSessionId?: string) =>
-  createSessionTraced(launchTarget, cwd, parentSessionId);
+/** What a `session/new` may carry beyond the cwd. */
+export type CreateSessionOptions = SessionDirectoriesOptions & {
+  /** Recorded on the created Session only; never sent to the Agent. */
+  readonly workspaceFile?: string;
+  /** Set for a Spawned subagent session. */
+  readonly parentSessionId?: string;
+  /** Text appended to the Provider's system prompt; refused when the Agent did not advertise support. Absent: Provider default. */
+  readonly systemPrompt?: SessionSystemPrompt;
+};
+
+/**
+ * `session/new`. `additionalDirectories` are the intended list (sent only when the Agent is capable and it is non-empty);
+ * the answer carries the intended directories back so the caller stamps them on the Session. The failure log runs inside the span.
+ */
+export const createSession = (launchTarget: AgentLaunchTarget, cwd: string, options: CreateSessionOptions = {}) =>
+  createSessionTraced(launchTarget, cwd, options);
 
 /** Unstable `session/fork`. Caller owns any UI materialize of the response. */
 export const forkSession = Effect.fn('forkSession')(
-  function* (launchTarget: AgentLaunchTarget, sessionId: string, cwd: string) {
-    const { mcpHttp, sessionFork } = yield* requireBackendConnection(launchTarget);
+  function* (launchTarget: AgentLaunchTarget, sessionId: string, cwd: string, options: SessionDirectoriesOptions = {}) {
+    const { additionalDirectories: capable, mcpHttp, sessionFork } = yield* requireBackendConnection(launchTarget);
+    const directories = wireDirectories(capable, options.additionalDirectories);
     yield* Effect.logInfo('Forking ACP session').pipe(Effect.annotateLogs({ cwd: Redacted.make(cwd) }));
     const mcp = yield* beginMcp(launchTarget, mcpHttp);
-    const result = yield* sessionFork({ cwd, ...mcp.params, sessionId }).pipe(Effect.onError(() => mcp.abandon));
+    const result = yield* sessionFork({ cwd, ...directories.params, ...mcp.params, sessionId }).pipe(
+      Effect.onError(() => mcp.abandon),
+    );
     // Some agents answer without an id (the caller then skips the fork); the credential has no session to bind to.
     yield* (result.sessionId as string | undefined) === undefined ? mcp.abandon : mcp.bind(result.sessionId);
     yield* Effect.logInfo('Forked ACP session').pipe(
@@ -205,13 +311,24 @@ export const forkSession = Effect.fn('forkSession')(
 );
 
 export const loadSession = Effect.fn('loadSession')(
-  function* (launchTarget: AgentLaunchTarget, sessionId: string, cwd: string) {
-    const { agent, mcpHttp } = yield* requireBackendConnection(launchTarget);
+  function* (launchTarget: AgentLaunchTarget, sessionId: string, cwd: string, options: SessionReopenOptions = {}) {
+    const {
+      additionalDirectories: capable,
+      agent,
+      mcpHttp,
+      systemPrompt,
+    } = yield* requireBackendConnection(launchTarget);
+    const directories = wireDirectories(capable, options.additionalDirectories);
+    const prompt = yield* wireSystemPrompt(launchTarget, systemPrompt, options.systemPrompt);
     yield* Effect.logInfo('Loading ACP session').pipe(Effect.annotateLogs({ cwd: Redacted.make(cwd) }));
     const mcp = yield* beginMcp(launchTarget, mcpHttp);
-    const result = yield* agent['session/load']({ cwd, ...mcp.params, sessionId }).pipe(
-      Effect.onError(() => mcp.abandon),
-    );
+    const result = yield* agent['session/load']({
+      cwd,
+      ...directories.params,
+      ...mcp.params,
+      ...prompt,
+      sessionId,
+    }).pipe(Effect.onError(() => mcp.abandon));
     yield* mcp.bind(sessionId);
     return result;
   },
@@ -220,13 +337,24 @@ export const loadSession = Effect.fn('loadSession')(
 );
 
 export const resumeSession = Effect.fn('resumeSession')(
-  function* (launchTarget: AgentLaunchTarget, sessionId: string, cwd: string) {
-    const { agent, mcpHttp } = yield* requireBackendConnection(launchTarget);
+  function* (launchTarget: AgentLaunchTarget, sessionId: string, cwd: string, options: SessionReopenOptions = {}) {
+    const {
+      additionalDirectories: capable,
+      agent,
+      mcpHttp,
+      systemPrompt,
+    } = yield* requireBackendConnection(launchTarget);
+    const directories = wireDirectories(capable, options.additionalDirectories);
+    const prompt = yield* wireSystemPrompt(launchTarget, systemPrompt, options.systemPrompt);
     yield* Effect.logInfo('Resuming ACP session').pipe(Effect.annotateLogs({ cwd: Redacted.make(cwd) }));
     const mcp = yield* beginMcp(launchTarget, mcpHttp);
-    const result = yield* agent['session/resume']({ cwd, ...mcp.params, sessionId }).pipe(
-      Effect.onError(() => mcp.abandon),
-    );
+    const result = yield* agent['session/resume']({
+      cwd,
+      ...directories.params,
+      ...mcp.params,
+      ...prompt,
+      sessionId,
+    }).pipe(Effect.onError(() => mcp.abandon));
     yield* mcp.bind(sessionId);
     return result;
   },
@@ -389,7 +517,9 @@ export const setConfigOption = Effect.fn('setConfigOption')(
       | { readonly type: 'boolean'; readonly value: boolean }
       | { readonly type: 'select'; readonly value: string },
   ) {
-    const { agent, onConfigIndexEvent } = yield* requireBackendConnection(launchTarget);
+    const connection = yield* requireBackendConnection(launchTarget);
+    const { agent } = connection;
+    const generation = connection.indexGeneration;
     yield* Effect.logDebug('session/set_config_option').pipe(Effect.annotateLogs({ option_type: optionValue.type }));
     const call =
       optionValue.type === 'boolean'
@@ -402,13 +532,13 @@ export const setConfigOption = Effect.fn('setConfigOption')(
     return yield* call.pipe(
       Effect.tap(response =>
         Effect.sync(() => {
-          onConfigIndexEvent({ _tag: 'ModelPicked', modelId: optionValue.value, response });
+          reportConfigIndexEvent(connection, generation, { _tag: 'ModelPicked', modelId: optionValue.value, response });
         }),
       ),
       Effect.tapError(error =>
         Effect.sync(() => {
           if (!isTransportFailure(error)) {
-            onConfigIndexEvent({ _tag: 'ModelPickFailed', modelId: optionValue.value });
+            reportConfigIndexEvent(connection, generation, { _tag: 'ModelPickFailed', modelId: optionValue.value });
           }
         }),
       ),
@@ -417,3 +547,35 @@ export const setConfigOption = Effect.fn('setConfigOption')(
   (effect, launchTarget, sessionId) =>
     effect.pipe(logFailure('session/set_config_option failed'), annotateSessionLogs(launchTarget, sessionId)),
 );
+
+/**
+ * Rescan models, step 1: run `probe` (a Full probe against a freshly launched provider process, see `rescanProbe`) and
+ * return its Config option index without publishing it. Requires a live Backend connection, which stays untouched. A
+ * failed probe changes nothing; a result for a connection that was replaced or lost meanwhile is dropped
+ * (`BackendNotConnected`).
+ */
+export const probeConfigOptionIndex = Effect.fn('probeConfigOptionIndex')(
+  function* <E, R>(launchTarget: AgentLaunchTarget, probe: Effect.Effect<ConfigOptionIndex, E, R>) {
+    const connection = yield* requireBackendConnection(launchTarget);
+    const index = yield* probe;
+    if (backendConnections.get(launchTarget) !== connection) {
+      return yield* new BackendNotConnected({ launchTarget });
+    }
+    return index;
+  },
+  (effect, launchTarget) => effect.pipe(logFailure('Rescan models failed'), annotateLaunchTargetLogs(launchTarget)),
+);
+
+/**
+ * Rescan models, step 2: replace `launchTarget`'s Config option index (stale rows and Unavailable marks are dropped;
+ * Lazy hydrate refills later) through its CURRENT connection. Bumps that connection's index generation, so Lazy hydrate
+ * responses from RPCs begun earlier cannot overwrite it; connections released earlier already report nothing.
+ */
+export const publishRescannedIndex = Effect.fn('publishRescannedIndex')(function* (
+  launchTarget: AgentLaunchTarget,
+  index: ConfigOptionIndex,
+) {
+  const connection = yield* requireBackendConnection(launchTarget);
+  connection.indexGeneration += 1;
+  connection.onConfigIndexEvent({ _tag: 'Rescan', index });
+});

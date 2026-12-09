@@ -27,7 +27,6 @@ import { writeTextToClipboard } from '../../host/writeTextToClipboard.ts';
 import { hostRunPromise } from '../../hostRuntime.ts';
 import { FONT_FAMILY_MONO } from '../../theme/tokens.ts';
 import { FieldLabel } from '../FieldLabel.tsx';
-
 import { AtomsTab } from './AtomsTab.tsx';
 import { ComposerTab } from './ComposerTab.tsx';
 import { ElicitationPlaygroundTab } from './ElicitationPlaygroundTab.tsx';

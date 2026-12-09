@@ -1,3 +1,4 @@
+import { handoffMarkerId } from '../../../../host/handoffLineage.ts';
 import type { ChatItem } from '../../../../host/sessionUpdateReducer.ts';
 
 export type WorkRegion = {
@@ -80,25 +81,39 @@ const splitAtSummaries = (body: readonly ChatItem[]): readonly (readonly ChatIte
     [[]],
   );
 
+/**
+ * Index of the run's last Work item that belongs in its region, or -1 for none. A failure after the final agent
+ * message (replay) must not swallow that answer into the region.
+ */
+const regionEnd = (run: readonly ChatItem[]): number => {
+  const lastWork = run.findLastIndex(isWork);
+  const lastNonFailureWork = run.findLastIndex(item => isWork(item) && item.kind !== 'session_failure');
+  const answerBeforeFailure =
+    lastNonFailureWork < lastWork &&
+    run.slice(lastNonFailureWork + 1, lastWork).some(item => item.kind === 'agent_message');
+  return answerBeforeFailure ? lastNonFailureWork : lastWork;
+};
+
 const groupTurn = (
   userMessage: WorkRegion['userMessage'],
   body: readonly ChatItem[],
   isLastTurn: boolean,
 ): readonly (ChatItem | WorkRegion)[] => {
   const runs = splitAtSummaries(body);
-  const lastWorkRun = runs.findLastIndex(run => run.some(isWork));
+  const ends = runs.map(regionEnd);
+  const lastRegionRun = ends.findLastIndex(end => end !== -1);
   return runs.flatMap<ChatItem | WorkRegion>((run, index) => {
-    const lastWork = run.findLastIndex(isWork);
-    if (lastWork === -1) return run;
+    const end = ends[index];
+    if (end === -1) return run;
     const region: WorkRegion = {
       id: run.find(isWork)!.id,
-      isLastInTurn: index === lastWorkRun,
+      isLastInTurn: index === lastRegionRun,
       isLastTurn,
-      items: run.slice(0, lastWork + 1),
+      items: run.slice(0, end + 1),
       kind: 'work_region',
       userMessage,
     };
-    return [region, ...run.slice(lastWork + 1)];
+    return [region, ...run.slice(end + 1)];
   });
 };
 
@@ -110,20 +125,66 @@ export const isWaitToolCall = (item: ChatItem): boolean =>
 export const isFoldedSubagentToolCall = (item: ChatItem): boolean =>
   item.kind === 'tool_call' && item.subagentResults !== undefined;
 
+/**
+ * A whole turn whose `submit_handoff` call the Harness accepted, shown as one expandable row. The agent's transcript is
+ * untouched: this is only how it is displayed.
+ */
+export type HandoffMarker = {
+  readonly document: string;
+  readonly id: string;
+  readonly kind: 'handoff_marker';
+};
+
+const isAcceptedHandoffCall = (
+  item: ChatItem,
+): item is Extract<ChatItem, { kind: 'tool_call' }> & { readonly handoffDocument: string } =>
+  item.kind === 'tool_call' && item.handoffAccepted === true && item.handoffDocument !== undefined;
+
+/** A steering message joins the in-flight turn; only another message ends it. */
+const isTurnHead = (item: ChatItem): boolean => item.kind === 'user_message' && item.steering !== true;
+
+/**
+ * The turn of each accepted `submit_handoff` call as `[start, end)`: from its user prompt to the next one. A call with
+ * no prompt before it (a replay that lacks it) is not enough evidence, so its turn stays as it is.
+ */
+const handoffTurns = (
+  items: readonly ChatItem[],
+): ReadonlyMap<number, { readonly end: number; readonly marker: HandoffMarker }> => {
+  const turns = new Map<number, { end: number; marker: HandoffMarker }>();
+  items.forEach((item, index) => {
+    if (!isAcceptedHandoffCall(item)) return;
+    const start = items.findLastIndex((candidate, i) => i < index && isTurnHead(candidate));
+    if (start === -1 || turns.has(start)) return;
+    const next = items.findIndex((candidate, i) => i > index && isTurnHead(candidate));
+    turns.set(start, {
+      end: next === -1 ? items.length : next,
+      marker: { document: item.handoffDocument, id: handoffMarkerId(item.toolCallId), kind: 'handoff_marker' },
+    });
+  });
+  return turns;
+};
+
 /** Wrap each turn's items up to its last work item in a WorkRegion; the rest stays flat. */
-export const groupChatItems = (items: readonly ChatItem[]): readonly (ChatItem | WorkRegion)[] => {
-  const out: (ChatItem | WorkRegion)[] = [];
+export const groupChatItems = (items: readonly ChatItem[]): readonly (ChatItem | HandoffMarker | WorkRegion)[] => {
+  const out: (ChatItem | HandoffMarker | WorkRegion)[] = [];
   const lastTurnStart = items.findLastIndex(item => item.kind === 'user_message');
+  const handoffs = handoffTurns(items);
   let i = 0;
   while (i < items.length) {
-    const head = items[i];
-    out.push(head);
-    i += 1;
-    if (head.kind === 'user_message') {
-      let end = i;
-      while (end < items.length && items[end].kind !== 'user_message') end += 1;
-      out.push(...groupTurn(head, items.slice(i, end), i - 1 === lastTurnStart));
-      i = end;
+    const handoff = handoffs.get(i);
+    if (handoff === undefined) {
+      const head = items[i];
+      out.push(head);
+      i += 1;
+      if (head.kind === 'user_message') {
+        let end = i;
+        while (end < items.length && items[end].kind !== 'user_message') end += 1;
+        out.push(...groupTurn(head, items.slice(i, end), i - 1 === lastTurnStart));
+        i = end;
+      }
+    } else {
+      out.push(handoff.marker);
+      i = handoff.end;
     }
   }
   return out;

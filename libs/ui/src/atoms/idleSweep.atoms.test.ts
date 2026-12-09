@@ -9,7 +9,6 @@ import type { SessionSnapshot } from '../host/acpSessionBootstrap.ts';
 import type { SessionRef } from '../host/agentLaunchTarget.ts';
 import { IDLE_SWEEP_INTERVAL_MS, IDLE_THRESHOLD_MS } from '../host/idleSessions.ts';
 import { appendUserChatMessage } from '../host/sessionUpdateReducer.ts';
-
 import { backendHarnessSnapshotAtom, selectedAtom } from './backendState.atoms.ts';
 import { advertise, CLAUDE, CODEX, enableProviders, freshRegistry, installFakeAgent } from './fakeAgent.testing.ts';
 import { handoffInProgressAtom } from './handoff.atoms.ts';
@@ -34,7 +33,7 @@ const setup = Effect.fnUntraced(function* (
   enableProviders(registry, [CODEX]);
   yield* installFakeAgent(calls, options, CODEX);
   const runtime = createHostRuntime(mockHostLayer);
-  const atoms = createSessionLifecycleAtoms(runtime, () => Effect.void);
+  const atoms = createSessionLifecycleAtoms(runtime);
   updateHarnessSnapshot(registry, CODEX, current => ({
     ...current,
     sessionHistory: [

@@ -1,4 +1,3 @@
-import { isSessionHistoryEntryAvailable } from './isSessionHistoryEntryAvailable.ts';
 import { useAtomSet, useAtomValue } from '@effect/atom-react';
 import Box from '@mui/material/Box';
 import Checkbox from '@mui/material/Checkbox';
@@ -7,18 +6,19 @@ import ListItem from '@mui/material/ListItem';
 import Paper from '@mui/material/Paper';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
-import { Archive } from 'lucide-react';
+import { Archive, FolderTree } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { FC } from 'react';
 
 import { backendHarnessSnapshotAtom } from '../../atoms/backendState.atoms.ts';
 import { activateSessionAtomFn } from '../../atoms/boundHarnessAtoms.ts';
 import type { UnifiedHistoryEntry } from '../../host/acpSessionBootstrap.ts';
+import { sessionDirectoriesBadge } from '../../host/sessionDirectories.ts';
 import { hasBackgroundActivity } from '../../host/subagent.ts';
-import { HighlightFzfChars } from '../HighlightFzfChars.tsx';
 import { AgentLaunchTargetIcon } from '../AgentLaunchTargetIcon.tsx';
+import { HighlightFzfChars } from '../HighlightFzfChars.tsx';
 import { LucideMuiIcon } from '../LucideMuiIcon.tsx';
-
+import { isSessionHistoryEntryAvailable } from './isSessionHistoryEntryAvailable.ts';
 import { noopClientError } from './noopClientError.ts';
 import { SessionActionsMenu } from './SessionActionsMenu.tsx';
 import { DEFAULT_SESSION_TITLE } from './sessionRowMeta.ts';
@@ -45,6 +45,8 @@ const sessionCardSx = (selected: boolean, actionsPinned: boolean) =>
 export const SessionHistoryRow: FC<{
   /** Secondary line under the title (Pinned region shows the session's folder). */
   readonly caption?: string;
+  /** Nesting level (Handoff targets under their source); indents the row. */
+  readonly depth?: number;
   readonly onInteractionChange?: (active: boolean) => void;
   readonly entry: UnifiedHistoryEntry;
   readonly onClientError?: (error: unknown) => void;
@@ -57,6 +59,7 @@ export const SessionHistoryRow: FC<{
   readonly selection?: { readonly checked: boolean; readonly onToggle: () => void };
 }> = ({
   caption,
+  depth = 0,
   onInteractionChange,
   entry,
   onClientError = noopClientError,
@@ -89,6 +92,7 @@ export const SessionHistoryRow: FC<{
   const displayTitle = entry.title ?? DEFAULT_SESSION_TITLE;
   const unavailable = !isSessionHistoryEntryAvailable(entry, snapshot.phase);
   const archived = entry.archived === true;
+  const directoriesBadge = sessionDirectoriesBadge(entry);
 
   const activateHistoryEntry = () => {
     if (unavailable) return;
@@ -110,6 +114,7 @@ export const SessionHistoryRow: FC<{
         if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false);
       }}
       disablePadding
+      sx={depth === 0 ? undefined : { pl: depth * 2 }}
     >
       <Paper
         elevation={0}
@@ -182,6 +187,13 @@ export const SessionHistoryRow: FC<{
           {archived ? (
             <LucideMuiIcon icon={Archive} titleAccess="Archived" sx={{ color: 'text.disabled', fontSize: '0.9rem' }} />
           ) : null}
+          {directoriesBadge === undefined ? null : (
+            <LucideMuiIcon
+              icon={FolderTree}
+              sx={{ color: 'text.disabled', flexShrink: 0, fontSize: '0.9rem' }}
+              titleAccess={directoriesBadge}
+            />
+          )}
           <Box sx={{ flex: 1 }} />
           {pendingClientRequest ? (
             <CircularProgress aria-label="Pending client request" size={14} sx={{ flexShrink: 0 }} />

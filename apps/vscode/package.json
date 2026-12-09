@@ -29,13 +29,16 @@
   "type": "module",
   "main": "./dist/extension.cjs",
   "scripts": {
-    "vscode:prepublish": "pnpm run build",
+    "vscode:prepublish": "node scripts/prepublish.mjs",
     "build": "pnpm run build:main && pnpm run build:renderer",
+    "build:dev": "pnpm run build:main && pnpm run build:renderer:dev",
     "build:main": "tsdown",
     "build:renderer": "vite build",
+    "build:renderer:dev": "vite build --mode development",
     "lint": "pnpm run lint:check --fix",
     "lint:check": "oxlint --type-aware --deny-warnings --report-unused-disable-directives",
     "package": "node scripts/package.mjs",
+    "package:dev": "node scripts/package.mjs --dev",
     "typecheck": "tsc -b tsconfig.json --noEmit",
     "test": "vitest run",
     "watch:main": "tsdown --watch",
@@ -66,7 +69,7 @@
     "@types/node": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
-    "@types/vscode": "^1.140.0",
+    "@types/vscode": "^1.146.0",
     "@types/vscode-webview": "catalog:",
     "@vitejs/plugin-react": "catalog:",
     "@vscode/vsce": "^3.7.1",
@@ -111,6 +114,6 @@
     "theme": "dark"
   },
   "engines": {
-    "vscode": "^1.140.0"
+    "vscode": "^1.146.0"
   }
 }

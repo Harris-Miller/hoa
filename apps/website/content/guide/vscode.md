@@ -4,7 +4,7 @@ HOA's VS Code extension renders the same Harness UI in VS Code's **Secondary Sid
 
 ## Install
 
-The extension is not on the Marketplace. The desktop app ships it inside its bundle and offers to install or update it — from the Providers modal and from **Settings › Providers** — using the `code` CLI. The bundled extension is always the same version as the desktop app.
+The extension is not on the Marketplace. The desktop app ships it inside its bundle and offers to install or update it from the Providers modal or **Settings › General**, using the `code` CLI. The bundled extension is always the same version as the desktop app.
 
 To install it by hand from a source checkout:
 
@@ -19,8 +19,8 @@ Then run **View: Toggle Secondary Side Bar Visibility** if the HOA view isn't sh
 
 - The workspace folder becomes a Project the first time you start a session there.
 - **Match VS Code theme** makes the UI use your editor's colors (the HOA theme preference still picks file icons).
-- Handoff and subagents are unavailable in remote windows (SSH, containers), because the Hub runs on your local machine.
+- HOA only runs in local VS Code windows. Remote windows, including SSH and containers, show a local-only message.
 
 ## Requirements
 
-The same as the desktop app: a global Node ≥ 22 and npm. Provider runtimes are not bundled in the `.vsix`; download them from Settings › Providers.
+The same as the desktop app: a global Node ≥ 22.16 and npm. Provider runtimes are not bundled in the `.vsix`; download them from Settings › Providers.

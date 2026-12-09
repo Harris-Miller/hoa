@@ -7,72 +7,125 @@ const target = 'codex-acp' as const;
 const base = initialBackendHarnessSnapshot();
 const none = () => false;
 const on = (snapshot: typeof base) => [{ launchTarget: target, snapshot }];
+/** A History row of the Project `projectId` (membership is the stored `projectId`). */
+const row = (sessionId: string, projectId: string | undefined) => ({
+  cwd: '/anywhere',
+  sessionId,
+  ...(projectId === undefined ? {} : { projectId }),
+});
 
 describe('projectMembership', () => {
-  it('lists active and activating sessions of the cwd, from the snapshot or History cwd, never inactive or other cwds', () => {
+  it('lists active and activating sessions of the Project, never inactive ones or other Projects', () => {
     const next = {
       ...base,
-      sessionHistory: [{ cwd: '/p', sessionId: 'viaHistory' }],
+      sessionHistory: [
+        row('activating', 'P'),
+        row('elsewhere', 'Q'),
+        row('idle', 'P'),
+        row('live', 'P'),
+        row('unowned', undefined),
+      ],
       sessions: {
-        activating: { ...initialSessionSnapshot('activating', 'activating'), cwd: '/p' },
-        elsewhere: { ...initialSessionSnapshot('elsewhere', 'active'), cwd: '/q' },
-        idle: { ...initialSessionSnapshot('idle', 'inactive'), cwd: '/p' },
-        live: { ...initialSessionSnapshot('live', 'active'), cwd: '/p' },
-        viaHistory: initialSessionSnapshot('viaHistory', 'active'),
+        activating: initialSessionSnapshot('activating', 'activating'),
+        elsewhere: initialSessionSnapshot('elsewhere', 'active'),
+        idle: initialSessionSnapshot('idle', 'inactive'),
+        live: initialSessionSnapshot('live', 'active'),
+        unowned: initialSessionSnapshot('unowned', 'active'),
       },
     };
-    const { activeSessions } = projectMembership(on(next), null, undefined, '/p', none);
+    const { activeSessions } = projectMembership(on(next), null, undefined, 'P', none);
     assert.sameMembers(
       activeSessions.map(s => s.sessionId),
-      ['activating', 'live', 'viaHistory'],
+      ['activating', 'live'],
+    );
+  });
+
+  it('is by Project, not by cwd: two Projects at one cwd keep their own sessions', () => {
+    const next = {
+      ...base,
+      sessionHistory: [
+        { ...row('plain', 'P'), cwd: '/p' },
+        { ...row('withDirs', 'Q'), cwd: '/p' },
+      ],
+      sessions: {
+        plain: { ...initialSessionSnapshot('plain', 'active'), cwd: '/p' },
+        withDirs: { ...initialSessionSnapshot('withDirs', 'active'), cwd: '/p' },
+      },
+    };
+    assert.deepStrictEqual(
+      projectMembership(on(next), null, undefined, 'P', none).activeSessions.map(s => s.sessionId),
+      ['plain'],
+    );
+    assert.deepStrictEqual(
+      projectMembership(on(next), null, undefined, 'Q', none).activeSessions.map(s => s.sessionId),
+      ['withDirs'],
     );
   });
 
   it('never counts a Spawned subagent child as an active session', () => {
     const next = {
       ...base,
+      sessionHistory: [row('child', 'P'), row('live', 'P')],
       sessions: {
-        child: { ...initialSessionSnapshot('child', 'active'), cwd: '/p' },
-        live: { ...initialSessionSnapshot('live', 'active'), cwd: '/p' },
+        child: initialSessionSnapshot('child', 'active'),
+        live: initialSessionSnapshot('live', 'active'),
       },
     };
-    const { activeSessions } = projectMembership(on(next), null, undefined, '/p', s => s.sessionId === 'child');
+    const { activeSessions } = projectMembership(on(next), null, undefined, 'P', s => s.sessionId === 'child');
     assert.deepStrictEqual(
       activeSessions.map(s => s.sessionId),
       ['live'],
     );
   });
 
-  const bound = (cwd: string | undefined) => ({ cwd, launchTarget: target, sessionId: 'bound' });
+  const bound = (projectId: string | undefined) => ({ launchTarget: target, projectId, sessionId: 'bound' });
 
-  it('counts the Bound Virtual session via its snapshot cwd', () => {
-    const next = { ...base, sessions: { bound: { ...initialSessionSnapshot('bound', 'active'), cwd: '/p' } } };
-    const m = projectMembership(on(next), bound('/p'), undefined, '/p', none);
+  it('counts the Bound Virtual session via its History row', () => {
+    const next = {
+      ...base,
+      sessionHistory: [row('bound', 'P')],
+      sessions: { bound: initialSessionSnapshot('bound', 'active') },
+    };
+    const m = projectMembership(on(next), bound('P'), undefined, 'P', none);
     assert.deepStrictEqual(m.activeSessions, [{ launchTarget: target, sessionId: 'bound' }]);
     assert.isTrue(m.virtualBoundInProject);
   });
 
-  it('follows the snapshot cwd when it differs from virtual.cwd', () => {
-    const next = { ...base, sessions: { bound: { ...initialSessionSnapshot('bound', 'active'), cwd: '/p' } } };
-    const inSnapshot = projectMembership(on(next), bound('/other'), undefined, '/p', none);
-    assert.strictEqual(inSnapshot.activeSessions.length, 1);
-    assert.isTrue(inSnapshot.virtualBoundInProject);
-    const inVirtualOnly = projectMembership(on(next), bound('/p'), undefined, '/other', none);
-    assert.deepStrictEqual(inVirtualOnly.activeSessions, []);
-    assert.isFalse(inVirtualOnly.virtualBoundInProject);
+  it('follows the History row when it differs from the blob', () => {
+    const next = {
+      ...base,
+      sessionHistory: [row('bound', 'P')],
+      sessions: { bound: initialSessionSnapshot('bound', 'active') },
+    };
+    const inRow = projectMembership(on(next), bound('Other'), undefined, 'P', none);
+    assert.strictEqual(inRow.activeSessions.length, 1);
+    assert.isTrue(inRow.virtualBoundInProject);
+    const inBlobOnly = projectMembership(on(next), bound('P'), undefined, 'Other', none);
+    assert.deepStrictEqual(inBlobOnly.activeSessions, []);
+    assert.isFalse(inBlobOnly.virtualBoundInProject);
   });
 
-  it('falls back to virtual.cwd for a Bound Virtual session with no snapshot cwd', () => {
+  it("falls back to the blob's Project for a Bound Virtual session with no History row yet", () => {
     const next = { ...base, sessions: { bound: initialSessionSnapshot('bound', 'active') } };
-    const m = projectMembership(on(next), bound('/p'), undefined, '/p', none);
+    const m = projectMembership(on(next), bound('P'), undefined, 'P', none);
     assert.strictEqual(m.activeSessions.length, 1);
     assert.isTrue(m.virtualBoundInProject);
-    assert.deepStrictEqual(projectMembership(on(next), null, undefined, '/p', none).activeSessions, []);
+    assert.deepStrictEqual(projectMembership(on(next), null, undefined, 'P', none).activeSessions, []);
   });
 
   it('never counts a Virtual draft with no Bound session', () => {
-    const next = { ...base, sessions: { live: { ...initialSessionSnapshot('live', 'active'), cwd: '/p' } } };
-    const m = projectMembership(on(next), { cwd: '/p', launchTarget: target }, undefined, '/p', none);
+    const next = {
+      ...base,
+      sessionHistory: [row('live', 'P')],
+      sessions: { live: initialSessionSnapshot('live', 'active') },
+    };
+    const m = projectMembership(
+      on(next),
+      { launchTarget: target, projectId: 'P', sessionId: undefined },
+      undefined,
+      'P',
+      none,
+    );
     assert.deepStrictEqual(m.activeSessions, [{ launchTarget: target, sessionId: 'live' }]);
     assert.isFalse(m.virtualBoundInProject);
   });
@@ -80,11 +133,12 @@ describe('projectMembership', () => {
   it('reports whether the Selected session is in the Project', () => {
     const next = {
       ...base,
-      sessions: { idle: { ...initialSessionSnapshot('idle', 'inactive'), cwd: '/p' } },
+      sessionHistory: [row('idle', 'P')],
+      sessions: { idle: initialSessionSnapshot('idle', 'inactive') },
     };
     const selected = { _tag: 'Session', sessionId: 'idle' } as const;
-    assert.isTrue(projectMembership(on(next), null, selected, '/p', none).selectedInProject);
-    assert.isFalse(projectMembership(on(next), null, selected, '/q', none).selectedInProject);
-    assert.isFalse(projectMembership(on(next), null, { _tag: 'Virtual' }, '/p', none).selectedInProject);
+    assert.isTrue(projectMembership(on(next), null, selected, 'P', none).selectedInProject);
+    assert.isFalse(projectMembership(on(next), null, selected, 'Q', none).selectedInProject);
+    assert.isFalse(projectMembership(on(next), null, { _tag: 'Virtual' }, 'P', none).selectedInProject);
   });
 });

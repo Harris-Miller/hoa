@@ -4,8 +4,8 @@ import type { KeyboardEvent, MouseEvent } from 'react';
 
 import { openFileSupportedAtom } from '../../atoms/boundHarnessAtoms.ts';
 import { useSelectedSessionFsListing } from '../../atoms/useSelectedSessionFsListing.ts';
-import { hostRunPromise } from '../../hostRuntime.ts';
 import { classifyChatLinkHref, openChatLink } from '../../host/openChatLink.ts';
+import { hostRunPromise } from '../../hostRuntime.ts';
 
 export type ChatLinkProps = {
   readonly onClick: (event: MouseEvent<HTMLElement>) => void;

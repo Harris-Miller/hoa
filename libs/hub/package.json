@@ -15,10 +15,13 @@
     "lint:check": "oxlint --type-aware --deny-warnings --report-unused-disable-directives",
     "start": "node src/main.ts",
     "test": "vitest run",
+    "test:e2e": "pnpm run build && vitest run --config vitest.config.e2e.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
+    "@effect/sql-sqlite-node": "catalog:",
+    "@lib/hoa-home": "workspace:^",
     "effect": "catalog:"
   },
   "devDependencies": {

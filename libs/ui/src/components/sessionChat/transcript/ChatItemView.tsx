@@ -1,13 +1,13 @@
+import { memo } from 'react';
 import type { FC } from 'react';
 
 import type { AvailableCommand, ChatItem } from '../../../host/sessionUpdateReducer.ts';
-
 import { AgentMessageView } from './chatItems/AgentMessageView.tsx';
 import { AgentThoughtView } from './chatItems/AgentThoughtView.tsx';
 import { ElicitationSummaryView } from './chatItems/ElicitationSummaryView.tsx';
+import { InterSessionMessageView } from './chatItems/InterSessionMessageView.tsx';
 import { PlanView } from './chatItems/PlanView.tsx';
 import { RequestErrorView } from './chatItems/RequestErrorView.tsx';
-import { InterSessionMessageView } from './chatItems/InterSessionMessageView.tsx';
 import { SessionFailureRow } from './chatItems/SessionFailureRow.tsx';
 import { SubagentItemView } from './chatItems/SubagentItemView.tsx';
 import { ToolCallView } from './chatItems/ToolCallView.tsx';
@@ -16,7 +16,7 @@ import { UserMessageView } from './chatItems/UserMessageView.tsx';
 export const ChatItemView: FC<{
   availableCommands?: readonly AvailableCommand[];
   item: ChatItem;
-}> = ({ availableCommands = [], item }) => {
+}> = memo(({ availableCommands = [], item }) => {
   switch (item.kind) {
     case 'agent_message':
       return <AgentMessageView text={item.text} />;
@@ -51,4 +51,5 @@ export const ChatItemView: FC<{
     default:
       return null;
   }
-};
+});
+ChatItemView.displayName = 'ChatItemView';

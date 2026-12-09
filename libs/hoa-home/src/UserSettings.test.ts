@@ -41,3 +41,22 @@ describe('UserSettings provider fields', () => {
     }),
   );
 });
+
+describe('UserSettings handoffModes', () => {
+  it.effect('round-trips per-mode source guidance and seed text overrides', () =>
+    Effect.gen(function* () {
+      const input = JSON.stringify({
+        handoffModes: {
+          continue: { seedText: 'Go on.' },
+          implement_plan: { seedText: 'Be careful.' },
+          second_opinion: { seedText: 'Be harsh.', sourceGuidance: 'Cover the risks.' },
+        },
+        extra: 1,
+      });
+      const decoded = yield* Schema.decodeEffect(UserSettingsJsonString)(input);
+      assert.strictEqual(decoded.handoffModes?.second_opinion?.sourceGuidance, 'Cover the risks.');
+      const encoded = yield* Schema.encodeEffect(UserSettingsJsonString)(decoded);
+      assert.deepStrictEqual(JSON.parse(encoded), JSON.parse(input));
+    }),
+  );
+});

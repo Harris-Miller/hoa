@@ -6,8 +6,8 @@ import { afterEach } from 'vitest';
 
 import { mockHostLayer } from '../../../atoms/mockHostLayer.testing.ts';
 import { createHostRuntime } from '../../../createHostRuntime.ts';
-import { bindHostRuntime } from '../../../hostRuntime.ts';
 import type { PendingElicitation } from '../../../host/pendingInteractions.ts';
+import { bindHostRuntime } from '../../../hostRuntime.ts';
 import { renderInSessionChatSurface } from '../sessionChatSurface.testing.tsx';
 
 bindHostRuntime(createHostRuntime(mockHostLayer));

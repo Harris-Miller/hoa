@@ -2,7 +2,7 @@
 
 ## Install HOA
 
-1. Make sure **Node.js 22+** and **npm** are on your `PATH`. HOA uses them to download and run agents; it checks at startup and tells you what's missing.
+1. Make sure **Node.js 22.16+** and **npm** are on your `PATH`. HOA uses them to download and run agents; it checks at startup and tells you what's missing.
 2. Download the installer for your OS from [GitHub Releases](https://github.com/Harris-Miller/hoa/releases):
    - **macOS** (Apple Silicon or Intel): the `.dmg`. HOA isn't notarized by Apple yet, so the first time you open it, allow it in **System Settings › Privacy & Security**.
    - **Windows:** the `-setup.exe`.
@@ -12,7 +12,7 @@ HOA checks for updates when it starts and offers to install them.
 
 ## Build from source
 
-To run the latest `develop` or work on HOA itself, you also need **pnpm** (the version in `package.json`'s `packageManager`) and **Rust** with the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your OS.
+To run the latest `develop` or work on HOA itself, you also need **Node.js 26.14+**, **pnpm** (the version in `package.json`'s `devEngines.packageManager`) and **Rust** with the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your OS.
 
 ```sh
 git clone https://github.com/Harris-Miller/hoa.git
@@ -41,8 +41,8 @@ See [Agent providers](./providers) for what each provider needs.
 
 ## Start a session
 
-1. Choose **Add Project** and pick a directory. A Project is any directory you want agents to work in.
+1. Choose **New Project** and pick a directory or a `.code-workspace` file.
 2. Start a new session in that Project and pick the agent.
 3. Type a prompt and send it.
 
-The session appears in **Session History** under its Project as soon as it is created. Next: [Projects & Session History](./sessions).
+The session appears in **Session History** under its Project when you send its first prompt. Next: [Projects & Session History](./sessions).

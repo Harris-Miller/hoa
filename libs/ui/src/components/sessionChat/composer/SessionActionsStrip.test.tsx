@@ -7,8 +7,8 @@ import { afterEach, vi } from 'vitest';
 import { CODEX, installFakeAgent, installFakeHub } from '../../../atoms/fakeAgent.testing.ts';
 import { mockHostLayer } from '../../../atoms/mockHostLayer.testing.ts';
 import { createHostRuntime } from '../../../createHostRuntime.ts';
-import { bindHostRuntime } from '../../../hostRuntime.ts';
 import { beginMcp } from '../../../host/hubSessions.ts';
+import { bindHostRuntime } from '../../../hostRuntime.ts';
 import { renderInSessionChatSurface } from '../sessionChatSurface.testing.tsx';
 
 bindHostRuntime(createHostRuntime(mockHostLayer));
@@ -48,7 +48,7 @@ describe('SessionActionsStrip', () => {
     }),
   );
 
-  it.effect('hides Handoff while Experimental: App Orchestrated Agents is off (the default)', () =>
+  it.effect('hides Handoff while Experimental: Handoff is off (the default)', () =>
     Effect.gen(function* () {
       const { registry } = yield* mount({ session: gatedSession });
       assert.isNull(screen.queryByRole('button', { name: 'Handoff' }));
@@ -85,6 +85,36 @@ describe('SessionActionsStrip', () => {
       assert.strictEqual(onRequestHandoff.mock.calls.length, 1);
       registry.dispose();
     }).pipe(Effect.scoped),
+  );
+
+  it.effect.each([
+    { disabled: true, hasPlan: true },
+    { disabled: true, hasPlan: false },
+  ])(
+    'without the hub, Handoff is disabled: $disabled when the chat has a plan file: $hasPlan',
+    ({ disabled, hasPlan }) =>
+      Effect.gen(function* () {
+        const session = {
+          ...gatedSession,
+          transcript: {
+            ...gatedSession.transcript,
+            items: [
+              ...gatedSession.transcript.items,
+              {
+                id: 'p1',
+                kind: 'tool_call',
+                status: 'completed',
+                title: 'plan',
+                toolCallId: 'p1',
+                ...(hasPlan ? { planFilePath: '/proj/.claude/plans/p.md' } : {}),
+              },
+            ],
+          },
+        } as never;
+        const { registry } = yield* mount({ session, settings: HANDOFF_ON });
+        assert.strictEqual(screen.getByRole('button', { name: 'Handoff' }).hasAttribute('disabled'), disabled);
+        registry.dispose();
+      }),
   );
 
   it.effect('Fork asks the agent to fork the session when the agent supports it', () =>

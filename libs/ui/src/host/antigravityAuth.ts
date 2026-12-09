@@ -5,9 +5,9 @@ import { OpenUrl } from '@lib/context-services';
 import { acpErrorMessage, isAuthRequiredError } from '@lib/effect-acp';
 import { Cause, Effect, Option, Schema, Stream } from 'effect';
 
+import { isRecord } from '../isRecord.ts';
 import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
 import { parseAntigravityAuthUrlMarker } from './antigravityAuthUrl.ts';
-import { isRecord } from '../isRecord.ts';
 import { classifyVendorAuthFailure } from './authMessages.ts';
 import type { HarnessFailure } from './harnessFailure.ts';
 import { isAcpError } from './requestError.ts';

@@ -24,17 +24,23 @@
  * Review rule: write only from a value read in the same synchronous step, never from one read before a wait.
  */
 import type { HostServices } from '@lib/context-services';
-import { Deferred, Effect, Exit, Redacted } from 'effect';
+import { acpErrorMessage } from '@lib/effect-acp';
+import { normalizeProjectDirectories } from '@lib/hoa-home';
+import { ACP_LAUNCH_TARGET, ACP_SESSION_ID } from '@lib/hub/telemetryKeys';
+import { Cause, Deferred, Effect, Exit, Redacted } from 'effect';
 import { Atom } from 'effect/reactivity';
 import type { AtomRegistry } from 'effect/reactivity';
-import { ACP_LAUNCH_TARGET, ACP_SESSION_ID } from '@lib/hub/telemetryKeys';
 
+import { sessionCreated, sessionDirectoriesChanged } from '../analytics/catalog.ts';
+import { captureEvent, trackEvent } from '../analytics/trackEvent.ts';
 import type { HostRuntimeBag } from '../createHostRuntime.ts';
 import { isUsablePhase } from '../host/acpSessionBootstrap.ts';
 import type { BackendHarnessSnapshot } from '../host/acpSessionBootstrap.ts';
 import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
+import { closeOnAgent } from '../host/closeOnAgent.ts';
 import type { ComposerImageAttachment } from '../host/composerImageAttachment.ts';
 import {
+  effectiveVirtualValues,
   hardResetForAgent,
   needsLazyHydrate,
   resetUnsupportedConfigValues,
@@ -43,13 +49,23 @@ import {
 } from '../host/configOptionIndexUi.ts';
 import { preserveConfigValuesOnModelChange } from '../host/configProbe.ts';
 import type { ConfigOptionIndex, ConfigOptionValues } from '../host/configProbe.ts';
-import { bindSession, dropSession, dropSessionIfPresent } from '../host/harnessStateTransitions.ts';
+import {
+  bindSession,
+  dropSession,
+  dropSessionIfPresent,
+  setSessionWorkspaceFile,
+} from '../host/harnessStateTransitions.ts';
+import { hubStore } from '../host/hubStore.ts';
+import { inferProject } from '../host/projectResolution.ts';
+import { acpErrorOfCause, requestErrorDetails } from '../host/requestError.ts';
+import { normalizeSessionDirectories, sameDirectories } from '../host/sessionDirectories.ts';
+import type { SessionDirectories } from '../host/sessionDirectories.ts';
 import { historyEntryFromNew } from '../host/sessionMaterialize.ts';
-import { closeOnAgent } from '../host/closeOnAgent.ts';
 import { createSession, deleteSession } from '../host/sessionRpc.ts';
-import { sessionCreated } from '../analytics/catalog.ts';
-import { captureEvent } from '../analytics/trackEvent.ts';
-
+import { normalizeSystemPrompt, SystemPromptRefused } from '../host/sessionSystemPrompt.ts';
+import type { SessionSystemPrompt } from '../host/sessionSystemPrompt.ts';
+import { annotateLaunchTargetLogs, annotateSessionLogs } from '../host/sessionTelemetry.ts';
+import type { RequestErrorItem } from '../host/sessionUpdateReducer.ts';
 import {
   backendHarnessSnapshotAtom,
   configOptionIndexAtom,
@@ -61,19 +77,28 @@ import {
 } from './backendState.atoms.ts';
 import type { Selected } from './backendState.atoms.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
-import { modelPickerPrefsAtom } from './userSettings/userSettingsDocument.atoms.ts';
-import { applySessionConfigValue, applySessionConfigValues } from './sessionConfigChange.ts';
+import { projectsAtom } from './projectsState.atoms.ts';
+import { applyRecommendedValues, applySessionConfigValue, applySessionConfigValues } from './sessionConfigChange.ts';
+import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
+import { flushTrackedWrites } from './trackedSessions.ts';
 import { trackSession } from './trackSession.ts';
+import { modelPickerPrefsAtom } from './userSettings/userSettingsDocument.atoms.ts';
+import { refreshWorkspaceProject, requireProjectReady } from './workspaceFiles.atoms.ts';
+import { sessionCwdAtom, workspaceDirectoriesAtom } from './workspaceFolderPaths.atoms.ts';
 import { adoptIntoWorkstream, pendingWorkstreamAtom } from './workstreams.atoms.ts';
-import { annotateLaunchTargetLogs, annotateSessionLogs } from '../host/sessionTelemetry.ts';
 
 type Registry = AtomRegistry.AtomRegistry;
 
-export type VirtualSession = {
+export type VirtualSession = SessionDirectories & {
   readonly attachments: readonly ComposerImageAttachment[];
   readonly configValues: ConfigOptionValues;
   readonly cwd: string | undefined;
   readonly draft: string;
+  /** The Project the session will belong to (the one picked, or the window's); cleared when the cwd is edited by hand. */
+  readonly projectId?: string;
+  readonly requestError?: RequestErrorItem;
+  /** System prompt snapshot the Bound session is created with; part of the Bind key. Programmatic only (no UI yet). */
+  readonly systemPrompt?: SessionSystemPrompt;
   /** Identity of this blob: a new id each time a blob is created, so a discarded blob is never mistaken for its successor. */
   readonly id: string;
   readonly launchTarget: AgentLaunchTarget | undefined;
@@ -86,9 +111,24 @@ type LastCreateDefaults = {
   readonly launchTarget: AgentLaunchTarget;
 };
 
-export type EnsureVirtualSessionArg = {
-  /** When set, write this cwd onto the blob (cwd-group (+) always; New Session only when creating/re-selecting). */
-  readonly cwd?: string;
+/** Where the blob starts: a plain cwd, or a desktop Project (exclusive). */
+type EnsureVirtualSessionTarget =
+  | {
+      /** When set, write this cwd onto the blob (cwd-group (+) always; New Session only when creating/re-selecting). */
+      readonly cwd?: string;
+      readonly project?: never;
+    }
+  | {
+      readonly cwd?: never;
+      /**
+       * A desktop Project's id (a directory or a Workspace file) to start in: resolved here (`resolveProject`) so only its first
+       * folder is ever the cwd, with the other folders and the file replacing the blob's directories (a directory Project
+       * clears them). Fails with {@link ProjectUnresolved} when the Project cannot be resolved.
+       */
+      readonly project: string;
+    };
+
+export type EnsureVirtualSessionArg = EnsureVirtualSessionTarget & {
   /**
    * When Selected is already Virtual, still patch `cwd` if provided (cwd-group (+)).
    * Create / (+) without this is a pure no-op when already Selected Virtual.
@@ -96,8 +136,21 @@ export type EnsureVirtualSessionArg = {
   readonly patchCwdIfSelectedVirtual?: boolean;
 };
 
-/** Composer edits on the blob. A cwd change tears down and rebinds; draft and attachment edits never Bind. */
-export type VirtualEdit = Partial<Pick<VirtualSession, 'attachments' | 'cwd' | 'draft'>>;
+/** What {@link ensureBlob} writes: the resolved cwd (never a Project path). */
+type BlobTarget = {
+  readonly cwd?: string;
+  readonly patchCwdIfSelectedVirtual?: boolean;
+  /** The Project the cwd was resolved from. */
+  readonly projectId?: string;
+};
+
+/** Composer edits on the blob. A cwd or Additional directories (set) change tears down and rebinds; draft, attachment and workspace file edits never Bind. */
+export type VirtualEdit = Partial<
+  Pick<
+    VirtualSession,
+    'additionalDirectories' | 'attachments' | 'cwd' | 'draft' | 'projectId' | 'systemPrompt' | 'workspaceFile'
+  >
+>;
 
 export type VirtualConfigOptionArg =
   | {
@@ -144,16 +197,21 @@ export const virtualMaterializingAtom: Atom.Atom<boolean> = writableMaterializin
 /** Seed source for new blobs (launch target + Config of the last Materialize). */
 export const lastCreateDefaultsAtom = Atom.make<LastCreateDefaults | null>(null).pipe(Atom.keepAlive);
 
-/** What a Bind is for: the provider + cwd the Bound session is created in. */
+/** What a Bind is for: the provider + cwd + Additional directories (compared as a set) the Bound session is created with. */
 type BindKey = {
+  readonly additionalDirectories?: readonly string[];
   readonly cwd: string;
   readonly launchTarget: AgentLaunchTarget;
+  readonly systemPrompt?: SessionSystemPrompt;
 };
 
 /** One Bind attempt. `done` resolves to the Bound id, or `undefined` when failed / superseded. */
 type VirtualBind = BindKey & {
+  /** Captured with the request, not part of the Bind key: recorded on the created Session, never sent to the Agent. */
+  readonly workspaceFile?: string;
   readonly done: Deferred.Deferred<string | undefined>;
   readonly generation: number;
+  readonly blobId: string;
 };
 
 /** Latest-wins Bind bookkeeping: `latest` is the newest generation handed out; a Bind is current only while it matches. */
@@ -177,8 +235,21 @@ const pendingPicksAtom = Atom.make<readonly PendingPick[]>([]).pipe(Atom.keepAli
 const pickKey = (virtual: VirtualSession): string =>
   `${virtual.id}:${virtual.launchTarget ?? ''}:${virtual.cwd ?? ''}:${virtual.sessionId ?? ''}`;
 
+const sameSystemPrompt = (a: SessionSystemPrompt | undefined, b: SessionSystemPrompt | undefined): boolean =>
+  a?.name === b?.name && a?.text === b?.text;
+
+/** Same Bind key: launch target, cwd and Additional directories (as a set). */
+const sameBindKey = (a: Partial<BindKey> | null | undefined, b: Partial<BindKey> | null | undefined): boolean =>
+  a?.launchTarget === b?.launchTarget &&
+  a?.cwd === b?.cwd &&
+  sameSystemPrompt(a?.systemPrompt, b?.systemPrompt) &&
+  sameDirectories(a?.additionalDirectories, b?.additionalDirectories);
+
 const setBlob = (registry: Registry, blob: null | VirtualSession): void => {
-  registry.set(writableVirtualSessionAtom, blob);
+  const previous = registry.get(writableVirtualSessionAtom);
+  const clearError = blob !== null && previous !== null && blob.id === previous.id && !sameBindKey(blob, previous);
+  const next = clearError ? (({ requestError: _requestError, ...rest }) => rest)(blob) : blob;
+  registry.set(writableVirtualSessionAtom, next);
   // A pending Workstream join belongs to one blob: dropping or replacing it abandons the join.
   const pending = registry.get(pendingWorkstreamAtom);
   if (pending !== null && pending.blobId !== blob?.id) registry.set(pendingWorkstreamAtom, null);
@@ -215,29 +286,46 @@ const seedFromLastDefaults = (registry: Registry): Pick<VirtualSession, 'configV
   };
 };
 
-/** Ensure one Virtual blob + Select Virtual. See EnsureVirtualSessionArg for cwd-group vs Create. */
-const ensureBlob = (registry: Registry, arg: EnsureVirtualSessionArg): void => {
+/**
+ * Ensure one Virtual blob + Select Virtual. See EnsureVirtualSessionArg for cwd-group vs Create. `directories` are the
+ * Additional directories and Workspace file of a Workspace project `arg.cwd` was resolved from.
+ */
+const ensureBlob = (registry: Registry, arg: BlobTarget, directories?: SessionDirectories): void => {
   if (registry.get(virtualMaterializingAtom)) {
     return;
   }
 
   const selected = registry.get(selectedAtom);
   const existing = registry.get(virtualSessionAtom);
+  // A blob on the Workspace cwd carries the workspace's Additional directories and workspace file. The cwd must be
+  // defined: with no Workspace folder (or on desktop) both sides are undefined and a blob is never stamped with directories.
+  // A resolved desktop Project's directories (possibly none) replace the blob's.
+  const withDirectories = (blob: VirtualSession): VirtualSession => {
+    const carried =
+      directories ??
+      (arg.cwd !== undefined && arg.cwd === registry.get(sessionCwdAtom)
+        ? registry.get(workspaceDirectoriesAtom)
+        : undefined);
+    const withProject = arg.projectId === undefined ? blob : { ...blob, projectId: arg.projectId };
+    return carried === undefined
+      ? withProject
+      : { ...withProject, additionalDirectories: carried.additionalDirectories, workspaceFile: carried.workspaceFile };
+  };
 
   if (selected?._tag === 'Virtual') {
     if (arg.patchCwdIfSelectedVirtual === true && arg.cwd !== undefined && existing !== null) {
-      setBlob(registry, { ...existing, cwd: arg.cwd });
+      setBlob(registry, withDirectories({ ...existing, cwd: arg.cwd }));
     }
     return;
   }
 
   if (existing !== null) {
-    setBlob(registry, arg.cwd !== undefined ? { ...existing, cwd: arg.cwd } : existing);
+    setBlob(registry, arg.cwd !== undefined ? withDirectories({ ...existing, cwd: arg.cwd }) : existing);
     registry.set(selectedAtom, { _tag: 'Virtual' });
     return;
   }
 
-  setBlob(registry, { ...emptyVirtual(), ...seedFromLastDefaults(registry), cwd: arg.cwd });
+  setBlob(registry, withDirectories({ ...emptyVirtual(), ...seedFromLastDefaults(registry), cwd: arg.cwd }));
   registry.set(selectedAtom, { _tag: 'Virtual' });
 };
 
@@ -315,7 +403,7 @@ const boundRefOf = (virtual: null | VirtualSession): BoundRef | undefined =>
     : undefined;
 
 const bindKeyMatches = (virtual: null | VirtualSession, key: BindKey): boolean =>
-  virtual?.launchTarget === key.launchTarget && virtual.cwd === key.cwd;
+  virtual !== null && sameBindKey(virtual, key);
 
 /** Best-effort close+delete Bound session (no session dir). Failed delete must not block replacement Bind. */
 const teardownBound = Effect.fn('teardownBound')(function* (registry: Registry, bound: BoundRef) {
@@ -345,41 +433,93 @@ const releaseBoundInBackground = Effect.fn('releaseBoundInBackground')(function*
   yield* Effect.forkDetach(teardownBound(registry, bound));
 });
 
+/** `bind` is still the latest generation for the same blob and key (the Workspace file is not part of the key). */
+const isCurrentBind = (
+  registry: Registry,
+  bind: VirtualBind,
+  latest: null | VirtualSession,
+): latest is VirtualSession =>
+  registry.get(virtualBindAtom).latest === bind.generation &&
+  latest?.id === bind.blobId &&
+  bindKeyMatches(latest, bind);
+
+/** JSON-RPC "invalid params": the Client refused the request before the Agent saw it. */
+const SYSTEM_PROMPT_REFUSED_CODE = -32602;
+
 /** One Bind attempt: `session/new` + sessions-map upsert; discards (tears down) its session when superseded. */
 const runBind = Effect.fn('runBind')(function* (registry: Registry, bind: VirtualBind) {
-  const { cwd, launchTarget } = bind;
+  const { additionalDirectories, cwd, launchTarget, systemPrompt: bindPrompt, workspaceFile } = bind;
   yield* Effect.annotateCurrentSpan({ [ACP_LAUNCH_TARGET]: launchTarget });
   yield* Effect.logInfo('UI runBind').pipe(
     Effect.annotateLogs({ cwd: Redacted.make(cwd) }),
     annotateLaunchTargetLogs(launchTarget),
   );
 
-  const createExit = yield* Effect.exit(createSession(launchTarget, cwd));
+  const createExit = yield* Effect.exit(
+    createSession(launchTarget, cwd, { additionalDirectories, systemPrompt: bindPrompt, workspaceFile }),
+  );
   if (Exit.isFailure(createExit)) {
     yield* Effect.logError('runBind session/new failed', createExit.cause).pipe(annotateLaunchTargetLogs(launchTarget));
+    const error = acpErrorOfCause(createExit.cause);
+    const refusal = Cause.squash(createExit.cause);
+    const latest = registry.get(virtualSessionAtom);
+    if (refusal instanceof SystemPromptRefused && isCurrentBind(registry, bind, latest)) {
+      // Prompt-free and actionable: shown through the same Virtual `requestError` path as an Agent rejection.
+      setBlob(registry, {
+        ...latest,
+        requestError: {
+          code: SYSTEM_PROMPT_REFUSED_CODE,
+          id: crypto.randomUUID(),
+          kind: 'request_error',
+          message: refusal.message,
+          method: 'session/new',
+        },
+      });
+    } else if (error !== undefined && isCurrentBind(registry, bind, latest)) {
+      const details = requestErrorDetails(error);
+      setBlob(registry, {
+        ...latest,
+        requestError: {
+          code: error.code,
+          ...(details === undefined ? {} : { details }),
+          id: crypto.randomUUID(),
+          kind: 'request_error',
+          message: acpErrorMessage(error),
+          method: 'session/new',
+        },
+      });
+    }
     return undefined;
   }
 
-  const { cwd: createdCwd, result } = createExit.value;
+  const { cwd: createdCwd, directories, result, systemPrompt } = createExit.value;
   const boundSessionId = result.sessionId;
   yield* Effect.annotateCurrentSpan(ACP_SESSION_ID, boundSessionId);
 
-  updateHarnessSnapshot(registry, launchTarget, current => bindSession(current, { cwd: createdCwd, result }));
-
   const latest = registry.get(virtualSessionAtom);
-  if (registry.get(virtualBindAtom).latest !== bind.generation || latest === null || !bindKeyMatches(latest, bind)) {
+  if (!isCurrentBind(registry, bind, latest)) {
     // Superseded or Virtual churned during Bind — drop the orphan session best-effort.
+    updateHarnessSnapshot(registry, launchTarget, snapshot =>
+      bindSession(snapshot, { cwd: createdCwd, directories, result, systemPrompt }),
+    );
     yield* teardownBound(registry, { launchTarget, sessionId: boundSessionId });
     return undefined;
   }
-  setBlob(registry, { ...latest, sessionId: boundSessionId });
+  // The Workspace file is not part of the Bind key: the Session joins with the blob's latest one (absent clears), in the
+  // same step as the blob's Bound id so a synchronous subscriber never sees one without the other.
+  Atom.batch(() => {
+    updateHarnessSnapshot(registry, launchTarget, snapshot =>
+      bindSession(snapshot, { cwd: createdCwd, directories, result, systemPrompt }, latest.workspaceFile),
+    );
+    setBlob(registry, { ...latest, sessionId: boundSessionId });
+  });
   yield* Effect.logInfo('UI runBind complete').pipe(annotateSessionLogs(launchTarget, boundSessionId));
   return boundSessionId;
 });
 
 /**
  * Request a Bind for the current Virtual blob without waiting for it. Latest-wins: a request with a new
- * `{launchTarget, cwd}` supersedes any in-flight Bind (its session is torn down when it lands); the same key joins it.
+ * `{launchTarget, cwd, Additional directories}` supersedes any in-flight Bind (its session is torn down when it lands); the same blob and key join it.
  * Returns `undefined` when nothing needs binding (unusable, no valid key, already Bound, Materializing).
  */
 const requestBind = Effect.fn('requestBind')(function* (registry: Registry) {
@@ -391,7 +531,7 @@ const requestBind = Effect.fn('requestBind')(function* (registry: Registry) {
   if (virtual === null) {
     return undefined;
   }
-  const { cwd, launchTarget, sessionId } = virtual;
+  const { additionalDirectories, cwd, launchTarget, sessionId, systemPrompt, workspaceFile } = virtual;
   if (launchTarget === undefined || cwd === undefined || !isAbsoluteCwd(cwd)) {
     return undefined;
   }
@@ -399,12 +539,22 @@ const requestBind = Effect.fn('requestBind')(function* (registry: Registry) {
   if (!isUsablePhase(snapshot.phase)) {
     return undefined;
   }
-  if (sessionId !== undefined && sessionId in snapshot.sessions && snapshot.sessions[sessionId].cwd === cwd) {
+  if (
+    sessionId !== undefined &&
+    sessionId in snapshot.sessions &&
+    snapshot.sessions[sessionId].cwd === cwd &&
+    sameDirectories(snapshot.sessions[sessionId].additionalDirectories, additionalDirectories) &&
+    sameSystemPrompt(snapshot.sessions[sessionId].systemPrompt, systemPrompt)
+  ) {
     return undefined;
   }
 
   const state = registry.get(virtualBindAtom);
-  if (state.current?.launchTarget === launchTarget && state.current.cwd === cwd) {
+  if (
+    state.current !== undefined &&
+    state.current.blobId === virtual.id &&
+    sameBindKey(state.current, { additionalDirectories, cwd, launchTarget, systemPrompt })
+  ) {
     return state.current;
   }
 
@@ -413,11 +563,20 @@ const requestBind = Effect.fn('requestBind')(function* (registry: Registry) {
   }
 
   const bind: VirtualBind = {
+    additionalDirectories,
+    blobId: virtual.id,
     cwd,
     done: yield* Deferred.make<string | undefined>(),
     generation: state.latest + 1,
     launchTarget,
+    ...normalizeSystemPrompt(systemPrompt),
+    workspaceFile,
   };
+  const retryBlob = registry.get(virtualSessionAtom);
+  if (retryBlob?.id === virtual.id && retryBlob.requestError !== undefined) {
+    const { requestError: _requestError, ...rest } = retryBlob;
+    setBlob(registry, rest);
+  }
   registry.set(virtualBindAtom, { current: bind, latest: bind.generation });
 
   // Detached: a re-invoked AtomFn must not interrupt a `session/new` already on the wire.
@@ -491,18 +650,23 @@ const mutateThenRebind = Effect.fn('mutateThenRebind')(function* (
   const before = registry.get(virtualSessionAtom);
   const oldBound = boundRefOf(before);
 
-  options.mutate();
-
-  const after = registry.get(virtualSessionAtom);
-  if (oldBound !== undefined) {
-    const stillBound =
-      after !== null &&
-      after.sessionId === oldBound.sessionId &&
-      after.launchTarget === oldBound.launchTarget &&
-      after.cwd === before?.cwd;
-    if (!stillBound) {
-      yield* releaseBoundInBackground(registry, oldBound);
+  // One step with the Session's Workspace file, so a synchronous subscriber never sees the blob and Session disagree.
+  let stillBound = false;
+  Atom.batch(() => {
+    options.mutate();
+    const after = registry.get(virtualSessionAtom);
+    stillBound =
+      oldBound !== undefined && after !== null && after.sessionId === oldBound.sessionId && sameBindKey(after, before);
+    // The Workspace file is metadata, not part of the Bind key: a still-Bound Session follows the blob's.
+    if (stillBound && oldBound !== undefined && after?.workspaceFile !== before?.workspaceFile) {
+      updateHarnessSnapshot(registry, oldBound.launchTarget, current =>
+        setSessionWorkspaceFile(current, oldBound.sessionId, after?.workspaceFile),
+      );
     }
+  });
+
+  if (oldBound !== undefined && !stillBound) {
+    yield* releaseBoundInBackground(registry, oldBound);
   }
 
   if (options.rebind !== false) {
@@ -584,8 +748,8 @@ const awaitBoundVirtual = Effect.fn('awaitBoundVirtual')(function* (
     if (virtual?.launchTarget === undefined || virtual.cwd === undefined || !hasComposerContent(virtual)) {
       return undefined;
     }
-    const { cwd, launchTarget } = virtual;
-    const key: BindKey = { cwd, launchTarget };
+    const { additionalDirectories, cwd, launchTarget, systemPrompt } = virtual;
+    const key: BindKey = { additionalDirectories, cwd, launchTarget, ...normalizeSystemPrompt(systemPrompt) };
     const { failure, phase } = registry.get(backendHarnessSnapshotAtom(launchTarget));
     if (phase === 'error') {
       return yield* new ProviderUnavailable({ message: failure?.message ?? 'Provider unavailable' });
@@ -607,7 +771,9 @@ const awaitBoundVirtual = Effect.fn('awaitBoundVirtual')(function* (
       } else if (latest !== null && bindKeyMatches(latest, key)) {
         // (Blob churned (provider / cwd) while awaiting → loop and follow the newest Bind.)
         if (boundId === undefined || latest.sessionId !== boundId) {
-          return yield* new ProviderUnavailable({ message: 'Could not start a session for this provider' });
+          return latest.requestError !== undefined
+            ? undefined
+            : yield* new ProviderUnavailable({ message: 'Could not start a session for this provider' });
         }
         // Draft cleared while awaiting → nothing left to send.
         return hasComposerContent(latest) ? { ...latest, ...key, sessionId: boundId } : undefined;
@@ -626,7 +792,13 @@ const isLiveActive = (snapshot: BackendHarnessSnapshot, sessionId: string): bool
  */
 const materialize = Effect.fn('materialize')(
   function* (registry: Registry, target: BoundVirtualTarget) {
-    const { attachments, configValues, cwd, draft, launchTarget, sessionId } = target;
+    const { attachments, cwd, draft, launchTarget, sessionId } = target;
+    // Recommended values fill what the blob leaves unset (a fresh blob is `{}`); blob picks win.
+    const configValues = effectiveVirtualValues(
+      registry.get(configOptionIndexAtom(launchTarget)),
+      registry.get(modelPickerPrefsAtom(launchTarget)),
+      target.configValues,
+    );
     registry.set(writableMaterializingAtom, true);
     yield* Effect.annotateCurrentSpan({ [ACP_LAUNCH_TARGET]: launchTarget });
     yield* Effect.annotateCurrentSpan(ACP_SESSION_ID, sessionId);
@@ -643,7 +815,11 @@ const materialize = Effect.fn('materialize')(
     const liveSession = liveSnapshot.sessions[sessionId];
 
     const afterOverrides = yield* applySessionConfigValues(registry, { launchTarget, sessionId }, configValues);
-    if (afterOverrides.stoppedEarly) {
+    // Options the model set revealed (not hydrated in the index) still start on their Recommended value.
+    const afterRecommended = afterOverrides.stoppedEarly
+      ? afterOverrides
+      : yield* applyRecommendedValues(registry, { launchTarget, sessionId }, new Set(Object.keys(target.configValues)));
+    if (afterRecommended.stoppedEarly) {
       yield* Effect.logWarning('materialize Config diffs stopped early').pipe(
         annotateSessionLogs(launchTarget, sessionId),
       );
@@ -659,9 +835,21 @@ const materialize = Effect.fn('materialize')(
       return yield* new ProviderUnavailable({ message: 'Provider connection lost while starting the session' });
     }
 
-    const historyEntry = historyEntryFromNew({ sessionId }, liveSession.cwd ?? cwd);
+    const historyEntry = historyEntryFromNew(
+      { sessionId },
+      liveSession.cwd ?? cwd,
+      // The Virtual blob's own directories, never the Bound session's possibly stale ones.
+      normalizeSessionDirectories(target),
+      // The prompt the Bound session was actually created with.
+      liveSession.systemPrompt,
+    );
     if (historyEntry !== undefined) {
-      yield* trackSession(registry, launchTarget, historyEntry);
+      yield* trackSession(registry, launchTarget, historyEntry, {
+        origin: 'created',
+        ...(registry.get(virtualSessionAtom)?.projectId === undefined
+          ? {}
+          : { projectId: registry.get(virtualSessionAtom)?.projectId }),
+      });
       // A session started from "New session in Workstream" belongs to it from creation.
       const pending = registry.get(pendingWorkstreamAtom);
       if (pending !== null && pending.blobId === registry.get(virtualSessionAtom)?.id) {
@@ -677,6 +865,8 @@ const materialize = Effect.fn('materialize')(
     // User may have navigated away mid-Materialize; only follow the draft if still on Virtual.
     if (registry.get(selectedAtom)?._tag === 'Virtual') {
       registry.set(selectedAtom, { _tag: 'Session', sessionId });
+      yield* Effect.promise(() => flushTrackedWrites(registry, launchTarget));
+      yield* hubStore.markViewed({ launchTarget, sessionId }).pipe(Effect.ignore);
     }
     yield* captureEvent(sessionCreated(launchTarget));
     return { attachments, draft, launchTarget, sessionId } satisfies MaterializedVirtual;
@@ -699,22 +889,88 @@ export const ensureVirtual = Effect.fn('ensureVirtual')(function* (
   registry: Registry,
   arg: EnsureVirtualSessionArg = {},
 ) {
+  // A Workspace file is never a cwd: resolve a Project to its first folder + Additional directories before anything binds.
+  const project = arg.project === undefined ? undefined : yield* requireProjectReady(registry, arg.project);
   yield* mutateThenRebind(registry, {
     mutate: () => {
-      ensureBlob(registry, arg);
+      ensureBlob(
+        registry,
+        {
+          cwd: project === undefined ? arg.cwd : project.cwd,
+          patchCwdIfSelectedVirtual: arg.patchCwdIfSelectedVirtual,
+          ...(arg.project === undefined ? {} : { projectId: arg.project }),
+        },
+        project === undefined
+          ? undefined
+          : normalizeSessionDirectories({
+              additionalDirectories: project.additionalDirectories,
+              workspaceFile: project.workspaceFile,
+            }),
+      );
     },
   });
 });
 
-/** Draft, attachments or cwd. Only a cwd change tears down the Bound session and rebinds. */
+const projectIntentAtom = Atom.make(0).pipe(Atom.keepAlive);
+
+export const ensureVirtualInProject = Effect.fn('ensureVirtualInProject')(function* (
+  registry: Registry,
+  arg: EnsureVirtualSessionArg & { project: string },
+) {
+  const intent = registry.get(projectIntentAtom) + 1;
+  registry.set(projectIntentAtom, intent);
+  const refreshed = yield* Effect.exit(refreshWorkspaceProject(registry, arg.project));
+  if (registry.get(projectIntentAtom) !== intent) return false;
+  yield* refreshed;
+  yield* ensureVirtual(registry, arg);
+  return true;
+});
+
+/** Draft, attachments, cwd or Additional directories. Only a cwd or directories (set) change tears down the Bound session and rebinds. */
 export const editVirtual = Effect.fn('editVirtual')(function* (registry: Registry, edit: VirtualEdit) {
   const before = registry.get(virtualSessionAtom);
   yield* mutateThenRebind(registry, {
     mutate: () => {
-      patchBlob(registry, edit);
+      // A cwd edited by hand no longer names the Project it was picked from.
+      patchBlob(registry, edit.cwd !== undefined && !('projectId' in edit) ? { ...edit, projectId: undefined } : edit);
     },
-    rebind: before !== null && edit.cwd !== undefined && edit.cwd !== before.cwd,
+    rebind:
+      before !== null &&
+      ((edit.cwd !== undefined && edit.cwd !== before.cwd) ||
+        (edit.additionalDirectories !== undefined &&
+          !sameDirectories(edit.additionalDirectories, before.additionalDirectories)) ||
+        ('systemPrompt' in edit && !sameSystemPrompt(edit.systemPrompt, before.systemPrompt))),
   });
+});
+
+/**
+ * Picks a Project for the Virtual session (the Composer's Project picker): its resolved cwd, Additional directories and
+ * Workspace file replace the blob's, so a directory Project clears a Workspace project's. Fails with
+ * {@link ProjectUnresolved} for a Workspace project whose file cannot be resolved.
+ */
+export const selectVirtualProject = Effect.fn('selectVirtualProject')(function* (
+  registry: Registry,
+  projectId: string,
+) {
+  const resolved = yield* requireProjectReady(registry, projectId);
+  yield* editVirtual(registry, {
+    additionalDirectories: [...resolved.additionalDirectories],
+    cwd: resolved.cwd,
+    projectId,
+    workspaceFile: resolved.workspaceFile,
+  });
+});
+
+const selectVirtualProjectFresh = Effect.fn('selectVirtualProjectFresh')(function* (
+  registry: Registry,
+  project: string,
+) {
+  const intent = registry.get(projectIntentAtom) + 1;
+  registry.set(projectIntentAtom, intent);
+  const refreshed = yield* Effect.exit(refreshWorkspaceProject(registry, project));
+  if (registry.get(projectIntentAtom) !== intent) return;
+  yield* refreshed;
+  yield* selectVirtualProject(registry, project);
 });
 
 /**
@@ -882,9 +1138,17 @@ export const select = Effect.fn('select')(function* (
 ) {
   if (registry.get(selectedAtom)?._tag === 'Virtual') {
     yield* leaveVirtual(registry, next);
-    return;
+  } else {
+    registry.set(selectedAtom, next);
   }
-  registry.set(selectedAtom, next);
+  if (next !== undefined) {
+    const getSnapshot = (launchTarget: AgentLaunchTarget) => registry.get(backendHarnessSnapshotAtom(launchTarget));
+    const launchTarget = findLaunchTargetForSessionId(getSnapshot, next.sessionId, registry.get(showArchivedAtom));
+    if (launchTarget !== undefined) {
+      yield* Effect.promise(() => flushTrackedWrites(registry, launchTarget));
+      yield* hubStore.markViewed({ launchTarget, sessionId: next.sessionId }).pipe(Effect.ignore);
+    }
+  }
 });
 
 /** Resolves once no Bind is in flight and no Materialize holds the Lifecycle lock. */
@@ -1048,11 +1312,27 @@ export const createVirtualSessionAtoms = (runtime: HostRuntimeBag) => {
   const { atomRuntime } = runtime;
 
   const ensureVirtualSessionAtomFn = atomRuntime
-    .fn((arg: EnsureVirtualSessionArg | undefined, get: Atom.FnContext) => ensureVirtual(get.registry, arg))
+    .fn((arg: EnsureVirtualSessionArg | undefined, get: Atom.FnContext) =>
+      arg?.project === undefined
+        ? ensureVirtual(get.registry, arg)
+        : ensureVirtualInProject(get.registry, { ...arg, project: arg.project }),
+    )
     .pipe(Atom.keepAlive);
 
   const patchVirtualSessionAtomFn = atomRuntime
-    .fn((edit: VirtualEdit, get: Atom.FnContext) => editVirtual(get.registry, edit))
+    .fn((edit: VirtualEdit, get: Atom.FnContext) => {
+      const action = editVirtual(get.registry, edit);
+      return edit.additionalDirectories === undefined
+        ? action
+        : action.pipe(
+            trackEvent(sessionDirectoriesChanged(edit.additionalDirectories.length)),
+            Effect.withSpan('changeSessionDirectories', { root: true }),
+          );
+    })
+    .pipe(Atom.keepAlive);
+
+  const selectVirtualProjectAtomFn = atomRuntime
+    .fn((project: string, get: Atom.FnContext) => selectVirtualProjectFresh(get.registry, project))
     .pipe(Atom.keepAlive);
 
   const setVirtualLaunchTargetAtomFn = atomRuntime
@@ -1061,9 +1341,30 @@ export const createVirtualSessionAtoms = (runtime: HostRuntimeBag) => {
     )
     .pipe(Atom.keepAlive);
 
+  const resetVirtualDirectoriesAtomFn = atomRuntime
+    .fn((_arg: undefined, get: Atom.FnContext) =>
+      Effect.gen(function* () {
+        const { registry } = get;
+        const virtual = registry.get(virtualSessionAtom);
+        if (virtual?.cwd === undefined) return [];
+        if (registry.get(sessionListScopeAtom)._tag !== 'Projects') {
+          return registry.get(workspaceDirectoriesAtom).additionalDirectories ?? [];
+        }
+        const projectId =
+          virtual.projectId ?? inferProject(registry.get(projectsAtom), { ...virtual, cwd: virtual.cwd })?.id;
+        if (projectId === undefined) return [];
+        yield* refreshWorkspaceProject(registry, projectId);
+        const resolved = yield* requireProjectReady(registry, projectId);
+        return normalizeProjectDirectories(virtual.cwd, [resolved.cwd, ...resolved.additionalDirectories]);
+      }),
+    )
+    .pipe(Atom.keepAlive);
+
   return {
+    resetVirtualDirectoriesAtomFn,
     ensureVirtualSessionAtomFn,
     patchVirtualSessionAtomFn,
+    selectVirtualProjectAtomFn,
     setVirtualLaunchTargetAtomFn,
   };
 };

@@ -4,7 +4,6 @@ import type { AtomRegistry } from 'effect/reactivity';
 import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
 import { appendRequestError } from '../host/harnessStateTransitions.ts';
 import { isAcpError } from '../host/requestError.ts';
-
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 
 /**

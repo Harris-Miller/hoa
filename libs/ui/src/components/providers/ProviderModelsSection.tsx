@@ -1,19 +1,27 @@
 /** Settings > Providers > Models: hide models from the pickers and set their order (Hidden model, Model order). */
 import { DragDropProvider } from '@dnd-kit/react';
 import { isSortable, useSortable } from '@dnd-kit/react/sortable';
-import { useAtomSet, useAtomValue } from '@effect/atom-react';
+import { useAtom, useAtomSet, useAtomValue } from '@effect/atom-react';
+import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
+import Dialog from '@mui/material/Dialog';
+import DialogActions from '@mui/material/DialogActions';
+import DialogContent from '@mui/material/DialogContent';
+import DialogContentText from '@mui/material/DialogContentText';
+import DialogTitle from '@mui/material/DialogTitle';
 import Stack from '@mui/material/Stack';
 import Switch from '@mui/material/Switch';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
+import { Cause } from 'effect';
+import { AsyncResult } from 'effect/reactivity';
 import { GripVertical } from 'lucide-react';
 import { useState } from 'react';
 import type { FC } from 'react';
 
-import { modelPickerPrefsAtom, setModelPickerPrefsAtom } from '../../atoms/boundHarnessAtoms.ts';
 import { configOptionIndexAtom } from '../../atoms/backendState.atoms.ts';
+import { modelPickerPrefsAtom, rescanModelsAtomFn, setModelPickerPrefsAtom } from '../../atoms/boundHarnessAtoms.ts';
 import type { AgentLaunchTarget } from '../../host/agentLaunchTarget.ts';
 import { advertisedModelChoices } from '../../host/configOptionIndexUi.ts';
 import {
@@ -125,6 +133,74 @@ export const orderAfterDrop = (
   return toId === undefined || toId === fromId ? undefined : reorderModels(advertisedIds, order, fromId, toId);
 };
 
+/**
+ * Rescan models: probe a fresh provider process and replace the models. A changed catalog restarts the provider and
+ * reactivates its sessions, which cancels turns running at that moment (also ones that start during the scan) and ends
+ * Spawned child sessions, so the scan only starts after an explicit confirmation. Disabled while it runs; a failure
+ * keeps the previous models.
+ */
+const RescanModels: FC<{ readonly launchTarget: AgentLaunchTarget }> = ({ launchTarget }) => {
+  const [result, rescan] = useAtom(rescanModelsAtomFn(launchTarget));
+  const [confirming, setConfirming] = useState(false);
+  const error = AsyncResult.isFailure(result) ? Cause.squash(result.cause) : undefined;
+  const errorTag = (error as { readonly _tag?: string } | undefined)?._tag;
+  const notRunning = errorTag === 'BackendNotConnected';
+  const restartFailed = errorTag === 'RescanRestartFailed';
+  return (
+    <>
+      <Button
+        disabled={result.waiting}
+        onClick={() => {
+          setConfirming(true);
+        }}
+        size="small"
+      >
+        {result.waiting ? 'Rescanning…' : 'Rescan models'}
+      </Button>
+      <Dialog
+        onClose={() => {
+          setConfirming(false);
+        }}
+        open={confirming}
+      >
+        <DialogTitle>Rescan models?</DialogTitle>
+        <DialogContent>
+          <DialogContentText>
+            If the rescan finds changes, this provider restarts to use them. Any turn running while it scans may be
+            interrupted, and child sessions are ended. Sessions reopen afterwards.
+          </DialogContentText>
+        </DialogContent>
+        <DialogActions>
+          <Button
+            onClick={() => {
+              setConfirming(false);
+            }}
+          >
+            Cancel
+          </Button>
+          <Button
+            onClick={() => {
+              setConfirming(false);
+              rescan(undefined);
+            }}
+          >
+            Rescan
+          </Button>
+        </DialogActions>
+      </Dialog>
+      {error === undefined ? null : (
+        <Alert severity="error" sx={{ mt: 1 }}>
+          {notRunning
+            ? 'This provider is not running. Fix its status above, then rescan.'
+            : restartFailed
+              ? 'New models were found, but the provider failed to restart, so they are not applied yet and its sessions are inactive. Fix its status above, retry the sessions, then rescan.'
+              : 'Could not rescan models. The previous models were kept.'}
+        </Alert>
+      )}
+    </>
+  );
+};
+
 export const ProviderModelsSection: FC<{ readonly launchTarget: AgentLaunchTarget }> = ({ launchTarget }) => {
   const index = useAtomValue(configOptionIndexAtom(launchTarget));
   const prefs = useAtomValue(modelPickerPrefsAtom(launchTarget));
@@ -168,6 +244,7 @@ export const ProviderModelsSection: FC<{ readonly launchTarget: AgentLaunchTarge
             <Typography color="text.secondary" variant="body2">
               Models appear after this provider first connects.
             </Typography>
+            <RescanModels launchTarget={launchTarget} />
           </Box>
         </Group>
       ) : (
@@ -189,6 +266,7 @@ export const ProviderModelsSection: FC<{ readonly launchTarget: AgentLaunchTarge
               {choices.length} models · {hidden.size} hidden
             </Typography>
             <Box sx={{ flex: 1 }} />
+            <RescanModels launchTarget={launchTarget} />
             <Button
               disabled={prefs.order.length === 0}
               onClick={() => {

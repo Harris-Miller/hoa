@@ -1,6 +1,6 @@
-import type { UserSettings } from '@lib/hoa-home';
 import { Notifier } from '@lib/context-services';
 import type { StopReason } from '@lib/effect-acp';
+import type { UserSettings } from '@lib/hoa-home';
 import { Effect } from 'effect';
 
 import {
@@ -8,7 +8,6 @@ import {
   notificationSoundEnabled,
   notifyOnlyWhenUnfocusedEnabled,
 } from '../atoms/userSettings/userSettings.atoms.ts';
-
 import type { BackendHarnessSnapshot } from './acpSessionBootstrap.ts';
 import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
 import { sessionChatTitle } from './sessionChatTitle.ts';
@@ -17,6 +16,7 @@ import { getSubagent, rootAncestorId } from './subagent.ts';
 /** A moment the user should notice (see ui GLOSSARY Attention event). */
 export type AttentionEvent =
   | { readonly kind: 'elicitation' }
+  | { readonly kind: 'handoff-failed' }
   | { readonly kind: 'permission' }
   | { readonly kind: 'turn-ended'; readonly stopReason: StopReason };
 
@@ -25,6 +25,8 @@ export const attentionBody = (event: AttentionEvent): string => {
   switch (event.kind) {
     case 'elicitation':
       return 'Needs input';
+    case 'handoff-failed':
+      return 'Handoff failed; retry available';
     case 'permission':
       return 'Needs permission';
     case 'turn-ended':

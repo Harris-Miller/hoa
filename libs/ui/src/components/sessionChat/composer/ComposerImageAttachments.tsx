@@ -6,10 +6,10 @@ import { alpha } from '@mui/material/styles';
 import { X } from 'lucide-react';
 import { useState } from 'react';
 import type { FC } from 'react';
+
 import type { ComposerImageAttachment } from '../../../host/composerImageAttachment.ts';
 import { ImageLightbox } from '../../ImageLightbox.tsx';
 import { LucideMuiIcon } from '../../LucideMuiIcon.tsx';
-
 import { chatLinkHandlers, useChatLinkProps, useOpenFileSupport } from '../useChatLinkProps.ts';
 
 const THUMB_PX = 56;
@@ -19,9 +19,9 @@ const AttachmentTile: FC<{
   readonly disabled: boolean;
   readonly onRemove: (id: string) => void;
 }> = ({ attachment, disabled, onRemove }) => {
-  const useLightbox = useOpenFileSupport() === 'unsupported';
+  const useLightbox = useOpenFileSupport() === 'unsupported' || attachment.uri === undefined;
   const [lightboxOpen, setLightboxOpen] = useState(false);
-  const hostLinkProps = useChatLinkProps(attachment.uri);
+  const hostLinkProps = useChatLinkProps(attachment.uri ?? '');
   const linkProps = useLightbox
     ? chatLinkHandlers(() => {
         setLightboxOpen(true);

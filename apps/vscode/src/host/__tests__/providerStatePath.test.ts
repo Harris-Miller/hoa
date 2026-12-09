@@ -1,6 +1,6 @@
-import { assert, describe, it } from 'vitest';
-
 import { resolve, sep } from 'node:path';
+
+import { assert, describe, it } from 'vitest';
 
 import { isProviderCurrentJsonPath } from '../providerStatePath';
 

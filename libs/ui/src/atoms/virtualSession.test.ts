@@ -9,10 +9,9 @@ import { normalizeConfigOptions } from '../host/acpSessionBootstrap.ts';
 import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
 import type { ConfigOptionIndex } from '../host/configProbe.ts';
 import { configValue } from '../host/sessionConfiguration.ts';
-
 import { backendHarnessSnapshotAtom, configOptionIndexAtom, selectedAtom } from './backendState.atoms.ts';
-import { userSettingsDocumentAtom } from './userSettings/userSettingsDocument.atoms.ts';
 import { composerAtom, createComposerAtoms } from './composer.atoms.ts';
+import type { SessionRequest } from './fakeAgent.testing.ts';
 import {
   CLAUDE,
   CODEX,
@@ -21,6 +20,7 @@ import {
   gated,
   installFakeAgent,
   onlyFirst,
+  REJECTION,
   selectableConfig,
   setPhase,
 } from './fakeAgent.testing.ts';
@@ -29,6 +29,7 @@ import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';
 import { runAtomFn } from './runAtomFn.testing.ts';
 import { selectedActiveSessionAtom } from './selectedActiveSession.atoms.ts';
+import { userSettingsDocumentAtom } from './userSettings/userSettingsDocument.atoms.ts';
 import type { MaterializedVirtual } from './virtualSession.atoms.ts';
 import {
   bindVirtualOnUsable,
@@ -327,6 +328,45 @@ describe('Bind', () => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect('shows a session/new rejection and keeps the draft for retry', () =>
+    Effect.gen(function* () {
+      const calls: string[] = [];
+      yield* installFakeAgent(calls, { rejectNew: true });
+      const registry = yield* freshRegistry;
+      yield* seedUnbound(registry, { draft: 'hello' });
+      yield* bindVirtualOnUsable(registry, CODEX);
+      const error = blob(registry)?.requestError;
+      assert.deepStrictEqual(error && { ...error, id: undefined }, {
+        code: REJECTION.code,
+        details: REJECTION.data.details,
+        id: undefined,
+        kind: 'request_error',
+        message: REJECTION.message,
+        method: 'session/new',
+      });
+      yield* sendVirtual(registry, recordingPrompt(calls).prompt);
+      assert.strictEqual(blob(registry)?.draft, 'hello');
+      assert.strictEqual(blob(registry)?.requestError?.message, REJECTION.message);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('ignores a superseded Bind rejection', () =>
+    Effect.gen(function* () {
+      const calls: string[] = [];
+      const registry = yield* freshRegistry;
+      yield* installFakeAgent(calls, {
+        rejectNew: true,
+        duringNew: Effect.orDie(setVirtualLaunchTarget(registry, CLAUDE)),
+      });
+      yield* installFakeAgent(calls, {}, CLAUDE);
+      setPhase(registry, CLAUDE, 'ready');
+      yield* seedUnbound(registry);
+      yield* bindVirtualOnUsable(registry, CODEX);
+      assert.strictEqual(blob(registry)?.launchTarget, CLAUDE);
+      assert.isUndefined(blob(registry)?.requestError);
+    }).pipe(Effect.scoped),
+  );
+
   it.effect('Bind does not apply the Virtual Config', () =>
     Effect.gen(function* () {
       const calls: string[] = [];
@@ -376,6 +416,81 @@ describe('Bind', () => {
       assert.strictEqual(blob(registry)?.sessionId, 'bound-2');
       assert.deepStrictEqual(Object.keys(sessionsOf(registry)), ['bound-2']);
       assert.strictEqual(sessionsOf(registry)['bound-2'].cwd, '/other');
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('a changed Additional directories set tears down the Bound session and rebinds with the new list', () =>
+    Effect.gen(function* () {
+      const calls: string[] = [];
+      const requests: SessionRequest[] = [];
+      yield* installFakeAgent(calls, { additionalDirectories: true, requests });
+      const registry = yield* freshRegistry;
+      yield* seedUnbound(registry);
+      yield* editVirtual(registry, { additionalDirectories: ['/lib/a'] });
+      yield* bindVirtualOnUsable(registry, CODEX);
+      assert.deepStrictEqual(sessionsOf(registry)['bound-1'].additionalDirectories, ['/lib/a']);
+      calls.length = 0;
+
+      yield* editVirtual(registry, { additionalDirectories: ['/lib/a', '/lib/b'] });
+      yield* bindVirtualOnUsable(registry, CODEX);
+      yield* Effect.yieldNow;
+
+      assert.sameMembers(calls, ['close:bound-1', 'delete:bound-1', 'new']);
+      assert.deepStrictEqual(
+        requests.map(request => request.params.additionalDirectories),
+        [['/lib/a'], ['/lib/a', '/lib/b']],
+      );
+      assert.strictEqual(blob(registry)?.sessionId, 'bound-2');
+      assert.deepStrictEqual(sessionsOf(registry)['bound-2'].additionalDirectories, ['/lib/a', '/lib/b']);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('Materialize tracks the Session with its Additional directories', () =>
+    Effect.gen(function* () {
+      const calls: string[] = [];
+      yield* installFakeAgent(calls, { additionalDirectories: true });
+      const registry = yield* freshRegistry;
+      yield* seedUnbound(registry, { draft: 'hello' });
+      yield* editVirtual(registry, { additionalDirectories: ['/lib/a'] });
+      yield* bindVirtualOnUsable(registry, CODEX);
+
+      yield* sendVirtual(registry, recordingPrompt(calls).prompt);
+
+      const [entry] = registry.get(backendHarnessSnapshotAtom(CODEX)).sessionHistory;
+      assert.deepStrictEqual(entry.additionalDirectories, ['/lib/a']);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('the same Additional directories in another order, or an emptied list on none, does not rebind', () =>
+    Effect.gen(function* () {
+      const calls: string[] = [];
+      yield* installFakeAgent(calls, { additionalDirectories: true });
+      const registry = yield* freshRegistry;
+      yield* seedUnbound(registry);
+      yield* editVirtual(registry, { additionalDirectories: ['/lib/a', '/lib/b'] });
+      yield* bindVirtualOnUsable(registry, CODEX);
+      calls.length = 0;
+
+      yield* editVirtual(registry, { additionalDirectories: ['/lib/b', '/lib/a'] });
+      yield* bindVirtualOnUsable(registry, CODEX);
+      yield* Effect.yieldNow;
+
+      assert.deepStrictEqual(calls, []);
+      assert.strictEqual(blob(registry)?.sessionId, 'bound-1');
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('an Agent that is not capable is Bound without the list, which the Session still carries', () =>
+    Effect.gen(function* () {
+      const requests: SessionRequest[] = [];
+      yield* installFakeAgent([], { requests });
+      const registry = yield* freshRegistry;
+      yield* seedUnbound(registry);
+      yield* editVirtual(registry, { additionalDirectories: ['/lib/a'] });
+      yield* bindVirtualOnUsable(registry, CODEX);
+
+      assert.isFalse('additionalDirectories' in requests[0].params);
+      assert.deepStrictEqual(sessionsOf(registry)['bound-1'].additionalDirectories, ['/lib/a']);
     }).pipe(Effect.scoped),
   );
 
@@ -504,7 +619,7 @@ describe('latest-wins Bind', () => {
     Effect.gen(function* () {
       const calls: string[] = [];
       const registry = yield* freshRegistry;
-      yield* installFakeAgent(calls, { duringNew: onlyFirst(ensureVirtual(registry)) });
+      yield* installFakeAgent(calls, { duringNew: onlyFirst(Effect.orDie(ensureVirtual(registry))) });
       yield* seedUnbound(registry);
 
       yield* bindVirtualOnUsable(registry, CODEX);
@@ -649,6 +764,8 @@ describe('Send', () => {
         yield* ensureVirtual(registry, { cwd: '/proj' });
         assert.deepStrictEqual(registry.get(selectedAtom), { _tag: 'Virtual' });
         assert.strictEqual(blob(registry)?.cwd, '/proj');
+        // Let the detached bind finish before the fake agent is unregistered.
+        yield* bindVirtualOnUsable(registry, CODEX);
       }).pipe(Effect.scoped),
   );
 
@@ -664,6 +781,104 @@ describe('Send', () => {
       assert.deepStrictEqual(calls, ['set:model:o1', 'prompt:bound-1']);
     }).pipe(Effect.scoped),
   );
+
+  describe('Recommended value', () => {
+    const recommending = (recommended: string): ConfigOptionIndex => ({
+      byModel: {
+        gpt: [
+          {
+            choices: ['gpt', 'o1'].map(id => ({ id, name: id })),
+            currentValue: 'gpt',
+            id: 'model',
+            name: 'Model',
+            recommendedValue: recommended,
+            type: 'select',
+          },
+        ],
+      },
+      defaultModelId: 'gpt',
+      unavailableModelIds: [],
+    });
+
+    it.effect('a fresh blob (no picks) sends the recommended model when it differs from the live one', () =>
+      Effect.gen(function* () {
+        const calls: string[] = [];
+        yield* installFakeAgent(calls);
+        const registry = yield* freshRegistry;
+        yield* seedBound(registry, calls, { draft: 'hello' });
+        registry.set(configOptionIndexAtom(CODEX), recommending('o1'));
+
+        yield* sendVirtual(registry, recordingPrompt(calls).prompt);
+
+        assert.deepStrictEqual(calls, ['set:model:o1', 'prompt:bound-1']);
+        assert.deepStrictEqual(registry.get(lastCreateDefaultsAtom), {
+          configValues: { model: 'o1' },
+          launchTarget: CODEX,
+        });
+      }).pipe(Effect.scoped),
+    );
+
+    it.effect('a recommended option revealed by the model set (effort) is applied in a follow-up pass', () =>
+      Effect.gen(function* () {
+        const calls: string[] = [];
+        yield* installFakeAgent(calls, {
+          setConfig: (configId, value) =>
+            Effect.succeed({
+              configOptions: [
+                {
+                  ...selectableConfig.configOptions[0],
+                  currentValue: configId === 'model' ? value : 'gpt',
+                  id: 'model',
+                },
+                {
+                  _meta: { jetbrains: { air: { recommendedValue: 'high', version: 1 } } },
+                  currentValue: configId === 'effort' ? value : 'low',
+                  id: 'effort',
+                  name: 'Effort',
+                  options: ['low', 'high'].map(id => ({ name: id, value: id })),
+                  type: 'select',
+                },
+              ],
+            }),
+        });
+        const registry = yield* freshRegistry;
+        yield* seedBound(registry, calls, { draft: 'hello' });
+        registry.set(configOptionIndexAtom(CODEX), recommending('o1'));
+
+        yield* sendVirtual(registry, recordingPrompt(calls).prompt);
+
+        assert.deepStrictEqual(calls, ['set:model:o1', 'set:effort:high', 'prompt:bound-1']);
+      }).pipe(Effect.scoped),
+    );
+
+    it.effect('sends nothing when the recommended model is already the live one', () =>
+      Effect.gen(function* () {
+        const calls: string[] = [];
+        yield* installFakeAgent(calls);
+        const registry = yield* freshRegistry;
+        yield* seedBound(registry, calls, { draft: 'hello' });
+        registry.set(configOptionIndexAtom(CODEX), recommending('gpt'));
+
+        yield* sendVirtual(registry, recordingPrompt(calls).prompt);
+
+        assert.deepStrictEqual(calls, ['prompt:bound-1']);
+      }).pipe(Effect.scoped),
+    );
+
+    it.effect('an explicit blob pick (last-create default) outranks the recommendation', () =>
+      Effect.gen(function* () {
+        const calls: string[] = [];
+        yield* installFakeAgent(calls);
+        const registry = yield* freshRegistry;
+        yield* seedBound(registry, calls, { draft: 'hello', model: 'gpt' });
+        registry.set(configOptionIndexAtom(CODEX), recommending('o1'));
+
+        yield* sendVirtual(registry, recordingPrompt(calls).prompt);
+
+        assert.deepStrictEqual(calls, ['prompt:bound-1']);
+      }).pipe(Effect.scoped),
+    );
+  });
 
   it.effect('a session/update landing during the Config diffs survives Materialize', () =>
     Effect.gen(function* () {
@@ -749,7 +964,7 @@ describe('Send', () => {
       const during: { blob?: ReturnType<typeof blob>; selected?: unknown } = {};
       yield* installFakeAgent(calls, {
         duringSetConfig: Effect.gen(function* () {
-          yield* ensureVirtual(registry, { cwd: '/other', patchCwdIfSelectedVirtual: true });
+          yield* Effect.orDie(ensureVirtual(registry, { cwd: '/other', patchCwdIfSelectedVirtual: true }));
           yield* Effect.orDie(setVirtualLaunchTarget(registry, CLAUDE));
           yield* discardVirtual(registry);
           during.blob = blob(registry);
@@ -1700,6 +1915,30 @@ describe('rebindVirtual', () => {
 
       assert.include(calls, 'delete:bound-1');
       assert.strictEqual(blob(registry)?.sessionId, 'bound-2');
+    }).pipe(Effect.scoped),
+  );
+});
+
+describe('Recreated Virtual bind', () => {
+  it.effect('a recreated virtual session starts its own bind for the same key', () =>
+    Effect.gen(function* () {
+      const calls: string[] = [];
+      const registry = yield* freshRegistry;
+      yield* installFakeAgent(calls, {
+        duringNew: onlyFirst(
+          Effect.gen(function* () {
+            yield* discardVirtual(registry);
+            yield* Effect.orDie(ensureVirtual(registry, { cwd: '/proj' }));
+            yield* Effect.orDie(setVirtualLaunchTarget(registry, CODEX));
+          }),
+        ),
+      });
+      yield* seedUnbound(registry);
+      yield* bindVirtualOnUsable(registry, CODEX);
+      yield* Effect.forEach(Array.from({ length: 50 }), () => Effect.yieldNow, { discard: true });
+      assert.strictEqual(blob(registry)?.sessionId, 'bound-2');
+      assert.include(calls, 'delete:bound-1');
+      assert.deepStrictEqual(Object.keys(sessionsOf(registry)), ['bound-2']);
     }).pipe(Effect.scoped),
   );
 });

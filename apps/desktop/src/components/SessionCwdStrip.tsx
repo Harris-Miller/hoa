@@ -1,38 +1,53 @@
 import { useAtomSet, useAtomValue } from '@effect/atom-react';
 import {
-  addProjectAtomFn,
-  directoryBasename,
+  extraFoldersIgnoredAtom,
   LucideMuiIcon,
-  patchVirtualSessionAtomFn,
+  pickerProjectsAtom,
+  projectCaption,
+  projectLabel,
+  projectOfRecord,
   selectedAtom,
   selectedSessionAtom,
+  selectedSessionProjectIdAtom,
+  selectVirtualProjectAtomFn,
+  VirtualDirectoriesButton,
   virtualMaterializingAtom,
   virtualSessionAtom,
 } from '@lib/ui';
 import Box from '@mui/material/Box';
+import ListItemText from '@mui/material/ListItemText';
+import Menu from '@mui/material/Menu';
+import MenuItem from '@mui/material/MenuItem';
+import Tooltip from '@mui/material/Tooltip';
 import { FolderOpen } from 'lucide-react';
 import { useState } from 'react';
-import type { FC } from 'react';
-
-import { CreateSessionDirectoryPicker } from './workbenchNavRail/CreateSessionDirectoryPicker.tsx';
+import type { FC, MouseEvent } from 'react';
 
 /** Desktop Session cwd strip (tucked by SessionChatBody aboveComposer). Clickable only for Virtual. */
 export const SessionCwdStrip: FC<{ readonly onClientError: (error: unknown) => void }> = ({ onClientError }) => {
   const selected = useAtomValue(selectedAtom);
   const selectedSession = useAtomValue(selectedSessionAtom);
+  const selectedProjectId = useAtomValue(selectedSessionProjectIdAtom);
   const virtual = useAtomValue(virtualSessionAtom);
   const inFlight = useAtomValue(virtualMaterializingAtom);
-  const patchVirtual = useAtomSet(patchVirtualSessionAtomFn, { mode: 'promise' });
-  const addProject = useAtomSet(addProjectAtomFn, { mode: 'promise' });
-  const [pickerOpen, setPickerOpen] = useState(false);
+  const extraFoldersIgnored = useAtomValue(extraFoldersIgnoredAtom);
+  const projects = useAtomValue(pickerProjectsAtom);
+  const selectProject = useAtomSet(selectVirtualProjectAtomFn, { mode: 'promise' });
+  const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
 
   if (selected === undefined) {
     return null;
   }
 
   const isVirtual = selected._tag === 'Virtual';
-  const cwd = isVirtual ? virtual?.cwd : selectedSession?.cwd;
-  const label = cwd === undefined ? 'Choose Project' : directoryBasename(cwd);
+  const record = isVirtual ? virtual : selectedSession;
+  const cwd = record?.cwd;
+  // A session in a Workspace project reads as that Project (the cwd is its first folder), else as its cwd.
+  const current =
+    record === undefined || cwd === undefined
+      ? undefined
+      : projectOfRecord(projects, { ...record, cwd, projectId: isVirtual ? virtual?.projectId : selectedProjectId });
+  const label = cwd === undefined ? 'Choose Project' : current === undefined ? cwd : projectLabel(current);
   const canPick = isVirtual && !inFlight;
 
   return (
@@ -42,8 +57,8 @@ export const SessionCwdStrip: FC<{ readonly onClientError: (error: unknown) => v
         disabled={canPick ? false : undefined}
         onClick={
           canPick
-            ? () => {
-                setPickerOpen(true);
+            ? (event: MouseEvent<HTMLElement>) => {
+                setMenuAnchor(event.currentTarget);
               }
             : undefined
         }
@@ -66,19 +81,36 @@ export const SessionCwdStrip: FC<{ readonly onClientError: (error: unknown) => v
       >
         <LucideMuiIcon icon={FolderOpen} sx={{ fontSize: 14 }} />
         <span>{label}</span>
+        {extraFoldersIgnored ? (
+          <Tooltip title="This agent does not support additional directories, so only the first folder is used.">
+            <Box component="span" sx={{ color: 'warning.main', fontSize: 11 }}>
+              additional directories ignored
+            </Box>
+          </Tooltip>
+        ) : null}
       </Box>
-      {pickerOpen && isVirtual ? (
-        <CreateSessionDirectoryPicker
-          confirmLabel="Select"
-          onClose={() => {
-            setPickerOpen(false);
-          }}
-          onSelectDirectory={nextCwd => {
-            addProject(nextCwd).catch(onClientError);
-            patchVirtual({ cwd: nextCwd }).catch(() => undefined);
-          }}
-        />
-      ) : null}
+      {isVirtual ? <VirtualDirectoriesButton onClientError={onClientError} /> : null}
+      <Menu
+        anchorEl={menuAnchor}
+        onClose={() => {
+          setMenuAnchor(null);
+        }}
+        open={menuAnchor !== null && isVirtual}
+      >
+        {projects.map(project => (
+          <MenuItem
+            key={project.id}
+            disabled={project.archivedAt !== null}
+            onClick={() => {
+              setMenuAnchor(null);
+              selectProject(project.id).catch(onClientError);
+            }}
+            selected={project.id === current?.id}
+          >
+            <ListItemText primary={projectLabel(project)} secondary={projectCaption(project, projects)} />
+          </MenuItem>
+        ))}
+      </Menu>
     </>
   );
 };

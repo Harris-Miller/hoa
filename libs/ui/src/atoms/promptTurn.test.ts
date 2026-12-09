@@ -4,8 +4,6 @@
  */
 import { assert, layer } from '@effect/vitest';
 import { Notifier, OS } from '@lib/context-services';
-
-import { makeRecordingAnalytics, summarize } from '../analytics/recordingAnalytics.testing.ts';
 import { acpErrorData, acpErrorMessage } from '@lib/effect-acp';
 import type { AcpError } from '@lib/effect-acp';
 import { Clock, Effect, Exit, Fiber, Layer, Option, Predicate } from 'effect';
@@ -14,19 +12,20 @@ import { layer as posixPathLayer } from 'effect/Path';
 import type { AtomRegistry } from 'effect/reactivity';
 import { TestClock } from 'effect/testing';
 
+import { makeRecordingAnalytics, summarize } from '../analytics/recordingAnalytics.testing.ts';
 import type { SessionSnapshot } from '../host/acpSessionBootstrap.ts';
 import { initialSessionSnapshot } from '../host/acpSessionBootstrap.ts';
 import { NO_AGENT_CAPABILITIES } from '../host/agentCapabilities.ts';
 import { subagent } from '../host/harnessSnapshot.testing.ts';
+import { dropSession, markSessionInactive } from '../host/harnessStateTransitions.ts';
 import { describeError } from '../host/requestError.ts';
 import { canContinueFailure, CONTINUE_PROMPT_TEXT } from '../host/sessionFailureRetry.ts';
-import { dropSession, markSessionInactive } from '../host/harnessStateTransitions.ts';
-
 import { backendHarnessSnapshotAtom } from './backendState.atoms.ts';
 import type { FakeAgentOpts } from './fakeAgent.testing.ts';
 import { CODEX, freshRegistry, gated, installFakeAgent, REJECTION, setPhase } from './fakeAgent.testing.ts';
 import { HandoffError, handoffPrompt } from './handoff.atoms.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
+import { seedHub, seedSession } from './hubProjects.testing.ts';
 import {
   cancelPromptTurn,
   ComposerActionUnavailable,
@@ -172,6 +171,24 @@ layer(hostLayer)('Send', layeredIt => {
   refused('when Bootstrap is not usable, even for an active Session', registry => {
     setPhase(registry, CODEX, 'initialized');
   });
+
+  layeredIt.effect('records activity when the prompt starts and completes', () =>
+    Effect.gen(function* () {
+      const gate = yield* gated;
+      const h = yield* harness({ duringPrompt: gate.during });
+      const { hub, projects } = yield* seedHub(h.registry, ['/w']);
+      yield* seedSession(CODEX, projects[0].id, { cwd: '/w', sessionId: 's1' });
+      const fiber = yield* Effect.forkChild(send(h.registry));
+      yield* gate.started;
+      const [started] = yield* hub.store.listTrackedSessions({ launchTarget: CODEX });
+      assert.strictEqual(started.lastActivityAt, h.t0);
+      yield* TestClock.adjust('1 second');
+      yield* gate.release;
+      yield* Fiber.join(fiber);
+      const [ended] = yield* hub.store.listTrackedSessions({ launchTarget: CODEX });
+      assert.strictEqual(ended.lastActivityAt, h.t0 + 1000);
+    }).pipe(Effect.scoped),
+  );
 
   layeredIt.effect('a Send captures prompt_sent with the launch target and attachment count, never the text', () =>
     Effect.gen(function* () {
@@ -697,6 +714,30 @@ layer(hostLayer)('Handoff prompt', layeredIt => {
 
       assert.instanceOf(error, HandoffError);
       assert.match(error.message, /cancelled/);
+    }).pipe(Effect.scoped),
+  );
+
+  layeredIt.effect('keeps agent failure text out of the Handoff error message', () =>
+    Effect.gen(function* () {
+      const h = yield* harness({
+        promptMeta: {
+          jetbrains: {
+            air: {
+              sessionFailure: {
+                actions: [],
+                category: 'limit',
+                id: 'f1',
+                revision: 1,
+                severity: 'error',
+                title: 'private title',
+              },
+            },
+          },
+        },
+      });
+      const error = yield* Effect.flip(handoffPrompt(h.registry, CODEX, 's1', 'hand off', { limitCompletes: false }));
+      assert.notInclude(error.message, 'private title');
+      assert.include(describeError(error), 'private title');
     }).pipe(Effect.scoped),
   );
 

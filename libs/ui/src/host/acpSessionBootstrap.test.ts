@@ -4,7 +4,6 @@ import { Cause } from 'effect';
 import claudeSessionNewFixture from '../../fixtures/claude_session_new_response.json';
 import codexSessionNewFixture from '../../fixtures/codex_session_new_response.json';
 import { isRecord } from '../isRecord.ts';
-
 import {
   applySessionInfoTitle,
   compareHistoryEntries,

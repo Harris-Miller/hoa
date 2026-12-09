@@ -5,7 +5,6 @@ import type { FC } from 'react';
 
 import type { NormalizedConfigOption } from '../../host/acpSessionBootstrap.ts';
 import type { AgentLaunchTarget } from '../../host/agentLaunchTarget.ts';
-
 import { composerChipRowSx, composerPaperSx } from './composer/composerChrome.ts';
 import { ConfigChipRow } from './configChips/ConfigChipRow.tsx';
 

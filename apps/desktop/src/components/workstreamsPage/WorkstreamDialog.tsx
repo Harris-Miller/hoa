@@ -1,4 +1,4 @@
-import type { Workstream } from '@lib/hoa-home';
+import type { Workstream } from '@lib/ui';
 import { FieldLabel } from '@lib/ui';
 import Button from '@mui/material/Button';
 import Dialog from '@mui/material/Dialog';

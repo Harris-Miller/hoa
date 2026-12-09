@@ -8,7 +8,6 @@ import { useEffect, useState } from 'react';
 import type { FC } from 'react';
 
 import { LucideMuiIcon } from '../../LucideMuiIcon.tsx';
-
 import { CheckedMenuItem } from './CheckedMenuItem.tsx';
 import { searchModelRows, splitModelRows } from './modelPickerList.ts';
 import type { ModelRow } from './modelPickerList.ts';

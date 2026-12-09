@@ -4,11 +4,11 @@
  * `subagents`, kept equal to the root entry by a projection fiber for the link's lifetime. Work state is written by the
  * Harness at turn end.
  */
-import { MAX_SUBAGENT_TEXT_CHARS } from '@lib/hub/protocol';
 import type { HostServices } from '@lib/context-services';
+import { MAX_SUBAGENT_TEXT_CHARS } from '@lib/hub/protocol';
+import { ACP_CHILD_SESSION_ID, ACP_PARENT_SESSION_ID, sessionAttributes } from '@lib/hub/telemetryKeys';
 import { Deferred, Effect, Exit, Schema, Stream } from 'effect';
 import { AtomRegistry } from 'effect/reactivity';
-import { ACP_CHILD_SESSION_ID, ACP_PARENT_SESSION_ID, sessionAttributes } from '@lib/hub/telemetryKeys';
 
 import { resolveSessionCwd } from '../../host/acpSessionBootstrap.ts';
 import type { AgentLaunchTarget, SessionRef } from '../../host/agentLaunchTarget.ts';
@@ -25,16 +25,18 @@ import {
   projectChildOnto,
   setMirrorWorkState,
 } from '../../host/harnessStateTransitions.ts';
+import { recordSessionLinkBestEffort } from '../../host/hubStore.ts';
 import { describeError, isAcpError, RequestErrorDetail, requestErrorDetail } from '../../host/requestError.ts';
+import { normalizeSessionDirectories } from '../../host/sessionDirectories.ts';
 import { createSession } from '../../host/sessionRpc.ts';
 import { lastAgentMessage } from '../../host/sessionUpdateReducer.ts';
 import { validateSubagentConfig } from '../../host/subagentTargets.ts';
-
 import { backendHarnessSnapshotAtom } from '../backendState.atoms.ts';
 import { updateHarnessSnapshot } from '../harnessSnapshot.ts';
 import { cancelPromptTurn, sendPromptTurn, sessionIn } from '../promptTurn.ts';
 import type { PromptTurnResult } from '../promptTurn.ts';
 import { applySessionConfigValues } from '../sessionConfigChange.ts';
+import { usableSubagentTarget } from '../subagentTargets.atoms.ts';
 import {
   allLinks,
   atMaxSpawnDepth,
@@ -52,7 +54,6 @@ import {
   reserveSlot,
 } from './links.ts';
 import type { SpawnedLink, SubagentOutcome } from './links.ts';
-import { usableSubagentTarget } from '../subagentTargets.atoms.ts';
 
 type Registry = AtomRegistry.AtomRegistry;
 
@@ -60,10 +61,16 @@ type Registry = AtomRegistry.AtomRegistry;
 export class SpawnSubagentError extends Schema.TaggedError<SpawnSubagentError>()('SpawnSubagentError', {
   detail: RequestErrorDetail,
   message: Schema.String,
+  /** The tool failure's closed `reason` (`caller_turn_ended` is not a spawn refusal). */
+  reason: Schema.Literals(['unknown_launch_target', 'invalid_config', 'start_failed']),
 }) {}
 
 export type SpawnSubagentInput = {
+  /** Replaces the parent's list when set (an empty one clears it); omitted inherits. */
+  readonly additionalDirectories?: readonly string[];
   readonly configOptions: ConfigOptionValues;
+  /** The child's session cwd; omitted inherits the parent's. */
+  readonly cwd?: string;
   /** The mirror's name. */
   readonly description: string;
   /** The child's launch target; may be the parent's own. */
@@ -236,7 +243,8 @@ export const startSpawnedSubagent = Effect.fn('startSpawnedSubagent')(function* 
   const { parent } = input;
   const task = input.task.trim();
   yield* Effect.annotateCurrentSpan(sessionAttributes(input.launchTarget, parent.sessionId));
-  const refuse = (message: string) => new SpawnSubagentError({ message });
+  const refuse = (message: string, reason: SpawnSubagentError['reason'] = 'start_failed') =>
+    new SpawnSubagentError({ message, reason });
 
   if (task === '') {
     return yield* refuse('The task must not be empty.');
@@ -252,15 +260,21 @@ export const startSpawnedSubagent = Effect.fn('startSpawnedSubagent')(function* 
   }
   const usable = usableSubagentTarget(registry, input.launchTarget);
   if (usable._tag === 'Unusable') {
-    return yield* refuse(`${usable.reason}. Choose a listed launch target (see list_subagent_targets).`);
+    return yield* refuse(
+      `${usable.reason}. Choose a listed launch target (see list_subagent_targets).`,
+      'unknown_launch_target',
+    );
   }
   const invalid = validateSubagentConfig(usable.index, input.configOptions);
   if (invalid !== undefined) {
-    return yield* refuse(invalid);
+    return yield* refuse(invalid, 'invalid_config');
   }
-  const cwd = resolveSessionCwd(
-    parentSnapshot.sessions[parent.sessionId].cwd,
-    parentSnapshot.sessionHistory.find(entry => entry.sessionId === parent.sessionId)?.cwd,
+  const parentSession = parentSnapshot.sessions[parent.sessionId];
+  const parentEntry = parentSnapshot.sessionHistory.find(entry => entry.sessionId === parent.sessionId);
+  const cwd = input.cwd ?? resolveSessionCwd(parentSession.cwd, parentEntry?.cwd);
+  // Each of cwd and Additional directories is the caller's override, else the parent's (sent only if the child's Agent is capable).
+  const directories = normalizeSessionDirectories(
+    input.additionalDirectories === undefined ? parentSession : { additionalDirectories: input.additionalDirectories },
   );
   if (cwd === undefined) {
     return yield* refuse('The parent session has no working directory.');
@@ -276,7 +290,10 @@ export const startSpawnedSubagent = Effect.fn('startSpawnedSubagent')(function* 
         : `You already have ${MAX_LIVE_CHILDREN} subagents running. Wait for one to finish (wait_subagent) before starting another.`,
     );
   }
-  const created = yield* createSession(input.launchTarget, cwd, parent.sessionId).pipe(
+  const created = yield* createSession(input.launchTarget, cwd, {
+    additionalDirectories: directories.additionalDirectories,
+    parentSessionId: parent.sessionId,
+  }).pipe(
     Effect.onError(() => Effect.sync(slot.release)),
     Effect.mapError(error => {
       const label = agentLaunchTargetLabel(input.launchTarget);
@@ -285,6 +302,7 @@ export const startSpawnedSubagent = Effect.fn('startSpawnedSubagent')(function* 
         ? new SpawnSubagentError({
             detail: requestErrorDetail(error),
             message: `Could not start a session on ${label}: the agent rejected it (code ${error.code})`,
+            reason: 'start_failed',
           })
         : refuse(`Could not start a session on ${label}: ${describeError(error)}`);
     }),
@@ -333,6 +351,8 @@ export const startSpawnedSubagent = Effect.fn('startSpawnedSubagent')(function* 
       yield* abandonSpawn(registry, child);
       return yield* refuse('Could not apply the requested config options to the new subagent.');
     }
+
+    yield* recordSessionLinkBestEffort({ from: parent, to: child, kind: 'subagent' });
 
     // The turn runs in the spawn's trace, but an attribute is what a query can filter on: it ties the child's turn
     // back to the parent session (ids only), also when both run on one launch target and `acp.launch_target` is the same.

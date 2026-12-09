@@ -23,7 +23,7 @@ The draft editor for the Selected target: text and Composer Image Attachments, k
 _Avoid_: chat input, prompt box, input bar
 
 **Composer action**:
-What submitting the Composer does right now: Send, Steering (or Queue, by the `midTurnSend` User setting), Prompt turn cancel, or nothing, with the reason (empty draft, Pending client request, Send pending, Pending interaction, Session not active, Handoff running or Lifecycle lock held, Virtual session not ready). A running Handoff locks out only Send; Steering and Prompt turn cancel stay available. Decided once from the Selected target's state and the draft. The primary button shows it. With an empty draft, no Prompt turn and a Background follow-up running, Prompt turn cancel is offered (the button shows Stop), even with a Pending interaction (the cancel resolves it); with content it is still Send, or unavailable while an interaction is pending. Enter performs only Send, Steering or Queue, never Prompt turn cancel. The Harness refuses any Send or Steering the Composer action would not offer for that Session.
+What submitting the Composer does right now: Send, Steering (or Queue, by the `midTurnSend` User setting), Prompt turn cancel, or nothing, with the reason (empty draft, Pending client request, Send pending, Pending interaction, Session not active, Handoff running or Lifecycle lock held, Virtual session not ready). A running Handoff locks out only Send, from its start until its target's first prompt is sent (a background Handoff never keeps other sessions locked while the target works); Steering and Prompt turn cancel stay available. Decided once from the Selected target's state and the draft. The primary button shows it. With an empty draft, no Prompt turn and a Background follow-up running, Prompt turn cancel is offered (the button shows Stop), even with a Pending interaction (the cancel resolves it); with content it is still Send, or unavailable while an interaction is pending. Enter performs only Send, Steering or Queue, never Prompt turn cancel. The Harness refuses any Send or Steering the Composer action would not offer for that Session.
 _Avoid_: primary button state, canSend, canSteer
 
 **Draft during turn**:
@@ -35,7 +35,7 @@ What the Send button and Enter do while Steering is offered: Steering or Queue, 
 _Avoid_: Send mode, queue mode
 
 **Session actions strip**:
-The strip above the Composer: the host's cwd control (or a read-only cwd label) on the left, Fork and Handoff icon buttons on the right. Always shown; Fork and Handoff are disabled with a tooltip reason when unavailable, and hidden for a Virtual session. Handoff is also hidden while the User setting `appOrchestratedAgentsEnabled` is off.
+The strip above the Composer: the host's cwd control (or a read-only cwd label) on the left, Fork and Handoff icon buttons on the right. Always shown; Fork and Handoff are disabled with a tooltip reason when unavailable, and hidden for a Virtual session. Handoff is also hidden while the User setting Experimental: Handoff (`appOrchestratedAgentsEnabled`) is off.
 _Avoid_: Send options menu, toolbar
 
 **Queued message**:
@@ -55,12 +55,22 @@ The Harness side of one ACP Turn the user starts on a Session, by Send or by Han
 _Avoid_: request, generation, Turn (unqualified: the ACP cycle)
 
 **Request error**:
-The Agent's error response (code, message, and its own details when it gives them) to a request the user made from a Session's chat, shown in that chat, not as a toast. It is a valid answer, not a failure of the Harness: the Prompt turn ends, a Steering message is not delivered and goes back into the Composer, a Config change is reverted. A Handoff step answered this way fails the Handoff with the Agent's message. Anything else that fails (no Backend connection, transport, activation, managing a Session in History) is not a Request error and reaches the user as a readable message in the host's error toast.
+The Agent's error response (code, message, and its own details when it gives them) to a request made for a Session or Virtual session, shown in its chat, not as a toast. It is a valid answer, not a failure of the Harness: the Prompt turn ends, a Steering message is not delivered and goes back into the Composer, a Config change is reverted. A Handoff step answered this way fails the Handoff with the Agent's message. Anything else that fails (no Backend connection, transport, activation, managing a Session in History) is not a Request error and reaches the user as a readable message in the host's error toast.
 _Avoid_: toast error, RPC failure, client error
 
 **Retry**:
-The Session failure action that re-sends the user's last message as a new Prompt turn on the same Session. Offered for failures other than usage-limit ones (which offer Continue instead). Distinct from `session/resume` (reattaches a Session, never restarts a turn).
+The Session failure action that re-sends the user's last message as a new Prompt turn on the same Session. Offered for failures other than usage-limit ones (which offer Continue instead). Distinct from `session/resume` (reattaches a Session, never restarts a turn) and from **Handoff retry** (which never re-sends on the source).
 _Avoid_: resume
+
+**Handoff retry**:
+The action on a failed Handoff's notice in its source session: creates a new target from the saved handoff document and the original choices (Project, directories, config, Run in background), without another source turn. Held in memory per source session until it succeeds, is dismissed, the source is deleted or its Project untracked, or the app restarts. Distinct from session **Retry**, which re-sends a Session's last message.
+_Avoid_: re-run handoff, resume handoff
+
+**Handoff mode**:
+The selected kind of Handoff: Continue, Implement plan, Second opinion, or Fresh start. It determines the source guidance and default **Seed text**.
+
+**Seed text**:
+The instruction given to the target agent at the end of its first Handoff prompt. A Handoff can use the mode's default or a one-time edit.
 
 **Continue**:
 The Session failure action shown on a usage-limit (`limit`) failure that offers retry. It starts a new Prompt turn on the same Session with the fixed text "Continue where you left off." as an ordinary user message, without needing a re-sendable last user message. Distinct from Retry (for other failures) and from `session/resume` (reattaches a Session, never restarts a turn).
@@ -71,7 +81,7 @@ An error or warning the Agent itself reports about a Session as a typed record (
 _Avoid_: error row, warning text, incident (the Agent's own word for one kind)
 
 **Bind**:
-Eager, optimistic `session/new` for the Virtual draft once absolute cwd, launch target, and Bootstrap `usable` (or `ready`) are known: sessions-map upsert + Bound id on the Virtual blob; not a History entry; no Config apply (Materialize alone applies Config). Selected stays Virtual. Never locks the composer or Config controls: the latest `{launch target, cwd}` wins, and a superseded Bind's session is torn down in the background. While Selected is Virtual, Config edits write only the Virtual blob (a Lazy hydrate pick also sets the model on the Bound session); the Bound session's Session configuration may differ until Materialize applies diffs. Triggers: creating or re-selecting the Virtual session, a launch target or cwd change, the provider becoming `usable`, and Send when none is in flight (draft, attachment, and Config edits never Bind). Distinct from Materialize (first-Send promote).
+Eager, optimistic `session/new` for the Virtual draft once absolute cwd, launch target, and Bootstrap `usable` (or `ready`) are known: sessions-map upsert + Bound id on the Virtual blob; not a History entry; no Config apply (Materialize alone applies Config). Selected stays Virtual. Never locks the composer or Config controls: the latest `{launch target, cwd, Additional directories}` wins, and a superseded Bind's session is torn down in the background. While Selected is Virtual, Config edits write only the Virtual blob (a Lazy hydrate pick also sets the model on the Bound session); the Bound session's Session configuration may differ until Materialize applies diffs. Triggers: creating or re-selecting the Virtual session, a launch target, cwd or Additional directories change, the provider becoming `usable`, and Send when none is in flight (draft, attachment, and Config edits never Bind). The Bind key is `{launch target, cwd, Additional directories}` only: the Workspace file is metadata, so a request that differs only by it joins the in-flight Bind, and the Bound session carries the blob's latest Workspace file (stamped when `session/new` lands, kept current in the same step as a draft edit while Bound; cleared by omitting the key). Distinct from Materialize (first-Send promote).
 _Avoid_: Materialize, activate, session create (when you mean this Virtual-only step)
 
 **Lifecycle lock**:
@@ -115,7 +125,7 @@ A Backend harness's live ACP Connection together with what lives exactly as long
 _Avoid_: connected agent, Connection (unqualified)
 
 **Agent capabilities**:
-What the Harness may ask of a launch target's ACP Agent on the current Backend connection: Steering, image and embedded-context prompts, and Session close, fork, resume, archive and rename. Read once from the initialize result and narrowed per Provider where the advertisement is not yet trusted; none until initialize, and gone with Connection lost. What the Harness refuses or does best-effort without them is recorded in desktop ADR 0013.
+What the Harness may ask of a launch target's ACP Agent on the current Backend connection: Steering, image and embedded-context prompts, and Session close, fork, list, load, resume, archive and rename. Read once from the initialize result and narrowed per Provider where the advertisement is not yet trusted; none until initialize, and gone with Connection lost. What the Harness refuses or does best-effort without them is recorded in desktop ADR 0013.
 _Avoid_: initialize result (the raw response), ACP `agentCapabilities` (the wire field: only part of what is read, and not narrowed), capability helpers, advertised capabilities (when a Provider narrows them)
 
 **Bootstrap phase**:
@@ -139,8 +149,12 @@ The downloaded program backing a Provider (see hoa-home _Provider runtime docume
 _Avoid_: adapter resource tree, bundled adapter
 
 **Provider update check**:
-A background Check for latest run after Provider bootstrap and every 6 hours for enabled managed Providers with an Active runtime. Notifies at most once per Provider version per launch, linking to Settings > Providers; never downloads or installs.
+A background Check for latest run after Provider bootstrap and every 6 hours for enabled managed Providers with an Active runtime. Results surface in the Updates indicator (no toast); never downloads or installs.
 _Avoid_: auto-update
+
+**Updates indicator**:
+The button beside the Settings gear. Its badge counts pending Provider and App updates; its popover lists each with Download / Install / Restart, a manual check, and a link to Settings > Providers.
+_Avoid_: update toast, snackbar
 
 **Managed provider**:
 A Provider that has a Provider runtime (Claude, Codex, Antigravity). Cursor is not managed: it runs the Vendor CLI directly. Download, Install, Remove, and Check for latest apply only to managed providers.
@@ -159,7 +173,7 @@ An enabled Provider that cannot launch (CLI not on PATH, no Active runtime, fail
 _Avoid_: disabled, error (bootstrap phase)
 
 **Node prerequisite**:
-A global Node >= 22 and npm, checked at startup. The blocking Node modal (detected versions, Download Node.js, Retry) cannot be dismissed and ignores "Don't show me again".
+A global Node >= 22.16 and npm, checked at startup. The blocking Node modal (detected versions, Download Node.js, Retry) cannot be dismissed and ignores "Don't show me again".
 
 **Startup Providers modal**:
 The compact provider matrix shown on every launch while "Show Providers on startup" is on, after the Node prerequisite and settings load. Closing it never unmounts providers.
@@ -173,6 +187,8 @@ Per-launch-target index of default model, per-model selectable option rows, and 
 _Avoid_: Provider catalog, harness defaults, config catalog
 
 **Session configuration**:
+A Tracked session saves its non-mode option values at Send and reapplies them on activation, model first. Unsupported saved values fall back in memory and are reported in the Composer.
+
 The Config options of one Session as the agent last reported them, plus a Config change it has not answered yet; the selected model and mode are its `model` and `mode` options. Canonical definition in the desktop glossary.
 _Avoid_: live Config, session/new result, Config option index (that is per launch target)
 
@@ -189,15 +205,11 @@ Keeping the Config option index current from live agent responses instead of pro
 _Avoid_: refresh, re-probe
 
 **Session History**:
-Per-launch-target Harness view of the Tracked sessions (desktop glossary) for the Listed cwds, hydrated from hoa-home before Backend Harnesses mount. A row enters it when its session is created in-app or an Import is confirmed, and leaves it only by Delete or Stop tracking (which keeps its record dormant). Archived rows are kept. Each row also carries the Agent's row metadata as it was when tracked (Last prompt time as the order key; Activity state, model, cost and Fork source are only in the Developer panel's Session State tab; desktop glossary); title and Last prompt time then update only from live signals for loaded sessions. Browsing hides archived rows unless Show archived is on (ADR-0008); Session History search includes them regardless of that toggle. Canonical definition in the desktop glossary.
-_Avoid_: Roster, Session roster, session snapshot
-
-**Listed cwds**:
-The cwds whose Tracked sessions this host shows: every Project on desktop, the Workspace cwd in VS Code.
-_Avoid_: scope cwds, visible cwds
+The host view of Tracked sessions loaded from the Hub store and scoped by Project identity or Workstream membership.
+_Avoid_: Roster, Session roster, session snapshot, Listed cwds, scope cwds, visible cwds
 
 **Tracked sessions store**:
-The on-disk record of a launch target's Tracked sessions, hydrated for the Listed cwds at startup and when a Project is added. hoa-home calls the document it lives in the Tracked sessions document.
+The Hub-owned durable Tracked sessions, synchronized to clients through Hub store requests and notifications.
 _Avoid_: session cache, session index, history file
 
 **Unavailable model**:
@@ -217,8 +229,12 @@ A Config option the Composer treats specially, identified by launch target and o
 _Avoid_: special option, custom option
 
 **Starting model**:
-The model a new Virtual draft or Handoff target begins on when nothing the user chose applies (no last-create default for that launch target, or that default names a Hidden or Unavailable model): the agent's default model if shown, else the first shown model in Model order. Unavailable models are never picked. A model the user already chose (a Session's current model, a Virtual draft's value, a Handoff form's value) is applied as-is even if it is later hidden: hiding changes what is offered, never what a Session already has.
+The model a new Virtual draft or Handoff target begins on when nothing the user chose applies (no last-create default for that launch target, or that default names a Hidden or Unavailable model): the agent's Recommended value for model if it is shown and usable, else the agent's default model if shown, else the first shown model in Model order. Unavailable models are never picked. A model the user already chose (a Session's current model, a Virtual draft's value, a Handoff form's value) is applied as-is even if it is later hidden: hiding changes what is offered, never what a Session already has.
 _Avoid_: Default model (that is the agent's own, in the Config option index), fallback model
+
+**Recommended value**:
+The choice an agent suggests for a select Config option (model, reasoning effort), independent of that option's current value. A new Session starts on it for model and effort; an agent that suggests none starts on its own current values. Not the agent's default.
+_Avoid_: Default effort, preferred value, suggested model
 
 **Model order**:
 The user's ordering of one launch target's advertised models, set in Settings > Providers and used by every model select. Models it does not list follow it in the agent's own order. Hidden models keep their place in it. A model that newly appears in an advertised list (not in the previous one) is added to the top and shown, not Hidden; the first probe reorders nothing.
@@ -244,13 +260,9 @@ _Avoid_: skill definition, skill pill
 An in-progress `/`, `$`, or `@` token in the chat draft that opens a Composer Menu (`/`, `$` and `@` are whitespace-bounded for every Provider; Codex Commands only run at draft start, so a later `/` lists Skills only; `@` opens from `@` alone).
 _Avoid_: autocomplete, slash palette (when you mean the open-menu token)
 
-**Markdown styling**:
-The Composer's live view of Markdown in the draft: bold, italic, strikethrough, inline code, headings, quotes, lists, and fenced code are shown styled as they are typed or pasted. The draft text is unchanged and stays the only source; styling is derived from it, and Command Chips and Markdown Link Chips are never restyled. A quote shows a bar beside every visual line of its text, including lines its text wraps to.
-_Avoid_: rich text, WYSIWYG, formatting (when you mean this view), Markdown mode
-
-**Marker reveal**:
-Markdown styling shows an inline Markdown marker (`**`, `*`, `~~`, `` ` ``) only while the caret is inside that span. Line-leading markers (`#`, `>`, bullets) never show; Backspace at the start of such a line's content removes the marker. Ordered-list numbers and fence lines always show.
-_Avoid_: source mode, marker toggle
+**Literal Markdown**:
+The Composer is a plain-text editor: Markdown typed or pasted into the draft (`**bold**`, `# heading`, `> quote`, lists, fences) is shown as-is, unstyled, with no markers hidden or revealed. Only Command Chips and Markdown Link Chips are derived from the draft text; everything else is the text you typed.
+_Avoid_: rich text, WYSIWYG, Markdown styling, Marker reveal (removed, issue #591)
 
 **Composer Menu**:
 The floating list opened by a Composer Trigger — all Available Commands (including Skills) for `/`, only Skills for `$` (a `$` Trigger with no matching Skill shows no menu), or filesystem paths for `@`. Choosing an item replaces the Composer Trigger under the caret; if the caret is no longer in a matching Trigger, choosing only closes the menu.
@@ -276,15 +288,19 @@ An agent tool call with ACP kind `other` and title exactly `wait`. Never shown i
 _Avoid_: waiting call, sleep call
 
 **Composer Image Attachment**:
-A draft-side image added from the Host FileDialog, by an image Filesystem Mention, or from an `@path` or file link in the draft that resolves to an image file; held in-memory as metadata plus a base64 data URL from the read bytes (preview only — no thumbnail processing). On `session/prompt`, when the Agent advertises `promptCapabilities.image`, it is sent as an ACP Image ContentBlock (`data` + `mimeType` + `uri`); otherwise as a baseline `type: "resource_link"` (not UI-gated, not `embeddedContext`). Transcript keeps slim refs (mime/name/uri/preview data URL); after `session/load` / `user_message_chunk`, image-like `resource_link`s, ACP `type: "image"` blocks, `file://` image markdown links, or allowlisted `data:image/…;base64,…` markdown links lift into those refs (inline data / image blocks keep the preview; `file://` hydrates when possible).
-_Avoid_: embedded resource, clipboard image, paste/drop attach (follow-ups)
+A draft-side image added from the Host FileDialog, by an image Filesystem Mention, by pasting or dropping an image onto the Composer (only while the Agent advertises `promptCapabilities.image`), or from an `@path` or file link in the draft that resolves to an image file; held in-memory as metadata plus a base64 data URL from the read bytes (preview only — no thumbnail processing). On `session/prompt`, when the Agent advertises `promptCapabilities.image`, it is sent as an ACP Image ContentBlock (`data` + `mimeType`, plus `uri` when it has one); otherwise as a baseline `type: "resource_link"` (not UI-gated, not `embeddedContext`). A pasted or dropped image has no `uri` (its bytes have no filesystem path), so it is never sent as a `resource_link`: if the Agent stops advertising the capability before Send, the Send is refused. Transcript keeps slim refs (mime/name/uri/preview data URL); after `session/load` / `user_message_chunk`, image-like `resource_link`s, ACP `type: "image"` blocks, `file://` image markdown links, or allowlisted `data:image/…;base64,…` markdown links lift into those refs (inline data / image blocks keep the preview; `file://` hydrates when possible).
+_Avoid_: embedded resource, clipboard image
+
+**Mixed clipboard**:
+A paste into the Composer that carries non-empty `text/plain` alongside image data. Treated as a text paste: the text lands in the editor and no Composer Image Attachment is added. Only an image-only paste attaches.
+_Avoid_: paste priority, clipboard conflict
 
 **Image Lightbox**:
 A large dialog that shows the one image the user clicked (a Composer Image Attachment thumbnail or a transcript image thumbnail), with zoom and pan by mouse and zoom in / zoom out / reset buttons, its only action is Close (Esc and backdrop click also close it). Shown only where the Host cannot open the image itself (OpenFile unsupported, i.e. desktop); a Host that supports OpenFile opens the image in its own viewer instead. Never a gallery: it has no previous/next and shows no other images of the message or draft. A transcript thumbnail whose file cannot be read shows a broken-image placeholder and does not open it.
 _Avoid_: image viewer, carousel, gallery, preview pane
 
 **Attention event**:
-A moment the user should notice in any session (not only the Selected one): a Prompt turn ending with any stop reason except `cancelled` (Handoff's Prompt turns included), a new Pending permission, or a new Pending elicitation. RPC errors are not Attention events. Each raises a Notification (title = session chat title, or `Chat` before the session has a history entry; fixed body phrase) and/or a Notification sound, subject to the Notifications, Notification sound, and Only-notify-when-unfocused User settings.
+A moment the user should notice in any session (not only the Selected one): a Prompt turn ending with any stop reason except `cancelled` (Handoff's Prompt turns included), a new Pending permission, a new Pending elicitation, or a Handoff failing after its source turn (raised for the source session when the user is not viewing it; the saved retry waits there). RPC errors are not Attention events. Each raises a Notification (title = session chat title, or `Chat` before the session has a history entry; fixed body phrase) and/or a Notification sound, subject to the Notifications, Notification sound, and Only-notify-when-unfocused User settings.
 _Avoid_: alert, ping, completion event
 
 **Keep-awake hold**:
@@ -306,11 +322,11 @@ _Avoid_: copy button (when you mean the behavior), copy rendered text
 For Host services and BundledResource / Clipboard / FileDialog vocabulary, see [`../context-services/GLOSSARY.md`](../context-services/GLOSSARY.md). Session and Settings domain terms live primarily in [`../../apps/desktop/GLOSSARY.md`](../../apps/desktop/GLOSSARY.md). VS Code sidebar view terms (Workspace folder, Workspace cwd, Session History, Chat) live in [`../../apps/vscode/GLOSSARY.md`](../../apps/vscode/GLOSSARY.md). Shared session transcript/composer React lives in this package for both host apps to route or wrap.
 
 **Host theme**:
-The colors and font a Host reads from its own app and hands to the shared UI; only the VS Code webview supplies one, read from the active VS Code color theme. Each color tries a short chain of VS Code variables; when none is set it falls back to Original (dark theme kinds) or Catppuccin Latte (light and high-contrast-light kinds), or is derived from the colors that are set.
+The colors and font a Host reads from its own app and hands to the shared UI; only the VS Code webview supplies one, read from the active VS Code color theme. Each color tries a short chain of VS Code variables; when none is set it falls back to Default (Dark) (dark theme kinds) or Default (Light) (light and high-contrast-light kinds), or is derived from the colors that are set.
 _Avoid_: VS Code theme id, custom theme
 
 **Match VS Code theme**:
-The User setting (`matchVscodeTheme`, on when unset) that makes the Harness UI use the Host theme instead of the Theme preference, following the VS Code color theme live. Offered only where a Host theme exists, so desktop never shows it and ignores the setting. The Theme preference is disabled while it is on, and still picks the file-icon set.
+The User setting (`matchVscodeTheme`, on when unset) that makes the Harness UI use the Host theme instead of the Light palette and Dark palette, following the VS Code color theme live. Offered only where a Host theme exists, so desktop never shows it and ignores the setting. Both palette pickers are disabled while it is on, and the painted Theme preference still picks the file-icon set.
 _Avoid_: VS Code theme preference, sync theme, follow VS Code
 
 **Chat width**:

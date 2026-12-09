@@ -1,7 +1,7 @@
 import { RegistryContext } from '@effect/atom-react';
+import type { UserSettings } from '@lib/hoa-home';
 import { ThemeProvider } from '@mui/material/styles';
 import { render } from '@testing-library/react';
-import type { UserSettings } from '@lib/hoa-home';
 import { Effect } from 'effect';
 import { AsyncResult, AtomRegistry } from 'effect/reactivity';
 import type { ReactNode } from 'react';

@@ -1,6 +1,6 @@
+import { it } from '@effect/vitest';
 // @vitest-environment happy-dom
 import { OpenUrl } from '@lib/context-services';
-import { it } from '@effect/vitest';
 import { ThemeProvider } from '@mui/material/styles';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Effect, Layer, ManagedRuntime } from 'effect';

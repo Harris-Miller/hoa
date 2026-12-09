@@ -1,8 +1,8 @@
 /** Pure transitions over `ProviderRuntimeDocument`. Versions and cleanup targets come from the catalog, never a directory scan. */
 import { Result, Schema } from 'effect';
 
-import { providerRuntimeRelativeDir } from './providers.ts';
 import type { ProviderDistribution, ProviderRuntimeDocument, ProviderRuntimeEntry } from './ProviderRuntimeDocument.ts';
+import { providerRuntimeRelativeDir } from './providers.ts';
 
 /** A transition the catalog refuses: unknown version, overwriting a completed runtime, or touching the active one. */
 export class ProviderRuntimeTransitionError extends Schema.TaggedError<ProviderRuntimeTransitionError>()(

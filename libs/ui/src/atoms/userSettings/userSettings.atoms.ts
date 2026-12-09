@@ -1,20 +1,28 @@
 /** User settings write-through Atom backed by `@lib/hoa-home`. */
 import { normalizeAlwaysHiddenGlobs, readUserSettings, writeUserSettings } from '@lib/hoa-home';
 import type { UserSettings } from '@lib/hoa-home';
-import { Effect, Exit } from 'effect';
+import { Effect, Exit, Semaphore } from 'effect';
 import { AsyncResult, Atom } from 'effect/reactivity';
 
-import type { AgentLaunchTarget } from '../../host/agentLaunchTarget.ts';
-import type { ModelPickerPrefs } from '../../host/modelPickerPrefs.ts';
+import { handoffModeEdited, handoffModeReset, handoffNestingChanged } from '../../analytics/catalog.ts';
+import { trackEvent } from '../../analytics/trackEvent.ts';
 import type { HostRuntimeBag } from '../../createHostRuntime.ts';
-import type { ThemeId } from '../../theme/themeId.ts';
-import { clampThemeId, readPaintThemeId, writePaintThemeId } from '../../theme/themePaintCache.ts';
-
+import type { AgentLaunchTarget } from '../../host/agentLaunchTarget.ts';
+import { withHandoffModeOverride } from '../../host/handoffMode.ts';
+import type { HandoffMode } from '../../host/handoffMode.ts';
+import type { ModelPickerPrefs } from '../../host/modelPickerPrefs.ts';
+import type { PaintedSlotSetting } from '../../theme/themeId.ts';
+import { readPaintThemeSettings, writePaintThemeSettings } from '../../theme/themePaintCache.ts';
+import type { ThemeId } from '../../theme/themes.ts';
+import { resolvePaintedThemeId, resolveThemeSettings } from '../../theme/themeSettings.ts';
+import type { ThemeSettings } from '../../theme/themeSettings.ts';
+import { hostThemeAtom, osPrefersDarkAtom } from '../theme.atoms.ts';
 import {
   appOrchestratedAgentsEnabled,
   appOrchestratedAgentsEnabledAtom,
   chatWidthModeAtom,
   midTurnSendModeAtom,
+  nestHandoffTargetsAtom,
   showArchivedAtom,
   showArchivedEnabled,
   unwrapUserSettings,
@@ -60,16 +68,24 @@ export const notifyOnlyWhenUnfocusedEnabled = (settings: UserSettings): boolean 
 export const createUserSettingsAtoms = (runtime: AtomRuntime) => {
   const loadUserSettingsAtom = runtime.atom(() => readUserSettings()).pipe(Atom.keepAlive);
 
-  /** Subscribe for persist Failure (toast / tests). Not the app write API. */
+  /** Serializes disk writes: a superseded write never interrupts one already writing, so the newest always lands last. */
+  const persistLock = Semaphore.makeUnsafe(1);
+
+  /**
+   * The one writer of `settings.json`. A newer call interrupts an older one that is still queued, but never a write
+   * in flight, so the latest settings always win on disk. Failure is also what `PersistUserSettingsToast` shows.
+   */
   const persistUserSettingsAtomFn = runtime
     .fn((userSettings: UserSettings) =>
-      Effect.gen(function* () {
-        const exit = yield* Effect.exit(writeUserSettings(userSettings));
-        if (Exit.isFailure(exit)) {
-          yield* Effect.logError('Failed to persist User settings', exit.cause);
-          return yield* Effect.failCause(exit.cause);
-        }
-      }),
+      persistLock.withPermits(1)(
+        Effect.gen(function* () {
+          const exit = yield* Effect.exit(Effect.uninterruptible(writeUserSettings(userSettings)));
+          if (Exit.isFailure(exit)) {
+            yield* Effect.logError('Failed to persist User settings', exit.cause);
+            return yield* Effect.failCause(exit.cause);
+          }
+        }),
+      ),
     )
     .pipe(Atom.keepAlive);
 
@@ -110,7 +126,7 @@ export const createUserSettingsAtoms = (runtime: AtomRuntime) => {
     },
   ).pipe(Atom.keepAlive);
 
-  /** Effective Experimental: App Orchestrated Agents (off when unset). Write patches User settings. */
+  /** Effective Experimental: Handoff (off when unset). Write patches User settings. */
   const appOrchestratedAgentsAtom = Atom.writable(
     get => get(appOrchestratedAgentsEnabledAtom),
     (ctx, enabled: boolean) => {
@@ -126,6 +142,14 @@ export const createUserSettingsAtoms = (runtime: AtomRuntime) => {
     get => get(workstreamsEnabledAtom),
     (ctx, enabled: boolean) => {
       ctx.set(userSettingsAtom, { ...unwrapUserSettings(ctx.get(userSettingsAtom)), workstreamsEnabled: enabled });
+    },
+  ).pipe(Atom.keepAlive);
+
+  /** Effective Nest Handoff targets (on when unset). Write patches User settings. */
+  const nestHandoffTargetsSettingAtom = Atom.writable(
+    get => get(nestHandoffTargetsAtom),
+    (ctx, enabled: boolean) => {
+      ctx.set(userSettingsAtom, { ...unwrapUserSettings(ctx.get(userSettingsAtom)), nestHandoffTargets: enabled });
     },
   ).pipe(Atom.keepAlive);
 
@@ -225,37 +249,129 @@ export const createUserSettingsAtoms = (runtime: AtomRuntime) => {
     },
   ).pipe(Atom.keepAlive);
 
-  /** Effective theme: paint cache while settings not Success; User settings after. Write paints + updates settings. */
-  const themeAtom = Atom.writable(
-    get => {
-      const settings = get(userSettingsAtom);
-      if (!AsyncResult.isSuccess(settings)) {
-        return readPaintThemeId();
-      }
-      const themeId = clampThemeId(settings.value.theme);
-      writePaintThemeId(themeId);
-      return themeId;
-    },
+  /**
+   * Reset one Handoff mode's source prompt and default seed text to the built-ins. Persists through
+   * `persistUserSettingsAtomFn` (ordered, toasts on failure) and records the reset only once that write succeeded.
+   */
+  const resetHandoffModeAtomFn = runtime
+    .fn((mode: HandoffMode, get: Atom.FnContext) =>
+      Effect.gen(function* () {
+        const next = withHandoffModeOverride(unwrapUserSettings(get.registry.get(userSettingsAtom)), mode, {
+          seedText: undefined,
+          sourceGuidance: undefined,
+        });
+        get.registry.set(userSettingsDocumentAtom, AsyncResult.success(next));
+        yield* get.setResult(persistUserSettingsAtomFn, next);
+      }).pipe(trackEvent(handoffModeReset(mode)), Effect.withSpan('resetHandoffModeAtomFn', { root: true })),
+    )
+    .pipe(Atom.keepAlive);
+
+  /**
+   * An edited Handoff mode field is done (blur): persist the current User settings through
+   * `persistUserSettingsAtomFn` and record the edit once that write succeeded. A newer settings write that supersedes
+   * this one records nothing.
+   */
+  const editHandoffModeAtomFn = runtime
+    .fn((arg: { readonly field: 'seed_text' | 'source_prompt'; readonly mode: HandoffMode }, get: Atom.FnContext) =>
+      get
+        .setResult(persistUserSettingsAtomFn, unwrapUserSettings(get.registry.get(userSettingsAtom)))
+        .pipe(
+          trackEvent(handoffModeEdited(arg.mode, arg.field)),
+          Effect.withSpan('editHandoffModeAtomFn', { root: true }),
+        ),
+    )
+    .pipe(Atom.keepAlive);
+
+  /**
+   * Turn Nest Handoff targets on or off: persist through `persistUserSettingsAtomFn` and record the change only once
+   * that write succeeded.
+   */
+  const setNestHandoffTargetsAtomFn = runtime
+    .fn((enabled: boolean, get: Atom.FnContext) =>
+      Effect.gen(function* () {
+        const next = { ...unwrapUserSettings(get.registry.get(userSettingsAtom)), nestHandoffTargets: enabled };
+        get.registry.set(userSettingsDocumentAtom, AsyncResult.success(next));
+        yield* get.setResult(persistUserSettingsAtomFn, next);
+      }).pipe(
+        trackEvent(handoffNestingChanged(enabled)),
+        Effect.withSpan('setNestHandoffTargetsAtomFn', { root: true }),
+      ),
+    )
+    .pipe(Atom.keepAlive);
+
+  /** Resolved light palette / dark palette / Painted slot setting: paint cache until settings load, then User settings. */
+  const themeSettingsAtom = Atom.make((get): ThemeSettings => {
+    const settings = get(userSettingsAtom);
+    if (!AsyncResult.isSuccess(settings)) {
+      return readPaintThemeSettings();
+    }
+    const resolved = resolveThemeSettings(settings.value);
+    writePaintThemeSettings(resolved);
+    return resolved;
+  }).pipe(Atom.keepAlive);
+
+  /** Patch all three theme fields from the resolved triple, clearing the legacy `theme`. */
+  const writeThemeSettings = (ctx: Atom.WriteContext<unknown>, patch: Partial<ThemeSettings>) => {
+    const next = { ...ctx.get(themeSettingsAtom), ...patch };
+    writePaintThemeSettings(next);
+    const { theme: _legacy, ...rest } = unwrapUserSettings(ctx.get(userSettingsAtom));
+    ctx.set(userSettingsAtom, { ...rest, ...next });
+  };
+
+  /** Light palette. Write patches User settings. */
+  const lightThemeAtom = Atom.writable(
+    get => get(themeSettingsAtom).lightTheme,
     (ctx, id: ThemeId) => {
-      writePaintThemeId(id);
-      ctx.set(userSettingsAtom, { ...unwrapUserSettings(ctx.get(userSettingsAtom)), theme: id });
+      writeThemeSettings(ctx, { lightTheme: id });
     },
+  ).pipe(Atom.keepAlive);
+
+  /** Dark palette. Write patches User settings. */
+  const darkThemeAtom = Atom.writable(
+    get => get(themeSettingsAtom).darkTheme,
+    (ctx, id: ThemeId) => {
+      writeThemeSettings(ctx, { darkTheme: id });
+    },
+  ).pipe(Atom.keepAlive);
+
+  /** Painted slot setting (always light / always dark / use system). Write patches User settings. */
+  const paintedSlotAtom = Atom.writable(
+    get => get(themeSettingsAtom).paintedSlot,
+    (ctx, setting: PaintedSlotSetting) => {
+      writeThemeSettings(ctx, { paintedSlot: setting });
+    },
+  ).pipe(Atom.keepAlive);
+
+  /** Painted palette id (read-only): the slot the setting, OS and Host pick, filled by that slot's palette. */
+  const themeAtom: Atom.Atom<ThemeId> = Atom.make(get =>
+    resolvePaintedThemeId({
+      hostMode: get(hostThemeAtom)?.colors.mode,
+      osPrefersDark: get(osPrefersDarkAtom),
+      settings: get(themeSettingsAtom),
+    }),
   ).pipe(Atom.keepAlive);
 
   return {
     alwaysHiddenGlobsAtom,
     appOrchestratedAgentsAtom,
     workstreamsSettingAtom,
+    nestHandoffTargetsSettingAtom,
+    setNestHandoffTargetsAtomFn,
     chatWidthAtom,
     confirmSessionDeleteAtom,
+    darkThemeAtom,
     developerModeAtom,
     keepAwakeEnabledAtom,
+    lightThemeAtom,
     matchVscodeThemeAtom,
     midTurnSendAtom,
     notificationSoundEnabledAtom,
     notificationsEnabledAtom,
     notifyOnlyWhenUnfocusedAtom,
+    paintedSlotAtom,
     persistUserSettingsAtomFn,
+    editHandoffModeAtomFn,
+    resetHandoffModeAtomFn,
     setModelPickerPrefsAtom,
     showArchivedSettingAtom,
     themeAtom,

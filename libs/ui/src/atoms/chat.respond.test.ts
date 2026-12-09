@@ -5,7 +5,6 @@ import { AtomRegistry } from 'effect/reactivity';
 import { createHostRuntime } from '../createHostRuntime.ts';
 import { initialSessionSnapshot } from '../host/acpSessionBootstrap.ts';
 import type { PendingElicitation, PendingPermission } from '../host/pendingInteractions.ts';
-
 import { backendHarnessSnapshotAtom } from './backendState.atoms.ts';
 import { createChatAtoms } from './chat.atoms.ts';
 import { makeHarnessEventFold } from './harnessEventFold.ts';

@@ -9,8 +9,8 @@ import type { FC } from 'react';
 import { useSelectedSessionFsListing } from '../../atoms/useSelectedSessionFsListing.ts';
 import { listingPathBoldFrom } from '../../host/fdListing.ts';
 import { FONT_FAMILY_MONO } from '../../theme/tokens.ts';
-import { HighlightFzfChars } from '../HighlightFzfChars.tsx';
 import { ListingEntryIcon } from '../fileChipIcons/FileChipIconView.tsx';
+import { HighlightFzfChars } from '../HighlightFzfChars.tsx';
 import { filterFsListingMatches } from '../sessionChat/composer/menu/filterFsListingEntries.ts';
 
 const ROW_HEIGHT_PX = 36;

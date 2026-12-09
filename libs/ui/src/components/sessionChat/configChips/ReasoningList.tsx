@@ -5,7 +5,6 @@ import type { FC } from 'react';
 
 import type { NormalizedSelectConfigOption } from '../../../host/acpSessionBootstrap.ts';
 import type { ConfigValueDiff } from '../../../host/sessionConfiguration.ts';
-
 import { CheckedMenuItem } from './CheckedMenuItem.tsx';
 
 /** The Reasoning section of the right pane: one checked row per effort choice. */

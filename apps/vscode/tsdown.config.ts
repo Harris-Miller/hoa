@@ -4,6 +4,7 @@ const watching = process.argv.includes('--watch') || process.argv.includes('-w')
 
 export default defineConfig({
   clean: !watching,
+  inputOptions: { resolve: { mainFields: ['module', 'main'] } },
   // The MCP hub ships inside the VSIX at `hub/` (the `BundledResource` path both Hosts use); built by `@lib/hub#build`.
   copy: [{ from: '../../libs/hub/dist/*.mjs', to: 'hub' }],
   define: {

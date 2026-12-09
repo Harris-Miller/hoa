@@ -10,10 +10,9 @@ import type { FC } from 'react';
 
 import type { FdListingEntry } from '../../../../host/fdListing.ts';
 import { listingPathBoldFrom } from '../../../../host/fdListing.ts';
-import { HighlightFzfChars } from '../../../HighlightFzfChars.tsx';
-
-import { ComposerMenuRow } from './ComposerMenuShell.tsx';
 import { ListingEntryIcon } from '../../../fileChipIcons/FileChipIconView.tsx';
+import { HighlightFzfChars } from '../../../HighlightFzfChars.tsx';
+import { ComposerMenuRow } from './ComposerMenuShell.tsx';
 import type { FsListingMatch } from './filterFsListingEntries.ts';
 
 const MENU_MAX_HEIGHT_PX = 320;

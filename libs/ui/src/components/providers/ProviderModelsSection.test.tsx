@@ -3,15 +3,22 @@ import { RegistryContext } from '@effect/atom-react';
 import { assert, describe, it } from '@effect/vitest';
 import { ThemeProvider } from '@mui/material/styles';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { Deferred, Effect } from 'effect';
 import { AsyncResult, AtomRegistry } from 'effect/reactivity';
 import { afterEach, vi } from 'vitest';
 
 import { configOptionIndexAtom } from '../../atoms/backendState.atoms.ts';
+import { updateHarnessSnapshot } from '../../atoms/harnessSnapshot.ts';
 import { userSettingsDocumentAtom } from '../../atoms/userSettings/userSettingsDocument.atoms.ts';
+import { initialSessionSnapshot } from '../../host/acpSessionBootstrap.ts';
 import { configOptionIndexFromProbeResponses, modelSelectOption } from '../../host/configOptionIndexFixtures.ts';
 import { theme } from '../../theme/themes.ts';
-
 import { orderAfterDrop, ProviderModelsSection } from './ProviderModelsSection.tsx';
+
+const rescan = vi.hoisted(() => ({
+  args: [] as unknown[],
+  run: undefined as undefined | (() => import('effect').Effect.Effect<unknown, unknown>),
+}));
 
 // The bound atom needs a Host runtime; swap in one that writes the User settings document directly.
 vi.mock('../../atoms/boundHarnessAtoms.ts', async () => {
@@ -19,6 +26,12 @@ vi.mock('../../atoms/boundHarnessAtoms.ts', async () => {
   const doc = await import('../../atoms/userSettings/userSettingsDocument.atoms.ts');
   return {
     modelPickerPrefsAtom: doc.modelPickerPrefsAtom,
+    rescanModelsAtomFn: A.family(() =>
+      A.fn((arg: unknown) => {
+        rescan.args.push(arg);
+        return rescan.run!();
+      }),
+    ),
     setModelPickerPrefsAtom: A.writable(
       () => undefined,
       (ctx, arg: { launchTarget: never; prefs: never }) => {
@@ -42,8 +55,20 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const mount = (modelIds: readonly string[] | undefined, settings: Record<string, unknown> = {}) => {
+const mount = (modelIds: readonly string[] | undefined, settings: Record<string, unknown> = {}, turns = 0) => {
   const registry = AtomRegistry.make();
+  rescan.args = [];
+  if (turns > 0) {
+    updateHarnessSnapshot(registry, 'codex-acp', current => ({
+      ...current,
+      sessions: Object.fromEntries(
+        Array.from({ length: turns }, (_, i) => [
+          `s${i}`,
+          { ...initialSessionSnapshot(`s${i}`, 'active'), pendingClientRequest: 'prompt' as const },
+        ]),
+      ),
+    }));
+  }
   registry.set(userSettingsDocumentAtom, AsyncResult.success(settings));
   if (modelIds !== undefined) {
     registry.set(
@@ -158,5 +183,108 @@ describe('orderAfterDrop', () => {
     assert.deepStrictEqual(orderAfterDrop(advertised, ['gone'], advertised, 'a', 1), ['b', 'a', 'c', 'd', 'gone']);
     assert.isUndefined(orderAfterDrop(advertised, [], advertised, 'a', 0));
     assert.isUndefined(orderAfterDrop(advertised, [], advertised, 'a', 9));
+  });
+
+  it.effect('Rescan models runs the rescan, disables the button while it runs, and clears afterwards', () =>
+    Effect.gen(function* () {
+      const gate = yield* Deferred.make<boolean>();
+      let runs = 0;
+      rescan.run = () => {
+        runs += 1;
+        return Deferred.await(gate);
+      };
+      mount(['a', 'b']);
+      fireEvent.click(screen.getByRole('button', { name: 'Rescan models' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Rescan' }));
+      yield* Effect.promise(() =>
+        waitFor(() => {
+          assert.isTrue(screen.getByRole<HTMLButtonElement>('button', { name: 'Rescanning…' }).disabled);
+        }),
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Rescanning…' }));
+      yield* Deferred.succeed(gate, true);
+      yield* Effect.promise(() =>
+        waitFor(() => {
+          assert.isFalse(screen.getByRole<HTMLButtonElement>('button', { name: 'Rescan models' }).disabled);
+        }),
+      );
+      assert.strictEqual(runs, 1);
+    }),
+  );
+
+  it.effect(
+    'shows an error that keeps the models when the rescan fails, and a clear message when the provider is down',
+    () =>
+      Effect.gen(function* () {
+        rescan.run = () => Effect.fail(new Error('boom'));
+        mount(['a', 'b']);
+        fireEvent.click(screen.getByRole('button', { name: 'Rescan models' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Rescan' }));
+        yield* Effect.promise(() =>
+          waitFor(() => {
+            assert.isNotNull(screen.queryByText('Could not rescan models. The previous models were kept.'));
+          }),
+        );
+        assert.isNotNull(screen.queryByText('2 models · 0 hidden'));
+        rescan.run = () => Effect.fail({ _tag: 'BackendNotConnected' });
+        yield* Effect.promise(() =>
+          waitFor(() => {
+            assert.isNull(screen.queryByText('Rescan models?'));
+          }),
+        );
+        fireEvent.click(screen.getByRole('button', { name: 'Rescan models' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Rescan' }));
+        yield* Effect.promise(() =>
+          waitFor(() => {
+            assert.isNotNull(screen.queryByText('This provider is not running. Fix its status above, then rescan.'));
+          }),
+        );
+      }),
+  );
+
+  it('Rescan models asks for consent first and runs nothing until it is confirmed', async () => {
+    rescan.run = () => Effect.succeed('Rescanned');
+    mount(['a', 'b']);
+    fireEvent.click(screen.getByRole('button', { name: 'Rescan models' }));
+    assert.isNotNull(screen.queryByText('Rescan models?'));
+    assert.isNotNull(screen.queryByText(/may be\s+interrupted, and child sessions are ended/));
+    assert.deepStrictEqual(rescan.args, []);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Rescan' }));
+    assert.strictEqual(rescan.args.length, 1);
+    await waitFor(() => {
+      assert.isNull(screen.queryByText('Rescan models?'));
+    });
+  });
+
+  it('Cancel in the consent dialog never runs the rescan', async () => {
+    rescan.run = () => Effect.succeed('Rescanned');
+    mount(['a', 'b'], {}, 2);
+    fireEvent.click(screen.getByRole('button', { name: 'Rescan models' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => {
+      assert.isNull(screen.queryByText('Rescan models?'));
+    });
+    assert.deepStrictEqual(rescan.args, []);
+  });
+
+  it.effect('a failed provider restart shows an accurate error, not the generic one', () =>
+    Effect.gen(function* () {
+      rescan.run = () => Effect.fail({ _tag: 'RescanRestartFailed', reason: 'timed out' });
+      mount(['a', 'b']);
+      fireEvent.click(screen.getByRole('button', { name: 'Rescan models' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Rescan' }));
+      yield* Effect.promise(() =>
+        waitFor(() => {
+          assert.isNotNull(screen.queryByText(/failed to restart, so they are not applied yet/));
+        }),
+      );
+      assert.isNull(screen.queryByText('Could not rescan models. The previous models were kept.'));
+    }),
+  );
+
+  it('offers Rescan models from the empty state too', () => {
+    mount(undefined);
+    assert.isNotNull(screen.queryByRole('button', { name: 'Rescan models' }));
   });
 });

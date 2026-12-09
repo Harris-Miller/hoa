@@ -1,5 +1,7 @@
 # Tracked sessions are synced across app instances by polling the file
 
+_Superseded for current storage and membership by [ADR 0012](./0012-project-identity-and-archive.md) and the [Hub store ADR](../../../../docs/adr/0006-hub-store-over-clients.md). This record describes the legacy JSON design._
+
 Every running instance (desktop, VS Code, several windows) shares `tracked-sessions.json` per launch target, and each keeps Session History in sync with changes other instances make. Builds on [ADR 0008](0008-tracked-sessions-store-replaces-session-index.md).
 
 - **Poll `stat`, not `FileSystem.watch`.** Neither Host supports watch (Tauri's `FileSystemLive.watch` is not supported; the VS Code webview's dies), but both support `stat`. Each launch target polls every second; the signature is `mtime:size`, and the file is read and decoded only when it changed. A missing file or failed `stat` means "no change", never "everything was deleted".

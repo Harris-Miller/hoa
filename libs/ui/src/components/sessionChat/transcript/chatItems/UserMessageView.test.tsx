@@ -8,7 +8,6 @@ import { mockHostLayer } from '../../../../atoms/mockHostLayer.testing.ts';
 import { createHostRuntime } from '../../../../createHostRuntime.ts';
 import { bindHostRuntime } from '../../../../hostRuntime.ts';
 import { theme } from '../../../../theme/themes.ts';
-
 import type { ChatItemOf } from './chatItemOf.ts';
 
 bindHostRuntime(createHostRuntime(mockHostLayer));

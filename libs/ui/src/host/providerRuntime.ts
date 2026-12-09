@@ -1,8 +1,4 @@
-/**
- * Provider runtimes under `~/.hoa/providers/<id>/`: resolve the latest version, download in the background,
- * clean up, and resolve the active runtime for launch. State lives in `current.json` (see `@lib/hoa-home`).
- */
-import { annotateLaunchTargetLogs } from './sessionTelemetry.ts';
+import { OS } from '@lib/context-services';
 import {
   beginRuntimeAttempt,
   cleanupTargets,
@@ -29,7 +25,6 @@ import type {
   ProviderRuntimeEntry,
   ProviderRuntimeTransitionError,
 } from '@lib/hoa-home';
-import { OS } from '@lib/context-services';
 import { Effect, Result, Schema } from 'effect';
 import { FileSystem } from 'effect/FileSystem';
 import { HttpClient, HttpClientResponse } from 'effect/http';
@@ -40,6 +35,11 @@ import { fetchAntigravityDistribution } from './antigravityRegistry.ts';
 import { MissingLaunchPrerequisite } from './findExecutableOnPath.ts';
 import { PROVIDER_META } from './providerView.ts';
 import { runCapturedProcess } from './runCapturedProcess.ts';
+/**
+ * Provider runtimes under `~/.hoa/providers/<id>/`: resolve the latest version, download in the background,
+ * clean up, and resolve the active runtime for launch. State lives in `current.json` (see `@lib/hoa-home`).
+ */
+import { annotateLaunchTargetLogs } from './sessionTelemetry.ts';
 
 /** Launch targets whose runtime is user-downloaded under `~/.hoa/providers`: the ones `PROVIDER_META` gives a runtime. */
 export type ManagedProviderLaunchTarget = {

@@ -1,7 +1,7 @@
+import { resolve, sep } from 'node:path';
+
 import { HOA_HOME_DIRNAME, LaunchTargetSchema, PROVIDER_CURRENT_FILENAME, PROVIDERS_DIRNAME } from '@lib/hoa-home';
 import { Schema } from 'effect';
-
-import { resolve, sep } from 'node:path';
 
 const isLaunchTarget = Schema.is(LaunchTargetSchema);
 

@@ -1,13 +1,12 @@
 import { assert, describe, it } from '@effect/vitest';
 import { Deferred, Duration, Effect, Fiber } from 'effect';
-import { TestClock } from 'effect/testing';
 import { AtomRegistry } from 'effect/reactivity';
+import { TestClock } from 'effect/testing';
 
+import type { SubagentResultStatus } from '../../host/subagentResult.ts';
 import { mockHostLayer } from '../mockHostLayer.testing.ts';
 import { attach, claimHandle, linkOf, reserveSlot } from './links.ts';
 import type { SpawnedHandleState, SubagentOutcome } from './links.ts';
-import type { SubagentResultStatus } from '../../host/subagentResult.ts';
-import { parseSubagentResults } from '../../host/subagentResult.ts';
 import { awaitOutcomeEntry, buildSubagentReport, startReporter, takeOutcomeAsToolResult } from './report.ts';
 
 const child = { launchTarget: 'claude-agent-acp', sessionId: 'c1' } as const;
@@ -63,25 +62,29 @@ describe('buildSubagentReport', () => {
 
 const meta = { childLaunchTarget: 'claude-agent-acp', childSessionId: 'c1', description: 'd', task: 't' } as const;
 
-/** The one Subagent result in a tool result's text. */
-const resultOf = (text: string) => {
-  const [result] = parseSubagentResults(text);
-  return result;
-};
+/** The Subagent result a spawn result carries: in its success, or embedded in a child failure. */
+const recordOf = (result: ReturnType<typeof takeOutcomeAsToolResult>) =>
+  'subagent' in result.value ? result.value.subagent : undefined;
 
 describe('takeOutcomeAsToolResult', () => {
-  it('renders each outcome as a Subagent result and takes the hand-over', () => {
-    const cases: [SubagentOutcome, boolean, SubagentResultStatus, string][] = [
-      [{ status: 'completed', text: 'done' }, false, 'completed', 'done'],
-      [{ status: 'cancelled', text: 'x' }, true, 'cancelled', 'x'],
-      [{ status: 'failed', text: 'boom' }, true, 'failed', 'boom'],
-      [{ status: 'completed', text: '  ' }, true, 'failed', 'The subagent finished without producing a final message.'],
+  it('returns a completed child as a success and the others as failures embedding it, taking the hand-over', () => {
+    const cases: [SubagentOutcome, string | undefined, SubagentResultStatus, string][] = [
+      [{ status: 'completed', text: 'done' }, undefined, 'completed', 'done'],
+      [{ status: 'cancelled', text: 'x' }, 'child_cancelled', 'cancelled', 'x'],
+      [{ status: 'failed', text: 'boom' }, 'child_failed', 'failed', 'boom'],
+      [
+        { status: 'completed', text: '  ' },
+        'child_failed',
+        'failed',
+        'The subagent finished without producing a final message.',
+      ],
     ];
-    for (const [outcome, isError, status, body] of cases) {
+    for (const [outcome, reason, status, body] of cases) {
       const { registry, state } = setup();
       const result = takeOutcomeAsToolResult(registry, meta, outcome);
-      assert.strictEqual(result.isError, isError);
-      assert.deepStrictEqual(resultOf(result.text), {
+      assert.strictEqual(result.isError, reason !== undefined);
+      assert.strictEqual('reason' in result.value ? result.value.reason : undefined, reason);
+      assert.deepStrictEqual(recordOf(result), {
         body,
         config: {},
         description: 'd',
@@ -97,14 +100,14 @@ describe('takeOutcomeAsToolResult', () => {
   it('still answers after a report went out, leaving it reported', () => {
     const { registry, state } = setup('reported');
     const result = takeOutcomeAsToolResult(registry, meta, { status: 'completed', text: 'ok' });
-    assert.strictEqual(resultOf(result.text).body, 'ok');
+    assert.strictEqual(recordOf(result)?.body, 'ok');
     assert.strictEqual(state(), 'reported');
   });
 
-  it('renders when the link is gone', () => {
+  it('answers when the link is gone', () => {
     const registry = AtomRegistry.make();
     const result = takeOutcomeAsToolResult(registry, meta, { status: 'completed', text: 'ok' });
-    assert.strictEqual(resultOf(result.text).body, 'ok');
+    assert.strictEqual(recordOf(result)?.body, 'ok');
   });
 
   it('cuts a very long task', () => {
@@ -113,8 +116,8 @@ describe('takeOutcomeAsToolResult', () => {
       { ...meta, task: 'x'.repeat(5000) },
       { status: 'completed', text: 'ok' },
     );
-    assert.isBelow(result.text.length, 1400);
-    assert.include(resultOf(result.text).task, '…');
+    assert.isBelow(JSON.stringify(result.value).length, 1400);
+    assert.include(recordOf(result)?.task, '…');
   });
 });
 
@@ -124,9 +127,8 @@ describe('awaitOutcomeEntry', () => {
       const { link, registry, state } = setup();
       const fiber = yield* Effect.forkChild(awaitOutcomeEntry(registry, link, Duration.seconds(5)));
       yield* TestClock.adjust(Duration.seconds(5));
-      const text = yield* Fiber.join(fiber);
-      assert.isTrue(text.endsWith(' />'));
-      assert.deepStrictEqual([resultOf(text).id, resultOf(text).status, resultOf(text).body], ['c1', 'running', '']);
+      const record = yield* Fiber.join(fiber);
+      assert.deepStrictEqual([record.id, record.status, record.body], ['c1', 'running', '']);
       assert.strictEqual(state(), 'open');
     }),
   );
@@ -135,7 +137,7 @@ describe('awaitOutcomeEntry', () => {
     Effect.gen(function* () {
       const { link, registry, state } = setup();
       yield* Deferred.succeed(link.outcome, { status: 'completed', text: 'hi' } as const);
-      const result = resultOf(yield* awaitOutcomeEntry(registry, link, Duration.seconds(5)));
+      const result = yield* awaitOutcomeEntry(registry, link, Duration.seconds(5));
       assert.deepStrictEqual([result.status, result.body], ['completed', 'hi']);
       assert.strictEqual(state(), 'waited');
     }),
@@ -146,8 +148,8 @@ describe('awaitOutcomeEntry', () => {
       const { link, registry, state } = setup('reported');
       yield* Deferred.succeed(link.outcome, { status: 'completed', text: '' } as const);
       const entry = yield* awaitOutcomeEntry(registry, link, Duration.seconds(5));
-      assert.include(entry, 'status="failed"');
-      assert.include(entry, 'without producing a final message');
+      assert.strictEqual(entry.status, 'failed');
+      assert.include(entry.body, 'without producing a final message');
       assert.strictEqual(state(), 'reported');
     }),
   );

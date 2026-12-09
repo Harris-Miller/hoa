@@ -1,8 +1,9 @@
 import { ConfigProvider, Layer, References } from 'effect';
-import { UNKNOWN_LABEL } from './protocol.ts';
-import { BUILD_TARGET, SERVICE_INSTANCE_ID } from './telemetryKeys.ts';
 import { FetchHttpClient } from 'effect/http';
 import { Otlp, OtlpSerialization } from 'effect/observability';
+
+import { UNKNOWN_LABEL } from './protocol.ts';
+import { BUILD_TARGET, SERVICE_INSTANCE_ID } from './telemetryKeys.ts';
 
 /** Build target as the hub knows it: only an explicit `dev` is dev; anything else is prod (fail closed). */
 export type HubBuildTarget = 'dev' | 'prod';

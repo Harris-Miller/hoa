@@ -1,28 +1,27 @@
 /** Chat Atom fns: Prompt turn cancel, subagent cancel, permission / elicitation replies, Config change. */
 import type { CreateElicitationResponseBody } from '@lib/effect-acp';
+import { sessionAttributes } from '@lib/hub/telemetryKeys';
 import { Effect } from 'effect';
 import { Atom } from 'effect/reactivity';
 import type { AtomRegistry } from 'effect/reactivity';
-import { sessionAttributes } from '@lib/hub/telemetryKeys';
 
 import { elicitationResponded, permissionResponded, promptCancelled, subagentCancelled } from '../analytics/catalog.ts';
 import { captureEvent, trackEvent } from '../analytics/trackEvent.ts';
 import type { HostRuntimeBag } from '../createHostRuntime.ts';
 import type { AgentLaunchTarget, SessionRef } from '../host/agentLaunchTarget.ts';
 import { answerElicitation, answerPermission } from '../host/harnessStateTransitions.ts';
-import { canCancelSubagent, getSubagent } from '../host/subagent.ts';
-import { sessionOrSubagentOf } from '../host/subagentRouting.ts';
 import type { ConfigValueDiff } from '../host/sessionConfiguration.ts';
 import { cancelSession, getPromptSpan } from '../host/sessionRpc.ts';
 import type { ElicitationSummary } from '../host/sessionUpdateReducer.ts';
-
+import { canCancelSubagent, getSubagent } from '../host/subagent.ts';
+import { sessionOrSubagentOf } from '../host/subagentRouting.ts';
 import { backendHarnessSnapshotAtom, selectedAtom } from './backendState.atoms.ts';
 import { unqueueSessionDraft } from './composer.atoms.ts';
-import { selectedActiveSessionAtom } from './selectedActiveSession.atoms.ts';
-import { setSessionConfigOption } from './sessionConfigChange.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { cancelPromptTurn } from './promptTurn.ts';
 import { reportRequestError } from './reportRequestError.ts';
+import { selectedActiveSessionAtom } from './selectedActiveSession.atoms.ts';
+import { setSessionConfigOption } from './sessionConfigChange.ts';
 import { setVirtualConfigOption } from './virtualSession.atoms.ts';
 
 export type ElicitationReply =

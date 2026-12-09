@@ -1,25 +1,23 @@
-/** ACP backend harness lifecycle Atoms (mount + restart). */
-import { annotateLaunchTargetLogs } from '../host/sessionTelemetry.ts';
 import type { HostServices } from '@lib/context-services';
+import { ACP_LAUNCH_TARGET } from '@lib/hub/telemetryKeys';
 import { Duration, Effect, Schema } from 'effect';
 import { Atom } from 'effect/reactivity';
 import type { AtomRegistry } from 'effect/reactivity';
-import { ACP_LAUNCH_TARGET } from '@lib/hub/telemetryKeys';
 
 import type { HostRuntimeBag } from '../createHostRuntime.ts';
+import { isUsablePhase } from '../host/acpSessionBootstrap.ts';
 import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
 import { ALL_AGENT_LAUNCH_TARGETS } from '../host/agentLaunchTarget.ts';
-import { reconcileConnectionLost } from '../host/harnessStateTransitions.ts';
-import { makeBackendLifecycle } from '../host/backendLifecycle.ts';
 import { requestAntigravitySignIn, runBackendHarness } from '../host/backendHarness.ts';
-
-import { isUsablePhase } from '../host/acpSessionBootstrap.ts';
-
+import { makeBackendLifecycle } from '../host/backendLifecycle.ts';
+import { reconcileConnectionLost } from '../host/harnessStateTransitions.ts';
+/** ACP backend harness lifecycle Atoms (mount + restart). */
+import { annotateLaunchTargetLogs } from '../host/sessionTelemetry.ts';
 import { backendDesiredStateAtom } from './backendState.atoms.ts';
-import type { createUserSettingsAtoms } from './userSettings/userSettings.atoms.ts';
 import { makeHarnessEventFold } from './harnessEventFold.ts';
 import { backendHarnessSnapshotAtom, updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { clearRpcWireLog } from './rpcWireLog.ts';
+import type { createUserSettingsAtoms } from './userSettings/userSettings.atoms.ts';
 import { resetVirtualOnProviderStopped } from './virtualSession.atoms.ts';
 
 /** A Provider restart that did not reach `usable` again (stopped by the user, or timed out). */

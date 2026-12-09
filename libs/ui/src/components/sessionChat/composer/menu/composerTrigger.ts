@@ -1,5 +1,4 @@
 import type { AgentLaunchTarget } from '../../../../host/agentLaunchTarget.ts';
-
 import { isWhitespace } from '../../isWhitespace.ts';
 
 export type DetectComposerTriggerArgs = {

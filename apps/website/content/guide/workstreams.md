@@ -1,7 +1,7 @@
 # Workstreams (experimental)
 
 ::: warning Experimental
-Turn on **Settings › Experimental: Workstreams** to try this. It is off by default.
+Turn on **Settings › Workstreams › Experimental: Workstreams** to try this. It is off by default.
 :::
 
 A **Workstream** is a named collection of sessions that you create — for example, every session working on one feature, across Projects and agents.

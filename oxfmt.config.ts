@@ -2,9 +2,9 @@ import { defineConfig } from 'oxfmt';
 
 export default defineConfig({
   arrowParens: 'avoid',
-  endOfLine: process.platform === 'win32' ? 'crlf' : 'lf',
   printWidth: 120,
   singleQuote: true,
+  sortImports: true,
   ignorePatterns: [
     '.agents/skills/**',
     '.claude/skills/**',

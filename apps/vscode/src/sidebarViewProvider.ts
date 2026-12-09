@@ -4,6 +4,7 @@ import * as vscode from 'vscode';
 import { makeHostIpcFulfillment, postWorkspaceFoldersChanged } from './host/hostFulfillment';
 import type { ProcessTracker } from './host/processTracker';
 import { webviewIpcPort } from './host/webviewIpcPort';
+import { isRemoteWindow, localOnlyHtml } from './remoteWindow';
 import { WEBVIEW_VITE_ORIGIN, WEBVIEW_VITE_WS_ORIGIN } from './webviewDevServer';
 
 /** The webview's hub client: `/health` probe (http) and `/clients` socket (ws), on loopback only. */
@@ -44,12 +45,22 @@ export class SidebarViewProvider implements vscode.WebviewViewProvider {
   private nextWebviewId = 0;
   private readonly tracker: ProcessTracker;
 
-  public constructor(context: vscode.ExtensionContext, tracker: ProcessTracker) {
+  private readonly remote: boolean;
+
+  public constructor(context: vscode.ExtensionContext, tracker: ProcessTracker, remoteName: string | undefined) {
     this.context = context;
     this.tracker = tracker;
+    this.remote = isRemoteWindow(remoteName);
   }
 
   public resolveWebviewView(webviewView: vscode.WebviewView): void {
+    if (this.remote) {
+      // Unsupported remote window: static message only, no scripts, Host IPC, hub, agents or HOA-home access.
+      webviewView.webview.options = { enableScripts: false };
+      webviewView.webview.html = localOnlyHtml();
+      return;
+    }
+
     const webviewId = `wv-${(this.nextWebviewId += 1)}`;
 
     webviewView.webview.options = {
@@ -68,12 +79,13 @@ export class SidebarViewProvider implements vscode.WebviewViewProvider {
         port,
         tracker: this.tracker,
         webviewId,
+        workspaceFile: () => vscode.workspace.workspaceFile,
         workspaceFolders: () => vscode.workspace.workspaceFolders,
       }),
     );
 
     const foldersChanged = vscode.workspace.onDidChangeWorkspaceFolders(() => {
-      postWorkspaceFoldersChanged(port, vscode.workspace.workspaceFolders);
+      postWorkspaceFoldersChanged(port, vscode.workspace.workspaceFolders, vscode.workspace.workspaceFile);
     });
 
     webviewView.onDidDispose(() => {

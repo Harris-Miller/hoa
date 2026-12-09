@@ -1,7 +1,6 @@
 import { assert, describe, it } from '@effect/vitest';
 
 import type { RpcWireEntry } from '../../host/backendHarness.ts';
-
 import {
   cascadedTags,
   cascadedWireIds,

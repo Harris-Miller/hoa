@@ -17,12 +17,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: pnpm/action-setup@v4
-        # reads packageManager from package.json
+      - uses: pnpm/action-setup@v6
+        # reads devEngines.packageManager from package.json
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version: 26
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
@@ -31,6 +31,9 @@ jobs:
         with:
           path: |
             .turbo
+            apps/*/.turbo
+            libs/*/.turbo
+            tooling/*/.turbo
             tsconfig.tsbuildinfo
             apps/*/*.tsbuildinfo
             libs/*/*.tsbuildinfo

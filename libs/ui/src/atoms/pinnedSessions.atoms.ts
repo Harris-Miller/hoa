@@ -1,30 +1,24 @@
-/** Pinned sessions: per-launch-target pins (hoa-home), hydrated by `hydrateHarnessCaches`, swept after each complete Project list. */
-import { pinSession, unpinSessions } from '@lib/hoa-home';
-import type { PinnedSession } from '@lib/hoa-home';
-import { Effect } from 'effect';
+/** Pinned sessions: a column of the Hub store's Tracked session rows, per launch target, kept current by `harnessHydration.ts`. */
+import { Effect, Redacted } from 'effect';
 import { Atom } from 'effect/reactivity';
 import type { AtomRegistry } from 'effect/reactivity';
 
 import type { HostRuntimeBag } from '../createHostRuntime.ts';
 import { compareHistoryEntries } from '../host/acpSessionBootstrap.ts';
 import type { UnifiedHistoryEntry } from '../host/acpSessionBootstrap.ts';
-import { MOUNTED_AGENT_LAUNCH_TARGETS, toLaunchTarget } from '../host/agentLaunchTarget.ts';
+import { MOUNTED_AGENT_LAUNCH_TARGETS } from '../host/agentLaunchTarget.ts';
 import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
-
+import { hubStore } from '../host/hubStore.ts';
 import { visibleListedSessionHistoryAtom } from './listedCwds.atoms.ts';
+import { pinnedSessionsAtom, pinsLoadedAtom } from './pinsState.atoms.ts';
+import { applyPinAck, enqueueEffect } from './trackedSessions.ts';
 
-export const pinnedSessionsAtom = Atom.family((launchTarget: AgentLaunchTarget) =>
-  Atom.make<readonly PinnedSession[]>([]).pipe(Atom.withLabel(`pinnedSessions:${launchTarget}`), Atom.keepAlive),
-);
-
-/** True once this target's pin file was read. Stays false when it is malformed, so Pin/Unpin never overwrite it. */
-export const pinsLoadedAtom = Atom.family((launchTarget: AgentLaunchTarget) =>
-  Atom.make(false).pipe(Atom.withLabel(`pinsLoaded:${launchTarget}`), Atom.keepAlive),
-);
+export { pinnedSessionsAtom, pinsLoadedAtom } from './pinsState.atoms.ts';
+export type { PinnedSession } from './pinsState.atoms.ts';
 
 /**
  * Visible pinned rows across launch targets, in Session History order. Hidden archived pins stay stored, as do pins
- * whose cwd is not listed by this host (not a loaded Project): hidden here, never removed.
+ * of sessions this host does not list (not in a listed Project): hidden here, never removed.
  */
 export const pinnedEntriesAtom = Atom.make(get => {
   const pinnedIds = new Map(
@@ -38,17 +32,26 @@ export const pinnedEntriesAtom = Atom.make(get => {
     .sort(compareHistoryEntries);
 }).pipe(Atom.keepAlive);
 
-/** Drops pins from disk and state. No-op until pins are loaded; failures only warn. */
-export const removePins = Effect.fn('removePins')(
-  function* (registry: AtomRegistry.AtomRegistry, launchTarget: AgentLaunchTarget, sessionIds: readonly string[]) {
-    if (sessionIds.length === 0 || !registry.get(pinsLoadedAtom(launchTarget))) {
-      return;
-    }
-    const document = yield* unpinSessions(toLaunchTarget(launchTarget), sessionIds);
-    registry.set(pinnedSessionsAtom(launchTarget), document.pinned);
-  },
-  Effect.catchCause(cause => Effect.logWarning('unpin sessions failed', cause)),
-);
+/** Drops pins in the hub and in state, behind the launch target's queue. No-op until pins are loaded; failures only warn. */
+export const removePins = Effect.fn('removePins')(function* (
+  registry: AtomRegistry.AtomRegistry,
+  launchTarget: AgentLaunchTarget,
+  sessionIds: readonly string[],
+) {
+  if (sessionIds.length === 0 || !registry.get(pinsLoadedAtom(launchTarget))) {
+    return;
+  }
+  yield* enqueueEffect(launchTarget, () =>
+    Effect.gen(function* () {
+      yield* hubStore.unpinSessions({ launchTarget, sessionIds });
+      const dropped = new Set(sessionIds);
+      registry.set(
+        pinnedSessionsAtom(launchTarget),
+        registry.get(pinnedSessionsAtom(launchTarget)).filter(pin => !dropped.has(pin.sessionId)),
+      );
+    }).pipe(Effect.catchCause(cause => Effect.logWarning('unpin sessions failed', Redacted.make(cause)))),
+  );
+});
 
 export type PinTarget = {
   readonly launchTarget: AgentLaunchTarget;
@@ -58,15 +61,16 @@ export type PinTarget = {
 export const createPinnedSessionsAtoms = ({ atomRuntime }: Pick<HostRuntimeBag, 'atomRuntime'>) => {
   const pinSessionAtomFn = atomRuntime
     .fn(
-      Effect.fn('pinSessionAtomFn')(function* (arg: PinTarget & { cwd: string }, get: Atom.FnContext) {
+      Effect.fn('pinSessionAtomFn')(function* (arg: PinTarget, get: Atom.FnContext) {
         if (!get(pinsLoadedAtom(arg.launchTarget))) {
           return;
         }
-        const document = yield* pinSession(toLaunchTarget(arg.launchTarget), {
-          cwd: arg.cwd,
-          sessionId: arg.sessionId,
-        });
-        get.set(pinnedSessionsAtom(arg.launchTarget), document.pinned);
+        yield* enqueueEffect(arg.launchTarget, () =>
+          Effect.gen(function* () {
+            const row = yield* hubStore.pinSession({ launchTarget: arg.launchTarget, sessionId: arg.sessionId });
+            applyPinAck(get.registry, arg.launchTarget, arg.sessionId, row);
+          }),
+        );
       }),
     )
     .pipe(Atom.keepAlive);
@@ -74,11 +78,7 @@ export const createPinnedSessionsAtoms = ({ atomRuntime }: Pick<HostRuntimeBag, 
   const unpinSessionAtomFn = atomRuntime
     .fn(
       Effect.fn('unpinSessionAtomFn')(function* (arg: PinTarget, get: Atom.FnContext) {
-        if (!get(pinsLoadedAtom(arg.launchTarget))) {
-          return;
-        }
-        const document = yield* unpinSessions(toLaunchTarget(arg.launchTarget), [arg.sessionId]);
-        get.set(pinnedSessionsAtom(arg.launchTarget), document.pinned);
+        yield* removePins(get.registry, arg.launchTarget, [arg.sessionId]);
       }),
     )
     .pipe(Atom.keepAlive);

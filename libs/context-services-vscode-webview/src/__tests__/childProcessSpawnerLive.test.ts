@@ -3,10 +3,9 @@ import { Effect, Redacted, Stream } from 'effect';
 import { ChildProcess, ChildProcessSpawner } from 'effect/process';
 
 import { makeChildProcessSpawnerLive } from '../ChildProcessSpawnerLive.ts';
+import { connectFakePeers } from '../protocol/fakePeer.testing.ts';
 import { decodeIpcMessage, encodeIpcMessage } from '../protocol/index.ts';
 import { IpcClient } from '../protocol/ipcClient.ts';
-
-import { connectFakePeers } from '../protocol/fakePeer.testing.ts';
 
 describe('makeChildProcessSpawnerLive', () => {
   it.effect('stdout Stream.runCollect completes after StdoutEnd + Exit', () =>

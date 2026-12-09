@@ -1,33 +1,30 @@
 /**
- * Workstreams: one hoa-home document spanning launch targets, hydrated by `hydrateHarnessCaches`. A session that
+ * Workstreams: the Hub store's Workstreams, spanning launch targets, kept current by `harnessHydration.ts`. A session that
  * belongs to a Workstream leaves the Sessions Page lists while Experimental: Workstreams is on; ownership persists
  * while it is off.
  */
-import { adoptSession, orphanSession, WorkstreamsMalformed } from '@lib/hoa-home';
-import type { Workstream, WorkstreamSession } from '@lib/hoa-home';
+import type { StoreWorkstream as Workstream, StoreSessionRef as WorkstreamSession } from '@lib/hub/protocol';
 import { Effect } from 'effect';
 import { Atom } from 'effect/reactivity';
 import type { AtomRegistry } from 'effect/reactivity';
 
 import type { UnifiedHistoryEntry } from '../host/acpSessionBootstrap.ts';
+import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
+import { HoaStateUnavailable } from '../host/hoaStateUnavailable.ts';
+import { hubStore } from '../host/hubStore.ts';
 import { sessionEntryKey } from '../host/sessionEntryKey.ts';
-
+import { flushTrackedWrites } from './trackedSessions.ts';
 import { workstreamsEnabledAtom } from './userSettings/userSettingsDocument.atoms.ts';
+import { ownedSessionKeysAtom, workstreamsAtom, workstreamsLoadedAtom } from './workstreamsState.atoms.ts';
 
-export const workstreamsAtom = Atom.make<readonly Workstream[]>([]).pipe(Atom.withLabel('workstreams'), Atom.keepAlive);
+export type { Workstream, WorkstreamSession };
 
-/** True once the file was read. Stays false when it is malformed, so writes never overwrite it. */
-export const workstreamsLoadedAtom = Atom.make(false).pipe(Atom.withLabel('workstreamsLoaded'), Atom.keepAlive);
+export { ownedSessionKeysAtom, workstreamsAtom, workstreamsLoadedAtom };
 
 /** A Virtual session that will join a Workstream when it materializes. Keyed by blob id so a discarded blob never joins. */
 export const pendingWorkstreamAtom = Atom.make<{ readonly blobId: string; readonly workstreamId: string } | null>(
   null,
 ).pipe(Atom.withLabel('pendingWorkstream'), Atom.keepAlive);
-
-/** Keys (`launchTarget:sessionId`) of every session some Workstream owns, whether or not the flag is on. */
-export const ownedSessionKeysAtom = Atom.make(
-  (get): ReadonlySet<string> => new Set(get(workstreamsAtom).flatMap(ws => ws.sessions.map(sessionEntryKey))),
-).pipe(Atom.keepAlive);
 
 /** The keys the Sessions Page leaves out: owned sessions while the flag is on, nothing while off. */
 export const workstreamOwnedKeysAtom = Atom.make((get): ReadonlySet<string> => {
@@ -41,29 +38,36 @@ export const withoutWorkstreamOwned = (
 ): readonly UnifiedHistoryEntry[] =>
   owned.size === 0 ? entries : entries.filter(entry => !owned.has(sessionEntryKey(entry)));
 
-/**
- * Runs one file change, then mirrors the returned document into state. Fails (writing nothing) until the file was read,
- * so a malformed file is never overwritten.
- */
-export const mutateWorkstreams = <E, R>(
-  registry: AtomRegistry.AtomRegistry,
-  change: Effect.Effect<{ readonly workstreams: readonly Workstream[] }, E, R>,
-) =>
-  Effect.gen(function* () {
-    if (!registry.get(workstreamsLoadedAtom)) {
-      return yield* new WorkstreamsMalformed({
-        message: 'Workstreams file could not be read; fix or remove workstreams.json to change Workstreams.',
-      });
-    }
-    const document = yield* change;
-    registry.set(workstreamsAtom, document.workstreams);
-    return document;
-  });
+/** Rereads the Hub store's Workstreams into state. */
+export const refreshWorkstreams = Effect.fn('refreshWorkstreams')(function* (registry: AtomRegistry.AtomRegistry) {
+  const workstreams = yield* hubStore.listWorkstreams({});
+  registry.set(workstreamsAtom, workstreams);
+  registry.set(workstreamsLoadedAtom, true);
+  return workstreams;
+});
+
+/** Fails until the Workstreams were read (the hub is unavailable), so nothing is written blind. */
+const requireWorkstreamsLoaded = (registry: AtomRegistry.AtomRegistry) =>
+  registry.get(workstreamsLoadedAtom) ? Effect.void : Effect.die(HoaStateUnavailable.for('Workstreams'));
+
+/** Runs one Workstream change in the hub, then rereads the Workstreams. */
+export const mutateWorkstreams = <A, E>(registry: AtomRegistry.AtomRegistry, change: Effect.Effect<A, E>) =>
+  requireWorkstreamsLoaded(registry).pipe(
+    Effect.andThen(change),
+    Effect.tap(() => refreshWorkstreams(registry)),
+  );
 
 /** Adopt: moves a session into a Workstream (out of any other). */
 export const adoptIntoWorkstream = (registry: AtomRegistry.AtomRegistry, id: string, session: WorkstreamSession) =>
-  mutateWorkstreams(registry, adoptSession(id, session));
+  mutateWorkstreams(
+    registry,
+    // A session this window just created is written to the hub by its launch target's queue: write it now and wait, so the
+    // hub knows the session before it is asked to adopt it.
+    Effect.promise(() => flushTrackedWrites(registry, session.launchTarget as AgentLaunchTarget)).pipe(
+      Effect.andThen(hubStore.adoptSession({ ...session, workstreamId: id })),
+    ),
+  );
 
 /** Orphan: takes a session out of its Workstream (session delete uses it too). */
 export const orphanFromWorkstream = (registry: AtomRegistry.AtomRegistry, session: WorkstreamSession) =>
-  mutateWorkstreams(registry, orphanSession(session));
+  mutateWorkstreams(registry, hubStore.orphanSession(session));

@@ -15,7 +15,6 @@ import type { HubAvailability } from '../../host/hubConnection.ts';
 import { clearHubWire } from '../../host/hubWireLog.ts';
 import type { HubWireEntry } from '../../host/hubWireLog.ts';
 import { FONT_FAMILY_MONO } from '../../theme/tokens.ts';
-
 import { Section } from './SessionStateView.tsx';
 
 const availabilityColor = (availability: HubAvailability) =>

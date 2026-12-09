@@ -11,10 +11,8 @@ import { useRef, useState } from 'react';
 import type { FC, JSX, RefObject } from 'react';
 
 import type { AvailableCommand } from '../../../../host/sessionUpdateReducer.ts';
-
 import { $getLogicalCursorAndAdjacency, $setComposerContent } from './editorDraft.ts';
 import { COMPOSER_NODES } from './nodes/composerChipNode.ts';
-import { BlockMarkerCaretPlugin } from './plugins/BlockMarkerCaretPlugin.tsx';
 import { ChipDeletePlugin } from './plugins/ChipDeletePlugin.tsx';
 import { ChipifyPlugin } from './plugins/ChipifyPlugin.tsx';
 import { CommandMenuKeyPlugin } from './plugins/CommandMenuKeyPlugin.tsx';
@@ -23,8 +21,7 @@ import { EditablePlugin } from './plugins/EditablePlugin.tsx';
 import { EscapePlugin } from './plugins/EscapePlugin.tsx';
 import { ExternalValuePlugin } from './plugins/ExternalValuePlugin.tsx';
 import { FocusEndApiPlugin } from './plugins/FocusEndApiPlugin.tsx';
-import { MarkerRevealPlugin } from './plugins/MarkerRevealPlugin.tsx';
-import { QuoteBarPlugin } from './plugins/QuoteBarPlugin.tsx';
+import { ImagePastePlugin } from './plugins/ImagePastePlugin.tsx';
 import { SubmitOnEnterPlugin } from './plugins/SubmitOnEnterPlugin.tsx';
 
 export type ComposerPromptChange = {
@@ -44,6 +41,8 @@ export type ComposerPromptEditorProps = {
   readonly onChange: (next: ComposerPromptChange) => void;
   /** Esc when no typeahead menu consumed it. Return nothing; the editor swallows the key only if set. */
   readonly onEscape?: () => void;
+  /** Image-only paste; when set, clipboard images go here (text pastes are untouched). */
+  readonly onPasteImages?: (files: readonly File[]) => void;
   readonly onSubmit: () => void;
   readonly placeholder: string;
   /** When set, applied after an external `value` sync, then cleared by the editor. */
@@ -53,12 +52,6 @@ export type ComposerPromptEditorProps = {
 
 const lexicalTheme: EditorThemeClasses = {
   paragraph: 'composer-prompt-editor__paragraph',
-  text: {
-    bold: 'composer-md-bold',
-    code: 'composer-md-code',
-    italic: 'composer-md-italic',
-    strikethrough: 'composer-md-strike',
-  },
 };
 
 const onError = (error: Error): void => {
@@ -72,11 +65,6 @@ const ComposerErrorBoundary: FC<{
   <LexicalErrorBoundary onError={reportError}>{children}</LexicalErrorBoundary>
 );
 
-// One line box: 0.875rem font × 1.43 line-height.
-const LINE_BOX = '1.25125rem';
-const QUOTE_BAR_WIDTH_PX = 3;
-const QUOTE_BAR_GAP_PX = 6;
-
 export const ComposerPromptEditor: FC<ComposerPromptEditorProps> = ({
   availableCommands = [],
   commandMenu,
@@ -84,6 +72,7 @@ export const ComposerPromptEditor: FC<ComposerPromptEditorProps> = ({
   focusEndRef,
   onChange,
   onEscape,
+  onPasteImages,
   onSubmit,
   placeholder,
   syncCursorRef,
@@ -123,7 +112,7 @@ export const ComposerPromptEditor: FC<ComposerPromptEditorProps> = ({
             minHeight: 40,
             outline: 'none',
             overflowY: 'auto',
-            px: 1.5, // 12px; the quote bar sits inside this left padding (see QUOTE_BAR_*)
+            px: 1.5,
             py: 1,
             whiteSpace: 'pre-wrap',
             wordBreak: 'break-word',
@@ -131,46 +120,6 @@ export const ComposerPromptEditor: FC<ComposerPromptEditorProps> = ({
           '& .composer-prompt-editor__paragraph': {
             m: 0,
           },
-          // Markdown styling: inline markers show only while the caret is in their span; block markers never do (ordered numbers and fences do).
-          '& .composer-md-strike': { textDecoration: 'line-through' },
-          '& .composer-md-code, & [data-md-block="codeBlock"]': {
-            bgcolor: 'action.hover',
-            borderRadius: 0.5,
-            fontFamily: 'monospace',
-            fontSize: '0.8125rem',
-          },
-          '& [data-md-role="marker"], & [data-md-role="blockMarker"], & [data-md-role="fence"]': {
-            color: 'text.disabled',
-          },
-          '& [data-md-role="marker"]:not([data-md-active]), & [data-md-role="blockMarker"]:not([data-md-block="ordered"])':
-            {
-              fontSize: 0,
-            },
-          '& [data-md-block="quote"]': { color: 'text.secondary' },
-          '& [data-md-block="quote"][data-md-role="blockMarker"]::before': {
-            bgcolor: 'divider',
-            content: '""',
-            display: 'inline-block',
-            // QuoteBarPlugin sets --composer-quote-lines to the visual lines the quote
-            // line wraps to; the negative margin keeps the margin box one line tall so the first line box does not grow, and the bar
-            // overflows down beside the wrapped lines. It sits in the editor's 12px left padding (net advance 0), so text stays aligned.
-            height: `calc(var(--composer-quote-lines, 1) * ${LINE_BOX})`,
-            marginBottom: `calc((1 - var(--composer-quote-lines, 1)) * ${LINE_BOX})`,
-            marginLeft: `-${QUOTE_BAR_WIDTH_PX + QUOTE_BAR_GAP_PX}px`,
-            marginRight: `${QUOTE_BAR_GAP_PX}px`,
-            verticalAlign: 'top',
-            width: QUOTE_BAR_WIDTH_PX,
-          },
-          '& [data-md-block="bullet"][data-md-role="blockMarker"]::before': {
-            color: 'text.secondary',
-            content: '"•"',
-            fontSize: '0.875rem',
-            mr: 1,
-          },
-          '& [data-md-block="h1"]': { fontSize: '1.4em', fontWeight: 700 },
-          '& [data-md-block="h2"]': { fontSize: '1.25em', fontWeight: 700 },
-          '& [data-md-block="h3"]': { fontSize: '1.1em', fontWeight: 700 },
-          '& [data-md-block="h4"], & [data-md-block="h5"], & [data-md-block="h6"]': { fontWeight: 700 },
           '& .composer-prompt-editor__placeholder': {
             color: 'text.secondary',
             fontSize: '0.875rem',
@@ -226,11 +175,9 @@ export const ComposerPromptEditor: FC<ComposerPromptEditorProps> = ({
       <EditablePlugin disabled={disabled} />
       {focusEndRef === undefined ? null : <FocusEndApiPlugin focusEndRef={focusEndRef} />}
       <ChipifyPlugin availableCommands={availableCommands} />
-      <MarkerRevealPlugin />
-      <BlockMarkerCaretPlugin />
-      <QuoteBarPlugin />
       <ChipDeletePlugin />
       {onEscape === undefined ? null : <EscapePlugin onEscape={onEscape} />}
+      {onPasteImages === undefined ? null : <ImagePastePlugin onPasteImages={onPasteImages} />}
       <SubmitOnEnterPlugin menuOpen={commandMenu?.open === true} onSubmit={onSubmit} />
       <CommandMenuKeyPlugin commandMenu={commandMenu} />
     </LexicalExtensionComposer>

@@ -1,8 +1,8 @@
+import { OS } from '@lib/context-services';
 /**
  * Resolve an executable name against the host PATH using OS + Path + FileSystem.
  */
 import { CODE_NAMESPACE, EXECUTABLE_NAME, EXECUTABLE_PATH } from '@lib/hub/telemetryKeys';
-import { OS } from '@lib/context-services';
 import { Effect, Option, Redacted, Schema } from 'effect';
 import { FileSystem } from 'effect/FileSystem';
 import { Path } from 'effect/Path';

@@ -1,8 +1,8 @@
 import Alert from '@mui/material/Alert';
+import type { AlertProps } from '@mui/material/Alert';
 import IconButton from '@mui/material/IconButton';
 import Snackbar from '@mui/material/Snackbar';
 import type { SnackbarProps } from '@mui/material/Snackbar';
-import type { AlertProps } from '@mui/material/Alert';
 import { X } from 'lucide-react';
 import type { FC, ReactNode } from 'react';
 

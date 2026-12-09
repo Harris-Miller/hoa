@@ -1,9 +1,9 @@
 import { useAtomSet, useAtomValue } from '@effect/atom-react';
 import Stack from '@mui/material/Stack';
 import Switch from '@mui/material/Switch';
+import TextField from '@mui/material/TextField';
 import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
-import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { AsyncResult } from 'effect/reactivity';
 import { useState } from 'react';
@@ -11,7 +11,6 @@ import type { FC } from 'react';
 
 import {
   alwaysHiddenGlobsAtom,
-  appOrchestratedAgentsAtom,
   confirmSessionDeleteAtom,
   developerModeAtom,
   keepAwakeEnabledAtom,
@@ -22,22 +21,17 @@ import {
   notifierSupportedAtom,
   notifyOnlyWhenUnfocusedAtom,
   userSettingsAtom,
-  workstreamsSettingAtom,
 } from '../atoms/boundHarnessAtoms.ts';
 import { userSettingsEditsDisabled } from '../atoms/userSettings/userSettings.atoms.ts';
 import type { MidTurnSend } from '../atoms/userSettings/userSettings.atoms.ts';
-
 import { SettingsRow, SettingsSection } from './SettingsSection.tsx';
+import { VscodeExtensionSettingsSection } from './VscodeExtensionSettingsSection.tsx';
 
 /** Settings → General: User settings toggles shared across hosts. */
 export const GeneralSettingsPane: FC = () => {
   const settingsResult = useAtomValue(userSettingsAtom);
   const confirmSessionDelete = useAtomValue(confirmSessionDeleteAtom);
   const setConfirmSessionDelete = useAtomSet(confirmSessionDeleteAtom);
-  const appOrchestratedAgents = useAtomValue(appOrchestratedAgentsAtom);
-  const setAppOrchestratedAgents = useAtomSet(appOrchestratedAgentsAtom);
-  const workstreams = useAtomValue(workstreamsSettingAtom);
-  const setWorkstreams = useAtomSet(workstreamsSettingAtom);
   const developerMode = useAtomValue(developerModeAtom);
   const setDeveloperMode = useAtomSet(developerModeAtom);
   const midTurnSend = useAtomValue(midTurnSendAtom);
@@ -61,6 +55,7 @@ export const GeneralSettingsPane: FC = () => {
 
   return (
     <Stack spacing={1}>
+      <VscodeExtensionSettingsSection />
       <SettingsSection title="Sessions">
         <SettingsRow
           title="Confirm before deleting a session"
@@ -159,32 +154,6 @@ export const GeneralSettingsPane: FC = () => {
         </SettingsRow>
       </SettingsSection>
       <SettingsSection title="Advanced">
-        <SettingsRow
-          title="Experimental: App Orchestrated Agents"
-          description="Adds a Handoff button to the Session actions strip above the Composer, and lets agents start subagents on other providers. Agents call tools on a local MCP hub that HOA runs (a handoff document is delivered this way). Starts the hub, and needs Node.js 22 or later. Changing this restarts the providers of your active sessions and reopens those sessions, which cancels any turn running in them."
-        >
-          <Switch
-            slotProps={{ input: { 'aria-label': 'Experimental: App Orchestrated Agents' } }}
-            checked={appOrchestratedAgents}
-            disabled={editsDisabled}
-            onChange={(_event, checked) => {
-              setAppOrchestratedAgents(checked);
-            }}
-          />
-        </SettingsRow>
-        <SettingsRow
-          title="Experimental: Workstreams"
-          description="Adds a Workstreams page: group sessions into Workstreams that follow external work items. Sessions in a Workstream leave the Sessions page while this is on."
-        >
-          <Switch
-            slotProps={{ input: { 'aria-label': 'Experimental: Workstreams' } }}
-            checked={workstreams}
-            disabled={editsDisabled}
-            onChange={(_event, checked) => {
-              setWorkstreams(checked);
-            }}
-          />
-        </SettingsRow>
         <SettingsRow title="Developer mode" description="Show developer tools and diagnostic panels.">
           <Switch
             slotProps={{ input: { 'aria-label': 'Developer mode' } }}

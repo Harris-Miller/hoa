@@ -2,8 +2,8 @@ import Box from '@mui/material/Box';
 import type { SxProps, Theme } from '@mui/material/styles';
 import type { FC } from 'react';
 
-import { commandChipSx, markdownLinkChipSx } from './chipSx.ts';
 import { FileChipIconView } from '../../fileChipIcons/FileChipIconView.tsx';
+import { commandChipSx, markdownLinkChipSx } from './chipSx.ts';
 
 type ComposerChipSharedProps = {
   readonly className?: string;

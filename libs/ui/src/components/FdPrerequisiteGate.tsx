@@ -26,15 +26,17 @@ type GatePhase =
   | { readonly _tag: 'error'; readonly message: string; readonly platform: string }
   | { readonly _tag: 'installing'; readonly label: string; readonly platform: string }
   | { readonly _tag: 'missing'; readonly platform: string }
+  | { readonly _tag: 'restart'; readonly platform: string }
   | { readonly _tag: 'ready' };
 
 export type FdPrerequisiteGateProps = {
   readonly children: ReactNode;
   /** Host-owned exit (desktop: close window; VS Code: dismiss / reload). */
   readonly onExit: () => void;
+  readonly host: 'desktop' | 'vscode';
 };
 
-export const FdPrerequisiteGate: FC<FdPrerequisiteGateProps> = ({ children, onExit }) => {
+export const FdPrerequisiteGate: FC<FdPrerequisiteGateProps> = ({ children, host, onExit }) => {
   const [phase, setPhase] = useState<GatePhase>({ _tag: 'checking' });
 
   const probe = useCallback(async () => {
@@ -87,12 +89,7 @@ export const FdPrerequisiteGate: FC<FdPrerequisiteGateProps> = ({ children, onEx
     }
     const found = await hostRuntime.runPromise(resolveFdBinary());
     if (Option.isNone(found)) {
-      setPhase({
-        _tag: 'error',
-        message:
-          'fd was installed successfully, but is not available on PATH. Close this app, fix manually, then try again.',
-        platform,
-      });
+      setPhase({ _tag: 'restart', platform });
       return;
     }
     setPhase({ _tag: 'ready' });
@@ -115,6 +112,7 @@ export const FdPrerequisiteGate: FC<FdPrerequisiteGateProps> = ({ children, onEx
   const installCommands = fdInstallCommandsForPlatform(platform);
   const isLinux = platform === 'linux';
   const busy = phase._tag === 'installing';
+  const restart = phase._tag === 'restart';
   const errorMessage = phase._tag === 'error' ? phase.message : undefined;
 
   return (
@@ -122,7 +120,21 @@ export const FdPrerequisiteGate: FC<FdPrerequisiteGateProps> = ({ children, onEx
       <DialogTitle>fd required</DialogTitle>
       <DialogContent>
         <Stack spacing={2}>
-          <Typography>fd is a required dependency for this application. Would you like to install now?</Typography>
+          {restart ? (
+            <Alert severity="info">
+              {host === 'vscode'
+                ? 'fd was installed. Fully quit and reopen VS Code to use it.'
+                : 'fd was installed. Restart the application to use it.'}
+            </Alert>
+          ) : (
+            <>
+              <Typography>fd is a required dependency for this application. Would you like to install now?</Typography>
+              <Typography variant="body2">
+                If fd is already installed, ensure its directory is on PATH, then restart and try again. Check with{' '}
+                <code>{platform === 'win32' ? 'where.exe fd' : 'command -v fd'}</code> in a new terminal.
+              </Typography>
+            </>
+          )}
           {errorMessage !== undefined ? <Alert severity="error">{errorMessage}</Alert> : null}
           {busy ? (
             <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
@@ -142,7 +154,7 @@ export const FdPrerequisiteGate: FC<FdPrerequisiteGateProps> = ({ children, onEx
         </Stack>
       </DialogContent>
       <DialogActions sx={{ flexWrap: 'wrap', gap: 1, justifyContent: 'flex-start', pb: 2, px: 3 }}>
-        {!isLinux ? (
+        {!restart && !isLinux ? (
           installCommands.map(install => (
             <Button
               disabled={busy}
@@ -155,7 +167,7 @@ export const FdPrerequisiteGate: FC<FdPrerequisiteGateProps> = ({ children, onEx
               {install.label}
             </Button>
           ))
-        ) : (
+        ) : !restart ? (
           <Button
             disabled={busy}
             onClick={() => {
@@ -165,9 +177,9 @@ export const FdPrerequisiteGate: FC<FdPrerequisiteGateProps> = ({ children, onEx
           >
             Re-check PATH
           </Button>
-        )}
+        ) : null}
         <Button disabled={busy} onClick={onExit} variant="outlined">
-          Exit
+          {host === 'vscode' ? 'Close sidebar' : 'Exit'}
         </Button>
       </DialogActions>
     </Dialog>

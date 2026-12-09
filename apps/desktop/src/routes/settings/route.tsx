@@ -1,7 +1,7 @@
 import { useAtomValue } from '@effect/atom-react';
 import { isSettingsCategoryId, SettingsShell, workstreamsEnabledAtom } from '@lib/ui';
-import Box from '@mui/material/Box';
 import type { SettingsCategoryId } from '@lib/ui';
+import Box from '@mui/material/Box';
 import { createFileRoute, Outlet, redirect, useMatch, useNavigate } from '@tanstack/react-router';
 
 import { PagesShell } from '../../components/PagesShell.tsx';

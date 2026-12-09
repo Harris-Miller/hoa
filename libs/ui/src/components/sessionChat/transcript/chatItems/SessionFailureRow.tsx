@@ -1,12 +1,15 @@
-import { useAtomSet } from '@effect/atom-react';
+import { useAtomSet, useAtomValue } from '@effect/atom-react';
 import { Option } from 'effect';
 import type { FC } from 'react';
 
+import { selectedSessionProjectIdAtom } from '../../../../atoms/backendState.atoms.ts';
 import {
   ensureVirtualSessionAtomFn,
   resendPromptAtomFn,
   signInAntigravityAtomFn,
 } from '../../../../atoms/boundHarnessAtoms.ts';
+import { projectsAtom } from '../../../../atoms/projects.atoms.ts';
+import { projectOfRecord } from '../../../../host/projectResolution.ts';
 import { PROVIDER_META } from '../../../../host/providerView.ts';
 import {
   canContinueFailure,
@@ -14,7 +17,6 @@ import {
   retryableUserMessage,
 } from '../../../../host/sessionFailureRetry.ts';
 import { useSessionChatSurface } from '../../useSessionChatSurface.tsx';
-
 import type { ChatItemOf } from './chatItemOf.ts';
 import { SessionFailureView } from './SessionFailureView.tsx';
 import type { SessionFailureHandlers } from './SessionFailureView.tsx';
@@ -29,6 +31,8 @@ export const SessionFailureRow: FC<{ readonly item: ChatItemOf<'session_failure'
   const resend = useAtomSet(resendPromptAtomFn, { mode: 'promise' });
   const ensureVirtualSession = useAtomSet(ensureVirtualSessionAtomFn, { mode: 'promise' });
   const signIn = useAtomSet(signInAntigravityAtomFn, { mode: 'promise' });
+  const projects = useAtomValue(projectsAtom);
+  const selectedProjectId = useAtomValue(selectedSessionProjectIdAtom);
 
   const owned = selectedSession !== undefined && selectedLaunchTarget !== undefined && chatItems.includes(item);
   if (!owned) {
@@ -55,7 +59,12 @@ export const SessionFailureRow: FC<{ readonly item: ChatItemOf<'session_failure'
         : {}),
     },
     onNewSession: () => {
-      ensureVirtualSession({ cwd: selectedSession.cwd })
+      // On desktop the new session starts in the Project (its Workspace file or default directories included).
+      const project =
+        selectedSession.cwd === undefined
+          ? undefined
+          : projectOfRecord(projects, { ...selectedSession, cwd: selectedSession.cwd, projectId: selectedProjectId });
+      ensureVirtualSession(project === undefined ? { cwd: selectedSession.cwd } : { project: project.id })
         .then(() => setVirtualLaunchTarget(selectedLaunchTarget))
         .catch(onClientError);
     },

@@ -1,21 +1,24 @@
 /** Bootstrap phase model and normalizers for ACP session startup. */
 
-import type { SessionUsage } from './sessionUsage.ts';
 import type { Cause } from 'effect';
 
 import { isRecord } from '../isRecord.ts';
-
 import { NO_AGENT_CAPABILITIES } from './agentCapabilities.ts';
-import { recommendedValueOf, withoutLiveActivityState } from './airMeta.ts';
-import { decodeHistoryEntry, withLastPromptTime } from './historyEntry.ts';
-import type { HistoryEntryFields } from './historyEntry.ts';
 import type { AgentCapabilities } from './agentCapabilities.ts';
 import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
-import type { HarnessFailure } from './harnessFailure.ts';
+import { recommendedValueOf, withoutLiveActivityState } from './airMeta.ts';
 import type { RpcWireEntry } from './backendHarness.ts';
+import type { HarnessFailure } from './harnessFailure.ts';
+import { decodeHistoryEntry, withLastPromptTime } from './historyEntry.ts';
+import type { HistoryEntryFields } from './historyEntry.ts';
 import type { PendingElicitation, PendingPermission } from './pendingInteractions.ts';
+import { normalizeSessionDirectories, omitSessionDirectories } from './sessionDirectories.ts';
+import type { SessionDirectories } from './sessionDirectories.ts';
+import { normalizeSystemPrompt } from './sessionSystemPrompt.ts';
+import type { SessionSystemPrompt } from './sessionSystemPrompt.ts';
 import type { AvailableCommand, SessionTranscript } from './sessionUpdateReducer.ts';
 import { emptySessionTranscript } from './sessionUpdateReducer.ts';
+import type { SessionUsage } from './sessionUsage.ts';
 import type { SubagentRecord } from './subagent.ts';
 
 export type AcpBootstrapPhase = 'connecting' | 'error' | 'initialized' | 'ready' | 'signing-in' | 'usable';
@@ -31,7 +34,9 @@ export const isSessionActiveOrActivating = (status: SessionStatus): boolean =>
 
 export type PendingClientRequestKind = 'config' | 'prompt';
 
-export type SessionSnapshot = {
+export type SessionSnapshot = SessionDirectories & {
+  /** System prompt snapshot applied at creation (private: never logged or sent to analytics). Absent: Provider default. */
+  readonly systemPrompt?: SessionSystemPrompt;
   readonly availableCommands?: readonly AvailableCommand[];
   /** Session cwd when known (create, handoff, or activate resolve). Absent until stamped. */
   readonly cwd?: string;
@@ -49,12 +54,23 @@ export type SessionSnapshot = {
   readonly promptCancelRequested?: boolean;
   /** Session configuration (glossary): the agent's last-reported Config options. Absent until reported. */
   readonly configuration?: SessionConfiguration;
+  readonly configRestoreNotices?: readonly string[];
   /**
    * Set while activating (`load` or `resume`) once the agent's AIR `loadReplayEnd` marker arrived: the replayed history
    * is complete. Cleared by `beginActivation`. The transcript already renders while `activating`, so this only decides
    * whether a failed activation keeps the replayed transcript.
    */
   readonly replayComplete?: boolean;
+  /**
+   * The `session_info_update` title / updated time replayed while activating a session that has no History row yet (Import
+   * commits its row only after the load). Cleared by `beginActivation`, dropped by `finishActivation`.
+   */
+  readonly replayInfo?: { readonly title?: string; readonly updatedAt?: string };
+  /**
+   * Set while a new Import's activation owns this entry (no History row yet). Connection lost drops such an entry instead
+   * of preserving it `inactive`; `finishActivation` clears it on the atomic commit.
+   */
+  readonly provisional?: true;
   readonly sessionId: string;
   readonly status: SessionStatus;
   readonly transcript: SessionTranscript;
@@ -120,13 +136,14 @@ export const defectsFromActivationFailure = <E>(
 };
 
 /** A Session History row, decoded: the app-owned archived flag and Last prompt time are typed fields (`historyEntry.ts`). */
-export type NormalizedSessionInfo = HistoryEntryFields & {
-  readonly [key: string]: unknown;
-  readonly cwd: string;
-  readonly sessionId: string;
-  readonly title?: string;
-  readonly updatedAt?: string;
-};
+export type NormalizedSessionInfo = HistoryEntryFields &
+  SessionDirectories & {
+    readonly [key: string]: unknown;
+    readonly cwd: string;
+    readonly sessionId: string;
+    readonly title?: string;
+    readonly updatedAt?: string;
+  };
 
 /** Cached `session/list` row; `unavailable` until its provider confirms it with a successful list. */
 export type HistoryEntry = NormalizedSessionInfo & { readonly unavailable?: true };
@@ -246,8 +263,10 @@ export const normalizeSessionInfo = (entry: unknown): NormalizedSessionInfo | un
     return undefined;
   }
 
+  // Directories and the system prompt snapshot only enter through the Harness's own session creation/tracking, never an Agent-supplied list row.
+  const { systemPrompt: _systemPrompt, ...row } = omitSessionDirectories(entry);
   return decodeHistoryEntry({
-    ...entry,
+    ...row,
     cwd: entry.cwd,
     sessionId: entry.sessionId,
     title: typeof entry.title === 'string' ? entry.title : undefined,
@@ -255,13 +274,21 @@ export const normalizeSessionInfo = (entry: unknown): NormalizedSessionInfo | un
   });
 };
 
-export const normalizeSessionInfoFromNew = (result: unknown, cwd: string): NormalizedSessionInfo | undefined => {
+export const normalizeSessionInfoFromNew = (
+  result: unknown,
+  cwd: string,
+  directories?: SessionDirectories,
+  systemPrompt?: SessionSystemPrompt,
+): NormalizedSessionInfo | undefined => {
   if (!isRecord(result) || typeof result.sessionId !== 'string') {
     return undefined;
   }
 
+  const { systemPrompt: _agentSystemPrompt, ...row } = omitSessionDirectories(result);
   return decodeHistoryEntry({
-    ...result,
+    ...row,
+    ...normalizeSessionDirectories(directories),
+    ...normalizeSystemPrompt(systemPrompt),
     cwd,
     sessionId: result.sessionId,
     title: typeof result.title === 'string' ? result.title : undefined,

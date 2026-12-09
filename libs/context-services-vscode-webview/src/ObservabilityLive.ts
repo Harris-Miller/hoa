@@ -1,6 +1,6 @@
 import { appSessionId, appVersion, buildTarget } from '@lib/context-services';
-import { APP_SESSION_ID, BUILD_TARGET } from '@lib/hub/telemetryKeys';
 import type { BuildTarget } from '@lib/context-services';
+import { APP_SESSION_ID, BUILD_TARGET } from '@lib/hub/telemetryKeys';
 import { ConfigProvider, Layer, References } from 'effect';
 import { FetchHttpClient } from 'effect/http';
 import { Otlp, OtlpSerialization } from 'effect/observability';

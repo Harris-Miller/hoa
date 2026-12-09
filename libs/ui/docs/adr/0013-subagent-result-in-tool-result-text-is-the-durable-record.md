@@ -1,5 +1,7 @@
 # A Spawned subagent session survives replay as a Restored subagent, rebuilt from the Hub tool result text
 
+> **Amended.** The persisted contract is now the JSON `SubagentRecord` (`@lib/hub/protocol`) in the tool result text, not the `<subagent …>` element described below: `spawn_subagent` returns `{ subagent, message? }`, `wait_subagent` `{ subagents }`, and a foreground child that fails or is cancelled returns a failure that embeds its record. Replay reads the JSON first, then the legacy `<subagent …>` element, so sessions recorded earlier still restore; nothing writes the element any more. Result text is still the replay channel: the `structuredContent` rejection below still stands, because the same JSON is the result's content text and `structuredContent` is only for live agents. The Subagent report stays text.
+
 A Spawned subagent session exists only as in-memory Harness state (ADR 0011), so `session/load` of its parent replayed only generic `spawn_subagent` / `wait_subagent` tool-call rows. All three Hub tools that return a child (`spawn_subagent`, foreground or background, and `wait_subagent`) now return one `<subagent id status launchTarget description config task>` element (the Subagent result) around the child's final message, and the replay path recognises Hub subagent tool calls by title and rebuilds a read-only `spawned` Subagent snapshot (a Restored subagent) from that text alone, shown as the usual transcript row.
 
 ## Considered options

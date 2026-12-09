@@ -1,12 +1,11 @@
 import { assert, describe, it } from '@effect/vitest';
-import { Atom, AtomRegistry } from 'effect/reactivity';
 import { Effect } from 'effect';
+import { Atom, AtomRegistry } from 'effect/reactivity';
 
 import { createHostRuntime } from '../createHostRuntime.ts';
-
 import { mockHostLayer } from './mockHostLayer.testing.ts';
-import { createSessionFsListingAtoms, sessionFsListingAtom, sessionFsListingKey } from './sessionFsListing.atoms.ts';
 import { runAtomFn } from './runAtomFn.testing.ts';
+import { createSessionFsListingAtoms, sessionFsListingAtom, sessionFsListingKey } from './sessionFsListing.atoms.ts';
 
 const setup = Effect.fnUntraced(function* () {
   const registry = yield* Effect.acquireRelease(Effect.sync(AtomRegistry.make), r =>

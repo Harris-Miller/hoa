@@ -1,6 +1,6 @@
-import { assert, describe, it } from 'vitest';
-
 import { join, resolve } from 'node:path';
+
+import { assert, describe, it } from 'vitest';
 
 import { resolveAntigravitySpawn } from '../antigravitySpawn';
 

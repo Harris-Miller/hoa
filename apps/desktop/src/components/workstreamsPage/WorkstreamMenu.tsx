@@ -1,12 +1,12 @@
 import { useAtomSet, useAtomValue } from '@effect/atom-react';
-import type { Workstream } from '@lib/hoa-home';
+import type { Workstream } from '@lib/ui';
 import {
   adoptSessionAtomFn,
   cwdCaption,
   deleteWorkstreamAtomFn,
-  directoryBasename,
   LucideMuiIcon,
-  projectsAtom,
+  pickerProjectsAtom,
+  projectLabelWithCaption,
   sessionEntryKey,
   setWorkstreamArchivedAtomFn,
   startSessionInWorkstreamAtomFn,
@@ -30,7 +30,7 @@ export const WorkstreamMenu: FC<{
 }> = ({ onClientError, onEdit, ws }) => {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [sub, setSub] = useState<{ readonly anchor: HTMLElement; readonly kind: Submenu } | null>(null);
-  const projects = useAtomValue(projectsAtom);
+  const projects = useAtomValue(pickerProjectsAtom);
   const adoptable = useAtomValue(visibleListedSessionHistoryAtom);
   const startSession = useAtomSet(startSessionInWorkstreamAtomFn, { mode: 'promise' });
   const adopt = useAtomSet(adoptSessionAtomFn, { mode: 'promise' });
@@ -103,14 +103,15 @@ export const WorkstreamMenu: FC<{
         open={sub !== null}
       >
         {sub?.kind === 'new'
-          ? projects.map(cwd => (
+          ? projects.map(project => (
               <MenuItem
-                key={cwd}
+                key={project.id}
+                disabled={project.archivedAt !== null}
                 onClick={() => {
-                  run(startSession({ cwd, workstreamId: ws.id }));
+                  run(startSession({ project: project.id, workstreamId: ws.id }));
                 }}
               >
-                {directoryBasename(cwd)}
+                {projectLabelWithCaption(project, projects)}
               </MenuItem>
             ))
           : adoptable.map(entry => (

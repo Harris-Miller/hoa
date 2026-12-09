@@ -8,8 +8,10 @@ Session History refreshes reconcile by scope. Unscoped lists replace the view; c
 
 Writes use last-write-wins without a filesystem lock. The webview filesystem does not provide `open`, so cross-process lockfiles are unavailable. Each flush reads current in-memory state when it executes, preventing an older queued snapshot from resurrecting a deleted row.
 
-The Config option index cache hydrates before the agent probe and is replaced only after successful probe publication. Removed models reset to provider defaults; removed or invalid option values reset to the option's current default. Active sessions reconcile after successful load/resume; failures are logged and do not fail activation.
+The Config option index cache hydrates before the agent probe and is replaced only after successful probe publication. In Virtual drafts, removed models reset to the provider's starting model; removed or invalid option values reset to the option's recommended (else current) value. A loaded or resumed Session keeps what the agent's load response reported, since the cached index may be stale; only a model the index marks Unavailable is reset (to the default row's current values), and Recommended values (`recommendedValue` in the option's AIR `_meta`) are never applied to it. New Virtual and Handoff Sessions start on them: seeded from the index, then a follow-up pass at Materialize / Handoff sets any unhydrated option the user did not set. Failures are logged and do not fail activation.
 
 Partially supersedes [ADR 0007](./0007-config-option-index-via-config-probe.md), which described the index as ephemeral.
 
 Amended by [ADR 0021](./0021-per-cwd-session-index-merge-on-write.md): the index is per cwd, and reconciliation is per cwd rather than by scope.
+
+Amended by [ADR 0025](./0025-restore-last-prompt-configuration.md): saved last-prompt values are reapplied on activation.

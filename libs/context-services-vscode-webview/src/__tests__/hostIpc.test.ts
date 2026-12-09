@@ -1,7 +1,7 @@
+import { readFileSync } from 'node:fs';
+
 import { assert, describe, it } from '@effect/vitest';
 import { Effect, Schema } from 'effect';
-
-import { readFileSync } from 'node:fs';
 
 import { connectFakePeers } from '../protocol/fakePeer.testing.ts';
 import { decodeIpcMessage, encodeIpcMessage, IpcClient, IpcMessage, serveHostIpc } from '../protocol/index.ts';
@@ -62,8 +62,8 @@ const WIRE_FIELD_NAMES = {
   WindowFocus: ['_tag', 'id'],
   WindowFocusResult: ['_tag', 'focused', 'id'],
   WorkspaceFolders: ['_tag', 'id'],
-  WorkspaceFoldersChanged: ['_tag', 'paths'],
-  WorkspaceFoldersResult: ['_tag', 'id', 'paths'],
+  WorkspaceFoldersChanged: ['_tag', 'paths', 'workspaceFile'],
+  WorkspaceFoldersResult: ['_tag', 'id', 'paths', 'workspaceFile'],
 };
 
 const sortRequired = (value: unknown): unknown => {

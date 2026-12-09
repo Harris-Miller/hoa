@@ -1,16 +1,25 @@
 export * from './atoms/backendState.atoms.ts';
 export * from './atoms/importSessions.atoms.ts';
+export * from './atoms/handoffLineage.atoms.ts';
 export * from './atoms/listedCwds.atoms.ts';
 export * from './atoms/pinnedSessions.atoms.ts';
 export * from './atoms/boundHarnessAtoms.ts';
 export { composerAtom } from './atoms/composer.atoms.ts';
+export * from './atoms/cwdStrip.atoms.ts';
+export * from './atoms/sessionDirectories.atoms.ts';
 export * from './atoms/projects.atoms.ts';
 export * from './atoms/workstreams.atoms.ts';
-export { userSettingsLoadedAtom, workstreamsEnabledAtom } from './atoms/userSettings/userSettingsDocument.atoms.ts';
+export {
+  nestHandoffTargetsAtom,
+  showArchivedAtom,
+  userSettingsLoadedAtom,
+  workstreamsEnabledAtom,
+} from './atoms/userSettings/userSettingsDocument.atoms.ts';
 export { hostThemeAtom } from './atoms/theme.atoms.ts';
 export { createChatAtoms } from './atoms/chat.atoms.ts';
 export * from './atoms/developerPanelOpen.atoms.ts';
 export { createHandoffAtoms, HandoffError, handoffInProgressAtom } from './atoms/handoff.atoms.ts';
+export { handoffRunningAtom } from './atoms/handoffState.atoms.ts';
 export { createHarnessAtoms } from './atoms/harness.atoms.ts';
 export type { SelectedActiveSession } from './atoms/selectedActiveSession.atoms.ts';
 export { selectedActiveSessionAtom } from './atoms/selectedActiveSession.atoms.ts';
@@ -29,8 +38,14 @@ export {
   unwrapUserSettings,
   userSettingsEditsDisabled,
 } from './atoms/userSettings/userSettings.atoms.ts';
-export { sessionCwdAtom, workspaceFolderPathsAtom } from './atoms/workspaceFolderPaths.atoms.ts';
+export {
+  sessionCwdAtom,
+  workspaceDirectoriesAtom,
+  workspaceFileAtom,
+  workspaceFolderPathsAtom,
+} from './atoms/workspaceFolderPaths.atoms.ts';
 export { bootWorkspaceFolders, handleWorkspaceFoldersChanged } from './atoms/workspaceFolders.ts';
+export type { WorkspaceFolders } from './atoms/workspaceFolders.ts';
 export {
   createVirtualSessionAtoms,
   virtualMaterializingAtom,
@@ -55,7 +70,7 @@ export * from './components/HubMount.tsx';
 export * from './components/KeepAwakeMount.tsx';
 export * from './components/LucideMuiIcon.tsx';
 export * from './components/PersistUserSettingsToast.tsx';
-export * from './components/providers/ProviderUpdateNotice.tsx';
+export * from './components/providers/ProviderUpdateCheckMount.tsx';
 export * from './components/providers/ProvidersSettingsPane.tsx';
 export * from './components/providers/ProvidersStartupMount.tsx';
 export * from './components/providers/VscodeExtensionUpdateDialog.tsx';
@@ -71,9 +86,11 @@ export * from './components/sessionHistory/ConfirmSessionDeleteDialog.tsx';
 export * from './components/sessionHistory/SessionHistoryRow.tsx';
 export * from './components/sessionHistory/ShowArchivedToggle.tsx';
 export * from './components/sessionHistory/useBulkSessionSelection.ts';
+export * from './components/sessionHistory/useHandoffRows.ts';
 export * from './components/sessionHistory/useSessionDeleteRequest.ts';
 export * from './components/SettingsCategoryContent.tsx';
 export * from './components/ThemeSelect.tsx';
+export * from './components/updates/UpdatesIndicator.tsx';
 export * from './components/UserSettingsLoadFailureAlert.tsx';
 export * from './components/useClientErrorSnackbar.tsx';
 export * from './components/usePersistedLayout.ts';
@@ -89,12 +106,16 @@ export * from './host/configOptionIndexUi.ts';
 export * from './host/configProbe.ts';
 export * from './host/directoryBasename.ts';
 export * from './host/projectParentCaption.ts';
+export * from './host/pickWorkspaceFile.ts';
+export * from './host/projectResolution.ts';
+export { ProjectUnresolved, workspaceFilesAtom } from './atoms/workspaceFiles.atoms.ts';
 export * from './host/draftToContentBlocks.ts';
 export * from './host/fdInstallCommands.ts';
 export * from './host/fdListing.ts';
 export * from './host/findExecutableOnPath.ts';
 export * from './host/groupAndSortSessionsForNav.ts';
 export * from './host/handoffDocument.ts';
+export * from './host/handoffLineage.ts';
 export * from './host/harnessStateTransitions.ts';
 export * from './host/pendingInteractions.ts';
 export * from './host/resolveFdBinary.ts';
@@ -104,6 +125,7 @@ export * from './host/sessionListScope.ts';
 export * from './host/sessionMaterialize.ts';
 export * from './host/sessionRpc.ts';
 export * from './host/sessionUpdateReducer.ts';
+export * from './host/updatesView.ts';
 export * from './host/vendorCliAuth.ts';
 export * from './host/writeTextToClipboard.ts';
 export {
@@ -121,6 +143,7 @@ export * from './theme/allotmentSashSx.ts';
 export * from './theme/AppThemeProvider.tsx';
 export * from './theme/themeId.ts';
 export * from './theme/themePaintCache.ts';
+export * from './theme/themeSettings.ts';
 export * from './theme/themes.ts';
 export * from './theme/vscodeTheme.ts';
 export * from './theme/vscodeThemeDom.ts';
@@ -133,3 +156,6 @@ export { SettingsSection, SettingsRow } from './components/SettingsSection.tsx';
 export * from './components/sessionHistory/useSessionHistorySearch.tsx';
 export * from './components/sessionHistory/ImportSessionsPanel.tsx';
 export * from './host/cwdCaption.ts';
+export * from './components/AdditionalDirectoriesDialog.tsx';
+export * from './components/DirectoryPickerContext.tsx';
+export * from './components/sessionChat/composer/VirtualDirectoriesButton.tsx';

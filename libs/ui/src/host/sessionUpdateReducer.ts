@@ -1,10 +1,12 @@
 /** Pure reducer turning ACP `session/update` payloads into ordered chat items. */
 
-import type { SessionUsage } from './sessionUsage.ts';
+import type { SessionFailure, SessionFailureAction, SessionFailureSeverity } from '@lib/effect-acp';
+import { isSessionFailureAction, isSessionFailureSeverity } from '@lib/effect-acp';
 
 import { isRecord } from '../isRecord.ts';
 import { optString, withoutUndefined } from '../optionalFields.ts';
-
+import { knownLaunchTarget } from './agentLaunchTarget.ts';
+import { isSkillCommand, sessionFailureOf } from './airMeta.ts';
 import {
   IMAGE_EXT_RE,
   isAllowedImageMimeType,
@@ -12,13 +14,10 @@ import {
   mimeTypeForDataImageHref,
   mimeTypeForImagePath,
 } from './composerImageAttachment.ts';
-import type { SessionFailure, SessionFailureAction, SessionFailureSeverity } from '@lib/effect-acp';
-import { isSessionFailureAction, isSessionFailureSeverity } from '@lib/effect-acp';
-
-import { isSkillCommand, sessionFailureOf } from './airMeta.ts';
 import { findMarkdownLinks } from './draftToContentBlocks.ts';
-import { knownLaunchTarget } from './agentLaunchTarget.ts';
+import { handoffDocumentOf, isHandoffAccepted, isHubSubmitHandoffTitle } from './handoffToolCall.ts';
 import { WINDOWS_DRIVE } from './openChatLink.ts';
+import type { SessionUsage } from './sessionUsage.ts';
 import { isHubSubagentToolTitle, opensSubagentReport, parseSubagentResults } from './subagentResult.ts';
 import type { KnownSubagentResult } from './subagentResult.ts';
 
@@ -64,6 +63,10 @@ export type TurnTiming = { readonly endedAt?: number; readonly startedAt?: numbe
 export type ChatItem =
   | {
       readonly command?: string;
+      /** The document of a Hub `submit_handoff` call (from its input); with `handoffAccepted` it collapses the turn. */
+      readonly handoffDocument?: string;
+      /** The result says the Harness accepted the `submit_handoff` document. */
+      readonly handoffAccepted?: true;
       readonly id: string;
       readonly kind: 'tool_call';
       readonly locationPath?: string;
@@ -524,6 +527,22 @@ const subagentResultsOf = (
   return results.length > 0 ? results : undefined;
 };
 
+/** Spreads the `submit_handoff` evidence an update carries (accepted result, input document); empty for any other tool. */
+const handoffEvidenceOf = (title: string, update: Record<string, unknown>, status: string | undefined) => {
+  if (!isHubSubmitHandoffTitle(title)) {
+    return {};
+  }
+  const document = handoffDocumentOf(update.rawInput);
+  const accepted = isHandoffAccepted(
+    extractTextFromContent(update.content) ?? textFromRawOutput(update.rawOutput),
+    status,
+  );
+  return {
+    ...(document === undefined ? {} : { handoffDocument: document }),
+    ...(accepted ? { handoffAccepted: true as const } : {}),
+  };
+};
+
 /** Insert the `subagent` row once per child id (replayed spawns never duplicate). */
 export const upsertSubagentChatItem = (transcript: SessionTranscript, subagentSessionId: string): SessionTranscript => {
   const id = `subagent:${subagentSessionId}`;
@@ -766,6 +785,7 @@ export const reduceSessionUpdate = (transcript: SessionTranscript, update: unkno
           resultText: extractTextFromContent(update.content),
           status,
           ...withSubagentResults(subagentResultsOf(update.title, update)),
+          ...handoffEvidenceOf(update.title, update, status),
           title: update.title,
           toolCallId: update.toolCallId,
           toolKind: isToolKind(update.kind) ? update.kind : undefined,
@@ -802,6 +822,7 @@ export const reduceSessionUpdate = (transcript: SessionTranscript, update: unkno
             resultText: resultText ?? existing.resultText,
             status: status ?? existing.status,
             ...withSubagentResults(subagentResultsOf(title ?? existing.title, update) ?? existing.subagentResults),
+            ...handoffEvidenceOf(title ?? existing.title, update, status ?? existing.status),
             title: title ?? existing.title,
             toolKind: toolKind ?? existing.toolKind,
           };
@@ -820,6 +841,7 @@ export const reduceSessionUpdate = (transcript: SessionTranscript, update: unkno
           resultText,
           status: status ?? 'unknown',
           ...withSubagentResults(subagentResultsOf(title ?? update.toolCallId, update)),
+          ...handoffEvidenceOf(title ?? update.toolCallId, update, status),
           title: title ?? update.toolCallId,
           toolCallId: update.toolCallId,
           toolKind,

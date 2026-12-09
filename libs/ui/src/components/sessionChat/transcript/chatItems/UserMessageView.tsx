@@ -24,7 +24,6 @@ import { CopyMessageButton } from '../CopyMessageButton.tsx';
 import { ChatMarkdown } from '../markdown/ChatMarkdown.tsx';
 import { escapeMarkdownBlockMarkers, hasInlineMarkdown } from '../markdown/escapeMarkdownBlockMarkers.ts';
 import { prepareChatMarkdownText } from '../markdown/stripEmbeddedContextBlocks.ts';
-
 import type { ChatItemOf } from './chatItemOf.ts';
 import { chipSegmentsMarkdown, clipboardTextFromSelectionInRoot } from './userMessageClipboard.ts';
 
@@ -172,9 +171,18 @@ const TranscriptChip: FC<TranscriptChipProps> = props => {
       {...linkProps}
     >
       {props.kind === 'command' ? (
-        <ChipContent kind="command" label={props.label} sx={{ userSelect: 'text' }} />
+        <ChipContent
+          kind="command"
+          label={props.label}
+          sx={{ maxWidth: '100%', overflowWrap: 'anywhere', userSelect: 'text', whiteSpace: 'normal' }}
+        />
       ) : (
-        <ChipContent href={props.href} kind="markdownLink" label={props.label} sx={{ userSelect: 'text' }} />
+        <ChipContent
+          href={props.href}
+          kind="markdownLink"
+          label={props.label}
+          sx={{ maxWidth: '100%', overflowWrap: 'anywhere', userSelect: 'text', whiteSpace: 'normal' }}
+        />
       )}
     </Box>
   );
@@ -232,7 +240,9 @@ export const UserMessageView: FC<{
         <Box
           sx={{
             bgcolor: theme => theme.palette.userMessageBackground,
-            borderRadius: 1,
+            borderRadius: 3,
+            minWidth: 0,
+            maxWidth: '100%',
             px: 1.75,
             py: 1.25,
           }}
@@ -247,7 +257,7 @@ export const UserMessageView: FC<{
             {hasText ? (
               <Box
                 onCopy={onUserMessageCopy}
-                sx={{ typography: 'body1', whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}
+                sx={{ overflowWrap: 'anywhere', typography: 'body1', whiteSpace: 'pre-wrap' }}
               >
                 {segments.map((segment, index) => {
                   const key = `${segment.kind}-${String(index)}`;

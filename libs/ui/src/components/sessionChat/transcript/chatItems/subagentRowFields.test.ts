@@ -1,8 +1,8 @@
 import { assert, describe, it } from '@effect/vitest';
 
 import { CLAUDE, CODEX } from '../../../../atoms/fakeAgent.testing.ts';
-import { configurationFromValues } from '../../../../host/configOptionIndexUi.ts';
 import type { NormalizedConfigOption } from '../../../../host/acpSessionBootstrap.ts';
+import { configurationFromValues } from '../../../../host/configOptionIndexUi.ts';
 import { subagent } from '../../../../host/harnessSnapshot.testing.ts';
 import { emptySessionTranscript, reduceSessionUpdate } from '../../../../host/sessionUpdateReducer.ts';
 import type { SubagentSnapshot } from '../../../../host/subagent.ts';

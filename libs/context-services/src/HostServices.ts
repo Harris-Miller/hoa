@@ -9,8 +9,8 @@ import type { BundledResource } from './BundledResource.ts';
 import type { Clipboard } from './Clipboard.ts';
 import type { FileDialog } from './FileDialog.ts';
 import type { Notifier } from './Notifier.ts';
-import type { OpenUrl } from './OpenUrl.ts';
 import type { OpenFile } from './OpenFile.ts';
+import type { OpenUrl } from './OpenUrl.ts';
 import type { OS } from './OS.ts';
 import type { VscodeExtension } from './VscodeExtension.ts';
 

@@ -7,7 +7,6 @@ import type { FC, ReactNode, SyntheticEvent } from 'react';
 import { backendHarnessSnapshotAtom } from '../../atoms/backendState.atoms.ts';
 import { renameSessionAtomFn } from '../../atoms/boundHarnessAtoms.ts';
 import type { UnifiedHistoryEntry } from '../../host/acpSessionBootstrap.ts';
-
 import { noopClientError } from './noopClientError.ts';
 
 // The enclosing History row is role=button with Enter/Space + click handlers; keep the input's events to itself.

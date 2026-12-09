@@ -4,7 +4,6 @@ import { useEffect } from 'react';
 import type { FC } from 'react';
 
 import type { AvailableCommand } from '../../../../../host/sessionUpdateReducer.ts';
-
 import { buildComposerPieces, composerPiecesEqual } from '../composerPieces.ts';
 import {
   $getLogicalCursorAndAdjacency,
@@ -13,7 +12,7 @@ import {
   $setLogicalCursor,
 } from '../editorDraft.ts';
 
-/** Re-derives chips and Markdown styling from the draft text whenever an edit leaves the nodes out of step with it. */
+/** Re-derives chips from the draft text whenever an edit leaves the nodes out of step with it. */
 export const ChipifyPlugin: FC<{ readonly availableCommands: readonly AvailableCommand[] }> = ({
   availableCommands,
 }) => {

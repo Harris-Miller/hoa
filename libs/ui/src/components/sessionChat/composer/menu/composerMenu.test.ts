@@ -1,6 +1,5 @@
 import { assert, describe, it } from '@effect/vitest';
 
-import type { ComposerTrigger } from './composerTrigger.ts';
 import {
   applyComposerMenuChoice,
   clampComposerMenuFocus,
@@ -8,6 +7,7 @@ import {
   composerMenuAfterChange,
   moveComposerMenuFocus,
 } from './composerMenu.ts';
+import type { ComposerTrigger } from './composerTrigger.ts';
 
 const CODEX = 'codex-acp' as const;
 

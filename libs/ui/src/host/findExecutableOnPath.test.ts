@@ -11,9 +11,9 @@ import { ChildProcessSpawner } from 'effect/process';
 
 import { makeAcpLaunchCommand } from './acpLaunchCommand.ts';
 import { AntigravitySignInTimedOut, classifyBootstrapFailure } from './antigravityAuth.ts';
-import type { HarnessFailure } from './harnessFailure.ts';
 import { runBackendHarness } from './backendHarness.ts';
 import { findExecutableOnPath, requireExecutableOnPath } from './findExecutableOnPath.ts';
+import type { HarnessFailure } from './harnessFailure.ts';
 
 const osLayer = (env: Readonly<Record<string, string>>, platform = 'linux') =>
   Layer.succeed(OS, {
@@ -102,6 +102,9 @@ const authOkSpawnerLayer = Layer.succeed(
       ChildProcessSpawner.makeHandle({
         all: Stream.make(stdout),
         exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
+        exitStatus: Effect.succeed(ChildProcessSpawner.ExitCode(0)).pipe(
+          Effect.map(code => ({ _tag: 'Exited' as const, code })),
+        ),
         getInputFd: () => Sink.drain,
         getOutputFd: () => Stream.empty,
         isRunning: Effect.succeed(false),
@@ -123,6 +126,9 @@ const authFailSpawnerLayer = Layer.succeed(
       ChildProcessSpawner.makeHandle({
         all: Stream.make(new TextEncoder().encode('Not logged in\n')),
         exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(1)),
+        exitStatus: Effect.succeed(ChildProcessSpawner.ExitCode(1)).pipe(
+          Effect.map(code => ({ _tag: 'Exited' as const, code })),
+        ),
         getInputFd: () => Sink.drain,
         getOutputFd: () => Stream.empty,
         isRunning: Effect.succeed(false),
@@ -403,6 +409,9 @@ describe('auth messages through bootstrap publication', () => {
         ChildProcessSpawner.makeHandle({
           all: Stream.make(stdout),
           exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
+          exitStatus: Effect.succeed(ChildProcessSpawner.ExitCode(0)).pipe(
+            Effect.map(code => ({ _tag: 'Exited' as const, code })),
+          ),
           getInputFd: () => Sink.drain,
           getOutputFd: () => Stream.empty,
           isRunning: Effect.succeed(false),

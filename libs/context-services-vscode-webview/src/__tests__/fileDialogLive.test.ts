@@ -3,10 +3,9 @@ import { FileDialog } from '@lib/context-services';
 import { Effect } from 'effect';
 
 import { makeFileDialogLive } from '../FileDialogLive.ts';
+import { connectFakePeers } from '../protocol/fakePeer.testing.ts';
 import { decodeIpcMessage, encodeIpcMessage } from '../protocol/index.ts';
 import { IpcClient } from '../protocol/ipcClient.ts';
-
-import { connectFakePeers } from '../protocol/fakePeer.testing.ts';
 
 describe('makeFileDialogLive', () => {
   it.effect('cancel → empty paths', () =>

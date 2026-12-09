@@ -2,12 +2,11 @@
 import { assert, describe, it } from '@effect/vitest';
 import { Effect } from 'effect';
 
-import { makeHarnessEventFold } from './harnessEventFold.ts';
 import { createHostRuntime } from '../createHostRuntime.ts';
 import { initialSessionSnapshot } from '../host/acpSessionBootstrap.ts';
-
 import { backendHarnessSnapshotAtom } from './backendState.atoms.ts';
 import { advertise, CODEX, freshRegistry, installFakeAgent } from './fakeAgent.testing.ts';
+import { makeHarnessEventFold } from './harnessEventFold.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';
 import { appendRpcWireEntry } from './rpcWireLog.ts';
@@ -23,7 +22,7 @@ const wireFailure = (defect: unknown) => ({
 
 const failActivation = Effect.fnUntraced(function* (seed: unknown) {
   const runtime = createHostRuntime(mockHostLayer);
-  const atoms = createSessionLifecycleAtoms(runtime, () => Effect.void);
+  const atoms = createSessionLifecycleAtoms(runtime);
   const registry = yield* freshRegistry;
   yield* installFakeAgent([], { failLoad: true });
   updateHarnessSnapshot(registry, CODEX, current => ({
@@ -31,7 +30,7 @@ const failActivation = Effect.fnUntraced(function* (seed: unknown) {
     sessionHistory: [{ cwd: '/proj', sessionId: 's1' }],
     sessions: { s1: { ...initialSessionSnapshot('s1', 'inactive'), cwd: '/proj' } },
   }));
-  advertise(registry, CODEX, {});
+  advertise(registry, CODEX, { agentCapabilities: { loadSession: true } });
   if (seed !== undefined) {
     appendRpcWireEntry(registry, CODEX, wireFailure(seed));
   }
@@ -61,7 +60,7 @@ describe('AIR loadReplayEnd on a failing session/load', () => {
   const run = (withMarker: boolean) =>
     Effect.gen(function* () {
       const runtime = createHostRuntime(mockHostLayer);
-      const atoms = createSessionLifecycleAtoms(runtime, () => Effect.void);
+      const atoms = createSessionLifecycleAtoms(runtime);
       const registry = yield* freshRegistry;
       const fold = makeHarnessEventFold({
         setModelPickerPrefs: () => undefined,
@@ -93,7 +92,7 @@ describe('AIR loadReplayEnd on a failing session/load', () => {
         sessionHistory: [{ cwd: '/proj', sessionId: 's1' }],
         sessions: { s1: { ...initialSessionSnapshot('s1', 'inactive'), cwd: '/proj' } },
       }));
-      advertise(registry, CODEX, {});
+      advertise(registry, CODEX, { agentCapabilities: { loadSession: true } });
       yield* runAtomFn(registry, atoms.activateSessionAtomFn, { launchTarget: CODEX, sessionId: 's1' });
       return registry.get(backendHarnessSnapshotAtom(CODEX)).sessions.s1;
     }).pipe(Effect.scoped);

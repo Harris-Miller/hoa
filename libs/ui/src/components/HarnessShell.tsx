@@ -15,20 +15,23 @@ import { KeepAwakeMount } from './KeepAwakeMount.tsx';
 import { NodePrerequisiteGate } from './NodePrerequisiteGate.tsx';
 import { PersistUserSettingsToast } from './PersistUserSettingsToast.tsx';
 import { ProviderBootstrapGate } from './ProviderBootstrapGate.tsx';
-import { ProviderUpdateNotice } from './providers/ProviderUpdateNotice.tsx';
 import { ProvidersStartupMount } from './providers/ProvidersStartupMount.tsx';
+import { ProviderUpdateCheckMount } from './providers/ProviderUpdateCheckMount.tsx';
+import { RecoveryBackupWarning } from './RecoveryBackupWarning.tsx';
+import { TrackedConflictsToast } from './TrackedConflictsToast.tsx';
 import { UserSettingsMount } from './UserSettingsMount.tsx';
 
 /** User settings, then the fd and Node prerequisite gates and Provider bootstrap; `children` render once all pass. */
 export const HarnessPrerequisites: FC<{
   readonly children: ReactNode;
+  readonly host: 'desktop' | 'vscode';
   /** The host's way to quit when a prerequisite cannot be met. */
   readonly onExit: () => void;
-}> = ({ children, onExit }) => (
+}> = ({ children, host, onExit }) => (
   <>
     <UserSettingsMount />
     <PersistUserSettingsToast />
-    <FdPrerequisiteGate onExit={onExit}>
+    <FdPrerequisiteGate host={host} onExit={onExit}>
       <NodePrerequisiteGate>
         <ProviderBootstrapGate>{children}</ProviderBootstrapGate>
       </NodePrerequisiteGate>
@@ -39,17 +42,17 @@ export const HarnessPrerequisites: FC<{
 /** Hydrate the Harness caches, then mount the Backend harnesses and their companions; `children` render once hydrated. */
 export const HarnessMounts: FC<{
   readonly children?: ReactNode;
-  /** The host's way to show Settings > Providers. */
-  readonly onOpenProviders: () => void;
-}> = ({ children, onOpenProviders }) => (
+}> = ({ children }) => (
   <HarnessCacheGate>
     {/* Before the backends: it marks the hub `connecting` first, so their first session RPCs wait for it. */}
     <HubMount />
+    <TrackedConflictsToast />
+    <RecoveryBackupWarning />
     <AcpBackendsMount />
     <KeepAwakeMount />
     <IdleSweepMount />
     <ProvidersStartupMount />
-    <ProviderUpdateNotice onOpenProviders={onOpenProviders} />
+    <ProviderUpdateCheckMount />
     {children}
   </HarnessCacheGate>
 );

@@ -8,7 +8,7 @@ See [`GLOSSARY.md`](./GLOSSARY.md) for the domain glossary and [`docs/adr/`](./d
 
 ## Prerequisites
 
-A global **Node >= 22** and **npm** (checked at startup; a blocking modal explains what is missing). Provider runtimes (`claude-agent-acp`, `codex-acp`, Antigravity) are downloaded from Settings > Providers into `~/.hoa/providers/<id>/`; nothing is bundled.
+A global **Node >= 22.16** and **npm** (checked at startup; a blocking modal explains what is missing). Provider runtimes (`claude-agent-acp`, `codex-acp`, Antigravity) are downloaded from Settings > Providers into `~/.hoa/providers/<id>/`; nothing is bundled.
 
 ## Scripts
 

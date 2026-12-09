@@ -5,9 +5,9 @@ import * as backendState from './backendState.atoms.ts';
 import * as boundHarness from './boundHarnessAtoms.ts';
 import * as developerPanelOpen from './developerPanelOpen.atoms.ts';
 import * as pinnedSessions from './pinnedSessions.atoms.ts';
+import * as projects from './projects.atoms.ts';
 import * as selectedActiveSession from './selectedActiveSession.atoms.ts';
 import * as sessionListScope from './sessionListScope.atoms.ts';
-import * as projects from './projects.atoms.ts';
 import * as virtualSession from './virtualSession.atoms.ts';
 import * as workspaceFolderPaths from './workspaceFolderPaths.atoms.ts';
 

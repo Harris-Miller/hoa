@@ -8,9 +8,8 @@ import type { RefObject } from 'react';
 import type { ComposerImageSource } from '../../../../atoms/composer.atoms.ts';
 import type { SessionFsListingState } from '../../../../atoms/sessionFsListing.atoms.ts';
 import type { AgentLaunchTarget } from '../../../../host/agentLaunchTarget.ts';
-import { hostRuntime } from '../../../../hostRuntime.ts';
 import type { AvailableCommand } from '../../../../host/sessionUpdateReducer.ts';
-
+import { hostRuntime } from '../../../../hostRuntime.ts';
 import type { ComposerCommandMenuKeyHandlers, ComposerPromptChange } from '../editor/ComposerPromptEditor.tsx';
 import type { ComposerCommandMenuProps } from './ComposerCommandMenu.tsx';
 import type { ComposerMentionMenuProps } from './ComposerMentionMenu.tsx';
