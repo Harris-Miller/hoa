@@ -143,21 +143,25 @@ const useSessionChatSurfaceValue = (onClientError: (error: unknown) => void) => 
       busyReason ??
       (hasTranscriptMessage ? 'Session has no working directory' : 'Needs a message in the chat'));
 
-  const requestFork = useCallback((): Promise<unknown> | undefined => {
-    if (
-      selectedLaunchTarget === undefined ||
-      selectedSessionId === undefined ||
-      sessionCwd === undefined ||
-      !canForkBase
-    ) {
-      return undefined;
-    }
-    return forkSession({
-      cwd: sessionCwd,
-      launchTarget: selectedLaunchTarget,
-      sessionId: selectedSessionId,
-    });
-  }, [canForkBase, forkSession, selectedLaunchTarget, selectedSessionId, sessionCwd]);
+  const requestFork = useCallback(
+    (directories?: readonly string[]): Promise<unknown> | undefined => {
+      if (
+        selectedLaunchTarget === undefined ||
+        selectedSessionId === undefined ||
+        sessionCwd === undefined ||
+        !canForkBase
+      ) {
+        return undefined;
+      }
+      return forkSession({
+        cwd: sessionCwd,
+        ...(directories === undefined ? {} : { directories }),
+        launchTarget: selectedLaunchTarget,
+        sessionId: selectedSessionId,
+      });
+    },
+    [canForkBase, forkSession, selectedLaunchTarget, selectedSessionId, sessionCwd],
+  );
 
   return {
     attachImages,

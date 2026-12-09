@@ -9,6 +9,7 @@ import { Effect, Layer } from 'effect';
 import { makeRecordingAnalytics, summarize } from '../analytics/recordingAnalytics.testing.ts';
 import { createHostRuntime } from '../createHostRuntime.ts';
 import { initialSessionSnapshot } from '../host/acpSessionBootstrap.ts';
+import type { SessionSnapshot } from '../host/acpSessionBootstrap.ts';
 import { backendHarnessSnapshotAtom } from './backendState.atoms.ts';
 import type { SessionRequest } from './fakeAgent.testing.ts';
 import { advertise, CODEX, enableProviders, freshRegistry, installFakeAgent } from './fakeAgent.testing.ts';
@@ -23,7 +24,14 @@ const W = posix.resolve('/ws/app.code-workspace');
 const [A, B, C, D] = [posix.resolve('/ws/a'), posix.resolve('/ws/b'), posix.resolve('/ws/c'), posix.resolve('/ws/d')];
 const target = { launchTarget: CODEX, sessionId: 's1' };
 
-const setup = Effect.fnUntraced(function* (options: { readonly active?: boolean } = {}) {
+const setup = Effect.fnUntraced(function* (
+  options: {
+    readonly active?: boolean;
+    readonly capable?: boolean;
+    readonly failClose?: boolean;
+    readonly session?: Partial<SessionSnapshot>;
+  } = {},
+) {
   const store = new Map<string, MapFsEntry>([
     [W, { content: JSON.stringify({ folders: [{ path: A }, { path: B }, { path: C }] }), kind: 'file' }],
   ]);
@@ -33,9 +41,16 @@ const setup = Effect.fnUntraced(function* (options: { readonly active?: boolean 
   const requests: SessionRequest[] = [];
   const registry = yield* freshRegistry;
   enableProviders(registry, [CODEX]);
-  yield* installFakeAgent(calls, { additionalDirectories: true, requests });
+  yield* installFakeAgent(calls, {
+    additionalDirectories: options.capable !== false,
+    failClose: options.failClose,
+    requests,
+  });
   advertise(registry, CODEX, {
-    agentCapabilities: { loadSession: true, sessionCapabilities: { additionalDirectories: {} } },
+    agentCapabilities: {
+      loadSession: true,
+      sessionCapabilities: { ...(options.capable === false ? {} : { additionalDirectories: {} }), close: {} },
+    },
   });
   updateHarnessSnapshot(registry, CODEX, current => ({
     ...current,
@@ -45,6 +60,7 @@ const setup = Effect.fnUntraced(function* (options: { readonly active?: boolean 
         ...initialSessionSnapshot('s1', options.active === true ? 'active' : 'inactive'),
         additionalDirectories: [B, C],
         cwd: A,
+        ...options.session,
       },
     },
   }));
@@ -96,12 +112,65 @@ describe('setSessionDirectories', () => {
   it.effect('records one event with the count only, and only for a real change', () =>
     Effect.gen(function* () {
       const s = yield* setup();
-      const { setSessionDirectoriesAtomFn } = s.directories;
-      yield* runAtomFn(s.registry, setSessionDirectoriesAtomFn, { ...target, directories: [D] });
-      yield* runAtomFn(s.registry, setSessionDirectoriesAtomFn, { ...target, directories: [D] });
+      const { applySessionDirectoriesAtomFn } = s.directories;
+      yield* runAtomFn(s.registry, applySessionDirectoriesAtomFn, { ...target, directories: [D] });
+      yield* runAtomFn(s.registry, applySessionDirectoriesAtomFn, { ...target, directories: [D] });
       assert.deepStrictEqual(summarize(s.analytics.events), [
         { name: 'session_directories_changed', properties: { directory_count: 1 } },
       ]);
+    }).pipe(Effect.scoped),
+  );
+});
+
+describe('saving on an open session', () => {
+  it.effect('an idle open session closes, then loads with the new list; Selection and the active state stay', () =>
+    Effect.gen(function* () {
+      const s = yield* setup({ active: true });
+      yield* runAtomFn(s.registry, s.directories.applySessionDirectoriesAtomFn, { ...target, directories: [D] });
+      assert.deepStrictEqual(s.calls, ['close:s1', 'load:s1']);
+      assert.deepStrictEqual(s.requests[0].params.additionalDirectories, [D]);
+      const state = s.registry.get(backendHarnessSnapshotAtom(CODEX));
+      assert.strictEqual(state.sessions.s1.status, 'active');
+      assert.deepStrictEqual(state.sessions.s1.additionalDirectories, [D]);
+      assert.isTrue(s.history().directoriesEdited);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('a busy session is only recorded: no close, no reload', () =>
+    Effect.gen(function* () {
+      const s = yield* setup({ active: true, session: { pendingClientRequest: 'prompt' } });
+      yield* runAtomFn(s.registry, s.directories.applySessionDirectoriesAtomFn, { ...target, directories: [D] });
+      assert.deepStrictEqual(s.calls, []);
+      assert.deepStrictEqual(s.history().additionalDirectories, [D]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('a failed close changes nothing', () =>
+    Effect.gen(function* () {
+      const s = yield* setup({ active: true, failClose: true });
+      const exit = yield* Effect.exit(
+        runAtomFn(s.registry, s.directories.applySessionDirectoriesAtomFn, { ...target, directories: [D] }),
+      );
+      assert.isTrue(exit._tag === 'Failure');
+      assert.deepStrictEqual(s.history().additionalDirectories, [B, C]);
+      assert.isUndefined(s.history().directoriesEdited);
+      assert.strictEqual(s.registry.get(backendHarnessSnapshotAtom(CODEX)).sessions.s1.status, 'active');
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('an unchanged list makes no call', () =>
+    Effect.gen(function* () {
+      const s = yield* setup({ active: true });
+      yield* runAtomFn(s.registry, s.directories.applySessionDirectoriesAtomFn, { ...target, directories: [C, B] });
+      assert.deepStrictEqual(s.calls, []);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('an Agent without additional directories is only recorded', () =>
+    Effect.gen(function* () {
+      const s = yield* setup({ active: true, capable: false });
+      yield* runAtomFn(s.registry, s.directories.applySessionDirectoriesAtomFn, { ...target, directories: [D] });
+      assert.deepStrictEqual(s.calls, []);
     }).pipe(Effect.scoped),
   );
 });

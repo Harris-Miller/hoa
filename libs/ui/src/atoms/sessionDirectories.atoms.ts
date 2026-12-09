@@ -1,4 +1,4 @@
-/** Editing a session's Additional directories (desktop ADR 0024): the Tracked session's record changes, the live session does not. */
+/** Editing a session's Additional directories (desktop ADRs 0024, 0027): the record changes; an open idle session reloads with it. */
 import { normalizeProjectDirectories } from '@lib/hoa-home';
 import { Effect } from 'effect';
 import type { AtomRegistry } from 'effect/reactivity';
@@ -7,11 +7,14 @@ import { Atom } from 'effect/reactivity';
 import { sessionDirectoriesChanged } from '../analytics/catalog.ts';
 import { captureEvent } from '../analytics/trackEvent.ts';
 import type { HostRuntimeBag } from '../createHostRuntime.ts';
-import { replaceSessionHistory } from '../host/harnessStateTransitions.ts';
+import { closeOnAgent } from '../host/closeOnAgent.ts';
+import { markSessionInactive, replaceSessionHistory } from '../host/harnessStateTransitions.ts';
 import type { SessionTarget } from '../host/projectSessions.ts';
 import { resolveSessionDirectories, sameDirectories } from '../host/sessionDirectories.ts';
+import { canApplySessionDirectoriesLive } from '../host/sessionDirectoriesLive.ts';
 import { backendHarnessSnapshotAtom } from './backendState.atoms.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
+import { reopenSession } from './sessionLifecycle.ts';
 
 /** What an edit did: whether the list changed, and how many directories the session has now. */
 export type SessionDirectoriesEdit = { readonly changed: boolean; readonly count: number };
@@ -47,14 +50,40 @@ export const setSessionDirectories = (
   return { changed: true, count: wanted.length };
 };
 
+/**
+ * Saves a directory edit (ADR 0027). An open, idle session whose Agent takes directories on resume/load reloads in place:
+ * `session/close` first (a failure changes nothing and is raised), then the record edit, then `session/resume` (or `load`)
+ * with the new list; Selection stays. Any other session gets the record-only edit and picks it up on its next activation.
+ */
+export const applySessionDirectories = Effect.fn('applySessionDirectories')(function* (
+  registry: AtomRegistry.AtomRegistry,
+  target: SessionTarget,
+  directories: readonly string[],
+) {
+  const snapshot = registry.get(backendHarnessSnapshotAtom(target.launchTarget));
+  const entry = snapshot.sessionHistory.find(row => row.sessionId === target.sessionId);
+  const session = target.sessionId in snapshot.sessions ? snapshot.sessions[target.sessionId] : undefined;
+  if (entry === undefined) return { changed: false, count: 0 };
+  const wanted = normalizeProjectDirectories(entry.cwd, directories);
+  const unchanged = sameDirectories(wanted, resolveSessionDirectories(session, entry).additionalDirectories);
+  if (unchanged || session === undefined || !canApplySessionDirectoriesLive(snapshot, session)) {
+    return setSessionDirectories(registry, target, directories);
+  }
+  yield* closeOnAgent(snapshot.agentCapabilities, target.launchTarget, target.sessionId);
+  updateHarnessSnapshot(registry, target.launchTarget, current => markSessionInactive(current, target.sessionId));
+  const edit = setSessionDirectories(registry, target, directories);
+  yield* reopenSession(registry, { ...target, keepSelection: true });
+  return edit;
+});
+
 export const createSessionDirectoriesAtoms = ({ atomRuntime }: Pick<HostRuntimeBag, 'atomRuntime'>) => {
-  const setSessionDirectoriesAtomFn = atomRuntime
+  const applySessionDirectoriesAtomFn = atomRuntime
     .fn((arg: SessionTarget & { readonly directories: readonly string[] }, get: Atom.FnContext) =>
       Effect.gen(function* () {
-        const { changed, count } = setSessionDirectories(get.registry, arg, arg.directories);
+        const { changed, count } = yield* applySessionDirectories(get.registry, arg, arg.directories);
         if (changed) yield* captureEvent(sessionDirectoriesChanged(count));
-      }).pipe(Effect.withSpan('setSessionDirectoriesAtomFn', { root: true })),
+      }).pipe(Effect.withSpan('applySessionDirectoriesAtomFn', { root: true })),
     )
     .pipe(Atom.keepAlive);
-  return { setSessionDirectoriesAtomFn };
+  return { applySessionDirectoriesAtomFn };
 };

@@ -1,0 +1,8 @@
+# An open, idle session applies a directories edit by reloading
+
+Amends [ADR 0024](./0024-session-directories-edit-on-next-activate.md): ACP takes **Additional directories** only on `session/new`, `load`, `resume` and `fork`, so an open session can only pick up an edit by being reopened. When the user saves an edit on an open session that is idle, the Harness closes it (`session/close`, awaited; a failure changes nothing and is shown) and reopens it in place with the edited record (`session/resume` when the Agent has it and the session has history, else `session/load`). Selection stays and the conversation is kept.
+
+- **When it applies.** Only when the Agent advertises `additionalDirectories`, can reopen the session (resume with history, or load), the session is `active`, and nothing is running: no Prompt turn or other Pending client request, no Pending permission or elicitation, no working subagent. Otherwise the editor button is disabled with a reason while busy, and an inactive session, or one whose Agent cannot reload, keeps ADR 0024's record-only edit.
+- **Always reachable.** The button sits on the Composer strip for every Tracked session, also after the first prompt.
+- **Prompt cache.** A reload restarts the agent-side session, so its prompt cache may be lost and the next prompt can use more tokens. The dialog says so when the session has a conversation. This is a best-effort notice, not verified per Agent.
+- **Fork and Handoff.** Both let the user set the new session's list (Fork through a confirm dialog); the source is never changed, and a fork whose list differs carries the edited marker.

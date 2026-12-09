@@ -1,0 +1,36 @@
+import type { BackendHarnessSnapshot, SessionSnapshot } from './acpSessionBootstrap.ts';
+import { hasPendingInteraction } from './pendingInteractions.ts';
+import { hasWorkingSubagent } from './subagent.ts';
+
+/** Why an open session's Additional directories cannot be applied right now. */
+export const SESSION_DIRECTORIES_BUSY_REASON = 'Unavailable while a prompt, approval, question or subagent is running';
+
+/**
+ * Whether saving a directory edit reloads the open session (desktop ADR 0027): the Agent takes directories on
+ * `session/resume` / `load` and the session can be reopened. Otherwise the edit is record-only.
+ */
+export const appliesSessionDirectoriesLive = (snapshot: BackendHarnessSnapshot, session: SessionSnapshot): boolean => {
+  const { agentCapabilities } = snapshot;
+  const hasHistory = session.transcript.items.length > 0;
+  return (
+    session.status === 'active' &&
+    agentCapabilities.sessionAdditionalDirectories &&
+    ((agentCapabilities.sessionResume && hasHistory) || agentCapabilities.sessionLoad)
+  );
+};
+
+/** `undefined` when the open session is idle; else the tooltip reason the directories editor is disabled. */
+export const sessionDirectoriesBusyReason = (
+  snapshot: BackendHarnessSnapshot,
+  session: SessionSnapshot,
+): string | undefined =>
+  session.status === 'active' &&
+  (session.pendingClientRequest !== undefined ||
+    hasPendingInteraction(session) ||
+    hasWorkingSubagent(snapshot.subagents, session.sessionId))
+    ? SESSION_DIRECTORIES_BUSY_REASON
+    : undefined;
+
+/** The edit applies by reloading, and the session is idle right now. */
+export const canApplySessionDirectoriesLive = (snapshot: BackendHarnessSnapshot, session: SessionSnapshot): boolean =>
+  appliesSessionDirectoriesLive(snapshot, session) && sessionDirectoriesBusyReason(snapshot, session) === undefined;

@@ -1,10 +1,11 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest';
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { Effect } from 'effect';
 import { afterEach, vi } from 'vitest';
 
 import { CODEX, installFakeAgent, installFakeHub } from '../../../atoms/fakeAgent.testing.ts';
+import { updateHarnessSnapshot } from '../../../atoms/harnessSnapshot.ts';
 import { mockHostLayer } from '../../../atoms/mockHostLayer.testing.ts';
 import { createHostRuntime } from '../../../createHostRuntime.ts';
 import { beginMcp } from '../../../host/hubSessions.ts';
@@ -125,11 +126,64 @@ describe('SessionActionsStrip', () => {
       const fork = screen.getByRole('button', { name: 'Fork' });
       assert.strictEqual(fork.hasAttribute('disabled'), false);
       fireEvent.click(fork);
+      fireEvent.click(screen.getByRole('button', { name: 'Fork' }));
       yield* Effect.promise(() =>
         waitFor(() => {
           assert.include(calls, 'fork:s1');
         }),
       );
+      registry.dispose();
+    }).pipe(Effect.scoped),
+  );
+});
+
+describe('SessionDirectoriesButton on the strip', () => {
+  const withHistory = (directories: readonly string[], session: Record<string, unknown> = {}) =>
+    mount({
+      capabilities: { sessionAdditionalDirectories: true, sessionFork: true },
+      session: { ...gatedSession, ...session },
+    }).pipe(
+      Effect.tap(({ registry }) =>
+        Effect.promise(() =>
+          act(() => {
+            updateHarnessSnapshot(registry, CODEX, current => ({
+              ...current,
+              sessionHistory: [{ additionalDirectories: [...directories], cwd: '/proj', sessionId: 's1' }],
+            }));
+            return Promise.resolve();
+          }),
+        ),
+      ),
+    );
+
+  it.effect('stays after the first prompt, shows the count, and opens the editor when idle', () =>
+    Effect.gen(function* () {
+      const { registry } = yield* withHistory(['/x/a']);
+      const button = screen.getByRole('button', { name: '+1 directories' });
+      assert.isFalse(button.hasAttribute('disabled'));
+      fireEvent.click(button);
+      assert.isNotNull(screen.getByText('Session directories'));
+      registry.dispose();
+    }),
+  );
+
+  it.effect('is disabled while a prompt is running', () =>
+    Effect.gen(function* () {
+      const { registry } = yield* withHistory(['/x/a'], { pendingClientRequest: 'prompt' });
+      assert.isTrue(screen.getByRole('button', { name: '+1 directories' }).hasAttribute('disabled'));
+      registry.dispose();
+    }),
+  );
+
+  it.effect('Fork opens a dialog with the directories row and Cancel forks nothing', () =>
+    Effect.gen(function* () {
+      const calls: string[] = [];
+      yield* installFakeAgent(calls);
+      const { registry } = yield* withHistory(['/x/a']);
+      fireEvent.click(screen.getByRole('button', { name: 'Fork' }));
+      assert.isNotNull(screen.getByText('Fork session'));
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      assert.deepStrictEqual(calls, []);
       registry.dispose();
     }).pipe(Effect.scoped),
   );

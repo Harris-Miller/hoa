@@ -159,4 +159,5 @@ export * from './components/sessionHistory/ImportSessionsPanel.tsx';
 export * from './host/cwdCaption.ts';
 export * from './components/AdditionalDirectoriesDialog.tsx';
 export * from './components/DirectoryPickerContext.tsx';
+export * from './components/sessionChat/composer/SessionDirectoriesButton.tsx';
 export * from './components/sessionChat/composer/VirtualDirectoriesButton.tsx';
