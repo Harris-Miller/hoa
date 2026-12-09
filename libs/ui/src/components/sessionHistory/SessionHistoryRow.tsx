@@ -57,6 +57,8 @@ export const SessionHistoryRow: FC<{
   readonly onActivate?: () => void;
   /** Bulk select mode: a checkbox replaces activation and the Session actions menu. */
   readonly selection?: { readonly checked: boolean; readonly onToggle: () => void };
+  /** Set when the row sits in a Workstream (adds Unlink to the actions menu). */
+  readonly workstream?: { readonly archived: boolean };
 }> = ({
   caption,
   depth = 0,
@@ -69,6 +71,7 @@ export const SessionHistoryRow: FC<{
   highlighted,
   onActivate,
   selection,
+  workstream,
 }) => {
   const [focused, setFocused] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -207,6 +210,7 @@ export const SessionHistoryRow: FC<{
               onDeleteRequest={onDeleteRequest}
               onRenameRequest={rename.onRenameRequest}
               sx={{ mr: -0.5 }}
+              workstream={workstream}
             />
           ) : null}
         </Stack>
