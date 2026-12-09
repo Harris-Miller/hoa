@@ -17,12 +17,14 @@ import {
   unpinTracked,
 } from './index.ts';
 
-const setup = Effect.fnUntraced(function* () {
+const setup = Effect.fnUntraced(function* (options: { readonly persist: boolean } = { persist: true }) {
   const registry = yield* freshRegistry;
   const { projects } = yield* seedHub(registry, ['/a']);
   const [project] = projects;
-  const stop = yield* startTrackedSessions(registry, CODEX);
-  yield* Effect.addFinalizer(() => Effect.promise(settleTrackedSessionWrites).pipe(Effect.andThen(Effect.sync(stop))));
+  const stop = options.persist ? yield* startTrackedSessions(registry, CODEX) : undefined;
+  yield* Effect.addFinalizer(() =>
+    Effect.promise(settleTrackedSessionWrites).pipe(Effect.andThen(Effect.sync(() => stop?.()))),
+  );
   yield* hydrateTrackedSessions(registry, CODEX).pipe(Effect.provide(mockHostLayer));
   const addLocal = (sessionId: string) => {
     updateHarnessSnapshot(registry, CODEX, current =>
@@ -36,10 +38,11 @@ const setup = Effect.fnUntraced(function* () {
 });
 
 describe('afterTrackedWrites', () => {
-  it.effect('resolves with a locally added Session History row stored in the hub', () =>
+  it.effect('writes a locally added Session History row to the hub without the persister running', () =>
     Effect.gen(function* () {
-      const s = yield* setup();
+      const s = yield* setup({ persist: false });
       s.addLocal('s1');
+      assert.deepStrictEqual(yield* hubRows(CODEX), []);
       yield* afterTrackedWrites(s.registry, CODEX);
       assert.deepStrictEqual(
         (yield* hubRows(CODEX)).map(row => row.sessionId),

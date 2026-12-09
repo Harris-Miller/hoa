@@ -33,10 +33,11 @@ import { loadWorkspaceFileStates } from './workspaceFiles.atoms.ts';
 import { refreshWorkstreams } from './workstreams.atoms.ts';
 
 /** A session Deleted elsewhere leaves Session History and the selection. */
-const externalSyncOptions = (registry: AtomRegistry.AtomRegistry) => ({
-  dropRow: (launchTarget: AgentLaunchTarget, sessionId: string) =>
-    updateAndClearSelection(registry, launchTarget, sessionId, current => dropSession(current, sessionId)),
-});
+export const dropTrackedRow =
+  (registry: AtomRegistry.AtomRegistry) => (launchTarget: AgentLaunchTarget, sessionId: string) =>
+    updateAndClearSelection(registry, launchTarget, sessionId, current => dropSession(current, sessionId));
+
+const externalSyncOptions = (registry: AtomRegistry.AtomRegistry) => ({ dropRow: dropTrackedRow(registry) });
 
 /** Syncs run one at a time, in event order, so a notification never overtakes the (re)connect resync that precedes it. */
 let syncChain: Promise<void> = Promise.resolve();

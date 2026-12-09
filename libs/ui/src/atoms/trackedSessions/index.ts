@@ -11,7 +11,8 @@
  * - The module never deletes a row except through {@link untrackSession}.
  *
  * Revisions, fingerprints, the queue, `lastWritten`, rebase and the hub row operations are implementation, not exported.
- * Only this file may be imported from outside this directory.
+ * Only `index.ts` may be imported by non-test code outside this directory (tests may deep-import pure internals such as
+ * `trackedRecordOf` and `reconcileExternalTracked`).
  */
 export {
   afterTrackedWrites,

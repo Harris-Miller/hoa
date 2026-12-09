@@ -1,7 +1,7 @@
 /**
  * Writing: the persister that writes every changed Session History row to the hub (create, or update with the revision
- * last read, rebasing on a conflict), and the edit conflicts that wait for a retry. Implementation: import `./index.ts`
- * from outside this directory.
+ * last read, rebasing on a conflict), and the edit conflicts that wait for a retry. `lastWritten` is defined in `store.ts`.
+ * Implementation: import `./index.ts` from outside this directory.
  */
 import type { HostServices } from '@lib/context-services';
 import type { StoreError, StoreTrackedSession } from '@lib/hub/protocol';

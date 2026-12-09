@@ -3,7 +3,7 @@
  * hub (add, update, archive flag, remove; without touching Agent state), untrack, restamp and pin. A notification or a
  * (re)connect refetches the complete launch-target snapshot and reconciles with it; a partial list would make unrelated rows
  * look deleted. Everything runs on the launch target's write queue, so it never overtakes a local write's acknowledgement.
- * See `index.ts` for `lastWritten`. Implementation: import `./index.ts` from outside this directory.
+ * See `store.ts` for `lastWritten`. Implementation: import `./index.ts` from outside this directory.
  */
 import type { HostServices } from '@lib/context-services';
 import type { StoreError, StoreTrackedSession } from '@lib/hub/protocol';
