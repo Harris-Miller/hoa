@@ -9,7 +9,7 @@ import { archiveProjectLocally } from './sessionLifecycle.ts';
 
 /** How long a failed or raced cleanup waits before it is tried again, and how many tries in a row before it waits for the next Projects change or reconnect. */
 export const ARCHIVE_CLEANUP_RETRY_MS = 5000;
-const ARCHIVE_CLEANUP_MAX_RETRIES = 10;
+export const ARCHIVE_CLEANUP_MAX_RETRIES = 10;
 
 /**
  * The local cleanup of one archived Project. Its rows leave Session History only once nothing of it is Active any more: a

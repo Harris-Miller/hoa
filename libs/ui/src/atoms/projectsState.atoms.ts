@@ -1,5 +1,4 @@
-/** Project state read by many modules, kept apart from the verbs in `projects.atoms.ts` so the two never import each other in a cycle. */
-/** Why this is a separate file: `docs/adr/0017-read-side-state-files-keep-entity-verbs-acyclic.md`. */
+/** Project state read by many modules, kept apart from the verbs in `projects.atoms.ts` so the two never import each other in a cycle. Why this is a separate file: `docs/adr/0017-read-side-state-files-keep-entity-verbs-acyclic.md`. */
 import { Atom } from 'effect/reactivity';
 import type { AtomRegistry } from 'effect/reactivity';
 

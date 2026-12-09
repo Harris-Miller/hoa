@@ -6,7 +6,11 @@ import { vi } from 'vitest';
 
 import { initialSessionSnapshot } from '../host/acpSessionBootstrap.ts';
 import { hubStore } from '../host/hubStore.ts';
-import { ARCHIVE_CLEANUP_RETRY_MS, makeArchivedProjectCleanup } from './archivedProjectCleanup.ts';
+import {
+  ARCHIVE_CLEANUP_MAX_RETRIES,
+  ARCHIVE_CLEANUP_RETRY_MS,
+  makeArchivedProjectCleanup,
+} from './archivedProjectCleanup.ts';
 import { advertise, CODEX, freshRegistry, installFakeAgent } from './fakeAgent.testing.ts';
 import { handoffSourceKey, handoffSourcesAtom, updateHandoffSource } from './handoffState.atoms.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
@@ -98,24 +102,24 @@ describe('makeArchivedProjectCleanup', () => {
       assert.strictEqual(reruns, 0);
       vi.advanceTimersByTime(1);
       assert.strictEqual(reruns, 1);
-      for (let attempt = 0; attempt < 20; attempt += 1) {
+      for (let attempt = 0; attempt < 2 * ARCHIVE_CLEANUP_MAX_RETRIES; attempt += 1) {
         cleanup.report(false);
         vi.advanceTimersByTime(ARCHIVE_CLEANUP_RETRY_MS);
       }
-      assert.strictEqual(reruns, 10);
+      assert.strictEqual(reruns, ARCHIVE_CLEANUP_MAX_RETRIES);
       cleanup.report(true);
       cleanup.report(false);
       vi.advanceTimersByTime(ARCHIVE_CLEANUP_RETRY_MS);
-      assert.strictEqual(reruns, 11);
-      for (let attempt = 0; attempt < 20; attempt += 1) {
+      assert.strictEqual(reruns, ARCHIVE_CLEANUP_MAX_RETRIES + 1);
+      for (let attempt = 0; attempt < 2 * ARCHIVE_CLEANUP_MAX_RETRIES; attempt += 1) {
         cleanup.report(false);
         vi.advanceTimersByTime(ARCHIVE_CLEANUP_RETRY_MS);
       }
-      assert.strictEqual(reruns, 20);
+      assert.strictEqual(reruns, 2 * ARCHIVE_CLEANUP_MAX_RETRIES);
       cleanup.resetRetries();
       cleanup.report(false);
       vi.advanceTimersByTime(ARCHIVE_CLEANUP_RETRY_MS);
-      assert.strictEqual(reruns, 21);
+      assert.strictEqual(reruns, 2 * ARCHIVE_CLEANUP_MAX_RETRIES + 1);
     }).pipe(Effect.scoped),
   );
 
