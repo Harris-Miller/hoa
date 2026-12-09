@@ -13,7 +13,7 @@ import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';
 import { runAtomFn } from './runAtomFn.testing.ts';
 import { createSessionLifecycleAtoms } from './sessionLifecycle.atoms.ts';
-import { trackedRecordOf } from './trackedSessions.ts';
+import { trackedRecordOf } from './trackedSessions/store.ts';
 import {
   bindVirtualOnUsable,
   editVirtual,

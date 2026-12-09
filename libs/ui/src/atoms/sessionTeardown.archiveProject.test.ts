@@ -8,10 +8,11 @@ import { vi } from 'vitest';
 import { createHostRuntime } from '../createHostRuntime.ts';
 import { initialSessionSnapshot } from '../host/acpSessionBootstrap.ts';
 import { hubStore } from '../host/hubStore.ts';
+import { ARCHIVE_CLEANUP_RETRY_MS } from './archivedProjectCleanup.ts';
 import { backendHarnessSnapshotAtom } from './backendState.atoms.ts';
 import { advertise, CODEX, freshRegistry, installFakeAgent } from './fakeAgent.testing.ts';
 import { handoffSourceKey, handoffSourcesAtom, updateHandoffSource } from './handoffState.atoms.ts';
-import { ARCHIVE_CLEANUP_RETRY_MS, hydrateHarnessCaches, settleHarnessSync } from './harnessHydration.ts';
+import { hydrateHarnessCaches, settleHarnessSync } from './harnessHydration.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { seedHub } from './hubProjects.testing.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';
@@ -19,7 +20,7 @@ import { projectMembershipAtom } from './projects.atoms.ts';
 import { projectsAtom } from './projectsState.atoms.ts';
 import { runAtomFn } from './runAtomFn.testing.ts';
 import { createSessionLifecycleAtoms } from './sessionLifecycle.atoms.ts';
-import { archiveProject, archiveProjectLocally } from './sessionLifecycle.ts';
+import { archiveProject, archiveProjectLocally } from './sessionTeardown.ts';
 
 const setup = Effect.fnUntraced(function* (agentOptions: { readonly failClose?: boolean } = {}) {
   const calls: string[] = [];

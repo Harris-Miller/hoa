@@ -1,5 +1,7 @@
 # A session's Additional directories are edited on its record and apply on next activation
 
+> Amended by [ADR 0027](./0027-open-session-directories-apply-by-reload.md): an open, idle session now reloads with the edited list.
+
 ACP takes **Additional directories** only on `session/new`, `session/load`, `session/resume` and `session/fork`, so a live session cannot change them. A user can still change what a **Tracked session** will be opened with: the edit rewrites the session's record (Session History row), never the live session, which keeps what it started with and is not torn down. The next **Activate** sends the edited list. We considered fork-with-a-new-set (a new session per change) and a read-only view; rejected, a fork loses the conversation's identity and a read-only view leaves a wrong list uncorrectable.
 
 - **Edited marker.** An edited record carries `directoriesEdited: true` (beside `additionalDirectories` and `workspaceFile`). An edited list wins over the Agent-side snapshot and over the re-read of its **Workspace file** on activation (ADR 0022), and an emptied list stays empty (an Agent may keep the list it already had for the session when none is sent, since ACP only replaces it with a non-empty one). An unedited session behaves as before. The Workspace file stays on the record: it still decides which **Workspace project** the session belongs to. A fork and a **Handoff** target inherit the edited list and the marker. Lists from `session/list` never carry the marker.

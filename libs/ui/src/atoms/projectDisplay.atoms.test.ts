@@ -6,9 +6,8 @@ import { AsyncResult, AtomRegistry } from 'effect/reactivity';
 
 import { directoryProject, workspaceProject } from '../host/project.testing.ts';
 import { projectDisplayAtom } from './projects.atoms.ts';
-import { pickerProjectsAtom, projectsAtom } from './projectsState.atoms.ts';
+import { pickerProjectsAtom, projectsAtom, workspaceFilesAtom } from './projectsState.atoms.ts';
 import { userSettingsDocumentAtom } from './userSettings/userSettingsDocument.atoms.ts';
-import { workspaceFilesAtom } from './workspaceFiles.atoms.ts';
 
 describe('projectDisplayAtom', () => {
   it('includes archived Projects in pickers when Show archived is enabled', () => {

@@ -5,6 +5,7 @@
  */
 import {
   defaultProjectName,
+  isAbsoluteProjectPath,
   normalizeProjectDirectories,
   normalizeProjectPath,
   projectDirectoriesKey,
@@ -72,6 +73,8 @@ type SessionRow = {
 type WorkstreamRow = {
   readonly archived: number;
   readonly created_at: number;
+  readonly default_additional_directories: string | null;
+  readonly default_cwd: string | null;
   readonly id: string;
   readonly name: string;
   readonly ordinal: number;
@@ -88,6 +91,8 @@ type LinkRow = {
   readonly tool_call_id: string | null;
 };
 
+const decodeDirectories = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Array(Schema.String)));
+const encodeDirectories = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));
 const decodePayload = Schema.decodeUnknownSync(Schema.fromJsonString(TrackedSessionPayload));
 const encodePayload = Schema.encodeSync(Schema.fromJsonString(TrackedSessionPayload));
 
@@ -617,7 +622,8 @@ export const makeHubStore = (
   const loadWorkstreams = sql.withTransaction(
     Effect.gen(function* () {
       const rows =
-        yield* sql<WorkstreamRow>`SELECT id, name, archived, ordinal, created_at FROM workstreams ORDER BY ordinal`;
+        yield* sql<WorkstreamRow>`SELECT id, name, archived, ordinal, created_at, default_cwd, default_additional_directories
+        FROM workstreams ORDER BY ordinal`;
       const members = yield* sql<{
         readonly launch_target: string;
         readonly session_id: string;
@@ -629,6 +635,9 @@ export const makeHubStore = (
       return rows.map((row): StoreWorkstream => ({
         archived: row.archived === 1,
         createdAt: row.created_at,
+        defaultAdditionalDirectories:
+          row.default_additional_directories === null ? [] : decodeDirectories(row.default_additional_directories),
+        defaultCwd: row.default_cwd,
         id: row.id,
         name: row.name,
         ordinal: row.ordinal,
@@ -684,11 +693,47 @@ export const makeHubStore = (
     ),
   );
 
+  const setWorkstreamDefault = request<'setWorkstreamDefault', StoreWorkstream>(input =>
+    loadWorkstream(input.id).pipe(
+      Effect.andThen(
+        Effect.gen(function* () {
+          if (input.value._tag === 'none') {
+            yield* sql`
+              UPDATE workstreams SET default_cwd = NULL, default_additional_directories = NULL WHERE id = ${input.id}
+            `;
+            return;
+          }
+          const cwd = input.value.cwd.trim();
+          if (!isAbsoluteProjectPath(cwd)) {
+            return yield* invalid('A Workstream default needs an absolute folder.');
+          }
+          const normalized = normalizeProjectPath(cwd);
+          const directories = encodeDirectories(
+            normalizeProjectDirectories(normalized, input.value.additionalDirectories),
+          );
+          yield* sql`
+            UPDATE workstreams SET default_cwd = ${normalized}, default_additional_directories = ${directories}
+            WHERE id = ${input.id}
+          `;
+        }),
+      ),
+      Effect.andThen(workstreamsChanged([input.id])),
+      Effect.andThen(loadWorkstream(input.id)),
+    ),
+  );
+
   /** Deleting a Workstream orphans its sessions (they return to the Sessions page). */
   const deleteWorkstream = request<'deleteWorkstream', Record<string, never>>(input =>
     transact(
       Effect.gen(function* () {
         const workstream = yield* loadWorkstream(input.id);
+        const projectless =
+          yield* sql`SELECT 1 FROM sessions WHERE workstream_id = ${input.id} AND project_id IS NULL LIMIT 1`;
+        if (projectless.length > 0) {
+          return yield* invalid(
+            'This Workstream owns sessions with no Project, which would have nowhere to return to.',
+          );
+        }
         yield* sql`UPDATE sessions SET workstream_id = NULL, workstream_ordinal = NULL WHERE workstream_id = ${input.id}`;
         yield* sql`DELETE FROM workstreams WHERE id = ${input.id}`;
         return workstream;
@@ -747,6 +792,9 @@ export const makeHubStore = (
         if (Option.isNone(session) || session.value.workstreamId === null) {
           return { orphaned: Option.getOrNull(session), previous: null };
         }
+        if (session.value.projectId === null) {
+          return yield* invalid('A session with no Project has nowhere to return to, so it cannot be orphaned.');
+        }
         yield* sql`
           UPDATE sessions SET workstream_id = NULL, workstream_ordinal = NULL
           WHERE launch_target = ${input.launchTarget} AND session_id = ${input.sessionId}
@@ -791,6 +839,7 @@ export const makeHubStore = (
     setProjectDirectories,
     setProjectWorkspaceFile,
     setWorkstreamArchived,
+    setWorkstreamDefault,
     unarchiveProject,
     unpinProject,
     unpinSessions,

@@ -194,6 +194,11 @@ describe('HandoffModal location and background', () => {
     assert.isNull(screen.queryByRole('button', { name: '+1 directories' }));
   });
 
+  it('offers the directories button even when the source has none', () => {
+    renderModal({ source: { additionalDirectories: [], cwd: resolve('/p/main') } }, { dirs: true });
+    assert.isNotNull(screen.getByRole('button', { name: '+ directories' }));
+  });
+
   it('hides directories when the target agent cannot take them', () => {
     renderModal({}, { dirs: false });
     assert.isNull(screen.queryByRole('button', { name: /directories/ }));

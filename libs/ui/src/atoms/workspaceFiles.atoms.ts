@@ -7,20 +7,14 @@ import { readWorkspaceFolders } from '@lib/hoa-home';
 import { Effect, Redacted, Schema } from 'effect';
 import type { FileSystem } from 'effect/FileSystem';
 import { Path } from 'effect/Path';
-import { Atom } from 'effect/reactivity';
 import type { AtomRegistry } from 'effect/reactivity';
 
 import { MOUNTED_AGENT_LAUNCH_TARGETS } from '../host/agentLaunchTarget.ts';
 import { resolveProject } from '../host/projectResolution.ts';
-import type { Project, ProjectResolution, WorkspaceFileState, WorkspaceFileStates } from '../host/projectResolution.ts';
-import { findProject } from './projectsState.atoms.ts';
+import type { Project, ProjectResolution, WorkspaceFileState } from '../host/projectResolution.ts';
+import { findProject, workspaceFilesAtom } from './projectsState.atoms.ts';
 import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
-import { hydrateTrackedSessions } from './trackedSessions.ts';
-
-export const workspaceFilesAtom = Atom.make<WorkspaceFileStates>({}).pipe(
-  Atom.withLabel('workspaceFiles'),
-  Atom.keepAlive,
-);
+import { hydrateTrackedSessions } from './trackedSessions/index.ts';
 
 /** A Project could not be used as a Session cwd: its Workspace file is unresolvable (or not read yet). */
 export class ProjectUnresolved extends Schema.TaggedError<ProjectUnresolved>()('ProjectUnresolved', {

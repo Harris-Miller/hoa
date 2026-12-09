@@ -1,4 +1,4 @@
-/** Workstream state read by many modules, kept apart from the verbs in `workstreams.atoms.ts` so the two never import each other in a cycle. */
+/** Workstream state read by many modules, kept apart from the verbs in `workstreams.atoms.ts` so the two never import each other in a cycle. Why this is a separate file: `docs/adr/0017-read-side-state-files-keep-entity-verbs-acyclic.md`. */
 import type { StoreWorkstream as Workstream } from '@lib/hub/protocol';
 import { Atom } from 'effect/reactivity';
 

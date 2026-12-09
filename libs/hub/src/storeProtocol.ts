@@ -85,6 +85,9 @@ export type StoreSessionRef = typeof StoreSessionRef.Type;
 export const StoreWorkstream = Schema.Struct({
   archived: Schema.Boolean,
   createdAt: Schema.Number,
+  /** Copy of the cwd and Additional directories new sessions in the Workstream start in; `null` when none (never a link to a Project). */
+  defaultAdditionalDirectories: Schema.Array(Schema.String),
+  defaultCwd: Schema.NullOr(Schema.String),
   id: Schema.String,
   name: Schema.String,
   ordinal: Schema.Number,
@@ -293,6 +296,20 @@ export const StoreOps = {
   orphanSession: op(StoreSessionRef, MaybeSession),
   renameWorkstream: op(Schema.Struct({ id: Schema.String, name: Schema.String }), StoreWorkstream),
   setWorkstreamArchived: op(Schema.Struct({ archived: Schema.Boolean, id: Schema.String }), StoreWorkstream),
+  /** Sets (`directories`) or clears (`none`) the default cwd and Additional directories; existing sessions are never touched. */
+  setWorkstreamDefault: op(
+    Schema.Struct({
+      id: Schema.String,
+      value: Schema.Union([
+        Schema.TaggedStruct('none', {}),
+        Schema.TaggedStruct('directories', {
+          additionalDirectories: Schema.Array(Schema.String),
+          cwd: Schema.String,
+        }),
+      ]),
+    }),
+    StoreWorkstream,
+  ),
 } as const;
 
 export type StoreOpName = keyof typeof StoreOps;

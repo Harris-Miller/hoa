@@ -24,10 +24,11 @@ import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { seedHub } from './hubProjects.testing.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';
 import { projectMembershipAtom } from './projects.atoms.ts';
+import { workspaceFilesAtom } from './projectsState.atoms.ts';
 import { runAtomFn } from './runAtomFn.testing.ts';
 import { createSessionLifecycleAtoms } from './sessionLifecycle.atoms.ts';
-import { archiveProject } from './sessionLifecycle.ts';
 import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
+import { archiveProject } from './sessionTeardown.ts';
 import {
   bindVirtualOnUsable,
   createVirtualSessionAtoms,
@@ -40,7 +41,6 @@ import {
   setVirtualLaunchTarget,
   virtualSessionAtom,
 } from './virtualSession.atoms.ts';
-import { workspaceFilesAtom } from './workspaceFiles.atoms.ts';
 
 const W = resolve('/home/operator/ws/app.code-workspace');
 const [A, B, C] = [resolve('/home/operator/ws/a'), resolve('/home/operator/ws/b'), resolve('/home/operator/ws/c')];

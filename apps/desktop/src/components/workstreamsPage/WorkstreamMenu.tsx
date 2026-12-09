@@ -10,6 +10,8 @@ import {
   sessionEntryKey,
   setWorkstreamArchivedAtomFn,
   startSessionInWorkstreamAtomFn,
+  startSessionInWorkstreamDefaultAtomFn,
+  useDirectoryPicker,
   visibleListedSessionHistoryAtom,
 } from '@lib/ui';
 import IconButton from '@mui/material/IconButton';
@@ -21,6 +23,8 @@ import { Ellipsis } from 'lucide-react';
 import { useState } from 'react';
 import type { FC } from 'react';
 
+import { WorkstreamDefaultDialog } from './WorkstreamDefaultDialog.tsx';
+
 type Submenu = 'adopt' | 'new';
 
 export const WorkstreamMenu: FC<{
@@ -30,9 +34,13 @@ export const WorkstreamMenu: FC<{
 }> = ({ onClientError, onEdit, ws }) => {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [sub, setSub] = useState<{ readonly anchor: HTMLElement; readonly kind: Submenu } | null>(null);
+  const [defaultDialog, setDefaultDialog] = useState(false);
+  const [picking, setPicking] = useState(false);
+  const renderPicker = useDirectoryPicker();
   const projects = useAtomValue(pickerProjectsAtom);
   const adoptable = useAtomValue(visibleListedSessionHistoryAtom);
   const startSession = useAtomSet(startSessionInWorkstreamAtomFn, { mode: 'promise' });
+  const startDefault = useAtomSet(startSessionInWorkstreamDefaultAtomFn, { mode: 'promise' });
   const adopt = useAtomSet(adoptSessionAtomFn, { mode: 'promise' });
   const setArchived = useAtomSet(setWorkstreamArchivedAtomFn, { mode: 'promise' });
   const deleteWorkstream = useAtomSet(deleteWorkstreamAtomFn, { mode: 'promise' });
@@ -66,7 +74,28 @@ export const WorkstreamMenu: FC<{
           Edit…
         </MenuItem>
         <MenuItem
-          disabled={ws.archived || projects.length === 0}
+          // Nothing to set: no Project to prefill, no directory picker (VS Code), and no default to change or clear.
+          disabled={projects.length === 0 && renderPicker === undefined && ws.defaultCwd === null}
+          onClick={() => {
+            close();
+            setDefaultDialog(true);
+          }}
+        >
+          Default folders…
+        </MenuItem>
+        {ws.defaultCwd === null ? null : (
+          <MenuItem
+            disabled={ws.archived}
+            onClick={() => {
+              run(startDefault(ws.id));
+            }}
+            title={ws.defaultCwd}
+          >
+            New session
+          </MenuItem>
+        )}
+        <MenuItem
+          disabled={ws.archived || (projects.length === 0 && renderPicker === undefined)}
           onClick={event => {
             setSub({ anchor: event.currentTarget, kind: 'new' });
           }}
@@ -103,17 +132,30 @@ export const WorkstreamMenu: FC<{
         open={sub !== null}
       >
         {sub?.kind === 'new'
-          ? projects.map(project => (
-              <MenuItem
-                key={project.id}
-                disabled={project.archivedAt !== null}
-                onClick={() => {
-                  run(startSession({ project: project.id, workstreamId: ws.id }));
-                }}
-              >
-                {projectLabelWithCaption(project, projects)}
-              </MenuItem>
-            ))
+          ? [
+              ...projects.map(project => (
+                <MenuItem
+                  key={project.id}
+                  disabled={project.archivedAt !== null}
+                  onClick={() => {
+                    run(startSession({ target: { _tag: 'project', project: project.id }, workstreamId: ws.id }));
+                  }}
+                >
+                  {projectLabelWithCaption(project, projects)}
+                </MenuItem>
+              )),
+              renderPicker === undefined ? null : (
+                <MenuItem
+                  key="choose-directory"
+                  onClick={() => {
+                    close();
+                    setPicking(true);
+                  }}
+                >
+                  Choose a directory…
+                </MenuItem>
+              ),
+            ]
           : adoptable.map(entry => (
               <MenuItem
                 key={sessionEntryKey(entry)}
@@ -135,6 +177,28 @@ export const WorkstreamMenu: FC<{
               </MenuItem>
             ))}
       </Menu>
+      {defaultDialog ? (
+        <WorkstreamDefaultDialog
+          onClientError={onClientError}
+          onClose={() => {
+            setDefaultDialog(false);
+          }}
+          ws={ws}
+        />
+      ) : null}
+      {picking && renderPicker !== undefined
+        ? renderPicker({
+            onClose: () => {
+              setPicking(false);
+            },
+            onSelect: directory => {
+              startSession({
+                target: { _tag: 'directory', additionalDirectories: [], cwd: directory },
+                workstreamId: ws.id,
+              }).catch(onClientError);
+            },
+          })
+        : null}
     </>
   );
 };

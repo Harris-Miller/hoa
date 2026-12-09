@@ -23,7 +23,7 @@ import type { McpReceived } from './fakeAgent.testing.ts';
 import { BackendRestartFailed } from './harness.atoms.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';
-import { reactivateActiveSessions } from './sessionLifecycle.ts';
+import { reactivateActiveSessions } from './sessionReactivation.ts';
 import { isChildIn, reserveSlot, subagentLinksAtom } from './spawnedSubagent/links.ts';
 import {
   ensureVirtual,

@@ -1,16 +1,19 @@
 import { useAtomValue } from '@effect/atom-react';
-import { userSettingsLoadedAtom, workstreamsEnabledAtom } from '@lib/ui';
+import { ownedSessionKeysAtom, userSettingsLoadedAtom, workstreamsAvailableAtom, workstreamsLoadedAtom } from '@lib/ui';
 import { createFileRoute, Navigate } from '@tanstack/react-router';
 import type { FC } from 'react';
 
 import { WorkstreamsPage } from '../../components/workstreamsPage/WorkstreamsPage.tsx';
 
 const Workstreams: FC = () => {
-  const enabled = useAtomValue(workstreamsEnabledAtom);
-  const loaded = useAtomValue(userSettingsLoadedAtom);
+  const available = useAtomValue(workstreamsAvailableAtom);
+  const settingsLoaded = useAtomValue(userSettingsLoadedAtom);
+  const workstreamsLoaded = useAtomValue(workstreamsLoadedAtom);
+  const owns = useAtomValue(ownedSessionKeysAtom).size > 0;
 
-  // Experimental: Workstreams off → this page does not exist; go back to the Sessions Page.
-  if (loaded && !enabled) return <Navigate replace to="/" />;
+  // Not available (flag off, no Project-less owned session) → this page does not exist; go back to the Sessions Page.
+  // Availability reads Session History, which loads after a refresh, so while Workstreams own sessions the page stays put.
+  if (settingsLoaded && workstreamsLoaded && !owns && !available) return <Navigate replace to="/" />;
   return <WorkstreamsPage />;
 };
 

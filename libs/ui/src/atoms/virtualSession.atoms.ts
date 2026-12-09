@@ -78,9 +78,9 @@ import {
 import type { Selected } from './backendState.atoms.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { projectsAtom } from './projectsState.atoms.ts';
-import { applyRecommendedValues, applySessionConfigValue, applySessionConfigValues } from './sessionConfigChange.ts';
+import { applySessionConfigValue, configureNewSession } from './sessionConfigChange.ts';
 import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
-import { flushTrackedWrites } from './trackedSessions.ts';
+import { afterTrackedWrites } from './trackedSessions/index.ts';
 import { trackSession } from './trackSession.ts';
 import { modelPickerPrefsAtom } from './userSettings/userSettingsDocument.atoms.ts';
 import { refreshWorkspaceProject, requireProjectReady } from './workspaceFiles.atoms.ts';
@@ -136,13 +136,24 @@ export type EnsureVirtualSessionArg = EnsureVirtualSessionTarget & {
   readonly patchCwdIfSelectedVirtual?: boolean;
 };
 
+/** Exclusive: keep or set the blob's Project, or drop it (a directory start), never both. */
+type BlobProject =
+  | {
+      /** The Project the cwd was resolved from. */
+      readonly projectId?: string;
+      readonly detachProject?: never;
+    }
+  | {
+      /** A directory start: the blob drops the Project it was last picked from (the directories given replace its own). */
+      readonly detachProject: true;
+      readonly projectId?: never;
+    };
+
 /** What {@link ensureBlob} writes: the resolved cwd (never a Project path). */
 type BlobTarget = {
   readonly cwd?: string;
   readonly patchCwdIfSelectedVirtual?: boolean;
-  /** The Project the cwd was resolved from. */
-  readonly projectId?: string;
-};
+} & BlobProject;
 
 /** Composer edits on the blob. A cwd or Additional directories (set) change tears down and rebinds; draft, attachment and workspace file edits never Bind. */
 export type VirtualEdit = Partial<
@@ -306,7 +317,12 @@ const ensureBlob = (registry: Registry, arg: BlobTarget, directories?: SessionDi
       (arg.cwd !== undefined && arg.cwd === registry.get(sessionCwdAtom)
         ? registry.get(workspaceDirectoriesAtom)
         : undefined);
-    const withProject = arg.projectId === undefined ? blob : { ...blob, projectId: arg.projectId };
+    const withProject =
+      arg.projectId !== undefined
+        ? { ...blob, projectId: arg.projectId }
+        : arg.detachProject === true
+          ? { ...blob, projectId: undefined }
+          : blob;
     return carried === undefined
       ? withProject
       : { ...withProject, additionalDirectories: carried.additionalDirectories, workspaceFile: carried.workspaceFile };
@@ -786,6 +802,16 @@ const awaitBoundVirtual = Effect.fn('awaitBoundVirtual')(function* (
 const isLiveActive = (snapshot: BackendHarnessSnapshot, sessionId: string): boolean =>
   sessionId in snapshot.sessions && snapshot.sessions[sessionId].status === 'active';
 
+/** Wait for the persister to write the Tracked session row, then mark the Session viewed (a `markViewed` failure is ignored). */
+const markSessionViewed = Effect.fn('markSessionViewed')(function* (
+  registry: Registry,
+  launchTarget: AgentLaunchTarget,
+  sessionId: string,
+) {
+  yield* afterTrackedWrites(registry, launchTarget);
+  yield* hubStore.markViewed({ launchTarget, sessionId }).pipe(Effect.ignore);
+});
+
 /**
  * Under the Lifecycle lock: apply Virtual Config diffs to the Bound session (each response folded into the latest
  * snapshot; `stoppedEarly` continues), upsert the History row, record last-create defaults, clear the blob, and Select the Session only if Selected is still Virtual.
@@ -814,12 +840,14 @@ const materialize = Effect.fn('materialize')(
     }
     const liveSession = liveSnapshot.sessions[sessionId];
 
-    const afterOverrides = yield* applySessionConfigValues(registry, { launchTarget, sessionId }, configValues);
     // Options the model set revealed (not hydrated in the index) still start on their Recommended value.
-    const afterRecommended = afterOverrides.stoppedEarly
-      ? afterOverrides
-      : yield* applyRecommendedValues(registry, { launchTarget, sessionId }, new Set(Object.keys(target.configValues)));
-    if (afterRecommended.stoppedEarly) {
+    const configured = yield* configureNewSession(
+      registry,
+      { launchTarget, sessionId },
+      configValues,
+      new Set(Object.keys(target.configValues)),
+    );
+    if (configured.stoppedEarly) {
       yield* Effect.logWarning('materialize Config diffs stopped early').pipe(
         annotateSessionLogs(launchTarget, sessionId),
       );
@@ -844,14 +872,16 @@ const materialize = Effect.fn('materialize')(
       liveSession.systemPrompt,
     );
     if (historyEntry !== undefined) {
+      const pending = registry.get(pendingWorkstreamAtom);
       yield* trackSession(registry, launchTarget, historyEntry, {
         origin: 'created',
         ...(registry.get(virtualSessionAtom)?.projectId === undefined
-          ? {}
+          ? pending?.exactProject === true && pending.blobId === registry.get(virtualSessionAtom)?.id
+            ? { projectMatch: 'exact' as const }
+            : {}
           : { projectId: registry.get(virtualSessionAtom)?.projectId }),
       });
       // A session started from "New session in Workstream" belongs to it from creation.
-      const pending = registry.get(pendingWorkstreamAtom);
       if (pending !== null && pending.blobId === registry.get(virtualSessionAtom)?.id) {
         yield* adoptIntoWorkstream(registry, pending.workstreamId, { launchTarget, sessionId }).pipe(
           Effect.catchCause(cause => Effect.logWarning('adopt new session into Workstream failed', cause)),
@@ -865,8 +895,7 @@ const materialize = Effect.fn('materialize')(
     // User may have navigated away mid-Materialize; only follow the draft if still on Virtual.
     if (registry.get(selectedAtom)?._tag === 'Virtual') {
       registry.set(selectedAtom, { _tag: 'Session', sessionId });
-      yield* Effect.promise(() => flushTrackedWrites(registry, launchTarget));
-      yield* hubStore.markViewed({ launchTarget, sessionId }).pipe(Effect.ignore);
+      yield* markSessionViewed(registry, launchTarget, sessionId);
     }
     yield* captureEvent(sessionCreated(launchTarget));
     return { attachments, draft, launchTarget, sessionId } satisfies MaterializedVirtual;
@@ -912,6 +941,25 @@ export const ensureVirtual = Effect.fn('ensureVirtual')(function* (
 });
 
 const projectIntentAtom = Atom.make(0).pipe(Atom.keepAlive);
+
+/** A directory start (no Project): its cwd and Additional directories replace the blob's, and the Project it was picked from is dropped. */
+export const ensureVirtualInDirectories = Effect.fn('ensureVirtualInDirectories')(function* (
+  registry: Registry,
+  arg: { readonly additionalDirectories: readonly string[]; readonly cwd: string },
+) {
+  // A pending read for an earlier Project start must not overwrite this one.
+  registry.set(projectIntentAtom, registry.get(projectIntentAtom) + 1);
+  yield* mutateThenRebind(registry, {
+    mutate: () => {
+      ensureBlob(
+        registry,
+        { cwd: arg.cwd, detachProject: true, patchCwdIfSelectedVirtual: true },
+        normalizeSessionDirectories({ additionalDirectories: arg.additionalDirectories }),
+      );
+    },
+  });
+  return true;
+});
 
 export const ensureVirtualInProject = Effect.fn('ensureVirtualInProject')(function* (
   registry: Registry,
@@ -1145,8 +1193,7 @@ export const select = Effect.fn('select')(function* (
     const getSnapshot = (launchTarget: AgentLaunchTarget) => registry.get(backendHarnessSnapshotAtom(launchTarget));
     const launchTarget = findLaunchTargetForSessionId(getSnapshot, next.sessionId, registry.get(showArchivedAtom));
     if (launchTarget !== undefined) {
-      yield* Effect.promise(() => flushTrackedWrites(registry, launchTarget));
-      yield* hubStore.markViewed({ launchTarget, sessionId: next.sessionId }).pipe(Effect.ignore);
+      yield* markSessionViewed(registry, launchTarget, next.sessionId);
     }
   }
 });

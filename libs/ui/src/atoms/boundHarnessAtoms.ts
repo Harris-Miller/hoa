@@ -147,7 +147,7 @@ export const { idleSweepAtom } = createIdleSweepAtoms(atomRuntime);
 
 export const { handoffSessionAtomFn, retryHandoffAtomFn } = createHandoffAtoms(hostBag);
 
-export const { setSessionDirectoriesAtomFn } = createSessionDirectoriesAtoms(hostBag);
+export const { applySessionDirectoriesAtomFn } = createSessionDirectoriesAtoms(hostBag);
 
 export const {
   ensureVirtualSessionAtomFn,
@@ -176,7 +176,10 @@ export const {
   createWorkstreamAtomFn,
   deleteWorkstreamAtomFn,
   orphanSessionAtomFn,
+  projectDefaultAtomFn,
   setWorkstreamArchivedAtomFn,
+  setWorkstreamDefaultAtomFn,
   startSessionInWorkstreamAtomFn,
+  startSessionInWorkstreamDefaultAtomFn,
   renameWorkstreamAtomFn,
 } = createWorkstreamActionAtoms(hostBag);

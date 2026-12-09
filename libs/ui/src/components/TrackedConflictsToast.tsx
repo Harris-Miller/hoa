@@ -8,7 +8,7 @@ import type { FC } from 'react';
 
 import { trackedConflictDismissed, trackedConflictRetried } from '../analytics/catalog.ts';
 import { trackEvent } from '../analytics/trackEvent.ts';
-import { dismissTrackedConflict, retryTrackedConflict, trackedConflictsAtom } from '../atoms/trackedSessions.ts';
+import { dismissTrackedConflict, retryTrackedConflict, trackedConflictsAtom } from '../atoms/trackedSessions/index.ts';
 import { hostRuntime } from '../hostRuntime.ts';
 
 /**

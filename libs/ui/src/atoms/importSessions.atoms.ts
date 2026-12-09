@@ -41,10 +41,10 @@ import { reopenSession } from './sessionLifecycle.ts';
 import type { ReopenResult } from './sessionLifecycle.ts';
 import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
 import { spawnedChildrenSnapshotAtom, wasSpawnedChildIn } from './spawnedSubagent/links.ts';
-import { registerPendingCreate } from './trackedSessions.ts';
-import { ensureWorkspaceProject } from './trackSession.ts';
+import { registerPendingCreate } from './trackedSessions/index.ts';
 import { select, virtualSessionAtom } from './virtualSession.atoms.ts';
 import { refreshWorkspaceProject, requireProjectReady, resolveProjectIn } from './workspaceFiles.atoms.ts';
+import { ensureWorkspaceProject } from './workspaceProject.ts';
 
 type Registry = AtomRegistry.AtomRegistry;
 

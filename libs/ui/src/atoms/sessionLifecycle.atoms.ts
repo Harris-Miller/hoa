@@ -1,6 +1,6 @@
 import { sessionAttributes } from '@lib/hub/telemetryKeys';
 /**
- * Session lifecycle AtomFns: the React edge over the verbs in `sessionLifecycle.ts`. Each runs one verb under the
+ * Session lifecycle AtomFns: the React edge over the verbs in `sessionLifecycle.ts`, `sessionTeardown.ts` and `sessionReactivation.ts`. Each runs one verb under the
  * action's root span; the verbs log their own failures. Non-React callers use the verbs directly, never these AtomFns (a non-concurrent AtomFn
  * interrupts its previous run when set again).
  */
@@ -22,16 +22,15 @@ import type { HandoffLinkDirection, HandoffLinkSurface } from '../host/handoffLi
 import type { SessionTarget } from '../host/projectSessions.ts';
 import {
   activateSession,
-  archiveProject,
   archiveSession,
   archiveSessions,
   deactivateSession,
-  deleteSession,
   forkSession,
   renameSession,
   unarchiveSession,
   unarchiveSessions,
 } from './sessionLifecycle.ts';
+import { archiveProject, deleteSession } from './sessionTeardown.ts';
 import { select } from './virtualSession.atoms.ts';
 
 /** The action's root span (desktop ADR 0008), carrying the Session it acts on. */
@@ -69,11 +68,12 @@ export const createSessionLifecycleAtoms = (runtime: HostRuntimeBag) => {
     .pipe(Atom.keepAlive);
 
   const forkSessionAtomFn = atomRuntime
-    .fn((arg: SessionTarget & { readonly cwd: string }, get: Atom.FnContext) =>
-      forkSession(get.registry, arg).pipe(
-        trackEvent(sessionForked(arg.launchTarget), Boolean),
-        rootSpan('forkSessionAtomFn', arg),
-      ),
+    .fn(
+      (arg: SessionTarget & { readonly cwd: string; readonly directories?: readonly string[] }, get: Atom.FnContext) =>
+        forkSession(get.registry, arg).pipe(
+          trackEvent(sessionForked(arg.launchTarget), Boolean),
+          rootSpan('forkSessionAtomFn', arg),
+        ),
     )
     .pipe(Atom.keepAlive);
 

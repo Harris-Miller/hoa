@@ -99,7 +99,7 @@ The absolute directory that is a session's primary filesystem context (ACP `cwd`
 _Avoid_: Host cwd, working folder, project root (when you mean the ACP session parameter)
 
 **Additional directories**:
-Absolute directories the Agent may see beyond the **Session cwd**. The Harness keeps the list on the session and its **Tracked session** even when the Agent cannot take it, and hands it to the Agent only when the Agent can. Part of what identifies a **Bind**; inherited by a fork, a **Handoff** target and a spawned subagent. A directory **Project** may hold a default list that every new session in it starts with (the user can override it for that session); changing the default never changes existing sessions. The user can edit a **Tracked session**'s list ("Directories…" in its row menu): the edit applies the next time the session is activated and wins over its **Workspace file**, and an open session is not changed.
+Absolute directories the Agent may see beyond the **Session cwd**. The Harness keeps the list on the session and its **Tracked session** even when the Agent cannot take it, and hands it to the Agent only when the Agent can. Part of what identifies a **Bind**; inherited by a fork, a **Handoff** target and a spawned subagent. A directory **Project** may hold a default list that every new session in it starts with (the user can override it for that session); changing the default never changes existing sessions. The user can edit a **Tracked session**'s list ("Directories…" in its row menu): the edit wins over its **Workspace file**. An open, idle session (no prompt, approval, question or subagent running) whose Agent takes the list reloads with it on Save (`session/close`, then `session/resume` or `load`); any other session picks it up the next time it is activated. A fork and a **Handoff** let the user change the new session's list.
 _Avoid_: extra folders, extra roots, workspace folders (the VS Code concept)
 
 **Workspace file**:
@@ -524,15 +524,19 @@ The page that lists Workstreams with their sessions, beside the Selected session
 _Avoid_: Features page, Missions page
 
 **Workstream**:
-A named, user-created collection of sessions (across Projects and launch targets). A session belongs to at most one Workstream. Archiving a Workstream archives its sessions; deleting it Orphans them.
+A named, user-created collection of sessions (across Projects and launch targets). A session belongs to at most one Workstream. Archiving a Workstream archives its sessions; deleting it Orphans them (blocked while it owns a session with no Project). It may have a **Workstream default**.
 _Avoid_: Feature, Mission, group, folder
+
+**Workstream default**:
+A cwd and Additional directories stored on a Workstream as a copy of the values, never a link to a Project: it survives renaming, archiving or deleting a Project, and may match no Project. "New session" on the Workstream starts there directly; the user can prefill it from a Project (its resolved folders) or choose folders. Changing or clearing it never changes existing sessions. Without one, "New session in…" offers the Projects and, where the host has a directory picker, "Choose a directory…".
+_Avoid_: Workstream Project, Workstream folder
 
 **Adopt**:
 Move a session from the Sessions Page into a Workstream, which removes it from any other Workstream first.
 _Avoid_: assign, add to group
 
 **Orphan**:
-Take a session out of its Workstream so it returns to the Sessions Page, under its cwd's Project.
+Take a session out of its Workstream so it returns to the Sessions Page, under its Project. A session with no Project (started in a directory that names none) cannot be Orphaned: it has no Project to return under, so it stays in its Workstream until deleted. The Hub enforces this, so no client can bypass it.
 _Avoid_: unassign, detach, remove
 
 **Experimental: Workstreams**:

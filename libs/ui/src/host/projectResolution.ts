@@ -69,6 +69,9 @@ export const isReadyProjectRecord = (
  *
  * `windowOnly` (VS Code) drops that last fallback: a window never gets a Project whose Additional directories its own
  * session lacks, so only a Project at the cwd with none of its own (or all of the record's) can match.
+ *
+ * `exact` (a session started in a chosen directory) matches only a directory Project with this very cwd and Additional
+ * directories, and never a Workspace project: a different set of directories is not that Project.
  */
 export const inferProject = (
   projects: readonly Project[],
@@ -77,17 +80,19 @@ export const inferProject = (
     readonly cwd: string;
     readonly workspaceFile?: string | undefined;
   },
-  options: { readonly windowOnly?: boolean } = {},
+  options: { readonly exact?: boolean; readonly windowOnly?: boolean } = {},
 ): Project | undefined => {
   const { workspaceFile } = record;
-  if (workspaceFile !== undefined && isWorkspaceFilePath(workspaceFile)) {
+  if (options.exact !== true && workspaceFile !== undefined && isWorkspaceFilePath(workspaceFile)) {
     const workspace = projects.find(project => project.workspaceFile === workspaceFile);
     if (workspace !== undefined) return workspace;
   }
   const atCwd = projects.filter(project => project.kind === 'directory' && project.cwd === record.cwd);
   const wanted = [...new Set(record.additionalDirectories ?? [])].toSorted().join('\n');
+  const same = atCwd.find(project => project.additionalDirectories.toSorted().join('\n') === wanted);
+  if (options.exact === true) return same;
   return (
-    atCwd.find(project => project.additionalDirectories.toSorted().join('\n') === wanted) ??
+    same ??
     atCwd.find(project => project.additionalDirectories.length === 0) ??
     (options.windowOnly === true ? undefined : atCwd[0])
   );

@@ -15,7 +15,7 @@ import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { seedHub } from './hubProjects.testing.ts';
 import { readTrackedSessions, trackedSessionRows } from './legacyStores.testing.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';
-import { settleTrackedSessionWrites, startTrackedSessionsPersistence } from './trackedSessions.ts';
+import { settleTrackedSessionWrites, startTrackedSessions } from './trackedSessions/index.ts';
 import {
   bindVirtualOnUsable,
   editVirtual,
@@ -114,7 +114,7 @@ describe('a set change with the same first folder', () => {
       yield* installFakeAgent([], { additionalDirectories: true });
       const registry = yield* freshRegistry;
       yield* seedHub(registry);
-      yield* startTrackedSessionsPersistence(registry, CODEX);
+      yield* startTrackedSessions(registry, CODEX);
       yield* boot(registry, { paths: [W] });
       yield* bindVirtualOnUsable(registry, CODEX);
       const sessionId = registry.get(virtualSessionAtom)?.sessionId;
@@ -192,7 +192,7 @@ describe('Materialize in a workspace', () => {
     yield* installFakeAgent(calls, { additionalDirectories: true, requests });
     const registry = yield* freshRegistry;
     yield* seedHub(registry);
-    yield* startTrackedSessionsPersistence(registry, CODEX);
+    yield* startTrackedSessions(registry, CODEX);
     yield* boot(registry, folders);
     yield* editVirtual(registry, { draft: 'hello' });
     yield* bindVirtualOnUsable(registry, CODEX);
