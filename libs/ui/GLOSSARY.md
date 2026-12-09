@@ -173,7 +173,7 @@ An enabled Provider that cannot launch (CLI not on PATH, no Active runtime, fail
 _Avoid_: disabled, error (bootstrap phase)
 
 **Node prerequisite**:
-A global Node >= 22.16 and npm, checked at startup. The blocking Node modal (detected versions, Download Node.js, Retry) cannot be dismissed and ignores "Don't show me again".
+A global Node >= 22.16 and npm, checked at startup in VS Code. On desktop the gate instead verifies that the **Bundled Node** (see the desktop glossary) starts, and its blocking modal says to reinstall HOA (Retry, Quit; no Download Node.js, no fallback to a system Node). Both modals cannot be dismissed and ignore "Don't show me again".
 
 **Startup Providers modal**:
 The compact provider matrix shown on every launch while "Show Providers on startup" is on, after the Node prerequisite and settings load. Closing it never unmounts providers.

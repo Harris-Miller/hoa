@@ -22,3 +22,7 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Bundled Node (fetched by scripts/fetch-bundled-node.mjs)
+src-tauri/binaries/
+src-tauri/bundled-npm/

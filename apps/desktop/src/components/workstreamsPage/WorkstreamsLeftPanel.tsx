@@ -1,7 +1,9 @@
 import { useAtomSet, useAtomValue } from '@effect/atom-react';
 import type { Workstream } from '@lib/ui';
 import {
+  ConfirmSessionDeleteDialog,
   createWorkstreamAtomFn,
+  cwdCaption,
   handoffRowsOf,
   LucideMuiIcon,
   nestHandoffTargetsAtom,
@@ -10,9 +12,11 @@ import {
   selectedAtom,
   selectedSessionLaunchTargetAtom,
   sessionEntryKey,
+  SessionHistoryRow,
   showArchivedSettingAtom,
   ShowArchivedToggle,
   unifiedSessionHistoryAtom,
+  useSessionDeleteRequest,
   visibleSessionHistoryAtom,
   workstreamsAtom,
 } from '@lib/ui';
@@ -30,13 +34,13 @@ import { AppTitle } from '../sessionsLeftPanel/AppTitle.tsx';
 import { PageTitle } from '../sessionsLeftPanel/PageTitle.tsx';
 import { WorkstreamDialog } from './WorkstreamDialog.tsx';
 import { WorkstreamMenu } from './WorkstreamMenu.tsx';
-import { WorkstreamSessionRow } from './WorkstreamSessionRow.tsx';
 
 /** The Workstreams Page's contents of the shared left panel. */
 export const WorkstreamsLeftPanel: FC<{
   readonly onClientError: (error: unknown) => void;
   readonly onClose: () => void;
 }> = ({ onClientError, onClose }) => {
+  const { clearDeleteTarget, deleteTarget, requestDelete } = useSessionDeleteRequest(onClientError);
   const workstreams = useAtomValue(workstreamsAtom);
   const history = useAtomValue(visibleSessionHistoryAtom);
   const nestHandoffs = useAtomValue(nestHandoffTargetsAtom);
@@ -99,21 +103,26 @@ export const WorkstreamsLeftPanel: FC<{
                   ws={ws}
                 />
               </Stack>
-              {rows.map(({ caption, depth, entry }) => (
-                <WorkstreamSessionRow
-                  caption={caption}
-                  depth={depth}
-                  entry={entry}
-                  key={sessionEntryKey(entry)}
-                  onClientError={onClientError}
-                  selected={
-                    selected?._tag === 'Session' &&
-                    selected.sessionId === entry.sessionId &&
-                    selectedLaunchTarget === entry.launchTarget
-                  }
-                  workstreamArchived={ws.archived}
-                />
-              ))}
+              <Box sx={{ pl: 2 }}>
+                {rows.map(({ caption, depth, entry }) => (
+                  <SessionHistoryRow
+                    caption={[cwdCaption(entry.cwd), caption]
+                      .filter(part => part !== undefined && part !== '')
+                      .join(' · ')}
+                    depth={depth}
+                    entry={entry}
+                    key={sessionEntryKey(entry)}
+                    onClientError={onClientError}
+                    onDeleteRequest={requestDelete}
+                    selected={
+                      selected?._tag === 'Session' &&
+                      selected.sessionId === entry.sessionId &&
+                      selectedLaunchTarget === entry.launchTarget
+                    }
+                    workstream={{ archived: ws.archived }}
+                  />
+                ))}
+              </Box>
               {rows.length === 0 ? (
                 <Typography color="text.disabled" sx={{ display: 'block', pl: 3 }} variant="caption">
                   No sessions. Start one, or adopt one from the Sessions Page.
@@ -139,6 +148,7 @@ export const WorkstreamsLeftPanel: FC<{
           workstream={dialog.workstream}
         />
       )}
+      <ConfirmSessionDeleteDialog onCancel={clearDeleteTarget} onClientError={onClientError} target={deleteTarget} />
     </>
   );
 };

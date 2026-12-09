@@ -1,7 +1,9 @@
-import { assert, describe, layer } from '@effect/vitest';
+import { join, resolve } from 'node:path';
+
+import { assert, describe, it, layer } from '@effect/vitest';
 import { OS } from '@lib/context-services';
 import { invoke } from '@tauri-apps/api/core';
-import { Effect, Layer, Option, Redacted, Stream } from 'effect';
+import { Effect, Exit, Layer, Option, Redacted, Stream } from 'effect';
 import { ChildProcess, ChildProcessSpawner } from 'effect/process';
 import { beforeEach, vi } from 'vitest';
 
@@ -12,6 +14,9 @@ const kills: number[] = [];
 const commands: { args: string[]; env: Record<string, string> | undefined }[] = [];
 
 vi.mock('@tauri-apps/api/core', () => ({
+  Channel: class {
+    onmessage: ((message: unknown) => void) | undefined;
+  },
   invoke: vi.fn(() => Promise.resolve()),
 }));
 
@@ -95,8 +100,8 @@ describe('ChildProcessSpawnerLive', () => {
   });
   const SpawnerTestLive = ChildProcessSpawnerLive.pipe(Layer.provide(OsTest));
 
-  layer(SpawnerTestLive)(it => {
-    it.effect('spawns, reads one stdout chunk, and observes exit code', () =>
+  layer(SpawnerTestLive)(t => {
+    t.effect('spawns, reads one stdout chunk, and observes exit code', () =>
       Effect.gen(function* () {
         const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
         const handle = yield* spawner.spawn(
@@ -111,7 +116,7 @@ describe('ChildProcessSpawnerLive', () => {
       }),
     );
 
-    it.effect('string completes when the process closes (stdout queue ends)', () =>
+    t.effect('string completes when the process closes (stdout queue ends)', () =>
       Effect.gen(function* () {
         const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
         const stdout = yield* spawner.string(ChildProcess.make('agent', ['acp'], { cwd: '/tmp' }));
@@ -119,7 +124,7 @@ describe('ChildProcessSpawnerLive', () => {
       }),
     );
 
-    it.effect('lines splits stdout after process close', () =>
+    t.effect('lines splits stdout after process close', () =>
       Effect.gen(function* () {
         const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
         const lines = yield* spawner.lines(ChildProcess.make('agent', ['acp'], { cwd: '/tmp' }));
@@ -127,7 +132,7 @@ describe('ChildProcessSpawnerLive', () => {
       }),
     );
 
-    it.effect('stdin writes bytes to the Tauri child', () =>
+    t.effect('stdin writes bytes to the Tauri child', () =>
       Effect.gen(function* () {
         const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
         const handle = yield* spawner.spawn(ChildProcess.make('git', ['status']));
@@ -138,7 +143,7 @@ describe('ChildProcessSpawnerLive', () => {
       }),
     );
 
-    it.effect('tracks spawned pid with the host so reload can reap orphans', () =>
+    t.effect('tracks spawned pid with the host so reload can reap orphans', () =>
       Effect.gen(function* () {
         const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
         const handle = yield* spawner.spawn(ChildProcess.make('agent', ['acp'], { cwd: '/tmp' }));
@@ -158,4 +163,99 @@ describe('ChildProcessSpawnerLive', () => {
       }),
     );
   });
+
+  const NODE_PATHS = { node: join(resolve('app'), 'node'), npmCli: join(resolve('app'), 'npm', 'npm-cli.js') };
+  type RustCall = { command: string; payload: Record<string, unknown> };
+  /** Mocks the host: `bundled_node_paths` answers `lookup`; `spawn_bundled_node` records its payload and exits 0. */
+  const mockHost = (lookup: () => Promise<unknown>) => {
+    const rustCalls: RustCall[] = [];
+    mockedInvoke.mockImplementation((command, payload) => {
+      if (command === 'bundled_node_paths') {
+        return lookup();
+      }
+      if (command === 'spawn_bundled_node') {
+        const record = payload as Record<string, unknown> & { onEvent: { onmessage: (m: unknown) => void } };
+        rustCalls.push({ command, payload: record });
+        setTimeout(() => {
+          record.onEvent.onmessage({ data: Array.from(new TextEncoder().encode('ok\n')), event: 'stdout' });
+          record.onEvent.onmessage({ data: { code: 0 }, event: 'exit' });
+        }, 5);
+        return Promise.resolve(42);
+      }
+      return Promise.resolve(undefined);
+    });
+    return rustCalls;
+  };
+  const bundledLookups = () => mockedInvoke.mock.calls.filter(([command]) => command === 'bundled_node_paths').length;
+
+  // The Bundled Node lookup is remembered per Layer build, so each test below provides its own fresh spawner.
+  it.effect('runs node through the constrained spawn_bundled_node command when the host reports a Bundled Node', () =>
+    Effect.gen(function* () {
+      const rustCalls = mockHost(() => Promise.resolve(NODE_PATHS));
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const output = yield* spawner.string(ChildProcess.make('node', ['hub.mjs'], { cwd: '/tmp' }));
+      assert.strictEqual(output, 'ok\n');
+      assert.strictEqual(commands.length, 0);
+      assert.deepStrictEqual(
+        { ...rustCalls[0]?.payload, onEvent: undefined },
+        { args: ['hub.mjs'], command: 'node', cwd: '/tmp', env: {}, onEvent: undefined },
+      );
+    }).pipe(Effect.provide(SpawnerTestLive)),
+  );
+
+  it.effect('refuses npm arguments outside the provider operations before reaching the host', () =>
+    Effect.gen(function* () {
+      const rustCalls = mockHost(() => Promise.resolve(NODE_PATHS));
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const exit = yield* Effect.exit(spawner.string(ChildProcess.make('npm', ['install', 'left-pad'])));
+      assert.isTrue(Exit.isFailure(exit));
+      assert.strictEqual(rustCalls.length, 0);
+    }).pipe(Effect.provide(SpawnerTestLive)),
+  );
+
+  it.effect('fails the spawn, without a PATH fallback, when the Bundled Node lookup fails', () =>
+    Effect.gen(function* () {
+      const rustCalls = mockHost(() => Promise.reject(new Error('missing')));
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const exit = yield* Effect.exit(spawner.string(ChildProcess.make('node', ['--version'], { cwd: '/tmp' })));
+      assert.isTrue(Exit.isFailure(exit));
+      assert.strictEqual(commands.length, 0);
+      assert.strictEqual(rustCalls.length, 0);
+    }).pipe(Effect.provide(SpawnerTestLive)),
+  );
+
+  it.effect('does not look up the Bundled Node for other commands such as fd', () =>
+    Effect.gen(function* () {
+      mockHost(() => Promise.reject(new Error('missing')));
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      yield* spawner.string(ChildProcess.make('fd', ['x'], { cwd: '/tmp' }));
+      assert.strictEqual(commands.length, 1);
+      assert.strictEqual(bundledLookups(), 0);
+    }).pipe(Effect.provide(SpawnerTestLive)),
+  );
+
+  it.effect('retries the Bundled Node lookup after a failure', () =>
+    Effect.gen(function* () {
+      let attempts = 0;
+      const rustCalls = mockHost(() => {
+        attempts += 1;
+        return attempts === 1 ? Promise.reject(new Error('missing')) : Promise.resolve(NODE_PATHS);
+      });
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const first = yield* Effect.exit(spawner.string(ChildProcess.make('node', ['--version'], { cwd: '/tmp' })));
+      assert.isTrue(Exit.isFailure(first));
+      yield* spawner.string(ChildProcess.make('node', ['--version'], { cwd: '/tmp' }));
+      assert.strictEqual(rustCalls.length, 1);
+    }).pipe(Effect.provide(SpawnerTestLive)),
+  );
+
+  it.effect('passes through to PATH when the host reports no Bundled Node (dev)', () =>
+    Effect.gen(function* () {
+      const rustCalls = mockHost(() => Promise.resolve(null));
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      yield* spawner.string(ChildProcess.make('node', ['hub.mjs'], { cwd: '/tmp' }));
+      assert.strictEqual(commands.length, 1);
+      assert.strictEqual(rustCalls.length, 0);
+    }).pipe(Effect.provide(SpawnerTestLive)),
+  );
 });

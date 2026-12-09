@@ -1,13 +1,16 @@
+import { useAtomSet } from '@effect/atom-react';
 import Box from '@mui/material/Box';
 import IconButton from '@mui/material/IconButton';
 import ListItemIcon from '@mui/material/ListItemIcon';
 import ListItemText from '@mui/material/ListItemText';
 import Menu from '@mui/material/Menu';
 import MenuItem from '@mui/material/MenuItem';
-import { Archive, ArchiveRestore, Ellipsis, FolderTree, Moon, Pencil, Pin, PinOff, Trash2 } from 'lucide-react';
+import Tooltip from '@mui/material/Tooltip';
+import { Archive, ArchiveRestore, Ellipsis, FolderTree, Moon, Pencil, Pin, PinOff, Trash2, Unlink } from 'lucide-react';
 import { useRef, useState } from 'react';
 import type { FC, SyntheticEvent } from 'react';
 
+import { orphanSessionAtomFn } from '../../atoms/boundHarnessAtoms.ts';
 import type { UnifiedHistoryEntry } from '../../host/acpSessionBootstrap.ts';
 import { LucideMuiIcon } from '../LucideMuiIcon.tsx';
 import { noopClientError } from './noopClientError.ts';
@@ -30,6 +33,8 @@ export const SessionActionsMenu: FC<{
   readonly onDeleteRequest: (entry: UnifiedHistoryEntry) => void;
   readonly onRenameRequest?: () => void;
   readonly sx?: { readonly mr?: number };
+  /** Present when the row sits in a Workstream: adds Unlink and, once the Workstream is archived, disables Archive. */
+  readonly workstream?: { readonly archived: boolean };
 }> = ({
   className,
   omitPin = false,
@@ -40,7 +45,9 @@ export const SessionActionsMenu: FC<{
   onDeleteRequest,
   onRenameRequest,
   sx,
+  workstream,
 }) => {
+  const orphan = useAtomSet(orphanSessionAtomFn, { mode: 'promise' });
   const actions = useSessionActions({ canRename: onRenameRequest !== undefined, entry, onBeforeAction, onClientError });
   const [menuAnchor, setMenuAnchor] = useState<HTMLButtonElement | null>(null);
   const [directoriesOpen, setDirectoriesOpen] = useState(false);
@@ -91,7 +98,7 @@ export const SessionActionsMenu: FC<{
       >
         {actions.unarchive === undefined ? null : (
           <MenuItem
-            disabled={actions.unarchive.disabled}
+            disabled={actions.unarchive.disabled || workstream?.archived === true}
             onClick={() => {
               closeMenu();
               actions.runUnarchive();
@@ -147,7 +154,7 @@ export const SessionActionsMenu: FC<{
         )}
         {actions.archive === undefined ? null : (
           <MenuItem
-            disabled={actions.archive.disabled}
+            disabled={actions.archive.disabled || workstream?.archived === true}
             onClick={() => {
               closeMenu();
               actions.runArchive();
@@ -158,6 +165,30 @@ export const SessionActionsMenu: FC<{
             </ListItemIcon>
             <ListItemText>Archive</ListItemText>
           </MenuItem>
+        )}
+        {workstream === undefined ? null : (
+          <Tooltip
+            title={
+              entry.projectId === undefined
+                ? 'This session has no Project, so it cannot return to the Sessions Page'
+                : 'Move back to the Sessions Page'
+            }
+          >
+            <span>
+              <MenuItem
+                disabled={entry.projectId === undefined}
+                onClick={() => {
+                  closeMenu();
+                  orphan({ launchTarget: entry.launchTarget, sessionId: entry.sessionId }).catch(onClientError);
+                }}
+              >
+                <ListItemIcon>
+                  <LucideMuiIcon fontSize="small" icon={Unlink} />
+                </ListItemIcon>
+                <ListItemText>Unlink</ListItemText>
+              </MenuItem>
+            </span>
+          </Tooltip>
         )}
         <MenuItem
           onClick={() => {

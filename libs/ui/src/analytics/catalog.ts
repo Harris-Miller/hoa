@@ -16,6 +16,11 @@ const onLaunchTarget = (name: string) => (launchTarget: AgentLaunchTarget) =>
 
 export const appOpened = () => makeAnalyticsEvent('app_opened');
 
+/** Retry on the desktop Bundled Node gate. No properties. */
+export const bundledNodeRetried = () => makeAnalyticsEvent('bundled_node_retried');
+/** Quit on the desktop Bundled Node gate. No properties. */
+export const bundledNodeQuit = () => makeAnalyticsEvent('bundled_node_quit');
+
 /** A provider's models were rescanned from Settings > Providers. */
 export const modelsRescanned = onLaunchTarget('models_rescanned');
 

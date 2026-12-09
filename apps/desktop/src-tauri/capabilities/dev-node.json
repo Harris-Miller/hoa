@@ -1,0 +1,16 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "dev-node",
+  "description": "System `node` for `tauri dev` only (listed by tauri.dev.conf.json). Packaged builds run the Bundled Node through the constrained spawn_bundled_node command and have no shell scope for node.",
+  "windows": ["main"],
+  "permissions": [
+    {
+      "identifier": "shell:allow-execute",
+      "allow": [{ "args": true, "cmd": "node", "name": "node" }]
+    },
+    {
+      "identifier": "shell:allow-spawn",
+      "allow": [{ "args": true, "cmd": "node", "name": "node" }]
+    }
+  ]
+}

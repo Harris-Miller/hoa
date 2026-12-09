@@ -85,10 +85,13 @@ jobs:
       matrix:
         include:
           - platform: macos-latest
+            target: aarch64-apple-darwin
             args: --target aarch64-apple-darwin
           - platform: macos-latest
+            target: x86_64-apple-darwin
             args: --target x86_64-apple-darwin
           - platform: windows-latest
+            target: x86_64-pc-windows-msvc
             args: ''
 
     runs-on: ${{ matrix.platform }}
@@ -125,6 +128,35 @@ jobs:
       # The desktop bundle ships the MCP hub and the `.vsix` (tauri.bundle.conf.json)
       - name: Build bundled resources
         run: pnpm turbo run package --filter=hoa-vscode
+
+      # The Bundled Node sidecar and npm resource (tauri.bundle.conf.json), see ADR 0028
+      - name: Fetch Bundled Node
+        run: node apps/desktop/scripts/fetch-bundled-node.mjs --target ${{ matrix.target }}
+
+      # Developer ID signing and notarization are required: the bundler signs the Node sidecar with Entitlements.plist
+      # (hardened runtime) and notarizes the app, otherwise Gatekeeper blocks the Bundled Node on user machines.
+      # Fails the macOS job when any secret is missing, so a release never ships ad-hoc signed.
+      - name: Configure macOS signing
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          missing=0
+          for name in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Missing required secret $name: macOS releases must be Developer ID signed and notarized."
+              missing=1
+            else
+              printf '%s=%s\n' "$name" "${!name}" >> "$GITHUB_ENV"
+            fi
+          done
+          exit "$missing"
 
       - uses: tauri-apps/tauri-action@v1
         env:
