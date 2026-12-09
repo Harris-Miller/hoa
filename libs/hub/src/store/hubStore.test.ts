@@ -616,6 +616,81 @@ describe('Workstreams', () => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect('a default cwd and Additional directories are stored as normalized copies, changed and cleared', () =>
+    Effect.gen(function* () {
+      const { changes, store } = yield* makeTestHubStore();
+      const workstream = yield* store.createWorkstream({ name: 'Stream' });
+      assert.isNull(workstream.defaultCwd);
+      assert.deepStrictEqual(workstream.defaultAdditionalDirectories, []);
+
+      const set = yield* store.setWorkstreamDefault({
+        id: workstream.id,
+        value: {
+          _tag: 'directories',
+          additionalDirectories: ['/work/lib/', 'relative', '/work/app', '/work/lib'],
+          cwd: '/work/app/',
+        },
+      });
+      assert.strictEqual(set.defaultCwd, '/work/app');
+      assert.deepStrictEqual(set.defaultAdditionalDirectories, ['/work/lib']);
+      assert.deepStrictEqual((yield* store.listWorkstreams({}))[0], set);
+      assert.isTrue(changes.some(change => change.kind === 'workstreams' && change.ids.includes(workstream.id)));
+
+      const changed = yield* store.setWorkstreamDefault({
+        id: workstream.id,
+        value: { _tag: 'directories', additionalDirectories: [], cwd: '/other' },
+      });
+      assert.strictEqual(changed.defaultCwd, '/other');
+      assert.deepStrictEqual(changed.defaultAdditionalDirectories, []);
+
+      const cleared = yield* store.setWorkstreamDefault({ id: workstream.id, value: { _tag: 'none' } });
+      assert.isNull(cleared.defaultCwd);
+      assert.deepStrictEqual(cleared.defaultAdditionalDirectories, []);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('a default rejects an unknown Workstream and a relative or empty cwd', () =>
+    Effect.gen(function* () {
+      const { store } = yield* makeTestHubStore();
+      const workstream = yield* store.createWorkstream({ name: 'Stream' });
+      assert.deepStrictEqual(
+        yield* failureOf(
+          store.setWorkstreamDefault({
+            id: 'missing',
+            value: { _tag: 'directories', additionalDirectories: [], cwd: '/work/app' },
+          }),
+        ),
+        { _tag: 'StoreNotFound', entity: 'workstream' },
+      );
+      for (const cwd of ['', '   ', 'relative']) {
+        assert.strictEqual(
+          (yield* failureOf(
+            store.setWorkstreamDefault({
+              id: workstream.id,
+              value: { _tag: 'directories', additionalDirectories: [], cwd },
+            }),
+          ))?._tag,
+          'InvalidStoreRequest',
+        );
+      }
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('a default is a copy: archiving or deleting the Project it was prefilled from leaves it unchanged', () =>
+    Effect.gen(function* () {
+      const { store } = yield* makeTestHubStore();
+      const project = yield* directory(store, '/work/app', ['/work/lib']);
+      const workstream = yield* store.createWorkstream({ name: 'Stream' });
+      const set = yield* store.setWorkstreamDefault({
+        id: workstream.id,
+        value: { _tag: 'directories', additionalDirectories: project.additionalDirectories, cwd: project.cwd ?? '' },
+      });
+      yield* store.renameProject({ id: project.id, name: 'Renamed' });
+      yield* store.archiveProject({ id: project.id });
+      assert.deepStrictEqual((yield* store.listWorkstreams({}))[0], set);
+    }).pipe(Effect.scoped),
+  );
+
   it.effect('deleting a Workstream orphans its sessions and keeps them tracked', () =>
     Effect.gen(function* () {
       const { store } = yield* makeTestHubStore();

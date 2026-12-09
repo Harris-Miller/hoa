@@ -142,6 +142,8 @@ type BlobTarget = {
   readonly patchCwdIfSelectedVirtual?: boolean;
   /** The Project the cwd was resolved from. */
   readonly projectId?: string;
+  /** A directory start: the blob drops the Project it was last picked from (the directories given replace its own). */
+  readonly detachProject?: boolean;
 };
 
 /** Composer edits on the blob. A cwd or Additional directories (set) change tears down and rebinds; draft, attachment and workspace file edits never Bind. */
@@ -306,7 +308,12 @@ const ensureBlob = (registry: Registry, arg: BlobTarget, directories?: SessionDi
       (arg.cwd !== undefined && arg.cwd === registry.get(sessionCwdAtom)
         ? registry.get(workspaceDirectoriesAtom)
         : undefined);
-    const withProject = arg.projectId === undefined ? blob : { ...blob, projectId: arg.projectId };
+    const withProject =
+      arg.projectId !== undefined
+        ? { ...blob, projectId: arg.projectId }
+        : arg.detachProject === true
+          ? { ...blob, projectId: undefined }
+          : blob;
     return carried === undefined
       ? withProject
       : { ...withProject, additionalDirectories: carried.additionalDirectories, workspaceFile: carried.workspaceFile };
@@ -912,6 +919,25 @@ export const ensureVirtual = Effect.fn('ensureVirtual')(function* (
 });
 
 const projectIntentAtom = Atom.make(0).pipe(Atom.keepAlive);
+
+/** A directory start (no Project): its cwd and Additional directories replace the blob's, and the Project it was picked from is dropped. */
+export const ensureVirtualInDirectories = Effect.fn('ensureVirtualInDirectories')(function* (
+  registry: Registry,
+  arg: { readonly additionalDirectories: readonly string[]; readonly cwd: string },
+) {
+  // A pending read for an earlier Project start must not overwrite this one.
+  registry.set(projectIntentAtom, registry.get(projectIntentAtom) + 1);
+  yield* mutateThenRebind(registry, {
+    mutate: () => {
+      ensureBlob(
+        registry,
+        { cwd: arg.cwd, detachProject: true, patchCwdIfSelectedVirtual: true },
+        normalizeSessionDirectories({ additionalDirectories: arg.additionalDirectories }),
+      );
+    },
+  });
+  return true;
+});
 
 export const ensureVirtualInProject = Effect.fn('ensureVirtualInProject')(function* (
   registry: Registry,

@@ -341,5 +341,5 @@ The in-panel mode of Session History (not a route), opened from a Project's `⋯
 _Avoid_: sync, reload sessions, refresh
 
 **Workstream-owned session**:
-A session some Workstream owns. While Experimental: Workstreams is on it is left out of the Sessions Page lists and search; while off, ownership is kept but ignored and the session shows under its Project.
+A session some Workstream owns. While Experimental: Workstreams is on it is left out of the Sessions Page lists and search; while off, ownership is kept but ignored and the session shows under its Project. A Workstream-owned session may have no Project (its cwd and Additional directories named none); it shows only on the Workstreams Page.
 _Avoid_: hidden session, grouped session

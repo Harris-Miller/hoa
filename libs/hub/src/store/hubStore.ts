@@ -5,6 +5,7 @@
  */
 import {
   defaultProjectName,
+  isAbsoluteProjectPath,
   normalizeProjectDirectories,
   normalizeProjectPath,
   projectDirectoriesKey,
@@ -72,6 +73,8 @@ type SessionRow = {
 type WorkstreamRow = {
   readonly archived: number;
   readonly created_at: number;
+  readonly default_additional_directories: string | null;
+  readonly default_cwd: string | null;
   readonly id: string;
   readonly name: string;
   readonly ordinal: number;
@@ -88,6 +91,8 @@ type LinkRow = {
   readonly tool_call_id: string | null;
 };
 
+const decodeDirectories = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Array(Schema.String)));
+const encodeDirectories = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));
 const decodePayload = Schema.decodeUnknownSync(Schema.fromJsonString(TrackedSessionPayload));
 const encodePayload = Schema.encodeSync(Schema.fromJsonString(TrackedSessionPayload));
 
@@ -617,7 +622,8 @@ export const makeHubStore = (
   const loadWorkstreams = sql.withTransaction(
     Effect.gen(function* () {
       const rows =
-        yield* sql<WorkstreamRow>`SELECT id, name, archived, ordinal, created_at FROM workstreams ORDER BY ordinal`;
+        yield* sql<WorkstreamRow>`SELECT id, name, archived, ordinal, created_at, default_cwd, default_additional_directories
+        FROM workstreams ORDER BY ordinal`;
       const members = yield* sql<{
         readonly launch_target: string;
         readonly session_id: string;
@@ -629,6 +635,9 @@ export const makeHubStore = (
       return rows.map((row): StoreWorkstream => ({
         archived: row.archived === 1,
         createdAt: row.created_at,
+        defaultAdditionalDirectories:
+          row.default_additional_directories === null ? [] : decodeDirectories(row.default_additional_directories),
+        defaultCwd: row.default_cwd,
         id: row.id,
         name: row.name,
         ordinal: row.ordinal,
@@ -679,6 +688,35 @@ export const makeHubStore = (
   const setWorkstreamArchived = request<'setWorkstreamArchived', StoreWorkstream>(input =>
     loadWorkstream(input.id).pipe(
       Effect.andThen(sql`UPDATE workstreams SET archived = ${input.archived ? 1 : 0} WHERE id = ${input.id}`),
+      Effect.andThen(workstreamsChanged([input.id])),
+      Effect.andThen(loadWorkstream(input.id)),
+    ),
+  );
+
+  const setWorkstreamDefault = request<'setWorkstreamDefault', StoreWorkstream>(input =>
+    loadWorkstream(input.id).pipe(
+      Effect.andThen(
+        Effect.gen(function* () {
+          if (input.value._tag === 'none') {
+            yield* sql`
+              UPDATE workstreams SET default_cwd = NULL, default_additional_directories = NULL WHERE id = ${input.id}
+            `;
+            return;
+          }
+          const cwd = input.value.cwd.trim();
+          if (!isAbsoluteProjectPath(cwd)) {
+            return yield* invalid('A Workstream default needs an absolute folder.');
+          }
+          const normalized = normalizeProjectPath(cwd);
+          const directories = encodeDirectories(
+            normalizeProjectDirectories(normalized, input.value.additionalDirectories),
+          );
+          yield* sql`
+            UPDATE workstreams SET default_cwd = ${normalized}, default_additional_directories = ${directories}
+            WHERE id = ${input.id}
+          `;
+        }),
+      ),
       Effect.andThen(workstreamsChanged([input.id])),
       Effect.andThen(loadWorkstream(input.id)),
     ),
@@ -791,6 +829,7 @@ export const makeHubStore = (
     setProjectDirectories,
     setProjectWorkspaceFile,
     setWorkstreamArchived,
+    setWorkstreamDefault,
     unarchiveProject,
     unpinProject,
     unpinSessions,
