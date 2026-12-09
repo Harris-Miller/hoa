@@ -349,5 +349,5 @@ What every connected instance does locally once a Project is archived: its Activ
 _Avoid_: archive sync, project teardown
 
 **Session teardown**:
-What Delete removes locally for one Session: its Spawned subagent sessions end, and it leaves Session History, Selected, Tracked sessions, Handoff source, Pinned section and its Workstream.
-_Avoid_: End session
+What deleting a Session removes locally: its Spawned subagent sessions are closed, and it leaves Session History, Selected, Tracked sessions, Handoff source, Pinned section and its Workstream. Applies to one Session only; Archived Project cleanup is a different concept and never deletes sessions.
+_Avoid_: delete cleanup, End session (Deactivate's term to avoid)

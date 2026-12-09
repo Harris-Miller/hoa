@@ -56,6 +56,8 @@ describe('Session teardown', () => {
 
       const snapshot = registry.get(backendHarnessSnapshotAtom(CODEX));
       assert.notProperty(snapshot.sessions, 'gone');
+      assert.property(snapshot.sessions, 'kept');
+      assert.isDefined(snapshot.sessionHistory.find(entry => entry.sessionId === 'kept'));
       assert.isUndefined(snapshot.sessionHistory.find(entry => entry.sessionId === 'gone'));
       assert.isUndefined(registry.get(selectedAtom));
       assert.deepStrictEqual(
