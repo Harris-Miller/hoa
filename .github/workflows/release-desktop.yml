@@ -209,14 +209,14 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: ${{ needs.create-release.outputs.tag }}
         run: |
+          # The .vsix is deliberately not linked: the desktop app installs the extension.
           set -euo pipefail
           assets=$(gh release view "$TAG" --json assets --jq '.assets[].name')
           base="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}"
           dmg_arm=$(grep -E 'aarch64\.dmg$' <<<"$assets" | head -n1 || true)
           dmg_x64=$(grep -E 'x64\.dmg$' <<<"$assets" | head -n1 || true)
           exe=$(grep -E -- '-setup\.exe$' <<<"$assets" | head -n1 || true)
-          vsix=$(grep -E '\.vsix$' <<<"$assets" | head -n1 || true)
-          for pair in "macOS Apple Silicon .dmg:$dmg_arm" "macOS Intel .dmg:$dmg_x64" "Windows -setup.exe:$exe" "VS Code .vsix:$vsix"; do
+          for pair in "macOS Apple Silicon .dmg:$dmg_arm" "macOS Intel .dmg:$dmg_x64" "Windows -setup.exe:$exe"; do
             if [ -z "${pair#*:}" ]; then
               echo "No asset found for ${pair%%:*}." >&2
               exit 1
@@ -229,7 +229,6 @@ jobs:
             echo "- [macOS (Apple Silicon)](${base}/${dmg_arm})"
             echo "- [macOS (Intel)](${base}/${dmg_x64})"
             echo "- [Windows](${base}/${exe})"
-            echo "- [VS Code extension](${base}/${vsix})"
             echo '<!-- downloads:end -->'
           } > "$RUNNER_TEMP/downloads.md"
           # Replace a previous block (re-run) and keep any hand edits to the rest of the notes
