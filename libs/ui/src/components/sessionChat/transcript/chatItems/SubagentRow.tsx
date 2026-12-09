@@ -41,20 +41,21 @@ export const SubagentRow: FC<{
   const configuration = useAtomValue(selectedSubagentConfigurationAtom(childId));
   const rootSessionId = useAtomValue(selectedSubagentRootIdAtom(childId));
   const rollUp = useAtomValue(selectedSubagentRollUpAtom(childId));
-  const sessionLaunchTarget = useAtomValue(selectedSessionLaunchTargetAtom);
+  const selectedLaunchTarget = useAtomValue(selectedSessionLaunchTargetAtom);
   const setViewed = useAtomSet(viewedSubagentAtom);
   const actionRef = useRef<HTMLDivElement>(null);
   if (
     launchTarget === undefined ||
-    sessionLaunchTarget === undefined ||
+    selectedLaunchTarget === undefined ||
     rootSessionId === undefined ||
     status === undefined
-  )
+  ) {
     return null;
+  }
   const modelEffort = configuration === undefined ? undefined : subagentModelEffortLabel(launchTarget, configuration);
   const showRunning = rollUp.running > 0;
   const open = () => {
-    setViewed({ childId, launchTarget: sessionLaunchTarget, rootSessionId });
+    setViewed({ childId, selectedLaunchTarget, rootSessionId });
   };
   const onKeyDown = (event: KeyboardEvent) => {
     // Keys on the nested action (Cancel) belong to it.

@@ -52,10 +52,12 @@ export const selectedAtom = Atom.make<Selected | undefined>(undefined).pipe(Atom
 
 /**
  * Child session currently shown full-pane (a view of `subagents[childId]`, not a Selected arm).
- * `launchTarget` is the Selected session's launch target (where the Subagent mirror lives, ADR 0011/0015), not the child's own.
+ * `selectedLaunchTarget` is the Selected session's launch target (where the Subagent mirror lives, ADR 0011/0015),
+ * not the child's own.
  */
 export const viewedSubagentAtom = Atom.make<
-  { readonly childId: string; readonly launchTarget: AgentLaunchTarget; readonly rootSessionId: string } | undefined
+  | { readonly childId: string; readonly rootSessionId: string; readonly selectedLaunchTarget: AgentLaunchTarget }
+  | undefined
 >(undefined).pipe(Atom.keepAlive);
 
 /** Session arm sessionId only; undefined when Virtual or no Selected. */

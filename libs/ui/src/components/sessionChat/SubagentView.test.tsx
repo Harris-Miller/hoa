@@ -24,7 +24,7 @@ const { SubagentView } = await import('./SubagentView.tsx');
 afterEach(cleanup);
 
 const renderView = (registry: AtomRegistry.AtomRegistry) => {
-  registry.set(viewedSubagentAtom, { childId: 'c1', launchTarget: CODEX, rootSessionId: 's1' });
+  registry.set(viewedSubagentAtom, { childId: 'c1', selectedLaunchTarget: CODEX, rootSessionId: 's1' });
   return render(
     <RegistryContext.Provider value={registry}>
       <ThemeProvider theme={theme}>
@@ -137,7 +137,7 @@ describe('SubagentView breadcrumb (nested)', () => {
     updateHarnessSnapshot(registry, CODEX, () =>
       harness([session('s1')], [subagent('c1', 's1', { name: 'Alpha' }), subagent('g1', 'c1', { name: 'Beta' })]),
     );
-    registry.set(viewedSubagentAtom, { childId: 'g1', launchTarget: CODEX, rootSessionId: 's1' });
+    registry.set(viewedSubagentAtom, { childId: 'g1', selectedLaunchTarget: CODEX, rootSessionId: 's1' });
     render(
       <RegistryContext.Provider value={registry}>
         <ThemeProvider theme={theme}>
