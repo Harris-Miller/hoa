@@ -13,6 +13,7 @@ import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
 import { HoaStateUnavailable } from '../host/hoaStateUnavailable.ts';
 import { hubStore } from '../host/hubStore.ts';
 import { sessionEntryKey } from '../host/sessionEntryKey.ts';
+import { unifiedSessionHistoryAtom } from './backendState.atoms.ts';
 import { flushTrackedWrites } from './trackedSessions.ts';
 import { workstreamsEnabledAtom } from './userSettings/userSettingsDocument.atoms.ts';
 import { ownedSessionKeysAtom, workstreamsAtom, workstreamsLoadedAtom } from './workstreamsState.atoms.ts';
@@ -22,13 +23,33 @@ export type { Workstream, WorkstreamSession };
 export { ownedSessionKeysAtom, workstreamsAtom, workstreamsLoadedAtom };
 
 /** A Virtual session that will join a Workstream when it materializes. Keyed by blob id so a discarded blob never joins. */
-export const pendingWorkstreamAtom = Atom.make<{ readonly blobId: string; readonly workstreamId: string } | null>(
-  null,
-).pipe(Atom.withLabel('pendingWorkstream'), Atom.keepAlive);
+export const pendingWorkstreamAtom = Atom.make<{
+  readonly blobId: string;
+  /** A directory start: the session joins only the Project with exactly its cwd and Additional directories. */
+  readonly exactProject?: boolean;
+  readonly workstreamId: string;
+} | null>(null).pipe(Atom.withLabel('pendingWorkstream'), Atom.keepAlive);
 
-/** The keys the Sessions Page leaves out: owned sessions while the flag is on, nothing while off. */
+/**
+ * Whether a Workstream owns a session with no Project. The Sessions Page lists sessions under their Project, so such a
+ * session is reachable only on the Workstreams Page, which therefore stays available while the flag is off.
+ */
+export const ownsProjectlessSessionAtom = Atom.make((get): boolean => {
+  const owned = get(ownedSessionKeysAtom);
+  return (
+    owned.size > 0 &&
+    get(unifiedSessionHistoryAtom).some(entry => entry.projectId === undefined && owned.has(sessionEntryKey(entry)))
+  );
+}).pipe(Atom.withLabel('ownsProjectlessSession'), Atom.keepAlive);
+
+/** Whether the Workstreams Page (and its switcher) is available: Experimental: Workstreams is on, or it holds the only way to reach a session. */
+export const workstreamsAvailableAtom = Atom.make(
+  (get): boolean => get(workstreamsEnabledAtom) || get(ownsProjectlessSessionAtom),
+).pipe(Atom.withLabel('workstreamsAvailable'), Atom.keepAlive);
+
+/** The keys the Sessions Page leaves out: owned sessions while the Workstreams Page is available, nothing otherwise. */
 export const workstreamOwnedKeysAtom = Atom.make((get): ReadonlySet<string> => {
-  return get(workstreamsEnabledAtom) ? get(ownedSessionKeysAtom) : new Set<string>();
+  return get(workstreamsAvailableAtom) ? get(ownedSessionKeysAtom) : new Set<string>();
 }).pipe(Atom.keepAlive);
 
 /** `entries` without the sessions Workstreams own (see {@link workstreamOwnedKeysAtom}). */

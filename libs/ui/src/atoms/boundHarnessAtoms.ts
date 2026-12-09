@@ -176,7 +176,10 @@ export const {
   createWorkstreamAtomFn,
   deleteWorkstreamAtomFn,
   orphanSessionAtomFn,
+  projectDefaultAtomFn,
   setWorkstreamArchivedAtomFn,
+  setWorkstreamDefaultAtomFn,
   startSessionInWorkstreamAtomFn,
+  startSessionInWorkstreamDefaultAtomFn,
   renameWorkstreamAtomFn,
 } = createWorkstreamActionAtoms(hostBag);

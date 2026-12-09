@@ -56,6 +56,10 @@ export const elicitationResponded = (input: {
   readonly mode: 'form' | 'unknown' | 'url';
 }) => makeAnalyticsEvent('elicitation_responded', { action: input.action, mode: input.mode });
 
+/** A Workstream's default cwd and Additional directories were set or cleared. Which one only, never a path. */
+export const workstreamDefaultChanged = (action: 'cleared' | 'set') =>
+  makeAnalyticsEvent('workstream_default_changed', { action });
+
 /** A Project was archived (replaces Stop tracking). No properties. */
 export const projectArchived = () => makeAnalyticsEvent('project_archived');
 export const projectUnarchived = () => makeAnalyticsEvent('project_unarchived');

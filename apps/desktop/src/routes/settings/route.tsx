@@ -1,5 +1,5 @@
 import { useAtomValue } from '@effect/atom-react';
-import { isSettingsCategoryId, SettingsShell, workstreamsEnabledAtom } from '@lib/ui';
+import { isSettingsCategoryId, SettingsShell, workstreamsAvailableAtom } from '@lib/ui';
 import type { SettingsCategoryId } from '@lib/ui';
 import Box from '@mui/material/Box';
 import { createFileRoute, Outlet, redirect, useMatch, useNavigate } from '@tanstack/react-router';
@@ -10,7 +10,7 @@ import { PageTitle } from '../../components/sessionsLeftPanel/PageTitle.tsx';
 
 const SettingsRoute = () => {
   const navigate = useNavigate();
-  const workstreamsEnabled = useAtomValue(workstreamsEnabledAtom);
+  const workstreamsAvailable = useAtomValue(workstreamsAvailableAtom);
   const match = useMatch({ from: '/settings/$category', shouldThrow: false });
   const category = match?.params.category;
   return (
@@ -22,7 +22,7 @@ const SettingsRoute = () => {
           category={isSettingsCategoryId(category ?? '') ? (category as SettingsCategoryId) : 'general'}
           // The page switcher (Workstreams on) is the way back; without it the Back button stays.
           onBack={
-            workstreamsEnabled
+            workstreamsAvailable
               ? undefined
               : () => {
                   navigate({ to: '/' }).catch(() => undefined);

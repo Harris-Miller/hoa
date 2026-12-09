@@ -30,7 +30,7 @@ import {
   visibleListedSessionHistoryAtom,
   withoutPinned,
   workspaceFilesAtom,
-  workstreamsEnabledAtom,
+  workstreamsAvailableAtom,
 } from '@lib/ui';
 import Accordion from '@mui/material/Accordion';
 import AccordionDetails from '@mui/material/AccordionDetails';
@@ -85,7 +85,7 @@ export const SessionsLeftPanel: FC<{
   const showArchived = useAtomValue(showArchivedAtom);
   const projects = showArchived ? allProjects : activeProjects;
   const workspaceFiles = useAtomValue(workspaceFilesAtom);
-  const workstreamsEnabled = useAtomValue(workstreamsEnabledAtom);
+  const workstreamsEnabled = useAtomValue(workstreamsAvailableAtom);
   const ensureVirtualSession = useAtomSet(ensureVirtualSessionAtomFn, { mode: 'promise' });
   const [addingProject, setAddingProject] = useState(false);
   /** The Project whose Import replaces the left panel body; undefined while Session History shows. */

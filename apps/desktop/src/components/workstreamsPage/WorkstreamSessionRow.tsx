@@ -76,16 +76,25 @@ export const WorkstreamSessionRow: FC<{
         >
           <LucideMuiIcon fontSize="small" icon={archived ? ArchiveRestore : Archive} />
         </IconButton>
-        <IconButton
-          onClick={event => {
-            event.stopPropagation();
-            orphan(target).catch(onClientError);
-          }}
-          size="small"
-          title="Orphan: move back to the Sessions Page"
+        <span
+          title={
+            entry.projectId === undefined
+              ? 'This session has no Project, so it cannot return to the Sessions Page'
+              : 'Orphan: move back to the Sessions Page'
+          }
         >
-          <LucideMuiIcon fontSize="small" icon={Unlink} />
-        </IconButton>
+          <IconButton
+            aria-label="Orphan session"
+            disabled={entry.projectId === undefined}
+            onClick={event => {
+              event.stopPropagation();
+              orphan(target).catch(onClientError);
+            }}
+            size="small"
+          >
+            <LucideMuiIcon fontSize="small" icon={Unlink} />
+          </IconButton>
+        </span>
       </Stack>
     </Stack>
   );

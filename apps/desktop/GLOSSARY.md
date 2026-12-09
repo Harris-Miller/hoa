@@ -524,15 +524,19 @@ The page that lists Workstreams with their sessions, beside the Selected session
 _Avoid_: Features page, Missions page
 
 **Workstream**:
-A named, user-created collection of sessions (across Projects and launch targets). A session belongs to at most one Workstream. Archiving a Workstream archives its sessions; deleting it Orphans them.
+A named, user-created collection of sessions (across Projects and launch targets). A session belongs to at most one Workstream. Archiving a Workstream archives its sessions; deleting it Orphans them (blocked while it owns a session with no Project). It may have a **Workstream default**.
 _Avoid_: Feature, Mission, group, folder
+
+**Workstream default**:
+A cwd and Additional directories stored on a Workstream as a copy of the values, never a link to a Project: it survives renaming, archiving or deleting a Project, and may match no Project. "New session" on the Workstream starts there directly; the user can prefill it from a Project (its resolved folders) or choose folders. Changing or clearing it never changes existing sessions. Without one, "New session in…" offers the Projects and, where the host has a directory picker, "Choose a directory…".
+_Avoid_: Workstream Project, Workstream folder
 
 **Adopt**:
 Move a session from the Sessions Page into a Workstream, which removes it from any other Workstream first.
 _Avoid_: assign, add to group
 
 **Orphan**:
-Take a session out of its Workstream so it returns to the Sessions Page, under its cwd's Project.
+Take a session out of its Workstream so it returns to the Sessions Page, under its Project. A session with no Project (started in a directory that names none) cannot be Orphaned: it has no Project to return under, so it stays in its Workstream until deleted. The Hub enforces this, so no client can bypass it.
 _Avoid_: unassign, detach, remove
 
 **Experimental: Workstreams**:

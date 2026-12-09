@@ -1,4 +1,4 @@
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
 import { assert, describe, it } from '@effect/vitest';
 import { Effect, Layer } from 'effect';
@@ -14,6 +14,8 @@ import { projectsAtom } from '../atoms/projectsState.atoms.ts';
 import { runAtomFn } from '../atoms/runAtomFn.testing.ts';
 import { createSessionLifecycleAtoms } from '../atoms/sessionLifecycle.atoms.ts';
 import { createVirtualSessionAtoms } from '../atoms/virtualSession.atoms.ts';
+import { createWorkstreamActionAtoms } from '../atoms/workstreamActions.atoms.ts';
+import { createWorkstreamIn } from '../atoms/workstreamActions.ts';
 import { createHostRuntime } from '../createHostRuntime.ts';
 import { initialSessionSnapshot } from '../host/acpSessionBootstrap.ts';
 import type { PendingElicitation, PendingPermission } from '../host/pendingInteractions.ts';
@@ -40,7 +42,8 @@ const setup = Effect.fnUntraced(function* () {
   const lifecycle = createSessionLifecycleAtoms(hostBag);
   const chat = createChatAtoms(hostBag);
   const projectAtoms = createProjectsAtoms(hostBag);
-  return { chat, events: recording.events, lifecycle, projectAtoms, registry };
+  const workstreamAtoms = createWorkstreamActionAtoms(hostBag);
+  return { chat, events: recording.events, lifecycle, projectAtoms, registry, workstreamAtoms };
 });
 
 const target = { launchTarget: CODEX, sessionId: 's1' };
@@ -74,6 +77,33 @@ describe('trackEvent', () => {
 });
 
 describe('action triggers', () => {
+  it.effect('setting and clearing a Workstream default capture one event each, and a failed set none', () =>
+    Effect.gen(function* () {
+      const s = yield* setup();
+      yield* seedHub(s.registry);
+      const ws = yield* createWorkstreamIn(s.registry, MARKER);
+      const { setWorkstreamDefaultAtomFn } = s.workstreamAtoms;
+      const cwd = resolve(MARKER);
+      yield* runAtomFn(s.registry, setWorkstreamDefaultAtomFn, {
+        id: ws.id,
+        value: { additionalDirectories: [], cwd },
+      });
+      // A relative folder is rejected by the store: nothing is captured.
+      yield* Effect.exit(
+        runAtomFn(s.registry, setWorkstreamDefaultAtomFn, {
+          id: ws.id,
+          value: { additionalDirectories: [], cwd: MARKER },
+        }),
+      );
+      yield* runAtomFn(s.registry, setWorkstreamDefaultAtomFn, { id: ws.id, value: null });
+      assert.deepStrictEqual(summarize(s.events), [
+        { name: 'workstream_default_changed', properties: { action: 'set' } },
+        { name: 'workstream_default_changed', properties: { action: 'cleared' } },
+      ]);
+      assert.notInclude(JSON.stringify(summarize(s.events)), MARKER);
+    }).pipe(Effect.scoped),
+  );
+
   it.effect('Handoff destination creation records one event only when a Project is created', () =>
     Effect.gen(function* () {
       const s = yield* setup();

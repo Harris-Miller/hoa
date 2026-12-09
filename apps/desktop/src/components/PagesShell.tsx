@@ -1,5 +1,5 @@
 import { useAtomValue } from '@effect/atom-react';
-import { LucideMuiIcon, workstreamsEnabledAtom } from '@lib/ui';
+import { LucideMuiIcon, workstreamsAvailableAtom } from '@lib/ui';
 import Box from '@mui/material/Box';
 import IconButton from '@mui/material/IconButton';
 import Stack from '@mui/material/Stack';
@@ -17,13 +17,13 @@ const PAGES = [
 
 export type Page = (typeof PAGES)[number]['page'] | 'settings';
 
-/** Left page switcher (with the Settings gear at the bottom) beside the active page, including Settings; hidden unless Experimental: Workstreams is on. */
+/** Left page switcher (with the Settings gear at the bottom) beside the active page, including Settings; hidden unless Experimental: Workstreams is on or a Workstream owns a session with no Project. */
 export const PagesShell: FC<{ readonly children: ReactNode; readonly page: Page }> = ({ children, page }) => {
-  const enabled = useAtomValue(workstreamsEnabledAtom);
+  const available = useAtomValue(workstreamsAvailableAtom);
   const navigate = useNavigate();
   return (
     <Box sx={{ bgcolor: 'background.default', display: 'flex', height: '100vh', overflow: 'hidden' }}>
-      {enabled ? (
+      {available ? (
         <Stack
           sx={{
             alignItems: 'center',
