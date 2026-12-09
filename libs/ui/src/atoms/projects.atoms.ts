@@ -31,7 +31,7 @@ import { projectMembership } from '../host/projectSessions.ts';
 import type { ProjectMembership } from '../host/projectSessions.ts';
 import { backendHarnessSnapshotAtom, selectedAtom } from './backendState.atoms.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
-import { findProject, projectsAtom, projectsLoadedAtom } from './projectsState.atoms.ts';
+import { findProject, projectsAtom, projectsLoadedAtom, workspaceFilesAtom } from './projectsState.atoms.ts';
 import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
 import { isChildIn, subagentLinksAtom } from './spawnedSubagent/links.ts';
 import { hydrateTrackedSessions, restampTrackedSessions } from './trackedSessions/index.ts';
@@ -41,7 +41,6 @@ import {
   readWorkspaceFileState,
   refreshWorkspaceProject,
   setWorkspaceFileState,
-  workspaceFilesAtom,
 } from './workspaceFiles.atoms.ts';
 import { ownedSessionKeysAtom } from './workstreams.atoms.ts';
 
