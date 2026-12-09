@@ -167,7 +167,9 @@ describe('ChildProcessSpawnerLive', () => {
   it.effect('runs node on the Bundled Node sidecar when the host reports one', () =>
     Effect.gen(function* () {
       mockedInvoke.mockImplementation(command =>
-        Promise.resolve(command === 'bundled_node_paths' ? { node: '/app/node', npmCli: '/app/npm-cli.js' } : undefined),
+        Promise.resolve(
+          command === 'bundled_node_paths' ? { node: '/app/node', npmCli: '/app/npm-cli.js' } : undefined,
+        ),
       );
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
       yield* spawner.string(ChildProcess.make('node', ['hub.mjs'], { cwd: '/tmp' }));

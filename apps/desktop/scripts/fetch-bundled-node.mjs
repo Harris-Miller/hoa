@@ -27,8 +27,7 @@ const run = (cmd, args) => {
 };
 
 const argIndex = process.argv.indexOf('--target');
-const triple =
-  argIndex === -1 ? /^host: (.+)$/m.exec(run('rustc', ['-vV']))?.[1] : process.argv[argIndex + 1];
+const triple = argIndex === -1 ? /^host: (.+)$/m.exec(run('rustc', ['-vV']))?.[1] : process.argv[argIndex + 1];
 const platform = PLATFORMS[triple];
 if (platform === undefined) {
   console.error(`No Bundled Node for target "${triple}". Supported: ${Object.keys(PLATFORMS).join(', ')}`);
@@ -41,7 +40,12 @@ const npmOut = join(tauriDir, 'bundled-npm');
 const marker = join(tauriDir, 'binaries', '.bundled-node-version');
 const stamp = `${BUNDLED_NODE_VERSION} ${triple}`;
 
-if (existsSync(nodeOut) && existsSync(join(npmOut, 'bin', 'npm-cli.js')) && existsSync(marker) && readFileSync(marker, 'utf8') === stamp) {
+if (
+  existsSync(nodeOut) &&
+  existsSync(join(npmOut, 'bin', 'npm-cli.js')) &&
+  existsSync(marker) &&
+  readFileSync(marker, 'utf8') === stamp
+) {
   console.log(`Bundled Node ${stamp} already present.`);
   process.exit(0);
 }
