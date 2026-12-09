@@ -19,4 +19,4 @@ The desktop app ships its own Node and npm (**Bundled Node**) and uses them for 
 
 ## Consequences
 
-About 40-100 MB per platform for Node plus roughly 10-15 MB for npm, and the bundled Node must be signed and notarized on macOS: the release workflow does this when the `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`, `APPLE_ID`, `APPLE_PASSWORD` and `APPLE_TEAM_ID` repository secrets exist, and otherwise warns and ships ad-hoc signed. Shipped for macOS arm64 and x64 and Windows x64.
+About 40-100 MB per platform for Node plus roughly 10-15 MB for npm, and the bundled Node must be signed and notarized on macOS: the release workflow requires the `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`, `APPLE_ID`, `APPLE_PASSWORD` and `APPLE_TEAM_ID` repository secrets and fails the macOS job when any is missing. The webview has no shell scope for `node` in packaged builds (only `tauri dev` adds it, via `tauri.dev.conf.json` and `capabilities/dev-node.json`); packaged builds run it through `spawn_bundled_node`. Shipped for macOS arm64 and x64 and Windows x64.

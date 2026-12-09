@@ -11,7 +11,7 @@
     "lint:check": "oxlint --type-aware --deny-warnings --report-unused-disable-directives",
     "preview": "vite preview",
     "tauri": "tauri",
-    "tauri:dev": "tauri dev",
+    "tauri:dev": "tauri dev --config src-tauri/tauri.dev.conf.json",
     "tauri:build": "node scripts/fetch-bundled-node.mjs && tauri build --config src-tauri/tauri.bundle.conf.json",
     "tauri:build:dev": "node scripts/fetch-bundled-node.mjs && node scripts/tauri-build-dev.mjs",
     "test": "vitest run",
