@@ -184,14 +184,56 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ needs.create-release.outputs.tag }}
+          VERSION: ${{ needs.create-release.outputs.version }}
         run: |
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern latest.json --dir "$RUNNER_TEMP"
           missing=0
+          if ! jq -e --arg v "$VERSION" '.version == $v' "$RUNNER_TEMP/latest.json" >/dev/null; then
+            echo "latest.json version is not ${VERSION}." >&2
+            missing=1
+          fi
           for platform in darwin-aarch64 darwin-x86_64 windows-x86_64; do
-            if ! jq -e --arg p "$platform" '.platforms[$p] | (.url // "" | length > 0) and (.signature // "" | length > 0)' \
+            if ! jq -e --arg p "$platform" --arg t "/download/${TAG}/" \
+              '.platforms[$p] | (.url // "" | contains($t)) and (.signature // "" | length > 0)' \
               "$RUNNER_TEMP/latest.json" >/dev/null; then
-              echo "latest.json is missing a url or signature for ${platform}." >&2
+              echo "latest.json is missing a signature, or a url under ${TAG}, for ${platform}." >&2
               missing=1
             fi
           done
           exit "$missing"
+
+      # Links use the tag URL (not the draft's `untagged-…` asset URLs), so they work once the draft is published.
+      - name: Add download links to the release notes
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.create-release.outputs.tag }}
+        run: |
+          assets=$(gh release view "$TAG" --json assets --jq '.assets[].name')
+          base="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}"
+          dmg_arm=$(grep -E 'aarch64\.dmg$' <<<"$assets" || true)
+          dmg_x64=$(grep -E 'x64\.dmg$' <<<"$assets" || true)
+          exe=$(grep -E -- '-setup\.exe$' <<<"$assets" || true)
+          vsix=$(grep -E '\.vsix$' <<<"$assets" || true)
+          for pair in "macOS Apple Silicon .dmg:$dmg_arm" "macOS Intel .dmg:$dmg_x64" "Windows -setup.exe:$exe" "VS Code .vsix:$vsix"; do
+            if [ -z "${pair#*:}" ]; then
+              echo "No asset found for ${pair%%:*}." >&2
+              exit 1
+            fi
+          done
+          {
+            echo '<!-- downloads:start -->'
+            echo '## Downloads'
+            echo
+            echo "- [macOS (Apple Silicon)](${base}/${dmg_arm})"
+            echo "- [macOS (Intel)](${base}/${dmg_x64})"
+            echo "- [Windows](${base}/${exe})"
+            echo "- [VS Code extension](${base}/${vsix})"
+            echo '<!-- downloads:end -->'
+          } > "$RUNNER_TEMP/downloads.md"
+          # Replace a previous block (re-run) and keep any hand edits to the rest of the notes
+          gh release view "$TAG" --json body --jq .body \
+            | perl -0pe 's/\n*<!-- downloads:start -->.*?<!-- downloads:end -->\n*/\n/s' > "$RUNNER_TEMP/notes.md"
+          printf '\n' >> "$RUNNER_TEMP/notes.md"
+          cat "$RUNNER_TEMP/downloads.md" >> "$RUNNER_TEMP/notes.md"
+          gh release edit "$TAG" --notes-file "$RUNNER_TEMP/notes.md"
