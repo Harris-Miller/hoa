@@ -6,6 +6,7 @@ import { ArrowRightLeft, FolderOpen, GitFork } from 'lucide-react';
 import { useState } from 'react';
 import type { FC, ReactNode } from 'react';
 
+import { selectedBackendHarnessCanTakeDirectoriesAtom } from '../../../atoms/backendState.atoms.ts';
 import { appOrchestratedAgentsEnabledAtom } from '../../../atoms/userSettings/userSettingsDocument.atoms.ts';
 import { virtualSessionAtom } from '../../../atoms/virtualSession.atoms.ts';
 import { directoryBasename } from '../../../host/directoryBasename.ts';
@@ -41,8 +42,17 @@ export const SessionActionsStrip: FC<{
   readonly aboveComposer?: ReactNode;
   readonly onRequestHandoff: () => void;
 }> = ({ aboveComposer, onRequestHandoff }) => {
-  const { canForkBase, canHandoffBase, forkUnavailableReason, handoffUnavailableReason, isVirtual } =
-    useSessionChatSurface();
+  const {
+    canForkBase,
+    canHandoffBase,
+    forkUnavailableReason,
+    handoffUnavailableReason,
+    isVirtual,
+    onClientError,
+    requestFork,
+    selectedLaunchTarget,
+  } = useSessionChatSurface();
+  const canTakeDirectories = useAtomValue(selectedBackendHarnessCanTakeDirectoriesAtom);
   const [forking, setForking] = useState(false);
   const handoffEnabled = useAtomValue(appOrchestratedAgentsEnabledAtom);
 
@@ -53,8 +63,9 @@ export const SessionActionsStrip: FC<{
       </Box>
       {isVirtual ? null : (
         <>
-          {forking ? (
+          {forking && selectedLaunchTarget !== undefined ? (
             <ForkDialog
+              launchTarget={selectedLaunchTarget}
               onClose={() => {
                 setForking(false);
               }}
@@ -66,7 +77,8 @@ export const SessionActionsStrip: FC<{
                 aria-label="Fork"
                 disabled={!canForkBase}
                 onClick={() => {
-                  setForking(true);
+                  if (canTakeDirectories) setForking(true);
+                  else requestFork()?.catch(onClientError);
                 }}
                 size="small"
               >

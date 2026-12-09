@@ -126,7 +126,7 @@ describe('SessionActionsStrip', () => {
       const fork = screen.getByRole('button', { name: 'Fork' });
       assert.strictEqual(fork.hasAttribute('disabled'), false);
       fireEvent.click(fork);
-      fireEvent.click(screen.getByRole('button', { name: 'Fork' }));
+      assert.isNull(screen.queryByText('Fork session'));
       yield* Effect.promise(() =>
         waitFor(() => {
           assert.include(calls, 'fork:s1');
@@ -140,7 +140,7 @@ describe('SessionActionsStrip', () => {
 describe('SessionDirectoriesButton on the strip', () => {
   const withHistory = (directories: readonly string[], session: Record<string, unknown> = {}) =>
     mount({
-      capabilities: { sessionAdditionalDirectories: true, sessionFork: true },
+      capabilities: { sessionAdditionalDirectories: true, sessionFork: true, sessionLoad: true },
       session: { ...gatedSession, ...session },
     }).pipe(
       Effect.tap(({ registry }) =>

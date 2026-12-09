@@ -10,42 +10,45 @@ import { useState } from 'react';
 import type { FC } from 'react';
 
 import { backendHarnessSnapshotAtom } from '../../../atoms/backendState.atoms.ts';
-import { resolveSessionDirectories } from '../../../host/sessionDirectories.ts';
+import type { AgentLaunchTarget } from '../../../host/agentLaunchTarget.ts';
+import { directoriesButtonLabel, resolveSessionDirectories } from '../../../host/sessionDirectories.ts';
 import { AdditionalDirectoriesDialog } from '../../AdditionalDirectoriesDialog.tsx';
 import { useSessionChatSurface } from '../useSessionChatSurface.tsx';
 
 /** Confirms a Fork and lets the user change the new session's Additional directories first (the source is not changed). */
-export const ForkDialog: FC<{ readonly onClose: () => void }> = ({ onClose }) => {
-  const { onClientError, requestFork, selectedLaunchTarget, selectedSession } = useSessionChatSurface();
-  const snapshot = useAtomValue(backendHarnessSnapshotAtom(selectedLaunchTarget ?? 'codex-acp'));
+export const ForkDialog: FC<{ readonly launchTarget: AgentLaunchTarget; readonly onClose: () => void }> = ({
+  launchTarget,
+  onClose,
+}) => {
+  const { onClientError, requestFork, selectedSession } = useSessionChatSurface();
+  const snapshot = useAtomValue(backendHarnessSnapshotAtom(launchTarget));
   const entry = snapshot.sessionHistory.find(row => row.sessionId === selectedSession?.sessionId);
   const inherited = resolveSessionDirectories(selectedSession, entry).additionalDirectories ?? [];
   const [directories, setDirectories] = useState<readonly string[] | undefined>(undefined);
   const [editing, setEditing] = useState(false);
   const shown = directories ?? inherited;
-  const canEdit = snapshot.agentCapabilities.sessionAdditionalDirectories;
 
   return (
     <Dialog fullWidth maxWidth="xs" onClose={onClose} open>
       <DialogTitle>Fork session</DialogTitle>
       <DialogContent>
         <DialogContentText>Start a new session from this conversation.</DialogContentText>
-        {canEdit ? (
-          <Box sx={{ mt: 1.5 }}>
-            <Button
-              onClick={() => {
-                setEditing(true);
-              }}
-              size="small"
-              sx={{ textTransform: 'none' }}
-            >
-              {shown.length === 0 ? '+ directories' : `+${String(shown.length)} directories`}
-            </Button>
-            <DialogContentText component="span" sx={{ fontSize: 12, ml: 0.5 }}>
-              For the new session only
-            </DialogContentText>
-          </Box>
-        ) : null}
+
+        <Box sx={{ mt: 1.5 }}>
+          <Button
+            onClick={() => {
+              setEditing(true);
+            }}
+            size="small"
+            sx={{ textTransform: 'none' }}
+          >
+            {directoriesButtonLabel(shown.length)}
+          </Button>
+          <DialogContentText component="span" sx={{ fontSize: 12, ml: 0.5 }}>
+            For the new session only
+          </DialogContentText>
+        </Box>
+
         {editing ? (
           <AdditionalDirectoriesDialog
             description="Directories the agent may use besides the first folder, for the forked session only. The source session is not changed."
@@ -65,7 +68,7 @@ export const ForkDialog: FC<{ readonly onClose: () => void }> = ({ onClose }) =>
         <Button
           onClick={() => {
             onClose();
-            requestFork(canEdit ? directories : undefined)?.catch(onClientError);
+            requestFork(directories)?.catch(onClientError);
           }}
           variant="contained"
         >

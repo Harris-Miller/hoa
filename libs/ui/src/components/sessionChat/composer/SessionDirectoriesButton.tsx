@@ -13,8 +13,24 @@ import {
   selectedSessionDirectoriesBusyReasonAtom,
   selectedSessionDirectoryCountAtom,
 } from '../../../atoms/cwdStrip.atoms.ts';
+import type { AgentLaunchTarget } from '../../../host/agentLaunchTarget.ts';
+import { directoriesButtonLabel } from '../../../host/sessionDirectories.ts';
 import { useDirectoryPicker } from '../../DirectoryPickerContext.tsx';
 import { SessionDirectoriesDialog } from '../../sessionHistory/SessionDirectoriesDialog.tsx';
+
+const OpenDialogFor: FC<{
+  readonly launchTarget: AgentLaunchTarget;
+  readonly onClientError: (error: unknown) => void;
+  readonly onClose: () => void;
+  readonly sessionId: string | undefined;
+}> = ({ launchTarget, onClientError, onClose, sessionId }) => {
+  const snapshot = useAtomValue(backendHarnessSnapshotAtom(launchTarget));
+  const entry = snapshot.sessionHistory.find(row => row.sessionId === sessionId);
+  if (entry === undefined) return null;
+  return (
+    <SessionDirectoriesDialog entry={{ ...entry, launchTarget }} onClientError={onClientError} onClose={onClose} />
+  );
+};
 
 /** The open dialog reads the snapshot; mounted only while open, so Subagent chunks never re-render the strip. */
 const OpenDialog: FC<{ readonly onClientError: (error: unknown) => void; readonly onClose: () => void }> = ({
@@ -23,11 +39,14 @@ const OpenDialog: FC<{ readonly onClientError: (error: unknown) => void; readonl
 }) => {
   const session = useAtomValue(selectedSessionAtom);
   const launchTarget = useAtomValue(selectedSessionLaunchTargetAtom);
-  const snapshot = useAtomValue(backendHarnessSnapshotAtom(launchTarget ?? 'codex-acp'));
-  const entry = snapshot.sessionHistory.find(row => row.sessionId === session?.sessionId);
-  if (launchTarget === undefined || entry === undefined) return null;
+  if (launchTarget === undefined) return null;
   return (
-    <SessionDirectoriesDialog entry={{ ...entry, launchTarget }} onClientError={onClientError} onClose={onClose} />
+    <OpenDialogFor
+      launchTarget={launchTarget}
+      onClientError={onClientError}
+      onClose={onClose}
+      sessionId={session?.sessionId}
+    />
   );
 };
 
@@ -57,7 +76,7 @@ export const SessionDirectoriesButton: FC<{ readonly onClientError: (error: unkn
             size="small"
             sx={{ color: 'text.secondary', fontSize: 12, minWidth: 0, ml: 1, p: 0, textTransform: 'none' }}
           >
-            {count === 0 ? '+ directories' : `+${String(count)} directories`}
+            {directoriesButtonLabel(count)}
           </Button>
         </span>
       </Tooltip>

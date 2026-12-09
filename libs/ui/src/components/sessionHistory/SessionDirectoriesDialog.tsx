@@ -5,7 +5,7 @@ import { backendHarnessSnapshotAtom } from '../../atoms/backendState.atoms.ts';
 import { applySessionDirectoriesAtomFn } from '../../atoms/boundHarnessAtoms.ts';
 import type { UnifiedHistoryEntry } from '../../host/acpSessionBootstrap.ts';
 import { resolveSessionDirectories } from '../../host/sessionDirectories.ts';
-import { appliesSessionDirectoriesLive } from '../../host/sessionDirectoriesLive.ts';
+import { canApplySessionDirectoriesLive } from '../../host/sessionDirectoriesLive.ts';
 import { AdditionalDirectoriesDialog } from '../AdditionalDirectoriesDialog.tsx';
 
 /**
@@ -21,7 +21,7 @@ export const SessionDirectoriesDialog: FC<{
   const snapshot = useAtomValue(backendHarnessSnapshotAtom(entry.launchTarget));
   const setDirectories = useAtomSet(applySessionDirectoriesAtomFn, { mode: 'promise' });
   const session = entry.sessionId in snapshot.sessions ? snapshot.sessions[entry.sessionId] : undefined;
-  const live = session !== undefined && appliesSessionDirectoriesLive(snapshot, session);
+  const live = session !== undefined && canApplySessionDirectoriesLive(snapshot, session);
   const cacheNote = live && session.transcript.items.length > 0;
   const current = resolveSessionDirectories(session, entry);
   const followsFile = entry.workspaceFile !== undefined && entry.directoriesEdited !== true;

@@ -19,12 +19,12 @@ export const appliesSessionDirectoriesLive = (snapshot: BackendHarnessSnapshot, 
   );
 };
 
-/** `undefined` when the open session is idle; else the tooltip reason the directories editor is disabled. */
+/** `undefined` when the edit needs no reload or the session is idle; else the tooltip reason the editor is disabled. */
 export const sessionDirectoriesBusyReason = (
   snapshot: BackendHarnessSnapshot,
   session: SessionSnapshot,
 ): string | undefined =>
-  session.status === 'active' &&
+  appliesSessionDirectoriesLive(snapshot, session) &&
   (session.pendingClientRequest !== undefined ||
     hasPendingInteraction(session) ||
     hasWorkingSubagent(snapshot.subagents, session.sessionId))

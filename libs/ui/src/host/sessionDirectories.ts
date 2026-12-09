@@ -75,3 +75,7 @@ export const sameDirectories = (a: readonly string[] | undefined, b: readonly st
   const right = new Set(b);
   return left.size === right.size && [...left].every(directory => right.has(directory));
 };
+
+/** The label of a `+ directories` button: the count of Additional directories, or an invitation to add some. */
+export const directoriesButtonLabel = (count: number): string =>
+  count === 0 ? '+ directories' : `+${String(count)} directories`;

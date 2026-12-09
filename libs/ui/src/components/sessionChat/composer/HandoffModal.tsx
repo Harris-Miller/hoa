@@ -46,6 +46,7 @@ import type { HandoffMode, HandoffModeChoice } from '../../../host/handoffMode.t
 import { projectLabelWithCaption } from '../../../host/projectParentCaption.ts';
 import { projectOfRecord } from '../../../host/projectResolution.ts';
 import type { ConfigValueDiff } from '../../../host/sessionConfiguration.ts';
+import { directoriesButtonLabel } from '../../../host/sessionDirectories.ts';
 import { AdditionalDirectoriesDialog } from '../../AdditionalDirectoriesDialog.tsx';
 import { useDirectoryPicker } from '../../DirectoryPickerContext.tsx';
 import { FieldLabel } from '../../FieldLabel.tsx';
@@ -329,7 +330,7 @@ export const HandoffModal: FC<{
                 size="small"
                 sx={{ textTransform: 'none' }}
               >
-                {shownDirectories.length === 0 ? '+ directories' : `+${String(shownDirectories.length)} directories`}
+                {directoriesButtonLabel(shownDirectories.length)}
               </Button>
               <DialogContentText component="span" sx={{ fontSize: 12, ml: 0.5 }}>
                 For the new session only
