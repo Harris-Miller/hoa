@@ -7,7 +7,8 @@ import { sessionAttributes } from '@lib/hub/telemetryKeys';
  * - {@link setSessionConfigOption}: the user's Config change on an active Session (gated, optimistic).
  * - {@link applySessionConfigValue}: one Harness-driven set (the Virtual Lazy hydrate pick).
  * - {@link applySessionConfigValues}: Config diffs for Materialize, Handoff and the activation reset.
- * - {@link applyRecommendedValues}: Materialize / Handoff follow-up onto the Session's own Recommended values.
+ * - {@link applyRecommendedValues}: follow-up onto the Session's own Recommended values.
+ * - {@link configureNewSession}: the Materialize / Handoff entry point: values, then Recommended values.
  *
  * Invariants:
  * 1. One Session configuration. A Session's selected model and mode are its `model` / `mode` options; no other field
@@ -30,7 +31,7 @@ import { sessionAttributes } from '@lib/hub/telemetryKeys';
  *
  * Error modes: {@link SessionConfigUnavailable} (a refused Config change); `BackendNotConnected` and RPC errors from
  * `setConfigOption` ({@link setSessionConfigOption}, {@link applySessionConfigValue}). {@link applySessionConfigValues}
- * never fails.
+ * and {@link configureNewSession} never fail.
  */
 import { Cause, Effect, Exit, Schema } from 'effect';
 import type { AtomRegistry } from 'effect/reactivity';
@@ -180,4 +181,23 @@ export const applyRecommendedValues = Effect.fn('applyRecommendedValues')(functi
       return { stoppedEarly: true };
     }
   }
+});
+
+/**
+ * The configuration steps of every new Session (Materialize, Handoff): apply `values`, then, unless that stopped early,
+ * move every select option not in `explicitKeys` onto its Recommended value. `values` may carry more than the user picked
+ * (Materialize fills in Recommended ones), so `explicitKeys` is separate; it defaults to the keys of `values`. Returns whether
+ * either step stopped early.
+ */
+export const configureNewSession = Effect.fn('configureNewSession')(function* (
+  registry: Registry,
+  target: SessionConfigTarget,
+  values: ConfigOptionValues,
+  explicitKeys: ReadonlySet<string> = new Set(Object.keys(values)),
+): Effect.fn.Return<{ readonly stoppedEarly: boolean }> {
+  const applied = yield* applySessionConfigValues(registry, target, values);
+  if (applied.stoppedEarly) {
+    return { stoppedEarly: true };
+  }
+  return yield* applyRecommendedValues(registry, target, explicitKeys);
 });

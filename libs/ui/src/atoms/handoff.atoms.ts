@@ -33,6 +33,7 @@ import { recordSessionLinkBestEffort } from '../host/hubStore.ts';
 import { notifySessionAttention } from '../host/notifyAttention.ts';
 import { describeError, RequestErrorDetail, requestErrorDetail } from '../host/requestError.ts';
 import { normalizeSessionDirectories } from '../host/sessionDirectories.ts';
+import { historyEntryFromNew } from '../host/sessionMaterialize.ts';
 import { createSession } from '../host/sessionRpc.ts';
 import { annotateSessionLogs } from '../host/sessionTelemetry.ts';
 import type { ChatItem } from '../host/sessionUpdateReducer.ts';
@@ -52,9 +53,8 @@ import {
 import type { HandoffDelivery, HandoffFailure, HandoffFailureStage, HandoffSourceState } from './handoffState.atoms.ts';
 import { modifyHarnessSnapshot, updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { cancelPromptTurn, sendPromptTurn } from './promptTurn.ts';
-import { applyRecommendedValues, applySessionConfigValues } from './sessionConfigChange.ts';
-import { registerPendingCreate } from './trackedSessions.ts';
-import { ensureWorkspaceProject } from './trackSession.ts';
+import { configureNewSession } from './sessionConfigChange.ts';
+import { ensureWorkspaceProject, trackSession } from './trackSession.ts';
 import { appOrchestratedAgentsEnabledAtom, currentUserSettings } from './userSettings/userSettingsDocument.atoms.ts';
 import { select } from './virtualSession.atoms.ts';
 import { requireProjectReady } from './workspaceFiles.atoms.ts';
@@ -308,6 +308,14 @@ export const deliverHandoff = Effect.fn('deliverHandoff')(function* (
     ...(delivery.workspaceFile === undefined ? {} : { workspaceFile: delivery.workspaceFile }),
   });
   const { sessionId: targetSessionId } = result;
+  // The same entry `addCreatedSession` upserts below, built once so tracking stamps the Project on that exact row.
+  const targetRow = historyEntryFromNew(result, cwd, directories);
+  if (targetRow === undefined) {
+    return yield* new HandoffDeliveryError({
+      message: 'The target agent returned an unusable session',
+      stage: 'create',
+    });
+  }
 
   // The target Session is in the map before its Config diffs, so each response folds into it. It stays there, tracked
   // and visible, whatever fails next.
@@ -316,23 +324,10 @@ export const deliverHandoff = Effect.fn('deliverHandoff')(function* (
   );
   const target = { launchTarget: targetLaunchTarget, sessionId: targetSessionId };
   // The target belongs to the destination Project the user picked, else it inherits the source's Project and Workstream.
-  registerPendingCreate(targetLaunchTarget, targetSessionId, {
+  yield* trackSession(registry, targetLaunchTarget, targetRow, {
     origin: 'handoff',
     ...(delivery.projectId === undefined ? { inheritFrom: source } : { projectId: delivery.projectId }),
   });
-  const targetProjectId =
-    delivery.projectId ??
-    registry
-      .get(backendHarnessSnapshotAtom(source.launchTarget))
-      .sessionHistory.find(row => row.sessionId === source.sessionId)?.projectId;
-  if (targetProjectId !== undefined) {
-    updateHarnessSnapshot(registry, targetLaunchTarget, current => ({
-      ...current,
-      sessionHistory: current.sessionHistory.map(row =>
-        row.sessionId === targetSessionId ? { ...row, projectId: targetProjectId } : row,
-      ),
-    }));
-  }
   // Record every tracked target, including attempts that fail before configuration or delivery.
   yield* recordHandoffLineage(registry, {
     mode: delivery.mode,
@@ -359,15 +354,8 @@ export const deliverHandoff = Effect.fn('deliverHandoff')(function* (
     }).pipe(atStage('create'));
   }
 
-  const configured = yield* applySessionConfigValues(registry, target, delivery.configValues).pipe(
-    atStage('configure'),
-  );
-  const recommended = configured.stoppedEarly
-    ? configured
-    : yield* applyRecommendedValues(registry, target, new Set(Object.keys(delivery.configValues))).pipe(
-        atStage('configure'),
-      );
-  if (recommended.stoppedEarly) {
+  const configured = yield* configureNewSession(registry, target, delivery.configValues).pipe(atStage('configure'));
+  if (configured.stoppedEarly) {
     return yield* new HandoffDeliveryError({
       message: 'The target session could not be configured',
       stage: 'configure',

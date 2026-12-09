@@ -78,7 +78,7 @@ import {
 import type { Selected } from './backendState.atoms.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { projectsAtom } from './projectsState.atoms.ts';
-import { applyRecommendedValues, applySessionConfigValue, applySessionConfigValues } from './sessionConfigChange.ts';
+import { applySessionConfigValue, configureNewSession } from './sessionConfigChange.ts';
 import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
 import { flushTrackedWrites } from './trackedSessions.ts';
 import { trackSession } from './trackSession.ts';
@@ -802,6 +802,16 @@ const awaitBoundVirtual = Effect.fn('awaitBoundVirtual')(function* (
 const isLiveActive = (snapshot: BackendHarnessSnapshot, sessionId: string): boolean =>
   sessionId in snapshot.sessions && snapshot.sessions[sessionId].status === 'active';
 
+/** Wait for the persister to write the Tracked session row, then mark the Session viewed (a `markViewed` failure is ignored). */
+const markSessionViewed = Effect.fn('markSessionViewed')(function* (
+  registry: Registry,
+  launchTarget: AgentLaunchTarget,
+  sessionId: string,
+) {
+  yield* Effect.promise(() => flushTrackedWrites(registry, launchTarget));
+  yield* hubStore.markViewed({ launchTarget, sessionId }).pipe(Effect.ignore);
+});
+
 /**
  * Under the Lifecycle lock: apply Virtual Config diffs to the Bound session (each response folded into the latest
  * snapshot; `stoppedEarly` continues), upsert the History row, record last-create defaults, clear the blob, and Select the Session only if Selected is still Virtual.
@@ -830,12 +840,14 @@ const materialize = Effect.fn('materialize')(
     }
     const liveSession = liveSnapshot.sessions[sessionId];
 
-    const afterOverrides = yield* applySessionConfigValues(registry, { launchTarget, sessionId }, configValues);
     // Options the model set revealed (not hydrated in the index) still start on their Recommended value.
-    const afterRecommended = afterOverrides.stoppedEarly
-      ? afterOverrides
-      : yield* applyRecommendedValues(registry, { launchTarget, sessionId }, new Set(Object.keys(target.configValues)));
-    if (afterRecommended.stoppedEarly) {
+    const configured = yield* configureNewSession(
+      registry,
+      { launchTarget, sessionId },
+      configValues,
+      new Set(Object.keys(target.configValues)),
+    );
+    if (configured.stoppedEarly) {
       yield* Effect.logWarning('materialize Config diffs stopped early').pipe(
         annotateSessionLogs(launchTarget, sessionId),
       );
@@ -883,8 +895,7 @@ const materialize = Effect.fn('materialize')(
     // User may have navigated away mid-Materialize; only follow the draft if still on Virtual.
     if (registry.get(selectedAtom)?._tag === 'Virtual') {
       registry.set(selectedAtom, { _tag: 'Session', sessionId });
-      yield* Effect.promise(() => flushTrackedWrites(registry, launchTarget));
-      yield* hubStore.markViewed({ launchTarget, sessionId }).pipe(Effect.ignore);
+      yield* markSessionViewed(registry, launchTarget, sessionId);
     }
     yield* captureEvent(sessionCreated(launchTarget));
     return { attachments, draft, launchTarget, sessionId } satisfies MaterializedVirtual;
@@ -1182,8 +1193,7 @@ export const select = Effect.fn('select')(function* (
     const getSnapshot = (launchTarget: AgentLaunchTarget) => registry.get(backendHarnessSnapshotAtom(launchTarget));
     const launchTarget = findLaunchTargetForSessionId(getSnapshot, next.sessionId, registry.get(showArchivedAtom));
     if (launchTarget !== undefined) {
-      yield* Effect.promise(() => flushTrackedWrites(registry, launchTarget));
-      yield* hubStore.markViewed({ launchTarget, sessionId: next.sessionId }).pipe(Effect.ignore);
+      yield* markSessionViewed(registry, launchTarget, next.sessionId);
     }
   }
 });
