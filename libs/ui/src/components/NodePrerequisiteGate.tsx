@@ -1,4 +1,7 @@
-/** Blocking bootstrap gate: require a global Node >= 22.16 and npm. Cannot be dismissed; Retry re-runs the check. */
+/**
+ * Blocking bootstrap gate. VS Code: require a global Node >= 22.16 and npm. Desktop: the same probe runs on the Bundled
+ * Node, so a failure means HOA's own Node cannot start (reinstall, no fallback). Cannot be dismissed; Retry re-runs it.
+ */
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
 import Dialog from '@mui/material/Dialog';
@@ -28,7 +31,12 @@ type GatePhase =
   | { readonly _tag: 'failed'; readonly result: NodePrerequisite }
   | { readonly _tag: 'ready' };
 
-export const NodePrerequisiteGate: FC<{ readonly children: ReactNode }> = ({ children }) => {
+export const NodePrerequisiteGate: FC<{
+  readonly children: ReactNode;
+  readonly host: 'desktop' | 'vscode';
+  /** The host's way to quit when the Bundled Node cannot start. */
+  readonly onExit: () => void;
+}> = ({ children, host, onExit }) => {
   const [phase, setPhase] = useState<GatePhase>({ _tag: 'checking' });
 
   const probe = useCallback(async () => {
@@ -45,7 +53,33 @@ export const NodePrerequisiteGate: FC<{ readonly children: ReactNode }> = ({ chi
     return children;
   }
   if (phase._tag === 'checking') {
-    return <GateProgress label="Checking for Node.js…" />;
+    return <GateProgress label={host === 'desktop' ? 'Starting HOA…' : 'Checking for Node.js…'} />;
+  }
+
+  if (host === 'desktop') {
+    return (
+      <Dialog fullWidth maxWidth="sm" open>
+        <DialogTitle>HOA&apos;s built-in Node failed to start</DialogTitle>
+        <DialogContent>
+          <Typography>
+            HOA ships its own Node and cannot run without it. Reinstall HOA to repair the installation.
+          </Typography>
+        </DialogContent>
+        <DialogActions sx={{ gap: 1, justifyContent: 'flex-start', pb: 2, px: 3 }}>
+          <Button
+            onClick={() => {
+              probe().catch(() => undefined);
+            }}
+            variant="contained"
+          >
+            Retry
+          </Button>
+          <Button onClick={onExit} variant="outlined">
+            Quit
+          </Button>
+        </DialogActions>
+      </Dialog>
+    );
   }
 
   return (
