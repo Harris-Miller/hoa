@@ -12,8 +12,8 @@
     "preview": "vite preview",
     "tauri": "tauri",
     "tauri:dev": "tauri dev",
-    "tauri:build": "tauri build --config src-tauri/tauri.bundle.conf.json",
-    "tauri:build:dev": "node scripts/tauri-build-dev.mjs",
+    "tauri:build": "node scripts/fetch-bundled-node.mjs && tauri build --config src-tauri/tauri.bundle.conf.json",
+    "tauri:build:dev": "node scripts/fetch-bundled-node.mjs && node scripts/tauri-build-dev.mjs",
     "test": "vitest run",
     "typecheck": "tsc -b tsconfig.json --noEmit"
   },
