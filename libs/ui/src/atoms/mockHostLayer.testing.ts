@@ -9,6 +9,7 @@ import {
   OpenFile,
   OpenUrl,
   OS,
+  PathState,
   VscodeExtension,
 } from '@lib/context-services';
 import { Effect, Layer } from 'effect';
@@ -59,6 +60,8 @@ export const mockHostLayer: Layer.Layer<HostServices> = Layer.mergeAll(
     homedir: () => '/home/operator',
     platform: () => 'linux',
   }),
+  // Every path is present (a session's cwd is there to load from); override `stateOf` to test a missing one.
+  Layer.succeed(PathState, { stateOf: () => Effect.succeed('present' as const) }),
   // Host without VS Code extension install: the feature is hidden.
   Layer.succeed(VscodeExtension, {
     bundled: Effect.succeed(undefined),

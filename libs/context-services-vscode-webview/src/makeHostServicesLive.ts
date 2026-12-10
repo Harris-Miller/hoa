@@ -18,6 +18,7 @@ import { makeOpenFileLive } from './OpenFileLive.ts';
 import { makeOpenUrlLive } from './OpenUrlLive.ts';
 import { makeOsSnapshotLive } from './OsSnapshotLive.ts';
 import { PathLive } from './PathLive.ts';
+import { makePathStateLive } from './PathStateLive.ts';
 import { IpcClient } from './protocol/ipcClient.ts';
 import type { IpcPort } from './protocol/port.ts';
 import { acquireVsCodeApiPort } from './protocol/vscodeApiPort.ts';
@@ -68,6 +69,7 @@ export function makeHostServicesLive(options?: HostServicesOptions): Layer.Layer
     makeOpenUrlLive(client),
     makeOpenFileLive(client),
     PathLive,
+    makePathStateLive(client),
     VscodeExtensionLive,
     FetchHttpClient.layer.pipe(Layer.provide(fetchLive)),
   ).pipe(

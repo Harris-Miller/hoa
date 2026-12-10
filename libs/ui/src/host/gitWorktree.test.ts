@@ -4,13 +4,7 @@ import { assert, describe, it } from '@effect/vitest';
 import { Effect } from 'effect';
 
 import { fakeGit } from './fakeGit.testing.ts';
-import {
-  gitCheckoutOf,
-  inferProjectByWorktree,
-  inferProjectOrWorktree,
-  parseGitCheckout,
-  parseWorktreeList,
-} from './gitWorktree.ts';
+import { gitCheckoutOf, inferProjectByWorktree, inferProjectOrWorktree, parseGitCheckout } from './gitWorktree.ts';
 import type { Project } from './projectResolution.ts';
 
 const project = (id: string, cwd: string, additionalDirectories: readonly string[] = []): Project => ({
@@ -58,18 +52,6 @@ describe('parseGitCheckout', () => {
   it('is undefined without a top level (bare repo or inside .git)', () => {
     assert.isUndefined(parseGitCheckout('/r/.git\n\n\n'));
     assert.isUndefined(parseGitCheckout(''));
-  });
-});
-
-describe('parseWorktreeList', () => {
-  it('reads each block, flags prunable ones and normalizes Windows paths', () => {
-    const out =
-      'worktree C:/Repo\nHEAD a\nbranch refs/heads/main\n\nworktree /r/wt\nHEAD b\ndetached\nprunable gitdir file points to non-existent location\n';
-    assert.deepStrictEqual(parseWorktreeList(out), [
-      { path: 'c:/repo', prunable: false },
-      { path: '/r/wt', prunable: true },
-    ]);
-    assert.deepStrictEqual(parseWorktreeList(''), []);
   });
 });
 

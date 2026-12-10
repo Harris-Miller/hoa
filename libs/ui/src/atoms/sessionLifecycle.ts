@@ -220,12 +220,18 @@ export const reopenSession = Effect.fnUntraced(function* (
     annotateSessionLogs(arg.launchTarget, arg.sessionId),
   );
 
+  // A deleted worktree: load from the owning Project's folder this once; the stored cwd (the Session's own) is untouched.
+  const loadCwd = yield* resolveLoadCwd(
+    cwd,
+    registry.get(projectsAtom).find(project => project.id === historyEntry?.projectId),
+    registry.get(workspaceFilesAtom),
+  );
   // The Workspace file's current folders (minus the stored cwd) replace the stored list; the cwd itself never changes.
   const directories = yield* currentWorkspaceDirectories(storedDirectories, cwd);
-  // The directories lookup yields: a reconnect meanwhile means this connection's session must not start on the new one.
+  // The cwd and directories lookups yield: a reconnect meanwhile means this connection's session must not start on the new one.
   if (!sameConnection()) return { _tag: 'Rejected' } as const satisfies ReopenResult;
   // The History row read above is how the Session is known to belong to its Project. An archive cleanup that ran during
-  // the yields since (unarchive, directories lookup) dropped it, and a Session activated now would be Active with no owner
+  // the yields since (unarchive, Project cwd and directories lookups) dropped it, and a Session activated now would be Active with no owner
   // to find it by: never start it. (A candidate row is committed with the activation, so it is not subject to this.)
   if (
     historyEntry !== undefined &&
@@ -239,12 +245,6 @@ export const reopenSession = Effect.fnUntraced(function* (
     );
     return { _tag: 'Rejected' } as const satisfies ReopenResult;
   }
-  // A deleted worktree: load from the owning Project's folder this once; the stored cwd (the Session's own) is untouched.
-  const loadCwd = yield* resolveLoadCwd(
-    cwd,
-    registry.get(projectsAtom).find(project => project.id === historyEntry?.projectId),
-    registry.get(workspaceFilesAtom),
-  );
   if (loadCwd._tag === 'Unavailable') {
     yield* Effect.logError('Session activation failed; session cwd and Project cwd unavailable').pipe(
       annotateSessionLogs(arg.launchTarget, arg.sessionId),

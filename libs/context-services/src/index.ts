@@ -13,5 +13,6 @@ export * from './openQueuedChildProcessStdio.ts';
 export * from './OpenUrl.ts';
 export * from './OpenFile.ts';
 export * from './OS.ts';
+export * from './PathState.ts';
 export * from './PosthogProjectToken.ts';
 export * from './VscodeExtension.ts';

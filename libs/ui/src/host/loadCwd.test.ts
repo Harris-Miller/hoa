@@ -1,13 +1,10 @@
-import { join, resolve } from 'node:path';
+import { resolve } from 'node:path';
 
 import { assert, describe, it } from '@effect/vitest';
+import { PathState } from '@lib/context-services';
+import type { PathStateValue } from '@lib/context-services';
 import { Effect, Layer } from 'effect';
-import { layerNoop } from 'effect/FileSystem';
-import type { FileSystem } from 'effect/FileSystem';
-import * as PlatformError from 'effect/PlatformError';
-import type { ChildProcessSpawner } from 'effect/process';
 
-import { fakeGit } from './fakeGit.testing.ts';
 import { fallbackFailureMessage, resolveLoadCwd } from './loadCwd.ts';
 import type { Project } from './projectResolution.ts';
 
@@ -27,38 +24,23 @@ const project: Project = {
   workspaceFile: null,
 };
 
-/** `present` paths exist, `refused` paths raise (a scope the host's filesystem will not answer), the rest do not exist. */
-const files = (present: readonly string[], refused: readonly string[] = []) =>
-  layerNoop({
-    exists: path =>
-      refused.includes(path)
-        ? Effect.fail(PlatformError.systemError({ _tag: 'PermissionDenied', method: 'exists', module: 'FileSystem' }))
-        : Effect.succeed(present.includes(path)),
-  });
+/** What the host says per path; a path not listed is `absent`. */
+const states = (known: Readonly<Record<string, PathStateValue>>) =>
+  Layer.succeed(PathState, { stateOf: path => Effect.succeed(known[path] ?? 'absent') });
 
-const load = (
-  stored: string,
-  proj: Project | undefined,
-  layer: Layer.Layer<FileSystem>,
-  git: Layer.Layer<ChildProcessSpawner.ChildProcessSpawner> = fakeGit({}),
-) => resolveLoadCwd(stored, proj, {}).pipe(Effect.provide(Layer.merge(layer, git)));
+const load = (stored: string, proj: Project | undefined, known: Readonly<Record<string, PathStateValue>>) =>
+  resolveLoadCwd(stored, proj, {}).pipe(Effect.provide(states(known)));
 
 describe('resolveLoadCwd', () => {
   it.effect('keeps the stored cwd while it exists', () =>
     Effect.gen(function* () {
-      assert.deepStrictEqual(yield* load(WT, project, files([WT])), { _tag: 'Stored' });
-    }),
-  );
-
-  it.effect('keeps the stored cwd when the host cannot tell (never guesses a fallback)', () =>
-    Effect.gen(function* () {
-      assert.deepStrictEqual(yield* load(WT, project, files([], [WT])), { _tag: 'Stored' });
+      assert.deepStrictEqual(yield* load(WT, project, { [WT]: 'present' }), { _tag: 'Stored' });
     }),
   );
 
   it.effect('a deleted worktree loads from the owning Project cwd', () =>
     Effect.gen(function* () {
-      const used = yield* load(WT, project, files([MAIN]));
+      const used = yield* load(WT, project, { [MAIN]: 'present' });
       assert.deepStrictEqual(used, { _tag: 'Fallback', cwd: MAIN, storedCwd: WT });
       assert.include(fallbackFailureMessage(used as Extract<typeof used, { _tag: 'Fallback' }>), WT);
     }),
@@ -66,49 +48,35 @@ describe('resolveLoadCwd', () => {
 
   it.effect('a clear error when the Project folder is missing too, or the Project is gone', () =>
     Effect.gen(function* () {
-      const noFolder = yield* load(WT, project, files([]));
-      const noProject = yield* load(WT, undefined, files([MAIN]));
+      const noFolder = yield* load(WT, project, {});
+      const noProject = yield* load(WT, undefined, { [MAIN]: 'present' });
       assert.strictEqual(noFolder._tag, 'Unavailable');
       assert.strictEqual(noProject._tag, 'Unavailable');
       assert.include(noProject._tag === 'Unavailable' ? noProject.message : '', 'Project is gone');
     }),
   );
 
-  describe('when the host filesystem refuses the stored path (Tauri outside $HOME)', () => {
-    const listing = (state: string) =>
-      `worktree ${MAIN}\nHEAD abc\nbranch refs/heads/main\n\nworktree ${WT}\nHEAD def\n${state}\n`;
-    const refused = files([], [WT, join(WT, 'pkg'), MAIN]);
-
-    it.effect('git reporting the worktree prunable (gone) is a definite no: load from the Project folder', () =>
+  describe('a path the host cannot check (Tauri outside $HOME) is never read as missing', () => {
+    it.effect('an inaccessible stored cwd keeps the stored cwd, with or without a Project', () =>
       Effect.gen(function* () {
-        const used = yield* load(
-          WT,
-          project,
-          refused,
-          fakeGit({}, [], { [MAIN]: listing('prunable gitdir file points to non-existent location') }),
-        );
+        assert.deepStrictEqual(yield* load(WT, project, { [WT]: 'inaccessible', [MAIN]: 'present' }), {
+          _tag: 'Stored',
+        });
+        assert.deepStrictEqual(yield* load(WT, undefined, { [WT]: 'inaccessible' }), { _tag: 'Stored' });
+      }),
+    );
+
+    it.effect('a removed worktree outside the scope still falls back, as the host says it is absent', () =>
+      Effect.gen(function* () {
+        const used = yield* load(WT, project, { [WT]: 'absent', [MAIN]: 'inaccessible' });
         assert.deepStrictEqual(used, { _tag: 'Fallback', cwd: MAIN, storedCwd: WT });
       }),
     );
 
-    it.effect('a subfolder of a prunable worktree is gone too', () =>
+    it.effect('an absent stored cwd with an inaccessible Project folder is tried, not refused', () =>
       Effect.gen(function* () {
-        const used = yield* load(join(WT, 'pkg'), project, refused, fakeGit({}, [], { [MAIN]: listing('prunable') }));
-        assert.strictEqual(used._tag, 'Fallback');
-      }),
-    );
-
-    it.effect('a worktree git lists as present is inaccessible, not missing: keeps the stored cwd', () =>
-      Effect.gen(function* () {
-        const used = yield* load(WT, project, refused, fakeGit({}, [], { [MAIN]: listing('branch refs/heads/wt') }));
-        assert.deepStrictEqual(used, { _tag: 'Stored' });
-      }),
-    );
-
-    it.effect('git unavailable or silent keeps the stored cwd (never guesses)', () =>
-      Effect.gen(function* () {
-        assert.deepStrictEqual(yield* load(WT, project, refused, fakeGit({})), { _tag: 'Stored' });
-        assert.deepStrictEqual(yield* load(WT, undefined, refused), { _tag: 'Stored' });
+        const used = yield* load(WT, project, { [MAIN]: 'inaccessible' });
+        assert.deepStrictEqual(used, { _tag: 'Fallback', cwd: MAIN, storedCwd: WT });
       }),
     );
   });
