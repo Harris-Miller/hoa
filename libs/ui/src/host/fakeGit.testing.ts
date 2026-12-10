@@ -28,13 +28,19 @@ const handle = (stdout: string, exit: number) =>
 /**
  * Every directory this fake does not list is not a repo. `calls` records the cwd of each spawn.
  */
-export const fakeGit = (answers: Readonly<Record<string, FakeGitAnswer>>, calls: string[] = []) =>
+export const fakeGit = (
+  answers: Readonly<Record<string, FakeGitAnswer>>,
+  calls: string[] = [],
+  /** Runs as each spawn starts: the moment a caller's world can change under its pending git call. */
+  onSpawn?: (cwd: string) => void,
+) =>
   Layer.succeed(
     ChildProcessSpawner.ChildProcessSpawner,
     ChildProcessSpawner.make(command => {
       const { options } = command as unknown as { readonly options: { readonly cwd: string } };
       const { cwd } = options;
       calls.push(cwd);
+      onSpawn?.(cwd);
       const answer = answers[cwd] ?? 'not-a-repo';
       if (answer === 'missing') {
         return Effect.fail(
