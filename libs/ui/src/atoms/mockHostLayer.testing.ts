@@ -15,7 +15,6 @@ import { Effect, Layer } from 'effect';
 import { layerNoop } from 'effect/FileSystem';
 import { FetchHttpClient } from 'effect/http';
 import { layer as posixPathLayer } from 'effect/Path';
-import * as PlatformError from 'effect/PlatformError';
 import { ChildProcessSpawner } from 'effect/process';
 
 /**
@@ -72,12 +71,7 @@ export const mockHostLayer: Layer.Layer<HostServices> = Layer.mergeAll(
   posixPathLayer,
   Layer.succeed(
     ChildProcessSpawner.ChildProcessSpawner,
-    // Spawning fails (rather than dying) so callers that map spawn errors, such as the hub launch, degrade.
-    ChildProcessSpawner.make(() =>
-      Effect.fail(
-        PlatformError.badArgument({ description: 'spawner unused', method: 'spawn', module: 'ChildProcess' }),
-      ),
-    ),
+    ChildProcessSpawner.make(() => Effect.die(new Error('spawner unused'))),
   ),
   FetchHttpClient.layer,
 );

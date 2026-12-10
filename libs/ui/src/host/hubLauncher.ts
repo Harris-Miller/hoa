@@ -10,6 +10,7 @@ import type { ClientKind } from '@lib/hub/protocol';
 import { PROCESS_EXIT_CODE, PROCESS_STDERR } from '@lib/hub/telemetryKeys';
 import { Effect, Option, Redacted, Schema } from 'effect';
 
+import { requireExecutableOnPath } from './findExecutableOnPath.ts';
 import { HubUnavailable } from './hubClient.ts';
 import type { HubClientOptions } from './hubClient.ts';
 import type { HubToolContext } from './hubToolHandler.ts';
@@ -37,6 +38,12 @@ export const launchHub = Effect.fnUntraced(function* (
   databaseFile = PRODUCTION_DATABASE_FILE,
   target = buildTarget,
 ) {
+  yield* requireExecutableOnPath('node').pipe(
+    Effect.mapError(
+      () =>
+        new HubUnavailable({ reason: 'Node.js was not found on PATH. Install Node.js 22.16 or later, then restart.' }),
+    ),
+  );
   const resources = yield* BundledResource;
   const missing = () =>
     new HubUnavailable({ reason: 'This build does not include the HOA hub. Reinstall or rebuild the app.' });

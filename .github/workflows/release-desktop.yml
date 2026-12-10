@@ -85,13 +85,10 @@ jobs:
       matrix:
         include:
           - platform: macos-latest
-            target: aarch64-apple-darwin
             args: --target aarch64-apple-darwin
           - platform: macos-latest
-            target: x86_64-apple-darwin
             args: --target x86_64-apple-darwin
           - platform: windows-latest
-            target: x86_64-pc-windows-msvc
             args: ''
 
     runs-on: ${{ matrix.platform }}
@@ -128,10 +125,6 @@ jobs:
       # The desktop bundle ships the MCP hub and the `.vsix` (tauri.bundle.conf.json)
       - name: Build bundled resources
         run: pnpm turbo run package --filter=hoa-vscode
-
-      # The Bundled Node sidecar and npm resource (tauri.bundle.conf.json), see ADR 0028
-      - name: Fetch Bundled Node
-        run: node apps/desktop/scripts/fetch-bundled-node.mjs --target ${{ matrix.target }}
 
       - uses: tauri-apps/tauri-action@v1
         env:

@@ -1,8 +1,8 @@
 /**
  * Boot order shared by the desktop app and the VS Code webview: user settings load outside the gates that depend on
- * them; prerequisite gates (fd, Node; on desktop the Bundled Node startup check) and Provider bootstrap come next;
- * the host may add its own step (VS Code boots Workspace folders); then caches hydrate and the long-running Harness
- * workers mount. Skipping a step is a silent bug, so hosts compose these two instead of the parts.
+ * them; prerequisite gates (fd, Node) and Provider bootstrap come next; the host may add its own step (VS Code
+ * boots Workspace folders); then caches hydrate and the long-running Harness workers mount. Skipping a step is a silent
+ * bug, so hosts compose these two instead of the parts.
  */
 import type { FC, ReactNode } from 'react';
 
@@ -32,7 +32,7 @@ export const HarnessPrerequisites: FC<{
     <UserSettingsMount />
     <PersistUserSettingsToast />
     <FdPrerequisiteGate host={host} onExit={onExit}>
-      <NodePrerequisiteGate host={host} onExit={onExit}>
+      <NodePrerequisiteGate>
         <ProviderBootstrapGate>{children}</ProviderBootstrapGate>
       </NodePrerequisiteGate>
     </FdPrerequisiteGate>

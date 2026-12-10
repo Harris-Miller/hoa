@@ -2,7 +2,7 @@
 
 ## Install HOA
 
-1. Make sure **fd** (or `fdfind`) is on your `PATH`. HOA checks this at startup and offers to help install it if it is missing. The desktop app bundles its own Node and npm, so you do not need to install them (the VS Code extension still needs **Node.js 22.16+** and **npm**; MCP servers started with `npx` and Vendor CLIs such as `claude` and `codex` also need your own installs).
+1. Make sure **Node.js 22.16+**, **npm**, and **fd** (or `fdfind`) are on your `PATH`. HOA checks these at startup and offers to help install fd if it is missing.
 2. Download the installer for your OS from [GitHub Releases](https://github.com/Harris-Miller/hoa/releases):
    - **macOS** (Apple Silicon or Intel): the `.dmg`. HOA isn't notarized by Apple yet, so the first time you open it, macOS shows a security warning. Go to **System Settings › Privacy & Security › Security** and accept the risks for HOA there. After that it opens normally.
    - **Windows:** the `-setup.exe`.
