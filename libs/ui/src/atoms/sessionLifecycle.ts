@@ -230,6 +230,15 @@ export const reopenSession = Effect.fnUntraced(function* (
   const directories = yield* currentWorkspaceDirectories(storedDirectories, cwd);
   // The cwd and directories lookups yield: a reconnect meanwhile means this connection's session must not start on the new one.
   if (!sameConnection()) return { _tag: 'Rejected' } as const satisfies ReopenResult;
+  // The lookups above yield: a concurrent reopen may have started or finished this Session meanwhile. Its state, not the
+  // snapshot read before them, decides: never load it twice, nor fail an active one for an unavailable path.
+  const latest = registry.get(backendHarnessSnapshotAtom(arg.launchTarget)).sessions[arg.sessionId];
+  if (latest !== undefined && isSessionActiveOrActivating(latest.status)) {
+    yield* Effect.logInfo('activateSession skipped; became active/activating meanwhile').pipe(
+      annotateSessionLogs(arg.launchTarget, arg.sessionId),
+    );
+    return { _tag: 'AlreadyActive' } as const satisfies ReopenResult;
+  }
   // The History row read above is how the Session is known to belong to its Project. An archive cleanup that ran during
   // the yields since (unarchive, Project cwd and directories lookups) dropped it, and a Session activated now would be Active with no owner
   // to find it by: never start it. (A candidate row is committed with the activation, so it is not subject to this.)

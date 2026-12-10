@@ -128,4 +128,19 @@ describe('a VS Code window on a git worktree', () => {
       assert.strictEqual(registry.get(windowProjectIdAtom), projects[0]?.id);
     }).pipe(Effect.scoped, Effect.provide(host(GIT))),
   );
+
+  it.effect('a window scope that changed during the git lookup is not pointed at the stale owner', () =>
+    Effect.gen(function* () {
+      const registry = yield* freshRegistry;
+      yield* seedHub(registry, [MAIN]);
+      registry.set(sessionListScopeAtom, { _tag: 'Cwd', cwd: WT });
+      const moved = () => {
+        registry.set(sessionListScopeAtom, { _tag: 'Cwd', cwd: resolve('/elsewhere') });
+      };
+      assert.isFalse(
+        yield* foldWindowProject(registry).pipe(Effect.provide(Layer.merge(mockHostLayer, fakeGit(GIT, [], moved)))),
+      );
+      assert.isUndefined(registry.get(windowProjectIdAtom));
+    }).pipe(Effect.scoped),
+  );
 });

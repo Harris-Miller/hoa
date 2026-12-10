@@ -24,6 +24,10 @@ export const foldWindowProject = (registry: AtomRegistry.AtomRegistry): Effect.E
   return inferProjectByWorktree(projects, { additionalDirectories: [], cwd: scope.cwd }, { windowOnly: true }).pipe(
     Effect.map(owner => {
       if (owner === undefined) return false;
+      // The git calls yield: the window scope or Projects may have changed meanwhile, so the owner may be stale.
+      const current = registry.get(sessionListScopeAtom);
+      if (current._tag !== 'Cwd' || current.cwd !== scope.cwd) return false;
+      if (!registry.get(projectsAtom).some(project => project.id === owner.id)) return false;
       registry.set(windowProjectIdAtom, owner.id);
       return true;
     }),

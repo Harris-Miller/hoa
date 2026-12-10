@@ -155,4 +155,24 @@ describe('Activate when the stored folder is gone', () => {
       }).pipe(Effect.scoped),
     );
   });
+
+  describe('a concurrent activation of the same Session', () => {
+    it.effect('a session that became active during the lookup is neither loaded again nor failed', () =>
+      Effect.gen(function* () {
+        const s = yield* setup({
+          existing: [],
+          whileLookingUp: registry => {
+            updateHarnessSnapshot(registry, CODEX, current => ({
+              ...current,
+              sessions: { s1: { ...initialSessionSnapshot('s1', 'active'), cwd: GONE } },
+            }));
+          },
+        });
+        yield* s.run;
+        assert.lengthOf(s.requests, 0);
+        assert.strictEqual(s.snapshot().sessions.s1.status, 'active');
+        assert.deepStrictEqual(s.snapshot().sessions.s1.defects ?? [], []);
+      }).pipe(Effect.scoped),
+    );
+  });
 });
