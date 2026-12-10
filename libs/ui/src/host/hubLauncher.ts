@@ -29,8 +29,11 @@ const VSCODE_REMOTE_ENV = 'HOA_VSCODE_REMOTE_NAME';
  */
 const decodeHubPort = Schema.decodeUnknownOption(Schema.Int.check(Schema.isBetween({ maximum: 65_535, minimum: 1 })));
 
-const cannotStart = () =>
-  new HubUnavailable({ reason: 'Could not start the HOA hub. Its log is at ~/.hoa/logs/hub.log.' });
+/** The launcher writes `hub.log` only once it runs, so a launch that fails earlier must say why in the message. */
+const cannotStart = (detail: string) =>
+  new HubUnavailable({
+    reason: `Could not start the HOA hub (${detail}). If the launcher ran, its log is at ~/.hoa/logs/hub.log.`,
+  });
 
 export const launchHub = Effect.fnUntraced(function* (
   port: number,
@@ -53,12 +56,12 @@ export const launchHub = Effect.fnUntraced(function* (
     databaseFile,
     '--service-version',
     appVersion,
-  ]).pipe(Effect.mapError(cannotStart));
+  ]).pipe(Effect.mapError(error => cannotStart(error.message)));
   if (result.exitCode !== 0) {
     yield* Effect.logWarning('Hub launcher failed').pipe(
       Effect.annotateLogs({ [PROCESS_EXIT_CODE]: result.exitCode, [PROCESS_STDERR]: Redacted.make(result.stderr) }),
     );
-    return yield* cannotStart();
+    return yield* cannotStart(`launcher exited with code ${result.exitCode}: ${result.stderr.trim().slice(0, 300)}`);
   }
 });
 
