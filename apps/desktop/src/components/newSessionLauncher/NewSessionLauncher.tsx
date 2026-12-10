@@ -4,10 +4,12 @@ import {
   agentLaunchTargetLabel,
   composerAtom,
   enabledLaunchTargetsAtom,
+  foldTarget,
   launchTargetAvailabilityAtom,
   LucideMuiIcon,
   pickerProjectsAtom,
   projectDisplayAtom,
+  projectFoldsAtom,
   projectsLoadedAtom,
   selectVirtualProjectAtomFn,
   setVirtualLaunchTargetAtomFn,
@@ -191,6 +193,9 @@ export const NewSessionLauncher: FC<{ readonly onClientError: (error: unknown) =
   const virtual = useAtomValue(virtualSessionAtom);
   const targets = useAtomValue(enabledLaunchTargetsAtom);
   const projects = useAtomValue(pickerProjectsAtom);
+  const folds = useAtomValue(projectFoldsAtom);
+  // A draft on a linked worktree shows its primary's pill as selected; picking that pill keeps the draft's own cwd.
+  const shownProjectId = virtual?.projectId === undefined ? undefined : foldTarget(folds, virtual.projectId);
   const projectsLoaded = useAtomValue(projectsLoadedAtom);
   const { locked } = useAtomValue(composerAtom);
   const { reasons, usable } = useAtomValue(launchTargetAvailabilityAtom);
@@ -202,14 +207,14 @@ export const NewSessionLauncher: FC<{ readonly onClientError: (error: unknown) =
       disabled={locked || virtual == null}
       launchTarget={virtual?.launchTarget}
       onPickProject={project => {
-        if (project === virtual?.projectId) return;
+        if (project === shownProjectId) return;
         selectProject(project).catch(onClientError);
       }}
       onPickTarget={target => {
         if (target === virtual?.launchTarget) return;
         setLaunchTarget(target).catch(onClientError);
       }}
-      projectId={virtual?.projectId}
+      projectId={shownProjectId}
       projects={projects}
       projectsLoaded={projectsLoaded}
       usableTargets={usable}

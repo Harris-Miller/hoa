@@ -21,6 +21,22 @@ export const worktreeFoldsAtom = Atom.make<ProjectFolds>(new Map()).pipe(
   Atom.keepAlive,
 );
 
+/**
+ * Settles when the newest worktree fold lookup (which runs off the sync chain, as git can be slow) has landed. Group
+ * actions wait on it so they never act on membership older than the Projects they see.
+ */
+export const worktreeFoldsLookupAtom = Atom.make<Promise<void>>(Promise.resolve()).pipe(
+  Atom.withLabel('worktreeFoldsLookup'),
+  Atom.keepAlive,
+);
+
+/** Waits until no fold lookup is pending (re-checks, as a newer lookup may start meanwhile). */
+export const awaitWorktreeFolds = async (registry: AtomRegistry.AtomRegistry): Promise<void> => {
+  const pending = registry.get(worktreeFoldsLookupAtom);
+  await pending;
+  if (registry.get(worktreeFoldsLookupAtom) !== pending) await awaitWorktreeFolds(registry);
+};
+
 /** The folds that hold now (see `host/projectFolds.ts`): what every view and action of a folded group reads. */
 export const projectFoldsAtom = Atom.make((get): ProjectFolds =>
   effectiveFolds(get(projectsAtom), get(worktreeFoldsAtom)),

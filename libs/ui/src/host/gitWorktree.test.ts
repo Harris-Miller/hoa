@@ -247,6 +247,15 @@ describe('worktreeFolds (Projects that already exist for linked worktrees of one
     }),
   );
 
+  it.effect('a root Project never absorbs a linked worktree subfolder Project; the primary subfolder does', () =>
+    Effect.gen(function* () {
+      assert.deepStrictEqual(yield* folds([project('wt-a', WT_A), project('main', MAIN)]), {});
+      assert.deepStrictEqual(yield* folds([project('wt-a', WT_A), project('main', MAIN), project('main-a', MAIN_A)]), {
+        'wt-a': 'main-a',
+      });
+    }),
+  );
+
   it.effect('git missing means no folds, never a failure', () =>
     Effect.gen(function* () {
       assert.deepStrictEqual(

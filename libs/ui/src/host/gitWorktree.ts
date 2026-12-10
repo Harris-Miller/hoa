@@ -90,7 +90,7 @@ export const pickWorktreeOwner = (
   session: GitCheckout,
   candidates: readonly Candidate[],
   record: { readonly additionalDirectories?: readonly string[] | undefined },
-  options: { readonly exact?: boolean; readonly windowOnly?: boolean } = {},
+  options: { readonly exact?: boolean; readonly sameFolder?: boolean; readonly windowOnly?: boolean } = {},
 ): Project | undefined => {
   const wanted = record.additionalDirectories ?? [];
   const ranked = candidates
@@ -98,6 +98,7 @@ export const pickWorktreeOwner = (
       ({ checkout, project }) =>
         checkout.commonDir === session.commonDir &&
         contains(checkout.prefix, session.prefix) &&
+        (options.sameFolder !== true || checkout.prefix.length === session.prefix.length) &&
         (options.windowOnly !== true || project.additionalDirectories.length === 0) &&
         (options.exact !== true || sameSet(project.additionalDirectories, wanted)),
     )
@@ -181,8 +182,8 @@ export const worktreeFolds = Effect.fn('worktreeFolds')(function* (projects: rea
         checkout,
         primaries.filter(({ project: candidate }) => (candidate.archivedAt === null) === (project.archivedAt === null)),
         record,
-        { exact: true },
-      ) ?? pickWorktreeOwner(checkout, primaries, record, { exact: true });
+        { exact: true, sameFolder: true },
+      ) ?? pickWorktreeOwner(checkout, primaries, record, { exact: true, sameFolder: true });
     if (owner !== undefined) folds.set(project.id, owner.id);
   }
   return folds;

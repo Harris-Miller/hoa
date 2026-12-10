@@ -13,7 +13,7 @@ import { backendHarnessSnapshotAtom, selectedAtom } from './backendState.atoms.t
 import { clearHandoffSource, clearHandoffSourcesOfProject } from './handoffState.atoms.ts';
 import { removePins } from './pinnedSessions.atoms.ts';
 import { dropProjectRows, projectMembershipAtom, refreshProjects } from './projects.atoms.ts';
-import { projectFoldsAtom, projectsLoadedAtom } from './projectsState.atoms.ts';
+import { awaitWorktreeFolds, projectFoldsAtom, projectsLoadedAtom } from './projectsState.atoms.ts';
 import { deactivateSession } from './sessionLifecycle.ts';
 import { logSessionFailure, sessionSpan, updateAndClearSelection } from './sessionVerb.ts';
 import type { Registry } from './sessionVerb.ts';
@@ -124,6 +124,8 @@ export const archiveProject = Effect.fn('archiveProject')(function* (registry: R
   if (!registry.get(projectsLoadedAtom)) {
     return yield* Effect.die(HoaStateUnavailable.for('Projects'));
   }
+  // Membership must be current: a fold lookup still pending would leave members active beside an archived primary.
+  yield* Effect.promise(() => awaitWorktreeFolds(registry));
   // The Projects folded into it go first: a failure part way leaves them as separate archived Projects, never a half-active group.
   const [, ...members] = groupProjectIds(registry.get(projectFoldsAtom), projectId);
   for (const member of members) {
