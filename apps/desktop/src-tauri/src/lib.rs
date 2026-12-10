@@ -12,6 +12,17 @@ use tauri::{Manager, State};
 /// `capabilities/*.json` shell scopes (guarded by `tauriShellScope.test.ts`).
 const HOA_HOME_DIRNAME: &str = ".hoa";
 
+/// A GUI app spawning a console program (node, `code.cmd`) on Windows opens a console window unless told not to.
+fn hide_console(command: &mut Command) -> &mut Command {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    command
+}
+
 #[derive(Serialize)]
 struct HostProcessInfo {
     cwd: String,
@@ -225,7 +236,7 @@ fn spawn_piped(
 ) -> Result<u32, String> {
     let stdins = app.state::<ProviderStdins>();
     let mut process = Command::new(command);
-    process
+    hide_console(&mut process)
         .args(args)
         .env_clear()
         .envs(env)
@@ -701,7 +712,7 @@ fn detect_vscode() -> VscodeDetection {
 
 #[tauri::command(async)]
 fn vscode_installed_extension_version() -> Result<Option<String>, String> {
-    let output = Command::new(require_vscode_cli()?)
+    let output = hide_console(&mut Command::new(require_vscode_cli()?))
         .args(["--list-extensions", "--show-versions"])
         .output()
         .map_err(|error| error.to_string())?;
@@ -718,7 +729,7 @@ fn vscode_installed_extension_version() -> Result<Option<String>, String> {
 fn install_bundled_vscode_extension(app: tauri::AppHandle) -> Result<(), String> {
     let bundled =
         bundled_vscode_extension(app).ok_or("VS Code extension is not bundled with this build")?;
-    let output = Command::new(require_vscode_cli()?)
+    let output = hide_console(&mut Command::new(require_vscode_cli()?))
         .args(["--install-extension", &bundled.path, "--force"])
         .output()
         .map_err(|error| error.to_string())?;
