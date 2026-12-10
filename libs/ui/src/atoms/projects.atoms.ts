@@ -24,6 +24,7 @@ import { MOUNTED_AGENT_LAUNCH_TARGETS } from '../host/agentLaunchTarget.ts';
 import { replaceSessionHistory } from '../host/harnessStateTransitions.ts';
 import { HoaStateUnavailable } from '../host/hoaStateUnavailable.ts';
 import { hubStore } from '../host/hubStore.ts';
+import { groupProjectIds } from '../host/projectFolds.ts';
 import { projectCaption } from '../host/projectParentCaption.ts';
 import { projectKind, projectLabel, projectPath, resolveProject } from '../host/projectResolution.ts';
 import type { Project } from '../host/projectResolution.ts';
@@ -31,7 +32,13 @@ import { projectMembership } from '../host/projectSessions.ts';
 import type { ProjectMembership } from '../host/projectSessions.ts';
 import { backendHarnessSnapshotAtom, selectedAtom } from './backendState.atoms.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
-import { findProject, projectsAtom, projectsLoadedAtom, workspaceFilesAtom } from './projectsState.atoms.ts';
+import {
+  findProject,
+  projectFoldsAtom,
+  projectsAtom,
+  projectsLoadedAtom,
+  workspaceFilesAtom,
+} from './projectsState.atoms.ts';
 import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
 import { isChildIn, subagentLinksAtom } from './spawnedSubagent/links.ts';
 import { hydrateTrackedSessions, restampTrackedSessions } from './trackedSessions/index.ts';
@@ -69,7 +76,10 @@ export const projectDisplayAtom = Atom.family((projectId: string) =>
   }).pipe(Atom.keepAlive),
 );
 
-/** Membership of a Project: its active sessions (what Archive closes) and whether Selected / the Bound Virtual belong to it. */
+/**
+ * Membership of a Project: its active sessions (what Archive closes) and whether Selected / the Bound Virtual belong to it.
+ * A folded group's membership is its primary's together with the Projects folded into it.
+ */
 export const projectMembershipAtom = Atom.family((projectId: string) =>
   Atom.make((get): ProjectMembership => {
     const links = get(subagentLinksAtom);
@@ -80,7 +90,7 @@ export const projectMembershipAtom = Atom.family((projectId: string) =>
       })),
       get(virtualSessionAtom),
       get(selectedAtom),
-      projectId,
+      groupProjectIds(get(projectFoldsAtom), projectId),
       session => isChildIn(links, session),
     );
   }).pipe(Atom.keepAlive),
@@ -94,15 +104,19 @@ export const refreshProjects = Effect.fn('refreshProjects')(function* (registry:
   return projects;
 });
 
-/** Drops a Project's rows from in-app Session History (they stay in the hub); Workstream-owned sessions stay, as does anything not in the Project. */
+/** Drops a Project's rows (and those of the Projects folded into it) from in-app Session History (they stay in the hub); Workstream-owned sessions stay, as does anything not in the Project. */
 export const dropProjectRows = (registry: AtomRegistry.AtomRegistry, projectId: string): void => {
   const owned = registry.get(ownedSessionKeysAtom);
+  const ids = new Set(groupProjectIds(registry.get(projectFoldsAtom), projectId));
   for (const launchTarget of MOUNTED_AGENT_LAUNCH_TARGETS) {
     updateHarnessSnapshot(registry, launchTarget, current =>
       replaceSessionHistory(
         current,
         current.sessionHistory.filter(
-          entry => entry.projectId !== projectId || owned.has(`${launchTarget}:${entry.sessionId}`),
+          entry =>
+            entry.projectId === undefined ||
+            !ids.has(entry.projectId) ||
+            owned.has(`${launchTarget}:${entry.sessionId}`),
         ),
       ),
     );
@@ -259,12 +273,19 @@ export const pinProjectIn = (registry: AtomRegistry.AtomRegistry, projectId: str
   changeProject(registry, hubStore.pinProject({ id: projectId }));
 export const unpinProjectIn = (registry: AtomRegistry.AtomRegistry, projectId: string) =>
   changeProject(registry, hubStore.unpinProject({ id: projectId }));
-/** Unarchive restores the Project's sessions to Session History as they were; it reactivates nothing. */
+/**
+ * Unarchive restores the Project's sessions to Session History as they were; it reactivates nothing. The Projects folded
+ * into it (archived with it) come back with it.
+ */
 export const unarchiveProjectIn = Effect.fn('unarchiveProjectIn')(function* (
   registry: AtomRegistry.AtomRegistry,
   projectId: string,
 ) {
+  const [, ...members] = groupProjectIds(registry.get(projectFoldsAtom), projectId);
   const project = yield* changeProject(registry, hubStore.unarchiveProject({ id: projectId }));
+  for (const member of members) {
+    yield* changeProject(registry, hubStore.unarchiveProject({ id: member }));
+  }
   yield* Effect.forEach(MOUNTED_AGENT_LAUNCH_TARGETS, launchTarget => hydrateTrackedSessions(registry, launchTarget), {
     discard: true,
   });

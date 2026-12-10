@@ -3,6 +3,8 @@ import { Atom } from 'effect/reactivity';
 import type { AtomRegistry } from 'effect/reactivity';
 
 import { compareProjects } from '../host/groupAndSortSessionsForNav.ts';
+import { effectiveFolds } from '../host/projectFolds.ts';
+import type { ProjectFolds } from '../host/projectFolds.ts';
 import type { Project, WorkspaceFileStates } from '../host/projectResolution.ts';
 import { showArchivedAtom } from './userSettings/userSettingsDocument.atoms.ts';
 
@@ -10,13 +12,19 @@ import { showArchivedAtom } from './userSettings/userSettingsDocument.atoms.ts';
 export const projectsAtom = Atom.make<readonly Project[]>([]).pipe(Atom.withLabel('projects'), Atom.keepAlive);
 
 /**
- * Display-only fold of existing linked-worktree Projects into their repo's primary Project (`worktreeFolds`), keyed by the
- * linked Project's id. Never persisted; recomputed on each Projects sync. Empty until the first sync, or where git cannot say.
+ * The git-derived pairs of existing linked-worktree Projects and their repo's primary Project (`worktreeFolds`), keyed by
+ * the linked Project's id. Never persisted; recomputed on each Projects sync. Empty until the first sync, or where git
+ * cannot say. Read `projectFoldsAtom`, which adds the archive-state rule.
  */
-export const worktreeFoldsAtom = Atom.make<ReadonlyMap<string, string>>(new Map()).pipe(
+export const worktreeFoldsAtom = Atom.make<ProjectFolds>(new Map()).pipe(
   Atom.withLabel('worktreeFolds'),
   Atom.keepAlive,
 );
+
+/** The folds that hold now (see `host/projectFolds.ts`): what every view and action of a folded group reads. */
+export const projectFoldsAtom = Atom.make((get): ProjectFolds =>
+  effectiveFolds(get(projectsAtom), get(worktreeFoldsAtom)),
+).pipe(Atom.withLabel('projectFolds'), Atom.keepAlive);
 
 /** True once the Hub store's Projects were read. Stays false while the hub is unavailable, so Project writes stay disabled. */
 export const projectsLoadedAtom = Atom.make(false).pipe(Atom.withLabel('projectsLoaded'), Atom.keepAlive);
@@ -26,9 +34,13 @@ export const activeProjectsAtom = Atom.make((get): readonly Project[] =>
   get(projectsAtom).filter(project => project.archivedAt === null),
 ).pipe(Atom.keepAlive);
 
-export const pickerProjectsAtom = Atom.make((get): readonly Project[] =>
-  (get(showArchivedAtom) ? get(projectsAtom) : get(activeProjectsAtom)).toSorted(compareProjects),
-).pipe(Atom.keepAlive);
+/** What the pickers offer: the Projects shown (archived with Show archived), minus those folded into their primary, which speaks for them. */
+export const pickerProjectsAtom = Atom.make((get): readonly Project[] => {
+  const folds = get(projectFoldsAtom);
+  return (get(showArchivedAtom) ? get(projectsAtom) : get(activeProjectsAtom))
+    .filter(project => !folds.has(project.id))
+    .toSorted(compareProjects);
+}).pipe(Atom.keepAlive);
 
 /**
  * VS Code: the id of the window's Project (the directory Project at the Workspace cwd with no Additional directories), once

@@ -230,9 +230,11 @@ describe('worktreeFolds (Projects that already exist for linked worktrees of one
     }),
   );
 
-  it.effect('a primary Project that is archived is not a target (primary unavailable: stay separate)', () =>
+  it.effect('is state-independent: an archived primary is a target too, preferring a primary in the same state', () =>
     Effect.gen(function* () {
-      assert.deepStrictEqual(yield* folds([project('wt', WT), { ...project('main', MAIN), archivedAt: 1 }]), {});
+      assert.deepStrictEqual(yield* folds([project('wt', WT), { ...project('main', MAIN), archivedAt: 1 }]), {
+        wt: 'main',
+      });
     }),
   );
 

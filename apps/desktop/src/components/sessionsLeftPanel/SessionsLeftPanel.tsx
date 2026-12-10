@@ -7,6 +7,7 @@ import {
   collapsedNavSectionsAtom,
   ConfirmSessionDeleteDialog,
   ensureVirtualSessionAtomFn,
+  foldTarget,
   groupAndSortSessionsForNav,
   IconTooltipButton,
   ImportSessionsPanel,
@@ -15,6 +16,7 @@ import {
   navSessionGroupStableKey,
   PanelHeader,
   pinnedEntriesAtom,
+  projectFoldsAtom,
   projectLabel,
   projectLabelWithCaption,
   projectsAtom,
@@ -31,7 +33,6 @@ import {
   withoutPinned,
   workspaceFilesAtom,
   workstreamsAvailableAtom,
-  worktreeFoldsAtom,
 } from '@lib/ui';
 import Accordion from '@mui/material/Accordion';
 import AccordionDetails from '@mui/material/AccordionDetails';
@@ -67,9 +68,10 @@ const withKey = (keys: ReadonlySet<string>, key: string, present: boolean): Read
 
 /** A pinned row's caption: the Project it belongs to, else its directory. */
 const pinnedCaption =
-  (projects: readonly Project[]) =>
+  (projects: readonly Project[], folds: ReadonlyMap<string, string>) =>
   (entry: UnifiedHistoryEntry): string => {
-    const project = projects.find(candidate => candidate.id === entry.projectId);
+    const projectId = entry.projectId === undefined ? undefined : foldTarget(folds, entry.projectId);
+    const project = projects.find(candidate => candidate.id === projectId);
     return project === undefined ? entry.cwd : projectLabelWithCaption(project, projects);
   };
 
@@ -82,7 +84,7 @@ export const SessionsLeftPanel: FC<{
   const pinnedEntries = useAtomValue(pinnedEntriesAtom);
   const selectedSessionId = useAtomValue(selectedSessionIdAtom);
   const allProjects = useAtomValue(projectsAtom);
-  const worktreeFolds = useAtomValue(worktreeFoldsAtom);
+  const folds = useAtomValue(projectFoldsAtom);
   const activeProjects = useAtomValue(activeProjectsAtom);
   const showArchived = useAtomValue(showArchivedAtom);
   const projects = showArchived ? allProjects : activeProjects;
@@ -124,11 +126,11 @@ export const SessionsLeftPanel: FC<{
     scope: 'desktop',
     onClientError,
     selectedSessionId,
-    caption: pinnedCaption(projects),
+    caption: pinnedCaption(projects, folds),
   });
 
   // Pinned rows render once, in the Pinned section; a Project group left with no rows keeps its header (and "+").
-  const navGroups = groupAndSortSessionsForNav(history, projects, worktreeFolds).map(group => ({
+  const navGroups = groupAndSortSessionsForNav(history, projects, folds).map(group => ({
     ...group,
     sessions: withoutPinned(group.sessions, pinnedEntries),
   }));
@@ -241,7 +243,7 @@ export const SessionsLeftPanel: FC<{
                     <AccordionDetails sx={{ pl: 2, pr: 0, py: 0 }}>
                       {pinnedEntries.map(entry => (
                         <SessionHistoryRow
-                          caption={pinnedCaption(projects)(entry)}
+                          caption={pinnedCaption(projects, folds)(entry)}
                           entry={entry}
                           key={sessionEntryKey(entry)}
                           onClientError={onClientError}
