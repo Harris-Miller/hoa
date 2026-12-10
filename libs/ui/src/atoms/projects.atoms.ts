@@ -33,6 +33,7 @@ import type { ProjectMembership } from '../host/projectSessions.ts';
 import { backendHarnessSnapshotAtom, selectedAtom } from './backendState.atoms.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import {
+  awaitWorktreeFolds,
   findProject,
   projectFoldsAtom,
   projectsAtom,
@@ -281,6 +282,7 @@ export const unarchiveProjectIn = Effect.fn('unarchiveProjectIn')(function* (
   registry: AtomRegistry.AtomRegistry,
   projectId: string,
 ) {
+  yield* Effect.promise(() => awaitWorktreeFolds(registry));
   const [, ...members] = groupProjectIds(registry.get(projectFoldsAtom), projectId);
   const project = yield* changeProject(registry, hubStore.unarchiveProject({ id: projectId }));
   for (const member of members) {

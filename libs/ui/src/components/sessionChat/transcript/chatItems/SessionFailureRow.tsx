@@ -9,6 +9,7 @@ import {
   signInAntigravityAtomFn,
 } from '../../../../atoms/boundHarnessAtoms.ts';
 import { projectsAtom } from '../../../../atoms/projects.atoms.ts';
+import { projectFoldsAtom } from '../../../../atoms/projectsState.atoms.ts';
 import { projectOfRecord } from '../../../../host/projectResolution.ts';
 import { PROVIDER_META } from '../../../../host/providerView.ts';
 import {
@@ -32,6 +33,7 @@ export const SessionFailureRow: FC<{ readonly item: ChatItemOf<'session_failure'
   const ensureVirtualSession = useAtomSet(ensureVirtualSessionAtomFn, { mode: 'promise' });
   const signIn = useAtomSet(signInAntigravityAtomFn, { mode: 'promise' });
   const projects = useAtomValue(projectsAtom);
+  const folds = useAtomValue(projectFoldsAtom);
   const selectedProjectId = useAtomValue(selectedSessionProjectIdAtom);
 
   const owned = selectedSession !== undefined && selectedLaunchTarget !== undefined && chatItems.includes(item);
@@ -64,7 +66,11 @@ export const SessionFailureRow: FC<{ readonly item: ChatItemOf<'session_failure'
         selectedSession.cwd === undefined
           ? undefined
           : projectOfRecord(projects, { ...selectedSession, cwd: selectedSession.cwd, projectId: selectedProjectId });
-      ensureVirtualSession(project === undefined ? { cwd: selectedSession.cwd } : { project: project.id })
+      // A Project folded into its repo's primary is hidden from the pickers: start by cwd instead (the worktree the
+      // session ran in), which resolves to the visible owner without selecting the hidden Project.
+      ensureVirtualSession(
+        project === undefined || folds.has(project.id) ? { cwd: selectedSession.cwd } : { project: project.id },
+      )
         .then(() => setVirtualLaunchTarget(selectedLaunchTarget))
         .catch(onClientError);
     },

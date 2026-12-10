@@ -1,7 +1,7 @@
 /** Existing linked-worktree Projects act as one with their repo's Project across views and actions (host/projectFolds.ts). */
 import { assert, describe, it } from '@effect/vitest';
 import { defaultSettings } from '@lib/hoa-home';
-import { Effect } from 'effect';
+import { Effect, Fiber } from 'effect';
 import { AsyncResult } from 'effect/reactivity';
 
 import { initialSessionSnapshot } from '../host/acpSessionBootstrap.ts';
@@ -14,7 +14,13 @@ import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { seedHub } from './hubProjects.testing.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';
 import { pinProjectIn, projectMembershipAtom, refreshProjects, unarchiveProjectIn } from './projects.atoms.ts';
-import { pickerProjectsAtom, projectFoldsAtom, projectsAtom, worktreeFoldsAtom } from './projectsState.atoms.ts';
+import {
+  pickerProjectsAtom,
+  projectFoldsAtom,
+  projectsAtom,
+  worktreeFoldsAtom,
+  worktreeFoldsLookupAtom,
+} from './projectsState.atoms.ts';
 import { archiveProject } from './sessionTeardown.ts';
 import { userSettingsDocumentAtom } from './userSettings/userSettingsDocument.atoms.ts';
 
@@ -80,6 +86,34 @@ describe('a folded linked-worktree Project', () => {
         ['other-s'],
       );
       assert.deepStrictEqual(Object.keys(s.registry.get(handoffSourcesAtom)), []);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('Archive issued while the fold lookup is pending waits for it and still covers the linked Project', () =>
+    Effect.gen(function* () {
+      const s = yield* setup({ gitAnswers: false });
+      let land!: () => void;
+      s.registry.set(
+        worktreeFoldsLookupAtom,
+        new Promise<void>(resolve => {
+          land = () => {
+            s.registry.set(worktreeFoldsAtom, new Map([[s.wt.id, s.main.id]]));
+            resolve();
+          };
+        }),
+      );
+      const archiving = yield* Effect.forkChild(archiveProject(s.registry, s.main.id));
+      yield* Effect.promise(
+        () =>
+          new Promise(resolve => {
+            setTimeout(resolve, 20);
+          }),
+      );
+      assert.isNull(yield* s.archivedAt(s.main.id));
+      land();
+      yield* Fiber.join(archiving);
+      assert.isNotNull(yield* s.archivedAt(s.main.id));
+      assert.isNotNull(yield* s.archivedAt(s.wt.id));
     }).pipe(Effect.scoped),
   );
 

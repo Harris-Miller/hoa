@@ -21,7 +21,7 @@ import { annotateLaunchTargetLogs } from '../host/sessionTelemetry.ts';
 import { makeArchivedProjectCleanup } from './archivedProjectCleanup.ts';
 import { commandCatalogAtom, configOptionIndexAtom } from './backendState.atoms.ts';
 import { refreshProjects } from './projects.atoms.ts';
-import { syncWindowProject, worktreeFoldsAtom } from './projectsState.atoms.ts';
+import { syncWindowProject, worktreeFoldsAtom, worktreeFoldsLookupAtom } from './projectsState.atoms.ts';
 import { syncRecoveryBackupStatus } from './recoveryBackup.atoms.ts';
 import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
 import { updateAndClearSelection } from './sessionVerb.ts';
@@ -42,6 +42,10 @@ export const dropTrackedRow =
 
 const externalSyncOptions = (registry: AtomRegistry.AtomRegistry) => ({ dropRow: dropTrackedRow(registry) });
 
+/** The newest fold lookup, so tests can settle it; the registry's `worktreeFoldsLookupAtom` is what actions wait on. */
+let foldLookups: Promise<void> = Promise.resolve();
+let foldGeneration = 0;
+
 /** Syncs run one at a time, in event order, so a notification never overtakes the (re)connect resync that precedes it. */
 let syncChain: Promise<void> = Promise.resolve();
 
@@ -49,6 +53,7 @@ let syncChain: Promise<void> = Promise.resolve();
 export const settleHarnessSync = async (): Promise<void> => {
   const current = syncChain;
   await current;
+  await foldLookups;
   if (current !== syncChain) await settleHarnessSync();
   await settleTrackedSessionWrites();
 };
@@ -59,16 +64,31 @@ type ArchivedProjectCleanup = ReturnType<typeof makeArchivedProjectCleanup>;
 const warnOnFailure = <A, E, R>(message: string, effect: Effect.Effect<A, E, R>) =>
   effect.pipe(Effect.catchCause(cause => Effect.logWarning(message, Redacted.make(cause))));
 
-/** Desktop: recomputes which existing Projects are linked worktrees of another Project's repo (display only; git failures mean no folds). */
+/**
+ * Desktop: starts recomputing which existing Projects are linked worktrees of another Project's repo (display only; git
+ * failures mean no folds). It runs detached, so slow git never holds up the serialized sync chain (Workstreams, hub
+ * events); the newest lookup wins and an older one's result is dropped. Actions on a group wait on
+ * `worktreeFoldsLookupAtom` so they see current membership.
+ */
 const syncWorktreeFolds = (registry: AtomRegistry.AtomRegistry, projects: readonly Project[]) =>
   scopeReadsProjects(registry.get(sessionListScopeAtom))
-    ? worktreeFolds(projects).pipe(
-        Effect.tap(folds =>
-          Effect.sync(() => {
-            registry.set(worktreeFoldsAtom, folds);
-          }),
-        ),
-      )
+    ? Effect.gen(function* () {
+        const run = Effect.runPromiseWith(yield* Effect.context<HostServices>());
+        foldGeneration += 1;
+        const generation = foldGeneration;
+        const lookup = run(
+          worktreeFolds(projects).pipe(
+            Effect.tap(folds =>
+              Effect.sync(() => {
+                if (generation === foldGeneration) registry.set(worktreeFoldsAtom, folds);
+              }),
+            ),
+            Effect.asVoid,
+          ),
+        ).catch(() => undefined);
+        registry.set(worktreeFoldsLookupAtom, lookup);
+        foldLookups = lookup;
+      })
     : Effect.void;
 
 /**
