@@ -2,8 +2,9 @@ import { resolve } from 'node:path';
 
 /** Activate loads a session whose folder was deleted (a removed git worktree) from its Project's folder, for that call only. */
 import { assert, describe, it } from '@effect/vitest';
+import { PathState } from '@lib/context-services';
 import { Effect, Layer } from 'effect';
-import { layerNoop } from 'effect/FileSystem';
+import type { AtomRegistry } from 'effect/reactivity';
 
 import { createHostRuntime } from '../createHostRuntime.ts';
 import { initialSessionSnapshot } from '../host/acpSessionBootstrap.ts';
@@ -24,6 +25,8 @@ const setup = Effect.fnUntraced(function* (options: {
   readonly failLoad?: boolean;
   readonly projectCwd?: string;
   readonly stale?: boolean;
+  /** Runs while the stored folder's state is being looked up (the yield a reconnect or cleanup can land in). */
+  readonly whileLookingUp?: (registry: AtomRegistry.AtomRegistry) => void;
 }) {
   const requests: SessionRequest[] = [];
   const registry = yield* freshRegistry;
@@ -32,7 +35,13 @@ const setup = Effect.fnUntraced(function* (options: {
   const { projects } = yield* seedHub(registry, [options.projectCwd ?? MAIN]);
   const layer = Layer.merge(
     mockHostLayer,
-    layerNoop({ exists: path => Effect.succeed(options.existing.includes(path)) }),
+    Layer.succeed(PathState, {
+      stateOf: path =>
+        Effect.sync(() => {
+          if (path === GONE) options.whileLookingUp?.(registry);
+          return options.existing.includes(path) ? ('present' as const) : ('absent' as const);
+        }),
+    }),
   );
   const atoms = createSessionLifecycleAtoms(createHostRuntime(layer));
   updateHarnessSnapshot(registry, CODEX, current => ({
@@ -102,4 +111,48 @@ describe('Activate when the stored folder is gone', () => {
       assert.strictEqual(s.snapshot().sessionHistory[0]?.cwd, GONE);
     }).pipe(Effect.scoped),
   );
+
+  describe('when the world changes while the folder is looked up', () => {
+    it.effect('a reconnect meanwhile rejects: nothing is loaded on the new connection', () =>
+      Effect.gen(function* () {
+        const s = yield* setup({
+          existing: [MAIN],
+          whileLookingUp: registry => {
+            advertise(registry, CODEX, { agentCapabilities: { loadSession: true } });
+          },
+        });
+        yield* s.run;
+        assert.lengthOf(s.requests, 0);
+        assert.notStrictEqual(s.snapshot().sessions.s1.status, 'active');
+      }).pipe(Effect.scoped),
+    );
+
+    it.effect('a History row dropped meanwhile (archive cleanup) is not resurrected by the activation', () =>
+      Effect.gen(function* () {
+        const s = yield* setup({
+          existing: [MAIN],
+          whileLookingUp: registry => {
+            updateHarnessSnapshot(registry, CODEX, current => ({ ...current, sessionHistory: [] }));
+          },
+        });
+        yield* s.run;
+        assert.lengthOf(s.requests, 0);
+        assert.notStrictEqual(s.snapshot().sessions.s1.status, 'active');
+        assert.lengthOf(s.snapshot().sessionHistory, 0);
+      }).pipe(Effect.scoped),
+    );
+
+    it.effect('an unavailable folder found after a reconnect is not reported on the new connection', () =>
+      Effect.gen(function* () {
+        const s = yield* setup({
+          existing: [],
+          whileLookingUp: registry => {
+            advertise(registry, CODEX, { agentCapabilities: { loadSession: true } });
+          },
+        });
+        yield* s.run;
+        assert.notInclude(JSON.stringify(s.snapshot().sessions.s1.defects ?? []), 'no longer exists');
+      }).pipe(Effect.scoped),
+    );
+  });
 });

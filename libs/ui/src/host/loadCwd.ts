@@ -1,16 +1,15 @@
 /**
  * The cwd a `session/load` or `session/resume` is sent: the stored one, unless that directory is gone (a deleted git
- * worktree). Then the owning Project's cwd stands in for that one call (`sessions.cwd` is never changed). Existence is
- * decided only by a definite "no". A host whose filesystem scope refuses the path (Tauri outside `$HOME`) cannot tell, and
- * inaccessible is never read as missing; there git, run from the Project's folder (outside that scope), is asked instead:
- * only a worktree git itself reports prunable (its directory gone) counts as missing. Anything else keeps the stored cwd,
- * the behavior before this fallback existed. Whether the agent accepts a different cwd is the agent's to say: its refusal is
- * reported by the caller, see {@link fallbackFailureMessage}.
+ * worktree). Then the owning Project's cwd stands in for that one call (`sessions.cwd` is never changed). Existence comes
+ * from the host's {@link PathState}, which tells a path that is not there from one the host cannot check (a filesystem
+ * scope or permission refusal). Only `absent` counts as gone: `inaccessible` is never read as missing, so the stored cwd
+ * stays (the behavior before this fallback existed), and an `inaccessible` Project folder is tried rather than refused.
+ * Whether the agent accepts a different cwd is the agent's to say: its refusal is reported by the caller, see
+ * {@link fallbackFailureMessage}.
  */
+import { PathState } from '@lib/context-services';
 import { Effect } from 'effect';
-import { FileSystem } from 'effect/FileSystem';
 
-import { gitWorktreesOf, isPrunableWorktreePath } from './gitWorktree.ts';
 import { resolveProject } from './projectResolution.ts';
 import type { Project, WorkspaceFileStates } from './projectResolution.ts';
 
@@ -19,29 +18,16 @@ export type LoadCwd =
   | { readonly _tag: 'Fallback'; readonly cwd: string; readonly storedCwd: string }
   | { readonly _tag: 'Unavailable'; readonly message: string };
 
-const exists = (path: string) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem;
-    return yield* fs.exists(path).pipe(Effect.map(found => (found ? ('yes' as const) : ('no' as const))));
-  }).pipe(Effect.catchCause(() => Effect.succeed('unknown' as const)));
-
 /** `project` is the Project the session is stored under (`undefined`: none, or it was deleted). */
 export const resolveLoadCwd = Effect.fn('resolveLoadCwd')(function* (
   storedCwd: string,
   project: Project | undefined,
   states: WorkspaceFileStates,
 ) {
-  const stored = yield* exists(storedCwd);
-  if (stored === 'yes') return { _tag: 'Stored' } as const satisfies LoadCwd;
+  const pathState = yield* PathState;
+  if ((yield* pathState.stateOf(storedCwd)) !== 'absent') return { _tag: 'Stored' } as const satisfies LoadCwd;
   const resolved = project === undefined ? undefined : resolveProject(project, states);
-  // Only when the filesystem cannot tell: git, run from the Project folder, says whether the worktree is gone. Git having
-  // run there also shows that folder exists, even where the host's filesystem scope refuses it.
-  const worktrees =
-    stored === 'unknown' && resolved?._tag === 'Ready' ? yield* gitWorktreesOf(resolved.cwd) : undefined;
-  if (stored === 'unknown' && (worktrees === undefined || !isPrunableWorktreePath(worktrees, storedCwd))) {
-    return { _tag: 'Stored' } as const satisfies LoadCwd;
-  }
-  if (resolved?._tag !== 'Ready' || (worktrees === undefined && (yield* exists(resolved.cwd)) !== 'yes')) {
+  if (resolved?._tag !== 'Ready' || (yield* pathState.stateOf(resolved.cwd)) === 'absent') {
     return {
       _tag: 'Unavailable',
       message: `The session's folder ${storedCwd} no longer exists, and ${

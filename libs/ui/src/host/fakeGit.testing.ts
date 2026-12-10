@@ -26,27 +26,15 @@ const handle = (stdout: string, exit: number) =>
   });
 
 /**
- * Every directory this fake does not list is not a repo. `calls` records the cwd of each spawn. `worktreeLists` is the
- * `git worktree list --porcelain` stdout per cwd; a cwd without one answers exit 128.
+ * Every directory this fake does not list is not a repo. `calls` records the cwd of each spawn.
  */
-export const fakeGit = (
-  answers: Readonly<Record<string, FakeGitAnswer>>,
-  calls: string[] = [],
-  worktreeLists: Readonly<Record<string, string>> = {},
-) =>
+export const fakeGit = (answers: Readonly<Record<string, FakeGitAnswer>>, calls: string[] = []) =>
   Layer.succeed(
     ChildProcessSpawner.ChildProcessSpawner,
     ChildProcessSpawner.make(command => {
-      const { args, options } = command as unknown as {
-        readonly args: readonly string[];
-        readonly options: { readonly cwd: string };
-      };
+      const { options } = command as unknown as { readonly options: { readonly cwd: string } };
       const { cwd } = options;
       calls.push(cwd);
-      if (args[0] === 'worktree') {
-        const listed = worktreeLists[cwd];
-        return Effect.succeed(listed === undefined ? handle('', 128) : handle(listed, 0));
-      }
       const answer = answers[cwd] ?? 'not-a-repo';
       if (answer === 'missing') {
         return Effect.fail(

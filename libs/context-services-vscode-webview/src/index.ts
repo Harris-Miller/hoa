@@ -5,5 +5,6 @@ export { makeHostServicesLive } from './makeHostServicesLive.ts';
 export { makeNotifierLive } from './NotifierLive.ts';
 export { makeOpenUrlLive } from './OpenUrlLive.ts';
 export { makeOpenFileLive } from './OpenFileLive.ts';
+export { makePathStateLive } from './PathStateLive.ts';
 export * from './protocol/index.ts';
 export { acquireVsCodeApiPort } from './protocol/vscodeApiPort.ts';
