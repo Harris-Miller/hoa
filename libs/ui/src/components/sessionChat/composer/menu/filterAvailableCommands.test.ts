@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest';
 
+import { EMPTY_COMMAND_VISIBILITY_PREFS, setAllHidden, setOverride } from '../../../../host/commandVisibilityPrefs.ts';
 import { bareNameMatchPositions, filterAvailableCommandMatches } from './filterAvailableCommands.ts';
 
 const commands = [
@@ -152,6 +153,41 @@ describe('cross-provider skills', () => {
         m => m.command.name,
       ),
       ['status', 'caveman', 'dataviz', '$tdd'],
+    );
+  });
+});
+
+describe('filterAvailableCommandMatches with command visibility', () => {
+  const names = (matches: ReturnType<typeof filterAvailableCommandMatches>) => matches.map(match => match.command.name);
+  const hiddenAll = setAllHidden(EMPTY_COMMAND_VISIBILITY_PREFS, ['caveman', 'status'], true);
+
+  it('global hide drops commands in both kinds, matching $ and bare names', () => {
+    assert.deepStrictEqual(names(filterAvailableCommandMatches(commands, 'slash', '', 'codex-acp', hiddenAll)), [
+      'compact',
+    ]);
+    assert.deepStrictEqual(names(filterAvailableCommandMatches(commands, 'dollar', '', 'codex-acp', hiddenAll)), []);
+    const bare = [{ description: 'x', isSkill: true, name: 'caveman' }];
+    assert.deepStrictEqual(names(filterAvailableCommandMatches(bare, 'dollar', '', 'claude-agent-acp', hiddenAll)), []);
+  });
+
+  it('Provider Show beats global hide, only for that provider', () => {
+    const prefs = setOverride(hiddenAll, 'codex-acp', 'status', 'show');
+    assert.include(names(filterAvailableCommandMatches(commands, 'slash', '', 'codex-acp', prefs)), 'status');
+    assert.notInclude(names(filterAvailableCommandMatches(commands, 'slash', '', 'claude-agent-acp', prefs)), 'status');
+  });
+
+  it('Provider Hide beats global shown and stays when All is unhidden', () => {
+    const pinned = setOverride(EMPTY_COMMAND_VISIBILITY_PREFS, 'codex-acp', 'compact', 'hide');
+    const prefs = setAllHidden(pinned, ['compact'], false);
+    assert.notInclude(names(filterAvailableCommandMatches(commands, 'slash', '', 'codex-acp', prefs)), 'compact');
+    assert.include(names(filterAvailableCommandMatches(commands, 'slash', '', 'claude-agent-acp', prefs)), 'compact');
+  });
+
+  it('keeps the hard-coded per-agent hidden names', () => {
+    const list = [{ isSkill: false, name: 'logout' }];
+    assert.deepStrictEqual(
+      names(filterAvailableCommandMatches(list, 'slash', '', 'codex-acp', EMPTY_COMMAND_VISIBILITY_PREFS)),
+      [],
     );
   });
 });

@@ -1,6 +1,8 @@
 import { Fzf } from 'fzf';
 
 import type { AgentLaunchTarget } from '../../../../host/agentLaunchTarget.ts';
+import { isCommandHidden } from '../../../../host/commandVisibilityPrefs.ts';
+import type { CommandVisibilityPrefs } from '../../../../host/commandVisibilityPrefs.ts';
 import type { AvailableCommand } from '../../../../host/sessionUpdateReducer.ts';
 
 export type ComposerCommandTriggerKind = 'dollar' | 'slash';
@@ -32,7 +34,7 @@ const isHidden = (command: AvailableCommand, launchTarget: AgentLaunchTarget | u
 };
 
 /** Bare name used for exact query match (`$caveman` → `caveman`). */
-const bareCommandName = (name: string): string => (name.startsWith('$') ? name.slice(1) : name);
+export const bareCommandName = (name: string): string => (name.startsWith('$') ? name.slice(1) : name);
 
 /** Character indices of the bare name within `command.name` (for exact-query highlight). */
 export const bareNameMatchPositions = (name: string): ReadonlySet<number> => {
@@ -67,16 +69,24 @@ const fzfFind = (
  * Filter `availableCommands` for a trigger kind, keeping fzf match positions.
  * Empty query lists all of that kind (no positions); non-empty: exact bare-name
  * matches first, then fzf name hits, then description hits (no duplicates).
- * Per-agent hidden names are dropped.
+ * Per-agent hidden names and User-hidden commands (`visibility`) are dropped.
  */
 export const filterAvailableCommandMatches = (
   availableCommands: readonly AvailableCommand[],
   kind: ComposerCommandTriggerKind,
   query: string,
   launchTarget?: AgentLaunchTarget,
+  visibility?: CommandVisibilityPrefs,
 ): readonly AvailableCommandMatch[] => {
   const forKind = availableCommands.filter(
-    command => matchesTriggerKind(command, kind) && !isHidden(command, launchTarget),
+    command =>
+      matchesTriggerKind(command, kind) &&
+      !isHidden(command, launchTarget) &&
+      !(
+        launchTarget !== undefined &&
+        visibility !== undefined &&
+        isCommandHidden(visibility, launchTarget, command.name)
+      ),
   );
   if (query.length === 0) {
     return forKind.map(command => ({ command, field: 'name' as const, positions: EMPTY_FZF_POSITIONS }));

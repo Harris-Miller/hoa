@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { assert, describe, it } from '@effect/vitest';
 import { Notifier } from '@lib/context-services';
 import type { HostServices } from '@lib/context-services';
-import { readConfigOptionIndexCache } from '@lib/hoa-home';
+import { readCommandCatalogCache, readConfigOptionIndexCache } from '@lib/hoa-home';
 import { mapFsTestServices } from '@lib/hoa-home/testing';
 import type { MapFsEntry } from '@lib/hoa-home/testing';
 import type { Tracer } from 'effect';
@@ -19,7 +19,7 @@ import type { BackendConnectionReports } from '../host/sessionRpc.ts';
 import { getPromptSpan, sendPrompt } from '../host/sessionRpc.ts';
 import { buildLegacySubagentResult as buildSubagentResult } from '../host/subagentResult.testing.ts';
 import type { SubagentResult } from '../host/subagentResult.ts';
-import { configOptionIndexAtom } from './backendState.atoms.ts';
+import { commandCatalogAtom, configOptionIndexAtom } from './backendState.atoms.ts';
 import { connectFakeAgent, enableProviders, installFakeAgent } from './fakeAgent.testing.ts';
 import { makeHarnessEventFold } from './harnessEventFold.ts';
 import { backendHarnessSnapshotAtom, updateHarnessSnapshot } from './harnessSnapshot.ts';
@@ -75,7 +75,8 @@ const setup = Effect.fnUntraced(function* () {
     Effect.provide(layer),
   );
   const snapshot = () => registry.get(backendHarnessSnapshotAtom(LT));
-  return { drain, fold, layer, notified, registry, snapshot, store };
+  const drainPending = () => forked.length;
+  return { drain, drainPending, fold, layer, notified, registry, snapshot, store };
 });
 
 /** Minimal fake agent whose `session/new` answers with `sessionId`; released (with `reports`) when the scope closes. */
@@ -162,6 +163,40 @@ describe('Harness event fold: session/update', () => {
       yield* h.drain;
 
       assert.deepStrictEqual(h.snapshot().sessionHistory, [{ cwd: '/proj', sessionId: 's1', title: 'New' }]);
+    }),
+  );
+});
+
+describe('Harness event fold: command catalog', () => {
+  const advertise = (names: readonly string[]) => ({
+    availableCommands: names.map(name => ({ description: `d-${name}`, name })),
+    sessionUpdate: 'available_commands_update',
+  });
+
+  it.effect('merges advertised commands into the catalog atom and persists them, never expiring old ones', () =>
+    Effect.gen(function* () {
+      const h = yield* setup();
+      h.fold.onSessionUpdate('s1', advertise(['a', '$b']));
+      h.fold.onSessionUpdate('s1', advertise(['c']));
+      yield* h.drain;
+      assert.deepStrictEqual(
+        h.registry.get(commandCatalogAtom(LT)).commands.map(command => command.name),
+        ['a', '$b', 'c'],
+      );
+      const cached = yield* readCommandCatalogCache(toLaunchTarget(LT)).pipe(Effect.provide(h.layer));
+      assert.isTrue(Option.isSome(cached));
+    }),
+  );
+
+  it.effect('does not write again when nothing changed', () =>
+    Effect.gen(function* () {
+      const h = yield* setup();
+      h.fold.onSessionUpdate('s1', advertise(['a']));
+      yield* h.drain;
+      const before = h.registry.get(commandCatalogAtom(LT));
+      h.fold.onSessionUpdate('s1', advertise(['a']));
+      assert.strictEqual(h.registry.get(commandCatalogAtom(LT)), before);
+      assert.strictEqual(h.drainPending(), 0);
     }),
   );
 });

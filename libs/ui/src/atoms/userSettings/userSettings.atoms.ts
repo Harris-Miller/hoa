@@ -1,3 +1,4 @@
+import type { AnalyticsEvent } from '@lib/context-services';
 /** User settings write-through Atom backed by `@lib/hoa-home`. */
 import { normalizeAlwaysHiddenGlobs, readUserSettings, writeUserSettings } from '@lib/hoa-home';
 import type { UserSettings } from '@lib/hoa-home';
@@ -5,9 +6,10 @@ import { Effect, Exit, Semaphore } from 'effect';
 import { AsyncResult, Atom } from 'effect/reactivity';
 
 import { handoffModeEdited, handoffModeReset, handoffNestingChanged } from '../../analytics/catalog.ts';
-import { trackEvent } from '../../analytics/trackEvent.ts';
+import { captureEvent, trackEvent } from '../../analytics/trackEvent.ts';
 import type { HostRuntimeBag } from '../../createHostRuntime.ts';
 import type { AgentLaunchTarget } from '../../host/agentLaunchTarget.ts';
+import type { CommandVisibilityPrefs } from '../../host/commandVisibilityPrefs.ts';
 import { withHandoffModeOverride } from '../../host/handoffMode.ts';
 import type { HandoffMode } from '../../host/handoffMode.ts';
 import type { ModelPickerPrefs } from '../../host/modelPickerPrefs.ts';
@@ -27,6 +29,7 @@ import {
   showArchivedEnabled,
   unwrapUserSettings,
   userSettingsDocumentAtom,
+  withCommandVisibilityPrefs,
   withModelPickerPrefs,
   workstreamsEnabled,
   workstreamsEnabledAtom,
@@ -238,6 +241,19 @@ export const createUserSettingsAtoms = (runtime: AtomRuntime) => {
     },
   ).pipe(Atom.keepAlive);
 
+  /** Replace the Hidden commands (All set + Provider overrides), then capture the Analytics `event` for the action. */
+  const setCommandVisibilityPrefsAtomFn = runtime
+    .fn((arg: { readonly event: AnalyticsEvent; readonly prefs: CommandVisibilityPrefs }, get: Atom.FnContext) =>
+      Effect.gen(function* () {
+        get.registry.set(
+          userSettingsAtom,
+          withCommandVisibilityPrefs(unwrapUserSettings(get.registry.get(userSettingsAtom)), arg.prefs),
+        );
+        yield* captureEvent(arg.event);
+      }).pipe(Effect.withSpan('setCommandVisibilityPrefsAtomFn', { root: true })),
+    )
+    .pipe(Atom.keepAlive);
+
   /** Replace one launch target's Hidden models + Model order. Callers pass already-pruned lists. */
   const setModelPickerPrefsAtom = Atom.writable(
     () => undefined,
@@ -372,6 +388,7 @@ export const createUserSettingsAtoms = (runtime: AtomRuntime) => {
     persistUserSettingsAtomFn,
     editHandoffModeAtomFn,
     resetHandoffModeAtomFn,
+    setCommandVisibilityPrefsAtomFn,
     setModelPickerPrefsAtom,
     showArchivedSettingAtom,
     themeAtom,

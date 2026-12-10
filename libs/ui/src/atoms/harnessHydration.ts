@@ -1,5 +1,5 @@
 import type { HostServices } from '@lib/context-services';
-import { readConfigOptionIndexCache } from '@lib/hoa-home';
+import { readCommandCatalogCache, readConfigOptionIndexCache } from '@lib/hoa-home';
 import type { StoreChange } from '@lib/hub/protocol';
 import { Effect, Option, Redacted } from 'effect';
 import type { AtomRegistry } from 'effect/reactivity';
@@ -17,7 +17,7 @@ import type { HubStoreEvent } from '../host/hubStore.ts';
 import { scopeReadsProjects } from '../host/sessionListScope.ts';
 import { annotateLaunchTargetLogs } from '../host/sessionTelemetry.ts';
 import { makeArchivedProjectCleanup } from './archivedProjectCleanup.ts';
-import { configOptionIndexAtom } from './backendState.atoms.ts';
+import { commandCatalogAtom, configOptionIndexAtom } from './backendState.atoms.ts';
 import { refreshProjects } from './projects.atoms.ts';
 import { syncWindowProject } from './projectsState.atoms.ts';
 import { syncRecoveryBackupStatus } from './recoveryBackup.atoms.ts';
@@ -163,6 +163,25 @@ export const hydrateHarnessCaches = (
               Option.isSome(config)
                 ? Effect.sync(() => {
                     registry.set(configOptionIndexAtom(launchTarget), config.value);
+                  })
+                : Effect.void,
+            ),
+          ),
+        ).pipe(annotateLaunchTargetLogs(launchTarget)),
+      { concurrency: 'unbounded', discard: true },
+    );
+
+    // Same for the command catalog; a missing or invalid file leaves the catalog empty.
+    yield* Effect.forEach(
+      MOUNTED_AGENT_LAUNCH_TARGETS,
+      launchTarget =>
+        warnOnFailure(
+          `command catalog hydrate failed for ${launchTarget}`,
+          readCommandCatalogCache(toLaunchTarget(launchTarget)).pipe(
+            Effect.flatMap(catalog =>
+              Option.isSome(catalog)
+                ? Effect.sync(() => {
+                    registry.set(commandCatalogAtom(launchTarget), catalog.value);
                   })
                 : Effect.void,
             ),

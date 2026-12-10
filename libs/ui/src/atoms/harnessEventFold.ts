@@ -1,5 +1,5 @@
 import type { HostServices } from '@lib/context-services';
-import { writeConfigOptionIndexCache } from '@lib/hoa-home';
+import { mergeCommandCatalog, writeCommandCatalogCache, writeConfigOptionIndexCache } from '@lib/hoa-home';
 import { Effect } from 'effect';
 import type { AtomRegistry } from 'effect/reactivity';
 
@@ -36,7 +36,8 @@ import { setSubagentParent } from '../host/sessionRpc.ts';
  * through `runFork` and never fail the fold.
  */
 import { annotateLaunchTargetLogs } from '../host/sessionTelemetry.ts';
-import { backendHarnessSnapshotAtom, configOptionIndexAtom } from './backendState.atoms.ts';
+import { parseAvailableCommands } from '../host/sessionUpdateReducer.ts';
+import { backendHarnessSnapshotAtom, commandCatalogAtom, configOptionIndexAtom } from './backendState.atoms.ts';
 import { modifyHarnessSnapshot, updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { appendRpcWireEntry } from './rpcWireLog.ts';
 import { onLaunchTargetConnectionLost, spawnedMirrorOf } from './spawnedSubagent/index.ts';
@@ -72,6 +73,31 @@ export const makeHarnessEventFold = ({
       writeConfigOptionIndexCache(toLaunchTarget(launchTarget), index).pipe(
         Effect.catchCause(cause =>
           Effect.logWarning('config option index persist failed', cause).pipe(annotateLaunchTargetLogs(launchTarget)),
+        ),
+      ),
+    );
+  };
+
+  const captureCommandCatalog = (sessionUpdate: unknown) => {
+    if (
+      typeof sessionUpdate !== 'object' ||
+      sessionUpdate === null ||
+      !('sessionUpdate' in sessionUpdate) ||
+      sessionUpdate.sessionUpdate !== 'available_commands_update' ||
+      !('availableCommands' in sessionUpdate)
+    ) {
+      return;
+    }
+    const previous = registry.get(commandCatalogAtom(launchTarget));
+    const next = mergeCommandCatalog(previous, parseAvailableCommands(sessionUpdate.availableCommands));
+    if (next === previous) {
+      return;
+    }
+    registry.set(commandCatalogAtom(launchTarget), next);
+    runFork(
+      writeCommandCatalogCache(toLaunchTarget(launchTarget), next).pipe(
+        Effect.catchCause(cause =>
+          Effect.logWarning('command catalog persist failed', cause).pipe(annotateLaunchTargetLogs(launchTarget)),
         ),
       ),
     );
@@ -161,6 +187,7 @@ export const makeHarnessEventFold = ({
       });
     },
     onSessionUpdate: (sessionId, sessionUpdate) => {
+      captureCommandCatalog(sessionUpdate);
       const linked = modifyHarnessSnapshot(registry, launchTarget, current => {
         const applied = applyLiveSessionUpdate(current, sessionId, sessionUpdate);
         return [applied.linked, applied.snapshot];

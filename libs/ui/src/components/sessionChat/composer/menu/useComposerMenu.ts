@@ -2,11 +2,13 @@
  * Composer Menu glue (glossary: Composer, Composer Trigger, Composer Menu): owns the menu state, the caret refs, the
  * match lists, focus clamping and choose/close semantics, and hands back what the editor and the two menus consume.
  */
+import { useAtomValue } from '@effect/atom-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 
 import type { ComposerImageSource } from '../../../../atoms/composer.atoms.ts';
 import type { SessionFsListingState } from '../../../../atoms/sessionFsListing.atoms.ts';
+import { commandVisibilityPrefsAtom } from '../../../../atoms/userSettings/userSettingsDocument.atoms.ts';
 import type { AgentLaunchTarget } from '../../../../host/agentLaunchTarget.ts';
 import type { AvailableCommand } from '../../../../host/sessionUpdateReducer.ts';
 import { hostRuntime } from '../../../../hostRuntime.ts';
@@ -72,6 +74,8 @@ export const useComposerMenu = ({
 
   const mentionTrigger = composerTrigger?.kind === 'at' ? composerTrigger : null;
 
+  const commandVisibility = useAtomValue(commandVisibilityPrefsAtom);
+
   const filteredCommandMatches = useMemo(() => {
     if (!isCommandTrigger(composerTrigger)) {
       return [];
@@ -81,8 +85,14 @@ export const useComposerMenu = ({
       launchTarget === 'codex-acp' && composerTrigger.kind === 'slash' && composerTrigger.rangeStart !== 0
         ? 'dollar'
         : composerTrigger.kind;
-    return filterAvailableCommandMatches(availableCommands, kind, composerTrigger.query, launchTarget);
-  }, [availableCommands, composerTrigger, launchTarget]);
+    return filterAvailableCommandMatches(
+      availableCommands,
+      kind,
+      composerTrigger.query,
+      launchTarget,
+      commandVisibility,
+    );
+  }, [availableCommands, commandVisibility, composerTrigger, launchTarget]);
 
   // A `$` Trigger with no matching skill is treated as closed so Enter/Tab/arrows pass through (`$5`, `$HOME`).
   const commandOpen =

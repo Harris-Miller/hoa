@@ -36,6 +36,17 @@ export const handoffModeReset = (mode: HandoffMode) => makeAnalyticsEvent('hando
 export const handoffModeEdited = (mode: HandoffMode, field: 'seed_text' | 'source_prompt') =>
   makeAnalyticsEvent('handoff_mode_edited', { field, mode });
 /** The Nest Handoff targets setting was changed and persisted. Whether it is now on (a boolean). */
+export type CommandVisibilityScope = 'all' | 'provider';
+
+/** Commands were hidden, shown or set back to inherit in Settings > Providers. Scope, resulting state and how many (never names). */
+export const commandVisibilityChanged = (
+  scope: CommandVisibilityScope,
+  state: 'hidden' | 'inherit' | 'shown',
+  count: number,
+) => makeAnalyticsEvent('command_visibility_changed', { count, scope, state });
+/** The hidden commands of All or of one provider were reset. Scope and how many were cleared. */
+export const commandVisibilityReset = (scope: CommandVisibilityScope, count: number) =>
+  makeAnalyticsEvent('command_visibility_reset', { count, scope });
 export const handoffNestingChanged = (enabled: boolean) => makeAnalyticsEvent('handoff_nesting_changed', { enabled });
 /** A Handoff lineage link was followed: which way (to the source `from` or a target `to`) and from which surface. Closed unions only. */
 export const handoffLineageLinkOpened = (direction: HandoffLinkDirection, surface: HandoffLinkSurface) =>

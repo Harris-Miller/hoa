@@ -34,6 +34,7 @@ import {
   SettingsSectionTitle as SectionTitle,
 } from '../SettingsSection.tsx';
 import { ProviderModelsSection } from './ProviderModelsSection.tsx';
+import { ProviderSkillsSection } from './ProviderSkillsSection.tsx';
 import {
   ProviderEnabledSwitch,
   ProviderHelp,
@@ -342,6 +343,9 @@ export const ProvidersSettingsPane: FC = () => {
           <ProviderDetail key={selectedProvider.id} provider={selectedProvider} request={request} />
         </Box>
       </Box>
+      <ProviderSkillsSection
+        activeTargets={providers.filter(provider => provider.enabled).map(provider => provider.id)}
+      />
       {dialog}
     </Stack>
   );
