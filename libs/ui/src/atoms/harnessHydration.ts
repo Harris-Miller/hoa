@@ -85,7 +85,10 @@ const syncWorktreeFolds = (registry: AtomRegistry.AtomRegistry, projects: readon
             ),
             Effect.asVoid,
           ),
-        ).catch(() => undefined);
+        ).catch(() => {
+          // A lookup that died answers like git unable to: no folds, never the previous (possibly stale) ones.
+          if (generation === foldGeneration) registry.set(worktreeFoldsAtom, new Map());
+        });
         registry.set(worktreeFoldsLookupAtom, lookup);
         foldLookups = lookup;
       })
