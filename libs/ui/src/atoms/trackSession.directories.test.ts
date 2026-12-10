@@ -9,6 +9,7 @@ import { backendHarnessSnapshotAtom } from './backendState.atoms.ts';
 import { CODEX, freshRegistry } from './fakeAgent.testing.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { seedHub } from './hubProjects.testing.ts';
+import { mockHostLayer } from './mockHostLayer.testing.ts';
 import { windowProjectIdAtom } from './projectsState.atoms.ts';
 import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
 import { settleTrackedSessionWrites, startTrackedSessions } from './trackedSessions/index.ts';
@@ -65,7 +66,7 @@ describe('trackSession in a Workspace', () => {
       assert.strictEqual(projectFork?.workstreamId, workstream.id);
       assert.isNull(projectlessFork?.projectId);
       assert.strictEqual(projectlessFork?.workstreamId, workstream.id);
-    }).pipe(Effect.scoped),
+    }).pipe(Effect.scoped, Effect.provide(mockHostLayer)),
   );
 
   it.effect('the window Project is the Workspace cwd only, and the session joins it', () =>
@@ -92,7 +93,7 @@ describe('trackSession in a Workspace', () => {
       assert.notInclude(text, LIB_A);
       assert.notInclude(text, LIB_B);
       assert.notInclude(text, WORKSPACE_FILE);
-    }).pipe(Effect.scoped),
+    }).pipe(Effect.scoped, Effect.provide(mockHostLayer)),
   );
 
   it.effect('an archived window Project counts as existing: it is neither unarchived nor duplicated', () =>
@@ -108,6 +109,6 @@ describe('trackSession in a Workspace', () => {
       assert.lengthOf(after, 1);
       assert.isNotNull(after[0]?.archivedAt);
       assert.strictEqual(registry.get(windowProjectIdAtom), projects[0].id);
-    }).pipe(Effect.scoped),
+    }).pipe(Effect.scoped, Effect.provide(mockHostLayer)),
   );
 });
