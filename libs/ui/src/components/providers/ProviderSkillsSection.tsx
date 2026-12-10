@@ -44,6 +44,12 @@ import { SettingsGroup as Group, SettingsSectionTitle as SectionTitle } from '..
 
 type Scope = 'all' | AgentLaunchTarget;
 
+/** The analytics state a Provider choice resolves to. */
+const STATE_OF_CHOICE = { hide: 'hidden', inherit: 'inherit', show: 'shown' } as const satisfies Record<
+  CommandChoice,
+  'hidden' | 'inherit' | 'shown'
+>;
+
 const GROUPS = [
   { isSkill: false, title: 'Commands' },
   { isSkill: true, title: 'Skills' },
@@ -130,7 +136,7 @@ export const ProviderSkillsSection: FC<{ readonly activeTargets: readonly AgentL
   );
 
   const shownIn = (row: CommandRow): boolean =>
-    effectiveScope === 'all' ? !isHiddenInAll(prefs, row.key) : !isCommandHidden(prefs, effectiveScope, row.key);
+    effectiveScope === 'all' ? !isHiddenInAll(prefs, row.name) : !isCommandHidden(prefs, effectiveScope, row.name);
 
   const scopeKind = effectiveScope === 'all' ? 'all' : 'provider';
   const commit = (next: CommandVisibilityPrefs, state: 'hidden' | 'inherit' | 'shown', count: number) => {
@@ -139,9 +145,9 @@ export const ProviderSkillsSection: FC<{ readonly activeTargets: readonly AgentL
 
   const toggleRow = (row: CommandRow, show: boolean) => {
     if (effectiveScope === 'all') {
-      commit(setAllHidden(prefs, [row.key], !show), show ? 'shown' : 'hidden', 1);
+      commit(setAllHidden(prefs, [row.name], !show), show ? 'shown' : 'hidden', 1);
     } else {
-      commit(setOverride(prefs, effectiveScope, row.key, show ? 'show' : 'hide'), show ? 'shown' : 'hidden', 1);
+      commit(setOverride(prefs, effectiveScope, row.name, show ? 'show' : 'hide'), show ? 'shown' : 'hidden', 1);
     }
   };
 
@@ -151,7 +157,7 @@ export const ProviderSkillsSection: FC<{ readonly activeTargets: readonly AgentL
       commit(
         setAllHidden(
           prefs,
-          groupRows.map(row => row.key),
+          groupRows.map(row => row.name),
           hide,
         ),
         hide ? 'hidden' : 'shown',
@@ -162,7 +168,7 @@ export const ProviderSkillsSection: FC<{ readonly activeTargets: readonly AgentL
         setProviderVisibility(
           prefs,
           effectiveScope,
-          groupRows.map(row => row.key),
+          groupRows.map(row => row.name),
           !hide,
         ),
         hide ? 'hidden' : 'shown',
@@ -256,7 +262,7 @@ export const ProviderSkillsSection: FC<{ readonly activeTargets: readonly AgentL
                       {groupRows.map(row => (
                         <Stack
                           direction="row"
-                          key={row.key}
+                          key={row.name}
                           sx={{ '&:hover': { bgcolor: 'action.hover' }, alignItems: 'center', gap: 1, pl: 1, py: 0.25 }}
                         >
                           <Box sx={{ flex: 1, minWidth: 0 }}>
@@ -265,7 +271,7 @@ export const ProviderSkillsSection: FC<{ readonly activeTargets: readonly AgentL
                               sx={{ fontFamily: FONT_FAMILY_MONO, fontSize: 13, opacity: shownIn(row) ? 1 : 0.5 }}
                             >
                               {row.name}
-                              {effectiveScope !== 'all' && overrideOf(prefs, effectiveScope, row.key) !== undefined
+                              {effectiveScope !== 'all' && overrideOf(prefs, effectiveScope, row.name) !== undefined
                                 ? ' •'
                                 : ''}
                             </Typography>
@@ -299,16 +305,16 @@ export const ProviderSkillsSection: FC<{ readonly activeTargets: readonly AgentL
                                   return;
                                 }
                                 commit(
-                                  setOverride(prefs, effectiveScope, row.key, choice),
-                                  choice === 'inherit' ? 'inherit' : choice === 'show' ? 'shown' : 'hidden',
+                                  setOverride(prefs, effectiveScope, row.name, choice),
+                                  STATE_OF_CHOICE[choice],
                                   1,
                                 );
                               }}
                               size="small"
-                              value={overrideOf(prefs, effectiveScope, row.key) ?? 'inherit'}
+                              value={overrideOf(prefs, effectiveScope, row.name) ?? 'inherit'}
                             >
                               <ToggleButton value="inherit">
-                                Inherit ({isHiddenInAll(prefs, row.key) ? 'hidden' : 'shown'})
+                                Inherit ({isHiddenInAll(prefs, row.name) ? 'hidden' : 'shown'})
                               </ToggleButton>
                               <ToggleButton value="show">Show</ToggleButton>
                               <ToggleButton value="hide">Hide</ToggleButton>

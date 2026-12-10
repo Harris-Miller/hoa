@@ -153,7 +153,7 @@ export const withCommandVisibilityPrefs = (settings: UserSettings, prefs: Comman
   };
 };
 
-/** Hidden commands read from the User settings document. Write through `setCommandVisibilityPrefsAtom`. */
+/** Hidden commands read from the User settings document. Write through `setCommandVisibilityPrefsAtomFn`. */
 export const commandVisibilityPrefsAtom = Atom.make(get =>
   commandVisibilityPrefsOf(unwrapUserSettings(get(userSettingsDocumentAtom))),
 ).pipe(Atom.withLabel('commandVisibilityPrefs'), Atom.keepAlive);

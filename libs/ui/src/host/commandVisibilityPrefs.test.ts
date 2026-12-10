@@ -1,4 +1,4 @@
-import { assert, describe, it } from 'vitest';
+import { assert, describe, it } from '@effect/vitest';
 
 import {
   EMPTY_COMMAND_VISIBILITY_PREFS as EMPTY,
@@ -64,15 +64,30 @@ describe('visibleRows', () => {
 
   it('All view: union of active catalogs plus All-hidden unloaded keys', () => {
     const rows = visibleRows(setAllHidden(EMPTY, ['ghost'], true), 'all', catalogs, active, none);
-    assert.deepStrictEqual(rows.map(row => row.key).sort(), ['caveman', 'ghost', 'status']);
-    assert.deepStrictEqual(rows.find(row => row.key === 'caveman')?.loadedIn, ['codex-acp', 'claude-agent-acp']);
-    assert.deepStrictEqual(rows.find(row => row.key === 'ghost')?.loadedIn, []);
+    assert.deepStrictEqual(rows.map(row => row.name).sort(), ['caveman', 'ghost', 'status']);
+    assert.deepStrictEqual(rows.find(row => row.name === 'caveman')?.loadedIn, ['codex-acp', 'claude-agent-acp']);
+    assert.deepStrictEqual(rows.find(row => row.name === 'ghost')?.loadedIn, []);
+  });
+
+  it('lists a launch target once when it has both a command and a skill of the same bare name', () => {
+    const both = {
+      'codex-acp': [
+        { isSkill: false, name: 'review' },
+        { isSkill: true, name: '$review' },
+      ],
+    };
+    const rows = visibleRows(EMPTY, 'all', both, ['codex-acp'], none);
+    assert.deepStrictEqual(
+      rows.map(row => row.name),
+      ['review'],
+    );
+    assert.deepStrictEqual(rows[0]?.loadedIn, ['codex-acp']);
   });
 
   it('Provider view: its catalog plus pinned keys, nothing else', () => {
     const prefs = setOverride(setAllHidden(EMPTY, ['ghost'], true), 'claude-agent-acp', 'pinned', 'show');
     const rows = visibleRows(prefs, 'claude-agent-acp', catalogs, active, none);
-    assert.deepStrictEqual(rows.map(row => row.key).sort(), ['caveman', 'pinned']);
+    assert.deepStrictEqual(rows.map(row => row.name).sort(), ['caveman', 'pinned']);
   });
 
   it('leaves built-in hidden names out of a provider view, and out of All only when every provider hides them', () => {
@@ -85,12 +100,12 @@ describe('visibleRows', () => {
       (target === 'codex-acp' && name === 'logout') || (target === 'claude-agent-acp' && name === 'logout');
     const keys = (scope: Parameters<typeof visibleRows>[1]) =>
       visibleRows(EMPTY, scope, withLogout, active, builtIn)
-        .map(row => row.key)
+        .map(row => row.name)
         .sort();
     assert.deepStrictEqual(keys('codex-acp'), ['caveman', 'fast', 'status']);
     assert.deepStrictEqual(keys('all'), ['caveman', 'fast', 'status']);
     const onlyCodex = (target: string, name: string) => target === 'codex-acp' && name === 'logout';
-    const all = visibleRows(EMPTY, 'all', withLogout, active, onlyCodex).map(row => row.key);
+    const all = visibleRows(EMPTY, 'all', withLogout, active, onlyCodex).map(row => row.name);
     assert.include(all, 'logout');
   });
 });

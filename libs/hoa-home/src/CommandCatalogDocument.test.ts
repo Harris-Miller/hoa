@@ -28,6 +28,22 @@ describe('CommandCatalogDocument', () => {
     assert.strictEqual(mergeCommandCatalog(known, []), known);
   });
 
+  it('keeps a command and a skill of the same bare name as separate entries', () => {
+    const known = { commands: [{ isSkill: false, name: 'review' }] };
+    const next = mergeCommandCatalog(known, [{ isSkill: true, name: '$review' }]);
+    assert.deepStrictEqual(next.commands, [
+      { isSkill: false, name: 'review' },
+      { isSkill: true, name: '$review' },
+    ]);
+    assert.strictEqual(
+      mergeCommandCatalog(next, [
+        { isSkill: false, name: 'review' },
+        { isSkill: true, name: '$review' },
+      ]),
+      next,
+    );
+  });
+
   it('unions, never expires, and newer entries win', () => {
     const known = {
       commands: [

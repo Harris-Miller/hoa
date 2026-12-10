@@ -5,7 +5,7 @@ import {
   writeCommandCatalogCache,
   writeConfigOptionIndexCache,
 } from '@lib/hoa-home';
-import { Effect, Option } from 'effect';
+import { Effect, Option, Semaphore } from 'effect';
 import type { AtomRegistry } from 'effect/reactivity';
 
 import type { BackendHarnessSnapshot } from '../host/acpSessionBootstrap.ts';
@@ -83,6 +83,9 @@ export const makeHarnessEventFold = ({
     );
   };
 
+  /** One catalog read-merge-write at a time, so an older fork's smaller document never lands after a newer one's. */
+  const catalogPersistLock = Semaphore.makeUnsafe(1);
+
   const captureCommandCatalog = (sessionUpdate: unknown) => {
     if (
       typeof sessionUpdate !== 'object' ||
@@ -105,6 +108,7 @@ export const makeHarnessEventFold = ({
         Effect.map(cached => (Option.isSome(cached) ? mergeCommandCatalog(cached.value, next.commands) : next)),
         Effect.orElseSucceed(() => next),
         Effect.flatMap(merged => writeCommandCatalogCache(toLaunchTarget(launchTarget), merged)),
+        catalogPersistLock.withPermits(1),
         Effect.catchCause(cause =>
           Effect.logWarning('command catalog persist failed', cause).pipe(annotateLaunchTargetLogs(launchTarget)),
         ),

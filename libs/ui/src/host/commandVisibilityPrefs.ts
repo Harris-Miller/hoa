@@ -104,7 +104,6 @@ export const overrideCount = (prefs: CommandVisibilityPrefs, launchTarget: Agent
 export type CommandRow = {
   readonly description?: string;
   readonly isSkill: boolean;
-  readonly key: string;
   /** Launch targets whose catalog has this command. */
   readonly loadedIn: readonly AgentLaunchTarget[];
   /** Bare name. */
@@ -128,7 +127,7 @@ export const visibleRows = (
   const add = (key: string, entry: CatalogCommand | undefined, target: AgentLaunchTarget | undefined) => {
     const row = rows.get(key) ?? { entry: undefined, loadedIn: [] };
     row.entry ??= entry;
-    if (target !== undefined) {
+    if (target !== undefined && !row.loadedIn.includes(target)) {
       row.loadedIn.push(target);
     }
     rows.set(key, row);
@@ -155,7 +154,6 @@ export const visibleRows = (
     .map(([key, { entry, loadedIn }]) => ({
       ...(entry?.description === undefined ? {} : { description: entry.description }),
       isSkill: entry?.isSkill ?? false,
-      key,
       loadedIn,
       name: key,
     }));

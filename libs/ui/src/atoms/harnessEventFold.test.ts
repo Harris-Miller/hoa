@@ -75,8 +75,8 @@ const setup = Effect.fnUntraced(function* () {
     Effect.provide(layer),
   );
   const snapshot = () => registry.get(backendHarnessSnapshotAtom(LT));
-  const drainPending = () => forked.length;
-  return { drain, drainPending, fold, layer, notified, registry, snapshot, store };
+  const forkedCount = () => forked.length;
+  return { drain, fold, forkedCount, layer, notified, registry, snapshot, store };
 });
 
 /** Minimal fake agent whose `session/new` answers with `sessionId`; released (with `reports`) when the scope closes. */
@@ -184,7 +184,7 @@ describe('Harness event fold: command catalog', () => {
         ['a', '$b', 'c'],
       );
       const cached = yield* readCommandCatalogCache(toLaunchTarget(LT)).pipe(Effect.provide(h.layer));
-      assert.isTrue(Option.isSome(cached));
+      assert.deepStrictEqual(Option.getOrThrow(cached), h.registry.get(commandCatalogAtom(LT)));
     }),
   );
 
@@ -214,7 +214,7 @@ describe('Harness event fold: command catalog', () => {
       const before = h.registry.get(commandCatalogAtom(LT));
       h.fold.onSessionUpdate('s1', advertise(['a']));
       assert.strictEqual(h.registry.get(commandCatalogAtom(LT)), before);
-      assert.strictEqual(h.drainPending(), 0);
+      assert.strictEqual(h.forkedCount(), 0);
     }),
   );
 });

@@ -37,6 +37,13 @@ export const handoffModeEdited = (mode: HandoffMode, field: 'seed_text' | 'sourc
   makeAnalyticsEvent('handoff_mode_edited', { field, mode });
 /** The Nest Handoff targets setting was changed and persisted. Whether it is now on (a boolean). */
 export const handoffNestingChanged = (enabled: boolean) => makeAnalyticsEvent('handoff_nesting_changed', { enabled });
+/** A Handoff lineage link was followed: which way (to the source `from` or a target `to`) and from which surface. Closed unions only. */
+export const handoffLineageLinkOpened = (direction: HandoffLinkDirection, surface: HandoffLinkSurface) =>
+  makeAnalyticsEvent('handoff_lineage_link_opened', { direction, surface });
+export const sessionUnarchived = onLaunchTarget('session_unarchived');
+export const sessionRenamed = onLaunchTarget('session_renamed');
+export const sessionDeleted = onLaunchTarget('session_deleted');
+
 export type CommandVisibilityScope = 'all' | 'provider';
 
 /** Commands were hidden, shown or set back to inherit in Settings > Providers. Scope, resulting state and how many (never names). */
@@ -48,12 +55,6 @@ export const commandVisibilityChanged = (
 /** The hidden commands of All or of one provider were reset. Scope and how many were cleared. */
 export const commandVisibilityReset = (scope: CommandVisibilityScope, count: number) =>
   makeAnalyticsEvent('command_visibility_reset', { count, scope });
-/** A Handoff lineage link was followed: which way (to the source `from` or a target `to`) and from which surface. Closed unions only. */
-export const handoffLineageLinkOpened = (direction: HandoffLinkDirection, surface: HandoffLinkSurface) =>
-  makeAnalyticsEvent('handoff_lineage_link_opened', { direction, surface });
-export const sessionUnarchived = onLaunchTarget('session_unarchived');
-export const sessionRenamed = onLaunchTarget('session_renamed');
-export const sessionDeleted = onLaunchTarget('session_deleted');
 
 export const promptCancelled = onLaunchTarget('prompt_cancelled');
 export const subagentCancelled = onLaunchTarget('subagent_cancelled');
