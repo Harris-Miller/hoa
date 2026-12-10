@@ -31,6 +31,7 @@ import {
   withoutPinned,
   workspaceFilesAtom,
   workstreamsAvailableAtom,
+  worktreeFoldsAtom,
 } from '@lib/ui';
 import Accordion from '@mui/material/Accordion';
 import AccordionDetails from '@mui/material/AccordionDetails';
@@ -81,6 +82,7 @@ export const SessionsLeftPanel: FC<{
   const pinnedEntries = useAtomValue(pinnedEntriesAtom);
   const selectedSessionId = useAtomValue(selectedSessionIdAtom);
   const allProjects = useAtomValue(projectsAtom);
+  const worktreeFolds = useAtomValue(worktreeFoldsAtom);
   const activeProjects = useAtomValue(activeProjectsAtom);
   const showArchived = useAtomValue(showArchivedAtom);
   const projects = showArchived ? allProjects : activeProjects;
@@ -126,7 +128,7 @@ export const SessionsLeftPanel: FC<{
   });
 
   // Pinned rows render once, in the Pinned section; a Project group left with no rows keeps its header (and "+").
-  const navGroups = groupAndSortSessionsForNav(history, projects).map(group => ({
+  const navGroups = groupAndSortSessionsForNav(history, projects, worktreeFolds).map(group => ({
     ...group,
     sessions: withoutPinned(group.sessions, pinnedEntries),
   }));

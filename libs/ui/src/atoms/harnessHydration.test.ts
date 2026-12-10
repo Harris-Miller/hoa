@@ -11,6 +11,7 @@ import { createHostRuntime } from '../createHostRuntime.ts';
 import { initialSessionSnapshot, normalizeConfigOptions } from '../host/acpSessionBootstrap.ts';
 import { toLaunchTarget } from '../host/agentLaunchTarget.ts';
 import { configValuesFromOptions } from '../host/configProbe.ts';
+import { fakeGit } from '../host/fakeGit.testing.ts';
 import {
   beginConfigChange,
   beginPromptTurn,
@@ -32,7 +33,7 @@ import {
 } from './legacyStores.testing.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';
 import { pinnedSessionsAtom, pinsLoadedAtom } from './pinnedSessions.atoms.ts';
-import { projectsAtom, projectsLoadedAtom, windowProjectIdAtom } from './projectsState.atoms.ts';
+import { projectsAtom, projectsLoadedAtom, windowProjectIdAtom, worktreeFoldsAtom } from './projectsState.atoms.ts';
 import { runAtomFn } from './runAtomFn.testing.ts';
 import { createSessionLifecycleAtoms } from './sessionLifecycle.atoms.ts';
 import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
@@ -253,6 +254,44 @@ describe('hydrateHarnessCaches', () => {
       assert.isUndefined(s.registry.get(backendHarnessSnapshotAtom(CODEX)).sessionHistory[0].unavailable);
       unsubscribe();
     }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    'desktop: existing Projects of linked worktrees of one repo fold into the primary; nothing is rewritten',
+    () =>
+      Effect.gen(function* () {
+        const git = fakeGit({
+          '/repo/main': { commonDir: '/repo/main/.git', topLevel: '/repo/main' },
+          '/repo/wt': { commonDir: '/repo/main/.git', topLevel: '/repo/wt' },
+        });
+        const s = yield* setup();
+        const layer = Layer.merge(s.layer, git);
+        s.store.set('/repo/main', { kind: 'dir' });
+        s.store.set('/repo/wt', { kind: 'dir' });
+        yield* addProject('/repo/main').pipe(Effect.provide(layer));
+        yield* addProject('/repo/wt').pipe(Effect.provide(layer));
+        yield* s.seedIndex(codex, { '/repo/main': ['m1'], '/repo/wt': ['w1'] });
+        const unsubscribe = yield* hydrateHarnessCaches(s.registry).pipe(
+          Effect.provide(layer),
+          Effect.tap(() => Effect.promise(settleHarnessSync)),
+        );
+        const projects = s.registry.get(projectsAtom);
+        assert.lengthOf(projects, 2);
+        const main = projects.find(project => project.cwd === '/repo/main');
+        const wt = projects.find(project => project.cwd === '/repo/wt');
+        assert.deepStrictEqual([...s.registry.get(worktreeFoldsAtom)], [[wt?.id, main?.id]]);
+        // Stored membership and cwd are untouched: only the display folds.
+        assert.deepStrictEqual(
+          s.registry
+            .get(backendHarnessSnapshotAtom(CODEX))
+            .sessionHistory.map(row => [row.sessionId, row.cwd, row.projectId]),
+          [
+            ['m1', '/repo/main', main?.id],
+            ['w1', '/repo/wt', wt?.id],
+          ],
+        );
+        unsubscribe();
+      }).pipe(Effect.scoped),
   );
 
   it.effect('an archived row with a Last prompt time is stored as AIR meta and hydrates back as typed fields', () =>
