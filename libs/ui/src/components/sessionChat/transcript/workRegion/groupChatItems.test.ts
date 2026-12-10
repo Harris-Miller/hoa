@@ -1,10 +1,10 @@
 import { assert, describe, it } from '@effect/vitest';
 
+import { isLimitFailure } from '../../../../host/sessionFailureRetry.ts';
 import type { ChatItem } from '../../../../host/sessionUpdateReducer.ts';
 import {
   groupChatItems,
   isFoldedSubagentToolCall,
-  isLimitFailure,
   isWaitToolCall,
   splitWorkSegments,
   workItemPreviewText,
@@ -37,7 +37,15 @@ const fail = (id: string): ChatItem => ({
   severity: 'error',
   title: id,
 });
-const limit = (id: string): ChatItem => ({ ...(fail(id) as object), category: 'limit' }) as ChatItem;
+const limit = (id: string): ChatItem => ({
+  actions: [],
+  category: 'limit',
+  id,
+  kind: 'session_failure',
+  revision: 1,
+  severity: 'error',
+  title: id,
+});
 const shape = (items: readonly ChatItem[]) =>
   groupChatItems(items.filter(item => !isWaitToolCall(item))).map(i =>
     i.kind === 'work_region' ? `R[${i.items.map(x => x.id).join(',')}]` : i.id,

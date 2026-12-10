@@ -132,4 +132,11 @@ describe('WorkRegionView limit failures', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Work(ing|ed)/ }));
     assert.strictEqual(screen.getAllByText("You've hit your usage limit.").length, 1);
   });
+
+  it('renders a limit failure between two segments once, outside any segment', () => {
+    const tool = (id: string): ChatItem => ({ id, kind: 'tool_call', status: 'completed', title: id, toolCallId: id });
+    mount(false, [tool('tool-a'), limitFailure, tool('tool-b')]);
+    fireEvent.click(screen.getByRole('button', { name: /^Work(ing|ed)/ }));
+    assert.strictEqual(screen.getAllByText("You've hit your usage limit.").length, 1);
+  });
 });

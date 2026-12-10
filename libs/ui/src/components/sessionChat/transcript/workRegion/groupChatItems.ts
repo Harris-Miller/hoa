@@ -1,5 +1,6 @@
 import { handoffMarkerId } from '../../../../host/handoffLineage.ts';
-import type { ChatItem } from '../../../../host/sessionUpdateReducer.ts';
+import { isLimitFailure } from '../../../../host/sessionFailureRetry.ts';
+import type { ChatItem, SessionFailureItem } from '../../../../host/sessionUpdateReducer.ts';
 
 export type WorkRegion = {
   readonly id: string;
@@ -23,16 +24,9 @@ const isWork = (item: ChatItem): item is WorkItem =>
   item.kind === 'subagent' ||
   item.kind === 'session_failure';
 
-type LimitFailure = Extract<ChatItem, { kind: 'session_failure' }>;
-
-/** A usage-limit failure: Work for region membership, but never hidden in a collapsible segment. */
-export const isLimitFailure = (item: ChatItem): item is LimitFailure =>
-  item.kind === 'session_failure' && item.category === 'limit';
-
 type SegmentItem = Exclude<WorkItem, { kind: 'subagent' }>;
 
-const isSegmentItem = (item: ChatItem): item is SegmentItem =>
-  isWork(item) && item.kind !== 'subagent' && !isLimitFailure(item);
+const isSegmentItem = (item: ChatItem): item is SegmentItem => isWork(item) && item.kind !== 'subagent';
 
 /** Consecutive Work items of a region between dividers; `id` is its first item's. */
 export type WorkSegment = {
@@ -41,13 +35,16 @@ export type WorkSegment = {
   readonly kind: 'work_segment';
 };
 
-/** Interim agent messages, subagents, limit failures and any other non-Work item split a region and render on their own. */
-type SegmentDivider = Exclude<ChatItem, SegmentItem> | LimitFailure;
+/**
+ * Interim agent messages, subagents and any other non-Work item split a region and render on their own, as does a
+ * usage-limit failure (Work, but never hidden inside a collapsible segment).
+ */
+type SegmentDivider = Exclude<ChatItem, SegmentItem> | SessionFailureItem;
 
 /** Split a region's items into Work segments, with dividers between them. */
 export const splitWorkSegments = (items: readonly ChatItem[]): readonly (SegmentDivider | WorkSegment)[] =>
   items.reduce<(SegmentDivider | WorkSegment)[]>((out, item) => {
-    if (!isSegmentItem(item)) return [...out, item];
+    if (!isSegmentItem(item) || isLimitFailure(item)) return [...out, item];
     const last = out.at(-1);
     if (last?.kind === 'work_segment') return [...out.slice(0, -1), { ...last, items: [...last.items, item] }];
     return [...out, { id: item.id, items: [item], kind: 'work_segment' }];

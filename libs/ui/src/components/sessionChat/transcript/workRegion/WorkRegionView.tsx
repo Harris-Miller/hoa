@@ -7,6 +7,7 @@ import { Brain } from 'lucide-react';
 import { memo, useEffect, useRef, useState } from 'react';
 import type { FC } from 'react';
 
+import { isLimitFailure } from '../../../../host/sessionFailureRetry.ts';
 import type { AvailableCommand, ChatItem } from '../../../../host/sessionUpdateReducer.ts';
 import { LucideMuiIcon } from '../../../LucideMuiIcon.tsx';
 import { SessionFailureRow } from '../chatItems/SessionFailureRow.tsx';
@@ -14,7 +15,7 @@ import { SubagentItemView } from '../chatItems/SubagentItemView.tsx';
 import { ToolCallView } from '../chatItems/ToolCallView.tsx';
 import { ChatItemView } from '../ChatItemView.tsx';
 import { DisclosureButton, DisclosureChevron } from '../DisclosureButton.tsx';
-import { isLimitFailure, splitWorkSegments, workItemPreviewText, workSegmentLabel } from './groupChatItems.ts';
+import { splitWorkSegments, workItemPreviewText, workSegmentLabel } from './groupChatItems.ts';
 import type { WorkRegion, WorkSegment } from './groupChatItems.ts';
 import { workRegionLabel } from './workRegionLabel.ts';
 import { workRegionPhrase } from './workRegionPhrase.ts';
