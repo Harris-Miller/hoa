@@ -1,13 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "bundle": {
-    "externalBin": ["binaries/node"],
     "resources": {
-      "../../vscode/hoa-vscode.vsix": "hoa-vscode.vsix",
-      "bundled-npm": "npm"
-    },
-    "macOS": {
-      "entitlements": "Entitlements.plist"
+      "../../vscode/hoa-vscode.vsix": "hoa-vscode.vsix"
     }
   }
 }

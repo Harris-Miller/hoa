@@ -27,7 +27,7 @@ HOA is in **Alpha**. Expect settings and features to change between versions.
   - **macOS:** HOA isn't notarized by Apple yet, so the first time you open it, macOS shows a security warning. Go to **System Settings > Privacy & Security > Security** and accept the risks for HOA there. After that it opens normally.
 - **Or build from source:** see [Getting started](https://harris-miller.github.io/hoa/guide/getting-started).
 
-The desktop app ships its own Node and npm, so you need no system Node. (The VS Code extension needs **Node.js 22.16+** and **npm** on your `PATH`.) You need an account with at least one agent provider. See [Agent providers](https://harris-miller.github.io/hoa/guide/providers).
+HOA needs **Node.js 22.16+** and **npm** on your `PATH` (it uses them to download and run agents) and an account with at least one agent provider. See [Agent providers](https://harris-miller.github.io/hoa/guide/providers).
 
 ## Feedback and contributing
 

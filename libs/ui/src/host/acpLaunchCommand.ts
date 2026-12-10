@@ -144,6 +144,7 @@ export const makeAcpLaunchCommand = Effect.fn('makeAcpLaunchCommand')(
       return yield* makeAntigravityCommand();
     }
 
+    yield* requireExecutableOnPath('node');
     const entry = yield* resolveAdapterEntry(launchTarget);
 
     switch (launchTarget) {
