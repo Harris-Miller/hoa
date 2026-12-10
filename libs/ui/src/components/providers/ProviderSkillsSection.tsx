@@ -22,6 +22,7 @@ import { commandVisibilityPrefsAtom, setCommandVisibilityPrefsAtomFn } from '../
 import type { AgentLaunchTarget } from '../../host/agentLaunchTarget.ts';
 import { agentLaunchTargetLabel } from '../../host/agentLaunchTarget.ts';
 import {
+  groupCommandRows,
   isCommandHidden,
   isHiddenInAll,
   overrideCount,
@@ -49,11 +50,6 @@ const STATE_OF_CHOICE = { hide: 'hidden', inherit: 'inherit', show: 'shown' } as
   CommandChoice,
   'hidden' | 'inherit' | 'shown'
 >;
-
-const GROUPS = [
-  { isSkill: false, title: 'Commands' },
-  { isSkill: true, title: 'Skills' },
-] as const;
 
 const matchesFilter = (row: CommandRow, filter: string): boolean => {
   const needle = filter.trim().toLowerCase();
@@ -237,14 +233,11 @@ export const ProviderSkillsSection: FC<{ readonly activeTargets: readonly AgentL
                   No commands or skills yet. They appear once a session has started.
                 </Typography>
               ) : (
-                GROUPS.map(group => {
-                  const groupRows = rows.filter(row => row.isSkill === group.isSkill);
-                  if (groupRows.length === 0) {
-                    return null;
-                  }
+                groupCommandRows(rows).map(group => {
+                  const groupRows = group.rows;
                   const shownCount = groupRows.filter(shownIn).length;
                   return (
-                    <Box key={group.title} sx={{ mb: 1 }}>
+                    <Box key={group.key} sx={{ mb: 1 }}>
                       <Stack direction="row" sx={{ alignItems: 'center' }}>
                         <Checkbox
                           checked={shownCount === groupRows.length}

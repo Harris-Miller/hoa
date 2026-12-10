@@ -46,7 +46,14 @@ const mount = (settings: Record<string, unknown> = {}) => {
       { isSkill: false, name: 'status' },
     ],
   });
-  registry.set(commandCatalogAtom('claude-agent-acp'), { commands: [{ isSkill: true, name: 'caveman' }] });
+  registry.set(commandCatalogAtom('claude-agent-acp'), {
+    commands: [
+      { isSkill: true, name: 'caveman' },
+      { description: 'Mine (user)', isSkill: false, name: 'mine' },
+      { description: 'Repo (project)', isSkill: false, name: 'repo' },
+      { isSkill: false, name: 'docs:pdf' },
+    ],
+  });
   render(
     <RegistryContext.Provider value={registry}>
       <ThemeProvider theme={theme}>
@@ -96,6 +103,22 @@ describe('ProviderSkillsSection', () => {
     });
   });
 
+  it('groups rows by source: Built-in, Global, Project, each Plugin, then Other', () => {
+    mount();
+    const titles = screen
+      .getAllByText(/^(Built-in|Global|Project|Plugin: .+|Other) \(\d+\)$/)
+      .map(el => el.textContent);
+    assert.deepStrictEqual(titles, ['Built-in (1)', 'Global (1)', 'Project (1)', 'Plugin: docs (1)', 'Other (1)']);
+  });
+
+  it('a group checkbox hides every row of that source for all providers', () => {
+    const { settingsNow } = mount();
+    fireEvent.click(screen.getByLabelText('Show all Plugin: docs'));
+    assert.deepStrictEqual((settingsNow() as { value: { hiddenCommands?: unknown } }).value.hiddenCommands, [
+      'docs:pdf',
+    ]);
+  });
+
   it('Provider view: Reset to All (n) clears only that provider overrides', () => {
     const { settingsNow } = mount({
       commandOverrides: { 'claude-agent-acp': { caveman: 'hide' }, 'codex-acp': { status: 'hide' } },
@@ -113,7 +136,7 @@ describe('ProviderSkillsSection', () => {
       commandOverrides: { 'codex-acp': { caveman: 'show' } },
     });
     selectScope('Codex (1)');
-    fireEvent.click(screen.getByLabelText('Show all Skills'));
+    fireEvent.click(screen.getByLabelText('Show all Other'));
     assert.deepStrictEqual((settingsNow() as { value: { commandOverrides?: unknown } }).value.commandOverrides, {
       'codex-acp': { caveman: 'hide' },
     });

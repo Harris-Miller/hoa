@@ -4,6 +4,8 @@ import { catalogCommandKey } from '@lib/hoa-home';
 import type { CatalogCommand } from '@lib/hoa-home';
 
 import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
+import { commandSourceOf } from './commandSource.ts';
+import type { CommandSource } from './commandSource.ts';
 
 export type CommandOverride = 'hide' | 'show';
 export type CommandChoice = CommandOverride | 'inherit';
@@ -95,12 +97,24 @@ export const overrideCount = (prefs: CommandVisibilityPrefs, launchTarget: Agent
 
 export type CommandRow = {
   readonly description?: string;
-  readonly isSkill: boolean;
   /** Launch targets whose catalog has this command. */
   readonly loadedIn: readonly AgentLaunchTarget[];
   /** Bare name. */
   readonly name: string;
+  /** The best known source across the providers that load it; Other when none does. */
+  readonly source: CommandSource;
 };
+
+/** How specific a source is: when providers disagree on one command, the most specific wins. */
+const SOURCE_RANK: Readonly<Record<CommandSource['kind'], number>> = {
+  builtin: 1,
+  global: 2,
+  other: 0,
+  plugin: 4,
+  project: 3,
+};
+const moreSpecific = (a: CommandSource, b: CommandSource): CommandSource =>
+  SOURCE_RANK[b.kind] > SOURCE_RANK[a.kind] ? b : a;
 
 /**
  * Rows of the Settings table. All view (`scope` `'all'`): the catalogs of the active providers, plus every All-hidden key.
@@ -115,10 +129,16 @@ export const visibleRows = (
   activeTargets: readonly AgentLaunchTarget[],
   isBuiltInHidden: (launchTarget: AgentLaunchTarget, name: string) => boolean,
 ): readonly CommandRow[] => {
-  const rows = new Map<string, { entry: CatalogCommand | undefined; loadedIn: AgentLaunchTarget[] }>();
+  const rows = new Map<
+    string,
+    { entry: CatalogCommand | undefined; loadedIn: AgentLaunchTarget[]; source: CommandSource }
+  >();
   const add = (key: string, entry: CatalogCommand | undefined, target: AgentLaunchTarget | undefined) => {
-    const row = rows.get(key) ?? { entry: undefined, loadedIn: [] };
+    const row = rows.get(key) ?? { entry: undefined, loadedIn: [], source: { kind: 'other' } };
     row.entry ??= entry;
+    if (entry !== undefined) {
+      row.source = moreSpecific(row.source, commandSourceOf(entry));
+    }
     if (target !== undefined && !row.loadedIn.includes(target)) {
       row.loadedIn.push(target);
     }
@@ -143,10 +163,40 @@ export const visibleRows = (
       ([key, { loadedIn }]) =>
         scope !== 'all' || loadedIn.length === 0 || !loadedIn.every(target => isBuiltInHidden(target, key)),
     )
-    .map(([key, { entry, loadedIn }]) => ({
+    .map(([key, { entry, loadedIn, source }]) => ({
       ...(entry?.description === undefined ? {} : { description: entry.description }),
-      isSkill: entry?.isSkill ?? false,
       loadedIn,
       name: key,
+      source,
     }));
+};
+
+export type CommandRowGroup = {
+  readonly key: string;
+  readonly rows: readonly CommandRow[];
+  readonly title: string;
+};
+
+const FIXED_GROUPS = [
+  { key: 'builtin', title: 'Built-in' },
+  { key: 'global', title: 'Global' },
+  { key: 'project', title: 'Project' },
+] as const;
+
+/** Rows by source: Built-in, Global, Project, each Plugin by name, then Other. Empty groups are dropped. */
+export const groupCommandRows = (rows: readonly CommandRow[]): readonly CommandRowGroup[] => {
+  const ofKind = (kind: CommandSource['kind']) => rows.filter(row => row.source.kind === kind);
+  const plugins = [
+    ...new Set(rows.flatMap(row => (row.source.kind === 'plugin' ? [row.source.plugin] : []))),
+  ].toSorted();
+  const groups: readonly CommandRowGroup[] = [
+    ...FIXED_GROUPS.map(({ key, title }) => ({ key, rows: ofKind(key), title })),
+    ...plugins.map(plugin => ({
+      key: `plugin:${plugin}`,
+      rows: rows.filter(row => row.source.kind === 'plugin' && row.source.plugin === plugin),
+      title: `Plugin: ${plugin}`,
+    })),
+    { key: 'other', rows: ofKind('other'), title: 'Other' },
+  ];
+  return groups.filter(group => group.rows.length > 0);
 };

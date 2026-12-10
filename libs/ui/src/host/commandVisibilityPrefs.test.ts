@@ -2,6 +2,7 @@ import { assert, describe, it } from '@effect/vitest';
 
 import {
   EMPTY_COMMAND_VISIBILITY_PREFS as EMPTY,
+  groupCommandRows,
   isCommandHidden,
   overrideCount,
   resetAll,
@@ -69,6 +70,22 @@ describe('visibleRows', () => {
     assert.deepStrictEqual(rows.find(row => row.name === 'ghost')?.loadedIn, []);
   });
 
+  it('gives a row the best known source across providers, so Claude (user) beats an unmarked Codex $name', () => {
+    const sourced = {
+      'claude-agent-acp': [{ description: 'Terse. (user)', isSkill: false, name: 'caveman' }],
+      'codex-acp': [{ isSkill: true, name: '$caveman' }],
+    };
+    const rows = visibleRows(EMPTY, 'all', sourced, ['codex-acp', 'claude-agent-acp'], none);
+    assert.deepStrictEqual(rows.find(row => row.name === 'caveman')?.source, { kind: 'global' });
+    const reversed = visibleRows(EMPTY, 'all', sourced, ['claude-agent-acp', 'codex-acp'], none);
+    assert.deepStrictEqual(reversed.find(row => row.name === 'caveman')?.source, { kind: 'global' });
+  });
+
+  it('puts a pinned key that no provider loads in Other', () => {
+    const rows = visibleRows(setAllHidden(EMPTY, ['ghost'], true), 'all', {}, active, none);
+    assert.deepStrictEqual(rows[0]?.source, { kind: 'other' });
+  });
+
   it('lists a launch target once when it has both a command and a skill of the same bare name', () => {
     const both = {
       'codex-acp': [
@@ -123,5 +140,34 @@ describe('setProviderOverrides', () => {
     assert.deepStrictEqual(setProviderOverrides(prefs, 'codex-acp', ['a'], 'show').overrides, {
       'codex-acp': { a: 'show' },
     });
+  });
+});
+
+describe('groupCommandRows', () => {
+  const row = (name: string, source: Parameters<typeof groupCommandRows>[0][number]['source']) => ({
+    loadedIn: [],
+    name,
+    source,
+  });
+
+  it('orders Built-in, Global, Project, each Plugin by name, then Other, and drops empty groups', () => {
+    const groups = groupCommandRows([
+      row('o', { kind: 'other' }),
+      row('p2', { kind: 'plugin', plugin: 'zeta' }),
+      row('g', { kind: 'global' }),
+      row('p1', { kind: 'plugin', plugin: 'alpha' }),
+      row('b', { kind: 'builtin' }),
+      row('p1b', { kind: 'plugin', plugin: 'alpha' }),
+    ]);
+    assert.deepStrictEqual(
+      groups.map(group => [group.title, group.rows.map(r => r.name)]),
+      [
+        ['Built-in', ['b']],
+        ['Global', ['g']],
+        ['Plugin: alpha', ['p1', 'p1b']],
+        ['Plugin: zeta', ['p2']],
+        ['Other', ['o']],
+      ],
+    );
   });
 });
