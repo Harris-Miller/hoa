@@ -412,9 +412,11 @@ fn spawn_bundled_node(
         return Err("This build has no bundled Node".into());
     };
     let home = app.path().home_dir().map_err(|error| error.to_string())?;
+    // The webview's `resolveResource` strips the Windows `\\?\` prefix (dunce); do the same so the paths compare equal.
     let resource = |relative: &str| {
         app.path()
             .resolve(relative, tauri::path::BaseDirectory::Resource)
+            .map(|path| dunce::simplified(&path).to_path_buf())
             .map_err(|error| error.to_string())
     };
     let full_args = bundled_node_args(

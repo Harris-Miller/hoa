@@ -880,6 +880,7 @@ name = "desktop"
 version = "0.1.0"
 dependencies = [
  "dotenvy",
+ "dunce",
  "fix-path-env",
  "serde",
  "serde_json",
