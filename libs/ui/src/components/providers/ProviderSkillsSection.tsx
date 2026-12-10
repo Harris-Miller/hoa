@@ -1,5 +1,6 @@
 /** Settings > Providers > Skills & commands: hide commands and skills from the Composer `/` and `$` menus (Hidden command). */
 import { useAtomSet, useAtomValue } from '@effect/atom-react';
+import type { CatalogCommand } from '@lib/hoa-home';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Checkbox from '@mui/material/Checkbox';
@@ -16,7 +17,6 @@ import Typography from '@mui/material/Typography';
 import { useMemo, useState } from 'react';
 import type { FC } from 'react';
 
-import { commandVisibilityChanged, commandVisibilityReset } from '../../analytics/catalog.ts';
 import { commandCatalogByLaunchTargetAtom } from '../../atoms/backendState.atoms.ts';
 import { commandVisibilityPrefsAtom, setCommandVisibilityPrefsAtomFn } from '../../atoms/boundHarnessAtoms.ts';
 import type { AgentLaunchTarget } from '../../host/agentLaunchTarget.ts';
@@ -30,12 +30,16 @@ import {
   resetProvider,
   setAllHidden,
   setOverride,
+  setProviderVisibility,
   visibleRows,
 } from '../../host/commandVisibilityPrefs.ts';
 import type { CommandChoice, CommandRow, CommandVisibilityPrefs } from '../../host/commandVisibilityPrefs.ts';
 import { FONT_FAMILY_MONO } from '../../theme/tokens.ts';
 import { AgentLaunchTargetIcon } from '../AgentLaunchTargetIcon.tsx';
-import { filterAvailableCommandMatches } from '../sessionChat/composer/menu/filterAvailableCommands.ts';
+import {
+  filterAvailableCommandMatches,
+  isBuiltInHiddenCommand,
+} from '../sessionChat/composer/menu/filterAvailableCommands.ts';
 import { SettingsGroup as Group, SettingsSectionTitle as SectionTitle } from '../SettingsSection.tsx';
 
 type Scope = 'all' | AgentLaunchTarget;
@@ -53,11 +57,7 @@ const matchesFilter = (row: CommandRow, filter: string): boolean => {
 };
 
 const Preview: FC<{
-  readonly catalogCommands: readonly {
-    readonly description?: string;
-    readonly isSkill: boolean;
-    readonly name: string;
-  }[];
+  readonly catalogCommands: readonly CatalogCommand[];
   readonly launchTarget: AgentLaunchTarget;
   readonly prefs: CommandVisibilityPrefs;
 }> = ({ catalogCommands, launchTarget, prefs }) => {
@@ -122,7 +122,10 @@ export const ProviderSkillsSection: FC<{ readonly activeTargets: readonly AgentL
     [catalogs],
   );
   const rows = useMemo(
-    () => visibleRows(prefs, effectiveScope, entries, activeTargets).filter(row => matchesFilter(row, filter)),
+    () =>
+      visibleRows(prefs, effectiveScope, entries, activeTargets, isBuiltInHiddenCommand).filter(row =>
+        matchesFilter(row, filter),
+      ),
     [prefs, effectiveScope, entries, activeTargets, filter],
   );
 
@@ -131,7 +134,7 @@ export const ProviderSkillsSection: FC<{ readonly activeTargets: readonly AgentL
 
   const scopeKind = effectiveScope === 'all' ? 'all' : 'provider';
   const commit = (next: CommandVisibilityPrefs, state: 'hidden' | 'inherit' | 'shown', count: number) => {
-    write({ event: commandVisibilityChanged(scopeKind, state, count), prefs: next });
+    write({ count, prefs: next, scope: scopeKind, state });
   };
 
   const toggleRow = (row: CommandRow, show: boolean) => {
@@ -155,19 +158,26 @@ export const ProviderSkillsSection: FC<{ readonly activeTargets: readonly AgentL
         groupRows.length,
       );
     } else {
-      const next = groupRows.reduce(
-        (acc, row) => setOverride(acc, effectiveScope, row.key, hide ? 'hide' : 'show'),
-        prefs,
+      commit(
+        setProviderVisibility(
+          prefs,
+          effectiveScope,
+          groupRows.map(row => row.key),
+          !hide,
+        ),
+        hide ? 'hidden' : 'shown',
+        groupRows.length,
       );
-      commit(next, hide ? 'hidden' : 'shown', groupRows.length);
     }
   };
 
   const resetCount = effectiveScope === 'all' ? prefs.hidden.length : overrideCount(prefs, effectiveScope);
   const reset = () => {
     write({
-      event: commandVisibilityReset(scopeKind, resetCount),
+      count: resetCount,
       prefs: effectiveScope === 'all' ? resetAll(prefs) : resetProvider(prefs, effectiveScope),
+      scope: scopeKind,
+      state: 'reset',
     });
   };
 

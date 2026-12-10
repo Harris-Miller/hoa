@@ -1,3 +1,4 @@
+import { catalogCommandKey } from '@lib/hoa-home';
 import { Fzf } from 'fzf';
 
 import type { AgentLaunchTarget } from '../../../../host/agentLaunchTarget.ts';
@@ -26,19 +27,16 @@ const HIDDEN_COMMAND_NAMES: Readonly<Partial<Record<AgentLaunchTarget, ReadonlyS
 const matchesTriggerKind = (command: AvailableCommand, kind: ComposerCommandTriggerKind): boolean =>
   kind === 'dollar' ? command.isSkill : true;
 
-const isHidden = (command: AvailableCommand, launchTarget: AgentLaunchTarget | undefined): boolean => {
-  if (launchTarget === undefined) {
-    return false;
-  }
-  return HIDDEN_COMMAND_NAMES[launchTarget]?.has(command.name) ?? false;
-};
+/** Whether the app always hides this command for the launch target (so a Settings toggle could not change it). */
+export const isBuiltInHiddenCommand = (launchTarget: AgentLaunchTarget, name: string): boolean =>
+  HIDDEN_COMMAND_NAMES[launchTarget]?.has(name) ?? false;
 
-/** Bare name used for exact query match (`$caveman` → `caveman`). */
-export const bareCommandName = (name: string): string => (name.startsWith('$') ? name.slice(1) : name);
+const isHidden = (command: AvailableCommand, launchTarget: AgentLaunchTarget | undefined): boolean =>
+  launchTarget !== undefined && isBuiltInHiddenCommand(launchTarget, command.name);
 
 /** Character indices of the bare name within `command.name` (for exact-query highlight). */
 export const bareNameMatchPositions = (name: string): ReadonlySet<number> => {
-  const bare = bareCommandName(name);
+  const bare = catalogCommandKey(name);
   if (bare.length === 0) {
     return EMPTY_FZF_POSITIONS;
   }
@@ -96,13 +94,13 @@ export const filterAvailableCommandMatches = (
   }
 
   const exact = forKind
-    .filter(command => bareCommandName(command.name) === query)
+    .filter(command => catalogCommandKey(command.name) === query)
     .map((command): AvailableCommandMatch => ({
       command,
       field: 'name',
       positions: bareNameMatchPositions(command.name),
     }));
-  const remaining = forKind.filter(command => bareCommandName(command.name) !== query);
+  const remaining = forKind.filter(command => catalogCommandKey(command.name) !== query);
   const byName = fzfFind(remaining, query, command => command.name).map((match): AvailableCommandMatch => ({
     command: match.command,
     field: 'name',

@@ -1,5 +1,5 @@
-import type { CommandCatalogDocument } from '@lib/hoa-home';
 /** Core ACP backend / session selection Atom state. */
+import type { CommandCatalogDocument } from '@lib/hoa-home';
 import { Schema } from 'effect';
 import { Atom } from 'effect/reactivity';
 

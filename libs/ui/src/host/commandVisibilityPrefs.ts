@@ -1,5 +1,8 @@
 /** Hidden commands: pure helpers shared by the Composer menus and Settings > Providers (glossary: All, Provider override). */
 
+import { catalogCommandKey } from '@lib/hoa-home';
+import type { CatalogCommand } from '@lib/hoa-home';
+
 import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
 
 export type CommandOverride = 'hide' | 'show';
@@ -14,18 +17,15 @@ export type CommandVisibilityPrefs = {
 
 export const EMPTY_COMMAND_VISIBILITY_PREFS: CommandVisibilityPrefs = { hidden: [], overrides: {} };
 
-/** Key shared by a command across providers: the name without a leading `$`. */
-export const commandKey = (name: string): string => (name.startsWith('$') ? name.slice(1) : name);
-
 /** The override for a launch target, if any. */
 export const overrideOf = (
   prefs: CommandVisibilityPrefs,
   launchTarget: AgentLaunchTarget,
   name: string,
-): CommandOverride | undefined => prefs.overrides[launchTarget]?.[commandKey(name)];
+): CommandOverride | undefined => prefs.overrides[launchTarget]?.[catalogCommandKey(name)];
 
 export const isHiddenInAll = (prefs: CommandVisibilityPrefs, name: string): boolean =>
-  prefs.hidden.includes(commandKey(name));
+  prefs.hidden.includes(catalogCommandKey(name));
 
 /** The override wins, else the All set. */
 export const isCommandHidden = (
@@ -46,9 +46,9 @@ export const setAllHidden = (
   const next = new Set(prefs.hidden);
   for (const name of names) {
     if (hide) {
-      next.add(commandKey(name));
+      next.add(catalogCommandKey(name));
     } else {
-      next.delete(commandKey(name));
+      next.delete(catalogCommandKey(name));
     }
   }
   return { ...prefs, hidden: [...next] };
@@ -61,14 +61,30 @@ export const setOverride = (
   name: string,
   choice: CommandChoice,
 ): CommandVisibilityPrefs => {
-  const { [commandKey(name)]: _removed, ...rest } = prefs.overrides[launchTarget] ?? {};
-  const forTarget = choice === 'inherit' ? rest : { ...rest, [commandKey(name)]: choice };
+  const { [catalogCommandKey(name)]: _removed, ...rest } = prefs.overrides[launchTarget] ?? {};
+  const forTarget = choice === 'inherit' ? rest : { ...rest, [catalogCommandKey(name)]: choice };
   const { [launchTarget]: _target, ...others } = prefs.overrides;
   return {
     ...prefs,
     overrides: Object.keys(forTarget).length === 0 ? others : { ...others, [launchTarget]: forTarget },
   };
 };
+
+/**
+ * Show or hide every given command for one provider with as few overrides as possible: a command whose All state
+ * (what Inherit resolves to) already matches gets Inherit (any override removed), else an explicit override.
+ */
+export const setProviderVisibility = (
+  prefs: CommandVisibilityPrefs,
+  launchTarget: AgentLaunchTarget,
+  names: readonly string[],
+  show: boolean,
+): CommandVisibilityPrefs =>
+  names.reduce(
+    (acc, name) =>
+      setOverride(acc, launchTarget, name, isHiddenInAll(acc, name) === !show ? 'inherit' : show ? 'show' : 'hide'),
+    prefs,
+  );
 
 /** Clear the All set; overrides stay. */
 export const resetAll = (prefs: CommandVisibilityPrefs): CommandVisibilityPrefs => ({ ...prefs, hidden: [] });
@@ -85,12 +101,6 @@ export const resetProvider = (
 export const overrideCount = (prefs: CommandVisibilityPrefs, launchTarget: AgentLaunchTarget): number =>
   Object.keys(prefs.overrides[launchTarget] ?? {}).length;
 
-export type CatalogEntry = {
-  readonly description?: string;
-  readonly isSkill: boolean;
-  readonly name: string;
-};
-
 export type CommandRow = {
   readonly description?: string;
   readonly isSkill: boolean;
@@ -104,15 +114,18 @@ export type CommandRow = {
 /**
  * Rows of the Settings table. All view (`scope` `'all'`): the catalogs of the active providers, plus every All-hidden key.
  * Provider view: that provider's catalog, plus every key it has an override for. Anything else is omitted.
+ * Built-in hidden commands (never in the menu, so Show would do nothing) are left out of a provider's rows, and out of
+ * All when every provider that has them hides them.
  */
 export const visibleRows = (
   prefs: CommandVisibilityPrefs,
   scope: 'all' | AgentLaunchTarget,
-  catalogs: Readonly<Partial<Record<AgentLaunchTarget, readonly CatalogEntry[]>>>,
+  catalogs: Readonly<Partial<Record<AgentLaunchTarget, readonly CatalogCommand[]>>>,
   activeTargets: readonly AgentLaunchTarget[],
+  isBuiltInHidden: (launchTarget: AgentLaunchTarget, name: string) => boolean,
 ): readonly CommandRow[] => {
-  const rows = new Map<string, { entry: CatalogEntry | undefined; loadedIn: AgentLaunchTarget[] }>();
-  const add = (key: string, entry: CatalogEntry | undefined, target: AgentLaunchTarget | undefined) => {
+  const rows = new Map<string, { entry: CatalogCommand | undefined; loadedIn: AgentLaunchTarget[] }>();
+  const add = (key: string, entry: CatalogCommand | undefined, target: AgentLaunchTarget | undefined) => {
     const row = rows.get(key) ?? { entry: undefined, loadedIn: [] };
     row.entry ??= entry;
     if (target !== undefined) {
@@ -123,7 +136,9 @@ export const visibleRows = (
   const sources = scope === 'all' ? activeTargets : [scope];
   for (const target of sources) {
     for (const entry of catalogs[target] ?? []) {
-      add(commandKey(entry.name), entry, target);
+      if (scope === 'all' || !isBuiltInHidden(target, entry.name)) {
+        add(catalogCommandKey(entry.name), entry, target);
+      }
     }
   }
   const pinned = scope === 'all' ? prefs.hidden : Object.keys(prefs.overrides[scope] ?? {});
@@ -132,11 +147,16 @@ export const visibleRows = (
       add(key, undefined, undefined);
     }
   }
-  return [...rows].map(([key, { entry, loadedIn }]) => ({
-    ...(entry?.description === undefined ? {} : { description: entry.description }),
-    isSkill: entry?.isSkill ?? false,
-    key,
-    loadedIn,
-    name: key,
-  }));
+  return [...rows]
+    .filter(
+      ([key, { loadedIn }]) =>
+        scope !== 'all' || loadedIn.length === 0 || !loadedIn.every(target => isBuiltInHidden(target, key)),
+    )
+    .map(([key, { entry, loadedIn }]) => ({
+      ...(entry?.description === undefined ? {} : { description: entry.description }),
+      isSkill: entry?.isSkill ?? false,
+      key,
+      loadedIn,
+      name: key,
+    }));
 };

@@ -1,7 +1,11 @@
 import { assert, describe, it } from '@effect/vitest';
 
 import { EMPTY_COMMAND_VISIBILITY_PREFS, setAllHidden, setOverride } from '../../../../host/commandVisibilityPrefs.ts';
-import { bareNameMatchPositions, filterAvailableCommandMatches } from './filterAvailableCommands.ts';
+import {
+  bareNameMatchPositions,
+  filterAvailableCommandMatches,
+  isBuiltInHiddenCommand,
+} from './filterAvailableCommands.ts';
 
 const commands = [
   { description: 'Show status', isSkill: false, name: 'status' },
@@ -189,5 +193,25 @@ describe('filterAvailableCommandMatches with command visibility', () => {
       names(filterAvailableCommandMatches(list, 'slash', '', 'codex-acp', EMPTY_COMMAND_VISIBILITY_PREFS)),
       [],
     );
+  });
+
+  it('a name hidden for one launch target does not affect another launch target', () => {
+    const list = [{ isSkill: false, name: 'logout' }];
+    assert.isTrue(isBuiltInHiddenCommand('codex-acp', 'logout'));
+    assert.isFalse(isBuiltInHiddenCommand('claude-agent-acp', 'logout'));
+    assert.deepStrictEqual(
+      names(filterAvailableCommandMatches(list, 'slash', '', 'claude-agent-acp', EMPTY_COMMAND_VISIBILITY_PREFS)),
+      ['logout'],
+    );
+  });
+
+  it('does not mutate the session availableCommands input', () => {
+    const list = [
+      { isSkill: false, name: 'status' },
+      { isSkill: false, name: 'compact' },
+    ];
+    const snapshot = structuredClone(list);
+    filterAvailableCommandMatches(list, 'slash', '', 'codex-acp', hiddenAll);
+    assert.deepStrictEqual(list, snapshot);
   });
 });

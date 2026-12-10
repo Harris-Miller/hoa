@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { assert, describe, it } from '@effect/vitest';
 import { Notifier } from '@lib/context-services';
 import type { HostServices } from '@lib/context-services';
-import { readCommandCatalogCache, readConfigOptionIndexCache } from '@lib/hoa-home';
+import { readCommandCatalogCache, readConfigOptionIndexCache, writeCommandCatalogCache } from '@lib/hoa-home';
 import { mapFsTestServices } from '@lib/hoa-home/testing';
 import type { MapFsEntry } from '@lib/hoa-home/testing';
 import type { Tracer } from 'effect';
@@ -185,6 +185,24 @@ describe('Harness event fold: command catalog', () => {
       );
       const cached = yield* readCommandCatalogCache(toLaunchTarget(LT)).pipe(Effect.provide(h.layer));
       assert.isTrue(Option.isSome(cached));
+    }),
+  );
+
+  it.effect('keeps older cached entries when an update lands before hydration', () =>
+    Effect.gen(function* () {
+      const h = yield* setup();
+      yield* writeCommandCatalogCache(toLaunchTarget(LT), { commands: [{ isSkill: false, name: 'old' }] }).pipe(
+        Effect.provide(h.layer),
+      );
+      h.fold.onSessionUpdate('s1', advertise(['fresh']));
+      yield* h.drain;
+      const cached = yield* readCommandCatalogCache(toLaunchTarget(LT)).pipe(Effect.provide(h.layer));
+      assert.deepStrictEqual(
+        Option.getOrThrow(cached)
+          .commands.map(command => command.name)
+          .toSorted(),
+        ['fresh', 'old'],
+      );
     }),
   );
 

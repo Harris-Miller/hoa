@@ -1,5 +1,5 @@
 import type { HostServices } from '@lib/context-services';
-import { readCommandCatalogCache, readConfigOptionIndexCache } from '@lib/hoa-home';
+import { mergeCommandCatalog, readCommandCatalogCache, readConfigOptionIndexCache } from '@lib/hoa-home';
 import type { StoreChange } from '@lib/hub/protocol';
 import { Effect, Option, Redacted } from 'effect';
 import type { AtomRegistry } from 'effect/reactivity';
@@ -132,6 +132,21 @@ const syncChange = (registry: AtomRegistry.AtomRegistry, change: StoreChange, cl
   }
 };
 
+/** Merge the cached command catalog into the in-memory one (live entries win). Never writes the cache. */
+export const hydrateCommandCatalog = (registry: AtomRegistry.AtomRegistry, launchTarget: AgentLaunchTarget) =>
+  readCommandCatalogCache(toLaunchTarget(launchTarget)).pipe(
+    Effect.flatMap(cached =>
+      Option.isSome(cached)
+        ? Effect.sync(() => {
+            registry.set(
+              commandCatalogAtom(launchTarget),
+              mergeCommandCatalog(cached.value, registry.get(commandCatalogAtom(launchTarget)).commands),
+            );
+          })
+        : Effect.void,
+    ),
+  );
+
 /**
  * Hydrates and syncs the harness caches with the Hub store, and starts tracked sessions persistence for every launch target.
  * Never fails. Returns one unsubscribe that stops every subscription started. Syncs run one at a time, in event order.
@@ -171,21 +186,14 @@ export const hydrateHarnessCaches = (
       { concurrency: 'unbounded', discard: true },
     );
 
-    // Same for the command catalog; a missing or invalid file leaves the catalog empty.
+    // Same for the command catalog; a missing or invalid file leaves the catalog as is. Merged, not replaced: a
+    // session may already have advertised commands. No write here, so nothing is lost.
     yield* Effect.forEach(
       MOUNTED_AGENT_LAUNCH_TARGETS,
       launchTarget =>
         warnOnFailure(
           `command catalog hydrate failed for ${launchTarget}`,
-          readCommandCatalogCache(toLaunchTarget(launchTarget)).pipe(
-            Effect.flatMap(catalog =>
-              Option.isSome(catalog)
-                ? Effect.sync(() => {
-                    registry.set(commandCatalogAtom(launchTarget), catalog.value);
-                  })
-                : Effect.void,
-            ),
-          ),
+          hydrateCommandCatalog(registry, launchTarget),
         ).pipe(annotateLaunchTargetLogs(launchTarget)),
       { concurrency: 'unbounded', discard: true },
     );

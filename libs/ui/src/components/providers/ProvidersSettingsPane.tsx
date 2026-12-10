@@ -9,7 +9,7 @@ import FormControlLabel from '@mui/material/FormControlLabel';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { Check } from 'lucide-react';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { FC, ReactNode } from 'react';
 
 import { showProvidersOnStartupAtom } from '../../atoms/boundHarnessAtoms.ts';
@@ -275,6 +275,10 @@ export const ProvidersSettingsPane: FC = () => {
   const [selected, setSelected] = useState<AgentLaunchTarget>('claude-agent-acp');
   const [showOnStartup, setShowOnStartup] = useAtom(showProvidersOnStartupAtom);
   const selectedProvider = providers.find(provider => provider.id === selected) ?? providers[0];
+  const activeTargets = useMemo(
+    () => providers.filter(provider => provider.enabled).map(provider => provider.id),
+    [providers],
+  );
 
   return (
     <Stack spacing={2}>
@@ -343,9 +347,7 @@ export const ProvidersSettingsPane: FC = () => {
           <ProviderDetail key={selectedProvider.id} provider={selectedProvider} request={request} />
         </Box>
       </Box>
-      <ProviderSkillsSection
-        activeTargets={providers.filter(provider => provider.enabled).map(provider => provider.id)}
-      />
+      <ProviderSkillsSection activeTargets={activeTargets} />
       {dialog}
     </Stack>
   );

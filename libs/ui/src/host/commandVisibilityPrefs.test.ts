@@ -8,6 +8,7 @@ import {
   resetProvider,
   setAllHidden,
   setOverride,
+  setProviderVisibility,
   visibleRows,
 } from './commandVisibilityPrefs.ts';
 
@@ -59,9 +60,10 @@ describe('visibleRows', () => {
     'cursor-acp': [{ isSkill: false, name: 'inactive' }],
   };
   const active = ['codex-acp', 'claude-agent-acp'] as const;
+  const none = () => false;
 
   it('All view: union of active catalogs plus All-hidden unloaded keys', () => {
-    const rows = visibleRows(setAllHidden(EMPTY, ['ghost'], true), 'all', catalogs, active);
+    const rows = visibleRows(setAllHidden(EMPTY, ['ghost'], true), 'all', catalogs, active, none);
     assert.deepStrictEqual(rows.map(row => row.key).sort(), ['caveman', 'ghost', 'status']);
     assert.deepStrictEqual(rows.find(row => row.key === 'caveman')?.loadedIn, ['codex-acp', 'claude-agent-acp']);
     assert.deepStrictEqual(rows.find(row => row.key === 'ghost')?.loadedIn, []);
@@ -69,7 +71,41 @@ describe('visibleRows', () => {
 
   it('Provider view: its catalog plus pinned keys, nothing else', () => {
     const prefs = setOverride(setAllHidden(EMPTY, ['ghost'], true), 'claude-agent-acp', 'pinned', 'show');
-    const rows = visibleRows(prefs, 'claude-agent-acp', catalogs, active);
+    const rows = visibleRows(prefs, 'claude-agent-acp', catalogs, active, none);
     assert.deepStrictEqual(rows.map(row => row.key).sort(), ['caveman', 'pinned']);
+  });
+
+  it('leaves built-in hidden names out of a provider view, and out of All only when every provider hides them', () => {
+    const withLogout = {
+      ...catalogs,
+      'claude-agent-acp': [...catalogs['claude-agent-acp'], { isSkill: false, name: 'logout' }],
+      'codex-acp': [...catalogs['codex-acp'], { isSkill: false, name: 'logout' }, { isSkill: false, name: 'fast' }],
+    };
+    const builtIn = (target: string, name: string) =>
+      (target === 'codex-acp' && name === 'logout') || (target === 'claude-agent-acp' && name === 'logout');
+    const keys = (scope: Parameters<typeof visibleRows>[1]) =>
+      visibleRows(EMPTY, scope, withLogout, active, builtIn)
+        .map(row => row.key)
+        .sort();
+    assert.deepStrictEqual(keys('codex-acp'), ['caveman', 'fast', 'status']);
+    assert.deepStrictEqual(keys('all'), ['caveman', 'fast', 'status']);
+    const onlyCodex = (target: string, name: string) => target === 'codex-acp' && name === 'logout';
+    const all = visibleRows(EMPTY, 'all', withLogout, active, onlyCodex).map(row => row.key);
+    assert.include(all, 'logout');
+  });
+});
+
+describe('setProviderVisibility', () => {
+  it('uses Inherit where All already matches the target and an explicit override otherwise', () => {
+    const base = setAllHidden(EMPTY, ['a'], true);
+    const hidden = setProviderVisibility(base, 'codex-acp', ['a', 'b'], false);
+    assert.deepStrictEqual(hidden.overrides, { 'codex-acp': { b: 'hide' } });
+    const shown = setProviderVisibility(hidden, 'codex-acp', ['a', 'b'], true);
+    assert.deepStrictEqual(shown.overrides, { 'codex-acp': { a: 'show' } });
+  });
+
+  it('drops an existing override that is now redundant', () => {
+    const prefs = setOverride(EMPTY, 'codex-acp', 'a', 'hide');
+    assert.deepStrictEqual(setProviderVisibility(prefs, 'codex-acp', ['a'], true).overrides, {});
   });
 });

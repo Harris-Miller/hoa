@@ -1,12 +1,18 @@
-import type { AnalyticsEvent } from '@lib/context-services';
 /** User settings write-through Atom backed by `@lib/hoa-home`. */
 import { normalizeAlwaysHiddenGlobs, readUserSettings, writeUserSettings } from '@lib/hoa-home';
 import type { UserSettings } from '@lib/hoa-home';
 import { Effect, Exit, Semaphore } from 'effect';
 import { AsyncResult, Atom } from 'effect/reactivity';
 
-import { handoffModeEdited, handoffModeReset, handoffNestingChanged } from '../../analytics/catalog.ts';
-import { captureEvent, trackEvent } from '../../analytics/trackEvent.ts';
+import {
+  commandVisibilityChanged,
+  commandVisibilityReset,
+  handoffModeEdited,
+  handoffModeReset,
+  handoffNestingChanged,
+} from '../../analytics/catalog.ts';
+import type { CommandVisibilityScope } from '../../analytics/catalog.ts';
+import { trackEvent } from '../../analytics/trackEvent.ts';
 import type { HostRuntimeBag } from '../../createHostRuntime.ts';
 import type { AgentLaunchTarget } from '../../host/agentLaunchTarget.ts';
 import type { CommandVisibilityPrefs } from '../../host/commandVisibilityPrefs.ts';
@@ -241,16 +247,33 @@ export const createUserSettingsAtoms = (runtime: AtomRuntime) => {
     },
   ).pipe(Atom.keepAlive);
 
-  /** Replace the Hidden commands (All set + Provider overrides), then capture the Analytics `event` for the action. */
+  /**
+   * Replace the Hidden commands (All set + Provider overrides): persist through `persistUserSettingsAtomFn` and record
+   * the change (`reset` for a reset, else the resulting state) only once that write succeeded.
+   */
   const setCommandVisibilityPrefsAtomFn = runtime
-    .fn((arg: { readonly event: AnalyticsEvent; readonly prefs: CommandVisibilityPrefs }, get: Atom.FnContext) =>
-      Effect.gen(function* () {
-        get.registry.set(
-          userSettingsAtom,
-          withCommandVisibilityPrefs(unwrapUserSettings(get.registry.get(userSettingsAtom)), arg.prefs),
-        );
-        yield* captureEvent(arg.event);
-      }).pipe(Effect.withSpan('setCommandVisibilityPrefsAtomFn', { root: true })),
+    .fn(
+      (
+        arg: {
+          readonly count: number;
+          readonly prefs: CommandVisibilityPrefs;
+          readonly scope: CommandVisibilityScope;
+          readonly state: 'hidden' | 'inherit' | 'reset' | 'shown';
+        },
+        get: Atom.FnContext,
+      ) =>
+        Effect.gen(function* () {
+          const next = withCommandVisibilityPrefs(unwrapUserSettings(get.registry.get(userSettingsAtom)), arg.prefs);
+          get.registry.set(userSettingsDocumentAtom, AsyncResult.success(next));
+          yield* get.setResult(persistUserSettingsAtomFn, next);
+        }).pipe(
+          trackEvent(
+            arg.state === 'reset'
+              ? commandVisibilityReset(arg.scope, arg.count)
+              : commandVisibilityChanged(arg.scope, arg.state, arg.count),
+          ),
+          Effect.withSpan('setCommandVisibilityPrefsAtomFn', { root: true }),
+        ),
     )
     .pipe(Atom.keepAlive);
 

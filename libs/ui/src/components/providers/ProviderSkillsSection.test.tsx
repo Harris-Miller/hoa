@@ -84,4 +84,35 @@ describe('ProviderSkillsSection', () => {
     fireEvent.click(screen.getByText('Reset to All (1)'));
     assert.isUndefined((settingsNow() as { value: { commandOverrides?: unknown } }).value.commandOverrides);
   });
+
+  it('Provider view: switching scope lists that provider only, and Hide writes an explicit override', () => {
+    const { settingsNow } = mount();
+    selectScope('Codex');
+    assert.isNotNull(screen.queryByText('status'));
+    assert.isNotNull(screen.getByLabelText('status visibility'));
+    fireEvent.click(within(screen.getByLabelText('status visibility')).getByText('Hide'));
+    assert.deepStrictEqual((settingsNow() as { value: { commandOverrides?: unknown } }).value.commandOverrides, {
+      'codex-acp': { status: 'hide' },
+    });
+  });
+
+  it('Provider view: Reset to All (n) clears only that provider overrides', () => {
+    const { settingsNow } = mount({
+      commandOverrides: { 'claude-agent-acp': { caveman: 'hide' }, 'codex-acp': { status: 'hide' } },
+    });
+    selectScope('Codex (1)');
+    fireEvent.click(screen.getByText('Reset to All (1)'));
+    assert.deepStrictEqual((settingsNow() as { value: { commandOverrides?: unknown } }).value.commandOverrides, {
+      'claude-agent-acp': { caveman: 'hide' },
+    });
+  });
+
+  it('Provider view: the group checkbox uses Inherit where All already matches', () => {
+    const { settingsNow } = mount({ hiddenCommands: ['caveman'] });
+    selectScope('Codex');
+    fireEvent.click(screen.getByLabelText('Show all Commands'));
+    assert.deepStrictEqual((settingsNow() as { value: { commandOverrides?: unknown } }).value.commandOverrides, {
+      'codex-acp': { status: 'hide' },
+    });
+  });
 });

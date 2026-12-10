@@ -1,6 +1,11 @@
 import type { HostServices } from '@lib/context-services';
-import { mergeCommandCatalog, writeCommandCatalogCache, writeConfigOptionIndexCache } from '@lib/hoa-home';
-import { Effect } from 'effect';
+import {
+  mergeCommandCatalog,
+  readCommandCatalogCache,
+  writeCommandCatalogCache,
+  writeConfigOptionIndexCache,
+} from '@lib/hoa-home';
+import { Effect, Option } from 'effect';
 import type { AtomRegistry } from 'effect/reactivity';
 
 import type { BackendHarnessSnapshot } from '../host/acpSessionBootstrap.ts';
@@ -95,7 +100,11 @@ export const makeHarnessEventFold = ({
     }
     registry.set(commandCatalogAtom(launchTarget), next);
     runFork(
-      writeCommandCatalogCache(toLaunchTarget(launchTarget), next).pipe(
+      // Merge the file in first: an update landing before hydration must not overwrite the older cached entries.
+      readCommandCatalogCache(toLaunchTarget(launchTarget)).pipe(
+        Effect.map(cached => (Option.isSome(cached) ? mergeCommandCatalog(cached.value, next.commands) : next)),
+        Effect.orElseSucceed(() => next),
+        Effect.flatMap(merged => writeCommandCatalogCache(toLaunchTarget(launchTarget), merged)),
         Effect.catchCause(cause =>
           Effect.logWarning('command catalog persist failed', cause).pipe(annotateLaunchTargetLogs(launchTarget)),
         ),
