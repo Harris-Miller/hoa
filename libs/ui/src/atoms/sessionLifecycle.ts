@@ -38,6 +38,7 @@ import {
   setSessionArchived,
   upsertIntoSnapshot,
 } from '../host/harnessStateTransitions.ts';
+import { fallbackFailureMessage, resolveLoadCwd } from '../host/loadCwd.ts';
 import type { SessionTarget } from '../host/projectSessions.ts';
 import { normalizeSessionDirectories, resolveSessionDirectories, sameDirectories } from '../host/sessionDirectories.ts';
 import type { SessionDirectories } from '../host/sessionDirectories.ts';
@@ -56,6 +57,7 @@ import { sessionHasLiveWork } from '../host/subagent.ts';
 import { backendHarnessSnapshotAtom, configOptionIndexAtom, requireLaunchTargetUsable } from './backendState.atoms.ts';
 import { cancelPrompt } from './chat.atoms.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
+import { projectsAtom, workspaceFilesAtom } from './projectsState.atoms.ts';
 import { reportRequestError } from './reportRequestError.ts';
 import { rpcWireLogAtom } from './rpcWireLog.ts';
 import { applySessionConfigValues } from './sessionConfigChange.ts';
@@ -237,6 +239,22 @@ export const reopenSession = Effect.fnUntraced(function* (
     );
     return { _tag: 'Rejected' } as const satisfies ReopenResult;
   }
+  // A deleted worktree: load from the owning Project's folder this once; the stored cwd (the Session's own) is untouched.
+  const loadCwd = yield* resolveLoadCwd(
+    cwd,
+    registry.get(projectsAtom).find(project => project.id === historyEntry?.projectId),
+    registry.get(workspaceFilesAtom),
+  );
+  if (loadCwd._tag === 'Unavailable') {
+    yield* Effect.logError('Session activation failed; session cwd and Project cwd unavailable').pipe(
+      annotateSessionLogs(arg.launchTarget, arg.sessionId),
+    );
+    updateHarnessSnapshot(registry, arg.launchTarget, current =>
+      failActivation(current, arg.sessionId, [{ message: loadCwd.message }], undefined),
+    );
+    return { _tag: 'LoadFailed' } as const satisfies ReopenResult;
+  }
+  const wireCwd = loadCwd._tag === 'Fallback' ? loadCwd.cwd : cwd;
   const previousTranscript = existingSession?.transcript;
   updateHarnessSnapshot(registry, arg.launchTarget, current =>
     beginActivation(
@@ -251,8 +269,8 @@ export const reopenSession = Effect.fnUntraced(function* (
 
   const exit = yield* Effect.exit(
     useResume
-      ? resumeSession(arg.launchTarget, arg.sessionId, cwd, { ...directories, ...reopenPrompt })
-      : loadSession(arg.launchTarget, arg.sessionId, cwd, { ...directories, ...reopenPrompt }),
+      ? resumeSession(arg.launchTarget, arg.sessionId, wireCwd, { ...directories, ...reopenPrompt })
+      : loadSession(arg.launchTarget, arg.sessionId, wireCwd, { ...directories, ...reopenPrompt }),
   );
 
   if (!sameConnection()) return { _tag: 'Rejected' } as const satisfies ReopenResult;
@@ -262,7 +280,12 @@ export const reopenSession = Effect.fnUntraced(function* (
     // The RPC wire log's latest failure data, else the cause's defects.
     const defects = defectsFromActivationFailure(registry.get(rpcWireLogAtom(arg.launchTarget)), exit.cause);
     updateHarnessSnapshot(registry, arg.launchTarget, current =>
-      failActivation(current, arg.sessionId, defects, previousTranscript),
+      failActivation(
+        current,
+        arg.sessionId,
+        loadCwd._tag === 'Fallback' ? [{ message: fallbackFailureMessage(loadCwd) }, ...defects] : defects,
+        previousTranscript,
+      ),
     );
     return { _tag: 'LoadFailed' } as const satisfies ReopenResult;
   }

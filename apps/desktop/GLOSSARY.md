@@ -134,6 +134,10 @@ _Avoid_: pagination, load more (when you mean this local toggle; no fetch happen
 A named, stable identity for a directory and its default **Additional directories**, or a **Workspace project**. Projects can share a name or cwd; identical directory and Additional-directory sets identify one Project.
 _Avoid_: tracked cwd, remembered folder, saved cwd, workspace (say **Workspace project** only for a Project that is a Workspace file)
 
+**Worktree ownership**:
+A session created in a linked git worktree is tracked under the **Project** of its repository, resolved through git's common dir (`git rev-parse --git-common-dir`), never by comparing paths. Only a directory Project can own (a Workspace project is named by its Workspace file), and only when no Project is at the session's exact cwd. Tie-break among Projects of the repo: the primary checkout over another worktree; the deepest Project whose folder inside the repo contains the session's (monorepo subfolders); the same Additional directories, then none; the lowest id. The stored `projectId` is never re-derived, so ownership survives deleting the worktree. A VS Code window on a worktree folder reuses that Project as its window Project. Git is a soft prerequisite (needs 2.31+ for `--path-format`): missing, too old, refused or timed out means no owner and the current behavior. When a session's stored cwd is gone, `session/load` and `session/resume` use the owning Project's cwd for that call only (`sessions.cwd` is never changed); no Project or no Project folder is a clear error, and an agent that refuses the other cwd is reported as such.
+_Avoid_: worktree Project, worktree session group
+
 **Workspace project**:
 A **Project** identified by a **Workspace file**, resolved to a Session cwd and Additional directories.
 _Avoid_: workspace (alone), multi-root project, virtual project

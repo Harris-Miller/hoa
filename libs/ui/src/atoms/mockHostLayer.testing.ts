@@ -67,7 +67,8 @@ export const mockHostLayer: Layer.Layer<HostServices> = Layer.mergeAll(
     installedVersion: Effect.succeed(undefined),
     supported: false,
   }),
-  layerNoop({}),
+  // Every path exists (a session's cwd is there to load from); override `exists` to test a missing one.
+  layerNoop({ exists: () => Effect.succeed(true) }),
   posixPathLayer,
   Layer.succeed(
     ChildProcessSpawner.ChildProcessSpawner,
