@@ -90,7 +90,7 @@ export const pickWorktreeOwner = (
   session: GitCheckout,
   candidates: readonly Candidate[],
   record: { readonly additionalDirectories?: readonly string[] | undefined },
-  options: { readonly windowOnly?: boolean } = {},
+  options: { readonly exact?: boolean; readonly windowOnly?: boolean } = {},
 ): Project | undefined => {
   const wanted = record.additionalDirectories ?? [];
   const ranked = candidates
@@ -98,7 +98,8 @@ export const pickWorktreeOwner = (
       ({ checkout, project }) =>
         checkout.commonDir === session.commonDir &&
         contains(checkout.prefix, session.prefix) &&
-        (options.windowOnly !== true || project.additionalDirectories.length === 0),
+        (options.windowOnly !== true || project.additionalDirectories.length === 0) &&
+        (options.exact !== true || sameSet(project.additionalDirectories, wanted)),
     )
     .toSorted(
       (left, right) =>
@@ -120,7 +121,7 @@ export const pickWorktreeOwner = (
 export const inferProjectByWorktree = Effect.fn('inferProjectByWorktree')(function* (
   projects: readonly Project[],
   record: { readonly additionalDirectories?: readonly string[] | undefined; readonly cwd: string },
-  options: { readonly windowOnly?: boolean } = {},
+  options: { readonly exact?: boolean; readonly windowOnly?: boolean } = {},
 ) {
   const directories = projects.filter(project => project.kind === 'directory' && project.cwd !== null);
   if (directories.length === 0) return undefined;
@@ -141,8 +142,9 @@ export const inferProjectByWorktree = Effect.fn('inferProjectByWorktree')(functi
 
 /**
  * {@link inferProject}, then (only when it finds nothing) {@link inferProjectByWorktree}: an explicit or exact-path match
- * always wins, so worktree folding never changes a session that already had an owner. `exact` skips folding: a session
- * started in a chosen directory belongs only to the Project with that very directory.
+ * always wins, so worktree folding never changes a session that already had an owner. `exact` (a session started in a
+ * chosen directory) still folds a linked worktree into its repo's Project, but only a Project with the very same
+ * Additional directories: a different set of directories is not that Project.
  */
 export const inferProjectOrWorktree = (
   projects: readonly Project[],
@@ -150,7 +152,56 @@ export const inferProjectOrWorktree = (
   options: { readonly exact?: boolean; readonly windowOnly?: boolean } = {},
 ) => {
   const direct = inferProject(projects, record, options);
-  return direct !== undefined || options.exact === true
-    ? Effect.succeed(direct)
-    : inferProjectByWorktree(projects, record, options);
+  return direct === undefined ? inferProjectByWorktree(projects, record, options) : Effect.succeed(direct);
+};
+
+/** A worktree git lists for a repository; `prunable` = git found its directory gone. */
+export type ListedWorktree = { readonly path: string; readonly prunable: boolean };
+
+/** Parses `git worktree list --porcelain` stdout (blank-line separated blocks; `prunable` needs git 2.31+). */
+export const parseWorktreeList = (stdout: string): readonly ListedWorktree[] =>
+  stdout.split(/\r?\n\r?\n/u).flatMap(block => {
+    const lines = block.split(/\r?\n/u);
+    const path = lines.find(line => line.startsWith('worktree '))?.slice('worktree '.length);
+    return path === undefined || path === ''
+      ? []
+      : [
+          {
+            path: normalizeGitPath(path),
+            prunable: lines.some(line => line === 'prunable' || line.startsWith('prunable ')),
+          },
+        ];
+  });
+
+/** The worktrees git lists for the repository `cwd` is in, or `undefined` when git cannot say (never fails). */
+export const gitWorktreesOf = (
+  cwd: string,
+): Effect.Effect<readonly ListedWorktree[] | undefined, never, ChildProcessSpawner.ChildProcessSpawner> =>
+  Effect.gen(function* () {
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+    const command = ChildProcess.make('git', ['worktree', 'list', '--porcelain'], {
+      cwd,
+      extendEnv: true,
+      stderr: 'ignore',
+    });
+    return yield* Effect.scoped(
+      Effect.gen(function* () {
+        const handle = yield* spawner.spawn(command);
+        const [chunks, exitCode] = yield* Effect.all(
+          [handle.stdout.pipe(Stream.decodeText(), Stream.runCollect), handle.exitCode],
+          { concurrency: 2 },
+        );
+        return exitCode === 0 ? parseWorktreeList([...chunks].join('')) : undefined;
+      }),
+    );
+  }).pipe(
+    Effect.timeoutOption(GIT_TIMEOUT),
+    Effect.map(option => (option._tag === 'Some' ? option.value : undefined)),
+    Effect.catchCause(() => Effect.succeed(undefined)),
+  );
+
+/** Whether `path` is (inside) a worktree in `listed` that git reports prunable, i.e. its directory is gone. */
+export const isPrunableWorktreePath = (listed: readonly ListedWorktree[], path: string): boolean => {
+  const target = normalizeGitPath(path);
+  return listed.some(entry => entry.prunable && (target === entry.path || target.startsWith(`${entry.path}/`)));
 };

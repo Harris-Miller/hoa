@@ -1,13 +1,16 @@
 /**
  * The cwd a `session/load` or `session/resume` is sent: the stored one, unless that directory is gone (a deleted git
  * worktree). Then the owning Project's cwd stands in for that one call (`sessions.cwd` is never changed). Existence is
- * decided only by a definite "no": a host that cannot tell (a path its filesystem scope refuses) keeps the stored cwd, the
- * behavior before this fallback existed. Whether the agent accepts a different cwd is the agent's to say: its refusal is
+ * decided only by a definite "no". A host whose filesystem scope refuses the path (Tauri outside `$HOME`) cannot tell, and
+ * inaccessible is never read as missing; there git, run from the Project's folder (outside that scope), is asked instead:
+ * only a worktree git itself reports prunable (its directory gone) counts as missing. Anything else keeps the stored cwd,
+ * the behavior before this fallback existed. Whether the agent accepts a different cwd is the agent's to say: its refusal is
  * reported by the caller, see {@link fallbackFailureMessage}.
  */
 import { Effect } from 'effect';
 import { FileSystem } from 'effect/FileSystem';
 
+import { gitWorktreesOf, isPrunableWorktreePath } from './gitWorktree.ts';
 import { resolveProject } from './projectResolution.ts';
 import type { Project, WorkspaceFileStates } from './projectResolution.ts';
 
@@ -28,9 +31,17 @@ export const resolveLoadCwd = Effect.fn('resolveLoadCwd')(function* (
   project: Project | undefined,
   states: WorkspaceFileStates,
 ) {
-  if ((yield* exists(storedCwd)) !== 'no') return { _tag: 'Stored' } as const satisfies LoadCwd;
+  const stored = yield* exists(storedCwd);
+  if (stored === 'yes') return { _tag: 'Stored' } as const satisfies LoadCwd;
   const resolved = project === undefined ? undefined : resolveProject(project, states);
-  if (resolved?._tag !== 'Ready' || (yield* exists(resolved.cwd)) !== 'yes') {
+  // Only when the filesystem cannot tell: git, run from the Project folder, says whether the worktree is gone. Git having
+  // run there also shows that folder exists, even where the host's filesystem scope refuses it.
+  const worktrees =
+    stored === 'unknown' && resolved?._tag === 'Ready' ? yield* gitWorktreesOf(resolved.cwd) : undefined;
+  if (stored === 'unknown' && (worktrees === undefined || !isPrunableWorktreePath(worktrees, storedCwd))) {
+    return { _tag: 'Stored' } as const satisfies LoadCwd;
+  }
+  if (resolved?._tag !== 'Ready' || (worktrees === undefined && (yield* exists(resolved.cwd)) !== 'yes')) {
     return {
       _tag: 'Unavailable',
       message: `The session's folder ${storedCwd} no longer exists, and ${

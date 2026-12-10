@@ -1,3 +1,5 @@
+import { join, resolve } from 'node:path';
+
 /** A session created in a linked git worktree is tracked under its repo's Project (desktop), and a VS Code window on one reuses it. */
 import { assert, describe, it } from '@effect/vitest';
 import { Effect, Layer } from 'effect';
@@ -15,11 +17,11 @@ import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
 import { trackSession } from './trackSession.ts';
 import { foldWindowProject } from './workspaceProject.ts';
 
-const MAIN = '/repo/main';
-const WT = '/repo/wt';
+const MAIN = resolve('/repo', 'main');
+const WT = resolve('/repo', 'wt');
 const GIT: Record<string, FakeGitAnswer> = {
-  [MAIN]: { commonDir: `${MAIN}/.git`, topLevel: MAIN },
-  [WT]: { commonDir: `${MAIN}/.git`, topLevel: WT },
+  [MAIN]: { commonDir: join(MAIN, '.git'), topLevel: MAIN },
+  [WT]: { commonDir: join(MAIN, '.git'), topLevel: WT },
 };
 const host = (git: Record<string, FakeGitAnswer>) => Layer.merge(mockHostLayer, fakeGit(git));
 const projectIdOf = (registry: AtomRegistry.AtomRegistry) =>
@@ -37,10 +39,35 @@ describe('trackSession in a git worktree (desktop)', () => {
     }).pipe(Effect.scoped, Effect.provide(host(GIT))),
   );
 
+  it.effect('a Workstream new session in a chosen worktree (exact match) still joins the repo Project', () =>
+    Effect.gen(function* () {
+      const registry = yield* freshRegistry;
+      const { projects } = yield* seedHub(registry, [MAIN]);
+      registry.set(sessionListScopeAtom, { _tag: 'Projects' });
+      yield* trackSession(registry, CODEX, { cwd: WT, sessionId: 's1' }, { origin: 'created', projectMatch: 'exact' });
+      assert.strictEqual(projectIdOf(registry), projects[0].id);
+    }).pipe(Effect.scoped, Effect.provide(host(GIT))),
+  );
+
+  it.effect('an exact match in a directory of no Project and no repo stays projectless', () =>
+    Effect.gen(function* () {
+      const registry = yield* freshRegistry;
+      yield* seedHub(registry, [MAIN]);
+      registry.set(sessionListScopeAtom, { _tag: 'Projects' });
+      yield* trackSession(
+        registry,
+        CODEX,
+        { cwd: resolve('/nowhere'), sessionId: 's1' },
+        { origin: 'created', projectMatch: 'exact' },
+      );
+      assert.isUndefined(projectIdOf(registry));
+    }).pipe(Effect.scoped, Effect.provide(host(GIT))),
+  );
+
   it.effect('an explicit Project wins over git', () =>
     Effect.gen(function* () {
       const registry = yield* freshRegistry;
-      const { projects } = yield* seedHub(registry, [MAIN, '/elsewhere']);
+      const { projects } = yield* seedHub(registry, [MAIN, resolve('/elsewhere')]);
       registry.set(sessionListScopeAtom, { _tag: 'Projects' });
       yield* trackSession(
         registry,

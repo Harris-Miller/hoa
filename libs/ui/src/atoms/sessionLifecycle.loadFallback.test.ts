@@ -1,3 +1,5 @@
+import { resolve } from 'node:path';
+
 /** Activate loads a session whose folder was deleted (a removed git worktree) from its Project's folder, for that call only. */
 import { assert, describe, it } from '@effect/vitest';
 import { Effect, Layer } from 'effect';
@@ -14,8 +16,8 @@ import { mockHostLayer } from './mockHostLayer.testing.ts';
 import { runAtomFn } from './runAtomFn.testing.ts';
 import { createSessionLifecycleAtoms } from './sessionLifecycle.atoms.ts';
 
-const MAIN = '/repo/main';
-const GONE = '/repo/wt';
+const MAIN = resolve('/repo', 'main');
+const GONE = resolve('/repo', 'wt');
 
 const setup = Effect.fnUntraced(function* (options: {
   readonly existing: readonly string[];
