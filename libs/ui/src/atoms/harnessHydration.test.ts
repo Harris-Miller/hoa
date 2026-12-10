@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 
 import { assert, describe, it } from '@effect/vitest';
+import { writeCommandCatalogCache } from '@lib/hoa-home';
 import { mapFsTestServices } from '@lib/hoa-home/testing';
 import type { MapFsEntry } from '@lib/hoa-home/testing';
 import { Effect, Layer } from 'effect';
@@ -17,9 +18,9 @@ import {
   endPromptTurn,
   markSessionInactive,
 } from '../host/harnessStateTransitions.ts';
-import { backendHarnessSnapshotAtom } from './backendState.atoms.ts';
+import { backendHarnessSnapshotAtom, commandCatalogAtom } from './backendState.atoms.ts';
 import { advertise, CLAUDE, CODEX, freshRegistry, installFakeAgent } from './fakeAgent.testing.ts';
-import { hydrateHarnessCaches, settleHarnessSync } from './harnessHydration.ts';
+import { hydrateCommandCatalog, hydrateHarnessCaches, settleHarnessSync } from './harnessHydration.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { seedHub } from './hubProjects.testing.ts';
 import {
@@ -403,5 +404,26 @@ describe('hydrateHarnessCaches', () => {
       assert.strictEqual(s.registry.get(backendHarnessSnapshotAtom(CODEX)).sessionHistory[0].title, 'Remote');
       unsubscribe();
     }).pipe(Effect.scoped),
+  );
+});
+
+describe('hydrateCommandCatalog', () => {
+  it.effect('merges the cached catalog into one a session already grew, keeping both', () =>
+    Effect.gen(function* () {
+      const registry = yield* freshRegistry;
+      const layer = mapFsTestServices(new Map<string, MapFsEntry>());
+      yield* writeCommandCatalogCache(toLaunchTarget('codex-acp'), {
+        commands: [{ isSkill: false, name: 'old' }],
+      }).pipe(Effect.provide(layer));
+      registry.set(commandCatalogAtom('codex-acp'), { commands: [{ isSkill: true, name: 'new' }] });
+      yield* hydrateCommandCatalog(registry, 'codex-acp').pipe(Effect.provide(layer));
+      assert.deepStrictEqual(
+        registry
+          .get(commandCatalogAtom('codex-acp'))
+          .commands.map(command => command.name)
+          .toSorted(),
+        ['new', 'old'],
+      );
+    }),
   );
 });

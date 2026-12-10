@@ -1,6 +1,9 @@
+import { catalogCommandKey } from '@lib/hoa-home';
 import { Fzf } from 'fzf';
 
 import type { AgentLaunchTarget } from '../../../../host/agentLaunchTarget.ts';
+import { isCommandHidden } from '../../../../host/commandVisibilityPrefs.ts';
+import type { CommandVisibilityPrefs } from '../../../../host/commandVisibilityPrefs.ts';
 import type { AvailableCommand } from '../../../../host/sessionUpdateReducer.ts';
 
 export type ComposerCommandTriggerKind = 'dollar' | 'slash';
@@ -24,19 +27,16 @@ const HIDDEN_COMMAND_NAMES: Readonly<Partial<Record<AgentLaunchTarget, ReadonlyS
 const matchesTriggerKind = (command: AvailableCommand, kind: ComposerCommandTriggerKind): boolean =>
   kind === 'dollar' ? command.isSkill : true;
 
-const isHidden = (command: AvailableCommand, launchTarget: AgentLaunchTarget | undefined): boolean => {
-  if (launchTarget === undefined) {
-    return false;
-  }
-  return HIDDEN_COMMAND_NAMES[launchTarget]?.has(command.name) ?? false;
-};
+/** Whether the app always hides this command for the launch target (so a Settings toggle could not change it). */
+export const isBuiltInHiddenCommand = (launchTarget: AgentLaunchTarget, name: string): boolean =>
+  HIDDEN_COMMAND_NAMES[launchTarget]?.has(name) ?? false;
 
-/** Bare name used for exact query match (`$caveman` → `caveman`). */
-const bareCommandName = (name: string): string => (name.startsWith('$') ? name.slice(1) : name);
+const isHidden = (command: AvailableCommand, launchTarget: AgentLaunchTarget | undefined): boolean =>
+  launchTarget !== undefined && isBuiltInHiddenCommand(launchTarget, command.name);
 
 /** Character indices of the bare name within `command.name` (for exact-query highlight). */
 export const bareNameMatchPositions = (name: string): ReadonlySet<number> => {
-  const bare = bareCommandName(name);
+  const bare = catalogCommandKey(name);
   if (bare.length === 0) {
     return EMPTY_FZF_POSITIONS;
   }
@@ -67,16 +67,24 @@ const fzfFind = (
  * Filter `availableCommands` for a trigger kind, keeping fzf match positions.
  * Empty query lists all of that kind (no positions); non-empty: exact bare-name
  * matches first, then fzf name hits, then description hits (no duplicates).
- * Per-agent hidden names are dropped.
+ * Per-agent hidden names and User-hidden commands (`visibility`) are dropped.
  */
 export const filterAvailableCommandMatches = (
   availableCommands: readonly AvailableCommand[],
   kind: ComposerCommandTriggerKind,
   query: string,
   launchTarget?: AgentLaunchTarget,
+  visibility?: CommandVisibilityPrefs,
 ): readonly AvailableCommandMatch[] => {
   const forKind = availableCommands.filter(
-    command => matchesTriggerKind(command, kind) && !isHidden(command, launchTarget),
+    command =>
+      matchesTriggerKind(command, kind) &&
+      !isHidden(command, launchTarget) &&
+      !(
+        launchTarget !== undefined &&
+        visibility !== undefined &&
+        isCommandHidden(visibility, launchTarget, command.name)
+      ),
   );
   if (query.length === 0) {
     return forKind.map(command => ({ command, field: 'name' as const, positions: EMPTY_FZF_POSITIONS }));
@@ -86,13 +94,13 @@ export const filterAvailableCommandMatches = (
   }
 
   const exact = forKind
-    .filter(command => bareCommandName(command.name) === query)
+    .filter(command => catalogCommandKey(command.name) === query)
     .map((command): AvailableCommandMatch => ({
       command,
       field: 'name',
       positions: bareNameMatchPositions(command.name),
     }));
-  const remaining = forKind.filter(command => bareCommandName(command.name) !== query);
+  const remaining = forKind.filter(command => catalogCommandKey(command.name) !== query);
   const byName = fzfFind(remaining, query, command => command.name).map((match): AvailableCommandMatch => ({
     command: match.command,
     field: 'name',

@@ -20,6 +20,10 @@ export const UserSettingsSchema = Schema.StructWithRest(
     alwaysHiddenGlobs: Schema.optionalKey(Schema.Array(Schema.String)),
     appOrchestratedAgentsEnabled: Schema.optionalKey(Schema.Boolean),
     chatWidth: Schema.optionalKey(Schema.Literals(CHAT_WIDTHS)),
+    /** Per launch target: bare command name -> explicit `hide` / `show` (glossary: Provider override). */
+    commandOverrides: Schema.optionalKey(
+      Schema.Record(Schema.String, Schema.Record(Schema.String, Schema.Literals(['hide', 'show']))),
+    ),
     confirmSessionDelete: Schema.optionalKey(Schema.Boolean),
     darkTheme: Schema.optionalKey(Schema.String),
     developerModeEnabled: Schema.optionalKey(Schema.Boolean),
@@ -31,6 +35,8 @@ export const UserSettingsSchema = Schema.StructWithRest(
         second_opinion: Schema.optionalKey(HandoffModeOverrideSchema),
       }),
     ),
+    /** Bare names hidden from the Composer menus for every provider (glossary: All). */
+    hiddenCommands: Schema.optionalKey(Schema.Array(Schema.String)),
     hiddenModels: Schema.optionalKey(Schema.Record(Schema.String, Schema.Array(Schema.String))),
     keepAwakeEnabled: Schema.optionalKey(Schema.Boolean),
     lightTheme: Schema.optionalKey(Schema.String),

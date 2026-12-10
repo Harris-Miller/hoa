@@ -28,6 +28,16 @@ describe('UserSettings provider fields', () => {
     }),
   );
 
+  it.effect('round-trips hiddenCommands and commandOverrides', () =>
+    Effect.gen(function* () {
+      const decoded = yield* Schema.decodeUnknownEffect(UserSettingsJsonString)(
+        JSON.stringify({ commandOverrides: { 'codex-acp': { caveman: 'show' } }, hiddenCommands: ['caveman'] }),
+      );
+      assert.deepStrictEqual(decoded.hiddenCommands, ['caveman']);
+      assert.deepStrictEqual(decoded.commandOverrides, { 'codex-acp': { caveman: 'show' } });
+    }),
+  );
+
   it.effect('round-trips hiddenModels and modelOrder per launch target', () =>
     Effect.gen(function* () {
       const input = JSON.stringify({

@@ -44,6 +44,18 @@ export const sessionUnarchived = onLaunchTarget('session_unarchived');
 export const sessionRenamed = onLaunchTarget('session_renamed');
 export const sessionDeleted = onLaunchTarget('session_deleted');
 
+export type CommandVisibilityScope = 'all' | 'provider';
+
+/** Commands were hidden, shown or set back to inherit in Settings > Providers. Scope, resulting state and how many (never names). */
+export const commandVisibilityChanged = (
+  scope: CommandVisibilityScope,
+  state: 'hidden' | 'inherit' | 'shown',
+  count: number,
+) => makeAnalyticsEvent('command_visibility_changed', { count, scope, state });
+/** The hidden commands of All or of one provider were reset. Scope and how many were cleared. */
+export const commandVisibilityReset = (scope: CommandVisibilityScope, count: number) =>
+  makeAnalyticsEvent('command_visibility_reset', { count, scope });
+
 export const promptCancelled = onLaunchTarget('prompt_cancelled');
 export const subagentCancelled = onLaunchTarget('subagent_cancelled');
 

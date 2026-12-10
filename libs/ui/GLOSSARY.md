@@ -256,6 +256,25 @@ _Avoid_: slash palette entry, skill definition (when you mean this list item)
 An Available Command the Agent identifies as a skill. The `$` Composer Trigger lists Skills for every Provider and inserts that Provider's native invocation (`/name` for Claude, `$name` for Codex). A Skill's chip is just a Command Chip.
 _Avoid_: skill definition, skill pill
 
+**Hidden command**:
+An Available Command the user turned off in Settings > Providers > Skills & commands, so the `/` and `$` Composer Menus omit it. Keyed by bare name (`$caveman` and `caveman` are one command across Providers). Composer Menu only: never changes the session's Available Commands, what the Agent loads or can invoke, or Command Chip matching of text already typed. User settings only. Separate from the built-in per-agent names the menu always drops.
+_Avoid_: disabled skill, blocked skill, removed skill
+
+**All (hidden set)**:
+The one cross-Provider set of Hidden commands, the default for every Provider.
+
+**Provider override**:
+A per-launch-target Show or Hide that beats the All hidden set for one command. Sticky: it stays as set when All later changes, and only Inherit removes it. Overrides are kept whether or not they equal the current All state.
+
+**Inherit**:
+A command with no Provider override for a launch target: it follows the All hidden set.
+
+**Command catalog**:
+Durable per-launch-target list of the Available Commands seen in any of that Provider's sessions (name, description, whether a Skill), kept in the HOA home. Gives Settings a list of what each Provider "loads" without an open session. Never expires entries.
+
+**Command source**:
+Where an Available Command comes from, as shown by the groups in Settings > Providers > Skills & commands: Built-in, Global, Project, one group per Plugin (named by the `plugin:` prefix), and Other. ACP has no source field, so it is read from what a Provider sends: a `plugin:name` name is a Plugin; Claude Code's `(user)` / `(project)` description suffix is Global / Project; a command that is not a Skill is Built-in. A Codex Skill with no marker is Other, because Codex does not say whether it is Global or Project. When Providers disagree on one command the most specific source wins (Plugin, Project, Global, Built-in, Other). Display only: never changes what is hidden.
+
 **Composer Trigger**:
 An in-progress `/`, `$`, or `@` token in the chat draft that opens a Composer Menu (`/`, `$` and `@` are whitespace-bounded for every Provider; Codex Commands only run at draft start, so a later `/` lists Skills only; `@` opens from `@` alone).
 _Avoid_: autocomplete, slash palette (when you mean the open-menu token)
