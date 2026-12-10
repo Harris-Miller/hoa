@@ -14,7 +14,7 @@ import { SubagentItemView } from '../chatItems/SubagentItemView.tsx';
 import { ToolCallView } from '../chatItems/ToolCallView.tsx';
 import { ChatItemView } from '../ChatItemView.tsx';
 import { DisclosureButton, DisclosureChevron } from '../DisclosureButton.tsx';
-import { splitWorkSegments, workItemPreviewText, workSegmentLabel } from './groupChatItems.ts';
+import { isLimitFailure, splitWorkSegments, workItemPreviewText, workSegmentLabel } from './groupChatItems.ts';
 import type { WorkRegion, WorkSegment } from './groupChatItems.ts';
 import { workRegionLabel } from './workRegionLabel.ts';
 import { workRegionPhrase } from './workRegionPhrase.ts';
@@ -128,8 +128,9 @@ export const WorkRegionView: FC<WorkRegionViewProps> = memo(
       if (open && prevSegmentCount === 1) setFirstSegmentOpen(true);
     }
     const firstSegmentId = segments.find(entry => entry.kind === 'work_segment')?.id;
-    const latest = region.items.findLast(item => item.kind !== 'subagent');
+    const latest = region.items.findLast(item => item.kind !== 'subagent' && !isLimitFailure(item));
     const subagents = region.items.filter(item => item.kind === 'subagent');
+    const limitFailures = region.items.filter(isLimitFailure);
     return (
       // No top padding on the region: the header's natural top is the region's top, so any gap means it is stuck.
       <ListItem ref={regionRef} sx={{ display: 'block', pb: 0.5, pt: 0 }}>
@@ -160,6 +161,13 @@ export const WorkRegionView: FC<WorkRegionViewProps> = memo(
           <List dense disablePadding sx={{ pl: 1 }}>
             {subagents.map(item => (
               <SubagentItemView item={item} key={item.id} />
+            ))}
+          </List>
+        ) : null}
+        {!open && limitFailures.length > 0 ? (
+          <List dense disablePadding sx={{ pl: 1 }}>
+            {limitFailures.map(item => (
+              <SessionFailureRow item={item} key={item.id} />
             ))}
           </List>
         ) : null}
