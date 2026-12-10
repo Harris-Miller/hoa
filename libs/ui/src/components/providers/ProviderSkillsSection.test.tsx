@@ -107,12 +107,15 @@ describe('ProviderSkillsSection', () => {
     });
   });
 
-  it('Provider view: the group checkbox uses Inherit where All already matches', () => {
-    const { settingsNow } = mount({ hiddenCommands: ['caveman'] });
-    selectScope('Codex');
-    fireEvent.click(screen.getByLabelText('Show all Commands'));
+  it('Provider view: the group checkbox pins an explicit override, even where All already matches', () => {
+    const { settingsNow } = mount({
+      hiddenCommands: ['caveman'],
+      commandOverrides: { 'codex-acp': { caveman: 'show' } },
+    });
+    selectScope('Codex (1)');
+    fireEvent.click(screen.getByLabelText('Show all Skills'));
     assert.deepStrictEqual((settingsNow() as { value: { commandOverrides?: unknown } }).value.commandOverrides, {
-      'codex-acp': { status: 'hide' },
+      'codex-acp': { caveman: 'hide' },
     });
   });
 });

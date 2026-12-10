@@ -8,7 +8,7 @@ import {
   resetProvider,
   setAllHidden,
   setOverride,
-  setProviderVisibility,
+  setProviderOverrides,
   visibleRows,
 } from './commandVisibilityPrefs.ts';
 
@@ -110,17 +110,18 @@ describe('visibleRows', () => {
   });
 });
 
-describe('setProviderVisibility', () => {
-  it('uses Inherit where All already matches the target and an explicit override otherwise', () => {
+describe('setProviderOverrides', () => {
+  it('pins every command, even where All already matches', () => {
     const base = setAllHidden(EMPTY, ['a'], true);
-    const hidden = setProviderVisibility(base, 'codex-acp', ['a', 'b'], false);
-    assert.deepStrictEqual(hidden.overrides, { 'codex-acp': { b: 'hide' } });
-    const shown = setProviderVisibility(hidden, 'codex-acp', ['a', 'b'], true);
-    assert.deepStrictEqual(shown.overrides, { 'codex-acp': { a: 'show' } });
+    const hidden = setProviderOverrides(base, 'codex-acp', ['a', 'b'], 'hide');
+    assert.deepStrictEqual(hidden.overrides, { 'codex-acp': { a: 'hide', b: 'hide' } });
+    assert.isTrue(isCommandHidden(setAllHidden(hidden, ['a'], false), 'codex-acp', 'a'));
   });
 
-  it('drops an existing override that is now redundant', () => {
+  it('replaces an existing override instead of removing it', () => {
     const prefs = setOverride(EMPTY, 'codex-acp', 'a', 'hide');
-    assert.deepStrictEqual(setProviderVisibility(prefs, 'codex-acp', ['a'], true).overrides, {});
+    assert.deepStrictEqual(setProviderOverrides(prefs, 'codex-acp', ['a'], 'show').overrides, {
+      'codex-acp': { a: 'show' },
+    });
   });
 });

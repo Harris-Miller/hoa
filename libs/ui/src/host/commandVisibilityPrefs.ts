@@ -70,21 +70,13 @@ export const setOverride = (
   };
 };
 
-/**
- * Show or hide every given command for one provider with as few overrides as possible: a command whose All state
- * (what Inherit resolves to) already matches gets Inherit (any override removed), else an explicit override.
- */
-export const setProviderVisibility = (
+/** Pin every given command as shown or hidden for one provider. Sticky: an override is written even when it equals All. */
+export const setProviderOverrides = (
   prefs: CommandVisibilityPrefs,
   launchTarget: AgentLaunchTarget,
   names: readonly string[],
-  show: boolean,
-): CommandVisibilityPrefs =>
-  names.reduce(
-    (acc, name) =>
-      setOverride(acc, launchTarget, name, isHiddenInAll(acc, name) === !show ? 'inherit' : show ? 'show' : 'hide'),
-    prefs,
-  );
+  choice: CommandOverride,
+): CommandVisibilityPrefs => names.reduce((acc, name) => setOverride(acc, launchTarget, name, choice), prefs);
 
 /** Clear the All set; overrides stay. */
 export const resetAll = (prefs: CommandVisibilityPrefs): CommandVisibilityPrefs => ({ ...prefs, hidden: [] });

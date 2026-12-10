@@ -30,7 +30,7 @@ import {
   resetProvider,
   setAllHidden,
   setOverride,
-  setProviderVisibility,
+  setProviderOverrides,
   visibleRows,
 } from '../../host/commandVisibilityPrefs.ts';
 import type { CommandChoice, CommandRow, CommandVisibilityPrefs } from '../../host/commandVisibilityPrefs.ts';
@@ -165,11 +165,11 @@ export const ProviderSkillsSection: FC<{ readonly activeTargets: readonly AgentL
       );
     } else {
       commit(
-        setProviderVisibility(
+        setProviderOverrides(
           prefs,
           effectiveScope,
           groupRows.map(row => row.name),
-          !hide,
+          hide ? 'hide' : 'show',
         ),
         hide ? 'hidden' : 'shown',
         groupRows.length,
