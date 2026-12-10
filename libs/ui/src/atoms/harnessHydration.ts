@@ -6,9 +6,11 @@ import type { AtomRegistry } from 'effect/reactivity';
 
 import { knownLaunchTarget, MOUNTED_AGENT_LAUNCH_TARGETS, toLaunchTarget } from '../host/agentLaunchTarget.ts';
 import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
+import { worktreeFolds } from '../host/gitWorktree.ts';
 import { dropSession } from '../host/harnessStateTransitions.ts';
 import { hubStoreConnected, onHubStoreEvent } from '../host/hubStore.ts';
 import type { HubStoreEvent } from '../host/hubStore.ts';
+import type { Project } from '../host/projectResolution.ts';
 /**
  * Startup hydration and the live sync with the Hub store: Projects, Workstreams, and per launch target the Tracked
  * sessions, pins and config option index. The hub is required: nothing is hydrated until it is connected, and every
@@ -19,7 +21,7 @@ import { annotateLaunchTargetLogs } from '../host/sessionTelemetry.ts';
 import { makeArchivedProjectCleanup } from './archivedProjectCleanup.ts';
 import { commandCatalogAtom, configOptionIndexAtom } from './backendState.atoms.ts';
 import { refreshProjects } from './projects.atoms.ts';
-import { syncWindowProject } from './projectsState.atoms.ts';
+import { syncWindowProject, worktreeFoldsAtom } from './projectsState.atoms.ts';
 import { syncRecoveryBackupStatus } from './recoveryBackup.atoms.ts';
 import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
 import { updateAndClearSelection } from './sessionVerb.ts';
@@ -57,6 +59,18 @@ type ArchivedProjectCleanup = ReturnType<typeof makeArchivedProjectCleanup>;
 const warnOnFailure = <A, E, R>(message: string, effect: Effect.Effect<A, E, R>) =>
   effect.pipe(Effect.catchCause(cause => Effect.logWarning(message, Redacted.make(cause))));
 
+/** Desktop: recomputes which existing Projects are linked worktrees of another Project's repo (display only; git failures mean no folds). */
+const syncWorktreeFolds = (registry: AtomRegistry.AtomRegistry, projects: readonly Project[]) =>
+  scopeReadsProjects(registry.get(sessionListScopeAtom))
+    ? worktreeFolds(projects).pipe(
+        Effect.tap(folds =>
+          Effect.sync(() => {
+            registry.set(worktreeFoldsAtom, folds);
+          }),
+        ),
+      )
+    : Effect.void;
+
 /**
  * Rereads Projects and applies what changed: the Workspace files of Projects now known, the cleanup of Projects archived
  * (here or in another instance, now or while this one was disconnected), and Session History's eligible rows. A Project is
@@ -79,6 +93,8 @@ const syncProjects = Effect.fn('syncProjects')(function* (
   yield* Effect.forEach(MOUNTED_AGENT_LAUNCH_TARGETS, launchTarget => hydrateTrackedSessions(registry, launchTarget), {
     discard: true,
   });
+  // Last, so a slow or missing git never delays the rows: the sidebar shows the Projects, then folds the worktree ones.
+  yield* syncWorktreeFolds(registry, projects);
   return clean;
 });
 

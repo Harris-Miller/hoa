@@ -9,6 +9,15 @@ import { showArchivedAtom } from './userSettings/userSettingsDocument.atoms.ts';
 /** Every Project in the Hub store, archived ones included (they appear with Show archived). */
 export const projectsAtom = Atom.make<readonly Project[]>([]).pipe(Atom.withLabel('projects'), Atom.keepAlive);
 
+/**
+ * Display-only fold of existing linked-worktree Projects into their repo's primary Project (`worktreeFolds`), keyed by the
+ * linked Project's id. Never persisted; recomputed on each Projects sync. Empty until the first sync, or where git cannot say.
+ */
+export const worktreeFoldsAtom = Atom.make<ReadonlyMap<string, string>>(new Map()).pipe(
+  Atom.withLabel('worktreeFolds'),
+  Atom.keepAlive,
+);
+
 /** True once the Hub store's Projects were read. Stays false while the hub is unavailable, so Project writes stay disabled. */
 export const projectsLoadedAtom = Atom.make(false).pipe(Atom.withLabel('projectsLoaded'), Atom.keepAlive);
 

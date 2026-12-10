@@ -154,3 +154,33 @@ export const inferProjectOrWorktree = (
   const direct = inferProject(projects, record, options);
   return direct === undefined ? inferProjectByWorktree(projects, record, options) : Effect.succeed(direct);
 };
+
+/**
+ * Projects that already exist for linked worktrees of one repo, as `linked Project id -> primary Project id`. Display
+ * only: nothing is stored, so every Project, session, `projectId` and cwd stays as it is, and the fold is recomputed on
+ * every Projects sync (a Project archived, removed or whose worktree is gone drops out of it). A directory Project folds
+ * only into an active directory Project in the repo's primary checkout at the same folder inside the repo and with the
+ * very same Additional directories (a different set is a different Project); with no such Project, or git unable to
+ * answer for either side, it stays its own group. Never fails.
+ */
+export const worktreeFolds = Effect.fn('worktreeFolds')(function* (projects: readonly Project[]) {
+  const directories = projects.filter(project => project.kind === 'directory' && project.cwd !== null);
+  const checkouts = yield* Effect.forEach(
+    directories,
+    project => gitCheckoutOf(project.cwd ?? '').pipe(Effect.map(checkout => ({ checkout, project }))),
+    { concurrency: 4 },
+  );
+  const known = checkouts.flatMap(({ checkout, project }) => (checkout === undefined ? [] : [{ checkout, project }]));
+  const primaries = known.filter(({ checkout, project }) => isPrimary(checkout) && project.archivedAt === null);
+  const folds = new Map<string, string>();
+  for (const { checkout, project } of known.filter(({ checkout: found }) => !isPrimary(found))) {
+    const owner = pickWorktreeOwner(
+      checkout,
+      primaries,
+      { additionalDirectories: project.additionalDirectories },
+      { exact: true },
+    );
+    if (owner !== undefined) folds.set(project.id, owner.id);
+  }
+  return folds;
+});
