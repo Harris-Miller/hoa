@@ -19,7 +19,7 @@ import type { FC } from 'react';
 import { backendHarnessSnapshotAtom } from '../../../atoms/backendState.atoms.ts';
 import { ensureProjectForPathAtomFn } from '../../../atoms/boundHarnessAtoms.ts';
 import type { HandoffLocation } from '../../../atoms/handoff.atoms.ts';
-import { pickerProjectsAtom } from '../../../atoms/projectsState.atoms.ts';
+import { pickerProjectsAtom, projectFoldsAtom } from '../../../atoms/projectsState.atoms.ts';
 import {
   modelPickerPrefsAtom,
   unwrapUserSettings,
@@ -146,10 +146,11 @@ export const HandoffModal: FC<{
   const configOptions = optionsWithValues(rowForModel(index, selectedModelId), configValues);
 
   const projects = useAtomValue(pickerProjectsAtom);
+  const folds = useAtomValue(projectFoldsAtom);
   const ensureProjectForPath = useAtomSet(ensureProjectForPathAtomFn, { mode: 'promise' });
   const renderDirectoryPicker = useDirectoryPicker();
   const targetCapabilities = useAtomValue(backendHarnessSnapshotAtom(targetLaunchTarget ?? sourceLaunchTarget));
-  const sourceProject = projectOfRecord(projects, source);
+  const sourceProject = projectOfRecord(projects, source, folds);
   const [project, setProject] = useState(SOURCE_PROJECT);
   const [background, setBackground] = useState(false);
   // Target-only directory edits: kept while switching Project or agent, sent only where they apply.
