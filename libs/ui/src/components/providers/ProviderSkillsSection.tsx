@@ -233,11 +233,10 @@ export const ProviderSkillsSection: FC<{ readonly activeTargets: readonly AgentL
                   No commands or skills yet. They appear once a session has started.
                 </Typography>
               ) : (
-                groupCommandRows(rows).map(group => {
-                  const groupRows = group.rows;
+                groupCommandRows(rows).map(({ key, rows: groupRows, title }) => {
                   const shownCount = groupRows.filter(shownIn).length;
                   return (
-                    <Box key={group.key} sx={{ mb: 1 }}>
+                    <Box key={key} sx={{ mb: 1 }}>
                       <Stack direction="row" sx={{ alignItems: 'center' }}>
                         <Checkbox
                           checked={shownCount === groupRows.length}
@@ -246,10 +245,10 @@ export const ProviderSkillsSection: FC<{ readonly activeTargets: readonly AgentL
                             toggleGroup(groupRows);
                           }}
                           size="small"
-                          slotProps={{ input: { 'aria-label': `Show all ${group.title}` } }}
+                          slotProps={{ input: { 'aria-label': `Show all ${title}` } }}
                         />
                         <Typography sx={{ fontWeight: 600 }} variant="body2">
-                          {group.title} ({groupRows.length})
+                          {title} ({groupRows.length})
                         </Typography>
                       </Stack>
                       {groupRows.map(row => (

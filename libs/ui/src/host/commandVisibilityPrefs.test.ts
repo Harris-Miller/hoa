@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest';
 
+import type { CommandSource } from './commandSource.ts';
 import {
   EMPTY_COMMAND_VISIBILITY_PREFS as EMPTY,
   groupCommandRows,
@@ -144,7 +145,7 @@ describe('setProviderOverrides', () => {
 });
 
 describe('groupCommandRows', () => {
-  const row = (name: string, source: Parameters<typeof groupCommandRows>[0][number]['source']) => ({
+  const row = (name: string, source: CommandSource) => ({
     loadedIn: [],
     name,
     source,

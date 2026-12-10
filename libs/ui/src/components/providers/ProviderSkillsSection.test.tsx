@@ -44,11 +44,11 @@ const mount = (settings: Record<string, unknown> = {}) => {
     commands: [
       { description: 'Terse mode', isSkill: true, name: '$caveman' },
       { isSkill: false, name: 'status' },
+      { isSkill: true, name: '$solo' },
     ],
   });
   registry.set(commandCatalogAtom('claude-agent-acp'), {
     commands: [
-      { isSkill: true, name: 'caveman' },
       { description: 'Mine (user)', isSkill: false, name: 'mine' },
       { description: 'Repo (project)', isSkill: false, name: 'repo' },
       { isSkill: false, name: 'docs:pdf' },
@@ -108,7 +108,7 @@ describe('ProviderSkillsSection', () => {
     const titles = screen
       .getAllByText(/^(Built-in|Global|Project|Plugin: .+|Other) \(\d+\)$/)
       .map(el => el.textContent);
-    assert.deepStrictEqual(titles, ['Built-in (1)', 'Global (1)', 'Project (1)', 'Plugin: docs (1)', 'Other (1)']);
+    assert.deepStrictEqual(titles, ['Built-in (1)', 'Global (1)', 'Project (1)', 'Plugin: docs (1)', 'Other (2)']);
   });
 
   it('a group checkbox hides every row of that source for all providers', () => {
@@ -138,7 +138,7 @@ describe('ProviderSkillsSection', () => {
     selectScope('Codex (1)');
     fireEvent.click(screen.getByLabelText('Show all Other'));
     assert.deepStrictEqual((settingsNow() as { value: { commandOverrides?: unknown } }).value.commandOverrides, {
-      'codex-acp': { caveman: 'hide' },
+      'codex-acp': { caveman: 'hide', solo: 'hide' },
     });
   });
 });

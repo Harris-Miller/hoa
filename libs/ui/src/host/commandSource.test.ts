@@ -43,10 +43,13 @@ describe('commandSourceOf', () => {
     });
   });
 
-  it('prefers the plugin prefix over a description suffix', () => {
-    assert.deepStrictEqual(commandSourceOf({ description: 'x (user)', isSkill: true, name: '$pdf:pdf' }), {
-      kind: 'plugin',
-      plugin: 'pdf',
+  it('reads a subdirectory command `dir:name` with a (project:dir) / (user:dir) suffix as Project / Global, not a Plugin', () => {
+    assert.deepStrictEqual(
+      commandSourceOf({ description: 'Run tests (project:frontend)', isSkill: false, name: 'frontend:test' }),
+      { kind: 'project' },
+    );
+    assert.deepStrictEqual(commandSourceOf({ description: 'Mine (user:tools)', isSkill: false, name: 'tools:fmt' }), {
+      kind: 'global',
     });
   });
 

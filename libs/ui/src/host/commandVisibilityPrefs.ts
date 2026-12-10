@@ -4,7 +4,7 @@ import { catalogCommandKey } from '@lib/hoa-home';
 import type { CatalogCommand } from '@lib/hoa-home';
 
 import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
-import { commandSourceOf } from './commandSource.ts';
+import { commandSourceOf, sourceGroupOf } from './commandSource.ts';
 import type { CommandSource } from './commandSource.ts';
 
 export type CommandOverride = 'hide' | 'show';
@@ -177,26 +177,25 @@ export type CommandRowGroup = {
   readonly title: string;
 };
 
-const FIXED_GROUPS = [
-  { key: 'builtin', title: 'Built-in' },
-  { key: 'global', title: 'Global' },
-  { key: 'project', title: 'Project' },
-] as const;
+/** Display order of the groups; Plugin groups then sort by title. */
+const GROUP_ORDER: Readonly<Record<CommandSource['kind'], number>> = {
+  builtin: 0,
+  global: 1,
+  other: 4,
+  plugin: 3,
+  project: 2,
+};
 
-/** Rows by source: Built-in, Global, Project, each Plugin by name, then Other. Empty groups are dropped. */
+/** Rows by source: Built-in, Global, Project, each Plugin by name, then Other. Empty groups never appear. */
 export const groupCommandRows = (rows: readonly CommandRow[]): readonly CommandRowGroup[] => {
-  const ofKind = (kind: CommandSource['kind']) => rows.filter(row => row.source.kind === kind);
-  const plugins = [
-    ...new Set(rows.flatMap(row => (row.source.kind === 'plugin' ? [row.source.plugin] : []))),
-  ].toSorted();
-  const groups: readonly CommandRowGroup[] = [
-    ...FIXED_GROUPS.map(({ key, title }) => ({ key, rows: ofKind(key), title })),
-    ...plugins.map(plugin => ({
-      key: `plugin:${plugin}`,
-      rows: rows.filter(row => row.source.kind === 'plugin' && row.source.plugin === plugin),
-      title: `Plugin: ${plugin}`,
-    })),
-    { key: 'other', rows: ofKind('other'), title: 'Other' },
-  ];
-  return groups.filter(group => group.rows.length > 0);
+  const groups = new Map<string, CommandRowGroup & { order: number; rows: CommandRow[] }>();
+  for (const row of rows) {
+    const { key, title } = sourceGroupOf(row.source);
+    const group = groups.get(key) ?? { key, order: GROUP_ORDER[row.source.kind], rows: [], title };
+    group.rows.push(row);
+    groups.set(key, group);
+  }
+  return [...groups.values()]
+    .toSorted((a, b) => a.order - b.order || a.title.localeCompare(b.title))
+    .map(({ key, rows: groupRows, title }) => ({ key, rows: groupRows, title }));
 };
