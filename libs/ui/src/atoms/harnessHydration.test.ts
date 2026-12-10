@@ -4,7 +4,9 @@ import { assert, describe, it } from '@effect/vitest';
 import { writeCommandCatalogCache } from '@lib/hoa-home';
 import { mapFsTestServices } from '@lib/hoa-home/testing';
 import type { MapFsEntry } from '@lib/hoa-home/testing';
-import { Effect, Layer } from 'effect';
+import { Deferred, Effect, Layer } from 'effect';
+import { ChildProcessSpawner } from 'effect/process';
+import { vi } from 'vitest';
 
 import { makeRecordingAnalytics } from '../analytics/recordingAnalytics.testing.ts';
 import { createHostRuntime } from '../createHostRuntime.ts';
@@ -12,6 +14,7 @@ import { initialSessionSnapshot, normalizeConfigOptions } from '../host/acpSessi
 import { toLaunchTarget } from '../host/agentLaunchTarget.ts';
 import { configValuesFromOptions } from '../host/configProbe.ts';
 import { fakeGit } from '../host/fakeGit.testing.ts';
+import type { FakeGitAnswer } from '../host/fakeGit.testing.ts';
 import {
   beginConfigChange,
   beginPromptTurn,
@@ -33,7 +36,13 @@ import {
 } from './legacyStores.testing.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';
 import { pinnedSessionsAtom, pinsLoadedAtom } from './pinnedSessions.atoms.ts';
-import { projectsAtom, projectsLoadedAtom, windowProjectIdAtom, worktreeFoldsAtom } from './projectsState.atoms.ts';
+import {
+  projectsAtom,
+  projectsLoadedAtom,
+  windowProjectIdAtom,
+  worktreeFoldsAtom,
+  worktreeFoldsLookupAtom,
+} from './projectsState.atoms.ts';
 import { runAtomFn } from './runAtomFn.testing.ts';
 import { createSessionLifecycleAtoms } from './sessionLifecycle.atoms.ts';
 import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
@@ -292,6 +301,69 @@ describe('hydrateHarnessCaches', () => {
         );
         unsubscribe();
       }).pipe(Effect.scoped),
+  );
+
+  it.effect('desktop: a slow fold lookup never blocks the serialized sync, and the newer lookup wins', () =>
+    Effect.gen(function* () {
+      const answers: Record<string, FakeGitAnswer> = {
+        '/repo/main': { commonDir: '/repo/main/.git', topLevel: '/repo/main' },
+        '/repo/wt': { commonDir: '/repo/main/.git', topLevel: '/repo/wt' },
+      };
+      // While `hold`, git calls answer from `answers` as they start, then hang until released.
+      const release = yield* Deferred.make<undefined>();
+      let spawns = 0;
+      let hold = true;
+      const slowGit = Layer.effect(
+        ChildProcessSpawner.ChildProcessSpawner,
+        Effect.gen(function* () {
+          const inner = yield* ChildProcessSpawner.ChildProcessSpawner;
+          return ChildProcessSpawner.make(command => {
+            spawns += 1;
+            const answered = inner.spawn(command);
+            return hold ? answered.pipe(Effect.tap(() => Deferred.await(release))) : answered;
+          });
+        }),
+      ).pipe(Layer.provide(fakeGit(answers)));
+      const s = yield* setup();
+      const layer = Layer.merge(s.layer, slowGit);
+      s.store.set('/repo/main', { kind: 'dir' });
+      s.store.set('/repo/wt', { kind: 'dir' });
+      yield* addProject('/repo/main').pipe(Effect.provide(layer));
+      yield* addProject('/repo/wt').pipe(Effect.provide(layer));
+      const unsubscribe = yield* hydrateHarnessCaches(s.registry).pipe(Effect.provide(layer));
+      const until = (done: () => boolean) =>
+        Effect.promise(() =>
+          vi.waitFor(() => {
+            assert.isTrue(done());
+          }),
+        );
+      yield* until(() => spawns > 0);
+      yield* Effect.promise(
+        () =>
+          new Promise(resolve => {
+            setTimeout(resolve, 30);
+          }),
+      );
+      const firstLookupSpawns = spawns;
+      const firstLookup = s.registry.get(worktreeFoldsLookupAtom);
+      // The first lookup is hung in git, yet a later Projects change still syncs (the chain is not held by it) ...
+      hold = false;
+      answers['/repo/wt'] = 'not-a-repo';
+      yield* addProject('/repo/third').pipe(Effect.provide(layer));
+      yield* until(() => s.registry.get(projectsAtom).length === 3);
+      assert.lengthOf(s.registry.get(projectsAtom), 3);
+      // ... and its newer lookup (git now says the worktree is no worktree) lands while the first is still pending.
+      yield* until(() => s.registry.get(worktreeFoldsLookupAtom) !== firstLookup);
+      assert.notStrictEqual(s.registry.get(worktreeFoldsLookupAtom), firstLookup);
+      yield* Effect.promise(() => s.registry.get(worktreeFoldsLookupAtom));
+      assert.isAbove(spawns, firstLookupSpawns);
+      assert.deepStrictEqual([...s.registry.get(worktreeFoldsAtom)], []);
+      // The older lookup finishing last, with its stale answer, is dropped.
+      yield* Deferred.succeed(release, undefined);
+      yield* Effect.promise(settleHarnessSync);
+      assert.deepStrictEqual([...s.registry.get(worktreeFoldsAtom)], []);
+      unsubscribe();
+    }).pipe(Effect.scoped),
   );
 
   it.effect('an archived row with a Last prompt time is stored as AIR meta and hydrates back as typed fields', () =>

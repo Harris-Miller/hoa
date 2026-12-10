@@ -117,6 +117,46 @@ describe('a folded linked-worktree Project', () => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect('Archive waiting on a lookup that is replaced by a newer one waits for the newer one', () =>
+    Effect.gen(function* () {
+      const s = yield* setup({ gitAnswers: false });
+      const sleep = () =>
+        Effect.promise(
+          () =>
+            new Promise(resolve => {
+              setTimeout(resolve, 20);
+            }),
+        );
+      let landFirst!: () => void;
+      let landSecond!: () => void;
+      s.registry.set(
+        worktreeFoldsLookupAtom,
+        new Promise<void>(resolve => {
+          landFirst = resolve;
+        }),
+      );
+      const archiving = yield* Effect.forkChild(archiveProject(s.registry, s.main.id));
+      yield* sleep();
+      // A newer lookup replaces the pending one; the older one finishes first and its (dropped) result changes nothing.
+      s.registry.set(
+        worktreeFoldsLookupAtom,
+        new Promise<void>(resolve => {
+          landSecond = () => {
+            s.registry.set(worktreeFoldsAtom, new Map([[s.wt.id, s.main.id]]));
+            resolve();
+          };
+        }),
+      );
+      landFirst();
+      yield* sleep();
+      assert.isNull(yield* s.archivedAt(s.main.id));
+      landSecond();
+      yield* Fiber.join(archiving);
+      assert.isNotNull(yield* s.archivedAt(s.main.id));
+      assert.isNotNull(yield* s.archivedAt(s.wt.id));
+    }).pipe(Effect.scoped),
+  );
+
   it.effect('Unarchive of the primary brings the linked Project back with it; nothing is deleted', () =>
     Effect.gen(function* () {
       const s = yield* setup();

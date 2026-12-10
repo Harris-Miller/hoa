@@ -10,7 +10,7 @@ import {
 } from '../../../../atoms/boundHarnessAtoms.ts';
 import { projectsAtom } from '../../../../atoms/projects.atoms.ts';
 import { projectFoldsAtom } from '../../../../atoms/projectsState.atoms.ts';
-import { projectOfRecord } from '../../../../host/projectResolution.ts';
+import { failureNewSessionStart } from '../../../../host/failureNewSessionStart.ts';
 import { PROVIDER_META } from '../../../../host/providerView.ts';
 import {
   canContinueFailure,
@@ -62,14 +62,14 @@ export const SessionFailureRow: FC<{ readonly item: ChatItemOf<'session_failure'
     },
     onNewSession: () => {
       // On desktop the new session starts in the Project (its Workspace file or default directories included).
-      const project =
-        selectedSession.cwd === undefined
-          ? undefined
-          : projectOfRecord(projects, { ...selectedSession, cwd: selectedSession.cwd, projectId: selectedProjectId });
-      // A Project folded into its repo's primary is hidden from the pickers: start by cwd instead (the worktree the
-      // session ran in), which resolves to the visible owner without selecting the hidden Project.
+      if (selectedSession.cwd === undefined) {
+        ensureVirtualSession(undefined)
+          .then(() => setVirtualLaunchTarget(selectedLaunchTarget))
+          .catch(onClientError);
+        return;
+      }
       ensureVirtualSession(
-        project === undefined || folds.has(project.id) ? { cwd: selectedSession.cwd } : { project: project.id },
+        failureNewSessionStart(projects, folds, { cwd: selectedSession.cwd, projectId: selectedProjectId }),
       )
         .then(() => setVirtualLaunchTarget(selectedLaunchTarget))
         .catch(onClientError);

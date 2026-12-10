@@ -112,6 +112,7 @@ export * from './host/projectResolution.ts';
 export { ProjectUnresolved } from './atoms/workspaceFiles.atoms.ts';
 export { projectFoldsAtom, workspaceFilesAtom, worktreeFoldsAtom } from './atoms/projectsState.atoms.ts';
 export * from './host/projectFolds.ts';
+export * from './host/failureNewSessionStart.ts';
 export * from './host/draftToContentBlocks.ts';
 export * from './host/fdInstallCommands.ts';
 export * from './host/fdListing.ts';
