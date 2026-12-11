@@ -1,6 +1,9 @@
 import { resolve } from 'node:path';
 
-/** Activate loads a session whose folder was deleted (a removed git worktree) from its Project's folder, for that call only. */
+/**
+ * Activate loads a session whose folder was deleted (a removed git worktree, kept as the session's cwd after its Project
+ * was consolidated into the repo root Project) from its Project's folder (the repo root), for that call only.
+ */
 import { assert, describe, it } from '@effect/vitest';
 import { PathState } from '@lib/context-services';
 import { Effect, Layer } from 'effect';
@@ -58,18 +61,20 @@ const setup = Effect.fnUntraced(function* (options: {
 });
 
 describe('Activate when the stored folder is gone', () => {
-  it.effect('loads from the Project folder, and the stored cwd is untouched', () =>
-    Effect.gen(function* () {
-      const s = yield* setup({ existing: [MAIN] });
-      yield* s.run;
-      assert.deepStrictEqual(
-        s.requests.map(request => [request.rpc, request.params.cwd]),
-        [['load', MAIN]],
-      );
-      assert.strictEqual(s.snapshot().sessions.s1.status, 'active');
-      assert.strictEqual(s.snapshot().sessions.s1.cwd, GONE);
-      assert.strictEqual(s.snapshot().sessionHistory[0]?.cwd, GONE);
-    }).pipe(Effect.scoped),
+  it.effect(
+    'a session of a removed worktree, under the repo root Project, loads from the root, and the stored cwd is untouched',
+    () =>
+      Effect.gen(function* () {
+        const s = yield* setup({ existing: [MAIN] });
+        yield* s.run;
+        assert.deepStrictEqual(
+          s.requests.map(request => [request.rpc, request.params.cwd]),
+          [['load', MAIN]],
+        );
+        assert.strictEqual(s.snapshot().sessions.s1.status, 'active');
+        assert.strictEqual(s.snapshot().sessions.s1.cwd, GONE);
+        assert.strictEqual(s.snapshot().sessionHistory[0]?.cwd, GONE);
+      }).pipe(Effect.scoped),
   );
 
   it.effect('a folder that still exists loads as before', () =>
