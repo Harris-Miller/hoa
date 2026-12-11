@@ -62,7 +62,26 @@ const compareSemver = (a: Semver, b: Semver): number => {
   return a.pre.length === b.pre.length ? 0 : -1;
 };
 
-/** An unparseable installed version counts as `outdated`; an unparseable bundled version never offers a downgrade. */
+export type VscodeExtensionVersionOrder = 'bundled-newer' | 'bundled-older' | 'same' | 'unknown';
+
+/**
+ * How the bundled version orders against the installed one. `unknown` is any difference semver cannot order: an
+ * unparseable version, or versions differing only in build metadata (ignored by semver precedence).
+ */
+export const compareExtensionVersions = (bundled: string, installed: string): VscodeExtensionVersionOrder => {
+  if (installed.trim() === bundled.trim()) {
+    return 'same';
+  }
+  const bundledVersion = parseSemver(bundled);
+  const installedVersion = parseSemver(installed);
+  if (bundledVersion === undefined || installedVersion === undefined) {
+    return 'unknown';
+  }
+  const order = compareSemver(installedVersion, bundledVersion);
+  return order === 0 ? 'unknown' : order < 0 ? 'bundled-newer' : 'bundled-older';
+};
+
+/** Any version differing from the bundled one, even if unorderable, counts as `outdated` so the bundled extension is offered. */
 export const vscodeExtensionInstallState = (
   bundled: string,
   installed: string | undefined,
@@ -70,21 +89,16 @@ export const vscodeExtensionInstallState = (
   if (installed === undefined) {
     return 'not-installed';
   }
-  const bundledVersion = parseSemver(bundled);
-  const installedVersion = parseSemver(installed);
-  if (bundledVersion === undefined || installedVersion === undefined) {
-    return installed === bundled ? 'up-to-date' : 'outdated';
-  }
-  const order = compareSemver(installedVersion, bundledVersion);
-  return order === 0 ? 'up-to-date' : order < 0 ? 'outdated' : 'newer-installed';
+  const order = compareExtensionVersions(bundled, installed);
+  return order === 'same' ? 'up-to-date' : order === 'bundled-older' ? 'newer-installed' : 'outdated';
 };
 
-/** The launch-time update dialog returns only for an outdated install whose bundled version was not skipped. */
+/** The launch-time dialog returns for any installed version differing from the bundled one, unless that bundled version was skipped. */
 export const shouldOfferExtensionUpdate = (
   state: VscodeExtensionInstallState,
   bundledVersion: string,
   skippedVersion: string | undefined,
-): boolean => state === 'outdated' && skippedVersion !== bundledVersion;
+): boolean => (state === 'outdated' || state === 'newer-installed') && skippedVersion !== bundledVersion;
 
 /** What the VS Code extension row renders. `Hidden` also covers any host failure: the feature is best-effort. */
 export type VscodeExtensionAvailability =
