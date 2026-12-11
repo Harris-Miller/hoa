@@ -428,7 +428,7 @@ The `code` executable the desktop app drives to list and install extensions: `co
 _Avoid_: VS Code binary, editor command
 
 **VS Code extension install state**:
-How the Bundled VS Code extension compares with what the VS Code CLI reports installed: `not-installed`, `up-to-date`, `outdated` (installed semver below bundled), or `newer-installed` (installed semver above bundled; never offered a downgrade).
+How the Bundled VS Code extension compares with what the VS Code CLI reports installed: `not-installed`, `up-to-date`, `outdated` (installed semver below bundled), or `newer-installed` (installed semver above bundled; the bundled extension is still offered, as a downgrade).
 _Avoid_: Extension status, install status
 
 **VS Code extension availability**:

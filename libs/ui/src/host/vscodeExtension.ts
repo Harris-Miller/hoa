@@ -62,7 +62,7 @@ const compareSemver = (a: Semver, b: Semver): number => {
   return a.pre.length === b.pre.length ? 0 : -1;
 };
 
-/** An unparseable installed version counts as `outdated`; an unparseable bundled version never offers a downgrade. */
+/** An unparseable version differing from the bundled one counts as `outdated`, so the bundled extension is offered. */
 export const vscodeExtensionInstallState = (
   bundled: string,
   installed: string | undefined,
@@ -79,12 +79,12 @@ export const vscodeExtensionInstallState = (
   return order === 0 ? 'up-to-date' : order < 0 ? 'outdated' : 'newer-installed';
 };
 
-/** The launch-time update dialog returns only for an outdated install whose bundled version was not skipped. */
+/** The launch-time dialog returns for any installed version differing from the bundled one, unless that bundled version was skipped. */
 export const shouldOfferExtensionUpdate = (
   state: VscodeExtensionInstallState,
   bundledVersion: string,
   skippedVersion: string | undefined,
-): boolean => state === 'outdated' && skippedVersion !== bundledVersion;
+): boolean => (state === 'outdated' || state === 'newer-installed') && skippedVersion !== bundledVersion;
 
 /** What the VS Code extension row renders. `Hidden` also covers any host failure: the feature is best-effort. */
 export type VscodeExtensionAvailability =

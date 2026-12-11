@@ -27,7 +27,7 @@ const describeAvailability = (status: Exclude<VscodeExtensionAvailability, { rea
   }
   switch (status.state) {
     case 'newer-installed':
-      return `v${status.installed ?? ''} is installed, newer than the bundled v${version}`;
+      return `v${status.installed ?? ''} installed, bundled v${version} is older`;
     case 'not-installed':
       return `Bundled v${version}, not installed`;
     case 'outdated':
@@ -60,9 +60,13 @@ export const VscodeExtensionRow: FC<{ readonly topBorder?: boolean }> = ({ topBo
           <CircularProgress size={16} />
         ) : upToDate || installed ? (
           <LucideMuiIcon icon={Check} sx={{ color: 'success.main', fontSize: 18 }} />
-        ) : status.state === 'newer-installed' ? null : (
+        ) : (
           <Button onClick={install} size="small" variant="contained">
-            {status.state === 'outdated' ? `Update to v${version}` : 'Install'}
+            {status.state === 'outdated'
+              ? `Update to v${version}`
+              : status.state === 'newer-installed'
+                ? `Install v${version}`
+                : 'Install'}
           </Button>
         )}
       </Stack>

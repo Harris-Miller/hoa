@@ -36,19 +36,20 @@ describe('vscodeExtensionInstallState', () => {
     assert.strictEqual(vscodeExtensionInstallState('0.1.0', '0.0.0-local.1796406177'), 'outdated');
   });
 
-  it('treats an unparseable installed version as outdated, never a downgrade', () => {
+  it('treats an unparseable installed version as outdated', () => {
     assert.strictEqual(vscodeExtensionInstallState('0.1.0', 'garbage'), 'outdated');
   });
 });
 
 describe('shouldOfferExtensionUpdate', () => {
-  it('offers only outdated, and not for the skipped bundled version', () => {
+  it('offers outdated and newer-installed, and not for the skipped bundled version', () => {
     assert.isTrue(shouldOfferExtensionUpdate('outdated', '0.2.0', undefined));
     assert.isTrue(shouldOfferExtensionUpdate('outdated', '0.2.0', '0.1.0'));
     assert.isFalse(shouldOfferExtensionUpdate('outdated', '0.2.0', '0.2.0'));
     assert.isFalse(shouldOfferExtensionUpdate('up-to-date', '0.2.0', undefined));
     assert.isFalse(shouldOfferExtensionUpdate('not-installed', '0.2.0', undefined));
-    assert.isFalse(shouldOfferExtensionUpdate('newer-installed', '0.2.0', undefined));
+    assert.isTrue(shouldOfferExtensionUpdate('newer-installed', '0.2.0', undefined));
+    assert.isFalse(shouldOfferExtensionUpdate('newer-installed', '0.2.0', '0.2.0'));
   });
 });
 
