@@ -1,22 +1,18 @@
 /** Workstream verbs (registry-taking, like `sessionLifecycle.ts`): each applies one change in the Hub store and rereads the Workstreams into state. */
 import { normalizeProjectDirectories } from '@lib/hoa-home/projectPaths';
 import type { StoreSessionRef } from '@lib/hub/protocol';
-import { Effect, Schema } from 'effect';
+import { Effect } from 'effect';
 import type { AtomRegistry } from 'effect/reactivity';
 
 import { knownLaunchTarget } from '../host/agentLaunchTarget.ts';
 import { hubStore } from '../host/hubStore.ts';
 import { sessionEntryKey } from '../host/sessionEntryKey.ts';
 import { unifiedSessionHistoryAtom } from './backendState.atoms.ts';
+import { ensureProjectForPath } from './projects.atoms.ts';
 import { archiveSessions, unarchiveSessions } from './sessionLifecycle.ts';
 import { ensureVirtualInDirectories, ensureVirtualInProject, virtualSessionAtom } from './virtualSession.atoms.ts';
 import { refreshWorkspaceProject, requireProjectReady } from './workspaceFiles.atoms.ts';
-import {
-  mutateWorkstreams,
-  orphanFromWorkstream,
-  pendingWorkstreamAtom,
-  workstreamsAtom,
-} from './workstreams.atoms.ts';
+import { mutateWorkstreams, pendingWorkstreamAtom, workstreamsAtom } from './workstreams.atoms.ts';
 
 type Registry = AtomRegistry.AtomRegistry;
 
@@ -27,43 +23,41 @@ export const createWorkstreamIn = Effect.fn('createWorkstreamIn')(function* (reg
 export const renameWorkstreamIn = (registry: Registry, id: string, name: string) =>
   mutateWorkstreams(registry, hubStore.renameWorkstream({ id, name }));
 
-/** A session without a Project cannot go back to the Sessions Page, which lists sessions under their Project. */
-export class OrphanNeedsProject extends Schema.TaggedError<OrphanNeedsProject>()('OrphanNeedsProject', {
-  message: Schema.String,
-}) {}
-
-/** The sessions among `sessions` the Hub store holds with no Project (read from the store, not Session History, which may not have loaded them). */
-const withoutProject = Effect.fn('withoutProject')(function* (sessions: readonly StoreSessionRef[]) {
-  const projectless = new Set<string>();
-  for (const launchTarget of new Set(sessions.map(session => session.launchTarget))) {
-    const rows = yield* hubStore.listTrackedSessions({ launchTarget });
-    for (const row of rows) {
-      if (row.projectId === null) projectless.add(sessionEntryKey({ launchTarget, sessionId: row.sessionId }));
-    }
-  }
-  return sessions.filter(session => projectless.has(sessionEntryKey(session)));
+/**
+ * The Project a session with no Project returns under: the one at its folder's git repo root (exactly its folder outside
+ * git), with its Additional directories, created when there is none. `undefined` when the session is not tracked or already
+ * has a Project (read from the store, not Session History, which may not have loaded it).
+ */
+const projectForProjectless = Effect.fn('projectForProjectless')(function* (
+  registry: Registry,
+  session: StoreSessionRef,
+) {
+  const rows = yield* hubStore.listTrackedSessions({ launchTarget: session.launchTarget });
+  const row = rows.find(candidate => candidate.sessionId === session.sessionId);
+  if (row === undefined || row.projectId !== null) return undefined;
+  const { additionalDirectories } = row.payload;
+  const { project } = yield* ensureProjectForPath(registry, {
+    additionalDirectories: Array.isArray(additionalDirectories)
+      ? additionalDirectories.filter((directory): directory is string => typeof directory === 'string')
+      : [],
+    cwd: row.cwd,
+  });
+  return project.id;
 });
 
-/** Orphan, as the user asks for it: blocked for a session with no Project (it has no Project to return under). */
+/** Orphan (Unlink), as the user asks for it: a session with no Project returns under the Project at its folder's repo root (created if needed). */
 export const orphanSessionIn = Effect.fn('orphanSessionIn')(function* (registry: Registry, session: StoreSessionRef) {
-  if ((yield* withoutProject([session])).length > 0) {
-    return yield* new OrphanNeedsProject({
-      message:
-        'This session has no Project, so it has nowhere to return to on the Sessions Page. Keep it in the Workstream, or delete it.',
-    });
-  }
-  return yield* orphanFromWorkstream(registry, session);
+  const projectId = yield* projectForProjectless(registry, session);
+  return yield* mutateWorkstreams(
+    registry,
+    hubStore.orphanSession(projectId === undefined ? session : { ...session, projectId }),
+  );
 });
 
-/** Delete Workstream orphans its sessions, so it is blocked while it owns a session with no Project. */
+/** Delete Workstream orphans its sessions; those with no Project first get the Project at their folder's repo root. */
 export const deleteWorkstreamIn = Effect.fn('deleteWorkstreamIn')(function* (registry: Registry, id: string) {
   const members = registry.get(workstreamsAtom).find(ws => ws.id === id)?.sessions ?? [];
-  if ((yield* withoutProject(members)).length > 0) {
-    return yield* new OrphanNeedsProject({
-      message:
-        'This Workstream owns sessions with no Project, which would have nowhere to return to. Delete those sessions first.',
-    });
-  }
+  yield* Effect.forEach(members, member => orphanSessionIn(registry, member), { discard: true });
   return yield* mutateWorkstreams(registry, hubStore.deleteWorkstream({ id }));
 });
 

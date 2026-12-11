@@ -292,8 +292,18 @@ export const StoreOps = {
   createWorkstream: op(Schema.Struct({ name: Schema.String }), StoreWorkstream),
   deleteWorkstream: op(ProjectId, Ack),
   listWorkstreams: op(NoInput, Schema.Array(StoreWorkstream)),
-  /** Null when the session is not tracked. */
-  orphanSession: op(StoreSessionRef, MaybeSession),
+  /**
+   * Null when the session is not tracked. A session with no Project has nowhere to return to, so the caller names the
+   * Project it returns under (`projectId`, checked to exist, set in the same transaction); a session that has a Project
+   * keeps it and ignores `projectId`. The variant with `projectId` comes first so decoding does not strip it.
+   */
+  orphanSession: op(
+    Schema.Union([
+      Schema.Struct({ launchTarget: Schema.String, projectId: Schema.String, sessionId: Schema.String }),
+      StoreSessionRef,
+    ]),
+    MaybeSession,
+  ),
   renameWorkstream: op(Schema.Struct({ id: Schema.String, name: Schema.String }), StoreWorkstream),
   setWorkstreamArchived: op(Schema.Struct({ archived: Schema.Boolean, id: Schema.String }), StoreWorkstream),
   /** Sets (`directories`) or clears (`none`) the default cwd and Additional directories; existing sessions are never touched. */

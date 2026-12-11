@@ -715,27 +715,68 @@ describe('Workstreams', () => {
 });
 
 describe('Workstream sessions with no Project', () => {
-  it.effect('the store refuses to orphan one, or to delete a Workstream that owns one', () =>
+  const ownedProjectless = Effect.fnUntraced(function* (
+    store: Effect.Success<ReturnType<typeof makeTestHubStore>>['store'],
+  ) {
+    const workstream = yield* store.createWorkstream({ name: 'Stream' });
+    yield* store.createTrackedSession({
+      launchTarget: TARGET,
+      membership: { _tag: 'projectless' },
+      origin: 'created',
+      record: record('free', '/elsewhere'),
+      workstreamId: workstream.id,
+    });
+    return workstream;
+  });
+
+  it.effect('orphaning one needs the Project it returns under, which must exist', () =>
     Effect.gen(function* () {
       const { store } = yield* makeTestHubStore();
-      const workstream = yield* store.createWorkstream({ name: 'Stream' });
-      yield* store.createTrackedSession({
-        launchTarget: TARGET,
-        membership: { _tag: 'projectless' },
-        origin: 'created',
-        record: record('free', '/elsewhere'),
-        workstreamId: workstream.id,
-      });
-
+      const workstream = yield* ownedProjectless(store);
       assert.strictEqual(
         (yield* failureOf(store.orphanSession({ launchTarget: TARGET, sessionId: 'free' })))?._tag,
         'InvalidStoreRequest',
       );
       assert.strictEqual(
-        (yield* failureOf(store.deleteWorkstream({ id: workstream.id })))?._tag,
-        'InvalidStoreRequest',
+        (yield* failureOf(store.orphanSession({ launchTarget: TARGET, projectId: 'nope', sessionId: 'free' })))?._tag,
+        'StoreNotFound',
       );
       assert.lengthOf((yield* store.listWorkstreams({}))[0].sessions, 1);
+
+      const project = yield* directory(store, '/elsewhere');
+      const orphaned = yield* store.orphanSession({ launchTarget: TARGET, projectId: project.id, sessionId: 'free' });
+      assert.strictEqual(orphaned?.projectId, project.id);
+      assert.strictEqual(orphaned?.projectMembership, 'project');
+      assert.isNull(orphaned?.workstreamId);
+      assert.lengthOf(
+        (yield* store.listWorkstreams({})).find(stream => stream.id === workstream.id)?.sessions ?? [],
+        0,
+      );
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('a session that has a Project keeps it and ignores the one named', () =>
+    Effect.gen(function* () {
+      const { store } = yield* makeTestHubStore();
+      const project = yield* directory(store, '/work/app');
+      const other = yield* directory(store, '/work/other');
+      const workstream = yield* store.createWorkstream({ name: 'Stream' });
+      yield* track(store, project, 's1');
+      yield* store.adoptSession({ launchTarget: TARGET, sessionId: 's1', workstreamId: workstream.id });
+      const orphaned = yield* store.orphanSession({ launchTarget: TARGET, projectId: other.id, sessionId: 's1' });
+      assert.strictEqual(orphaned?.projectId, project.id);
+      assert.isNull(orphaned?.workstreamId);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('deleting a Workstream that owns one leaves it with no Project and no Workstream', () =>
+    Effect.gen(function* () {
+      const { store } = yield* makeTestHubStore();
+      const workstream = yield* ownedProjectless(store);
+      yield* store.deleteWorkstream({ id: workstream.id });
+      const [row] = yield* store.listTrackedSessions({ launchTarget: TARGET });
+      assert.isNull(row?.workstreamId);
+      assert.isNull(row?.projectId);
     }).pipe(Effect.scoped),
   );
 });
