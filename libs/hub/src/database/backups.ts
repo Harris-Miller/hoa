@@ -22,7 +22,7 @@ export const preMigrationFilename = (version: number): string => `pre-migration-
 export class BackupFailed extends Schema.TaggedError<BackupFailed>()('BackupFailed', { message: Schema.String }) {}
 
 /** Copies the live database to `destination` (temp file, then rename). Leaves any existing `destination` on failure. */
-const publishCopy = Effect.fnUntraced(function* (sql: HubSql, destination: string) {
+export const publishCopy = Effect.fnUntraced(function* (sql: HubSql, destination: string) {
   const fs = yield* FileSystem;
   const path = yield* Path;
   yield* fs.makeDirectory(path.dirname(destination), { recursive: true });

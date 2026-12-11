@@ -474,6 +474,22 @@ export const startHub = Effect.fnUntraced(function* (
     Effect.tap(opened =>
       Ref.set(database, Option.some(opened)).pipe(
         Effect.andThen(Ref.set(status, { _tag: 'ready' })),
+        // Temporary: remove before the first beta (#645). Runs in the background so it never delays startup or requests.
+        Effect.andThen(
+          opened.worktreeConsolidation === undefined
+            ? Effect.void
+            : opened
+                .worktreeConsolidation(change => state.broadcast({ change, type: 'storeChanged' }))
+                .pipe(
+                  Effect.andThen(
+                    Option.match(opened.recovery, {
+                      onNone: () => Effect.void,
+                      onSome: recovery => recovery.markDirty,
+                    }),
+                  ),
+                  Effect.forkIn(scope),
+                ),
+        ),
         // A recovery backup that starts or stops failing is announced, so clients show or clear their warning at once.
         Effect.andThen(
           Option.match(opened.recovery, {

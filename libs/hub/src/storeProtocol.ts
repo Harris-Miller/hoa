@@ -201,7 +201,7 @@ const MaybeSession = Schema.NullOr(StoreTrackedSession);
 
 /** Every request: its input and output schemas. */
 export const StoreOps = {
-  // Projects. Archive replaces Stop tracking; nothing is ever deleted.
+  // Projects. Archive replaces Stop tracking; no request deletes one (only the hub's temporary worktree consolidation merges Projects, #645), and a client drops an id that disappears from the list.
   archiveProject: op(ProjectId, StoreProject),
   createProject: op(
     Schema.Union([
