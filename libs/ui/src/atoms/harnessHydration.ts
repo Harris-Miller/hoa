@@ -6,9 +6,11 @@ import type { AtomRegistry } from 'effect/reactivity';
 
 import { knownLaunchTarget, MOUNTED_AGENT_LAUNCH_TARGETS, toLaunchTarget } from '../host/agentLaunchTarget.ts';
 import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
+import { worktreeFolds } from '../host/gitWorktree.ts';
 import { dropSession } from '../host/harnessStateTransitions.ts';
 import { hubStoreConnected, onHubStoreEvent } from '../host/hubStore.ts';
 import type { HubStoreEvent } from '../host/hubStore.ts';
+import type { Project } from '../host/projectResolution.ts';
 /**
  * Startup hydration and the live sync with the Hub store: Projects, Workstreams, and per launch target the Tracked
  * sessions, pins and config option index. The hub is required: nothing is hydrated until it is connected, and every
@@ -19,7 +21,7 @@ import { annotateLaunchTargetLogs } from '../host/sessionTelemetry.ts';
 import { makeArchivedProjectCleanup } from './archivedProjectCleanup.ts';
 import { commandCatalogAtom, configOptionIndexAtom } from './backendState.atoms.ts';
 import { refreshProjects } from './projects.atoms.ts';
-import { syncWindowProject } from './projectsState.atoms.ts';
+import { syncWindowProject, worktreeFoldsAtom, worktreeFoldsLookupAtom } from './projectsState.atoms.ts';
 import { syncRecoveryBackupStatus } from './recoveryBackup.atoms.ts';
 import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
 import { updateAndClearSelection } from './sessionVerb.ts';
@@ -30,6 +32,7 @@ import {
   syncExternalTrackedSessions,
 } from './trackedSessions/index.ts';
 import { loadWorkspaceFileStates } from './workspaceFiles.atoms.ts';
+import { foldWindowProject } from './workspaceProject.ts';
 import { refreshWorkstreams } from './workstreams.atoms.ts';
 
 /** A session Deleted elsewhere leaves Session History and the selection. */
@@ -39,6 +42,10 @@ export const dropTrackedRow =
 
 const externalSyncOptions = (registry: AtomRegistry.AtomRegistry) => ({ dropRow: dropTrackedRow(registry) });
 
+/** The newest fold lookup, so tests can settle it; the registry's `worktreeFoldsLookupAtom` is what actions wait on. */
+let foldLookups: Promise<void> = Promise.resolve();
+let foldGeneration = 0;
+
 /** Syncs run one at a time, in event order, so a notification never overtakes the (re)connect resync that precedes it. */
 let syncChain: Promise<void> = Promise.resolve();
 
@@ -46,6 +53,7 @@ let syncChain: Promise<void> = Promise.resolve();
 export const settleHarnessSync = async (): Promise<void> => {
   const current = syncChain;
   await current;
+  await foldLookups;
   if (current !== syncChain) await settleHarnessSync();
   await settleTrackedSessionWrites();
 };
@@ -55,6 +63,36 @@ type ArchivedProjectCleanup = ReturnType<typeof makeArchivedProjectCleanup>;
 /** Runs a read; on failure logs a warning with `message` and carries on. */
 const warnOnFailure = <A, E, R>(message: string, effect: Effect.Effect<A, E, R>) =>
   effect.pipe(Effect.catchCause(cause => Effect.logWarning(message, Redacted.make(cause))));
+
+/**
+ * Desktop: starts recomputing which existing Projects are linked worktrees of another Project's repo (display only; git
+ * failures mean no folds). It runs detached, so slow git never holds up the serialized sync chain (Workstreams, hub
+ * events); the newest lookup wins and an older one's result is dropped. Actions on a group wait on
+ * `worktreeFoldsLookupAtom` so they see current membership.
+ */
+const syncWorktreeFolds = (registry: AtomRegistry.AtomRegistry, projects: readonly Project[]) =>
+  scopeReadsProjects(registry.get(sessionListScopeAtom))
+    ? Effect.gen(function* () {
+        const run = Effect.runPromiseWith(yield* Effect.context<HostServices>());
+        foldGeneration += 1;
+        const generation = foldGeneration;
+        const lookup = run(
+          worktreeFolds(projects).pipe(
+            Effect.tap(folds =>
+              Effect.sync(() => {
+                if (generation === foldGeneration) registry.set(worktreeFoldsAtom, folds);
+              }),
+            ),
+            Effect.asVoid,
+          ),
+        ).catch(() => {
+          // A lookup that died answers like git unable to: no folds, never the previous (possibly stale) ones.
+          if (generation === foldGeneration) registry.set(worktreeFoldsAtom, new Map());
+        });
+        registry.set(worktreeFoldsLookupAtom, lookup);
+        foldLookups = lookup;
+      })
+    : Effect.void;
 
 /**
  * Rereads Projects and applies what changed: the Workspace files of Projects now known, the cleanup of Projects archived
@@ -68,6 +106,8 @@ const syncProjects = Effect.fn('syncProjects')(function* (
 ) {
   const projects = yield* refreshProjects(registry);
   syncWindowProject(registry, registry.get(sessionListScopeAtom));
+  // VS Code on a linked git worktree: the window lists the repo's existing Project, not a new one.
+  yield* foldWindowProject(registry);
   // Only desktop lists Workspace projects; VS Code never reads their files.
   if (scopeReadsProjects(registry.get(sessionListScopeAtom))) {
     yield* loadWorkspaceFileStates(registry, projects);
@@ -76,6 +116,8 @@ const syncProjects = Effect.fn('syncProjects')(function* (
   yield* Effect.forEach(MOUNTED_AGENT_LAUNCH_TARGETS, launchTarget => hydrateTrackedSessions(registry, launchTarget), {
     discard: true,
   });
+  // Last, so a slow or missing git never delays the rows: the sidebar shows the Projects, then folds the worktree ones.
+  yield* syncWorktreeFolds(registry, projects);
   return clean;
 });
 

@@ -4,13 +4,17 @@ import { assert, describe, it } from '@effect/vitest';
 import { writeCommandCatalogCache } from '@lib/hoa-home';
 import { mapFsTestServices } from '@lib/hoa-home/testing';
 import type { MapFsEntry } from '@lib/hoa-home/testing';
-import { Effect, Layer } from 'effect';
+import { Deferred, Effect, Layer } from 'effect';
+import { ChildProcessSpawner } from 'effect/process';
+import { vi } from 'vitest';
 
 import { makeRecordingAnalytics } from '../analytics/recordingAnalytics.testing.ts';
 import { createHostRuntime } from '../createHostRuntime.ts';
 import { initialSessionSnapshot, normalizeConfigOptions } from '../host/acpSessionBootstrap.ts';
 import { toLaunchTarget } from '../host/agentLaunchTarget.ts';
 import { configValuesFromOptions } from '../host/configProbe.ts';
+import { fakeGit } from '../host/fakeGit.testing.ts';
+import type { FakeGitAnswer } from '../host/fakeGit.testing.ts';
 import {
   beginConfigChange,
   beginPromptTurn,
@@ -32,7 +36,13 @@ import {
 } from './legacyStores.testing.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';
 import { pinnedSessionsAtom, pinsLoadedAtom } from './pinnedSessions.atoms.ts';
-import { projectsAtom, projectsLoadedAtom, windowProjectIdAtom } from './projectsState.atoms.ts';
+import {
+  projectsAtom,
+  projectsLoadedAtom,
+  windowProjectIdAtom,
+  worktreeFoldsAtom,
+  worktreeFoldsLookupAtom,
+} from './projectsState.atoms.ts';
 import { runAtomFn } from './runAtomFn.testing.ts';
 import { createSessionLifecycleAtoms } from './sessionLifecycle.atoms.ts';
 import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
@@ -41,7 +51,7 @@ import { settleTrackedSessionWrites } from './trackedSessions/index.ts';
 const codex = toLaunchTarget(CODEX);
 
 const setup = Effect.fnUntraced(function* () {
-  const store = new Map<string, MapFsEntry>();
+  const store = new Map<string, MapFsEntry>([['/a', { kind: 'dir' }]]);
   const layer = Layer.mergeAll(mockHostLayer, mapFsTestServices(store));
   const registry = yield* freshRegistry;
   const { hub } = yield* seedHub(registry);
@@ -251,6 +261,107 @@ describe('hydrateHarnessCaches', () => {
       assert.strictEqual(s.registry.get(projectsLoadedAtom), true);
       assert.deepStrictEqual(s.history(CODEX), ['a1']);
       assert.isUndefined(s.registry.get(backendHarnessSnapshotAtom(CODEX)).sessionHistory[0].unavailable);
+      unsubscribe();
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    'desktop: existing Projects of linked worktrees of one repo fold into the primary; nothing is rewritten',
+    () =>
+      Effect.gen(function* () {
+        const git = fakeGit({
+          '/repo/main': { commonDir: '/repo/main/.git', topLevel: '/repo/main' },
+          '/repo/wt': { commonDir: '/repo/main/.git', topLevel: '/repo/wt' },
+        });
+        const s = yield* setup();
+        const layer = Layer.merge(s.layer, git);
+        s.store.set('/repo/main', { kind: 'dir' });
+        s.store.set('/repo/wt', { kind: 'dir' });
+        yield* addProject('/repo/main').pipe(Effect.provide(layer));
+        yield* addProject('/repo/wt').pipe(Effect.provide(layer));
+        yield* s.seedIndex(codex, { '/repo/main': ['m1'], '/repo/wt': ['w1'] });
+        const unsubscribe = yield* hydrateHarnessCaches(s.registry).pipe(
+          Effect.provide(layer),
+          Effect.tap(() => Effect.promise(settleHarnessSync)),
+        );
+        const projects = s.registry.get(projectsAtom);
+        assert.lengthOf(projects, 2);
+        const main = projects.find(project => project.cwd === '/repo/main');
+        const wt = projects.find(project => project.cwd === '/repo/wt');
+        assert.deepStrictEqual([...s.registry.get(worktreeFoldsAtom)], [[wt?.id, main?.id]]);
+        // Stored membership and cwd are untouched: only the display folds.
+        assert.deepStrictEqual(
+          s.registry
+            .get(backendHarnessSnapshotAtom(CODEX))
+            .sessionHistory.map(row => [row.sessionId, row.cwd, row.projectId]),
+          [
+            ['m1', '/repo/main', main?.id],
+            ['w1', '/repo/wt', wt?.id],
+          ],
+        );
+        unsubscribe();
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect('desktop: a slow fold lookup never blocks the serialized sync, and the newer lookup wins', () =>
+    Effect.gen(function* () {
+      const answers: Record<string, FakeGitAnswer> = {
+        '/repo/main': { commonDir: '/repo/main/.git', topLevel: '/repo/main' },
+        '/repo/wt': { commonDir: '/repo/main/.git', topLevel: '/repo/wt' },
+      };
+      // While `hold`, git calls answer from `answers` as they start, then hang until released.
+      const release = yield* Deferred.make<undefined>();
+      let spawns = 0;
+      let hold = true;
+      const slowGit = Layer.effect(
+        ChildProcessSpawner.ChildProcessSpawner,
+        Effect.gen(function* () {
+          const inner = yield* ChildProcessSpawner.ChildProcessSpawner;
+          return ChildProcessSpawner.make(command => {
+            spawns += 1;
+            const answered = inner.spawn(command);
+            return hold ? answered.pipe(Effect.tap(() => Deferred.await(release))) : answered;
+          });
+        }),
+      ).pipe(Layer.provide(fakeGit(answers)));
+      const s = yield* setup();
+      const layer = Layer.merge(s.layer, slowGit);
+      s.store.set('/repo/main', { kind: 'dir' });
+      s.store.set('/repo/wt', { kind: 'dir' });
+      yield* addProject('/repo/main').pipe(Effect.provide(layer));
+      yield* addProject('/repo/wt').pipe(Effect.provide(layer));
+      const unsubscribe = yield* hydrateHarnessCaches(s.registry).pipe(Effect.provide(layer));
+      const until = (done: () => boolean) =>
+        Effect.promise(() =>
+          vi.waitFor(() => {
+            assert.isTrue(done());
+          }),
+        );
+      yield* until(() => spawns > 0);
+      yield* Effect.promise(
+        () =>
+          new Promise(resolve => {
+            setTimeout(resolve, 30);
+          }),
+      );
+      const firstLookupSpawns = spawns;
+      const firstLookup = s.registry.get(worktreeFoldsLookupAtom);
+      // The first lookup is hung in git, yet a later Projects change still syncs (the chain is not held by it) ...
+      hold = false;
+      answers['/repo/wt'] = 'not-a-repo';
+      yield* addProject('/repo/third').pipe(Effect.provide(layer));
+      yield* until(() => s.registry.get(projectsAtom).length === 3);
+      assert.lengthOf(s.registry.get(projectsAtom), 3);
+      // ... and its newer lookup (git now says the worktree is no worktree) lands while the first is still pending.
+      yield* until(() => s.registry.get(worktreeFoldsLookupAtom) !== firstLookup);
+      assert.notStrictEqual(s.registry.get(worktreeFoldsLookupAtom), firstLookup);
+      yield* Effect.promise(() => s.registry.get(worktreeFoldsLookupAtom));
+      assert.isAbove(spawns, firstLookupSpawns);
+      assert.deepStrictEqual([...s.registry.get(worktreeFoldsAtom)], []);
+      // The older lookup finishing last, with its stale answer, is dropped.
+      yield* Deferred.succeed(release, undefined);
+      yield* Effect.promise(settleHarnessSync);
+      assert.deepStrictEqual([...s.registry.get(worktreeFoldsAtom)], []);
       unsubscribe();
     }).pipe(Effect.scoped),
   );

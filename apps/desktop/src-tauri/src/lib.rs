@@ -272,6 +272,41 @@ fn atomic_replace_provider_state(
 }
 
 // ---------------------------------------------------------------------------------------------
+// Path state
+// ---------------------------------------------------------------------------------------------
+// `plugin-fs` only answers inside its capability scope (`$HOME`), and refuses elsewhere with an error that looks like any
+// other failure. A session's folder (a deleted git worktree) can be anywhere, so this asks the OS. It reveals only whether
+// one absolute path is there, never what it holds, and is the only way the webview learns of a path outside that scope.
+
+#[derive(Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+enum PathState {
+    Present,
+    /// The OS said the path is not there (`NotFound`, or a parent that is not a directory).
+    Absent,
+    /// Anything else (permission denied, I/O error, a path the OS rejects): not known to be absent.
+    Inaccessible,
+}
+
+fn path_state_of(path: &Path) -> PathState {
+    if !path.is_absolute() {
+        return PathState::Inaccessible;
+    }
+    match std::fs::metadata(path) {
+        Ok(_) => PathState::Present,
+        Err(error) if matches!(error.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory) => {
+            PathState::Absent
+        }
+        Err(_) => PathState::Inaccessible,
+    }
+}
+
+#[tauri::command]
+fn path_state(path: String) -> PathState {
+    path_state_of(Path::new(&path))
+}
+
+// ---------------------------------------------------------------------------------------------
 // Bundled VS Code extension boundary
 // ---------------------------------------------------------------------------------------------
 // The shell plugin only spawns commands named in static capability scopes, and the VS Code CLI path varies per
@@ -480,6 +515,7 @@ pub fn run() {
             greet,
             install_bundled_vscode_extension,
             kill_tracked_process_tree,
+            path_state,
             spawn_antigravity_provider,
             write_provider_stdin,
             host_process_info,
@@ -528,6 +564,41 @@ mod tests {
         ] {
             assert!(!is_provider_current_json(home, Path::new(bad)), "{bad}");
         }
+    }
+
+    #[test]
+    fn path_state_tells_absent_from_inaccessible() {
+        let root = std::env::temp_dir().join(format!("hoa-path-state-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let file = root.join("file");
+        std::fs::write(&file, "x").unwrap();
+
+        assert_eq!(path_state_of(&root), PathState::Present);
+        assert_eq!(path_state_of(&file), PathState::Present);
+        assert_eq!(path_state_of(&root.join("gone")), PathState::Absent);
+        assert_eq!(path_state_of(&root.join("gone").join("deeper")), PathState::Absent);
+        // A file where a directory should be: nothing is below it.
+        assert_eq!(path_state_of(&file.join("child")), PathState::Absent);
+        // Never guessed from a path the webview could have made relative.
+        assert_eq!(path_state_of(Path::new("relative/path")), PathState::Inaccessible);
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let locked = root.join("locked");
+            std::fs::create_dir(&locked).unwrap();
+            std::fs::write(locked.join("inside"), "x").unwrap();
+            std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+            // Root ignores directory permissions, so only assert where the OS actually refuses.
+            let refused = std::fs::metadata(locked.join("inside")).is_err();
+            let state = path_state_of(&locked.join("inside"));
+            std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
+            if refused {
+                assert_eq!(state, PathState::Inaccessible);
+            }
+        }
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

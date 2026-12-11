@@ -4,6 +4,7 @@ import {
   LucideMuiIcon,
   pickerProjectsAtom,
   projectCaption,
+  projectFoldsAtom,
   projectLabel,
   projectOfRecord,
   selectedAtom,
@@ -33,6 +34,7 @@ export const SessionCwdStrip: FC<{ readonly onClientError: (error: unknown) => v
   const inFlight = useAtomValue(virtualMaterializingAtom);
   const extraFoldersIgnored = useAtomValue(extraFoldersIgnoredAtom);
   const projects = useAtomValue(pickerProjectsAtom);
+  const folds = useAtomValue(projectFoldsAtom);
   const selectProject = useAtomSet(selectVirtualProjectAtomFn, { mode: 'promise' });
   const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
 
@@ -47,7 +49,11 @@ export const SessionCwdStrip: FC<{ readonly onClientError: (error: unknown) => v
   const current =
     record === undefined || cwd === undefined
       ? undefined
-      : projectOfRecord(projects, { ...record, cwd, projectId: isVirtual ? virtual?.projectId : selectedProjectId });
+      : projectOfRecord(
+          projects,
+          { ...record, cwd, projectId: isVirtual ? virtual?.projectId : selectedProjectId },
+          folds,
+        );
   const label = cwd === undefined ? 'Choose Project' : current === undefined ? cwd : projectLabel(current);
   const canPick = isVirtual && !inFlight;
 

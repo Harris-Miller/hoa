@@ -7,20 +7,20 @@ import type { AtomRegistry } from 'effect/reactivity';
 
 import type { NormalizedSessionInfo } from '../host/acpSessionBootstrap.ts';
 import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
+import { inferProjectOrWorktree } from '../host/gitWorktree.ts';
 import { upsertIntoSnapshot } from '../host/harnessStateTransitions.ts';
-import { inferProject } from '../host/projectResolution.ts';
 import { backendHarnessSnapshotAtom } from './backendState.atoms.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { projectsAtom } from './projectsState.atoms.ts';
 import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
 import { registerPendingCreate } from './trackedSessions/index.ts';
 import type { PendingCreate, PendingMembership } from './trackedSessions/index.ts';
-import { ensureWorkspaceProject } from './workspaceProject.ts';
+import { ensureWorkspaceProject, foldWindowProject } from './workspaceProject.ts';
 
 /** `projectId` is the Project the caller knows (the Virtual session's, a Handoff's destination); otherwise inferred. Exclusive with `inheritFrom`. */
 export type TrackOptions = PendingCreate;
 
-/** The Project a session being tracked belongs to: the caller's, the window's (VS Code), its source's (Handoff, fork), else the one its cwd names. */
+/** The Project a session being tracked belongs to: the caller's, the window's (VS Code), its source's (Handoff, fork), else the one its cwd names, or (a linked git worktree) the Project of its repo. */
 const projectOfNewSession = (
   registry: AtomRegistry.AtomRegistry,
   historyEntry: NormalizedSessionInfo,
@@ -35,12 +35,14 @@ const projectOfNewSession = (
         .sessionHistory.find(row => row.sessionId === source.sessionId);
       return entry?.projectId;
     }
+    yield* foldWindowProject(registry);
     const window = yield* ensureWorkspaceProject(registry, historyEntry.cwd);
     if (window !== undefined) return window;
-    return inferProject(registry.get(projectsAtom), historyEntry, {
+    const owner = yield* inferProjectOrWorktree(registry.get(projectsAtom), historyEntry, {
       exact: options.projectMatch === 'exact',
       windowOnly: registry.get(sessionListScopeAtom)._tag === 'Cwd',
-    })?.id;
+    });
+    return owner?.id;
   });
 
 /**
