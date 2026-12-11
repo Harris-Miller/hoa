@@ -49,7 +49,7 @@ import {
 } from '../host/configOptionIndexUi.ts';
 import { preserveConfigValuesOnModelChange } from '../host/configProbe.ts';
 import type { ConfigOptionIndex, ConfigOptionValues } from '../host/configProbe.ts';
-import { inferProjectOrWorktree } from '../host/gitWorktree.ts';
+import { inferProjectInRepo } from '../host/gitRepoRoot.ts';
 import {
   bindSession,
   dropSession,
@@ -1399,7 +1399,7 @@ export const createVirtualSessionAtoms = (runtime: HostRuntimeBag) => {
         }
         const projectId =
           virtual.projectId ??
-          (yield* inferProjectOrWorktree(registry.get(projectsAtom), { ...virtual, cwd: virtual.cwd }))?.id;
+          (yield* inferProjectInRepo(registry.get(projectsAtom), { ...virtual, cwd: virtual.cwd })).project?.id;
         if (projectId === undefined) return [];
         yield* refreshWorkspaceProject(registry, projectId);
         const resolved = yield* requireProjectReady(registry, projectId);

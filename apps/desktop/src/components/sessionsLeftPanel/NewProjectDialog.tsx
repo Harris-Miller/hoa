@@ -5,6 +5,7 @@ import {
   createProjectAtomFn,
   FieldLabel,
   pickWorkspaceFile,
+  projectFolderOf,
   unarchiveProjectAtomFn,
 } from '@lib/ui';
 import { hostRunPromise } from '@lib/ui/host-runtime';
@@ -50,6 +51,14 @@ export const NewProjectDialog: FC<{
     setFolder(path);
     setRefusal(undefined);
     if (!nameEdited) setName(defaultProjectName(path));
+    // A folder inside a git repo gets the Project at the repo's root, so the default name comes from the root.
+    if (!path.toLowerCase().endsWith(WORKSPACE_FILE_EXTENSION)) {
+      hostRunPromise(projectFolderOf(path))
+        .then(root => {
+          setName(current => (current === defaultProjectName(path) ? defaultProjectName(root) : current));
+        })
+        .catch(() => undefined);
+    }
     if (path.toLowerCase().endsWith(WORKSPACE_FILE_EXTENSION)) setDirectories([]);
   };
 
@@ -64,18 +73,21 @@ export const NewProjectDialog: FC<{
       .then(() => {
         onClose();
       })
-      .catch((error: unknown) => {
+      .catch(async (error: unknown) => {
         const collision = collisionOf(error);
         if (collision === undefined) {
           onClientError(error);
-        } else {
-          setRefusal({
-            collision,
-            message: collision.archived
-              ? 'An archived Project with this folder and these Additional directories already exists.'
-              : 'A Project with this folder and these Additional directories already exists.',
-          });
+          return;
         }
+        const root = isWorkspace ? folder : await hostRunPromise(projectFolderOf(folder));
+        const archived = collision.archived ? 'An archived Project' : 'A Project';
+        setRefusal({
+          collision,
+          message:
+            root === folder
+              ? `${archived} with this folder and these Additional directories already exists.`
+              : `This folder is inside the git repo at ${root}, which already has ${collision.archived ? 'an archived Project' : 'a Project'} with these Additional directories.`,
+        });
       })
       .finally(() => {
         setBusy(false);

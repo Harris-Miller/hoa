@@ -21,6 +21,7 @@ import {
 import { captureEvent, trackEvent } from '../analytics/trackEvent.ts';
 import type { HostRuntimeBag } from '../createHostRuntime.ts';
 import { MOUNTED_AGENT_LAUNCH_TARGETS } from '../host/agentLaunchTarget.ts';
+import { projectFolderOf } from '../host/gitRepoRoot.ts';
 import { replaceSessionHistory } from '../host/harnessStateTransitions.ts';
 import { HoaStateUnavailable } from '../host/hoaStateUnavailable.ts';
 import { hubStore } from '../host/hubStore.ts';
@@ -144,9 +145,11 @@ export const createProjectInApp = Effect.fn('createProjectInApp')(function* (
   input: NewProject,
 ) {
   yield* requireLoaded(registry);
-  const path = input._tag === 'workspace' ? input.workspaceFile : input.cwd;
+  // A directory Project is keyed by its git repo's primary checkout root (a worktree or subfolder maps to it); the Additional
+  // directories carry over unmapped. A folder outside git, or one git cannot answer for, stays as given.
+  const folder = input._tag === 'workspace' ? input.workspaceFile : yield* projectFolderOf(input.cwd);
   const typed = input.name?.trim() ?? '';
-  const name = typed === '' ? defaultProjectName(path) : typed;
+  const name = typed === '' ? defaultProjectName(folder) : typed;
   const homeScoped = registry.get(sessionListScopeAtom)._tag === 'Projects';
   if (input._tag === 'workspace') {
     setWorkspaceFileState(
@@ -158,7 +161,7 @@ export const createProjectInApp = Effect.fn('createProjectInApp')(function* (
   const created = yield* hubStore.createProject(
     input._tag === 'workspace'
       ? { _tag: 'workspace', name, workspaceFile: input.workspaceFile }
-      : { _tag: 'directory', additionalDirectories: input.additionalDirectories ?? [], cwd: input.cwd, name },
+      : { _tag: 'directory', additionalDirectories: input.additionalDirectories ?? [], cwd: folder, name },
   );
   yield* refreshProjects(registry);
   yield* Effect.forEach(MOUNTED_AGENT_LAUNCH_TARGETS, launchTarget => hydrateTrackedSessions(registry, launchTarget), {
@@ -171,17 +174,20 @@ export const createProjectInApp = Effect.fn('createProjectInApp')(function* (
 });
 
 /**
- * The Project for a path, created when there is none: a directory path gets the idempotent get-or-create (an archived match
+ * The Project for a path, created when there is none: a directory path (with the Additional directories its Project must
+ * have, none by default) gets the idempotent get-or-create at its git repo's primary checkout root (an archived match
  * counts as existing and is returned unchanged); a Workspace file path gets the Workspace project of that file.
  */
 export const ensureProjectForPath = Effect.fn('ensureProjectForPath')(function* (
   registry: AtomRegistry.AtomRegistry,
-  path: string,
+  target: string | { readonly additionalDirectories?: readonly string[] | undefined; readonly cwd: string },
 ) {
   yield* requireLoaded(registry);
+  const { additionalDirectories, cwd: path } =
+    typeof target === 'string' ? { additionalDirectories: [], cwd: target } : target;
   const input: NewProject = path.toLowerCase().endsWith(WORKSPACE_FILE_EXTENSION)
     ? { _tag: 'workspace', workspaceFile: path }
-    : { _tag: 'directory', cwd: path };
+    : { _tag: 'directory', additionalDirectories: additionalDirectories ?? [], cwd: path };
   return yield* createProjectInApp(registry, input).pipe(
     Effect.map(result => ({ created: true, project: result.project })),
     Effect.catchTag('ProjectCollision', error =>

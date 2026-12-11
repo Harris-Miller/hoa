@@ -107,6 +107,7 @@ export * from './host/configOptionIndexUi.ts';
 export * from './host/configProbe.ts';
 export * from './host/directoryBasename.ts';
 export * from './host/projectParentCaption.ts';
+export { projectFolderOf } from './host/gitRepoRoot.ts';
 export * from './host/pickWorkspaceFile.ts';
 export * from './host/projectResolution.ts';
 export { ProjectUnresolved } from './atoms/workspaceFiles.atoms.ts';
