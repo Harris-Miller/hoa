@@ -12,7 +12,6 @@ import type { Notifier } from './Notifier.ts';
 import type { OpenFile } from './OpenFile.ts';
 import type { OpenUrl } from './OpenUrl.ts';
 import type { OS } from './OS.ts';
-import type { PathState } from './PathState.ts';
 import type { VscodeExtension } from './VscodeExtension.ts';
 
 /** Portable host-capability aggregate (desktop: Tauri services; VS Code: IPC Live). */
@@ -30,5 +29,4 @@ export type HostServices =
   | OpenFile
   | OS
   | Path
-  | PathState
   | VscodeExtension;

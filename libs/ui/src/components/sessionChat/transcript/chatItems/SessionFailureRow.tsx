@@ -9,8 +9,7 @@ import {
   signInAntigravityAtomFn,
 } from '../../../../atoms/boundHarnessAtoms.ts';
 import { projectsAtom } from '../../../../atoms/projects.atoms.ts';
-import { projectFoldsAtom } from '../../../../atoms/projectsState.atoms.ts';
-import { failureNewSessionStart } from '../../../../host/failureNewSessionStart.ts';
+import { projectOfRecord } from '../../../../host/projectResolution.ts';
 import { PROVIDER_META } from '../../../../host/providerView.ts';
 import {
   canContinueFailure,
@@ -33,7 +32,6 @@ export const SessionFailureRow: FC<{ readonly item: ChatItemOf<'session_failure'
   const ensureVirtualSession = useAtomSet(ensureVirtualSessionAtomFn, { mode: 'promise' });
   const signIn = useAtomSet(signInAntigravityAtomFn, { mode: 'promise' });
   const projects = useAtomValue(projectsAtom);
-  const folds = useAtomValue(projectFoldsAtom);
   const selectedProjectId = useAtomValue(selectedSessionProjectIdAtom);
 
   const owned = selectedSession !== undefined && selectedLaunchTarget !== undefined && chatItems.includes(item);
@@ -62,15 +60,11 @@ export const SessionFailureRow: FC<{ readonly item: ChatItemOf<'session_failure'
     },
     onNewSession: () => {
       // On desktop the new session starts in the Project (its Workspace file or default directories included).
-      if (selectedSession.cwd === undefined) {
-        ensureVirtualSession(undefined)
-          .then(() => setVirtualLaunchTarget(selectedLaunchTarget))
-          .catch(onClientError);
-        return;
-      }
-      ensureVirtualSession(
-        failureNewSessionStart(projects, folds, { cwd: selectedSession.cwd, projectId: selectedProjectId }),
-      )
+      const project =
+        selectedSession.cwd === undefined
+          ? undefined
+          : projectOfRecord(projects, { ...selectedSession, cwd: selectedSession.cwd, projectId: selectedProjectId });
+      ensureVirtualSession(project === undefined ? { cwd: selectedSession.cwd } : { project: project.id })
         .then(() => setVirtualLaunchTarget(selectedLaunchTarget))
         .catch(onClientError);
     },

@@ -1,7 +1,6 @@
 /** `hubAtom` starts and keeps the hub connection independent of Experimental: Handoff. */
 import { assert, describe, it } from '@effect/vitest';
-import { mapFsTestServices } from '@lib/hoa-home/testing';
-import { Effect, Layer } from 'effect';
+import { Effect } from 'effect';
 import { AsyncResult } from 'effect/reactivity';
 
 import { createHostRuntime } from '../createHostRuntime.ts';
@@ -12,19 +11,8 @@ import { createHubAtoms } from './hub.atoms.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';
 import { userSettingsDocumentAtom } from './userSettings/userSettingsDocument.atoms.ts';
 
-// The production hub (default port) may be running on the developer's machine: point the client at a port nothing listens on.
-const isolatedHostLayer = Layer.merge(
-  mockHostLayer,
-  mapFsTestServices(
-    new Map([
-      ['/home/operator/.hoa', { kind: 'dir' }],
-      ['/home/operator/.hoa/settings.json', { content: '{"hubPort":1}', kind: 'file' }],
-    ]),
-  ),
-);
-
 const setup = Effect.fnUntraced(function* () {
-  const runtime = createHostRuntime(isolatedHostLayer);
+  const runtime = createHostRuntime(mockHostLayer);
   const registry = yield* freshRegistry;
   const { hubAtom } = createHubAtoms(runtime.atomRuntime);
   const setHandoff = (enabled: boolean | undefined) => {

@@ -35,7 +35,6 @@ const setup = Effect.fnUntraced(function* (
 ) {
   const store = new Map<string, MapFsEntry>([
     [W, { content: JSON.stringify({ folders: [{ path: A }, { path: B }, { path: C }] }), kind: 'file' }],
-    [A, { kind: 'dir' }],
   ]);
   const analytics = makeRecordingAnalytics();
   const layer = Layer.mergeAll(mockHostLayer, mapFsTestServices(store), analytics.layer);

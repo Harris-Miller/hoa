@@ -334,7 +334,7 @@ describe('Import confirm', () => {
     'importing into a Workspace project lists its first folder and stamps the confirmed row with the file',
     () =>
       Effect.gen(function* () {
-        const store = new Map<string, MapFsEntry>([[resolve('/proj'), { kind: 'dir' }]]);
+        const store = new Map<string, MapFsEntry>();
         const workspace = resolve('/home/operator/ws/app.code-workspace');
         store.set(workspace, {
           content: JSON.stringify({ folders: [{ path: '/proj' }, { path: '/lib/a' }] }),

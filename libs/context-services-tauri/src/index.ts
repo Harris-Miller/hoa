@@ -11,6 +11,5 @@ export { OpenUrlLive } from './OpenUrlLive.ts';
 export { OpenFileLive } from './OpenFileLive.ts';
 export { OSLive } from './OSLive.ts';
 export { makeWin32Path, PathLive } from './PathLive.ts';
-export { PathStateLive } from './PathStateLive.ts';
 export { VscodeExtensionLive } from './VscodeExtensionLive.ts';
 export { type TauriServices, layer as TauriServicesLive } from './TauriServices.ts';

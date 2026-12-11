@@ -52,7 +52,7 @@ const setup = Effect.fnUntraced(function* (
     readonly scope?: 'Projects';
   } = {},
 ) {
-  const store = new Map<string, MapFsEntry>([[PROJ, { kind: 'dir' }]]);
+  const store = new Map<string, MapFsEntry>();
   if (options.project !== undefined) {
     store.set(options.project, { content: JSON.stringify({ folders: [{ path: PROJ }] }), kind: 'file' });
   }

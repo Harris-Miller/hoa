@@ -17,7 +17,6 @@ import { OpenFileLive } from './OpenFileLive.ts';
 import { OpenUrlLive } from './OpenUrlLive.ts';
 import { OSLive } from './OSLive.ts';
 import { PathLive } from './PathLive.ts';
-import { PathStateLive } from './PathStateLive.ts';
 import { TauriFetchLive } from './TauriFetchLive.ts';
 import { VscodeExtensionLive } from './VscodeExtensionLive.ts';
 
@@ -33,7 +32,7 @@ import { VscodeExtensionLive } from './VscodeExtensionLive.ts';
 export type TauriServices = HostServices;
 
 /**
- * Provides AtomicFile, BundledResource, Clipboard, FileDialog, Notifier, OpenUrl, OpenFile, OS, Path, PathState, VscodeExtension, FileSystem, ChildProcessSpawner, and
+ * Provides AtomicFile, BundledResource, Clipboard, FileDialog, Notifier, OpenUrl, OpenFile, OS, Path, VscodeExtension, FileSystem, ChildProcessSpawner, and
  * ConfigProvider backed by Tauri plugins / host_process_info.
  */
 export const layer: Layer.Layer<TauriServices> = Layer.mergeAll(
@@ -54,7 +53,6 @@ export const layer: Layer.Layer<TauriServices> = Layer.mergeAll(
   OpenUrlLive,
   OpenFileLive,
   PathLive,
-  PathStateLive,
   VscodeExtensionLive,
   FetchHttpClient.layer.pipe(Layer.provide(TauriFetchLive)),
 ).pipe(

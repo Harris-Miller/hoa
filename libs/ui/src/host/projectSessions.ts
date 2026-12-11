@@ -25,7 +25,7 @@ export type ProjectMembership = {
 };
 
 /**
- * Which sessions belong to the Project `projectId` (or any of the Projects, for a folded group). One rule: a session's Project is its History row's stored `projectId`,
+ * Which sessions belong to the Project `projectId`. One rule: a session's Project is its History row's stored `projectId`,
  * falling back to the Virtual blob's only for the Bound Virtual session.
  * Live Spawned subagent children (`isSpawnedChild`) are not counted: they close with their parent.
  * A Virtual draft with no Bound session is not a session on the agent: never counted, never bound in the Project.
@@ -34,15 +34,14 @@ export const projectMembership = (
   snapshots: readonly { readonly launchTarget: AgentLaunchTarget; readonly snapshot: BackendHarnessSnapshot }[],
   virtual: Pick<VirtualSession, 'launchTarget' | 'projectId' | 'sessionId'> | null | undefined,
   selected: Selected | undefined,
-  projectId: string | readonly string[],
+  projectId: string,
   isSpawnedChild: (session: SessionTarget) => boolean,
 ): ProjectMembership => {
-  const projectIds = new Set(typeof projectId === 'string' ? [projectId] : projectId);
   const inProject = (launchTarget: AgentLaunchTarget, snapshot: BackendHarnessSnapshot, sessionId: string) => {
     const owner =
       sessionProjectIdInSnapshot(snapshot, sessionId) ??
       (virtual?.launchTarget === launchTarget && virtual.sessionId === sessionId ? virtual.projectId : undefined);
-    return owner !== undefined && projectIds.has(owner);
+    return owner === projectId;
   };
   const activeSessions = snapshots.flatMap(({ launchTarget, snapshot }) =>
     Object.values(snapshot.sessions).flatMap(session =>
