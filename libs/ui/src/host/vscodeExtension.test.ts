@@ -4,6 +4,7 @@ import type { VscodeDetection } from '@lib/context-services';
 import { Effect, Layer } from 'effect';
 
 import {
+  compareExtensionVersions,
   loadVscodeExtensionAvailability,
   shouldOfferExtensionUpdate,
   vscodeExtensionInstallState,
@@ -38,6 +39,15 @@ describe('vscodeExtensionInstallState', () => {
 
   it('treats an unparseable installed version as outdated', () => {
     assert.strictEqual(vscodeExtensionInstallState('0.1.0', 'garbage'), 'outdated');
+  });
+
+  it('treats versions differing only in build metadata as different, with unknown order', () => {
+    assert.strictEqual(vscodeExtensionInstallState('0.1.0+b', '0.1.0+a'), 'outdated');
+    assert.strictEqual(vscodeExtensionInstallState('0.1.0+a', '0.1.0+a'), 'up-to-date');
+    assert.strictEqual(compareExtensionVersions('0.1.0+b', '0.1.0+a'), 'unknown');
+    assert.strictEqual(compareExtensionVersions('0.1.0', 'garbage'), 'unknown');
+    assert.strictEqual(compareExtensionVersions('0.2.0', '0.1.0'), 'bundled-newer');
+    assert.strictEqual(compareExtensionVersions('0.1.0', '0.2.0'), 'bundled-older');
   });
 });
 

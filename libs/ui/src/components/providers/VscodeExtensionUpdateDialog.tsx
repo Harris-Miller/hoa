@@ -11,7 +11,7 @@ import { useState } from 'react';
 import type { FC } from 'react';
 
 import { installVscodeExtensionAtomFn, skippedExtensionVersionAtom } from '../../atoms/boundHarnessAtoms.ts';
-import { shouldOfferExtensionUpdate } from '../../host/vscodeExtension.ts';
+import { compareExtensionVersions, shouldOfferExtensionUpdate } from '../../host/vscodeExtension.ts';
 import {
   failureMessage,
   ManualInstallSteps,
@@ -22,8 +22,25 @@ import {
 /** Once an update starts, the dialog owns what it shows: a refreshed availability must not close it mid-flow. */
 type Update =
   | { readonly _tag: 'Idle' }
-  | { readonly _tag: 'Done' | 'Running'; readonly version: string }
-  | { readonly _tag: 'Failed'; readonly message: string; readonly path: string; readonly version: string };
+  | { readonly _tag: 'Done' | 'Running'; readonly comparison: string; readonly version: string }
+  | {
+      readonly _tag: 'Failed';
+      readonly comparison: string;
+      readonly message: string;
+      readonly path: string;
+      readonly version: string;
+    };
+
+/** Relates the bundled version to the installed one; says only "differs from" when the order is unknown. */
+const describeComparison = (bundled: string, installed: string | undefined): string => {
+  if (installed === undefined) {
+    return '';
+  }
+  const order = compareExtensionVersions(bundled, installed);
+  const relation =
+    order === 'bundled-newer' ? 'newer than' : order === 'bundled-older' ? 'older than' : 'different from';
+  return `, ${relation} the v${installed} installed in VS Code`;
+};
 
 export const VscodeExtensionUpdateDialog: FC = () => {
   const availability = useVscodeExtensionAvailability();
@@ -41,9 +58,12 @@ export const VscodeExtensionUpdateDialog: FC = () => {
   }
   const version =
     update._tag === 'Idle' ? (availability._tag === 'Ready' ? availability.bundled.version : '') : update.version;
-  const installedVersion = availability._tag === 'Ready' ? availability.installed : undefined;
-  const bundledVersion = availability._tag === 'Ready' ? availability.bundled.version : version;
-  const downgrade = availability._tag === 'Ready' && availability.state === 'newer-installed';
+  const comparison =
+    update._tag === 'Idle'
+      ? availability._tag === 'Ready'
+        ? describeComparison(availability.bundled.version, availability.installed)
+        : ''
+      : update.comparison;
   const running = update._tag === 'Running';
   const close = () => {
     setOpen(false);
@@ -53,13 +73,14 @@ export const VscodeExtensionUpdateDialog: FC = () => {
       return;
     }
     const { path, version: nextVersion } = availability.bundled;
-    setUpdate({ _tag: 'Running', version: nextVersion });
+    const snapshot = describeComparison(nextVersion, availability.installed);
+    setUpdate({ _tag: 'Running', comparison: snapshot, version: nextVersion });
     install(undefined).then(
       () => {
-        setUpdate({ _tag: 'Done', version: nextVersion });
+        setUpdate({ _tag: 'Done', comparison: snapshot, version: nextVersion });
       },
       (error: unknown) => {
-        setUpdate({ _tag: 'Failed', message: failureMessage(error), path, version: nextVersion });
+        setUpdate({ _tag: 'Failed', comparison: snapshot, message: failureMessage(error), path, version: nextVersion });
       },
     );
   };
@@ -69,11 +90,8 @@ export const VscodeExtensionUpdateDialog: FC = () => {
       <DialogTitle>Install the bundled VS Code extension?</DialogTitle>
       <DialogContent>
         <Typography>
-          HOA v{version} bundles VS Code extension v{bundledVersion}
-          {installedVersion === undefined
-            ? ''
-            : `, ${downgrade ? 'older' : 'newer'} than the v${installedVersion} installed in VS Code`}
-          .
+          HOA v{version} bundles VS Code extension v{version}
+          {comparison}.
         </Typography>
         {update._tag === 'Done' ? (
           <Alert severity="success" sx={{ mt: 2 }}>
