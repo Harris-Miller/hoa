@@ -1,5 +1,6 @@
 import { serveHostIpc } from '@lib/context-services-vscode-webview/protocol';
-import { paintBootstrapScript } from '@lib/ui/paint-bootstrap';
+import { makePaintBootstrapScript } from '@lib/ui/paint-bootstrap';
+import { THEME_PAINT_COLORS } from '@lib/ui/theme-paint-colors';
 import * as vscode from 'vscode';
 
 import { makeHostIpcFulfillment, postWorkspaceFoldersChanged } from './host/hostFulfillment';
@@ -10,6 +11,7 @@ import { WEBVIEW_VITE_ORIGIN, WEBVIEW_VITE_WS_ORIGIN } from './webviewDevServer'
 
 /** The webview's hub client: `/health` probe (http) and `/clients` socket (ws), on loopback only. */
 const HUB_CONNECT_SRC = 'http://127.0.0.1:* ws://127.0.0.1:*';
+const paintBootstrapScript = makePaintBootstrapScript(JSON.stringify(THEME_PAINT_COLORS));
 
 const getNonce = function (): string {
   const possible = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';

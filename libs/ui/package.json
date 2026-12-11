@@ -16,6 +16,7 @@
     "./fd-listing": "./src/host/fdListing.ts",
     "./host-runtime": "./src/hostRuntimeEntry.ts",
     "./paint-bootstrap": "./src/theme/paintBootstrap.ts",
+    "./theme-paint-colors": "./src/theme/paletteColors.ts",
     "./styles.css": "./src/styles/globals.css",
     "./testing": "./src/testingEntry.ts"
   },

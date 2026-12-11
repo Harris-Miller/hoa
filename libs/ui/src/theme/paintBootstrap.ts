@@ -1,13 +1,24 @@
 /** Blocking startup script. The paint cache is only a hint; loaded User settings remain authoritative. */
-export const paintBootstrapScript = `(() => {
+export const makePaintBootstrapScript = (legacyColorsJson = '{}'): string => `(() => {
   try {
-    const cached = JSON.parse(localStorage.getItem('hoa-desktop-theme') || 'null');
+    const legacyColors = ${legacyColorsJson};
+    const raw = localStorage.getItem('hoa-desktop-theme');
+    let cached;
+    try { cached = JSON.parse(raw || 'null'); } catch { cached = { theme: raw }; }
     if (!cached || typeof cached !== 'object') return;
+    const legacyId = cached.theme === 'original' ? 'default-dark' : cached.theme;
+    const legacy = typeof legacyId === 'string' ? legacyColors[legacyId] : undefined;
     const kind = document.body && document.body.dataset.vscodeThemeKind;
     const host = typeof kind === 'string';
+    const slot = cached.paintedSlot || (legacy && legacy.mode) || 'system';
     const dark = host ? kind !== 'vscode-light' && kind !== 'vscode-high-contrast-light' :
-      cached.paintedSlot === 'dark' || (cached.paintedSlot !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
-    const colors = dark ? cached.darkColors : cached.lightColors;
+      slot === 'dark' || (slot !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
+    const paletteId = dark ? (cached.darkTheme || (legacy && legacy.mode === 'dark' && legacyId) || 'default-dark') :
+      (cached.lightTheme || (legacy && legacy.mode === 'light' && legacyId) || 'default-light');
+    const palette = legacyColors[paletteId];
+    const fallback = legacyColors[dark ? 'default-dark' : 'default-light'];
+    const colors = (dark ? cached.darkColors : cached.lightColors) ||
+      (palette && palette.mode === (dark ? 'dark' : 'light') ? palette.shadcn : fallback && fallback.shadcn);
     const root = document.documentElement;
     root.classList.toggle('dark', dark);
     if (host && cached.matchVscodeTheme !== false) {

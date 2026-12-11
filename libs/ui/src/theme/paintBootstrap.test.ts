@@ -3,9 +3,12 @@ import { runInThisContext } from 'node:vm';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { paintBootstrapScript } from './paintBootstrap.ts';
+import { makePaintBootstrapScript } from './paintBootstrap.ts';
 import { writePaintThemeSettings } from './themePaintCache.ts';
+import { THEME_PAINT_COLORS } from './themes.ts';
 import { resolveThemeSettings } from './themeSettings.ts';
+
+const paintBootstrapScript = makePaintBootstrapScript(JSON.stringify(THEME_PAINT_COLORS));
 
 afterEach(() => {
   localStorage.clear();
@@ -25,12 +28,37 @@ describe('startup paint', () => {
     expect(document.documentElement.style.getPropertyValue('--primary')).toBe('oklch(0.452 0.211 324.591)');
   });
 
-  it('leaves the fallback intact when the cache is invalid', () => {
+  it('uses a safe default when the cache is invalid', () => {
     localStorage.setItem('hoa-desktop-theme', '{bad');
+    vi.stubGlobal('matchMedia', () => ({ matches: true }));
+    vi.stubGlobal('CSS', { supports: () => true });
     expect(() => {
       runInThisContext(paintBootstrapScript);
     }).not.toThrow();
-    expect(document.documentElement.style.getPropertyValue('--primary')).toBe('');
+    expect(document.documentElement.style.getPropertyValue('--primary')).toBe(
+      THEME_PAINT_COLORS['default-dark'].shadcn.primary,
+    );
+  });
+
+  it('paints a settings-only cache created by an older version', () => {
+    localStorage.setItem(
+      'hoa-desktop-theme',
+      JSON.stringify({ lightTheme: 'latte', darkTheme: 'mocha', paintedSlot: 'light' }),
+    );
+    vi.stubGlobal('CSS', { supports: () => true });
+    runInThisContext(paintBootstrapScript);
+    expect(document.documentElement.style.getPropertyValue('--background')).toBe(
+      THEME_PAINT_COLORS.latte.shadcn.background,
+    );
+  });
+
+  it('falls back when an old cache has a palette in the wrong slot', () => {
+    localStorage.setItem('hoa-desktop-theme', JSON.stringify({ lightTheme: 'mocha', paintedSlot: 'light' }));
+    vi.stubGlobal('CSS', { supports: () => true });
+    runInThisContext(paintBootstrapScript);
+    expect(document.documentElement.style.getPropertyValue('--background')).toBe(
+      THEME_PAINT_COLORS['default-light'].shadcn.background,
+    );
   });
 
   it('uses the current VS Code theme kind and background when matching', () => {

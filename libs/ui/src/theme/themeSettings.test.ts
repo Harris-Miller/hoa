@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest';
 
 import { parsePaintThemeRaw } from './themePaintCache.ts';
-import { DARK_THEME_IDS, LIGHT_THEME_IDS, THEME_COLORS, THEME_IDS } from './themes.ts';
+import { DARK_THEME_IDS, LIGHT_THEME_IDS, THEME_COLORS, THEME_IDS, themes } from './themes.ts';
 import { resolvePaintedSlot, resolvePaintedThemeId, resolveThemeSettings } from './themeSettings.ts';
 
 const defaults = { darkTheme: 'default-dark', lightTheme: 'default-light', paintedSlot: 'system' };
@@ -108,6 +108,10 @@ describe('palette registry', () => {
     assert.strictEqual(settings.darkTheme, 'mira-dark');
     assert.deepStrictEqual(resolveThemeSettings({}), defaults);
     assert.deepStrictEqual(parsePaintThemeRaw(JSON.stringify(settings)), settings);
+  });
+
+  it('uses Mira Light’s dark secondary foreground for MUI controls', () => {
+    assert.strictEqual(themes['mira-light'].palette.secondary.contrastText, 'oklch(0.21 0.006 285.885)');
   });
   it('lists every palette in the slot that matches its mode', () => {
     assert.strictEqual(LIGHT_THEME_IDS.length + DARK_THEME_IDS.length, THEME_IDS.length);
