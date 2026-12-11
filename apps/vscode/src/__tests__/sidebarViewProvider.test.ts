@@ -56,5 +56,6 @@ describe('SidebarViewProvider', () => {
     const { webview } = resolve(undefined);
     assert.strictEqual(serveHostIpc.mock.calls.length, 1);
     assert.notInclude(webview.html, LOCAL_ONLY_TITLE);
+    assert.include(webview.html, 'font-src  data:');
   });
 });

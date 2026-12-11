@@ -115,7 +115,7 @@ export class SidebarViewProvider implements vscode.WebviewViewProvider {
     <meta charset="UTF-8" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'none'; img-src data:; style-src ${webview.cspSource} 'unsafe-inline' ${WEBVIEW_VITE_ORIGIN}; script-src 'nonce-${nonce}' ${WEBVIEW_VITE_ORIGIN}; connect-src ${WEBVIEW_VITE_ORIGIN} ${WEBVIEW_VITE_WS_ORIGIN} ${HUB_CONNECT_SRC};"
+      content="default-src 'none'; img-src data:; font-src ${webview.cspSource} data: ${WEBVIEW_VITE_ORIGIN}; style-src ${webview.cspSource} 'unsafe-inline' ${WEBVIEW_VITE_ORIGIN}; script-src 'nonce-${nonce}' ${WEBVIEW_VITE_ORIGIN}; connect-src ${WEBVIEW_VITE_ORIGIN} ${WEBVIEW_VITE_WS_ORIGIN} ${HUB_CONNECT_SRC};"
     />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Harness Orchestrating Agents</title>
@@ -150,7 +150,7 @@ export class SidebarViewProvider implements vscode.WebviewViewProvider {
     <meta charset="UTF-8" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'none'; img-src data:; style-src ${webview.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src ${HUB_CONNECT_SRC};"
+      content="default-src 'none'; img-src data:; font-src ${webview.cspSource} data:; style-src ${webview.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src ${HUB_CONNECT_SRC};"
     />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Harness Orchestrating Agents</title>

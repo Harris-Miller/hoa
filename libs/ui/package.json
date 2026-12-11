@@ -33,6 +33,7 @@
     "@effect/atom-react": "catalog:",
     "@emotion/react": "catalog:",
     "@emotion/styled": "catalog:",
+    "@fontsource-variable/inter": "catalog:",
     "@lexical/react": "catalog:",
     "@lib/context-services": "workspace:^",
     "@lib/effect-acp": "workspace:^",

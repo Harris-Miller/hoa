@@ -30,9 +30,9 @@ export type ThemeFont = {
 };
 
 /** Body size the typography variants are authored against; other sizes scale them. */
-const BASE_FONT_SIZE_PX = 13;
+const BASE_FONT_SIZE_PX = 16;
 
-export const DEFAULT_THEME_FONT: ThemeFont = { family: FONT_FAMILY_UI, sizePx: BASE_FONT_SIZE_PX };
+export const DEFAULT_THEME_FONT: ThemeFont = { family: FONT_FAMILY_UI, sizePx: 16 };
 
 export const createAppTheme = (c: ThemeColors, font: ThemeFont = DEFAULT_THEME_FONT): Theme => {
   const px = (size: number) => Math.round(size * (font.sizePx / BASE_FONT_SIZE_PX) * 100) / 100;
@@ -201,9 +201,9 @@ export const createAppTheme = (c: ThemeColors, font: ThemeFont = DEFAULT_THEME_F
           root: {
             '&.MuiButton-sizeLarge': {
               borderRadius: RADIUS.md,
-              fontSize: 13,
+              fontSize: 12,
               minHeight: 32,
-              padding: '0 12px',
+              padding: '0 10px',
             },
             '&.MuiButton-sizeSmall': {
               borderRadius: RADIUS.md,
@@ -212,13 +212,13 @@ export const createAppTheme = (c: ThemeColors, font: ThemeFont = DEFAULT_THEME_F
               padding: '0 8px',
             },
             borderRadius: RADIUS.md,
-            fontSize: 13,
+            fontSize: 12,
             fontWeight: 500,
             letterSpacing: 0,
-            lineHeight: 1.45,
+            lineHeight: 1.625,
             minHeight: 28,
             minWidth: 0,
-            padding: '0 10px',
+            padding: '0 8px',
             textTransform: 'none',
             variants: [
               {
@@ -300,22 +300,22 @@ export const createAppTheme = (c: ThemeColors, font: ThemeFont = DEFAULT_THEME_F
       MuiChip: {
         styleOverrides: {
           label: {
-            paddingLeft: 6,
-            paddingRight: 6,
+            paddingLeft: 8,
+            paddingRight: 8,
           },
           root: {
             backgroundColor: c.bgPaper,
             border: `1px solid ${c.divider}`,
-            borderRadius: 4,
+            borderRadius: 9999,
             color: c.textPrimary,
-            fontSize: 12,
-            fontWeight: 400,
-            height: 22,
+            fontSize: 10,
+            fontWeight: 500,
+            height: 20,
             variants: [
               {
                 props: { size: 'small' },
                 style: {
-                  fontSize: 11,
+                  fontSize: 10,
                   height: 20,
                 },
               },
@@ -366,7 +366,7 @@ export const createAppTheme = (c: ThemeColors, font: ThemeFont = DEFAULT_THEME_F
           body: {
             backgroundColor: c.bgDefault,
             color: c.textPrimary,
-            fontSize: 13,
+            fontSize: font.sizePx,
           },
           'html, body, #root': {
             minHeight: '100%',
@@ -493,7 +493,7 @@ export const createAppTheme = (c: ThemeColors, font: ThemeFont = DEFAULT_THEME_F
             border: `1px solid ${c.divider}`,
             borderRadius: RADIUS.md,
             color: c.textPrimary,
-            fontSize: 13,
+            fontSize: 12,
             minHeight: 28,
           },
         },
@@ -552,9 +552,9 @@ export const createAppTheme = (c: ThemeColors, font: ThemeFont = DEFAULT_THEME_F
       MuiMenuItem: {
         styleOverrides: {
           root: {
-            fontSize: 13,
+            fontSize: 12,
             minHeight: 28,
-            borderRadius: RADIUS.sm,
+            borderRadius: RADIUS.md,
             paddingLeft: 8,
             paddingRight: 8,
             '&.Mui-selected, &.Mui-selected:hover': { backgroundColor: selected },
@@ -643,17 +643,36 @@ export const createAppTheme = (c: ThemeColors, font: ThemeFont = DEFAULT_THEME_F
       MuiSwitch: {
         styleOverrides: {
           root: {
-            // MUI's `size="small"` variant restates this geometry through nested selectors that out-rank the flat
-            // slot overrides below, so repeat it under the size classes: every Switch gets one geometry regardless of `size`.
-            '&.MuiSwitch-sizeSmall, &.MuiSwitch-sizeMedium': {
+            overflow: 'visible',
+            '& .MuiSwitch-input': {
+              height: 28,
+              left: -12,
+              top: '50%',
+              transform: 'translateY(-50%)',
+            },
+            '&.MuiSwitch-sizeMedium': {
               '& .MuiSwitch-switchBase': {
-                '&.Mui-checked': { transform: 'translateX(14px)' },
-                padding: 2,
+                '&.Mui-checked': { transform: 'translateX(11.4px)' },
+                '&.Mui-checked .MuiSwitch-input': { transform: 'translate(-11.4px, -50%)' },
+                padding: 1.3,
               },
-              '& .MuiSwitch-thumb': { height: 16, width: 16 },
-              height: 20,
+              '& .MuiSwitch-input': { width: 52 },
+              '& .MuiSwitch-thumb': { height: 14, width: 14 },
+              height: 16.6,
               padding: 0,
-              width: 34,
+              width: 28,
+            },
+            '&.MuiSwitch-sizeSmall': {
+              '& .MuiSwitch-switchBase': {
+                '&.Mui-checked': { transform: 'translateX(10px)' },
+                '&.Mui-checked .MuiSwitch-input': { transform: 'translate(-10px, -50%)' },
+                padding: 1,
+              },
+              '& .MuiSwitch-input': { width: 48 },
+              '& .MuiSwitch-thumb': { height: 12, width: 12 },
+              height: 14,
+              padding: 0,
+              width: 24,
             },
           },
           switchBase: {
@@ -674,7 +693,7 @@ export const createAppTheme = (c: ThemeColors, font: ThemeFont = DEFAULT_THEME_F
             backgroundColor: c.switchTrackOff,
             borderRadius: 10,
             boxSizing: 'border-box',
-            height: 20,
+            height: '100%',
             opacity: 1,
           },
         },
@@ -850,29 +869,30 @@ export const createAppTheme = (c: ThemeColors, font: ThemeFont = DEFAULT_THEME_F
       },
     },
     shadows,
+    spacing: 4,
     shape: {
-      borderRadius: 4,
+      borderRadius: 8,
     },
     typography: {
       body1: {
-        fontSize: px(13),
+        fontSize: px(16),
         fontWeight: 400,
         lineHeight: 1.45,
       },
       body2: {
-        fontSize: px(12),
+        fontSize: px(14),
         fontWeight: 400,
         lineHeight: 1.45,
       },
       button: {
-        fontSize: px(13),
+        fontSize: px(12),
         fontWeight: 500,
         letterSpacing: 0,
         lineHeight: 1.45,
         textTransform: 'none',
       },
       caption: {
-        fontSize: px(11),
+        fontSize: px(12),
         fontWeight: 400,
         lineHeight: 1.35,
       },
@@ -880,27 +900,27 @@ export const createAppTheme = (c: ThemeColors, font: ThemeFont = DEFAULT_THEME_F
       fontSize: font.sizePx,
       fontWeightMedium: 500,
       h1: {
-        fontSize: px(22),
+        fontSize: px(24),
         fontWeight: 600,
         lineHeight: 1.25,
       },
       h2: {
-        fontSize: px(18),
+        fontSize: px(20),
         fontWeight: 600,
         lineHeight: 1.3,
       },
       h3: {
-        fontSize: px(15),
+        fontSize: px(18),
         fontWeight: 600,
         lineHeight: 1.35,
       },
       h4: {
-        fontSize: px(13),
+        fontSize: px(16),
         fontWeight: 600,
         lineHeight: 1.45,
       },
       h5: {
-        fontSize: px(12),
+        fontSize: px(14),
         fontWeight: 600,
         lineHeight: 1.4,
       },
@@ -917,12 +937,12 @@ export const createAppTheme = (c: ThemeColors, font: ThemeFont = DEFAULT_THEME_F
         textTransform: 'uppercase',
       },
       subtitle1: {
-        fontSize: px(14),
+        fontSize: px(16),
         fontWeight: 400,
         lineHeight: 1.4,
       },
       subtitle2: {
-        fontSize: px(13),
+        fontSize: px(14),
         fontWeight: 600,
         lineHeight: 1.45,
       },
