@@ -63,6 +63,7 @@
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",
+    "@tailwindcss/vite": "catalog:",
     "@tooling/oxlint": "workspace:^",
     "@tooling/tsconfig": "workspace:^",
     "@tooling/vitest": "workspace:^",

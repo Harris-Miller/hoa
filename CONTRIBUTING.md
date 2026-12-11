@@ -45,6 +45,10 @@ A [Turborepo](https://turborepo.com/) + pnpm workspaces monorepo.
 
 [`GLOSSARY-MAP.md`](./GLOSSARY-MAP.md) indexes each package's `GLOSSARY.md` and explains how the packages relate. Read the relevant glossary before you work in a package.
 
+## Adding shadcn components
+
+Copied components live in `libs/ui/src/ui/{shadcn,shadcn-io,hoa}/` by origin (see `libs/ui/docs/adr/0018`–`0020`). Always preview first: `pnpm --filter=@lib/ui exec shadcn add <item> --dry-run`, check destinations and dependencies, then install, then `pnpm --filter=@lib/ui run typecheck`. Vendored directories are not linted or formatted. shadcn.io items need a free account token in `libs/ui/.env.local` (`SHADCNIO_TOKEN`).
+
 ## Running locally
 
 ### Desktop app

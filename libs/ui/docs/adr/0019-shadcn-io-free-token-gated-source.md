@@ -1,0 +1,19 @@
+# shadcn.io is an optional, free-items-only source of patterns
+
+shadcn.io is an independent registry (not shadcn/ui) of shadcn-style components, blocks and hooks. Verified 2026-12-11 from its `llms.txt`, `/license`, `/pricing` and `/terms` pages:
+
+- **Account:** the registry URL (`https://www.shadcn.io/r/{name}.json`) rejects unauthenticated requests. A free account (Google or GitHub) provides a token (dashboard → account), sent as `Authorization: Bearer ${SHADCNIO_TOKEN}`. `components.json` registers `@shadcnio` that way; the token lives in a gitignored `.env.local`, never in git. Without the variable the CLI refuses to run; with a bad token it prints `Unauthorized`. A shadcn.io item's dry-run was therefore **not** run here (no account); run it once an account exists.
+- **License:** free components, utilities and hooks are described in its Terms as open source: personal and commercial use, modification and redistribution allowed, attribution appreciated but not required. The `/license` page covers **Pro only** (blocks, premium templates, MCP server, premium animated pieces): Individual is non-commercial; Team and Organization allow commercial use; no redistribution. It says nothing about private repositories. Open-source templates carry their own licenses.
+- **Decision:** use free items only. No Pro, no MCP server. Install the `@shadcnio/*` Base UI variant (default), never `radix/`, `aria/`, `ark/` or `ui-sdk/`. Check each item's own license/dependencies before copying.
+
+## Source directories (component origin)
+
+`src/ui/shadcn/` (official shadcn), `src/ui/shadcn-io/` (shadcn.io) and `src/ui/hoa/` (HOA-authored compositions) never share a file. Vendored directories are excluded from oxlint and oxfmt and are not edited.
+
+## Registry workflow
+
+1. `pnpm --filter=@lib/ui exec shadcn add <item> --dry-run` (add `--view` for contents, `--diff` for changes). It prints file destinations and dependencies; nothing is written.
+2. Confirm destinations are under `src/ui/shadcn/` and that no file already exists elsewhere (avoid duplicates). Observed 2026-12-11: `button`, `dropdown-menu`, `select` → `src/ui/shadcn/*.tsx`, dep `cn`; `sonner` → `sonner.tsx`, deps `sonner` and `next-themes` (a Next.js-oriented theme hook; handle when Sonner is adopted).
+3. **Limitation:** `--path` does not change the destination for component items, so a `@shadcnio/*` item would land in `src/ui/shadcn/`, possibly clobbering a shadcn file of the same name. Dry-run first (it reports `overwrite`), install, then move the file into `src/ui/shadcn-io/` and fix its imports.
+4. Add missing dependencies via the pnpm catalog and `pnpm i`; never edit the lockfile.
+5. Verify imports (`#ui/shadcn/*`, `#ui/shadcn-io/*`, `#ui/hoa/*` resolve through `libs/ui/package.json` `imports`) with `pnpm --filter=@lib/ui run typecheck`.

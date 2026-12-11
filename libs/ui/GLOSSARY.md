@@ -370,3 +370,15 @@ _Avoid_: archive sync, project teardown
 **Session teardown**:
 What deleting a Session removes locally: its Spawned subagent sessions are closed, and it leaves Session History, Selected, Tracked sessions, Handoff source, Pinned section and its Workstream. Applies to one Session only; Archived Project cleanup is a different concept and never deletes sessions.
 _Avoid_: delete cleanup, End session (Deactivate's term to avoid)
+
+**Component origin**:
+Where a copied UI component comes from: official shadcn, shadcn.io, or HOA's own compositions. Each origin has its own source directory; a component belongs to exactly one.
+_Avoid_: component source, vendor folder
+
+**Vendored component**:
+A component copied unmodified from a registry (shadcn or shadcn.io). It is not edited, linted or reformatted by HOA; HOA behavior goes in an HOA composition.
+_Avoid_: forked component
+
+**Coexistence**:
+The migration period (#631) in which MUI and shadcn components render together in both hosts, until MUI is removed.
+_Avoid_: dual UI, hybrid
