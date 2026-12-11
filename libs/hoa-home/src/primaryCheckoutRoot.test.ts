@@ -10,12 +10,13 @@ describe('primaryCheckoutRootOf', () => {
       String.raw`C:\work\app`,
     );
     assert.strictEqual(primaryCheckoutRootOf(String.raw`C:\work\app\.git`, 'C:/work/app'), 'C:/work/app');
+    assert.strictEqual(primaryCheckoutRootOf('/.git', '/x'), '/');
+    assert.strictEqual(primaryCheckoutRootOf('C:/.git', String.raw`C:\x`), 'C:\\');
   });
 
-  it('is undefined for a bare repo, a submodule, a repo at the filesystem root and no answer', () => {
+  it('is undefined for a bare repo, a submodule and no answer', () => {
     assert.isUndefined(primaryCheckoutRootOf('/work/app.git', '/work/app.git'));
     assert.isUndefined(primaryCheckoutRootOf('/work/app/.git/modules/sub', '/work/app/sub'));
-    assert.isUndefined(primaryCheckoutRootOf('/.git', '/x'));
     assert.isUndefined(primaryCheckoutRootOf('', '/x'));
   });
 });

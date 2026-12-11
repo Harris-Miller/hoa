@@ -60,8 +60,8 @@ export const projectDirectoriesKey = (directories: readonly string[]): string =>
 export const primaryCheckoutRootOf = (commonDir: string, like: string): string | undefined => {
   const dir = commonDir.trim().replaceAll('\\', '/').replace(/\/+$/u, '');
   if (!dir.endsWith('/.git')) return undefined;
-  const root = dir.slice(0, -'/.git'.length);
-  if (root === '') return undefined;
+  const parent = dir.slice(0, -'/.git'.length);
+  const root = parent === '' || /^[A-Za-z]:$/u.test(parent) ? `${parent}/` : parent;
   const withSeparators = like.includes('\\') && !like.includes('/') ? root.replaceAll('/', '\\') : root;
   return normalizeProjectPath(withSeparators);
 };
