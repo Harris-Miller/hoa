@@ -133,6 +133,10 @@ pnpm run local-ci   # fmt:check + typecheck + lint:check + test — must pass
 
 CI runs `local-ci` and builds the website on every PR. If you changed `package.json` dependencies, run `pnpm install` and commit the updated `pnpm-lock.yaml`; never edit the lockfile by hand.
 
+### Open as a draft
+
+Open every PR as a **Draft** (`gh pr create --draft`, or "Create draft pull request" in the web UI). Mark it ready for review once CI is green and you have reviewed your own diff. Coding agents must never mark a PR ready; a human does.
+
 ### Pull request title
 
 The PR title becomes the squash commit on `develop`, and release CI reads it to decide the next version and write the release notes. It must look like:
