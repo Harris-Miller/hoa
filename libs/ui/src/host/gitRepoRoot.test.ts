@@ -4,7 +4,7 @@ import { assert, describe, it } from '@effect/vitest';
 import { Effect } from 'effect';
 
 import { fakeGit } from './fakeGit.testing.ts';
-import { gitCheckoutOf, inferProjectInRepo, parseGitCheckout, primaryRootOf, projectFolderOf } from './gitRepoRoot.ts';
+import { gitCheckoutOf, inferProjectInRepo, primaryRootOf, projectFolderOf } from './gitRepoRoot.ts';
 import type { Project } from './projectResolution.ts';
 
 const project = (id: string, cwd: string, additionalDirectories: readonly string[] = []): Project => ({
@@ -43,22 +43,6 @@ const REPO = {
   [BARE]: { commonDir: BARE, topLevel: '' },
 } as const;
 
-describe('parseGitCheckout', () => {
-  it('reads the three lines and normalizes Windows separators and an empty prefix', () => {
-    assert.deepStrictEqual(parseGitCheckout('C:/Repo/.git\nC:/Repo\n\n'), {
-      commonDir: 'C:/Repo/.git',
-      prefix: [],
-      topLevel: 'C:/Repo',
-    });
-    assert.deepStrictEqual(parseGitCheckout('/r/.git\r\n/r/wt\r\na/b/\r\n')?.prefix, ['a', 'b']);
-  });
-
-  it('is undefined without a top level (bare repo or inside .git)', () => {
-    assert.isUndefined(parseGitCheckout('/r/.git\n\n\n'));
-    assert.isUndefined(parseGitCheckout(''));
-  });
-});
-
 describe('gitCheckoutOf', () => {
   it.effect('has no answer (never fails) when git is missing or the directory is not a repo', () =>
     Effect.gen(function* () {
@@ -89,6 +73,29 @@ describe('primaryRootOf / projectFolderOf', () => {
       assert.isUndefined(yield* primaryRootOf('/x').pipe(Effect.provide(fakeGit({ '/x': 'missing' }))));
       assert.strictEqual(yield* projectFolderOf(SUBMODULE).pipe(Effect.provide(fakeGit(REPO))), SUBMODULE);
       assert.strictEqual(yield* projectFolderOf(WT_A).pipe(Effect.provide(fakeGit(REPO))), MAIN);
+    }),
+  );
+});
+
+describe('primaryRootOf through a symlink', () => {
+  const LINK = resolve('/link/app');
+  const answers = {
+    [LINK]: { commonDir: join(MAIN, '.git'), topLevel: MAIN },
+    [join(LINK, 'pkg', 'a')]: { commonDir: join(MAIN, '.git'), prefix: 'pkg/a/', topLevel: MAIN },
+    [join(LINK, 'pkg', 'renamed')]: { commonDir: join(MAIN, '.git'), prefix: 'pkg/a/', topLevel: MAIN },
+  } as const;
+  const root = (path: string) => primaryRootOf(path).pipe(Effect.provide(fakeGit(answers)));
+
+  it.effect('keeps the root in the spelling the folder was given in, in the primary checkout', () =>
+    Effect.gen(function* () {
+      assert.strictEqual(yield* root(LINK), LINK);
+      assert.strictEqual(yield* root(join(LINK, 'pkg', 'a')), LINK);
+    }),
+  );
+
+  it.effect("falls back to git's path when the folder's own segments do not match git's prefix", () =>
+    Effect.gen(function* () {
+      assert.strictEqual(yield* root(join(LINK, 'pkg', 'renamed')), MAIN);
     }),
   );
 });

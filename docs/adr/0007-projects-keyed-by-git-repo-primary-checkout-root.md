@@ -10,6 +10,6 @@ A folder inside a git repo (a linked worktree, a subfolder of it or of the prima
 
 ## Alternatives considered
 
-- **In-memory folding in the client** (group worktree Projects in the Sessions panel without changing the data): every consumer (archive, pickers, launcher, failure row, VS Code window) needed its own fold lookup, and each lookup ran git on the client's sync path. Rejected: the first attempt's fold logic was the main source of regressions.
+- **In-memory grouping in the client** (group worktree Projects in the Sessions panel without changing the data): every consumer (archive, pickers, launcher, failure row, VS Code window) needed its own grouping lookup, and each lookup ran git on the client's sync path. Rejected: the first attempt's grouping logic was the main source of regressions.
 - **A client-run migration**: two windows (or desktop and VS Code) could run it at once, and the VS Code extension host's PATH may lack git. Rejected for the hub, which owns the database and runs once.
 - **Mapping to a relative folder in the repo** (a worktree subfolder maps to the same subfolder of the primary checkout): needs per-package Project organization for monorepos, tracked in #646. Rejected for now: every path maps to the root.

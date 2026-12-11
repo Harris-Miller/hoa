@@ -7,38 +7,15 @@
  * not a repo, a bare repo, a submodule (its common dir is not a `.git` folder) or a timeout all read as "no answer",
  * never a failure, and the folder then maps to nothing (today's behavior).
  */
-import { primaryCheckoutRootOf } from '@lib/hoa-home/projectPaths';
+import { parseGitCheckout, primaryCheckoutRootIn } from '@lib/hoa-home/projectPaths';
+import type { GitCheckout } from '@lib/hoa-home/projectPaths';
 import { Duration, Effect, Stream } from 'effect';
 import { ChildProcess, ChildProcessSpawner } from 'effect/process';
 
 import { inferProject } from './projectResolution.ts';
 import type { Project } from './projectResolution.ts';
 
-/** Where a directory sits in a git repository, as git itself reports it (symlinks resolved, so values compare across paths). */
-export type GitCheckout = {
-  /** The repository's shared git dir (`.git` of the primary checkout). */
-  readonly commonDir: string;
-  /** Segments of the directory below its worktree root; empty at the root. */
-  readonly prefix: readonly string[];
-  /** The worktree root the directory is in. */
-  readonly topLevel: string;
-};
-
 const GIT_TIMEOUT = Duration.seconds(5);
-
-/** `git` prints `/` separators even on Windows. */
-const normalizeGitPath = (path: string): string => path.replaceAll('\\', '/').replace(/\/+$/u, '');
-
-/** Parses `git rev-parse --path-format=absolute --git-common-dir --show-toplevel --show-prefix` stdout. */
-export const parseGitCheckout = (stdout: string): GitCheckout | undefined => {
-  const [commonDir, topLevel, prefix = ''] = stdout.split('\n').map(line => line.replace(/\r$/u, ''));
-  if (commonDir === undefined || commonDir === '' || topLevel === undefined || topLevel === '') return undefined;
-  return {
-    commonDir: normalizeGitPath(commonDir),
-    prefix: prefix.split('/').filter(segment => segment !== ''),
-    topLevel: normalizeGitPath(topLevel),
-  };
-};
 
 /** The checkout `cwd` is in, or `undefined` when git cannot say (never fails). */
 export const gitCheckoutOf = (
@@ -76,7 +53,7 @@ export const primaryRootOf = (
   path: string,
 ): Effect.Effect<string | undefined, never, ChildProcessSpawner.ChildProcessSpawner> =>
   gitCheckoutOf(path).pipe(
-    Effect.map(checkout => (checkout === undefined ? undefined : primaryCheckoutRootOf(checkout.commonDir, path))),
+    Effect.map(checkout => (checkout === undefined ? undefined : primaryCheckoutRootIn(checkout, path))),
   );
 
 /** The folder a directory Project for `path` is keyed by: its repo's primary checkout root, else `path` itself. */

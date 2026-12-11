@@ -1,10 +1,11 @@
 /** Temporary, with `worktreeConsolidation.ts`: remove before the first beta (#645). */
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 import { assert, describe, it } from '@effect/vitest';
+import { defaultProjectName } from '@lib/hoa-home/projectPaths';
 import { Effect, Option } from 'effect';
 import { TestClock } from 'effect/testing';
 
@@ -29,7 +30,7 @@ const GIT = new Map<string, string>([
 const project = (
   store: StoreApi,
   cwd: string,
-  name = cwd.split('/').at(-1) ?? '',
+  name = defaultProjectName(cwd, 'directory'),
   additionalDirectories: readonly string[] = [],
 ) =>
   Effect.gen(function* () {
@@ -269,6 +270,32 @@ describe.skipIf(!hasGit)('worktree consolidation with a real git repo', () => {
       assert.deepStrictEqual(
         (yield* hub.store.listProjects({})).map(found => found.id),
         [root.id],
+      );
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('leaves a Project stored under a symlink to its primary checkout alone', () =>
+    Effect.gen(function* () {
+      const base = realpathSync(mkdtempSync(join(tmpdir(), 'hoa-consolidation-')));
+      const main = join(base, 'main');
+      const link = join(base, 'link');
+      mkdirSync(main, { recursive: true });
+      execFileSync('git', ['init', '-q'], { cwd: main, stdio: 'ignore' });
+      symlinkSync(main, link);
+
+      const hub = yield* makeTestHubStore();
+      const linked = yield* project(hub.store, link, 'link');
+      const summary = yield* runWorktreeConsolidation({
+        backup: Effect.void,
+        exists: () => Effect.succeed(true),
+        notify: () => Effect.void,
+        primaryRootOf: gitPrimaryRootOf,
+        sql: hub.sql,
+      });
+      assert.deepStrictEqual([summary.moved, summary.merged], [0, 0]);
+      assert.deepStrictEqual(
+        (yield* hub.store.listProjects({})).map(found => [found.id, found.cwd]),
+        [[linked.id, link]],
       );
     }).pipe(Effect.scoped),
   );

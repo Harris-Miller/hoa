@@ -295,13 +295,14 @@ export const StoreOps = {
   /**
    * Null when the session is not tracked. A session with no Project has nowhere to return to, so the caller names the
    * Project it returns under (`projectId`, checked to exist, set in the same transaction); a session that has a Project
-   * keeps it and ignores `projectId`. The variant with `projectId` comes first so decoding does not strip it.
+   * keeps it and ignores `projectId`.
    */
   orphanSession: op(
-    Schema.Union([
-      Schema.Struct({ launchTarget: Schema.String, projectId: Schema.String, sessionId: Schema.String }),
-      StoreSessionRef,
-    ]),
+    Schema.Struct({
+      launchTarget: Schema.String,
+      projectId: Schema.optionalKey(Schema.String),
+      sessionId: Schema.String,
+    }),
     MaybeSession,
   ),
   renameWorkstream: op(Schema.Struct({ id: Schema.String, name: Schema.String }), StoreWorkstream),

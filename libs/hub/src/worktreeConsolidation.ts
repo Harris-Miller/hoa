@@ -9,7 +9,12 @@
  */
 import { execFile } from 'node:child_process';
 
-import { defaultProjectName, normalizeProjectPath, primaryCheckoutRootOf } from '@lib/hoa-home/projectPaths';
+import {
+  defaultProjectName,
+  normalizeProjectPath,
+  parseGitCheckout,
+  primaryCheckoutRootIn,
+} from '@lib/hoa-home/projectPaths';
 import { Effect, Option, Redacted } from 'effect';
 import { FileSystem } from 'effect/FileSystem';
 import { Path } from 'effect/Path';
@@ -33,7 +38,7 @@ export type PrimaryRootOf = (path: string) => Effect.Effect<Option.Option<string
 
 const GIT_TIMEOUT_MS = 5000;
 
-/** Runs `git rev-parse --path-format=absolute --git-common-dir` in `path` (the hub inherits the client's PATH). */
+/** Runs `git rev-parse` (common dir, top level, prefix) in `path` (the hub inherits the client's PATH). */
 export const gitPrimaryRootOf: PrimaryRootOf = path =>
   Effect.promise(
     () =>
@@ -41,11 +46,12 @@ export const gitPrimaryRootOf: PrimaryRootOf = path =>
         // `--path-format` needs git 2.31; any failure (missing git, not a repo, timeout) is "no answer".
         execFile(
           'git',
-          ['rev-parse', '--path-format=absolute', '--git-common-dir'],
+          ['rev-parse', '--path-format=absolute', '--git-common-dir', '--show-toplevel', '--show-prefix'],
           { cwd: path, timeout: GIT_TIMEOUT_MS, windowsHide: true },
           (error, stdout) => {
             // The same rule the clients use (shared): only `<root>/.git` has a primary checkout.
-            const root = error === null ? primaryCheckoutRootOf(stdout, path) : undefined;
+            const checkout = error === null ? parseGitCheckout(stdout) : undefined;
+            const root = checkout === undefined ? undefined : primaryCheckoutRootIn(checkout, path);
             resolve(root === undefined ? Option.none() : Option.some(root));
           },
         );

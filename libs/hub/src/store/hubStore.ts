@@ -796,7 +796,7 @@ export const makeHubStore = (
         }
         if (session.value.projectId === null) {
           // No Project to return under: the caller names one (it must exist), set in the same transaction.
-          if (!('projectId' in input)) {
+          if (input.projectId === undefined) {
             return yield* invalid('A session with no Project needs a Project to return to before it is orphaned.');
           }
           const project = yield* loadProject(input.projectId);

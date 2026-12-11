@@ -25,7 +25,7 @@ The host capability to pick filesystem paths via a native open dialog (`pickFile
 _Avoid_: showOpenDialog, plugin-dialog, `<input type="file">` (when you mean the portable Seam)
 
 **PathState** (service):
-The host capability to tell a path that is not there (`absent`) from one the host cannot check (`inaccessible`: a scope or permission refusal), or `present`. `FileSystem.exists` cannot: hosts fold a refusal into `false` or into an error like any other. Never fails; callers never read `inaccessible` as `absent`.
+The host capability to tell a path that is not there (`absent`) from one the host cannot check (`inaccessible`: a scope or permission refusal), or `present`. `FileSystem.exists` cannot: hosts turn a refusal into `false` or into an error like any other. Never fails; callers never read `inaccessible` as `absent`.
 _Avoid_: exists, access, stat (when you mean the portable Seam)
 
 **Analytics** (service):
