@@ -19,6 +19,15 @@ afterEach(() => {
 });
 
 describe('startup paint', () => {
+  it('paints the default light palette without a cache on a light system', () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: false }));
+    vi.stubGlobal('CSS', { supports: () => true });
+    runInThisContext(paintBootstrapScript);
+    expect(document.documentElement.style.getPropertyValue('--background')).toBe(
+      THEME_PAINT_COLORS['default-light'].shadcn.background,
+    );
+  });
+
   it('paints the cached slot for the current system mode', () => {
     writePaintThemeSettings(resolveThemeSettings({ lightTheme: 'mira-light', darkTheme: 'mira-dark' }));
     vi.stubGlobal('matchMedia', () => ({ matches: true }));
@@ -58,6 +67,22 @@ describe('startup paint', () => {
     runInThisContext(paintBootstrapScript);
     expect(document.documentElement.style.getPropertyValue('--background')).toBe(
       THEME_PAINT_COLORS['default-light'].shadcn.background,
+    );
+  });
+
+  it('uses current palette colors when a cache contains older color values', () => {
+    localStorage.setItem(
+      'hoa-desktop-theme',
+      JSON.stringify({
+        lightTheme: 'mira-light',
+        paintedSlot: 'light',
+        lightColors: { background: '#123456' },
+      }),
+    );
+    vi.stubGlobal('CSS', { supports: () => true });
+    runInThisContext(paintBootstrapScript);
+    expect(document.documentElement.style.getPropertyValue('--background')).toBe(
+      THEME_PAINT_COLORS['mira-light'].shadcn.background,
     );
   });
 

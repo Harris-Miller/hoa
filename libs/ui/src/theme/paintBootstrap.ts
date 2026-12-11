@@ -2,10 +2,11 @@
 export const makePaintBootstrapScript = (legacyColorsJson = '{}'): string => `(() => {
   try {
     const legacyColors = ${legacyColorsJson};
-    const raw = localStorage.getItem('hoa-desktop-theme');
+    let raw = null;
+    try { raw = localStorage.getItem('hoa-desktop-theme'); } catch {}
     let cached;
-    try { cached = JSON.parse(raw || 'null'); } catch { cached = { theme: raw }; }
-    if (!cached || typeof cached !== 'object') return;
+    try { cached = JSON.parse(raw || '{}'); } catch { cached = { theme: raw }; }
+    if (!cached || typeof cached !== 'object') cached = {};
     const legacyId = cached.theme === 'original' ? 'default-dark' : cached.theme;
     const legacy = typeof legacyId === 'string' ? legacyColors[legacyId] : undefined;
     const kind = document.body && document.body.dataset.vscodeThemeKind;
@@ -17,8 +18,7 @@ export const makePaintBootstrapScript = (legacyColorsJson = '{}'): string => `((
       (cached.lightTheme || (legacy && legacy.mode === 'light' && legacyId) || 'default-light');
     const palette = legacyColors[paletteId];
     const fallback = legacyColors[dark ? 'default-dark' : 'default-light'];
-    const colors = (dark ? cached.darkColors : cached.lightColors) ||
-      (palette && palette.mode === (dark ? 'dark' : 'light') ? palette.shadcn : fallback && fallback.shadcn);
+    const colors = palette && palette.mode === (dark ? 'dark' : 'light') ? palette.shadcn : fallback && fallback.shadcn;
     const root = document.documentElement;
     root.classList.toggle('dark', dark);
     if (host && cached.matchVscodeTheme !== false) {

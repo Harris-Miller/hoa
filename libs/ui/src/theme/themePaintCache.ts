@@ -1,4 +1,3 @@
-import { THEME_COLORS } from './themes.ts';
 import { resolveThemeSettings } from './themeSettings.ts';
 import type { ThemeSettings } from './themeSettings.ts';
 
@@ -48,8 +47,6 @@ export const writePaintThemeSettings = (settings: ThemeSettings, matchVscodeThem
       JSON.stringify({
         ...settings,
         matchVscodeTheme,
-        lightColors: THEME_COLORS[settings.lightTheme].shadcn,
-        darkColors: THEME_COLORS[settings.darkTheme].shadcn,
       }),
     );
   } catch {

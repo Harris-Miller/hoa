@@ -54,7 +54,7 @@ export default defineConfig(({ command, mode }) => {
           {
             tag: 'script',
             children: makePaintBootstrapScript(JSON.stringify(THEME_PAINT_COLORS)),
-            injectTo: 'body-prepend',
+            injectTo: 'head-prepend',
           },
         ],
       },
