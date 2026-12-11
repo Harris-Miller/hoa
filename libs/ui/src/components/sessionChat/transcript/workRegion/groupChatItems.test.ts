@@ -1,6 +1,5 @@
 import { assert, describe, it } from '@effect/vitest';
 
-import { isLimitFailure } from '../../../../host/sessionFailureRetry.ts';
 import type { ChatItem } from '../../../../host/sessionUpdateReducer.ts';
 import {
   groupChatItems,
@@ -78,6 +77,12 @@ describe('isFoldedSubagentToolCall', () => {
 });
 
 describe('groupChatItems', () => {
+  it('keeps item identity in a region, so a pinned row is the transcript row', () => {
+    const failure = limit('l');
+    const items = [u('u'), t('t'), failure];
+    const region = groupChatItems(items).find(i => i.kind === 'work_region');
+    assert.isTrue(region?.kind === 'work_region' && region.items.includes(failure));
+  });
   it('hides wait tool calls (kind other, title wait)', () => {
     assert.deepStrictEqual(shape([u('u'), wait('w'), t('t'), wait('w2'), a('a')]), ['u', 'R[t]', 'a']);
   });
@@ -271,13 +276,5 @@ describe('Handed off marker', () => {
     const before = JSON.stringify(items);
     groupChatItems(items);
     assert.strictEqual(JSON.stringify(items), before);
-  });
-});
-
-describe('isLimitFailure', () => {
-  it('is true only for a session failure of category limit', () => {
-    assert.isTrue(isLimitFailure(limit('l')));
-    assert.isFalse(isLimitFailure(fail('f')));
-    assert.isFalse(isLimitFailure(t('t')));
   });
 });

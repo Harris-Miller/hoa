@@ -137,6 +137,9 @@ describe('WorkRegionView limit failures', () => {
     const tool = (id: string): ChatItem => ({ id, kind: 'tool_call', status: 'completed', title: id, toolCallId: id });
     mount(false, [tool('tool-a'), limitFailure, tool('tool-b')]);
     fireEvent.click(screen.getByRole('button', { name: /^Work(ing|ed)/ }));
+    // Segments are collapsed (their tool calls unmounted), yet the failure shows: it sits outside any segment.
+    assert.isNull(screen.queryByText('tool-a'));
+    assert.isNull(screen.queryByText('tool-b'));
     assert.strictEqual(screen.getAllByText("You've hit your usage limit.").length, 1);
   });
 });
