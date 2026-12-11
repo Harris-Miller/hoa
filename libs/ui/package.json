@@ -15,6 +15,7 @@
     "./agent-launch-target": "./src/host/agentLaunchTarget.ts",
     "./fd-listing": "./src/host/fdListing.ts",
     "./host-runtime": "./src/hostRuntimeEntry.ts",
+    "./paint-bootstrap": "./src/theme/paintBootstrap.ts",
     "./styles.css": "./src/styles/globals.css",
     "./testing": "./src/testingEntry.ts"
   },

@@ -31,9 +31,11 @@ export const ShadcnThemeBridge: FC<{ readonly colors: ThemeColors }> = ({ colors
     };
     for (const [name, value] of Object.entries(vars)) root.style.setProperty(name, value);
     root.classList.toggle('dark', colors.mode === 'dark');
+    root.style.backgroundColor = colors.bgDefault;
     return () => {
       for (const name of Object.keys(vars)) root.style.removeProperty(name);
       root.classList.remove('dark');
+      root.style.removeProperty('background-color');
     };
   }, [colors]);
   return null;

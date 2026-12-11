@@ -1,4 +1,5 @@
 import { serveHostIpc } from '@lib/context-services-vscode-webview/protocol';
+import { paintBootstrapScript } from '@lib/ui/paint-bootstrap';
 import * as vscode from 'vscode';
 
 import { makeHostIpcFulfillment, postWorkspaceFoldersChanged } from './host/hostFulfillment';
@@ -119,6 +120,7 @@ export class SidebarViewProvider implements vscode.WebviewViewProvider {
     <style>${shellStyles}</style>
   </head>
   <body>
+    <script nonce="${nonce}">${paintBootstrapScript}</script>
     <div id="root"></div>
     <script type="module" nonce="${nonce}">
       import RefreshRuntime from '${WEBVIEW_VITE_ORIGIN}/@react-refresh'
@@ -154,6 +156,7 @@ export class SidebarViewProvider implements vscode.WebviewViewProvider {
     <style>${shellStyles}</style>
   </head>
   <body>
+    <script nonce="${nonce}">${paintBootstrapScript}</script>
     <div id="root"></div>
     <script nonce="${nonce}" src="${String(scriptUri)}"></script>
   </body>

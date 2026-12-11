@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { paintBootstrapScript } from '@lib/ui/paint-bootstrap';
 import tailwindcss from '@tailwindcss/vite';
 import { tanstackRouter } from '@tanstack/router-plugin/vite';
 import react from '@vitejs/plugin-react';
@@ -44,7 +45,15 @@ export default defineConfig(({ command, mode }) => {
     },
 
     // TanStack Router must precede React so route modules get HMR instead of Fast Refresh rejecting `Route`
-    plugins: [tanstackRouter({ autoCodeSplitting: false, target: 'react' }), react(), tailwindcss()],
+    plugins: [
+      {
+        name: 'theme-paint',
+        transformIndexHtml: () => [{ tag: 'script', children: paintBootstrapScript, injectTo: 'body-prepend' }],
+      },
+      tanstackRouter({ autoCodeSplitting: false, target: 'react' }),
+      react(),
+      tailwindcss(),
+    ],
     // 2. tauri expects a fixed port, fail if that port is not available
     server: {
       hmr:
