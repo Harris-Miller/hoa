@@ -126,7 +126,10 @@ export const SettingsShell: FC<{
               <ListItemIcon sx={{ minWidth: 32 }}>
                 <LucideMuiIcon icon={icons[item.id]} fontSize="small" />
               </ListItemIcon>
-              <ListItemText primary={item.label} slotProps={{ primary: { variant: 'body2' } }} />
+              <ListItemText
+                primary={item.label}
+                slotProps={{ primary: { variant: 'body2', sx: { fontSize: 12, lineHeight: 1.625 } } }}
+              />
             </ListItemButton>
           ))}
         </Box>
@@ -190,7 +193,7 @@ export const SettingsShell: FC<{
               }}
             />
           </Box>
-          <Typography variant="subtitle1" noWrap sx={{ flex: 1, fontWeight: 600 }}>
+          <Typography variant="h2" noWrap sx={{ flex: 1, fontWeight: 600 }}>
             {settingsCategoryLabel(category)}
           </Typography>
           <RestoreUserSettingsDefaultsControl />

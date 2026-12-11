@@ -150,6 +150,8 @@ const TranscriptImageStrip: FC<{ readonly images: readonly UserMessageImageRef[]
 const userFragmentMarkdownSx = {
   '& p': { display: 'inline', m: 0 },
   display: 'inline',
+  fontSize: '0.875rem',
+  lineHeight: 1.625,
 } as const;
 
 /** Transcript chips must be selectable so copy includes them; composer keeps userSelect: none. */
@@ -257,7 +259,13 @@ export const UserMessageView: FC<{
             {hasText ? (
               <Box
                 onCopy={onUserMessageCopy}
-                sx={{ overflowWrap: 'anywhere', typography: 'body1', whiteSpace: 'pre-wrap' }}
+                sx={{
+                  overflowWrap: 'anywhere',
+                  typography: 'body2',
+                  fontSize: '0.875rem',
+                  lineHeight: 1.625,
+                  whiteSpace: 'pre-wrap',
+                }}
               >
                 {segments.map((segment, index) => {
                   const key = `${segment.kind}-${String(index)}`;

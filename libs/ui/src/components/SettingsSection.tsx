@@ -4,7 +4,7 @@ import Typography from '@mui/material/Typography';
 import type { FC, ReactNode } from 'react';
 
 export const SettingsSectionTitle: FC<{ readonly children: ReactNode }> = ({ children }) => (
-  <Typography color="text.secondary" sx={{ mb: 1, mt: 3, px: 1 }} component="h2" variant="subtitle2">
+  <Typography color="text.secondary" sx={{ mb: 1, mt: 3, px: 1 }} component="h2" variant="h3">
     {children}
   </Typography>
 );

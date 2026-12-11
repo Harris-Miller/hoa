@@ -75,6 +75,7 @@ const baseSx = {
   '& th, & td': { border: 1, borderColor: 'divider', px: 1, py: 0.5 },
   color: 'text.primary',
   typography: 'body1',
+  lineHeight: 1.75,
 };
 
 export const ChatMarkdown: FC<{ sx?: SxProps<Theme>; text: string }> = ({ sx, text }) => (

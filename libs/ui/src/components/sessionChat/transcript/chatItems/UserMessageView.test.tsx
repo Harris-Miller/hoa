@@ -26,6 +26,12 @@ const mount = (item: Partial<ChatItemOf<'user_message'>>) =>
   );
 
 describe('UserMessageView', () => {
+  it('keeps plain and inline markdown text at the demo bubble size', () => {
+    mount({ text: 'Hello **world**' });
+    const strong = screen.getByText('world');
+    assert.strictEqual(getComputedStyle(strong).fontSize, '0.875rem');
+  });
+
   it('renders a command chip with its copy text', () => {
     mount({ text: 'run /review now' });
     assert.strictEqual(screen.getByTestId('transcript-command-chip').getAttribute('data-copy-text'), '/review');
