@@ -10,7 +10,7 @@ import { sessionListScopeFromPaths } from '../host/sessionListScope.ts';
 import { firstFolderPath, sessionsMatchingSessionCwd } from '../host/sessionsMatchingSessionCwd.ts';
 import { backendHarnessSnapshotAtom, selectedAtom } from './backendState.atoms.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
-import { syncWindowProject, windowProjectIdAtom } from './projectsState.atoms.ts';
+import { syncWindowProject, windowProjectFolderAtom, windowProjectIdAtom } from './projectsState.atoms.ts';
 import { sessionHistorySearchAtom } from './sessionHistorySearch.atoms.ts';
 import { deactivateSession } from './sessionLifecycle.ts';
 import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
@@ -24,6 +24,7 @@ import {
   virtualSessionAtom,
 } from './virtualSession.atoms.ts';
 import { workspaceDirectoriesAtom, workspaceFileAtom, workspaceFolderPathsAtom } from './workspaceFolderPaths.atoms.ts';
+import { resolveWindowProjectFolder } from './workspaceProject.ts';
 
 /** The Workspace folders: file-scheme paths and, for a saved workspace, its workspace file. */
 export interface WorkspaceFolders {
@@ -77,6 +78,7 @@ const applyWorkspaceFolders = (registry: AtomRegistry.AtomRegistry, folders: Wor
   const scope = sessionListScopeFromPaths(paths);
   registry.set(sessionListScopeAtom, scope);
   registry.set(windowProjectIdAtom, undefined);
+  registry.set(windowProjectFolderAtom, undefined);
   syncWindowProject(registry, scope);
 };
 
@@ -86,6 +88,7 @@ export const bootWorkspaceFolders = Effect.fn('bootWorkspaceFolders')(function* 
   folders: WorkspaceFolders,
 ) {
   applyWorkspaceFolders(registry, folders);
+  yield* resolveWindowProjectFolder(registry);
   const cwd = firstFolderPath(folders.paths);
   if (cwd !== undefined) {
     // The ensure verb rebinds when Ready already fired; a sync blob seed alone can miss Bind.
@@ -122,6 +125,7 @@ export const handleWorkspaceFoldersChanged = Effect.fn('handleWorkspaceFoldersCh
 
   registry.set(sessionHistorySearchAtom, { scope: nextSessionCwd, query: '' });
   applyWorkspaceFolders(registry, nextFolders);
+  yield* resolveWindowProjectFolder(registry);
 
   const getSnapshot = (launchTarget: AgentLaunchTarget) => registry.get(backendHarnessSnapshotAtom(launchTarget));
   if (!anyBackendUsable(getSnapshot)) {

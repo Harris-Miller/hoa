@@ -1,4 +1,4 @@
-/** A Workstream's default cwd and Additional directories: stored copies that start new sessions, and the Orphan rules for sessions without a Project. */
+/** A Workstream's default cwd and Additional directories: stored copies that start new sessions, and Unlink and Delete Workstream for sessions without a Project. */
 import { resolve } from 'node:path';
 
 import { assert, describe, it } from '@effect/vitest';
@@ -6,6 +6,8 @@ import { mapFsTestServices } from '@lib/hoa-home/testing';
 import type { MapFsEntry } from '@lib/hoa-home/testing';
 import { Effect, Layer } from 'effect';
 
+import { makeRecordingAnalytics, summarize } from '../analytics/recordingAnalytics.testing.ts';
+import { hubStore } from '../host/hubStore.ts';
 import { unifiedSessionHistoryAtom } from './backendState.atoms.ts';
 import type { SessionRequest } from './fakeAgent.testing.ts';
 import { CODEX, enableProviders, freshRegistry, installFakeAgent, setPhase } from './fakeAgent.testing.ts';
@@ -176,22 +178,68 @@ describe('starting a session in a directory', () => {
   );
 });
 
-describe('Orphaning a session without a Project', () => {
-  it.effect('is blocked with an explanation; a session with a Project can still be Orphaned', () =>
+describe('Unlinking a session without a Project', () => {
+  it.effect(
+    'creating the Project it returns under captures project_created once; an existing one captures nothing',
+    () =>
+      Effect.gen(function* () {
+        const s = yield* setup();
+        const analytics = makeRecordingAnalytics();
+        const layer = Layer.merge(s.layer, analytics.layer);
+        for (const cwd of [ELSEWHERE, ELSEWHERE]) {
+          yield* s.start({ _tag: 'directory', additionalDirectories: [], cwd });
+          const row = (yield* hubRows(CODEX)).find(candidate => candidate.projectId === null);
+          yield* orphanSessionIn(s.registry, { launchTarget: CODEX, sessionId: row?.sessionId ?? '' }).pipe(
+            Effect.provide(layer),
+          );
+        }
+        assert.deepStrictEqual(summarize(analytics.events), [
+          { name: 'project_created', properties: { kind: 'directory' } },
+        ]);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect('deleting the Workstream reads its members from the hub, not a stale cached list', () =>
     Effect.gen(function* () {
       const s = yield* setup();
       yield* s.start({ _tag: 'directory', additionalDirectories: [], cwd: ELSEWHERE });
-      const projectless = { launchTarget: CODEX, sessionId: (yield* hubRows(CODEX))[0]?.sessionId ?? '' };
-      const blocked = yield* Effect.flip(orphanSessionIn(s.registry, projectless));
-      assert.strictEqual(blocked._tag, 'OrphanNeedsProject');
-      assert.include(blocked.message, 'Project');
-      assert.strictEqual(s.registry.get(workstreamsAtom)[0]?.sessions.length, 1);
-
-      yield* s.start({ _tag: 'directory', additionalDirectories: [LIB], cwd: APP });
-      const withProject = (yield* hubRows(CODEX)).find(row => row.projectId !== null);
-      yield* orphanSessionIn(s.registry, { launchTarget: CODEX, sessionId: withProject?.sessionId ?? '' });
-      assert.strictEqual(s.registry.get(workstreamsAtom)[0]?.sessions.length, 1);
+      // The cached Workstreams (what a window that missed a change holds) do not list the member.
+      s.registry.set(
+        workstreamsAtom,
+        s.registry.get(workstreamsAtom).map(stream => ({ ...stream, sessions: [] })),
+      );
+      yield* deleteWorkstreamIn(s.registry, s.ws.id).pipe(Effect.provide(s.layer));
+      const [row] = yield* hubRows(CODEX);
+      const created = (yield* hubStore.listProjects({})).find(project => project.cwd === ELSEWHERE);
+      assert.isDefined(created);
+      assert.strictEqual(row?.projectId, created?.id);
+      assert.isNull(row?.workstreamId);
     }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    'Unlink gives the session the Project at its folder, created when missing; one with a Project keeps it',
+    () =>
+      Effect.gen(function* () {
+        const s = yield* setup();
+        yield* s.start({ _tag: 'directory', additionalDirectories: [], cwd: ELSEWHERE });
+        const projectless = { launchTarget: CODEX, sessionId: (yield* hubRows(CODEX))[0]?.sessionId ?? '' };
+        assert.isNull((yield* hubRows(CODEX))[0]?.projectId);
+        yield* orphanSessionIn(s.registry, projectless).pipe(Effect.provide(s.layer));
+        const [unlinked] = yield* hubRows(CODEX);
+        const created = (yield* hubStore.listProjects({})).find(project => project.cwd === ELSEWHERE);
+        assert.isDefined(created);
+        assert.strictEqual(unlinked?.projectId, created?.id);
+        assert.isNull(unlinked?.workstreamId);
+        assert.strictEqual(s.registry.get(workstreamsAtom)[0]?.sessions.length, 0);
+
+        yield* s.start({ _tag: 'directory', additionalDirectories: [LIB], cwd: APP });
+        const withProject = (yield* hubRows(CODEX)).find(row => row.projectId === s.app.id);
+        yield* orphanSessionIn(s.registry, { launchTarget: CODEX, sessionId: withProject?.sessionId ?? '' }).pipe(
+          Effect.provide(s.layer),
+        );
+        assert.strictEqual(s.registry.get(workstreamsAtom)[0]?.sessions.length, 0);
+      }).pipe(Effect.scoped),
   );
 
   it.effect('a Project-less owned session keeps the Workstreams Page available while the flag is off', () =>
@@ -207,23 +255,19 @@ describe('Orphaning a session without a Project', () => {
     }).pipe(Effect.scoped),
   );
 
-  it.effect('deleting the Workstream is blocked even when Session History does not list the session', () =>
-    Effect.gen(function* () {
-      const s = yield* setup();
-      yield* s.start({ _tag: 'directory', additionalDirectories: [], cwd: ELSEWHERE });
-      updateHarnessSnapshot(s.registry, CODEX, current => ({ ...current, sessionHistory: [] }));
-      const error = yield* Effect.flip(deleteWorkstreamIn(s.registry, s.ws.id));
-      assert.strictEqual(error._tag, 'OrphanNeedsProject');
-    }).pipe(Effect.scoped),
-  );
-
-  it.effect('deleting the Workstream is blocked while it owns such a session', () =>
-    Effect.gen(function* () {
-      const s = yield* setup();
-      yield* s.start({ _tag: 'directory', additionalDirectories: [], cwd: ELSEWHERE });
-      const error = yield* Effect.flip(deleteWorkstreamIn(s.registry, s.ws.id));
-      assert.strictEqual(error._tag, 'OrphanNeedsProject');
-      assert.lengthOf(s.registry.get(workstreamsAtom), 1);
-    }).pipe(Effect.scoped),
+  it.effect(
+    "deleting the Workstream returns a Project-less member under its folder's Project, even when Session History does not list it",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* setup();
+        yield* s.start({ _tag: 'directory', additionalDirectories: [], cwd: ELSEWHERE });
+        updateHarnessSnapshot(s.registry, CODEX, current => ({ ...current, sessionHistory: [] }));
+        yield* deleteWorkstreamIn(s.registry, s.ws.id).pipe(Effect.provide(s.layer));
+        assert.lengthOf(s.registry.get(workstreamsAtom), 0);
+        const [row] = yield* hubRows(CODEX);
+        const created = (yield* hubStore.listProjects({})).find(project => project.cwd === ELSEWHERE);
+        assert.strictEqual(row?.projectId, created?.id);
+        assert.isNull(row?.workstreamId);
+      }).pipe(Effect.scoped),
   );
 });

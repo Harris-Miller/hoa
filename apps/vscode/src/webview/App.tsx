@@ -35,7 +35,7 @@ const WorkspaceFoldersGate: FC = () => {
     let cancelled = false;
     let disposeChanged: (() => void) | undefined;
 
-    Effect.runFork(
+    hostRunFork(
       Effect.gen(function* () {
         const folders = yield* requestWorkspaceFolders(hostIpcClient);
         yield* bootWorkspaceFolders(registry, folders);

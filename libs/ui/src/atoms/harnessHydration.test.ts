@@ -41,7 +41,7 @@ import { settleTrackedSessionWrites } from './trackedSessions/index.ts';
 const codex = toLaunchTarget(CODEX);
 
 const setup = Effect.fnUntraced(function* () {
-  const store = new Map<string, MapFsEntry>();
+  const store = new Map<string, MapFsEntry>([['/a', { kind: 'dir' }]]);
   const layer = Layer.mergeAll(mockHostLayer, mapFsTestServices(store));
   const registry = yield* freshRegistry;
   const { hub } = yield* seedHub(registry);

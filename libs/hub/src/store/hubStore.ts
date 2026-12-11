@@ -727,6 +727,8 @@ export const makeHubStore = (
     transact(
       Effect.gen(function* () {
         const workstream = yield* loadWorkstream(input.id);
+        // A session with no Project must be given one (`orphanSession`) first: deleting would leave it nowhere. A member
+        // that joined or lost its Project after the caller looked is caught here, in the same transaction as the delete.
         const projectless =
           yield* sql`SELECT 1 FROM sessions WHERE workstream_id = ${input.id} AND project_id IS NULL LIMIT 1`;
         if (projectless.length > 0) {
@@ -793,12 +795,22 @@ export const makeHubStore = (
           return { orphaned: Option.getOrNull(session), previous: null };
         }
         if (session.value.projectId === null) {
-          return yield* invalid('A session with no Project has nowhere to return to, so it cannot be orphaned.');
+          // No Project to return under: the caller names one (it must exist), set in the same transaction.
+          if (input.projectId === undefined) {
+            return yield* invalid('A session with no Project needs a Project to return to before it is orphaned.');
+          }
+          const project = yield* loadProject(input.projectId);
+          yield* sql`
+            UPDATE sessions
+            SET workstream_id = NULL, workstream_ordinal = NULL, project_id = ${project.id}, project_membership = 'project'
+            WHERE launch_target = ${input.launchTarget} AND session_id = ${input.sessionId}
+          `;
+        } else {
+          yield* sql`
+            UPDATE sessions SET workstream_id = NULL, workstream_ordinal = NULL
+            WHERE launch_target = ${input.launchTarget} AND session_id = ${input.sessionId}
+          `;
         }
-        yield* sql`
-          UPDATE sessions SET workstream_id = NULL, workstream_ordinal = NULL
-          WHERE launch_target = ${input.launchTarget} AND session_id = ${input.sessionId}
-        `;
         return {
           orphaned: Option.getOrNull(yield* selectSession(input.launchTarget, input.sessionId)),
           previous: session.value.workstreamId,

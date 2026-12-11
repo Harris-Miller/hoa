@@ -30,6 +30,15 @@ export const windowProjectIdAtom = Atom.make<string | undefined>(undefined).pipe
   Atom.keepAlive,
 );
 
+/**
+ * VS Code: the folder the window's Project is keyed by: the Workspace cwd's git repo primary checkout root (a worktree or
+ * subfolder window maps to it). `undefined` until resolved (the cwd itself is used meanwhile) and when git cannot say.
+ */
+export const windowProjectFolderAtom = Atom.make<string | undefined>(undefined).pipe(
+  Atom.withLabel('windowProjectFolder'),
+  Atom.keepAlive,
+);
+
 /** The Workspace file of each Workspace project as last read, keyed by file path. Verbs that (re)read them are in `workspaceFiles.atoms.ts`. */
 export const workspaceFilesAtom = Atom.make<WorkspaceFileStates>({}).pipe(
   Atom.withLabel('workspaceFiles'),
@@ -40,9 +49,9 @@ export const findProject = (registry: AtomRegistry.AtomRegistry, projectId: stri
   projectId === undefined ? undefined : registry.get(projectsAtom).find(project => project.id === projectId);
 
 /**
- * VS Code: points the window Project at the directory Project at the Workspace cwd that has no Additional directories (none
- * when there is no such Project yet; it is created when the first session is tracked). Other Projects at the same cwd, with
- * Additional directories of their own, are never the window's. A no-op outside VS Code's Cwd scope.
+ * VS Code: points the window Project at the directory Project at the Workspace cwd's repo root (`windowProjectFolderAtom`,
+ * else the cwd) that has no Additional directories (none when there is no such Project yet; it is created when the first
+ * session is tracked). Other Projects at the same folder, with Additional directories of their own, are never the window's. A no-op outside VS Code's Cwd scope.
  */
 export const syncWindowProject = (
   registry: AtomRegistry.AtomRegistry,
@@ -55,7 +64,9 @@ export const syncWindowProject = (
       .get(projectsAtom)
       .find(
         project =>
-          project.kind === 'directory' && project.cwd === scope.cwd && project.additionalDirectories.length === 0,
+          project.kind === 'directory' &&
+          project.cwd === (registry.get(windowProjectFolderAtom) ?? scope.cwd) &&
+          project.additionalDirectories.length === 0,
       )?.id,
   );
 };

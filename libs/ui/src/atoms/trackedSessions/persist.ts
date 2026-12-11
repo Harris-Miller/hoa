@@ -5,12 +5,14 @@
  */
 import type { HostServices } from '@lib/context-services';
 import type { StoreError, StoreTrackedSession } from '@lib/hub/protocol';
-import { Effect, Exit, Redacted } from 'effect';
+import { Effect, Exit, Option, Redacted } from 'effect';
+import { ChildProcessSpawner } from 'effect/process';
 import type { AtomRegistry } from 'effect/reactivity';
 import { Atom } from 'effect/reactivity';
 
 import type { HistoryEntry } from '../../host/acpSessionBootstrap.ts';
 import type { AgentLaunchTarget } from '../../host/agentLaunchTarget.ts';
+import { inferProjectInRepo } from '../../host/gitRepoRoot.ts';
 import { replaceSessionHistory } from '../../host/harnessStateTransitions.ts';
 import { decodeHistoryEntry } from '../../host/historyEntry.ts';
 import { hubStore } from '../../host/hubStore.ts';
@@ -31,6 +33,9 @@ import {
   trackedRecordOf,
 } from './store.ts';
 import type { TargetTracked, TrackedPayload } from './store.ts';
+
+/** What runs git for each launch target's persister (captured when it starts); a persister not started has none, and maps nothing. */
+const gitSpawners = new Map<AgentLaunchTarget, ChildProcessSpawner.ChildProcessSpawner['Service']>();
 
 type Written = { readonly kind: 'conflict-pending' } | { readonly kind: 'gone' } | { readonly kind: 'saved' };
 
@@ -152,23 +157,27 @@ const applyHubPayload = (
   );
 };
 
-/** The Project an unattributed row belongs to: the window's (VS Code, get-or-create), else the one its cwd and directories name; none for an inheriting row. */
+/** The Project an unattributed row belongs to: the window's (VS Code, get-or-create), else the one at its cwd's git repo root (a worktree or subfolder maps to it) or at its cwd, with its directories; none for an inheriting row. */
 const resolveProjectOfRow = (
   registry: AtomRegistry.AtomRegistry,
+  launchTarget: AgentLaunchTarget,
   row: HistoryEntry,
   inherits: boolean,
 ): Effect.Effect<string | undefined> =>
   inherits
     ? Effect.succeed(undefined)
-    : ensureWorkspaceProject(registry, row.cwd).pipe(
-        Effect.map(
-          window =>
-            window ??
-            inferProject(registry.get(projectsAtom), row, {
-              windowOnly: registry.get(sessionListScopeAtom)._tag === 'Cwd',
-            })?.id,
-        ),
-      );
+    : Effect.gen(function* () {
+        const window = yield* ensureWorkspaceProject(registry, row.cwd);
+        if (window !== undefined) return window;
+        const options = { windowOnly: registry.get(sessionListScopeAtom)._tag === 'Cwd' };
+        const spawner = gitSpawners.get(launchTarget);
+        // Without a spawner (a persister not started by the Host) git cannot map the folder: the cwd itself is matched.
+        return spawner === undefined
+          ? inferProject(registry.get(projectsAtom), row, options)?.id
+          : (yield* inferProjectInRepo(registry.get(projectsAtom), row, options).pipe(
+              Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+            )).project?.id;
+      });
 
 /** Writes one changed row: creates it, or updates it with the revision last read, rebasing on a conflict. */
 const writeRow = (
@@ -190,7 +199,7 @@ const writeRow = (
         row.projectId ??
         (pending?.projectless === true
           ? undefined
-          : yield* resolveProjectOfRow(registry, row, inheritFrom !== undefined));
+          : yield* resolveProjectOfRow(registry, launchTarget, row, inheritFrom !== undefined));
       const created = yield* hubStore.createTrackedSession({
         launchTarget,
         membership:
@@ -317,7 +326,9 @@ export const startTrackedSessions = Effect.fn('startTrackedSessions')(function* 
 ) {
   // A fresh persistence starts from what the hub has, not from what an earlier one knew.
   resetTrackedSessionWrites(launchTarget);
-  yield* Effect.void;
+  const spawner = yield* Effect.serviceOption(ChildProcessSpawner.ChildProcessSpawner);
+  if (Option.isSome(spawner)) gitSpawners.set(launchTarget, spawner.value);
+  else gitSpawners.delete(launchTarget);
   return registry.subscribe(backendHarnessSnapshotAtom(launchTarget), () => {
     enqueue(launchTarget, cache => persistChanged(registry, launchTarget, cache));
   });

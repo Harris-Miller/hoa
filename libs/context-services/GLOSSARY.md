@@ -24,6 +24,10 @@ _Avoid_: clipboard-manager, navigator.clipboard (when you mean the portable Seam
 The host capability to pick filesystem paths via a native open dialog (`pickFiles` → absolute paths; cancel → empty list). Does not return file bytes.
 _Avoid_: showOpenDialog, plugin-dialog, `<input type="file">` (when you mean the portable Seam)
 
+**PathState** (service):
+The host capability to tell a path that is not there (`absent`) from one the host cannot check (`inaccessible`: a scope or permission refusal), or `present`. `FileSystem.exists` cannot: hosts turn a refusal into `false` or into an error like any other. Never fails; callers never read `inaccessible` as `absent`.
+_Avoid_: exists, access, stat (when you mean the portable Seam)
+
 **Analytics** (service):
 The host capability to capture a product Analytics event. Fire-and-forget: it cannot fail or block the caller, and an undeliverable event is dropped. Accepts only an Analytics event built from the closed catalog in `@lib/ui`.
 _Avoid_: telemetry service, tracker, `posthog.capture` (when you mean the portable Seam)

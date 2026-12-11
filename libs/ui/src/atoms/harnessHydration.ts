@@ -30,6 +30,7 @@ import {
   syncExternalTrackedSessions,
 } from './trackedSessions/index.ts';
 import { loadWorkspaceFileStates } from './workspaceFiles.atoms.ts';
+import { resolveWindowProjectFolder } from './workspaceProject.ts';
 import { refreshWorkstreams } from './workstreams.atoms.ts';
 
 /** A session Deleted elsewhere leaves Session History and the selection. */
@@ -68,6 +69,8 @@ const syncProjects = Effect.fn('syncProjects')(function* (
 ) {
   const projects = yield* refreshProjects(registry);
   syncWindowProject(registry, registry.get(sessionListScopeAtom));
+  // VS Code: the window's Project is the one at its repo root.
+  yield* resolveWindowProjectFolder(registry);
   // Only desktop lists Workspace projects; VS Code never reads their files.
   if (scopeReadsProjects(registry.get(sessionListScopeAtom))) {
     yield* loadWorkspaceFileStates(registry, projects);

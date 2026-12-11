@@ -5,6 +5,7 @@ import {
   createProjectAtomFn,
   FieldLabel,
   pickWorkspaceFile,
+  projectFolderOf,
   unarchiveProjectAtomFn,
 } from '@lib/ui';
 import { hostRunPromise } from '@lib/ui/host-runtime';
@@ -50,7 +51,17 @@ export const NewProjectDialog: FC<{
     setFolder(path);
     setRefusal(undefined);
     if (!nameEdited) setName(defaultProjectName(path));
-    if (path.toLowerCase().endsWith(WORKSPACE_FILE_EXTENSION)) setDirectories([]);
+    // A folder inside a git repo gets the Project at the repo's root, so the default name comes from the root.
+    if (path.toLowerCase().endsWith(WORKSPACE_FILE_EXTENSION)) {
+      setDirectories([]);
+      return;
+    }
+    hostRunPromise(projectFolderOf(path))
+      .then(root => {
+        setName(current => (current === defaultProjectName(path) ? defaultProjectName(root) : current));
+      })
+      // The root only improves the default name; the folder's own name stays when git cannot answer.
+      .catch(() => undefined);
   };
 
   const create = () => {
@@ -64,18 +75,21 @@ export const NewProjectDialog: FC<{
       .then(() => {
         onClose();
       })
-      .catch((error: unknown) => {
+      .catch(async (error: unknown) => {
         const collision = collisionOf(error);
         if (collision === undefined) {
           onClientError(error);
-        } else {
-          setRefusal({
-            collision,
-            message: collision.archived
-              ? 'An archived Project with this folder and these Additional directories already exists.'
-              : 'A Project with this folder and these Additional directories already exists.',
-          });
+          return;
         }
+        const root = isWorkspace ? folder : await hostRunPromise(projectFolderOf(folder));
+        const archived = collision.archived ? 'an archived Project' : 'a Project';
+        setRefusal({
+          collision,
+          message:
+            root === folder
+              ? `${archived[0]?.toUpperCase()}${archived.slice(1)} with this folder and these Additional directories already exists.`
+              : `This folder is inside the git repo at ${root}, which already has ${archived} with these Additional directories.`,
+        });
       })
       .finally(() => {
         setBusy(false);

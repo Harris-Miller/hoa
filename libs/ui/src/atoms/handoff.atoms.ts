@@ -158,7 +158,8 @@ export type HandoffLocation =
       /** Target-only Additional directories; absent keeps the source's. */
       readonly additionalDirectories?: readonly string[];
     }
-  | { readonly _tag: 'Project'; readonly project: string };
+  /** `cwd`: the folder the destination was picked as (inside the Project's repo), kept as the target session's cwd. */
+  | { readonly _tag: 'Project'; readonly cwd?: string; readonly project: string };
 
 /** The mode of a requested Handoff: Implement plan needs its plan file; no mode means Continue. */
 type HandoffArgMode = HandoffModeChoice | { readonly mode?: undefined; readonly planFile?: undefined };
@@ -517,7 +518,7 @@ export const createHandoffAtoms = (runtime: HostRuntimeBag) => {
               additionalDirectories: project.additionalDirectories,
               background: arg.background,
               configValues: arg.configValues,
-              cwd: project.cwd,
+              cwd: location.cwd ?? project.cwd,
               directoriesEdited: false,
               projectId: location.project,
               ...modeFields,

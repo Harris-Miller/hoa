@@ -1,10 +1,12 @@
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 import { assert, describe, it } from '@effect/vitest';
+import { PathState } from '@lib/context-services';
+import { makePathStateLive } from '@lib/context-services-vscode-webview';
 import { decodeIpcMessage, IpcClient, serveHostIpc } from '@lib/context-services-vscode-webview/protocol';
 import type { IpcMessage, IpcPort } from '@lib/context-services-vscode-webview/protocol';
 import { connectFakePeers } from '@lib/context-services-vscode-webview/testing';
@@ -157,6 +159,35 @@ describe('Host IPC fulfillment', () => {
       yield* client.request({ _tag: 'FsRemove', options: { recursive: true }, path: join(tmp, 'a') });
       assert.strictEqual((yield* client.request({ _tag: 'FsExists', path: file })).exists, false);
     }),
+  );
+
+  it.effect('PathState tells a missing path from one the extension cannot read (real filesystem)', () =>
+    Effect.gen(function* () {
+      const { client, tmp } = yield* fulfillment;
+      const pathState = yield* PathState.pipe(Effect.provide(makePathStateLive(client)));
+      const file = join(tmp, 'file');
+      writeFileSync(file, 'x');
+      assert.strictEqual(yield* pathState.stateOf(tmp), 'present');
+      assert.strictEqual(yield* pathState.stateOf(join(tmp, 'gone')), 'absent');
+      assert.strictEqual(yield* pathState.stateOf(join(tmp, 'gone', 'deeper')), 'absent');
+      // A file where a directory should be: nothing is below it.
+      assert.strictEqual(yield* pathState.stateOf(join(file, 'child')), 'absent');
+
+      if (process.platform !== 'win32') {
+        const locked = join(tmp, 'locked');
+        mkdirSync(locked);
+        writeFileSync(join(locked, 'inside'), 'x');
+        chmodSync(locked, 0o000);
+        try {
+          // `FsExists` says `false` here; root ignores directory permissions, so only assert where the OS refuses.
+          if (!existsSync(join(locked, 'inside'))) {
+            assert.strictEqual(yield* pathState.stateOf(join(locked, 'inside')), 'inaccessible');
+          }
+        } finally {
+          chmodSync(locked, 0o755);
+        }
+      }
+    }).pipe(Effect.scoped),
   );
 
   it.effect('round-trips binary files and transfers the read bytes', () =>
