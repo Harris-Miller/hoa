@@ -58,7 +58,7 @@ Frontend changes (`apps/desktop/src`, `libs/*`) hot-reload; Rust changes (`apps/
 > [!WARNING]
 > **Don't use a `tauri:dev` HOA to have agents edit this same checkout.** Every edit an agent makes triggers a reload or a Rust rebuild, which restarts the app and kills the agent sessions mid-turn. To work on HOA with HOA, run the dev app from a separate clone or git worktree, or use a built app (`pnpm run tauri:build`, or an installed release).
 
-`pnpm run tauri:build` produces an installable bundle (it also packages the VS Code extension, which the desktop app ships with). `pnpm run tauri:build:dev` does the same as a development build (frontend and extension webview built in development mode), stamped `0.0.0-local.<unix seconds>` instead of `0.0.0` so the app offers to update a VS Code extension installed from an earlier local build.
+`pnpm run tauri:build` produces an installable bundle (it also packages the VS Code extension, which the desktop app ships with). `pnpm run tauri:build:dev` does the same as a development build (frontend and extension webview built in development mode), stamped `X.Y.Z-local.<unix seconds>` (`X.Y.Z` is the latest `v*` release tag; fetch tags first) instead of `0.0.0`, so it sorts above that release and the app offers to update a VS Code extension installed from an earlier local build.
 
 ### Live development databases
 
