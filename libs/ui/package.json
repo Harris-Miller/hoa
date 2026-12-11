@@ -3,12 +3,19 @@
   "private": true,
   "license": "ISC",
   "type": "module",
+  "imports": {
+    "#ui/hoa/components/*": "./src/ui/hoa/components/*.tsx",
+    "#ui/hoa/*": "./src/ui/hoa/*.ts",
+    "#ui/shadcn/*": "./src/ui/shadcn/*.tsx",
+    "#ui/shadcn-io/*": "./src/ui/shadcn-io/*.tsx"
+  },
   "exports": {
     ".": "./src/index.ts",
     "./acp-session-bootstrap": "./src/host/acpSessionBootstrap.ts",
     "./agent-launch-target": "./src/host/agentLaunchTarget.ts",
     "./fd-listing": "./src/host/fdListing.ts",
     "./host-runtime": "./src/hostRuntimeEntry.ts",
+    "./styles.css": "./src/styles/globals.css",
     "./testing": "./src/testingEntry.ts"
   },
   "scripts": {
@@ -19,6 +26,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@base-ui/react": "catalog:",
     "@dnd-kit/react": "catalog:",
     "@effect/atom-react": "catalog:",
     "@emotion/react": "catalog:",
@@ -30,13 +38,17 @@
     "@lib/hub": "workspace:^",
     "@mui/material": "catalog:",
     "@tanstack/react-virtual": "catalog:",
+    "class-variance-authority": "catalog:",
+    "cn": "catalog:",
     "effect": "catalog:",
     "fzf": "catalog:",
     "lexical": "catalog:",
     "lucide-react": "catalog:",
     "react": "catalog:",
     "react-markdown": "catalog:",
-    "remark-gfm": "catalog:"
+    "remark-gfm": "catalog:",
+    "tailwindcss": "catalog:",
+    "tw-animate-css": "catalog:"
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",
@@ -50,6 +62,7 @@
     "happy-dom": "catalog:",
     "oxlint": "catalog:",
     "oxlint-tsgolint": "catalog:",
+    "shadcn": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
   }

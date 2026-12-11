@@ -47,6 +47,7 @@
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",
+    "@tailwindcss/vite": "catalog:",
     "@tanstack/router-cli": "catalog:",
     "@tanstack/router-plugin": "catalog:",
     "@tauri-apps/cli": "catalog:",

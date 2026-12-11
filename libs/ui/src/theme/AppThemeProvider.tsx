@@ -1,16 +1,22 @@
 import { useAtomValue } from '@effect/atom-react';
-import { ThemeProvider } from '@mui/material/styles';
+import { StyledEngineProvider, ThemeProvider } from '@mui/material/styles';
 import type { FC, ReactNode } from 'react';
 
 import { effectiveThemeAtom } from '../atoms/boundHarnessAtoms.ts';
 import { muiThemeOf } from './effectiveTheme.ts';
+import { ShadcnThemeBridge } from './ShadcnThemeBridge.tsx';
 
 export const AppThemeProvider: FC<{ readonly children: ReactNode }> = ({ children }) => {
   const effectiveTheme = useAtomValue(effectiveThemeAtom);
 
   return (
-    <ThemeProvider noSsr theme={muiThemeOf(effectiveTheme)}>
-      {children}
-    </ThemeProvider>
+    // `enableCssLayer` puts MUI/Emotion styles in the `mui` cascade layer so Tailwind utilities (layer order in
+    // styles/globals.css) can override them; see ADR 0020.
+    <StyledEngineProvider enableCssLayer>
+      <ThemeProvider noSsr theme={muiThemeOf(effectiveTheme)}>
+        <ShadcnThemeBridge />
+        {children}
+      </ThemeProvider>
+    </StyledEngineProvider>
   );
 };

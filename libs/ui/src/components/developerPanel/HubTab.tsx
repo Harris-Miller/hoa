@@ -10,6 +10,8 @@ import Typography from '@mui/material/Typography';
 import { Predicate } from 'effect';
 import type { FC } from 'react';
 
+import { Button as ShadcnButton } from '#ui/shadcn/button';
+
 import { hubAvailabilityAtom, hubWireEntriesAtom, sessionHubStatusesAtom } from '../../atoms/hub.atoms.ts';
 import type { HubAvailability } from '../../host/hubConnection.ts';
 import { clearHubWire } from '../../host/hubWireLog.ts';
@@ -61,11 +63,15 @@ export const HubTab: FC = () => {
         )}
       </Section>
       <Section title={`Messages (${wire.length})`}>
-        <Box>
+        {/* Coexistence proof (#651): the same shared action as a MUI and a shadcn button. Drop the MUI one when this tab migrates. */}
+        <Stack direction="row" spacing={1}>
           <Button disabled={wire.length === 0} onClick={clearHubWire} size="small">
             Clear
           </Button>
-        </Box>
+          <ShadcnButton disabled={wire.length === 0} onClick={clearHubWire} variant="outline">
+            Clear (shadcn)
+          </ShadcnButton>
+        </Stack>
         {wire.length === 0 ? (
           <Typography color="text.secondary" variant="body2">
             No hub traffic yet.
