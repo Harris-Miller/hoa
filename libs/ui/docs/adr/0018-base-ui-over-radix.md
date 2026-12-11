@@ -10,5 +10,5 @@ The MUI migration (#631) adopts shadcn/ui with preset `b2Cjy1qnw` (style `base-m
 ## Consequences
 
 - Base UI (`@base-ui/react`, MIT) is a runtime dependency of `libs/ui`; `class-variance-authority`, `cn` and `tw-animate-css` come with the shadcn setup.
-- `cn` is shadcn's own package (`cn`, MIT), which the registry's components import directly, so `ui/shadcn/` stays unmodified CLI output. HOA code imports `cn` from `cn` too.
+- `cn` is shadcn's own package (`cn`, MIT), which the registry's components import directly, so `ui/shadcn/` stays unmodified CLI output. HOA code imports `cn` from `cn` too. `components.json`'s `utils` alias (`#ui/hoa/cn`) points at `src/ui/hoa/cn.ts`, a one-line re-export of the package, so the alias names a real file without a second implementation.
 - Registry items that import `@radix-ui/*` are not accepted; use the Base UI variant or a composition.

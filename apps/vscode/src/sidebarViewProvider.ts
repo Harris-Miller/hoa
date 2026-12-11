@@ -30,11 +30,16 @@ const shellStyles = `
         padding: 0;
         width: 100%;
       }
-      body {
-        background: transparent;
-        color: var(--vscode-foreground);
-        font-family: var(--vscode-font-family);
-        font-size: var(--vscode-font-size);
+      /* Same layer order as libs/ui styles/globals.css, declared first so the \`base\` rule below sits under MUI's
+         layered CssBaseline (as it did before layering). Unlayered CSS would win instead. ADR 0020. */
+      @layer theme, base, mui, components, utilities;
+      @layer base {
+        body {
+          background: transparent;
+          color: var(--vscode-foreground);
+          font-family: var(--vscode-font-family);
+          font-size: var(--vscode-font-size);
+        }
       }
     `;
 

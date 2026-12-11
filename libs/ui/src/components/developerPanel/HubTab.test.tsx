@@ -1,5 +1,5 @@
-import { RegistryContext } from '@effect/atom-react';
 // @vitest-environment happy-dom
+import { RegistryContext } from '@effect/atom-react';
 import { ThemeProvider } from '@mui/material/styles';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { AtomRegistry } from 'effect/reactivity';
