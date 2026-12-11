@@ -8,7 +8,7 @@ import { knownLaunchTarget } from '../host/agentLaunchTarget.ts';
 import { hubStore } from '../host/hubStore.ts';
 import { sessionEntryKey } from '../host/sessionEntryKey.ts';
 import { unifiedSessionHistoryAtom } from './backendState.atoms.ts';
-import { ensureProjectForPath } from './projects.atoms.ts';
+import { ensureProjectForPathTracked } from './projects.atoms.ts';
 import { archiveSessions, unarchiveSessions } from './sessionLifecycle.ts';
 import { ensureVirtualInDirectories, ensureVirtualInProject, virtualSessionAtom } from './virtualSession.atoms.ts';
 import { refreshWorkspaceProject, requireProjectReady } from './workspaceFiles.atoms.ts';
@@ -36,7 +36,7 @@ const projectForProjectless = Effect.fn('projectForProjectless')(function* (
   const row = rows.find(candidate => candidate.sessionId === session.sessionId);
   if (row === undefined || row.projectId !== null) return undefined;
   const { additionalDirectories } = row.payload;
-  const { project } = yield* ensureProjectForPath(registry, {
+  const { project } = yield* ensureProjectForPathTracked(registry, {
     additionalDirectories: Array.isArray(additionalDirectories)
       ? additionalDirectories.filter((directory): directory is string => typeof directory === 'string')
       : [],
@@ -54,11 +54,23 @@ export const orphanSessionIn = Effect.fn('orphanSessionIn')(function* (registry:
   );
 });
 
-/** Delete Workstream orphans its sessions; those with no Project first get the Project at their folder's repo root. */
+const DELETE_WORKSTREAM_ATTEMPTS = 3;
+
+/**
+ * Delete Workstream orphans its sessions; those with no Project first get the Project at their folder's repo root. The
+ * members are read from the Hub, never the cached list, and the Hub refuses the delete when a member has no Project when
+ * it runs (a session that joined, or lost its Project, meanwhile): that is retried with the members read again.
+ */
 export const deleteWorkstreamIn = Effect.fn('deleteWorkstreamIn')(function* (registry: Registry, id: string) {
-  const members = registry.get(workstreamsAtom).find(ws => ws.id === id)?.sessions ?? [];
-  yield* Effect.forEach(members, member => orphanSessionIn(registry, member), { discard: true });
-  return yield* mutateWorkstreams(registry, hubStore.deleteWorkstream({ id }));
+  const attempt = Effect.gen(function* () {
+    const fresh = yield* hubStore.listWorkstreams({});
+    const members = fresh.find(ws => ws.id === id)?.sessions ?? [];
+    yield* Effect.forEach(members, member => orphanSessionIn(registry, member), { discard: true });
+    return yield* mutateWorkstreams(registry, hubStore.deleteWorkstream({ id }));
+  });
+  return yield* attempt.pipe(
+    Effect.retry({ times: DELETE_WORKSTREAM_ATTEMPTS - 1, while: error => error._tag === 'InvalidStoreRequest' }),
+  );
 });
 
 /** The Workstream default: a copy of a cwd and its Additional directories, or `null` to clear it. Existing sessions never change. */

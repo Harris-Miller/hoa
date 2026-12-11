@@ -727,6 +727,15 @@ export const makeHubStore = (
     transact(
       Effect.gen(function* () {
         const workstream = yield* loadWorkstream(input.id);
+        // A session with no Project must be given one (`orphanSession`) first: deleting would leave it nowhere. A member
+        // that joined or lost its Project after the caller looked is caught here, in the same transaction as the delete.
+        const projectless =
+          yield* sql`SELECT 1 FROM sessions WHERE workstream_id = ${input.id} AND project_id IS NULL LIMIT 1`;
+        if (projectless.length > 0) {
+          return yield* invalid(
+            'This Workstream owns sessions with no Project, which would have nowhere to return to.',
+          );
+        }
         yield* sql`UPDATE sessions SET workstream_id = NULL, workstream_ordinal = NULL WHERE workstream_id = ${input.id}`;
         yield* sql`DELETE FROM workstreams WHERE id = ${input.id}`;
         return workstream;

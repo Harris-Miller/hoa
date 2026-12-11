@@ -6,6 +6,7 @@ import { mapFsTestServices } from '@lib/hoa-home/testing';
 import type { MapFsEntry } from '@lib/hoa-home/testing';
 import { Effect, Layer } from 'effect';
 
+import { makeRecordingAnalytics, summarize } from '../analytics/recordingAnalytics.testing.ts';
 import { hubStore } from '../host/hubStore.ts';
 import { unifiedSessionHistoryAtom } from './backendState.atoms.ts';
 import type { SessionRequest } from './fakeAgent.testing.ts';
@@ -178,6 +179,44 @@ describe('starting a session in a directory', () => {
 });
 
 describe('Unlinking a session without a Project', () => {
+  it.effect(
+    'creating the Project it returns under captures project_created once; an existing one captures nothing',
+    () =>
+      Effect.gen(function* () {
+        const s = yield* setup();
+        const analytics = makeRecordingAnalytics();
+        const layer = Layer.merge(s.layer, analytics.layer);
+        for (const cwd of [ELSEWHERE, ELSEWHERE]) {
+          yield* s.start({ _tag: 'directory', additionalDirectories: [], cwd });
+          const row = (yield* hubRows(CODEX)).find(candidate => candidate.projectId === null);
+          yield* orphanSessionIn(s.registry, { launchTarget: CODEX, sessionId: row?.sessionId ?? '' }).pipe(
+            Effect.provide(layer),
+          );
+        }
+        assert.deepStrictEqual(summarize(analytics.events), [
+          { name: 'project_created', properties: { kind: 'directory' } },
+        ]);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect('deleting the Workstream reads its members from the hub, not a stale cached list', () =>
+    Effect.gen(function* () {
+      const s = yield* setup();
+      yield* s.start({ _tag: 'directory', additionalDirectories: [], cwd: ELSEWHERE });
+      // The cached Workstreams (what a window that missed a change holds) do not list the member.
+      s.registry.set(
+        workstreamsAtom,
+        s.registry.get(workstreamsAtom).map(stream => ({ ...stream, sessions: [] })),
+      );
+      yield* deleteWorkstreamIn(s.registry, s.ws.id).pipe(Effect.provide(s.layer));
+      const [row] = yield* hubRows(CODEX);
+      const created = (yield* hubStore.listProjects({})).find(project => project.cwd === ELSEWHERE);
+      assert.isDefined(created);
+      assert.strictEqual(row?.projectId, created?.id);
+      assert.isNull(row?.workstreamId);
+    }).pipe(Effect.scoped),
+  );
+
   it.effect(
     'Unlink gives the session the Project at its folder, created when missing; one with a Project keeps it',
     () =>

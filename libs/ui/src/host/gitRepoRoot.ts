@@ -7,6 +7,7 @@
  * not a repo, a bare repo, a submodule (its common dir is not a `.git` folder) or a timeout all read as "no answer",
  * never a failure, and the folder then maps to nothing (today's behavior).
  */
+import { primaryCheckoutRootOf } from '@lib/hoa-home/projectPaths';
 import { Duration, Effect, Stream } from 'effect';
 import { ChildProcess, ChildProcessSpawner } from 'effect/process';
 
@@ -66,9 +67,6 @@ export const gitCheckoutOf = (
     Effect.catchCause(() => Effect.succeed(undefined)),
   );
 
-const isPrimaryGitDir = (commonDir: string): boolean =>
-  commonDir.endsWith('/.git') && commonDir.length > '/.git'.length;
-
 /**
  * The primary checkout root of the repo `path` is in (a linked worktree maps to the checkout it was added from), or
  * `undefined` when `path` is not in a repo with a primary checkout, or git cannot say. Never fails. The root uses the
@@ -78,11 +76,7 @@ export const primaryRootOf = (
   path: string,
 ): Effect.Effect<string | undefined, never, ChildProcessSpawner.ChildProcessSpawner> =>
   gitCheckoutOf(path).pipe(
-    Effect.map(checkout => {
-      if (checkout === undefined || !isPrimaryGitDir(checkout.commonDir)) return undefined;
-      const root = checkout.commonDir.slice(0, -'/.git'.length);
-      return path.includes('\\') && !path.includes('/') ? root.replaceAll('/', '\\') : root;
-    }),
+    Effect.map(checkout => (checkout === undefined ? undefined : primaryCheckoutRootOf(checkout.commonDir, path))),
   );
 
 /** The folder a directory Project for `path` is keyed by: its repo's primary checkout root, else `path` itself. */
@@ -106,6 +100,12 @@ export const inferProjectInRepo = Effect.fn('inferProjectInRepo')(function* (
   }
   const root = yield* primaryRootOf(record.cwd);
   const mapped = root !== undefined;
-  const project = inferProject(projects, { ...record, cwd: root ?? record.cwd }, options);
+  // A mapped folder only ever matches the root Project with these very Additional directories (they are never mapped): a
+  // Project with other directories is a different Project, and attaching it would put the session under the wrong one.
+  const project = inferProject(
+    projects,
+    { ...record, cwd: root ?? record.cwd },
+    mapped ? { ...options, exact: true } : options,
+  );
   return { folder: root ?? record.cwd, mapped, project };
 });

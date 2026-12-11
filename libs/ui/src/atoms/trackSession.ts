@@ -11,7 +11,7 @@ import { inferProjectInRepo } from '../host/gitRepoRoot.ts';
 import { upsertIntoSnapshot } from '../host/harnessStateTransitions.ts';
 import { backendHarnessSnapshotAtom } from './backendState.atoms.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
-import { ensureProjectForPath } from './projects.atoms.ts';
+import { ensureProjectForPathTracked } from './projects.atoms.ts';
 import { projectsAtom } from './projectsState.atoms.ts';
 import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
 import { registerPendingCreate } from './trackedSessions/index.ts';
@@ -45,7 +45,7 @@ const projectOfNewSession = (
     if (found.project !== undefined) return found.project.id;
     // Desktop: a session in a git folder with no Project at the repo root creates that Project (with the session's Additional directories).
     if (!found.mapped || registry.get(sessionListScopeAtom)._tag !== 'Projects') return undefined;
-    return yield* ensureProjectForPath(registry, {
+    return yield* ensureProjectForPathTracked(registry, {
       additionalDirectories: historyEntry.additionalDirectories,
       cwd: found.folder,
     }).pipe(

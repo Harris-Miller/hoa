@@ -8,9 +8,8 @@
  * A merge deletes the merged Project: it is irreversible, so a one-time backup is made before the first change.
  */
 import { execFile } from 'node:child_process';
-import { basename, dirname } from 'node:path';
 
-import { defaultProjectName, normalizeProjectPath } from '@lib/hoa-home/projectPaths';
+import { defaultProjectName, normalizeProjectPath, primaryCheckoutRootOf } from '@lib/hoa-home/projectPaths';
 import { Effect, Option, Redacted } from 'effect';
 import { FileSystem } from 'effect/FileSystem';
 import { Path } from 'effect/Path';
@@ -45,13 +44,9 @@ export const gitPrimaryRootOf: PrimaryRootOf = path =>
           ['rev-parse', '--path-format=absolute', '--git-common-dir'],
           { cwd: path, timeout: GIT_TIMEOUT_MS, windowsHide: true },
           (error, stdout) => {
-            const commonDir = stdout.trim().replaceAll('\\', '/').replace(/\/+$/u, '');
-            // Only `<root>/.git` has a primary checkout: a bare repo or a submodule (`.git/modules/x`) does not.
-            resolve(
-              error !== null || commonDir === '' || basename(commonDir) !== '.git'
-                ? Option.none()
-                : Option.some(dirname(commonDir)),
-            );
+            // The same rule the clients use (shared): only `<root>/.git` has a primary checkout.
+            const root = error === null ? primaryCheckoutRootOf(stdout, path) : undefined;
+            resolve(root === undefined ? Option.none() : Option.some(root));
           },
         );
       }),

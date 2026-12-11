@@ -50,3 +50,18 @@ export const normalizeProjectDirectories = (project: string, directories: readon
  */
 export const projectDirectoriesKey = (directories: readonly string[]): string =>
   directories.length === 0 ? '' : JSON.stringify([...new Set(directories)].sort());
+
+/**
+ * The primary checkout root a `git rev-parse --path-format=absolute --git-common-dir` answer names: its parent folder when
+ * its last segment is `.git`; `undefined` for a bare repo, a submodule (`.git/modules/x`) or no answer. Shared by the hub's
+ * Worktree consolidation and the clients, so both map a folder to the very same root. `like` is the path the question was
+ * asked about: git prints `/` separators even on Windows, and the root takes the separators `like` uses.
+ */
+export const primaryCheckoutRootOf = (commonDir: string, like: string): string | undefined => {
+  const dir = commonDir.trim().replaceAll('\\', '/').replace(/\/+$/u, '');
+  if (!dir.endsWith('/.git')) return undefined;
+  const root = dir.slice(0, -'/.git'.length);
+  if (root === '') return undefined;
+  const withSeparators = like.includes('\\') && !like.includes('/') ? root.replaceAll('/', '\\') : root;
+  return normalizeProjectPath(withSeparators);
+};

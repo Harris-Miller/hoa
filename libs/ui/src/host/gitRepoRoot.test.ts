@@ -130,6 +130,18 @@ describe('inferProjectInRepo', () => {
     }),
   );
 
+  it.effect('a mapped folder never falls back to a root Project with other Additional directories', () =>
+    Effect.gen(function* () {
+      const withLib = [project('b', MAIN, [LIB])];
+      // Not exact, as a new session in a repo folder is asked: the root Project with other directories is another Project.
+      assert.isUndefined(yield* found(withLib, WT, {}, []));
+      assert.isUndefined(yield* found(withLib, WT_A, { windowOnly: true }, [OTHER]));
+      assert.strictEqual(yield* found([project('c', MAIN), ...withLib], WT, {}, [LIB]), 'b');
+      // Outside git the cwd itself is matched, with today's fallback.
+      assert.strictEqual(yield* found([project('n', NOT_A_REPO, [LIB])], NOT_A_REPO, {}, []), 'n');
+    }),
+  );
+
   it.effect(
     "reports the mapped folder; a non-repo, bare repo, submodule and missing git keep today's exact match",
     () =>

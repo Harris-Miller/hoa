@@ -769,14 +769,24 @@ describe('Workstream sessions with no Project', () => {
     }).pipe(Effect.scoped),
   );
 
-  it.effect('deleting a Workstream that owns one leaves it with no Project and no Workstream', () =>
+  it.effect('deleting a Workstream that owns a Project-less session is refused until it has a Project', () =>
     Effect.gen(function* () {
       const { store } = yield* makeTestHubStore();
       const workstream = yield* ownedProjectless(store);
-      yield* store.deleteWorkstream({ id: workstream.id });
+      assert.strictEqual(
+        (yield* failureOf(store.deleteWorkstream({ id: workstream.id })))?._tag,
+        'InvalidStoreRequest',
+      );
+      // Nothing changed: the Workstream and its member are still there.
       const [row] = yield* store.listTrackedSessions({ launchTarget: TARGET });
-      assert.isNull(row?.workstreamId);
+      assert.strictEqual(row?.workstreamId, workstream.id);
       assert.isNull(row?.projectId);
+      const project = yield* directory(store, '/elsewhere');
+      yield* store.orphanSession({ launchTarget: TARGET, projectId: project.id, sessionId: 'free' });
+      yield* store.deleteWorkstream({ id: workstream.id });
+      const [after] = yield* store.listTrackedSessions({ launchTarget: TARGET });
+      assert.isNull(after?.workstreamId);
+      assert.strictEqual(after?.projectId, project.id);
     }).pipe(Effect.scoped),
   );
 });

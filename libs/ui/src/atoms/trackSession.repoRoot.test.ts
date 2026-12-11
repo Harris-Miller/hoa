@@ -8,6 +8,7 @@ import { assert, describe, it } from '@effect/vitest';
 import { Effect, Layer } from 'effect';
 import type { AtomRegistry } from 'effect/reactivity';
 
+import { makeRecordingAnalytics, summarize } from '../analytics/recordingAnalytics.testing.ts';
 import { fakeGit } from '../host/fakeGit.testing.ts';
 import type { FakeGitAnswer } from '../host/fakeGit.testing.ts';
 import { hubStore } from '../host/hubStore.ts';
@@ -88,6 +89,25 @@ describe('trackSession in a git folder (desktop)', () => {
       assert.strictEqual(rowOf(registry)?.projectId, projects[0]?.id);
       assert.strictEqual(rowOf(registry)?.cwd, WT_PKG);
     }).pipe(Effect.scoped, Effect.provide(host(GIT))),
+  );
+
+  it.effect('creating the root Project captures project_created; joining an existing one captures nothing', () =>
+    Effect.gen(function* () {
+      const analytics = makeRecordingAnalytics();
+      const registry = yield* freshRegistry;
+      yield* seedHub(registry, []);
+      registry.set(sessionListScopeAtom, { _tag: 'Projects' });
+      const layer = Layer.merge(host(GIT), analytics.layer);
+      yield* trackSession(registry, CODEX, { cwd: WT, sessionId: 's1' }, { origin: 'created' }).pipe(
+        Effect.provide(layer),
+      );
+      yield* trackSession(registry, CODEX, { cwd: MAIN_PKG, sessionId: 's2' }, { origin: 'created' }).pipe(
+        Effect.provide(layer),
+      );
+      assert.deepStrictEqual(summarize(analytics.events), [
+        { name: 'project_created', properties: { kind: 'directory' } },
+      ]);
+    }).pipe(Effect.scoped),
   );
 
   it.effect('an exact match in a directory of no Project and no repo stays projectless', () =>

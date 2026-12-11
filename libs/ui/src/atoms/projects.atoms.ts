@@ -201,6 +201,12 @@ export const ensureProjectForPath = Effect.fn('ensureProjectForPath')(function* 
   );
 });
 
+/** {@link ensureProjectForPath}, capturing `project_created` when it made the Project (an existing one records nothing). */
+export const ensureProjectForPathTracked = (...args: Parameters<typeof ensureProjectForPath>) =>
+  ensureProjectForPath(...args).pipe(
+    Effect.tap(result => (result.created ? captureEvent(projectCreated(projectKind(result.project))) : Effect.void)),
+  );
+
 /**
  * Re-pick for a Workspace project (typically errored): points it at `to`. The Project keeps its id, so its sessions stay
  * attached; their stored Workspace-file stamp moves with it.
@@ -294,10 +300,7 @@ export const createProjectsAtoms = ({ atomRuntime }: Pick<HostRuntimeBag, 'atomR
   /** The Project for a path, created when there is none (Handoff's add-destination; idempotent). */
   const ensureProjectForPathAtomFn = atomRuntime
     .fn((path: string, get: Atom.FnContext) =>
-      ensureProjectForPath(get.registry, path).pipe(
-        Effect.tap(result =>
-          result.created ? captureEvent(projectCreated(projectKind(result.project))) : Effect.void,
-        ),
+      ensureProjectForPathTracked(get.registry, path).pipe(
         Effect.map(result => result.project),
         Effect.withSpan('ensureProjectForPathAtomFn', { root: true }),
       ),
