@@ -131,49 +131,4 @@ describe('groupAndSortSessionsForNav', () => {
       ['alpha', 'beta'],
     );
   });
-
-  describe('worktree folds', () => {
-    const primary = directoryProject('/repo/main', { pinnedAt: null });
-    const linked = directoryProject('/repo/wt', { pinnedAt: 5 });
-    const folds = new Map([[linked.id, primary.id]]);
-
-    it("shows the linked-worktree Project's sessions in the primary Project group and drops the duplicate group", () => {
-      const groups = groupAndSortSessionsForNav(
-        [
-          row('/repo/main', 'm1', '2024-01-01T00:00:00.000Z', primary),
-          row('/repo/wt', 'w1', '2024-02-01T00:00:00.000Z', linked),
-        ],
-        [primary, linked],
-        folds,
-      );
-      assert.deepStrictEqual(
-        groups.map(group => [group.project.id, group.sessions.map(entry => [entry.sessionId, entry.cwd])]),
-        [
-          [
-            primary.id,
-            [
-              ['w1', '/repo/wt'],
-              ['m1', '/repo/main'],
-            ],
-          ],
-        ],
-      );
-    });
-
-    it('ignores a fold whose target is not listed (archived/hidden primary): both groups stay', () => {
-      const groups = groupAndSortSessionsForNav(
-        [row('/repo/wt', 'w1', '2024-02-01T00:00:00.000Z', linked)],
-        [linked],
-        folds,
-      );
-      assert.deepStrictEqual(
-        groups.map(group => group.project.id),
-        [linked.id],
-      );
-    });
-
-    it('no folds leaves every Project its own group', () => {
-      assert.lengthOf(groupAndSortSessionsForNav([], [primary, linked]), 2);
-    });
-  });
 });

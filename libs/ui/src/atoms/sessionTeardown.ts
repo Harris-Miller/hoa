@@ -5,7 +5,6 @@ import { closeOnAgent } from '../host/closeOnAgent.ts';
 import { dropSession } from '../host/harnessStateTransitions.ts';
 import { HoaStateUnavailable } from '../host/hoaStateUnavailable.ts';
 import { hubStore } from '../host/hubStore.ts';
-import { groupProjectIds } from '../host/projectFolds.ts';
 import type { SessionTarget } from '../host/projectSessions.ts';
 import { deleteSession as deleteOnAgent } from '../host/sessionRpc.ts';
 import { annotateLaunchTargetLogs, annotateSessionLogs } from '../host/sessionTelemetry.ts';
@@ -13,7 +12,7 @@ import { backendHarnessSnapshotAtom, selectedAtom } from './backendState.atoms.t
 import { clearHandoffSource, clearHandoffSourcesOfProject } from './handoffState.atoms.ts';
 import { removePins } from './pinnedSessions.atoms.ts';
 import { dropProjectRows, projectMembershipAtom, refreshProjects } from './projects.atoms.ts';
-import { awaitWorktreeFolds, projectFoldsAtom, projectsLoadedAtom } from './projectsState.atoms.ts';
+import { projectsLoadedAtom } from './projectsState.atoms.ts';
 import { deactivateSession } from './sessionLifecycle.ts';
 import { logSessionFailure, sessionSpan, updateAndClearSelection } from './sessionVerb.ts';
 import type { Registry } from './sessionVerb.ts';
@@ -106,9 +105,7 @@ export const archiveProjectLocally = Effect.fn('archiveProjectLocally')(function
   if (selectedInProject || (virtualBoundInProject && registry.get(selectedAtom) === undefined)) {
     yield* ensureVirtual(registry, {});
   }
-  for (const id of groupProjectIds(registry.get(projectFoldsAtom), projectId)) {
-    clearHandoffSourcesOfProject(registry, id);
-  }
+  clearHandoffSourcesOfProject(registry, projectId);
   clearSelectedIfMissing(registry);
   const failed = exits.find(Exit.isFailure);
   if (failed !== undefined) {
@@ -117,19 +114,12 @@ export const archiveProjectLocally = Effect.fn('archiveProjectLocally')(function
 });
 
 /**
- * Archive a Project (and the Projects folded into it, see `host/projectFolds.ts`): archives it in the hub (it leaves Session History and the pickers; its sessions, their archived flags and
+ * Archive a Project: archives it in the hub (it leaves Session History and the pickers; its sessions, their archived flags and
  * pins stay as they are), then runs the local cleanup. Other connected instances run the cleanup when the change reaches them.
  */
 export const archiveProject = Effect.fn('archiveProject')(function* (registry: Registry, projectId: string) {
   if (!registry.get(projectsLoadedAtom)) {
     return yield* Effect.die(HoaStateUnavailable.for('Projects'));
-  }
-  // Membership must be current: a fold lookup still pending would leave members active beside an archived primary.
-  yield* Effect.promise(() => awaitWorktreeFolds(registry));
-  // The Projects folded into it go first: a failure part way leaves them as separate archived Projects, never a half-active group.
-  const [, ...members] = groupProjectIds(registry.get(projectFoldsAtom), projectId);
-  for (const member of members) {
-    yield* hubStore.archiveProject({ id: member });
   }
   yield* hubStore.archiveProject({ id: projectId });
   // Rereading the Projects also runs the cleanup (it is the same path an archive from another instance takes).

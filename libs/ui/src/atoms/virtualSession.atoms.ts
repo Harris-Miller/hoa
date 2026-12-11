@@ -116,13 +116,10 @@ type EnsureVirtualSessionTarget =
   | {
       /** When set, write this cwd onto the blob (cwd-group (+) always; New Session only when creating/re-selecting). */
       readonly cwd?: string;
-      /** With `cwd`: the Project the blob belongs to, its cwd kept as given (a linked worktree's, not its primary's). */
-      readonly projectId?: string;
       readonly project?: never;
     }
   | {
       readonly cwd?: never;
-      readonly projectId?: never;
       /**
        * A desktop Project's id (a directory or a Workspace file) to start in: resolved here (`resolveProject`) so only its first
        * folder is ever the cwd, with the other folders and the file replacing the blob's directories (a directory Project
@@ -930,7 +927,7 @@ export const ensureVirtual = Effect.fn('ensureVirtual')(function* (
         {
           cwd: project === undefined ? arg.cwd : project.cwd,
           patchCwdIfSelectedVirtual: arg.patchCwdIfSelectedVirtual,
-          ...((arg.project ?? arg.projectId) === undefined ? {} : { projectId: arg.project ?? arg.projectId }),
+          ...(arg.project === undefined ? {} : { projectId: arg.project }),
         },
         project === undefined
           ? undefined

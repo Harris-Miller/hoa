@@ -100,17 +100,15 @@ export const inferProject = (
 
 /**
  * The Project a record belongs to: its stored `projectId` (no cwd matching, so an archived or missing Project reads as
- * none), else {@link inferProject} for a record with no stored membership. A Project folded into another (`folds`, see
- * `projectFolds.ts`) reads as the Project it is folded into.
+ * none), else {@link inferProject} for a record with no stored membership.
  */
 export const projectOfRecord = (
   projects: readonly Project[],
   record: Parameters<typeof inferProject>[1] & { readonly projectId?: string | undefined },
-  folds: ReadonlyMap<string, string> = new Map(),
-): Project | undefined => {
-  const projectId = record.projectId === undefined ? undefined : (folds.get(record.projectId) ?? record.projectId);
-  return projectId === undefined ? inferProject(projects, record) : projects.find(project => project.id === projectId);
-};
+): Project | undefined =>
+  record.projectId === undefined
+    ? inferProject(projects, record)
+    : projects.find(project => project.id === record.projectId);
 
 /** A Project's display name: its stored name. */
 export const projectLabel = (project: Pick<Project, 'name'>): string => project.name;

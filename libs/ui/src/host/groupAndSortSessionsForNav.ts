@@ -28,27 +28,16 @@ export const compareProjects = (left: Project, right: Project): number => {
   return collator.compare(left.name, right.name) || (left.id < right.id ? -1 : left.id > right.id ? 1 : 0);
 };
 
-/**
- * Group history for desktop nav by Project; sessions within a group in Session History order. `folds` (linked Project id ->
- * primary Project id, see `worktreeFolds`) shows a linked-worktree Project's rows in its primary Project's group instead of
- * a group of its own; a fold whose either side is not in `projects` (archived and hidden, say) is ignored. Display only.
- */
+/** Group history for desktop nav by Project; sessions within a group in Session History order. */
 export const groupAndSortSessionsForNav = <T extends NormalizedSessionInfo>(
   history: readonly T[],
   projects: readonly Project[],
-  folds: ReadonlyMap<string, string> = new Map(),
 ): readonly NavSessionGroup<T>[] => {
-  const listed = new Set(projects.map(project => project.id));
-  const target = (id: string): string => {
-    const primary = folds.get(id);
-    return primary !== undefined && listed.has(primary) ? primary : id;
-  };
   const byId = new Map<string, T[]>(projects.map(project => [project.id, []]));
   for (const entry of history) {
-    if (entry.projectId !== undefined) byId.get(target(entry.projectId))?.push(entry);
+    if (entry.projectId !== undefined) byId.get(entry.projectId)?.push(entry);
   }
   return projects
-    .filter(project => target(project.id) === project.id)
     .toSorted(compareProjects)
     .map(project => ({ project, sessions: (byId.get(project.id) ?? []).toSorted(compareHistoryEntries) }));
 };

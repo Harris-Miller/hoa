@@ -90,7 +90,7 @@ export const pickWorktreeOwner = (
   session: GitCheckout,
   candidates: readonly Candidate[],
   record: { readonly additionalDirectories?: readonly string[] | undefined },
-  options: { readonly exact?: boolean; readonly sameFolder?: boolean; readonly windowOnly?: boolean } = {},
+  options: { readonly exact?: boolean; readonly windowOnly?: boolean } = {},
 ): Project | undefined => {
   const wanted = record.additionalDirectories ?? [];
   const ranked = candidates
@@ -98,7 +98,6 @@ export const pickWorktreeOwner = (
       ({ checkout, project }) =>
         checkout.commonDir === session.commonDir &&
         contains(checkout.prefix, session.prefix) &&
-        (options.sameFolder !== true || checkout.prefix.length === session.prefix.length) &&
         (options.windowOnly !== true || project.additionalDirectories.length === 0) &&
         (options.exact !== true || sameSet(project.additionalDirectories, wanted)),
     )
@@ -155,36 +154,3 @@ export const inferProjectOrWorktree = (
   const direct = inferProject(projects, record, options);
   return direct === undefined ? inferProjectByWorktree(projects, record, options) : Effect.succeed(direct);
 };
-
-/**
- * Projects that already exist for linked worktrees of one repo, as `linked Project id -> primary Project id` (git-derived
- * only; `effectiveFolds` adds the archive-state rule). Nothing is stored, so every Project, session, `projectId` and cwd
- * stays as it is, and the fold is recomputed on every Projects sync (a Project removed or whose worktree is gone drops out
- * of it). A directory Project folds only into a directory Project in the repo's primary checkout at the same folder inside
- * the repo and with the very same Additional directories (a different set is a different Project); with no such Project,
- * or git unable to answer for either side, it stays its own group. Never fails.
- */
-export const worktreeFolds = Effect.fn('worktreeFolds')(function* (projects: readonly Project[]) {
-  const directories = projects.filter(project => project.kind === 'directory' && project.cwd !== null);
-  const checkouts = yield* Effect.forEach(
-    directories,
-    project => gitCheckoutOf(project.cwd ?? '').pipe(Effect.map(checkout => ({ checkout, project }))),
-    { concurrency: 4 },
-  );
-  const known = checkouts.flatMap(({ checkout, project }) => (checkout === undefined ? [] : [{ checkout, project }]));
-  const primaries = known.filter(({ checkout }) => isPrimary(checkout));
-  const folds = new Map<string, string>();
-  for (const { checkout, project } of known.filter(({ checkout: found }) => !isPrimary(found))) {
-    const record = { additionalDirectories: project.additionalDirectories };
-    // Prefer a primary in the same archive state (the only kind that holds, see `effectiveFolds`).
-    const owner =
-      pickWorktreeOwner(
-        checkout,
-        primaries.filter(({ project: candidate }) => (candidate.archivedAt === null) === (project.archivedAt === null)),
-        record,
-        { exact: true, sameFolder: true },
-      ) ?? pickWorktreeOwner(checkout, primaries, record, { exact: true, sameFolder: true });
-    if (owner !== undefined) folds.set(project.id, owner.id);
-  }
-  return folds;
-});

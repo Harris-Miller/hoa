@@ -4,13 +4,7 @@ import { assert, describe, it } from '@effect/vitest';
 import { Effect } from 'effect';
 
 import { fakeGit } from './fakeGit.testing.ts';
-import {
-  gitCheckoutOf,
-  inferProjectByWorktree,
-  inferProjectOrWorktree,
-  parseGitCheckout,
-  worktreeFolds,
-} from './gitWorktree.ts';
+import { gitCheckoutOf, inferProjectByWorktree, inferProjectOrWorktree, parseGitCheckout } from './gitWorktree.ts';
 import type { Project } from './projectResolution.ts';
 
 const project = (id: string, cwd: string, additionalDirectories: readonly string[] = []): Project => ({
@@ -194,80 +188,5 @@ describe('inferProjectOrWorktree', () => {
         ).pipe(Effect.provide(layer));
         assert.strictEqual(same?.id, 'q');
       }),
-  );
-});
-
-describe('worktreeFolds (Projects that already exist for linked worktrees of one repo)', () => {
-  const folds = (projects: readonly Project[], git: Parameters<typeof fakeGit>[0] = REPO) =>
-    worktreeFolds(projects).pipe(
-      Effect.map(map => Object.fromEntries(map)),
-      Effect.provide(fakeGit(git)),
-    );
-
-  it.effect('folds a linked-worktree Project into the primary checkout Project of the same repo', () =>
-    Effect.gen(function* () {
-      assert.deepStrictEqual(yield* folds([project('wt', WT), project('main', MAIN)]), { wt: 'main' });
-    }),
-  );
-
-  it.effect('never folds the primary, an unrelated repo, a non-repo or a Workspace project', () =>
-    Effect.gen(function* () {
-      const workspace: Project = { ...project('ws', MAIN), cwd: null, kind: 'workspace' };
-      assert.deepStrictEqual(
-        yield* folds([project('main', MAIN), project('other', OTHER), project('nope', NOT_A_REPO), workspace]),
-        {},
-      );
-    }),
-  );
-
-  it.effect('keeps Projects apart when their Additional directories differ (explicit distinct Projects)', () =>
-    Effect.gen(function* () {
-      assert.deepStrictEqual(yield* folds([project('wt', WT, [LIB]), project('main', MAIN)]), {});
-      assert.deepStrictEqual(
-        yield* folds([project('wt', WT, [LIB]), project('main', MAIN), project('main-lib', MAIN, [LIB])]),
-        { wt: 'main-lib' },
-      );
-    }),
-  );
-
-  it.effect('is state-independent: an archived primary is a target too, preferring a primary in the same state', () =>
-    Effect.gen(function* () {
-      assert.deepStrictEqual(yield* folds([project('wt', WT), { ...project('main', MAIN), archivedAt: 1 }]), {
-        wt: 'main',
-      });
-    }),
-  );
-
-  it.effect('a monorepo subfolder Project folds into the primary Project of the same subfolder only', () =>
-    Effect.gen(function* () {
-      assert.deepStrictEqual(yield* folds([project('wt-a', WT_A), project('main', MAIN), project('main-a', MAIN_A)]), {
-        'wt-a': 'main-a',
-      });
-      assert.deepStrictEqual(yield* folds([project('wt-b', WT_B), project('main-a', MAIN_A)]), {});
-    }),
-  );
-
-  it.effect('a root Project never absorbs a linked worktree subfolder Project; the primary subfolder does', () =>
-    Effect.gen(function* () {
-      assert.deepStrictEqual(yield* folds([project('wt-a', WT_A), project('main', MAIN)]), {});
-      assert.deepStrictEqual(yield* folds([project('wt-a', WT_A), project('main', MAIN), project('main-a', MAIN_A)]), {
-        'wt-a': 'main-a',
-      });
-    }),
-  );
-
-  it.effect('git missing means no folds, never a failure', () =>
-    Effect.gen(function* () {
-      assert.deepStrictEqual(
-        yield* folds([project('wt', WT), project('main', MAIN)], { [WT]: 'missing', [MAIN]: 'missing' }),
-        {},
-      );
-    }),
-  );
-
-  it.effect('a removed worktree (git cannot answer for its cwd) stays a separate Project', () =>
-    Effect.gen(function* () {
-      assert.deepStrictEqual(yield* folds([project('wt', WT), project('main', MAIN)], { [MAIN]: REPO[MAIN] }), {});
-    }),
   );
 });
