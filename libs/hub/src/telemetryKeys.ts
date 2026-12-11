@@ -80,3 +80,15 @@ export const sessionAttributes = (
   [ACP_SESSION_ID]: sessionId,
   ...(parentSessionId === undefined ? {} : { [ACP_PARENT_SESSION_ID]: parentSessionId }),
 });
+
+// Worktree consolidation (temporary: remove before the first beta, #645). Counts only; never a path.
+/** The Projects the consolidation looked at. */
+export const CONSOLIDATION_PROJECTS_CHECKED = 'projects.checked';
+/** The Projects it moved to their repo's primary checkout root. */
+export const CONSOLIDATION_PROJECTS_MOVED = 'projects.moved';
+/** The Projects it merged into another Project (and deleted). */
+export const CONSOLIDATION_PROJECTS_MERGED = 'projects.merged';
+/** The Projects it left alone (git could not answer, folder gone, or changed meanwhile). */
+export const CONSOLIDATION_PROJECTS_SKIPPED = 'projects.skipped';
+/** The sessions it re-parented to another Project. */
+export const CONSOLIDATION_SESSIONS_MOVED = 'sessions.moved';

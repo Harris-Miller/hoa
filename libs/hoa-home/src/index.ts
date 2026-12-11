@@ -1,4 +1,13 @@
 export { HandoffLinkSchema } from './HandoffLink.ts';
+export { commandCatalogCachePath, readCommandCatalogCache, writeCommandCatalogCache } from './commandCatalogCache.ts';
+export {
+  catalogCommandKey,
+  CommandCatalogDocumentJsonString,
+  CommandCatalogDocumentSchema,
+  mergeCommandCatalog,
+  type CatalogCommand,
+  type CommandCatalogDocument,
+} from './CommandCatalogDocument.ts';
 export {
   configOptionIndexCachePath,
   readConfigOptionIndexCache,

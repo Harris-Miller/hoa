@@ -320,6 +320,14 @@ describe('makeAcpLaunchCommand', () => {
     ),
   );
 
+  it.effect('fails when node is missing', () =>
+    Effect.gen(function* () {
+      const error = yield* makeAcpLaunchCommand('codex-acp').pipe(Effect.flip);
+      assert.strictEqual(error._tag, 'MissingLaunchPrerequisite');
+      assert.strictEqual(error.executable, 'node');
+    }).pipe(Effect.provide(adapterServices({ PATH: '/usr/bin' }, new Set(['/usr/bin/codex'])))),
+  );
+
   it.effect('fails when vendor CLI is present but unauthenticated', () =>
     Effect.gen(function* () {
       const error = yield* makeAcpLaunchCommand('codex-acp').pipe(Effect.flip);

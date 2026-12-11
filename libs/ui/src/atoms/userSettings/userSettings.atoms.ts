@@ -4,10 +4,18 @@ import type { UserSettings } from '@lib/hoa-home';
 import { Effect, Exit, Semaphore } from 'effect';
 import { AsyncResult, Atom } from 'effect/reactivity';
 
-import { handoffModeEdited, handoffModeReset, handoffNestingChanged } from '../../analytics/catalog.ts';
+import {
+  commandVisibilityChanged,
+  commandVisibilityReset,
+  handoffModeEdited,
+  handoffModeReset,
+  handoffNestingChanged,
+} from '../../analytics/catalog.ts';
+import type { CommandVisibilityScope } from '../../analytics/catalog.ts';
 import { trackEvent } from '../../analytics/trackEvent.ts';
 import type { HostRuntimeBag } from '../../createHostRuntime.ts';
 import type { AgentLaunchTarget } from '../../host/agentLaunchTarget.ts';
+import type { CommandVisibilityPrefs } from '../../host/commandVisibilityPrefs.ts';
 import { withHandoffModeOverride } from '../../host/handoffMode.ts';
 import type { HandoffMode } from '../../host/handoffMode.ts';
 import type { ModelPickerPrefs } from '../../host/modelPickerPrefs.ts';
@@ -27,6 +35,7 @@ import {
   showArchivedEnabled,
   unwrapUserSettings,
   userSettingsDocumentAtom,
+  withCommandVisibilityPrefs,
   withModelPickerPrefs,
   workstreamsEnabled,
   workstreamsEnabledAtom,
@@ -238,6 +247,36 @@ export const createUserSettingsAtoms = (runtime: AtomRuntime) => {
     },
   ).pipe(Atom.keepAlive);
 
+  /**
+   * Replace the Hidden commands (All set + Provider overrides): persist through `persistUserSettingsAtomFn` and record
+   * the change (`reset` for a reset, else the resulting state) only once that write succeeded.
+   */
+  const setCommandVisibilityPrefsAtomFn = runtime
+    .fn(
+      (
+        arg: {
+          readonly count: number;
+          readonly prefs: CommandVisibilityPrefs;
+          readonly scope: CommandVisibilityScope;
+          readonly state: 'hidden' | 'inherit' | 'reset' | 'shown';
+        },
+        get: Atom.FnContext,
+      ) =>
+        Effect.gen(function* () {
+          const next = withCommandVisibilityPrefs(unwrapUserSettings(get.registry.get(userSettingsAtom)), arg.prefs);
+          get.registry.set(userSettingsDocumentAtom, AsyncResult.success(next));
+          yield* get.setResult(persistUserSettingsAtomFn, next);
+        }).pipe(
+          trackEvent(
+            arg.state === 'reset'
+              ? commandVisibilityReset(arg.scope, arg.count)
+              : commandVisibilityChanged(arg.scope, arg.state, arg.count),
+          ),
+          Effect.withSpan('setCommandVisibilityPrefsAtomFn', { root: true }),
+        ),
+    )
+    .pipe(Atom.keepAlive);
+
   /** Replace one launch target's Hidden models + Model order. Callers pass already-pruned lists. */
   const setModelPickerPrefsAtom = Atom.writable(
     () => undefined,
@@ -372,6 +411,7 @@ export const createUserSettingsAtoms = (runtime: AtomRuntime) => {
     persistUserSettingsAtomFn,
     editHandoffModeAtomFn,
     resetHandoffModeAtomFn,
+    setCommandVisibilityPrefsAtomFn,
     setModelPickerPrefsAtom,
     showArchivedSettingAtom,
     themeAtom,

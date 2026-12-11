@@ -134,6 +134,14 @@ _Avoid_: pagination, load more (when you mean this local toggle; no fetch happen
 A named, stable identity for a directory and its default **Additional directories**, or a **Workspace project**. Projects can share a name or cwd; identical directory and Additional-directory sets identify one Project.
 _Avoid_: tracked cwd, remembered folder, saved cwd, workspace (say **Workspace project** only for a Project that is a Workspace file)
 
+**Worktree ownership**:
+A folder inside a git repo (a linked worktree, a subfolder of the primary checkout or of a worktree, the primary checkout itself) belongs to the **Project** at the repo's **primary checkout root**; the session keeps the folder it was given as its cwd. The root comes from git's common dir, never from comparing paths. It applies on both hosts to every path a Project is made from or looked up by (new sessions, the VS Code window Project, Add Project, Handoff, Unlink and Delete Workstream for a session with no Project). A Project is matched on (root, the same set of Additional directories); Additional directories are never mapped. Folders outside git, ones git cannot answer for, bare repos, submodules and Workspace projects are never mapped. The stored `projectId` is never re-derived, so ownership survives deleting a worktree; when a session's stored cwd is gone, `session/load` and `session/resume` use the owning Project's cwd for that call only (see ADR 0007).
+_Avoid_: worktree Project, worktree session group, fold
+
+**Worktree consolidation**:
+Temporary (removed before the first beta, #645). On every hub start, the Hub moves or merges the Projects that earlier versions made at a linked worktree or a repo subfolder into the Project at the repo's primary checkout root (**Worktree ownership**): with no root Project the oldest candidate moves to the root (renamed only when its name was still the default for its old folder) and the others merge into it; otherwise they merge into the root Project, whose archive state, pin and name win. Merging re-parents the sessions (cwd, ordinal, pins and Workstream membership unchanged) and deletes the merged Project: irreversible, so a one-time backup `sql-backups/pre-worktree-consolidation.sqlite` is written first. Projects with Additional directories, Workspace projects, folders that no longer exist and folders git cannot answer for are skipped and retried next start. Sessions with no Project are never touched.
+_Avoid_: fold, migration (say consolidation)
+
 **Workspace project**:
 A **Project** identified by a **Workspace file**, resolved to a Session cwd and Additional directories.
 _Avoid_: workspace (alone), multi-root project, virtual project
@@ -363,10 +371,6 @@ _Avoid_: Bridge, wrapper, proxy, shim
 The user-downloaded program that backs a launch target (an npm install of `claude-agent-acp` / `codex-acp`, or the extracted Antigravity binaries), stored under `~/.hoa/providers/<id>/runtime/<version>/`. Replaces the former bundled adapter resource tree.
 _Avoid_: Adapter resource tree, bundled adapters, node_modules
 
-**Bundled Node**:
-The Node runtime and npm shipped inside the desktop app. The desktop app uses it, and never a system Node, for the **Hub**, for installing **Provider runtimes**, and for running Node-based Provider runtimes. It is private to HOA: it is not offered to agents or their MCP servers, and **Vendor CLIs** stay the user's to install. The VS Code extension does not use it and still requires a global Node (**Node prerequisite**). The desktop **Node prerequisite** gate checks that the Bundled Node starts.
-_Avoid_: sidecar (a Tauri packaging mechanism, not the concept), system Node, global Node (the VS Code requirement)
-
 **Vendor CLI**:
 User-installed agent CLI on PATH (`codex`, `claude`, `cursor-agent`) that an ACP adapter or native ACP agent requires. The Harness detects it and does not install it.
 _Avoid_: Agent binary, provider CLI, global install
@@ -424,7 +428,7 @@ The `code` executable the desktop app drives to list and install extensions: `co
 _Avoid_: VS Code binary, editor command
 
 **VS Code extension install state**:
-How the Bundled VS Code extension compares with what the VS Code CLI reports installed: `not-installed`, `up-to-date`, `outdated` (installed semver below bundled), or `newer-installed` (installed semver above bundled; never offered a downgrade).
+How the Bundled VS Code extension compares with what the VS Code CLI reports installed: `not-installed`, `up-to-date`, `outdated` (installed semver below bundled), or `newer-installed` (installed semver above bundled; the bundled extension is still offered, as a downgrade).
 _Avoid_: Extension status, install status
 
 **VS Code extension availability**:

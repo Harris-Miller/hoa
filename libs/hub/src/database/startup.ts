@@ -8,6 +8,8 @@ import { FileSystem } from 'effect/FileSystem';
 import { Path } from 'effect/Path';
 
 import { BranchDatabaseFile, databaseIdentity, PRODUCTION_DATABASE_FILE } from '../protocol.ts';
+import type { StoreChangeSink } from '../store/hubStore.ts';
+import { gitPrimaryRootOf, makeConsolidationBackup, runWorktreeConsolidation } from '../worktreeConsolidation.ts';
 import { BACKUPS_DIRNAME, makeRecoveryBackups } from './backups.ts';
 import type { RecoveryBackups } from './backups.ts';
 import { assertNoRecoveryBackup, stageAndPublish } from './firstStart.ts';
@@ -30,6 +32,11 @@ export type Database = {
   /** Absent for a database that is never backed up (branch databases). */
   readonly recovery: Option.Option<RecoveryBackups>;
   readonly sql: HubSql;
+  /**
+   * Temporary: remove before the first beta (#645). Runs the worktree consolidation (see `worktreeConsolidation.ts`),
+   * announcing what it changed to `notify`; the hub forks it in the background once it is ready. Absent for a test database.
+   */
+  readonly worktreeConsolidation?: (notify: StoreChangeSink) => Effect.Effect<void>;
 };
 
 const unwritable = (error: { readonly message: string }) =>
@@ -86,5 +93,15 @@ export const startDatabase = Effect.fnUntraced(function* (
     yield* Effect.addFinalizer(() => recovery.value.refreshNow);
     yield* recovery.value.refreshNow;
   }
-  return { identity: databaseIdentity(options.databaseFile), recovery, sql };
+  // Temporary: remove before the first beta (#645).
+  const services = yield* Effect.context<FileSystem | Path>();
+  const worktreeConsolidation = (notify: StoreChangeSink) =>
+    runWorktreeConsolidation({
+      backup: makeConsolidationBackup(sql, backupsDirectory).pipe(Effect.provideContext(services)),
+      exists: directory => fs.exists(directory).pipe(Effect.orElseSucceed(() => false)),
+      notify,
+      primaryRootOf: gitPrimaryRootOf,
+      sql,
+    }).pipe(Effect.asVoid);
+  return { identity: databaseIdentity(options.databaseFile), recovery, sql, worktreeConsolidation };
 });

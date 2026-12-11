@@ -22,8 +22,7 @@
       }
     ],
     "security": {
-      "csp": null,
-      "capabilities": ["default", "desktop-capability", "npm-unix", "npm-windows"]
+      "csp": null
     }
   },
   "bundle": {

@@ -9,6 +9,8 @@ import { AsyncResult, Atom } from 'effect/reactivity';
 import type { AtomRegistry } from 'effect/reactivity';
 
 import type { AgentLaunchTarget } from '../../host/agentLaunchTarget.ts';
+import { EMPTY_COMMAND_VISIBILITY_PREFS } from '../../host/commandVisibilityPrefs.ts';
+import type { CommandVisibilityPrefs } from '../../host/commandVisibilityPrefs.ts';
 import { EMPTY_MODEL_PICKER_PREFS } from '../../host/modelPickerPrefs.ts';
 import type { ModelPickerPrefs } from '../../host/modelPickerPrefs.ts';
 
@@ -131,3 +133,27 @@ export const modelPickerPrefsAtom = Atom.family((launchTarget: AgentLaunchTarget
       : modelPickerPrefsOf(unwrapUserSettings(get(userSettingsDocumentAtom)), launchTarget),
   ).pipe(Atom.withLabel(`modelPickerPrefs:${launchTarget ?? 'none'}`), Atom.keepAlive),
 );
+
+/** Hidden commands (All set + Provider overrides) from the User settings document. */
+export const commandVisibilityPrefsOf = (settings: UserSettings): CommandVisibilityPrefs =>
+  settings.hiddenCommands === undefined && settings.commandOverrides === undefined
+    ? EMPTY_COMMAND_VISIBILITY_PREFS
+    : {
+        hidden: settings.hiddenCommands ?? [],
+        overrides: settings.commandOverrides ?? {},
+      };
+
+/** Settings with the Hidden commands replaced; empty values drop their keys. */
+export const withCommandVisibilityPrefs = (settings: UserSettings, prefs: CommandVisibilityPrefs): UserSettings => {
+  const { commandOverrides: _o, hiddenCommands: _h, ...rest } = settings;
+  return {
+    ...rest,
+    ...(Object.keys(prefs.overrides).length === 0 ? {} : { commandOverrides: prefs.overrides }),
+    ...(prefs.hidden.length === 0 ? {} : { hiddenCommands: [...prefs.hidden] }),
+  };
+};
+
+/** Hidden commands read from the User settings document. Write through `setCommandVisibilityPrefsAtomFn`. */
+export const commandVisibilityPrefsAtom = Atom.make(get =>
+  commandVisibilityPrefsOf(unwrapUserSettings(get(userSettingsDocumentAtom))),
+).pipe(Atom.withLabel('commandVisibilityPrefs'), Atom.keepAlive);

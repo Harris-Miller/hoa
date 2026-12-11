@@ -151,6 +151,8 @@ export const HandoffModal: FC<{
   const targetCapabilities = useAtomValue(backendHarnessSnapshotAtom(targetLaunchTarget ?? sourceLaunchTarget));
   const sourceProject = projectOfRecord(projects, source);
   const [project, setProject] = useState(SOURCE_PROJECT);
+  // The folder a destination was added as: its Project is at the repo root, but the target session keeps this folder.
+  const [pickedCwd, setPickedCwd] = useState<{ readonly cwd: string; readonly project: string } | undefined>();
   const [background, setBackground] = useState(false);
   // Target-only directory edits: kept while switching Project or agent, sent only where they apply.
   const [directories, setDirectories] = useState<readonly string[] | undefined>(undefined);
@@ -198,7 +200,7 @@ export const HandoffModal: FC<{
             _tag: 'SourceProject',
             ...(directoriesApply && directories !== undefined ? { additionalDirectories: directories } : {}),
           }
-        : { _tag: 'Project', project },
+        : { _tag: 'Project', ...(pickedCwd?.project === project ? { cwd: pickedCwd.cwd } : {}), project },
       ...(mode === 'implement_plan' ? { mode, planFile: planFile.trim() } : { mode }),
       seedText,
       targetLaunchTarget,
@@ -376,6 +378,7 @@ export const HandoffModal: FC<{
                       onClientError?.(new Error('Unarchive this Project before starting a Handoff.'));
                       return;
                     }
+                    setPickedCwd({ cwd: directory, project: created.id });
                     setProject(created.id);
                   })
                   .catch(onClientError ?? (() => undefined));

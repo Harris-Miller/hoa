@@ -24,8 +24,12 @@ _Avoid_: Features setting, Missions setting
 Durable per-launch-target copy of the Config option index under `providers/<launchTarget>/config-option-index.json`, used to show choices while a Harness probes its agent.
 _Avoid_: Provider catalog, session configuration
 
+**Command catalog cache**:
+Durable per-launch-target list of every command and skill the agent has advertised, under `providers/<launchTarget>/command-catalog.json`. Grows as sessions report Available Commands and never expires entries; Settings reads it to list commands no session currently loads.
+_Avoid_: skill list, command index
+
 **Provider directory**:
-`providers/<launch target>/` inside the HOA home — the single per-launch-target directory. Holds `runtime/<version>/` directories, the `current.json` Provider runtime document, and the Harness-owned files for that launch target (the Config option index cache).
+`providers/<launch target>/` inside the HOA home — the single per-launch-target directory. Holds `runtime/<version>/` directories, the `current.json` Provider runtime document, and the Harness-owned files for that launch target (the Config option index cache, the Command catalog cache).
 _Avoid_: adapter dir, harness dir
 
 **Provider runtime document**:

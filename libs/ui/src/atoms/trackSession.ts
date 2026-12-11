@@ -2,15 +2,16 @@
  * Tracking a session: the row joins Session History (the persister writes its Tracked session row, with the Project and
  * origin recorded here) and, in VS Code, the window's Workspace cwd becomes a Project.
  */
-import { Effect } from 'effect';
+import { Effect, Redacted } from 'effect';
 import type { AtomRegistry } from 'effect/reactivity';
 
 import type { NormalizedSessionInfo } from '../host/acpSessionBootstrap.ts';
 import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
+import { inferProjectInRepo } from '../host/gitRepoRoot.ts';
 import { upsertIntoSnapshot } from '../host/harnessStateTransitions.ts';
-import { inferProject } from '../host/projectResolution.ts';
 import { backendHarnessSnapshotAtom } from './backendState.atoms.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
+import { ensureProjectForPathTracked } from './projects.atoms.ts';
 import { projectsAtom } from './projectsState.atoms.ts';
 import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
 import { registerPendingCreate } from './trackedSessions/index.ts';
@@ -20,7 +21,7 @@ import { ensureWorkspaceProject } from './workspaceProject.ts';
 /** `projectId` is the Project the caller knows (the Virtual session's, a Handoff's destination); otherwise inferred. Exclusive with `inheritFrom`. */
 export type TrackOptions = PendingCreate;
 
-/** The Project a session being tracked belongs to: the caller's, the window's (VS Code), its source's (Handoff, fork), else the one its cwd names. */
+/** The Project a session being tracked belongs to: the caller's, the window's (VS Code), its source's (Handoff, fork), else the Project at its cwd's git repo root (a linked worktree or subfolder maps to it; desktop creates it when there is none), else the one its cwd names. */
 const projectOfNewSession = (
   registry: AtomRegistry.AtomRegistry,
   historyEntry: NormalizedSessionInfo,
@@ -37,10 +38,22 @@ const projectOfNewSession = (
     }
     const window = yield* ensureWorkspaceProject(registry, historyEntry.cwd);
     if (window !== undefined) return window;
-    return inferProject(registry.get(projectsAtom), historyEntry, {
+    const found = yield* inferProjectInRepo(registry.get(projectsAtom), historyEntry, {
       exact: options.projectMatch === 'exact',
       windowOnly: registry.get(sessionListScopeAtom)._tag === 'Cwd',
-    })?.id;
+    });
+    if (found.project !== undefined) return found.project.id;
+    // Desktop: a session in a git folder with no Project at the repo root creates that Project (with the session's Additional directories).
+    if (!found.mapped || registry.get(sessionListScopeAtom)._tag !== 'Projects') return undefined;
+    return yield* ensureProjectForPathTracked(registry, {
+      additionalDirectories: historyEntry.additionalDirectories,
+      cwd: found.folder,
+    }).pipe(
+      Effect.map(result => result.project.id),
+      Effect.catchCause(cause =>
+        Effect.logWarning('creating the repo root Project failed', Redacted.make(cause)).pipe(Effect.as(undefined)),
+      ),
+    );
   });
 
 /**

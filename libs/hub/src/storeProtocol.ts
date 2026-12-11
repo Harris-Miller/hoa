@@ -201,7 +201,7 @@ const MaybeSession = Schema.NullOr(StoreTrackedSession);
 
 /** Every request: its input and output schemas. */
 export const StoreOps = {
-  // Projects. Archive replaces Stop tracking; nothing is ever deleted.
+  // Projects. Archive replaces Stop tracking; no request deletes one (only the hub's temporary worktree consolidation merges Projects, #645), and a client drops an id that disappears from the list.
   archiveProject: op(ProjectId, StoreProject),
   createProject: op(
     Schema.Union([
@@ -292,8 +292,19 @@ export const StoreOps = {
   createWorkstream: op(Schema.Struct({ name: Schema.String }), StoreWorkstream),
   deleteWorkstream: op(ProjectId, Ack),
   listWorkstreams: op(NoInput, Schema.Array(StoreWorkstream)),
-  /** Null when the session is not tracked. */
-  orphanSession: op(StoreSessionRef, MaybeSession),
+  /**
+   * Null when the session is not tracked. A session with no Project has nowhere to return to, so the caller names the
+   * Project it returns under (`projectId`, checked to exist, set in the same transaction); a session that has a Project
+   * keeps it and ignores `projectId`.
+   */
+  orphanSession: op(
+    Schema.Struct({
+      launchTarget: Schema.String,
+      projectId: Schema.optionalKey(Schema.String),
+      sessionId: Schema.String,
+    }),
+    MaybeSession,
+  ),
   renameWorkstream: op(Schema.Struct({ id: Schema.String, name: Schema.String }), StoreWorkstream),
   setWorkstreamArchived: op(Schema.Struct({ archived: Schema.Boolean, id: Schema.String }), StoreWorkstream),
   /** Sets (`directories`) or clears (`none`) the default cwd and Additional directories; existing sessions are never touched. */

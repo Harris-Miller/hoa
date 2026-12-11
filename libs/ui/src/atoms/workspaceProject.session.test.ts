@@ -51,7 +51,7 @@ const BAD = resolve('/home/operator/ws/gone.code-workspace');
 const UNREAD = resolve('/home/operator/ws/unread.code-workspace');
 
 const setup = Effect.fnUntraced(function* (agent: Parameters<typeof installFakeAgent>[1] = {}) {
-  const store = new Map<string, MapFsEntry>();
+  const store = new Map<string, MapFsEntry>([A, B, C, D].map(dir => [dir, { kind: 'dir' }]));
   const layer = Layer.mergeAll(mockHostLayer, mapFsTestServices(store));
   const requests: SessionRequest[] = [];
   const registry = yield* freshRegistry;

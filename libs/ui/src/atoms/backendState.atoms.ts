@@ -1,4 +1,5 @@
 /** Core ACP backend / session selection Atom state. */
+import type { CommandCatalogDocument } from '@lib/hoa-home';
 import { Schema } from 'effect';
 import { Atom } from 'effect/reactivity';
 
@@ -66,6 +67,14 @@ export const selectedSessionIdAtom = Atom.make(get => {
   return selected?._tag === 'Session' ? selected.sessionId : undefined;
 }).pipe(Atom.keepAlive);
 
+/** Every command and skill a launch target has advertised (glossary: Command catalog); hydrated from the cache, grown by sessions. */
+export const commandCatalogAtom = Atom.family((launchTarget: AgentLaunchTarget) =>
+  Atom.make<CommandCatalogDocument>({ commands: [] }).pipe(
+    Atom.withLabel(`commandCatalog:${launchTarget}`),
+    Atom.keepAlive,
+  ),
+);
+
 export const configOptionIndexAtom = Atom.family((launchTarget: AgentLaunchTarget) =>
   Atom.make<ConfigOptionIndex | undefined>(undefined).pipe(
     Atom.withLabel(`configOptionIndex:${launchTarget}`),
@@ -80,6 +89,15 @@ export const configOptionIndexByLaunchTargetAtom = Atom.make(get => {
     indexes[launchTarget] = get(configOptionIndexAtom(launchTarget));
   }
   return indexes;
+}).pipe(Atom.keepAlive);
+
+/** Command catalog of every launch target. */
+export const commandCatalogByLaunchTargetAtom = Atom.make(get => {
+  const catalogs: Partial<Record<AgentLaunchTarget, CommandCatalogDocument>> = {};
+  for (const launchTarget of ALL_AGENT_LAUNCH_TARGETS) {
+    catalogs[launchTarget] = get(commandCatalogAtom(launchTarget));
+  }
+  return catalogs;
 }).pipe(Atom.keepAlive);
 
 /**

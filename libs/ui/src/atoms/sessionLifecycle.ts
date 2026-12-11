@@ -38,6 +38,7 @@ import {
   setSessionArchived,
   upsertIntoSnapshot,
 } from '../host/harnessStateTransitions.ts';
+import { fallbackFailureMessage, resolveLoadCwd } from '../host/loadCwd.ts';
 import type { SessionTarget } from '../host/projectSessions.ts';
 import { normalizeSessionDirectories, resolveSessionDirectories, sameDirectories } from '../host/sessionDirectories.ts';
 import type { SessionDirectories } from '../host/sessionDirectories.ts';
@@ -56,6 +57,7 @@ import { sessionHasLiveWork } from '../host/subagent.ts';
 import { backendHarnessSnapshotAtom, configOptionIndexAtom, requireLaunchTargetUsable } from './backendState.atoms.ts';
 import { cancelPrompt } from './chat.atoms.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
+import { projectsAtom, workspaceFilesAtom } from './projectsState.atoms.ts';
 import { reportRequestError } from './reportRequestError.ts';
 import { rpcWireLogAtom } from './rpcWireLog.ts';
 import { applySessionConfigValues } from './sessionConfigChange.ts';
@@ -218,12 +220,27 @@ export const reopenSession = Effect.fnUntraced(function* (
     annotateSessionLogs(arg.launchTarget, arg.sessionId),
   );
 
+  // A deleted worktree: load from the owning Project's folder this once; the stored cwd (the Session's own) is untouched.
+  const loadCwd = yield* resolveLoadCwd(
+    cwd,
+    registry.get(projectsAtom).find(project => project.id === historyEntry?.projectId),
+    registry.get(workspaceFilesAtom),
+  );
   // The Workspace file's current folders (minus the stored cwd) replace the stored list; the cwd itself never changes.
   const directories = yield* currentWorkspaceDirectories(storedDirectories, cwd);
-  // The directories lookup yields: a reconnect meanwhile means this connection's session must not start on the new one.
+  // The cwd and directories lookups yield: a reconnect meanwhile means this connection's session must not start on the new one.
   if (!sameConnection()) return { _tag: 'Rejected' } as const satisfies ReopenResult;
+  // The lookups above yield: a concurrent reopen may have started or finished this Session meanwhile. Its state, not the
+  // snapshot read before them, decides: never load it twice, nor fail an active one for an unavailable path.
+  const latest = registry.get(backendHarnessSnapshotAtom(arg.launchTarget)).sessions[arg.sessionId];
+  if (latest !== undefined && isSessionActiveOrActivating(latest.status)) {
+    yield* Effect.logInfo('activateSession skipped; became active/activating meanwhile').pipe(
+      annotateSessionLogs(arg.launchTarget, arg.sessionId),
+    );
+    return { _tag: 'AlreadyActive' } as const satisfies ReopenResult;
+  }
   // The History row read above is how the Session is known to belong to its Project. An archive cleanup that ran during
-  // the yields since (unarchive, directories lookup) dropped it, and a Session activated now would be Active with no owner
+  // the yields since (unarchive, Project cwd and directories lookups) dropped it, and a Session activated now would be Active with no owner
   // to find it by: never start it. (A candidate row is committed with the activation, so it is not subject to this.)
   if (
     historyEntry !== undefined &&
@@ -237,6 +254,16 @@ export const reopenSession = Effect.fnUntraced(function* (
     );
     return { _tag: 'Rejected' } as const satisfies ReopenResult;
   }
+  if (loadCwd._tag === 'Unavailable') {
+    yield* Effect.logError('Session activation failed; session cwd and Project cwd unavailable').pipe(
+      annotateSessionLogs(arg.launchTarget, arg.sessionId),
+    );
+    updateHarnessSnapshot(registry, arg.launchTarget, current =>
+      failActivation(current, arg.sessionId, [{ message: loadCwd.message }], undefined),
+    );
+    return { _tag: 'LoadFailed' } as const satisfies ReopenResult;
+  }
+  const wireCwd = loadCwd._tag === 'Fallback' ? loadCwd.cwd : cwd;
   const previousTranscript = existingSession?.transcript;
   updateHarnessSnapshot(registry, arg.launchTarget, current =>
     beginActivation(
@@ -251,8 +278,8 @@ export const reopenSession = Effect.fnUntraced(function* (
 
   const exit = yield* Effect.exit(
     useResume
-      ? resumeSession(arg.launchTarget, arg.sessionId, cwd, { ...directories, ...reopenPrompt })
-      : loadSession(arg.launchTarget, arg.sessionId, cwd, { ...directories, ...reopenPrompt }),
+      ? resumeSession(arg.launchTarget, arg.sessionId, wireCwd, { ...directories, ...reopenPrompt })
+      : loadSession(arg.launchTarget, arg.sessionId, wireCwd, { ...directories, ...reopenPrompt }),
   );
 
   if (!sameConnection()) return { _tag: 'Rejected' } as const satisfies ReopenResult;
@@ -262,7 +289,12 @@ export const reopenSession = Effect.fnUntraced(function* (
     // The RPC wire log's latest failure data, else the cause's defects.
     const defects = defectsFromActivationFailure(registry.get(rpcWireLogAtom(arg.launchTarget)), exit.cause);
     updateHarnessSnapshot(registry, arg.launchTarget, current =>
-      failActivation(current, arg.sessionId, defects, previousTranscript),
+      failActivation(
+        current,
+        arg.sessionId,
+        loadCwd._tag === 'Fallback' ? [{ message: fallbackFailureMessage(loadCwd) }, ...defects] : defects,
+        previousTranscript,
+      ),
     );
     return { _tag: 'LoadFailed' } as const satisfies ReopenResult;
   }

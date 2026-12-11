@@ -356,6 +356,35 @@ describe('Handoff mode analytics', () => {
     return awaitSettled(registry, atoms.setNestHandoffTargetsAtomFn);
   };
 
+  const hideCommands = (atoms: ReturnType<typeof createUserSettingsAtoms>, registry: AtomRegistry.AtomRegistry) => {
+    registry.mount(atoms.setCommandVisibilityPrefsAtomFn);
+    registry.set(atoms.setCommandVisibilityPrefsAtomFn, {
+      count: 1,
+      prefs: { hidden: ['caveman'], overrides: {} },
+      scope: 'all',
+      state: 'hidden',
+    });
+    return awaitSettled(registry, atoms.setCommandVisibilityPrefsAtomFn);
+  };
+
+  it.effect('hiding commands records command_visibility_changed once persisted', () =>
+    Effect.gen(function* () {
+      const { events, result } = yield* run(hideCommands);
+      assert.ok(AsyncResult.isSuccess(result));
+      assert.deepStrictEqual(events, [
+        { name: 'command_visibility_changed', properties: { count: 1, scope: 'all', state: 'hidden' } },
+      ]);
+    }),
+  );
+
+  it.effect('hiding commands records nothing when persistence fails', () =>
+    Effect.gen(function* () {
+      const { events, result } = yield* run(hideCommands, failWrite);
+      assert.ok(AsyncResult.isFailure(result));
+      assert.deepStrictEqual(events, []);
+    }),
+  );
+
   it.effect('changing Nest Handoff targets records handoff_nesting_changed once persisted', () =>
     Effect.gen(function* () {
       const { events, result } = yield* run(nest);

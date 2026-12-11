@@ -1,5 +1,5 @@
 import type { HostServices } from '@lib/context-services';
-import { readConfigOptionIndexCache } from '@lib/hoa-home';
+import { mergeCommandCatalog, readCommandCatalogCache, readConfigOptionIndexCache } from '@lib/hoa-home';
 import type { StoreChange } from '@lib/hub/protocol';
 import { Effect, Option, Redacted } from 'effect';
 import type { AtomRegistry } from 'effect/reactivity';
@@ -17,7 +17,7 @@ import type { HubStoreEvent } from '../host/hubStore.ts';
 import { scopeReadsProjects } from '../host/sessionListScope.ts';
 import { annotateLaunchTargetLogs } from '../host/sessionTelemetry.ts';
 import { makeArchivedProjectCleanup } from './archivedProjectCleanup.ts';
-import { configOptionIndexAtom } from './backendState.atoms.ts';
+import { commandCatalogAtom, configOptionIndexAtom } from './backendState.atoms.ts';
 import { refreshProjects } from './projects.atoms.ts';
 import { syncWindowProject } from './projectsState.atoms.ts';
 import { syncRecoveryBackupStatus } from './recoveryBackup.atoms.ts';
@@ -30,6 +30,7 @@ import {
   syncExternalTrackedSessions,
 } from './trackedSessions/index.ts';
 import { loadWorkspaceFileStates } from './workspaceFiles.atoms.ts';
+import { resolveWindowProjectFolder } from './workspaceProject.ts';
 import { refreshWorkstreams } from './workstreams.atoms.ts';
 
 /** A session Deleted elsewhere leaves Session History and the selection. */
@@ -68,6 +69,8 @@ const syncProjects = Effect.fn('syncProjects')(function* (
 ) {
   const projects = yield* refreshProjects(registry);
   syncWindowProject(registry, registry.get(sessionListScopeAtom));
+  // VS Code: the window's Project is the one at its repo root.
+  yield* resolveWindowProjectFolder(registry);
   // Only desktop lists Workspace projects; VS Code never reads their files.
   if (scopeReadsProjects(registry.get(sessionListScopeAtom))) {
     yield* loadWorkspaceFileStates(registry, projects);
@@ -132,6 +135,21 @@ const syncChange = (registry: AtomRegistry.AtomRegistry, change: StoreChange, cl
   }
 };
 
+/** Merge the cached command catalog into the in-memory one (live entries win). Never writes the cache. */
+export const hydrateCommandCatalog = (registry: AtomRegistry.AtomRegistry, launchTarget: AgentLaunchTarget) =>
+  readCommandCatalogCache(toLaunchTarget(launchTarget)).pipe(
+    Effect.flatMap(cached =>
+      Option.isSome(cached)
+        ? Effect.sync(() => {
+            registry.set(
+              commandCatalogAtom(launchTarget),
+              mergeCommandCatalog(cached.value, registry.get(commandCatalogAtom(launchTarget)).commands),
+            );
+          })
+        : Effect.void,
+    ),
+  );
+
 /**
  * Hydrates and syncs the harness caches with the Hub store, and starts tracked sessions persistence for every launch target.
  * Never fails. Returns one unsubscribe that stops every subscription started. Syncs run one at a time, in event order.
@@ -167,6 +185,18 @@ export const hydrateHarnessCaches = (
                 : Effect.void,
             ),
           ),
+        ).pipe(annotateLaunchTargetLogs(launchTarget)),
+      { concurrency: 'unbounded', discard: true },
+    );
+
+    // Same for the command catalog; a missing or invalid file leaves the catalog as is. Merged, not replaced: a
+    // session may already have advertised commands. No write here, so nothing is lost.
+    yield* Effect.forEach(
+      MOUNTED_AGENT_LAUNCH_TARGETS,
+      launchTarget =>
+        warnOnFailure(
+          `command catalog hydrate failed for ${launchTarget}`,
+          hydrateCommandCatalog(registry, launchTarget),
         ).pipe(annotateLaunchTargetLogs(launchTarget)),
       { concurrency: 'unbounded', discard: true },
     );

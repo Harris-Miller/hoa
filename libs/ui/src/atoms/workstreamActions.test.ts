@@ -9,6 +9,7 @@ import { advertise, CODEX, freshRegistry, installFakeAgent } from './fakeAgent.t
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { seedHub, seedSession } from './hubProjects.testing.ts';
 import { listedSessionHistoryAtom, visibleListedSessionHistoryAtom } from './listedCwds.atoms.ts';
+import { mockHostLayer } from './mockHostLayer.testing.ts';
 import { projectsAtom } from './projectsState.atoms.ts';
 import { userSettingsDocumentAtom, workstreamsEnabledAtom } from './userSettings/userSettingsDocument.atoms.ts';
 import { discardVirtual, ensureVirtual, virtualSessionAtom } from './virtualSession.atoms.ts';
@@ -80,7 +81,7 @@ describe('Workstreams visibility on the Sessions Page', () => {
       const s = yield* setup(true);
       const ws = yield* createWorkstreamIn(s.registry, 'W');
       yield* adoptIntoWorkstream(s.registry, ws.id, a);
-      yield* deleteWorkstreamIn(s.registry, ws.id);
+      yield* deleteWorkstreamIn(s.registry, ws.id).pipe(Effect.provide(mockHostLayer));
       assert.deepStrictEqual(s.ids(visibleListedSessionHistoryAtom), ['a', 'b']);
     }).pipe(Effect.scoped),
   );

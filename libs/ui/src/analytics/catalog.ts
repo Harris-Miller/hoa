@@ -16,11 +16,6 @@ const onLaunchTarget = (name: string) => (launchTarget: AgentLaunchTarget) =>
 
 export const appOpened = () => makeAnalyticsEvent('app_opened');
 
-/** Retry on the desktop Bundled Node gate. No properties. */
-export const bundledNodeRetried = () => makeAnalyticsEvent('bundled_node_retried');
-/** Quit on the desktop Bundled Node gate. No properties. */
-export const bundledNodeQuit = () => makeAnalyticsEvent('bundled_node_quit');
-
 /** A provider's models were rescanned from Settings > Providers. */
 export const modelsRescanned = onLaunchTarget('models_rescanned');
 
@@ -43,6 +38,18 @@ export const handoffLineageLinkOpened = (direction: HandoffLinkDirection, surfac
 export const sessionUnarchived = onLaunchTarget('session_unarchived');
 export const sessionRenamed = onLaunchTarget('session_renamed');
 export const sessionDeleted = onLaunchTarget('session_deleted');
+
+export type CommandVisibilityScope = 'all' | 'provider';
+
+/** Commands were hidden, shown or set back to inherit in Settings > Providers. Scope, resulting state and how many (never names). */
+export const commandVisibilityChanged = (
+  scope: CommandVisibilityScope,
+  state: 'hidden' | 'inherit' | 'shown',
+  count: number,
+) => makeAnalyticsEvent('command_visibility_changed', { count, scope, state });
+/** The hidden commands of All or of one provider were reset. Scope and how many were cleared. */
+export const commandVisibilityReset = (scope: CommandVisibilityScope, count: number) =>
+  makeAnalyticsEvent('command_visibility_reset', { count, scope });
 
 export const promptCancelled = onLaunchTarget('prompt_cancelled');
 export const subagentCancelled = onLaunchTarget('subagent_cancelled');

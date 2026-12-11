@@ -59,13 +59,14 @@ export const {
   editHandoffModeAtomFn,
   resetHandoffModeAtomFn,
   setNestHandoffTargetsAtomFn,
+  setCommandVisibilityPrefsAtomFn,
   setModelPickerPrefsAtom,
   showArchivedSettingAtom,
   themeAtom,
   userSettingsAtom,
 } = createUserSettingsAtoms(atomRuntime);
 
-export { modelPickerPrefsAtom } from './userSettings/userSettingsDocument.atoms.ts';
+export { commandVisibilityPrefsAtom, modelPickerPrefsAtom } from './userSettings/userSettingsDocument.atoms.ts';
 
 export const { effectiveThemeAtom } = createThemeAtoms({ matchVscodeThemeAtom, themeAtom });
 

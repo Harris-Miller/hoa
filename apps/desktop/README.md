@@ -8,7 +8,7 @@ See [`GLOSSARY.md`](./GLOSSARY.md) for the domain glossary and [`docs/adr/`](./d
 
 ## Prerequisites
 
-None for Node: packaged builds ship their own Node and npm (the **Bundled Node**, [ADR 0028](docs/adr/0028-bundled-node-for-the-desktop-app.md)) and ignore any system Node; `tauri:dev` uses your system Node >= 22.16 and npm. MCP servers launched via `npx` and Vendor CLIs still need your own. If the Bundled Node cannot start, a blocking error asks you to reinstall. Provider runtimes (`claude-agent-acp`, `codex-acp`, Antigravity) are downloaded from Settings > Providers into `~/.hoa/providers/<id>/`; nothing is bundled.
+A global **Node >= 22.16** and **npm** (checked at startup; a blocking modal explains what is missing). Provider runtimes (`claude-agent-acp`, `codex-acp`, Antigravity) are downloaded from Settings > Providers into `~/.hoa/providers/<id>/`; nothing is bundled.
 
 ## Scripts
 

@@ -9,13 +9,13 @@ import {
   OpenFile,
   OpenUrl,
   OS,
+  PathState,
   VscodeExtension,
 } from '@lib/context-services';
 import { Effect, Layer } from 'effect';
 import { layerNoop } from 'effect/FileSystem';
 import { FetchHttpClient } from 'effect/http';
 import { layer as posixPathLayer } from 'effect/Path';
-import * as PlatformError from 'effect/PlatformError';
 import { ChildProcessSpawner } from 'effect/process';
 
 /**
@@ -60,6 +60,8 @@ export const mockHostLayer: Layer.Layer<HostServices> = Layer.mergeAll(
     homedir: () => '/home/operator',
     platform: () => 'linux',
   }),
+  // Every path is present (a session's cwd is there to load from); override `stateOf` to test a missing one.
+  Layer.succeed(PathState, { stateOf: () => Effect.succeed('present' as const) }),
   // Host without VS Code extension install: the feature is hidden.
   Layer.succeed(VscodeExtension, {
     bundled: Effect.succeed(undefined),
@@ -68,16 +70,12 @@ export const mockHostLayer: Layer.Layer<HostServices> = Layer.mergeAll(
     installedVersion: Effect.succeed(undefined),
     supported: false,
   }),
-  layerNoop({}),
+  // Every path exists (a session's cwd is there to load from); override `exists` to test a missing one.
+  layerNoop({ exists: () => Effect.succeed(true) }),
   posixPathLayer,
   Layer.succeed(
     ChildProcessSpawner.ChildProcessSpawner,
-    // Spawning fails (rather than dying) so callers that map spawn errors, such as the hub launch, degrade.
-    ChildProcessSpawner.make(() =>
-      Effect.fail(
-        PlatformError.badArgument({ description: 'spawner unused', method: 'spawn', module: 'ChildProcess' }),
-      ),
-    ),
+    ChildProcessSpawner.make(() => Effect.die(new Error('spawner unused'))),
   ),
   FetchHttpClient.layer,
 );

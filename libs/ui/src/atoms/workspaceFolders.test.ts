@@ -38,7 +38,7 @@ describe('workspace folder policy', () => {
   it.effect('boot stores folder paths and derived list scope', () =>
     Effect.gen(function* () {
       const registry = AtomRegistry.make();
-      yield* bootWorkspaceFolders(registry, { paths: [] });
+      yield* bootWorkspaceFolders(registry, { paths: [] }).pipe(Effect.provide(mockHostLayer));
 
       assert.deepStrictEqual(registry.get(workspaceFolderPathsAtom), []);
       assert.deepStrictEqual(registry.get(sessionListScopeAtom), { _tag: 'Skip' });

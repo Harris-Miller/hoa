@@ -97,3 +97,49 @@ describe('WorkRegionView pinned subagents', () => {
     assert.strictEqual(screen.getAllByText('Finisher').length, 1);
   });
 });
+
+describe('WorkRegionView limit failures', () => {
+  const limitFailure: ChatItem = {
+    actions: [],
+    category: 'limit',
+    id: 'f1',
+    kind: 'session_failure',
+    revision: 1,
+    severity: 'error',
+    title: "You've hit your usage limit.",
+  };
+  const otherFailure: ChatItem = { ...limitFailure, category: 'connection', id: 'f2', title: 'Connection dropped' };
+  const th: ChatItem = { id: 't1', kind: 'agent_thought', text: 'Pondering the plan' };
+
+  it('shows a limit failure while the region is collapsed', () => {
+    mount(false, [th, limitFailure]);
+    assert.isNotNull(screen.getByText("You've hit your usage limit."));
+  });
+
+  it('keeps a non-limit failure hidden while collapsed', () => {
+    mount(false, [th, otherFailure]);
+    assert.isNull(screen.queryByText('Connection dropped'));
+  });
+
+  it('renders the limit failure once when in flight and it is the latest item', () => {
+    mount(true, [th, limitFailure]);
+    assert.strictEqual(screen.getAllByText("You've hit your usage limit.").length, 1);
+    assert.isNotNull(screen.getByText('Pondering the plan'));
+  });
+
+  it('renders the limit failure once when expanded', () => {
+    mount(false, [th, limitFailure]);
+    fireEvent.click(screen.getByRole('button', { name: /^Work(ing|ed)/ }));
+    assert.strictEqual(screen.getAllByText("You've hit your usage limit.").length, 1);
+  });
+
+  it('renders a limit failure between two segments once, outside any segment', () => {
+    const tool = (id: string): ChatItem => ({ id, kind: 'tool_call', status: 'completed', title: id, toolCallId: id });
+    mount(false, [tool('tool-a'), limitFailure, tool('tool-b')]);
+    fireEvent.click(screen.getByRole('button', { name: /^Work(ing|ed)/ }));
+    // Segments are collapsed (their tool calls unmounted), yet the failure shows: it sits outside any segment.
+    assert.isNull(screen.queryByText('tool-a'));
+    assert.isNull(screen.queryByText('tool-b'));
+    assert.strictEqual(screen.getAllByText("You've hit your usage limit.").length, 1);
+  });
+});
