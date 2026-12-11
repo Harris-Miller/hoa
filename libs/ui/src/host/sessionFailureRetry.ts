@@ -1,12 +1,16 @@
 import { Option } from 'effect';
 
-import type { ChatItem } from './sessionUpdateReducer.ts';
+import type { ChatItem, SessionFailureItem } from './sessionUpdateReducer.ts';
 
 type UserMessageItem = Extract<ChatItem, { kind: 'user_message' }>;
 type SessionLike = { readonly pendingClientRequest?: unknown; readonly status: string };
 
 /** The fixed text a usage-limit failure's Continue sends as an ordinary user message. */
 export const CONTINUE_PROMPT_TEXT = 'Continue where you left off.';
+
+/** A usage-limit failure: Work for region membership, but never hidden in a collapsible segment. */
+export const isLimitFailure = (item: ChatItem): item is SessionFailureItem =>
+  item.kind === 'session_failure' && item.category === 'limit';
 
 /**
  * Whether a Session failure row may offer an action at all: the Session has no turn or Client→Agent request in
@@ -47,8 +51,8 @@ export const retryableUserMessage = (
 export const canContinueFailure = (session: SessionLike, items: readonly ChatItem[], failureId: string): boolean => {
   const row = items.find(entry => entry.id === failureId);
   return (
-    row?.kind === 'session_failure' &&
-    row.category === 'limit' &&
+    row !== undefined &&
+    isLimitFailure(row) &&
     row.actions.includes('retry') &&
     offeredActionContext(session, items, failureId) !== undefined
   );

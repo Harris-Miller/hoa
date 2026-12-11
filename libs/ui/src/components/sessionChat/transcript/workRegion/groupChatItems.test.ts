@@ -36,6 +36,15 @@ const fail = (id: string): ChatItem => ({
   severity: 'error',
   title: id,
 });
+const limit = (id: string): ChatItem => ({
+  actions: [],
+  category: 'limit',
+  id,
+  kind: 'session_failure',
+  revision: 1,
+  severity: 'error',
+  title: id,
+});
 const shape = (items: readonly ChatItem[]) =>
   groupChatItems(items.filter(item => !isWaitToolCall(item))).map(i =>
     i.kind === 'work_region' ? `R[${i.items.map(x => x.id).join(',')}]` : i.id,
@@ -68,6 +77,12 @@ describe('isFoldedSubagentToolCall', () => {
 });
 
 describe('groupChatItems', () => {
+  it('keeps item identity in a region, so a pinned row is the transcript row', () => {
+    const failure = limit('l');
+    const items = [u('u'), t('t'), failure];
+    const region = groupChatItems(items).find(i => i.kind === 'work_region');
+    assert.isTrue(region?.kind === 'work_region' && region.items.includes(failure));
+  });
   it('hides wait tool calls (kind other, title wait)', () => {
     assert.deepStrictEqual(shape([u('u'), wait('w'), t('t'), wait('w2'), a('a')]), ['u', 'R[t]', 'a']);
   });
@@ -172,6 +187,12 @@ describe('splitWorkSegments', () => {
   });
   it('session failure is a work item in the segment', () => {
     assert.deepStrictEqual(segShape([t('t1'), fail('f')]), ['St1[t1,f]']);
+  });
+  it('limit failure ends a segment as a divider', () => {
+    assert.deepStrictEqual(segShape([t('t1'), limit('l')]), ['St1[t1]', 'l']);
+  });
+  it('limit failure in the middle splits the segment run', () => {
+    assert.deepStrictEqual(segShape([t('t1'), limit('l'), t('t2'), fail('f')]), ['St1[t1]', 'l', 'St2[t2,f]']);
   });
   it('agent thought is a work item, not a divider', () => {
     assert.deepStrictEqual(segShape([th('h1'), a('x'), th('h2')]), ['Sh1[h1]', 'x', 'Sh2[h2]']);

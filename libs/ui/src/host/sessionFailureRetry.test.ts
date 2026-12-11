@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest';
 import { Option } from 'effect';
 
-import { canContinueFailure, retryableUserMessage } from './sessionFailureRetry.ts';
+import { canContinueFailure, isLimitFailure, retryableUserMessage } from './sessionFailureRetry.ts';
 import type { ChatItem } from './sessionUpdateReducer.ts';
 
 const user = (id: string): ChatItem => ({ id, kind: 'user_message', text: id });
@@ -89,5 +89,22 @@ describe('canContinueFailure', () => {
     const withImages: ChatItem = { id: 'u1', images: [{ mimeType: 'image/png' }], kind: 'user_message', text: 'u1' };
     assert.isTrue(canContinueFailure(idle, [withImages, limit('f1')], 'f1'));
     assert.isTrue(canContinueFailure(idle, [limit('f1')], 'f1'));
+  });
+});
+
+describe('isLimitFailure', () => {
+  const limit: ChatItem = {
+    actions: [],
+    category: 'limit',
+    id: 'l',
+    kind: 'session_failure',
+    revision: 1,
+    severity: 'error',
+    title: 't',
+  };
+  it('is true only for a session failure of category limit', () => {
+    assert.isTrue(isLimitFailure(limit));
+    assert.isFalse(isLimitFailure(failure('f')));
+    assert.isFalse(isLimitFailure(user('u')));
   });
 });
