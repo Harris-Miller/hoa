@@ -1,7 +1,7 @@
 import type { Theme } from '@mui/material/styles';
 
-import { createAppTheme, themes } from './themes.ts';
-import type { ThemeId } from './themes.ts';
+import { createAppTheme, THEME_COLORS, themes } from './themes.ts';
+import type { ThemeColors, ThemeId } from './themes.ts';
 import type { HostTheme } from './vscodeTheme.ts';
 
 /** The theme the app shows: the painted palette, or the one the Host supplies. */
@@ -21,6 +21,9 @@ export const selectEffectiveTheme = (input: {
 
 /** Keyed by the Host theme object so changing only the Theme preference never rebuilds the MUI theme. */
 const hostMuiThemes = new WeakMap<HostTheme, Theme>();
+
+export const colorsOf = (effective: EffectiveTheme): ThemeColors =>
+  effective._tag === 'Host' ? effective.theme.colors : THEME_COLORS[effective.id];
 
 export const muiThemeOf = (effective: EffectiveTheme): Theme => {
   if (effective._tag === 'Preset') {

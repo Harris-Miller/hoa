@@ -1,41 +1,41 @@
-import { useTheme } from '@mui/material/styles';
+import { alpha } from '@mui/material/styles';
 import { useLayoutEffect } from 'react';
 import type { FC } from 'react';
 
+import type { ThemeColors } from './themes.ts';
+
 /**
- * Minimal #651 compatibility bridge (the full semantic bridge is #652): publishes the active MUI palette as the
- * shadcn CSS variables on <html> and toggles `.dark`, so shadcn controls honor the active theme in both hosts.
+ * Publishes the effective semantic colors as shadcn CSS variables and toggles `.dark` for both hosts.
  */
-export const ShadcnThemeBridge: FC = () => {
-  const { palette } = useTheme();
+export const ShadcnThemeBridge: FC<{ readonly colors: ThemeColors }> = ({ colors }) => {
   useLayoutEffect(() => {
     const root = document.documentElement;
     const vars: Record<string, string> = {
-      '--background': palette.background.default,
-      '--foreground': palette.text.primary,
-      '--card': palette.background.paper,
-      '--card-foreground': palette.text.primary,
-      '--popover': palette.background.paper,
-      '--popover-foreground': palette.text.primary,
-      '--primary': palette.primary.main,
-      '--primary-foreground': palette.primary.contrastText,
-      '--secondary': palette.secondary.main,
-      '--secondary-foreground': palette.secondary.contrastText,
-      '--muted': palette.action.hover,
-      '--muted-foreground': palette.text.secondary,
-      '--accent': palette.action.hover,
-      '--accent-foreground': palette.text.primary,
-      '--destructive': palette.error.main,
-      '--border': palette.divider,
-      '--input': palette.divider,
-      '--ring': palette.primary.main,
+      '--background': colors.bgDefault,
+      '--foreground': colors.textPrimary,
+      '--card': colors.bgPaper,
+      '--card-foreground': colors.textPrimary,
+      '--popover': colors.bgPaper,
+      '--popover-foreground': colors.textPrimary,
+      '--primary': colors.primaryMain,
+      '--primary-foreground': colors.onAccent,
+      '--secondary': colors.secondaryMain,
+      '--secondary-foreground': colors.onAccent,
+      '--muted': alpha(colors.textPrimary, 0.05),
+      '--muted-foreground': colors.textSecondary,
+      '--accent': alpha(colors.textPrimary, 0.05),
+      '--accent-foreground': colors.textPrimary,
+      '--destructive': colors.errorMain,
+      '--border': colors.divider,
+      '--input': colors.divider,
+      '--ring': colors.primaryMain,
     };
     for (const [name, value] of Object.entries(vars)) root.style.setProperty(name, value);
-    root.classList.toggle('dark', palette.mode === 'dark');
+    root.classList.toggle('dark', colors.mode === 'dark');
     return () => {
       for (const name of Object.keys(vars)) root.style.removeProperty(name);
       root.classList.remove('dark');
     };
-  }, [palette]);
+  }, [colors]);
   return null;
 };
