@@ -1,10 +1,12 @@
-// @vitest-environment happy-dom
 import { RegistryContext } from '@effect/atom-react';
+// @vitest-environment happy-dom
+import { ThemeProvider } from '@mui/material/styles';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { AtomRegistry } from 'effect/reactivity';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { clearHubWire, hubWireEntries, recordHubWire } from '../../host/hubWireLog.ts';
+import { createAppTheme, DEFAULT_DARK_COLORS } from '../../theme/themes.ts';
 import { HubTab } from './HubTab.tsx';
 
 afterEach(() => {
@@ -14,10 +16,14 @@ afterEach(() => {
 
 const registry = AtomRegistry.make();
 
+const theme = createAppTheme(DEFAULT_DARK_COLORS);
+
 const mount = () =>
   render(
     <RegistryContext.Provider value={registry}>
-      <HubTab />
+      <ThemeProvider theme={theme}>
+        <HubTab />
+      </ThemeProvider>
     </RegistryContext.Provider>,
   );
 
