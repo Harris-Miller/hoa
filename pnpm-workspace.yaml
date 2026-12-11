@@ -83,5 +83,9 @@ allowBuilds:
   msgpackr-extract: true # effect-ts dependency
 
 permissions:
+  '@tanstack/react-router':
+    skills: false
   '@tanstack/router-plugin':
+    skills: false
+  tsdown:
     skills: false
