@@ -102,6 +102,13 @@ const contrast = (a: string, b: string) => {
 };
 
 describe('palette registry', () => {
+  it('keeps the existing defaults and accepts Mira palettes independently', () => {
+    const settings = resolveThemeSettings({ lightTheme: 'mira-light', darkTheme: 'mira-dark' });
+    assert.strictEqual(settings.lightTheme, 'mira-light');
+    assert.strictEqual(settings.darkTheme, 'mira-dark');
+    assert.deepStrictEqual(resolveThemeSettings({}), defaults);
+    assert.deepStrictEqual(parsePaintThemeRaw(JSON.stringify(settings)), settings);
+  });
   it('lists every palette in the slot that matches its mode', () => {
     assert.strictEqual(LIGHT_THEME_IDS.length + DARK_THEME_IDS.length, THEME_IDS.length);
     for (const id of LIGHT_THEME_IDS) assert.strictEqual(THEME_COLORS[id].mode, 'light', id);

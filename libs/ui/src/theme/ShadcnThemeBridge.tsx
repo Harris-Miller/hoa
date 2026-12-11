@@ -1,4 +1,3 @@
-import { alpha } from '@mui/material/styles';
 import { useLayoutEffect } from 'react';
 import type { FC } from 'react';
 
@@ -11,24 +10,24 @@ export const ShadcnThemeBridge: FC<{ readonly colors: ThemeColors }> = ({ colors
   useLayoutEffect(() => {
     const root = document.documentElement;
     const vars: Record<string, string> = {
-      '--background': colors.bgDefault,
-      '--foreground': colors.textPrimary,
-      '--card': colors.bgPaper,
-      '--card-foreground': colors.textPrimary,
-      '--popover': colors.bgPaper,
-      '--popover-foreground': colors.textPrimary,
-      '--primary': colors.primaryMain,
-      '--primary-foreground': colors.onAccent,
-      '--secondary': colors.secondaryMain,
-      '--secondary-foreground': colors.onAccent,
-      '--muted': alpha(colors.textPrimary, 0.05),
-      '--muted-foreground': colors.textSecondary,
-      '--accent': alpha(colors.textPrimary, 0.05),
-      '--accent-foreground': colors.textPrimary,
-      '--destructive': colors.errorMain,
-      '--border': colors.divider,
-      '--input': colors.divider,
-      '--ring': colors.primaryMain,
+      '--background': colors.shadcn.background,
+      '--foreground': colors.shadcn.foreground,
+      '--card': colors.shadcn.card,
+      '--card-foreground': colors.shadcn.cardForeground,
+      '--popover': colors.shadcn.popover,
+      '--popover-foreground': colors.shadcn.popoverForeground,
+      '--primary': colors.shadcn.primary,
+      '--primary-foreground': colors.shadcn.primaryForeground,
+      '--secondary': colors.shadcn.secondary,
+      '--secondary-foreground': colors.shadcn.secondaryForeground,
+      '--muted': colors.shadcn.muted,
+      '--muted-foreground': colors.shadcn.mutedForeground,
+      '--accent': colors.shadcn.accent,
+      '--accent-foreground': colors.shadcn.accentForeground,
+      '--destructive': colors.shadcn.destructive,
+      '--border': colors.shadcn.border,
+      '--input': colors.shadcn.input,
+      '--ring': colors.shadcn.ring,
     };
     for (const [name, value] of Object.entries(vars)) root.style.setProperty(name, value);
     root.classList.toggle('dark', colors.mode === 'dark');

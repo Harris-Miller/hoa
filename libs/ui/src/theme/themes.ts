@@ -20,6 +20,7 @@ declare module '@mui/material/styles' {
 }
 
 export type ThemeColors = {
+  readonly shadcn: ShadcnColors;
   readonly alertInfoBg: string;
   readonly alertWarningBg: string;
   readonly bgDefault: string;
@@ -63,6 +64,52 @@ export type ThemeColors = {
   readonly warningLight: string;
   readonly warningMain: string;
 };
+
+export type ShadcnColors = {
+  readonly background: string;
+  readonly foreground: string;
+  readonly card: string;
+  readonly cardForeground: string;
+  readonly popover: string;
+  readonly popoverForeground: string;
+  readonly primary: string;
+  readonly primaryForeground: string;
+  readonly destructive: string;
+  readonly border: string;
+  readonly secondary: string;
+  readonly secondaryForeground: string;
+  readonly muted: string;
+  readonly mutedForeground: string;
+  readonly accent: string;
+  readonly accentForeground: string;
+  readonly input: string;
+  readonly ring: string;
+};
+
+/** Preserve the existing bridge colors for palettes without separate shadcn roles. */
+export const withShadcnColors = (colors: Omit<ThemeColors, 'shadcn'>): ThemeColors => ({
+  ...colors,
+  shadcn: {
+    background: colors.bgDefault,
+    foreground: colors.textPrimary,
+    card: colors.bgPaper,
+    cardForeground: colors.textPrimary,
+    popover: colors.bgPaper,
+    popoverForeground: colors.textPrimary,
+    primary: colors.primaryMain,
+    primaryForeground: colors.onAccent,
+    destructive: colors.errorMain,
+    border: colors.divider,
+    secondary: colors.secondaryMain,
+    secondaryForeground: colors.onAccent,
+    muted: alpha(colors.textPrimary, 0.05),
+    mutedForeground: colors.textSecondary,
+    accent: alpha(colors.textPrimary, 0.05),
+    accentForeground: colors.textPrimary,
+    input: colors.divider,
+    ring: colors.primaryMain,
+  },
+});
 
 type CatppuccinFlavor = {
   readonly base: string;
@@ -996,7 +1043,7 @@ export const createAppTheme = (c: ThemeColors, font: ThemeFont = DEFAULT_THEME_F
 
 const DEFAULT_DARK_SECONDARY_MAIN = '#d48fff';
 
-export const DEFAULT_DARK_COLORS: ThemeColors = {
+export const DEFAULT_DARK_COLORS: ThemeColors = withShadcnColors({
   alertInfoBg: '#1a2a43',
   alertWarningBg: '#3e2724',
   bgDefault: '#13171b',
@@ -1037,12 +1084,12 @@ export const DEFAULT_DARK_COLORS: ThemeColors = {
   warningDark: '#9f351c',
   warningLight: '#ff8a66',
   warningMain: '#e15428',
-};
+});
 
 /** Catppuccin palette → app tokens. Style guide: mantle pane, base paper, lifted composer, mauve primary, blue secondary. */
 const fromCatppuccin = (f: CatppuccinFlavor): ThemeColors => {
   const onAccent = f.base;
-  return {
+  return withShadcnColors({
     alertInfoBg: alpha(f.sky, 0.14),
     alertWarningBg: alpha(f.peach, 0.14),
     bgDefault: f.mantle,
@@ -1082,7 +1129,7 @@ const fromCatppuccin = (f: CatppuccinFlavor): ThemeColors => {
     warningDark: darken(f.yellow, 0.2),
     warningLight: f.peach,
     warningMain: f.yellow,
-  };
+  });
 };
 
 // Hex from https://github.com/catppuccin/palette/blob/main/palette.json
@@ -1180,7 +1227,7 @@ const CATPPUCCIN = {
 export const LATTE_COLORS: ThemeColors = fromCatppuccin(CATPPUCCIN.latte);
 
 /** Default (Light): Default (Dark)'s layout and accent hues, darkened to pass contrast on light surfaces. */
-export const DEFAULT_LIGHT_COLORS: ThemeColors = {
+export const DEFAULT_LIGHT_COLORS: ThemeColors = withShadcnColors({
   alertInfoBg: '#e4effd',
   alertWarningBg: '#fdece4',
   bgDefault: '#f3f5f8',
@@ -1220,7 +1267,7 @@ export const DEFAULT_LIGHT_COLORS: ThemeColors = {
   warningDark: '#8f2f0a',
   warningLight: '#e8742e',
   warningMain: '#c2410c',
-};
+});
 
 /** Hand-picked scheme → app tokens for the popular editor themes. Missing tokens derive like `fromCatppuccin`. */
 type Scheme = {
@@ -1247,47 +1294,48 @@ type Scheme = {
   readonly warningAlt: string;
 };
 
-const fromScheme = (s: Scheme): ThemeColors => ({
-  alertInfoBg: alpha(s.info, 0.14),
-  alertWarningBg: alpha(s.warning, 0.14),
-  bgDefault: s.bgDefault,
-  bgPaper: s.bgPaper,
-  commandChipBackground: alpha(s.secondary, 0.08),
-  commandChipForeground: s.secondary,
-  composerBackground: s.composer,
-  divider: s.mode === 'dark' ? alpha('#ffffff', 0.09) : alpha(s.text, 0.15),
-  errorDark: darken(s.error, 0.2),
-  errorLight: s.error,
-  errorMain: s.error,
-  infoDark: darken(s.info, 0.2),
-  infoLight: s.infoAlt,
-  infoMain: s.info,
-  mode: s.mode,
-  onAccent: s.onAccent,
-  primaryContained: s.primary,
-  primaryContainedHover: darken(s.primary, 0.1),
-  primaryDark: darken(s.primary, 0.15),
-  primaryLight: s.primaryAlt,
-  primaryMain: s.primary,
-  scrollbarThumb: s.scrollbarThumb,
-  scrollbarTrack: s.scrollbarTrack,
-  secondaryContained: s.secondary,
-  secondaryContainedHover: darken(s.secondary, 0.1),
-  secondaryDark: darken(s.secondary, 0.15),
-  secondaryLight: s.secondaryAlt,
-  secondaryMain: s.secondary,
-  successDark: darken(s.success, 0.2),
-  successLight: s.success,
-  successMain: s.success,
-  switchTrackOff: s.scrollbarThumb,
-  textMuted: s.textMuted,
-  textPrimary: s.text,
-  textSecondary: s.textSecondary,
-  userMessageBackground: alpha(s.surface, s.mode === 'dark' ? 0.6 : 0.5),
-  warningDark: darken(s.warning, 0.2),
-  warningLight: s.warningAlt,
-  warningMain: s.warning,
-});
+const fromScheme = (s: Scheme): ThemeColors =>
+  withShadcnColors({
+    alertInfoBg: alpha(s.info, 0.14),
+    alertWarningBg: alpha(s.warning, 0.14),
+    bgDefault: s.bgDefault,
+    bgPaper: s.bgPaper,
+    commandChipBackground: alpha(s.secondary, 0.08),
+    commandChipForeground: s.secondary,
+    composerBackground: s.composer,
+    divider: s.mode === 'dark' ? alpha('#ffffff', 0.09) : alpha(s.text, 0.15),
+    errorDark: darken(s.error, 0.2),
+    errorLight: s.error,
+    errorMain: s.error,
+    infoDark: darken(s.info, 0.2),
+    infoLight: s.infoAlt,
+    infoMain: s.info,
+    mode: s.mode,
+    onAccent: s.onAccent,
+    primaryContained: s.primary,
+    primaryContainedHover: darken(s.primary, 0.1),
+    primaryDark: darken(s.primary, 0.15),
+    primaryLight: s.primaryAlt,
+    primaryMain: s.primary,
+    scrollbarThumb: s.scrollbarThumb,
+    scrollbarTrack: s.scrollbarTrack,
+    secondaryContained: s.secondary,
+    secondaryContainedHover: darken(s.secondary, 0.1),
+    secondaryDark: darken(s.secondary, 0.15),
+    secondaryLight: s.secondaryAlt,
+    secondaryMain: s.secondary,
+    successDark: darken(s.success, 0.2),
+    successLight: s.success,
+    successMain: s.success,
+    switchTrackOff: s.scrollbarThumb,
+    textMuted: s.textMuted,
+    textPrimary: s.text,
+    textSecondary: s.textSecondary,
+    userMessageBackground: alpha(s.surface, s.mode === 'dark' ? 0.6 : 0.5),
+    warningDark: darken(s.warning, 0.2),
+    warningLight: s.warningAlt,
+    warningMain: s.warning,
+  });
 
 const DRACULA_COLORS = fromScheme({
   bgDefault: '#21222c',
@@ -1505,10 +1553,104 @@ const ROSE_PINE_DAWN_COLORS = fromScheme({
   warningAlt: '#d7827e',
 });
 
+// sRGB equivalents of the preset's OKLCH colors, for MUI's color helpers.
+const MIRA_LIGHT_COLORS: ThemeColors = {
+  ...fromScheme({
+    bgDefault: '#ffffff',
+    bgPaper: '#ffffff',
+    composer: '#ffffff',
+    error: '#e7000b',
+    info: '#2563eb',
+    infoAlt: '#60a5fa',
+    mode: 'light',
+    onAccent: '#fdf4ff',
+    primary: '#a800b7',
+    primaryAlt: '#d946ef',
+    scrollbarThumb: '#9ca8ab',
+    scrollbarTrack: '#ffffff',
+    secondary: '#f4f4f5',
+    secondaryAlt: '#ffffff',
+    success: '#059669',
+    surface: '#f4f4f5',
+    text: '#090b0c',
+    textMuted: '#67787c',
+    textSecondary: '#67787c',
+    warning: '#d97706',
+    warningAlt: '#fbbf24',
+  }),
+  shadcn: {
+    background: 'oklch(1 0 0)',
+    foreground: 'oklch(0.148 0.004 228.8)',
+    card: 'oklch(1 0 0)',
+    cardForeground: 'oklch(0.148 0.004 228.8)',
+    popover: 'oklch(1 0 0)',
+    popoverForeground: 'oklch(0.148 0.004 228.8)',
+    primary: 'oklch(0.518 0.253 323.949)',
+    primaryForeground: 'oklch(0.977 0.017 320.058)',
+    destructive: 'oklch(0.577 0.245 27.325)',
+    border: 'oklch(0.925 0.005 214.3)',
+    secondary: 'oklch(0.967 0.001 286.375)',
+    secondaryForeground: 'oklch(0.21 0.006 285.885)',
+    muted: 'oklch(0.963 0.002 197.1)',
+    mutedForeground: 'oklch(0.56 0.021 213.5)',
+    accent: 'oklch(0.963 0.002 197.1)',
+    accentForeground: 'oklch(0.218 0.008 223.9)',
+    input: 'oklch(0.925 0.005 214.3)',
+    ring: 'oklch(0.723 0.014 214.4)',
+  },
+};
+const MIRA_DARK_COLORS: ThemeColors = {
+  ...fromScheme({
+    bgDefault: '#090b0c',
+    bgPaper: '#161b1d',
+    composer: '#161b1d',
+    error: '#ff6467',
+    info: '#60a5fa',
+    infoAlt: '#93c5fd',
+    mode: 'dark',
+    onAccent: '#fdf4ff',
+    primary: '#8a0194',
+    primaryAlt: '#d946ef',
+    scrollbarThumb: '#67787c',
+    scrollbarTrack: '#090b0c',
+    secondary: '#27272a',
+    secondaryAlt: '#3f3f46',
+    success: '#34d399',
+    surface: '#27272a',
+    text: '#f9fbfb',
+    textMuted: '#9ca8ab',
+    textSecondary: '#9ca8ab',
+    warning: '#fbbf24',
+    warningAlt: '#fcd34d',
+  }),
+  shadcn: {
+    background: 'oklch(0.148 0.004 228.8)',
+    foreground: 'oklch(0.987 0.002 197.1)',
+    card: 'oklch(0.218 0.008 223.9)',
+    cardForeground: 'oklch(0.987 0.002 197.1)',
+    popover: 'oklch(0.218 0.008 223.9)',
+    popoverForeground: 'oklch(0.987 0.002 197.1)',
+    primary: 'oklch(0.452 0.211 324.591)',
+    primaryForeground: 'oklch(0.977 0.017 320.058)',
+    destructive: 'oklch(0.704 0.191 22.216)',
+    border: 'oklch(1 0 0 / 10%)',
+    secondary: 'oklch(0.274 0.006 286.033)',
+    secondaryForeground: 'oklch(0.985 0 0)',
+    muted: 'oklch(0.275 0.011 216.9)',
+    mutedForeground: 'oklch(0.723 0.014 214.4)',
+    accent: 'oklch(0.275 0.011 216.9)',
+    accentForeground: 'oklch(0.987 0.002 197.1)',
+    input: 'oklch(1 0 0 / 15%)',
+    ring: 'oklch(0.56 0.021 213.5)',
+  },
+};
+
 /** The one registry: every selectable palette. Mode comes from the colors, so a palette can't sit in the wrong slot. */
 const PALETTES = [
   { colors: DEFAULT_LIGHT_COLORS, id: 'default-light', label: 'Default (Light)' },
   { colors: DEFAULT_DARK_COLORS, id: 'default-dark', label: 'Default (Dark)' },
+  { colors: MIRA_LIGHT_COLORS, id: 'mira-light', label: 'Mira Light' },
+  { colors: MIRA_DARK_COLORS, id: 'mira-dark', label: 'Mira Dark' },
   { colors: GITHUB_LIGHT_COLORS, id: 'github-light', label: 'GitHub Light' },
   { colors: ONE_LIGHT_COLORS, id: 'one-light', label: 'One Light' },
   { colors: SOLARIZED_LIGHT_COLORS, id: 'solarized-light', label: 'Solarized Light' },
