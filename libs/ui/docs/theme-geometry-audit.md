@@ -1,6 +1,6 @@
 # Theme geometry audit
 
-The `restyle-demo` branch is the shadcn reference. Tailwind sizes below assume a 16 px root font. MUI now uses a 4 px spacing unit, matching Tailwind's default spacing unit. The change affects every MUI `spacing` and `sx` spacing value, including layouts outside the controls below.
+The `restyle-demo` branch is the shadcn reference. Tailwind sizes below assume a 16 px root font. MUI retains its 8 px spacing unit to preserve existing layouts. Control geometry uses targeted pixel values.
 
 | Control              | Demo                                                      | MUI theme                                                 |
 | -------------------- | --------------------------------------------------------- | --------------------------------------------------------- |
@@ -13,7 +13,7 @@ The `restyle-demo` branch is the shadcn reference. Tailwind sizes below assume a
 | Font                 | Inter Variable                                            | Inter Variable; VS Code Host theme can override the font  |
 | Common icons         | 14 px in buttons and menus, 16 px in content              | 14 px small, 16 px default; explicit sizes are retained   |
 
-MUI's button, input, menu, chip, switch, radius, typography and spacing defaults were adjusted toward the demo. Switch inputs extend beyond the visible track to retain a larger pointer target. The VS Code webview CSP allows bundled font data and local font sources.
+MUI's button, input, menu, chip, switch, radius, and typography defaults were adjusted toward the demo. Switch inputs extend beyond the visible track to retain a larger pointer target. The VS Code webview CSP allows bundled font data and local font sources.
 
 Settings navigation and session titles use 12 px text, the settings title uses 20 px, and user messages use 14 px. Composer text uses 14 px below 768 px and 12 px at wider viewports, matching the demo's textarea.
 

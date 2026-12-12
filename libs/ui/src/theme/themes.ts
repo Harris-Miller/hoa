@@ -869,7 +869,6 @@ export const createAppTheme = (c: ThemeColors, font: ThemeFont = DEFAULT_THEME_F
       },
     },
     shadows,
-    spacing: 4,
     shape: {
       borderRadius: 8,
     },

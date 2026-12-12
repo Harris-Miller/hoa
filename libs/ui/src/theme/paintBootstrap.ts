@@ -1,3 +1,5 @@
+import { SHADCN_CSS_VARIABLES } from './shadcnCssVariables.ts';
+
 /** Blocking startup script. The paint cache is only a hint; loaded User settings remain authoritative. */
 export const makePaintBootstrapScript = (legacyColorsJson = '{}'): string => `(() => {
   try {
@@ -28,7 +30,7 @@ export const makePaintBootstrapScript = (legacyColorsJson = '{}'): string => `((
       return;
     }
     if (!colors || typeof colors !== 'object') return;
-    for (const [key, variable] of Object.entries({background:'--background',foreground:'--foreground',card:'--card',cardForeground:'--card-foreground',popover:'--popover',popoverForeground:'--popover-foreground',primary:'--primary',primaryForeground:'--primary-foreground',secondary:'--secondary',secondaryForeground:'--secondary-foreground',muted:'--muted',mutedForeground:'--muted-foreground',accent:'--accent',accentForeground:'--accent-foreground',destructive:'--destructive',border:'--border',input:'--input',ring:'--ring'})) {
+    for (const [key, variable] of Object.entries(${JSON.stringify(SHADCN_CSS_VARIABLES)})) {
       const value = colors[key];
       if (typeof value === 'string' && CSS.supports('color', value)) root.style.setProperty(variable, value);
     }

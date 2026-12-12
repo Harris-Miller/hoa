@@ -9,9 +9,9 @@ import { themes } from './themes.ts';
 afterEach(cleanup);
 
 describe('shadcn geometry defaults', () => {
-  it('uses the four pixel spacing scale and compact button geometry', () => {
+  it('preserves the spacing scale and uses compact button geometry', () => {
     const theme = themes['default-light'];
-    expect(theme.spacing(1)).toBe('4px');
+    expect(theme.spacing(1)).toBe('8px');
     const { getByRole } = render(
       <ThemeProvider theme={theme}>
         <Button>Action</Button>

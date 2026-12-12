@@ -1,6 +1,7 @@
 import { useLayoutEffect } from 'react';
 import type { FC } from 'react';
 
+import { SHADCN_CSS_VARIABLES } from './shadcnCssVariables.ts';
 import type { ThemeColors } from './themes.ts';
 
 /**
@@ -9,31 +10,13 @@ import type { ThemeColors } from './themes.ts';
 export const ShadcnThemeBridge: FC<{ readonly colors: ThemeColors }> = ({ colors }) => {
   useLayoutEffect(() => {
     const root = document.documentElement;
-    const vars: Record<string, string> = {
-      '--background': colors.shadcn.background,
-      '--foreground': colors.shadcn.foreground,
-      '--card': colors.shadcn.card,
-      '--card-foreground': colors.shadcn.cardForeground,
-      '--popover': colors.shadcn.popover,
-      '--popover-foreground': colors.shadcn.popoverForeground,
-      '--primary': colors.shadcn.primary,
-      '--primary-foreground': colors.shadcn.primaryForeground,
-      '--secondary': colors.shadcn.secondary,
-      '--secondary-foreground': colors.shadcn.secondaryForeground,
-      '--muted': colors.shadcn.muted,
-      '--muted-foreground': colors.shadcn.mutedForeground,
-      '--accent': colors.shadcn.accent,
-      '--accent-foreground': colors.shadcn.accentForeground,
-      '--destructive': colors.shadcn.destructive,
-      '--border': colors.shadcn.border,
-      '--input': colors.shadcn.input,
-      '--ring': colors.shadcn.ring,
-    };
-    for (const [name, value] of Object.entries(vars)) root.style.setProperty(name, value);
+    for (const [key, variable] of Object.entries(SHADCN_CSS_VARIABLES)) {
+      root.style.setProperty(variable, colors.shadcn[key as keyof typeof colors.shadcn]);
+    }
     root.classList.toggle('dark', colors.mode === 'dark');
     root.style.backgroundColor = colors.bgDefault;
     return () => {
-      for (const name of Object.keys(vars)) root.style.removeProperty(name);
+      for (const variable of Object.values(SHADCN_CSS_VARIABLES)) root.style.removeProperty(variable);
       root.classList.remove('dark');
       root.style.removeProperty('background-color');
     };
