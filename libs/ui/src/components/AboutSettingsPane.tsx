@@ -1,6 +1,6 @@
-import Alert from '@mui/material/Alert';
-import Button from '@mui/material/Button';
 import type { FC } from 'react';
+
+import { Button } from '#ui/shadcn/button';
 
 import { SettingsRow, SettingsSection } from './SettingsSection.tsx';
 import { useOpenExternalUrl } from './useOpenExternalUrl.ts';
@@ -14,7 +14,13 @@ export const AboutSettingsPane: FC = () => {
   return (
     <SettingsSection title="About">
       <SettingsRow
-        below={error === undefined ? null : <Alert severity="error">{error}</Alert>}
+        below={
+          error === undefined ? null : (
+            <div role="alert" className="text-destructive">
+              {error}
+            </div>
+          )
+        }
         description="Source code, issues, and releases."
         title="GitHub"
       >
@@ -22,7 +28,7 @@ export const AboutSettingsPane: FC = () => {
           onClick={() => {
             open().catch(() => undefined);
           }}
-          variant="outlined"
+          variant="outline"
         >
           View on GitHub
         </Button>

@@ -1,9 +1,9 @@
 import { useAtomSet, useAtomValue } from '@effect/atom-react';
 import { CHAT_WIDTHS } from '@lib/hoa-home';
-import MenuItem from '@mui/material/MenuItem';
-import Select from '@mui/material/Select';
-import Switch from '@mui/material/Switch';
 import type { FC } from 'react';
+
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '#ui/shadcn/select';
+import { Switch } from '#ui/shadcn/switch';
 
 import { chatWidthAtom, matchVscodeThemeAtom, paintedSlotAtom, userSettingsAtom } from '../atoms/boundHarnessAtoms.ts';
 import { hostThemeAtom } from '../atoms/theme.atoms.ts';
@@ -63,20 +63,22 @@ export const AppearanceSettingsPane: FC = () => {
         >
           <Select
             disabled={editsDisabled}
-            inputProps={{ 'aria-label': 'Light or dark' }}
-            onChange={event => {
-              if (isPaintedSlotSetting(event.target.value)) {
-                setPaintedSlot(event.target.value);
-              }
-            }}
-            size="small"
             value={paintedSlot}
+            items={(['light', 'dark', 'system'] as const).map(value => ({ value, label: PAINTED_SLOT_LABELS[value] }))}
+            onValueChange={value => {
+              if (isPaintedSlotSetting(value)) setPaintedSlot(value);
+            }}
           >
-            {(['light', 'dark', 'system'] as const).map(setting => (
-              <MenuItem key={setting} value={setting}>
-                {PAINTED_SLOT_LABELS[setting]}
-              </MenuItem>
-            ))}
+            <SelectTrigger aria-label="Light or dark">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {(['light', 'dark', 'system'] as const).map(value => (
+                <SelectItem key={value} value={value}>
+                  {PAINTED_SLOT_LABELS[value]}
+                </SelectItem>
+              ))}
+            </SelectContent>
           </Select>
         </SettingsRow>
       ) : null}
@@ -86,18 +88,22 @@ export const AppearanceSettingsPane: FC = () => {
       >
         <Select
           disabled={editsDisabled}
-          inputProps={{ 'aria-label': 'Chat width' }}
-          onChange={event => {
-            setChatWidth(event.target.value);
-          }}
-          size="small"
           value={chatWidth}
+          items={CHAT_WIDTHS.map(value => ({ value, label: CHAT_WIDTH_LABELS[value] }))}
+          onValueChange={value => {
+            if (value !== null) setChatWidth(value);
+          }}
         >
-          {CHAT_WIDTHS.map(width => (
-            <MenuItem key={width} value={width}>
-              {CHAT_WIDTH_LABELS[width]}
-            </MenuItem>
-          ))}
+          <SelectTrigger aria-label="Chat width">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {CHAT_WIDTHS.map(value => (
+              <SelectItem key={value} value={value}>
+                {CHAT_WIDTH_LABELS[value]}
+              </SelectItem>
+            ))}
+          </SelectContent>
         </Select>
       </SettingsRow>
       {hostTheme === undefined ? null : (
@@ -106,10 +112,10 @@ export const AppearanceSettingsPane: FC = () => {
           description="Use the colors and font of your active VS Code color theme, and follow it when you switch."
         >
           <Switch
-            slotProps={{ input: { 'aria-label': 'Match VS Code theme' } }}
+            aria-label="Match VS Code theme"
             checked={matchVscodeTheme}
             disabled={editsDisabled}
-            onChange={(_event, checked) => {
+            onCheckedChange={checked => {
               setMatchVscodeTheme(checked);
             }}
           />
