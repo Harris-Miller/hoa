@@ -75,6 +75,16 @@
  * Minimal stand-in for the Preflight button reset, scoped to shadcn buttons so MUI and Allotment are untouched.
  */
 @layer base {
+  /* Preflight is disabled during coexistence; scope its control defaults to shadcn. */
+  [data-slot='input'],
+  [data-slot='textarea'],
+  [data-slot='select-trigger'],
+  [data-slot='switch'],
+  [data-slot='sheet-content'] {
+    box-sizing: border-box;
+    border-style: solid;
+    font: inherit;
+  }
   [data-slot='button'] {
     background-color: transparent;
     color: inherit;

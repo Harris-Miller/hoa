@@ -55,6 +55,25 @@ describe('SettingsShell', () => {
     expect(screen.getByRole('button', { name: 'Back to app' })).toBeDefined();
   });
 
+  it('closes the category drawer with Escape and returns focus to its trigger', async () => {
+    render(
+      <SettingsShell category="general" onSelectCategory={vi.fn()}>
+        Content
+      </SettingsShell>,
+    );
+    const trigger = screen.getByRole('button', { name: 'Settings categories', hidden: true });
+    trigger.focus();
+    fireEvent.click(trigger);
+    expect(screen.getByRole('dialog', { name: 'Settings' })).toBeDefined();
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    await vi.waitFor(() => {
+      expect(screen.getByRole('dialog').hasAttribute('data-closed')).toBe(true);
+    });
+    await vi.waitFor(() => {
+      expect(document.activeElement).toBe(trigger);
+    });
+  });
+
   it('selects a category from the temporary drawer and returns to the app', () => {
     const select = vi.fn();
     const back = vi.fn();

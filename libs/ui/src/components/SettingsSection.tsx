@@ -1,25 +1,11 @@
-import Box from '@mui/material/Box';
-import Stack from '@mui/material/Stack';
-import Typography from '@mui/material/Typography';
 import type { FC, ReactNode } from 'react';
 
 export const SettingsSectionTitle: FC<{ readonly children: ReactNode }> = ({ children }) => (
-  <Typography color="text.secondary" sx={{ mb: 1, mt: 3, px: 1 }} component="h2" variant="h3">
-    {children}
-  </Typography>
+  <h2 className="mt-6 mb-2 px-2 text-sm font-medium text-muted-foreground">{children}</h2>
 );
 
 export const SettingsGroup: FC<{ readonly children: ReactNode }> = ({ children }) => (
-  <Box
-    sx={{
-      '& > *:not(:last-child)': { borderBottom: 1, borderColor: 'divider' },
-      border: 1,
-      borderColor: 'divider',
-      borderRadius: 2,
-    }}
-  >
-    {children}
-  </Box>
+  <div className="divide-y divide-border rounded-lg border border-solid border-border">{children}</div>
 );
 
 export const SettingsRow: FC<{
@@ -28,25 +14,21 @@ export const SettingsRow: FC<{
   readonly description: ReactNode;
   readonly title: ReactNode;
 }> = ({ below, children, description, title }) => (
-  <Box sx={{ px: 2.5, py: 2 }}>
-    <Stack direction="row" sx={{ alignItems: 'flex-start', gap: 3, justifyContent: 'space-between' }}>
-      <Box sx={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
-        <Typography sx={{ fontWeight: 600 }}>{title}</Typography>
-        <Typography color="text.secondary" variant="body2">
-          {description}
-        </Typography>
-      </Box>
-      <Stack direction="row" sx={{ alignItems: 'center', flexShrink: 0, gap: 1 }}>
-        {children}
-      </Stack>
-    </Stack>
-    {below === undefined || below === null ? null : <Box sx={{ mt: 1.5 }}>{below}</Box>}
-  </Box>
+  <div className="px-4 py-4">
+    <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+        <div className="font-medium">{title}</div>
+        <div className="text-sm text-muted-foreground">{description}</div>
+      </div>
+      <div className="flex shrink-0 items-center gap-2">{children}</div>
+    </div>
+    {below == null ? null : <div className="mt-3">{below}</div>}
+  </div>
 );
 
 export const SettingsSection: FC<{ readonly title: string; readonly children: ReactNode }> = ({ title, children }) => (
-  <Box component="section" sx={{ '&:first-of-type > h2': { mt: 0 } }}>
+  <section className="first:[&>h2]:mt-0">
     <SettingsSectionTitle>{title}</SettingsSectionTitle>
     <SettingsGroup>{children}</SettingsGroup>
-  </Box>
+  </section>
 );

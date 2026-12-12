@@ -1,13 +1,11 @@
 import { useAtomSet, useAtomValue } from '@effect/atom-react';
-import Stack from '@mui/material/Stack';
-import Switch from '@mui/material/Switch';
-import TextField from '@mui/material/TextField';
-import ToggleButton from '@mui/material/ToggleButton';
-import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
-import Typography from '@mui/material/Typography';
 import { AsyncResult } from 'effect/reactivity';
 import { useState } from 'react';
 import type { FC } from 'react';
+
+import { Button } from '#ui/shadcn/button';
+import { Switch } from '#ui/shadcn/switch';
+import { Textarea } from '#ui/shadcn/textarea';
 
 import {
   alwaysHiddenGlobsAtom,
@@ -23,7 +21,6 @@ import {
   userSettingsAtom,
 } from '../atoms/boundHarnessAtoms.ts';
 import { userSettingsEditsDisabled } from '../atoms/userSettings/userSettings.atoms.ts';
-import type { MidTurnSend } from '../atoms/userSettings/userSettings.atoms.ts';
 import { SettingsRow, SettingsSection } from './SettingsSection.tsx';
 import { VscodeExtensionSettingsSection } from './VscodeExtensionSettingsSection.tsx';
 
@@ -54,7 +51,7 @@ export const GeneralSettingsPane: FC = () => {
   const editsDisabled = userSettingsEditsDisabled(settingsResult);
 
   return (
-    <Stack spacing={1}>
+    <div className="space-y-2">
       <VscodeExtensionSettingsSection />
       <SettingsSection title="Sessions">
         <SettingsRow
@@ -62,10 +59,10 @@ export const GeneralSettingsPane: FC = () => {
           description="Ask for confirmation before permanently deleting a session."
         >
           <Switch
-            slotProps={{ input: { 'aria-label': 'Confirm before deleting a session' } }}
+            aria-label="Confirm before deleting a session"
             checked={confirmSessionDelete}
             disabled={editsDisabled}
-            onChange={(_event, checked) => {
+            onCheckedChange={checked => {
               setConfirmSessionDelete(checked);
             }}
           />
@@ -74,30 +71,31 @@ export const GeneralSettingsPane: FC = () => {
           title="Send while an agent is working"
           description="Steer sends your message into the running turn. Queue holds it and sends it when the turn ends. While Steering is offered, a second button beside Send offers the other one. Only for agents that support steering."
         >
-          <ToggleButtonGroup
-            aria-label="Send while an agent is working"
-            disabled={editsDisabled}
-            exclusive
-            onChange={(_event, value: MidTurnSend | null) => {
-              if (value !== null) {
-                setMidTurnSend(value);
-              }
-            }}
-            size="small"
-            value={midTurnSend}
-          >
-            <ToggleButton value="steer">Steer</ToggleButton>
-            <ToggleButton value="queue">Queue</ToggleButton>
-          </ToggleButtonGroup>
+          <div role="group" aria-label="Send while an agent is working" className="flex gap-1">
+            {(['steer', 'queue'] as const).map(value => (
+              <Button
+                key={value}
+                type="button"
+                variant={midTurnSend === value ? 'default' : 'outline'}
+                aria-pressed={midTurnSend === value}
+                disabled={editsDisabled}
+                onClick={() => {
+                  setMidTurnSend(value);
+                }}
+              >
+                {value === 'steer' ? 'Steer' : 'Queue'}
+              </Button>
+            ))}
+          </div>
         </SettingsRow>
       </SettingsSection>
       <SettingsSection title="Notifications">
         <SettingsRow title="Notifications" description="Notify you when an agent needs attention.">
           <Switch
-            slotProps={{ input: { 'aria-label': 'Notifications' } }}
+            aria-label="Notifications"
             checked={notificationsOn}
             disabled={editsDisabled}
-            onChange={(_event, checked) => {
+            onCheckedChange={checked => {
               setNotificationsOn(checked);
             }}
           />
@@ -107,10 +105,10 @@ export const GeneralSettingsPane: FC = () => {
           description="Play a sound when an agent needs you. With Notifications on, it plays with the notification; with Notifications off, the app plays it."
         >
           <Switch
-            slotProps={{ input: { 'aria-label': 'Notification sound' } }}
+            aria-label="Notification sound"
             checked={notificationSoundOn}
             disabled={editsDisabled}
-            onChange={(_event, checked) => {
+            onCheckedChange={checked => {
               setNotificationSoundOn(checked);
             }}
           />
@@ -120,18 +118,18 @@ export const GeneralSettingsPane: FC = () => {
           description="Suppress notifications and sounds while you are using this window."
         >
           <Switch
-            slotProps={{ input: { 'aria-label': 'Only notify when window unfocused' } }}
+            aria-label="Only notify when window unfocused"
             checked={notifyOnlyWhenUnfocused}
             disabled={editsDisabled || (!notificationsOn && !notificationSoundOn)}
-            onChange={(_event, checked) => {
+            onCheckedChange={checked => {
               setNotifyOnlyWhenUnfocused(checked);
             }}
           />
         </SettingsRow>
         {AsyncResult.getOrElse(notifierSupported, () => 'os') === 'in-app' ? (
-          <Typography color="text.secondary" variant="body2">
+          <p className="text-sm text-muted-foreground">
             This host shows notifications inside the editor only; there is no OS notification or sound.
-          </Typography>
+          </p>
         ) : null}
       </SettingsSection>
       <SettingsSection title="System">
@@ -144,10 +142,10 @@ export const GeneralSettingsPane: FC = () => {
           }
         >
           <Switch
-            slotProps={{ input: { 'aria-label': 'Keep computer awake while agents work' } }}
+            aria-label="Keep computer awake while agents work"
             checked={keepAwakeSupported && keepAwakeOn}
             disabled={editsDisabled || !keepAwakeSupported}
-            onChange={(_event, checked) => {
+            onCheckedChange={checked => {
               setKeepAwakeOn(checked);
             }}
           />
@@ -156,10 +154,10 @@ export const GeneralSettingsPane: FC = () => {
       <SettingsSection title="Advanced">
         <SettingsRow title="Developer mode" description="Show developer tools and diagnostic panels.">
           <Switch
-            slotProps={{ input: { 'aria-label': 'Developer mode' } }}
+            aria-label="Developer mode"
             checked={developerMode}
             disabled={editsDisabled}
-            onChange={(_event, checked) => {
+            onCheckedChange={checked => {
               setDeveloperMode(checked);
             }}
           />
@@ -168,13 +166,11 @@ export const GeneralSettingsPane: FC = () => {
           title="Always-hidden globs"
           description="One glob per line. Applied to directory picking and @ mentions even when Show hidden is on. .git is always excluded."
           below={
-            <TextField
+            <Textarea
               disabled={editsDisabled}
-              fullWidth
               id="always-hidden-globs"
-              slotProps={{ htmlInput: { 'aria-label': 'Always-hidden globs' } }}
-              minRows={3}
-              multiline
+              aria-label="Always-hidden globs"
+              rows={3}
               onBlur={() => {
                 setAlwaysHiddenGlobs(alwaysHiddenGlobsText.split('\n'));
                 setAlwaysHiddenGlobsDraft(undefined);
@@ -187,6 +183,6 @@ export const GeneralSettingsPane: FC = () => {
           }
         />
       </SettingsSection>
-    </Stack>
+    </div>
   );
 };
