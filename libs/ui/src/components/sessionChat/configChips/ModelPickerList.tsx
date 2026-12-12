@@ -79,7 +79,7 @@ export const ModelPickerList: FC<{
       <MenuList dense sx={{ maxHeight: { sm: maxHeight, xs: 300 }, overflowY: 'auto', p: 1 }}>
         {searching ? (
           hits.length === 0 ? (
-            <Typography color="text.secondary" sx={{ fontSize: 13, px: 1, py: 1 }}>
+            <Typography color="text.secondary" sx={{ fontSize: 12, px: 1, py: 1 }}>
               No models match
             </Typography>
           ) : (

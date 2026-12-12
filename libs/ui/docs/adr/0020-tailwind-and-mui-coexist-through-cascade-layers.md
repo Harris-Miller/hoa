@@ -4,9 +4,9 @@ While MUI and shadcn render together (#631), both hosts load `src/styles/globals
 
 **Preflight is omitted.** Only `tailwindcss/theme.css` and `utilities.css` are imported. Preflight's resets (buttons, headings, lists, borders, images) would rewrite MUI and Allotment markup. Revisit when MUI is removed. `@source` lists `libs/ui/src` (in `globals.css`) and each host's own source (its `index.css`), because Tailwind's automatic detection ignores workspace packages.
 
-**Minimal theme compatibility (#651).** `globals.css` defines no color tokens (the preset's palette would bypass `themes.ts`). `ShadcnThemeBridge` in `AppThemeProvider` publishes the active MUI palette as the shadcn variables (`--background`, `--primary`, `--border`, ...) on `<html>` and toggles `.dark`, so the visible shadcn control follows the active theme and host (including VS Code's host theme). A scoped `[data-slot='button']` base rule stands in for Preflight's button reset. Sidebar/chart tokens are unmapped until used.
+**Theme compatibility.** `globals.css` defines no color tokens. `ShadcnThemeBridge` in `AppThemeProvider` publishes the resolved semantic colors as shadcn variables on `<html>` and toggles `.dark`. MUI consumes the same resolved colors. A scoped `[data-slot='button']` base rule stands in for Preflight's button reset. Sidebar and chart tokens are unmapped until used.
 
-Deferred to issue #652: the full semantic bridge, palette migration and web fonts (the VS Code CSP has no `font-src`, so bundled web fonts would be blocked). The preset's `body`/`html` base rules are not copied, so MUI's `CssBaseline` keeps owning page background, text and font.
+The preset's `body`/`html` base rules are not copied, so MUI's `CssBaseline` keeps owning page background, text and font. The VS Code CSP permits the bundled Inter font. The source geometry comparison and remaining host checks are recorded in [the geometry audit](../theme-geometry-audit.md).
 
 ## Consequences
 
@@ -22,7 +22,7 @@ Reported against the shadcn defaults and the prior MUI-only rendering:
 - **Allotment.** Its stylesheet is unlayered, so it outranks MUI-layer `sx` rules that target its internal classes. `allotmentSashSx` sets custom properties on an ancestor and is unaffected; a direct `& .split-view-...` override would lose.
 - **No Preflight.** shadcn controls lack its element resets; the scoped `[data-slot='button']` rule is the only compensation (see above). Other shadcn components may need a similar scoped reset when adopted.
 - **Accessibility.** The shadcn button keeps Base UI focus and disabled semantics (`disabled` is asserted in `HubTab.test.tsx`); focus-ring appearance is unverified until live.
-- **Host compatibility.** No new CSP directive; web fonts are excluded (no `font-src` in the VS Code CSP).
+- **Host compatibility.** The VS Code CSP allows bundled font data and the webview's font resources.
 
 ## Verification status
 

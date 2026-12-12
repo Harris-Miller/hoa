@@ -40,7 +40,7 @@ const Kbd: FC<{ readonly children: ReactNode }> = ({ children }) => (
       borderRadius: 0.5,
       color: 'text.secondary',
       fontFamily: 'monospace',
-      fontSize: 11,
+      fontSize: 12,
       mr: 1,
       px: 0.5,
     }}

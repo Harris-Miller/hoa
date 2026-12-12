@@ -52,7 +52,7 @@ const Keycap: FC<{ readonly label: string }> = ({ label }) => (
       borderRadius: 0.75,
       color: 'text.secondary',
       fontFamily: FONT_FAMILY_MONO,
-      fontSize: '0.7rem',
+      fontSize: '0.75rem',
       lineHeight: 1.4,
       px: 0.75,
       py: 0.15,
@@ -320,7 +320,7 @@ export const CreateSessionDirectoryPicker: FC<{
           sx={{
             flex: 1,
             fontFamily: FONT_FAMILY_MONO,
-            fontSize: '0.9rem',
+            fontSize: '0.75rem',
             minWidth: 0,
           }}
           value={inputValue}

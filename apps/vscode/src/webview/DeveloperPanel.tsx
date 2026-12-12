@@ -17,7 +17,7 @@ const WorkspaceCwdTab: FC = () => {
       component="pre"
       sx={{
         fontFamily: 'var(--vscode-editor-font-family, monospace)',
-        fontSize: 11,
+        fontSize: 12,
         m: 0,
         p: 2,
         whiteSpace: 'pre-wrap',

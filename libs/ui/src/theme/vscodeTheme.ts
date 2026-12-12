@@ -1,6 +1,6 @@
 import { alpha, darken, lighten } from '@mui/material/styles';
 
-import { DEFAULT_DARK_COLORS, DEFAULT_LIGHT_COLORS, DEFAULT_THEME_FONT } from './themes.ts';
+import { DEFAULT_DARK_COLORS, DEFAULT_LIGHT_COLORS, DEFAULT_THEME_FONT, withShadcnColors } from './themes.ts';
 import type { ThemeColors, ThemeFont } from './themes.ts';
 
 /** Colors and font a Host reads from its own theme and hands to the shared UI (VS Code only today). */
@@ -53,7 +53,7 @@ export const themeFromVscode = (read: VscodeVarReader, kind: string | undefined)
   const sizePx = Number.parseFloat(read('font-size'));
 
   return {
-    colors: {
+    colors: withShadcnColors({
       alertInfoBg: alpha(infoMain, 0.14),
       alertWarningBg: alpha(warningMain, 0.14),
       bgDefault,
@@ -93,7 +93,7 @@ export const themeFromVscode = (read: VscodeVarReader, kind: string | undefined)
       warningDark: darken(warningMain, 0.2),
       warningLight: lighten(warningMain, 0.2),
       warningMain,
-    },
+    }),
     font: {
       family: pick(DEFAULT_THEME_FONT.family, 'font-family'),
       sizePx: Number.isFinite(sizePx) && sizePx > 0 ? sizePx : DEFAULT_THEME_FONT.sizePx,

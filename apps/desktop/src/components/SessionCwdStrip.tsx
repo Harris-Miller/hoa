@@ -84,7 +84,7 @@ export const SessionCwdStrip: FC<{ readonly onClientError: (error: unknown) => v
         <span>{label}</span>
         {extraFoldersIgnored ? (
           <Tooltip title="This agent does not support additional directories, so only the first folder is used.">
-            <Box component="span" sx={{ color: 'warning.main', fontSize: 11 }}>
+            <Box component="span" sx={{ color: 'warning.main', fontSize: 12 }}>
               additional directories ignored
             </Box>
           </Tooltip>

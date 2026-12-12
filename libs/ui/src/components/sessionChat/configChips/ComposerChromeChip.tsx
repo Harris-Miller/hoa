@@ -18,7 +18,7 @@ const composerChromeChipStyle = ({ active = false, disabled = false, theme }: { 
   color: theme.palette.text.secondary,
   display: 'inline-flex',
   font: 'inherit',
-  fontSize: 13,
+  fontSize: 12,
   gap: theme.spacing(0.5),
   opacity: disabled ? 0.5 : 1,
   padding: theme.spacing(0.5, 1),

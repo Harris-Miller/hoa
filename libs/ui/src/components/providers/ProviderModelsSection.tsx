@@ -87,11 +87,11 @@ const ModelRow: FC<ModelRowProps> = ({ dragging, handleRef, name, off, onToggle,
         }}
       />
     </Box>
-    <Typography noWrap sx={{ fontSize: 13 }}>
+    <Typography noWrap sx={{ fontSize: 12 }}>
       {name}
     </Typography>
     {showId === undefined ? null : (
-      <Typography noWrap sx={{ color: 'text.disabled', fontFamily: FONT_FAMILY_MONO, fontSize: 11 }}>
+      <Typography noWrap sx={{ color: 'text.disabled', fontFamily: FONT_FAMILY_MONO, fontSize: 12 }}>
         {showId}
       </Typography>
     )}

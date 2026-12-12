@@ -60,11 +60,11 @@ export const SessionModelEffortChip: FC<{
   return (
     <>
       <ComposerChromeChip active={menu.active} disabled={disabled} onClick={menu.openFromClick}>
-        <Typography component="span" sx={{ color: 'text.primary', fontSize: 13 }}>
+        <Typography component="span" sx={{ color: 'text.primary', fontSize: 12 }}>
           {configOptionChoiceLabel(model)}
         </Typography>
         {suffix.length > 0 ? (
-          <Typography component="span" sx={{ color: 'text.secondary', fontSize: 13 }}>
+          <Typography component="span" sx={{ color: 'text.secondary', fontSize: 12 }}>
             · {suffix.join(' · ')}
           </Typography>
         ) : null}
@@ -120,8 +120,8 @@ export const SessionModelEffortChip: FC<{
           </Box>
           <Divider />
           <Box sx={{ minHeight: 56, px: 2, py: 1 }}>
-            <Typography sx={{ fontSize: 13, fontWeight: 600 }}>{described.label}</Typography>
-            <Typography color="text.secondary" sx={{ fontSize: 12.5 }}>
+            <Typography sx={{ fontSize: 12, fontWeight: 600 }}>{described.label}</Typography>
+            <Typography color="text.secondary" sx={{ fontSize: 12 }}>
               {described.description}
             </Typography>
           </Box>

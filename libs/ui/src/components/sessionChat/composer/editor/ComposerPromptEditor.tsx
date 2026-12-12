@@ -106,6 +106,7 @@ export const ComposerPromptEditor: FC<ComposerPromptEditorProps> = ({
             verticalAlign: 'baseline',
           },
           '& .composer-prompt-editor': {
+            '@media (min-width: 768px)': { fontSize: '0.75rem', lineHeight: 1.625 },
             fontSize: '0.875rem',
             lineHeight: 1.43,
             maxHeight: 200,
@@ -121,6 +122,7 @@ export const ComposerPromptEditor: FC<ComposerPromptEditorProps> = ({
             m: 0,
           },
           '& .composer-prompt-editor__placeholder': {
+            '@media (min-width: 768px)': { fontSize: '0.75rem', lineHeight: 1.625 },
             color: 'text.secondary',
             fontSize: '0.875rem',
             left: 12,

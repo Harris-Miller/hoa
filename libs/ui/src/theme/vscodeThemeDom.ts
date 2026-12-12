@@ -14,7 +14,20 @@ export const readVscodeTheme = (doc: Document): HostTheme => {
  */
 export const observeVscodeTheme = (doc: Document, onChange: () => void): (() => void) => {
   let frame: number | undefined;
-  const observer = new MutationObserver(() => {
+  const hostVariables = (): string => {
+    const { style } = doc.documentElement;
+    return Array.from(style)
+      .filter(name => name.startsWith('--vscode-'))
+      .sort()
+      .map(name => `${name}:${style.getPropertyValue(name)}`)
+      .join(';');
+  };
+  let previousVariables = hostVariables();
+  const observer = new MutationObserver(records => {
+    const nextVariables = hostVariables();
+    const hostChanged = previousVariables !== nextVariables;
+    previousVariables = nextVariables;
+    if (!hostChanged && !records.some(record => record.target === doc.body)) return;
     frame ??= requestAnimationFrame(() => {
       frame = undefined;
       onChange();

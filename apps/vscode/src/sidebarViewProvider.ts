@@ -1,4 +1,6 @@
 import { serveHostIpc } from '@lib/context-services-vscode-webview/protocol';
+import { makePaintBootstrapScript } from '@lib/ui/paint-bootstrap';
+import { THEME_PAINT_COLORS } from '@lib/ui/theme-paint-colors';
 import * as vscode from 'vscode';
 
 import { makeHostIpcFulfillment, postWorkspaceFoldersChanged } from './host/hostFulfillment';
@@ -9,6 +11,7 @@ import { WEBVIEW_VITE_ORIGIN, WEBVIEW_VITE_WS_ORIGIN } from './webviewDevServer'
 
 /** The webview's hub client: `/health` probe (http) and `/clients` socket (ws), on loopback only. */
 const HUB_CONNECT_SRC = 'http://127.0.0.1:* ws://127.0.0.1:*';
+const paintBootstrapScript = makePaintBootstrapScript(JSON.stringify(THEME_PAINT_COLORS));
 
 const getNonce = function (): string {
   const possible = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
@@ -112,13 +115,14 @@ export class SidebarViewProvider implements vscode.WebviewViewProvider {
     <meta charset="UTF-8" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'none'; img-src data:; style-src ${webview.cspSource} 'unsafe-inline' ${WEBVIEW_VITE_ORIGIN}; script-src 'nonce-${nonce}' ${WEBVIEW_VITE_ORIGIN}; connect-src ${WEBVIEW_VITE_ORIGIN} ${WEBVIEW_VITE_WS_ORIGIN} ${HUB_CONNECT_SRC};"
+      content="default-src 'none'; img-src data:; font-src ${webview.cspSource} data: ${WEBVIEW_VITE_ORIGIN}; style-src ${webview.cspSource} 'unsafe-inline' ${WEBVIEW_VITE_ORIGIN}; script-src 'nonce-${nonce}' ${WEBVIEW_VITE_ORIGIN}; connect-src ${WEBVIEW_VITE_ORIGIN} ${WEBVIEW_VITE_WS_ORIGIN} ${HUB_CONNECT_SRC};"
     />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Harness Orchestrating Agents</title>
     <style>${shellStyles}</style>
   </head>
   <body>
+    <script nonce="${nonce}">${paintBootstrapScript}</script>
     <div id="root"></div>
     <script type="module" nonce="${nonce}">
       import RefreshRuntime from '${WEBVIEW_VITE_ORIGIN}/@react-refresh'
@@ -146,7 +150,7 @@ export class SidebarViewProvider implements vscode.WebviewViewProvider {
     <meta charset="UTF-8" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'none'; img-src data:; style-src ${webview.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src ${HUB_CONNECT_SRC};"
+      content="default-src 'none'; img-src data:; font-src ${webview.cspSource} data:; style-src ${webview.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src ${HUB_CONNECT_SRC};"
     />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Harness Orchestrating Agents</title>
@@ -154,6 +158,7 @@ export class SidebarViewProvider implements vscode.WebviewViewProvider {
     <style>${shellStyles}</style>
   </head>
   <body>
+    <script nonce="${nonce}">${paintBootstrapScript}</script>
     <div id="root"></div>
     <script nonce="${nonce}" src="${String(scriptUri)}"></script>
   </body>

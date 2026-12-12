@@ -46,7 +46,7 @@ import {
 import type { ProviderRequest } from './providerUi.tsx';
 
 const Mono: FC<{ readonly children: ReactNode }> = ({ children }) => (
-  <Box component="span" sx={{ color: 'text.secondary', fontFamily: FONT_FAMILY_MONO, fontSize: '0.8rem' }}>
+  <Box component="span" sx={{ color: 'text.secondary', fontFamily: FONT_FAMILY_MONO, fontSize: '0.75rem' }}>
     {children}
   </Box>
 );

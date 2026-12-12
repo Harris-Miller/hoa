@@ -92,7 +92,8 @@ describe('themeFromVscode', () => {
       assert.strictEqual(colors.textPrimary, DEFAULT_DARK_COLORS.textPrimary);
       assert.strictEqual(colors.primaryMain, DEFAULT_DARK_COLORS.primaryMain);
       assert.deepStrictEqual(font, DEFAULT_THEME_FONT);
-      for (const [key, value] of Object.entries(colors)) {
+      const { shadcn, ...otherColors } = colors;
+      for (const [key, value] of Object.entries({ ...otherColors, ...shadcn })) {
         assert.isTrue(value.length > 0, `${kind}: ${key} is empty`);
       }
     }
@@ -107,7 +108,8 @@ describe('themeFromVscode', () => {
       assert.strictEqual(colors.bgPaper, DEFAULT_LIGHT_COLORS.bgPaper);
       assert.strictEqual(colors.textPrimary, DEFAULT_LIGHT_COLORS.textPrimary);
       assert.strictEqual(colors.primaryMain, DEFAULT_LIGHT_COLORS.primaryMain);
-      for (const [key, value] of Object.entries(colors)) {
+      const { shadcn, ...otherColors } = colors;
+      for (const [key, value] of Object.entries({ ...otherColors, ...shadcn })) {
         assert.isTrue(value.length > 0, `${kind}: ${key} is empty`);
       }
     }
