@@ -31,9 +31,24 @@ export const parsePaintThemeRaw = (raw: null | string): ThemeSettings => {
 
 export const readPaintThemeSettings = (): ThemeSettings => parsePaintThemeRaw(readPaintThemeRaw());
 
-export const writePaintThemeSettings = (settings: ThemeSettings): void => {
+export const readPaintMatchVscodeTheme = (): boolean => {
   try {
-    localStorage.setItem(THEME_PAINT_STORAGE_KEY, JSON.stringify(settings));
+    const raw: unknown = JSON.parse(readPaintThemeRaw() ?? 'null');
+    return typeof raw === 'object' && raw !== null && 'matchVscodeTheme' in raw ? raw.matchVscodeTheme !== false : true;
+  } catch {
+    return true;
+  }
+};
+
+export const writePaintThemeSettings = (settings: ThemeSettings, matchVscodeTheme = true): void => {
+  try {
+    localStorage.setItem(
+      THEME_PAINT_STORAGE_KEY,
+      JSON.stringify({
+        ...settings,
+        matchVscodeTheme,
+      }),
+    );
   } catch {
     // paint cache is best-effort
   }

@@ -171,7 +171,7 @@ The full list is in [`AGENTS.md`](./AGENTS.md). The ones reviewers check most:
 - **Effect everywhere.** Read `node_modules/effect/AGENTS.md` before writing Effect code. Tests that run an Effect use `it.effect` from `@effect/vitest`, never `async` + `Effect.runPromise`.
 - **Domain language.** Use the terms in the package's `GLOSSARY.md` in code, UI copy, issues and PRs.
 - **Decisions as ADRs.** System-wide ADRs live in [`docs/adr/`](./docs/adr/), package-scoped ones in each package's `docs/adr/`. If your change contradicts an ADR, say so in the PR.
-- **One theme source.** Every color comes from `libs/ui/src/theme/themes.ts`; components read `theme.palette.*` with no fallbacks.
+- **One theme source.** Preset colors come from `libs/ui/src/theme/paletteColors.ts`, and VS Code Host colors come from `vscodeTheme.ts`. Components read `theme.palette.*` with no fallbacks.
 - **Telemetry.** New user-facing actions get an Analytics event from the catalog in `libs/ui/src/analytics/catalog.ts`. Never put prompt text, paths, titles or ids in events or unredacted logs.
 - **Cross-platform.** HOA runs on macOS and Windows. Build paths with `join()` / `resolve()`, in tests too.
 - **No migrations yet.** Until Beta, settings and on-disk formats can change without migration code.

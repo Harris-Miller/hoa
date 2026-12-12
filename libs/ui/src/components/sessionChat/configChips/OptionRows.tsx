@@ -19,7 +19,7 @@ import {
 } from './wellKnownConfigOption.ts';
 import type { AbsentOptionRow } from './wellKnownConfigOption.ts';
 
-const labelSx = { fontSize: 13 } as const;
+const labelSx = { fontSize: 12 } as const;
 
 const Row: FC<{ readonly children: ReactNode; readonly label: string; readonly title?: string }> = ({
   children,
@@ -129,7 +129,7 @@ export const OptionRow: FC<{
           onChange({ configId: option.id, type: 'select', value: event.target.value });
         }}
         size="small"
-        sx={{ fontSize: 13, minWidth: 120 }}
+        sx={{ fontSize: 12, minWidth: 120 }}
         value={option.currentValue ?? ''}
       >
         {option.choices.map(choice => (

@@ -20,7 +20,11 @@ import { withHandoffModeOverride } from '../../host/handoffMode.ts';
 import type { HandoffMode } from '../../host/handoffMode.ts';
 import type { ModelPickerPrefs } from '../../host/modelPickerPrefs.ts';
 import type { PaintedSlotSetting } from '../../theme/themeId.ts';
-import { readPaintThemeSettings, writePaintThemeSettings } from '../../theme/themePaintCache.ts';
+import {
+  readPaintMatchVscodeTheme,
+  readPaintThemeSettings,
+  writePaintThemeSettings,
+} from '../../theme/themePaintCache.ts';
 import type { ThemeId } from '../../theme/themes.ts';
 import { resolvePaintedThemeId, resolveThemeSettings } from '../../theme/themeSettings.ts';
 import type { ThemeSettings } from '../../theme/themeSettings.ts';
@@ -204,7 +208,10 @@ export const createUserSettingsAtoms = (runtime: AtomRuntime) => {
 
   /** Effective Match VS Code theme preference (on when unset). Write patches User settings. */
   const matchVscodeThemeAtom = Atom.writable(
-    get => matchVscodeThemeEnabled(unwrapUserSettings(get(userSettingsAtom))),
+    get => {
+      const settings = get(userSettingsAtom);
+      return AsyncResult.isSuccess(settings) ? matchVscodeThemeEnabled(settings.value) : readPaintMatchVscodeTheme();
+    },
     (ctx, enabled: boolean) => {
       ctx.set(userSettingsAtom, { ...unwrapUserSettings(ctx.get(userSettingsAtom)), matchVscodeTheme: enabled });
     },
@@ -345,14 +352,14 @@ export const createUserSettingsAtoms = (runtime: AtomRuntime) => {
       return readPaintThemeSettings();
     }
     const resolved = resolveThemeSettings(settings.value);
-    writePaintThemeSettings(resolved);
+    writePaintThemeSettings(resolved, matchVscodeThemeEnabled(settings.value));
     return resolved;
   }).pipe(Atom.keepAlive);
 
   /** Patch all three theme fields from the resolved triple, clearing the legacy `theme`. */
   const writeThemeSettings = (ctx: Atom.WriteContext<unknown>, patch: Partial<ThemeSettings>) => {
     const next = { ...ctx.get(themeSettingsAtom), ...patch };
-    writePaintThemeSettings(next);
+    writePaintThemeSettings(next, matchVscodeThemeEnabled(unwrapUserSettings(ctx.get(userSettingsAtom))));
     const { theme: _legacy, ...rest } = unwrapUserSettings(ctx.get(userSettingsAtom));
     ctx.set(userSettingsAtom, { ...rest, ...next });
   };

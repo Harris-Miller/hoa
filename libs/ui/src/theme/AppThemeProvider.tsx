@@ -3,7 +3,7 @@ import { StyledEngineProvider, ThemeProvider } from '@mui/material/styles';
 import type { FC, ReactNode } from 'react';
 
 import { effectiveThemeAtom } from '../atoms/boundHarnessAtoms.ts';
-import { muiThemeOf } from './effectiveTheme.ts';
+import { colorsOf, muiThemeOf } from './effectiveTheme.ts';
 import { ShadcnThemeBridge } from './ShadcnThemeBridge.tsx';
 
 export const AppThemeProvider: FC<{ readonly children: ReactNode }> = ({ children }) => {
@@ -14,7 +14,7 @@ export const AppThemeProvider: FC<{ readonly children: ReactNode }> = ({ childre
     // styles/globals.css) can override them; see ADR 0020.
     <StyledEngineProvider enableCssLayer>
       <ThemeProvider noSsr theme={muiThemeOf(effectiveTheme)}>
-        <ShadcnThemeBridge />
+        <ShadcnThemeBridge colors={colorsOf(effectiveTheme)} />
         {children}
       </ThemeProvider>
     </StyledEngineProvider>

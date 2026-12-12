@@ -39,7 +39,7 @@ export const SessionAgentChip: FC<SessionAgentChipProps> = ({
     <>
       <ComposerChromeChip disabled={disabled} interactive={interactive} onClick={menu.openFromClick}>
         {value !== undefined ? <AgentLaunchTargetIcon launchTarget={value} size={14} /> : null}
-        <Typography component="span" sx={{ color: 'text.primary', fontSize: 13, fontWeight: 600 }}>
+        <Typography component="span" sx={{ color: 'text.primary', fontSize: 12, fontWeight: 600 }}>
           {label}
         </Typography>
       </ComposerChromeChip>

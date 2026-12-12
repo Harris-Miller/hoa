@@ -156,7 +156,7 @@ export const SessionHistoryRow: FC<{
             />
           )}
           <Box sx={{ display: 'inline-flex', opacity: archived ? 0.5 : 1 }}>
-            <AgentLaunchTargetIcon launchTarget={entry.launchTarget} />
+            <AgentLaunchTargetIcon launchTarget={entry.launchTarget} size={14} />
           </Box>
           <Stack sx={{ flex: rename.titleProps.editing ? 1 : '0 1 auto', minWidth: 0 }}>
             <SessionTitleInlineRename {...rename.titleProps} entry={entry} onClientError={onClientError}>
@@ -164,6 +164,7 @@ export const SessionHistoryRow: FC<{
                 color={archived ? 'text.secondary' : undefined}
                 sx={{
                   display: '-webkit-box',
+                  fontSize: 12,
                   fontWeight: selected ? 600 : 400,
                   lineHeight: 1.4,
                   opacity: archived ? 0.5 : 1,

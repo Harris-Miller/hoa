@@ -3,10 +3,13 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { makePaintBootstrapScript } from '@lib/ui/paint-bootstrap';
 import tailwindcss from '@tailwindcss/vite';
 import { tanstackRouter } from '@tanstack/router-plugin/vite';
 import react from '@vitejs/plugin-react';
 import { defineConfig, loadEnv } from 'vite';
+
+import { THEME_PAINT_COLORS } from '../../libs/ui/src/theme/paletteColors.ts';
 
 const rootDir = path.dirname(fileURLToPath(import.meta.url));
 // `HOA_LOCAL_VERSION` from a local dev build (`tauri:build:dev`, `vscode:build:dev`), else this app's `package.json`
@@ -44,7 +47,21 @@ export default defineConfig(({ command, mode }) => {
     },
 
     // TanStack Router must precede React so route modules get HMR instead of Fast Refresh rejecting `Route`
-    plugins: [tanstackRouter({ autoCodeSplitting: false, target: 'react' }), react(), tailwindcss()],
+    plugins: [
+      {
+        name: 'theme-paint',
+        transformIndexHtml: () => [
+          {
+            tag: 'script',
+            children: makePaintBootstrapScript(JSON.stringify(THEME_PAINT_COLORS)),
+            injectTo: 'head-prepend',
+          },
+        ],
+      },
+      tanstackRouter({ autoCodeSplitting: false, target: 'react' }),
+      react(),
+      tailwindcss(),
+    ],
     // 2. tauri expects a fixed port, fail if that port is not available
     server: {
       hmr:

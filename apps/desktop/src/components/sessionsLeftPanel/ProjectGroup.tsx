@@ -139,6 +139,7 @@ export const ProjectGroup: FC<{
             '&.Mui-expanded .folder-closed': { display: 'none' },
             '&.Mui-expanded .folder-open': { display: 'inline-flex' },
             '& .MuiAccordionSummary-content': { alignItems: 'center', gap: 0.75, m: 0, width: '100%' },
+            fontSize: 12,
             fontWeight: 600,
             minHeight: 0,
             pl: 2,
@@ -146,8 +147,8 @@ export const ProjectGroup: FC<{
             py: 1,
           }}
         >
-          <LucideMuiIcon className="folder-closed" icon={Folder} sx={{ flexShrink: 0, fontSize: '1rem' }} />
-          <LucideMuiIcon className="folder-open" icon={FolderOpen} sx={{ flexShrink: 0, fontSize: '1rem' }} />
+          <LucideMuiIcon className="folder-closed" icon={Folder} sx={{ flexShrink: 0, fontSize: 14 }} />
+          <LucideMuiIcon className="folder-open" icon={FolderOpen} sx={{ flexShrink: 0, fontSize: 14 }} />
           {pinned ? <LucideMuiIcon icon={Pin} sx={{ flexShrink: 0, fontSize: '0.9rem' }} /> : null}
           <Tooltip title={[projectPath(project), ...project.additionalDirectories].join('\n')}>
             <Box component="span" sx={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere', whiteSpace: 'normal' }}>

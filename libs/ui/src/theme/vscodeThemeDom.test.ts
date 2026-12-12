@@ -68,4 +68,17 @@ describe('observeVscodeTheme', () => {
       assert.strictEqual(calls, 0);
     }),
   );
+
+  it.effect('ignores HOA color variables written on the document root', () =>
+    Effect.gen(function* () {
+      let calls = 0;
+      const stop = observeVscodeTheme(document, () => {
+        calls += 1;
+      });
+      document.documentElement.style.setProperty('--background', '#123456');
+      yield* settle;
+      stop();
+      assert.strictEqual(calls, 0);
+    }),
+  );
 });

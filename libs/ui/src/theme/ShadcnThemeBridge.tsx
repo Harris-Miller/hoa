@@ -1,41 +1,25 @@
-import { useTheme } from '@mui/material/styles';
 import { useLayoutEffect } from 'react';
 import type { FC } from 'react';
 
+import { SHADCN_CSS_VARIABLES } from './shadcnCssVariables.ts';
+import type { ThemeColors } from './themes.ts';
+
 /**
- * Minimal #651 compatibility bridge (the full semantic bridge is #652): publishes the active MUI palette as the
- * shadcn CSS variables on <html> and toggles `.dark`, so shadcn controls honor the active theme in both hosts.
+ * Publishes the effective semantic colors as shadcn CSS variables and toggles `.dark` for both hosts.
  */
-export const ShadcnThemeBridge: FC = () => {
-  const { palette } = useTheme();
+export const ShadcnThemeBridge: FC<{ readonly colors: ThemeColors }> = ({ colors }) => {
   useLayoutEffect(() => {
     const root = document.documentElement;
-    const vars: Record<string, string> = {
-      '--background': palette.background.default,
-      '--foreground': palette.text.primary,
-      '--card': palette.background.paper,
-      '--card-foreground': palette.text.primary,
-      '--popover': palette.background.paper,
-      '--popover-foreground': palette.text.primary,
-      '--primary': palette.primary.main,
-      '--primary-foreground': palette.primary.contrastText,
-      '--secondary': palette.secondary.main,
-      '--secondary-foreground': palette.secondary.contrastText,
-      '--muted': palette.action.hover,
-      '--muted-foreground': palette.text.secondary,
-      '--accent': palette.action.hover,
-      '--accent-foreground': palette.text.primary,
-      '--destructive': palette.error.main,
-      '--border': palette.divider,
-      '--input': palette.divider,
-      '--ring': palette.primary.main,
-    };
-    for (const [name, value] of Object.entries(vars)) root.style.setProperty(name, value);
-    root.classList.toggle('dark', palette.mode === 'dark');
+    for (const [key, variable] of Object.entries(SHADCN_CSS_VARIABLES)) {
+      root.style.setProperty(variable, colors.shadcn[key as keyof typeof colors.shadcn]);
+    }
+    root.classList.toggle('dark', colors.mode === 'dark');
+    root.style.backgroundColor = colors.bgDefault;
     return () => {
-      for (const name of Object.keys(vars)) root.style.removeProperty(name);
+      for (const variable of Object.values(SHADCN_CSS_VARIABLES)) root.style.removeProperty(variable);
       root.classList.remove('dark');
+      root.style.removeProperty('background-color');
     };
-  }, [palette]);
+  }, [colors]);
   return null;
 };
