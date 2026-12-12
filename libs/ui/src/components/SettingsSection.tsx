@@ -1,7 +1,7 @@
 import type { FC, ReactNode } from 'react';
 
 export const SettingsSectionTitle: FC<{ readonly children: ReactNode }> = ({ children }) => (
-  <h2 className="mt-6 mb-2 px-2 text-sm font-medium text-muted-foreground">{children}</h2>
+  <h2 className="mt-6 mb-2 px-2 text-base font-semibold text-foreground">{children}</h2>
 );
 
 export const SettingsGroup: FC<{ readonly children: ReactNode }> = ({ children }) => (
@@ -17,8 +17,8 @@ export const SettingsRow: FC<{
   <div className="px-4 py-4">
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
-        <div className="font-medium">{title}</div>
-        <div className="text-sm text-muted-foreground">{description}</div>
+        <div className="text-sm font-medium">{title}</div>
+        <div className="text-xs leading-normal text-muted-foreground">{description}</div>
       </div>
       <div className="flex shrink-0 items-center gap-2">{children}</div>
     </div>
