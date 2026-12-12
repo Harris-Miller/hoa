@@ -84,6 +84,7 @@
     box-sizing: border-box;
     border-style: solid;
     font: inherit;
+    color: inherit;
   }
   [data-slot='button'] {
     background-color: transparent;
