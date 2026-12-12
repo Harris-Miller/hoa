@@ -3,7 +3,7 @@ name: PR
 on:
   pull_request:
     # develop = day-to-day integration; main = release MRs (gitflow)
-    branches: [develop, main]
+    branches: [develop, main, re-theme]
 
 concurrency:
   group: pr-${{ github.workflow }}-${{ github.ref }}
