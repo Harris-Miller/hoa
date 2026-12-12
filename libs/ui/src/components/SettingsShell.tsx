@@ -89,7 +89,7 @@ export const SettingsShell: FC<{
   );
   return (
     <div className="flex h-full min-h-0 overflow-hidden bg-background text-foreground">
-      <aside className="hidden w-[260px] shrink-0 border-0 border-r border-solid border-border min-[900px]:block">
+      <aside className="hidden w-[260px] shrink-0 overflow-y-auto border-0 border-r border-solid border-border min-[900px]:block">
         {drawerContent(false)}
       </aside>
       <Sheet open={open} onOpenChange={setOpen}>
@@ -99,7 +99,7 @@ export const SettingsShell: FC<{
           style={{ top: floatingDrawerTopPadding, height: `calc(100% - ${floatingDrawerTopPadding}px)` }}
           aria-describedby={undefined}
         >
-          {drawerContent(true)}
+          <div className="min-h-0 flex-1 overflow-y-auto">{drawerContent(true)}</div>
         </SheetContent>
       </Sheet>
       <div className="flex min-w-0 flex-1 flex-col">

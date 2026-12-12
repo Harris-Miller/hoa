@@ -29,6 +29,20 @@ describe('SettingsShell', () => {
     expect(screen.getByRole('button', { name: 'Appearance' })).toBeDefined();
   });
 
+  it('keeps category navigation in a scroll container in both layouts', () => {
+    const { container } = render(
+      <SettingsShell category="general" onSelectCategory={vi.fn()}>
+        Content
+      </SettingsShell>,
+    );
+    expect(container.querySelector('aside')?.classList.contains('overflow-y-auto')).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Settings categories', hidden: true }));
+    const dialog = screen.getByRole('dialog', { name: 'Settings' });
+    const navigation = within(dialog).getByRole('navigation', { name: 'Settings categories' });
+    expect(navigation.closest('.overflow-y-auto')).not.toBeNull();
+    expect(within(navigation).getByRole('button', { name: 'About' })).toBeDefined();
+  });
+
   it('releases the modal when an open drawer crosses into the wide layout', async () => {
     const media = Object.assign(new EventTarget(), { matches: false });
     vi.spyOn(window, 'matchMedia').mockImplementation(() => media as MediaQueryList);
