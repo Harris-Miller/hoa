@@ -90,7 +90,7 @@ const Preview: FC<{
                 {command.name}
               </Typography>
               {command.description === undefined ? null : (
-                <Typography color="text.secondary" noWrap sx={{ fontSize: 11 }}>
+                <Typography color="text.secondary" noWrap sx={{ fontSize: 12 }}>
                   {command.description}
                 </Typography>
               )}
@@ -260,7 +260,7 @@ export const ProviderSkillsSection: FC<{ readonly activeTargets: readonly AgentL
                           <Box sx={{ flex: 1, minWidth: 0 }}>
                             <Typography
                               noWrap
-                              sx={{ fontFamily: FONT_FAMILY_MONO, fontSize: 13, opacity: shownIn(row) ? 1 : 0.5 }}
+                              sx={{ fontFamily: FONT_FAMILY_MONO, fontSize: 12, opacity: shownIn(row) ? 1 : 0.5 }}
                             >
                               {row.name}
                               {effectiveScope !== 'all' && overrideOf(prefs, effectiveScope, row.name) !== undefined
@@ -268,7 +268,7 @@ export const ProviderSkillsSection: FC<{ readonly activeTargets: readonly AgentL
                                 : ''}
                             </Typography>
                             {row.description === undefined ? null : (
-                              <Typography color="text.secondary" noWrap sx={{ fontSize: 11 }}>
+                              <Typography color="text.secondary" noWrap sx={{ fontSize: 12 }}>
                                 {row.description}
                               </Typography>
                             )}

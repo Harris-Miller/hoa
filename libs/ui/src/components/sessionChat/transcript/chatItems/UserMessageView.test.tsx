@@ -12,6 +12,7 @@ import type { ChatItemOf } from './chatItemOf.ts';
 
 bindHostRuntime(createHostRuntime(mockHostLayer));
 const { UserMessageView } = await import('./UserMessageView.tsx');
+const { ChatMarkdown } = await import('../markdown/ChatMarkdown.tsx');
 
 afterEach(cleanup);
 
@@ -26,6 +27,23 @@ const mount = (item: Partial<ChatItemOf<'user_message'>>) =>
   );
 
 describe('UserMessageView', () => {
+  it('uses the demo prose scale for Markdown headings and code', () => {
+    const { container } = render(
+      <ThemeProvider theme={theme}>
+        <ChatMarkdown
+          text={'# One\n\n## Two\n\n### Three\n\n#### Four\n\n##### Five\n\n###### Six\n\n`inline`\n\n```\nblock\n```'}
+        />
+      </ThemeProvider>,
+    );
+    assert.lengthOf(container.querySelectorAll('h1,h2,h3,h4,h5,h6'), 6);
+    const css = Array.from(document.querySelectorAll('style'), style => style.textContent).join('');
+    for (const [index, size] of ['1.75em', '1.25em', '1.125em', '1em', '0.875em', '0.8125em'].entries()) {
+      assert.match(css, new RegExp(`h${index + 1}\\{font-size:${size.replace('.', '\\.')}[;}]`));
+    }
+    assert.match(css, /code\{[^}]*font-size:0\.85em/);
+    assert.match(css, /pre\{[^}]*font-size:0\.875em/);
+  });
+
   it('keeps plain and inline markdown text at the demo bubble size', () => {
     mount({ text: 'Hello **world**' });
     const strong = screen.getByText('world');

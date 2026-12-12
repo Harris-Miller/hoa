@@ -17,4 +17,6 @@ MUI's button, input, menu, chip, switch, radius, typography and spacing defaults
 
 Settings navigation and session titles use 12 px text, the settings title uses 20 px, and user messages use 14 px. Composer text uses 14 px below 768 px and 12 px at wider viewports, matching the demo's textarea.
 
+Assistant Markdown uses the demo's prose sizing: 18 px below 48 rem and 16 px at wider viewports. Headings and code scale from that prose size, while inline user-message Markdown retains the 14 px message size.
+
 The desktop and VS Code production bundles build, but the source comparison does not measure rendered geometry. Visual comparison, focus rings, pointer targets, high-contrast themes, and CSP behavior in both live hosts remain unverified.

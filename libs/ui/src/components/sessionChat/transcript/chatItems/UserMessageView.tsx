@@ -149,6 +149,7 @@ const TranscriptImageStrip: FC<{ readonly images: readonly UserMessageImageRef[]
 
 const userFragmentMarkdownSx = {
   '& p': { display: 'inline', m: 0 },
+  '@media (min-width: 48rem), print': { fontSize: '0.875rem' },
   display: 'inline',
   fontSize: '0.875rem',
   lineHeight: 1.625,

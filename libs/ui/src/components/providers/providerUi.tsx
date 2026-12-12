@@ -148,7 +148,7 @@ export const ProviderHelp = ({
           {message}
           <Box
             component="pre"
-            sx={{ fontFamily: FONT_FAMILY_MONO, fontSize: '0.7rem', m: 0, mt: 0.5, whiteSpace: 'pre-wrap' }}
+            sx={{ fontFamily: FONT_FAMILY_MONO, fontSize: '0.75rem', m: 0, mt: 0.5, whiteSpace: 'pre-wrap' }}
           >
             {detail}
           </Box>

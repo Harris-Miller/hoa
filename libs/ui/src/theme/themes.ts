@@ -98,7 +98,7 @@ export const createAppTheme = (c: ThemeColors, font: ThemeFont = DEFAULT_THEME_F
         styleOverrides: {
           root: {
             borderRadius: 4,
-            fontSize: 13,
+            fontSize: 12,
             lineHeight: 1.45,
             padding: '4px 10px',
             variants: [
@@ -181,7 +181,7 @@ export const createAppTheme = (c: ThemeColors, font: ThemeFont = DEFAULT_THEME_F
             '&[aria-selected="true"]': {
               backgroundColor: selected,
             },
-            fontSize: 13,
+            fontSize: 12,
             minHeight: 32,
           },
           paper: {
@@ -424,7 +424,7 @@ export const createAppTheme = (c: ThemeColors, font: ThemeFont = DEFAULT_THEME_F
       },
       MuiFormHelperText: {
         styleOverrides: {
-          root: { fontSize: 11, marginLeft: 0, marginTop: 4 },
+          root: { fontSize: 12, marginLeft: 0, marginTop: 4 },
         },
       },
       MuiIconButton: {
@@ -636,7 +636,7 @@ export const createAppTheme = (c: ThemeColors, font: ThemeFont = DEFAULT_THEME_F
             borderRadius: RADIUS.lg,
             boxShadow: shadows[6],
             color: c.textPrimary,
-            fontSize: 13,
+            fontSize: 12,
           },
         },
       },
@@ -705,7 +705,7 @@ export const createAppTheme = (c: ThemeColors, font: ThemeFont = DEFAULT_THEME_F
               color: c.primaryMain,
             },
             color: c.textSecondary,
-            fontSize: 13,
+            fontSize: 12,
             fontWeight: 600,
             letterSpacing: 0,
             lineHeight: 1.15,
@@ -730,7 +730,7 @@ export const createAppTheme = (c: ThemeColors, font: ThemeFont = DEFAULT_THEME_F
           root: {
             borderBottom: `1px solid ${c.divider}`,
             color: c.textPrimary,
-            fontSize: 13,
+            fontSize: 12,
             fontWeight: 400,
             lineHeight: 1.45,
             padding: '6px 10px',
