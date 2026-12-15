@@ -47,7 +47,7 @@ A [Turborepo](https://turborepo.com/) + pnpm workspaces monorepo.
 
 ## Adding shadcn components
 
-Copied components live in `libs/ui/src/ui/{shadcn,shadcn-io,hoa}/` by origin (see `libs/ui/docs/adr/0018`–`0020`). Always preview first: `pnpm --filter=@lib/ui exec shadcn add <item> --dry-run`, check destinations and dependencies, then install, then `pnpm --filter=@lib/ui run typecheck`. Vendored directories are not linted or formatted. shadcn.io items need a free account token in `libs/ui/.env.local` (`SHADCNIO_TOKEN`).
+Copied components live in `libs/ui/src/ui/{shadcn,shadcn-io,hoa}/` by origin (see `libs/ui/docs/adr/0018`–`0020`). Always preview first: `pnpm --filter=@lib/ui exec shadcn add <item> --dry-run`, check destinations and dependencies, then install, then `pnpm --filter=@lib/ui run typecheck`. Copied components are linted and formatted with the rest of the repository. shadcn.io items need a free account token in `libs/ui/.env.local` (`SHADCNIO_TOKEN`).
 
 ## Running locally
 

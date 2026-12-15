@@ -8,8 +8,6 @@ export default defineConfig({
   ignorePatterns: [
     '.agents/skills/**',
     '.claude/skills/**',
-    'libs/ui/src/ui/shadcn/**',
-    'libs/ui/src/ui/shadcn-io/**',
     'apps/desktop/src/routeTree.gen.ts',
     '**/.vitepress/cache/**',
   ],
