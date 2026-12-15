@@ -372,11 +372,11 @@ What deleting a Session removes locally: its Spawned subagent sessions are close
 _Avoid_: delete cleanup, End session (Deactivate's term to avoid)
 
 **Component origin**:
-Where a copied UI component comes from: official shadcn, shadcn.io, or HOA's own compositions. Each origin has its own source directory; a component belongs to exactly one.
+Where a UI component comes from: shadcn.io (the only registry we install from, ADR 0019) or HOA's own compositions (`src/ui/hoa/`). A component belongs to exactly one.
 _Avoid_: component source, vendor folder
 
 **Vendored component**:
-A component copied from a registry (shadcn or shadcn.io). HOA can edit, lint, and format it.
+A component copied from the shadcn.io registry. HOA can edit, lint, and format it.
 _Avoid_: forked component
 
 **Coexistence**:

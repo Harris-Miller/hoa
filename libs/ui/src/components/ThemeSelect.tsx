@@ -1,7 +1,7 @@
 import { useAtomSet, useAtomValue } from '@effect/atom-react';
 import type { FC } from 'react';
 
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '#ui/shadcn/select';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '#ui/select';
 
 import { darkThemeAtom, lightThemeAtom, userSettingsAtom } from '../atoms/boundHarnessAtoms.ts';
 import { userSettingsEditsDisabled } from '../atoms/userSettings/userSettings.atoms.ts';

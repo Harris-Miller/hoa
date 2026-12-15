@@ -2,23 +2,17 @@
 import { DragDropProvider } from '@dnd-kit/react';
 import { isSortable, useSortable } from '@dnd-kit/react/sortable';
 import { useAtom, useAtomSet, useAtomValue } from '@effect/atom-react';
-import Alert from '@mui/material/Alert';
-import Box from '@mui/material/Box';
-import Button from '@mui/material/Button';
-import Dialog from '@mui/material/Dialog';
-import DialogActions from '@mui/material/DialogActions';
-import DialogContent from '@mui/material/DialogContent';
-import DialogContentText from '@mui/material/DialogContentText';
-import DialogTitle from '@mui/material/DialogTitle';
-import Stack from '@mui/material/Stack';
-import Switch from '@mui/material/Switch';
-import TextField from '@mui/material/TextField';
-import Typography from '@mui/material/Typography';
+import { cn } from 'cn';
 import { Cause } from 'effect';
 import { AsyncResult } from 'effect/reactivity';
 import { GripVertical } from 'lucide-react';
 import { useState } from 'react';
 import type { FC } from 'react';
+
+import { Button } from '#ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '#ui/dialog';
+import { Input } from '#ui/input';
+import { Switch } from '#ui/switch';
 
 import { configOptionIndexAtom } from '../../atoms/backendState.atoms.ts';
 import { modelPickerPrefsAtom, rescanModelsAtomFn, setModelPickerPrefsAtom } from '../../atoms/boundHarnessAtoms.ts';
@@ -31,9 +25,8 @@ import {
   setAllModelsHidden,
   setModelHidden,
 } from '../../host/modelPickerPrefs.ts';
-import { FONT_FAMILY_MONO } from '../../theme/tokens.ts';
-import { LucideMuiIcon } from '../LucideMuiIcon.tsx';
 import { SettingsGroup as Group, SettingsSectionTitle as SectionTitle } from '../SettingsSection.tsx';
+import { Notice } from './providerPresentation.tsx';
 
 const FILTER_THRESHOLD = 8;
 
@@ -54,56 +47,42 @@ type ModelRowProps = {
 
 /** One model row: drag handle, name, id and visibility switch. Drag behaviour comes in through the refs. */
 const ModelRow: FC<ModelRowProps> = ({ dragging, handleRef, name, off, onToggle, reorderable, rowRef, showId }) => (
-  <Stack
-    direction="row"
+  <div
+    className={cn(
+      'relative flex items-center gap-2 py-1 pr-4 pl-1 hover:bg-muted',
+      off && 'opacity-50',
+      dragging && 'z-10 bg-popover shadow-lg',
+    )}
+    data-slot="model-row"
     ref={rowRef}
-    sx={{
-      '&:hover': { bgcolor: 'action.hover' },
-      alignItems: 'center',
-      bgcolor: dragging ? 'background.paper' : undefined,
-      boxShadow: dragging ? 4 : undefined,
-      gap: 1,
-      opacity: off ? 0.5 : 1,
-      pl: 0.5,
-      position: 'relative',
-      pr: 2,
-      py: 0.5,
-      zIndex: dragging ? 1 : undefined,
-    }}
   >
-    <Box
+    <div
       aria-label={`Reorder ${name}`}
+      className={cn('flex touch-none', off ? 'invisible' : 'visible')}
       ref={handleRef}
       role="button"
-      sx={{ display: 'flex', touchAction: 'none', visibility: off ? 'hidden' : 'visible' }}
       tabIndex={reorderable ? 0 : -1}
     >
-      <LucideMuiIcon
-        icon={GripVertical}
-        sx={{
-          color: 'text.disabled',
-          cursor: reorderable ? (dragging ? 'grabbing' : 'grab') : 'not-allowed',
-          fontSize: 18,
-        }}
+      <GripVertical
+        className={cn(
+          'size-4.5 text-muted-foreground/60',
+          reorderable ? (dragging ? 'cursor-grabbing' : 'cursor-grab') : 'cursor-not-allowed',
+        )}
       />
-    </Box>
-    <Typography noWrap sx={{ fontSize: 12 }}>
-      {name}
-    </Typography>
+    </div>
+    <span className="truncate text-xs">{name}</span>
     {showId === undefined ? null : (
-      <Typography noWrap sx={{ color: 'text.disabled', fontFamily: FONT_FAMILY_MONO, fontSize: 12 }}>
-        {showId}
-      </Typography>
+      <span className="truncate font-mono text-xs text-muted-foreground/60">{showId}</span>
     )}
-    <Box sx={{ flex: 1 }} />
+    <div className="flex-1" />
     <Switch
+      aria-label={`Show ${name}`}
       checked={!off}
-      onChange={(_event, checked) => {
+      onCheckedChange={checked => {
         onToggle(checked);
       }}
-      slotProps={{ input: { 'aria-label': `Show ${name}` } }}
     />
-  </Stack>
+  </div>
 );
 
 type SortableModelRowProps = Pick<ModelRowProps, 'name' | 'onToggle' | 'showId'> & {
@@ -153,49 +132,48 @@ const RescanModels: FC<{ readonly launchTarget: AgentLaunchTarget }> = ({ launch
         onClick={() => {
           setConfirming(true);
         }}
-        size="small"
+        size="sm"
+        variant="ghost"
       >
         {result.waiting ? 'Rescanning…' : 'Rescan models'}
       </Button>
-      <Dialog
-        onClose={() => {
-          setConfirming(false);
-        }}
-        open={confirming}
-      >
-        <DialogTitle>Rescan models?</DialogTitle>
-        <DialogContent>
-          <DialogContentText>
-            If the rescan finds changes, this provider restarts to use them. Any turn running while it scans may be
-            interrupted, and child sessions are ended. Sessions reopen afterwards.
-          </DialogContentText>
+      <Dialog onOpenChange={setConfirming} open={confirming}>
+        <DialogContent showCloseButton={false}>
+          <DialogHeader>
+            <DialogTitle>Rescan models?</DialogTitle>
+            <DialogDescription>
+              If the rescan finds changes, this provider restarts to use them. Any turn running while it scans may be
+              interrupted, and child sessions are ended. Sessions reopen afterwards.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              onClick={() => {
+                setConfirming(false);
+              }}
+              variant="outline"
+            >
+              Cancel
+            </Button>
+            <Button
+              onClick={() => {
+                setConfirming(false);
+                rescan(undefined);
+              }}
+            >
+              Rescan
+            </Button>
+          </DialogFooter>
         </DialogContent>
-        <DialogActions>
-          <Button
-            onClick={() => {
-              setConfirming(false);
-            }}
-          >
-            Cancel
-          </Button>
-          <Button
-            onClick={() => {
-              setConfirming(false);
-              rescan(undefined);
-            }}
-          >
-            Rescan
-          </Button>
-        </DialogActions>
       </Dialog>
       {error === undefined ? null : (
-        <Alert severity="error" sx={{ mt: 1 }}>
+        <Notice className="mt-2" severity="error">
           {notRunning
             ? 'This provider is not running. Fix its status above, then rescan.'
             : restartFailed
               ? 'New models were found, but the provider failed to restart, so they are not applied yet and its sessions are inactive. Fix its status above, retry the sessions, then rescan.'
               : 'Could not rescan models. The previous models were kept.'}
-        </Alert>
+        </Notice>
       )}
     </>
   );
@@ -240,39 +218,37 @@ export const ProviderModelsSection: FC<{ readonly launchTarget: AgentLaunchTarge
       <SectionTitle>Models</SectionTitle>
       {choices.length === 0 ? (
         <Group>
-          <Box sx={{ px: 2.5, py: 2 }}>
-            <Typography color="text.secondary" variant="body2">
-              Models appear after this provider first connects.
-            </Typography>
+          <div className="px-4 py-4">
+            <p className="text-sm text-muted-foreground">Models appear after this provider first connects.</p>
             <RescanModels launchTarget={launchTarget} />
-          </Box>
+          </div>
         </Group>
       ) : (
-        <Box>
-          <Stack direction="row" sx={{ alignItems: 'center', gap: 2, mb: 1, px: 0.5 }}>
+        <div>
+          <div className="mb-2 flex items-center gap-4 px-1">
             {choices.length > FILTER_THRESHOLD ? (
-              <TextField
+              <Input
+                aria-label="Filter models"
+                className="w-50"
                 onChange={event => {
                   setFilter(event.target.value);
                 }}
                 placeholder="Filter models"
-                size="small"
-                slotProps={{ htmlInput: { 'aria-label': 'Filter models' } }}
-                sx={{ width: 200 }}
                 value={filter}
               />
             ) : null}
-            <Typography color="text.secondary" variant="body2">
+            <span className="text-sm text-muted-foreground">
               {choices.length} models · {hidden.size} hidden
-            </Typography>
-            <Box sx={{ flex: 1 }} />
+            </span>
+            <div className="flex-1" />
             <RescanModels launchTarget={launchTarget} />
             <Button
               disabled={prefs.order.length === 0}
               onClick={() => {
                 write({ order: [] });
               }}
-              size="small"
+              size="sm"
+              variant="ghost"
             >
               Reset order
             </Button>
@@ -280,12 +256,13 @@ export const ProviderModelsSection: FC<{ readonly launchTarget: AgentLaunchTarge
               onClick={() => {
                 write({ hidden: setAllModelsHidden(advertisedIds, prefs.hidden, !allHidden) });
               }}
-              size="small"
+              size="sm"
+              variant="ghost"
             >
               {allHidden ? 'Enable all' : 'Disable all'}
             </Button>
-          </Stack>
-          <Box sx={{ border: 1, borderColor: 'divider', borderRadius: 2, maxHeight: 380, overflow: 'auto', pb: 1 }}>
+          </div>
+          <div className="max-h-95 overflow-auto rounded-lg border border-solid border-border pb-2">
             <DragDropProvider
               onDragEnd={event => {
                 const { source } = event.operation;
@@ -311,9 +288,7 @@ export const ProviderModelsSection: FC<{ readonly launchTarget: AgentLaunchTarge
               ))}
             </DragDropProvider>
             {hiddenIds.length > 0 ? (
-              <Typography color="text.secondary" sx={{ display: 'block', pb: 0.5, pt: 2, px: 2 }} variant="caption">
-                Hidden from picker
-              </Typography>
+              <span className="block px-4 pt-4 pb-1 text-xs text-muted-foreground">Hidden from picker</span>
             ) : null}
             {hiddenIds.map(id => (
               <ModelRow
@@ -326,13 +301,9 @@ export const ProviderModelsSection: FC<{ readonly launchTarget: AgentLaunchTarge
                 showId={showIdOf(id)}
               />
             ))}
-          </Box>
-          {filtering ? (
-            <Typography color="text.secondary" sx={{ mt: 0.5, px: 0.5 }} variant="caption">
-              Clear the filter to reorder.
-            </Typography>
-          ) : null}
-        </Box>
+          </div>
+          {filtering ? <p className="mt-1 px-1 text-xs text-muted-foreground">Clear the filter to reorder.</p> : null}
+        </div>
       )}
     </>
   );

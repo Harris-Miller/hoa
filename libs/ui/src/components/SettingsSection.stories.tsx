@@ -1,5 +1,5 @@
-import { Button } from '#ui/shadcn/button';
-import { Switch } from '#ui/shadcn/switch';
+import { Button } from '#ui/button';
+import { Switch } from '#ui/switch';
 
 import { SettingsRow, SettingsSection } from './SettingsSection.tsx';
 
