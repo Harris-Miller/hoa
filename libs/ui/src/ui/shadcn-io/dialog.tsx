@@ -8,7 +8,7 @@ import type { VariantProps } from 'tailwind-variants';
 
 import { cn } from '#ui/hoa/cn';
 import { usePreviewFrame, usePreviewPortal } from '#ui/hoa/components/preview-frame';
-import { Button } from '#ui/shadcn/button';
+import { Button } from '#ui/shadcn-io/button';
 
 export const Dialog = (props: DialogPrimitive.Root.Props) => <DialogPrimitive.Root data-slot="dialog" {...props} />;
 

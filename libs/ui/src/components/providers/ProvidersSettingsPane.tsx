@@ -5,10 +5,10 @@ import { Check } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import type { FC } from 'react';
 
+import { Button } from '#ui/shadcn-io/button';
 import { Checkbox } from '#ui/shadcn-io/checkbox';
 import { Label } from '#ui/shadcn-io/label';
 import { Spinner } from '#ui/shadcn-io/spinner';
-import { Button } from '#ui/shadcn/button';
 
 import { showProvidersOnStartupAtom } from '../../atoms/boundHarnessAtoms.ts';
 import type { AgentLaunchTarget } from '../../host/agentLaunchTarget.ts';

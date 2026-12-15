@@ -5,6 +5,7 @@ import { Effect } from 'effect';
 import { useCallback, useContext, useEffect, useState } from 'react';
 import type { FC, ReactNode } from 'react';
 
+import { Button } from '#ui/shadcn-io/button';
 import {
   Dialog,
   DialogContent,
@@ -14,8 +15,7 @@ import {
   DialogTitle,
 } from '#ui/shadcn-io/dialog';
 import { Spinner } from '#ui/shadcn-io/spinner';
-import { Button } from '#ui/shadcn/button';
-import { Switch } from '#ui/shadcn/switch';
+import { Switch } from '#ui/shadcn-io/switch';
 
 import {
   checkLatestAtomFn,

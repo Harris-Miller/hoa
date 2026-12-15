@@ -2,8 +2,8 @@ import { useAtomSet, useAtomValue } from '@effect/atom-react';
 import { Fragment, useRef, useState } from 'react';
 import type { FC } from 'react';
 
-import { Button } from '#ui/shadcn/button';
-import { Textarea } from '#ui/shadcn/textarea';
+import { Button } from '#ui/shadcn-io/button';
+import { Textarea } from '#ui/shadcn-io/textarea';
 
 import { editHandoffModeAtomFn, resetHandoffModeAtomFn, userSettingsAtom } from '../atoms/boundHarnessAtoms.ts';
 import { unwrapUserSettings } from '../atoms/userSettings/userSettingsDocument.atoms.ts';

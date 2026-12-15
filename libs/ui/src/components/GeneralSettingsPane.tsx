@@ -3,9 +3,9 @@ import { AsyncResult } from 'effect/reactivity';
 import { useState } from 'react';
 import type { FC } from 'react';
 
-import { Button } from '#ui/shadcn/button';
-import { Switch } from '#ui/shadcn/switch';
-import { Textarea } from '#ui/shadcn/textarea';
+import { Button } from '#ui/shadcn-io/button';
+import { Switch } from '#ui/shadcn-io/switch';
+import { Textarea } from '#ui/shadcn-io/textarea';
 
 import {
   alwaysHiddenGlobsAtom,

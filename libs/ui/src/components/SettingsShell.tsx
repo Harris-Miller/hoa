@@ -2,9 +2,9 @@ import { ArrowLeft, ArrowRightLeft, Bot, Info, Layers, Menu, Palette, Settings }
 import { useEffect, useState } from 'react';
 import type { FC, ReactNode } from 'react';
 
-import { Button } from '#ui/shadcn/button';
-import { Input } from '#ui/shadcn/input';
-import { Sheet, SheetContent, SheetTitle } from '#ui/shadcn/sheet';
+import { Button } from '#ui/shadcn-io/button';
+import { Input } from '#ui/shadcn-io/input';
+import { Sheet, SheetContent, SheetTitle } from '#ui/shadcn-io/sheet';
 
 import { filterSettingsCategories, settingsCategoryLabel } from '../settings/settingsCategories.ts';
 import type { SettingsCategoryId } from '../settings/settingsCategories.ts';

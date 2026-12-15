@@ -1,7 +1,7 @@
 import { useAtomSet, useAtomValue } from '@effect/atom-react';
 import type { FC } from 'react';
 
-import { Switch } from '#ui/shadcn/switch';
+import { Switch } from '#ui/shadcn-io/switch';
 
 import { userSettingsAtom, workstreamsSettingAtom } from '../atoms/boundHarnessAtoms.ts';
 import { userSettingsEditsDisabled } from '../atoms/userSettings/userSettings.atoms.ts';

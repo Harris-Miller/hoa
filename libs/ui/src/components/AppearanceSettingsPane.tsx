@@ -2,8 +2,8 @@ import { useAtomSet, useAtomValue } from '@effect/atom-react';
 import { CHAT_WIDTHS } from '@lib/hoa-home';
 import type { FC } from 'react';
 
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '#ui/shadcn/select';
-import { Switch } from '#ui/shadcn/switch';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '#ui/shadcn-io/select';
+import { Switch } from '#ui/shadcn-io/switch';
 
 import { chatWidthAtom, matchVscodeThemeAtom, paintedSlotAtom, userSettingsAtom } from '../atoms/boundHarnessAtoms.ts';
 import { hostThemeAtom } from '../atoms/theme.atoms.ts';
