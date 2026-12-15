@@ -1,10 +1,4 @@
 import { useAtom, useAtomSet, useAtomValue } from '@effect/atom-react';
-import Box from '@mui/material/Box';
-import IconButton from '@mui/material/IconButton';
-import InputAdornment from '@mui/material/InputAdornment';
-import TextField from '@mui/material/TextField';
-import Typography from '@mui/material/Typography';
-import { Search, X } from 'lucide-react';
 import { useId, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 
@@ -13,11 +7,11 @@ import { activateSessionAtomFn } from '../../atoms/boundHarnessAtoms.ts';
 import { sessionHistorySearchAtom } from '../../atoms/sessionHistorySearch.atoms.ts';
 import type { UnifiedHistoryEntry } from '../../host/acpSessionBootstrap.ts';
 import { sessionEntryKey } from '../../host/sessionEntryKey.ts';
-import { LucideMuiIcon } from '../LucideMuiIcon.tsx';
 import { ConfirmSessionDeleteDialog } from './ConfirmSessionDeleteDialog.tsx';
 import { filterSessionHistoryMatches } from './filterSessionHistoryMatches.ts';
 import { isSessionHistoryEntryAvailable } from './isSessionHistoryEntryAvailable.ts';
 import { SessionHistoryRow } from './SessionHistoryRow.tsx';
+import { SessionSearchField } from './SessionSearchField.tsx';
 import { useSessionDeleteRequest } from './useSessionDeleteRequest.ts';
 import { VirtualSearchResults } from './VirtualSearchResults.tsx';
 
@@ -86,52 +80,27 @@ export const useSessionHistorySearch = ({
     }
   };
   const field = (
-    <Box sx={{ flexShrink: 0, px: 1, py: 0.5 }}>
-      <TextField
-        fullWidth
-        size="small"
+    <div className="shrink-0 px-2 py-1">
+      <SessionSearchField
+        ariaLabel="Search sessions"
+        describedBy={`${id}-status`}
         disabled={disabled}
-        placeholder="Search"
-        sx={{ '& .MuiInputBase-input': { py: 1.5 }, '& .MuiOutlinedInput-root': { px: '7px' } }}
-        value={query}
         inputRef={inputRef}
-        onChange={event => {
-          setQuery(event.target.value);
-        }}
+        onChange={setQuery}
+        onClear={clear}
         onKeyDown={onKeyDown}
-        slotProps={{
-          input: {
-            startAdornment: (
-              <InputAdornment position="start">
-                <LucideMuiIcon fontSize="small" icon={Search} />
-              </InputAdornment>
-            ),
-            endAdornment:
-              query !== '' ? (
-                <InputAdornment position="end">
-                  <IconButton aria-label="Clear search" size="small" onClick={clear} sx={{ p: '2.5px' }}>
-                    <LucideMuiIcon fontSize="small" icon={X} />
-                  </IconButton>
-                </InputAdornment>
-              ) : undefined,
-          },
-          htmlInput: { 'aria-label': 'Search sessions', 'aria-describedby': `${id}-status` },
-        }}
+        value={query}
       />
-      <Box
-        id={`${id}-status`}
-        aria-live="polite"
-        sx={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clipPath: 'inset(50%)' }}
-      >
+      <div aria-live="polite" className="sr-only" id={`${id}-status`}>
         {trimmed && highlighted !== undefined ? `Highlighted ${highlighted.entry.title ?? 'New Session'}` : ''}
-      </Box>
-    </Box>
+      </div>
+    </div>
   );
   const results = (
-    <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
-      <Typography color="text.secondary" variant="caption" sx={{ px: 2 }}>
+    <div className="flex h-full min-h-0 flex-col">
+      <span className="px-4 text-xs text-muted-foreground">
         {matches.length} {matches.length === 1 ? 'result' : 'results'}
-      </Typography>
+      </span>
       <VirtualSearchResults
         matches={matches}
         highlightedKey={highlightedKey}
@@ -155,7 +124,7 @@ export const useSessionHistorySearch = ({
         )}
       />
       <ConfirmSessionDeleteDialog onCancel={clearDeleteTarget} onClientError={onClientError} target={deleteTarget} />
-    </Box>
+    </div>
   );
   return { active: trimmed !== '', field, results };
 };
