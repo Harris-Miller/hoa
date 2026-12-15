@@ -24,6 +24,8 @@ const settingsFs = layerNoop({
 });
 bindHostRuntime(createHostRuntime(Layer.mergeAll(mockHostLayer, settingsFs)));
 const { BulkActionBar } = await import('./BulkActionBar.tsx');
+const { ConfirmSessionDeleteDialog } = await import('./ConfirmSessionDeleteDialog.tsx');
+const { useSessionDeleteRequest } = await import('./useSessionDeleteRequest.ts');
 const { BulkSelectToggle } = await import('./BulkSelectToggle.tsx');
 const { SessionHistoryRow } = await import('./SessionHistoryRow.tsx');
 const { useBulkSessionSelection } = await import('./useBulkSessionSelection.ts');
@@ -59,13 +61,17 @@ const openMenu = () => {
   fireEvent.click(screen.getByRole('button', { name: 'Session actions' }));
 };
 
-it.effect('a row menu asks to delete its session', () =>
-  Effect.sync(() => {
+it.effect('a row menu asks to delete its session once it has closed', () =>
+  Effect.gen(function* () {
     const onDeleteRequest = vi.fn();
     wrap(readyRegistry(), <SessionHistoryRow entry={entries[0]} onDeleteRequest={onDeleteRequest} selected={false} />);
     openMenu();
     fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
-    assert.deepStrictEqual(onDeleteRequest.mock.calls, [[entries[0]]]);
+    yield* Effect.promise(() =>
+      waitFor(() => {
+        assert.deepStrictEqual(onDeleteRequest.mock.calls, [[entries[0]]]);
+      }),
+    );
   }),
 );
 
@@ -83,7 +89,36 @@ it.effect('Rename from the row menu opens the title input focused', () =>
   }),
 );
 
-it.effect('the title input commits on Enter and cancels on Escape without leaving the row stuck editing', () =>
+// The same composition as the VS Code and desktop history lists: rows plus the delete confirmation they share.
+const RowsWithDelete = () => {
+  const { clearDeleteTarget, deleteTarget, requestDelete } = useSessionDeleteRequest();
+  return (
+    <>
+      <ul>
+        {entries.map(entry => (
+          <SessionHistoryRow entry={entry} key={entry.sessionId} onDeleteRequest={requestDelete} selected={false} />
+        ))}
+      </ul>
+      <ConfirmSessionDeleteDialog onCancel={clearDeleteTarget} target={deleteTarget} />
+    </>
+  );
+};
+
+it.effect('Delete from a row menu opens the confirmation with focus inside it', () =>
+  Effect.gen(function* () {
+    wrap(readyRegistry(), <RowsWithDelete />);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Session actions' })[0]);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
+    const dialog = yield* Effect.promise(() => screen.findByRole('dialog'));
+    yield* Effect.promise(() =>
+      waitFor(() => {
+        assert.isTrue(dialog.contains(document.activeElement));
+      }),
+    );
+  }),
+);
+
+it.effect('Escape cancels a title edit without leaving the row stuck editing', () =>
   Effect.gen(function* () {
     wrap(readyRegistry(), <SessionHistoryRow entry={entries[0]} onDeleteRequest={() => undefined} selected={false} />);
     fireEvent.doubleClick(screen.getByText('Alpha'));

@@ -44,8 +44,14 @@ export const SessionActionsMenu: FC<{
   const [open, setOpen] = useState(false);
   const [directoriesOpen, setDirectoriesOpen] = useState(false);
 
-  // Start editing only once the menu has closed, or the closing menu takes focus from the input.
-  const renameRequested = useRef(false);
+  // Items that move focus elsewhere (the rename input, a dialog) run once the menu has fully closed, and the menu then
+  // does not return focus to its trigger, which would take it back from the input or the dialog.
+  const afterClose = useRef<(() => void) | undefined>(undefined);
+  const returnFocus = useRef(true);
+  const closeThen = (action: () => void) => () => {
+    afterClose.current = action;
+    returnFocus.current = false;
+  };
 
   return (
     <>
@@ -53,14 +59,16 @@ export const SessionActionsMenu: FC<{
         onOpenChange={next => {
           setOpen(next);
           if (next) {
-            renameRequested.current = false;
+            afterClose.current = undefined;
+            returnFocus.current = true;
             onInteractionChange?.(true);
           }
         }}
         onOpenChangeComplete={next => {
           if (next) return;
-          // The ref stays set: the menu's own deferred focus return still reads it.
-          if (renameRequested.current) onRenameRequest?.();
+          const action = afterClose.current;
+          afterClose.current = undefined;
+          action?.();
           onInteractionChange?.(false);
         }}
         open={open}
@@ -74,8 +82,7 @@ export const SessionActionsMenu: FC<{
         </DropdownMenuTrigger>
         <DropdownMenuContent
           align="end"
-          // Rename moves focus into the title input; returning it to this trigger would blur-commit the edit.
-          finalFocus={() => !renameRequested.current}
+          finalFocus={() => returnFocus.current}
           onClick={stopPropagation}
           onKeyDown={stopPropagation}
         >
@@ -97,9 +104,9 @@ export const SessionActionsMenu: FC<{
           {actions.rename === undefined ? null : (
             <DropdownMenuItem
               disabled={actions.rename.disabled}
-              onClick={() => {
-                renameRequested.current = true;
-              }}
+              onClick={closeThen(() => {
+                onRenameRequest?.();
+              })}
             >
               <Pencil aria-hidden />
               Rename
@@ -141,18 +148,18 @@ export const SessionActionsMenu: FC<{
             </Tooltip>
           )}
           <DropdownMenuItem
-            onClick={() => {
+            onClick={closeThen(() => {
               setDirectoriesOpen(true);
-            }}
+            })}
           >
             <FolderTree aria-hidden />
             Directories…
           </DropdownMenuItem>
           <DropdownMenuItem
             disabled={actions.delete.disabled}
-            onClick={() => {
+            onClick={closeThen(() => {
               onDeleteRequest(entry);
-            }}
+            })}
             variant="destructive"
           >
             <Trash2 aria-hidden />
