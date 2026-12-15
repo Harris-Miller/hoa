@@ -23,6 +23,8 @@ Reported against the shadcn defaults and the prior MUI-only rendering:
 - **No Preflight.** shadcn controls lack its element resets; scoped `[data-slot=…]` rules in `globals.css` compensate (see above). #655 extended them: the button reset also covers `toggle`, `tooltip-trigger`, `dropdown-menu-trigger`, `collapsible-trigger` and `dialog-close` (a Base UI trigger's `data-slot` replaces the one of the Button/Toggle it renders as); `checkbox` and `dialog-footer` get `border-style: solid`; and `cursor: pointer` now applies to any `button[data-slot]`, not only `[data-slot='button']`. Other shadcn components may need a similar scoped reset when adopted.
 - **Accessibility.** The shadcn button keeps Base UI focus and disabled semantics (`disabled` is asserted in `HubTab.test.tsx`); focus-ring appearance is unverified until live.
 - **Host compatibility.** The VS Code CSP allows bundled font data and the webview's font resources.
+- **Overlay stacking (#656).** MUI `theme.zIndex` is `modal: 1450`, `snackbar: 1550`, `tooltip: 1600` so MUI modals (pickers, config menus) render above Base UI dialogs (`z-[1400]`). Base UI popups opened from a dialog (tooltip, popover, dropdown menu, select) are `z-[1500]`. Parent Base UI dialogs hide (`open={false}`) while a separate MUI/host picker is up; form state lives outside the dialog. On return, focus lands on the dialog's first tabbable element, not the control that opened the picker.
+- **Further scoped resets (#656).** The button reset also covers `toggle-group-item` and `popover-trigger`; `dialog-footer` border reset; dialogs that can outgrow the viewport add `max-h-[calc(100svh-2rem)] overflow-y-auto` to `DialogContent`.
 
 ## Verification status
 

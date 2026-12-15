@@ -98,10 +98,16 @@
     box-sizing: border-box;
     border-style: solid;
   }
+  [data-slot='dialog-footer'] {
+    border-width: 0;
+    border-color: var(--border);
+  }
   /* A Base UI trigger's data-slot replaces the Button/Toggle one it renders as, so they share the button reset. */
   [data-slot='button'],
   [data-slot='toggle'],
+  [data-slot='toggle-group-item'],
   [data-slot='tooltip-trigger'],
+  [data-slot='popover-trigger'],
   [data-slot='dropdown-menu-trigger'],
   [data-slot='collapsible-trigger'],
   [data-slot='dialog-close'] {

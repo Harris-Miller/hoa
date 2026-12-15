@@ -80,7 +80,7 @@ export const WorkstreamsPage: FC = () => {
       >
         <OpenLeftPanelButton />
         {shownSelected === undefined ? null : (
-          <SessionHeader onClientError={onClientError} titleProps={{ variant: 'h6' }} />
+          <SessionHeader onClientError={onClientError} titleClassName="text-xl font-medium" />
         )}
       </Box>
       {shownSelected === undefined ? (

@@ -109,7 +109,7 @@ export const SessionChatPage: FC = () => {
         <SessionHeader
           onBeforeAction={switchToVirtualSession}
           onClientError={onClientError}
-          titleProps={{ sx: { fontWeight: 600 }, variant: 'subtitle1' }}
+          titleClassName="text-base font-semibold"
         />
         {!isVirtual && <CreateVirtualSessionButton disabled={noFolder || inFlight} />}
         <SettingsButton />
