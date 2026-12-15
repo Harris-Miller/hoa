@@ -5,9 +5,16 @@ import { Effect } from 'effect';
 import { useCallback, useContext, useEffect, useState } from 'react';
 import type { FC, ReactNode } from 'react';
 
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '#ui/shadcn-io/dialog';
+import { Spinner } from '#ui/shadcn-io/spinner';
 import { Button } from '#ui/shadcn/button';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '#ui/shadcn/dialog';
-import { Spinner } from '#ui/shadcn/spinner';
 import { Switch } from '#ui/shadcn/switch';
 
 import {

@@ -9,8 +9,15 @@ import { GripVertical } from 'lucide-react';
 import { useState } from 'react';
 import type { FC } from 'react';
 
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '#ui/shadcn-io/dialog';
 import { Button } from '#ui/shadcn/button';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '#ui/shadcn/dialog';
 import { Input } from '#ui/shadcn/input';
 import { Switch } from '#ui/shadcn/switch';
 

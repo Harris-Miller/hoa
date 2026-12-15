@@ -50,6 +50,7 @@
     "react": "catalog:",
     "react-markdown": "catalog:",
     "remark-gfm": "catalog:",
+    "tailwind-variants": "catalog:",
     "tailwindcss": "catalog:",
     "tw-animate-css": "catalog:"
   },

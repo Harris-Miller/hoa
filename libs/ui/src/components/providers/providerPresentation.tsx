@@ -4,9 +4,9 @@ import { cn } from 'cn';
 import { CircleAlert, Copy, TriangleAlert } from 'lucide-react';
 import type { FC, ReactElement, ReactNode } from 'react';
 
-import { Alert, AlertAction, AlertDescription } from '#ui/shadcn/alert';
+import { Alert, AlertAction, AlertDescription } from '#ui/shadcn-io/alert';
+import { Tooltip, TooltipContent, TooltipTrigger } from '#ui/shadcn-io/tooltip';
 import { Button } from '#ui/shadcn/button';
-import { Tooltip, TooltipContent, TooltipTrigger } from '#ui/shadcn/tooltip';
 
 import { overallStatus, PROVIDER_META, STATUS_META } from '../../host/providerView.ts';
 import type { ProviderView, StatusTone } from '../../host/providerView.ts';
@@ -19,10 +19,10 @@ export const Mono: FC<{ readonly children: ReactNode }> = ({ children }) => (
 
 const NOTICE = {
   error: { Icon: CircleAlert, variant: 'destructive' },
-  warning: { Icon: TriangleAlert, variant: 'default' },
+  warning: { Icon: TriangleAlert, variant: 'warning' },
 } as const;
 
-/** Inline notice: `destructive` alert for errors, the default alert for warnings, each with its icon. */
+/** Inline notice: `destructive` alert for errors, `warning` alert for warnings, each with its icon. */
 export const Notice: FC<{
   readonly action?: ReactNode;
   readonly children: ReactNode;
@@ -39,19 +39,19 @@ export const Notice: FC<{
   );
 };
 
-/** Tone to text color, through the shadcn theme bridge (it has no success, warning or info tokens). */
+/** Tone to text color via the theme tokens (success, warning, info and destructive). */
 export const toneTextClass = (tone: StatusTone): string => {
   switch (tone) {
     case 'error':
       return 'text-destructive';
     case 'info':
-      return 'text-primary';
+      return 'text-info-foreground';
     case 'neutral':
       return 'text-muted-foreground';
     case 'success':
-      return 'text-foreground';
+      return 'text-success-foreground';
     case 'warning':
-      return 'text-destructive/70';
+      return 'text-warning-foreground';
   }
 };
 
@@ -60,13 +60,13 @@ const toneDotClass = (tone: StatusTone): string => {
     case 'error':
       return 'bg-destructive';
     case 'info':
-      return 'bg-primary/60';
+      return 'bg-info';
     case 'neutral':
       return 'bg-muted-foreground/50';
     case 'success':
-      return 'bg-primary';
+      return 'bg-success';
     case 'warning':
-      return 'bg-destructive/60';
+      return 'bg-warning';
   }
 };
 

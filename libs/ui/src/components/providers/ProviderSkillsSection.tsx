@@ -5,13 +5,13 @@ import { cn } from 'cn';
 import { useMemo, useState } from 'react';
 import type { FC } from 'react';
 
+import { Checkbox } from '#ui/shadcn-io/checkbox';
+import { Tabs, TabsList, TabsTrigger } from '#ui/shadcn-io/tabs';
+import { ToggleGroup, ToggleGroupItem } from '#ui/shadcn-io/toggle-group';
 import { Button } from '#ui/shadcn/button';
-import { Checkbox } from '#ui/shadcn/checkbox';
 import { Input } from '#ui/shadcn/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '#ui/shadcn/select';
 import { Switch } from '#ui/shadcn/switch';
-import { Tabs, TabsList, TabsTrigger } from '#ui/shadcn/tabs';
-import { ToggleGroup, ToggleGroupItem } from '#ui/shadcn/toggle-group';
 
 import { commandCatalogByLaunchTargetAtom } from '../../atoms/backendState.atoms.ts';
 import { commandVisibilityPrefsAtom, setCommandVisibilityPrefsAtomFn } from '../../atoms/boundHarnessAtoms.ts';

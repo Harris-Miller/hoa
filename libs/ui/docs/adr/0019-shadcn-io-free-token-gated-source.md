@@ -18,3 +18,11 @@ shadcn.io is an independent registry (not shadcn/ui) of shadcn-style components,
 3. **Limitation:** `--path` does not change the destination for component items, so a `@shadcnio/*` item would land in `src/ui/shadcn/`, possibly clobbering an official file of the same name. Safe workflow: `--dry-run` first and stop if it reports `overwrite`; if the name is free, commit or stash first, install, move the new file to `src/ui/shadcn-io/` and fix its imports. Never install over an existing official file. Aliases: `#ui/shadcn/*` and `#ui/shadcn-io/*` resolve `.tsx` components, `#ui/hoa/components/*` resolves `.tsx` HOA components, and `#ui/hoa/*` resolves `.ts` utilities and hooks (e.g. `cn`).
 4. Add missing dependencies via the pnpm catalog and `pnpm i`; never edit the lockfile.
 5. Verify imports (`#ui/shadcn/*`, `#ui/shadcn-io/*`, `#ui/hoa/*` resolve through `libs/ui/package.json` `imports`) with `pnpm --filter=@lib/ui run typecheck`.
+
+## Applied in #654
+
+- Swapped to `src/ui/shadcn-io/`: `alert`, `checkbox`, `dialog`, `label`, `spinner`, `tabs`, `toggle`, `toggle-group`, `tooltip`. The official copies in `src/ui/shadcn/` were deleted. Installs write into `src/ui/shadcn/` and overwrite the official file, so each was moved to `shadcn-io/` by hand and its imports fixed.
+- `preview-frame.tsx` (a dependency of the shadcn.io dialog) lives in `src/ui/hoa/components/`.
+- New dependency `tailwind-variants` (pnpm catalog), used by the shadcn.io variants.
+- Local edits: the previous `z-[1400]` on dialog and tooltip is kept so they stay above the MUI startup modal, and the files were adjusted to pass Oxlint (hoisting, memoized context values, explicit boolean checks).
+- The `warning`, `success`, `info` and `destructive-foreground` tokens (needed by the shadcn.io alert variants) are CSS-only in `src/styles/globals.css`. They are not in `ThemeColors`/`Palette`, with the same values for every palette. This is a known deviation from the single-source theme rule.
