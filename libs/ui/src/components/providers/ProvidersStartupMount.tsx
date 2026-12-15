@@ -24,7 +24,7 @@ import { ProviderEnabledSwitch, ProviderPrimaryAction, useProviderControls } fro
 import { VscodeExtensionRow } from './VscodeExtensionRow.tsx';
 
 export const ProvidersStartupMount: FC = () => {
-  const { dialog, providers, request } = useProviderControls();
+  const { confirming, dialog, providers, request } = useProviderControls();
   const [showOnStartup, setShowOnStartup] = useAtom(showProvidersOnStartupAtom);
   // Settings are loaded before this mounts (ProviderBootstrapGate), so the initial value is the stored preference.
   // Decided once per launch; "Don't show me again" flips the stored value only.
@@ -35,8 +35,8 @@ export const ProvidersStartupMount: FC = () => {
   }
   return (
     <>
-      {/* disableEnforceFocus: `dialog` (confirm) is a Base UI portal; MUI's focus trap would steal focus from it. */}
-      <Dialog disableEnforceFocus fullWidth maxWidth="sm" open>
+      {/* Focus is enforced except while `dialog` (confirm, a Base UI portal) is open; MUI's trap would steal its focus. */}
+      <Dialog disableEnforceFocus={confirming} fullWidth maxWidth="sm" open>
         <DialogTitle>Providers</DialogTitle>
         <DialogContent>
           <Typography color="text.secondary" sx={{ mb: 2 }} variant="body2">
