@@ -1,30 +1,26 @@
-import CircularProgress from '@mui/material/CircularProgress';
 import { CircleAlert, MessageCircleQuestion } from 'lucide-react';
 import type { FC } from 'react';
 
+import { Spinner } from '#ui/spinner';
+
 import type { AirActivityState } from '../../host/airMeta.ts';
-import { LucideMuiIcon } from '../LucideMuiIcon.tsx';
 
 /** Row badge for an **Activity state**: spinner while running, an icon when the Session needs input or errored. */
 export const SessionActivityBadge: FC<{ readonly state: AirActivityState }> = ({ state }) => {
   switch (state) {
     case 'running':
-      return <CircularProgress aria-label="Running" size={14} sx={{ flexShrink: 0 }} />;
+      return <Spinner aria-label="Running" className="size-3.5 shrink-0" />;
     case 'requires_action':
       return (
-        <LucideMuiIcon
-          icon={MessageCircleQuestion}
-          titleAccess="Needs input"
-          sx={{ color: 'warning.main', flexShrink: 0, fontSize: '0.9rem' }}
-        />
+        <span className="inline-flex shrink-0 text-warning" title="Needs input">
+          <MessageCircleQuestion aria-label="Needs input" className="size-3.5" role="img" />
+        </span>
       );
     case 'error':
       return (
-        <LucideMuiIcon
-          icon={CircleAlert}
-          titleAccess="Error"
-          sx={{ color: 'error.main', flexShrink: 0, fontSize: '0.9rem' }}
-        />
+        <span className="inline-flex shrink-0 text-destructive" title="Error">
+          <CircleAlert aria-label="Error" className="size-3.5" role="img" />
+        </span>
       );
   }
 };

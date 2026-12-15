@@ -71,7 +71,7 @@ describe('ProjectGroup', () => {
     Effect.gen(function* () {
       yield* mount(['/a/app'], 0, [0]);
       assert.isNotNull(screen.queryByText('Archived'));
-      assert.isTrue(screen.getByLabelText('Create session in app').hasAttribute('aria-disabled'));
+      assert.isTrue(screen.getByRole<HTMLButtonElement>('button', { name: 'Create session in app' }).disabled);
       openMenu('app');
       assert.isNotNull(screen.queryByText('Unarchive'));
       assert.isNull(screen.queryByText('Archive'));
@@ -96,7 +96,9 @@ describe('ProjectGroup', () => {
       const { project, registry } = yield* mount(['/a/app'], 0);
       openMenu('app');
       fireEvent.click(screen.getByText('Rename…'));
-      fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Billing' } });
+      // The dialog opens once the menu has finished closing.
+      const name = yield* Effect.promise(() => screen.findByLabelText('Name'));
+      fireEvent.change(name, { target: { value: 'Billing' } });
       fireEvent.click(screen.getByRole('button', { name: 'Rename' }));
       yield* Effect.promise(() =>
         waitFor(() => {

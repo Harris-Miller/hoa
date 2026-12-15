@@ -84,6 +84,7 @@ export * from './components/sessionHistory/BulkActionBar.tsx';
 export * from './components/sessionHistory/BulkSelectToggle.tsx';
 export * from './components/sessionHistory/ConfirmBulkSessionDeleteDialog.tsx';
 export * from './components/sessionHistory/ConfirmSessionDeleteDialog.tsx';
+export * from './components/sessionHistory/NavSection.tsx';
 export * from './components/sessionHistory/SessionHistoryRow.tsx';
 export * from './components/sessionHistory/ShowArchivedToggle.tsx';
 export * from './components/sessionHistory/useBulkSessionSelection.ts';

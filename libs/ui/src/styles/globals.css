@@ -93,16 +93,29 @@
     font: inherit;
     color: inherit;
   }
-  [data-slot='button'] {
+  [data-slot='checkbox'],
+  [data-slot='dialog-footer'] {
+    box-sizing: border-box;
+    border-style: solid;
+  }
+  /* A Base UI trigger's data-slot replaces the Button/Toggle one it renders as, so they share the button reset. */
+  [data-slot='button'],
+  [data-slot='toggle'],
+  [data-slot='tooltip-trigger'],
+  [data-slot='dropdown-menu-trigger'],
+  [data-slot='collapsible-trigger'],
+  [data-slot='dialog-close'] {
     background-color: transparent;
     color: inherit;
     font: inherit;
     border-width: 0;
     border-style: solid;
     border-color: var(--border);
+  }
+  button[data-slot] {
     cursor: pointer;
   }
-  [data-slot='button']:disabled {
+  button[data-slot]:disabled {
     cursor: default;
   }
 }
