@@ -2,13 +2,13 @@
 import { DragDropProvider } from '@dnd-kit/react';
 import { isSortable, useSortable } from '@dnd-kit/react/sortable';
 import { useAtom, useAtomSet, useAtomValue } from '@effect/atom-react';
+import { cn } from 'cn';
 import { Cause } from 'effect';
 import { AsyncResult } from 'effect/reactivity';
 import { GripVertical } from 'lucide-react';
 import { useState } from 'react';
 import type { FC } from 'react';
 
-import { Alert, AlertDescription } from '#ui/shadcn/alert';
 import { Button } from '#ui/shadcn/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '#ui/shadcn/dialog';
 import { Input } from '#ui/shadcn/input';
@@ -26,6 +26,7 @@ import {
   setModelHidden,
 } from '../../host/modelPickerPrefs.ts';
 import { SettingsGroup as Group, SettingsSectionTitle as SectionTitle } from '../SettingsSection.tsx';
+import { Notice } from './providerPresentation.tsx';
 
 const FILTER_THRESHOLD = 8;
 
@@ -47,19 +48,26 @@ type ModelRowProps = {
 /** One model row: drag handle, name, id and visibility switch. Drag behaviour comes in through the refs. */
 const ModelRow: FC<ModelRowProps> = ({ dragging, handleRef, name, off, onToggle, reorderable, rowRef, showId }) => (
   <div
-    className={`relative flex items-center gap-2 py-1 pr-4 pl-1 hover:bg-muted ${off ? 'opacity-50' : ''} ${dragging ? 'z-10 bg-popover shadow-lg' : ''}`}
+    className={cn(
+      'relative flex items-center gap-2 py-1 pr-4 pl-1 hover:bg-muted',
+      off && 'opacity-50',
+      dragging && 'z-10 bg-popover shadow-lg',
+    )}
     data-slot="model-row"
     ref={rowRef}
   >
     <div
       aria-label={`Reorder ${name}`}
-      className={`flex touch-none ${off ? 'invisible' : 'visible'}`}
+      className={cn('flex touch-none', off ? 'invisible' : 'visible')}
       ref={handleRef}
       role="button"
       tabIndex={reorderable ? 0 : -1}
     >
       <GripVertical
-        className={`size-4.5 text-muted-foreground/60 ${reorderable ? (dragging ? 'cursor-grabbing' : 'cursor-grab') : 'cursor-not-allowed'}`}
+        className={cn(
+          'size-4.5 text-muted-foreground/60',
+          reorderable ? (dragging ? 'cursor-grabbing' : 'cursor-grab') : 'cursor-not-allowed',
+        )}
       />
     </div>
     <span className="truncate text-xs">{name}</span>
@@ -159,15 +167,13 @@ const RescanModels: FC<{ readonly launchTarget: AgentLaunchTarget }> = ({ launch
         </DialogContent>
       </Dialog>
       {error === undefined ? null : (
-        <Alert className="mt-2" variant="destructive">
-          <AlertDescription className="text-destructive/90">
-            {notRunning
-              ? 'This provider is not running. Fix its status above, then rescan.'
-              : restartFailed
-                ? 'New models were found, but the provider failed to restart, so they are not applied yet and its sessions are inactive. Fix its status above, retry the sessions, then rescan.'
-                : 'Could not rescan models. The previous models were kept.'}
-          </AlertDescription>
-        </Alert>
+        <Notice className="mt-2" severity="error">
+          {notRunning
+            ? 'This provider is not running. Fix its status above, then rescan.'
+            : restartFailed
+              ? 'New models were found, but the provider failed to restart, so they are not applied yet and its sessions are inactive. Fix its status above, retry the sessions, then rescan.'
+              : 'Could not rescan models. The previous models were kept.'}
+        </Notice>
       )}
     </>
   );

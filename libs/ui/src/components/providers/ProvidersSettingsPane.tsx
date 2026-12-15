@@ -1,18 +1,18 @@
 /** Settings > Providers: master-detail (rail of providers, sectioned detail). */
 import { useAtom } from '@effect/atom-react';
-import { Check, CircleAlert, TriangleAlert } from 'lucide-react';
+import { cn } from 'cn';
+import { Check } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import type { FC, ReactNode } from 'react';
+import type { FC } from 'react';
 
-import { Alert, AlertDescription } from '#ui/shadcn/alert';
 import { Button } from '#ui/shadcn/button';
 import { Checkbox } from '#ui/shadcn/checkbox';
+import { Label } from '#ui/shadcn/label';
 import { Spinner } from '#ui/shadcn/spinner';
 
 import { showProvidersOnStartupAtom } from '../../atoms/boundHarnessAtoms.ts';
 import type { AgentLaunchTarget } from '../../host/agentLaunchTarget.ts';
 import {
-  activeVersionLabel,
   isRuntimeJobIdle,
   overallStatus,
   PROVIDER_META,
@@ -22,68 +22,23 @@ import {
   statusHeadline,
 } from '../../host/providerView.ts';
 import type { ProviderView } from '../../host/providerView.ts';
-import { AgentLaunchTargetIcon } from '../AgentLaunchTargetIcon.tsx';
 import {
   SettingsGroup as Group,
   SettingsRow as Row,
   SettingsSectionTitle as SectionTitle,
 } from '../SettingsSection.tsx';
+import { ProviderItem } from './ProviderItem.tsx';
 import { ProviderModelsSection } from './ProviderModelsSection.tsx';
+import { Mono, Notice, ProviderHelp, StatusDot } from './providerPresentation.tsx';
 import { ProviderSkillsSection } from './ProviderSkillsSection.tsx';
-import {
-  ProviderEnabledSwitch,
-  ProviderHelp,
-  ProviderPrimaryAction,
-  StatusDot,
-  toneTextClass,
-  useProviderControls,
-} from './providerUi.tsx';
+import { ProviderEnabledSwitch, ProviderPrimaryAction, useProviderControls } from './providerUi.tsx';
 import type { ProviderRequest } from './providerUi.tsx';
-
-const Mono: FC<{ readonly children: ReactNode }> = ({ children }) => (
-  <span className="font-mono text-xs text-muted-foreground">{children}</span>
-);
-
-/** Rail item: icon, name + active version, status headline. */
-const ProviderItem: FC<{ readonly provider: ProviderView }> = ({ provider }) => {
-  const { tone } = STATUS_META[overallStatus(provider)];
-  const version = activeVersionLabel(provider);
-  return (
-    <div className={`flex min-w-0 items-start gap-3 ${provider.enabled ? '' : 'opacity-55'}`}>
-      <div className="pt-0.5">
-        <AgentLaunchTargetIcon launchTarget={provider.id} size={20} />
-      </div>
-      <div className="min-w-0">
-        <div className="flex items-baseline gap-2">
-          <span className="truncate text-sm font-semibold">{PROVIDER_META[provider.id].label}</span>
-          {version === undefined ? null : <Mono>{version}</Mono>}
-        </div>
-        <div
-          className={`text-xs ${tone === 'success' || tone === 'neutral' ? 'text-muted-foreground' : toneTextClass(tone)}`}
-        >
-          {statusHeadline(provider)}
-        </div>
-      </div>
-    </div>
-  );
-};
 
 const Progress: FC<{ readonly label: string }> = ({ label }) => (
   <div className="flex items-center gap-2 text-sm">
-    <Spinner />
+    <Spinner aria-hidden="true" />
     {label}
   </div>
-);
-
-/** Inline notice: `destructive` for errors, the default alert (with a warning icon) for warnings. */
-const Notice: FC<{ readonly children: ReactNode; readonly severity: 'error' | 'warning' }> = ({
-  children,
-  severity,
-}) => (
-  <Alert variant={severity === 'error' ? 'destructive' : 'default'}>
-    {severity === 'error' ? <CircleAlert /> : <TriangleAlert />}
-    <AlertDescription className={severity === 'error' ? 'text-destructive/90' : undefined}>{children}</AlertDescription>
-  </Alert>
 );
 
 /** Check for latest / Download / Install, with an indeterminate spinner while a job runs. */
@@ -281,7 +236,10 @@ export const ProvidersSettingsPane: FC = () => {
         <div className="w-full shrink-0 overflow-auto border-b border-border lg:w-60 lg:border-r lg:border-b-0">
           {providers.map(provider => (
             <div
-              className={`flex w-full items-center justify-between gap-2 border-b border-border pr-4 ${provider.id === selected ? 'bg-muted' : ''}`}
+              className={cn(
+                'flex w-full items-center justify-between gap-2 border-b border-border pr-4',
+                provider.id === selected && 'bg-muted',
+              )}
               key={provider.id}
             >
               <button
@@ -297,16 +255,16 @@ export const ProvidersSettingsPane: FC = () => {
               <ProviderEnabledSwitch provider={provider} request={request} />
             </div>
           ))}
-          <div className="flex items-center gap-2 p-4 text-sm">
+          <Label className="cursor-pointer p-4 text-sm" htmlFor="providers-show-on-startup">
             <Checkbox
               checked={showOnStartup}
-              aria-labelledby="providers-show-on-startup"
+              id="providers-show-on-startup"
               onCheckedChange={checked => {
                 setShowOnStartup(checked);
               }}
             />
-            <span id="providers-show-on-startup">Show Providers on startup</span>
-          </div>
+            Show Providers on startup
+          </Label>
         </div>
         <div className="min-w-0 flex-1 overflow-auto p-6">
           <ProviderDetail key={selectedProvider.id} provider={selectedProvider} request={request} />
@@ -317,5 +275,3 @@ export const ProvidersSettingsPane: FC = () => {
     </div>
   );
 };
-
-export { ProviderItem };

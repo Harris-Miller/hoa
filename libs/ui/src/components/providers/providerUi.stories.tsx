@@ -1,5 +1,5 @@
 import type { ProviderView } from '../../host/providerView.ts';
-import { CommandSnippet, ProviderHelp, StatusDot } from './providerUi.tsx';
+import { CommandSnippet, ProviderHelp, StatusDot } from './providerPresentation.tsx';
 
 const meta = { title: 'Providers/ProviderUi' };
 export default meta;

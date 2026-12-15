@@ -18,8 +18,9 @@ import type { FC } from 'react';
 
 import { showProvidersOnStartupAtom } from '../../atoms/boundHarnessAtoms.ts';
 import { overallStatus, STATUS_META } from '../../host/providerView.ts';
-import { ProviderItem } from './ProvidersSettingsPane.tsx';
-import { ProviderEnabledSwitch, ProviderHelp, ProviderPrimaryAction, useProviderControls } from './providerUi.tsx';
+import { ProviderItem } from './ProviderItem.tsx';
+import { ProviderHelp } from './providerPresentation.tsx';
+import { ProviderEnabledSwitch, ProviderPrimaryAction, useProviderControls } from './providerUi.tsx';
 import { VscodeExtensionRow } from './VscodeExtensionRow.tsx';
 
 export const ProvidersStartupMount: FC = () => {
@@ -34,7 +35,8 @@ export const ProvidersStartupMount: FC = () => {
   }
   return (
     <>
-      <Dialog fullWidth maxWidth="sm" open>
+      {/* disableEnforceFocus: `dialog` (confirm) is a Base UI portal; MUI's focus trap would steal focus from it. */}
+      <Dialog disableEnforceFocus fullWidth maxWidth="sm" open>
         <DialogTitle>Providers</DialogTitle>
         <DialogContent>
           <Typography color="text.secondary" sx={{ mb: 2 }} variant="body2">

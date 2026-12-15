@@ -1,6 +1,7 @@
 /** Settings > Providers > Skills & commands: hide commands and skills from the Composer `/` and `$` menus (Hidden command). */
 import { useAtomSet, useAtomValue } from '@effect/atom-react';
 import type { CatalogCommand } from '@lib/hoa-home';
+import { cn } from 'cn';
 import { useMemo, useState } from 'react';
 import type { FC } from 'react';
 
@@ -44,6 +45,42 @@ const STATE_OF_CHOICE = { hide: 'hidden', inherit: 'inherit', show: 'shown' } as
   CommandChoice,
   'hidden' | 'inherit' | 'shown'
 >;
+
+const isCommandChoice = (value: unknown): value is CommandChoice =>
+  value === 'hide' || value === 'inherit' || value === 'show';
+
+const ItemSelect = <T extends string>({
+  ariaLabel,
+  items,
+  onChange,
+  value,
+}: {
+  readonly ariaLabel: string;
+  readonly items: readonly { readonly label: string; readonly value: T }[];
+  readonly onChange: (value: T) => void;
+  readonly value: T;
+}) => (
+  <Select
+    items={items}
+    onValueChange={next => {
+      if (next !== null) {
+        onChange(next);
+      }
+    }}
+    value={value}
+  >
+    <SelectTrigger aria-label={ariaLabel}>
+      <SelectValue />
+    </SelectTrigger>
+    <SelectContent>
+      {items.map(item => (
+        <SelectItem key={item.value} value={item.value}>
+          {item.label}
+        </SelectItem>
+      ))}
+    </SelectContent>
+  </Select>
+);
 
 const matchesFilter = (row: CommandRow, filter: string): boolean => {
   const needle = filter.trim().toLowerCase();
@@ -174,7 +211,7 @@ export const ProviderSkillsSection: FC<{ readonly activeTargets: readonly AgentL
     });
   };
 
-  const scopeItems = [
+  const scopeItems: readonly { readonly label: string; readonly value: Scope }[] = [
     { label: 'All providers', value: 'all' },
     ...activeTargets.map(launchTarget => {
       const count = overrideCount(prefs, launchTarget);
@@ -196,26 +233,7 @@ export const ProviderSkillsSection: FC<{ readonly activeTargets: readonly AgentL
             agent still loads and can invoke them.
           </p>
           <div className="flex flex-wrap items-center gap-2">
-            <Select
-              items={scopeItems}
-              onValueChange={value => {
-                if (value !== null) {
-                  setScope(value);
-                }
-              }}
-              value={effectiveScope}
-            >
-              <SelectTrigger aria-label="Scope">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {scopeItems.map(item => (
-                  <SelectItem key={item.value} value={item.value}>
-                    {item.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <ItemSelect ariaLabel="Scope" items={scopeItems} onChange={setScope} value={effectiveScope} />
             <Input
               aria-label="Filter commands and skills"
               className="min-w-40 flex-1"
@@ -256,7 +274,7 @@ export const ProviderSkillsSection: FC<{ readonly activeTargets: readonly AgentL
                       {groupRows.map(row => (
                         <div className="flex items-center gap-2 py-1 pl-2 hover:bg-muted" key={row.name}>
                           <div className="min-w-0 flex-1">
-                            <div className={`truncate font-mono text-xs ${shownIn(row) ? '' : 'opacity-50'}`}>
+                            <div className={cn('truncate font-mono text-xs', !shownIn(row) && 'opacity-50')}>
                               {row.name}
                               {effectiveScope !== 'all' && overrideOf(prefs, effectiveScope, row.name) !== undefined
                                 ? ' •'
@@ -285,8 +303,8 @@ export const ProviderSkillsSection: FC<{ readonly activeTargets: readonly AgentL
                             <ToggleGroup
                               aria-label={`${row.name} visibility`}
                               onValueChange={values => {
-                                const choice = values[0] as CommandChoice | undefined;
-                                if (choice === undefined) {
+                                const [choice] = values;
+                                if (!isCommandChoice(choice)) {
                                   return;
                                 }
                                 commit(
@@ -317,26 +335,12 @@ export const ProviderSkillsSection: FC<{ readonly activeTargets: readonly AgentL
             {target === undefined ? null : (
               <div className="flex w-full min-w-0 flex-1 flex-col gap-2">
                 {effectiveScope === 'all' ? (
-                  <Select
+                  <ItemSelect
+                    ariaLabel="Preview provider"
                     items={previewItems}
-                    onValueChange={value => {
-                      if (value !== null) {
-                        setPreviewTarget(value);
-                      }
-                    }}
+                    onChange={setPreviewTarget}
                     value={target}
-                  >
-                    <SelectTrigger aria-label="Preview provider">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {previewItems.map(item => (
-                        <SelectItem key={item.value} value={item.value}>
-                          {item.label}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                  />
                 ) : null}
                 <Preview catalogCommands={catalogs[target]?.commands ?? []} launchTarget={target} prefs={prefs} />
               </div>

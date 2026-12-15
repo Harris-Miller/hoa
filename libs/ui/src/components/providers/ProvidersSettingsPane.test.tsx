@@ -88,6 +88,14 @@ describe('ProvidersSettingsPane', () => {
     assert.isNotNull(screen.queryByRole('checkbox', { name: 'Show Providers on startup' }));
   });
 
+  it('clicking the Show Providers on startup text toggles the checkbox', () => {
+    mount([view()]);
+    const box = screen.getByRole('checkbox', { name: 'Show Providers on startup' });
+    assert.strictEqual(box.getAttribute('aria-checked'), 'true');
+    fireEvent.click(screen.getByText('Show Providers on startup'));
+    assert.strictEqual(box.getAttribute('aria-checked'), 'false');
+  });
+
   it('disabling a provider with live sessions asks first; Cancel does nothing', () => {
     mount([view({ liveSessions: 2 })]);
     fireEvent.click(screen.getByRole('switch', { name: 'Enable Claude' }));
@@ -121,9 +129,7 @@ describe('ProvidersSettingsPane', () => {
 
   it('rail rows are focusable buttons; selecting one does not toggle its switch and marks it current', () => {
     mount([view(), view({ id: 'codex-acp' })]);
-    const rows = screen.getAllByRole('button').filter(el => el.hasAttribute('aria-current') || el.tabIndex === 0);
-    const codex = rows.find(el => el.textContent.includes('Codex'));
-    assert.isDefined(codex);
+    const codex = screen.getByRole('button', { name: /Codex/ });
     assert.strictEqual(codex.tagName, 'BUTTON');
     assert.isFalse(codex.hasAttribute('aria-current'));
     codex.focus();
