@@ -117,7 +117,7 @@ export const AgentChatWorkbench: FC = () => {
                   }}
                 >
                   <OpenLeftPanelButton />
-                  <SessionHeader onClientError={onClientError} titleProps={{ variant: 'h6' }} />
+                  <SessionHeader onClientError={onClientError} titleClassName="text-xl font-medium" />
                   {RIGHT_PANEL_ENABLED && layout.sessionStateOpen ? null : (
                     <>
                       <ToggleDeveloperPanelButton />

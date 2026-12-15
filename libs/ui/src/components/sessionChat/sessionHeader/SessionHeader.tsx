@@ -1,9 +1,7 @@
 import { useAtomValue } from '@effect/atom-react';
-import Box from '@mui/material/Box';
-import type { SxProps, Theme } from '@mui/material/styles';
-import Typography from '@mui/material/Typography';
-import type { TypographyProps } from '@mui/material/Typography';
 import type { FC } from 'react';
+
+import { cn } from '#ui/hoa/cn';
 
 import { sessionHeaderAtom } from '../../../atoms/sessionHeader.atoms.ts';
 import { AgentLaunchTargetIcon } from '../../AgentLaunchTargetIcon.tsx';
@@ -26,12 +24,9 @@ export const SessionHeader: FC<{
    */
   readonly onBeforeAction?: () => void;
   readonly onClientError: (error: unknown) => void;
-  /** Title text styling only (host typography convention). */
-  readonly titleProps: {
-    readonly sx?: Exclude<SxProps<Theme>, readonly unknown[]>;
-    readonly variant?: TypographyProps['variant'];
-  };
-}> = ({ onBeforeAction, onClientError, titleProps }) => {
+  /** Title text styling only (host typography convention), as Tailwind classes. */
+  readonly titleClassName?: string;
+}> = ({ onBeforeAction, onClientError, titleClassName }) => {
   const { actionsEntry, entry, launchTarget, title } = useAtomValue(sessionHeaderAtom);
   const rename = useSessionTitleRename(entry?.sessionId);
   const { clearDeleteTarget, deleteTarget, requestDelete } = useSessionDeleteRequest(onClientError, onBeforeAction);
@@ -40,24 +35,19 @@ export const SessionHeader: FC<{
     <>
       {launchTarget === undefined ? null : <AgentLaunchTargetIcon launchTarget={launchTarget} />}
       {entry === undefined ? (
-        <Typography noWrap sx={[{ flex: 1, minWidth: 0 }, titleProps.sx ?? false]} variant={titleProps.variant}>
-          {title}
-        </Typography>
+        <span className={cn('min-w-0 flex-1 truncate', titleClassName)}>{title}</span>
       ) : (
         // With actions the title hugs its text so Rename sits right beside it; the actions' spacer takes the slack.
-        <Box
-          sx={{
-            display: 'flex',
-            flex: actionsEntry === undefined || rename.titleProps.editing ? 1 : '0 1 auto',
-            minWidth: 0,
-          }}
+        <div
+          className={cn(
+            'flex min-w-0',
+            actionsEntry === undefined || rename.titleProps.editing ? 'flex-1' : 'flex-[0_1_auto]',
+          )}
         >
           <SessionTitleInlineRename {...rename.titleProps} entry={entry} onClientError={onClientError}>
-            <Typography noWrap sx={titleProps.sx} variant={titleProps.variant}>
-              {title}
-            </Typography>
+            <span className={cn('truncate', titleClassName)}>{title}</span>
           </SessionTitleInlineRename>
-        </Box>
+        </div>
       )}
       {actionsEntry === undefined ? null : (
         <SessionHeaderActions

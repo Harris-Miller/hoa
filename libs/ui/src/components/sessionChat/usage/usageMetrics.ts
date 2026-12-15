@@ -2,9 +2,9 @@ import type { SessionUsage } from '../../../host/sessionUsage.ts';
 
 export const usagePercent = (usage: SessionUsage): number => (usage.size > 0 ? (usage.used / usage.size) * 100 : 0);
 
-export const usageBarColor = (percent: number): 'error' | 'success' | 'warning' => {
+export const usageBarColor = (percent: number): 'destructive' | 'success' | 'warning' => {
   if (percent >= 90) {
-    return 'error';
+    return 'destructive';
   }
   if (percent >= 75) {
     return 'warning';

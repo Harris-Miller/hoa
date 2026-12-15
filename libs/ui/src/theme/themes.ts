@@ -55,6 +55,9 @@ export const createAppTheme = (c: ThemeColors, font: ThemeFont = DEFAULT_THEME_F
       outlineOffset: 0,
       boxShadow: `0 0 0 3px ${alpha(c.primaryMain, 0.5)}`,
     },
+    // Above the Base UI dialog layer (z 1400) so MUI menus and pickers opened from inside one stay visible; Base UI
+    // tooltips and menus sit at 1500, above MUI modals, and MUI tooltips above those.
+    zIndex: { modal: 1450, snackbar: 1550, tooltip: 1600 },
     motion: { reducedMotion: 'system' as const },
     transitions: {
       duration: {

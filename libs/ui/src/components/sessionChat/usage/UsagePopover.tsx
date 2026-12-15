@@ -1,62 +1,44 @@
-import Box from '@mui/material/Box';
-import CircularProgress from '@mui/material/CircularProgress';
-import IconButton from '@mui/material/IconButton';
-import Popover from '@mui/material/Popover';
-import { useState } from 'react';
 import type { FC } from 'react';
+
+import { Button } from '#ui/button';
+import { Popover, PopoverContent, PopoverTrigger } from '#ui/popover';
 
 import type { SessionUsage } from '../../../host/sessionUsage.ts';
 import { UsageCard } from './UsageCard.tsx';
 import { usageBarColor, usagePercent } from './usageMetrics.ts';
+import { USAGE_RING_CLASS } from './usageTone.ts';
 
-const USAGE_POPOVER_ID = 'session-usage-popover';
+const RADIUS = 8;
+const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
 
 export const UsagePopover: FC<{ readonly usage?: SessionUsage }> = ({ usage }) => {
-  const [anchorEl, setAnchorEl] = useState<HTMLButtonElement | null>(null);
-  const open = Boolean(anchorEl);
-
   if (usage === undefined) {
     return null;
   }
 
   const percent = usagePercent(usage);
+  const filled = (Math.min(100, Math.max(0, percent)) / 100) * CIRCUMFERENCE;
 
   return (
-    <>
-      <IconButton
-        aria-describedby={open ? USAGE_POPOVER_ID : undefined}
-        aria-expanded={open}
-        aria-haspopup="true"
-        aria-label="Session usage"
-        onClick={event => {
-          setAnchorEl(event.currentTarget);
-        }}
-        size="small"
-        type="button"
-      >
-        <Box sx={{ display: 'inline-flex', position: 'relative' }}>
-          <CircularProgress
-            aria-hidden
-            color={usageBarColor(percent)}
-            enableTrackSlot
-            size={18}
-            value={percent}
-            variant="determinate"
+    <Popover>
+      <PopoverTrigger render={<Button aria-label="Session usage" size="icon-sm" variant="ghost" />}>
+        <svg aria-hidden className="size-[18px] -rotate-90" viewBox="0 0 20 20">
+          <circle className="stroke-muted" cx="10" cy="10" fill="none" r={RADIUS} strokeWidth="2.5" />
+          <circle
+            className={USAGE_RING_CLASS[usageBarColor(percent)]}
+            cx="10"
+            cy="10"
+            fill="none"
+            r={RADIUS}
+            strokeDasharray={`${filled} ${CIRCUMFERENCE}`}
+            strokeLinecap="round"
+            strokeWidth="2.5"
           />
-        </Box>
-      </IconButton>
-      <Popover
-        anchorEl={anchorEl}
-        anchorOrigin={{ horizontal: 'center', vertical: 'top' }}
-        id={USAGE_POPOVER_ID}
-        onClose={() => {
-          setAnchorEl(null);
-        }}
-        open={open}
-        transformOrigin={{ horizontal: 'center', vertical: 'bottom' }}
-      >
+        </svg>
+      </PopoverTrigger>
+      <PopoverContent className="w-64" side="top">
         <UsageCard usage={usage} />
-      </Popover>
-    </>
+      </PopoverContent>
+    </Popover>
   );
 };
