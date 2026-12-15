@@ -8,23 +8,23 @@ shadcn.io is an independent registry (not shadcn/ui) of shadcn-style components,
 
 ## Source directories (component origin)
 
-`src/ui/shadcn/` (official shadcn), `src/ui/shadcn-io/` (shadcn.io) and `src/ui/hoa/` (HOA-authored compositions) never share a file. HOA can edit copied components, and Oxlint and Oxfmt check them alongside the rest of the repository.
+All copied components (shadcn.io, or official shadcn when shadcn.io has no match) live flat in `src/ui/`, one file per component; `src/ui/hoa/` holds HOA-authored compositions and utilities. Origin is not encoded in the path (flattened in #654). HOA can edit copied components, and Oxlint and Oxfmt check them alongside the rest of the repository.
 
 ## Registry workflow
 
 1. `pnpm --filter=@lib/ui exec shadcn add <item> --dry-run` (add `--view` for contents, `--diff` for changes). It prints file destinations and dependencies; nothing is written.
    1a. Check shadcn.io first; use the official item only when no free Base UI variant exists.
-2. Confirm destinations are under `src/ui/shadcn/` and that no file already exists elsewhere (avoid duplicates). Observed 2026-12-11: `button`, `dropdown-menu`, `select` → `src/ui/shadcn/*.tsx`, dep `cn`; `sonner` → `sonner.tsx`, deps `sonner` and `next-themes` (a Next.js-oriented theme hook; handle when Sonner is adopted).
-3. **Limitation:** `--path` does not change the destination for component items, so a `@shadcnio/*` item would land in `src/ui/shadcn/`, possibly clobbering an official file of the same name. Safe workflow: `--dry-run` first and stop if it reports `overwrite`; if the name is free, commit or stash first, install, move the new file to `src/ui/shadcn-io/` and fix its imports. Never install over an existing official file. Aliases: `#ui/shadcn/*` and `#ui/shadcn-io/*` resolve `.tsx` components, `#ui/hoa/components/*` resolves `.tsx` HOA components, and `#ui/hoa/*` resolves `.ts` utilities and hooks (e.g. `cn`).
+2. Confirm destinations are under `src/ui/` and that no file already exists elsewhere (avoid duplicates). Observed 2026-12-11: `button`, `dropdown-menu`, `select` → `src/ui/shadcn/*.tsx`, dep `cn`; `sonner` → `sonner.tsx`, deps `sonner` and `next-themes` (a Next.js-oriented theme hook; handle when Sonner is adopted).
+3. **Overwrites:** installs land in `src/ui/` (the `components.json` aliases), so a `@shadcnio/*` item overwrites an existing file of the same name, including its dependencies (e.g. the shadcn.io `dialog` rewrites `button`). Run `--dry-run` first, commit or stash before installing, and review `git diff` for HOA-local edits to keep. Aliases: `#ui/*` resolves `.tsx` components, `#ui/hoa/components/*` resolves `.tsx` HOA components, and `#ui/hoa/*` resolves `.ts` utilities and hooks (e.g. `cn`).
 4. Add missing dependencies via the pnpm catalog and `pnpm i`; never edit the lockfile.
-5. Verify imports (`#ui/shadcn/*`, `#ui/shadcn-io/*`, `#ui/hoa/*` resolve through `libs/ui/package.json` `imports`) with `pnpm --filter=@lib/ui run typecheck`.
+5. Verify imports (`#ui/*`, `#ui/hoa/*` resolve through `libs/ui/package.json` `imports`) with `pnpm --filter=@lib/ui run typecheck`.
 
 ## Applied in #654
 
-- Swapped to `src/ui/shadcn-io/`: `alert`, `checkbox`, `dialog`, `label`, `spinner`, `tabs`, `toggle`, `toggle-group`, `tooltip`. The official copies in `src/ui/shadcn/` were deleted. Installs write into `src/ui/shadcn/` and overwrite the official file, so each was moved to `shadcn-io/` by hand and its imports fixed.
+- Swapped to the shadcn.io versions: `alert`, `checkbox`, `dialog`, `label`, `spinner`, `tabs`, `toggle`, `toggle-group`, `tooltip`. Installs overwrite the official file in place.
 - `preview-frame.tsx` (a dependency of the shadcn.io dialog) lives in `src/ui/hoa/components/`.
 - New dependency `tailwind-variants` (pnpm catalog), used by the shadcn.io variants.
 - Local edits: the previous `z-[1400]` on dialog and tooltip is kept so they stay above the MUI startup modal, and the files were adjusted to pass Oxlint (hoisting, memoized context values, explicit boolean checks).
 - The `warning`, `success`, `info` and `destructive-foreground` tokens (needed by the shadcn.io alert variants) are CSS-only in `src/styles/globals.css`. They are not in `ThemeColors`/`Palette`, with the same values for every palette. This is a known deviation from the single-source theme rule.
-- Also swapped to `src/ui/shadcn-io/`: `button`, `input`, `select`, `sheet`, `switch`, `textarea`. The official copies (including the pilot-customized button) were deleted, so `src/ui/shadcn/` no longer exists. Consumers' imports were rewritten to `#ui/shadcn-io/*`.
+- Also swapped to the shadcn.io versions: `button`, `input`, `select`, `sheet`, `switch`, `textarea`. The official copies (including the pilot-customized button) were deleted, and `src/ui/shadcn/` and `src/ui/shadcn-io/` no longer exist: components are flat in `src/ui/` (`#ui/*`).
 - Adjustments: the vendored files were reordered, memoized and given explicit boolean checks to pass Oxlint (behavior unchanged). The shadcn.io button keeps `data-slot="button"`, so the scoped Preflight stand-in in `globals.css` still applies. Its sizes are larger than the pilot's (`default`/`md` is `h-8`, previously `h-7`; `icon` is `size-8`, previously `size-7`), and `default`/`icon` are kept as aliases of `md`/`icon-md`. `z-[1400]` was not added to Select or Sheet: they only render on the settings route, never over a MUI modal. Add it if that changes.

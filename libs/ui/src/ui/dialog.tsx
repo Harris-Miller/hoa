@@ -6,9 +6,9 @@ import type React from 'react';
 import { tv } from 'tailwind-variants';
 import type { VariantProps } from 'tailwind-variants';
 
+import { Button } from '#ui/button';
 import { cn } from '#ui/hoa/cn';
 import { usePreviewFrame, usePreviewPortal } from '#ui/hoa/components/preview-frame';
-import { Button } from '#ui/shadcn-io/button';
 
 export const Dialog = (props: DialogPrimitive.Root.Props) => <DialogPrimitive.Root data-slot="dialog" {...props} />;
 

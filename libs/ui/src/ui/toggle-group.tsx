@@ -6,7 +6,7 @@ import React, { useMemo } from 'react';
 import type { VariantProps } from 'tailwind-variants';
 
 import { cn } from '#ui/hoa/cn';
-import { toggleVariants } from '#ui/shadcn-io/toggle';
+import { toggleVariants } from '#ui/toggle';
 
 const ToggleGroupContext = React.createContext<
   VariantProps<typeof toggleVariants> & {

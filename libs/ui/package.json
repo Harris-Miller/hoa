@@ -6,8 +6,7 @@
   "imports": {
     "#ui/hoa/components/*": "./src/ui/hoa/components/*.tsx",
     "#ui/hoa/*": "./src/ui/hoa/*.ts",
-    "#ui/shadcn/*": "./src/ui/shadcn/*.tsx",
-    "#ui/shadcn-io/*": "./src/ui/shadcn-io/*.tsx"
+    "#ui/*": "./src/ui/*.tsx"
   },
   "exports": {
     ".": "./src/index.ts",

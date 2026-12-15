@@ -4,9 +4,9 @@ import { cn } from 'cn';
 import { CircleAlert, Copy, TriangleAlert } from 'lucide-react';
 import type { FC, ReactElement, ReactNode } from 'react';
 
-import { Alert, AlertAction, AlertDescription } from '#ui/shadcn-io/alert';
-import { Button } from '#ui/shadcn-io/button';
-import { Tooltip, TooltipContent, TooltipTrigger } from '#ui/shadcn-io/tooltip';
+import { Alert, AlertAction, AlertDescription } from '#ui/alert';
+import { Button } from '#ui/button';
+import { Tooltip, TooltipContent, TooltipTrigger } from '#ui/tooltip';
 
 import { overallStatus, PROVIDER_META, STATUS_META } from '../../host/providerView.ts';
 import type { ProviderView, StatusTone } from '../../host/providerView.ts';

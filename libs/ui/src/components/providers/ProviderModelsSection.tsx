@@ -9,17 +9,10 @@ import { GripVertical } from 'lucide-react';
 import { useState } from 'react';
 import type { FC } from 'react';
 
-import { Button } from '#ui/shadcn-io/button';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '#ui/shadcn-io/dialog';
-import { Input } from '#ui/shadcn-io/input';
-import { Switch } from '#ui/shadcn-io/switch';
+import { Button } from '#ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '#ui/dialog';
+import { Input } from '#ui/input';
+import { Switch } from '#ui/switch';
 
 import { configOptionIndexAtom } from '../../atoms/backendState.atoms.ts';
 import { modelPickerPrefsAtom, rescanModelsAtomFn, setModelPickerPrefsAtom } from '../../atoms/boundHarnessAtoms.ts';
