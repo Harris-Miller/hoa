@@ -1,3 +1,5 @@
+import { join } from 'node:path';
+
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -9,6 +11,9 @@ import { AdditionalDirectoriesDialog } from './AdditionalDirectoriesDialog.tsx';
 afterEach(cleanup);
 
 /** Opens the dialog from a trigger the way the Composer strip does: mounted only while open. */
+const directoryA = join('x', 'a');
+const directoryB = join('x', 'b');
+
 const Harness = ({
   onResetError,
   onSave,
@@ -32,7 +37,7 @@ const Harness = ({
       {open ? (
         <AdditionalDirectoriesDialog
           description="Describe"
-          initial={['/x/a', '/x/b']}
+          initial={[directoryA, directoryB]}
           onClose={() => {
             setOpen(false);
           }}
@@ -75,9 +80,9 @@ describe('AdditionalDirectoriesDialog', () => {
     const onSave = vi.fn();
     render(<Harness onSave={onSave} />);
     fireEvent.click(screen.getByRole('button', { name: 'Edit directories' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Remove /x/a' }));
+    fireEvent.click(await screen.findByRole('button', { name: `Remove ${directoryA}` }));
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    assert.deepStrictEqual(onSave.mock.calls[0], [['/x/b']]);
+    assert.deepStrictEqual(onSave.mock.calls[0], [[directoryB]]);
     await waitFor(() => {
       assert.isNull(screen.queryByRole('dialog'));
     });
@@ -92,7 +97,7 @@ describe('AdditionalDirectoriesDialog', () => {
     await waitFor(() => {
       assert.deepStrictEqual(onResetError.mock.calls[0], [error]);
     });
-    assert.isNotNull(screen.getByRole('button', { name: 'Remove /x/a' }));
+    assert.isNotNull(screen.getByRole('button', { name: `Remove ${directoryA}` }));
     assert.isFalse(screen.getByRole('button', { name: 'Save' }).hasAttribute('disabled'));
   });
 });
