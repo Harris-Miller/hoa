@@ -25,3 +25,32 @@ describe('ShadcnThemeBridge', () => {
     expect(document.documentElement.style.getPropertyValue('--input')).toBe('oklch(1 0 0 / 15%)');
   });
 });
+
+describe('semantic status colors', () => {
+  it('are required per theme and published by the bridge', () => {
+    for (const colors of Object.values(THEME_COLORS)) {
+      for (const key of [
+        'destructiveForeground',
+        'info',
+        'infoForeground',
+        'success',
+        'successForeground',
+        'warning',
+        'warningForeground',
+      ] as const) {
+        expect(colors.shadcn[key]).toBeTruthy();
+      }
+    }
+    render(<ShadcnThemeBridge colors={THEME_COLORS['mira-dark']} />);
+    const { style } = document.documentElement;
+    expect(style.getPropertyValue('--success')).toBe('#34d399');
+    expect(style.getPropertyValue('--destructive-foreground')).toBe(
+      THEME_COLORS['mira-dark'].shadcn.destructiveForeground,
+    );
+  });
+
+  it('derives from the theme palette, so a distinct theme gets distinct values', () => {
+    expect(THEME_COLORS.dracula.shadcn.success).toBe('#50fa7b');
+    expect(THEME_COLORS['github-light'].shadcn.warning).not.toBe(THEME_COLORS.dracula.shadcn.warning);
+  });
+});

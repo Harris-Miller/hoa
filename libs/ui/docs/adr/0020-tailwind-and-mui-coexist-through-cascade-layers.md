@@ -4,7 +4,7 @@ While MUI and shadcn render together (#631), both hosts load `src/styles/globals
 
 **Preflight is omitted.** Only `tailwindcss/theme.css` and `utilities.css` are imported. Preflight's resets (buttons, headings, lists, borders, images) would rewrite MUI and Allotment markup. Revisit when MUI is removed. `@source` lists `libs/ui/src` (in `globals.css`) and each host's own source (its `index.css`), because Tailwind's automatic detection ignores workspace packages.
 
-**Theme compatibility.** `globals.css` defines no color tokens. `ShadcnThemeBridge` in `AppThemeProvider` publishes the resolved semantic colors as shadcn variables on `<html>` and toggles `.dark`. MUI consumes the same resolved colors. A scoped `[data-slot='button']` base rule stands in for Preflight's button reset. Sidebar and chart tokens are unmapped until used.
+**Theme compatibility.** `globals.css` defines no color tokens, including the semantic `--destructive-foreground`, `--info`, `--success` and `--warning` (+ `-foreground`) roles: they are required `ThemeColors.shadcn` fields set by every theme. `ShadcnThemeBridge` in `AppThemeProvider` publishes the resolved semantic colors as shadcn variables on `<html>` and toggles `.dark`. MUI consumes the same resolved colors. A scoped `[data-slot='button']` base rule stands in for Preflight's button reset. Sidebar and chart tokens are unmapped until used.
 
 The preset's `body`/`html` base rules are not copied, so MUI's `CssBaseline` keeps owning page background, text and font. The VS Code CSP permits the bundled Inter font. The source geometry comparison and remaining host checks are recorded in [the geometry audit](../theme-geometry-audit.md).
 

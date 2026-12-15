@@ -138,7 +138,7 @@ describe('ProviderModelsSection', () => {
     Object.assign(document, { getAnimations: () => [] });
     mount(['a', 'b', 'c']);
     // happy-dom does no layout; give each row its own 30px slot inside a large container so dnd-kit can tell rows apart.
-    const slots = screen.getAllByLabelText(/^Show /).map(input => input.closest('.MuiStack-root'));
+    const slots = screen.getAllByLabelText(/^Show /).map(input => input.closest('[data-slot="model-row"]'));
     vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
       const slot = slots.indexOf(this);
       return slot === -1 ? new DOMRect(0, 0, 300, 1000) : new DOMRect(0, slot * 30, 300, 30);

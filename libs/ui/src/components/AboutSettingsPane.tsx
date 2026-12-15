@@ -1,6 +1,6 @@
 import type { FC } from 'react';
 
-import { Button } from '#ui/shadcn/button';
+import { Button } from '#ui/button';
 
 import { SettingsRow, SettingsSection } from './SettingsSection.tsx';
 import { useOpenExternalUrl } from './useOpenExternalUrl.ts';

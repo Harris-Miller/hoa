@@ -1,21 +1,18 @@
 /** Settings > Providers: master-detail (rail of providers, sectioned detail). */
 import { useAtom } from '@effect/atom-react';
-import Alert from '@mui/material/Alert';
-import Box from '@mui/material/Box';
-import Button from '@mui/material/Button';
-import Checkbox from '@mui/material/Checkbox';
-import CircularProgress from '@mui/material/CircularProgress';
-import FormControlLabel from '@mui/material/FormControlLabel';
-import Stack from '@mui/material/Stack';
-import Typography from '@mui/material/Typography';
+import { cn } from 'cn';
 import { Check } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import type { FC, ReactNode } from 'react';
+import type { FC } from 'react';
+
+import { Button } from '#ui/button';
+import { Checkbox } from '#ui/checkbox';
+import { Label } from '#ui/label';
+import { Spinner } from '#ui/spinner';
 
 import { showProvidersOnStartupAtom } from '../../atoms/boundHarnessAtoms.ts';
 import type { AgentLaunchTarget } from '../../host/agentLaunchTarget.ts';
 import {
-  activeVersionLabel,
   isRuntimeJobIdle,
   overallStatus,
   PROVIDER_META,
@@ -25,67 +22,23 @@ import {
   statusHeadline,
 } from '../../host/providerView.ts';
 import type { ProviderView } from '../../host/providerView.ts';
-import { FONT_FAMILY_MONO } from '../../theme/tokens.ts';
-import { AgentLaunchTargetIcon } from '../AgentLaunchTargetIcon.tsx';
-import { LucideMuiIcon } from '../LucideMuiIcon.tsx';
 import {
   SettingsGroup as Group,
   SettingsRow as Row,
   SettingsSectionTitle as SectionTitle,
 } from '../SettingsSection.tsx';
+import { ProviderItem } from './ProviderItem.tsx';
 import { ProviderModelsSection } from './ProviderModelsSection.tsx';
+import { Mono, Notice, ProviderHelp, StatusDot } from './providerPresentation.tsx';
 import { ProviderSkillsSection } from './ProviderSkillsSection.tsx';
-import {
-  ProviderEnabledSwitch,
-  ProviderHelp,
-  ProviderPrimaryAction,
-  StatusDot,
-  toneColor,
-  useProviderControls,
-} from './providerUi.tsx';
+import { ProviderEnabledSwitch, ProviderPrimaryAction, useProviderControls } from './providerUi.tsx';
 import type { ProviderRequest } from './providerUi.tsx';
 
-const Mono: FC<{ readonly children: ReactNode }> = ({ children }) => (
-  <Box component="span" sx={{ color: 'text.secondary', fontFamily: FONT_FAMILY_MONO, fontSize: '0.75rem' }}>
-    {children}
-  </Box>
-);
-
-/** Rail item: icon, name + active version, status headline. */
-const ProviderItem: FC<{ readonly provider: ProviderView }> = ({ provider }) => {
-  const { tone } = STATUS_META[overallStatus(provider)];
-  const version = activeVersionLabel(provider);
-  return (
-    <Stack
-      direction="row"
-      sx={{ alignItems: 'flex-start', gap: 1.5, minWidth: 0, opacity: provider.enabled ? 1 : 0.55 }}
-    >
-      <Box sx={{ pt: 0.25 }}>
-        <AgentLaunchTargetIcon launchTarget={provider.id} size={20} />
-      </Box>
-      <Box sx={{ minWidth: 0 }}>
-        <Stack direction="row" sx={{ alignItems: 'baseline', gap: 1 }}>
-          <Typography noWrap sx={{ fontWeight: 600 }}>
-            {PROVIDER_META[provider.id].label}
-          </Typography>
-          {version === undefined ? null : <Mono>{version}</Mono>}
-        </Stack>
-        <Typography
-          sx={{ color: tone === 'success' || tone === 'neutral' ? 'text.secondary' : toneColor(tone) }}
-          variant="body2"
-        >
-          {statusHeadline(provider)}
-        </Typography>
-      </Box>
-    </Stack>
-  );
-};
-
-const Spinner: FC<{ readonly label: string }> = ({ label }) => (
-  <Stack direction="row" sx={{ alignItems: 'center', gap: 1 }}>
-    <CircularProgress size={16} />
-    <Typography variant="body2">{label}</Typography>
-  </Stack>
+const Progress: FC<{ readonly label: string }> = ({ label }) => (
+  <div className="flex items-center gap-2 text-sm">
+    <Spinner aria-hidden="true" />
+    {label}
+  </div>
 );
 
 /** Check for latest / Download / Install, with an indeterminate spinner while a job runs. */
@@ -99,13 +52,13 @@ const UpdateControl: FC<{ readonly provider: ProviderView; readonly request: Pro
   }
   const { job, latest } = runtime;
   if (job._tag === 'Downloading') {
-    return <Spinner label={`Downloading v${job.version}…`} />;
+    return <Progress label={`Downloading v${job.version}…`} />;
   }
   if (job._tag === 'Installing') {
-    return <Spinner label={`Installing v${job.version}…`} />;
+    return <Progress label={`Installing v${job.version}…`} />;
   }
   if (job._tag === 'Removing') {
-    return <Spinner label="Removing…" />;
+    return <Progress label="Removing…" />;
   }
   const ready = readyToInstallVersion(provider);
   if (ready !== undefined) {
@@ -114,8 +67,7 @@ const UpdateControl: FC<{ readonly provider: ProviderView; readonly request: Pro
         onClick={() => {
           request({ kind: 'install' }, provider.id);
         }}
-        size="small"
-        variant="contained"
+        size="sm"
       >
         Install v{ready}
       </Button>
@@ -123,13 +75,13 @@ const UpdateControl: FC<{ readonly provider: ProviderView; readonly request: Pro
   }
   switch (latest._tag) {
     case 'Checking':
-      return <Spinner label="Checking…" />;
+      return <Progress label="Checking…" />;
     case 'UpToDate':
       return (
-        <Stack direction="row" sx={{ alignItems: 'center', color: 'success.main', gap: 0.5 }}>
-          <LucideMuiIcon icon={Check} sx={{ fontSize: 16 }} />
-          <Typography variant="body2">Up to date</Typography>
-        </Stack>
+        <div className="flex items-center gap-1 text-sm">
+          <Check className="size-4" />
+          Up to date
+        </div>
       );
     case 'Available':
       return (
@@ -137,8 +89,7 @@ const UpdateControl: FC<{ readonly provider: ProviderView; readonly request: Pro
           onClick={() => {
             request({ kind: 'download' }, provider.id);
           }}
-          size="small"
-          variant="contained"
+          size="sm"
         >
           Download v{latest.version}
         </Button>
@@ -150,8 +101,8 @@ const UpdateControl: FC<{ readonly provider: ProviderView; readonly request: Pro
           onClick={() => {
             request({ kind: 'checkLatest' }, provider.id);
           }}
-          size="small"
-          variant="outlined"
+          size="sm"
+          variant="outline"
         >
           Check for latest
         </Button>
@@ -175,10 +126,10 @@ const ProviderDetail: FC<{ readonly provider: ProviderView; readonly request: Pr
           below={<ProviderHelp provider={provider} />}
           description={statusHeadline(provider)}
           title={
-            <Stack component="span" direction="row" sx={{ alignItems: 'center', gap: 1 }}>
+            <span className="flex items-center gap-2">
               <StatusDot provider={provider} />
               {STATUS_META[status].label}
-            </Stack>
+            </span>
           }
         >
           <ProviderPrimaryAction provider={provider} request={request} />
@@ -199,8 +150,8 @@ const ProviderDetail: FC<{ readonly provider: ProviderView; readonly request: Pr
               onClick={() => {
                 request({ kind: 'recheck' }, provider.id);
               }}
-              size="small"
-              variant="outlined"
+              size="sm"
+              variant="outline"
             >
               Recheck
             </Button>
@@ -211,7 +162,7 @@ const ProviderDetail: FC<{ readonly provider: ProviderView; readonly request: Pr
             <Row
               below={
                 runtime.documentError === undefined ? null : (
-                  <Alert severity="error">Provider state is unreadable: {runtime.documentError}</Alert>
+                  <Notice severity="error">Provider state is unreadable: {runtime.documentError}</Notice>
                 )
               }
               description={
@@ -226,22 +177,22 @@ const ProviderDetail: FC<{ readonly provider: ProviderView; readonly request: Pr
               <UpdateControl provider={provider} request={request} />
             </Row>
             {runtime.latest._tag === 'Failed' ? (
-              <Box sx={{ px: 2.5, py: 1.5 }}>
-                <Alert severity="warning">Could not check for the latest version: {runtime.latest.message}</Alert>
-              </Box>
+              <div className="px-4 py-3">
+                <Notice severity="warning">Could not check for the latest version: {runtime.latest.message}</Notice>
+              </div>
             ) : null}
             {runtime.job._tag === 'Failed' && runtime.active !== undefined ? (
-              <Box sx={{ px: 2.5, py: 1.5 }}>
-                <Alert severity="error">{runtime.job.message}</Alert>
-              </Box>
+              <div className="px-4 py-3">
+                <Notice severity="error">{runtime.job.message}</Notice>
+              </div>
             ) : null}
             {runtime.cleanupFailures.length > 0 ? (
-              <Box sx={{ px: 2.5, py: 1.5 }}>
-                <Alert severity="warning">
+              <div className="px-4 py-3">
+                <Notice severity="warning">
                   Could not delete {runtime.cleanupFailures.map(failure => `v${failure.version}`).join(', ')}; it will
                   be retried at startup.
-                </Alert>
-              </Box>
+                </Notice>
+              </div>
             ) : null}
             {runtime.active === undefined ? null : (
               <Row
@@ -249,13 +200,12 @@ const ProviderDetail: FC<{ readonly provider: ProviderView; readonly request: Pr
                 title="Remove runtime"
               >
                 <Button
-                  color="error"
                   disabled={busy}
                   onClick={() => {
                     request({ kind: 'remove' }, provider.id);
                   }}
-                  size="small"
-                  variant="outlined"
+                  size="sm"
+                  variant="destructive"
                 >
                   Remove
                 </Button>
@@ -281,76 +231,47 @@ export const ProvidersSettingsPane: FC = () => {
   );
 
   return (
-    <Stack spacing={2}>
-      <Box
-        sx={theme => ({
-          border: 1,
-          borderColor: 'divider',
-          borderRadius: 3,
-          display: 'flex',
-          flexDirection: 'column',
-          [theme.breakpoints.up('lg')]: { flexDirection: 'row' },
-          minHeight: 480,
-          overflow: 'hidden',
-        })}
-      >
-        <Box
-          sx={theme => ({
-            borderColor: 'divider',
-            borderRight: 1,
-            flexShrink: 0,
-            overflow: 'auto',
-            width: '100%',
-            [theme.breakpoints.up('lg')]: { width: 240 },
-          })}
-        >
+    <div className="flex flex-col gap-4">
+      <div className="flex min-h-120 flex-col overflow-hidden rounded-lg border border-solid border-border lg:flex-row">
+        <div className="w-full shrink-0 overflow-auto border-b border-border lg:w-60 lg:border-r lg:border-b-0">
           {providers.map(provider => (
-            <Box
+            <div
+              className={cn(
+                'flex w-full items-center justify-between gap-2 border-b border-border pr-4',
+                provider.id === selected && 'bg-muted',
+              )}
               key={provider.id}
-              onClick={() => {
-                setSelected(provider.id);
-              }}
-              sx={{
-                alignItems: 'center',
-                bgcolor: provider.id === selected ? 'action.selected' : undefined,
-                borderBottom: 1,
-                borderColor: 'divider',
-                cursor: 'pointer',
-                display: 'flex',
-                gap: 1,
-                justifyContent: 'space-between',
-                px: 2,
-                py: 1.75,
-                width: '100%',
-              }}
             >
-              <ProviderItem provider={provider} />
+              <button
+                aria-current={provider.id === selected ? 'true' : undefined}
+                className="min-w-0 flex-1 cursor-pointer appearance-none border-0 bg-transparent py-3.5 pl-4 text-left text-inherit outline-none focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:ring-inset"
+                onClick={() => {
+                  setSelected(provider.id);
+                }}
+                type="button"
+              >
+                <ProviderItem provider={provider} />
+              </button>
               <ProviderEnabledSwitch provider={provider} request={request} />
-            </Box>
+            </div>
           ))}
-          <Box sx={{ p: 2 }}>
-            <FormControlLabel
-              control={
-                <Checkbox
-                  checked={showOnStartup}
-                  onChange={(_event, checked) => {
-                    setShowOnStartup(checked);
-                  }}
-                  size="small"
-                />
-              }
-              label={<Typography variant="body2">Show Providers on startup</Typography>}
+          <Label className="cursor-pointer p-4 text-sm" htmlFor="providers-show-on-startup">
+            <Checkbox
+              checked={showOnStartup}
+              id="providers-show-on-startup"
+              onCheckedChange={checked => {
+                setShowOnStartup(checked);
+              }}
             />
-          </Box>
-        </Box>
-        <Box sx={{ flex: 1, minWidth: 0, overflow: 'auto', p: 3 }}>
+            Show Providers on startup
+          </Label>
+        </div>
+        <div className="min-w-0 flex-1 overflow-auto p-6">
           <ProviderDetail key={selectedProvider.id} provider={selectedProvider} request={request} />
-        </Box>
-      </Box>
+        </div>
+      </div>
       <ProviderSkillsSection activeTargets={activeTargets} />
       {dialog}
-    </Stack>
+    </div>
   );
 };
-
-export { ProviderItem };

@@ -63,6 +63,13 @@ export type ShadcnColors = {
   readonly primary: string;
   readonly primaryForeground: string;
   readonly destructive: string;
+  readonly destructiveForeground: string;
+  readonly info: string;
+  readonly infoForeground: string;
+  readonly success: string;
+  readonly successForeground: string;
+  readonly warning: string;
+  readonly warningForeground: string;
   readonly border: string;
   readonly secondary: string;
   readonly secondaryForeground: string;
@@ -75,29 +82,39 @@ export type ShadcnColors = {
 };
 
 /** Preserve the existing bridge colors for palettes without separate shadcn roles. */
-export const withShadcnColors = (colors: Omit<ThemeColors, 'shadcn'>): ThemeColors => ({
-  ...colors,
-  shadcn: {
-    background: colors.bgDefault,
-    foreground: colors.textPrimary,
-    card: colors.bgPaper,
-    cardForeground: colors.textPrimary,
-    popover: colors.bgPaper,
-    popoverForeground: colors.textPrimary,
-    primary: colors.primaryMain,
-    primaryForeground: colors.onAccent,
-    destructive: colors.errorMain,
-    border: colors.divider,
-    secondary: colors.secondaryMain,
-    secondaryForeground: colors.onAccent,
-    muted: `color-mix(in srgb, ${colors.textPrimary} 5%, transparent)`,
-    mutedForeground: colors.textSecondary,
-    accent: `color-mix(in srgb, ${colors.textPrimary} 5%, transparent)`,
-    accentForeground: colors.textPrimary,
-    input: colors.divider,
-    ring: colors.primaryMain,
-  },
-});
+export const withShadcnColors = (colors: Omit<ThemeColors, 'shadcn'>): ThemeColors => {
+  const dark = colors.mode === 'dark';
+  return {
+    ...colors,
+    shadcn: {
+      background: colors.bgDefault,
+      foreground: colors.textPrimary,
+      card: colors.bgPaper,
+      cardForeground: colors.textPrimary,
+      popover: colors.bgPaper,
+      popoverForeground: colors.textPrimary,
+      primary: colors.primaryMain,
+      primaryForeground: colors.onAccent,
+      destructive: colors.errorMain,
+      destructiveForeground: dark ? colors.errorLight : colors.errorDark,
+      info: colors.infoMain,
+      infoForeground: dark ? colors.infoLight : colors.infoDark,
+      success: colors.successMain,
+      successForeground: dark ? colors.successLight : colors.successDark,
+      warning: colors.warningMain,
+      warningForeground: dark ? colors.warningLight : colors.warningDark,
+      border: colors.divider,
+      secondary: colors.secondaryMain,
+      secondaryForeground: colors.onAccent,
+      muted: `color-mix(in srgb, ${colors.textPrimary} 5%, transparent)`,
+      mutedForeground: colors.textSecondary,
+      accent: `color-mix(in srgb, ${colors.textPrimary} 5%, transparent)`,
+      accentForeground: colors.textPrimary,
+      input: colors.divider,
+      ring: colors.primaryMain,
+    },
+  };
+};
 
 type CatppuccinFlavor = {
   readonly base: string;
@@ -669,6 +686,13 @@ const MIRA_LIGHT_COLORS: ThemeColors = {
     primary: 'oklch(0.518 0.253 323.949)',
     primaryForeground: 'oklch(0.977 0.017 320.058)',
     destructive: 'oklch(0.577 0.245 27.325)',
+    destructiveForeground: 'oklch(0.505 0.213 27.518)',
+    info: '#2563eb',
+    infoForeground: '#1d4ed8',
+    success: '#059669',
+    successForeground: '#047857',
+    warning: '#d97706',
+    warningForeground: '#b45309',
     border: 'oklch(0.925 0.005 214.3)',
     secondary: 'oklch(0.967 0.001 286.375)',
     secondaryForeground: 'oklch(0.21 0.006 285.885)',
@@ -714,6 +738,13 @@ const MIRA_DARK_COLORS: ThemeColors = {
     primary: 'oklch(0.452 0.211 324.591)',
     primaryForeground: 'oklch(0.977 0.017 320.058)',
     destructive: 'oklch(0.704 0.191 22.216)',
+    destructiveForeground: 'oklch(0.704 0.191 22.216)',
+    info: '#60a5fa',
+    infoForeground: '#93c5fd',
+    success: '#34d399',
+    successForeground: '#6ee7b7',
+    warning: '#fbbf24',
+    warningForeground: '#fcd34d',
     border: 'oklch(1 0 0 / 10%)',
     secondary: 'oklch(0.274 0.006 286.033)',
     secondaryForeground: 'oklch(0.985 0 0)',

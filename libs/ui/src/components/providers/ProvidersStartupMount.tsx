@@ -18,12 +18,13 @@ import type { FC } from 'react';
 
 import { showProvidersOnStartupAtom } from '../../atoms/boundHarnessAtoms.ts';
 import { overallStatus, STATUS_META } from '../../host/providerView.ts';
-import { ProviderItem } from './ProvidersSettingsPane.tsx';
-import { ProviderEnabledSwitch, ProviderHelp, ProviderPrimaryAction, useProviderControls } from './providerUi.tsx';
+import { ProviderItem } from './ProviderItem.tsx';
+import { ProviderHelp } from './providerPresentation.tsx';
+import { ProviderEnabledSwitch, ProviderPrimaryAction, useProviderControls } from './providerUi.tsx';
 import { VscodeExtensionRow } from './VscodeExtensionRow.tsx';
 
 export const ProvidersStartupMount: FC = () => {
-  const { dialog, providers, request } = useProviderControls();
+  const { confirming, dialog, providers, request } = useProviderControls();
   const [showOnStartup, setShowOnStartup] = useAtom(showProvidersOnStartupAtom);
   // Settings are loaded before this mounts (ProviderBootstrapGate), so the initial value is the stored preference.
   // Decided once per launch; "Don't show me again" flips the stored value only.
@@ -34,7 +35,8 @@ export const ProvidersStartupMount: FC = () => {
   }
   return (
     <>
-      <Dialog fullWidth maxWidth="sm" open>
+      {/* Focus is enforced except while `dialog` (confirm, a Base UI portal) is open; MUI's trap would steal its focus. */}
+      <Dialog disableEnforceFocus={confirming} fullWidth maxWidth="sm" open>
         <DialogTitle>Providers</DialogTitle>
         <DialogContent>
           <Typography color="text.secondary" sx={{ mb: 2 }} variant="body2">

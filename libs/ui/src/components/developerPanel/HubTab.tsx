@@ -10,7 +10,7 @@ import Typography from '@mui/material/Typography';
 import { Predicate } from 'effect';
 import type { FC } from 'react';
 
-import { Button as ShadcnButton } from '#ui/shadcn/button';
+import { Button as ShadcnButton } from '#ui/button';
 
 import { hubAvailabilityAtom, hubWireEntriesAtom, sessionHubStatusesAtom } from '../../atoms/hub.atoms.ts';
 import type { HubAvailability } from '../../host/hubConnection.ts';

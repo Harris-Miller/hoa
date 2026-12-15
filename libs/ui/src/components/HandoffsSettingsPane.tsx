@@ -1,6 +1,7 @@
 import { useAtomSet, useAtomValue } from '@effect/atom-react';
-import Switch from '@mui/material/Switch';
 import type { FC } from 'react';
+
+import { Switch } from '#ui/switch';
 
 import {
   appOrchestratedAgentsAtom,
@@ -28,10 +29,10 @@ export const HandoffsSettingsPane: FC = () => {
         description="Adds a Handoff button to the Session actions strip above the Composer, to continue a session on another agent. The handoff document is delivered through the local MCP hub that HOA always runs (it needs Node.js 22.16 or later). Takes effect immediately; running sessions are not restarted."
       >
         <Switch
-          slotProps={{ input: { 'aria-label': 'Experimental: Handoff' } }}
+          aria-label="Experimental: Handoff"
           checked={appOrchestratedAgents}
           disabled={editsDisabled}
-          onChange={(_event, checked) => {
+          onCheckedChange={checked => {
             setAppOrchestratedAgents(checked);
           }}
         />
@@ -41,10 +42,10 @@ export const HandoffsSettingsPane: FC = () => {
         description="Nest Handoff targets under their source in the Sessions and Workstreams lists."
       >
         <Switch
-          slotProps={{ input: { 'aria-label': 'Nest Handoff targets under their source in the session list' } }}
+          aria-label="Nest Handoff targets under their source in the session list"
           checked={nestTargets}
           disabled={editsDisabled}
-          onChange={(_event, checked) => {
+          onCheckedChange={checked => {
             setNestTargets(checked);
           }}
         />
