@@ -1,7 +1,7 @@
+import { cn } from 'cn';
 import type { FC, ReactNode } from 'react';
 
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '#ui/collapsible';
-import { cn } from '#ui/hoa/cn';
 
 /**
  * A collapsible Session History section (Pinned, a Project). `heading` is the toggle; `actions` sit beside it, not

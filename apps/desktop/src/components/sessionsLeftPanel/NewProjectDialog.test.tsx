@@ -11,10 +11,17 @@ import { afterEach, vi } from 'vitest';
 
 // The folder picker browses the real filesystem; here "Choose" picks a fixed folder.
 vi.mock('./CreateSessionDirectoryPicker.tsx', () => ({
-  CreateSessionDirectoryPicker: ({ onSelectDirectory }: { readonly onSelectDirectory: (path: string) => void }) => (
+  CreateSessionDirectoryPicker: ({
+    onClose,
+    onSelectDirectory,
+  }: {
+    readonly onClose: () => void;
+    readonly onSelectDirectory: (path: string) => void;
+  }) => (
     <button
       onClick={() => {
         onSelectDirectory('/work/app');
+        onClose();
       }}
       type="button"
     >
@@ -104,6 +111,42 @@ describe('NewProjectDialog', () => {
         }),
       );
       assert.isNull(registry.get(projectsAtom)[0].archivedAt);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live('hands the screen to the nested MUI picker and back with the dialog state kept', () =>
+    Effect.gen(function* () {
+      yield* mount([], false);
+      fireEvent.click(screen.getByRole('button', { name: 'Edit…' }));
+      // The Base UI dialog steps aside while a MUI dialog is up, so the two focus traps never compete.
+      assert.isNull(screen.queryByRole('button', { name: 'Create' }));
+      assert.isNotNull(screen.getByRole('dialog', { name: 'Additional directories' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      yield* Effect.promise(() => screen.findByRole('button', { name: 'Create' }));
+      chooseFolder();
+      yield* Effect.promise(() =>
+        waitFor(() => {
+          assert.strictEqual(screen.getByLabelText<HTMLInputElement>('Folder').value, '/work/app');
+        }),
+      );
+    }).pipe(Effect.scoped),
+  );
+
+  it.live('hands the screen to the nested MUI picker and back with the dialog state kept', () =>
+    Effect.gen(function* () {
+      yield* mount([], false);
+      fireEvent.click(screen.getByRole('button', { name: 'Edit…' }));
+      // The Base UI dialog steps aside while a MUI dialog is up, so the two focus traps never compete.
+      assert.isNull(screen.queryByRole('button', { name: 'Create' }));
+      assert.isNotNull(screen.getByRole('dialog', { name: 'Additional directories' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      yield* Effect.promise(() => screen.findByRole('button', { name: 'Create' }));
+      chooseFolder();
+      yield* Effect.promise(() =>
+        waitFor(() => {
+          assert.strictEqual(screen.getByLabelText<HTMLInputElement>('Folder').value, '/work/app');
+        }),
+      );
     }).pipe(Effect.scoped),
   );
 });

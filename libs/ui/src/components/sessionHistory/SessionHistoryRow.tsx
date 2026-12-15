@@ -1,10 +1,10 @@
 import { useAtomSet, useAtomValue } from '@effect/atom-react';
+import { cn } from 'cn';
 import { Archive, FolderTree } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { FC } from 'react';
 
 import { Checkbox } from '#ui/checkbox';
-import { cn } from '#ui/hoa/cn';
 import { Spinner } from '#ui/spinner';
 
 import { backendHarnessSnapshotAtom } from '../../atoms/backendState.atoms.ts';

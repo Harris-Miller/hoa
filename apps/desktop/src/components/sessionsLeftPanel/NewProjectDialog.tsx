@@ -3,22 +3,12 @@ import { defaultProjectName, WORKSPACE_FILE_EXTENSION } from '@lib/hoa-home';
 import {
   AdditionalDirectoriesDialog,
   createProjectAtomFn,
-  FieldLabel,
+  NewProjectDialogView,
   pickWorkspaceFile,
   projectFolderOf,
   unarchiveProjectAtomFn,
 } from '@lib/ui';
 import { hostRunPromise } from '@lib/ui/host-runtime';
-import Alert from '@mui/material/Alert';
-import Box from '@mui/material/Box';
-import Button from '@mui/material/Button';
-import Dialog from '@mui/material/Dialog';
-import DialogActions from '@mui/material/DialogActions';
-import DialogContent from '@mui/material/DialogContent';
-import DialogTitle from '@mui/material/DialogTitle';
-import Stack from '@mui/material/Stack';
-import TextField from '@mui/material/TextField';
-import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 import type { FC } from 'react';
 
@@ -98,107 +88,42 @@ export const NewProjectDialog: FC<{
 
   return (
     <>
-      <Dialog fullWidth maxWidth="sm" onClose={onClose} open>
-        <DialogTitle>New Project</DialogTitle>
-        <DialogContent>
-          <Stack spacing={2} sx={{ pt: 1 }}>
-            <FieldLabel fullWidth htmlFor="new-project-folder" label="Folder">
-              <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-                <TextField
-                  fullWidth
-                  id="new-project-folder"
-                  placeholder="Choose a folder or Workspace file"
-                  size="small"
-                  slotProps={{ input: { readOnly: true } }}
-                  value={folder ?? ''}
-                />
-                <Button
-                  onClick={() => {
-                    setPickingFolder(true);
-                  }}
-                  size="small"
-                  variant="outlined"
-                >
-                  Choose…
-                </Button>
-                <Button
-                  onClick={() => {
-                    hostRunPromise(pickWorkspaceFile)
-                      .then(picked => {
-                        if (picked !== undefined) choose(picked);
-                      })
-                      .catch(onClientError);
-                  }}
-                  size="small"
-                  variant="outlined"
-                >
-                  Workspace file…
-                </Button>
-              </Stack>
-            </FieldLabel>
-            <FieldLabel fullWidth htmlFor="new-project-name" label="Name">
-              <TextField
-                fullWidth
-                id="new-project-name"
-                onChange={event => {
-                  setName(event.target.value);
-                  setNameEdited(true);
-                }}
-                size="small"
-                value={name}
-              />
-            </FieldLabel>
-            {isWorkspace ? null : (
-              <FieldLabel fullWidth label="Additional directories">
-                <Box sx={{ alignItems: 'center', display: 'flex', gap: 1 }}>
-                  <Typography color="text.secondary" sx={{ flex: 1, overflowWrap: 'anywhere' }} variant="body2">
-                    {directories.length === 0 ? 'None' : directories.join(', ')}
-                  </Typography>
-                  <Button
-                    onClick={() => {
-                      setEditingDirectories(true);
-                    }}
-                    size="small"
-                    variant="outlined"
-                  >
-                    Edit…
-                  </Button>
-                </Box>
-              </FieldLabel>
-            )}
-            {refusal === undefined ? null : (
-              <Alert
-                action={
-                  refusal.collision.archived ? (
-                    <Button
-                      color="inherit"
-                      onClick={() => {
-                        unarchiveProject(refusal.collision.existingProjectId)
-                          .then(() => {
-                            onClose();
-                          })
-                          .catch(onClientError);
-                      }}
-                      size="small"
-                    >
-                      Unarchive
-                    </Button>
-                  ) : undefined
-                }
-                severity="warning"
-              >
-                {refusal.message}
-              </Alert>
-            )}
-          </Stack>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={onClose}>Cancel</Button>
-          <Button disabled={busy || folder === undefined || name.trim() === ''} onClick={create} variant="contained">
-            Create
-          </Button>
-        </DialogActions>
-      </Dialog>
+      <NewProjectDialogView
+        busy={busy}
+        canEditDirectories={!isWorkspace}
+        directories={directories}
+        folder={folder}
+        name={name}
+        onChooseFolder={() => {
+          setPickingFolder(true);
+        }}
+        onChooseWorkspaceFile={() => {
+          hostRunPromise(pickWorkspaceFile)
+            .then(picked => {
+              if (picked !== undefined) choose(picked);
+            })
+            .catch(onClientError);
+        }}
+        onClose={onClose}
+        onCreate={create}
+        onEditDirectories={() => {
+          setEditingDirectories(true);
+        }}
+        onNameChange={next => {
+          setName(next);
+          setNameEdited(true);
+        }}
+        onUnarchive={() => {
+          if (refusal === undefined) return;
+          unarchiveProject(refusal.collision.existingProjectId)
+            .then(() => {
+              onClose();
+            })
+            .catch(onClientError);
+        }}
+        open={!pickingFolder && !editingDirectories}
+        refusal={refusal === undefined ? undefined : { archived: refusal.collision.archived, message: refusal.message }}
+      />
       {pickingFolder ? (
         <CreateSessionDirectoryPicker
           allowWorkspaceFile={false}

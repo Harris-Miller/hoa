@@ -1,10 +1,10 @@
 import { useAtomSet, useAtomValue } from '@effect/atom-react';
+import { cn } from 'cn';
 import { Archive, ArrowLeft } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { FC } from 'react';
 
 import { Button } from '#ui/button';
-import { cn } from '#ui/hoa/cn';
 import { Spinner } from '#ui/spinner';
 
 import { showArchivedAtom } from '../../atoms/backendState.atoms.ts';

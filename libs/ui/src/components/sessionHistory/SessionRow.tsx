@@ -1,6 +1,5 @@
+import { cn } from 'cn';
 import type { FC, FocusEventHandler, ReactNode } from 'react';
-
-import { cn } from '#ui/hoa/cn';
 
 /**
  * Layout shell of a Session History row: a selectable, activatable card with a leading control, agent icon, title area,
