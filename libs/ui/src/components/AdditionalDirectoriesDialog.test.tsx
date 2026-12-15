@@ -10,10 +10,10 @@ import { AdditionalDirectoriesDialog } from './AdditionalDirectoriesDialog.tsx';
 
 afterEach(cleanup);
 
-/** Opens the dialog from a trigger the way the Composer strip does: mounted only while open. */
 const directoryA = join('x', 'a');
 const directoryB = join('x', 'b');
 
+/** Opens the dialog from a trigger the way the Composer strip does: mounted only while open. */
 const Harness = ({
   onResetError,
   onSave,

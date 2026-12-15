@@ -303,7 +303,7 @@ export const HandoffModal: FC<{
             </div>
             <div className="flex flex-col gap-3">
               <div className="flex flex-col gap-1">
-                <span className="text-sm font-medium">Project</span>
+                <Label htmlFor="handoff-project">Project</Label>
                 <Select
                   items={projectItems}
                   onValueChange={value => {
@@ -316,7 +316,7 @@ export const HandoffModal: FC<{
                   }}
                   value={project}
                 >
-                  <SelectTrigger aria-label="Project" className="min-w-50">
+                  <SelectTrigger className="min-w-50" id="handoff-project">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>

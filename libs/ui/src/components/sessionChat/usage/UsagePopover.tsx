@@ -1,7 +1,6 @@
 import type { FC } from 'react';
 
 import { Button } from '#ui/button';
-import { cn } from '#ui/hoa/cn';
 import { Popover, PopoverContent, PopoverTrigger } from '#ui/popover';
 
 import type { SessionUsage } from '../../../host/sessionUsage.ts';
@@ -26,7 +25,7 @@ export const UsagePopover: FC<{ readonly usage?: SessionUsage }> = ({ usage }) =
         <svg aria-hidden className="size-[18px] -rotate-90" viewBox="0 0 20 20">
           <circle className="stroke-muted" cx="10" cy="10" fill="none" r={RADIUS} strokeWidth="2.5" />
           <circle
-            className={cn(USAGE_RING_CLASS[usageBarColor(percent)])}
+            className={USAGE_RING_CLASS[usageBarColor(percent)]}
             cx="10"
             cy="10"
             fill="none"
