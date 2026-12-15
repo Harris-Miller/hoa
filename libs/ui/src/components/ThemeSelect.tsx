@@ -1,8 +1,7 @@
 import { useAtomSet, useAtomValue } from '@effect/atom-react';
-import FormControl from '@mui/material/FormControl';
-import MenuItem from '@mui/material/MenuItem';
-import Select from '@mui/material/Select';
 import type { FC } from 'react';
+
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '#ui/shadcn/select';
 
 import { darkThemeAtom, lightThemeAtom, userSettingsAtom } from '../atoms/boundHarnessAtoms.ts';
 import { userSettingsEditsDisabled } from '../atoms/userSettings/userSettings.atoms.ts';
@@ -32,23 +31,24 @@ export const ThemeSelect: FC<{ readonly disabled?: boolean; readonly slot: Slot 
   const editable = !userSettingsEditsDisabled(useAtomValue(userSettingsAtom));
 
   return (
-    <FormControl disabled={disabled || !editable} size="small" sx={{ minWidth: 180 }}>
-      <Select
-        slotProps={{ input: { 'aria-label': label } }}
-        onChange={event => {
-          const { value } = event.target;
-          if (guard(value)) {
-            setTheme(value);
-          }
-        }}
-        value={themeId}
-      >
+    <Select
+      disabled={disabled || !editable}
+      value={themeId}
+      items={ids.map(id => ({ value: id, label: THEME_LABELS[id] }))}
+      onValueChange={value => {
+        if (guard(value)) setTheme(value);
+      }}
+    >
+      <SelectTrigger aria-label={label}>
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
         {ids.map(id => (
-          <MenuItem key={id} value={id}>
+          <SelectItem key={id} value={id}>
             {THEME_LABELS[id]}
-          </MenuItem>
+          </SelectItem>
         ))}
-      </Select>
-    </FormControl>
+      </SelectContent>
+    </Select>
   );
 };

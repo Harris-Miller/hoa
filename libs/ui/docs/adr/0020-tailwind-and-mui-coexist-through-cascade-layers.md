@@ -10,7 +10,7 @@ The preset's `body`/`html` base rules are not copied, so MUI's `CssBaseline` kee
 
 ## Consequences
 
-- shadcn elements lack Preflight's `button`/`box-sizing` resets; MUI's `CssBaseline` supplies `box-sizing`. Any visual gap is reported rather than patched into vendored components.
+- shadcn elements lack Preflight's `button`/`box-sizing` resets; MUI's `CssBaseline` supplies `box-sizing`.
 - CSP: Tailwind emits a static stylesheet (`main.css`, already allowed via `webview.cspSource`); no new CSP directives.
 
 ## Behavior changes and compatibility adjustments (#651)

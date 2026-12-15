@@ -376,7 +376,7 @@ Where a copied UI component comes from: official shadcn, shadcn.io, or HOA's own
 _Avoid_: component source, vendor folder
 
 **Vendored component**:
-A component copied unmodified from a registry (shadcn or shadcn.io). It is not edited, linted or reformatted by HOA; HOA behavior goes in an HOA composition.
+A component copied from a registry (shadcn or shadcn.io). HOA can edit, lint, and format it.
 _Avoid_: forked component
 
 **Coexistence**:
