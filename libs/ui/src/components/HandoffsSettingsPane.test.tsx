@@ -41,7 +41,7 @@ it.effect('the Nest Handoff targets switch starts on, turns the setting off and 
       </RegistryContext.Provider>,
     );
     const toggle = screen.getByRole('switch', { name: 'Nest Handoff targets under their source in the session list' });
-    assert.isTrue((toggle as HTMLInputElement).checked);
+    assert.strictEqual(toggle.getAttribute('aria-checked'), 'true');
     assert.isTrue(registry.get(nestHandoffTargetsAtom));
     fireEvent.click(toggle);
     yield* Effect.yieldNow;
@@ -64,7 +64,7 @@ it.effect('the Experimental: Handoff switch starts off, turns the Handoff settin
       </RegistryContext.Provider>,
     );
     const toggle = screen.getByRole('switch', { name: 'Experimental: Handoff' });
-    assert.isFalse((toggle as HTMLInputElement).checked);
+    assert.strictEqual(toggle.getAttribute('aria-checked'), 'false');
     assert.isFalse(registry.get(appOrchestratedAgentsEnabledAtom));
     fireEvent.click(toggle);
     yield* Effect.yieldNow;

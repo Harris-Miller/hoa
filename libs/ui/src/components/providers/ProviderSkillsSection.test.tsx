@@ -65,8 +65,12 @@ const mount = (settings: Record<string, unknown> = {}) => {
 };
 
 const selectScope = (label: string) => {
-  fireEvent.mouseDown(screen.getByLabelText('Scope'));
-  fireEvent.click(within(screen.getByRole('listbox')).getByText(label));
+  const trigger = screen.getByRole('combobox', { name: 'Scope' });
+  trigger.focus();
+  fireEvent.keyDown(trigger, { key: 'ArrowDown' });
+  const option = screen.getByRole('option', { name: label });
+  option.focus();
+  fireEvent.keyDown(option, { key: 'Enter' });
 };
 
 describe('ProviderSkillsSection', () => {

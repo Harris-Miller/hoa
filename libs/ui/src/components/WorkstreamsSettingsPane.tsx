@@ -1,6 +1,7 @@
 import { useAtomSet, useAtomValue } from '@effect/atom-react';
-import Switch from '@mui/material/Switch';
 import type { FC } from 'react';
+
+import { Switch } from '#ui/shadcn/switch';
 
 import { userSettingsAtom, workstreamsSettingAtom } from '../atoms/boundHarnessAtoms.ts';
 import { userSettingsEditsDisabled } from '../atoms/userSettings/userSettings.atoms.ts';
@@ -20,10 +21,10 @@ export const WorkstreamsSettingsPane: FC = () => {
         description="Adds a Workstreams page: group sessions into Workstreams that follow external work items. Sessions in a Workstream leave the Sessions page while this is on."
       >
         <Switch
-          slotProps={{ input: { 'aria-label': 'Experimental: Workstreams' } }}
+          aria-label="Experimental: Workstreams"
           checked={workstreams}
           disabled={editsDisabled}
-          onChange={(_event, checked) => {
+          onCheckedChange={checked => {
             setWorkstreams(checked);
           }}
         />
