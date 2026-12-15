@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { RegistryContext } from '@effect/atom-react';
 import { assert, describe, it } from '@effect/vitest';
 import { ThemeProvider } from '@mui/material/styles';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { AsyncResult, AtomRegistry } from 'effect/reactivity';
 import type { ComponentProps } from 'react';
 import { afterEach } from 'vitest';
@@ -60,11 +60,18 @@ const PICKER = () => null;
 
 /** The Project select's option labels, with the menu opened. */
 const openProjectMenu = () => {
-  fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Project' }));
+  const trigger = screen.getByRole('combobox', { name: 'Project' });
+  trigger.focus();
+  fireEvent.keyDown(trigger, { key: 'ArrowDown' });
   return screen.getAllByRole('option');
 };
-const chooseProject = (name: string) => {
-  fireEvent.click(openProjectMenu().find(option => option.textContent === name)!);
+const chooseProject = async (name: string) => {
+  const option = openProjectMenu().find(candidate => candidate.textContent?.startsWith(name))!;
+  option.focus();
+  fireEvent.keyDown(option, { key: 'Enter' });
+  await waitFor(() => {
+    assert.include(screen.getByRole('combobox', { name: 'Project' }).textContent, name);
+  });
 };
 /** The ids of the Projects the modal under test lists, by cwd. */
 const projectIds = new Map<string, string>();
@@ -108,10 +115,29 @@ const renderModal = (
   return { confirmed, registry };
 };
 
+describe('HandoffModal dismissal', () => {
+  it('Escape cancels without confirming', async () => {
+    let cancelled = 0;
+    const { confirmed } = renderModal({
+      onCancel: () => {
+        cancelled += 1;
+      },
+    });
+    fireEvent.keyDown(await screen.findByRole('dialog'), { key: 'Escape' });
+    await waitFor(() => {
+      assert.strictEqual(cancelled, 1);
+    });
+    assert.deepStrictEqual(confirmed, []);
+  });
+});
+
 describe('HandoffModal location and background', () => {
   it('defaults to the source Project, no directory edit and foreground', () => {
     const { confirmed } = renderModal();
-    assert.strictEqual(screen.getByLabelText<HTMLInputElement>('Run in background').checked, false);
+    assert.strictEqual(
+      screen.getByRole('checkbox', { name: 'Run in background' }).getAttribute('aria-checked'),
+      'false',
+    );
     fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
     assert.deepStrictEqual(confirmed, [
       {
@@ -125,15 +151,15 @@ describe('HandoffModal location and background', () => {
     ]);
   });
 
-  it('lists the real Projects, the source first, and sends the chosen one', () => {
+  it('lists the real Projects, the source first, and sends the chosen one', async () => {
     const { confirmed } = renderModal();
     // The current Project is what the closed select shows by default.
-    assert.strictEqual(screen.getByRole('combobox', { name: 'Project' }).textContent, 'main (current)');
+    assert.include(screen.getByRole('combobox', { name: 'Project' }).textContent, 'main (current)');
     assert.deepStrictEqual(
       openProjectMenu().map(option => option.textContent),
       ['main (current)', 'other'],
     );
-    fireEvent.click(screen.getByRole('option', { name: 'other' }));
+    await chooseProject('other');
     fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
     assert.deepStrictEqual(confirmed[0].location, {
       _tag: 'Project',
@@ -157,20 +183,20 @@ describe('HandoffModal location and background', () => {
 
   it('sends the background choice', () => {
     const { confirmed } = renderModal();
-    fireEvent.click(screen.getByLabelText('Run in background'));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Run in background' }));
     fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
     assert.isTrue(confirmed[0].background);
   });
 
-  it('edits the target directories, keeps the edit while the Project changes, and sends it only for the source Project', () => {
+  it('edits the target directories, keeps the edit while the Project changes, and sends it only for the source Project', async () => {
     const { confirmed } = renderModal({}, { dirs: true });
     fireEvent.click(screen.getByRole('button', { name: '+1 directories' }));
     fireEvent.click(screen.getByRole('button', { name: `Remove ${resolve('/lib/a')}` }));
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
-    chooseProject('other');
+    await chooseProject('other');
     assert.isNull(screen.queryByRole('button', { name: '+ directories' }));
-    chooseProject('main (current)');
+    await chooseProject('main (current)');
     fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
 
     assert.deepStrictEqual(confirmed[0].location, { _tag: 'SourceProject', additionalDirectories: [] });

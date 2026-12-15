@@ -1,4 +1,3 @@
-import Box from '@mui/material/Box';
 import { Archive, ArchiveRestore, Moon, Pencil, Trash2 } from 'lucide-react';
 import type { FC } from 'react';
 
@@ -30,12 +29,12 @@ export const SessionHeaderActions: FC<{
   return (
     <>
       {/* Out of flow (no gap, no size): only here so the hook can measure the host row. */}
-      <Box aria-hidden ref={probeRef} sx={{ height: 0, position: 'absolute', width: 0 }} />
+      <div aria-hidden className="absolute size-0" ref={probeRef} />
       {narrow || actions.rename === undefined ? null : (
         <IconTooltipButton disabled={actions.rename.disabled} icon={Pencil} label="Rename" onClick={onRenameRequest} />
       )}
       {/* While the title is being edited it already takes the slack; a second grower would halve the input. */}
-      {editing ? null : <Box sx={{ flex: 1, minWidth: 0 }} />}
+      {editing ? null : <div className="min-w-0 flex-1" />}
       {narrow ? (
         <SessionActionsMenu
           entry={entry}
@@ -72,7 +71,7 @@ export const SessionHeaderActions: FC<{
             />
           )}
           <IconTooltipButton
-            color="error"
+            destructive
             disabled={actions.delete.disabled}
             icon={Trash2}
             label="Delete"

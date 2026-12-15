@@ -70,8 +70,8 @@ describe('SessionActionsStrip', () => {
   it.effect('names why Fork and Handoff are unavailable in their tooltips', () =>
     Effect.gen(function* () {
       const { registry } = yield* mount({ settings: HANDOFF_ON });
-      assert.isNotNull(screen.getByLabelText('Agent cannot fork sessions'));
-      assert.isNotNull(screen.getByLabelText('The hub client has not started.'));
+      assert.isNotNull(screen.getByText('Agent cannot fork sessions'));
+      assert.isNotNull(screen.getByText('The hub client has not started.'));
       registry.dispose();
     }),
   );
@@ -184,6 +184,26 @@ describe('SessionDirectoriesButton on the strip', () => {
       assert.isNotNull(screen.getByText('Fork session'));
       fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
       assert.deepStrictEqual(calls, []);
+      registry.dispose();
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('Escape closes the Fork dialog without forking and focus returns to Fork', () =>
+    Effect.gen(function* () {
+      const calls: string[] = [];
+      yield* installFakeAgent(calls);
+      const { registry } = yield* withHistory(['/x/a']);
+      const fork = screen.getByRole('button', { name: 'Fork' });
+      fork.focus();
+      fireEvent.click(fork);
+      fireEvent.keyDown(yield* Effect.promise(() => screen.findByRole('dialog')), { key: 'Escape' });
+      yield* Effect.promise(() =>
+        waitFor(() => {
+          assert.isNull(screen.queryByRole('dialog'));
+        }),
+      );
+      assert.deepStrictEqual(calls, []);
+      assert.strictEqual(document.activeElement, fork);
       registry.dispose();
     }).pipe(Effect.scoped),
   );

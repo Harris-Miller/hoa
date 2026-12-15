@@ -23,7 +23,7 @@ export const DropdownMenuContent = (
       <MenuPrimitive.Positioner
         align={align}
         alignOffset={alignOffset}
-        className="isolate z-[1400] outline-none"
+        className="isolate z-[1500] outline-none"
         side={side}
         sideOffset={sideOffset}
       >
