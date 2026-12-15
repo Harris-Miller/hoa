@@ -1,19 +1,19 @@
-# shadcn.io is the preferred, free-items-only source of components
+# shadcn.io is the only source of copied components
 
 shadcn.io is an independent registry (not shadcn/ui) of shadcn-style components, blocks and hooks. Verified 2026-12-11 from its `llms.txt`, `/license`, `/pricing` and `/terms` pages:
 
 - **Account:** the registry URL (`https://www.shadcn.io/r/{name}.json`) rejects unauthenticated requests. A free account (Google or GitHub) provides a token (dashboard → account), sent as `Authorization: Bearer ${SHADCNIO_TOKEN}`. `components.json` registers `@shadcnio` that way; the token lives in a gitignored `.env.local`, never in git. Without the variable the CLI refuses to run; with a bad token it prints `Unauthorized`. The account now exists (token in the gitignored `libs/ui/.env.local`), so shadcn.io dry-runs can be run.
 - **License:** free components, utilities and hooks are described in its Terms as open source: personal and commercial use, modification and redistribution allowed, attribution appreciated but not required. The `/license` page covers **Pro only** (blocks, premium templates, MCP server, premium animated pieces): Individual is non-commercial; Team and Organization allow commercial use; no redistribution. It says nothing about private repositories. Open-source templates carry their own licenses.
-- **Decision:** prefer a free shadcn.io item over the official shadcn/ui one whenever shadcn.io offers the Base UI variant, so the #631 slices stay consistent with each other. Fall back to official shadcn/ui (ADR 0018) when shadcn.io has no free Base UI item. Use free items only. No Pro, no MCP server. Install the `@shadcnio/*` Base UI variant (default), never `radix/`, `aria/`, `ark/` or `ui-sdk/`. Check each item's own license/dependencies before copying.
+- **Decision:** install every copied component from shadcn.io (`@shadcnio/*`, https://www.shadcn.io), never from official shadcn/ui, so the #631 slices stay consistent with each other. Official shadcn/ui is not a fallback: shadcn.io has an installable item for every official component except the `form`, `data-table` and `typography` guides (checked 2026-12-14), which are patterns, not components. If an item is missing, build a HOA composition in `src/ui/hoa/components/` instead. Use free items only. No Pro, no MCP server. Install the `@shadcnio/*` Base UI variant (default), never `radix/`, `aria/`, `ark/` or `ui-sdk/`. Check each item's own license/dependencies before copying.
 
 ## Source directories (component origin)
 
-All copied components (shadcn.io, or official shadcn when shadcn.io has no match) live flat in `src/ui/`, one file per component; `src/ui/hoa/` holds HOA-authored compositions and utilities. Origin is not encoded in the path (flattened in #654). HOA can edit copied components, and Oxlint and Oxfmt check them alongside the rest of the repository.
+All copied components (from shadcn.io) live flat in `src/ui/`, one file per component; `src/ui/hoa/` holds HOA-authored compositions and utilities. Origin is not encoded in the path (flattened in #654). HOA can edit copied components, and Oxlint and Oxfmt check them alongside the rest of the repository.
 
 ## Registry workflow
 
 1. `pnpm --filter=@lib/ui exec shadcn add <item> --dry-run` (add `--view` for contents, `--diff` for changes). It prints file destinations and dependencies; nothing is written.
-   1a. Check shadcn.io first; use the official item only when no free Base UI variant exists.
+   1a. Always install `@shadcnio/<item>`, never the unprefixed official item.
 2. Confirm destinations are under `src/ui/` and that no file already exists elsewhere (avoid duplicates). Observed 2026-12-11: `button`, `dropdown-menu`, `select` → `src/ui/shadcn/*.tsx`, dep `cn`; `sonner` → `sonner.tsx`, deps `sonner` and `next-themes` (a Next.js-oriented theme hook; handle when Sonner is adopted).
 3. **Overwrites:** installs land in `src/ui/` (the `components.json` aliases), so a `@shadcnio/*` item overwrites an existing file of the same name, including its dependencies (e.g. the shadcn.io `dialog` rewrites `button`). Run `--dry-run` first, commit or stash before installing, and review `git diff` for HOA-local edits to keep. Aliases: `#ui/*` resolves `.tsx` components, `#ui/hoa/components/*` resolves `.tsx` HOA components, and `#ui/hoa/*` resolves `.ts` utilities and hooks (e.g. `cn`).
 4. Add missing dependencies via the pnpm catalog and `pnpm i`; never edit the lockfile.
