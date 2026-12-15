@@ -62,6 +62,15 @@ describe('AdditionalDirectoriesDialog', () => {
     assert.strictEqual(document.activeElement, trigger);
   });
 
+  it('constrains the dialog to the viewport and scrolls its content', async () => {
+    render(<Harness />);
+    fireEvent.click(screen.getByRole('button', { name: 'Edit directories' }));
+    const dialog = await screen.findByRole('dialog');
+    assert.include(dialog.className, 'max-h-[calc(100svh-2rem)]');
+    assert.include(dialog.className, 'overflow-y-auto');
+    assert.include(dialog.className, 'min-h-0');
+  });
+
   it('saves the edited list', async () => {
     const onSave = vi.fn();
     render(<Harness onSave={onSave} />);

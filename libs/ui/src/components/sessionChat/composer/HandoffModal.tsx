@@ -207,7 +207,11 @@ export const HandoffModal: FC<{
     },
     ...projects
       .filter(candidate => candidate.id !== sourceProject?.id)
-      .map(candidate => ({ label: projectLabelWithCaption(candidate, projects), value: candidate.id })),
+      .map(candidate => ({
+        archived: candidate.archivedAt !== null,
+        label: projectLabelWithCaption(candidate, projects),
+        value: candidate.id,
+      })),
     ...(renderDirectoryPicker === undefined ? [] : [{ label: 'Add Project…', value: ADD_PROJECT }]),
   ];
 
@@ -221,7 +225,10 @@ export const HandoffModal: FC<{
         }}
         open={open && !editingDirectories && !pickingProject}
       >
-        <DialogContent className="sm:max-w-xl" showCloseButton={false}>
+        <DialogContent
+          className="min-h-0 max-h-[calc(100svh-2rem)] overflow-y-auto sm:max-w-xl"
+          showCloseButton={false}
+        >
           <DialogHeader>
             <DialogTitle>Handoff</DialogTitle>
           </DialogHeader>
@@ -314,15 +321,7 @@ export const HandoffModal: FC<{
                   </SelectTrigger>
                   <SelectContent>
                     {projectItems.map(item => (
-                      <SelectItem
-                        disabled={
-                          item.value !== SOURCE_PROJECT &&
-                          item.value !== ADD_PROJECT &&
-                          projects.find(candidate => candidate.id === item.value)?.archivedAt !== null
-                        }
-                        key={item.value}
-                        value={item.value}
-                      >
+                      <SelectItem disabled={'archived' in item && item.archived} key={item.value} value={item.value}>
                         {item.label}
                       </SelectItem>
                     ))}

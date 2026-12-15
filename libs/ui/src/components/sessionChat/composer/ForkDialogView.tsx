@@ -17,7 +17,7 @@ export const ForkDialogView: FC<{
     }}
     open={open}
   >
-    <DialogContent showCloseButton={false}>
+    <DialogContent className="min-h-0 max-h-[calc(100svh-2rem)] overflow-y-auto" showCloseButton={false}>
       <DialogHeader>
         <DialogTitle>Fork session</DialogTitle>
         <DialogDescription>Start a new session from this conversation.</DialogDescription>

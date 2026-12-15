@@ -43,7 +43,7 @@ export const AdditionalDirectoriesDialogView: FC<{
     }}
     open={open}
   >
-    <DialogContent className="sm:max-w-xl" showCloseButton={false}>
+    <DialogContent className="min-h-0 max-h-[calc(100svh-2rem)] overflow-y-auto sm:max-w-xl" showCloseButton={false}>
       <DialogHeader>
         <DialogTitle>{title}</DialogTitle>
         <DialogDescription>{description}</DialogDescription>

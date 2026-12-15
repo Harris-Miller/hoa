@@ -131,6 +131,28 @@ describe('HandoffModal dismissal', () => {
   });
 });
 
+describe('HandoffModal layout', () => {
+  it('constrains the dialog to the viewport and scrolls its content', async () => {
+    renderModal();
+    const dialog = await screen.findByRole('dialog');
+    assert.include(dialog.className, 'max-h-[calc(100svh-2rem)]');
+    assert.include(dialog.className, 'overflow-y-auto');
+  });
+
+  it('disables archived Projects in the Project menu', () => {
+    const { registry } = renderModal();
+    const other = projectIds.get(resolve('/p/other')) ?? '';
+    registry.set(userSettingsDocumentAtom, AsyncResult.success({ showArchived: true }));
+    registry.set(projectsAtom, [
+      directoryProject(resolve('/p/main')),
+      { ...directoryProject(resolve('/p/other')), archivedAt: 1, id: other },
+    ]);
+    const options = openProjectMenu();
+    const archived = options.find(option => option.textContent?.startsWith('other'))!;
+    assert.strictEqual(archived.getAttribute('aria-disabled'), 'true');
+  });
+});
+
 describe('HandoffModal location and background', () => {
   it('defaults to the source Project, no directory edit and foreground', () => {
     const { confirmed } = renderModal();

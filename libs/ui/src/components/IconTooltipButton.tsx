@@ -6,9 +6,9 @@ import { Button } from '#ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '#ui/tooltip';
 
 /**
- * Small icon-only button whose `label` is its aria-label and, unless `tooltip` says more, its tooltip. The tooltip hangs
- * on a wrapper so it still shows while the button is disabled; `tooltip` is also the button's accessible description,
- * so a disabled button's reason reaches assistive tech without hover.
+ * Small icon-only button whose `label` is its aria-label and, unless `tooltip` says more, its tooltip. A disabled
+ * button stays focusable (`aria-disabled`, click ignored) and is itself the tooltip trigger, so the reason shows on
+ * hover and keyboard focus; `tooltip` is also its accessible description.
  */
 export const IconTooltipButton: FC<{
   readonly destructive?: boolean;
@@ -22,23 +22,28 @@ export const IconTooltipButton: FC<{
 
   return (
     <Tooltip>
-      <TooltipTrigger render={<span className="inline-flex" />}>
-        <Button
-          aria-describedby={tooltip === label ? undefined : descriptionId}
-          aria-label={label}
-          disabled={disabled}
-          onClick={onClick}
-          size="icon-sm"
-          variant={destructive ? 'destructive' : 'ghost'}
-        >
-          <Icon aria-hidden />
-        </Button>
-        {tooltip === label ? null : (
-          <span className="sr-only" id={descriptionId}>
-            {tooltip}
-          </span>
-        )}
+      <TooltipTrigger
+        render={
+          <Button
+            aria-describedby={tooltip === label ? undefined : descriptionId}
+            aria-disabled={disabled || undefined}
+            aria-label={label}
+            className="aria-disabled:pointer-events-auto aria-disabled:cursor-not-allowed"
+            onClick={() => {
+              if (!disabled) onClick();
+            }}
+            size="icon-sm"
+            variant={destructive ? 'destructive' : 'ghost'}
+          />
+        }
+      >
+        <Icon aria-hidden />
       </TooltipTrigger>
+      {tooltip === label ? null : (
+        <span className="sr-only" id={descriptionId}>
+          {tooltip}
+        </span>
+      )}
       <TooltipContent>{tooltip}</TooltipContent>
     </Tooltip>
   );
