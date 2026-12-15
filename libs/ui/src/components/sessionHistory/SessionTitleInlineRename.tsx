@@ -1,8 +1,8 @@
 import { useAtomSet, useAtomValue } from '@effect/atom-react';
-import Box from '@mui/material/Box';
-import InputBase from '@mui/material/InputBase';
 import { useEffect, useRef } from 'react';
 import type { FC, ReactNode, SyntheticEvent } from 'react';
+
+import { Input } from '#ui/input';
 
 import { backendHarnessSnapshotAtom } from '../../atoms/backendState.atoms.ts';
 import { renameSessionAtomFn } from '../../atoms/boundHarnessAtoms.ts';
@@ -36,7 +36,8 @@ export const SessionTitleInlineRename: FC<{
 
   if (!editing) {
     return (
-      <Box
+      <div
+        className="min-w-0 flex-1"
         onDoubleClick={event => {
           // Codex rejects renaming archived sessions.
           if (entry.unavailable === true || entry.archived === true || !snapshot.agentCapabilities.sessionRename) {
@@ -45,10 +46,9 @@ export const SessionTitleInlineRename: FC<{
           event.stopPropagation();
           onEditingChange(true);
         }}
-        sx={{ flex: 1, minWidth: 0 }}
       >
         {children}
-      </Box>
+      </div>
     );
   }
 
@@ -62,10 +62,11 @@ export const SessionTitleInlineRename: FC<{
   };
 
   return (
-    <InputBase
+    <Input
+      aria-label="Session title"
       autoFocus
+      className="h-6 min-w-0 flex-1 px-1.5 text-xs md:text-xs"
       defaultValue={entry.title ?? ''}
-      inputProps={{ 'aria-label': 'Session title' }}
       onBlur={event => {
         finish(event.target.value);
       }}
@@ -85,8 +86,6 @@ export const SessionTitleInlineRename: FC<{
         }
       }}
       onPointerDown={stopPropagation}
-      size="small"
-      sx={{ flex: 1, fontSize: 'inherit', minWidth: 0 }}
     />
   );
 };

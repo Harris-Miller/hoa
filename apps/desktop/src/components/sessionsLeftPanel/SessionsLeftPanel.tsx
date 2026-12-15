@@ -11,7 +11,7 @@ import {
   IconTooltipButton,
   ImportSessionsPanel,
   listedSessionHistoryAtom,
-  LucideMuiIcon,
+  NavSection,
   navSessionGroupStableKey,
   PanelHeader,
   pinnedEntriesAtom,
@@ -32,15 +32,7 @@ import {
   workspaceFilesAtom,
   workstreamsAvailableAtom,
 } from '@lib/ui';
-import Accordion from '@mui/material/Accordion';
-import AccordionDetails from '@mui/material/AccordionDetails';
-import AccordionSummary from '@mui/material/AccordionSummary';
-import Box from '@mui/material/Box';
-import Divider from '@mui/material/Divider';
-import ListItemButton from '@mui/material/ListItemButton';
-import ListItemIcon from '@mui/material/ListItemIcon';
-import ListItemText from '@mui/material/ListItemText';
-import Typography from '@mui/material/Typography';
+import { Button } from '@lib/ui/ui/button';
 import { useNavigate } from '@tanstack/react-router';
 import { FolderPlus, PanelLeftClose, Pin, Settings, SquarePen } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -151,7 +143,7 @@ export const SessionsLeftPanel: FC<{
   const [collapsedSections, setCollapsedSections] = useAtom(collapsedNavSectionsAtom);
   const sectionExpansion = (key: string) => ({
     expanded: !collapsedSections.has(key),
-    onChange: (_event: unknown, expanded: boolean) => {
+    onChange: (expanded: boolean) => {
       setCollapsedSections(current => withKey(current, key, !expanded));
     },
   });
@@ -181,75 +173,58 @@ export const SessionsLeftPanel: FC<{
         <>
           {workstreamsEnabled ? <PageTitle>Sessions</PageTitle> : null}
           <BulkActionBar onClientError={onClientError} selection={bulk} />
-          <Box sx={{ flexShrink: 0, pt: 1, px: 1 }}>
-            <ListItemButton
+          <div className="flex shrink-0 flex-col px-2 pt-2">
+            <Button
+              className="justify-start"
               onClick={() => {
                 ensureVirtualSession(undefined).catch(() => undefined);
               }}
-              sx={{ borderRadius: 1, py: 0.75 }}
+              variant="ghost"
             >
-              <ListItemIcon sx={{ color: 'text.secondary', minWidth: 32 }}>
-                <LucideMuiIcon fontSize="small" icon={SquarePen} />
-              </ListItemIcon>
-              <ListItemText primary="New Session" slotProps={{ primary: { variant: 'body2' } }} />
-            </ListItemButton>
-            <ListItemButton
+              <SquarePen aria-hidden />
+              New Session
+            </Button>
+            <Button
+              className="justify-start"
               onClick={() => {
                 setAddingProject(true);
               }}
-              sx={{ borderRadius: 1, py: 0.75 }}
+              variant="ghost"
             >
-              <ListItemIcon sx={{ color: 'text.secondary', minWidth: 32 }}>
-                <LucideMuiIcon fontSize="small" icon={FolderPlus} />
-              </ListItemIcon>
-              <ListItemText primary="New Project" slotProps={{ primary: { variant: 'body2' } }} />
-            </ListItemButton>
-          </Box>
-          <Box sx={{ pl: 2 }}>{search.field}</Box>
-          <Box sx={{ flex: 1, minHeight: 0, overflow: search.active ? 'hidden' : 'auto' }}>
+              <FolderPlus aria-hidden />
+              New Project
+            </Button>
+          </div>
+          <div className="pl-2">{search.field}</div>
+          <div className={search.active ? 'min-h-0 flex-1 overflow-hidden' : 'min-h-0 flex-1 overflow-auto'}>
             {search.active ? (
-              <Box sx={{ pl: 2, height: '100%', minHeight: 0 }}>{search.results}</Box>
+              <div className="h-full min-h-0 pl-4">{search.results}</div>
             ) : navGroups.length === 0 && pinnedEntries.length === 0 ? (
-              <Typography color="text.secondary" sx={{ p: 2 }} variant="body2">
+              <p className="m-0 p-4 text-sm text-muted-foreground">
                 No Projects yet. Create a Project to see its sessions.
-              </Typography>
+              </p>
             ) : (
-              <Box sx={{ py: 0.5 }}>
+              <div className="py-1">
                 {pinnedEntries.length > 0 ? (
-                  <Accordion
-                    {...sectionExpansion(PINNED_SECTION_KEY)}
+                  <NavSection
+                    expanded={sectionExpansion(PINNED_SECTION_KEY).expanded}
+                    heading="Pinned"
+                    icon={<Pin className="size-4" />}
                     key={PINNED_SECTION_KEY}
-                    sx={{ bgcolor: 'transparent', borderBottom: 0 }}
+                    onExpandedChange={sectionExpansion(PINNED_SECTION_KEY).onChange}
                   >
-                    <AccordionSummary
-                      sx={{
-                        '&:hover': { bgcolor: 'action.hover' },
-                        '& .MuiAccordionSummary-content': { gap: 0.75, m: 0, width: '100%' },
-                        fontWeight: 600,
-                        minHeight: 0,
-                        px: 2,
-                        py: 1,
-                      }}
-                    >
-                      <LucideMuiIcon icon={Pin} sx={{ flexShrink: 0, fontSize: '1rem' }} />
-                      <Box component="span" sx={{ flex: 1, minWidth: 0 }}>
-                        Pinned
-                      </Box>
-                    </AccordionSummary>
-                    <AccordionDetails sx={{ pl: 2, pr: 0, py: 0 }}>
-                      {pinnedEntries.map(entry => (
-                        <SessionHistoryRow
-                          caption={pinnedCaption(projects)(entry)}
-                          entry={entry}
-                          key={sessionEntryKey(entry)}
-                          onClientError={onClientError}
-                          onDeleteRequest={requestDelete}
-                          selected={selectedSessionId === entry.sessionId}
-                          selection={rowSelection(entry)}
-                        />
-                      ))}
-                    </AccordionDetails>
-                  </Accordion>
+                    {pinnedEntries.map(entry => (
+                      <SessionHistoryRow
+                        caption={pinnedCaption(projects)(entry)}
+                        entry={entry}
+                        key={sessionEntryKey(entry)}
+                        onClientError={onClientError}
+                        onDeleteRequest={requestDelete}
+                        selected={selectedSessionId === entry.sessionId}
+                        selection={rowSelection(entry)}
+                      />
+                    ))}
+                  </NavSection>
                 ) : null}
                 {navGroups.map(group => {
                   const key = navSessionGroupStableKey(group);
@@ -272,12 +247,12 @@ export const SessionsLeftPanel: FC<{
                     />
                   );
                 })}
-              </Box>
+              </div>
             )}
-          </Box>
+          </div>
         </>
       ) : (
-        <Box sx={{ flex: 1, minHeight: 0 }}>
+        <div className="min-h-0 flex-1">
           <ImportSessionsPanel
             onClientError={onClientError}
             projectId={importing.projectId}
@@ -285,12 +260,12 @@ export const SessionsLeftPanel: FC<{
               setImporting(undefined);
             }}
           />
-        </Box>
+        </div>
       )}
       {workstreamsEnabled ? null : (
         <>
-          <Divider />
-          <Box sx={{ alignItems: 'center', display: 'flex', flexShrink: 0, gap: 0.5, p: 1 }}>
+          <div className="border-t border-solid border-border" />
+          <div className="flex shrink-0 items-center gap-1 p-2">
             <IconTooltipButton
               icon={Settings}
               label="Settings"
@@ -299,7 +274,7 @@ export const SessionsLeftPanel: FC<{
               }}
             />
             <UpdatesIndicatorHost />
-          </Box>
+          </div>
         </>
       )}
 

@@ -1,19 +1,11 @@
 import { useAtomSet, useAtomValue } from '@effect/atom-react';
-import Box from '@mui/material/Box';
-import Button from '@mui/material/Button';
-import Chip from '@mui/material/Chip';
-import CircularProgress from '@mui/material/CircularProgress';
-import IconButton from '@mui/material/IconButton';
-import InputAdornment from '@mui/material/InputAdornment';
-import List from '@mui/material/List';
-import ListItem from '@mui/material/ListItem';
-import Paper from '@mui/material/Paper';
-import Stack from '@mui/material/Stack';
-import TextField from '@mui/material/TextField';
-import Typography from '@mui/material/Typography';
-import { Archive, ArrowLeft, Search, X } from 'lucide-react';
+import { cn } from 'cn';
+import { Archive, ArrowLeft } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { FC } from 'react';
+
+import { Button } from '#ui/button';
+import { Spinner } from '#ui/spinner';
 
 import { showArchivedAtom } from '../../atoms/backendState.atoms.ts';
 import {
@@ -31,9 +23,9 @@ import { importRowTime } from '../../host/importRowTime.ts';
 import { sessionEntryKey } from '../../host/sessionEntryKey.ts';
 import { AgentLaunchTargetIcon } from '../AgentLaunchTargetIcon.tsx';
 import { HighlightFzfChars } from '../HighlightFzfChars.tsx';
-import { LucideMuiIcon } from '../LucideMuiIcon.tsx';
 import { filterSessionHistoryMatches } from './filterSessionHistoryMatches.ts';
 import { DEFAULT_SESSION_TITLE } from './sessionRowMeta.ts';
+import { SessionSearchField } from './SessionSearchField.tsx';
 
 type Match = { readonly entry: UnifiedHistoryEntry; readonly positions: ReadonlySet<number> | undefined };
 
@@ -131,74 +123,50 @@ export const ImportSessionsPanel: FC<{
   };
 
   return (
-    <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
-      <Stack direction="row" sx={{ alignItems: 'center', flexShrink: 0, gap: 0.5, px: 1, py: 0.5 }}>
-        <IconButton aria-label="Back" onClick={onDone} size="small">
-          <LucideMuiIcon fontSize="small" icon={ArrowLeft} />
-        </IconButton>
-        <TextField
-          fullWidth
-          onChange={event => {
-            setQuery(event.target.value);
-          }}
-          placeholder="Search"
-          size="small"
-          slotProps={{
-            htmlInput: { 'aria-label': 'Search sessions to import' },
-            input: {
-              endAdornment:
-                query === '' ? undefined : (
-                  <InputAdornment position="end">
-                    <IconButton
-                      aria-label="Clear search"
-                      onClick={() => {
-                        setQuery('');
-                      }}
-                      size="small"
-                    >
-                      <LucideMuiIcon fontSize="small" icon={X} />
-                    </IconButton>
-                  </InputAdornment>
-                ),
-              startAdornment: (
-                <InputAdornment position="start">
-                  <LucideMuiIcon fontSize="small" icon={Search} />
-                </InputAdornment>
-              ),
-            },
-          }}
-          sx={{ '& .MuiInputBase-input': { py: 1.5 } }}
-          value={query}
-        />
-      </Stack>
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="flex shrink-0 items-center gap-1 px-2 py-1">
+        <Button aria-label="Back" onClick={onDone} size="icon-sm" variant="ghost">
+          <ArrowLeft aria-hidden />
+        </Button>
+        <div className="min-w-0 flex-1">
+          <SessionSearchField
+            ariaLabel="Search sessions to import"
+            onChange={setQuery}
+            onClear={() => {
+              setQuery('');
+            }}
+            value={query}
+          />
+        </div>
+      </div>
       {unsupported.map(launchTarget => (
-        <Typography color="text.secondary" key={launchTarget} sx={{ px: 1 }} variant="body2">
+        <p className="m-0 px-2 text-sm text-muted-foreground" key={launchTarget}>
           {agentLaunchTargetLabel(launchTarget)} does not support listing sessions.
-        </Typography>
+        </p>
       ))}
       {failed.length === 0 ? null : (
-        <Stack direction="row" sx={{ flexShrink: 0, flexWrap: 'wrap', gap: 0.5, px: 1, pb: 0.5 }}>
+        <div className="flex shrink-0 flex-wrap gap-1 px-2 pb-1">
           {failed.map(launchTarget => (
-            <Chip
-              color="error"
+            <Button
               key={launchTarget}
-              label={`${agentLaunchTargetLabel(launchTarget)} failed — Retry`}
               onClick={() => {
                 retry(launchTarget).catch(onClientError);
               }}
-              size="small"
-              variant="outlined"
-            />
+              size="xs"
+              variant="destructive"
+            >
+              {agentLaunchTargetLabel(launchTarget)} failed — Retry
+            </Button>
           ))}
-        </Stack>
+        </div>
       )}
-      <Box sx={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
+      <div className="min-h-0 flex-1 overflow-y-auto">
         {matches.length === 0 && !loading && !hasMore ? (
-          <Typography color="text.secondary" sx={{ p: 2 }} variant="body2">
+          <p className="m-0 p-4 text-sm text-muted-foreground">
             {trimmed === '' ? 'No sessions to import.' : 'No matching sessions.'}
-          </Typography>
+          </p>
         ) : null}
-        <List disablePadding>
+        <ul className="m-0 list-none p-0">
           {matches.map(({ entry, positions }) => {
             const key = sessionEntryKey(entry);
             const selected = selectedKey === key;
@@ -206,76 +174,68 @@ export const ImportSessionsPanel: FC<{
             const title = entry.title ?? DEFAULT_SESSION_TITLE;
             const time = importRowTime(entry);
             return (
-              <ListItem disablePadding key={key}>
-                <Paper
+              <li className="m-0 p-0" key={key}>
+                <div
                   aria-label={title}
-                  elevation={0}
+                  className={cn(
+                    'flex w-full cursor-pointer items-center gap-1.5 px-2 py-1 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset',
+                    selected ? 'bg-muted' : 'hover:bg-muted/60',
+                  )}
                   onClick={() => {
                     if (!confirming) setSelectedKey(key);
                   }}
-                  role="button"
-                  sx={{
-                    bgcolor: selected ? 'action.selected' : 'transparent',
-                    borderRadius: 0,
-                    cursor: 'pointer',
-                    width: '100%',
-                    '&:hover': { bgcolor: selected ? 'action.selected' : 'action.hover' },
+                  onKeyDown={event => {
+                    if (event.target !== event.currentTarget || confirming) return;
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      event.preventDefault();
+                      setSelectedKey(key);
+                    }
                   }}
+                  role="button"
                   tabIndex={0}
                 >
-                  <Stack direction="row" sx={{ alignItems: 'center', gap: 0.5, pl: 1, pr: 1, py: 0.5 }}>
-                    <Box sx={{ display: 'inline-flex', opacity: archived ? 0.5 : 1 }}>
-                      <AgentLaunchTargetIcon launchTarget={entry.launchTarget} />
-                    </Box>
-                    <Stack sx={{ flex: 1, minWidth: 0 }}>
-                      <Typography
-                        color={archived ? 'text.secondary' : undefined}
-                        sx={{ lineHeight: 1.4, overflow: 'hidden', textOverflow: 'ellipsis' }}
-                        variant="body2"
-                      >
-                        {positions === undefined ? title : <HighlightFzfChars positions={positions} text={title} />}
-                      </Typography>
-                      {time === undefined ? null : (
-                        <Typography color="text.secondary" variant="caption">
-                          {time.toLocaleString()}
-                        </Typography>
-                      )}
-                      {rowError?.key === key ? (
-                        <Typography color="error" role="alert" variant="caption">
-                          {rowError.message}
-                        </Typography>
-                      ) : null}
-                    </Stack>
-                    {archived ? (
-                      <LucideMuiIcon
-                        icon={Archive}
-                        sx={{ color: 'text.disabled', fontSize: '0.9rem' }}
-                        titleAccess="Archived"
-                      />
+                  <span className={cn('inline-flex', archived && 'opacity-50')}>
+                    <AgentLaunchTargetIcon launchTarget={entry.launchTarget} />
+                  </span>
+                  <div className="flex min-w-0 flex-1 flex-col">
+                    <span className={cn('truncate leading-snug', archived && 'text-muted-foreground')}>
+                      {positions === undefined ? title : <HighlightFzfChars positions={positions} text={title} />}
+                    </span>
+                    {time === undefined ? null : (
+                      <span className="text-xs text-muted-foreground">{time.toLocaleString()}</span>
+                    )}
+                    {rowError?.key === key ? (
+                      <span className="text-xs text-destructive" role="alert">
+                        {rowError.message}
+                      </span>
                     ) : null}
-                    {selected ? (
-                      <Button
-                        disabled={confirming}
-                        onClick={event => {
-                          event.stopPropagation();
-                          confirm(entry);
-                        }}
-                        size="small"
-                        variant="contained"
-                      >
-                        {confirming ? <CircularProgress aria-label="Importing" size={14} /> : 'confirm'}
-                      </Button>
-                    ) : null}
-                  </Stack>
-                </Paper>
-              </ListItem>
+                  </div>
+                  {archived ? (
+                    <span className="inline-flex text-muted-foreground/70" title="Archived">
+                      <Archive aria-label="Archived" className="size-3.5" role="img" />
+                    </span>
+                  ) : null}
+                  {selected ? (
+                    <Button
+                      disabled={confirming}
+                      onClick={event => {
+                        event.stopPropagation();
+                        confirm(entry);
+                      }}
+                      size="sm"
+                    >
+                      {confirming ? <Spinner aria-label="Importing" className="size-3.5" /> : 'confirm'}
+                    </Button>
+                  ) : null}
+                </div>
+              </li>
             );
           })}
-        </List>
-        <Box ref={sentinel} sx={{ display: 'flex', justifyContent: 'center', minHeight: 24, py: 1 }}>
-          {loading ? <CircularProgress aria-label="Loading sessions" size={16} /> : null}
-        </Box>
-      </Box>
-    </Box>
+        </ul>
+        <div className="flex min-h-6 justify-center py-2" ref={sentinel}>
+          {loading ? <Spinner aria-label="Loading sessions" className="size-4" /> : null}
+        </div>
+      </div>
+    </div>
   );
 };

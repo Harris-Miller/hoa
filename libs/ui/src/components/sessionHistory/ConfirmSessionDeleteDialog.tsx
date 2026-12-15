@@ -1,19 +1,51 @@
 import { useAtomSet, useAtomValue } from '@effect/atom-react';
-import Button from '@mui/material/Button';
-import Dialog from '@mui/material/Dialog';
-import DialogActions from '@mui/material/DialogActions';
-import DialogContent from '@mui/material/DialogContent';
-import DialogContentText from '@mui/material/DialogContentText';
-import DialogTitle from '@mui/material/DialogTitle';
-import Typography from '@mui/material/Typography';
 import type { FC } from 'react';
+
+import { Button } from '#ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '#ui/dialog';
 
 import { backendHarnessSnapshotAtom } from '../../atoms/backendState.atoms.ts';
 import { deleteSessionAtomFn } from '../../atoms/boundHarnessAtoms.ts';
 import type { UnifiedHistoryEntry } from '../../host/acpSessionBootstrap.ts';
-import { FONT_FAMILY_MONO } from '../../theme/tokens.ts';
 import { noopClientError } from './noopClientError.ts';
 import { truncateSessionId } from './truncateSessionId.ts';
+
+/** Confirmation for deleting one session; open while `sessionId` is set. */
+export const ConfirmSessionDeleteDialogView: FC<{
+  /** Whether the agent deletes the transcript (otherwise the session is only removed from this app). */
+  readonly agentDeletes: boolean;
+  readonly onCancel: () => void;
+  readonly onConfirm: () => void;
+  readonly sessionId: string | undefined;
+}> = ({ agentDeletes, onCancel, onConfirm, sessionId }) => (
+  <Dialog
+    onOpenChange={open => {
+      if (!open) onCancel();
+    }}
+    open={sessionId !== undefined}
+  >
+    <DialogContent showCloseButton={false}>
+      <DialogHeader>
+        <DialogTitle>Delete session?</DialogTitle>
+        <DialogDescription>
+          This will {agentDeletes ? 'permanently delete' : 'remove'} session{' '}
+          <span className="font-mono">{sessionId === undefined ? '' : truncateSessionId(sessionId)}</span>
+          {agentDeletes
+            ? '. This action cannot be undone.'
+            : ' from this app. The agent cannot delete sessions, so its transcript stays on the agent.'}
+        </DialogDescription>
+      </DialogHeader>
+      <DialogFooter>
+        <Button onClick={onCancel} variant="outline">
+          Cancel
+        </Button>
+        <Button onClick={onConfirm} variant="destructive">
+          Delete
+        </Button>
+      </DialogFooter>
+    </DialogContent>
+  </Dialog>
+);
 
 export const ConfirmSessionDeleteDialog: FC<{
   readonly onBeforeDelete?: () => void;
@@ -26,37 +58,17 @@ export const ConfirmSessionDeleteDialog: FC<{
     .sessionDelete;
 
   return (
-    <Dialog onClose={onCancel} open={target !== undefined}>
-      <DialogTitle>Delete session?</DialogTitle>
-      <DialogContent>
-        <DialogContentText>
-          This will {agentDeletes ? 'permanently delete' : 'remove'} session{' '}
-          <Typography component="span" sx={{ fontFamily: FONT_FAMILY_MONO }}>
-            {target !== undefined ? truncateSessionId(target.sessionId) : ''}
-          </Typography>
-          {agentDeletes
-            ? '. This action cannot be undone.'
-            : ' from this app. The agent cannot delete sessions, so its transcript stays on the agent.'}
-        </DialogContentText>
-      </DialogContent>
-      <DialogActions>
-        <Button onClick={onCancel}>Cancel</Button>
-        <Button
-          color="error"
-          onClick={() => {
-            if (target === undefined) {
-              return;
-            }
-            const { launchTarget, sessionId } = target;
-            onBeforeDelete?.();
-            onCancel();
-            deleteSession({ launchTarget, sessionId }).catch(onClientError);
-          }}
-          variant="contained"
-        >
-          Delete
-        </Button>
-      </DialogActions>
-    </Dialog>
+    <ConfirmSessionDeleteDialogView
+      agentDeletes={agentDeletes}
+      onCancel={onCancel}
+      onConfirm={() => {
+        if (target === undefined) return;
+        const { launchTarget, sessionId } = target;
+        onBeforeDelete?.();
+        onCancel();
+        deleteSession({ launchTarget, sessionId }).catch(onClientError);
+      }}
+      sessionId={target?.sessionId}
+    />
   );
 };

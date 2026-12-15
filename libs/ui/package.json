@@ -17,7 +17,8 @@
     "./paint-bootstrap": "./src/theme/paintBootstrap.ts",
     "./theme-paint-colors": "./src/theme/paletteColors.ts",
     "./styles.css": "./src/styles/globals.css",
-    "./testing": "./src/testingEntry.ts"
+    "./testing": "./src/testingEntry.ts",
+    "./ui/*": "./src/ui/*.tsx"
   },
   "scripts": {
     "lint": "pnpm run lint:check --fix",
