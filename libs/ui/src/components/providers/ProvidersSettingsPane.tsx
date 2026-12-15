@@ -244,7 +244,7 @@ export const ProvidersSettingsPane: FC = () => {
             >
               <button
                 aria-current={provider.id === selected ? 'true' : undefined}
-                className="min-w-0 flex-1 cursor-pointer py-3.5 pl-4 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:ring-inset"
+                className="min-w-0 flex-1 cursor-pointer appearance-none border-0 bg-transparent py-3.5 pl-4 text-left text-inherit outline-none focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:ring-inset"
                 onClick={() => {
                   setSelected(provider.id);
                 }}
