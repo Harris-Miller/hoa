@@ -8,7 +8,7 @@ shadcn.io is an independent registry (not shadcn/ui) of shadcn-style components,
 
 ## Source directories (component origin)
 
-`src/ui/shadcn/` (official shadcn), `src/ui/shadcn-io/` (shadcn.io) and `src/ui/hoa/` (HOA-authored compositions) never share a file. Vendored directories are excluded from oxlint and oxfmt and are not edited.
+`src/ui/shadcn/` (official shadcn), `src/ui/shadcn-io/` (shadcn.io) and `src/ui/hoa/` (HOA-authored compositions) never share a file. HOA can edit copied components, and Oxlint and Oxfmt check them alongside the rest of the repository.
 
 ## Registry workflow
 
