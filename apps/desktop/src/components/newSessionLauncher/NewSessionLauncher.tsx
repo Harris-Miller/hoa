@@ -18,7 +18,7 @@ import type { FC } from 'react';
 
 const selectableClass = (selected: boolean) =>
   `border transition-colors hover:not-disabled:border-primary disabled:opacity-60 ${
-    selected ? 'border-primary bg-accent' : 'border-border bg-card'
+    selected ? 'border-primary bg-accent text-accent-foreground' : 'border-border bg-card text-card-foreground'
   }`;
 
 const ProjectPill: FC<{
