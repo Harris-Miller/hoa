@@ -1,12 +1,9 @@
 import { useAtomSet } from '@effect/atom-react';
-import Accordion from '@mui/material/Accordion';
-import AccordionDetails from '@mui/material/AccordionDetails';
-import AccordionSummary from '@mui/material/AccordionSummary';
-import Box from '@mui/material/Box';
-import Button from '@mui/material/Button';
-import Chip from '@mui/material/Chip';
-import Typography from '@mui/material/Typography';
 import type { FC } from 'react';
+
+import { Badge, badgeVariants } from '#ui/badge';
+import { Button } from '#ui/button';
+import { cn } from '#ui/hoa/cn';
 
 import { restartBackendAtomFn } from '../atoms/boundHarnessAtoms.ts';
 import type { AcpBootstrapPhase } from '../host/acpSessionBootstrap.ts';
@@ -15,8 +12,8 @@ import { isNotSignedIn } from '../host/harnessFailure.ts';
 import type { HarnessFailure } from '../host/harnessFailure.ts';
 import { writeTextToClipboard } from '../host/writeTextToClipboard.ts';
 import { hostRunPromise } from '../hostRuntime.ts';
-import { FONT_FAMILY_MONO } from '../theme/tokens.ts';
 import { AntigravitySignInControls } from './AntigravitySignInControls.tsx';
+import { DiagnosticEntry, DiagnosticPre } from './developerPanel/DiagnosticEntry.tsx';
 
 export type ProviderPhaseEntry = {
   readonly antigravityAuthUrl: string | undefined;
@@ -26,19 +23,19 @@ export type ProviderPhaseEntry = {
   readonly phase: AcpBootstrapPhase;
 };
 
-const phaseColor = (phase: AcpBootstrapPhase): 'default' | 'error' | 'success' | 'warning' => {
+const phaseClass = (phase: AcpBootstrapPhase): string => {
   switch (phase) {
     case 'connecting':
     case 'initialized':
     case 'usable':
     case 'signing-in':
-      return 'warning';
+      return 'bg-warning/15 text-warning-foreground';
     case 'error':
-      return 'error';
+      return 'bg-destructive/15 text-destructive';
     case 'ready':
-      return 'success';
+      return 'bg-success/15 text-success-foreground';
     default:
-      return 'default';
+      return '';
   }
 };
 
@@ -48,21 +45,24 @@ export const ProviderPhaseStatus: FC<{ readonly entry: ProviderPhaseEntry }> = (
   const errorText = entry.failure?.message;
 
   return (
-    <Box>
-      <Chip
-        color={phaseColor(entry.phase)}
-        label={`${entry.label}: ${entry.phase}`}
-        onClick={
-          entry.phase === 'error'
-            ? () => {
-                restartBackend(entry.launchTarget).catch(() => undefined);
-              }
-            : undefined
-        }
-        size="small"
-        sx={{ cursor: entry.phase === 'error' ? 'pointer' : 'default' }}
-        variant="outlined"
-      />
+    <div className="flex flex-col gap-1.5">
+      <div>
+        {entry.phase === 'error' ? (
+          <button
+            className={cn(badgeVariants({ variant: 'outline' }), phaseClass(entry.phase), 'cursor-pointer')}
+            onClick={() => {
+              restartBackend(entry.launchTarget).catch(() => undefined);
+            }}
+            type="button"
+          >
+            {entry.label}: {entry.phase}
+          </button>
+        ) : (
+          <Badge className={phaseClass(entry.phase)} variant="outline">
+            {entry.label}: {entry.phase}
+          </Badge>
+        )}
+      </div>
       {entry.launchTarget === 'antigravity-acp' ? (
         <AntigravitySignInControls
           antigravityAuthUrl={entry.antigravityAuthUrl}
@@ -71,42 +71,23 @@ export const ProviderPhaseStatus: FC<{ readonly entry: ProviderPhaseEntry }> = (
         />
       ) : null}
       {errorText !== undefined ? (
-        <Accordion
-          slotProps={{ transition: { unmountOnExit: true } }}
-          sx={{ bgcolor: 'action.hover', borderRadius: 1, mt: 0.75 }}
-        >
-          <AccordionSummary>
-            <Typography component="span" sx={{ fontFamily: FONT_FAMILY_MONO, fontSize: '0.75rem' }} variant="body2">
-              Expand to view error message
-            </Typography>
+        <DiagnosticEntry
+          action={
             <Button
-              component="span"
-              onClick={event => {
-                event.stopPropagation();
+              onClick={() => {
                 hostRunPromise(writeTextToClipboard(errorText)).catch(() => undefined);
               }}
-              size="small"
-              variant="text"
+              size="sm"
+              variant="ghost"
             >
               copy
             </Button>
-          </AccordionSummary>
-          <AccordionDetails sx={{ pt: 0 }}>
-            <Box
-              component="pre"
-              sx={{
-                fontFamily: FONT_FAMILY_MONO,
-                fontSize: '0.75rem',
-                m: 0,
-                overflow: 'auto',
-                whiteSpace: 'pre-wrap',
-              }}
-            >
-              {errorText}
-            </Box>
-          </AccordionDetails>
-        </Accordion>
+          }
+          title="Expand to view error message"
+        >
+          <DiagnosticPre>{errorText}</DiagnosticPre>
+        </DiagnosticEntry>
       ) : null}
-    </Box>
+    </div>
   );
 };

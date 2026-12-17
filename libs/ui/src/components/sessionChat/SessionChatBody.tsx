@@ -1,5 +1,4 @@
 import { useAtomValue } from '@effect/atom-react';
-import Box from '@mui/material/Box';
 import type { FC, ReactNode } from 'react';
 
 import {
@@ -8,7 +7,7 @@ import {
   selectedSessionLaunchTargetAtom,
   subagentViewAtom,
 } from '../../atoms/backendState.atoms.ts';
-import { useChatWidthSx } from './chatWidth.ts';
+import { useChatWidthClass } from './chatWidth.ts';
 import { Composer } from './composer/Composer.tsx';
 import { usePreloadSessionFsListing } from './composer/menu/usePreloadSessionFsListing.ts';
 import { HandoffLineageChain } from './handoffLineage/HandoffLineageChain.tsx';
@@ -26,32 +25,19 @@ const SessionChatBodyInner: FC<{
   const sessionId = useAtomValue(selectedSessionIdAtom);
   const launchTarget = useAtomValue(selectedSessionLaunchTargetAtom);
   usePreloadSessionFsListing();
-  const chatWidthSx = useChatWidthSx();
+  const chatWidthClass = useChatWidthClass();
 
   return (
-    <Box
-      component="main"
-      sx={{
-        bgcolor: 'background.default',
-        display: 'flex',
-        flex: 1,
-        flexDirection: 'column',
-        gap: 0.5,
-        minHeight: 0,
-        minWidth: 0,
-        overflow: 'hidden',
-        p: 0.5,
-      }}
-    >
+    <main className="flex min-h-0 min-w-0 flex-1 flex-col gap-1 overflow-hidden bg-background p-1">
       {isVirtual || sessionId === undefined || launchTarget === undefined ? null : (
         <HandoffLineageChain launchTarget={launchTarget} onClientError={onClientError} sessionId={sessionId} />
       )}
       <ChatTranscript virtualEmptyState={virtualEmptyState} />
-      <Box sx={{ ...chatWidthSx, display: 'flex', flexDirection: 'column', gap: 0.5, minWidth: 0 }}>
+      <div className={`flex min-w-0 flex-col gap-1 ${chatWidthClass}`}>
         <PendingElicitationDock />
         <Composer aboveComposer={aboveComposer} />
-      </Box>
-    </Box>
+      </div>
+    </main>
   );
 };
 

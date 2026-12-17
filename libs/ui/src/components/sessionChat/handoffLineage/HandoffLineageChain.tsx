@@ -1,21 +1,20 @@
 import { useAtomValue } from '@effect/atom-react';
-import Box from '@mui/material/Box';
-import Chip from '@mui/material/Chip';
-import Tooltip from '@mui/material/Tooltip';
-import Typography from '@mui/material/Typography';
 import { Archive } from 'lucide-react';
 import type { FC } from 'react';
+
+import { Badge, badgeVariants } from '#ui/badge';
+import { cn } from '#ui/hoa/cn';
+import { Tooltip, TooltipContent, TooltipTrigger } from '#ui/tooltip';
 
 import { handoffChainAtom, handoffLineageKey } from '../../../atoms/handoffLineage.atoms.ts';
 import type { AgentLaunchTarget } from '../../../host/agentLaunchTarget.ts';
 import type { HandoffChainNode } from '../../../host/handoffLineage.ts';
-import { LucideMuiIcon } from '../../LucideMuiIcon.tsx';
 import { DEFAULT_SESSION_TITLE } from '../../sessionHistory/sessionRowMeta.ts';
 import { UNAVAILABLE_SESSION_LABEL } from './HandoffLineageLink.tsx';
 import { useOpenHandoffLineageLink } from './useOpenHandoffLineageLink.ts';
 
-/** Icon-only: drop the label gutter so the pill hugs the icon. */
-const pillSx = { '& .MuiChip-icon': { m: 0 }, '& .MuiChip-label': { display: 'none' }, px: 0.5 } as const;
+const CURRENT_CLASS = 'bg-primary text-primary-foreground';
+const OPEN_CLASS = 'cursor-pointer hover:bg-muted';
 
 const ChainChip: FC<{
   readonly direction: 'from' | 'to';
@@ -25,43 +24,51 @@ const ChainChip: FC<{
   const open = useOpenHandoffLineageLink(onClientError);
   if (node.entry === undefined) {
     return (
-      <Chip disabled label={UNAVAILABLE_SESSION_LABEL} size="small" sx={{ fontStyle: 'italic' }} variant="outlined" />
+      <Badge aria-disabled className="italic opacity-50" variant="outline">
+        {UNAVAILABLE_SESSION_LABEL}
+      </Badge>
     );
   }
   const label = node.entry.title ?? DEFAULT_SESSION_TITLE;
+  const openNode = () => {
+    open({ direction, launchTarget: node.launchTarget, sessionId: node.sessionId, surface: 'chain' });
+  };
   if (node.entry.archived === true) {
     // Archived sessions collapse to an icon-only pill; the title is on hover and in the accessible name.
-    const archivedIcon = <LucideMuiIcon fontSize="inherit" icon={Archive} />;
+    const icon = <Archive aria-hidden className="size-3" />;
     return (
-      <Tooltip title={label}>
+      <Tooltip>
         {node.current ? (
-          <Chip aria-current="true" aria-label={label} color="primary" icon={archivedIcon} size="small" sx={pillSx} />
-        ) : (
-          <Chip
+          <TooltipTrigger
+            aria-current="true"
             aria-label={label}
-            icon={archivedIcon}
-            onClick={() => {
-              open({ direction, launchTarget: node.launchTarget, sessionId: node.sessionId, surface: 'chain' });
-            }}
-            size="small"
-            sx={pillSx}
-            variant="outlined"
-          />
+            className={cn(badgeVariants(), CURRENT_CLASS)}
+            render={<span />}
+          >
+            {icon}
+          </TooltipTrigger>
+        ) : (
+          <TooltipTrigger
+            aria-label={label}
+            className={cn(badgeVariants({ variant: 'outline' }), OPEN_CLASS)}
+            onClick={openNode}
+            render={<button aria-label={label} type="button" />}
+          >
+            {icon}
+          </TooltipTrigger>
         )}
+        <TooltipContent>{label}</TooltipContent>
       </Tooltip>
     );
   }
   return node.current ? (
-    <Chip aria-current="true" color="primary" label={label} size="small" />
+    <Badge aria-current="true" className={CURRENT_CLASS}>
+      {label}
+    </Badge>
   ) : (
-    <Chip
-      label={label}
-      onClick={() => {
-        open({ direction, launchTarget: node.launchTarget, sessionId: node.sessionId, surface: 'chain' });
-      }}
-      size="small"
-      variant="outlined"
-    />
+    <button className={cn(badgeVariants({ variant: 'outline' }), OPEN_CLASS)} onClick={openNode} type="button">
+      {label}
+    </button>
   );
 };
 
@@ -78,21 +85,13 @@ export const HandoffLineageChain: FC<{
   if (chain.length === 0) return null;
   const currentGroup = chain.findIndex(group => group.some(node => node.current));
   return (
-    <Box
-      aria-label="Handoff lineage"
-      component="nav"
-      sx={{ alignItems: 'center', display: 'flex', flexWrap: 'wrap', gap: 0.5, px: 1, py: 0.5 }}
-    >
+    <nav aria-label="Handoff lineage" className="flex flex-wrap items-center gap-1 px-2 py-1">
       {chain.map((group, index) => (
-        <Box
+        <div
+          className="flex flex-wrap items-center gap-1"
           key={group.map(node => `${node.launchTarget}:${node.sessionId}`).join(' ')}
-          sx={{ alignItems: 'center', display: 'flex', flexWrap: 'wrap', gap: 0.5 }}
         >
-          {index === 0 ? null : (
-            <Typography color="text.secondary" component="span" variant="body2">
-              ▸
-            </Typography>
-          )}
+          {index === 0 ? null : <span className="text-sm text-muted-foreground">▸</span>}
           {group.map(node => (
             <ChainChip
               direction={index < currentGroup ? 'from' : 'to'}
@@ -101,8 +100,8 @@ export const HandoffLineageChain: FC<{
               onClientError={onClientError}
             />
           ))}
-        </Box>
+        </div>
       ))}
-    </Box>
+    </nav>
   );
 };

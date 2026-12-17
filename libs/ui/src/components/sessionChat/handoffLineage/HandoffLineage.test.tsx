@@ -2,7 +2,7 @@
 import { RegistryContext } from '@effect/atom-react';
 import { assert, describe, it } from '@effect/vitest';
 import { ThemeProvider } from '@mui/material/styles';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { Effect, Layer } from 'effect';
 import { AtomRegistry } from 'effect/reactivity';
 import type { ReactNode } from 'react';
@@ -213,7 +213,9 @@ describe('header chain archived pills', () => {
       const pill = screen.getByRole('button', { name: 'Old Parent' });
       assert.isNull(screen.queryByText('Old Parent'));
       assert.isNotNull(pill.querySelector('svg'));
-      fireEvent.mouseOver(pill);
+      act(() => {
+        pill.focus();
+      });
       const tip = yield* Effect.promise(() => screen.findByRole('tooltip'));
       assert.strictEqual(tip.textContent, 'Old Parent');
       fireEvent.click(pill);

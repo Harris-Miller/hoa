@@ -127,13 +127,9 @@ const TranscriptImageStrip: FC<{ readonly images: readonly UserMessageImageRef[]
   </div>
 );
 
-const userFragmentMarkdownSx = {
-  '& p': { display: 'inline', m: 0 },
-  '@media (min-width: 48rem), print': { fontSize: 'inherit' },
-  display: 'inline',
-  fontSize: 'inherit',
-  lineHeight: 'inherit',
-} as const;
+/** Inline markdown fragment: the prose block collapses into the surrounding line. */
+const USER_FRAGMENT_MARKDOWN_CLASS =
+  'inline! text-[length:inherit]! leading-[inherit]! min-[48rem]:text-[length:inherit]! [&_p]:inline [&_p]:m-0';
 
 const chipSx = { maxWidth: '100%', overflowWrap: 'anywhere', userSelect: 'text', whiteSpace: 'normal' } as const;
 
@@ -188,7 +184,7 @@ const UserTextFragment: FC<{ text: string }> = ({ text }) => {
   return (
     <>
       {leading.length > 0 ? leading : null}
-      <ChatMarkdown sx={userFragmentMarkdownSx} text={escapeMarkdownBlockMarkers(middle)} />
+      <ChatMarkdown className={USER_FRAGMENT_MARKDOWN_CLASS} text={escapeMarkdownBlockMarkers(middle)} />
       {trailing.length > 0 ? trailing : null}
     </>
   );

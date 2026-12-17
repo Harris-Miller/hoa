@@ -60,12 +60,13 @@ const mount = (child: SubagentSnapshot, withChildSession = true) => {
   };
 };
 
-const iconFor = (container: HTMLElement, label: string) => container.querySelector(`img[aria-label="${label}"]`);
+const iconFor = (container: HTMLElement, label: string) =>
+  container.querySelector(`[role="img"][aria-label="${label}"]`);
 
 describe('SubagentItemView provider and model', () => {
   it('shows the parent provider icon and no caption for a native child', () => {
     const { container } = mount(subagent('c1', 's1', { name: 'Native' }));
-    assert.strictEqual(container.querySelectorAll('img').length, 1);
+    assert.strictEqual(container.querySelectorAll('[role="img"]').length, 1);
     assert.isNotNull(iconFor(container, agentLaunchTargetLabel(CODEX)));
     assert.isNull(screen.queryByText(/ · /));
     assert.isNull(screen.queryByText(/Opus/));
@@ -77,7 +78,7 @@ describe('SubagentItemView provider and model', () => {
       kind: 'spawned',
       launchTarget: CLAUDE,
     });
-    assert.strictEqual(container.querySelectorAll('img').length, 1);
+    assert.strictEqual(container.querySelectorAll('[role="img"]').length, 1);
     assert.isNotNull(iconFor(container, agentLaunchTargetLabel(CLAUDE)));
     assert.isNull(iconFor(container, agentLaunchTargetLabel(CODEX)));
     assert.isNotNull(screen.getByText('Opus · High'));

@@ -1,7 +1,5 @@
 /** Hooks, copy and manual steps shared by the VS Code extension row and the launch-time update dialog. */
 import { useAtomSet, useAtomValue } from '@effect/atom-react';
-import Stack from '@mui/material/Stack';
-import Typography from '@mui/material/Typography';
 import { Cause } from 'effect';
 import { AsyncResult } from 'effect/reactivity';
 import type { FC } from 'react';
@@ -36,10 +34,10 @@ export const useInstallVscodeExtension = () => {
 
 /** Manual fallback: the absolute `.vsix` path with a Copy button and the "Install from VSIX…" steps. */
 export const ManualInstallSteps: FC<{ readonly path: string }> = ({ path }) => (
-  <Stack spacing={1} sx={{ mt: 1.25 }}>
-    <Typography color="text.secondary" variant="body2">
+  <div className="mt-2.5 flex flex-col gap-2">
+    <p className="m-0 text-sm text-muted-foreground">
       Install it by hand: in VS Code open Extensions → … → Install from VSIX… and pick:
-    </Typography>
+    </p>
     <CommandSnippet command={path} />
-  </Stack>
+  </div>
 );

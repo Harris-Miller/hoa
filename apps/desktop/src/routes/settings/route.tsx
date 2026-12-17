@@ -1,7 +1,6 @@
 import { useAtomValue } from '@effect/atom-react';
 import { isSettingsCategoryId, SettingsShell, workstreamsAvailableAtom } from '@lib/ui';
 import type { SettingsCategoryId } from '@lib/ui';
-import Box from '@mui/material/Box';
 import { createFileRoute, Outlet, redirect, useMatch, useNavigate } from '@tanstack/react-router';
 
 import { PagesShell } from '../../components/PagesShell.tsx';
@@ -15,7 +14,7 @@ const SettingsRoute = () => {
   const category = match?.params.category;
   return (
     <PagesShell page="settings">
-      <Box sx={{ height: '100vh', overflow: 'hidden' }}>
+      <div className="h-screen overflow-hidden">
         <SettingsShell
           appTitle={<AppTitle />}
           pageTitle={<PageTitle>Settings</PageTitle>}
@@ -34,7 +33,7 @@ const SettingsRoute = () => {
         >
           <Outlet />
         </SettingsShell>
-      </Box>
+      </div>
     </PagesShell>
   );
 };
