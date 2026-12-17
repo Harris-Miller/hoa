@@ -1,15 +1,14 @@
 import type { ElicitationContent } from '@lib/effect-acp';
-import { XIcon } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import type { FC, KeyboardEvent } from 'react';
 
 import { Button } from '#ui/button';
-import { Item, ItemActions, ItemContent, ItemDescription, ItemTitle } from '#ui/item';
 
 import { openChatLink } from '../../../host/openChatLink.ts';
 import type { ElicitationSummary } from '../../../host/sessionUpdateReducer.ts';
 import { hostRunPromise } from '../../../hostRuntime.ts';
 import { isOpenableUrl } from './isOpenableUrl.ts';
+import { PendingCardShell } from './PendingCardShell.tsx';
 
 export const PendingUrlElicitationCard: FC<{
   readonly agentTitle: string;
@@ -27,16 +26,16 @@ export const PendingUrlElicitationCard: FC<{
     if (event.key === 'Escape') onCancel();
   };
   return (
-    <Item className="bg-muted/30" onKeyDown={onKeyDown} ref={ref} size="sm" tabIndex={-1} variant="outline">
-      <ItemContent>
-        <ItemDescription className="line-clamp-none">{agentTitle} asks</ItemDescription>
-        <ItemTitle className="line-clamp-none wrap-anywhere">{message}</ItemTitle>
-      </ItemContent>
-      <Button aria-label="Cancel" onClick={onCancel} size="icon-sm" variant="ghost">
-        <XIcon />
-      </Button>
+    <PendingCardShell
+      agentTitle={agentTitle}
+      message={message}
+      onCancel={onCancel}
+      onKeyDown={onKeyDown}
+      ref={ref}
+      tabIndex={-1}
+    >
       <code className="w-full font-mono text-xs wrap-anywhere">{url}</code>
-      <ItemActions className="w-full flex-wrap">
+      <div className="flex flex-wrap items-center gap-2">
         <Button
           disabled={!isOpenableUrl(url)}
           onClick={() => {
@@ -58,7 +57,7 @@ export const PendingUrlElicitationCard: FC<{
         <Button onClick={onDecline} size="sm" variant="ghost">
           Decline
         </Button>
-      </ItemActions>
-    </Item>
+      </div>
+    </PendingCardShell>
   );
 };
