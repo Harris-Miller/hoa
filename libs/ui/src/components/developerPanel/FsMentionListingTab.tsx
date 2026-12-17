@@ -7,7 +7,7 @@ import { Input } from '#ui/input';
 
 import { useSelectedSessionFsListing } from '../../atoms/useSelectedSessionFsListing.ts';
 import { listingPathBoldFrom } from '../../host/fdListing.ts';
-import { ListingEntryIcon } from '../fileChipIcons/FileChipIconView.tsx';
+import { ListingEntryGlyph } from '../fileChipIcons/FileChipIcon.tsx';
 import { HighlightFzfChars } from '../HighlightFzfChars.tsx';
 import { filterFsListingMatches } from '../sessionChat/composer/menu/filterFsListingEntries.ts';
 
@@ -75,7 +75,7 @@ export const FsMentionListingTab: FC = () => {
                   key={virtualRow.key}
                   style={{ height: virtualRow.size, transform: `translateY(${virtualRow.start}px)` }}
                 >
-                  <ListingEntryIcon entry={match.entry} sx={{ fontSize: '1rem', height: '1rem', width: '1rem' }} />
+                  <ListingEntryGlyph entry={match.entry} />
                   <div className="min-w-0 flex-1 truncate font-mono text-xs">
                     <HighlightFzfChars boldFrom={boldFrom} positions={match.positions} text={path} />
                   </div>
