@@ -1,11 +1,16 @@
 import './preview.css';
+import { bindHostRuntime, createHostRuntime } from '@lib/ui/host-runtime';
 // Subpath imports on purpose: the `@lib/ui` barrel loads Atoms that need a bound host runtime.
+import { mockHostLayer } from '@lib/ui/mock-host-layer';
 import { DEFAULT_DARK_THEME_ID } from '@lib/ui/theme-id';
 import { ThemeShell } from '@lib/ui/theme-shell';
 import { THEME_COLORS, THEME_IDS, THEME_LABELS, themes } from '@lib/ui/themes';
 import type { ThemeId } from '@lib/ui/themes';
 import CssBaseline from '@mui/material/CssBaseline';
 import type { Preview } from '@storybook/react-vite';
+
+// Stories that import a component file also load its Atoms; bind the fake Host first so they evaluate.
+bindHostRuntime(createHostRuntime(mockHostLayer));
 
 const preview: Preview = {
   globalTypes: {

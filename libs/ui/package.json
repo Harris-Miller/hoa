@@ -14,6 +14,7 @@
     "./agent-launch-target": "./src/host/agentLaunchTarget.ts",
     "./fd-listing": "./src/host/fdListing.ts",
     "./host-runtime": "./src/hostRuntimeEntry.ts",
+    "./mock-host-layer": "./src/atoms/mockHostLayer.testing.ts",
     "./paint-bootstrap": "./src/theme/paintBootstrap.ts",
     "./theme-paint-colors": "./src/theme/paletteColors.ts",
     "./styles.css": "./src/styles/globals.css",
