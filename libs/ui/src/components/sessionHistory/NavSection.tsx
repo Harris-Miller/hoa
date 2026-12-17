@@ -34,6 +34,8 @@ export const NavSection: FC<{
         </div>
       )}
     </div>
-    <CollapsibleContent className="pl-4">{children}</CollapsibleContent>
+    <CollapsibleContent className="pl-4" keepMounted={false}>
+      {children}
+    </CollapsibleContent>
   </Collapsible>
 );

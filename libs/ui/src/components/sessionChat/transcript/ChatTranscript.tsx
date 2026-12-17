@@ -1,12 +1,9 @@
 import { useAtomSet, useAtomValue } from '@effect/atom-react';
-import Alert from '@mui/material/Alert';
-import Box from '@mui/material/Box';
-import Button from '@mui/material/Button';
-import List from '@mui/material/List';
-import ListItem from '@mui/material/ListItem';
-import ListItemText from '@mui/material/ListItemText';
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { Fragment, useEffect, useMemo } from 'react';
 import type { FC, ReactNode } from 'react';
+
+import { Alert } from '#ui/alert';
+import { Button } from '#ui/button';
 
 import {
   selectedBackendHarnessBackgroundActiveAtom,
@@ -17,7 +14,7 @@ import { isUsablePhase } from '../../../host/acpSessionBootstrap.ts';
 import { agentLaunchTargetLabel } from '../../../host/agentLaunchTarget.ts';
 import { hasPendingInteraction } from '../../../host/pendingInteractions.ts';
 import { describeError } from '../../../host/requestError.ts';
-import { useChatWidthSx } from '../chatWidth.ts';
+import { useChatWidthClass } from '../chatWidth.ts';
 import { HandoffContinuedInBlock, HandoffContinuesFromBlock } from '../handoffLineage/HandoffLineageBlocks.tsx';
 import { HandoffMarkerLink } from '../handoffLineage/HandoffMarkerLink.tsx';
 import { PendingPermissionCard } from '../pendingInteractions/PendingPermissionCard.tsx';
@@ -25,10 +22,9 @@ import { WaitingCount } from '../pendingInteractions/WaitingCount.tsx';
 import { useSessionChatSurface } from '../useSessionChatSurface.tsx';
 import { ChatItemView } from './ChatItemView.tsx';
 import { HandoffMarkerView } from './HandoffMarkerView.tsx';
+import { useTranscriptScroll } from './useTranscriptScroll.ts';
 import { groupChatItems, isFoldedSubagentToolCall, isLiveRegion, isWaitToolCall } from './workRegion/groupChatItems.ts';
 import { WorkRegionView } from './workRegion/WorkRegionView.tsx';
-
-const CHAT_SCROLL_BOTTOM_THRESHOLD_PX = 48;
 
 /** Scroll container for the Selected session's Chat items, pinned to the bottom until the user scrolls up. */
 export const ChatTranscript: FC<{
@@ -45,54 +41,48 @@ export const ChatTranscript: FC<{
   const turnOrBackgroundWorking =
     selectedSession !== undefined && (selectedSession.pendingClientRequest === 'prompt' || backgroundActive);
 
-  const chatWidthSx = useChatWidthSx();
-  const chatScrollRef = useRef<HTMLDivElement>(null);
-  const pinnedToBottomRef = useRef(true);
+  const chatWidthClass = useChatWidthClass();
 
   const agentTitle = selectedLaunchTarget === undefined ? 'Agent' : agentLaunchTargetLabel(selectedLaunchTarget);
 
   const emptyStateSecondary: ReactNode = (() => {
     if (isVirtual) {
-      return <Alert severity="info">New session — choose an agent and project, then send a prompt to create it.</Alert>;
+      return <Alert variant="info">New session — choose an agent and project, then send a prompt to create it.</Alert>;
     }
     if (selectedLaunchTarget === undefined) {
-      return <Alert severity="info">No session selected — create or select a session.</Alert>;
+      return <Alert variant="info">No session selected — create or select a session.</Alert>;
     }
     if (backendPhase === undefined || !isUsablePhase(backendPhase)) {
-      return <Alert severity="info">Starting {agentLaunchTargetLabel(selectedLaunchTarget)} over ACP…</Alert>;
+      return <Alert variant="info">Starting {agentLaunchTargetLabel(selectedLaunchTarget)} over ACP…</Alert>;
     }
     if (selectedSession === undefined) {
-      return <Alert severity="info">No session selected — create or select a session.</Alert>;
+      return <Alert variant="info">No session selected — create or select a session.</Alert>;
     }
     if (selectedSession.status === 'activating') {
-      return <Alert severity="info">Activating session…</Alert>;
+      return <Alert variant="info">Activating session…</Alert>;
     }
     if (selectedSession.status === 'inactive') {
       if (selectedSession.defects !== undefined && selectedSession.defects.length > 0) {
         return (
-          <Alert
-            action={
-              <Button
-                color="inherit"
-                onClick={() => {
-                  activateSession({ launchTarget: selectedLaunchTarget, sessionId: selectedSession.sessionId }).catch(
-                    onClientError,
-                  );
-                }}
-                size="small"
-              >
-                Retry
-              </Button>
-            }
-            severity="error"
-          >
-            Activation failed — {selectedSession.defects.map(describeError).join('; ')}
+          <Alert className="flex items-center justify-between gap-2" variant="destructive">
+            <span>Activation failed — {selectedSession.defects.map(describeError).join('; ')}</span>
+            <Button
+              onClick={() => {
+                activateSession({ launchTarget: selectedLaunchTarget, sessionId: selectedSession.sessionId }).catch(
+                  onClientError,
+                );
+              }}
+              size="sm"
+              variant="outline"
+            >
+              Retry
+            </Button>
           </Alert>
         );
       }
-      return <Alert severity="info">Session is inactive — select it again to activate.</Alert>;
+      return <Alert variant="info">Session is inactive — select it again to activate.</Alert>;
     }
-    return <Alert severity="info">{agentLaunchTargetLabel(selectedLaunchTarget)} is connected — send a prompt</Alert>;
+    return <Alert variant="info">{agentLaunchTargetLabel(selectedLaunchTarget)} is connected — send a prompt</Alert>;
   })();
 
   const groupedItems = useMemo(
@@ -108,51 +98,37 @@ export const ChatTranscript: FC<{
     chatItems.length === 0 && (selectedSession === undefined || !hasPendingInteraction(selectedSession));
   const showVirtualEmptyState = isVirtual && virtualEmptyState !== undefined && isChatEmpty;
 
+  const {
+    onScroll,
+    ref: chatScrollRef,
+    repin,
+  } = useTranscriptScroll(
+    [chatItems, selectedSession?.pendingElicitation, selectedSession?.pendingPermission],
+    showVirtualEmptyState,
+  );
+
   useEffect(() => {
-    pinnedToBottomRef.current = true;
-  }, [selectedLaunchTarget, selectedSession?.sessionId]);
-
-  useLayoutEffect(() => {
-    const chatScroll = chatScrollRef.current;
-    if (chatScroll === null) {
-      return;
-    }
-    if (showVirtualEmptyState) {
-      chatScroll.scrollTop = 0;
-      return;
-    }
-    if (!pinnedToBottomRef.current) {
-      return;
-    }
-
-    chatScroll.scrollTop = chatScroll.scrollHeight;
-  }, [chatItems, selectedSession?.pendingElicitation, selectedSession?.pendingPermission, showVirtualEmptyState]);
+    repin();
+  }, [repin, selectedLaunchTarget, selectedSession?.sessionId]);
 
   return (
-    <Box
-      onScroll={event => {
-        const target = event.currentTarget;
-        pinnedToBottomRef.current =
-          target.scrollHeight - target.scrollTop - target.clientHeight <= CHAT_SCROLL_BOTTOM_THRESHOLD_PX;
-      }}
+    <div
+      className="min-h-0 flex-1 overflow-auto bg-transparent px-1 pt-0 pb-1"
+      data-testid="chat-transcript-scroll"
+      onScroll={onScroll}
       ref={chatScrollRef}
-      // No top padding: sticky Work region headers stick at the padding edge, and content would show above them.
-      sx={{ bgcolor: 'transparent', flex: 1, minHeight: 0, overflow: 'auto', pb: 0.5, pt: 0, px: 0.5 }}
     >
-      <List dense disablePadding sx={chatWidthSx}>
+      <ul className={`m-0 list-none p-0 ${chatWidthClass}`}>
         {lineageSession === undefined ? null : (
           <HandoffContinuesFromBlock onClientError={onClientError} {...lineageSession} />
         )}
         {showVirtualEmptyState ? (
           virtualEmptyState
         ) : isChatEmpty ? (
-          <ListItem>
-            <ListItemText
-              primary="No messages yet"
-              secondary={emptyStateSecondary}
-              slotProps={{ secondary: { component: 'div' } }}
-            />
-          </ListItem>
+          <li className="px-4 py-2">
+            <div className="text-base">No messages yet</div>
+            <div className="text-sm text-muted-foreground">{emptyStateSecondary}</div>
+          </li>
         ) : (
           groupedItems.map(item =>
             item.kind === 'work_region' ? (
@@ -190,7 +166,7 @@ export const ChatTranscript: FC<{
           <HandoffContinuedInBlock onClientError={onClientError} {...lineageSession} />
         ) : null}
         {selectedSession?.pendingPermission !== undefined && selectedLaunchTarget !== undefined ? (
-          <ListItem alignItems="flex-start" sx={{ display: 'block', px: 1, py: 1 }}>
+          <li className="px-2 py-2">
             <WaitingCount count={selectedSession.waitingPermissions?.length ?? 0} />
             <PendingPermissionCard
               agentTitle={agentTitle}
@@ -203,9 +179,9 @@ export const ChatTranscript: FC<{
               }}
               request={selectedSession.pendingPermission.request}
             />
-          </ListItem>
+          </li>
         ) : null}
-      </List>
-    </Box>
+      </ul>
+    </div>
   );
 };

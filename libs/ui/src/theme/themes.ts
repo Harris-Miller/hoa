@@ -738,9 +738,6 @@ export const createAppTheme = (c: ThemeColors, font: ThemeFont = DEFAULT_THEME_F
             lineHeight: 1.45,
             padding: '6px 10px',
           },
-          stickyHeader: {
-            backgroundColor: c.bgPaper,
-          },
         },
       },
       MuiTableContainer: {

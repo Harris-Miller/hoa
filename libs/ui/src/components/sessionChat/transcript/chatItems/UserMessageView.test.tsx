@@ -44,10 +44,10 @@ describe('UserMessageView', () => {
     assert.match(css, /pre\{[^}]*font-size:0\.875em/);
   });
 
-  it('keeps plain and inline markdown text at the demo bubble size', () => {
+  it('renders inline markdown at the chat text size', () => {
     mount({ text: 'Hello **world**' });
     const strong = screen.getByText('world');
-    assert.strictEqual(getComputedStyle(strong).fontSize, '0.875rem');
+    assert.strictEqual(getComputedStyle(strong).fontSize, '18px');
   });
 
   it('renders a command chip with its copy text', () => {

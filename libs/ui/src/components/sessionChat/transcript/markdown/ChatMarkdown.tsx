@@ -1,5 +1,6 @@
 import Box from '@mui/material/Box';
 import type { SxProps, Theme } from '@mui/material/styles';
+import { cn } from 'cn';
 import type { FC, ReactNode } from 'react';
 import type { Components } from 'react-markdown';
 import Markdown from 'react-markdown';
@@ -14,13 +15,9 @@ import { prepareChatMarkdownText } from './stripEmbeddedContextBlocks.ts';
 const MarkdownLink: FC<{ children?: ReactNode; href?: string }> = ({ children, href = '' }) => {
   const linkProps = useChatLinkProps(href);
   return (
-    <Box
-      component="span"
-      sx={{ color: 'primary.main', textDecoration: 'underline', ...(linkProps && { cursor: 'pointer' }) }}
-      {...linkProps}
-    >
+    <span className={cn('text-primary underline', linkProps && 'cursor-pointer')} {...linkProps}>
       {children}
-    </Box>
+    </span>
   );
 };
 
@@ -85,8 +82,12 @@ const baseSx = {
   lineHeight: 1.75,
 };
 
-export const ChatMarkdown: FC<{ sx?: SxProps<Theme>; text: string }> = ({ sx, text }) => (
-  <Box sx={[baseSx, sx] as SxProps<Theme>}>
+export const ChatMarkdown: FC<{ className?: string; sx?: SxProps<Theme>; text: string }> = ({
+  className,
+  sx,
+  text,
+}) => (
+  <Box className={className} sx={[baseSx, sx] as SxProps<Theme>}>
     <Markdown
       components={markdownComponents}
       remarkPlugins={remarkPlugins}

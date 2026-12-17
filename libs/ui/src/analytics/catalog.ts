@@ -7,6 +7,10 @@
 import { makeAnalyticsEvent } from '@lib/context-services';
 import type { PermissionOptionKind } from '@lib/effect-acp';
 
+import type {
+  PreviewScenarioId,
+  PreviewStepControl,
+} from '../components/developerPanel/transcriptPreview/transcriptPreviewScenarios.ts';
 import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
 import type { HandoffLinkDirection, HandoffLinkSurface } from '../host/handoffLineage.ts';
 import type { HandoffMode } from '../host/handoffMode.ts';
@@ -50,6 +54,10 @@ export const commandVisibilityChanged = (
 /** The hidden commands of All or of one provider were reset. Scope and how many were cleared. */
 export const commandVisibilityReset = (scope: CommandVisibilityScope, count: number) =>
   makeAnalyticsEvent('command_visibility_reset', { count, scope });
+
+/** An Agent thought was expanded or collapsed in the transcript. The resulting state only (a closed union), never the text. */
+export const agentThoughtToggled = (state: 'collapsed' | 'expanded') =>
+  makeAnalyticsEvent('agent_thought_toggled', { state });
 
 export const promptCancelled = onLaunchTarget('prompt_cancelled');
 export const subagentCancelled = onLaunchTarget('subagent_cancelled');
@@ -96,3 +104,11 @@ export const projectDirectoriesChanged = (directoryCount: number) =>
 /** How many Additional directories the session now has (0 = none), never their paths. */
 export const sessionDirectoriesChanged = (directoryCount: number) =>
   makeAnalyticsEvent('session_directories_changed', { directory_count: directoryCount });
+
+/** A Developer panel Transcript preview scenario was selected. The scenario id only (a closed union of synthetic fixtures). */
+export const transcriptPreviewScenarioSelected = (scenario: PreviewScenarioId) =>
+  makeAnalyticsEvent('transcript_preview_scenario_selected', { scenario });
+
+/** A Developer panel Transcript preview step control was used. The control only (a closed union), never the position. */
+export const transcriptPreviewStepped = (control: PreviewStepControl) =>
+  makeAnalyticsEvent('transcript_preview_stepped', { control });

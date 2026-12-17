@@ -10,7 +10,7 @@ import { PlanView } from './PlanView.tsx';
 afterEach(cleanup);
 
 describe('PlanView', () => {
-  it('renders entries with status and priority chips', () => {
+  it('renders entries with status and priority', () => {
     render(
       <ThemeProvider theme={theme}>
         <PlanView
@@ -33,19 +33,25 @@ describe('PlanView', () => {
     assert.isNotNull(screen.queryByText('pending'));
   });
 
-  it('colors the status chip by status', () => {
+  it('marks each entry with its status for styling', () => {
     const { container } = render(
       <ThemeProvider theme={theme}>
         <PlanView
           item={{
-            entries: [{ content: 'Done thing', status: 'completed' }],
+            entries: [
+              { content: 'Done thing', status: 'completed' },
+              { content: 'Broken thing', status: 'failed' },
+            ],
             id: 'p2',
             kind: 'plan',
           }}
         />
       </ThemeProvider>,
     );
-    const chip = container.querySelector('.MuiChip-root');
-    assert.isTrue(chip?.classList.contains('MuiChip-colorSuccess'));
+    const lines = container.querySelectorAll('[data-slot="trace-line"]');
+    assert.strictEqual(lines[0]?.getAttribute('data-status'), null);
+    assert.strictEqual(lines[1]?.getAttribute('data-status'), 'error');
+    assert.isNotNull(screen.queryByText('completed'));
+    assert.isNotNull(screen.queryByText('failed'));
   });
 });
