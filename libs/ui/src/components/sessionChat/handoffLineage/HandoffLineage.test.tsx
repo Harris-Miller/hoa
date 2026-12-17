@@ -210,7 +210,7 @@ describe('header chain archived pills', () => {
     Effect.gen(function* () {
       analytics.events.length = 0;
       mount('c');
-      fireEvent.click(screen.getByRole('button', { name: 'Archived Old Parent' }));
+      fireEvent.click(screen.getByRole('link', { name: 'Archived Old Parent' }));
       yield* Effect.promise(() =>
         vi.waitFor(() => {
           assert.lengthOf(opened(), 1);
@@ -228,7 +228,7 @@ describe('header chain archived pills', () => {
         'page',
       );
       assert.isNull(screen.queryByRole('button', { name: 'Archived Old Parent' }));
-      assert.isNotNull(screen.getByRole('button', { name: 'Child' }));
+      assert.isNotNull(screen.getByRole('link', { name: 'Child' }));
     }),
   );
 });
@@ -251,7 +251,7 @@ describe('header chain', () => {
     Effect.gen(function* () {
       analytics.events.length = 0;
       renderWith(chain('b3'));
-      assert.isNotNull(screen.getByRole('button', { name: 'Alpha' }));
+      assert.isNotNull(screen.getByRole('link', { name: 'Alpha' }));
       assert.strictEqual(screen.getByRole('link', { name: 'Beta Three' }).getAttribute('aria-current'), 'page');
       fireEvent.click(screen.getByRole('button', { name: 'Show branches for Beta Three' }));
       const sibling = yield* Effect.promise(() => screen.findByRole('menuitem', { name: 'Beta' }));
@@ -270,7 +270,7 @@ describe('header chain', () => {
       analytics.events.length = 0;
       renderWith(chain('c'));
       assert.isAbove(screen.getAllByText('Unavailable session').length, 0);
-      fireEvent.click(screen.getByRole('button', { name: 'Beta' }));
+      fireEvent.click(screen.getByRole('link', { name: 'Beta' }));
       yield* Effect.promise(() =>
         vi.waitFor(() => {
           assert.lengthOf(opened(), 1);

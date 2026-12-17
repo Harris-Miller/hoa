@@ -72,14 +72,10 @@ export const HandoffLineageChain: FC<{
                   </span>
                 ) : (
                   <BreadcrumbLink
-                    render={
-                      <button
-                        aria-label={`${node.entry.archived === true ? 'Archived ' : ''}${labelOf(node)}`}
-                        className="cursor-pointer border-0 bg-transparent p-0 text-inherit"
-                        type="button"
-                      />
-                    }
-                    onClick={() => {
+                    className="text-muted-foreground no-underline"
+                    href="#"
+                    onClick={event => {
+                      event.preventDefault();
                       open({ direction, launchTarget: node.launchTarget, sessionId: node.sessionId, surface: 'chain' });
                     }}
                   >
