@@ -121,7 +121,8 @@ const TraceCollapsibleContent = ({
     >
       <div
         className={cn(
-          'mt-2 mb-1 ms-[calc(--spacing(2)-1px)] border-s pe-1 ps-4 leading-relaxed wrap-break-word min-w-0 text-muted-foreground',
+          // removed 'border-s' from the default inputs that came with installing from shadcn.io
+          'mt-2 mb-1 ms-[calc(--spacing(2)-1px)] pe-1 ps-4 leading-relaxed wrap-break-word min-w-0 text-muted-foreground',
           className,
         )}
         data-slot="trace-collapsible-content-inner"
