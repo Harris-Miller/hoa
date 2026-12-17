@@ -3,8 +3,8 @@ import type { FC } from 'react';
 import { Progress } from '#ui/progress';
 
 import type { SessionUsage } from '../../../host/sessionUsage.ts';
-import { formatUsageCost, usageBarColor, usagePercent } from './usageMetrics.ts';
-import { USAGE_BAR_CLASS } from './usageTone.ts';
+import { formatUsageCost, usageLevel, usagePercent } from './usageMetrics.ts';
+import { USAGE_BAR_INDICATOR_CLASS } from './usageTone.ts';
 
 export const UsageCard: FC<{ readonly usage: SessionUsage }> = ({ usage }) => {
   const percent = usagePercent(usage);
@@ -19,7 +19,7 @@ export const UsageCard: FC<{ readonly usage: SessionUsage }> = ({ usage }) => {
       <Progress
         aria-label="Context window usage"
         aria-valuetext={`${usage.used.toLocaleString()} of ${usage.size.toLocaleString()} tokens`}
-        className={USAGE_BAR_CLASS[usageBarColor(percent)]}
+        indicatorClassName={USAGE_BAR_INDICATOR_CLASS[usageLevel(percent)]}
         max={usage.size}
         min={0}
         value={usage.used}

@@ -2,15 +2,6 @@ import { RegistryContext, useAtomSet, useAtomValue } from '@effect/atom-react';
 import { useContext, useState } from 'react';
 import type { FC } from 'react';
 
-import { Button } from '#ui/button';
-import { Checkbox } from '#ui/checkbox';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '#ui/dialog';
-import { Input } from '#ui/input';
-import { Label } from '#ui/label';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '#ui/select';
-import { Textarea } from '#ui/textarea';
-import { ToggleGroup, ToggleGroupItem } from '#ui/toggle-group';
-
 import { backendHarnessSnapshotAtom } from '../../../atoms/backendState.atoms.ts';
 import { ensureProjectForPathAtomFn } from '../../../atoms/boundHarnessAtoms.ts';
 import type { HandoffLocation } from '../../../atoms/handoff.atoms.ts';
@@ -31,12 +22,7 @@ import {
 import { preserveConfigValuesOnModelChange } from '../../../host/configProbe.ts';
 import type { ConfigOptionIndex, ConfigOptionValues } from '../../../host/configProbe.ts';
 import type { HandoffSourceLocation } from '../../../host/handoffLocation.ts';
-import {
-  effectiveSeedText,
-  HANDOFF_MODE_DEFINITIONS,
-  isHandoffMode,
-  VISIBLE_HANDOFF_MODES,
-} from '../../../host/handoffMode.ts';
+import { effectiveSeedText, HANDOFF_MODE_DEFINITIONS, VISIBLE_HANDOFF_MODES } from '../../../host/handoffMode.ts';
 import type { HandoffMode, HandoffModeChoice } from '../../../host/handoffMode.ts';
 import { projectLabelWithCaption } from '../../../host/projectParentCaption.ts';
 import { projectOfRecord } from '../../../host/projectResolution.ts';
@@ -44,7 +30,10 @@ import type { ConfigValueDiff } from '../../../host/sessionConfiguration.ts';
 import { directoriesButtonLabel } from '../../../host/sessionDirectories.ts';
 import { AdditionalDirectoriesDialog } from '../../AdditionalDirectoriesDialog.tsx';
 import { useDirectoryPicker } from '../../DirectoryPickerContext.tsx';
+import { useNestedModal } from '../../useNestedModal.ts';
 import { ConfigChipRow } from '../configChips/ConfigChipRow.tsx';
+import { HandoffModalView } from './HandoffModalView.tsx';
+import type { HandoffProjectItem } from './HandoffModalView.tsx';
 
 /** Select values that are not a Project path. */
 const SOURCE_PROJECT = '\u0000source-project';
@@ -149,8 +138,7 @@ export const HandoffModal: FC<{
   const [background, setBackground] = useState(false);
   // Target-only directory edits: kept while switching Project or agent, sent only where they apply.
   const [directories, setDirectories] = useState<readonly string[] | undefined>(undefined);
-  const [editingDirectories, setEditingDirectories] = useState(false);
-  const [pickingProject, setPickingProject] = useState(false);
+  const nested = useNestedModal<'directories' | 'project'>();
   const [confirmingReplace, setConfirmingReplace] = useState(false);
   const keepsSourceProject = project === SOURCE_PROJECT || project === sourceProject?.id;
   const directoriesApply = keepsSourceProject && targetCapabilities.agentCapabilities.sessionAdditionalDirectories;
@@ -200,7 +188,7 @@ export const HandoffModal: FC<{
     });
   };
 
-  const projectItems = [
+  const projectItems: readonly HandoffProjectItem[] = [
     {
       label: `${sourceProject === undefined ? source.cwd : projectLabelWithCaption(sourceProject, projects)} (current)`,
       value: SOURCE_PROJECT,
@@ -217,203 +205,84 @@ export const HandoffModal: FC<{
 
   return (
     <>
-      {/* Hidden (not closed) while a nested editor or host picker is up: those are separate modals, and Base UI's
-          focus trap would fight them. State lives here, so the form is intact when it returns. */}
-      <Dialog
-        onOpenChange={next => {
-          if (!next) onCancel();
-        }}
-        open={open && !editingDirectories && !pickingProject}
-      >
-        <DialogContent
-          className="min-h-0 max-h-[calc(100svh-2rem)] overflow-y-auto sm:max-w-xl"
-          showCloseButton={false}
-        >
-          <DialogHeader>
-            <DialogTitle>Handoff</DialogTitle>
-          </DialogHeader>
-          <div className="flex flex-col gap-3">
-            <ToggleGroup
-              aria-label="Handoff mode"
-              onValueChange={values => {
-                const [next] = values;
-                if (next !== undefined && isHandoffMode(next)) {
-                  onModeChange(next);
-                }
-              }}
-              size="sm"
-              value={[mode]}
-              variant="outline"
-            >
-              {VISIBLE_HANDOFF_MODES.map(candidate => (
-                <ToggleGroupItem disabled={modeUnavailable(candidate)} key={candidate} value={candidate}>
-                  {HANDOFF_MODE_DEFINITIONS[candidate].label}
-                </ToggleGroupItem>
-              ))}
-            </ToggleGroup>
-            {hubUnavailableReason === undefined ? null : (
-              <DialogDescription className="text-xs">
-                Modes that ask this session for a handoff document are unavailable: {hubUnavailableReason}
-              </DialogDescription>
-            )}
-            {mode === 'implement_plan' ? (
-              <div className="flex flex-col gap-1">
-                <Label htmlFor="handoff-plan-file">Plan file</Label>
-                <Input
-                  id="handoff-plan-file"
-                  onChange={event => {
-                    setPlanFile(event.target.value);
-                  }}
-                  value={planFile}
-                />
-              </div>
-            ) : null}
-            <div className="flex flex-col gap-1">
-              <Label htmlFor="handoff-seed-text">Seed text</Label>
-              <Textarea
-                id="handoff-seed-text"
-                onChange={event => {
-                  setSeedEdits(current => ({ ...current, [mode]: event.target.value }));
-                }}
-                rows={3}
-                value={seedText}
-              />
-            </div>
-            <div className="flex flex-wrap items-center gap-1">
-              <ConfigChipRow
-                agent={{
-                  disabled: false,
-                  interactive: true,
-                  onChange: next => {
-                    setTargetLaunchTarget(next);
-                    setConfigValues(
-                      hardResetForAgent(getConfigOptionIndex(next), registry.get(modelPickerPrefsAtom(next))).values,
-                    );
-                  },
-                  selectableLaunchTargets,
-                  unavailableReasons,
-                  usableLaunchTargets,
-                  value: targetLaunchTarget,
-                }}
-                configDisabled={false}
-                configOptions={configOptions}
-                onConfigChange={onConfigOptionChange}
-                unavailableModelIds={index?.unavailableModelIds}
-              />
-            </div>
-            <div className="flex flex-col gap-3">
-              <div className="flex flex-col gap-1">
-                <Label htmlFor="handoff-project">Project</Label>
-                <Select
-                  items={projectItems}
-                  onValueChange={value => {
-                    if (value === null) return;
-                    if (value === ADD_PROJECT) {
-                      setPickingProject(true);
-                      return;
-                    }
-                    setProject(value);
-                  }}
-                  value={project}
-                >
-                  <SelectTrigger className="min-w-50" id="handoff-project">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {projectItems.map(item => (
-                      <SelectItem disabled={'archived' in item && item.archived} key={item.value} value={item.value}>
-                        {item.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              {directoriesApply ? (
-                <div className="flex items-center gap-1">
-                  <Button
-                    onClick={() => {
-                      setEditingDirectories(true);
-                    }}
-                    size="sm"
-                    variant="ghost"
-                  >
-                    {directoriesButtonLabel(shownDirectories.length)}
-                  </Button>
-                  <span className="text-muted-foreground text-xs">For the new session only</span>
-                </div>
-              ) : null}
-              <div className="flex items-center gap-2">
-                <Checkbox
-                  checked={background}
-                  id="handoff-background"
-                  onCheckedChange={checked => {
-                    setBackground(checked);
-                  }}
-                />
-                <Label htmlFor="handoff-background">Run in background</Label>
-              </div>
-            </div>
-          </div>
-          <DialogFooter>
-            <Button onClick={onCancel} variant="outline">
-              Cancel
-            </Button>
-            <Button
-              disabled={!canConfirm}
-              onClick={() => {
-                if (replacesPendingRetry) {
-                  setConfirmingReplace(true);
-                  return;
-                }
-                confirm();
-              }}
-            >
-              Confirm
-            </Button>
-          </DialogFooter>
-          <Dialog
-            onOpenChange={next => {
-              if (!next) setConfirmingReplace(false);
+      {/* Hidden (not closed) while a nested editor or host picker is up: state lives here, so the form is intact when
+          it returns, with focus on the control that opened the nested modal. */}
+      <HandoffModalView
+        background={background}
+        canConfirm={canConfirm}
+        configRow={
+          <ConfigChipRow
+            agent={{
+              disabled: false,
+              interactive: true,
+              onChange: next => {
+                setTargetLaunchTarget(next);
+                setConfigValues(
+                  hardResetForAgent(getConfigOptionIndex(next), registry.get(modelPickerPrefsAtom(next))).values,
+                );
+              },
+              selectableLaunchTargets,
+              unavailableReasons,
+              usableLaunchTargets,
+              value: targetLaunchTarget,
             }}
-            open={confirmingReplace}
-          >
-            <DialogContent showCloseButton={false}>
-              <DialogHeader>
-                <DialogTitle>Discard the saved Handoff?</DialogTitle>
-                <DialogDescription>
-                  This session has a failed Handoff waiting to be retried. Starting a new Handoff discards its saved
-                  document.
-                </DialogDescription>
-              </DialogHeader>
-              <DialogFooter>
-                <Button
-                  onClick={() => {
-                    setConfirmingReplace(false);
-                  }}
-                  variant="outline"
-                >
-                  Keep it
-                </Button>
-                <Button
-                  onClick={() => {
-                    setConfirmingReplace(false);
-                    confirm();
-                  }}
-                  variant="destructive"
-                >
-                  Discard and start
-                </Button>
-              </DialogFooter>
-            </DialogContent>
-          </Dialog>
-        </DialogContent>
-      </Dialog>
-      {editingDirectories ? (
+            configDisabled={false}
+            configOptions={configOptions}
+            onConfigChange={onConfigOptionChange}
+            unavailableModelIds={index?.unavailableModelIds}
+          />
+        }
+        confirmingReplace={confirmingReplace}
+        directoriesButtonRef={nested.opener('directories')}
+        {...(directoriesApply ? { directoriesLabel: directoriesButtonLabel(shownDirectories.length) } : {})}
+        {...(hubUnavailableReason === undefined ? {} : { hubUnavailableReason })}
+        initialFocus={nested.initialFocus}
+        isModeUnavailable={modeUnavailable}
+        mode={mode}
+        onBackgroundChange={setBackground}
+        onCancel={onCancel}
+        onConfirm={() => {
+          if (replacesPendingRetry) {
+            setConfirmingReplace(true);
+            return;
+          }
+          confirm();
+        }}
+        onDiscardAndStart={() => {
+          setConfirmingReplace(false);
+          confirm();
+        }}
+        onEditDirectories={() => {
+          nested.show('directories');
+        }}
+        onKeepRetry={() => {
+          setConfirmingReplace(false);
+        }}
+        onModeChange={onModeChange}
+        onPlanFileChange={setPlanFile}
+        onProjectChange={value => {
+          if (value === ADD_PROJECT) {
+            nested.show('project');
+            return;
+          }
+          setProject(value);
+        }}
+        onSeedTextChange={text => {
+          setSeedEdits(current => ({ ...current, [mode]: text }));
+        }}
+        open={open && !nested.hidden}
+        planFile={planFile}
+        project={project}
+        projectItems={projectItems}
+        projectTriggerRef={nested.opener('project')}
+        seedText={seedText}
+      />
+      {nested.active === 'directories' ? (
         <AdditionalDirectoriesDialog
           description="Directories the agent may use besides the first folder, for the new session only. The Project is not changed."
           initial={shownDirectories}
           onClose={() => {
-            setEditingDirectories(false);
+            nested.hide();
           }}
           onSave={next => {
             setDirectories([...next]);
@@ -421,13 +290,13 @@ export const HandoffModal: FC<{
           title="Additional directories"
         />
       ) : null}
-      {pickingProject && renderDirectoryPicker !== undefined
+      {nested.active === 'project' && renderDirectoryPicker !== undefined
         ? renderDirectoryPicker({
             onClose: () => {
-              setPickingProject(false);
+              nested.hide();
             },
             onSelect: directory => {
-              setPickingProject(false);
+              nested.hide();
               // A new Project is a normal, immediate Project action: it stays even if this modal is cancelled.
               ensureProjectForPath(directory)
                 .then(created => {

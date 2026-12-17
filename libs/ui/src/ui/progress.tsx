@@ -28,14 +28,14 @@ export const ProgressIndicator = (props: ProgressPrimitive.Indicator.Props) => {
   );
 };
 
-export const Progress = (props: ProgressPrimitive.Root.Props) => {
-  const { className, children, ...rest } = props;
+export const Progress = (props: ProgressPrimitive.Root.Props & { readonly indicatorClassName?: string }) => {
+  const { className, children, indicatorClassName, ...rest } = props;
 
   return (
     <ProgressPrimitive.Root className={cn('flex flex-wrap gap-3', className)} data-slot="progress" {...rest}>
       {children}
       <ProgressTrack>
-        <ProgressIndicator />
+        <ProgressIndicator className={indicatorClassName} />
       </ProgressTrack>
     </ProgressPrimitive.Root>
   );
