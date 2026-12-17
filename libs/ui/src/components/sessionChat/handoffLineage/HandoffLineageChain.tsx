@@ -1,108 +1,125 @@
 import { useAtomValue } from '@effect/atom-react';
-import Box from '@mui/material/Box';
-import Chip from '@mui/material/Chip';
-import Tooltip from '@mui/material/Tooltip';
-import Typography from '@mui/material/Typography';
-import { Archive } from 'lucide-react';
+import { Archive, ChevronDown } from 'lucide-react';
+import { Fragment } from 'react';
 import type { FC } from 'react';
+
+import {
+  Breadcrumb,
+  BreadcrumbItem,
+  BreadcrumbLink,
+  BreadcrumbList,
+  BreadcrumbPage,
+  BreadcrumbSeparator,
+} from '#ui/breadcrumb';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '#ui/dropdown-menu';
 
 import { handoffChainAtom, handoffLineageKey } from '../../../atoms/handoffLineage.atoms.ts';
 import type { AgentLaunchTarget } from '../../../host/agentLaunchTarget.ts';
 import type { HandoffChainNode } from '../../../host/handoffLineage.ts';
-import { LucideMuiIcon } from '../../LucideMuiIcon.tsx';
 import { DEFAULT_SESSION_TITLE } from '../../sessionHistory/sessionRowMeta.ts';
 import { UNAVAILABLE_SESSION_LABEL } from './HandoffLineageLink.tsx';
 import { useOpenHandoffLineageLink } from './useOpenHandoffLineageLink.ts';
 
-/** Icon-only: drop the label gutter so the pill hugs the icon. */
-const pillSx = { '& .MuiChip-icon': { m: 0 }, '& .MuiChip-label': { display: 'none' }, px: 0.5 } as const;
+const labelOf = (node: HandoffChainNode) =>
+  node.entry === undefined ? UNAVAILABLE_SESSION_LABEL : (node.entry.title ?? DEFAULT_SESSION_TITLE);
 
-const ChainChip: FC<{
-  readonly direction: 'from' | 'to';
-  readonly node: HandoffChainNode;
-  readonly onClientError: (error: unknown) => void;
-}> = ({ direction, node, onClientError }) => {
-  const open = useOpenHandoffLineageLink(onClientError);
-  if (node.entry === undefined) {
-    return (
-      <Chip disabled label={UNAVAILABLE_SESSION_LABEL} size="small" sx={{ fontStyle: 'italic' }} variant="outlined" />
-    );
-  }
-  const label = node.entry.title ?? DEFAULT_SESSION_TITLE;
-  if (node.entry.archived === true) {
-    // Archived sessions collapse to an icon-only pill; the title is on hover and in the accessible name.
-    const archivedIcon = <LucideMuiIcon fontSize="inherit" icon={Archive} />;
-    return (
-      <Tooltip title={label}>
-        {node.current ? (
-          <Chip aria-current="true" aria-label={label} color="primary" icon={archivedIcon} size="small" sx={pillSx} />
-        ) : (
-          <Chip
-            aria-label={label}
-            icon={archivedIcon}
-            onClick={() => {
-              open({ direction, launchTarget: node.launchTarget, sessionId: node.sessionId, surface: 'chain' });
-            }}
-            size="small"
-            sx={pillSx}
-            variant="outlined"
-          />
-        )}
-      </Tooltip>
-    );
-  }
-  return node.current ? (
-    <Chip aria-current="true" color="primary" label={label} size="small" />
-  ) : (
-    <Chip
-      label={label}
-      onClick={() => {
-        open({ direction, launchTarget: node.launchTarget, sessionId: node.sessionId, surface: 'chain' });
-      }}
-      size="small"
-      variant="outlined"
-    />
-  );
-};
+const sameNode = (a: HandoffChainNode, b: { readonly launchTarget: AgentLaunchTarget; readonly sessionId: string }) =>
+  a.launchTarget === b.launchTarget && a.sessionId === b.sessionId;
 
-/**
- * The **Handoff lineage** chain of the selected session, e.g. `S ▸ [T1 · T2]`: every sibling target is a chip, the
- * current session highlighted, a session gone from History muted. Wraps to show them all; nothing without lineage.
- */
 export const HandoffLineageChain: FC<{
   readonly launchTarget: AgentLaunchTarget;
   readonly onClientError: (error: unknown) => void;
   readonly sessionId: string;
 }> = ({ launchTarget, onClientError, sessionId }) => {
   const chain = useAtomValue(handoffChainAtom(handoffLineageKey(launchTarget, sessionId)));
+  const open = useOpenHandoffLineageLink(onClientError);
   if (chain.length === 0) return null;
   const currentGroup = chain.findIndex(group => group.some(node => node.current));
+  const path: (HandoffChainNode | undefined)[] = [];
+  path[currentGroup] = chain[currentGroup]?.find(node => node.current);
+  for (let index = currentGroup - 1; index >= 0; index -= 1) {
+    const child = path[index + 1];
+    const parent = child?.entry?.handoffFrom;
+    path[index] =
+      chain[index]?.find(node =>
+        parent !== undefined
+          ? sameNode(node, parent)
+          : child !== undefined && node.entry?.handoffTo?.some(ref => sameNode(child, ref)) === true,
+      ) ?? chain[index]?.[0];
+  }
+
   return (
-    <Box
-      aria-label="Handoff lineage"
-      component="nav"
-      sx={{ alignItems: 'center', display: 'flex', flexWrap: 'wrap', gap: 0.5, px: 1, py: 0.5 }}
-    >
-      {chain.map((group, index) => (
-        <Box
-          key={group.map(node => `${node.launchTarget}:${node.sessionId}`).join(' ')}
-          sx={{ alignItems: 'center', display: 'flex', flexWrap: 'wrap', gap: 0.5 }}
-        >
-          {index === 0 ? null : (
-            <Typography color="text.secondary" component="span" variant="body2">
-              ▸
-            </Typography>
-          )}
-          {group.map(node => (
-            <ChainChip
-              direction={index < currentGroup ? 'from' : 'to'}
-              key={`${node.launchTarget}:${node.sessionId}`}
-              node={node}
-              onClientError={onClientError}
-            />
-          ))}
-        </Box>
-      ))}
-    </Box>
+    <Breadcrumb aria-label="Handoff lineage" className="px-2 py-1">
+      <BreadcrumbList className="m-0 list-none p-0">
+        {chain.map((group, index) => {
+          const node = path[index] ?? (group.length === 1 ? group[0] : undefined);
+          const siblings = node === undefined ? group : group.filter(sibling => !sameNode(sibling, node));
+          const direction = index < currentGroup ? 'from' : 'to';
+          return (
+            <Fragment key={group.map(item => `${item.launchTarget}:${item.sessionId}`).join(' ')}>
+              {index === 0 ? null : <BreadcrumbSeparator />}
+              <BreadcrumbItem>
+                {node === undefined ? null : node.current ? (
+                  <BreadcrumbPage>
+                    {node.entry?.archived === true ? (
+                      <Archive aria-label="Archived" className="mr-1 inline size-3" />
+                    ) : null}
+                    {labelOf(node)}
+                  </BreadcrumbPage>
+                ) : node.entry === undefined ? (
+                  <span aria-disabled="true" className="italic">
+                    {labelOf(node)}
+                  </span>
+                ) : (
+                  <BreadcrumbLink
+                    className="text-muted-foreground no-underline"
+                    href="#"
+                    onClick={event => {
+                      event.preventDefault();
+                      open({ direction, launchTarget: node.launchTarget, sessionId: node.sessionId, surface: 'chain' });
+                    }}
+                  >
+                    {node.entry.archived === true ? (
+                      <Archive aria-label="Archived" className="mr-1 inline size-3" />
+                    ) : null}
+                    {labelOf(node)}
+                  </BreadcrumbLink>
+                )}
+                {siblings.length === 0 ? null : (
+                  <DropdownMenu>
+                    <DropdownMenuTrigger
+                      aria-label={node === undefined ? 'Show continued sessions' : `Show branches for ${labelOf(node)}`}
+                      className="inline-flex cursor-pointer items-center border-0 bg-transparent p-0 text-muted-foreground hover:text-foreground"
+                    >
+                      {node === undefined ? 'Continued sessions' : null}
+                      <ChevronDown aria-hidden className="size-4" />
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent>
+                      {siblings.map(sibling => (
+                        <DropdownMenuItem
+                          disabled={sibling.entry === undefined}
+                          key={`${sibling.launchTarget}:${sibling.sessionId}`}
+                          onClick={() => {
+                            open({
+                              direction,
+                              launchTarget: sibling.launchTarget,
+                              sessionId: sibling.sessionId,
+                              surface: 'chain',
+                            });
+                          }}
+                        >
+                          {sibling.entry?.archived === true ? <Archive aria-label="Archived" /> : null}
+                          {labelOf(sibling)}
+                        </DropdownMenuItem>
+                      ))}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                )}
+              </BreadcrumbItem>
+            </Fragment>
+          );
+        })}
+      </BreadcrumbList>
+    </Breadcrumb>
   );
 };

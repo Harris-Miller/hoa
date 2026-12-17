@@ -11,11 +11,8 @@ import {
   readVscodeTheme,
   reportClientError,
 } from '@lib/ui';
-import Box from '@mui/material/Box';
-import CircularProgress from '@mui/material/CircularProgress';
+import { Spinner } from '@lib/ui/ui/spinner';
 import CssBaseline from '@mui/material/CssBaseline';
-import Stack from '@mui/material/Stack';
-import Typography from '@mui/material/Typography';
 import { RouterProvider } from '@tanstack/react-router';
 import { Effect } from 'effect';
 import { useContext, useEffect, useState } from 'react';
@@ -67,28 +64,21 @@ const WorkspaceFoldersGate: FC = () => {
 
   if (!foldersReady) {
     return (
-      <Stack direction="row" spacing={1} sx={{ alignItems: 'center', p: 2 }}>
-        <CircularProgress size={18} />
-        <Typography variant="body2">Loading workspace…</Typography>
-      </Stack>
+      <div className="flex items-center gap-2 p-4 text-sm">
+        <Spinner />
+        Loading workspace…
+      </div>
     );
   }
 
   return (
     <OnClientErrorContext.Provider value={onClientError}>
       <HarnessMounts />
-      <Box
-        sx={{
-          flex: 1,
-          minHeight: 0,
-          overflow: 'hidden',
-          p: 1,
-        }}
-      >
-        <Box sx={{ height: '100%', minHeight: 0, overflow: 'hidden' }}>
+      <div className="min-h-0 flex-1 overflow-hidden p-2">
+        <div className="h-full min-h-0 overflow-hidden">
           <RouterProvider router={router} />
-        </Box>
-      </Box>
+        </div>
+      </div>
     </OnClientErrorContext.Provider>
   );
 };
@@ -101,7 +91,7 @@ export const App: FC = () => (
     <VscodeThemeSync />
     <AppThemeProvider>
       <CssBaseline />
-      <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, overflow: 'hidden' }}>
+      <div className="flex h-full min-h-0 flex-col overflow-hidden">
         <HarnessPrerequisites
           host="vscode"
           onExit={() => {
@@ -110,7 +100,7 @@ export const App: FC = () => (
         >
           <WorkspaceFoldersGate />
         </HarnessPrerequisites>
-      </Box>
+      </div>
     </AppThemeProvider>
   </RegistryProvider>
 );

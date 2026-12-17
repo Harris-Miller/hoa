@@ -1,7 +1,6 @@
 import { RegistryProvider } from '@effect/atom-react';
 import { AppThemeProvider, DirectoryPickerContext } from '@lib/ui';
 import type { DirectoryPickerRenderer } from '@lib/ui';
-import Container from '@mui/material/Container';
 import CssBaseline from '@mui/material/CssBaseline';
 import { createRouter, RouterProvider } from '@tanstack/react-router';
 import { useEffect } from 'react';
@@ -49,15 +48,11 @@ const App = () => {
     <RegistryProvider>
       <AppThemeProvider>
         <CssBaseline />
-        <Container
-          disableGutters
-          maxWidth={false}
-          sx={muiTheme => ({ minHeight: '100vh', minWidth: muiTheme.breakpoints.values.md })}
-        >
+        <div className="min-h-screen min-w-[900px]">
           <DirectoryPickerContext.Provider value={renderDesktopDirectoryPicker}>
             <RouterProvider router={router} />
           </DirectoryPickerContext.Provider>
-        </Container>
+        </div>
       </AppThemeProvider>
     </RegistryProvider>
   );

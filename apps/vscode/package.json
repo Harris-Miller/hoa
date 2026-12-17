@@ -64,6 +64,7 @@
   "devDependencies": {
     "@effect/vitest": "catalog:",
     "@tailwindcss/vite": "catalog:",
+    "@testing-library/react": "catalog:",
     "@tooling/oxlint": "workspace:^",
     "@tooling/tsconfig": "workspace:^",
     "@tooling/vitest": "workspace:^",
@@ -74,6 +75,7 @@
     "@types/vscode-webview": "catalog:",
     "@vitejs/plugin-react": "catalog:",
     "@vscode/vsce": "^3.7.1",
+    "happy-dom": "catalog:",
     "oxlint": "catalog:",
     "oxlint-tsgolint": "catalog:",
     "tsdown": "catalog:",
