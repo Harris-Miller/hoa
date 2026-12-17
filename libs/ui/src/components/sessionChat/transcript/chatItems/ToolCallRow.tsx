@@ -45,7 +45,7 @@ const ToolCallResult: FC<{ command?: string; resultText?: string }> = ({ command
   <div className="flex flex-col gap-1">
     {command === undefined || command.length === 0 ? null : (
       <CodeBlock size="sm">
-        <CodeBlockContent wrap>{`$ ${command}`}</CodeBlockContent>
+        <CodeBlockContent className="max-h-64" wrap>{`$ ${command}`}</CodeBlockContent>
       </CodeBlock>
     )}
     {resultText === undefined || resultText.length === 0 ? null : (
