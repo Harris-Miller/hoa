@@ -145,6 +145,19 @@ describe('PendingElicitationCard form', () => {
     assert.deepStrictEqual(onAccept.mock.calls[0]?.[0], { q0_custom: 'Signals' });
   });
 
+  it('has no Other toggle; typing replaces the pick and clearing the text unselects it', () => {
+    const { onAccept } = setup(elicitationScenario('Single choice + Other (Claude)').request);
+    assert.strictEqual(screen.queryByRole('radio', { name: 'Other' }), null);
+    fireEvent.click(radio(/Reducer/));
+    const other = screen.getByRole('textbox', { name: 'Other' });
+    fireEvent.change(other, { target: { value: 'Signals' } });
+    assert.strictEqual(radio(/Reducer/).checked, false);
+    fireEvent.change(other, { target: { value: '' } });
+    fireEvent.click(radio(/Atoms/));
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    assert.deepStrictEqual(onAccept.mock.calls[0]?.[0], { q0: 'atoms' });
+  });
+
   it('sends a codex note beside the selection', () => {
     const { onAccept } = setup(elicitationScenario('Single choice + note (Codex)').request);
     fireEvent.click(radio(/Reducer/));

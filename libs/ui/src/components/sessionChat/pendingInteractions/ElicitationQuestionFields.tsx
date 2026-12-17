@@ -1,4 +1,3 @@
-import { useRef } from 'react';
 import type { FC, KeyboardEvent } from 'react';
 
 import { Input } from '#ui/input';
@@ -14,7 +13,6 @@ import {
 
 import type { ElicitationFieldView, ElicitationValue, ElicitationValues } from './elicitationFormViews.ts';
 import {
-  checkOther,
   flagMessage,
   isFlagged,
   selectOption,
@@ -28,8 +26,6 @@ import {
 export type ElicitationChange = 'edit' | 'pick';
 
 type SupportedView = Exclude<ElicitationFieldView, { kind: 'unsupported' }>;
-
-const OTHER_VALUE = '__other__';
 
 /** Enter in a free-text box next to the choices acts like the Questionnaire's own Enter: Next, or Submit on the last. */
 const pressNavigation = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -53,7 +49,6 @@ export const ElicitationQuestionFields: FC<{
   /** A click on a choice, even one already checked (which fires no change); cancels a pending auto-advance. */
   readonly onPress: () => void;
 }> = ({ onChange, onPress, values, view }) => {
-  const otherRef = useRef<HTMLInputElement>(null);
   const value = values[view.name];
   const isChoice = view.kind === 'single' || view.kind === 'multi';
   const otherChecked = isChoice && view.other !== undefined && values[view.other.name] !== undefined;
@@ -61,12 +56,6 @@ export const ElicitationQuestionFields: FC<{
   const set = (next: ElicitationValue, change: ElicitationChange) => {
     onChange({ ...values, [view.name]: next }, change);
   };
-  const focusOther = () => {
-    requestAnimationFrame(() => {
-      otherRef.current?.focus();
-    });
-  };
-
   const error = <QuestionnaireError>{flagMessage(view, values)}</QuestionnaireError>;
 
   if (view.kind === 'boolean') {
@@ -127,36 +116,16 @@ export const ElicitationQuestionFields: FC<{
             </QuestionnaireChoice>
           ))}
           {other === undefined ? null : (
-            <>
-              <QuestionnaireChoice
-                checked={otherChecked}
-                onChange={event => {
-                  if (event.target.checked) {
-                    onChange(checkOther(view, other, values), 'pick');
-                    focusOther();
-                  } else {
-                    onChange(uncheckOther(other, values), 'edit');
-                  }
-                }}
-                value={OTHER_VALUE}
-              >
-                Other
-              </QuestionnaireChoice>
-              <Input
-                aria-label={other.placeholder}
-                className="ms-7 w-[calc(100%-1.75rem)]"
-                onChange={event => {
-                  onChange(setOtherText(view, other, event.target.value, values), 'edit');
-                }}
-                onFocus={() => {
-                  if (!otherChecked) onChange(checkOther(view, other, values), 'edit');
-                }}
-                onKeyDown={pressNavigation}
-                placeholder={other.placeholder}
-                ref={otherRef}
-                value={typeof values[other.name] === 'string' ? String(values[other.name]) : ''}
-              />
-            </>
+            // No toggle: free text counts as the answer while it is non-empty (clearing it unselects).
+            <QuestionnaireInput
+              aria-label={other.placeholder}
+              onChange={event => {
+                const text = event.target.value;
+                onChange(text === '' ? uncheckOther(other, values) : setOtherText(view, other, text, values), 'edit');
+              }}
+              placeholder={other.placeholder}
+              value={typeof values[other.name] === 'string' ? String(values[other.name]) : ''}
+            />
           )}
         </QuestionnaireChoices>
         {note === undefined ? null : (
