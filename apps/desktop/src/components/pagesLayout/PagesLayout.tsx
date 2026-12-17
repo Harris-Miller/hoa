@@ -1,5 +1,5 @@
 import 'allotment/dist/style.css';
-import { useClientErrorSnackbar, usePersistedLayout } from '@lib/ui';
+import { reportClientError, usePersistedLayout } from '@lib/ui';
 import { Outlet, useLocation } from '@tanstack/react-router';
 import { Allotment } from 'allotment';
 import { useMemo } from 'react';
@@ -19,7 +19,7 @@ import { PagesLayoutContext } from './PagesLayoutContext.ts';
 
 /** One resizable left panel shared by the Sessions Page and Workstreams Page: it never remounts when switching, so its width and open state carry over. */
 export const PagesLayout: FC = () => {
-  const { clientErrorSnackbar, onClientError } = useClientErrorSnackbar();
+  const onClientError = reportClientError;
   const { commit, layout } = usePersistedLayout({ key: PAGES_LAYOUT_KEY, parse: parsePagesLayout });
   const pathname = useLocation({ select: location => location.pathname });
   const page = pageOfPathname(pathname);
@@ -66,7 +66,6 @@ export const PagesLayout: FC = () => {
             </Allotment.Pane>
           </Allotment>
         </div>
-        {clientErrorSnackbar}
       </PagesShell>
     </PagesLayoutContext>
   );

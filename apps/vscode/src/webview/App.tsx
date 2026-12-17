@@ -9,7 +9,7 @@ import {
   hostRunFork,
   hostThemeAtom,
   readVscodeTheme,
-  useClientErrorSnackbar,
+  reportClientError,
 } from '@lib/ui';
 import Box from '@mui/material/Box';
 import CircularProgress from '@mui/material/CircularProgress';
@@ -29,7 +29,7 @@ import { VscodeThemeSync } from './VscodeThemeSync.tsx';
 const WorkspaceFoldersGate: FC = () => {
   const registry = useContext(RegistryContext);
   const [foldersReady, setFoldersReady] = useState(false);
-  const { clientErrorSnackbar, onClientError } = useClientErrorSnackbar();
+  const onClientError = reportClientError;
 
   useEffect(() => {
     let cancelled = false;
@@ -89,7 +89,6 @@ const WorkspaceFoldersGate: FC = () => {
           <RouterProvider router={router} />
         </Box>
       </Box>
-      {clientErrorSnackbar}
     </OnClientErrorContext.Provider>
   );
 };

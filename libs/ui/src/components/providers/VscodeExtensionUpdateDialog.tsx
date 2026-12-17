@@ -1,12 +1,5 @@
 /** Launch-time dialog offering the bundled VS Code extension when the installed version differs. Independent of "Show Providers on startup". */
 import { useAtomSet, useAtomValue } from '@effect/atom-react';
-import Alert from '@mui/material/Alert';
-import Button from '@mui/material/Button';
-import Dialog from '@mui/material/Dialog';
-import DialogActions from '@mui/material/DialogActions';
-import DialogContent from '@mui/material/DialogContent';
-import DialogTitle from '@mui/material/DialogTitle';
-import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 import type { FC } from 'react';
 
@@ -18,6 +11,7 @@ import {
   RELOAD_WINDOW_NOTE,
   useVscodeExtensionAvailability,
 } from './vscodeExtensionShared.tsx';
+import { VscodeExtensionUpdateDialogView } from './VscodeExtensionUpdateDialogView.tsx';
 
 /** Once an update starts, the dialog owns what it shows: a refreshed availability must not close it mid-flow. */
 type Update =
@@ -64,7 +58,6 @@ export const VscodeExtensionUpdateDialog: FC = () => {
         ? describeComparison(availability.bundled.version, availability.installed)
         : ''
       : update.comparison;
-  const running = update._tag === 'Running';
   const close = () => {
     setOpen(false);
   };
@@ -86,52 +79,21 @@ export const VscodeExtensionUpdateDialog: FC = () => {
   };
 
   return (
-    <Dialog onClose={running ? undefined : close} open>
-      <DialogTitle>Install the bundled VS Code extension?</DialogTitle>
-      <DialogContent>
-        <Typography>
-          HOA v{version} bundles VS Code extension v{version}
-          {comparison}.
-        </Typography>
-        {update._tag === 'Done' ? (
-          <Alert severity="success" sx={{ mt: 2 }}>
-            Installed v{version}. {RELOAD_WINDOW_NOTE}
-          </Alert>
-        ) : null}
-        {update._tag === 'Failed' ? (
-          <>
-            <Alert severity="error" sx={{ mt: 2, whiteSpace: 'pre-wrap' }}>
-              {update.message}
-            </Alert>
-            <ManualInstallSteps path={update.path} />
-          </>
-        ) : null}
-      </DialogContent>
-      <DialogActions>
-        {update._tag === 'Done' ? (
-          <Button onClick={close} variant="contained">
-            Close
-          </Button>
-        ) : (
-          <>
-            <Button
-              disabled={running}
-              onClick={() => {
-                skip(version);
-                close();
-              }}
-            >
-              Skip this version
-            </Button>
-            <Button disabled={running} onClick={close}>
-              Not now
-            </Button>
-            <Button disabled={running} onClick={runUpdate} variant="contained">
-              Install
-            </Button>
-          </>
-        )}
-      </DialogActions>
-    </Dialog>
+    <VscodeExtensionUpdateDialogView
+      comparison={comparison}
+      onClose={close}
+      onInstall={runUpdate}
+      onSkip={() => {
+        skip(version);
+        close();
+      }}
+      reloadNote={RELOAD_WINDOW_NOTE}
+      status={
+        update._tag === 'Failed'
+          ? { _tag: 'Failed', manualSteps: <ManualInstallSteps path={update.path} />, message: update.message }
+          : { _tag: update._tag }
+      }
+      version={version}
+    />
   );
 };
