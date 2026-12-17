@@ -1,11 +1,10 @@
 /** Pieces shared by the bootstrap gates: deferred startup work, the progress row, and the error + Retry block. */
-import Alert from '@mui/material/Alert';
-import Button from '@mui/material/Button';
-import CircularProgress from '@mui/material/CircularProgress';
-import Stack from '@mui/material/Stack';
-import Typography from '@mui/material/Typography';
 import { useEffect } from 'react';
 import type { DependencyList, FC } from 'react';
+
+import { Alert } from '#ui/alert';
+import { Button } from '#ui/button';
+import { Spinner } from '#ui/spinner';
 
 /**
  * Run `task` once per `deps` change, deferred a microtask so it never sets state during render. `isCancelled` turns
@@ -28,17 +27,17 @@ export const useStartupTask = (task: (isCancelled: () => boolean) => Promise<unk
 };
 
 export const GateProgress: FC<{ readonly label: string }> = ({ label }) => (
-  <Stack direction="row" spacing={1} sx={{ alignItems: 'center', p: 2 }}>
-    <CircularProgress size={18} />
-    <Typography variant="body2">{label}</Typography>
-  </Stack>
+  <div className="flex items-center gap-2 p-4 text-sm">
+    <Spinner aria-label={label} />
+    <span>{label}</span>
+  </div>
 );
 
 export const GateRetry: FC<{ readonly message: string; readonly onRetry: () => void }> = ({ message, onRetry }) => (
-  <Stack spacing={1} sx={{ p: 2 }}>
-    <Alert severity="error">{message}</Alert>
-    <Button onClick={onRetry} sx={{ alignSelf: 'flex-start' }} variant="contained">
+  <div className="flex flex-col gap-2 p-4">
+    <Alert variant="destructive">{message}</Alert>
+    <Button className="self-start" onClick={onRetry}>
       Retry
     </Button>
-  </Stack>
+  </div>
 );

@@ -1,7 +1,6 @@
 // @vitest-environment happy-dom
 import { RegistryContext } from '@effect/atom-react';
 import { assert, describe, it } from '@effect/vitest';
-import { ThemeProvider } from '@mui/material/styles';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { Atom } from 'effect/reactivity';
 import { AtomRegistry } from 'effect/reactivity';
@@ -10,7 +9,6 @@ import { afterEach, vi } from 'vitest';
 import { providerViewsAtom } from '../../atoms/boundHarnessAtoms.ts';
 import type { ProviderView, RuntimeView } from '../../host/providerView.ts';
 import type { AppUpdateView } from '../../host/updatesView.ts';
-import { theme } from '../../theme/themes.ts';
 import { UpdatesIndicator } from './UpdatesIndicator.tsx';
 
 const calls = vi.hoisted(() => ({ list: [] as string[] }));
@@ -75,22 +73,20 @@ const mount = (providers: readonly ProviderView[], appState?: AppUpdateView, onR
   registry.set(providerViewsAtom as unknown as Atom.Writable<readonly ProviderView[]>, providers);
   render(
     <RegistryContext.Provider value={registry}>
-      <ThemeProvider theme={theme}>
-        <UpdatesIndicator
-          app={
-            appState === undefined
-              ? undefined
-              : {
-                  onCheck: () => undefined,
-                  onDownload: () => undefined,
-                  onInstall: () => undefined,
-                  onRetry,
-                  state: appState,
-                }
-          }
-          onOpenProviders={() => undefined}
-        />
-      </ThemeProvider>
+      <UpdatesIndicator
+        app={
+          appState === undefined
+            ? undefined
+            : {
+                onCheck: () => undefined,
+                onDownload: () => undefined,
+                onInstall: () => undefined,
+                onRetry,
+                state: appState,
+              }
+        }
+        onOpenProviders={() => undefined}
+      />
     </RegistryContext.Provider>,
   );
   fireEvent.click(screen.getByLabelText('Updates'));

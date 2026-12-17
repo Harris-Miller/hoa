@@ -7,8 +7,8 @@ import { Input } from '#ui/input';
 import { Label } from '#ui/label';
 
 /**
- * Presentational New Project dialog. `open` goes false while a nested (MUI) picker is up: Base UI's modal focus trap
- * and outside-press dismissal would otherwise fight a MUI dialog portaled outside its popup. The owner keeps all state.
+ * Presentational New Project dialog. `open` goes false while a nested picker is up: Base UI's modal focus trap
+ * and outside-press dismissal would otherwise fight the picker's own modal portaled outside its popup. The owner keeps all state.
  */
 export const NewProjectDialogView: FC<{
   readonly busy: boolean;

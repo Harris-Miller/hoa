@@ -1,23 +1,9 @@
 import { useAtomValue } from '@effect/atom-react';
-import { alwaysHiddenGlobsAtom, FONT_FAMILY_MONO, LucideMuiIcon, pickWorkspaceFile } from '@lib/ui';
+import { alwaysHiddenGlobsAtom, pickWorkspaceFile } from '@lib/ui';
 import { listShallowDirectories } from '@lib/ui/fd-listing';
 import { hostRunPromise } from '@lib/ui/host-runtime';
-import Box from '@mui/material/Box';
-import Button from '@mui/material/Button';
-import Checkbox from '@mui/material/Checkbox';
-import Dialog from '@mui/material/Dialog';
-import FormControlLabel from '@mui/material/FormControlLabel';
-import IconButton from '@mui/material/IconButton';
-import InputBase from '@mui/material/InputBase';
-import List from '@mui/material/List';
-import ListItemButton from '@mui/material/ListItemButton';
-import ListItemIcon from '@mui/material/ListItemIcon';
-import ListItemText from '@mui/material/ListItemText';
-import Stack from '@mui/material/Stack';
-import Typography from '@mui/material/Typography';
 import { open as openDirectoryDialog } from '@tauri-apps/plugin-dialog';
 import { Fzf } from 'fzf';
-import { ArrowLeft, ChevronDown, ChevronUp, CornerDownLeft, Folder } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { FC, KeyboardEvent } from 'react';
 
@@ -29,6 +15,7 @@ import {
   resolveHomeDir,
   toTildeBrowsePrefix,
 } from '../../acp/sessionDirectoryBrowser.ts';
+import { CreateSessionDirectoryPickerView } from './CreateSessionDirectoryPickerView.tsx';
 
 const showHiddenShortcutLabel = navigator.platform.toLowerCase().includes('mac') ? '⌘.' : 'Ctrl+.';
 
@@ -41,26 +28,6 @@ const errorMessage = (cause: unknown): string => {
   }
   return String(cause);
 };
-
-const Keycap: FC<{ readonly label: string }> = ({ label }) => (
-  <Box
-    component="span"
-    sx={{
-      bgcolor: 'action.hover',
-      border: 1,
-      borderColor: 'divider',
-      borderRadius: 0.75,
-      color: 'text.secondary',
-      fontFamily: FONT_FAMILY_MONO,
-      fontSize: '0.75rem',
-      lineHeight: 1.4,
-      px: 0.75,
-      py: 0.15,
-    }}
-  >
-    {label}
-  </Box>
-);
 
 /** Project picker: a directory, or "Open workspace file…" for a `.code-workspace` file. The caller owns what happens with the chosen Project path. */
 export const CreateSessionDirectoryPicker: FC<{
@@ -121,13 +88,8 @@ export const CreateSessionDirectoryPicker: FC<{
         setLoading(false);
       });
 
-    const focusTimer = window.setTimeout(() => {
-      inputRef.current?.focus();
-    }, 0);
-
     return () => {
       abort.abort();
-      window.clearTimeout(focusTimer);
     };
   }, [alwaysHiddenGlobs]);
 
@@ -231,15 +193,14 @@ export const CreateSessionDirectoryPicker: FC<{
   };
 
   const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      onClose();
-      return;
-    }
-
     if (event.key === '.' && (event.metaKey || event.ctrlKey)) {
       event.preventDefault();
       setShowHiddenAndReload(!showHidden);
+      return;
+    }
+
+    // Navigation keys belong to the path input; on a focused button, Enter/Backspace must keep their own meaning.
+    if (event.target !== inputRef.current) {
       return;
     }
 
@@ -271,205 +232,29 @@ export const CreateSessionDirectoryPicker: FC<{
   };
 
   return (
-    <Dialog
-      fullWidth
-      maxWidth="sm"
-      onClose={(_event, reason) => {
-        if (reason === 'backdropClick') {
-          return;
-        }
-        onClose();
-      }}
+    <CreateSessionDirectoryPickerView
+      allowWorkspaceFile={allowWorkspaceFile}
+      canConfirm={browsePath !== undefined}
+      canGoParent={browsePath !== undefined && homePath !== undefined && browsePath !== homePath}
+      confirmLabel={confirmLabel}
+      error={error}
+      focusedIndex={clampedFocus}
+      inputRef={inputRef}
+      inputValue={inputValue}
+      loading={loading}
+      onClose={onClose}
+      onConfirm={confirmBrowsePath}
+      onInputChange={onInputChange}
       onKeyDown={onKeyDown}
-      open
-      slotProps={{
-        paper: {
-          sx: {
-            bgcolor: 'background.paper',
-            border: 1,
-            borderColor: 'divider',
-            borderRadius: 2,
-            overflow: 'hidden',
-          },
-        },
-      }}
-    >
-      <Stack
-        direction="row"
-        spacing={1}
-        sx={{ alignItems: 'center', borderBottom: 1, borderColor: 'divider', gap: 1, px: 1.5, py: 1.25 }}
-      >
-        <IconButton
-          aria-label="Go to parent directory"
-          disabled={browsePath === undefined || homePath === undefined || browsePath === homePath || loading}
-          edge="start"
-          onClick={() => {
-            navigateParent();
-          }}
-          size="small"
-        >
-          <LucideMuiIcon fontSize="small" icon={ArrowLeft} />
-        </IconButton>
-        <InputBase
-          fullWidth
-          inputRef={inputRef}
-          onChange={event => {
-            onInputChange(event.target.value);
-          }}
-          placeholder="~/…"
-          sx={{
-            flex: 1,
-            fontFamily: FONT_FAMILY_MONO,
-            fontSize: '0.75rem',
-            minWidth: 0,
-          }}
-          value={inputValue}
-        />
-        <Button
-          disabled={browsePath === undefined || loading}
-          onClick={() => {
-            confirmBrowsePath();
-          }}
-          size="small"
-          sx={{ flexShrink: 0, textTransform: 'none' }}
-          variant="outlined"
-        >
-          {confirmLabel}
-        </Button>
-      </Stack>
-
-      <Box sx={{ height: 360, overflow: 'auto', px: 1.5, py: 1 }}>
-        <Typography color="text.secondary" sx={{ mb: 0.75, px: 0.5 }} variant="caption">
-          Directories
-        </Typography>
-        {error !== undefined ? (
-          <Typography color="error" sx={{ px: 0.5 }} variant="body2">
-            {error}
-          </Typography>
-        ) : null}
-        {loading && entries.length === 0 ? (
-          <Typography color="text.secondary" sx={{ px: 0.5 }} variant="body2">
-            Loading…
-          </Typography>
-        ) : null}
-        {!loading && error === undefined && visibleRows.length === 0 ? (
-          <Typography color="text.secondary" sx={{ px: 0.5 }} variant="body2">
-            No directories
-          </Typography>
-        ) : null}
-        <List dense disablePadding>
-          {visibleRows.map((name, index) => {
-            const isParent = name === PARENT_DIR_ENTRY;
-            const selected = index === clampedFocus;
-            return (
-              <ListItemButton
-                key={name}
-                onClick={() => {
-                  selectRow(name);
-                }}
-                onMouseEnter={() => {
-                  setFocusedIndex(index);
-                }}
-                selected={selected}
-                sx={{ borderRadius: 1, mb: 0.25 }}
-              >
-                <ListItemIcon sx={{ color: 'text.secondary', minWidth: 36 }}>
-                  {isParent ? (
-                    <LucideMuiIcon fontSize="small" icon={CornerDownLeft} />
-                  ) : (
-                    <LucideMuiIcon fontSize="small" icon={Folder} />
-                  )}
-                </ListItemIcon>
-                <ListItemText
-                  primary={name}
-                  slotProps={{
-                    primary: {
-                      noWrap: true,
-                      sx: { fontFamily: FONT_FAMILY_MONO, fontSize: '0.875rem' },
-                    },
-                  }}
-                />
-              </ListItemButton>
-            );
-          })}
-        </List>
-      </Box>
-
-      <Stack
-        direction="row"
-        spacing={2}
-        sx={{
-          alignItems: 'center',
-          borderColor: 'divider',
-          borderTop: 1,
-          color: 'text.secondary',
-          flexWrap: 'wrap',
-          gap: 1.5,
-          justifyContent: 'space-between',
-          px: 1.5,
-          py: 1,
-        }}
-      >
-        <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
-          <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
-            <LucideMuiIcon fontSize="inherit" icon={ChevronUp} sx={{ fontSize: '1rem' }} />
-            <LucideMuiIcon fontSize="inherit" icon={ChevronDown} sx={{ fontSize: '1rem' }} />
-            <Typography variant="caption">Navigate</Typography>
-          </Stack>
-          <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
-            <Keycap label="Enter" />
-            <Typography variant="caption">Open folder</Typography>
-          </Stack>
-          <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
-            <Keycap label="Backspace" />
-            <Typography variant="caption">Back</Typography>
-          </Stack>
-          <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
-            <Keycap label="Esc" />
-            <Typography variant="caption">Close</Typography>
-          </Stack>
-          <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
-            <Keycap label={showHiddenShortcutLabel} />
-            <Typography variant="caption">Show hidden</Typography>
-          </Stack>
-        </Stack>
-        <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexShrink: 0 }}>
-          <FormControlLabel
-            control={
-              <Checkbox
-                checked={showHidden}
-                disabled={loading || browsePath === undefined}
-                onChange={(_event, checked) => {
-                  setShowHiddenAndReload(checked);
-                }}
-                size="small"
-              />
-            }
-            label={<Typography variant="caption">Show hidden</Typography>}
-            sx={{ m: 0 }}
-          />
-          {allowWorkspaceFile ? (
-            <Button
-              onClick={() => {
-                openWorkspaceFile();
-              }}
-              size="small"
-              sx={{ textTransform: 'none' }}
-            >
-              Open workspace file…
-            </Button>
-          ) : null}
-          <Button
-            onClick={() => {
-              openFinder();
-            }}
-            size="small"
-            sx={{ textTransform: 'none' }}
-          >
-            Open in Finder
-          </Button>
-        </Stack>
-      </Stack>
-    </Dialog>
+      onOpenFinder={openFinder}
+      onOpenWorkspaceFile={openWorkspaceFile}
+      onParent={navigateParent}
+      onRowHover={setFocusedIndex}
+      onSelectRow={selectRow}
+      onShowHiddenChange={setShowHiddenAndReload}
+      rows={visibleRows}
+      showHidden={showHidden}
+      showHiddenShortcutLabel={showHiddenShortcutLabel}
+    />
   );
 };

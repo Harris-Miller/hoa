@@ -114,7 +114,7 @@ describe('NewProjectDialog', () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live('hands the screen to the nested MUI picker and back with the dialog state kept', () =>
+  it.live('hands the screen to the nested picker and back with the dialog state kept', () =>
     Effect.gen(function* () {
       yield* mount([], false);
       fireEvent.click(screen.getByRole('button', { name: 'Edit…' }));
@@ -132,7 +132,7 @@ describe('NewProjectDialog', () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live('hands the screen to the nested MUI picker and back with the dialog state kept', () =>
+  it.live('hands the screen to the nested picker and back with the dialog state kept', () =>
     Effect.gen(function* () {
       yield* mount([], false);
       fireEvent.click(screen.getByRole('button', { name: 'Edit…' }));

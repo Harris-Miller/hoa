@@ -6,6 +6,8 @@ import { Effect } from 'effect';
 import { AtomRegistry } from 'effect/reactivity';
 import { afterEach, describe, expect, vi } from 'vitest';
 
+import { Toaster } from '#ui/sonner';
+
 import { makeRecordingAnalytics, summarize } from '../analytics/recordingAnalytics.testing.ts';
 import { trackedConflictsAtom } from '../atoms/trackedSessions/index.ts';
 import { TrackedConflictsToast } from './TrackedConflictsToast.tsx';
@@ -43,6 +45,7 @@ const renderToast = () => {
   registry.set(trackedConflictsAtom, [conflict]);
   render(
     <RegistryContext.Provider value={registry}>
+      <Toaster />
       <TrackedConflictsToast />
     </RegistryContext.Provider>,
   );
@@ -63,7 +66,7 @@ describe('TrackedConflictsToast', () => {
     Effect.gen(function* () {
       retry.mockReturnValue(Effect.succeed('saved'));
       const registry = renderToast();
-      fireEvent.click(screen.getByText('Retry mine'));
+      fireEvent.click(yield* Effect.promise(() => screen.findByText('Retry mine')));
       yield* Effect.promise(() =>
         waitFor(() => {
           expect(retry).toHaveBeenCalledTimes(1);
@@ -78,7 +81,7 @@ describe('TrackedConflictsToast', () => {
     Effect.gen(function* () {
       retry.mockReturnValue(Effect.succeed('kept'));
       const registry = renderToast();
-      fireEvent.click(screen.getByText('Retry mine'));
+      fireEvent.click(yield* Effect.promise(() => screen.findByText('Retry mine')));
       yield* Effect.promise(() =>
         waitFor(() => {
           expect(screen.getByText(/still pending/u)).toBeTruthy();
@@ -91,7 +94,7 @@ describe('TrackedConflictsToast', () => {
   it.effect('Keep theirs gives the edit up and records the action', () =>
     Effect.gen(function* () {
       const registry = renderToast();
-      fireEvent.click(screen.getByText('Keep theirs'));
+      fireEvent.click(yield* Effect.promise(() => screen.findByText('Keep theirs')));
       yield* Effect.promise(() =>
         waitFor(() => {
           expect(registry.get(trackedConflictsAtom)).toEqual([]);

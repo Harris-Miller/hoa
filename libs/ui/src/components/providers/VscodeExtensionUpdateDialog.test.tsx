@@ -1,9 +1,7 @@
 // @vitest-environment happy-dom
-import { ThemeProvider } from '@mui/material/styles';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { theme } from '../../theme/themes.ts';
 import { VscodeExtensionUpdateDialog } from './VscodeExtensionUpdateDialog.tsx';
 
 const state = vi.hoisted(() => ({
@@ -40,12 +38,7 @@ const ready = (installed: string, bundled = '0.2.0') => ({
   bundled: { version: bundled, path: '/e.vsix' },
 });
 
-const renderDialog = () =>
-  render(
-    <ThemeProvider theme={theme}>
-      <VscodeExtensionUpdateDialog />
-    </ThemeProvider>,
-  );
+const renderDialog = () => render(<VscodeExtensionUpdateDialog />);
 
 describe('VscodeExtensionUpdateDialog', () => {
   it('says newer, older, or merely different depending on what is known', () => {
@@ -69,13 +62,27 @@ describe('VscodeExtensionUpdateDialog', () => {
     const view = renderDialog();
     fireEvent.click(screen.getByRole('button', { name: 'Install' }));
     state.availability = { ...ready('0.2.0'), state: 'up-to-date' };
-    view.rerender(
-      <ThemeProvider theme={theme}>
-        <VscodeExtensionUpdateDialog />
-      </ThemeProvider>,
-    );
+    view.rerender(<VscodeExtensionUpdateDialog />);
     expect(await screen.findByText(/Installed v0\.2\.0/)).toBeTruthy();
     expect(screen.getByText(/newer than the v0\.1\.0 installed/)).toBeTruthy();
     expect(screen.queryByText(/newer than the v0\.2\.0/)).toBeNull();
+  });
+
+  const pending: (() => void)[] = [];
+  it('Escape and Not now close an idle offer, but Escape is ignored while installing', async () => {
+    state.availability = ready('0.1.0');
+    state.install.mockReturnValueOnce(
+      new Promise<void>(resolve => {
+        pending.push(resolve);
+      }),
+    );
+    renderDialog();
+    fireEvent.click(screen.getByRole('button', { name: 'Install' }));
+    fireEvent.keyDown(await screen.findByRole('dialog'), { key: 'Escape' });
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    cleanup();
+    renderDialog();
+    fireEvent.click(screen.getByRole('button', { name: 'Not now' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 });

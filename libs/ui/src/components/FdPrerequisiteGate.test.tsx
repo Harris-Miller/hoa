@@ -33,6 +33,24 @@ describe('FdPrerequisiteGate', () => {
     }),
   );
 
+  it.effect('cannot be dismissed with Escape or an outside press', () =>
+    Effect.gen(function* () {
+      runtime.runPromiseExit.mockResolvedValueOnce(Exit.succeed({ found: Option.none(), platform: 'win32' }));
+      render(
+        <FdPrerequisiteGate host="desktop" onExit={vi.fn()}>
+          <div>Ready</div>
+        </FdPrerequisiteGate>,
+      );
+      const dialog = yield* Effect.promise(() => screen.findByRole('dialog'));
+      fireEvent.keyDown(dialog, { key: 'Escape' });
+      fireEvent.pointerDown(document.body);
+      fireEvent.click(document.body);
+      expect(screen.getByRole('dialog')).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'Close' })).toBeNull();
+      expect(screen.queryByText('Ready')).toBeNull();
+    }),
+  );
+
   for (const host of ['desktop', 'vscode'] as const) {
     it.effect(`offers ${host} restart guidance after installation`, () =>
       Effect.gen(function* () {
