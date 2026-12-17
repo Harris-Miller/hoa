@@ -129,7 +129,7 @@ export const WorkRegionView: FC<WorkRegionViewProps> = memo(
           }}
           open={open}
         >
-          <div className={cn('top-0 z-1 bg-background pt-1', open ? 'sticky' : 'static')} ref={headerRef}>
+          <div className={cn('top-0 z-1 pt-1', open ? 'sticky' : 'static')} ref={headerRef}>
             <TraceCollapsibleTrigger className="p-1">
               <TraceLine>
                 <TraceTitle>{workRegionLabel(region, inFlight, now, workRegionPhrase(region.id))}</TraceTitle>
