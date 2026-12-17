@@ -68,9 +68,14 @@ describe('VscodeExtensionUpdateDialog', () => {
     expect(screen.queryByText(/newer than the v0\.2\.0/)).toBeNull();
   });
 
+  const pending: (() => void)[] = [];
   it('Escape and Not now close an idle offer, but Escape is ignored while installing', async () => {
     state.availability = ready('0.1.0');
-    state.install.mockReturnValueOnce(new Promise<void>(() => {}));
+    state.install.mockReturnValueOnce(
+      new Promise<void>(resolve => {
+        pending.push(resolve);
+      }),
+    );
     renderDialog();
     fireEvent.click(screen.getByRole('button', { name: 'Install' }));
     fireEvent.keyDown(await screen.findByRole('dialog'), { key: 'Escape' });
