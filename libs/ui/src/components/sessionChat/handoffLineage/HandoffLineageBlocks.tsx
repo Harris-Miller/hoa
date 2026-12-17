@@ -1,10 +1,8 @@
 import { useAtomValue } from '@effect/atom-react';
-import Box from '@mui/material/Box';
-import Button from '@mui/material/Button';
-import Chip from '@mui/material/Chip';
-import ListItem from '@mui/material/ListItem';
-import Typography from '@mui/material/Typography';
 import type { FC, ReactNode } from 'react';
+
+import { Badge } from '#ui/badge';
+import { Button } from '#ui/button';
 
 import { handoffLineageAtom, handoffLineageKey } from '../../../atoms/handoffLineage.atoms.ts';
 import type { AgentLaunchTarget } from '../../../host/agentLaunchTarget.ts';
@@ -13,31 +11,16 @@ import { HandoffLineageLink, refTarget } from './HandoffLineageLink.tsx';
 import { useOpenHandoffLineageLink } from './useOpenHandoffLineageLink.ts';
 
 const Block: FC<{ readonly children: ReactNode; readonly label: string }> = ({ children, label }) => (
-  <ListItem sx={{ display: 'block', px: 1, py: 0.5 }}>
-    <Box
-      sx={{
-        alignItems: 'center',
-        border: 1,
-        borderColor: 'divider',
-        borderRadius: 1,
-        borderStyle: 'dashed',
-        display: 'flex',
-        flexWrap: 'wrap',
-        gap: 1,
-        px: 1.5,
-        py: 0.75,
-      }}
-    >
-      <Typography color="text.secondary" variant="body2">
-        {label}
-      </Typography>
+  <li className="block px-2 py-1">
+    <div className="flex flex-wrap items-center gap-2 rounded-md border border-dashed border-border px-3 py-1.5">
+      <span className="text-sm text-muted-foreground">{label}</span>
       {children}
-    </Box>
-  </ListItem>
+    </div>
+  </li>
 );
 
 const ModeChip: FC<{ readonly mode: keyof typeof HANDOFF_MODE_DEFINITIONS }> = ({ mode }) => (
-  <Chip label={HANDOFF_MODE_DEFINITIONS[mode].label} size="small" variant="outlined" />
+  <Badge variant="outline">{HANDOFF_MODE_DEFINITIONS[mode].label}</Badge>
 );
 
 /** First item of a Handoff target's transcript: the session it continues from. */
@@ -64,7 +47,8 @@ export const HandoffContinuesFromBlock: FC<{
               surface: 'block',
             });
           }}
-          size="small"
+          size="sm"
+          variant="ghost"
         >
           Open
         </Button>
@@ -84,13 +68,10 @@ export const HandoffContinuedInBlock: FC<{
   return (
     <Block label="Continued in">
       {to.map(ref => (
-        <Box
-          key={`${ref.launchTarget}:${ref.sessionId}`}
-          sx={{ alignItems: 'center', display: 'inline-flex', gap: 0.5 }}
-        >
+        <span className="inline-flex items-center gap-1" key={`${ref.launchTarget}:${ref.sessionId}`}>
           <HandoffLineageLink direction="to" onClientError={onClientError} surface="block" target={refTarget(ref)} />
           <ModeChip mode={ref.mode} />
-        </Box>
+        </span>
       ))}
     </Block>
   );

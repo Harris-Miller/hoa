@@ -1,26 +1,23 @@
 import { useAtomValue } from '@effect/atom-react';
-import Accordion from '@mui/material/Accordion';
-import AccordionDetails from '@mui/material/AccordionDetails';
-import AccordionSummary from '@mui/material/AccordionSummary';
-import Box from '@mui/material/Box';
-import Button from '@mui/material/Button';
-import Chip from '@mui/material/Chip';
-import Stack from '@mui/material/Stack';
-import Typography from '@mui/material/Typography';
 import { Predicate } from 'effect';
 import type { FC } from 'react';
 
-import { Button as ShadcnButton } from '#ui/button';
+import { Badge } from '#ui/badge';
+import { Button } from '#ui/button';
 
 import { hubAvailabilityAtom, hubWireEntriesAtom, sessionHubStatusesAtom } from '../../atoms/hub.atoms.ts';
 import type { HubAvailability } from '../../host/hubConnection.ts';
 import { clearHubWire } from '../../host/hubWireLog.ts';
 import type { HubWireEntry } from '../../host/hubWireLog.ts';
-import { FONT_FAMILY_MONO } from '../../theme/tokens.ts';
+import { DiagnosticEntry, DiagnosticPre } from './DiagnosticEntry.tsx';
 import { Section } from './SessionStateView.tsx';
 
-const availabilityColor = (availability: HubAvailability) =>
-  availability._tag === 'available' ? 'success' : availability._tag === 'connecting' ? 'warning' : 'error';
+const availabilityClass = (availability: HubAvailability): string =>
+  availability._tag === 'available'
+    ? 'bg-success/15 text-success-foreground'
+    : availability._tag === 'connecting'
+      ? 'bg-warning/15 text-warning-foreground'
+      : 'bg-destructive/15 text-destructive';
 
 const entryTitle = (entry: HubWireEntry): string => {
   const time = new Date(entry.timestamp).toLocaleTimeString();
@@ -33,8 +30,6 @@ const entryTitle = (entry: HubWireEntry): string => {
   return `${time} ${arrow} ${String(message.type)}${detail}`;
 };
 
-const monoSx = { fontFamily: FONT_FAMILY_MONO, fontSize: '0.75rem' } as const;
-
 /** Developer panel: hub connection, per-session hub status, and the `/clients` frames sent and received. */
 export const HubTab: FC = () => {
   const availability = useAtomValue(hubAvailabilityAtom);
@@ -42,61 +37,42 @@ export const HubTab: FC = () => {
   const wire = useAtomValue(hubWireEntriesAtom);
 
   return (
-    <Stack spacing={2}>
+    <div className="flex flex-col gap-4">
       <Section title="Connection">
-        <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-          <Chip color={availabilityColor(availability)} label={availability._tag} size="small" />
-          {availability._tag === 'unavailable' ? <Typography variant="body2">{availability.reason}</Typography> : null}
-        </Stack>
+        <div className="flex items-center gap-2">
+          <Badge className={availabilityClass(availability)} variant="outline">
+            {availability._tag}
+          </Badge>
+          {availability._tag === 'unavailable' ? <span className="text-sm">{availability.reason}</span> : null}
+        </div>
       </Section>
       <Section title={`Sessions (${statuses.size})`}>
         {statuses.size === 0 ? (
-          <Typography color="text.secondary" variant="body2">
-            No sessions yet.
-          </Typography>
+          <p className="m-0 text-sm text-muted-foreground">No sessions yet.</p>
         ) : (
           [...statuses].map(([key, status]) => (
-            <Typography key={key} sx={monoSx} variant="body2">
+            <p className="m-0 font-mono text-xs" key={key}>
               {key.replace('\u0000', ' / ')}: {status._tag === 'bound' ? 'bound' : `none (${status.reason})`}
-            </Typography>
+            </p>
           ))
         )}
       </Section>
       <Section title={`Messages (${wire.length})`}>
-        {/* Coexistence proof (#651): the same shared action as a MUI and a shadcn button. Drop the MUI one when this tab migrates. */}
-        <Stack direction="row" spacing={1}>
-          <Button disabled={wire.length === 0} onClick={clearHubWire} size="small">
+        <div>
+          <Button disabled={wire.length === 0} onClick={clearHubWire} variant="outline">
             Clear
           </Button>
-          <ShadcnButton disabled={wire.length === 0} onClick={clearHubWire} variant="outline">
-            Clear (shadcn)
-          </ShadcnButton>
-        </Stack>
+        </div>
         {wire.length === 0 ? (
-          <Typography color="text.secondary" variant="body2">
-            No hub traffic yet.
-          </Typography>
+          <p className="m-0 text-sm text-muted-foreground">No hub traffic yet.</p>
         ) : (
           wire.toReversed().map(entry => (
-            <Accordion
-              key={entry.id}
-              slotProps={{ transition: { unmountOnExit: true } }}
-              sx={{ bgcolor: 'action.hover', borderRadius: 1 }}
-            >
-              <AccordionSummary>
-                <Typography component="span" sx={monoSx} variant="body2">
-                  {entryTitle(entry)}
-                </Typography>
-              </AccordionSummary>
-              <AccordionDetails sx={{ pt: 0 }}>
-                <Box component="pre" sx={{ ...monoSx, m: 0, overflow: 'auto', whiteSpace: 'pre-wrap' }}>
-                  {JSON.stringify(entry.message, null, 2)}
-                </Box>
-              </AccordionDetails>
-            </Accordion>
+            <DiagnosticEntry key={entry.id} title={entryTitle(entry)}>
+              <DiagnosticPre>{JSON.stringify(entry.message, null, 2)}</DiagnosticPre>
+            </DiagnosticEntry>
           ))
         )}
       </Section>
-    </Stack>
+    </div>
   );
 };

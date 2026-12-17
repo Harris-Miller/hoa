@@ -43,3 +43,7 @@ All copied components (from shadcn.io) live flat in `src/ui/`, one file per comp
 
 - Installed from shadcn.io: `questionnaire`, `item` and `separator`. `questionnaire` adds the `@shadcn/react` dependency (pnpm catalog), adopted for its headless `Questionnaire` primitives (the shadcn.io wrapper sits in `src/ui/questionnaire.tsx`). The `button.tsx`/`spinner.tsx` overwrites were formatting-only and reverted, as were the theme CSS variables the install adds.
 - **Not adopted:** `message-scroller` from `@shadcn/react` stays out (see #657).
+
+## Applied in #662 (developer panel)
+
+- `badge` is the shadcn.io `@shadcnio/badge` item (`tailwind-variants`, adds `info`/`success`/`warning` variants plus `size`/`pill`), replacing an earlier copy of the official shadcn/ui badge. Default text is `text-xs` (was `0.625rem`) and the radius `rounded-4xl` (still a pill at `h-5`).

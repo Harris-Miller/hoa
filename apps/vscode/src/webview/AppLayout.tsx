@@ -1,7 +1,6 @@
 import 'allotment/dist/style.css';
 import { useAtomValue } from '@effect/atom-react';
 import {
-  allotmentSashSx,
   DEVELOPER_PANEL_HEIGHT,
   isFiniteNumberArray,
   readDeveloperPanelOpen,
@@ -9,7 +8,6 @@ import {
   useDeveloperPanelOpen,
   usePersistedLayout,
 } from '@lib/ui';
-import Box from '@mui/material/Box';
 import { Outlet } from '@tanstack/react-router';
 import { Allotment } from 'allotment';
 import type { AllotmentHandle } from 'allotment';
@@ -77,14 +75,7 @@ export const AppLayout: FC = () => {
   }, [commitLayout, latestLayout, panelVisible]);
 
   return (
-    <Box
-      sx={theme => ({
-        ...allotmentSashSx(theme),
-        height: '100%',
-        minHeight: 0,
-        overflow: 'hidden',
-      })}
-    >
+    <div className="hoa-allotment h-full min-h-0 overflow-hidden">
       <Allotment
         defaultSizes={layout.verticalSizes === undefined ? undefined : [...layout.verticalSizes]}
         onChange={sizes => {
@@ -95,9 +86,9 @@ export const AppLayout: FC = () => {
         vertical
       >
         <Allotment.Pane key="main">
-          <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, overflow: 'hidden' }}>
+          <div className="flex h-full min-h-0 flex-col overflow-hidden">
             <Outlet />
-          </Box>
+          </div>
         </Allotment.Pane>
         <Allotment.Pane
           key="developer"
@@ -109,6 +100,6 @@ export const AppLayout: FC = () => {
           <DeveloperPanel onClose={closeDeveloperPanel} onCopyError={onClientError} session={selectedSession} />
         </Allotment.Pane>
       </Allotment>
-    </Box>
+    </div>
   );
 };

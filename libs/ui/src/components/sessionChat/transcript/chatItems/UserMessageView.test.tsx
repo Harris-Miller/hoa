@@ -27,7 +27,7 @@ const mount = (item: Partial<ChatItemOf<'user_message'>>) =>
   );
 
 describe('UserMessageView', () => {
-  it('uses the demo prose scale for Markdown headings and code', () => {
+  it('renders Markdown headings, inline code and code blocks', () => {
     const { container } = render(
       <ThemeProvider theme={theme}>
         <ChatMarkdown
@@ -36,18 +36,15 @@ describe('UserMessageView', () => {
       </ThemeProvider>,
     );
     assert.lengthOf(container.querySelectorAll('h1,h2,h3,h4,h5,h6'), 6);
-    const css = Array.from(document.querySelectorAll('style'), style => style.textContent).join('');
-    for (const [index, size] of ['1.75em', '1.25em', '1.125em', '1em', '0.875em', '0.8125em'].entries()) {
-      assert.match(css, new RegExp(`h${index + 1}\\{font-size:${size.replace('.', '\\.')}[;}]`));
-    }
-    assert.match(css, /code\{[^}]*font-size:0\.85em/);
-    assert.match(css, /pre\{[^}]*font-size:0\.875em/);
+    assert.strictEqual(container.querySelector('p code')?.textContent, 'inline');
+    assert.strictEqual(container.querySelector('pre code')?.textContent?.trim(), 'block');
   });
 
-  it('renders inline markdown at the chat text size', () => {
+  it('renders inline markdown within the message text', () => {
     mount({ text: 'Hello **world**' });
     const strong = screen.getByText('world');
-    assert.strictEqual(getComputedStyle(strong).fontSize, '18px');
+    assert.strictEqual(strong.tagName, 'STRONG');
+    assert.include(strong.closest('li')?.textContent, 'Hello world');
   });
 
   it('renders a command chip with its copy text', () => {

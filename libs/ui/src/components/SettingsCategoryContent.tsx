@@ -1,4 +1,3 @@
-import Typography from '@mui/material/Typography';
 import type { FC } from 'react';
 
 import type { SettingsCategoryId } from '../settings/settingsCategories.ts';
@@ -31,10 +30,10 @@ export const SettingsCategoryContent: FC<{ readonly category: SettingsCategoryId
   }
   return (
     <>
-      <Typography variant="h6">Coming soon</Typography>
-      <Typography color="text.secondary" sx={{ mt: 1 }} variant="body2">
+      <h2 className="m-0 text-xl font-medium">Coming soon</h2>
+      <p className="mt-2 mb-0 text-sm text-muted-foreground">
         Placeholder category <code>{category}</code> — reserved for growth.
-      </Typography>
+      </p>
     </>
   );
 };

@@ -1,18 +1,15 @@
 import { useAtomValue } from '@effect/atom-react';
-import Box from '@mui/material/Box';
-import Chip from '@mui/material/Chip';
-import Divider from '@mui/material/Divider';
-import Paper from '@mui/material/Paper';
-import Stack from '@mui/material/Stack';
-import Typography from '@mui/material/Typography';
 import type { FC } from 'react';
+
+import { Badge } from '#ui/badge';
+import { cn } from '#ui/hoa/cn';
+import { Separator } from '#ui/separator';
 
 import { allInitializeResultsAtom, allLaunchTargetPhasesAtom } from '../../atoms/backendState.atoms.ts';
 import type { NormalizedCapability, NormalizedInitializeState } from '../../host/acpSessionBootstrap.ts';
 import { normalizeInitialize } from '../../host/acpSessionBootstrap.ts';
-import { FONT_FAMILY_MONO } from '../../theme/tokens.ts';
 import { ProviderPhaseStatus } from '../ProviderPhaseStatus.tsx';
-import { Section, sectionCardSx } from './SessionStateView.tsx';
+import { Caption, Section, SectionCard } from './SessionStateView.tsx';
 
 const capabilityGroupLabel = (path: string): string => {
   const [group] = path.split('.');
@@ -51,87 +48,75 @@ const ProviderStateSection: FC<{ readonly initialize: NormalizedInitializeState 
   const capabilityGroups = groupCapabilities(initialize.capabilities);
 
   return (
-    <Stack spacing={2}>
+    <div className="flex flex-col gap-4">
       <Section title="Agent">
-        <Stack spacing={1.5}>
+        <div className="flex flex-col gap-3">
           {initialize.agentInfo !== undefined ? (
-            <Paper sx={sectionCardSx} variant="outlined">
-              <Stack spacing={0.5}>
-                <Typography sx={{ fontWeight: 600 }} variant="body1">
-                  {initialize.agentInfo.title ?? initialize.agentInfo.name}
-                </Typography>
-                <Typography color="text.secondary" sx={{ fontFamily: FONT_FAMILY_MONO }} variant="caption">
+            <SectionCard>
+              <div className="flex flex-col gap-1">
+                <span className="font-semibold">{initialize.agentInfo.title ?? initialize.agentInfo.name}</span>
+                <span className="font-mono text-xs text-muted-foreground">
                   {initialize.agentInfo.name} · v{initialize.agentInfo.version}
-                </Typography>
-              </Stack>
-            </Paper>
+                </span>
+              </div>
+            </SectionCard>
           ) : null}
 
           {initialize.authMethods.length > 0 ? (
-            <Stack spacing={0.75}>
-              <Typography color="text.secondary" variant="caption">
-                Auth methods
-              </Typography>
-              <Stack direction="row" spacing={0.5} sx={{ flexWrap: 'wrap', gap: 0.5 }}>
+            <div className="flex flex-col gap-1.5">
+              <Caption>Auth methods</Caption>
+              <div className="flex flex-wrap gap-1">
                 {initialize.authMethods.map(method => (
-                  <Chip key={method.id} label={method.name ?? method.id} size="small" variant="outlined" />
+                  <Badge key={method.id} variant="outline">
+                    {method.name ?? method.id}
+                  </Badge>
                 ))}
-              </Stack>
-            </Stack>
+              </div>
+            </div>
           ) : null}
 
           {initialize.metaExtensions.length > 0 ? (
-            <Stack spacing={0.75}>
-              <Typography color="text.secondary" variant="caption">
-                Extensions
-              </Typography>
+            <div className="flex flex-col gap-1.5">
+              <Caption>Extensions</Caption>
               {initialize.metaExtensions.map(extension => (
-                <Box key={extension.key}>
-                  <Typography sx={{ fontWeight: 600 }} variant="body2">
-                    {extension.key}
-                  </Typography>
-                  <Typography color="text.secondary" variant="body2">
-                    {extension.summary}
-                  </Typography>
-                </Box>
+                <div key={extension.key}>
+                  <div className="text-sm font-semibold">{extension.key}</div>
+                  <div className="text-sm text-muted-foreground">{extension.summary}</div>
+                </div>
               ))}
-            </Stack>
+            </div>
           ) : null}
-        </Stack>
+        </div>
       </Section>
 
-      <Divider />
+      <Separator />
 
       <Section title="Capabilities">
         {capabilityGroups.length === 0 ? (
-          <Typography color="text.secondary" variant="body2">
-            None reported
-          </Typography>
+          <p className="m-0 text-sm text-muted-foreground">None reported</p>
         ) : (
-          <Stack spacing={1.25}>
+          <div className="flex flex-col gap-2.5">
             {capabilityGroups.map(group => (
-              <Box key={group.group}>
-                <Typography color="text.secondary" sx={{ mb: 0.75 }} variant="caption">
-                  {group.group}
-                </Typography>
-                <Stack direction="row" spacing={0.5} sx={{ flexWrap: 'wrap', gap: 0.5 }}>
+              <div className="flex flex-col gap-1.5" key={group.group}>
+                <Caption>{group.group}</Caption>
+                <div className="flex flex-wrap gap-1">
                   {group.items.map(capability => (
-                    <Chip
-                      color={capability.enabled ? 'success' : 'default'}
+                    <Badge
+                      className={cn(capability.enabled && 'bg-success/15 text-success-foreground')}
                       key={capability.path}
-                      label={capabilityLabel(capability.path)}
-                      size="small"
                       title={capability.path}
-                      variant="outlined"
-                    />
+                      variant="outline"
+                    >
+                      {capabilityLabel(capability.path)}
+                    </Badge>
                   ))}
-                </Stack>
-              </Box>
+                </div>
+              </div>
             ))}
-          </Stack>
+          </div>
         )}
       </Section>
-    </Stack>
+    </div>
   );
 };
 
@@ -141,18 +126,21 @@ export const ProviderStateView: FC = () => {
   const results = useAtomValue(allInitializeResultsAtom);
 
   return (
-    <Stack divider={<Divider />} spacing={2}>
-      {phases.map(entry => {
+    <div className="flex flex-col gap-4">
+      {phases.map((entry, index) => {
         const initialize = normalizeInitialize(
           results.find(result => result.launchTarget === entry.launchTarget)?.initializeResult,
         );
         return (
-          <Stack key={entry.launchTarget} spacing={1.5}>
-            <ProviderPhaseStatus entry={entry} />
-            {initialize === undefined ? null : <ProviderStateSection initialize={initialize} />}
-          </Stack>
+          <div className="flex flex-col gap-4" key={entry.launchTarget}>
+            {index > 0 ? <Separator /> : null}
+            <div className="flex flex-col gap-3">
+              <ProviderPhaseStatus entry={entry} />
+              {initialize === undefined ? null : <ProviderStateSection initialize={initialize} />}
+            </div>
+          </div>
         );
       })}
-    </Stack>
+    </div>
   );
 };

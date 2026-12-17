@@ -1,17 +1,12 @@
 import { useAtomValue } from '@effect/atom-react';
 import type { StoreSessionLink } from '@lib/hub/protocol';
-import Button from '@mui/material/Button';
-import Chip from '@mui/material/Chip';
-import Divider from '@mui/material/Divider';
-import List from '@mui/material/List';
-import ListItem from '@mui/material/ListItem';
-import ListItemText from '@mui/material/ListItemText';
-import Paper from '@mui/material/Paper';
-import Stack from '@mui/material/Stack';
-import Typography from '@mui/material/Typography';
 import { Effect, Redacted } from 'effect';
 import { useEffect, useState } from 'react';
 import type { FC, ReactNode } from 'react';
+
+import { Badge } from '#ui/badge';
+import { Button } from '#ui/button';
+import { Separator } from '#ui/separator';
 
 import { selectedBackendHarnessSnapshotAtom, selectedSessionLaunchTargetAtom } from '../../atoms/backendState.atoms.ts';
 import type {
@@ -26,32 +21,26 @@ import { hubStore, onHubStoreEvent } from '../../host/hubStore.ts';
 import type { AvailableCommand } from '../../host/sessionUpdateReducer.ts';
 import { writeTextToClipboard } from '../../host/writeTextToClipboard.ts';
 import { hostRunPromise } from '../../hostRuntime.ts';
-import { FONT_FAMILY_MONO } from '../../theme/tokens.ts';
 import { UsageCard } from '../sessionChat/usage/UsageCard.tsx';
 
-export const sectionCardSx = {
-  bgcolor: 'background.default',
-  borderColor: 'divider',
-  p: 1.5,
-} as const;
+export const SectionCard: FC<{ readonly children: ReactNode }> = ({ children }) => (
+  <div className="rounded-lg border border-border bg-background p-3">{children}</div>
+);
 
 export const Section: FC<{ children: ReactNode; pending?: boolean; title: string }> = ({
   children,
   pending,
   title,
 }) => (
-  <Stack spacing={1}>
-    <Typography sx={{ fontWeight: 600, letterSpacing: '0.04em', textTransform: 'uppercase' }} variant="caption">
-      {title}
-    </Typography>
-    {pending === true ? (
-      <Typography color="text.secondary" variant="body2">
-        Pending…
-      </Typography>
-    ) : (
-      children
-    )}
-  </Stack>
+  <div className="flex flex-col gap-2">
+    <h3 className="m-0 text-xs font-semibold tracking-wider uppercase">{title}</h3>
+    {pending === true ? <p className="m-0 text-sm text-muted-foreground">Pending…</p> : children}
+  </div>
+);
+
+/** Small captioned subsection of a diagnostic section. */
+export const Caption: FC<{ readonly children: ReactNode }> = ({ children }) => (
+  <span className="text-xs text-muted-foreground">{children}</span>
 );
 
 const OptionChips: FC<{
@@ -59,67 +48,44 @@ const OptionChips: FC<{
   readonly options: readonly NormalizedConfigChoice[];
 }> = ({ currentId, options }) => {
   if (options.length === 0) {
-    return (
-      <Typography color="text.secondary" variant="body2">
-        None reported
-      </Typography>
-    );
+    return <p className="m-0 text-sm text-muted-foreground">None reported</p>;
   }
 
   return (
-    <Stack spacing={1}>
+    <div className="flex flex-col gap-2">
       {options.map(option => {
         const selected = option.id === currentId;
         return (
-          <Paper key={option.id} sx={sectionCardSx} variant="outlined">
-            <Stack spacing={0.5}>
-              <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-                <Chip
-                  color={selected ? 'primary' : 'default'}
-                  label={option.name}
-                  size="small"
-                  variant={selected ? 'filled' : 'outlined'}
-                />
-                {selected ? (
-                  <Typography color="primary.main" variant="caption">
-                    current
-                  </Typography>
-                ) : null}
-              </Stack>
-              <Typography color="text.secondary" sx={{ fontFamily: FONT_FAMILY_MONO }} variant="caption">
-                {option.id}
-              </Typography>
+          <SectionCard key={option.id}>
+            <div className="flex flex-col gap-1">
+              <div className="flex items-center gap-2">
+                <Badge variant={selected ? 'default' : 'outline'}>{option.name}</Badge>
+                {selected ? <span className="text-xs text-primary">current</span> : null}
+              </div>
+              <span className="font-mono text-xs text-muted-foreground">{option.id}</span>
               {option.description !== undefined ? (
-                <Typography color="text.secondary" variant="body2">
-                  {option.description}
-                </Typography>
+                <p className="m-0 text-sm text-muted-foreground">{option.description}</p>
               ) : null}
-            </Stack>
-          </Paper>
+            </div>
+          </SectionCard>
         );
       })}
-    </Stack>
+    </div>
   );
 };
 
 const ConfigOptionCard: FC<{ readonly option: NormalizedConfigOption }> = ({ option }) => (
-  <Paper sx={sectionCardSx} variant="outlined">
-    <Stack spacing={0.75}>
-      <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-        <Typography sx={{ fontWeight: 600 }} variant="body2">
-          {option.name}
-        </Typography>
-        <Chip label={option.type} size="small" variant="outlined" />
-        {option.category !== undefined ? (
-          <Chip color="default" label={option.category} size="small" variant="outlined" />
-        ) : null}
-      </Stack>
+  <SectionCard>
+    <div className="flex flex-col gap-1.5">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-sm font-semibold">{option.name}</span>
+        <Badge variant="outline">{option.type}</Badge>
+        {option.category !== undefined ? <Badge variant="outline">{option.category}</Badge> : null}
+      </div>
       {option.description !== undefined ? (
-        <Typography color="text.secondary" variant="body2">
-          {option.description}
-        </Typography>
+        <p className="m-0 text-sm text-muted-foreground">{option.description}</p>
       ) : null}
-      <Typography variant="body2">
+      <p className="m-0 text-sm">
         Current:{' '}
         <strong>
           {option.currentValue === undefined
@@ -128,23 +94,22 @@ const ConfigOptionCard: FC<{ readonly option: NormalizedConfigOption }> = ({ opt
               ? String(option.currentValue)
               : option.currentValue}
         </strong>
-      </Typography>
+      </p>
       {option.type === 'select' && option.choices.length > 0 ? (
-        <Stack direction="row" spacing={0.5} sx={{ flexWrap: 'wrap', gap: 0.5 }}>
+        <div className="flex flex-wrap gap-1">
           {option.choices.map(choice => (
-            <Chip
-              color={choice.id === option.currentValue ? 'primary' : 'default'}
+            <Badge
               key={choice.id}
-              label={choice.name}
-              size="small"
               title={choice.description}
-              variant={choice.id === option.currentValue ? 'filled' : 'outlined'}
-            />
+              variant={choice.id === option.currentValue ? 'default' : 'outline'}
+            >
+              {choice.name}
+            </Badge>
           ))}
-        </Stack>
+        </div>
       ) : null}
-    </Stack>
-  </Paper>
+    </div>
+  </SectionCard>
 );
 
 /** The `id` select option of a Session configuration (the selected model is the `model` option). */
@@ -161,99 +126,83 @@ export const SessionStateContent: FC<{
   const mode = configuration === undefined ? undefined : selectOption(configuration, 'mode');
 
   return (
-    <Stack spacing={2}>
+    <div className="flex flex-col gap-4">
       {showSessionDetails ? (
         <>
           <Section pending={configuration === undefined} title="Session">
             {configuration !== undefined ? (
-              <Stack spacing={1.5}>
+              <div className="flex flex-col gap-3">
                 {session?.sessionId !== undefined ? (
-                  <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-                    <Chip label={session.sessionId} size="small" sx={{ fontFamily: FONT_FAMILY_MONO }} />
+                  <div className="flex items-center gap-2">
+                    <Badge className="font-mono" variant="secondary">
+                      {session.sessionId}
+                    </Badge>
                     <Button
                       onClick={() => {
                         hostRunPromise(writeTextToClipboard(session.sessionId)).catch(() => undefined);
                       }}
-                      size="small"
-                      variant="text"
+                      size="sm"
+                      variant="ghost"
                     >
                       Copy
                     </Button>
-                  </Stack>
+                  </div>
                 ) : null}
 
-                <Stack spacing={0.75}>
-                  <Typography color="text.secondary" variant="caption">
-                    Usage
-                  </Typography>
+                <div className="flex flex-col gap-1.5">
+                  <Caption>Usage</Caption>
                   {session?.usage === undefined ? (
-                    <Typography color="text.secondary" variant="body2">
-                      None reported
-                    </Typography>
+                    <p className="m-0 text-sm text-muted-foreground">None reported</p>
                   ) : (
                     <UsageCard usage={session.usage} />
                   )}
-                </Stack>
+                </div>
 
-                <Stack spacing={0.75}>
-                  <Typography color="text.secondary" variant="caption">
-                    Models
-                  </Typography>
+                <div className="flex flex-col gap-1.5">
+                  <Caption>Models</Caption>
                   <OptionChips currentId={model?.currentValue} options={model?.choices ?? []} />
-                </Stack>
+                </div>
 
-                <Stack spacing={0.75}>
-                  <Typography color="text.secondary" variant="caption">
-                    Modes
-                  </Typography>
+                <div className="flex flex-col gap-1.5">
+                  <Caption>Modes</Caption>
                   <OptionChips currentId={mode?.currentValue} options={mode?.choices ?? []} />
-                </Stack>
+                </div>
 
                 {configuration.length > 0 ? (
-                  <Stack spacing={0.75}>
-                    <Typography color="text.secondary" variant="caption">
-                      Config options
-                    </Typography>
-                    <Stack spacing={1}>
+                  <div className="flex flex-col gap-1.5">
+                    <Caption>Config options</Caption>
+                    <div className="flex flex-col gap-2">
                       {configuration.map(option => (
                         <ConfigOptionCard key={option.id} option={option} />
                       ))}
-                    </Stack>
-                  </Stack>
+                    </div>
+                  </div>
                 ) : null}
-              </Stack>
+              </div>
             ) : null}
           </Section>
 
-          <Divider />
+          <Separator />
 
           <Section pending={availableCommands === undefined} title="Commands">
             {availableCommands !== undefined ? (
               availableCommands.length === 0 ? (
-                <Typography color="text.secondary" variant="body2">
-                  None reported
-                </Typography>
+                <p className="m-0 text-sm text-muted-foreground">None reported</p>
               ) : (
-                <List dense disablePadding>
+                <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
                   {availableCommands.map(command => (
-                    <ListItem disableGutters key={command.name} sx={{ px: 0 }}>
-                      <ListItemText
-                        primary={command.name}
-                        secondary={command.description}
-                        slotProps={{
-                          primary: { sx: { fontFamily: FONT_FAMILY_MONO, fontWeight: 600 } },
-                          secondary: { sx: { color: 'text.secondary' } },
-                        }}
-                      />
-                    </ListItem>
+                    <li className="flex flex-col" key={command.name}>
+                      <span className="font-mono text-sm font-semibold">{command.name}</span>
+                      <span className="text-sm text-muted-foreground">{command.description}</span>
+                    </li>
                   ))}
-                </List>
+                </ul>
               )
             ) : null}
           </Section>
         </>
       ) : null}
-    </Stack>
+    </div>
   );
 };
 
@@ -269,11 +218,7 @@ const HistoryRowState: FC<{ readonly sessionId: string }> = ({ sessionId }) => {
   const snapshot = useAtomValue(selectedBackendHarnessSnapshotAtom);
   const entry = snapshot?.sessionHistory.find(item => item.sessionId === sessionId);
   if (entry === undefined) {
-    return (
-      <Typography color="text.secondary" variant="body2">
-        Not in Session History
-      </Typography>
-    );
+    return <p className="m-0 text-sm text-muted-foreground">Not in Session History</p>;
   }
   const meta = airRowMetaOf(entry);
   const rows: readonly (readonly [string, string])[] = [
@@ -287,16 +232,14 @@ const HistoryRowState: FC<{ readonly sessionId: string }> = ({ sessionId }) => {
     ['Unavailable', String('unavailable' in entry && entry.unavailable === true)],
   ];
   return (
-    <Stack spacing={0.5}>
+    <div className="flex flex-col gap-1">
       {rows.map(([label, value]) => (
-        <Typography key={label} variant="body2">
-          <Typography color="text.secondary" component="span" variant="body2">
-            {label}:{' '}
-          </Typography>
-          <span style={{ fontFamily: FONT_FAMILY_MONO }}>{value}</span>
-        </Typography>
+        <p className="m-0 text-sm" key={label}>
+          <span className="text-muted-foreground">{label}: </span>
+          <span className="font-mono">{value}</span>
+        </p>
       ))}
-    </Stack>
+    </div>
   );
 };
 
@@ -342,15 +285,15 @@ const SessionLinks: FC<{ readonly sessionId: string }> = ({ sessionId }) => {
   return (
     <Section title="Session links">
       {links.length === 0 ? (
-        <Typography variant="body2">None</Typography>
+        <p className="m-0 text-sm">None</p>
       ) : (
         links.map(link => (
-          <Typography key={JSON.stringify([link.kind, link.from, link.to])} variant="body2">
+          <p className="m-0 text-sm" key={JSON.stringify([link.kind, link.from, link.to])}>
             {link.kind}: {link.from.launchTarget} / {link.from.sessionId} → {link.to.launchTarget} / {link.to.sessionId}
             {link.handoffMode === null ? '' : ` (${link.handoffMode})`}
             {link.toolCallId === null ? '' : ` · tool call ${link.toolCallId}`}
             {link.createdAt === null ? '' : ` · ${new Date(link.createdAt).toISOString()}`}
-          </Typography>
+          </p>
         ))
       )}
     </Section>
@@ -361,7 +304,7 @@ const SessionLinks: FC<{ readonly sessionId: string }> = ({ sessionId }) => {
 export const SessionStateView: FC<{
   readonly session?: SessionSnapshot;
 }> = ({ session }) => (
-  <Stack spacing={2}>
+  <div className="flex flex-col gap-4">
     <SessionStateContent
       availableCommands={session?.availableCommands}
       session={session}
@@ -369,13 +312,13 @@ export const SessionStateView: FC<{
     />
     {session === undefined ? null : (
       <>
-        <Divider />
+        <Separator />
         <SessionLinks key={session.sessionId} sessionId={session.sessionId} />
-        <Divider />
+        <Separator />
         <Section title="History row">
           <HistoryRowState sessionId={session.sessionId} />
         </Section>
       </>
     )}
-  </Stack>
+  </div>
 );

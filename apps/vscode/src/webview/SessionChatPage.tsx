@@ -17,8 +17,6 @@ import {
   ToggleDeveloperPanelButton,
   virtualMaterializingAtom,
 } from '@lib/ui';
-import Box from '@mui/material/Box';
-import Stack from '@mui/material/Stack';
 import { History } from 'lucide-react';
 import { useContext, useEffect, useRef } from 'react';
 import type { FC } from 'react';
@@ -94,18 +92,8 @@ export const SessionChatPage: FC = () => {
   };
 
   return (
-    <Box sx={{ display: 'flex', flex: 1, flexDirection: 'column', minHeight: 0, overflow: 'hidden' }}>
-      <Stack
-        direction="row"
-        sx={{
-          alignItems: 'center',
-          flexShrink: 0,
-          gap: 0.5,
-          px: 1,
-          height: PANEL_HEADER_HEIGHT,
-          boxSizing: 'border-box',
-        }}
-      >
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+      <div className="box-border flex shrink-0 items-center gap-1 px-2" style={{ height: PANEL_HEADER_HEIGHT }}>
         <SessionHeader
           onBeforeAction={switchToVirtualSession}
           onClientError={onClientError}
@@ -115,10 +103,10 @@ export const SessionChatPage: FC = () => {
         <SettingsButton />
         <IconTooltipButton icon={History} label="Session History" onClick={onBack} />
         <ToggleDeveloperPanelButton />
-      </Stack>
-      <Box sx={{ display: 'flex', flex: 1, flexDirection: 'column', minHeight: 0, overflow: 'hidden' }}>
+      </div>
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
         <SessionChatBody onClientError={onClientError} virtualEmptyState={<RecentSessions />} />
-      </Box>
-    </Box>
+      </div>
+    </div>
   );
 };
