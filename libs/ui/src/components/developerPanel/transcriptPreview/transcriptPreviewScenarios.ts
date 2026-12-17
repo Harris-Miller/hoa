@@ -25,8 +25,23 @@ const PREVIEW_LAUNCH_TARGET = 'codex-acp' as const;
 const HANDOFF_TARGET_ID = 'preview-handoff-target';
 export const LONG_HISTORY_TURNS = 300;
 
+/** The closed set of scenario ids: an Analytics property must be a closed union, never a free string. */
+export const PREVIEW_SCENARIO_IDS = [
+  'showcase',
+  'in-flight',
+  'long',
+  'streaming',
+  'permission',
+  'empty-connected',
+  'empty-starting',
+  'empty-activating',
+  'empty-inactive',
+  'empty-failed',
+] as const;
+export type PreviewScenarioId = (typeof PREVIEW_SCENARIO_IDS)[number];
+
 export type PreviewScenario = {
-  readonly id: string;
+  readonly id: PreviewScenarioId;
   readonly label: string;
   readonly phase: AcpBootstrapPhase;
   readonly session: Partial<SessionSnapshot>;
@@ -45,7 +60,7 @@ const transcriptOf = (items: readonly ChatItem[]) => ({
 const noop = (): void => undefined;
 
 const itemsScenario = (
-  id: string,
+  id: PreviewScenarioId,
   label: string,
   items: readonly ChatItem[],
   extra: Partial<PreviewScenario> = {},

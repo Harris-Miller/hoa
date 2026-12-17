@@ -2,10 +2,11 @@
 import { RegistryContext } from '@effect/atom-react';
 import { assert, it } from '@effect/vitest';
 import { act, cleanup, render, screen } from '@testing-library/react';
-import { Effect } from 'effect';
+import { Effect, Layer } from 'effect';
 import { AtomRegistry } from 'effect/reactivity';
 import { afterEach, vi } from 'vitest';
 
+import { makeRecordingAnalytics, summarize } from '../../../analytics/recordingAnalytics.testing.ts';
 import { backendHarnessSnapshotAtom, selectedAtom } from '../../../atoms/backendState.atoms.ts';
 import { mockHostLayer } from '../../../atoms/mockHostLayer.testing.ts';
 import { createHostRuntime } from '../../../createHostRuntime.ts';
@@ -16,10 +17,14 @@ import { bindHostRuntime } from '../../../hostRuntime.ts';
 import { showcaseItems, showcaseSubagents } from './transcriptPreviewFixtures.ts';
 import { PREVIEW_SCENARIOS } from './transcriptPreviewScenarios.ts';
 
-bindHostRuntime(createHostRuntime(mockHostLayer));
-const { TranscriptPreviewTab } = await import('./TranscriptPreviewTab.tsx');
+const recording = makeRecordingAnalytics();
+bindHostRuntime(createHostRuntime(Layer.merge(mockHostLayer, recording.layer)));
+const { blockHostActions, TranscriptPreviewTab } = await import('./TranscriptPreviewTab.tsx');
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  recording.events.length = 0;
+});
 
 // Fails to compile when a new Chat item kind is added without a fixture decision here.
 const KINDS: Record<ChatItem['kind'], true> = {
@@ -182,3 +187,60 @@ it.effect('action controls are inert: no click reaches a handler, while disclosu
     );
   }),
 );
+
+it.effect('selecting a scenario captures one catalog event with the scenario id only', () =>
+  Effect.gen(function* () {
+    mount();
+    yield* Effect.promise(() => screen.findByText('Here are two images.'));
+    act(() => {
+      screen.getByRole('button', { name: 'Pending permission' }).click();
+    });
+    yield* Effect.promise(() => screen.findByText(/needs permission/));
+    yield* Effect.promise(() =>
+      vi.waitFor(() => {
+        assert.lengthOf(recording.events, 1);
+      }),
+    );
+    assert.deepStrictEqual(summarize(recording.events), [
+      { name: 'transcript_preview_scenario_selected', properties: { scenario: 'permission' } },
+    ]);
+  }),
+);
+
+it('states in the UI that the preview is read-only', () => {
+  mount();
+  assert.include(screen.getByTestId('transcript-preview-note').textContent, 'Read-only preview');
+});
+
+/** Runs `blockHostActions` the way React's capture phase does, on a hand-built DOM, and reports whether it blocked. */
+const blocks = (html: string, targetSelector: string): boolean => {
+  const wrapper = document.createElement('div');
+  wrapper.innerHTML = html;
+  document.body.append(wrapper);
+  const target = wrapper.querySelector(targetSelector);
+  assert.isNotNull(target);
+  const preventDefault = vi.fn();
+  const stopPropagation = vi.fn();
+  blockHostActions({ currentTarget: wrapper, preventDefault, stopPropagation, target } as never);
+  wrapper.remove();
+  assert.strictEqual(preventDefault.mock.calls.length, stopPropagation.mock.calls.length);
+  return preventDefault.mock.calls.length > 0;
+};
+
+it('blockHostActions allows plain disclosure toggles and the toolbar, and blocks everything else', () => {
+  assert.isFalse(blocks('<button aria-expanded="false"><span id="t">Work</span></button>', '#t'));
+  assert.isFalse(blocks('<div role="toolbar"><button id="t">Showcase</button></div>', '#t'));
+  assert.isFalse(blocks('<p id="t">text</p>', '#t'));
+  assert.isTrue(blocks('<button id="t">Retry</button>', '#t'));
+  assert.isTrue(blocks('<a id="t" href="https://example.com">link</a>', '#t'));
+  assert.isTrue(blocks('<a id="t" href="/x" aria-expanded="false">link</a>', '#t'));
+  assert.isTrue(blocks('<button id="t" aria-expanded="false" aria-haspopup="menu">Menu</button>', '#t'));
+});
+
+it('blockHostActions blocks an action nested in, or around, a disclosure toggle', () => {
+  assert.isTrue(blocks('<button aria-expanded="true"><a id="t" href="/x">open</a></button>', '#t'));
+  assert.isTrue(blocks('<button aria-expanded="true"><span role="button" id="t">Copy</span></button>', '#t'));
+  assert.isTrue(blocks('<button aria-expanded="true"><span tabindex="0" id="t">Act</span></button>', '#t'));
+  assert.isTrue(blocks('<div role="button"><button aria-expanded="true" id="t">Work</button></div>', '#t'));
+  assert.isTrue(blocks('<a href="/x"><button aria-expanded="true" id="t">Work</button></a>', '#t'));
+});

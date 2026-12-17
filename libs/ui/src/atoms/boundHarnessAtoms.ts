@@ -20,6 +20,7 @@ import { createSessionDirectoriesAtoms } from './sessionDirectories.atoms.ts';
 import { createSessionFsListingAtoms } from './sessionFsListing.atoms.ts';
 import { createSessionLifecycleAtoms } from './sessionLifecycle.atoms.ts';
 import { createThemeAtoms } from './theme.atoms.ts';
+import { createTranscriptPreviewAtoms } from './transcriptPreview.atoms.ts';
 import { createUserSettingsAtoms } from './userSettings/userSettings.atoms.ts';
 import { createVirtualSessionAtoms } from './virtualSession.atoms.ts';
 import { createVscodeExtensionAtoms } from './vscodeExtension.atoms.ts';
@@ -184,3 +185,5 @@ export const {
   startSessionInWorkstreamDefaultAtomFn,
   renameWorkstreamAtomFn,
 } = createWorkstreamActionAtoms(hostBag);
+
+export const { selectPreviewScenarioAtomFn } = createTranscriptPreviewAtoms(hostBag);
