@@ -11,8 +11,6 @@ import {
   unifiedSessionHistoryAtom,
   virtualSessionAtom,
 } from '@lib/ui';
-import Box from '@mui/material/Box';
-import Typography from '@mui/material/Typography';
 import { useEffect } from 'react';
 import type { FC } from 'react';
 
@@ -66,32 +64,20 @@ export const WorkstreamsPage: FC = () => {
   const shownSelected = selected?._tag === 'Virtual' && !virtualHere ? undefined : selected;
 
   return (
-    <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, overflow: 'hidden' }}>
-      <Box
-        sx={{
-          alignItems: 'center',
-          bgcolor: 'background.paper',
-          display: 'flex',
-          flexShrink: 0,
-          gap: 1,
-          height: PANEL_HEADER_HEIGHT,
-          px: 2,
-        }}
-      >
+    <div className="flex h-full min-h-0 flex-col overflow-hidden">
+      <div className="flex shrink-0 items-center gap-2 bg-card px-4" style={{ height: PANEL_HEADER_HEIGHT }}>
         <OpenLeftPanelButton />
         {shownSelected === undefined ? null : (
           <SessionHeader onClientError={onClientError} titleClassName="text-xl font-medium" />
         )}
-      </Box>
+      </div>
       {shownSelected === undefined ? (
-        <Box sx={{ alignItems: 'center', display: 'flex', flex: 1, justifyContent: 'center', p: 4 }}>
-          <Typography color="text.secondary" variant="body2">
-            Pick a session.
-          </Typography>
-        </Box>
+        <div className="flex flex-1 items-center justify-center p-8">
+          <p className="m-0 text-sm text-muted-foreground">Pick a session.</p>
+        </div>
       ) : (
         <SessionChatBody onClientError={onClientError} />
       )}
-    </Box>
+    </div>
   );
 };

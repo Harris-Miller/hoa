@@ -125,3 +125,18 @@
     cursor: default;
   }
 }
+
+/*
+ * Allotment sash theming, the Tailwind counterpart of `allotmentSashSx`. Allotment paints hover on ::before via
+ * --focus-border / --sash-hover-size; do not set .sash-hover backgroundColor, that fills the full --sash-size hit target.
+ */
+@layer components {
+  .hoa-allotment {
+    --focus-border: var(--primary);
+    --sash-hover-size: 3px;
+    --separator-border: transparent;
+  }
+  .hoa-allotment .split-view-separator-border > .split-view-container > .split-view-view:not(:first-of-type)::before {
+    background-color: transparent;
+  }
+}
