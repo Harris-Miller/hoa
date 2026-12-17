@@ -1,6 +1,8 @@
 'use client';
 
 import { Menu as MenuPrimitive } from '@base-ui/react/menu';
+import { ChevronRightIcon } from 'lucide-react';
+import type { ComponentProps } from 'react';
 
 import { cn } from '#ui/hoa/cn';
 
@@ -59,3 +61,37 @@ export const DropdownMenuItem = (
     />
   );
 };
+
+export const DropdownMenuSub = (props: MenuPrimitive.SubmenuRoot.Props) => (
+  <MenuPrimitive.SubmenuRoot data-slot="dropdown-menu-sub" {...props} />
+);
+
+export const DropdownMenuSubTrigger = (props: MenuPrimitive.SubmenuTrigger.Props) => {
+  const { className, children, ...rest } = props;
+
+  return (
+    <MenuPrimitive.SubmenuTrigger
+      className={cn(
+        "relative flex min-h-7 cursor-default items-center gap-2 rounded-md px-2 py-1 text-xs/relaxed outline-hidden select-none focus:bg-accent focus:text-accent-foreground data-popup-open:bg-accent data-popup-open:text-accent-foreground data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-3.5",
+        className,
+      )}
+      data-slot="dropdown-menu-sub-trigger"
+      {...rest}
+    >
+      {children}
+      <ChevronRightIcon aria-hidden className="ms-auto" />
+    </MenuPrimitive.SubmenuTrigger>
+  );
+};
+
+export const DropdownMenuSubContent = (props: ComponentProps<typeof DropdownMenuContent>) => (
+  <DropdownMenuContent
+    align="start"
+    alignOffset={-4}
+    className="w-auto min-w-24"
+    data-slot="dropdown-menu-sub-content"
+    side="right"
+    sideOffset={0}
+    {...props}
+  />
+);

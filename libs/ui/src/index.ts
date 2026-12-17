@@ -90,6 +90,7 @@ export * from './components/sessionHistory/ShowArchivedToggle.tsx';
 export * from './components/sessionHistory/useBulkSessionSelection.ts';
 export * from './components/sessionHistory/useHandoffRows.ts';
 export * from './components/sessionHistory/useSessionDeleteRequest.ts';
+export * from './components/PageNavRail.tsx';
 export * from './components/SettingsCategoryContent.tsx';
 export * from './components/ThemeSelect.tsx';
 export * from './components/updates/UpdatesIndicator.tsx';

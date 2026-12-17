@@ -16,8 +16,9 @@ export const IconTooltipButton: FC<{
   readonly icon: LucideIcon;
   readonly label: string;
   readonly onClick: () => void;
+  readonly side?: 'bottom' | 'left' | 'right' | 'top';
   readonly tooltip?: string;
-}> = ({ destructive = false, disabled = false, icon: Icon, label, onClick, tooltip = label }) => {
+}> = ({ destructive = false, disabled = false, icon: Icon, label, onClick, side, tooltip = label }) => {
   const descriptionId = useId();
 
   return (
@@ -44,7 +45,7 @@ export const IconTooltipButton: FC<{
           {tooltip}
         </span>
       )}
-      <TooltipContent>{tooltip}</TooltipContent>
+      <TooltipContent side={side}>{tooltip}</TooltipContent>
     </Tooltip>
   );
 };

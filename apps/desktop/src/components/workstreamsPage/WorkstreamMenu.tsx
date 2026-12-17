@@ -4,7 +4,6 @@ import {
   adoptSessionAtomFn,
   cwdCaption,
   deleteWorkstreamAtomFn,
-  LucideMuiIcon,
   pickerProjectsAtom,
   projectLabelWithCaption,
   sessionEntryKey,
@@ -14,26 +13,35 @@ import {
   useDirectoryPicker,
   visibleListedSessionHistoryAtom,
 } from '@lib/ui';
-import IconButton from '@mui/material/IconButton';
-import Menu from '@mui/material/Menu';
-import MenuItem from '@mui/material/MenuItem';
-import Stack from '@mui/material/Stack';
-import Typography from '@mui/material/Typography';
+import { Button } from '@lib/ui/ui/button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
+  DropdownMenuTrigger,
+} from '@lib/ui/ui/dropdown-menu';
 import { Ellipsis } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { FC } from 'react';
 
 import { WorkstreamDefaultDialog } from './WorkstreamDefaultDialog.tsx';
-
-type Submenu = 'adopt' | 'new';
 
 export const WorkstreamMenu: FC<{
   readonly onClientError: (error: unknown) => void;
   readonly onEdit: () => void;
   readonly ws: Workstream;
 }> = ({ onClientError, onEdit, ws }) => {
-  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
-  const [sub, setSub] = useState<{ readonly anchor: HTMLElement; readonly kind: Submenu } | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  // Items that open a dialog run it once the menu has closed, and the menu then leaves focus to that dialog.
+  const afterClose = useRef<(() => void) | undefined>(undefined);
+  const returnFocus = useRef(true);
+  const closeThen = (action: () => void) => () => {
+    afterClose.current = action;
+    returnFocus.current = false;
+  };
   const [defaultDialog, setDefaultDialog] = useState(false);
   const [picking, setPicking] = useState(false);
   const renderPicker = useDirectoryPicker();
@@ -44,139 +52,123 @@ export const WorkstreamMenu: FC<{
   const adopt = useAtomSet(adoptSessionAtomFn, { mode: 'promise' });
   const setArchived = useAtomSet(setWorkstreamArchivedAtomFn, { mode: 'promise' });
   const deleteWorkstream = useAtomSet(deleteWorkstreamAtomFn, { mode: 'promise' });
-  const close = () => {
-    setAnchor(null);
-    setSub(null);
-  };
   const run = (action: Promise<unknown>) => {
-    close();
     action.catch(onClientError);
   };
   return (
     <>
-      <IconButton
-        aria-label="Workstream actions"
-        onClick={event => {
-          event.stopPropagation();
-          setAnchor(event.currentTarget);
+      <DropdownMenu
+        onOpenChange={open => {
+          setMenuOpen(open);
+          if (open) {
+            afterClose.current = undefined;
+            returnFocus.current = true;
+          }
         }}
-        size="small"
+        onOpenChangeComplete={open => {
+          if (open) return;
+          const action = afterClose.current;
+          afterClose.current = undefined;
+          action?.();
+        }}
+        open={menuOpen}
       >
-        <LucideMuiIcon fontSize="small" icon={Ellipsis} />
-      </IconButton>
-      <Menu anchorEl={anchor} onClose={close} open={anchor !== null}>
-        <MenuItem
-          onClick={() => {
-            close();
-            onEdit();
-          }}
+        <DropdownMenuTrigger
+          render={<Button aria-label="Workstream actions" className="shrink-0" size="icon-xs" variant="ghost" />}
         >
-          Edit…
-        </MenuItem>
-        <MenuItem
-          // Nothing to set: no Project to prefill, no directory picker (VS Code), and no default to change or clear.
-          disabled={projects.length === 0 && renderPicker === undefined && ws.defaultCwd === null}
-          onClick={() => {
-            close();
-            setDefaultDialog(true);
-          }}
-        >
-          Default folders…
-        </MenuItem>
-        {ws.defaultCwd === null ? null : (
-          <MenuItem
-            disabled={ws.archived}
-            onClick={() => {
-              run(startDefault(ws.id));
-            }}
-            title={ws.defaultCwd}
+          <Ellipsis aria-hidden />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" finalFocus={() => returnFocus.current}>
+          <DropdownMenuItem onClick={closeThen(onEdit)}>Edit…</DropdownMenuItem>
+          <DropdownMenuItem
+            // Nothing to set: no Project to prefill, no directory picker (VS Code), and no default to change or clear.
+            disabled={projects.length === 0 && renderPicker === undefined && ws.defaultCwd === null}
+            onClick={closeThen(() => {
+              setDefaultDialog(true);
+            })}
           >
-            New session
-          </MenuItem>
-        )}
-        <MenuItem
-          disabled={ws.archived || (projects.length === 0 && renderPicker === undefined)}
-          onClick={event => {
-            setSub({ anchor: event.currentTarget, kind: 'new' });
-          }}
-        >
-          New session in ›
-        </MenuItem>
-        <MenuItem
-          disabled={ws.archived || adoptable.length === 0}
-          onClick={event => {
-            setSub({ anchor: event.currentTarget, kind: 'adopt' });
-          }}
-        >
-          Adopt a session from the Sessions Page ›
-        </MenuItem>
-        <MenuItem
-          onClick={() => {
-            run(setArchived({ archived: !ws.archived, id: ws.id }));
-          }}
-        >
-          {ws.archived ? 'Unarchive Workstream (and its sessions)' : 'Archive Workstream (and its sessions)'}
-        </MenuItem>
-        <MenuItem
-          onClick={() => {
-            run(deleteWorkstream(ws.id));
-          }}
-        >
-          Delete Workstream (sessions return to the Sessions Page)
-        </MenuItem>
-      </Menu>
-      <Menu
-        anchorEl={sub?.anchor}
-        anchorOrigin={{ horizontal: 'right', vertical: 'top' }}
-        onClose={close}
-        open={sub !== null}
-      >
-        {sub?.kind === 'new'
-          ? [
-              ...projects.map(project => (
-                <MenuItem
-                  key={project.id}
+            Default folders…
+          </DropdownMenuItem>
+          {ws.defaultCwd === null ? null : (
+            <DropdownMenuItem
+              disabled={ws.archived}
+              onClick={() => {
+                run(startDefault(ws.id));
+              }}
+              title={ws.defaultCwd}
+            >
+              New session
+            </DropdownMenuItem>
+          )}
+          <DropdownMenuSub>
+            <DropdownMenuSubTrigger disabled={ws.archived || (projects.length === 0 && renderPicker === undefined)}>
+              New session in
+            </DropdownMenuSubTrigger>
+            <DropdownMenuSubContent>
+              {projects.map(project => (
+                <DropdownMenuItem
                   disabled={project.archivedAt !== null}
+                  key={project.id}
                   onClick={() => {
                     run(startSession({ target: { _tag: 'project', project: project.id }, workstreamId: ws.id }));
                   }}
                 >
                   {projectLabelWithCaption(project, projects)}
-                </MenuItem>
-              )),
-              renderPicker === undefined ? null : (
-                <MenuItem
-                  key="choose-directory"
-                  onClick={() => {
-                    close();
+                </DropdownMenuItem>
+              ))}
+              {renderPicker === undefined ? null : (
+                <DropdownMenuItem
+                  onClick={closeThen(() => {
                     setPicking(true);
-                  }}
+                  })}
                 >
                   Choose a directory…
-                </MenuItem>
-              ),
-            ]
-          : adoptable.map(entry => (
-              <MenuItem
-                key={sessionEntryKey(entry)}
-                onClick={() => {
-                  run(
-                    adopt({
-                      session: { launchTarget: entry.launchTarget, sessionId: entry.sessionId },
-                      workstreamId: ws.id,
-                    }),
-                  );
-                }}
-              >
-                <Stack>
-                  <Typography variant="body2">{entry.title ?? 'New Session'}</Typography>
-                  <Typography color="text.secondary" variant="caption">
-                    {cwdCaption(entry.cwd)}
-                  </Typography>
-                </Stack>
-              </MenuItem>
-            ))}
-      </Menu>
+                </DropdownMenuItem>
+              )}
+            </DropdownMenuSubContent>
+          </DropdownMenuSub>
+          <DropdownMenuSub>
+            <DropdownMenuSubTrigger disabled={ws.archived || adoptable.length === 0}>
+              Adopt a session from the Sessions Page
+            </DropdownMenuSubTrigger>
+            <DropdownMenuSubContent>
+              {adoptable.map(entry => (
+                <DropdownMenuItem
+                  key={sessionEntryKey(entry)}
+                  onClick={() => {
+                    run(
+                      adopt({
+                        session: { launchTarget: entry.launchTarget, sessionId: entry.sessionId },
+                        workstreamId: ws.id,
+                      }),
+                    );
+                  }}
+                >
+                  <div className="flex flex-col">
+                    <span>{entry.title ?? 'New Session'}</span>
+                    <span className="text-xs text-muted-foreground">{cwdCaption(entry.cwd)}</span>
+                  </div>
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuSubContent>
+          </DropdownMenuSub>
+          <DropdownMenuItem
+            onClick={() => {
+              run(setArchived({ archived: !ws.archived, id: ws.id }));
+            }}
+          >
+            {ws.archived ? 'Unarchive Workstream (and its sessions)' : 'Archive Workstream (and its sessions)'}
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            onClick={() => {
+              run(deleteWorkstream(ws.id));
+            }}
+            variant="destructive"
+          >
+            Delete Workstream (sessions return to the Sessions Page)
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
       {defaultDialog ? (
         <WorkstreamDefaultDialog
           onClientError={onClientError}
