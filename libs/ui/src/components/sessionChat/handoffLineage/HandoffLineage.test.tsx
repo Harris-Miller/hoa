@@ -2,7 +2,7 @@
 import { RegistryContext } from '@effect/atom-react';
 import { assert, describe, it } from '@effect/vitest';
 import { ThemeProvider } from '@mui/material/styles';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { Effect, Layer } from 'effect';
 import { AtomRegistry } from 'effect/reactivity';
 import type { ReactNode } from 'react';
@@ -206,19 +206,11 @@ describe('header chain archived pills', () => {
     );
   };
 
-  it.effect('an archived session is an icon-only pill whose title is its accessible name and tooltip', () =>
+  it.effect('an archived ancestor remains identifiable and opens', () =>
     Effect.gen(function* () {
       analytics.events.length = 0;
       mount('c');
-      const pill = screen.getByRole('button', { name: 'Old Parent' });
-      assert.isNull(screen.queryByText('Old Parent'));
-      assert.isNotNull(pill.querySelector('svg'));
-      act(() => {
-        pill.focus();
-      });
-      const tip = yield* Effect.promise(() => screen.findByRole('tooltip'));
-      assert.strictEqual(tip.textContent, 'Old Parent');
-      fireEvent.click(pill);
+      fireEvent.click(screen.getByRole('button', { name: 'Archived Old Parent' }));
       yield* Effect.promise(() =>
         vi.waitFor(() => {
           assert.lengthOf(opened(), 1);
@@ -228,12 +220,14 @@ describe('header chain archived pills', () => {
     }),
   );
 
-  it.effect('the current archived session keeps its highlight and is not clickable', () =>
+  it.effect('the current archived session is marked current and is not clickable', () =>
     Effect.sync(() => {
       mount('p');
-      const current = screen.getByLabelText('Old Parent');
-      assert.strictEqual(current.getAttribute('aria-current'), 'true');
-      assert.isNull(screen.queryByRole('button', { name: 'Old Parent' }));
+      assert.strictEqual(
+        screen.getByRole('link', { name: 'Archived Old Parent' }).getAttribute('aria-current'),
+        'page',
+      );
+      assert.isNull(screen.queryByRole('button', { name: 'Archived Old Parent' }));
       assert.isNotNull(screen.getByRole('button', { name: 'Child' }));
     }),
   );
@@ -244,25 +238,30 @@ describe('header chain', () => {
     <HandoffLineageChain launchTarget="codex-acp" onClientError={() => undefined} sessionId={sessionId} />
   );
 
-  it.effect('a source shows every target as a clickable chip and no "+N more"', () =>
-    Effect.sync(() => {
+  it.effect('a source offers its targets in a dropdown', () =>
+    Effect.gen(function* () {
       renderWith(chain('a'));
-      assert.isNotNull(screen.getByRole('button', { name: 'Beta' }));
-      assert.isNotNull(screen.getByRole('button', { name: 'Beta Three' }));
-      assert.isNull(screen.queryByText(/more/));
+      fireEvent.click(screen.getByRole('button', { name: 'Show continued sessions' }));
+      assert.isNotNull(yield* Effect.promise(() => screen.findByRole('menuitem', { name: 'Beta' })));
+      assert.isNotNull(screen.getByRole('menuitem', { name: 'Beta Three' }));
     }),
   );
 
-  it.effect('a target shows its source and siblings, itself highlighted and not clickable', () =>
-    Effect.sync(() => {
+  it.effect('a target shows its current breadcrumb and offers siblings in a dropdown', () =>
+    Effect.gen(function* () {
+      analytics.events.length = 0;
       renderWith(chain('b3'));
       assert.isNotNull(screen.getByRole('button', { name: 'Alpha' }));
-      assert.isNotNull(screen.getByRole('button', { name: 'Beta' }));
-      assert.isNull(screen.queryByRole('button', { name: 'Beta Three' }));
-      assert.strictEqual(
-        screen.getByText('Beta Three').closest('[aria-current]')?.getAttribute('aria-current'),
-        'true',
+      assert.strictEqual(screen.getByRole('link', { name: 'Beta Three' }).getAttribute('aria-current'), 'page');
+      fireEvent.click(screen.getByRole('button', { name: 'Show branches for Beta Three' }));
+      const sibling = yield* Effect.promise(() => screen.findByRole('menuitem', { name: 'Beta' }));
+      fireEvent.click(sibling);
+      yield* Effect.promise(() =>
+        vi.waitFor(() => {
+          assert.lengthOf(opened(), 1);
+        }),
       );
+      assert.deepStrictEqual(opened()[0].properties, { direction: 'to', surface: 'chain' });
     }),
   );
 
