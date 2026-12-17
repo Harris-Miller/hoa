@@ -40,6 +40,7 @@
     "@lib/hoa-home": "workspace:^",
     "@lib/hub": "workspace:^",
     "@mui/material": "catalog:",
+    "@shadcn/react": "catalog:",
     "@tanstack/react-virtual": "catalog:",
     "class-variance-authority": "catalog:",
     "cn": "catalog:",
