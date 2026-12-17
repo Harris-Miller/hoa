@@ -223,7 +223,6 @@ export const showcaseItems = (): readonly ChatItem[] => [
   },
   { id: 'u3', kind: 'user_message', steering: true, text: 'Steering: also check the lint.' },
   { id: 'th1', kind: 'agent_thought', text: 'Thinking about how the transcript is grouped into Work regions…' },
-  { id: 'a1', kind: 'agent_message', text: MARKDOWN },
   ...toolCalls,
   {
     id: 'tool-matrix-prompt',
@@ -340,26 +339,31 @@ export const showcaseSubagents = (): SubagentRecord => ({
   [CHILD_UNKNOWN]: subagent(CHILD_UNKNOWN, 'some_future_state', 'Report on a state the host does not know'),
 });
 
-/** `turns` user / agent / tool turns for scroll and rendering-cost checks. */
-export const longHistoryItems = (turns: number): readonly ChatItem[] =>
-  Array.from({ length: turns }, (_, i): ChatItem[] => [
-    { id: `long-u${i}`, kind: 'user_message', text: `Question ${i}: what does module ${i} do?` },
-    {
-      id: `long-t${i}`,
-      kind: 'tool_call',
-      locationPath: `/src/m${i}.ts`,
-      resultText: `export const m${i} = ${i};`,
-      status: 'completed',
-      title: `Read /src/m${i}.ts`,
-      toolCallId: `long-tc${i}`,
-      toolKind: 'read',
-    },
-    {
-      id: `long-a${i}`,
-      kind: 'agent_message',
-      text: `Module ${i} exports **m${i}**.\n\n\`\`\`ts\nconst x = ${i};\n\`\`\``,
-    },
-  ]).flat();
+/** One agent answer exercising the Markdown the chat renders: headings, emphasis, links, a table and a long token. */
+export const markdownItems = (): readonly ChatItem[] => [
+  { id: 'md-u', kind: 'user_message', text: 'Show me the Markdown the chat can render.' },
+  { id: 'md-a', kind: 'agent_message', text: MARKDOWN },
+];
+
+/** A short turn still in flight, its last item a thought: the Work region's clock counts up from `startedAt`. */
+export const inFlightItems = (startedAt: number): readonly ChatItem[] => [
+  { id: 'if-u', kind: 'user_message', startedAt, text: 'Why is the build flaky?' },
+  {
+    id: 'if-read',
+    kind: 'tool_call',
+    locationPath: '/src/build.ts',
+    resultText: 'export const build = () => {};',
+    status: 'completed',
+    title: 'Read /src/build.ts',
+    toolCallId: 'tc-if-read',
+    toolKind: 'read',
+  },
+  {
+    id: 'if-thought',
+    kind: 'agent_thought',
+    text: 'The build reads a file another step writes. Checking whether that order is guaranteed…',
+  },
+];
 
 export const PREVIEW_PERMISSION_REQUEST: RequestPermissionRequest = {
   options: [

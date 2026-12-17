@@ -135,11 +135,26 @@ describe('WorkRegionView limit failures', () => {
 
   it('renders a limit failure between two segments once, outside any segment', () => {
     const tool = (id: string): ChatItem => ({ id, kind: 'tool_call', status: 'completed', title: id, toolCallId: id });
-    mount(false, [tool('tool-a'), limitFailure, tool('tool-b')]);
+    mount(false, [tool('tool-a1'), tool('tool-a2'), limitFailure, tool('tool-b1'), tool('tool-b2')]);
     fireEvent.click(screen.getByRole('button', { name: /^Work(ing|ed)/ }));
     // Segments are collapsed (their tool calls unmounted), yet the failure shows: it sits outside any segment.
-    assert.isNull(screen.queryByText('tool-a'));
-    assert.isNull(screen.queryByText('tool-b'));
+    assert.isNull(screen.queryByText('tool-a1'));
+    assert.isNull(screen.queryByText('tool-b1'));
     assert.strictEqual(screen.getAllByText("You've hit your usage limit.").length, 1);
+  });
+});
+
+describe('WorkRegionView segments', () => {
+  const tool = (id: string): ChatItem => ({ id, kind: 'tool_call', status: 'completed', title: id, toolCallId: id });
+  const message: ChatItem = { id: 'm', kind: 'agent_message', text: 'interim' };
+  const thought: ChatItem = { id: 'th', kind: 'agent_thought', text: 'Pondering the plan' };
+
+  it('shows a segment of one item flat and folds a longer one under its summary', () => {
+    mount(false, [tool('tool-a'), message, thought, tool('tool-b')]);
+    fireEvent.click(screen.getByRole('button', { name: /^Work(ing|ed)/ }));
+    assert.isNotNull(screen.getByText('tool-a'));
+    assert.isNotNull(screen.getByText('1 tool call, 1 thought'));
+    assert.isNull(screen.queryByText('tool-b'));
+    assert.isNull(screen.queryByText('1 tool call'));
   });
 });

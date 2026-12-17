@@ -48,25 +48,32 @@ const ChatItemList: FC<{
   </ul>
 );
 
+/** A segment of one item renders as that item, flat; two or more fold under a summary line. */
 const WorkSegmentView: FC<{
   availableCommands?: readonly AvailableCommand[];
   defaultOpen: boolean;
   runningId?: string;
   segment: WorkSegment;
-}> = ({ availableCommands, defaultOpen, runningId, segment }) => (
-  <li>
-    <TraceCollapsible defaultOpen={defaultOpen}>
-      <TraceCollapsibleTrigger className="p-1">
-        <TraceLine>
-          <TraceTitle>{workSegmentLabel(segment)}</TraceTitle>
-        </TraceLine>
-      </TraceCollapsibleTrigger>
-      <TraceCollapsibleContent keepMounted={false}>
-        <ChatItemList availableCommands={availableCommands} items={segment.items} runningId={runningId} />
-      </TraceCollapsibleContent>
-    </TraceCollapsible>
-  </li>
-);
+}> = ({ availableCommands, defaultOpen, runningId, segment }) => {
+  const [only, ...rest] = segment.items;
+  if (only !== undefined && rest.length === 0) {
+    return <ChatItemView availableCommands={availableCommands} item={only} running={only.id === runningId} />;
+  }
+  return (
+    <li>
+      <TraceCollapsible defaultOpen={defaultOpen}>
+        <TraceCollapsibleTrigger className="p-1">
+          <TraceLine>
+            <TraceTitle>{workSegmentLabel(segment)}</TraceTitle>
+          </TraceLine>
+        </TraceCollapsibleTrigger>
+        <TraceCollapsibleContent keepMounted={false}>
+          <ChatItemList availableCommands={availableCommands} items={segment.items} runningId={runningId} />
+        </TraceCollapsibleContent>
+      </TraceCollapsible>
+    </li>
+  );
+};
 
 type WorkRegionViewProps = {
   availableCommands?: readonly AvailableCommand[];

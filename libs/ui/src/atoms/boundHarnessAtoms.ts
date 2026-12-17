@@ -186,4 +186,4 @@ export const {
   renameWorkstreamAtomFn,
 } = createWorkstreamActionAtoms(hostBag);
 
-export const { selectPreviewScenarioAtomFn } = createTranscriptPreviewAtoms(hostBag);
+export const { selectPreviewScenarioAtomFn, stepPreviewAtomFn } = createTranscriptPreviewAtoms(hostBag);

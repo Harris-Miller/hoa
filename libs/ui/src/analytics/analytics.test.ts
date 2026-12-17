@@ -109,9 +109,19 @@ describe('action triggers', () => {
   it.effect('selecting a Transcript preview scenario records its id only', () =>
     Effect.gen(function* () {
       const s = yield* setup();
-      yield* runAtomFn(s.registry, s.transcriptPreview.selectPreviewScenarioAtomFn, 'empty-failed');
+      yield* runAtomFn(s.registry, s.transcriptPreview.selectPreviewScenarioAtomFn, 'empty');
       assert.deepStrictEqual(summarize(s.events), [
-        { name: 'transcript_preview_scenario_selected', properties: { scenario: 'empty-failed' } },
+        { name: 'transcript_preview_scenario_selected', properties: { scenario: 'empty' } },
+      ]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('using a Transcript preview step control records the control only', () =>
+    Effect.gen(function* () {
+      const s = yield* setup();
+      yield* runAtomFn(s.registry, s.transcriptPreview.stepPreviewAtomFn, 'next');
+      assert.deepStrictEqual(summarize(s.events), [
+        { name: 'transcript_preview_stepped', properties: { control: 'next' } },
       ]);
     }).pipe(Effect.scoped),
   );

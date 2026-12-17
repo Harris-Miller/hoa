@@ -213,7 +213,7 @@ export const UserMessageView: FC<{
   return (
     <li className="py-2">
       <Message align="end">
-        <MessageContent className="max-w-[min(85%,42rem)] items-end">
+        <MessageContent className="group/copy max-w-[min(85%,42rem)] items-end">
           <Bubble align="end" variant="muted">
             <BubbleContent
               className="flex flex-col gap-2 px-3.5 py-2.5"

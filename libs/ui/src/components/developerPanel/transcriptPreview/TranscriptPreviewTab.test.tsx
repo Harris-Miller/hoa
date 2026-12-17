@@ -15,7 +15,6 @@ import type { SubagentStatus } from '../../../host/subagent.ts';
 import { subagentStatus } from '../../../host/subagent.ts';
 import { bindHostRuntime } from '../../../hostRuntime.ts';
 import { showcaseItems, showcaseSubagents } from './transcriptPreviewFixtures.ts';
-import { PREVIEW_SCENARIOS } from './transcriptPreviewScenarios.ts';
 
 const recording = makeRecordingAnalytics();
 bindHostRuntime(createHostRuntime(Layer.merge(mockHostLayer, recording.layer)));
@@ -78,17 +77,111 @@ it.effect('renders messages, tool calls, failures and handoff markers through Ch
   }),
 );
 
-it.effect('switching scenarios swaps the transcript, including empty states', () =>
+it.effect('the Markdown sample lives on its own tab, not in the Showcase', () =>
   Effect.gen(function* () {
     mount();
     yield* Effect.promise(() => screen.findByText('Here are two images.'));
-    const empty = PREVIEW_SCENARIOS.find(scenario => scenario.id === 'empty-activating');
-    assert.isDefined(empty);
+    assert.isNull(screen.queryByText('Markdown sample'));
     act(() => {
-      screen.getByRole('button', { name: empty?.label }).click();
+      screen.getByRole('button', { name: 'Markdown' }).click();
+    });
+    yield* Effect.promise(() => screen.findByText('Markdown sample'));
+    assert.isNull(screen.queryByText('Here are two images.'));
+  }),
+);
+
+it.effect('the Empty states tab shows every empty state at once', () =>
+  Effect.gen(function* () {
+    mount();
+    yield* Effect.promise(() => screen.findByText('Here are two images.'));
+    act(() => {
+      screen.getByRole('button', { name: 'Empty states' }).click();
     });
     yield* Effect.promise(() => screen.findByText('Activating session…'));
     assert.isNull(screen.queryByText('Here are two images.'));
+    assert.deepStrictEqual(
+      screen.getAllByRole('region').map(region => region.getAttribute('aria-label')),
+      ['Connected', 'Starting', 'Activating', 'Inactive', 'Activation failed'],
+    );
+    assert.isNotNull(screen.getByRole('button', { name: 'Retry' }));
+    assert.isNull(screen.queryByRole('toolbar', { name: 'Step through the transcript' }));
+  }),
+);
+
+const stepLabel = () => screen.getByTestId('transcript-preview-step').textContent;
+
+it.effect('step controls reveal the transcript one Chat item at a time', () =>
+  Effect.gen(function* () {
+    mount();
+    yield* Effect.promise(() => screen.findByText('Here are two images.'));
+    const total = showcaseItems().length;
+    assert.strictEqual(stepLabel(), `Item ${String(total)} of ${String(total)}`);
+    assert.isTrue(screen.getByRole<HTMLButtonElement>('button', { name: 'Next' }).disabled);
+    assert.isTrue(screen.getByRole<HTMLButtonElement>('button', { name: 'End' }).disabled);
+    act(() => {
+      screen.getByRole('button', { name: 'Start' }).click();
+    });
+    assert.strictEqual(stepLabel(), `Item 1 of ${String(total)}`);
+    assert.isNull(screen.queryByText('Here are two images.'));
+    assert.isNull(screen.queryByText('Handoff target'));
+    assert.isTrue(screen.getByRole<HTMLButtonElement>('button', { name: 'Previous' }).disabled);
+    assert.isTrue(screen.getByRole<HTMLButtonElement>('button', { name: 'Start' }).disabled);
+    act(() => {
+      screen.getByRole('button', { name: 'Next' }).click();
+    });
+    assert.strictEqual(stepLabel(), `Item 2 of ${String(total)}`);
+    act(() => {
+      screen.getByRole('button', { name: 'End' }).click();
+    });
+    yield* Effect.promise(() => screen.findByText('Here are two images.'));
+    assert.isAbove(screen.getAllByText('Handoff target').length, 0);
+    act(() => {
+      screen.getByRole('button', { name: 'Previous' }).click();
+    });
+    assert.strictEqual(stepLabel(), `Item ${String(total - 1)} of ${String(total)}`);
+  }),
+);
+
+it.effect('stepping captures one catalog event with the control only, and a tab change resets to the end', () =>
+  Effect.gen(function* () {
+    mount();
+    yield* Effect.promise(() => screen.findByText('Here are two images.'));
+    act(() => {
+      screen.getByRole('button', { name: 'Start' }).click();
+    });
+    yield* Effect.promise(() =>
+      vi.waitFor(() => {
+        assert.lengthOf(recording.events, 1);
+      }),
+    );
+    assert.deepStrictEqual(summarize(recording.events), [
+      { name: 'transcript_preview_stepped', properties: { control: 'start' } },
+    ]);
+    act(() => {
+      screen.getByRole('button', { name: 'Turn in flight' }).click();
+    });
+    assert.strictEqual(stepLabel(), 'Item 3 of 3');
+  }),
+);
+
+it.effect('the Turn in flight tab shows the live region with a running clock, unlike a finished turn', () =>
+  Effect.gen(function* () {
+    mount();
+    yield* Effect.promise(() => screen.findByText('Here are two images.'));
+    act(() => {
+      screen.getByRole('button', { name: 'Turn in flight' }).click();
+    });
+    yield* Effect.promise(() => screen.findByText(/^Working for \d+s$/));
+    assert.isNull(screen.queryByText(/^Worked for/));
+    act(() => {
+      screen.getByText(/^Working for \d+s$/).click();
+    });
+    // The live thought is collapsed to its own text; opening it retitles the line "Thinking".
+    const thought = yield* Effect.promise(() => screen.findByText(/^The build reads a file/));
+    act(() => {
+      thought.click();
+    });
+    yield* Effect.promise(() => screen.findByText('Thinking'));
   }),
 );
 
@@ -170,7 +263,7 @@ it.effect('action controls are inert: no click reaches a handler, while disclosu
     mount();
     yield* Effect.promise(() => screen.findByText('Here are two images.'));
     act(() => {
-      screen.getByRole('button', { name: 'Empty: activation failed' }).click();
+      screen.getByRole('button', { name: 'Empty states' }).click();
     });
     const retry = yield* Effect.promise(() => screen.findByRole('button', { name: 'Retry' }));
     const reached = vi.fn();

@@ -7,7 +7,10 @@
 import { makeAnalyticsEvent } from '@lib/context-services';
 import type { PermissionOptionKind } from '@lib/effect-acp';
 
-import type { PreviewScenarioId } from '../components/developerPanel/transcriptPreview/transcriptPreviewScenarios.ts';
+import type {
+  PreviewScenarioId,
+  PreviewStepControl,
+} from '../components/developerPanel/transcriptPreview/transcriptPreviewScenarios.ts';
 import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
 import type { HandoffLinkDirection, HandoffLinkSurface } from '../host/handoffLineage.ts';
 import type { HandoffMode } from '../host/handoffMode.ts';
@@ -101,3 +104,7 @@ export const sessionDirectoriesChanged = (directoryCount: number) =>
 /** A Developer panel Transcript preview scenario was selected. The scenario id only (a closed union of synthetic fixtures). */
 export const transcriptPreviewScenarioSelected = (scenario: PreviewScenarioId) =>
   makeAnalyticsEvent('transcript_preview_scenario_selected', { scenario });
+
+/** A Developer panel Transcript preview step control was used. The control only (a closed union), never the position. */
+export const transcriptPreviewStepped = (control: PreviewStepControl) =>
+  makeAnalyticsEvent('transcript_preview_stepped', { control });

@@ -13,7 +13,8 @@ import type { HandoffRef } from '../../../host/historyEntry.ts';
 import type { ChatItem } from '../../../host/sessionUpdateReducer.ts';
 import type { SubagentRecord } from '../../../host/subagent.ts';
 import {
-  longHistoryItems,
+  inFlightItems,
+  markdownItems,
   PREVIEW_PERMISSION_REQUEST,
   PREVIEW_SESSION_ID,
   showcaseItems,
@@ -23,33 +24,35 @@ import {
 /** Every fixture lives on this launch target, in the preview's own registry. */
 const PREVIEW_LAUNCH_TARGET = 'codex-acp' as const;
 const HANDOFF_TARGET_ID = 'preview-handoff-target';
-export const LONG_HISTORY_TURNS = 300;
-
 /** The closed set of scenario ids: an Analytics property must be a closed union, never a free string. */
-export const PREVIEW_SCENARIO_IDS = [
-  'showcase',
-  'in-flight',
-  'long',
-  'streaming',
-  'permission',
-  'empty-connected',
-  'empty-starting',
-  'empty-activating',
-  'empty-inactive',
-  'empty-failed',
-] as const;
+export const PREVIEW_SCENARIO_IDS = ['showcase', 'markdown', 'in-flight', 'permission', 'empty'] as const;
 export type PreviewScenarioId = (typeof PREVIEW_SCENARIO_IDS)[number];
 
-export type PreviewScenario = {
-  readonly id: PreviewScenarioId;
-  readonly label: string;
+/** The step controls, also a closed union for Analytics. */
+export const PREVIEW_STEP_CONTROLS = ['start', 'previous', 'next', 'end'] as const;
+export type PreviewStepControl = (typeof PREVIEW_STEP_CONTROLS)[number];
+
+/** What one preview transcript is applied with: the harness phase, the session and its subagents. */
+export type PreviewState = {
   readonly phase: AcpBootstrapPhase;
   readonly session: Partial<SessionSnapshot>;
   readonly subagents: SubagentRecord;
-  /** Appends text to the last agent message on an interval (pin-to-bottom while streaming). */
-  readonly streaming?: true;
   readonly withHandoffLineage?: true;
 };
+
+/** A transcript the Developer panel steps through one Chat item at a time. */
+export type PreviewScenario = {
+  readonly id: Exclude<PreviewScenarioId, 'empty'>;
+  /** Built on demand so a timestamp is fresh each time the scenario is opened. */
+  readonly items: () => readonly ChatItem[];
+  readonly label: string;
+  /** Session fields held for every step (a turn in flight, a pending permission). */
+  readonly session?: Partial<SessionSnapshot>;
+  readonly subagents: SubagentRecord;
+  readonly withHandoffLineage?: true;
+};
+
+export type EmptyPreviewState = PreviewState & { readonly label: string };
 
 const transcriptOf = (items: readonly ChatItem[]) => ({
   items,
@@ -59,71 +62,86 @@ const transcriptOf = (items: readonly ChatItem[]) => ({
 
 const noop = (): void => undefined;
 
-const itemsScenario = (
-  id: PreviewScenarioId,
-  label: string,
-  items: readonly ChatItem[],
-  extra: Partial<PreviewScenario> = {},
-): PreviewScenario => ({
-  id,
-  label,
-  phase: 'ready',
-  session: { transcript: transcriptOf(items) },
-  subagents: {},
-  ...extra,
+const permissionSession = (): Partial<SessionSnapshot> => ({
+  pendingPermission: { request: PREVIEW_PERMISSION_REQUEST, resolve: noop, sessionId: PREVIEW_SESSION_ID },
+  waitingPermissions: [
+    { request: PREVIEW_PERMISSION_REQUEST, resolve: noop, sessionId: PREVIEW_SESSION_ID },
+    { request: PREVIEW_PERMISSION_REQUEST, resolve: noop, sessionId: PREVIEW_SESSION_ID },
+  ],
 });
 
+/** How long the in-flight turn has already been running when its scenario is opened. */
+const IN_FLIGHT_ELAPSED_MS = 12_000;
+
 export const PREVIEW_SCENARIOS: readonly PreviewScenario[] = [
-  itemsScenario('showcase', 'Showcase', showcaseItems(), { subagents: showcaseSubagents(), withHandoffLineage: true }),
-  itemsScenario('in-flight', 'Turn in flight', showcaseItems(), {
-    session: { pendingClientRequest: 'prompt', transcript: transcriptOf(showcaseItems()) },
+  {
+    id: 'showcase',
+    items: showcaseItems,
+    label: 'Showcase',
     subagents: showcaseSubagents(),
-  }),
-  itemsScenario('long', `Long history (${LONG_HISTORY_TURNS} turns)`, longHistoryItems(LONG_HISTORY_TURNS)),
-  itemsScenario(
-    'streaming',
-    'Streaming',
-    [
-      { id: 's-u', kind: 'user_message', text: 'Stream me a long answer.' },
-      { id: 's-a', kind: 'agent_message', text: 'Streaming' },
-    ],
-    {
-      session: {
-        pendingClientRequest: 'prompt',
-        transcript: transcriptOf([
-          { id: 's-u', kind: 'user_message', text: 'Stream me a long answer.' },
-          { id: 's-a', kind: 'agent_message', text: 'Streaming' },
-        ]),
-      },
-      streaming: true,
-    },
-  ),
-  itemsScenario('permission', 'Pending permission', showcaseItems().slice(0, 6), {
-    session: {
-      pendingPermission: { request: PREVIEW_PERMISSION_REQUEST, resolve: noop, sessionId: PREVIEW_SESSION_ID },
-      transcript: transcriptOf(showcaseItems().slice(0, 6)),
-      waitingPermissions: [
-        { request: PREVIEW_PERMISSION_REQUEST, resolve: noop, sessionId: PREVIEW_SESSION_ID },
-        { request: PREVIEW_PERMISSION_REQUEST, resolve: noop, sessionId: PREVIEW_SESSION_ID },
-      ],
-    },
-  }),
-  itemsScenario('empty-connected', 'Empty: connected', []),
-  itemsScenario('empty-starting', 'Empty: starting', [], { phase: 'connecting' }),
-  itemsScenario('empty-activating', 'Empty: activating', [], {
+    withHandoffLineage: true,
+  },
+  { id: 'markdown', items: markdownItems, label: 'Markdown', subagents: {} },
+  {
+    id: 'in-flight',
+    items: () => inFlightItems(Date.now() - IN_FLIGHT_ELAPSED_MS),
+    label: 'Turn in flight',
+    session: { pendingClientRequest: 'prompt' },
+    subagents: {},
+  },
+  {
+    id: 'permission',
+    items: () => showcaseItems().slice(0, 6),
+    label: 'Pending permission',
+    session: permissionSession(),
+    subagents: {},
+  },
+];
+
+export const EMPTY_PREVIEW_TAB = { id: 'empty', label: 'Empty states' } as const;
+
+/** Every empty-transcript state, shown together. */
+export const EMPTY_PREVIEW_STATES: readonly EmptyPreviewState[] = [
+  { label: 'Connected', phase: 'ready', session: { transcript: transcriptOf([]) }, subagents: {} },
+  { label: 'Starting', phase: 'connecting', session: { transcript: transcriptOf([]) }, subagents: {} },
+  {
+    label: 'Activating',
+    phase: 'ready',
     session: { status: 'activating', transcript: transcriptOf([]) },
-  }),
-  itemsScenario('empty-inactive', 'Empty: inactive', [], {
+    subagents: {},
+  },
+  {
+    label: 'Inactive',
+    phase: 'ready',
     session: { status: 'inactive', transcript: transcriptOf([]) },
-  }),
-  itemsScenario('empty-failed', 'Empty: activation failed', [], {
+    subagents: {},
+  },
+  {
+    label: 'Activation failed',
+    phase: 'ready',
     session: {
       defects: [new Error('session/load failed: not found')],
       status: 'inactive',
       transcript: transcriptOf([]),
     },
-  }),
+    subagents: {},
+  },
 ];
+
+/**
+ * The first `step` of `items` (the scenario's Chat items), with the scenario's held session fields. The handoff lineage
+ * ("Continued in …") only exists once the accepted `submit_handoff` call has been revealed, as in a real session.
+ */
+export const previewStateAt = (scenario: PreviewScenario, items: readonly ChatItem[], step: number): PreviewState => {
+  const shown = items.slice(0, step);
+  const handedOff = shown.some(item => item.kind === 'tool_call' && item.handoffAccepted === true);
+  return {
+    phase: 'ready',
+    session: { ...scenario.session, transcript: transcriptOf(shown) },
+    subagents: scenario.subagents,
+    ...(scenario.withHandoffLineage === true && handedOff ? { withHandoffLineage: true as const } : {}),
+  };
+};
 
 const handoffRef = (sessionId: string): HandoffRef => ({
   launchTarget: PREVIEW_LAUNCH_TARGET,
@@ -132,7 +150,7 @@ const handoffRef = (sessionId: string): HandoffRef => ({
   toolCallId: 'tc-handoff',
 });
 
-const historyOf = (scenario: PreviewScenario): BackendHarnessSnapshot['sessionHistory'] =>
+const historyOf = (scenario: PreviewState): BackendHarnessSnapshot['sessionHistory'] =>
   scenario.withHandoffLineage === true
     ? [
         {
@@ -159,35 +177,14 @@ export const makePreviewRegistry = (): AtomRegistry.AtomRegistry => {
   return registry;
 };
 
-export const applyPreviewScenario = (registry: AtomRegistry.AtomRegistry, scenario: PreviewScenario): void => {
+export const applyPreviewScenario = (registry: AtomRegistry.AtomRegistry, state: PreviewState): void => {
   updateHarnessSnapshot(registry, PREVIEW_LAUNCH_TARGET, current => ({
     ...current,
-    phase: scenario.phase,
-    sessionHistory: historyOf(scenario),
+    phase: state.phase,
+    sessionHistory: historyOf(state),
     sessions: {
-      [PREVIEW_SESSION_ID]: { ...initialSessionSnapshot(PREVIEW_SESSION_ID, 'active'), ...scenario.session },
+      [PREVIEW_SESSION_ID]: { ...initialSessionSnapshot(PREVIEW_SESSION_ID, 'active'), ...state.session },
     },
-    subagents: scenario.subagents,
+    subagents: state.subagents,
   }));
-};
-
-/** Appends `text` to the last agent message of the preview session. */
-export const appendToLastAgentMessage = (registry: AtomRegistry.AtomRegistry, text: string): void => {
-  updateHarnessSnapshot(registry, PREVIEW_LAUNCH_TARGET, current => {
-    const session = current.sessions[PREVIEW_SESSION_ID];
-    const index = session?.transcript.items.findLastIndex(item => item.kind === 'agent_message') ?? -1;
-    if (session === undefined || index === -1) {
-      return current;
-    }
-    const items = session.transcript.items.map((item, i) =>
-      i === index && item.kind === 'agent_message' ? { ...item, text: item.text + text } : item,
-    );
-    return {
-      ...current,
-      sessions: {
-        ...current.sessions,
-        [PREVIEW_SESSION_ID]: { ...session, transcript: { ...session.transcript, items } },
-      },
-    };
-  });
 };

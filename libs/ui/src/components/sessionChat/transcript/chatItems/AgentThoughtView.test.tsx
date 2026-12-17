@@ -12,56 +12,47 @@ const { AgentThoughtView } = await import('./AgentThoughtView.tsx');
 
 afterEach(cleanup);
 
-const renderThought = (running?: boolean) =>
+const renderThought = (props: { running?: boolean; text?: string } = {}) =>
   render(
     <ul>
-      <AgentThoughtView running={running} text="Checking **callers** first" />
+      <AgentThoughtView text="Checking **callers** first" {...props} />
     </ul>,
   );
 
+const lineStatus = () => document.querySelector('[data-slot="trace-line"]')?.getAttribute('data-status');
+
 describe('AgentThoughtView', () => {
-  it('folds a finished thought to a Thought line and reveals the text on disclosure', () => {
-    renderThought();
-    assert.isNotNull(screen.getByText('Thought'));
-    assert.isNull(screen.queryByText('callers'));
+  it('is collapsed to the thought text as its title, then Thought with the full text when expanded', () => {
+    renderThought({ text: 'Checking callers first\n\nThen the tests' });
     const toggle = screen.getByRole('button');
     assert.strictEqual(toggle.getAttribute('aria-expanded'), 'false');
+    assert.isNotNull(screen.getByText('Checking callers first'));
+    assert.isNull(screen.queryByText('Thought'));
+    assert.isNull(screen.queryByText('Then the tests'));
     fireEvent.click(toggle);
     assert.strictEqual(toggle.getAttribute('aria-expanded'), 'true');
-    assert.isNotNull(screen.getByText('callers'));
+    assert.isNotNull(screen.getByText('Thought'));
+    assert.isNull(screen.queryByText('Checking callers first', { selector: '[data-slot="trace-title"]' }));
+    assert.isNotNull(screen.getByText('Then the tests'));
   });
 
-  it('shows Thinking and stays open while running, then folds when it stops', () => {
-    const { rerender } = renderThought(true);
+  it('marks the line running while thinking and titles it Thinking once expanded', () => {
+    const { rerender } = renderThought({ running: true });
+    assert.strictEqual(lineStatus(), 'running');
+    assert.isNull(document.querySelector('.animate-spin'));
+    fireEvent.click(screen.getByRole('button'));
     assert.isNotNull(screen.getByText('Thinking'));
-    assert.strictEqual(screen.getByRole('button').getAttribute('aria-expanded'), 'true');
     rerender(
       <ul>
         <AgentThoughtView running={false} text="Checking **callers** first" />
       </ul>,
     );
     assert.isNotNull(screen.getByText('Thought'));
-    assert.strictEqual(screen.getByRole('button').getAttribute('aria-expanded'), 'false');
+    assert.isNull(lineStatus());
   });
 
-  it("keeps the reader's choice when the running state changes", () => {
-    const { rerender } = renderThought(true);
-    fireEvent.click(screen.getByRole('button'));
-    assert.strictEqual(screen.getByRole('button').getAttribute('aria-expanded'), 'false');
-    rerender(
-      <ul>
-        <AgentThoughtView running text="Checking **callers** first more" />
-      </ul>,
-    );
-    assert.strictEqual(screen.getByRole('button').getAttribute('aria-expanded'), 'false');
-  });
-
-  it('is a plain line with no disclosure before any text arrives', () => {
-    render(
-      <ul>
-        <AgentThoughtView running text="" />
-      </ul>,
-    );
+  it('is a plain line before any text arrives', () => {
+    renderThought({ running: true, text: '' });
     assert.isNotNull(screen.getByText('Thinking'));
     assert.isNull(screen.queryByRole('button'));
   });

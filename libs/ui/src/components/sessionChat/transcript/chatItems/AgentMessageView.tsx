@@ -12,7 +12,7 @@ export const AgentMessageView: FC<{ readonly text: string }> = ({ text }) => {
   return (
     <li className="py-2">
       <Message>
-        <MessageContent>
+        <MessageContent className="group/copy">
           <Bubble variant="ghost">
             <BubbleContent>
               <ChatMarkdown text={text} />

@@ -1,4 +1,4 @@
-import { Brain, LoaderCircle } from 'lucide-react';
+import { Brain } from 'lucide-react';
 import { useState } from 'react';
 import type { FC } from 'react';
 
@@ -12,22 +12,26 @@ import {
 } from '#ui/trace';
 
 import { ChatMarkdown } from '../markdown/ChatMarkdown.tsx';
+import { thoughtPreviewText } from '../workRegion/groupChatItems.ts';
 
 /**
- * Agent thinking as one Trace line (shadcn.io Reasoning pattern): "Thinking" (shimmering) while `running`, "Thought"
- * after. Open while running and folded once done unless the reader opened or closed it; a plain line until text arrives.
+ * Agent thinking as one Trace line. Collapsed, its title is the thought's own first line (truncated); expanded, the
+ * title is "Thinking" (shimmering while `running`) or "Thought" and the full text sits beneath. A thought with no text
+ * yet is a plain line.
  */
 export const AgentThoughtView: FC<{ readonly running?: boolean; readonly text: string }> = ({
   running = false,
   text,
 }) => {
-  const [open, setOpen] = useState<boolean>();
+  const [open, setOpen] = useState(false);
+  const label = running ? 'Thinking' : 'Thought';
+  const preview = thoughtPreviewText(text);
   const line = (
-    <TraceLine status={running ? 'running' : undefined}>
+    <TraceLine className="w-auto flex-1" status={running ? 'running' : undefined}>
       <TraceIcon>
-        {running ? <LoaderCircle className="animate-spin motion-reduce:animate-none" /> : <Brain />}
+        <Brain />
       </TraceIcon>
-      <TraceTitle>{running ? 'Thinking' : 'Thought'}</TraceTitle>
+      <TraceTitle>{open || preview.length === 0 ? label : preview}</TraceTitle>
     </TraceLine>
   );
   return (
@@ -35,8 +39,8 @@ export const AgentThoughtView: FC<{ readonly running?: boolean; readonly text: s
       {text.length === 0 ? (
         line
       ) : (
-        <TraceCollapsible open={open ?? running} onOpenChange={setOpen}>
-          <TraceCollapsibleTrigger>{line}</TraceCollapsibleTrigger>
+        <TraceCollapsible onOpenChange={setOpen} open={open}>
+          <TraceCollapsibleTrigger className="w-full">{line}</TraceCollapsibleTrigger>
           <TraceCollapsibleContent keepMounted={false}>
             <ChatMarkdown className="min-w-0 text-muted-foreground" text={text} />
           </TraceCollapsibleContent>
