@@ -32,7 +32,7 @@ export const flagMessage = (view: ElicitationFieldView, values: ElicitationValue
   if (view.kind === 'multi' && answerText(view, values) !== undefined) {
     return `Pick ${view.minItems ?? 0}–${view.maxItems ?? 'any'}`;
   }
-  return 'Required';
+  return view.required ? 'Required' : 'Answer or skip';
 };
 
 /**
@@ -101,10 +101,10 @@ export const setNoteText = (note: ElicitationNote, text: string, values: Elicita
   [note.name]: text === '' ? undefined : text,
 });
 
-/** Skip: forget everything entered for `view` (its answer, "Other" text and note). A boolean has no unset state. */
+/** Skip: forget everything entered for `view` (its answer, "Other" text and note). */
 export const clearQuestion = (view: ElicitationFieldView, values: ElicitationValues): ElicitationValues => ({
   ...values,
-  [view.name]: view.kind === 'boolean' ? false : undefined,
+  [view.name]: undefined,
   ...((view.kind === 'single' || view.kind === 'multi') && {
     ...(view.other && { [view.other.name]: undefined }),
     ...(view.note && { [view.note.name]: undefined }),

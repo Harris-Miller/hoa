@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, vi } from 'vitest';
 
 import { hostRunPromise } from '../../../hostRuntime.ts';
@@ -217,5 +217,118 @@ describe('PendingElicitationCard Skip', () => {
     fireEvent.change(screen.getByRole('textbox', { name: 'Nick' }), { target: { value: 'ad' } });
     fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
     assert.deepStrictEqual(onAccept.mock.calls[0]?.[0], { b: 'ad' });
+  });
+});
+
+describe('PendingElicitationCard keyboard from initial focus', () => {
+  it('Enter accepts a prefilled form without a click first', () => {
+    const { onAccept } = setup(
+      formRequest('Q', { q: { default: 'a', oneOf: twoChoices, title: 'Pick', type: 'string' } }, ['q']),
+    );
+    press('Enter');
+    assert.deepStrictEqual(onAccept.mock.calls[0]?.[0], { q: 'a' });
+  });
+
+  it('Enter does nothing while a required question is empty', () => {
+    const { onAccept } = setup(formRequest('Q', { q: { oneOf: twoChoices, title: 'Pick', type: 'string' } }, ['q']));
+    press('Enter');
+    assert.strictEqual(onAccept.mock.calls.length, 0);
+  });
+
+  it('Enter moves a satisfied question on to the next', () => {
+    setup(
+      formRequest('Q', {
+        a: { default: 'x', title: 'First', type: 'string' },
+        b: { title: 'Second', type: 'string' },
+      }),
+    );
+    // text question focuses its input, which the Questionnaire handles; focus the fieldset to test the card path
+    document.querySelector<HTMLElement>('fieldset:not([hidden])')?.focus();
+    press('Enter');
+    assert.isNotNull(screen.queryByText('Question 2 of 2'));
+  });
+});
+
+describe('PendingElicitationCard without supported fields', () => {
+  it('takes focus and cancels on Escape', () => {
+    const { onCancel } = setup(formRequest('Nothing to fill', {}));
+    assert.strictEqual(document.activeElement?.getAttribute('aria-label'), 'Claude asks');
+    press('Escape');
+    assert.strictEqual(onCancel.mock.calls.length, 1);
+  });
+
+  it('does the same when every field is unsupported', () => {
+    const { onCancel } = setup(elicitationScenario('Unsupported field type').request);
+    assert.strictEqual(document.activeElement?.getAttribute('aria-label'), 'Claude asks');
+    press('Escape');
+    assert.strictEqual(onCancel.mock.calls.length, 1);
+  });
+});
+
+describe('PendingElicitationCard optional questions', () => {
+  it('asks to answer or skip, never says Required, and submits after Skip', () => {
+    const { onAccept } = setup(formRequest('Q', { q: { oneOf: twoChoices, title: 'Pick', type: 'string' } }));
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    assert.strictEqual(onAccept.mock.calls.length, 0);
+    assert.isNotNull(screen.queryByText('Answer or skip'));
+    assert.isNull(screen.queryByText('Required'));
+    fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
+    return waitFor(() => {
+      assert.deepStrictEqual(onAccept.mock.calls[0]?.[0], {});
+    });
+  });
+
+  it('completes an all-optional form by skipping each question', async () => {
+    const { onAccept } = setup(
+      formRequest('Q', {
+        a: { oneOf: twoChoices, title: 'First', type: 'string' },
+        b: { title: 'Second', type: 'string' },
+      }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
+    assert.isNotNull(screen.queryByText('Question 2 of 2'));
+    fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
+    await waitFor(() => {
+      assert.deepStrictEqual(onAccept.mock.calls[0]?.[0], {});
+    });
+  });
+});
+
+describe('PendingElicitationCard boolean', () => {
+  it('leaves an optional boolean unanswered, with neither radio checked, and omits it after Skip', async () => {
+    const { onAccept } = setup(formRequest('Q', { q: { title: 'Sure?', type: 'boolean' } }));
+    assert.isFalse(radio('Yes').checked);
+    assert.isFalse(radio('No').checked);
+    fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
+    await waitFor(() => {
+      assert.deepStrictEqual(onAccept.mock.calls[0]?.[0], {});
+    });
+  });
+
+  it('has no Skip when required, blocks until answered, and sends false only for No', () => {
+    const { onAccept } = setup(formRequest('Q', { q: { title: 'Sure?', type: 'boolean' } }, ['q']));
+    assert.isNull(screen.queryByRole('button', { name: 'Skip' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    assert.strictEqual(onAccept.mock.calls.length, 0);
+    fireEvent.click(radio('No'));
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    assert.deepStrictEqual(onAccept.mock.calls[0]?.[0], { q: false });
+  });
+});
+
+describe('PendingElicitationCard auto-advance', () => {
+  it('is cancelled by clicking the already chosen row again', () => {
+    vi.useFakeTimers();
+    try {
+      setup(threeQuestions());
+      fireEvent.click(radio(/Reducer/));
+      fireEvent.click(radio(/Reducer/));
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      assert.isNotNull(screen.queryByText('Question 1 of 3'));
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

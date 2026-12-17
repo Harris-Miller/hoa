@@ -50,7 +50,9 @@ export const ElicitationQuestionFields: FC<{
   readonly onChange: (next: ElicitationValues, change: ElicitationChange) => void;
   readonly values: ElicitationValues;
   readonly view: SupportedView;
-}> = ({ onChange, values, view }) => {
+  /** A click on a choice, even one already checked (which fires no change); cancels a pending auto-advance. */
+  readonly onPress: () => void;
+}> = ({ onChange, onPress, values, view }) => {
   const otherRef = useRef<HTMLInputElement>(null);
   const value = values[view.name];
   const isChoice = view.kind === 'single' || view.kind === 'multi';
@@ -69,12 +71,13 @@ export const ElicitationQuestionFields: FC<{
 
   if (view.kind === 'boolean') {
     return (
-      <QuestionnaireItem invalid={invalid} name={view.name}>
+      <QuestionnaireItem invalid={invalid} name={view.name} required={view.required}>
         <QuestionnaireTitle>{view.label}</QuestionnaireTitle>
         <Caption view={view} />
         <QuestionnaireChoices>
           <QuestionnaireChoice
             checked={value === true}
+            onClick={onPress}
             onChange={() => {
               set(true, 'pick');
             }}
@@ -83,7 +86,8 @@ export const ElicitationQuestionFields: FC<{
             Yes
           </QuestionnaireChoice>
           <QuestionnaireChoice
-            checked={value !== true}
+            checked={value === false}
+            onClick={onPress}
             onChange={() => {
               set(false, 'pick');
             }}
@@ -110,6 +114,7 @@ export const ElicitationQuestionFields: FC<{
             <QuestionnaireChoice
               checked={multiple ? selected.includes(option.value) : value === option.value}
               key={option.value}
+              onClick={onPress}
               onChange={() => {
                 onChange(
                   multiple ? toggleOption(view, option.value, values) : selectOption(view, option.value, values),

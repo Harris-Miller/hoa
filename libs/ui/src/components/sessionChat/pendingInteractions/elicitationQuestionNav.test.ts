@@ -122,8 +122,8 @@ describe('clearQuestion', () => {
     assert.strictEqual(cleared.q3, 2);
   });
 
-  it('resets a boolean to false, the only value it can hold unanswered', () => {
-    assert.strictEqual(clearQuestion(bool, { ...initial, q2: true }).q2, false);
+  it('unsets a boolean so Skip omits it', () => {
+    assert.isUndefined(clearQuestion(bool, { ...initial, q2: true }).q2);
   });
 });
 

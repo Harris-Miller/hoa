@@ -1,7 +1,6 @@
 import { CreateElicitationFormRequest, CreateElicitationUrlSessionRequest } from '@lib/effect-acp';
 import type { CreateElicitationRequestBody, ElicitationContent } from '@lib/effect-acp';
 import { Schema } from 'effect';
-import { XIcon } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { FC, KeyboardEvent } from 'react';
 
@@ -26,10 +25,11 @@ import {
   elicitationSummaryRows,
   initialElicitationValues,
 } from './elicitationFormViews.ts';
-import type { ElicitationValues } from './elicitationFormViews.ts';
+import type { ElicitationFieldView, ElicitationValues } from './elicitationFormViews.ts';
 import { ElicitationQuestionFields } from './ElicitationQuestionFields.tsx';
 import type { ElicitationChange } from './ElicitationQuestionFields.tsx';
 import { autoAdvances, clearQuestion } from './elicitationQuestionNav.ts';
+import { PendingCardShell } from './PendingCardShell.tsx';
 import { PendingUrlElicitationCard } from './PendingUrlElicitationCard.tsx';
 
 /** How long a picked answer stays visible before the form moves to the next question. */
@@ -40,11 +40,18 @@ const isTyping = (target: HTMLElement) =>
   target instanceof HTMLTextAreaElement ||
   target.isContentEditable;
 
-const CancelButton: FC<{ readonly onCancel: () => void }> = ({ onCancel }) => (
-  <Button aria-label="Cancel" onClick={onCancel} size="icon-sm" variant="ghost">
-    <XIcon />
-  </Button>
-);
+type UnsupportedView = Extract<ElicitationFieldView, { kind: 'unsupported' }>;
+type SupportedView = Exclude<ElicitationFieldView, { kind: 'unsupported' }>;
+
+const partitionViews = (views: readonly ElicitationFieldView[]) => {
+  const supported: SupportedView[] = [];
+  const unsupported: UnsupportedView[] = [];
+  for (const view of views) {
+    if (view.kind === 'unsupported') unsupported.push(view);
+    else supported.push(view);
+  }
+  return { supported, unsupported };
+};
 
 export const PendingElicitationCard: FC<{
   readonly agentTitle: string;
@@ -55,11 +62,11 @@ export const PendingElicitationCard: FC<{
 }> = ({ agentTitle, onAccept, onCancel, onDecline, request }) => {
   const formRequest = Schema.is(CreateElicitationFormRequest)(request) ? request : undefined;
   const views = formRequest === undefined ? [] : elicitationFieldViews(formRequest);
-  const supported = views.flatMap(view => (view.kind === 'unsupported' ? [] : [view]));
-  const unsupported = views.filter(view => view.kind === 'unsupported');
+  const { supported, unsupported } = partitionViews(views);
   const [values, setValues] = useState<ElicitationValues>(() => initialElicitationValues(views));
   const [current, setCurrent] = useState(supported[0]?.name ?? '');
   const formRef = useRef<HTMLFormElement>(null);
+  const cardRef = useRef<HTMLDivElement>(null);
   const advanceTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   const cancelAdvance = () => {
@@ -69,6 +76,10 @@ export const PendingElicitationCard: FC<{
   // Focus lands inside the form so the Questionnaire's number shortcuts hear the keys; a text question takes its input.
   useEffect(() => {
     const form = formRef.current;
+    if (form === null) {
+      cardRef.current?.focus(); // no form (nothing supported): the card itself takes focus so Esc still cancels
+      return;
+    }
     const active = form?.querySelector<HTMLElement>('fieldset:not([hidden])');
     (active?.querySelector<HTMLElement>('[data-autofocus]') ?? active)?.focus();
   }, []);
@@ -135,9 +146,21 @@ export const PendingElicitationCard: FC<{
 
   // Card-scoped, never window-level, so the Composer below keeps its keys.
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    const target = event.target as HTMLElement;
+    // Initial focus sits on the question's fieldset, which the Questionnaire's own Enter ignores: act like Next/Submit.
+    if (event.key === 'Enter' && target instanceof HTMLFieldSetElement && !event.nativeEvent.isComposing) {
+      const view = supported[currentIndex];
+      if (view === undefined || !canAcceptElicitation([view], values)) return;
+      event.preventDefault();
+      formRef.current
+        ?.querySelector<HTMLButtonElement>(
+          '[data-slot=questionnaire-next][data-visible], [data-slot=questionnaire-submit][data-visible]',
+        )
+        ?.click();
+      return;
+    }
     if (event.key !== 'Escape') return;
     event.preventDefault();
-    const target = event.target as HTMLElement;
     if (isTyping(target)) {
       formRef.current?.querySelector<HTMLElement>('fieldset:not([hidden])')?.focus();
     } else {
@@ -146,24 +169,18 @@ export const PendingElicitationCard: FC<{
   };
 
   return (
-    // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Escape is card-scoped on purpose: a window listener would steal the Composer's keys
-    <div
-      className="flex flex-col gap-3 rounded-lg border border-border bg-muted/30 p-3 text-sm outline-none"
-      aria-label={`${agentTitle} asks`}
+    <PendingCardShell
+      agentTitle={agentTitle}
+      message={formRequest.message}
+      onCancel={onCancel}
       onKeyDown={onKeyDown}
-      role="group"
+      ref={cardRef}
+      tabIndex={-1}
     >
-      <div className="flex items-start gap-2">
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="text-xs text-muted-foreground">{agentTitle} asks</span>
-          <span className="font-medium wrap-anywhere">{formRequest.message}</span>
-        </div>
-        <CancelButton onCancel={onCancel} />
-      </div>
       {unsupported.map(view => (
         <Alert key={view.name} variant="warning">
           <AlertDescription>
-            Unsupported field “{view.name}” (type {view.kind === 'unsupported' ? view.type : ''}). Decline or cancel.
+            Unsupported field “{view.name}” (type {view.type}). Decline or cancel.
           </AlertDescription>
         </Alert>
       ))}
@@ -194,6 +211,7 @@ export const PendingElicitationCard: FC<{
               onChange={(next, kind) => {
                 change(index, next, kind);
               }}
+              onPress={cancelAdvance}
               values={values}
               view={view}
             />
@@ -217,6 +235,6 @@ export const PendingElicitationCard: FC<{
           </div>
         </Questionnaire>
       )}
-    </div>
+    </PendingCardShell>
   );
 };
