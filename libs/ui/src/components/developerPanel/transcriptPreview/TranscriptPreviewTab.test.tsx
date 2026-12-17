@@ -143,6 +143,14 @@ it('the showcase fixture covers every Tool kind, Tool and Plan status, and Subag
       `tool status ${status}`,
     );
   }
+  for (const kind of Object.keys(TOOL_KINDS)) {
+    for (const status of ['pending', 'in_progress', 'completed', 'failed']) {
+      assert.isTrue(
+        tools.some(tool => tool.toolKind === kind && tool.status === status),
+        `${kind}: ${status}`,
+      );
+    }
+  }
   const entries = items.flatMap(item => (item.kind === 'plan' ? item.entries : []));
   for (const status of ['cancelled', 'completed', 'failed', 'in_progress', 'pending', undefined]) {
     assert.isTrue(

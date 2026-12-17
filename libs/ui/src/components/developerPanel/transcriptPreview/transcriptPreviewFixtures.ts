@@ -4,7 +4,7 @@
  */
 import type { RequestPermissionRequest } from '@lib/effect-acp';
 
-import type { ChatItem } from '../../../host/sessionUpdateReducer.ts';
+import type { ChatItem, ToolKind } from '../../../host/sessionUpdateReducer.ts';
 import type { SubagentRecord } from '../../../host/subagent.ts';
 
 export const PREVIEW_SESSION_ID = 'transcript-preview';
@@ -162,6 +162,38 @@ const toolCalls: ChatItem[] = [
   },
 ];
 
+const toolExamples: Record<ToolKind, { title: string; command?: string; locationPath?: string; resultText: string }> = {
+  execute: { title: 'Terminal: run tests', command: 'pnpm test', resultText: 'Tests passed.' },
+  read: { title: 'Read /src/example.ts', locationPath: '/src/example.ts', resultText: 'export const example = 1;' },
+  edit: {
+    title: 'Edit /src/example.ts',
+    locationPath: '/src/example.ts',
+    resultText: '- const value = 1;\n+ const value = 2;',
+  },
+  delete: { title: 'Delete /src/old.ts', locationPath: '/src/old.ts', resultText: 'File deleted.' },
+  move: { title: 'Move /src/old.ts to /src/new.ts', locationPath: '/src/old.ts', resultText: 'File moved.' },
+  search: { title: 'Web search https://example.com/search', resultText: 'Found a matching page.' },
+  fetch: { title: 'Fetch https://example.com', resultText: 'Page content.' },
+  think: { title: 'Think about the implementation', resultText: 'Consider the available approaches.' },
+  switch_mode: { title: 'Switch to plan mode', resultText: 'Plan mode enabled.' },
+  other: { title: 'Run custom tool', resultText: 'Custom tool output.' },
+};
+
+const toolStateExamples = (): ChatItem[] =>
+  (Object.entries(toolExamples) as [ToolKind, (typeof toolExamples)[ToolKind]][]).flatMap(([toolKind, example]) =>
+    ['pending', 'in_progress', 'completed', 'failed'].map(status => ({
+      ...example,
+      id: `matrix-${toolKind}-${status}`,
+      kind: 'tool_call' as const,
+      resultText:
+        status === 'completed' ? example.resultText : status === 'failed' ? 'The tool call failed.' : undefined,
+      status,
+      title: `${example.title} (${status})`,
+      toolCallId: `matrix-${toolKind}-${status}`,
+      toolKind,
+    })),
+  );
+
 const handoffTurn: ChatItem[] = [
   { id: 'handoff-user', kind: 'user_message', text: 'Hand this over to another agent.' },
   {
@@ -193,6 +225,12 @@ export const showcaseItems = (): readonly ChatItem[] => [
   { id: 'th1', kind: 'agent_thought', text: 'Thinking about how the transcript is grouped into Work regions…' },
   { id: 'a1', kind: 'agent_message', text: MARKDOWN },
   ...toolCalls,
+  {
+    id: 'tool-matrix-prompt',
+    kind: 'user_message',
+    text: 'Show each tool type in pending, running, completed and failed states.',
+  },
+  ...toolStateExamples(),
   {
     entries: [
       { content: 'Done step', priority: 'high', status: 'completed' },
