@@ -8,9 +8,16 @@ import { THEME_COLORS, THEME_IDS, THEME_LABELS, themes } from '@lib/ui/themes';
 import type { ThemeId } from '@lib/ui/themes';
 import CssBaseline from '@mui/material/CssBaseline';
 import type { Preview } from '@storybook/react-vite';
+import { Effect, Layer } from 'effect';
+import { layerNoop } from 'effect/FileSystem';
 
 // Stories that import a component file also load its Atoms; bind the fake Host first so they evaluate.
-bindHostRuntime(createHostRuntime(mockHostLayer));
+// Mock data: every file reads as an empty settings document, so panes show their default state.
+const storybookHostLayer = Layer.merge(
+  mockHostLayer,
+  layerNoop({ exists: () => Effect.succeed(true), readFileString: () => Effect.succeed('{}') }),
+);
+bindHostRuntime(createHostRuntime(storybookHostLayer));
 
 const preview: Preview = {
   globalTypes: {
