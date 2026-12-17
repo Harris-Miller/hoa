@@ -40,3 +40,16 @@ Not done (needs a live host): visual check of MUI and shadcn controls, focus rin
 - **Markdown** keeps `react-markdown` and its MUI-`sx` prose styles; only link colour moved to Tailwind. Restyling prose is a follow-up.
 - **Left on MUI** (own slices): elicitation summary, request error, session failure rows and the lineage blocks; the transcript root is a `ul` so their `li` stay valid.
 - **Unverified live:** focus rings and the shimmer on running trace lines in both hosts.
+
+## Behavior changes and compatibility adjustments (#658)
+
+Pending interactions (permission, URL and form elicitation cards, the dock, the transcript summary and the playground tab) moved to shadcn. Form elicitation uses the `Questionnaire` from `@shadcn/react` 0.3.1.
+
+- **Linear flow, no review step.** The tabbed form and its Review tab are gone. Multi-question forms run Previous / Skip / Next / Submit with a "Question N of M" progress line; a single question shows `Submit` only.
+- **Auto-advance.** 200 ms after picking a single choice or a boolean, only when there is no "Other" text, no note and it is not the last question. Multi, text, number and secret never advance; the last question is always submitted explicitly. Navigating, typing, unmounting or clicking the already chosen row cancels a pending advance.
+- **Boolean** is Yes/No radios (digits 1 and 2), storing a real boolean. It starts unanswered unless the schema has a `default`; a required boolean has no Skip and sends `false` only when the user picks No; an optional one is omitted from the response after Skip.
+- **Optional questions must be skipped.** The primitive blocks Next/Submit on an unanswered optional item until Skip is pressed. The hint then reads "Answer or skip" (never "Required"); Skip on the last question submits.
+- **Keyboard.** Digits pick choices (`shortcuts="numbers"`; shortcuts are a form `onKeyDown` that skips text inputs, so the Composer keeps its keys). Esc is card-scoped: in a text box it focuses the question, a second Esc cancels. Enter with focus on the question itself (the initial focus) acts as Next/Submit when the question is satisfied; the primitive ignores it there. A card with no supported field is focusable and Esc cancels it.
+- **Cancel is an X** icon button in the card header; **Decline** is a ghost button beside the actions.
+- **A Codex note without a selection** no longer counts as an answer for a required choice.
+- **Spike findings (`@shadcn/react` 0.3.1).** `item`/`onItemChange` drive it controlled; controlled `checked`/`value` feed its answer status, and validity (`invalid`, `required`) is ours via `canAcceptElicitation`. The registry install overwrote `button.tsx` and `spinner.tsx` with formatting-only changes, which were reverted, and the theme CSS variables it added to `globals.css` were reverted (themes stay the single source, above).
