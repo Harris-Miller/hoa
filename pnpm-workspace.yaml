@@ -103,6 +103,8 @@ permissions:
   tsdown:
     skills: false
 
+# Storybook 11.0.7 is newer than the minimumReleaseAge policy and install fails without these.
+# Remove once it ages past the policy.
 minimumReleaseAgeExclude:
   - '@storybook/builder-vite@11.0.7'
   - '@storybook/react-vite@11.0.7'
