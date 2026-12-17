@@ -1,10 +1,10 @@
 import type { ElicitationContent } from '@lib/effect-acp';
-import Button from '@mui/material/Button';
-import Paper from '@mui/material/Paper';
-import Stack from '@mui/material/Stack';
-import Typography from '@mui/material/Typography';
+import { XIcon } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import type { FC, KeyboardEvent } from 'react';
+
+import { Button } from '#ui/button';
+import { Item, ItemActions, ItemContent, ItemDescription, ItemTitle } from '#ui/item';
 
 import { openChatLink } from '../../../host/openChatLink.ts';
 import type { ElicitationSummary } from '../../../host/sessionUpdateReducer.ts';
@@ -27,34 +27,23 @@ export const PendingUrlElicitationCard: FC<{
     if (event.key === 'Escape') onCancel();
   };
   return (
-    <Paper
-      onKeyDown={onKeyDown}
-      ref={ref}
-      sx={{ bgcolor: 'action.hover', outline: 'none', p: 2 }}
-      tabIndex={-1}
-      variant="outlined"
-    >
-      <Typography color="text.secondary" variant="caption">
-        {agentTitle} asks
-      </Typography>
-      <Typography color="text.secondary" gutterBottom variant="body2">
-        {message}
-      </Typography>
-      <Typography
-        component="code"
-        sx={{ display: 'block', fontFamily: 'monospace', mb: 2, mt: 1, overflowWrap: 'anywhere' }}
-        variant="body2"
-      >
-        {url}
-      </Typography>
-      <Stack direction="row" spacing={1}>
+    <Item className="bg-muted/30" onKeyDown={onKeyDown} ref={ref} size="sm" tabIndex={-1} variant="outline">
+      <ItemContent>
+        <ItemDescription className="line-clamp-none">{agentTitle} asks</ItemDescription>
+        <ItemTitle className="line-clamp-none wrap-anywhere">{message}</ItemTitle>
+      </ItemContent>
+      <Button aria-label="Cancel" onClick={onCancel} size="icon-sm" variant="ghost">
+        <XIcon />
+      </Button>
+      <code className="w-full font-mono text-xs wrap-anywhere">{url}</code>
+      <ItemActions className="w-full flex-wrap">
         <Button
           disabled={!isOpenableUrl(url)}
           onClick={() => {
             hostRunPromise(openChatLink({ kind: 'url', url })).catch(() => undefined);
           }}
-          size="small"
-          variant="outlined"
+          size="sm"
+          variant="outline"
         >
           Open link
         </Button>
@@ -62,18 +51,14 @@ export const PendingUrlElicitationCard: FC<{
           onClick={() => {
             onAccept({}, { message, rows: [] });
           }}
-          size="small"
-          variant="contained"
+          size="sm"
         >
           Done
         </Button>
-        <Button onClick={onDecline} size="small" variant="outlined">
+        <Button onClick={onDecline} size="sm" variant="ghost">
           Decline
         </Button>
-        <Button onClick={onCancel} size="small">
-          Cancel
-        </Button>
-      </Stack>
-    </Paper>
+      </ItemActions>
+    </Item>
   );
 };

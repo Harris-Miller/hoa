@@ -1,40 +1,22 @@
-import ListItem from '@mui/material/ListItem';
-import Paper from '@mui/material/Paper';
-import Stack from '@mui/material/Stack';
-import Typography from '@mui/material/Typography';
 import type { FC } from 'react';
 
 import type { ChatItemOf } from './chatItemOf.ts';
 
 export const ElicitationSummaryView: FC<{ readonly item: ChatItemOf<'elicitation_summary'> }> = ({ item }) => (
-  <ListItem sx={{ alignItems: 'flex-start', display: 'block' }}>
-    <Paper sx={{ p: 1.5 }} variant="outlined">
-      <Typography color="text.secondary" variant="caption">
-        You answered
-      </Typography>
-      <Typography gutterBottom variant="body2">
-        {item.message}
-      </Typography>
-      <Stack spacing={1}>
-        {item.rows.map(row => (
-          <div key={`${row.label}-${row.value}`}>
-            {row.caption === undefined ? null : (
-              <Typography color="text.secondary" sx={{ display: 'block' }} variant="caption">
-                {row.caption}
-              </Typography>
-            )}
-            <Typography variant="body2">{row.label}</Typography>
-            <Typography sx={{ fontWeight: 600 }} variant="body2">
-              {row.value}
-            </Typography>
-            {row.note === undefined ? null : (
-              <Typography color="text.secondary" variant="body2">
-                {row.note}
-              </Typography>
-            )}
-          </div>
-        ))}
-      </Stack>
-    </Paper>
-  </ListItem>
+  <li className="py-2">
+    <div className="flex flex-col gap-2 rounded-lg border border-border p-3 text-sm">
+      <div className="flex flex-col gap-0.5">
+        <span className="text-xs text-muted-foreground">You answered</span>
+        <span className="wrap-anywhere">{item.message}</span>
+      </div>
+      {item.rows.map(row => (
+        <div className="flex flex-col" key={`${row.label}-${row.value}`}>
+          {row.caption === undefined ? null : <span className="text-xs text-muted-foreground">{row.caption}</span>}
+          <span>{row.label}</span>
+          <span className="font-semibold wrap-anywhere">{row.value}</span>
+          {row.note === undefined ? null : <span className="text-muted-foreground wrap-anywhere">{row.note}</span>}
+        </div>
+      ))}
+    </div>
+  </li>
 );

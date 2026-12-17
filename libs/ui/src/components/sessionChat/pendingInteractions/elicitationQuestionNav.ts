@@ -35,34 +35,16 @@ export const flagMessage = (view: ElicitationFieldView, values: ElicitationValue
   return 'Required';
 };
 
-/** Index of the first invalid question, or -1. */
-export const firstInvalidIndex = (views: readonly ElicitationFieldView[], values: ElicitationValues): number =>
-  views.findIndex(view => questionStatus(view, values) === 'invalid');
-
-export type EnterAction =
-  | { readonly kind: 'accept' }
-  | { readonly kind: 'go'; readonly tab: number }
-  | { readonly kind: 'none' };
-
 /**
- * Enter on the tab at `tab` (`views.length` is the Submit tab): advance, or on Submit accept when valid, else jump
- * to the first invalid question.
+ * Whether answering `view` moves on to the next question by itself: a single choice or boolean with a value, no
+ * "Other" text and no note, and not the last question (the last one is always submitted explicitly).
  */
-export const enterAction = (
-  views: readonly ElicitationFieldView[],
-  values: ElicitationValues,
-  tab: number,
-): EnterAction => {
-  if (tab < views.length) return { kind: 'go', tab: tab + 1 };
-  if (canAcceptElicitation(views, values)) return { kind: 'accept' };
-  const invalid = firstInvalidIndex(views, values);
-  return invalid >= 0 ? { kind: 'go', tab: invalid } : { kind: 'none' };
-};
-
-export type DigitResult = {
-  readonly values: ElicitationValues;
-  /** Name of the "Other" text box that should take focus. */
-  readonly focusOther?: string;
+export const autoAdvances = (view: ElicitationFieldView, values: ElicitationValues, isLast: boolean): boolean => {
+  if (isLast) return false;
+  if (view.kind === 'boolean') return true;
+  if (view.kind !== 'single' || view.note !== undefined) return false;
+  if (view.other !== undefined && values[view.other.name] !== undefined) return false;
+  return values[view.name] !== undefined;
 };
 
 type ChoiceView = Extract<ElicitationFieldView, { kind: 'single' | 'multi' }>;
@@ -119,21 +101,12 @@ export const setNoteText = (note: ElicitationNote, text: string, values: Elicita
   [note.name]: text === '' ? undefined : text,
 });
 
-/** Digit `n` (1-9) on a question: pick/toggle option n, the digit after the last option is "Other", `1` flips a boolean. */
-export const applyDigit = (view: ElicitationFieldView, digit: number, values: ElicitationValues): DigitResult => {
-  if (view.kind === 'boolean') {
-    return digit === 1 ? { values: { ...values, [view.name]: values[view.name] !== true } } : { values };
-  }
-  if (view.kind !== 'single' && view.kind !== 'multi') return { values };
-  const { other } = view;
-  const option = view.options[digit - 1];
-  if (option === undefined) {
-    if (other === undefined || digit !== view.options.length + 1) return { values };
-    if (view.kind === 'multi' && values[other.name] !== undefined) return { values: uncheckOther(other, values) };
-    return { focusOther: other.name, values: checkOther(view, other, values) };
-  }
-  return {
-    values:
-      view.kind === 'single' ? selectOption(view, option.value, values) : toggleOption(view, option.value, values),
-  };
-};
+/** Skip: forget everything entered for `view` (its answer, "Other" text and note). A boolean has no unset state. */
+export const clearQuestion = (view: ElicitationFieldView, values: ElicitationValues): ElicitationValues => ({
+  ...values,
+  [view.name]: view.kind === 'boolean' ? false : undefined,
+  ...((view.kind === 'single' || view.kind === 'multi') && {
+    ...(view.other && { [view.other.name]: undefined }),
+    ...(view.note && { [view.note.name]: undefined }),
+  }),
+});
