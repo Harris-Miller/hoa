@@ -5,21 +5,14 @@ import { RegistryContext } from '@effect/atom-react';
 import { assert, describe, it } from '@effect/vitest';
 import { bindHostRuntime, createHostRuntime } from '@lib/ui/host-runtime';
 import { mockHostLayer, seedHub } from '@lib/ui/testing';
-import { ThemeProvider } from '@mui/material/styles';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Effect } from 'effect';
 import { AtomRegistry } from 'effect/reactivity';
 import { afterEach } from 'vitest';
 
 bindHostRuntime(createHostRuntime(mockHostLayer));
-const {
-  DirectoryPickerContext,
-  pendingWorkstreamAtom,
-  refreshWorkstreams,
-  theme,
-  virtualSessionAtom,
-  workstreamsAtom,
-} = await import('@lib/ui');
+const { DirectoryPickerContext, pendingWorkstreamAtom, refreshWorkstreams, virtualSessionAtom, workstreamsAtom } =
+  await import('@lib/ui');
 const { WorkstreamMenu } = await import('./WorkstreamMenu.tsx');
 
 afterEach(cleanup);
@@ -64,17 +57,15 @@ const mount = Effect.fnUntraced(function* (options: {
   const picker = options.picker === undefined ? undefined : fakePicker(options.picker);
   render(
     <RegistryContext.Provider value={registry}>
-      <ThemeProvider theme={theme}>
-        <DirectoryPickerContext.Provider value={picker}>
-          <WorkstreamMenu
-            onClientError={error => {
-              errors.push(error);
-            }}
-            onEdit={() => undefined}
-            ws={ws}
-          />
-        </DirectoryPickerContext.Provider>
-      </ThemeProvider>
+      <DirectoryPickerContext.Provider value={picker}>
+        <WorkstreamMenu
+          onClientError={error => {
+            errors.push(error);
+          }}
+          onEdit={() => undefined}
+          ws={ws}
+        />
+      </DirectoryPickerContext.Provider>
     </RegistryContext.Provider>,
   );
   fireEvent.click(screen.getByRole('button', { name: 'Workstream actions' }));
@@ -121,7 +112,8 @@ describe('New session on a Workstream', () => {
       assert.isFalse(item.hasAttribute('aria-disabled'));
       fireEvent.click(item);
       fireEvent.click(screen.getByRole('menuitem', { name: 'Choose a directory…' }));
-      fireEvent.click(screen.getByText(`Pick ${ANYWHERE}`));
+      // The picker opens once the menu has finished closing.
+      fireEvent.click(yield* Effect.promise(() => screen.findByText(`Pick ${ANYWHERE}`)));
       yield* Effect.promise(() =>
         waitFor(() => {
           assert.strictEqual(registry.get(virtualSessionAtom)?.cwd, ANYWHERE);
@@ -157,8 +149,13 @@ describe('the default folders dialog', () => {
         projects: [{ additionalDirectories: [LIB], cwd: APP, name: 'App' }],
       });
       fireEvent.click(screen.getByRole('menuitem', { name: 'Default folders…' }));
-      fireEvent.mouseDown(screen.getByRole('combobox'));
-      fireEvent.click(yield* Effect.promise(() => screen.findByRole('option', { name: /App/u })));
+      // The dialog opens once the menu has finished closing.
+      const trigger = yield* Effect.promise(() => screen.findByRole('combobox', { name: 'Prefill from a Project' }));
+      trigger.focus();
+      fireEvent.keyDown(trigger, { key: 'ArrowDown' });
+      const option = yield* Effect.promise(() => screen.findByRole('option', { name: /App/u }));
+      option.focus();
+      fireEvent.keyDown(option, { key: 'Enter' });
       yield* Effect.promise(() => screen.findByText(APP));
       fireEvent.click(screen.getByRole('button', { name: 'Save' }));
       yield* Effect.promise(() =>
@@ -178,8 +175,8 @@ describe('the default folders dialog', () => {
     Effect.gen(function* () {
       const { errors, registry } = yield* mount({ picker: ANYWHERE, projects: [] });
       fireEvent.click(screen.getByRole('menuitem', { name: 'Default folders…' }));
-      fireEvent.click(screen.getByRole('button', { name: 'Choose folder…' }));
-      fireEvent.click(screen.getByText(`Pick ${ANYWHERE}`));
+      fireEvent.click(yield* Effect.promise(() => screen.findByRole('button', { name: 'Choose folder…' })));
+      fireEvent.click(yield* Effect.promise(() => screen.findByText(`Pick ${ANYWHERE}`)));
       fireEvent.click(screen.getByRole('button', { name: 'Save' }));
       yield* Effect.promise(() =>
         waitFor(() => {
@@ -197,7 +194,7 @@ describe('the default folders dialog', () => {
         projects: [],
       });
       fireEvent.click(screen.getByRole('menuitem', { name: 'Default folders…' }));
-      fireEvent.click(screen.getByRole('button', { name: 'Clear default' }));
+      fireEvent.click(yield* Effect.promise(() => screen.findByRole('button', { name: 'Clear default' })));
       yield* Effect.promise(() =>
         waitFor(() => {
           assert.isNull(registry.get(workstreamsAtom)[0]?.defaultCwd);

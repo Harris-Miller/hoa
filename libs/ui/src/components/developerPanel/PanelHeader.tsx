@@ -1,11 +1,9 @@
-import Box from '@mui/material/Box';
-import Typography from '@mui/material/Typography';
 import type { LucideIcon } from 'lucide-react';
 import type { FC, ReactNode } from 'react';
 
-import { PANEL_HEADER_HEIGHT } from '../../theme/tokens.ts';
 import { IconTooltipButton } from '../IconTooltipButton.tsx';
 
+/** A left or developer panel's header row: title (and `titleEnd`) on the left, `beforeClose` and the close button on the right. */
 export const PanelHeader: FC<{
   readonly beforeClose?: ReactNode;
   readonly closeAriaLabel: string;
@@ -14,25 +12,14 @@ export const PanelHeader: FC<{
   readonly title: ReactNode;
   readonly titleEnd?: ReactNode;
 }> = ({ beforeClose, closeAriaLabel, closeIcon, onClose, title, titleEnd }) => (
-  <Box
-    sx={{
-      alignItems: 'center',
-      borderColor: 'divider',
-      boxSizing: 'border-box',
-      display: 'flex',
-      flexShrink: 0,
-      justifyContent: 'space-between',
-      height: PANEL_HEADER_HEIGHT,
-      px: 2,
-    }}
-  >
-    <Box sx={{ alignItems: 'center', display: 'flex', gap: 0.5, minWidth: 0 }}>
-      {typeof title === 'string' ? <Typography variant="h6">{title}</Typography> : title}
+  <div className="box-border flex h-11 shrink-0 items-center justify-between px-4">
+    <div className="flex min-w-0 items-center gap-1">
+      {typeof title === 'string' ? <h2 className="m-0 text-lg font-medium">{title}</h2> : title}
       {titleEnd}
-    </Box>
-    <Box sx={{ alignItems: 'center', display: 'flex', gap: 1 }}>
+    </div>
+    <div className="flex items-center gap-2">
       {beforeClose}
       <IconTooltipButton icon={closeIcon} label={closeAriaLabel} onClick={onClose} />
-    </Box>
-  </Box>
+    </div>
+  </div>
 );

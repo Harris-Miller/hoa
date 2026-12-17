@@ -1,11 +1,8 @@
 import type { Workstream } from '@lib/ui';
-import { FieldLabel } from '@lib/ui';
-import Button from '@mui/material/Button';
-import Dialog from '@mui/material/Dialog';
-import DialogActions from '@mui/material/DialogActions';
-import DialogContent from '@mui/material/DialogContent';
-import DialogTitle from '@mui/material/DialogTitle';
-import TextField from '@mui/material/TextField';
+import { Button } from '@lib/ui/ui/button';
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@lib/ui/ui/dialog';
+import { Input } from '@lib/ui/ui/input';
+import { Label } from '@lib/ui/ui/label';
 import { useState } from 'react';
 import type { FC } from 'react';
 
@@ -17,33 +14,41 @@ export const WorkstreamDialog: FC<{
 }> = ({ onClose, onSubmit, workstream }) => {
   const [name, setName] = useState(workstream?.name ?? '');
   return (
-    <Dialog fullWidth maxWidth="xs" onClose={onClose} open>
-      <DialogTitle>{workstream === undefined ? 'New Workstream' : 'Rename Workstream'}</DialogTitle>
-      <DialogContent>
-        <FieldLabel fullWidth htmlFor="workstream-name" label="Name">
-          <TextField
+    <Dialog
+      onOpenChange={open => {
+        if (!open) onClose();
+      }}
+      open
+    >
+      <DialogContent className="sm:max-w-sm" showCloseButton={false}>
+        <DialogHeader>
+          <DialogTitle>{workstream === undefined ? 'New Workstream' : 'Rename Workstream'}</DialogTitle>
+        </DialogHeader>
+        <div className="flex flex-col gap-2">
+          <Label htmlFor="workstream-name">Name</Label>
+          <Input
             autoFocus
-            fullWidth
             id="workstream-name"
             onChange={event => {
               setName(event.target.value);
             }}
-            size="small"
             value={name}
           />
-        </FieldLabel>
+        </div>
+        <DialogFooter>
+          <Button onClick={onClose} variant="outline">
+            Cancel
+          </Button>
+          <Button
+            disabled={name.trim() === ''}
+            onClick={() => {
+              onSubmit(name.trim());
+            }}
+          >
+            {workstream === undefined ? 'Create' : 'Save'}
+          </Button>
+        </DialogFooter>
       </DialogContent>
-      <DialogActions>
-        <Button onClick={onClose}>Cancel</Button>
-        <Button
-          disabled={name.trim() === ''}
-          onClick={() => {
-            onSubmit(name.trim());
-          }}
-        >
-          {workstream === undefined ? 'Create' : 'Save'}
-        </Button>
-      </DialogActions>
     </Dialog>
   );
 };
