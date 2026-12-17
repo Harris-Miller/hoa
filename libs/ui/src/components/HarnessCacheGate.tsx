@@ -1,11 +1,11 @@
 import { RegistryContext } from '@effect/atom-react';
-import { CircularProgress, Stack, Typography } from '@mui/material';
 import { Effect } from 'effect';
 import { useContext, useEffect, useState } from 'react';
 import type { FC, ReactNode } from 'react';
 
 import { hydrateHarnessCaches } from '../atoms/harnessHydration.ts';
 import { hostRuntime } from '../hostRuntime.ts';
+import { GateProgress } from './startupGateParts.tsx';
 
 export const HarnessCacheGate: FC<{ readonly children: ReactNode }> = ({ children }) => {
   const registry = useContext(RegistryContext);
@@ -29,10 +29,5 @@ export const HarnessCacheGate: FC<{ readonly children: ReactNode }> = ({ childre
     };
   }, [registry]);
   if (ready) return children;
-  return (
-    <Stack direction="row" spacing={1} sx={{ alignItems: 'center', p: 2 }}>
-      <CircularProgress size={18} />
-      <Typography variant="body2">Loading sessions…</Typography>
-    </Stack>
-  );
+  return <GateProgress label="Loading sessions…" />;
 };

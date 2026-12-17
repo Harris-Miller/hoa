@@ -125,7 +125,7 @@ export const SettingsShell: FC<{
         </div>
         <div className="min-h-0 flex-1 overflow-auto px-4 py-6 min-[900px]:px-6">
           <div className="mx-auto max-w-[900px]">
-            <UserSettingsLoadFailureAlert sx={{ mb: 2 }} />
+            <UserSettingsLoadFailureAlert className="mb-4" />
             {children}
           </div>
         </div>
