@@ -1,3 +1,5 @@
+import { dirname, join, resolve } from 'node:path';
+
 // @vitest-environment happy-dom
 import { it } from '@effect/vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -19,12 +21,17 @@ vi.mock('@lib/ui', () => ({
 }));
 const noGlobs = vi.hoisted(() => [] as string[]);
 vi.mock('@effect/atom-react', () => ({ useAtomValue: () => noGlobs }));
-vi.mock('../../acp/sessionDirectoryBrowser.ts', async importOriginal => ({
-  ...(await importOriginal<typeof import('../../acp/sessionDirectoryBrowser.ts')>()),
-  joinDirectory: (dir: string, child: string) => Effect.succeed(`${dir}/${child}`),
-  parentDirectory: (dir: string) => Effect.succeed(dir.slice(0, dir.lastIndexOf('/'))),
-  resolveHomeDir: () => Effect.succeed('/home/me'),
-}));
+const homeDir = vi.hoisted(() => ({ value: '' }));
+vi.mock('../../acp/sessionDirectoryBrowser.ts', async importOriginal => {
+  const nodePath = await import('node:path');
+  homeDir.value = nodePath.resolve(nodePath.sep, 'home', 'me');
+  return {
+    ...(await importOriginal<typeof import('../../acp/sessionDirectoryBrowser.ts')>()),
+    joinDirectory: (dir: string, child: string) => Effect.succeed(nodePath.join(dir, child)),
+    parentDirectory: (dir: string) => Effect.succeed(nodePath.dirname(dir)),
+    resolveHomeDir: () => Effect.succeed(homeDir.value),
+  };
+});
 
 const { CreateSessionDirectoryPicker } = await import('./CreateSessionDirectoryPicker.tsx');
 
@@ -65,6 +72,53 @@ describe('CreateSessionDirectoryPicker', () => {
     }),
   );
 
+  it.effect('opening a folder lists its path under home', () =>
+    Effect.gen(function* () {
+      listing.list.mockResolvedValue(['alpha']);
+      open();
+      yield* Effect.promise(() => screen.findByText('alpha'));
+      fireEvent.click(screen.getByRole('option', { name: 'alpha' }));
+      yield* Effect.promise(() =>
+        waitFor(() => {
+          expect(listing.list).toHaveBeenLastCalledWith(join(homeDir.value, 'alpha'), false, []);
+        }),
+      );
+      expect(dirname(join(homeDir.value, 'alpha'))).toBe(resolve(homeDir.value));
+    }),
+  );
+
+  it.effect('exposes the highlighted row to assistive tech and moves it with the arrow keys', () =>
+    Effect.gen(function* () {
+      listing.list.mockResolvedValue(['alpha', 'beta']);
+      open();
+      yield* Effect.promise(() => screen.findByText('alpha'));
+      const input = screen.getByRole('combobox', { name: 'Directory path' });
+      const options = screen.getAllByRole('option');
+      expect(screen.getByRole('listbox', { name: 'Directories' })).toBeDefined();
+      expect(input.getAttribute('aria-activedescendant')).toBe(options[0]?.id);
+      expect(options[0]?.getAttribute('aria-selected')).toBe('true');
+      fireEvent.keyDown(input, { key: 'ArrowDown' });
+      expect(input.getAttribute('aria-activedescendant')).toBe(options[1]?.id);
+      expect(options[1]?.getAttribute('aria-selected')).toBe('true');
+      expect(options[0]?.getAttribute('aria-selected')).toBe('false');
+    }),
+  );
+
+  it.effect('Enter and Backspace on a focused button keep their button meaning', () =>
+    Effect.gen(function* () {
+      listing.list.mockResolvedValue(['alpha']);
+      open();
+      yield* Effect.promise(() => screen.findByText('alpha'));
+      const input = screen.getByLabelText<HTMLInputElement>('Directory path');
+      const select = screen.getByRole('button', { name: 'Select' });
+      listing.list.mockClear();
+      fireEvent.keyDown(select, { key: 'Enter' });
+      fireEvent.keyDown(select, { key: 'Backspace' });
+      expect(listing.list).not.toHaveBeenCalled();
+      expect(input.value).toBe('~/');
+    }),
+  );
+
   it.effect('the hidden-files shortcut and checkbox reload the listing with hidden entries', () =>
     Effect.gen(function* () {
       listing.list.mockResolvedValue(['visible']);
@@ -73,13 +127,13 @@ describe('CreateSessionDirectoryPicker', () => {
       fireEvent.keyDown(screen.getByLabelText('Directory path'), { ctrlKey: true, key: '.' });
       yield* Effect.promise(() =>
         waitFor(() => {
-          expect(listing.list).toHaveBeenLastCalledWith('/home/me', true, []);
+          expect(listing.list).toHaveBeenLastCalledWith(homeDir.value, true, []);
         }),
       );
       fireEvent.click(screen.getByRole('checkbox'));
       yield* Effect.promise(() =>
         waitFor(() => {
-          expect(listing.list).toHaveBeenLastCalledWith('/home/me', false, []);
+          expect(listing.list).toHaveBeenLastCalledWith(homeDir.value, false, []);
         }),
       );
     }),
@@ -108,7 +162,7 @@ describe('CreateSessionDirectoryPicker', () => {
       const { onClose, onSelect } = open();
       yield* Effect.promise(() => screen.findByText('alpha'));
       fireEvent.click(screen.getByRole('button', { name: 'Select' }));
-      expect(onSelect).toHaveBeenCalledWith('/home/me');
+      expect(onSelect).toHaveBeenCalledWith(homeDir.value);
       expect(onClose).toHaveBeenCalledTimes(1);
     }),
   );

@@ -199,6 +199,11 @@ export const CreateSessionDirectoryPicker: FC<{
       return;
     }
 
+    // Navigation keys belong to the path input; on a focused button, Enter/Backspace must keep their own meaning.
+    if (event.target !== inputRef.current) {
+      return;
+    }
+
     if (event.key === 'ArrowDown') {
       event.preventDefault();
       setFocusedIndex(index => (visibleRows.length === 0 ? 0 : Math.min(index + 1, visibleRows.length - 1)));
