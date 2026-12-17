@@ -1,3 +1,5 @@
+import { join } from 'node:path';
+
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest';
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
@@ -17,6 +19,8 @@ const { ForkDialog } = await import('./ForkDialog.tsx');
 
 afterEach(cleanup);
 
+const extraDirectory = join('x', 'extra');
+
 const renderPicker = ({ onClose }: { onClose: () => void }) => (
   <button onClick={onClose} type="button">
     Cancel picker
@@ -30,7 +34,7 @@ const mount = () =>
         <ForkDialog launchTarget={CODEX} onClose={() => undefined} />
       </DirectoryPickerContext.Provider>
     </SessionChatSurfaceProvider>,
-    { session: { additionalDirectories: ['/extra'] } },
+    { session: { additionalDirectories: [extraDirectory] } },
   );
 
 describe('ForkDialog', () => {
@@ -41,6 +45,15 @@ describe('ForkDialog', () => {
       open.focus();
       fireEvent.click(open);
       yield* Effect.promise(() => screen.findByRole('button', { name: 'Save' }));
+      const add = screen.getByRole('button', { name: 'Add directory…' });
+      add.focus();
+      fireEvent.click(add);
+      fireEvent.click(yield* Effect.promise(() => screen.findByRole('button', { name: 'Cancel picker' })));
+      yield* Effect.promise(() =>
+        waitFor(() => {
+          assert.strictEqual(document.activeElement, screen.getByRole('button', { name: 'Add directory…' }));
+        }),
+      );
       fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
       const back = yield* Effect.promise(() => screen.findByRole('button', { name: 'Fork' }));
       assert.isNotNull(back);

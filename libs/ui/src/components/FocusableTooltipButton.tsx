@@ -1,8 +1,8 @@
+import { cn } from 'cn';
 import { useId } from 'react';
 import type { ComponentProps, FC } from 'react';
 
 import { Button } from '#ui/button';
-import { cn } from '#ui/hoa/cn';
 import { Tooltip, TooltipContent, TooltipTrigger } from '#ui/tooltip';
 
 /**
