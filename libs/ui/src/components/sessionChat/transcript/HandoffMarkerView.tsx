@@ -1,13 +1,33 @@
-import Box from '@mui/material/Box';
-import ButtonBase from '@mui/material/ButtonBase';
-import ListItem from '@mui/material/ListItem';
-import Typography from '@mui/material/Typography';
-import { ChevronDown, ChevronRight } from 'lucide-react';
-import { useState } from 'react';
+import { ArrowLeftRight } from 'lucide-react';
 import type { FC, ReactNode } from 'react';
 
-import { LucideMuiIcon } from '../../LucideMuiIcon.tsx';
+import { Marker, MarkerContent, MarkerIcon } from '#ui/marker';
+import { TraceCollapsible, TraceCollapsibleContent, TraceCollapsibleTrigger } from '#ui/trace';
+
 import type { HandoffMarker } from './workRegion/groupChatItems.ts';
+
+/** Presentational marker: collapsed "Handed off" row expanding to the document; `lineageLink` follows the label. */
+export const HandoffMarkerRow: FC<{
+  readonly document: string;
+  readonly lineageLink?: ReactNode;
+}> = ({ document, lineageLink }) => (
+  <TraceCollapsible className="gap-1">
+    <div className="flex items-center gap-2">
+      <TraceCollapsibleTrigger>
+        <Marker className="w-auto">
+          <MarkerIcon>
+            <ArrowLeftRight />
+          </MarkerIcon>
+          <MarkerContent>Handed off</MarkerContent>
+        </Marker>
+      </TraceCollapsibleTrigger>
+      {lineageLink}
+    </div>
+    <TraceCollapsibleContent keepMounted={false}>
+      <pre className="m-0 font-sans text-sm whitespace-pre-wrap">{document}</pre>
+    </TraceCollapsibleContent>
+  </TraceCollapsible>
+);
 
 /**
  * A turn whose handoff document the Harness accepted: one collapsed row, expanding to the document. `lineageLink`, when
@@ -16,30 +36,8 @@ import type { HandoffMarker } from './workRegion/groupChatItems.ts';
 export const HandoffMarkerView: FC<{
   readonly lineageLink?: ReactNode;
   readonly marker: HandoffMarker;
-}> = ({ lineageLink, marker }) => {
-  const [expanded, setExpanded] = useState(false);
-  return (
-    <ListItem sx={{ display: 'block', px: 1, py: 0.5 }}>
-      <Box sx={{ alignItems: 'center', display: 'flex', gap: 0.5 }}>
-        <ButtonBase
-          aria-expanded={expanded}
-          onClick={() => {
-            setExpanded(open => !open);
-          }}
-          sx={{ alignItems: 'center', color: 'text.secondary', display: 'flex', gap: 0.5, typography: 'body2' }}
-        >
-          <LucideMuiIcon fontSize="small" icon={expanded ? ChevronDown : ChevronRight} />
-          Handed off
-        </ButtonBase>
-        {lineageLink}
-      </Box>
-      {expanded ? (
-        <Box sx={{ borderLeft: 2, borderColor: 'divider', mt: 0.5, pl: 1.5 }}>
-          <Typography component="pre" sx={{ m: 0, whiteSpace: 'pre-wrap' }} variant="body2">
-            {marker.document}
-          </Typography>
-        </Box>
-      ) : null}
-    </ListItem>
-  );
-};
+}> = ({ lineageLink, marker }) => (
+  <li className="px-2 py-1">
+    <HandoffMarkerRow document={marker.document} lineageLink={lineageLink} />
+  </li>
+);

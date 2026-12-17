@@ -28,3 +28,12 @@ All copied components (from shadcn.io) live flat in `src/ui/`, one file per comp
 - The `warning`, `success`, `info` and `destructive-foreground` tokens used by alert variants come from each theme through `ShadcnThemeBridge` (ADR 0020).
 - Also swapped to the shadcn.io versions: `button`, `input`, `select`, `sheet`, `switch`, `textarea`. The official copies (including the pilot-customized button) were deleted, and `src/ui/shadcn/` and `src/ui/shadcn-io/` no longer exist: components are flat in `src/ui/` (`#ui/*`).
 - Adjustments: the vendored files were reordered, memoized and given explicit boolean checks to pass Oxlint (behavior unchanged). The shadcn.io button keeps `data-slot="button"`, so the scoped Preflight stand-in in `globals.css` still applies. Its sizes are larger than the pilot's (`default`/`md` is `h-8`, previously `h-7`; `icon` is `size-8`, previously `size-7`), and `default`/`icon` are kept as aliases of `md`/`icon-md`. Sheet has no `z-[1400]` (it only renders on the settings route). Select moved to `z-[1500]` in #656 because it now opens over the Handoff dialog.
+
+## Applied in #657 (transcript)
+
+- Installed from shadcn.io (dry-run first): `message`, `bubble`, `marker`, `trace`. `trace` overwrote `collapsible.tsx` (adds animated height, `keepMounted` by default and `CollapsibleIndicator`; the one other user, `NavSection`, now passes `keepMounted={false}` to keep unmounting closed sections). Reasoning, Tool, Plan and Subagent are Trace compositions, built in `components/sessionChat/transcript/` (no separate install).
+- **Not adopted, with evidence** (`--dry-run --diff`, 2026-12-16):
+  - `message-scroller`: needs the new `@shadcn/react` dependency and direct `MessageScrollerItem` rows; the transcript mixes sticky Work-region headers, lineage blocks and the permission card, which would lose its anchoring. `useTranscriptScroll` (pin until the user scrolls up) is kept; there is no jump-to-latest control.
+  - `attachment`: cannot cover `TranscriptImageTile` (host `file://` thumbnail hydration, lightbox fallback, `openChatLink`).
+  - `code-block` (and `tool`/`subagent`, which pull it in): `@tanstack/highlight` plus 86 CSS variables; tool output keeps the existing Markdown renderer. Its `button.tsx`/`spinner.tsx` overwrites were formatting-only.
+- Closed Trace content is unmounted (`keepMounted={false}`) at every transcript call site, so collapsed tool results and Work regions cost nothing in long histories.

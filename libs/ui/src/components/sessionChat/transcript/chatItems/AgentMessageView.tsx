@@ -1,6 +1,7 @@
-import Box from '@mui/material/Box';
-import ListItem from '@mui/material/ListItem';
 import type { FC } from 'react';
+
+import { Bubble, BubbleContent } from '#ui/bubble';
+import { Message, MessageContent, MessageFooter } from '#ui/message';
 
 import { CopyMessageButton } from '../CopyMessageButton.tsx';
 import { ChatMarkdown } from '../markdown/ChatMarkdown.tsx';
@@ -9,13 +10,21 @@ import { prepareChatMarkdownText } from '../markdown/stripEmbeddedContextBlocks.
 export const AgentMessageView: FC<{ readonly text: string }> = ({ text }) => {
   const markdown = prepareChatMarkdownText(text);
   return (
-    <ListItem sx={{ alignItems: 'flex-start', display: 'block', py: 1 }}>
-      <ChatMarkdown text={text} />
-      {markdown.trim().length > 0 ? (
-        <Box sx={{ ml: -0.75 }}>
-          <CopyMessageButton getText={() => markdown} />
-        </Box>
-      ) : null}
-    </ListItem>
+    <li className="py-2">
+      <Message>
+        <MessageContent>
+          <Bubble variant="ghost">
+            <BubbleContent>
+              <ChatMarkdown text={text} />
+            </BubbleContent>
+          </Bubble>
+          {markdown.trim().length > 0 ? (
+            <MessageFooter className="-ms-1.5 px-0">
+              <CopyMessageButton getText={() => markdown} />
+            </MessageFooter>
+          ) : null}
+        </MessageContent>
+      </Message>
+    </li>
   );
 };

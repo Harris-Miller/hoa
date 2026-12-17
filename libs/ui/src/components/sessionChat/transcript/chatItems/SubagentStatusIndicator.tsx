@@ -1,12 +1,11 @@
-import Chip from '@mui/material/Chip';
-import CircularProgress from '@mui/material/CircularProgress';
-import Tooltip from '@mui/material/Tooltip';
 import { CircleCheck, CircleHelp, CircleX, TriangleAlert } from 'lucide-react';
 import type { FC, ReactNode } from 'react';
 import { memo } from 'react';
 
+import { Spinner } from '#ui/spinner';
+import { Tooltip, TooltipContent, TooltipTrigger } from '#ui/tooltip';
+
 import type { SubagentStatus } from '../../../../host/subagent.ts';
-import { LucideMuiIcon } from '../../../LucideMuiIcon.tsx';
 
 const TOOLTIPS: Record<SubagentStatus, string> = {
   cancelled: 'Cancelled',
@@ -18,32 +17,37 @@ const TOOLTIPS: Record<SubagentStatus, string> = {
 };
 
 const ICONS: Record<Exclude<SubagentStatus, 'needs_input'>, ReactNode> = {
-  cancelled: <LucideMuiIcon fontSize="small" icon={CircleX} sx={{ color: 'text.secondary' }} />,
-  failed: <LucideMuiIcon color="error" fontSize="small" icon={CircleX} />,
-  finished: <LucideMuiIcon color="success" fontSize="small" icon={CircleCheck} />,
-  running: <CircularProgress size={16} sx={{ color: 'text.secondary' }} />,
-  unknown: <LucideMuiIcon fontSize="small" icon={CircleHelp} sx={{ color: 'text.secondary' }} />,
+  cancelled: <CircleX aria-hidden className="size-4 text-muted-foreground" />,
+  failed: <CircleX aria-hidden className="size-4 text-destructive" />,
+  finished: <CircleCheck aria-hidden className="size-4 text-success" />,
+  running: <Spinner aria-label="Running" className="size-4 text-muted-foreground" />,
+  unknown: <CircleHelp aria-hidden className="size-4 text-muted-foreground" />,
 };
 
 /** Icon-only status (spinner, check, X) shown left of a subagent's title; only "needs input" is a pill. */
 export const SubagentStatusIndicator: FC<{ readonly status: SubagentStatus }> = memo(({ status }) => {
   if (status === 'needs_input') {
     return (
-      <Chip
-        color="warning"
-        icon={<LucideMuiIcon icon={TriangleAlert} />}
-        label="Needs input"
-        size="small"
-        variant="outlined"
-      />
+      <span className="inline-flex items-center gap-1 rounded-full border border-warning/40 px-2 py-0.5 text-xs text-warning">
+        <TriangleAlert aria-hidden className="size-3" />
+        Needs input
+      </span>
     );
   }
-  const icon = ICONS[status];
   return (
-    <Tooltip title={TOOLTIPS[status]}>
-      <span aria-label={TOOLTIPS[status]} style={{ alignItems: 'center', display: 'inline-flex' }}>
-        {icon}
-      </span>
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          status === 'running' ? (
+            <span className="inline-flex items-center">{ICONS[status]}</span>
+          ) : (
+            <span aria-label={TOOLTIPS[status]} className="inline-flex items-center" role="img">
+              {ICONS[status]}
+            </span>
+          )
+        }
+      />
+      <TooltipContent>{TOOLTIPS[status]}</TooltipContent>
     </Tooltip>
   );
 });

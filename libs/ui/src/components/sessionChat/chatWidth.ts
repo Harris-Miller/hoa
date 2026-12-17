@@ -22,3 +22,15 @@ export const chatWidthSx = (width: ChatWidth) => ({
 
 /** `chatWidthSx` for the current Chat width setting. */
 export const useChatWidthSx = () => chatWidthSx(useAtomValue(chatWidthAtom));
+
+const CLASS_BY_WIDTH: Record<ChatWidth, string> = {
+  comfortable: 'mx-auto w-full max-w-[900px]',
+  full: 'mx-auto w-full max-w-none',
+  wide: 'mx-auto w-full max-w-[1200px]',
+};
+
+/** Tailwind counterpart of `chatWidthSx` (same `md`/`lg` pixel widths as the MUI breakpoints). */
+export const chatWidthClass = (width: ChatWidth): string => CLASS_BY_WIDTH[width];
+
+/** `chatWidthClass` for the current Chat width setting. */
+export const useChatWidthClass = () => chatWidthClass(useAtomValue(chatWidthAtom));

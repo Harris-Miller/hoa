@@ -30,3 +30,13 @@ Reported against the shadcn defaults and the prior MUI-only rendering:
 
 Done: `pnpm run local-ci`, both Vite builds, the built CSS contains the layer declaration and button reset and no Preflight.
 Not done (needs a live host): visual check of MUI and shadcn controls, focus ring, Allotment drag and persistence, the VS Code `body` layering, CSP errors in the webview console. shadcn.io `--dry-run` also not done (needs an account token, ADR 0019).
+
+## Behavior changes and compatibility adjustments (#657)
+
+- **Disclosure.** Work regions, segments, tool calls and handoff markers use Trace/Base UI collapsibles: the chevron sits after the label (was before), and height animates (respects `prefers-reduced-motion`). The sticky open Work header and scroll-back-on-collapse are kept.
+- **User message.** Uses Bubble (`muted`), still tinted by `palette.userMessageBackground` so the VS Code `chat.requestBackground` mapping is preserved. Agent messages use the borderless `ghost` Bubble.
+- **Copy** control is the shadcn `IconTooltipButton`; text is still read at click time and written through the Host clipboard. Links stay `span role=link` (never `<a href>`).
+- **Reset.** `trace-collapsible-trigger` joins the button reset; `trace-collapsible-content-inner`, `marker` and `bubble-content` get `border-style: solid`.
+- **Markdown** keeps `react-markdown` and its MUI-`sx` prose styles; only link colour moved to Tailwind. Restyling prose is a follow-up.
+- **Left on MUI** (own slices): elicitation summary, request error, session failure rows and the lineage blocks; the transcript root is a `ul` so their `li` stay valid.
+- **Unverified live:** focus rings and the shimmer on running trace lines in both hosts; sticky header on a real scroll.

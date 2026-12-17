@@ -1,10 +1,11 @@
-import Box from '@mui/material/Box';
-import ListItem from '@mui/material/ListItem';
-import Stack from '@mui/material/Stack';
-import Typography from '@mui/material/Typography';
+import { useTheme } from '@mui/material/styles';
+import { cn } from 'cn';
 import { ImageOff } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { ClipboardEventHandler, FC } from 'react';
+
+import { Bubble, BubbleContent } from '#ui/bubble';
+import { Message, MessageContent, MessageFooter } from '#ui/message';
 
 import { loadFileUriThumbnail } from '../../../../host/loadFileUriThumbnail.ts';
 import {
@@ -16,7 +17,6 @@ import {
 import type { AvailableCommand, UserMessageImageRef } from '../../../../host/sessionUpdateReducer.ts';
 import { hostRunPromise, hostRuntime } from '../../../../hostRuntime.ts';
 import { ImageLightbox } from '../../../ImageLightbox.tsx';
-import { LucideMuiIcon } from '../../../LucideMuiIcon.tsx';
 import { ChipContent } from '../../chips/ChipContent.tsx';
 import { segmentText, splitChipSegments } from '../../chips/chipSegments.ts';
 import { chatLinkHandlers, useChatLinkProps, useOpenFileSupport } from '../../useChatLinkProps.ts';
@@ -27,23 +27,12 @@ import { prepareChatMarkdownText } from '../markdown/stripEmbeddedContextBlocks.
 import type { ChatItemOf } from './chatItemOf.ts';
 import { chipSegmentsMarkdown, clipboardTextFromSelectionInRoot } from './userMessageClipboard.ts';
 
-const THUMB_PX = 72;
-
-const thumbBoxSx = {
-  alignItems: 'center',
-  bgcolor: 'action.hover',
-  borderRadius: 1,
-  display: 'flex',
-  height: THUMB_PX,
-  justifyContent: 'center',
-  overflow: 'hidden',
-  width: THUMB_PX,
-} as const;
+const thumbBoxClass = 'flex size-[72px] items-center justify-center overflow-hidden rounded-md bg-muted';
 
 const BrokenImagePlaceholder: FC<{ readonly label: string }> = ({ label }) => (
-  <Box aria-label={label} role="img" sx={thumbBoxSx}>
-    <LucideMuiIcon icon={ImageOff} sx={{ color: 'text.disabled', fontSize: 28 }} />
-  </Box>
+  <div aria-label={label} className={thumbBoxClass} role="img">
+    <ImageOff aria-hidden className="size-7 text-muted-foreground/60" />
+  </div>
 );
 
 export const TranscriptImageTile: FC<{ readonly image: UserMessageImageRef; readonly index: number }> = ({
@@ -88,16 +77,7 @@ export const TranscriptImageTile: FC<{ readonly image: UserMessageImageRef; read
 
   const tile =
     src !== undefined ? (
-      <Box
-        alt={label}
-        component="img"
-        src={src}
-        sx={{
-          ...thumbBoxSx,
-          display: 'block',
-          objectFit: 'cover',
-        }}
-      />
+      <img alt={label} className={cn(thumbBoxClass, 'block object-cover')} src={src} />
     ) : (
       <BrokenImagePlaceholder label={`Broken image: ${label}`} />
     );
@@ -122,9 +102,9 @@ export const TranscriptImageTile: FC<{ readonly image: UserMessageImageRef; read
   if (open === undefined) return tile;
   return (
     <>
-      <Box {...chatLinkHandlers(open)} sx={{ cursor: 'pointer' }}>
+      <div {...chatLinkHandlers(open)} className="cursor-pointer">
         {tile}
-      </Box>
+      </div>
       {useLightbox && (
         <ImageLightbox
           name={label}
@@ -140,11 +120,11 @@ export const TranscriptImageTile: FC<{ readonly image: UserMessageImageRef; read
 };
 
 const TranscriptImageStrip: FC<{ readonly images: readonly UserMessageImageRef[] }> = ({ images }) => (
-  <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', gap: 1 }}>
+  <div className="flex flex-wrap gap-2">
     {images.map((image, index) => (
       <TranscriptImageTile image={image} index={index} key={`${image.uri ?? image.name ?? 'img'}-${String(index)}`} />
     ))}
-  </Stack>
+  </div>
 );
 
 const userFragmentMarkdownSx = {
@@ -154,6 +134,8 @@ const userFragmentMarkdownSx = {
   fontSize: '0.875rem',
   lineHeight: 1.625,
 } as const;
+
+const chipSx = { maxWidth: '100%', overflowWrap: 'anywhere', userSelect: 'text', whiteSpace: 'normal' } as const;
 
 /** Transcript chips must be selectable so copy includes them; composer keeps userSelect: none. */
 type TranscriptChipProps = {
@@ -166,28 +148,18 @@ const TranscriptChip: FC<TranscriptChipProps> = props => {
   const { copyText, testId } = props;
   const linkProps = useChatLinkProps(props.kind === 'markdownLink' ? (props.href ?? '') : '');
   return (
-    <Box
-      component="span"
+    <span
+      className={cn('inline', linkProps && 'cursor-pointer')}
       data-copy-text={copyText}
       data-testid={testId}
-      sx={{ display: 'inline', ...(linkProps && { cursor: 'pointer' }) }}
       {...linkProps}
     >
       {props.kind === 'command' ? (
-        <ChipContent
-          kind="command"
-          label={props.label}
-          sx={{ maxWidth: '100%', overflowWrap: 'anywhere', userSelect: 'text', whiteSpace: 'normal' }}
-        />
+        <ChipContent kind="command" label={props.label} sx={chipSx} />
       ) : (
-        <ChipContent
-          href={props.href}
-          kind="markdownLink"
-          label={props.label}
-          sx={{ maxWidth: '100%', overflowWrap: 'anywhere', userSelect: 'text', whiteSpace: 'normal' }}
-        />
+        <ChipContent href={props.href} kind="markdownLink" label={props.label} sx={chipSx} />
       )}
-    </Box>
+    </span>
   );
 };
 
@@ -227,6 +199,7 @@ export const UserMessageView: FC<{
   readonly item: ChatItemOf<'user_message'>;
 }> = ({ availableCommands, item }) => {
   const { images, text } = item;
+  const { userMessageBackground } = useTheme().palette;
   const steering = item.steering === true;
   const segments = splitChipSegments(prepareChatMarkdownText(text), availableCommands);
   const markdown = chipSegmentsMarkdown(segments);
@@ -238,70 +211,61 @@ export const UserMessageView: FC<{
     return null;
   }
   return (
-    <ListItem sx={{ display: 'flex', justifyContent: 'flex-end', py: 1 }}>
-      <Box sx={{ alignItems: 'flex-end', display: 'flex', flexDirection: 'column', maxWidth: 'min(85%, 42rem)' }}>
-        <Box
-          sx={{
-            bgcolor: theme => theme.palette.userMessageBackground,
-            borderRadius: 3,
-            minWidth: 0,
-            maxWidth: '100%',
-            px: 1.75,
-            py: 1.25,
-          }}
-        >
-          <Stack spacing={1}>
-            {steering ? (
-              <Typography color="text.secondary" data-testid="transcript-steering-label" variant="caption">
-                Steering
-              </Typography>
-            ) : null}
-            {hasImages ? <TranscriptImageStrip images={images} /> : null}
-            {hasText ? (
-              <Box
-                onCopy={onUserMessageCopy}
-                sx={{
-                  overflowWrap: 'anywhere',
-                  typography: 'body2',
-                  fontSize: '0.875rem',
-                  lineHeight: 1.625,
-                  whiteSpace: 'pre-wrap',
-                }}
-              >
-                {segments.map((segment, index) => {
-                  const key = `${segment.kind}-${String(index)}`;
-                  const copyText = segmentText(segment);
-                  if (segment.kind === 'command') {
-                    return (
-                      <TranscriptChip
-                        copyText={copyText}
-                        key={key}
-                        kind="command"
-                        label={segment.value}
-                        testId="transcript-command-chip"
-                      />
-                    );
-                  }
-                  if (segment.kind === 'markdownLink') {
-                    return (
-                      <TranscriptChip
-                        copyText={copyText}
-                        href={segment.href}
-                        key={key}
-                        kind="markdownLink"
-                        label={segment.label}
-                        testId="transcript-markdown-link-chip"
-                      />
-                    );
-                  }
-                  return <UserTextFragment key={key} text={segment.value} />;
-                })}
-              </Box>
-            ) : null}
-          </Stack>
-        </Box>
-        {hasText ? <CopyMessageButton getText={() => markdown} /> : null}
-      </Box>
-    </ListItem>
+    <li className="py-2">
+      <Message align="end">
+        <MessageContent className="max-w-[min(85%,42rem)] items-end">
+          <Bubble align="end" variant="muted">
+            <BubbleContent
+              className="flex flex-col gap-2 px-3.5 py-2.5"
+              style={{ backgroundColor: userMessageBackground }}
+            >
+              {steering ? (
+                <span className="text-xs text-muted-foreground" data-testid="transcript-steering-label">
+                  Steering
+                </span>
+              ) : null}
+              {hasImages ? <TranscriptImageStrip images={images} /> : null}
+              {hasText ? (
+                <div className="text-sm leading-relaxed wrap-anywhere whitespace-pre-wrap" onCopy={onUserMessageCopy}>
+                  {segments.map((segment, index) => {
+                    const key = `${segment.kind}-${String(index)}`;
+                    const copyText = segmentText(segment);
+                    if (segment.kind === 'command') {
+                      return (
+                        <TranscriptChip
+                          copyText={copyText}
+                          key={key}
+                          kind="command"
+                          label={segment.value}
+                          testId="transcript-command-chip"
+                        />
+                      );
+                    }
+                    if (segment.kind === 'markdownLink') {
+                      return (
+                        <TranscriptChip
+                          copyText={copyText}
+                          href={segment.href}
+                          key={key}
+                          kind="markdownLink"
+                          label={segment.label}
+                          testId="transcript-markdown-link-chip"
+                        />
+                      );
+                    }
+                    return <UserTextFragment key={key} text={segment.value} />;
+                  })}
+                </div>
+              ) : null}
+            </BubbleContent>
+          </Bubble>
+          {hasText ? (
+            <MessageFooter className="px-0">
+              <CopyMessageButton getText={() => markdown} />
+            </MessageFooter>
+          ) : null}
+        </MessageContent>
+      </Message>
+    </li>
   );
 };

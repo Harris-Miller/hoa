@@ -1,6 +1,6 @@
-import ButtonBase from '@mui/material/ButtonBase';
-import Typography from '@mui/material/Typography';
 import type { FC } from 'react';
+
+import { Button } from '#ui/button';
 
 import type { AgentLaunchTarget } from '../../../host/agentLaunchTarget.ts';
 import type { HandoffLineageRef, HandoffLinkDirection, HandoffLinkSurface } from '../../../host/handoffLineage.ts';
@@ -36,20 +36,17 @@ export const HandoffLineageLink: FC<{
 }> = ({ direction, onClientError, surface, target }) => {
   const open = useOpenHandoffLineageLink(onClientError);
   if (!target.available) {
-    return (
-      <Typography color="text.disabled" component="span" sx={{ fontStyle: 'italic' }} variant="body2">
-        {UNAVAILABLE_SESSION_LABEL}
-      </Typography>
-    );
+    return <span className="text-sm text-muted-foreground/60 italic">{UNAVAILABLE_SESSION_LABEL}</span>;
   }
   return (
-    <ButtonBase
+    <Button
+      className="h-auto p-0 text-sm"
       onClick={() => {
         open({ direction, launchTarget: target.launchTarget, sessionId: target.sessionId, surface });
       }}
-      sx={{ color: 'primary.main', textDecoration: 'underline', typography: 'body2' }}
+      variant="link"
     >
       {lineageTitle(target)}
-    </ButtonBase>
+    </Button>
   );
 };

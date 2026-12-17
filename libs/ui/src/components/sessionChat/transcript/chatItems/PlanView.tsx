@@ -1,49 +1,63 @@
-import Chip from '@mui/material/Chip';
-import ListItem from '@mui/material/ListItem';
-import Paper from '@mui/material/Paper';
-import Stack from '@mui/material/Stack';
-import Typography from '@mui/material/Typography';
+import { CircleCheck, CircleDashed, CircleX, ListChecks, LoaderCircle } from 'lucide-react';
 import type { FC } from 'react';
+
+import { Trace, TraceDescription, TraceIcon, TraceLine, TraceTitle } from '#ui/trace';
 
 import type { ChatItemOf } from './chatItemOf.ts';
 
-const statusColor = (status: string | undefined): 'default' | 'error' | 'info' | 'success' | 'warning' => {
+type PlanEntry = ChatItemOf<'plan'>['entries'][number];
+
+const traceStatus = (status: string | undefined): 'error' | 'pending' | 'running' | undefined => {
   switch (status) {
-    case 'cancelled':
-      return 'default';
-    case 'completed':
-      return 'success';
     case 'failed':
       return 'error';
     case 'in_progress':
-      return 'info';
+      return 'running';
     case 'pending':
-      return 'warning';
-    case undefined:
+      return 'pending';
     default:
-      return 'default';
+      return undefined;
   }
 };
 
+const EntryIcon: FC<{ readonly status: string | undefined }> = ({ status }) => {
+  switch (status) {
+    case 'completed':
+      return <CircleCheck />;
+    case 'failed':
+    case 'cancelled':
+      return <CircleX />;
+    case 'in_progress':
+      return <LoaderCircle className="animate-spin motion-reduce:animate-none" />;
+    default:
+      return <CircleDashed />;
+  }
+};
+
+/** Plan steps as Trace lines; each entry keeps its ACP status and priority as visible text. */
+export const PlanEntries: FC<{ readonly entries: readonly PlanEntry[]; readonly id: string }> = ({ entries, id }) => (
+  <Trace className="gap-1">
+    {entries.map(entry => (
+      <TraceLine key={`${id}-${entry.content}`} status={traceStatus(entry.status)}>
+        <TraceIcon>
+          <EntryIcon status={entry.status} />
+        </TraceIcon>
+        <TraceTitle className="whitespace-normal">{entry.content}</TraceTitle>
+        {entry.status === undefined ? null : (
+          <TraceDescription data-status={entry.status}>{entry.status}</TraceDescription>
+        )}
+        {entry.priority === undefined ? null : <TraceDescription>{entry.priority}</TraceDescription>}
+      </TraceLine>
+    ))}
+  </Trace>
+);
+
 export const PlanView: FC<{ readonly item: ChatItemOf<'plan'> }> = ({ item }) => (
-  <ListItem sx={{ alignItems: 'flex-start', display: 'block' }}>
-    <Typography sx={{ fontWeight: 600, mb: 1 }} variant="body2">
+  <li className="px-1 py-2">
+    <div className="mb-2 flex items-center gap-2 text-sm font-semibold">
+      <ListChecks aria-hidden className="size-4" />
       Plan
-    </Typography>
-    <Stack spacing={1}>
-      {item.entries.map(entry => (
-        <Paper key={`${item.id}-${entry.content}`} sx={{ p: 1.5 }} variant="outlined">
-          <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-            <Typography sx={{ flex: 1 }} variant="body2">
-              {entry.content}
-            </Typography>
-            {entry.status !== undefined ? (
-              <Chip color={statusColor(entry.status)} label={entry.status} size="small" variant="outlined" />
-            ) : null}
-            {entry.priority !== undefined ? <Chip label={entry.priority} size="small" variant="outlined" /> : null}
-          </Stack>
-        </Paper>
-      ))}
-    </Stack>
-  </ListItem>
+    </div>
+    <PlanEntries entries={item.entries} id={item.id} />
+  </li>
 );

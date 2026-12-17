@@ -69,6 +69,14 @@
   --color-info-foreground: var(--info-foreground);
   --color-info: var(--info);
   --color-destructive-foreground: var(--destructive-foreground);
+  @keyframes tw-shimmer {
+    from {
+      background-position: 100% 0;
+    }
+    to {
+      background-position: 0 0;
+    }
+  }
 }
 
 :root {
@@ -94,7 +102,10 @@
     color: inherit;
   }
   [data-slot='checkbox'],
-  [data-slot='dialog-footer'] {
+  [data-slot='dialog-footer'],
+  [data-slot='trace-collapsible-content-inner'],
+  [data-slot='marker'],
+  [data-slot='bubble-content'] {
     box-sizing: border-box;
     border-style: solid;
   }
@@ -110,6 +121,7 @@
   [data-slot='popover-trigger'],
   [data-slot='dropdown-menu-trigger'],
   [data-slot='collapsible-trigger'],
+  [data-slot='trace-collapsible-trigger'],
   [data-slot='dialog-close'] {
     background-color: transparent;
     color: inherit;
@@ -138,5 +150,118 @@
   }
   .hoa-allotment .split-view-separator-border > .split-view-container > .split-view-view:not(:first-of-type)::before {
     background-color: transparent;
+  }
+}
+@property --shimmer-angle {
+  syntax: '<angle>';
+  inherits: true;
+  initial-value: 20deg;
+}
+@property --shimmer-image {
+  syntax: '*';
+  inherits: false;
+}
+@property --shimmer-text-fill {
+  syntax: '*';
+  inherits: false;
+}
+/*
+ ---break---
+ */
+@utility shimmer {
+  --_spread: var(--shimmer-spread, calc(3ch + 40px));
+  --_base: currentColor;
+  --_highlight: var(--shimmer-color, oklch(from currentColor l c h / calc(alpha * 0.2)));
+  -webkit-text-fill-color: var(--shimmer-text-fill, transparent);
+  background-image: var(
+    --shimmer-image,
+    linear-gradient(
+      calc(90deg + var(--shimmer-angle)),
+      var(--_base) calc(50% - var(--_spread)),
+      color-mix(in oklch, var(--_highlight), var(--_base) 50%) calc(50% - var(--_spread) * 0.5),
+      var(--_highlight) 50%,
+      color-mix(in oklch, var(--_highlight), var(--_base) 50%) calc(50% + var(--_spread) * 0.5),
+      var(--_base) calc(50% + var(--_spread))
+    )
+  );
+  background-repeat: no-repeat;
+  background-position: 0 0;
+  -webkit-background-clip: text;
+  background-clip: text;
+  background-size: calc(200% + var(--_spread) * 2) 100%;
+  animation: tw-shimmer var(--shimmer-duration, 2s) linear infinite;
+  @variant dark {
+    --_highlight: var(--shimmer-color, oklch(from currentColor max(0.8, calc(l + 0.4)) c h / calc(alpha + 0.4)));
+  }
+  &:where([dir='rtl'], [dir='rtl'] *):not(
+      :where([dir='rtl'] [dir='ltr'], [dir='rtl'] [dir='ltr'] *):not(
+        :where([dir='rtl'] [dir='ltr'] [dir='rtl'], [dir='rtl'] [dir='ltr'] [dir='rtl'] *)
+      )
+    ) {
+    animation-direction: reverse;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    -webkit-text-fill-color: currentColor;
+    background-image: none;
+    animation: none;
+  }
+}
+/*
+ ---break---
+ */
+@utility shimmer-once {
+  animation-iteration-count: 1;
+}
+/*
+ ---break---
+ */
+@utility shimmer-reverse {
+  animation-direction: reverse;
+}
+/*
+ ---break---
+ */
+@utility shimmer-none {
+  --shimmer-image: none;
+  --shimmer-text-fill: currentColor;
+}
+/*
+ ---break---
+ */
+@utility shimmer-color-* {
+  --shimmer-color: --value(--color, [color]);
+  & {
+    --shimmer-color: color-mix(in oklch, --value(--color, [color]) calc(--modifier(integer) * 1%), transparent);
+  }
+}
+/*
+ ---break---
+ */
+@utility shimmer-duration-* {
+  --shimmer-duration: calc(--value(integer) * 1ms);
+}
+/*
+ ---break---
+ */
+@utility shimmer-spread-* {
+  --shimmer-spread: calc(var(--spacing) * --value(integer));
+  & {
+    --shimmer-spread: --value([length], [percentage]);
+  }
+}
+/*
+ ---break---
+ */
+@utility shimmer-angle-* {
+  --shimmer-angle: calc(--value(integer) * 1deg);
+}
+/*
+ ---break---
+ */
+@media (prefers-reduced-motion: reduce) {
+  .shimmer {
+    -webkit-text-fill-color: currentColor;
+    background-image: none;
+    animation: none;
   }
 }
