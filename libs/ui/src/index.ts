@@ -145,6 +145,7 @@ export {
 export * from './isRecord.ts';
 export * from './settings/settingsCategories.ts';
 export * from './theme/AppThemeProvider.tsx';
+export * from './theme/ShadcnThemeBridge.tsx';
 export * from './theme/themeId.ts';
 export * from './theme/themePaintCache.ts';
 export * from './theme/themeSettings.ts';

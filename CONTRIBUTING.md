@@ -40,7 +40,7 @@ A [Turborepo](https://turborepo.com/) + pnpm workspaces monorepo.
 | `libs/context-services`                             | Portable host abstractions (Effect services)                                     |
 | `libs/context-services-{node,tauri,vscode-webview}` | Live implementations of those services per host                                  |
 | `libs/analytics-posthog`                            | PostHog implementation of product Analytics                                      |
-| `tooling/`                                          | Shared Oxlint, tsconfig and Vitest config                                        |
+| `tooling/`                                          | Shared Oxlint, tsconfig and Vitest config, and the root Storybook                |
 | `docs/`                                             | System-wide ADRs, research notes, and dev guides                                 |
 
 [`GLOSSARY-MAP.md`](./GLOSSARY-MAP.md) indexes each package's `GLOSSARY.md` and explains how the packages relate. Read the relevant glossary before you work in a package.
@@ -95,6 +95,14 @@ pnpm --filter=@apps/website dev             # hot reload
 ```
 
 Pages live in `apps/website/content/`. See [`apps/website/README.md`](./apps/website/README.md).
+
+### Storybook
+
+```sh
+pnpm run storybook   # http://localhost:6006
+```
+
+One Storybook (`tooling/storybook`) renders every `*.stories.tsx` under `apps/*/src` and `libs/*/src`; new stories need no config edit. Stories get the app theme and global styles, and the toolbar's Theme item switches presets (default `default-dark`), so stories never wrap themselves. Tailwind scans `apps/*/src` and `libs/ui/src`; a story in another location must be added to the `@source` in `tooling/storybook/.storybook/preview.css`. Stories are never imported by app code, so they stay out of production builds. Storybook warns about TypeScript 7; harmless here since there are no Controls or docgen.
 
 ### Environment and beta flags
 

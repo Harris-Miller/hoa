@@ -1,0 +1,33 @@
+{
+  "name": "@tooling/storybook",
+  "private": true,
+  "license": "ISC",
+  "type": "module",
+  "scripts": {
+    "lint": "pnpm run lint:check --fix",
+    "lint:check": "oxlint --type-aware --deny-warnings --report-unused-disable-directives",
+    "storybook": "storybook dev --port 6006",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@lib/ui": "workspace:^",
+    "@mui/material": "catalog:",
+    "@storybook/react-vite": "catalog:",
+    "@tailwindcss/vite": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:",
+    "storybook": "catalog:",
+    "tailwindcss": "catalog:"
+  },
+  "devDependencies": {
+    "@tooling/oxlint": "workspace:^",
+    "@tooling/tsconfig": "workspace:^",
+    "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "oxlint": "catalog:",
+    "oxlint-tsgolint": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:"
+  }
+}
