@@ -3,6 +3,7 @@ import type { FC } from 'react';
 
 import { AdditionalDirectoriesDialogView } from './AdditionalDirectoriesDialogView.tsx';
 import { useDirectoryPicker } from './DirectoryPickerContext.tsx';
+import { useNestedModal } from './useNestedModal.ts';
 
 /**
  * Edits a list of Additional directories: remove entries, and add through the host's directory picker when it has one.
@@ -22,7 +23,7 @@ export const AdditionalDirectoriesDialog: FC<{
 }> = ({ description, facts, initial, onClose, onSave, resetTo, onResetError, title }) => {
   const renderPicker = useDirectoryPicker();
   const [directories, setDirectories] = useState<readonly string[]>(initial);
-  const [picking, setPicking] = useState(false);
+  const picker = useNestedModal();
   const [resetting, setResetting] = useState(false);
 
   return (
@@ -32,8 +33,10 @@ export const AdditionalDirectoriesDialog: FC<{
         description={description}
         directories={directories}
         {...(facts === undefined ? {} : { facts })}
+        addButtonRef={picker.opener('nested')}
+        initialFocus={picker.initialFocus}
         onAdd={() => {
-          setPicking(true);
+          picker.show('nested');
         }}
         onCancel={onClose}
         onRemove={directory => {
@@ -56,14 +59,14 @@ export const AdditionalDirectoriesDialog: FC<{
           onSave(directories);
           onClose();
         }}
-        open={!picking}
+        open={!picker.hidden}
         resetting={resetting}
         title={title}
       />
-      {picking && renderPicker !== undefined
+      {picker.hidden && renderPicker !== undefined
         ? renderPicker({
             onClose: () => {
-              setPicking(false);
+              picker.hide();
             },
             onSelect: directory => {
               setDirectories(current => (current.includes(directory) ? current : [...current, directory]));

@@ -56,7 +56,22 @@ const indexWithRecommendations: ConfigOptionIndex = {
   unavailableModelIds: [],
 };
 
-const PICKER = () => null;
+const PICKER = ({ onClose, onSelect }: { onClose: () => void; onSelect: (directory: string) => void }) => (
+  <div aria-label="Picker" role="dialog">
+    <button
+      onClick={() => {
+        onSelect(resolve('/p/other'));
+        onClose();
+      }}
+      type="button"
+    >
+      Choose other
+    </button>
+    <button onClick={onClose} type="button">
+      Cancel picker
+    </button>
+  </div>
+);
 
 /** The Project select's option labels, with the menu opened. */
 const openProjectMenu = () => {
@@ -64,6 +79,11 @@ const openProjectMenu = () => {
   trigger.focus();
   fireEvent.keyDown(trigger, { key: 'ArrowDown' });
   return screen.getAllByRole('option');
+};
+const pickOption = (name: string) => {
+  const option = openProjectMenu().find(candidate => candidate.textContent?.startsWith(name))!;
+  option.focus();
+  fireEvent.keyDown(option, { key: 'Enter' });
 };
 const chooseProject = async (name: string) => {
   const option = openProjectMenu().find(candidate => candidate.textContent?.startsWith(name))!;
@@ -337,5 +357,40 @@ describe('HandoffModal modes', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: 'Fresh start' }));
     assert.strictEqual(confirmAfter(confirmed).seedText, 'Go on.');
+  });
+});
+
+describe('HandoffModal nested modal focus return', () => {
+  it('keeps the form and focuses Add Project\u2019s Project select when its picker is cancelled', async () => {
+    renderModal({}, { picker: true });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Seed text' }), { target: { value: 'my seed' } });
+    pickOption('Add Project…');
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel picker' }));
+    const trigger = await screen.findByRole('combobox', { name: 'Project' });
+    await waitFor(() => {
+      assert.strictEqual(document.activeElement, trigger);
+    });
+    assert.strictEqual(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Seed text' }).value, 'my seed');
+  });
+
+  it('focuses the Project select after a picked directory is selected', async () => {
+    renderModal({}, { picker: true });
+    pickOption('Add Project…');
+    fireEvent.click(await screen.findByRole('button', { name: 'Choose other' }));
+    const trigger = await screen.findByRole('combobox', { name: 'Project' });
+    await waitFor(() => {
+      assert.strictEqual(document.activeElement, trigger);
+    });
+  });
+
+  it('focuses the directories button when the directories editor closes', async () => {
+    renderModal({}, { dirs: true });
+    const open = screen.getByRole('button', { name: /director/i });
+    open.focus();
+    fireEvent.click(open);
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+    await waitFor(() => {
+      assert.strictEqual(document.activeElement, screen.getByRole('button', { name: /director/i }));
+    });
   });
 });
