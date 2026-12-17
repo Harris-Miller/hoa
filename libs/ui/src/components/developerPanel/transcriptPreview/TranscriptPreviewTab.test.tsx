@@ -4,14 +4,16 @@ import { assert, it } from '@effect/vitest';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { Effect } from 'effect';
 import { AtomRegistry } from 'effect/reactivity';
-import { afterEach } from 'vitest';
+import { afterEach, vi } from 'vitest';
 
 import { backendHarnessSnapshotAtom, selectedAtom } from '../../../atoms/backendState.atoms.ts';
 import { mockHostLayer } from '../../../atoms/mockHostLayer.testing.ts';
 import { createHostRuntime } from '../../../createHostRuntime.ts';
-import type { ChatItem } from '../../../host/sessionUpdateReducer.ts';
+import type { ChatItem, ToolKind } from '../../../host/sessionUpdateReducer.ts';
+import type { SubagentStatus } from '../../../host/subagent.ts';
+import { subagentStatus } from '../../../host/subagent.ts';
 import { bindHostRuntime } from '../../../hostRuntime.ts';
-import { showcaseItems } from './transcriptPreviewFixtures.ts';
+import { showcaseItems, showcaseSubagents } from './transcriptPreviewFixtures.ts';
 import { PREVIEW_SCENARIOS } from './transcriptPreviewScenarios.ts';
 
 bindHostRuntime(createHostRuntime(mockHostLayer));
@@ -98,5 +100,85 @@ it.effect('never touches the outer registry', () =>
     assert.isUndefined(outer.get(selectedAtom));
     view.unmount();
     assert.strictEqual(outer.get(backendHarnessSnapshotAtom('codex-acp')), before);
+  }),
+);
+
+// Fails to compile when a Tool kind / Subagent status is added without a fixture decision here.
+const TOOL_KINDS: Record<ToolKind, true> = {
+  delete: true,
+  edit: true,
+  execute: true,
+  fetch: true,
+  move: true,
+  other: true,
+  read: true,
+  search: true,
+  switch_mode: true,
+  think: true,
+};
+const SUBAGENT_STATUSES: Record<SubagentStatus, true> = {
+  cancelled: true,
+  failed: true,
+  finished: true,
+  needs_input: true,
+  running: true,
+  unknown: true,
+};
+
+it('the showcase fixture covers every Tool kind, Tool and Plan status, and Subagent status', () => {
+  const items = showcaseItems();
+  const tools = items.filter(item => item.kind === 'tool_call');
+  assert.deepStrictEqual(
+    new Set(tools.flatMap(tool => (tool.toolKind === undefined ? [] : [tool.toolKind]))),
+    new Set(Object.keys(TOOL_KINDS)),
+  );
+  for (const status of ['cancelled', 'completed', 'failed', 'in_progress', 'pending', 'unknown']) {
+    assert.isTrue(
+      tools.some(tool => tool.status === status),
+      `tool status ${status}`,
+    );
+  }
+  const entries = items.flatMap(item => (item.kind === 'plan' ? item.entries : []));
+  for (const status of ['cancelled', 'completed', 'failed', 'in_progress', 'pending', undefined]) {
+    assert.isTrue(
+      entries.some(entry => entry.status === status),
+      `plan status ${String(status)}`,
+    );
+  }
+  assert.isTrue(tools.some(tool => tool.toolKind === undefined));
+  assert.deepStrictEqual(
+    new Set(Object.values(showcaseSubagents()).map(subagentStatus)),
+    new Set(Object.keys(SUBAGENT_STATUSES)),
+  );
+});
+
+it.effect('action controls are inert: no click reaches a handler, while disclosure toggles still work', () =>
+  Effect.gen(function* () {
+    mount();
+    yield* Effect.promise(() => screen.findByText('Here are two images.'));
+    act(() => {
+      screen.getByRole('button', { name: 'Empty: activation failed' }).click();
+    });
+    const retry = yield* Effect.promise(() => screen.findByRole('button', { name: 'Retry' }));
+    const reached = vi.fn();
+    document.body.addEventListener('click', reached);
+    act(() => {
+      retry.click();
+    });
+    document.body.removeEventListener('click', reached);
+    assert.strictEqual(reached.mock.calls.length, 0);
+    act(() => {
+      screen.getByRole('button', { name: 'Showcase' }).click();
+    });
+    yield* Effect.promise(() => screen.findByText('Here are two images.'));
+    const collapsed = screen
+      .getAllByTestId('chat-transcript-scroll')[0]
+      ?.querySelectorAll<HTMLElement>('button[aria-expanded="false"]');
+    assert.isAbove(collapsed?.length ?? 0, 0);
+    expandRegions();
+    assert.isAbove(
+      screen.getAllByTestId('chat-transcript-scroll')[0]?.querySelectorAll('button[aria-expanded="true"]').length ?? 0,
+      0,
+    );
   }),
 );

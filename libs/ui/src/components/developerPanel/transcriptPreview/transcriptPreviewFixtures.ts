@@ -11,6 +11,9 @@ export const PREVIEW_SESSION_ID = 'transcript-preview';
 const CHILD_RUNNING = 'preview-child-running';
 const CHILD_DONE = 'preview-child-done';
 const CHILD_FAILED = 'preview-child-failed';
+const CHILD_NEEDS_INPUT = 'preview-child-needs-input';
+const CHILD_CANCELLED = 'preview-child-cancelled';
+const CHILD_UNKNOWN = 'preview-child-unknown';
 
 /** 1×1 PNG, stretched by the image tile. */
 const PNG_DOT =
@@ -99,6 +102,56 @@ const toolCalls: ChatItem[] = [
     toolKind: 'fetch',
   },
   {
+    id: 'tool-delete',
+    kind: 'tool_call',
+    locationPath: '/src/old.ts',
+    status: 'completed',
+    title: 'Delete /src/old.ts',
+    toolCallId: 'tc-delete',
+    toolKind: 'delete',
+  },
+  {
+    id: 'tool-move',
+    kind: 'tool_call',
+    locationPath: '/src/a.ts',
+    status: 'completed',
+    title: 'Move /src/a.ts to /src/c.ts',
+    toolCallId: 'tc-move',
+    toolKind: 'move',
+  },
+  {
+    id: 'tool-think',
+    kind: 'tool_call',
+    status: 'completed',
+    title: 'Think about the design',
+    toolCallId: 'tc-think',
+    toolKind: 'think',
+  },
+  {
+    id: 'tool-other',
+    kind: 'tool_call',
+    status: 'completed',
+    title: 'Custom tool',
+    toolCallId: 'tc-other',
+    toolKind: 'other',
+  },
+  {
+    command: 'pnpm lint',
+    id: 'tool-exec-cancelled',
+    kind: 'tool_call',
+    status: 'cancelled',
+    title: 'Lint (cancelled)',
+    toolCallId: 'tc-exec-cancelled',
+    toolKind: 'execute',
+  },
+  {
+    id: 'tool-unknown',
+    kind: 'tool_call',
+    status: 'unknown',
+    title: 'Tool with an unreported status',
+    toolCallId: 'tc-unknown',
+  },
+  {
     id: 'tool-plan-file',
     kind: 'tool_call',
     planFilePath: '/plans/preview.md',
@@ -149,9 +202,21 @@ export const showcaseItems = (): readonly ChatItem[] => [
     id: 'plan1',
     kind: 'plan',
   },
+  {
+    entries: [
+      { content: 'Failed step', priority: 'high', status: 'failed' },
+      { content: 'Cancelled step', priority: 'medium', status: 'cancelled' },
+      { content: 'Step without a status', priority: 'low' },
+    ],
+    id: 'plan2',
+    kind: 'plan',
+  },
   { id: 'sub1', kind: 'subagent', subagentSessionId: CHILD_RUNNING },
   { id: 'sub2', kind: 'subagent', subagentSessionId: CHILD_DONE },
   { id: 'sub3', kind: 'subagent', subagentSessionId: CHILD_FAILED },
+  { id: 'sub4', kind: 'subagent', subagentSessionId: CHILD_NEEDS_INPUT },
+  { id: 'sub5', kind: 'subagent', subagentSessionId: CHILD_CANCELLED },
+  { id: 'sub6', kind: 'subagent', subagentSessionId: CHILD_UNKNOWN },
   {
     id: 'ism1',
     kind: 'inter_session_message',
@@ -232,6 +297,9 @@ export const showcaseSubagents = (): SubagentRecord => ({
     ...subagent(CHILD_FAILED, 'failed', 'Run the migration'),
     state: { error: 'boom', state: 'failed' },
   },
+  [CHILD_NEEDS_INPUT]: subagent(CHILD_NEEDS_INPUT, 'requires_action', 'Wait for a decision'),
+  [CHILD_CANCELLED]: subagent(CHILD_CANCELLED, 'cancelled', 'Refactor the module'),
+  [CHILD_UNKNOWN]: subagent(CHILD_UNKNOWN, 'some_future_state', 'Report on a state the host does not know'),
 });
 
 /** `turns` user / agent / tool turns for scroll and rendering-cost checks. */
