@@ -1,6 +1,5 @@
 import type { FC, KeyboardEvent } from 'react';
 
-import { Input } from '#ui/input';
 import {
   QuestionnaireChoice,
   QuestionnaireChoices,
@@ -102,7 +101,8 @@ export const ElicitationQuestionFields: FC<{
           {view.options.map(option => (
             <QuestionnaireChoice
               checked={multiple ? selected.includes(option.value) : value === option.value}
-              key={option.value}
+              // Re-register selected choices when a note is cleared; Questionnaire tracks one answer for single choice.
+              key={`${option.value}-${note !== undefined && Boolean(values[note.name])}`}
               onClick={onPress}
               onChange={() => {
                 onChange(
@@ -118,7 +118,10 @@ export const ElicitationQuestionFields: FC<{
           {other === undefined ? null : (
             // No toggle: free text counts as the answer while it is non-empty (clearing it unselects).
             <QuestionnaireInput
+              aria-keyshortcuts={view.options.length < 9 ? String(view.options.length + 1) : undefined}
               aria-label={other.placeholder}
+              data-other
+              onFocus={onPress}
               onChange={event => {
                 const text = event.target.value;
                 onChange(text === '' ? uncheckOther(other, values) : setOtherText(view, other, text, values), 'edit');
@@ -129,8 +132,10 @@ export const ElicitationQuestionFields: FC<{
           )}
         </QuestionnaireChoices>
         {note === undefined ? null : (
-          <Input
+          // A Questionnaire input, so a note alone counts as the answer of a required question.
+          <QuestionnaireInput
             aria-label={note.placeholder}
+            onFocus={onPress}
             onChange={event => {
               onChange(setNoteText(note, event.target.value, values), 'edit');
             }}

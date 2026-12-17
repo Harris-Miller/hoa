@@ -5,7 +5,7 @@ import { afterEach, vi } from 'vitest';
 
 import { hostRunPromise } from '../../../hostRuntime.ts';
 import { PendingElicitationCard } from './PendingElicitationCard.tsx';
-import { elicitationScenario, formRequest, urlRequest } from './pendingInteractionScenarios.ts';
+import { claudeOther, codexNote, elicitationScenario, formRequest, urlRequest } from './pendingInteractionScenarios.ts';
 
 vi.mock('../../../hostRuntime.ts', () => ({ hostRunPromise: vi.fn(() => Promise.resolve()) }));
 vi.mock('../../../host/openChatLink.ts', () => ({ openChatLink: vi.fn((link: unknown) => link) }));
@@ -330,6 +330,28 @@ describe('PendingElicitationCard boolean', () => {
 });
 
 describe('PendingElicitationCard auto-advance', () => {
+  it('cancels auto-advance when the Other input receives focus', () => {
+    vi.useFakeTimers();
+    try {
+      setup(
+        formRequest('Q', {
+          q: { oneOf: twoChoices, title: 'Pick', type: 'string' },
+          q_other: claudeOther('q'),
+          next: { title: 'Next question', type: 'string' },
+        }),
+      );
+      fireEvent.click(radio(/Reducer/));
+      press('3');
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      assert.isNotNull(screen.queryByText('Question 1 of 2'));
+      assert.strictEqual(document.activeElement?.getAttribute('aria-label'), 'Other');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('is cancelled by clicking the already chosen row again', () => {
     vi.useFakeTimers();
     try {
@@ -343,5 +365,66 @@ describe('PendingElicitationCard auto-advance', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('PendingElicitationCard Codex note and Claude Other', () => {
+  it('keeps a selected answer after a note is entered and cleared', () => {
+    const { onAccept } = setup(
+      formRequest('Q', { q: { oneOf: twoChoices, title: 'Pick', type: 'string' }, q_note: codexNote('q') }, ['q']),
+    );
+    fireEvent.click(radio(/Reducer/));
+    fireEvent.change(screen.getByLabelText('Add a note'), { target: { value: 'A note' } });
+    fireEvent.change(screen.getByLabelText('Add a note'), { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    assert.deepStrictEqual(onAccept.mock.calls[0]?.[0], { q: 'b' });
+  });
+
+  it('accepts a required choice answered only by its note', () => {
+    const { onAccept } = setup(
+      formRequest('Q', { q: { oneOf: twoChoices, title: 'Pick', type: 'string' }, q_note: codexNote('q') }, ['q']),
+    );
+    fireEvent.change(screen.getByLabelText('Add a note'), { target: { value: 'my own idea' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    assert.deepStrictEqual(onAccept.mock.calls[0]?.[0], { q_note: 'my own idea' });
+  });
+
+  it('still blocks a required choice with neither option nor note', () => {
+    const { onAccept } = setup(
+      formRequest('Q', { q: { oneOf: twoChoices, title: 'Pick', type: 'string' }, q_note: codexNote('q') }, ['q']),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    assert.strictEqual(onAccept.mock.calls.length, 0);
+  });
+
+  it('focuses Other with the digit after the last option, and ignores other digits', () => {
+    setup(
+      formRequest('Q', { q: { oneOf: twoChoices, title: 'Pick', type: 'string' }, q_other: claudeOther('q') }, ['q']),
+    );
+    press('1');
+    assert.notStrictEqual(document.activeElement?.getAttribute('aria-label'), 'Other');
+    document.querySelector<HTMLElement>('fieldset:not([hidden])')?.focus();
+    press('3');
+    assert.strictEqual(document.activeElement?.getAttribute('aria-label'), 'Other');
+  });
+});
+
+describe('PendingElicitationCard focus after navigation', () => {
+  it('focuses the input of a later text question', async () => {
+    setup(
+      formRequest('Q', {
+        a: { oneOf: twoChoices, title: 'First', type: 'string' },
+        b: { title: 'Second', type: 'string' },
+        c: { title: 'Third', type: 'number' },
+      }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
+    await waitFor(() => {
+      assert.strictEqual(document.activeElement?.getAttribute('aria-label'), 'Second');
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
+    await waitFor(() => {
+      assert.strictEqual(document.activeElement?.getAttribute('aria-label'), 'Third');
+    });
   });
 });

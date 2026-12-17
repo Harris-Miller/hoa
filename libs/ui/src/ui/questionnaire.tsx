@@ -34,7 +34,10 @@ const QuestionnaireProgress = ({
 const QuestionnaireItem = ({ className, ...props }: React.ComponentProps<typeof QuestionnairePrimitive.Item>) => {
   return (
     <QuestionnairePrimitive.Item
-      className={cn('flex flex-col gap-4 min-w-0 border-0 p-0 outline-none', className)}
+      className={cn(
+        'flex flex-col gap-4 min-w-0 border-0 p-0 outline-none focus-visible:ring-2 focus-visible:ring-ring',
+        className,
+      )}
       data-slot="questionnaire-item"
       {...props}
     />

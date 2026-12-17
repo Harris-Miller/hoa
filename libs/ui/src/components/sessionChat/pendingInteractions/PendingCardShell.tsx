@@ -12,7 +12,7 @@ export const PendingCardShell: FC<
   }
 > = ({ agentTitle, children, message, onCancel, ...props }) => (
   <div
-    className="flex flex-col gap-3 rounded-lg border border-border bg-muted/30 p-3 text-sm outline-none"
+    className="flex flex-col gap-3 rounded-lg border border-border bg-muted/30 p-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
     aria-label={`${agentTitle} asks`}
     role="group"
     {...props}

@@ -74,6 +74,7 @@ export const PendingElicitationCard: FC<{
   };
   useEffect(() => cancelAdvance, []);
   // Focus lands inside the form so the Questionnaire's number shortcuts hear the keys; a text question takes its input.
+  // Re-run on every question change: the Questionnaire focuses the new fieldset itself, so the input is re-focused after.
   useEffect(() => {
     const form = formRef.current;
     if (form === null) {
@@ -82,7 +83,7 @@ export const PendingElicitationCard: FC<{
     }
     const active = form?.querySelector<HTMLElement>('fieldset:not([hidden])');
     (active?.querySelector<HTMLElement>('[data-autofocus]') ?? active)?.focus();
-  }, []);
+  }, [current]);
 
   if (Schema.is(CreateElicitationUrlSessionRequest)(request)) {
     return (
@@ -157,6 +158,22 @@ export const PendingElicitationCard: FC<{
           '[data-slot=questionnaire-next][data-visible], [data-slot=questionnaire-submit][data-visible]',
         )
         ?.click();
+      return;
+    }
+    // The Questionnaire numbers only the options; the digit after the last one focuses the "Other" input.
+    const question = supported[currentIndex];
+    if (
+      /^[1-9]$/.test(event.key) &&
+      !isTyping(target) &&
+      !event.metaKey &&
+      !event.ctrlKey &&
+      !event.altKey &&
+      (question?.kind === 'single' || question?.kind === 'multi') &&
+      question.other !== undefined &&
+      Number(event.key) === question.options.length + 1
+    ) {
+      event.preventDefault();
+      formRef.current?.querySelector<HTMLElement>('fieldset:not([hidden]) [data-other]')?.focus();
       return;
     }
     if (event.key !== 'Escape') return;
