@@ -54,6 +54,37 @@ describe('ToolCallRow', () => {
     assert.isNotNull(screen.getByText('failed'));
   });
 
+  it('opens a failed call on its output so the error is the first thing read', () => {
+    renderRow({ resultText: 'error TS2322', status: 'failed' });
+    assert.strictEqual(screen.getByRole('button').getAttribute('aria-expanded'), 'true');
+    assert.isNotNull(screen.getByText('error TS2322'));
+  });
+
+  it('opens a running call once its output arrives, and the reader can fold it', () => {
+    const { rerender } = renderRow({ resultText: undefined, status: 'in_progress' });
+    assert.strictEqual(screen.getByRole('button').getAttribute('aria-expanded'), 'false');
+    rerender(
+      <ToolCallRow
+        command="pnpm test"
+        renderLink={() => null}
+        resultText="PASS a.test.ts"
+        status="in_progress"
+        title={[{ text: 'Run tests' }]}
+        toolKind="execute"
+      />,
+    );
+    const toggle = screen.getByRole('button');
+    assert.strictEqual(toggle.getAttribute('aria-expanded'), 'true');
+    fireEvent.click(toggle);
+    assert.strictEqual(toggle.getAttribute('aria-expanded'), 'false');
+  });
+
+  it('shows the command and result as separate code blocks', () => {
+    renderRow({ status: 'failed' });
+    assert.strictEqual(document.querySelectorAll('[data-slot="code-block"]').length, 2);
+    assert.isNotNull(screen.getByText('$ ls -la'));
+  });
+
   it('is never expandable as a preview or when there is nothing to show', () => {
     const { unmount } = renderRow({ preview: true });
     assert.isNull(screen.queryByRole('button'));

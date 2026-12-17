@@ -16,13 +16,15 @@ import { UserMessageView } from './chatItems/UserMessageView.tsx';
 export const ChatItemView: FC<{
   availableCommands?: readonly AvailableCommand[];
   item: ChatItem;
-}> = memo(({ availableCommands = [], item }) => {
+  /** The item is still streaming (only meaningful for thoughts). */
+  running?: boolean;
+}> = memo(({ availableCommands = [], item, running = false }) => {
   switch (item.kind) {
     case 'agent_message':
       return <AgentMessageView text={item.text} />;
 
     case 'agent_thought':
-      return <AgentThoughtView text={item.text} />;
+      return <AgentThoughtView running={running} text={item.text} />;
 
     case 'elicitation_summary':
       return <ElicitationSummaryView item={item} />;

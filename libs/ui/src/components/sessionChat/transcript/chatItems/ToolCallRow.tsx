@@ -11,8 +11,10 @@ import {
   Wrench,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
+import { useState } from 'react';
 import type { FC, ReactNode } from 'react';
 
+import { CodeBlock, CodeBlockContent } from '#ui/code-block';
 import {
   TraceCollapsible,
   TraceCollapsibleContent,
@@ -24,37 +26,7 @@ import {
 } from '#ui/trace';
 
 import type { ToolKind } from '../../../../host/sessionUpdateReducer.ts';
-import { ChatMarkdown } from '../markdown/ChatMarkdown.tsx';
 import type { TitleSegment } from './toolCallTitleSegments.ts';
-
-const TOOL_RESULT_MAX_HEIGHT = '26rem'; // ~20 lines, scrollable
-
-const toolCommandMarkdownSx = {
-  '& pre': {
-    bgcolor: 'transparent',
-    borderRadius: 0,
-    m: 0,
-    overflow: 'hidden',
-    p: 0,
-    whiteSpace: 'pre-wrap',
-    wordBreak: 'break-word',
-  },
-  bgcolor: 'transparent',
-  p: 0,
-} as const;
-
-const toolResultMarkdownSx = {
-  '& code': { bgcolor: 'transparent' },
-  '& pre': {
-    bgcolor: 'transparent',
-    borderRadius: 0,
-    m: 0,
-    overflow: 'auto',
-    p: 0,
-  },
-  bgcolor: 'transparent',
-  p: 0,
-} as const;
 
 const TOOL_KIND_ICONS: Record<ToolKind, LucideIcon> = {
   delete: Trash2,
@@ -69,27 +41,22 @@ const TOOL_KIND_ICONS: Record<ToolKind, LucideIcon> = {
   think: Brain,
 };
 
-const ToolCallResult: FC<{ command?: string; resultText?: string }> = ({ command, resultText }) => {
-  const hasCommand = command !== undefined && command.length > 0;
-  const hasResult = resultText !== undefined && resultText.length > 0;
-  return (
-    <div className="flex flex-col gap-1">
-      {hasCommand ? (
-        <div className="rounded-md bg-muted p-3 text-muted-foreground">
-          <ChatMarkdown sx={toolCommandMarkdownSx} text={`\`\`\`\n$ ${command}\n\`\`\``} />
-        </div>
-      ) : null}
-      {hasResult ? (
-        <div
-          className="overflow-auto rounded-md bg-muted p-3 text-muted-foreground"
-          style={{ maxHeight: TOOL_RESULT_MAX_HEIGHT }}
-        >
-          <ChatMarkdown sx={toolResultMarkdownSx} text={resultText} />
-        </div>
-      ) : null}
-    </div>
-  );
-};
+const ToolCallResult: FC<{ command?: string; resultText?: string }> = ({ command, resultText }) => (
+  <div className="flex flex-col gap-1">
+    {command === undefined || command.length === 0 ? null : (
+      <CodeBlock size="sm">
+        <CodeBlockContent wrap>{`$ ${command}`}</CodeBlockContent>
+      </CodeBlock>
+    )}
+    {resultText === undefined || resultText.length === 0 ? null : (
+      <CodeBlock size="sm">
+        <CodeBlockContent className="max-h-64" wrap>
+          {resultText}
+        </CodeBlockContent>
+      </CodeBlock>
+    )}
+  </div>
+);
 
 /** ACP status → Trace line state; `completed` and `cancelled` show no state. */
 const traceStatus = (status: string): 'error' | 'pending' | 'running' | undefined => {
@@ -107,7 +74,7 @@ const traceStatus = (status: string): 'error' | 'pending' | 'running' | undefine
 
 /**
  * One tool call as a Trace line: kind icon, title (links via `renderLink`), status when not completed. Expandable to
- * its command and result unless `preview`. Closed content is unmounted so long histories stay light.
+ * its command and result (Code Blocks) unless `preview`; a failed call starts open. Closed content is unmounted so long histories stay light.
  */
 export const ToolCallRow: FC<{
   readonly command?: string;
@@ -118,6 +85,9 @@ export const ToolCallRow: FC<{
   readonly title: readonly TitleSegment[];
   readonly toolKind?: ToolKind;
 }> = ({ command, preview = false, renderLink, resultText, status, title, toolKind }) => {
+  // Reader's choice wins once made; until then a failure is open, and so is a running call that has output.
+  const [open, setOpen] = useState<boolean>();
+  const hasResult = resultText !== undefined && resultText.length > 0;
   const expandable = !preview && (command !== undefined || resultText !== undefined);
   const Icon = toolKind === undefined ? Wrench : TOOL_KIND_ICONS[toolKind];
   const line = (
@@ -140,7 +110,11 @@ export const ToolCallRow: FC<{
   );
   if (!expandable) return <div className="px-1 py-0.5">{line}</div>;
   return (
-    <TraceCollapsible className="px-1 py-0.5">
+    <TraceCollapsible
+      className="px-1 py-0.5"
+      open={open ?? (status === 'failed' || (status === 'in_progress' && hasResult))}
+      onOpenChange={setOpen}
+    >
       <TraceCollapsibleTrigger>{line}</TraceCollapsibleTrigger>
       <TraceCollapsibleContent keepMounted={false}>
         <ToolCallResult command={command} resultText={resultText} />

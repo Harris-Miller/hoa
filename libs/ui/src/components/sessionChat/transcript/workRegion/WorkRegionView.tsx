@@ -35,13 +35,15 @@ const WorkItemPreview: FC<{ item: ChatItem }> = ({ item }) => {
   }
 };
 
-const ChatItemList: FC<{ availableCommands?: readonly AvailableCommand[]; items: readonly ChatItem[] }> = ({
-  availableCommands,
-  items,
-}) => (
+const ChatItemList: FC<{
+  availableCommands?: readonly AvailableCommand[];
+  items: readonly ChatItem[];
+  /** Id of the item still streaming, if any. */
+  runningId?: string;
+}> = ({ availableCommands, items, runningId }) => (
   <ul className="m-0 list-none p-0">
     {items.map(item => (
-      <ChatItemView availableCommands={availableCommands} item={item} key={item.id} />
+      <ChatItemView availableCommands={availableCommands} item={item} key={item.id} running={item.id === runningId} />
     ))}
   </ul>
 );
@@ -49,8 +51,9 @@ const ChatItemList: FC<{ availableCommands?: readonly AvailableCommand[]; items:
 const WorkSegmentView: FC<{
   availableCommands?: readonly AvailableCommand[];
   defaultOpen: boolean;
+  runningId?: string;
   segment: WorkSegment;
-}> = ({ availableCommands, defaultOpen, segment }) => (
+}> = ({ availableCommands, defaultOpen, runningId, segment }) => (
   <li>
     <TraceCollapsible defaultOpen={defaultOpen}>
       <TraceCollapsibleTrigger className="p-1">
@@ -59,7 +62,7 @@ const WorkSegmentView: FC<{
         </TraceLine>
       </TraceCollapsibleTrigger>
       <TraceCollapsibleContent keepMounted={false}>
-        <ChatItemList availableCommands={availableCommands} items={segment.items} />
+        <ChatItemList availableCommands={availableCommands} items={segment.items} runningId={runningId} />
       </TraceCollapsibleContent>
     </TraceCollapsible>
   </li>
@@ -109,6 +112,7 @@ export const WorkRegionView: FC<WorkRegionViewProps> = memo(
     }
     const firstSegmentId = segments.find(entry => entry.kind === 'work_segment')?.id;
     const latest = region.items.findLast(item => item.kind !== 'subagent' && !isLimitFailure(item));
+    const runningId = inFlight ? latest?.id : undefined;
     const subagents = region.items.filter(item => item.kind === 'subagent');
     const limitFailures = region.items.filter(isLimitFailure);
     return (
@@ -148,7 +152,7 @@ export const WorkRegionView: FC<WorkRegionViewProps> = memo(
           ) : null}
           <TraceCollapsibleContent keepMounted={false}>
             {segmentCount === 1 ? (
-              <ChatItemList availableCommands={availableCommands} items={region.items} />
+              <ChatItemList availableCommands={availableCommands} items={region.items} runningId={runningId} />
             ) : (
               <ul className="m-0 list-none p-0">
                 {segments.map(entry =>
@@ -157,10 +161,16 @@ export const WorkRegionView: FC<WorkRegionViewProps> = memo(
                       availableCommands={availableCommands}
                       defaultOpen={firstSegmentOpen && entry.id === firstSegmentId}
                       key={`segment-${entry.id}`}
+                      runningId={runningId}
                       segment={entry}
                     />
                   ) : (
-                    <ChatItemView availableCommands={availableCommands} item={entry} key={entry.id} />
+                    <ChatItemView
+                      availableCommands={availableCommands}
+                      item={entry}
+                      key={entry.id}
+                      running={entry.id === runningId}
+                    />
                   ),
                 )}
               </ul>
