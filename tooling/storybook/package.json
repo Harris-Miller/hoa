@@ -20,6 +20,7 @@
     "tailwindcss": "catalog:"
   },
   "devDependencies": {
+    "@storybook/addon-mcp": "catalog:",
     "@tooling/oxlint": "workspace:^",
     "@tooling/tsconfig": "workspace:^",
     "@types/node": "catalog:",

@@ -17,6 +17,9 @@
     "./paint-bootstrap": "./src/theme/paintBootstrap.ts",
     "./theme-paint-colors": "./src/theme/paletteColors.ts",
     "./styles.css": "./src/styles/globals.css",
+    "./theme-id": "./src/theme/themeId.ts",
+    "./theme-shell": "./src/theme/ThemeShell.tsx",
+    "./themes": "./src/theme/themes.ts",
     "./testing": "./src/testingEntry.ts",
     "./ui/*": "./src/ui/*.tsx"
   },

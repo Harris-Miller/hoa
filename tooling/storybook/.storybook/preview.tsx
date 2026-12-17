@@ -1,6 +1,9 @@
 import './preview.css';
-import { DEFAULT_DARK_THEME_ID, THEME_COLORS, THEME_IDS, THEME_LABELS, themes, ThemeShell } from '@lib/ui';
-import type { ThemeId } from '@lib/ui';
+// Subpath imports on purpose: the `@lib/ui` barrel loads Atoms that need a bound host runtime.
+import { DEFAULT_DARK_THEME_ID } from '@lib/ui/theme-id';
+import { ThemeShell } from '@lib/ui/theme-shell';
+import { THEME_COLORS, THEME_IDS, THEME_LABELS, themes } from '@lib/ui/themes';
+import type { ThemeId } from '@lib/ui/themes';
 import CssBaseline from '@mui/material/CssBaseline';
 import type { Preview } from '@storybook/react-vite';
 

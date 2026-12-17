@@ -1,4 +1,4 @@
 @import '@lib/ui/styles.css';
 
 /* `globals.css` already sources `libs/ui/src`; hosts with stories add their own `src`. */
-@source '../../../apps/*/src';
+@source '../../../apps/*/src/**/*.tsx';
