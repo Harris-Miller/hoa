@@ -129,10 +129,10 @@ const TranscriptImageStrip: FC<{ readonly images: readonly UserMessageImageRef[]
 
 const userFragmentMarkdownSx = {
   '& p': { display: 'inline', m: 0 },
-  '@media (min-width: 48rem), print': { fontSize: '0.875rem' },
+  '@media (min-width: 48rem), print': { fontSize: 'inherit' },
   display: 'inline',
-  fontSize: '0.875rem',
-  lineHeight: 1.625,
+  fontSize: 'inherit',
+  lineHeight: 'inherit',
 } as const;
 
 const chipSx = { maxWidth: '100%', overflowWrap: 'anywhere', userSelect: 'text', whiteSpace: 'normal' } as const;
@@ -226,7 +226,10 @@ export const UserMessageView: FC<{
               ) : null}
               {hasImages ? <TranscriptImageStrip images={images} /> : null}
               {hasText ? (
-                <div className="text-sm leading-relaxed wrap-anywhere whitespace-pre-wrap" onCopy={onUserMessageCopy}>
+                <div
+                  className="text-[18px] leading-[1.75] wrap-anywhere whitespace-pre-wrap md:text-[16px] print:text-[16px]"
+                  onCopy={onUserMessageCopy}
+                >
                   {segments.map((segment, index) => {
                     const key = `${segment.kind}-${String(index)}`;
                     const copyText = segmentText(segment);

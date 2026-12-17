@@ -113,6 +113,11 @@
     border-width: 0;
     border-color: var(--border);
   }
+  [data-slot='trace-collapsible-content-inner'],
+  [data-slot='marker'],
+  [data-slot='bubble-content'] {
+    border-width: 0;
+  }
   /* A Base UI trigger's data-slot replaces the Button/Toggle one it renders as, so they share the button reset. */
   [data-slot='button'],
   [data-slot='toggle'],
@@ -132,6 +137,9 @@
   }
   button[data-slot] {
     cursor: pointer;
+  }
+  [data-slot='trace-collapsible-trigger'] {
+    padding: 0;
   }
   button[data-slot]:disabled {
     cursor: default;
