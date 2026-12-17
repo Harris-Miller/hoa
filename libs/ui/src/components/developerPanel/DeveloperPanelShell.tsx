@@ -49,6 +49,7 @@ import {
 import type { RpcWireLaunchTargetFilter } from './rpcWireLogFilter.ts';
 import { SessionStateView } from './SessionStateView.tsx';
 import { CLOSE_DEVELOPER_PANEL_LABEL } from './ToggleDeveloperPanelButton.tsx';
+import { TranscriptPreviewTab } from './transcriptPreview/TranscriptPreviewTab.tsx';
 
 export const DEVELOPER_PANEL_HEIGHT = 320;
 
@@ -349,6 +350,13 @@ const BUILT_IN_TABS: readonly BuiltInTab[] = [
     ownScroll: false,
     padded: true,
     render: () => <MuiThemePlaygroundTab />,
+  },
+  {
+    id: 'transcript-preview',
+    label: 'Transcript preview',
+    ownScroll: true,
+    padded: false,
+    render: () => <TranscriptPreviewTab />,
   },
 ];
 

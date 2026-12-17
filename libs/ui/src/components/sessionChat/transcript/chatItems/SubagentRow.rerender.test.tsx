@@ -130,7 +130,7 @@ const activity = (i: number) => ({
 
 it('an activity change re-renders only the activity line, never the status indicator', () => {
   const { registry } = mount();
-  const spinner = screen.getByRole('progressbar');
+  const spinner = screen.getByRole('status');
   const before = indicatorRenders.count;
   for (let i = 0; i < 20; i += 1) {
     act(() => {
@@ -138,20 +138,20 @@ it('an activity change re-renders only the activity line, never the status indic
     });
   }
   assert.isNotNull(screen.queryByText('grep 19'));
-  assert.strictEqual(screen.getByRole('progressbar'), spinner);
+  assert.strictEqual(screen.getByRole('status'), spinner);
   assert.strictEqual(indicatorRenders.count, before);
 });
 
 it('a state change still updates the status indicator', () => {
   const { registry } = mount();
-  assert.isNotNull(screen.queryByRole('progressbar'));
+  assert.isNotNull(screen.queryByRole('status'));
   act(() => {
     updateHarnessSnapshot(registry, CODEX, current => ({
       ...current,
       subagents: harness([], [subagent('c1', 's1', { name: 'Worker', state: { state: 'completed' } })]).subagents,
     }));
   });
-  assert.isNull(screen.queryByRole('progressbar'));
+  assert.isNull(screen.queryByRole('status'));
   assert.isNotNull(screen.getByLabelText('Finished'));
 });
 
