@@ -228,6 +228,9 @@ catalogs:
     '@mui/material':
       specifier: ^9.6.0
       version: 9.6.0
+    '@shadcn/react':
+      specifier: ^0.3.1
+      version: 0.3.1
     '@tailwindcss/vite':
       specifier: ^4.3.5
       version: 4.3.5
@@ -1122,6 +1125,9 @@ importers:
       '@mui/material':
         specifier: 'catalog:'
         version: 9.6.0(@emotion/react@11.14.0(@types/react@19.3.3)(react@19.3.1)(supports-color@7.2.0))(@emotion/styled@11.14.1(@emotion/react@11.14.0(@types/react@19.3.3)(react@19.3.1)(supports-color@7.2.0))(@types/react@19.3.3)(react@19.3.1)(supports-color@7.2.0))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@shadcn/react':
+        specifier: 'catalog:'
+        version: 0.3.1(@types/react@19.3.3)(react@19.3.1)
       '@tanstack/react-virtual':
         specifier: 'catalog:'
         version: 3.14.32(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -2769,6 +2775,17 @@ packages:
     engines: {node: '>=20.8.1'}
     peerDependencies:
       semantic-release: '>=20.1.0'
+
+  '@shadcn/react@0.3.1':
+    resolution: {integrity: sha512-2gOR0HDMtWeRsCZfNDaU0YDFdgH3zsDQ6lz67Fv/y/qjY9y+R8kJqAn6q56phqv7/zHi0wqURjntrNO9zL7vnQ==}
+    peerDependencies:
+      '@types/react': '>=19'
+      react: '>=19'
+    peerDependenciesMeta:
+      '@types/react':
+        optional: true
+      react:
+        optional: true
 
   '@shadcn/registry@0.3.1':
     resolution: {integrity: sha512-qxnhhXyx96qmxOmfyTThT26Cpk9HbHZPwpwKDPKG5NFVXXyTKmr07xNT42UYl2oRQa6eLNIo0978zyjAAY36rw==}
@@ -8793,6 +8810,11 @@ snapshots:
       semantic-release: 25.0.9(supports-color@7.2.0)(typescript@7.0.2)
     transitivePeerDependencies:
       - supports-color
+
+  '@shadcn/react@0.3.1(@types/react@19.3.3)(react@19.3.1)':
+    optionalDependencies:
+      '@types/react': 19.3.3
+      react: 19.3.1
 
   '@shadcn/registry@0.3.1(supports-color@7.2.0)':
     dependencies:

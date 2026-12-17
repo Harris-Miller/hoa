@@ -1,4 +1,3 @@
-import Box from '@mui/material/Box';
 import type { FC } from 'react';
 
 import { agentLaunchTargetLabel } from '../../../host/agentLaunchTarget.ts';
@@ -6,9 +5,6 @@ import { useSessionChatSurface } from '../useSessionChatSurface.tsx';
 import { PendingElicitationCard } from './PendingElicitationCard.tsx';
 import { useElicitationReply } from './useElicitationReply.ts';
 import { WaitingCount } from './WaitingCount.tsx';
-
-/** Cap on the pinned Pending elicitation section so the transcript stays visible. */
-const PENDING_ELICITATION_MAX_HEIGHT = '65%';
 
 /** The Pending elicitation, pinned between the transcript and the Composer. */
 export const PendingElicitationDock: FC = () => {
@@ -20,16 +16,8 @@ export const PendingElicitationDock: FC = () => {
   }
 
   return (
-    <Box
-      sx={{
-        flex: '0 1 auto',
-        maxHeight: PENDING_ELICITATION_MAX_HEIGHT,
-        minHeight: 0,
-        overflowY: 'auto',
-        px: 1,
-        py: 0.5,
-      }}
-    >
+    // Capped at 65% so the transcript stays visible.
+    <div className="max-h-[65%] min-h-0 shrink overflow-y-auto px-2 py-1">
       <WaitingCount count={selectedSession.waitingElicitations?.length ?? 0} />
       <PendingElicitationCard
         agentTitle={agentLaunchTargetLabel(selectedLaunchTarget)}
@@ -43,6 +31,6 @@ export const PendingElicitationDock: FC = () => {
         }}
         request={selectedSession.pendingElicitation.request}
       />
-    </Box>
+    </div>
   );
 };

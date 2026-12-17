@@ -38,3 +38,8 @@ All copied components (from shadcn.io) live flat in `src/ui/`, one file per comp
   - `code-block` as installed (and `tool`/`subagent`, which only pull it in): `@tanstack/highlight` plus 86 CSS variables. Its `button.tsx`/`spinner.tsx` overwrites were formatting-only. Superseded below.
 - **Code Block, trimmed** (reverses the `code-block` non-adoption above, once tool output moved to the Reasoning/Tool/Terminal patterns): `src/ui/code-block.tsx` is hand-copied from `@shadcnio/base/code-block` (the CLI hung in a non-interactive shell) and keeps only `CodeBlock` and `CodeBlockContent`. Header, actions, copy button, footer, line numbers and the highlighter (`@tanstack/highlight`, 86 CSS variables) are left out, so tool commands and results render as plain text; add them from the registry when needed. It needs the `scroll-fade-x`/`scroll-fade-y` utilities from `@shadcnio/scroll-fade`, which sit in `globals.css`. `tool`, `terminal` and `reasoning` are metadata-only registry items (Trace, plus Code Block for the first two), so there is nothing to install for them.
 - Closed Trace content is unmounted (`keepMounted={false}`) at every transcript call site, so collapsed tool results and Work regions cost nothing in long histories.
+
+## Applied in #658 (pending interactions)
+
+- Installed from shadcn.io: `questionnaire`, `item` and `separator`. `questionnaire` adds the `@shadcn/react` dependency (pnpm catalog), adopted for its headless `Questionnaire` primitives (the shadcn.io wrapper sits in `src/ui/questionnaire.tsx`). The `button.tsx`/`spinner.tsx` overwrites were formatting-only and reverted, as were the theme CSS variables the install adds.
+- **Not adopted:** `message-scroller` from `@shadcn/react` stays out (see #657).
