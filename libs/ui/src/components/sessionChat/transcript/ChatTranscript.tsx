@@ -114,7 +114,6 @@ export const ChatTranscript: FC<{
   return (
     <div
       className="min-h-0 flex-1 overflow-auto bg-transparent px-1 pt-0 pb-1"
-      // No top padding: sticky Work region headers stick at the padding edge, and content would show above them.
       data-testid="chat-transcript-scroll"
       onScroll={onScroll}
       ref={chatScrollRef}

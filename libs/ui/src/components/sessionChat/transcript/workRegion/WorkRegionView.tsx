@@ -1,6 +1,5 @@
-import { cn } from 'cn';
 import { Brain } from 'lucide-react';
-import { memo, useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useState } from 'react';
 import type { FC } from 'react';
 
 import { TraceCollapsible, TraceCollapsibleContent, TraceCollapsibleTrigger, TraceLine, TraceTitle } from '#ui/trace';
@@ -89,8 +88,6 @@ const sameRegion = (a: WorkRegion, b: WorkRegion): boolean =>
 export const WorkRegionView: FC<WorkRegionViewProps> = memo(
   ({ availableCommands, inFlight, region }) => {
     const [open, setOpen] = useState(false);
-    const regionRef = useRef<HTMLLIElement>(null);
-    const headerRef = useRef<HTMLDivElement>(null);
     const [now, setNow] = useState(() => Date.now());
     useEffect(() => {
       if (!inFlight) return;
@@ -115,21 +112,15 @@ export const WorkRegionView: FC<WorkRegionViewProps> = memo(
     const subagents = region.items.filter(item => item.kind === 'subagent');
     const limitFailures = region.items.filter(isLimitFailure);
     return (
-      // No top padding on the region: the header's natural top is the region's top, so any gap means it is stuck.
-      <li className="pt-0 pb-1" ref={regionRef}>
+      <li className="pt-0 pb-1">
         <TraceCollapsible
           onOpenChange={next => {
-            const stuck =
-              (regionRef.current?.getBoundingClientRect().top ?? 0) <
-              (headerRef.current?.getBoundingClientRect().top ?? 0);
             setOpen(next);
             setFirstSegmentOpen(false);
-            // Header's natural spot is the region's top; bring it back while the body collapses.
-            if (!next && stuck) regionRef.current?.scrollIntoView({ block: 'start' });
           }}
           open={open}
         >
-          <div className={cn('top-0 z-1 pt-1', open ? 'sticky' : 'static')} ref={headerRef}>
+          <div className="pt-1">
             <TraceCollapsibleTrigger className="p-1">
               <TraceLine>
                 <TraceTitle>{workRegionLabel(region, inFlight, now, workRegionPhrase(region.id))}</TraceTitle>

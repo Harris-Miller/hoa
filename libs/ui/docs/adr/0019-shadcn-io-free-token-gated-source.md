@@ -33,7 +33,7 @@ All copied components (from shadcn.io) live flat in `src/ui/`, one file per comp
 
 - Installed from shadcn.io (dry-run first): `message`, `bubble`, `marker`, `trace`. `trace` overwrote `collapsible.tsx` (adds animated height, `keepMounted` by default and `CollapsibleIndicator`; the one other user, `NavSection`, now passes `keepMounted={false}` to keep unmounting closed sections). Reasoning, Tool, Plan and Subagent are Trace compositions, built in `components/sessionChat/transcript/` (no separate install).
 - **Not adopted, with evidence** (`--dry-run --diff`, 2026-12-16):
-  - `message-scroller`: needs the new `@shadcn/react` dependency and direct `MessageScrollerItem` rows; the transcript mixes sticky Work-region headers, lineage blocks and the permission card, which would lose its anchoring. `useTranscriptScroll` (pin until the user scrolls up) is kept; there is no jump-to-latest control.
+  - `message-scroller`: needs the new `@shadcn/react` dependency and direct `MessageScrollerItem` rows. Integrating its anchoring with Work regions, lineage blocks and the permission card needs further evaluation. `useTranscriptScroll` (pin until the user scrolls up) is kept; there is no jump-to-latest control.
   - `attachment`: cannot cover `TranscriptImageTile` (host `file://` thumbnail hydration, lightbox fallback, `openChatLink`).
   - `code-block` (and `tool`/`subagent`, which pull it in): `@tanstack/highlight` plus 86 CSS variables; tool output keeps the existing Markdown renderer. Its `button.tsx`/`spinner.tsx` overwrites were formatting-only.
 - Closed Trace content is unmounted (`keepMounted={false}`) at every transcript call site, so collapsed tool results and Work regions cost nothing in long histories.
