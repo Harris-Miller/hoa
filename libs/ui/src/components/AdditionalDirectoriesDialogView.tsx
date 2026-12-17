@@ -1,5 +1,5 @@
 import { FolderPlus, X } from 'lucide-react';
-import type { FC } from 'react';
+import type { ComponentProps, FC, Ref } from 'react';
 
 import { Button } from '#ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '#ui/dialog';
@@ -8,10 +8,14 @@ import { directoryBasename } from '../host/directoryBasename.ts';
 
 /** Presentational Additional directories editor; `AdditionalDirectoriesDialog` owns the list and the host picker. */
 export const AdditionalDirectoriesDialogView: FC<{
+  /** Ref for the Add directory button, so focus returns to it when the nested picker closes. */
+  readonly addButtonRef?: Ref<HTMLButtonElement>;
   /** Whether the host has a directory picker to add with. */
   readonly canAdd: boolean;
   readonly description: string;
   readonly directories: readonly string[];
+  /** From `useNestedModal`: where focus lands when the dialog (re)opens. */
+  readonly initialFocus?: ComponentProps<typeof DialogContent>['initialFocus'];
   readonly facts?: readonly { readonly label: string; readonly value: string }[];
   readonly onAdd: () => void;
   readonly onCancel: () => void;
@@ -24,10 +28,12 @@ export const AdditionalDirectoriesDialogView: FC<{
   readonly resetting: boolean;
   readonly title: string;
 }> = ({
+  addButtonRef,
   canAdd,
   description,
   directories,
   facts = [],
+  initialFocus,
   onAdd,
   onCancel,
   onRemove,
@@ -43,7 +49,11 @@ export const AdditionalDirectoriesDialogView: FC<{
     }}
     open={open}
   >
-    <DialogContent className="min-h-0 max-h-[calc(100svh-2rem)] overflow-y-auto sm:max-w-xl" showCloseButton={false}>
+    <DialogContent
+      className="min-h-0 max-h-[calc(100svh-2rem)] overflow-y-auto sm:max-w-xl"
+      {...(initialFocus === undefined ? {} : { initialFocus })}
+      showCloseButton={false}
+    >
       <DialogHeader>
         <DialogTitle>{title}</DialogTitle>
         <DialogDescription>{description}</DialogDescription>
@@ -80,7 +90,14 @@ export const AdditionalDirectoriesDialogView: FC<{
           ))
         )}
         {canAdd ? (
-          <Button className="mt-2 self-start" disabled={resetting} onClick={onAdd} size="sm" variant="ghost">
+          <Button
+            className="mt-2 self-start"
+            disabled={resetting}
+            onClick={onAdd}
+            ref={addButtonRef}
+            size="sm"
+            variant="ghost"
+          >
             <FolderPlus aria-hidden />
             Add directory…
           </Button>

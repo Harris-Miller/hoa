@@ -7,6 +7,7 @@ import { useState } from 'react';
 import { afterEach, vi } from 'vitest';
 
 import { AdditionalDirectoriesDialog } from './AdditionalDirectoriesDialog.tsx';
+import { DirectoryPickerContext } from './DirectoryPickerContext.tsx';
 
 afterEach(cleanup);
 
@@ -50,6 +51,26 @@ const Harness = ({
     </>
   );
 };
+
+const FakePicker = ({ onClose, onSelect }: { onClose: () => void; onSelect: (directory: string) => void }) => (
+  <div role="dialog" aria-label="Picker">
+    <button
+      onClick={() => {
+        onSelect(join('x', 'c'));
+        onClose();
+      }}
+      type="button"
+    >
+      Choose c
+    </button>
+    <button onClick={onClose} type="button">
+      Cancel picker
+    </button>
+  </div>
+);
+const renderFakePicker = (props: { onClose: () => void; onSelect: (directory: string) => void }) => (
+  <FakePicker {...props} />
+);
 
 describe('AdditionalDirectoriesDialog', () => {
   it('Escape closes it without saving and focus returns to the trigger', async () => {
@@ -99,5 +120,42 @@ describe('AdditionalDirectoriesDialog', () => {
     });
     assert.isNotNull(screen.getByRole('button', { name: `Remove ${directoryA}` }));
     assert.isFalse(screen.getByRole('button', { name: 'Save' }).hasAttribute('disabled'));
+  });
+
+  describe('nested host picker', () => {
+    const openPicker = async () => {
+      render(
+        <DirectoryPickerContext.Provider value={renderFakePicker}>
+          <Harness />
+        </DirectoryPickerContext.Provider>,
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Edit directories' }));
+      fireEvent.click(await screen.findByRole('button', { name: `Remove ${directoryA}` }));
+      const add = screen.getByRole('button', { name: 'Add directory…' });
+      add.focus();
+      fireEvent.click(add);
+      await screen.findByRole('button', { name: 'Cancel picker' });
+    };
+
+    it('cancelling the picker keeps the edited list and focuses Add directory', async () => {
+      await openPicker();
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel picker' }));
+      const add = await screen.findByRole('button', { name: 'Add directory…' });
+      await waitFor(() => {
+        assert.strictEqual(document.activeElement, add);
+      });
+      assert.isNull(screen.queryByRole('button', { name: `Remove ${directoryA}` }));
+      assert.isNotNull(screen.getByRole('button', { name: `Remove ${directoryB}` }));
+    });
+
+    it('selecting a directory adds it and focuses Add directory', async () => {
+      await openPicker();
+      fireEvent.click(screen.getByRole('button', { name: 'Choose c' }));
+      const add = await screen.findByRole('button', { name: 'Add directory…' });
+      await waitFor(() => {
+        assert.strictEqual(document.activeElement, add);
+      });
+      assert.isNotNull(screen.getByRole('button', { name: `Remove ${join('x', 'c')}` }));
+    });
   });
 });

@@ -6,6 +6,7 @@ import { backendHarnessSnapshotAtom } from '../../../atoms/backendState.atoms.ts
 import type { AgentLaunchTarget } from '../../../host/agentLaunchTarget.ts';
 import { directoriesButtonLabel, resolveSessionDirectories } from '../../../host/sessionDirectories.ts';
 import { AdditionalDirectoriesDialog } from '../../AdditionalDirectoriesDialog.tsx';
+import { useNestedModal } from '../../useNestedModal.ts';
 import { useSessionChatSurface } from '../useSessionChatSurface.tsx';
 import { ForkDialogView } from './ForkDialogView.tsx';
 
@@ -19,29 +20,31 @@ export const ForkDialog: FC<{ readonly launchTarget: AgentLaunchTarget; readonly
   const entry = snapshot.sessionHistory.find(row => row.sessionId === selectedSession?.sessionId);
   const inherited = resolveSessionDirectories(selectedSession, entry).additionalDirectories ?? [];
   const [directories, setDirectories] = useState<readonly string[] | undefined>(undefined);
-  const [editing, setEditing] = useState(false);
+  const editing = useNestedModal();
   const shown = directories ?? inherited;
 
   return (
     <>
       <ForkDialogView
+        directoriesButtonRef={editing.opener('nested')}
         directoriesLabel={directoriesButtonLabel(shown.length)}
+        initialFocus={editing.initialFocus}
         onCancel={onClose}
         onConfirm={() => {
           onClose();
           requestFork(directories)?.catch(onClientError);
         }}
         onEditDirectories={() => {
-          setEditing(true);
+          editing.show('nested');
         }}
-        open={!editing}
+        open={!editing.hidden}
       />
-      {editing ? (
+      {editing.hidden ? (
         <AdditionalDirectoriesDialog
           description="Directories the agent may use besides the first folder, for the forked session only. The source session is not changed."
           initial={shown}
           onClose={() => {
-            setEditing(false);
+            editing.hide();
           }}
           onSave={next => {
             setDirectories([...next]);
