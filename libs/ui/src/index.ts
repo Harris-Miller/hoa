@@ -95,7 +95,7 @@ export * from './components/SettingsCategoryContent.tsx';
 export * from './components/ThemeSelect.tsx';
 export * from './components/updates/UpdatesIndicator.tsx';
 export * from './components/UserSettingsLoadFailureAlert.tsx';
-export * from './components/useClientErrorSnackbar.tsx';
+export * from './components/reportClientError.ts';
 export * from './components/usePersistedLayout.ts';
 export * from './components/UserSettingsMount.tsx';
 export * from './createHostRuntime.ts';
