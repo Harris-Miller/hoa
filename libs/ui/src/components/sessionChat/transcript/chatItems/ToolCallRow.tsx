@@ -26,7 +26,9 @@ import {
 } from '#ui/trace';
 
 import type { ToolKind } from '../../../../host/sessionUpdateReducer.ts';
+import { ChatMarkdown } from '../markdown/ChatMarkdown.tsx';
 import type { TitleSegment } from './toolCallTitleSegments.ts';
+import { traceStatus } from './traceStatus.ts';
 
 const TOOL_KIND_ICONS: Record<ToolKind, LucideIcon> = {
   delete: Trash2,
@@ -49,32 +51,16 @@ const ToolCallResult: FC<{ command?: string; resultText?: string }> = ({ command
       </CodeBlock>
     )}
     {resultText === undefined || resultText.length === 0 ? null : (
-      <CodeBlock size="sm">
-        <CodeBlockContent className="max-h-64" wrap>
-          {resultText}
-        </CodeBlockContent>
-      </CodeBlock>
+      <div className="max-h-104 overflow-auto rounded-lg border border-input px-2.5 py-1 text-muted-foreground">
+        <ChatMarkdown text={resultText} />
+      </div>
     )}
   </div>
 );
 
-/** ACP status → Trace line state; `completed` and `cancelled` show no state. */
-const traceStatus = (status: string): 'error' | 'pending' | 'running' | undefined => {
-  switch (status) {
-    case 'failed':
-      return 'error';
-    case 'in_progress':
-      return 'running';
-    case 'pending':
-      return 'pending';
-    default:
-      return undefined;
-  }
-};
-
 /**
  * One tool call as a Trace line: kind icon, title (links via `renderLink`), status when not completed. Expandable to
- * its command and result (Code Blocks) unless `preview`; a failed call starts open. Closed content is unmounted so long histories stay light.
+ * its command and result (a Code Block and Markdown) unless `preview`; a failed call starts open. Closed content is unmounted so long histories stay light.
  */
 export const ToolCallRow: FC<{
   readonly command?: string;

@@ -4,7 +4,7 @@
  *
  * Isolation: the registry is private, but the transcript's actions (activation retry, resend, sign-in, permission
  * response, cancel, links, image open, copy) run on the app's bound Host runtime, which a registry cannot swap. So
- * `blockHostActions` swallows every click on an action control in the React capture phase, before any handler runs; only
+ * `blockHostActions` swallows every click (and Enter / Space keypress) on an action control in the React capture phase, before any handler runs; only
  * plain disclosure toggles and the scenario toolbar work. The toolbar states this read-only limit (`READ_ONLY_NOTE`).
  *
  * Analytics: selecting a scenario runs `selectPreviewScenarioAtomFn` (root span + `transcript_preview_scenario_selected`);
@@ -18,6 +18,7 @@ import type { FC, SyntheticEvent } from 'react';
 import { Button } from '#ui/button';
 
 import { selectPreviewScenarioAtomFn, stepPreviewAtomFn } from '../../../atoms/boundHarnessAtoms.ts';
+import { ThoughtAnalyticsEnabledContext } from '../../sessionChat/transcript/chatItems/AgentThoughtView.tsx';
 import { ChatTranscript } from '../../sessionChat/transcript/ChatTranscript.tsx';
 import { SessionChatSurfaceProvider } from '../../sessionChat/useSessionChatSurface.tsx';
 import {
@@ -65,6 +66,10 @@ const isDisclosureToggle = (control: Element): boolean =>
  */
 export const blockHostActions = (event: SyntheticEvent): void => {
   const { currentTarget, target } = event;
+  // Keyboard activation (Enter / Space) is judged like a click; every other key (Tab, arrows, typing) is left alone.
+  if (event.type === 'keydown' && !('key' in event && (event.key === 'Enter' || event.key === ' '))) {
+    return;
+  }
   if (!(target instanceof Element) || !(currentTarget instanceof Element)) {
     return;
   }
@@ -109,7 +114,9 @@ const PreviewTranscript: FC<{ readonly state: PreviewState }> = ({ state }) => {
   return registry === undefined ? null : (
     <RegistryContext.Provider value={registry}>
       <SessionChatSurfaceProvider onClientError={ignoreClientError}>
-        <ChatTranscript />
+        <ThoughtAnalyticsEnabledContext.Provider value={false}>
+          <ChatTranscript />
+        </ThoughtAnalyticsEnabledContext.Provider>
       </SessionChatSurfaceProvider>
     </RegistryContext.Provider>
   );
@@ -140,6 +147,7 @@ export const TranscriptPreviewTab: FC = () => {
       data-testid="transcript-preview"
       onAuxClickCapture={blockHostActions}
       onClickCapture={blockHostActions}
+      onKeyDownCapture={blockHostActions}
       onSubmitCapture={blockHostActions}
     >
       <div className="flex shrink-0 flex-wrap gap-1 border-b p-1" role="toolbar" aria-label="Transcript scenarios">

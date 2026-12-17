@@ -79,10 +79,18 @@ describe('ToolCallRow', () => {
     assert.strictEqual(toggle.getAttribute('aria-expanded'), 'false');
   });
 
-  it('shows the command and result as separate code blocks', () => {
-    renderRow({ status: 'failed' });
-    assert.strictEqual(document.querySelectorAll('[data-slot="code-block"]').length, 2);
+  it('shows the command as a code block and the result as Markdown', () => {
+    renderRow({ resultText: 'Found **two** files', status: 'failed' });
+    assert.strictEqual(document.querySelectorAll('[data-slot="code-block"]').length, 1);
     assert.isNotNull(screen.getByText('$ ls -la'));
+    assert.strictEqual(screen.getByText('two').tagName, 'STRONG');
+  });
+
+  it('renders result links as functional chat links, not plain text', () => {
+    renderRow({ resultText: 'See [the docs](https://example.com/docs)', status: 'failed' });
+    const link = screen.getByText('the docs');
+    assert.strictEqual(link.getAttribute('role'), 'link');
+    assert.strictEqual(link.getAttribute('tabindex'), '0');
   });
 
   it('is never expandable as a preview or when there is nothing to show', () => {

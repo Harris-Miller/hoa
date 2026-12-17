@@ -4,21 +4,9 @@ import type { FC } from 'react';
 import { Trace, TraceDescription, TraceIcon, TraceLine, TraceTitle } from '#ui/trace';
 
 import type { ChatItemOf } from './chatItemOf.ts';
+import { traceStatus } from './traceStatus.ts';
 
 type PlanEntry = ChatItemOf<'plan'>['entries'][number];
-
-const traceStatus = (status: string | undefined): 'error' | 'pending' | 'running' | undefined => {
-  switch (status) {
-    case 'failed':
-      return 'error';
-    case 'in_progress':
-      return 'running';
-    case 'pending':
-      return 'pending';
-    default:
-      return undefined;
-  }
-};
 
 const EntryIcon: FC<{ readonly status: string | undefined }> = ({ status }) => {
   switch (status) {

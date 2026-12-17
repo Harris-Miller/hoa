@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { RegistryContext } from '@effect/atom-react';
 import { assert, it } from '@effect/vitest';
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { Effect, Layer } from 'effect';
 import { AtomRegistry } from 'effect/reactivity';
 import { afterEach, vi } from 'vitest';
@@ -314,7 +314,7 @@ it('states in the UI that the preview is read-only', () => {
 });
 
 /** Runs `blockHostActions` the way React's capture phase does, on a hand-built DOM, and reports whether it blocked. */
-const blocks = (html: string, targetSelector: string): boolean => {
+const blocks = (html: string, targetSelector: string, event: { key?: string; type?: string } = {}): boolean => {
   const wrapper = document.createElement('div');
   wrapper.innerHTML = html;
   document.body.append(wrapper);
@@ -322,7 +322,14 @@ const blocks = (html: string, targetSelector: string): boolean => {
   assert.isNotNull(target);
   const preventDefault = vi.fn();
   const stopPropagation = vi.fn();
-  blockHostActions({ currentTarget: wrapper, preventDefault, stopPropagation, target } as never);
+  blockHostActions({
+    currentTarget: wrapper,
+    preventDefault,
+    stopPropagation,
+    target,
+    type: 'click',
+    ...event,
+  } as never);
   wrapper.remove();
   assert.strictEqual(preventDefault.mock.calls.length, stopPropagation.mock.calls.length);
   return preventDefault.mock.calls.length > 0;
@@ -345,3 +352,39 @@ it('blockHostActions blocks an action nested in, or around, a disclosure toggle'
   assert.isTrue(blocks('<div role="button"><button aria-expanded="true" id="t">Work</button></div>', '#t'));
   assert.isTrue(blocks('<a href="/x"><button aria-expanded="true" id="t">Work</button></a>', '#t'));
 });
+
+it('blockHostActions blocks Enter and Space on a link or action, but not on disclosures, the toolbar or other keys', () => {
+  const enter = { key: 'Enter', type: 'keydown' };
+  const space = { key: ' ', type: 'keydown' };
+  assert.isTrue(blocks('<span id="t" role="link" tabindex="0">open</span>', '#t', enter));
+  assert.isTrue(blocks('<a id="t" href="/x">open</a>', '#t', enter));
+  assert.isTrue(blocks('<button id="t">Retry</button>', '#t', space));
+  assert.isTrue(
+    blocks('<button aria-expanded="true"><span id="t" role="link" tabindex="0">x</span></button>', '#t', enter),
+  );
+  assert.isFalse(blocks('<button id="t" aria-expanded="false">Work</button>', '#t', enter));
+  assert.isFalse(blocks('<button id="t" aria-expanded="false">Work</button>', '#t', space));
+  assert.isFalse(blocks('<div role="toolbar"><button id="t">Next</button></div>', '#t', enter));
+  assert.isFalse(blocks('<a id="t" href="/x">open</a>', '#t', { key: 'Tab', type: 'keydown' }));
+});
+
+it.effect('Enter on a rendered action control is swallowed before any handler, while a disclosure still toggles', () =>
+  Effect.gen(function* () {
+    mount();
+    yield* Effect.promise(() => screen.findByText('Here are two images.'));
+    act(() => {
+      screen.getByRole('button', { name: 'Empty states' }).click();
+    });
+    const retry = yield* Effect.promise(() => screen.findByRole('button', { name: 'Retry' }));
+    const reached = vi.fn();
+    document.body.addEventListener('keydown', reached);
+    fireEvent.keyDown(retry, { key: 'Enter' });
+    document.body.removeEventListener('keydown', reached);
+    assert.strictEqual(reached.mock.calls.length, 0);
+    const toolbarButton = screen.getByRole('button', { name: 'Showcase' });
+    document.body.addEventListener('keydown', reached);
+    fireEvent.keyDown(toolbarButton, { key: 'Enter' });
+    document.body.removeEventListener('keydown', reached);
+    assert.strictEqual(reached.mock.calls.length, 1);
+  }),
+);
