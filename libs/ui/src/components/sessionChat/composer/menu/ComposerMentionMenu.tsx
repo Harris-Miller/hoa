@@ -64,55 +64,53 @@ export const ComposerMentionMenu: FC<ComposerMentionMenuProps> = ({
       ref={parentRef}
       style={{ maxHeight: MENU_MAX_HEIGHT_PX }}
     >
-      {loading ? (
-        <ComposerMenuLoading />
-      ) : matches.length === 0 ? (
-        <ComposerMenuEmpty />
-      ) : (
-        <div
-          aria-label="Files and folders"
-          className="relative w-full"
-          id={listboxId}
-          role="listbox"
-          style={{ height: rowVirtualizer.getTotalSize() }}
-        >
-          {rowVirtualizer.getVirtualItems().map(virtualRow => {
-            const match = matches.at(virtualRow.index);
-            if (match == null) {
-              return null;
-            }
-            const { boldFrom, path } = listingPathBoldFrom(match.entry);
-            return (
-              <div
-                className="absolute top-0 left-0 w-full"
-                data-index={virtualRow.index}
-                key={virtualRow.key}
-                ref={rowVirtualizer.measureElement}
-                style={{ transform: `translateY(${virtualRow.start}px)` }}
-              >
-                <ComposerMenuRow
-                  index={virtualRow.index}
-                  itemCount={matches.length}
-                  listboxId={listboxId}
-                  onFocusIndexChange={onFocusIndexChange}
-                  onSelect={() => {
-                    onSelect(match.entry);
-                  }}
-                  primary={
-                    <span className="inline-flex min-w-0 items-center gap-1.5">
-                      <ListingEntryGlyph className="size-4" entry={match.entry} />
-                      <span className="min-w-0 truncate">
-                        <HighlightFzfChars boldFrom={boldFrom} positions={match.positions} text={path} />
+      {loading ? <ComposerMenuLoading /> : matches.length === 0 ? <ComposerMenuEmpty /> : null}
+      <div
+        aria-busy={loading || undefined}
+        aria-label="Files and folders"
+        className="relative w-full"
+        id={listboxId}
+        role="listbox"
+        style={{ height: loading ? 0 : rowVirtualizer.getTotalSize() }}
+      >
+        {loading
+          ? null
+          : rowVirtualizer.getVirtualItems().map(virtualRow => {
+              const match = matches.at(virtualRow.index);
+              if (match == null) {
+                return null;
+              }
+              const { boldFrom, path } = listingPathBoldFrom(match.entry);
+              return (
+                <div
+                  className="absolute top-0 left-0 w-full"
+                  data-index={virtualRow.index}
+                  key={virtualRow.key}
+                  ref={rowVirtualizer.measureElement}
+                  style={{ transform: `translateY(${virtualRow.start}px)` }}
+                >
+                  <ComposerMenuRow
+                    index={virtualRow.index}
+                    itemCount={matches.length}
+                    listboxId={listboxId}
+                    onFocusIndexChange={onFocusIndexChange}
+                    onSelect={() => {
+                      onSelect(match.entry);
+                    }}
+                    primary={
+                      <span className="inline-flex min-w-0 items-center gap-1.5">
+                        <ListingEntryGlyph className="size-4" entry={match.entry} />
+                        <span className="min-w-0 truncate">
+                          <HighlightFzfChars boldFrom={boldFrom} positions={match.positions} text={path} />
+                        </span>
                       </span>
-                    </span>
-                  }
-                  selected={virtualRow.index === focusedIndex}
-                />
-              </div>
-            );
-          })}
-        </div>
-      )}
+                    }
+                    selected={virtualRow.index === focusedIndex}
+                  />
+                </div>
+              );
+            })}
+      </div>
     </div>
   );
 };

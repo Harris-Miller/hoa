@@ -82,17 +82,19 @@ export const ComposerMenuShell: FC<ComposerMenuShellProps> = ({
 
   return (
     <div className={SHELL_CLASS}>
-      {loading ? (
-        <ComposerMenuLoading />
-      ) : itemCount === 0 ? (
-        <ComposerMenuEmpty />
-      ) : (
-        <ComposerMenuRowRefContext.Provider value={registry}>
-          <div aria-label={label} className="p-1" id={listboxId} role="listbox">
-            {children}
-          </div>
-        </ComposerMenuRowRefContext.Provider>
-      )}
+      {/* The editor's aria-controls target stays mounted in every state; status text sits beside it. */}
+      {loading ? <ComposerMenuLoading /> : itemCount === 0 ? <ComposerMenuEmpty /> : null}
+      <ComposerMenuRowRefContext.Provider value={registry}>
+        <div
+          aria-busy={loading || undefined}
+          aria-label={label}
+          className={loading || itemCount === 0 ? undefined : 'p-1'}
+          id={listboxId}
+          role="listbox"
+        >
+          {loading ? null : children}
+        </div>
+      </ComposerMenuRowRefContext.Provider>
     </div>
   );
 };

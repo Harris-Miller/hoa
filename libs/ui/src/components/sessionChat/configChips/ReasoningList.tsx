@@ -10,22 +10,26 @@ import { PickerListbox, PickerOption } from './PickerListbox.tsx';
 export const ReasoningList: FC<{
   readonly effort: NormalizedSelectConfigOption;
   readonly onChange: (diff: ConfigValueDiff) => void;
-}> = ({ effort, onChange }) => (
-  <>
-    <div className="px-4 py-2.5 text-xs text-muted-foreground">Reasoning</div>
-    <PickerListbox aria-label="Reasoning" className="p-1 pt-0">
-      {effort.choices.map(choice => (
-        <PickerOption
-          key={choice.id}
-          label={choice.name}
-          onSelect={() => {
-            onChange({ configId: effort.id, type: 'select', value: choice.id });
-          }}
-          recommended={choice.id === effort.recommendedValue}
-          selected={effort.currentValue === choice.id}
-        />
-      ))}
-    </PickerListbox>
-    <Separator />
-  </>
-);
+}> = ({ effort, onChange }) => {
+  const hasSelection = effort.choices.some(choice => choice.id === effort.currentValue);
+  return (
+    <>
+      <div className="px-4 py-2.5 text-xs text-muted-foreground">Reasoning</div>
+      <PickerListbox aria-label="Reasoning" className="p-1 pt-0">
+        {effort.choices.map((choice, index) => (
+          <PickerOption
+            key={choice.id}
+            label={choice.name}
+            onSelect={() => {
+              onChange({ configId: effort.id, type: 'select', value: choice.id });
+            }}
+            recommended={choice.id === effort.recommendedValue}
+            selected={effort.currentValue === choice.id}
+            tabbable={!hasSelection && index === 0}
+          />
+        ))}
+      </PickerListbox>
+      <Separator />
+    </>
+  );
+};

@@ -65,8 +65,19 @@ export const PickerOption: FC<{
   /** The agent suggests this choice (AIR `recommendedValue`). */
   readonly recommended?: boolean;
   readonly selected: boolean;
+  /** Tab stop when no row is selected, so the list stays reachable by keyboard (roving tabindex fallback). */
+  readonly tabbable?: boolean;
   readonly unavailable?: boolean;
-}> = ({ label, onSelect, opacity, recommended = false, selected, unavailable = false, ...handlers }) => (
+}> = ({
+  label,
+  onSelect,
+  opacity,
+  recommended = false,
+  selected,
+  tabbable = false,
+  unavailable = false,
+  ...handlers
+}) => (
   <div
     {...handlers}
     aria-disabled={unavailable || undefined}
@@ -86,7 +97,7 @@ export const PickerOption: FC<{
     }}
     role="option"
     style={opacity === undefined || unavailable ? undefined : { opacity }}
-    tabIndex={selected ? 0 : -1}
+    tabIndex={selected || tabbable ? 0 : -1}
   >
     <span className="flex-1">{label}</span>
     {recommended ? <span className="text-muted-foreground">Recommended</span> : null}
