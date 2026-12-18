@@ -74,3 +74,15 @@ export const MentionMenuLoading = () => (
     open
   />
 );
+
+export const MentionMenuNoMatches = () => (
+  <ComposerMentionMenu
+    focusedIndex={0}
+    listboxId="story-mentions-empty"
+    loading={false}
+    matches={[]}
+    onFocusIndexChange={noop}
+    onSelect={noop}
+    open
+  />
+);

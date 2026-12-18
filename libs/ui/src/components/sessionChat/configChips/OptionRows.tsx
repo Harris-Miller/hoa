@@ -42,13 +42,14 @@ const SwitchRow: FC<{
   </Row>
 );
 
-/** A disabled row cannot take focus, so the row (not the disabled control) is the tooltip's trigger. */
+/** A disabled row cannot take focus, so the row (not the disabled control) is the tooltip's trigger and is made a tab stop so keyboard users can read the reason. */
 const ReasonTooltip: FC<{ readonly children: ReactNode; readonly reason: string }> = ({ children, reason }) =>
   reason === '' ? (
     children
   ) : (
     <Tooltip>
-      <TooltipTrigger render={<div />}>{children}</TooltipTrigger>
+      {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- tab stop so keyboard users can read the tooltip reason */}
+      <TooltipTrigger render={<div tabIndex={0} />}>{children}</TooltipTrigger>
       <TooltipContent>{reason}</TooltipContent>
     </Tooltip>
   );

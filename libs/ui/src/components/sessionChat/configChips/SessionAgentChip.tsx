@@ -1,6 +1,12 @@
 import type { FC } from 'react';
 
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '#ui/dropdown-menu';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from '#ui/dropdown-menu';
 
 import type { AgentLaunchTarget } from '../../../host/agentLaunchTarget.ts';
 import { agentLaunchTargetLabel } from '../../../host/agentLaunchTarget.ts';
@@ -50,25 +56,29 @@ export const SessionAgentChip: FC<SessionAgentChipProps> = ({
         {content}
       </DropdownMenuTrigger>
       <DropdownMenuContent side="top">
-        {selectableLaunchTargets.map(launchTarget => (
-          <DropdownMenuItem
-            aria-current={value === launchTarget ? 'true' : undefined}
-            className="gap-2"
-            disabled={!usableLaunchTargets.includes(launchTarget)}
-            key={launchTarget}
-            onClick={() => {
-              onChange(launchTarget);
-            }}
-          >
-            <AgentLaunchTargetIcon launchTarget={launchTarget} />
-            <span className="flex flex-col">
-              <span>{agentLaunchTargetLabel(launchTarget)}</span>
-              {unavailableReasons?.[launchTarget] === undefined ? null : (
-                <span className="text-muted-foreground">{unavailableReasons[launchTarget]}</span>
-              )}
-            </span>
-          </DropdownMenuItem>
-        ))}
+        <DropdownMenuRadioGroup
+          onValueChange={launchTarget => {
+            onChange(launchTarget);
+          }}
+          value={value}
+        >
+          {selectableLaunchTargets.map(launchTarget => (
+            <DropdownMenuRadioItem
+              className="gap-2"
+              disabled={!usableLaunchTargets.includes(launchTarget)}
+              key={launchTarget}
+              value={launchTarget}
+            >
+              <AgentLaunchTargetIcon launchTarget={launchTarget} />
+              <span className="flex flex-col">
+                <span>{agentLaunchTargetLabel(launchTarget)}</span>
+                {unavailableReasons?.[launchTarget] === undefined ? null : (
+                  <span className="text-muted-foreground">{unavailableReasons[launchTarget]}</span>
+                )}
+              </span>
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
       </DropdownMenuContent>
     </DropdownMenu>
   );

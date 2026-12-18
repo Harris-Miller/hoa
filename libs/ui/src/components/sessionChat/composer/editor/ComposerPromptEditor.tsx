@@ -118,7 +118,7 @@ export const ComposerPromptEditor: FC<ComposerPromptEditorProps> = ({
               aria-controls={menuAria?.expanded === true ? menuAria.controls : undefined}
               aria-expanded={menuAria?.expanded}
               aria-haspopup={menuAria === undefined ? undefined : 'listbox'}
-              aria-multiline
+              aria-multiline={menuAria === undefined ? true : undefined}
               aria-placeholder={placeholder}
               className="max-h-50 min-h-10 overflow-y-auto px-3 py-2 text-sm/[1.43] wrap-break-word whitespace-pre-wrap outline-none md:text-xs/[1.625] [&_.composer-command-chip-host]:inline [&_.composer-command-chip-host]:align-baseline [&_.composer-markdown-link-chip-host]:inline [&_.composer-markdown-link-chip-host]:align-baseline"
               data-testid="composer-editor"

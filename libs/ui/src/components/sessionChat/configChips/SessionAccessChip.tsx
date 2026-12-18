@@ -1,6 +1,12 @@
 import type { FC } from 'react';
 
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '#ui/dropdown-menu';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from '#ui/dropdown-menu';
 
 import type { NormalizedSelectConfigOption } from '../../../host/acpSessionBootstrap.ts';
 import type { ConfigValueDiff } from '../../../host/sessionConfiguration.ts';
@@ -22,22 +28,22 @@ export const SessionAccessChip: FC<{
         {configOptionChoiceLabel(option)}
       </DropdownMenuTrigger>
       <DropdownMenuContent className="min-w-37" side="top">
-        {views.map(view => (
-          <DropdownMenuItem
-            aria-current={option.currentValue === view.id ? 'true' : undefined}
-            className="items-start"
-            key={view.id}
-            onClick={() => {
-              onChange({ configId: option.id, type: 'select', value: view.id });
-            }}
-          >
-            <ChoiceItemText
-              description={view.description}
-              label={view.label}
-              selected={option.currentValue === view.id}
-            />
-          </DropdownMenuItem>
-        ))}
+        <DropdownMenuRadioGroup
+          onValueChange={value => {
+            onChange({ configId: option.id, type: 'select', value });
+          }}
+          value={option.currentValue}
+        >
+          {views.map(view => (
+            <DropdownMenuRadioItem className="items-start" key={view.id} value={view.id}>
+              <ChoiceItemText
+                description={view.description}
+                label={view.label}
+                selected={option.currentValue === view.id}
+              />
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
       </DropdownMenuContent>
     </DropdownMenu>
   );

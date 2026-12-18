@@ -87,7 +87,7 @@ describe('ConfigChipRow', () => {
   it('reports the chosen launch target from the agent chip menu', () => {
     const { agentChanges } = mount();
     fireEvent.click(chip(0));
-    fireEvent.click(screen.getByRole('menuitem', { name: /Claude/ }));
+    fireEvent.click(screen.getByRole('menuitemradio', { name: /Claude/ }));
     assert.deepStrictEqual(agentChanges, ['claude-agent-acp']);
   });
 

@@ -165,16 +165,15 @@ export const useComposerMenu = ({
 
   const listboxId = useId();
   const menuOpen = commandOpen || mentionOpen;
-  const listing = mentionTrigger !== null;
+  const activeMenuCount = mentionTrigger !== null ? filteredMentions.length : filteredCommandMatches.length;
   const editorAria: ComposerMenuAria = {
     activeDescendant:
-      menuOpen && !mentionLoading && (listing ? filteredMentions.length : filteredCommandMatches.length) > 0
-        ? composerMenuOptionId(listboxId, listing ? clampedMentionFocus : clampedCommandFocus)
+      menuOpen && !mentionLoading && activeMenuCount > 0
+        ? composerMenuOptionId(listboxId, mentionTrigger !== null ? clampedMentionFocus : clampedCommandFocus)
         : undefined,
     controls: listboxId,
     expanded: menuOpen,
   };
-  const activeMenuCount = mentionTrigger !== null ? filteredMentions.length : filteredCommandMatches.length;
 
   const keyHandlers = useMemo(
     () => ({

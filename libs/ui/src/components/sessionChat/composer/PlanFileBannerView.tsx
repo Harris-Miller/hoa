@@ -27,7 +27,7 @@ export const PlanFileBannerView: FC<{ readonly linkProps?: ChatLinkProps; readon
         }
       >
         {/* LRM keeps the leading "/" from being reordered by rtl ellipsis-at-start */}
-        {`‎${path}`}
+        {`\u200E${path}`}
       </TooltipTrigger>
       <TooltipContent>{path}</TooltipContent>
     </Tooltip>
