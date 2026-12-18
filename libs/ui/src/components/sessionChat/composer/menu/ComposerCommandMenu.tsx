@@ -1,5 +1,3 @@
-import Box from '@mui/material/Box';
-import Tooltip from '@mui/material/Tooltip';
 import type { FC } from 'react';
 
 import type { AvailableCommand } from '../../../../host/sessionUpdateReducer.ts';
@@ -10,6 +8,7 @@ import type { AvailableCommandMatch } from './filterAvailableCommands.ts';
 
 export type ComposerCommandMenuProps = {
   readonly focusedIndex: number;
+  readonly listboxId: string;
   readonly matches: readonly AvailableCommandMatch[];
   readonly onFocusIndexChange: (index: number) => void;
   readonly onSelect: (command: AvailableCommand) => void;
@@ -18,12 +17,19 @@ export type ComposerCommandMenuProps = {
 
 export const ComposerCommandMenu: FC<ComposerCommandMenuProps> = ({
   focusedIndex,
+  listboxId,
   matches,
   onFocusIndexChange,
   onSelect,
   open,
 }) => (
-  <ComposerMenuShell focusedIndex={focusedIndex} itemCount={matches.length} open={open}>
+  <ComposerMenuShell
+    focusedIndex={focusedIndex}
+    itemCount={matches.length}
+    label="Commands"
+    listboxId={listboxId}
+    open={open}
+  >
     {matches.map((match, index) => {
       const { command, field, positions } = match;
       const { name } = command;
@@ -32,18 +38,22 @@ export const ComposerCommandMenu: FC<ComposerCommandMenuProps> = ({
       const descriptionPositions = field === 'description' ? positions : EMPTY_FZF_POSITIONS;
       const isDollar = name.startsWith('$');
       const primary = (
-        <Box component="span" sx={{ fontWeight: 700 }}>
+        <span className="font-bold">
           {isDollar ? null : '/'}
           <HighlightFzfChars positions={namePositions} text={name} />
-        </Box>
+        </span>
       );
       const secondary =
         description.length === 0 ? undefined : (
           <HighlightFzfChars positions={descriptionPositions} text={description} />
         );
-      const row = (
+
+      return (
         <ComposerMenuRow
           index={index}
+          itemCount={matches.length}
+          key={command.name}
+          listboxId={listboxId}
           onFocusIndexChange={onFocusIndexChange}
           onSelect={() => {
             onSelect(command);
@@ -51,24 +61,8 @@ export const ComposerCommandMenu: FC<ComposerCommandMenuProps> = ({
           primary={primary}
           secondary={secondary}
           selected={index === focusedIndex}
+          tooltip={description.length === 0 ? undefined : description}
         />
-      );
-
-      if (description.length === 0) {
-        return <Box key={command.name}>{row}</Box>;
-      }
-
-      return (
-        <Tooltip
-          disableFocusListener
-          disableTouchListener
-          enterDelay={400}
-          key={command.name}
-          placement="left"
-          title={description}
-        >
-          <Box component="div">{row}</Box>
-        </Tooltip>
       );
     })}
   </ComposerMenuShell>

@@ -1,18 +1,13 @@
 /** Composer `@` filesystem mention menu — virtualized over the full fzf result set. */
-import Box from '@mui/material/Box';
-import List from '@mui/material/List';
-import Paper from '@mui/material/Paper';
-import Skeleton from '@mui/material/Skeleton';
-import Typography from '@mui/material/Typography';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { useLayoutEffect, useRef } from 'react';
 import type { FC } from 'react';
 
 import type { FdListingEntry } from '../../../../host/fdListing.ts';
 import { listingPathBoldFrom } from '../../../../host/fdListing.ts';
-import { ListingEntryIcon } from '../../../fileChipIcons/FileChipIconView.tsx';
+import { ListingEntryGlyph } from '../../../fileChipIcons/FileChipIcon.tsx';
 import { HighlightFzfChars } from '../../../HighlightFzfChars.tsx';
-import { ComposerMenuRow } from './ComposerMenuShell.tsx';
+import { ComposerMenuEmpty, ComposerMenuLoading, ComposerMenuRow } from './ComposerMenuShell.tsx';
 import type { FsListingMatch } from './filterFsListingEntries.ts';
 
 const MENU_MAX_HEIGHT_PX = 320;
@@ -20,6 +15,7 @@ const ROW_ESTIMATE_PX = 40;
 
 export type ComposerMentionMenuProps = {
   readonly focusedIndex: number;
+  readonly listboxId: string;
   readonly loading: boolean;
   readonly matches: readonly FsListingMatch[];
   readonly onFocusIndexChange: (index: number) => void;
@@ -29,6 +25,7 @@ export type ComposerMentionMenuProps = {
 
 export const ComposerMentionMenu: FC<ComposerMentionMenuProps> = ({
   focusedIndex,
+  listboxId,
   loading,
   matches,
   onFocusIndexChange,
@@ -62,29 +59,23 @@ export const ComposerMentionMenu: FC<ComposerMentionMenuProps> = ({
   }
 
   return (
-    <Paper
-      elevation={8}
+    <div
+      className="overflow-auto rounded-lg border bg-popover text-popover-foreground shadow-md"
       ref={parentRef}
-      sx={{
-        bgcolor: 'background.paper',
-        border: 1,
-        borderColor: 'divider',
-        maxHeight: MENU_MAX_HEIGHT_PX,
-        overflow: 'auto',
-      }}
+      style={{ maxHeight: MENU_MAX_HEIGHT_PX }}
     >
       {loading ? (
-        <Box sx={{ px: 1.5, py: 1 }}>
-          {Array.from({ length: 4 }, (_, index) => (
-            <Skeleton height={28} key={index} sx={{ mb: 0.5 }} variant="rounded" />
-          ))}
-        </Box>
+        <ComposerMenuLoading />
       ) : matches.length === 0 ? (
-        <Typography color="text.secondary" sx={{ px: 1.5, py: 1 }} variant="body2">
-          No matches
-        </Typography>
+        <ComposerMenuEmpty />
       ) : (
-        <List dense disablePadding sx={{ height: rowVirtualizer.getTotalSize(), position: 'relative', width: '100%' }}>
+        <div
+          aria-label="Files and folders"
+          className="relative w-full"
+          id={listboxId}
+          role="listbox"
+          style={{ height: rowVirtualizer.getTotalSize() }}
+        >
           {rowVirtualizer.getVirtualItems().map(virtualRow => {
             const match = matches.at(virtualRow.index);
             if (match == null) {
@@ -92,39 +83,36 @@ export const ComposerMentionMenu: FC<ComposerMentionMenuProps> = ({
             }
             const { boldFrom, path } = listingPathBoldFrom(match.entry);
             return (
-              <Box
+              <div
+                className="absolute top-0 left-0 w-full"
                 data-index={virtualRow.index}
                 key={virtualRow.key}
                 ref={rowVirtualizer.measureElement}
-                sx={{
-                  left: 0,
-                  position: 'absolute',
-                  top: 0,
-                  transform: `translateY(${virtualRow.start}px)`,
-                  width: '100%',
-                }}
+                style={{ transform: `translateY(${virtualRow.start}px)` }}
               >
                 <ComposerMenuRow
                   index={virtualRow.index}
+                  itemCount={matches.length}
+                  listboxId={listboxId}
                   onFocusIndexChange={onFocusIndexChange}
                   onSelect={() => {
                     onSelect(match.entry);
                   }}
                   primary={
-                    <Box component="span" sx={{ alignItems: 'center', display: 'inline-flex', gap: 0.75, minWidth: 0 }}>
-                      <ListingEntryIcon entry={match.entry} sx={{ fontSize: '1rem', height: '1rem', width: '1rem' }} />
-                      <Box component="span" sx={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                    <span className="inline-flex min-w-0 items-center gap-1.5">
+                      <ListingEntryGlyph className="size-4" entry={match.entry} />
+                      <span className="min-w-0 truncate">
                         <HighlightFzfChars boldFrom={boldFrom} positions={match.positions} text={path} />
-                      </Box>
-                    </Box>
+                      </span>
+                    </span>
                   }
                   selected={virtualRow.index === focusedIndex}
                 />
-              </Box>
+              </div>
             );
           })}
-        </List>
+        </div>
       )}
-    </Paper>
+    </div>
   );
 };

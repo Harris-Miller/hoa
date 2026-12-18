@@ -4,11 +4,12 @@ import { LexicalExtensionComposer } from '@lexical/react/LexicalExtensionCompose
 import { HistoryPlugin } from '@lexical/react/LexicalHistoryPlugin';
 import { OnChangePlugin } from '@lexical/react/LexicalOnChangePlugin';
 import { PlainTextPlugin } from '@lexical/react/LexicalPlainTextPlugin';
-import Box from '@mui/material/Box';
 import { $getRoot, defineExtension } from 'lexical';
 import type { EditorThemeClasses } from 'lexical';
 import { useRef, useState } from 'react';
 import type { FC, JSX, RefObject } from 'react';
+
+import { cn } from '#ui/hoa/cn';
 
 import type { AvailableCommand } from '../../../../host/sessionUpdateReducer.ts';
 import { $getLogicalCursorAndAdjacency, $setComposerContent } from './editorDraft.ts';
@@ -32,10 +33,18 @@ export type ComposerPromptChange = {
 
 export type { ComposerCommandMenuKeyHandlers };
 
+/** Combobox state of the editor while a `/`, `$` or `@` menu is open (the menu's rows never take focus). */
+export type ComposerMenuAria = {
+  readonly activeDescendant: string | undefined;
+  readonly controls: string;
+  readonly expanded: boolean;
+};
+
 export type ComposerPromptEditorProps = {
   readonly availableCommands?: readonly AvailableCommand[];
   readonly commandMenu?: ComposerCommandMenuKeyHandlers;
   readonly disabled: boolean;
+  readonly menuAria?: ComposerMenuAria;
   /** Parent assigns `() => void` that focuses the editor with the caret at root end. */
   readonly focusEndRef?: RefObject<(() => void) | null>;
   readonly onChange: (next: ComposerPromptChange) => void;
@@ -51,7 +60,7 @@ export type ComposerPromptEditorProps = {
 };
 
 const lexicalTheme: EditorThemeClasses = {
-  paragraph: 'composer-prompt-editor__paragraph',
+  paragraph: 'm-0',
 };
 
 const onError = (error: Error): void => {
@@ -70,6 +79,7 @@ export const ComposerPromptEditor: FC<ComposerPromptEditorProps> = ({
   commandMenu,
   disabled,
   focusEndRef,
+  menuAria,
   onChange,
   onEscape,
   onPasteImages,
@@ -99,62 +109,30 @@ export const ComposerPromptEditor: FC<ComposerPromptEditorProps> = ({
 
   return (
     <LexicalExtensionComposer contentEditable={null} extension={extension}>
-      <Box
-        sx={{
-          '& .composer-command-chip-host, & .composer-markdown-link-chip-host': {
-            display: 'inline',
-            verticalAlign: 'baseline',
-          },
-          '& .composer-prompt-editor': {
-            '@media (min-width: 768px)': { fontSize: '0.75rem', lineHeight: 1.625 },
-            fontSize: '0.875rem',
-            lineHeight: 1.43,
-            maxHeight: 200,
-            minHeight: 40,
-            outline: 'none',
-            overflowY: 'auto',
-            px: 1.5,
-            py: 1,
-            whiteSpace: 'pre-wrap',
-            wordBreak: 'break-word',
-          },
-          '& .composer-prompt-editor__paragraph': {
-            m: 0,
-          },
-          '& .composer-prompt-editor__placeholder': {
-            '@media (min-width: 768px)': { fontSize: '0.75rem', lineHeight: 1.625 },
-            color: 'text.secondary',
-            fontSize: '0.875rem',
-            left: 12,
-            lineHeight: 1.43,
-            overflow: 'hidden',
-            pointerEvents: 'none',
-            position: 'absolute',
-            right: 12,
-            textOverflow: 'ellipsis',
-            top: 8,
-            userSelect: 'none',
-            whiteSpace: 'nowrap',
-          },
-          bgcolor: 'transparent',
-          border: 0,
-          borderRadius: 1,
-          opacity: disabled ? 0.5 : 1,
-          position: 'relative',
-        }}
-      >
+      <div className={cn('relative bg-transparent', disabled && 'opacity-50')}>
         <PlainTextPlugin
           contentEditable={
             <ContentEditable
+              aria-activedescendant={menuAria?.activeDescendant}
+              aria-autocomplete={menuAria === undefined ? undefined : 'list'}
+              aria-controls={menuAria?.expanded === true ? menuAria.controls : undefined}
+              aria-expanded={menuAria?.expanded}
+              aria-haspopup={menuAria === undefined ? undefined : 'listbox'}
+              aria-multiline
               aria-placeholder={placeholder}
-              className="composer-prompt-editor"
+              className="max-h-50 min-h-10 overflow-y-auto px-3 py-2 text-sm/[1.43] wrap-break-word whitespace-pre-wrap outline-none md:text-xs/[1.625] [&_.composer-command-chip-host]:inline [&_.composer-command-chip-host]:align-baseline [&_.composer-markdown-link-chip-host]:inline [&_.composer-markdown-link-chip-host]:align-baseline"
               data-testid="composer-editor"
-              placeholder={<div className="composer-prompt-editor__placeholder">{placeholder}</div>}
+              placeholder={
+                <div className="pointer-events-none absolute top-2 right-3 left-3 truncate text-sm/[1.43] whitespace-nowrap text-muted-foreground select-none md:text-xs/[1.625]">
+                  {placeholder}
+                </div>
+              }
+              role={menuAria === undefined ? undefined : 'combobox'}
             />
           }
           ErrorBoundary={ComposerErrorBoundary}
         />
-      </Box>
+      </div>
       <HistoryPlugin />
       {/* The chipify rebuild is history-merge tagged; it must still report (adjacentToToken closes the menu). */}
       <OnChangePlugin

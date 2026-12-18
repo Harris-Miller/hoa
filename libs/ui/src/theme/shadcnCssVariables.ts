@@ -27,3 +27,10 @@ export const SHADCN_CSS_VARIABLES = {
   input: '--input',
   ring: '--ring',
 } satisfies Record<keyof ThemeColors['shadcn'], string>;
+
+/** HOA surface tokens beyond shadcn's set (composer field, command chip), published next to the shadcn variables. */
+export const HOA_CSS_VARIABLES = {
+  commandChipBackground: '--command-chip',
+  commandChipForeground: '--command-chip-foreground',
+  composerBackground: '--composer',
+} satisfies Partial<Record<keyof ThemeColors, string>>;

@@ -1,15 +1,11 @@
-import ListItemIcon from '@mui/material/ListItemIcon';
-import ListItemText from '@mui/material/ListItemText';
-import Menu from '@mui/material/Menu';
-import MenuItem from '@mui/material/MenuItem';
-import Typography from '@mui/material/Typography';
 import type { FC } from 'react';
+
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '#ui/dropdown-menu';
 
 import type { AgentLaunchTarget } from '../../../host/agentLaunchTarget.ts';
 import { agentLaunchTargetLabel } from '../../../host/agentLaunchTarget.ts';
 import { AgentLaunchTargetIcon } from '../../AgentLaunchTargetIcon.tsx';
 import { ComposerChromeChip } from './ComposerChromeChip.tsx';
-import { useComposerChromeMenu } from './composerChromeMenu.ts';
 
 /** Agent launch target chip — Menu when editable (Virtual / handoff); inert Chip otherwise. */
 export type SessionAgentChipProps = {
@@ -32,39 +28,48 @@ export const SessionAgentChip: FC<SessionAgentChipProps> = ({
   unavailableReasons,
   value,
 }) => {
-  const menu = useComposerChromeMenu();
   const label = value === undefined ? 'Agent' : agentLaunchTargetLabel(value);
+  const content = (
+    <>
+      {value !== undefined ? <AgentLaunchTargetIcon launchTarget={value} size={14} /> : null}
+      <span className="font-semibold text-foreground">{label}</span>
+    </>
+  );
+
+  if (!interactive) {
+    return (
+      <ComposerChromeChip disabled={disabled} interactive={false}>
+        {content}
+      </ComposerChromeChip>
+    );
+  }
 
   return (
-    <>
-      <ComposerChromeChip disabled={disabled} interactive={interactive} onClick={menu.openFromClick}>
-        {value !== undefined ? <AgentLaunchTargetIcon launchTarget={value} size={14} /> : null}
-        <Typography component="span" sx={{ color: 'text.primary', fontSize: 12, fontWeight: 600 }}>
-          {label}
-        </Typography>
-      </ComposerChromeChip>
-      {interactive ? (
-        <Menu {...menu.menuProps}>
-          {selectableLaunchTargets.map(launchTarget => (
-            <MenuItem
-              disabled={!usableLaunchTargets.includes(launchTarget)}
-              key={launchTarget}
-              onClick={() => {
-                onChange(launchTarget);
-                menu.close();
-              }}
-              selected={value === launchTarget}
-            >
-              <ListItemIcon>
-                <AgentLaunchTargetIcon launchTarget={launchTarget} />
-              </ListItemIcon>
-              <ListItemText secondary={unavailableReasons?.[launchTarget]}>
-                {agentLaunchTargetLabel(launchTarget)}
-              </ListItemText>
-            </MenuItem>
-          ))}
-        </Menu>
-      ) : null}
-    </>
+    <DropdownMenu>
+      <DropdownMenuTrigger disabled={disabled} render={<ComposerChromeChip />}>
+        {content}
+      </DropdownMenuTrigger>
+      <DropdownMenuContent side="top">
+        {selectableLaunchTargets.map(launchTarget => (
+          <DropdownMenuItem
+            aria-current={value === launchTarget ? 'true' : undefined}
+            className="gap-2"
+            disabled={!usableLaunchTargets.includes(launchTarget)}
+            key={launchTarget}
+            onClick={() => {
+              onChange(launchTarget);
+            }}
+          >
+            <AgentLaunchTargetIcon launchTarget={launchTarget} />
+            <span className="flex flex-col">
+              <span>{agentLaunchTargetLabel(launchTarget)}</span>
+              {unavailableReasons?.[launchTarget] === undefined ? null : (
+                <span className="text-muted-foreground">{unavailableReasons[launchTarget]}</span>
+              )}
+            </span>
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 };
