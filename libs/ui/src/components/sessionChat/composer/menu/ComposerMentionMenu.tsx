@@ -7,10 +7,9 @@ import type { FdListingEntry } from '../../../../host/fdListing.ts';
 import { listingPathBoldFrom } from '../../../../host/fdListing.ts';
 import { ListingEntryGlyph } from '../../../fileChipIcons/FileChipIcon.tsx';
 import { HighlightFzfChars } from '../../../HighlightFzfChars.tsx';
-import { ComposerMenuEmpty, ComposerMenuLoading, ComposerMenuRow } from './ComposerMenuShell.tsx';
+import { ComposerMenuRow, ComposerMenuStatus, ComposerMenuSurface } from './ComposerMenuShell.tsx';
 import type { FsListingMatch } from './filterFsListingEntries.ts';
 
-const MENU_MAX_HEIGHT_PX = 320;
 const ROW_ESTIMATE_PX = 40;
 
 export type ComposerMentionMenuProps = {
@@ -59,12 +58,8 @@ export const ComposerMentionMenu: FC<ComposerMentionMenuProps> = ({
   }
 
   return (
-    <div
-      className="overflow-auto rounded-lg border bg-popover text-popover-foreground shadow-md"
-      ref={parentRef}
-      style={{ maxHeight: MENU_MAX_HEIGHT_PX }}
-    >
-      {loading ? <ComposerMenuLoading /> : matches.length === 0 ? <ComposerMenuEmpty /> : null}
+    <ComposerMenuSurface ref={parentRef}>
+      <ComposerMenuStatus empty={matches.length === 0} loading={loading} />
       <div
         aria-busy={loading || undefined}
         aria-label="Files and folders"
@@ -111,6 +106,6 @@ export const ComposerMentionMenu: FC<ComposerMentionMenuProps> = ({
               );
             })}
       </div>
-    </div>
+    </ComposerMenuSurface>
   );
 };

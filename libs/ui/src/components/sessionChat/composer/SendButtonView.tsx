@@ -13,23 +13,31 @@ const MID_TURN_SEND_LABEL = { queue: 'Queue', steer: 'Steer' } as const;
 /** What the primary button does: send (enabled or not), wait on a pending request, steer, or cancel the turn. */
 export type SendButtonMode = 'cancel' | 'send' | 'sendDisabled' | 'sendPending' | 'steer';
 
+type PrimaryButton = {
+  readonly Icon: typeof ArrowUp;
+  readonly disabled: boolean;
+  readonly label: (midTurnSend: MidTurnSend) => string;
+};
+
+const PRIMARY_BUTTON: Readonly<Record<SendButtonMode, PrimaryButton>> = {
+  cancel: { disabled: false, Icon: Square, label: () => 'Prompt turn cancel' },
+  send: { disabled: false, Icon: ArrowUp, label: () => 'Send' },
+  sendDisabled: { disabled: true, Icon: ArrowUp, label: () => 'Send' },
+  sendPending: { disabled: true, Icon: ArrowUp, label: () => 'Pending client request' },
+  steer: { disabled: false, Icon: ArrowUp, label: midTurnSend => MID_TURN_SEND_LABEL[midTurnSend] },
+};
+
 export const SendButtonView: FC<{
   readonly midTurnSend: MidTurnSend;
   readonly mode: SendButtonMode;
   readonly onCancelPrompt: () => void;
   readonly onSubmitDraft: (mode?: MidTurnSend) => void;
 }> = ({ midTurnSend, mode, onCancelPrompt, onSubmitDraft }) => {
-  const label =
-    mode === 'cancel'
-      ? 'Prompt turn cancel'
-      : mode === 'steer'
-        ? MID_TURN_SEND_LABEL[midTurnSend]
-        : mode === 'sendPending'
-          ? 'Pending client request'
-          : 'Send';
+  const primary = PRIMARY_BUTTON[mode];
+  const label = primary.label(midTurnSend);
   const otherMidTurnSend = midTurnSend === 'queue' ? 'steer' : 'queue';
   const OtherIcon = MID_TURN_SEND_ICON[otherMidTurnSend];
-  const PrimaryIcon = mode === 'cancel' ? Square : mode === 'steer' ? MID_TURN_SEND_ICON[midTurnSend] : ArrowUp;
+  const PrimaryIcon = mode === 'steer' ? MID_TURN_SEND_ICON[midTurnSend] : primary.Icon;
 
   return (
     <>
@@ -47,7 +55,7 @@ export const SendButtonView: FC<{
       ) : null}
       <Button
         aria-label={label}
-        disabled={mode === 'sendDisabled' || mode === 'sendPending'}
+        disabled={primary.disabled}
         onClick={
           mode === 'cancel'
             ? event => {

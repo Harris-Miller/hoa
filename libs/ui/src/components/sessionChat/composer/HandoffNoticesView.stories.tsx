@@ -5,47 +5,25 @@ const meta = { title: 'Session Chat/HandoffNoticesView' };
 export default meta;
 
 const noop = () => undefined;
-const handlers = {
-  onArchive: noop,
-  onDiscard: noop,
-  onDismissOffer: noop,
-  onKeepIt: noop,
+const failure: HandoffFailureNotice = {
+  detail: 'boom',
+  document: 'The saved handoff document.',
   onRequestDismiss: noop,
   onRetry: noop,
   onToggleDocument: noop,
-};
-const failure: HandoffFailureNotice = {
-  document: 'The saved handoff document.',
-  message: 'Sending the handoff to the new session failed: boom. The handoff document is saved for retry.',
   retrying: false,
   retryDisabled: false,
   showDocument: false,
+  stage: 'prompt',
 };
+const dismissConfirm = { onDiscard: noop, onKeepIt: noop };
 
-export const Failed = () => (
-  <HandoffNoticesView archiveOffer={false} confirmingDismiss={false} failure={failure} {...handlers} />
-);
+export const Failed = () => <HandoffNoticesView failure={failure} />;
 
-export const FailedWithDocument = () => (
-  <HandoffNoticesView
-    archiveOffer={false}
-    confirmingDismiss={false}
-    failure={{ ...failure, showDocument: true }}
-    {...handlers}
-  />
-);
+export const FailedWithDocument = () => <HandoffNoticesView failure={{ ...failure, showDocument: true }} />;
 
-export const Retrying = () => (
-  <HandoffNoticesView
-    archiveOffer={false}
-    confirmingDismiss={false}
-    failure={{ ...failure, retryDisabled: true, retrying: true }}
-    {...handlers}
-  />
-);
+export const Retrying = () => <HandoffNoticesView failure={{ ...failure, retryDisabled: true, retrying: true }} />;
 
-export const ArchiveOffer = () => <HandoffNoticesView archiveOffer confirmingDismiss={false} {...handlers} />;
+export const ArchiveOffer = () => <HandoffNoticesView archiveOffer={{ onArchive: noop, onDismiss: noop }} />;
 
-export const ConfirmDiscard = () => (
-  <HandoffNoticesView archiveOffer={false} confirmingDismiss failure={failure} {...handlers} />
-);
+export const ConfirmDiscard = () => <HandoffNoticesView dismissConfirm={dismissConfirm} failure={failure} />;

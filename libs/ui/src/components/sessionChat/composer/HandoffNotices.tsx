@@ -11,17 +11,8 @@ import {
   handoffSourceAtom,
   handoffSourceKey,
 } from '../../../atoms/handoffState.atoms.ts';
-import type { HandoffFailureStage } from '../../../atoms/handoffState.atoms.ts';
 import { useSessionChatSurface } from '../useSessionChatSurface.tsx';
 import { HandoffNoticesView } from './HandoffNoticesView.tsx';
-
-const STAGE_LABEL: Readonly<Record<HandoffFailureStage, string>> = {
-  configure: 'Configuring the new session failed',
-  create: 'Creating the new session failed',
-  interrupted: 'The Handoff was interrupted',
-  prompt: 'Sending the handoff to the new session failed',
-  unavailable: 'The target agent is not available',
-};
 
 /**
  * The source session's Handoff notices: the failed delivery (document saved, Retry, View document, confirmed Dismiss)
@@ -48,46 +39,57 @@ export const HandoffNotices: FC = () => {
 
   return (
     <HandoffNoticesView
-      archiveOffer={state.archiveOffer}
-      confirmingDismiss={confirmingDismiss}
+      {...(state.archiveOffer
+        ? {
+            archiveOffer: {
+              onArchive: () => {
+                // The offer stays if archiving fails, so the user can try again.
+                archive({ launchTarget: selectedLaunchTarget, sessionId: selectedSessionId })
+                  .then(() => {
+                    clearArchiveOffer(registry, selectedLaunchTarget, selectedSessionId);
+                  })
+                  .catch(onClientError);
+              },
+              onDismiss: () => {
+                clearArchiveOffer(registry, selectedLaunchTarget, selectedSessionId);
+              },
+            },
+          }
+        : {})}
+      {...(confirmingDismiss
+        ? {
+            dismissConfirm: {
+              onDiscard: () => {
+                setConfirmingDismiss(false);
+                clearHandoffPending(registry, selectedLaunchTarget, selectedSessionId);
+              },
+              onKeepIt: () => {
+                setConfirmingDismiss(false);
+              },
+            },
+          }
+        : {})}
       {...(pending === undefined
         ? {}
         : {
             failure: {
+              detail: pending.failure.message,
               document: Redacted.value(pending.document),
-              message: `${STAGE_LABEL[pending.failure.stage]}${pending.failure.message.length > 0 ? `: ${pending.failure.message}` : ''}. The handoff document is saved for retry.`,
+              onRequestDismiss: () => {
+                setConfirmingDismiss(true);
+              },
+              onRetry: () => {
+                retry({ launchTarget: selectedLaunchTarget, sessionId: selectedSessionId }).catch(onClientError);
+              },
+              onToggleDocument: () => {
+                setShowDocument(shown => !shown);
+              },
               retrying: pending.retrying,
               retryDisabled: pending.retrying || running,
               showDocument,
+              stage: pending.failure.stage,
             },
           })}
-      onArchive={() => {
-        // The offer stays if archiving fails, so the user can try again.
-        archive({ launchTarget: selectedLaunchTarget, sessionId: selectedSessionId })
-          .then(() => {
-            clearArchiveOffer(registry, selectedLaunchTarget, selectedSessionId);
-          })
-          .catch(onClientError);
-      }}
-      onDiscard={() => {
-        setConfirmingDismiss(false);
-        clearHandoffPending(registry, selectedLaunchTarget, selectedSessionId);
-      }}
-      onDismissOffer={() => {
-        clearArchiveOffer(registry, selectedLaunchTarget, selectedSessionId);
-      }}
-      onKeepIt={() => {
-        setConfirmingDismiss(false);
-      }}
-      onRequestDismiss={() => {
-        setConfirmingDismiss(true);
-      }}
-      onRetry={() => {
-        retry({ launchTarget: selectedLaunchTarget, sessionId: selectedSessionId }).catch(onClientError);
-      }}
-      onToggleDocument={() => {
-        setShowDocument(shown => !shown);
-      }}
     />
   );
 };

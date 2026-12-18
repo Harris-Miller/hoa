@@ -22,7 +22,7 @@ export const AttachmentTileView: FC<{
     {/* Shown on hover and whenever it has keyboard focus, so it is reachable without a pointer. */}
     <Button
       aria-label={`Remove ${name}`}
-      className="absolute top-0.5 right-0.5 bg-black/70 text-white opacity-0 hover:bg-black/90 focus-visible:opacity-100 group-hover/tile:opacity-100"
+      className="absolute top-0.5 right-0.5 bg-background/80 text-foreground opacity-0 hover:bg-background focus-visible:opacity-100 group-hover/tile:opacity-100"
       disabled={disabled}
       onClick={event => {
         event.stopPropagation();

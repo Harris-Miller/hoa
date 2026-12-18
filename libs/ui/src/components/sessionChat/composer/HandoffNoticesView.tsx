@@ -4,53 +4,65 @@ import { Alert, AlertDescription, AlertTitle } from '#ui/alert';
 import { Button } from '#ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '#ui/dialog';
 
+import type { HandoffFailureStage } from '../../../atoms/handoffState.atoms.ts';
+
+const STAGE_LABEL: Readonly<Record<HandoffFailureStage, string>> = {
+  configure: 'Configuring the new session failed',
+  create: 'Creating the new session failed',
+  interrupted: 'The Handoff was interrupted',
+  prompt: 'Sending the handoff to the new session failed',
+  unavailable: 'The target agent is not available',
+};
+
 export type HandoffFailureNotice = {
   /** Saved handoff document, shown on request. */
   readonly document: string;
-  readonly message: string;
+  /** Agent-reported detail; may be empty. */
+  readonly detail: string;
+  readonly onRequestDismiss: () => void;
+  readonly onRetry: () => void;
+  readonly onToggleDocument: () => void;
   readonly retrying: boolean;
   /** Retry is blocked while retrying or another Handoff runs. */
   readonly retryDisabled: boolean;
   readonly showDocument: boolean;
+  readonly stage: HandoffFailureStage;
+};
+
+export type HandoffArchiveOffer = {
+  readonly onArchive: () => void;
+  readonly onDismiss: () => void;
+};
+
+/** The confirm-discard dialog; present (even closed-state absent) only while confirming. */
+export type HandoffDismissConfirm = {
+  readonly onDiscard: () => void;
+  readonly onKeepIt: () => void;
 };
 
 /** Failed-delivery notice, the post-Handoff archive offer and the confirm-discard dialog of the source session. */
 export const HandoffNoticesView: FC<{
-  readonly archiveOffer: boolean;
-  readonly confirmingDismiss: boolean;
+  readonly archiveOffer?: HandoffArchiveOffer;
+  /** Set while the discard confirmation is open. */
+  readonly dismissConfirm?: HandoffDismissConfirm;
   readonly failure?: HandoffFailureNotice;
-  readonly onArchive: () => void;
-  readonly onDiscard: () => void;
-  readonly onDismissOffer: () => void;
-  readonly onKeepIt: () => void;
-  readonly onRequestDismiss: () => void;
-  readonly onRetry: () => void;
-  readonly onToggleDocument: () => void;
-}> = ({
-  archiveOffer,
-  confirmingDismiss,
-  failure,
-  onArchive,
-  onDiscard,
-  onDismissOffer,
-  onKeepIt,
-  onRequestDismiss,
-  onRetry,
-  onToggleDocument,
-}) => (
+}> = ({ archiveOffer, dismissConfirm, failure }) => (
   <div className="mb-2 flex flex-col gap-2">
     {failure === undefined ? null : (
       <Alert className="bg-transparent" variant="destructive">
         <AlertTitle>Handoff failed</AlertTitle>
-        <AlertDescription>{failure.message}</AlertDescription>
+        <AlertDescription>
+          {STAGE_LABEL[failure.stage]}
+          {failure.detail.length > 0 ? `: ${failure.detail}` : ''}. The handoff document is saved for retry.
+        </AlertDescription>
         <div className="mt-2 flex gap-2">
-          <Button disabled={failure.retryDisabled} onClick={onRetry} size="sm">
+          <Button disabled={failure.retryDisabled} onClick={failure.onRetry} size="sm">
             {failure.retrying ? 'Retrying…' : 'Retry handoff'}
           </Button>
-          <Button onClick={onToggleDocument} size="sm" variant="ghost">
+          <Button onClick={failure.onToggleDocument} size="sm" variant="ghost">
             {failure.showDocument ? 'Hide document' : 'View document'}
           </Button>
-          <Button disabled={failure.retrying} onClick={onRequestDismiss} size="sm" variant="ghost">
+          <Button disabled={failure.retrying} onClick={failure.onRequestDismiss} size="sm" variant="ghost">
             Dismiss
           </Button>
         </div>
@@ -59,22 +71,22 @@ export const HandoffNoticesView: FC<{
         ) : null}
       </Alert>
     )}
-    {archiveOffer ? (
+    {archiveOffer === undefined ? null : (
       <Alert className="flex items-center gap-2" role="status">
         <span className="flex-1">Handoff complete. Archive this source session?</span>
-        <Button onClick={onArchive} size="sm">
+        <Button onClick={archiveOffer.onArchive} size="sm">
           Archive
         </Button>
-        <Button onClick={onDismissOffer} size="sm" variant="ghost">
+        <Button onClick={archiveOffer.onDismiss} size="sm" variant="ghost">
           Dismiss
         </Button>
       </Alert>
-    ) : null}
+    )}
     <Dialog
       onOpenChange={next => {
-        if (!next) onKeepIt();
+        if (!next) dismissConfirm?.onKeepIt();
       }}
-      open={confirmingDismiss}
+      open={dismissConfirm !== undefined}
     >
       <DialogContent showCloseButton={false}>
         <DialogHeader>
@@ -82,10 +94,10 @@ export const HandoffNoticesView: FC<{
           <DialogDescription>The saved handoff document is deleted and can no longer be retried.</DialogDescription>
         </DialogHeader>
         <DialogFooter>
-          <Button onClick={onKeepIt} variant="outline">
+          <Button onClick={dismissConfirm?.onKeepIt} variant="outline">
             Keep it
           </Button>
-          <Button onClick={onDiscard} variant="destructive">
+          <Button onClick={dismissConfirm?.onDiscard} variant="destructive">
             Discard
           </Button>
         </DialogFooter>

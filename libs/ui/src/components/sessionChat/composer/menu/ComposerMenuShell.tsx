@@ -1,5 +1,5 @@
 import { createContext, useContext, useLayoutEffect, useMemo, useRef } from 'react';
-import type { FC, ReactNode } from 'react';
+import type { FC, ReactNode, Ref } from 'react';
 
 import { cn } from '#ui/hoa/cn';
 import { Tooltip, TooltipContent, TooltipTrigger } from '#ui/tooltip';
@@ -16,6 +16,16 @@ export const composerMenuOptionId = (listboxId: string, index: number): string =
 
 const SHELL_CLASS = 'max-h-80 overflow-auto rounded-lg border bg-popover text-popover-foreground shadow-md';
 
+/** The popover surface shared by the `/` `$` menu and the virtualized `@` menu. */
+export const ComposerMenuSurface: FC<{ readonly children: ReactNode; readonly ref?: Ref<HTMLDivElement> }> = ({
+  children,
+  ref,
+}) => (
+  <div className={SHELL_CLASS} ref={ref}>
+    {children}
+  </div>
+);
+
 /** Placeholder rows while a listing loads; announced as a status, not as an (empty) listbox. */
 export const ComposerMenuLoading: FC = () => (
   <div aria-label="Loading matches" className="flex flex-col gap-1 px-3 py-2" role="status">
@@ -30,6 +40,10 @@ export const ComposerMenuEmpty: FC = () => (
     No matches
   </div>
 );
+
+/** Loading placeholder or empty note, whichever applies; nothing otherwise. The listbox stays mounted beside it. */
+export const ComposerMenuStatus: FC<{ readonly empty: boolean; readonly loading: boolean }> = ({ empty, loading }) =>
+  loading ? <ComposerMenuLoading /> : empty ? <ComposerMenuEmpty /> : null;
 
 export type ComposerMenuShellProps = {
   readonly children: ReactNode;
@@ -81,9 +95,9 @@ export const ComposerMenuShell: FC<ComposerMenuShellProps> = ({
   }
 
   return (
-    <div className={SHELL_CLASS}>
+    <ComposerMenuSurface>
       {/* The editor's aria-controls target stays mounted in every state; status text sits beside it. */}
-      {loading ? <ComposerMenuLoading /> : itemCount === 0 ? <ComposerMenuEmpty /> : null}
+      <ComposerMenuStatus empty={itemCount === 0} loading={loading} />
       <ComposerMenuRowRefContext.Provider value={registry}>
         <div
           aria-busy={loading || undefined}
@@ -95,7 +109,7 @@ export const ComposerMenuShell: FC<ComposerMenuShellProps> = ({
           {loading ? null : children}
         </div>
       </ComposerMenuRowRefContext.Provider>
-    </div>
+    </ComposerMenuSurface>
   );
 };
 
