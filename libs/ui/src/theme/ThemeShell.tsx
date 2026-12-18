@@ -18,7 +18,7 @@ export const ThemeShell: FC<{
   <StyledEngineProvider enableCssLayer>
     <ThemeProvider noSsr theme={theme}>
       <ShadcnThemeBridge colors={colors} />
-      {/* The one toast host: above every gate, so toasts raised during startup show. */}
+      {/* The one toast host, mounted above the children so toasts raised during startup show. */}
       <Toaster position="top-center" theme={colors.mode} />
       {children}
     </ThemeProvider>

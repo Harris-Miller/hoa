@@ -102,7 +102,7 @@ Pages live in `apps/website/content/`. See [`apps/website/README.md`](./apps/web
 pnpm run storybook   # http://localhost:6006
 ```
 
-One Storybook (`tooling/storybook`) renders every `*.stories.tsx` under `apps/*/src` and `libs/*/src`; new stories need no config edit. Stories get the app theme and global styles, and the toolbar's Theme item switches presets (default `default-dark`), so stories never wrap themselves. Stories must live under a package's `src/` (the glob is `apps/*/src` and `libs/*/src`). Tailwind scans `libs/ui/src` (via `globals.css`) and `apps/*/src`; a story in another lib needs a matching `@source` line in `tooling/storybook/.storybook/preview.css` if it uses Tailwind classes not already scanned. Stories are never imported by app code, so they stay out of production builds.
+One Storybook (`tooling/storybook`) renders every `*.stories.tsx` under a package's `src/` in `apps/*` and `libs/*`; new stories need no config edit. Stories get the app theme and global styles, and the toolbar's Theme item switches presets (default `default-dark`), so stories never wrap themselves. The preview binds a fake Host whose filesystem serves an empty settings document, so atom-backed stories render with defaults. Tailwind scans `libs/ui/src` (via `globals.css`) and `apps/*/src`; a story in another lib needs a matching `@source` line in `tooling/storybook/.storybook/preview.css` if it uses Tailwind classes not already scanned. Stories are never imported by app code, so they stay out of production builds.
 
 ### Environment and beta flags
 
@@ -118,7 +118,7 @@ docker compose up -d   # Grafana at http://localhost:3000
 
 Product analytics go to a PostHog you run yourself; with no token set they are a no-op. See [`docs/local-posthog.md`](./docs/local-posthog.md) and [`docs/observability-debugging.md`](./docs/observability-debugging.md).
 
-The MCP servers in `.mcp.json` and `.codex/config.toml` (Tauri, Grafana, Tempo, Chrome DevTools, PostHog) are for coding agents and expect these local services. You don't need them to contribute.
+The MCP servers in `.mcp.json` and `.codex/config.toml` (Tauri, Grafana, Tempo, Chrome DevTools, PostHog, Storybook) are for coding agents and expect these local services; the Storybook one needs `pnpm run storybook` running on port 6006. You don't need them to contribute.
 
 ## Making a change
 

@@ -104,8 +104,8 @@ permissions:
   tsdown:
     skills: false
 
-# Storybook 11.0.7 is newer than the minimumReleaseAge policy and install fails without these.
-# Remove once it ages past the policy.
+# Storybook 11.0.7 was published inside pnpm's default minimumReleaseAge window, so install fails without these.
+# Remove once 11.0.7 ages past that window.
 minimumReleaseAgeExclude:
   - '@storybook/builder-vite@11.0.7'
   - '@storybook/react-vite@11.0.7'
