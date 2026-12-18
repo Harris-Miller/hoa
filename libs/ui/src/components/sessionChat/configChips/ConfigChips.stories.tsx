@@ -100,3 +100,18 @@ export const ModelEffortChip = () => (
     />
   </div>
 );
+
+export const ModelEffortPickerOpen = () => (
+  <div className="h-96">
+    <SessionModelEffortChip
+      defaultOpen
+      effort={effort}
+      launchTarget="claude-agent-acp"
+      model={model}
+      onChange={noop}
+      options={options}
+      prefs={EMPTY_MODEL_PICKER_PREFS}
+      unavailableModelIds={['haiku']}
+    />
+  </div>
+);

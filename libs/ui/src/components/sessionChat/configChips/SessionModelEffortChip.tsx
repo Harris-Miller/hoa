@@ -19,6 +19,8 @@ import { configOptionChoiceLabel } from './sessionConfigOptionSelectViews.ts';
 import { ultracodeToggleDiffs } from './ultracode.ts';
 
 export const SessionModelEffortChip: FC<{
+  /** Mount with the popover open (stories). */
+  readonly defaultOpen?: boolean;
   readonly disabled?: boolean;
   readonly effort?: NormalizedSelectConfigOption;
   readonly launchTarget?: AgentLaunchTarget;
@@ -28,7 +30,17 @@ export const SessionModelEffortChip: FC<{
   readonly options?: readonly NormalizedConfigOption[];
   readonly prefs: ModelPickerPrefs;
   readonly unavailableModelIds?: readonly string[];
-}> = ({ disabled = false, effort, launchTarget, model, onChange, options = [], prefs, unavailableModelIds = [] }) => {
+}> = ({
+  defaultOpen = false,
+  disabled = false,
+  effort,
+  launchTarget,
+  model,
+  onChange,
+  options = [],
+  prefs,
+  unavailableModelIds = [],
+}) => {
   const [hover, setHover] = useState<ModelRow | undefined>();
 
   const { optionRows, paneHeight, rows, suffix, ultracode } = pickerViewModel(launchTarget, {
@@ -53,6 +65,7 @@ export const SessionModelEffortChip: FC<{
 
   return (
     <Popover
+      defaultOpen={defaultOpen}
       onOpenChange={open => {
         if (!open) setHover(undefined);
       }}
