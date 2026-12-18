@@ -1,3 +1,4 @@
+import { Check } from 'lucide-react';
 import type { FC } from 'react';
 
 import {
@@ -70,12 +71,13 @@ export const SessionAgentChip: FC<SessionAgentChipProps> = ({
               value={launchTarget}
             >
               <AgentLaunchTargetIcon launchTarget={launchTarget} />
-              <span className="flex flex-col">
+              <span className="flex flex-1 flex-col">
                 <span>{agentLaunchTargetLabel(launchTarget)}</span>
                 {unavailableReasons?.[launchTarget] === undefined ? null : (
                   <span className="text-muted-foreground">{unavailableReasons[launchTarget]}</span>
                 )}
               </span>
+              {value === launchTarget ? <Check aria-hidden className="shrink-0" /> : null}
             </DropdownMenuRadioItem>
           ))}
         </DropdownMenuRadioGroup>

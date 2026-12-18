@@ -43,7 +43,7 @@ const mode = select('mode', 'default', [
   { description: 'Apply edits without asking', id: 'acceptEdits', name: 'Auto accept edits' },
 ]);
 const options: readonly NormalizedConfigOption[] = [
-  { currentValue: false, id: 'fast-mode', name: 'Fast mode', type: 'boolean' },
+  { currentValue: false, id: 'fast', name: 'Fast mode', type: 'boolean' },
 ];
 
 export const AgentChip = () => (
