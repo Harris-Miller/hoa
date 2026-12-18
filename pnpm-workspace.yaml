@@ -88,7 +88,7 @@ catalog:
   tailwind-variants: ^4.1.0
   '@shadcn/react': ^0.3.1
   sonner: ^2.0.8
-  '@storybook/addon-mcp': 11.0.7
+  '@storybook/addon-mcp': ^11.0.7
 
 allowBuilds:
   '@vscode/vsce-sign': false # optional; only needed to sign Marketplace VSIX
