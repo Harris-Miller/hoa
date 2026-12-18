@@ -2,7 +2,7 @@
  * Tailwind v4 + shadcn (preset b2Cjy1qnw, Base UI) entry, shared by both hosts. See libs/ui ADR 0020.
  *
  * Layer order is declared first so it wins no matter which stylesheet loads first. MUI renders into `mui`
- * (`StyledEngineProvider enableCssLayer` in AppThemeProvider); Allotment's stylesheet stays unlayered and so
+ * (`StyledEngineProvider enableCssLayer` in ThemeShell); Allotment's stylesheet stays unlayered and so
  * outranks every layer.
  *
  * Preflight is deliberately NOT imported while MUI and shadcn coexist: its element resets (buttons, headings,
@@ -85,7 +85,7 @@
 
 /*
  * Color tokens (--background, --primary, ...) and the `.dark` class are NOT defined here: the single source is the
- * active theme (themes.ts), bridged onto <html> by `ShadcnThemeBridge` in theme/AppThemeProvider.tsx (ADR 0020).
+ * active theme (themes.ts), bridged onto <html> by `ShadcnThemeBridge` in theme/ThemeShell.tsx (ADR 0020).
  *
  * Minimal stand-in for the Preflight button reset, scoped to shadcn buttons so MUI and Allotment are untouched.
  */

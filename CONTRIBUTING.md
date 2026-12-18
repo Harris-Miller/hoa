@@ -40,7 +40,7 @@ A [Turborepo](https://turborepo.com/) + pnpm workspaces monorepo.
 | `libs/context-services`                             | Portable host abstractions (Effect services)                                     |
 | `libs/context-services-{node,tauri,vscode-webview}` | Live implementations of those services per host                                  |
 | `libs/analytics-posthog`                            | PostHog implementation of product Analytics                                      |
-| `tooling/`                                          | Shared Oxlint, tsconfig and Vitest config                                        |
+| `tooling/`                                          | Shared Oxlint, tsconfig and Vitest config, and the root Storybook                |
 | `docs/`                                             | System-wide ADRs, research notes, and dev guides                                 |
 
 [`GLOSSARY-MAP.md`](./GLOSSARY-MAP.md) indexes each package's `GLOSSARY.md` and explains how the packages relate. Read the relevant glossary before you work in a package.
@@ -96,6 +96,14 @@ pnpm --filter=@apps/website dev             # hot reload
 
 Pages live in `apps/website/content/`. See [`apps/website/README.md`](./apps/website/README.md).
 
+### Storybook
+
+```sh
+pnpm run storybook   # http://localhost:6006
+```
+
+One Storybook (`tooling/storybook`) renders every `*.stories.tsx` under a package's `src/` in `apps/*` and `libs/*`; new stories need no config edit. Stories get the app theme and global styles, and the toolbar's Theme item switches presets (default `default-dark`), so stories never wrap themselves. The preview binds a fake Host whose filesystem serves an empty settings document, so atom-backed stories render with defaults. Tailwind scans `libs/ui/src` (via `globals.css`) and `apps/*/src`; a story in another lib needs a matching `@source` line in `tooling/storybook/.storybook/preview.css` if it uses Tailwind classes not already scanned. Stories are never imported by app code, so they stay out of production builds.
+
 ### Environment and beta flags
 
 Each app's committed `.env.development` sets dev defaults, including the beta-agent flags `HOA_ANTIGRAVITY_BETA` and `HOA_CURSOR_BETA`. Put personal overrides and secrets in a gitignored `.env` next to it (for example `POSTHOG_PROJECT_TOKEN`). Never commit a `.env`.
@@ -110,7 +118,7 @@ docker compose up -d   # Grafana at http://localhost:3000
 
 Product analytics go to a PostHog you run yourself; with no token set they are a no-op. See [`docs/local-posthog.md`](./docs/local-posthog.md) and [`docs/observability-debugging.md`](./docs/observability-debugging.md).
 
-The MCP servers in `.mcp.json` and `.codex/config.toml` (Tauri, Grafana, Tempo, Chrome DevTools, PostHog) are for coding agents and expect these local services. You don't need them to contribute.
+The MCP servers in `.mcp.json` and `.codex/config.toml` (Tauri, Grafana, Tempo, Chrome DevTools, PostHog, Storybook) are for coding agents and expect these local services; the Storybook one needs `pnpm run storybook` running on port 6006. You don't need them to contribute.
 
 ## Making a change
 
