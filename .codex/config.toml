@@ -19,3 +19,6 @@ args = [
   "--browser-url=http://127.0.0.1:9222",
   "--experimental-include-all-pages",
 ]
+
+[mcp_servers.storybook]
+url = "http://localhost:6006/mcp"
