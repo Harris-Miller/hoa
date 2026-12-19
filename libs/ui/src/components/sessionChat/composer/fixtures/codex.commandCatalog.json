@@ -1,0 +1,59 @@
+{
+  "commands": [
+    {
+      "description": "Turn plan mode on.",
+      "isSkill": false,
+      "name": "plan"
+    },
+    {
+      "description": "Show the status of the MCP servers, or reconnect them.",
+      "isSkill": false,
+      "name": "mcp"
+    },
+    {
+      "description": "List available skills.",
+      "isSkill": false,
+      "name": "skills"
+    },
+    {
+      "description": "Display session configuration and token usage.",
+      "isSkill": false,
+      "name": "status"
+    },
+    {
+      "description": "Review uncommitted changes, or review with custom instructions.",
+      "isSkill": false,
+      "name": "review"
+    },
+    {
+      "description": "Review changes relative to a base branch.",
+      "isSkill": false,
+      "name": "review-branch"
+    },
+    {
+      "description": "Review a specific commit.",
+      "isSkill": false,
+      "name": "review-commit"
+    },
+    {
+      "description": "Summarize conversation to avoid hitting the context limit.",
+      "isSkill": false,
+      "name": "compact"
+    },
+    {
+      "description": "Set a goal to keep pursuing.",
+      "isSkill": false,
+      "name": "goal"
+    },
+    {
+      "description": "Rename the current session.",
+      "isSkill": false,
+      "name": "rename"
+    },
+    {
+      "description": "Sign out of Codex. This option is available when you are logged in via ChatGPT.",
+      "isSkill": false,
+      "name": "logout"
+    }
+  ]
+}

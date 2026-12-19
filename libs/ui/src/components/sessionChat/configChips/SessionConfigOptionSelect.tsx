@@ -1,11 +1,16 @@
-import ListItemText from '@mui/material/ListItemText';
-import Menu from '@mui/material/Menu';
-import MenuItem from '@mui/material/MenuItem';
 import type { FC } from 'react';
 
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from '#ui/dropdown-menu';
+
 import type { NormalizedSelectConfigOption } from '../../../host/acpSessionBootstrap.ts';
+import { ChoiceItemText } from './ChoiceItemText.tsx';
 import { ComposerChromeChip } from './ComposerChromeChip.tsx';
-import { useComposerChromeMenu } from './composerChromeMenu.ts';
 import { configOptionChoiceLabel, selectChoiceViews } from './sessionConfigOptionSelectViews.ts';
 
 /** Pill for a select Config option — current value only; Menu for choices. */
@@ -15,7 +20,6 @@ export const SessionConfigOptionSelect: FC<{
   readonly option: NormalizedSelectConfigOption;
   readonly unavailableModelIds?: readonly string[];
 }> = ({ disabled, onChange, option, unavailableModelIds }) => {
-  const menu = useComposerChromeMenu();
   const choices = selectChoiceViews(option, unavailableModelIds);
 
   if (choices.length === 0) {
@@ -23,26 +27,28 @@ export const SessionConfigOptionSelect: FC<{
   }
 
   return (
-    <>
-      <ComposerChromeChip disabled={disabled} onClick={menu.openFromClick}>
+    <DropdownMenu>
+      <DropdownMenuTrigger disabled={disabled} render={<ComposerChromeChip />}>
         {configOptionChoiceLabel(option)}
-      </ComposerChromeChip>
-      <Menu {...menu.menuProps} sx={{ maxWidth: 360 }}>
-        {choices.map(choice => (
-          <MenuItem
-            disabled={choice.disabled}
-            key={choice.id}
-            onClick={() => {
-              onChange(option.id, choice.id);
-              menu.close();
-            }}
-            selected={option.currentValue === choice.id}
-            sx={{ alignItems: 'flex-start', whiteSpace: 'normal' }}
-          >
-            <ListItemText primary={choice.label} secondary={choice.description} />
-          </MenuItem>
-        ))}
-      </Menu>
-    </>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent className="max-w-90" side="top">
+        <DropdownMenuRadioGroup
+          onValueChange={value => {
+            onChange(option.id, value);
+          }}
+          value={option.currentValue}
+        >
+          {choices.map(choice => (
+            <DropdownMenuRadioItem className="items-start" disabled={choice.disabled} key={choice.id} value={choice.id}>
+              <ChoiceItemText
+                description={choice.description}
+                label={choice.label}
+                selected={option.currentValue === choice.id}
+              />
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 };

@@ -131,7 +131,7 @@ const TranscriptImageStrip: FC<{ readonly images: readonly UserMessageImageRef[]
 const USER_FRAGMENT_MARKDOWN_CLASS =
   'inline! text-[length:inherit]! leading-[inherit]! min-[48rem]:text-[length:inherit]! [&_p]:inline [&_p]:m-0';
 
-const chipSx = { maxWidth: '100%', overflowWrap: 'anywhere', userSelect: 'text', whiteSpace: 'normal' } as const;
+const CHIP_CLASS = 'max-w-full select-text whitespace-normal [overflow-wrap:anywhere]';
 
 /** Transcript chips must be selectable so copy includes them; composer keeps userSelect: none. */
 type TranscriptChipProps = {
@@ -151,9 +151,9 @@ const TranscriptChip: FC<TranscriptChipProps> = props => {
       {...linkProps}
     >
       {props.kind === 'command' ? (
-        <ChipContent kind="command" label={props.label} sx={chipSx} />
+        <ChipContent kind="command" label={props.label} className={CHIP_CLASS} />
       ) : (
-        <ChipContent href={props.href} kind="markdownLink" label={props.label} sx={chipSx} />
+        <ChipContent href={props.href} kind="markdownLink" label={props.label} className={CHIP_CLASS} />
       )}
     </span>
   );

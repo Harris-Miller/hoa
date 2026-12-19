@@ -1,6 +1,6 @@
 import { ForkDialogView } from './ForkDialogView.tsx';
 
-const meta = { title: 'Session Chat/ForkDialogView' };
+const meta = { title: 'Prompt Composer/ForkDialogView' };
 export default meta;
 
 export const NoDirectories = () => (

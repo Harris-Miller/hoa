@@ -3,7 +3,6 @@ import { resolve } from 'node:path';
 // @vitest-environment happy-dom
 import { RegistryContext } from '@effect/atom-react';
 import { assert, describe, it } from '@effect/vitest';
-import { ThemeProvider } from '@mui/material/styles';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { AsyncResult, AtomRegistry } from 'effect/reactivity';
 import type { ComponentProps } from 'react';
@@ -18,7 +17,6 @@ import type { ConfigOptionIndex } from '../../../host/configProbe.ts';
 import { DEFAULT_SEED_TEXT } from '../../../host/handoffDocument.ts';
 import { directoryProject } from '../../../host/project.testing.ts';
 import { bindHostRuntime } from '../../../hostRuntime.ts';
-import { theme } from '../../../theme/themes.ts';
 import { DirectoryPickerContext } from '../../DirectoryPickerContext.tsx';
 import type { HandoffModalConfirm } from './HandoffModal.tsx';
 
@@ -114,21 +112,19 @@ const renderModal = (
   );
   const ui = (
     <RegistryContext.Provider value={registry}>
-      <ThemeProvider theme={theme}>
-        <DirectoryPickerContext.Provider value={options.picker === true ? PICKER : undefined}>
-          <HandoffModal
-            getConfigOptionIndex={() => undefined}
-            onCancel={() => undefined}
-            onConfirm={arg => confirmed.push(arg)}
-            open
-            selectableLaunchTargets={[CODEX]}
-            source={SOURCE}
-            sourceLaunchTarget={CODEX}
-            usableLaunchTargets={[CODEX]}
-            {...props}
-          />
-        </DirectoryPickerContext.Provider>
-      </ThemeProvider>
+      <DirectoryPickerContext.Provider value={options.picker === true ? PICKER : undefined}>
+        <HandoffModal
+          getConfigOptionIndex={() => undefined}
+          onCancel={() => undefined}
+          onConfirm={arg => confirmed.push(arg)}
+          open
+          selectableLaunchTargets={[CODEX]}
+          source={SOURCE}
+          sourceLaunchTarget={CODEX}
+          usableLaunchTargets={[CODEX]}
+          {...props}
+        />
+      </DirectoryPickerContext.Provider>
     </RegistryContext.Provider>
   );
   render(ui);
@@ -292,18 +288,16 @@ describe('HandoffModal confirm', () => {
     let index: ConfigOptionIndex | undefined;
     const ui = () => (
       <RegistryContext.Provider value={registry}>
-        <ThemeProvider theme={theme}>
-          <HandoffModal
-            getConfigOptionIndex={() => index}
-            onCancel={() => undefined}
-            onConfirm={arg => confirmed.push(arg)}
-            open
-            selectableLaunchTargets={[CODEX]}
-            source={SOURCE}
-            sourceLaunchTarget={CODEX}
-            usableLaunchTargets={[CODEX]}
-          />
-        </ThemeProvider>
+        <HandoffModal
+          getConfigOptionIndex={() => index}
+          onCancel={() => undefined}
+          onConfirm={arg => confirmed.push(arg)}
+          open
+          selectableLaunchTargets={[CODEX]}
+          source={SOURCE}
+          sourceLaunchTarget={CODEX}
+          usableLaunchTargets={[CODEX]}
+        />
       </RegistryContext.Provider>
     );
 

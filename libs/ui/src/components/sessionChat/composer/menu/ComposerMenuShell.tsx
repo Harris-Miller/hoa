@@ -1,21 +1,8 @@
-import Box from '@mui/material/Box';
-import List from '@mui/material/List';
-import ListItemButton from '@mui/material/ListItemButton';
-import Paper from '@mui/material/Paper';
-import Skeleton from '@mui/material/Skeleton';
-import Typography from '@mui/material/Typography';
 import { createContext, useContext, useLayoutEffect, useMemo, useRef } from 'react';
-import type { FC, ReactNode } from 'react';
+import type { FC, ReactNode, Ref } from 'react';
 
-import { FONT_FAMILY_MONO } from '../../../../theme/tokens.ts';
-
-const menuShellSx = {
-  bgcolor: 'background.paper',
-  border: 1,
-  borderColor: 'divider',
-  maxHeight: 320,
-  overflow: 'auto',
-} as const;
+import { cn } from '#ui/hoa/cn';
+import { Tooltip, TooltipContent, TooltipTrigger } from '#ui/tooltip';
 
 type RowRefRegistry = {
   readonly register: (index: number, node: HTMLElement | null) => void;
@@ -23,18 +10,61 @@ type RowRefRegistry = {
 
 const ComposerMenuRowRefContext = createContext<null | RowRefRegistry>(null);
 
+/** DOM id of option `index` in the menu `listboxId`; the editor's `aria-activedescendant` points at it. */
+export const composerMenuOptionId = (listboxId: string, index: number): string =>
+  `${listboxId}-option-${String(index)}`;
+
+const SHELL_CLASS = 'max-h-80 overflow-auto rounded-lg border bg-popover text-popover-foreground shadow-md';
+
+/** The popover surface shared by the `/` `$` menu and the virtualized `@` menu. */
+export const ComposerMenuSurface: FC<{ readonly children: ReactNode; readonly ref?: Ref<HTMLDivElement> }> = ({
+  children,
+  ref,
+}) => (
+  <div className={SHELL_CLASS} ref={ref}>
+    {children}
+  </div>
+);
+
+/** Placeholder rows while a listing loads; announced as a status, not as an (empty) listbox. */
+export const ComposerMenuLoading: FC = () => (
+  <div aria-label="Loading matches" className="flex flex-col gap-1 px-3 py-2" role="status">
+    {Array.from({ length: 4 }, (_, index) => (
+      <div className="h-7 animate-pulse rounded-md bg-muted" key={index} />
+    ))}
+  </div>
+);
+
+export const ComposerMenuEmpty: FC = () => (
+  <div className="px-3 py-2 text-xs text-muted-foreground" role="status">
+    No matches
+  </div>
+);
+
+/** Loading placeholder or empty note, whichever applies; nothing otherwise. The listbox stays mounted beside it. */
+export const ComposerMenuStatus: FC<{ readonly empty: boolean; readonly loading: boolean }> = ({ empty, loading }) =>
+  loading ? <ComposerMenuLoading /> : empty ? <ComposerMenuEmpty /> : null;
+
 export type ComposerMenuShellProps = {
   readonly children: ReactNode;
   readonly focusedIndex: number;
   readonly itemCount: number;
+  readonly label: string;
+  readonly listboxId: string;
   readonly loading?: boolean;
   readonly open: boolean;
 };
 
+/**
+ * The `/` and `$` menu surface. Focus never leaves the editor: the editor points `aria-activedescendant` at the focused
+ * option of this listbox and handles the arrow keys, so rows are not focusable and ignore mouse-down.
+ */
 export const ComposerMenuShell: FC<ComposerMenuShellProps> = ({
   children,
   focusedIndex,
   itemCount,
+  label,
+  listboxId,
   loading = false,
   open,
 }) => {
@@ -65,70 +95,89 @@ export const ComposerMenuShell: FC<ComposerMenuShellProps> = ({
   }
 
   return (
-    <Paper elevation={8} sx={menuShellSx}>
-      {loading ? (
-        <Box sx={{ px: 1.5, py: 1 }}>
-          {Array.from({ length: 4 }, (_, index) => (
-            <Skeleton height={28} key={index} sx={{ mb: 0.5 }} variant="rounded" />
-          ))}
-        </Box>
-      ) : itemCount === 0 ? (
-        <Typography color="text.secondary" sx={{ px: 1.5, py: 1 }} variant="body2">
-          No matches
-        </Typography>
-      ) : (
-        <ComposerMenuRowRefContext.Provider value={registry}>
-          <List dense disablePadding>
-            {children}
-          </List>
-        </ComposerMenuRowRefContext.Provider>
-      )}
-    </Paper>
+    <ComposerMenuSurface>
+      {/* The editor's aria-controls target stays mounted in every state; status text sits beside it. */}
+      <ComposerMenuStatus empty={itemCount === 0} loading={loading} />
+      <ComposerMenuRowRefContext.Provider value={registry}>
+        <div
+          aria-busy={loading || undefined}
+          aria-label={label}
+          className={loading || itemCount === 0 ? undefined : 'p-1'}
+          id={listboxId}
+          role="listbox"
+        >
+          {loading ? null : children}
+        </div>
+      </ComposerMenuRowRefContext.Provider>
+    </ComposerMenuSurface>
   );
 };
 
 export type ComposerMenuRowProps = {
   readonly index: number;
+  readonly itemCount: number;
+  readonly listboxId: string;
   readonly onFocusIndexChange: (index: number) => void;
   readonly onSelect: () => void;
   readonly primary: ReactNode;
   readonly secondary?: ReactNode;
   readonly selected: boolean;
+  /** Hover text for a row whose secondary text is truncated. */
+  readonly tooltip?: string;
 };
 
 export const ComposerMenuRow: FC<ComposerMenuRowProps> = ({
   index,
+  itemCount,
+  listboxId,
   onFocusIndexChange,
   onSelect,
   primary,
   secondary,
   selected,
+  tooltip,
 }) => {
   const registry = useContext(ComposerMenuRowRefContext);
   const hasSecondary = secondary != null && secondary !== false && secondary !== '';
 
-  return (
-    <ListItemButton
+  const row = (
+    // oxlint-disable-next-line jsx-a11y/interactive-supports-focus, jsx-a11y/click-events-have-key-events -- focus stays in the editor (aria-activedescendant); the editor owns the keys
+    <div
+      aria-posinset={index + 1}
+      aria-selected={selected}
+      aria-setsize={itemCount}
+      className={cn(
+        'flex min-h-8 w-full cursor-default items-center rounded-md px-2 py-1 text-xs select-none',
+        selected && 'bg-accent text-accent-foreground',
+      )}
+      id={composerMenuOptionId(listboxId, index)}
       onClick={onSelect}
+      onMouseDown={event => {
+        // Keep the caret and focus in the editor while a row is chosen with the pointer.
+        event.preventDefault();
+      }}
       onMouseEnter={() => {
         onFocusIndexChange(index);
       }}
       ref={node => {
         registry?.register(index, node);
       }}
-      selected={selected}
-      sx={{ py: 0.75 }}
+      role="option"
     >
-      <Typography component="div" noWrap sx={{ width: '100%' }} variant="body2">
-        <Box component="span" sx={{ fontFamily: FONT_FAMILY_MONO, mr: hasSecondary ? 1 : 0 }}>
-          {primary}
-        </Box>
-        {hasSecondary ? (
-          <Box component="span" sx={{ color: 'text.secondary' }}>
-            {secondary}
-          </Box>
-        ) : null}
-      </Typography>
-    </ListItemButton>
+      <div className="w-full truncate">
+        <span className={cn('font-mono', hasSecondary && 'mr-2')}>{primary}</span>
+        {hasSecondary ? <span className="text-muted-foreground">{secondary}</span> : null}
+      </div>
+    </div>
+  );
+
+  if (tooltip === undefined) {
+    return row;
+  }
+  return (
+    <Tooltip>
+      <TooltipTrigger delay={400} render={row} />
+      <TooltipContent side="left">{tooltip}</TooltipContent>
+    </Tooltip>
   );
 };

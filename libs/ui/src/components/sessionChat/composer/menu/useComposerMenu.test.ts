@@ -309,3 +309,33 @@ describe('#278 F4: delayed FS resolution stays with the Session it started on', 
     assert.deepStrictEqual(attachments.B, [], 'B received the image attachment resolved for A');
   });
 });
+
+describe('useComposerMenu editor ARIA', () => {
+  it('points the editor at the focused option while a menu is open and clears it when closed', () => {
+    const { hook, type } = setup();
+    assert.isFalse(hook.result.current.editorAria.expanded);
+    assert.isUndefined(hook.result.current.editorAria.activeDescendant);
+
+    type('/st');
+    const { editorAria, commandMenuProps } = hook.result.current;
+    assert.isTrue(editorAria.expanded);
+    assert.strictEqual(editorAria.controls, commandMenuProps.listboxId);
+    assert.strictEqual(editorAria.activeDescendant, `${commandMenuProps.listboxId}-option-0`);
+
+    act(() => {
+      hook.result.current.keyHandlers.onArrowDown();
+    });
+    assert.strictEqual(hook.result.current.editorAria.activeDescendant, `${commandMenuProps.listboxId}-option-1`);
+
+    type('/st ');
+    assert.isFalse(hook.result.current.editorAria.expanded);
+    assert.isUndefined(hook.result.current.editorAria.activeDescendant);
+  });
+
+  it('has no active descendant while no entry matches', () => {
+    const { hook, type } = setup();
+    type('@zzzzzz');
+    assert.isTrue(hook.result.current.editorAria.expanded);
+    assert.isUndefined(hook.result.current.editorAria.activeDescendant);
+  });
+});
