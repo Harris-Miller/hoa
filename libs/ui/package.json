@@ -4,7 +4,6 @@
   "license": "ISC",
   "type": "module",
   "imports": {
-    "#ui/hoa/components/*": "./src/ui/hoa/components/*.tsx",
     "#ui/hoa/*": "./src/ui/hoa/*.ts",
     "#ui/*": "./src/ui/*.tsx"
   },

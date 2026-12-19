@@ -23,8 +23,8 @@ describe('ShadcnThemeBridge', () => {
 
   it('uses the distinct secondary and input colors of Mira Dark', () => {
     render(<ShadcnThemeBridge colors={THEME_COLORS['mira-dark']} font={DEFAULT_THEME_FONT} />);
-    expect(document.documentElement.style.getPropertyValue('--secondary')).toBe('oklch(0.274 0.006 286.033)');
-    expect(document.documentElement.style.getPropertyValue('--input')).toBe('oklch(1 0 0 / 15%)');
+    expect(document.documentElement.style.getPropertyValue('--secondary')).toBe('oklch(0.318 0.007 274.747)');
+    expect(document.documentElement.style.getPropertyValue('--input')).toBe('oklch(0.293 0.006 271.223)');
   });
 });
 

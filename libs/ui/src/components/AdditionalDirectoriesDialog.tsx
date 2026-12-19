@@ -3,12 +3,11 @@ import type { FC } from 'react';
 
 import { AdditionalDirectoriesDialogView } from './AdditionalDirectoriesDialogView.tsx';
 import { useDirectoryPicker } from './DirectoryPickerContext.tsx';
-import { useNestedModal } from './useNestedModal.ts';
 
 /**
  * Edits a list of Additional directories: remove entries, and add through the host's directory picker when it has one.
  * The caller decides where Save writes it. `facts` are read-only context lines (a session's cwd and Workspace file).
- * The dialog hides while the host picker is up (the picker is a separate modal), then returns with its list.
+ * The host picker opens as a nested modal inside the dialog.
  */
 export const AdditionalDirectoriesDialog: FC<{
   readonly description: string;
@@ -23,56 +22,52 @@ export const AdditionalDirectoriesDialog: FC<{
 }> = ({ description, facts, initial, onClose, onSave, resetTo, onResetError, title }) => {
   const renderPicker = useDirectoryPicker();
   const [directories, setDirectories] = useState<readonly string[]>(initial);
-  const picker = useNestedModal();
+  const [picking, setPicking] = useState(false);
   const [resetting, setResetting] = useState(false);
 
   return (
-    <>
-      <AdditionalDirectoriesDialogView
-        canAdd={renderPicker !== undefined}
-        description={description}
-        directories={directories}
-        {...(facts === undefined ? {} : { facts })}
-        addButtonRef={picker.opener('nested')}
-        initialFocus={picker.initialFocus}
-        onAdd={() => {
-          picker.show('nested');
-        }}
-        onCancel={onClose}
-        onRemove={directory => {
-          setDirectories(current => current.filter(item => item !== directory));
-        }}
-        {...(resetTo === undefined
-          ? {}
-          : {
-              onReset: () => {
-                setResetting(true);
-                resetTo()
-                  .then(setDirectories)
-                  .catch(onResetError)
-                  .finally(() => {
-                    setResetting(false);
-                  });
-              },
-            })}
-        onSave={() => {
-          onSave(directories);
-          onClose();
-        }}
-        open={!picker.hidden}
-        resetting={resetting}
-        title={title}
-      />
-      {picker.hidden && renderPicker !== undefined
+    <AdditionalDirectoriesDialogView
+      canAdd={renderPicker !== undefined}
+      description={description}
+      directories={directories}
+      {...(facts === undefined ? {} : { facts })}
+      onAdd={() => {
+        setPicking(true);
+      }}
+      onCancel={onClose}
+      onRemove={directory => {
+        setDirectories(current => current.filter(item => item !== directory));
+      }}
+      {...(resetTo === undefined
+        ? {}
+        : {
+            onReset: () => {
+              setResetting(true);
+              resetTo()
+                .then(setDirectories)
+                .catch(onResetError)
+                .finally(() => {
+                  setResetting(false);
+                });
+            },
+          })}
+      onSave={() => {
+        onSave(directories);
+        onClose();
+      }}
+      resetting={resetting}
+      title={title}
+    >
+      {picking && renderPicker !== undefined
         ? renderPicker({
             onClose: () => {
-              picker.hide();
+              setPicking(false);
             },
             onSelect: directory => {
               setDirectories(current => (current.includes(directory) ? current : [...current, directory]));
             },
           })
         : null}
-    </>
+    </AdditionalDirectoriesDialogView>
   );
 };

@@ -1,4 +1,4 @@
-import type { FC } from 'react';
+import type { FC, ReactNode } from 'react';
 
 import { Alert } from '#ui/alert';
 import { Button } from '#ui/button';
@@ -7,11 +7,12 @@ import { Input } from '#ui/input';
 import { Label } from '#ui/label';
 
 /**
- * Presentational New Project dialog. `open` goes false while a nested picker is up: Base UI's modal focus trap
- * and outside-press dismissal would otherwise fight the picker's own modal portaled outside its popup. The owner keeps all state.
+ * Presentational New Project dialog. `children` are nested modals (the folder picker, the directories editor), rendered
+ * inside the dialog so Base UI nests them. The owner keeps all state.
  */
 export const NewProjectDialogView: FC<{
   readonly busy: boolean;
+  readonly children?: ReactNode;
   readonly canEditDirectories: boolean;
   readonly directories: readonly string[];
   readonly folder: string | undefined;
@@ -23,11 +24,11 @@ export const NewProjectDialogView: FC<{
   readonly onEditDirectories: () => void;
   readonly onNameChange: (name: string) => void;
   readonly onUnarchive: () => void;
-  readonly open: boolean;
   readonly refusal: { readonly archived: boolean; readonly message: string } | undefined;
 }> = ({
   busy,
   canEditDirectories,
+  children,
   directories,
   folder,
   name,
@@ -38,14 +39,13 @@ export const NewProjectDialogView: FC<{
   onEditDirectories,
   onNameChange,
   onUnarchive,
-  open,
   refusal,
 }) => (
   <Dialog
     onOpenChange={next => {
       if (!next) onClose();
     }}
-    open={open}
+    open
   >
     <DialogContent className="sm:max-w-xl" showCloseButton={false}>
       <DialogHeader>
@@ -111,6 +111,7 @@ export const NewProjectDialogView: FC<{
           Create
         </Button>
       </DialogFooter>
+      {children}
     </DialogContent>
   </Dialog>
 );

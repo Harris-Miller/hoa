@@ -17,7 +17,6 @@ const base = {
   onEditDirectories: noop,
   onNameChange: noop,
   onUnarchive: noop,
-  open: true,
   refusal: undefined,
 };
 

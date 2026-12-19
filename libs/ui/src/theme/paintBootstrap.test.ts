@@ -34,7 +34,7 @@ describe('startup paint', () => {
     vi.stubGlobal('CSS', { supports: () => true });
     runInThisContext(paintBootstrapScript);
     expect(document.documentElement.classList.contains('dark')).toBe(true);
-    expect(document.documentElement.style.getPropertyValue('--primary')).toBe('oklch(0.452 0.211 324.591)');
+    expect(document.documentElement.style.getPropertyValue('--primary')).toBe('oklch(0.68 0.173 253.301)');
   });
 
   it('uses a safe default when the cache is invalid', () => {

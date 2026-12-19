@@ -1,4 +1,4 @@
-import type { ComponentProps, FC, ReactNode, Ref } from 'react';
+import type { FC, ReactNode } from 'react';
 
 import { Button } from '#ui/button';
 import { Checkbox } from '#ui/checkbox';
@@ -22,16 +22,16 @@ export type HandoffProjectItem = {
 export const HandoffModalView: FC<{
   readonly background: boolean;
   readonly canConfirm: boolean;
+  /** Nested modals (the directories editor, the host picker): rendered inside the dialog so Base UI nests them. */
+  readonly children?: ReactNode;
   /** The agent and Config chip row. */
   readonly configRow: ReactNode;
   /** True while the "Discard the saved Handoff?" confirmation is up. */
   readonly confirmingReplace: boolean;
   /** Label of the target-only directories button; absent where directories do not apply. */
   readonly directoriesLabel?: string;
-  readonly directoriesButtonRef?: Ref<HTMLButtonElement>;
   /** Why the MCP hub is unavailable: the modes that prompt the source session are disabled. */
   readonly hubUnavailableReason?: string;
-  readonly initialFocus?: ComponentProps<typeof DialogContent>['initialFocus'];
   readonly isModeUnavailable: (mode: HandoffMode) => boolean;
   readonly mode: HandoffMode;
   readonly onBackgroundChange: (background: boolean) => void;
@@ -44,22 +44,19 @@ export const HandoffModalView: FC<{
   readonly onPlanFileChange: (planFile: string) => void;
   readonly onProjectChange: (project: string) => void;
   readonly onSeedTextChange: (seedText: string) => void;
-  /** False while a nested editor or host picker is up, so Base UI's focus trap does not fight it. */
   readonly open: boolean;
   readonly planFile: string;
   readonly project: string;
   readonly projectItems: readonly HandoffProjectItem[];
-  readonly projectTriggerRef?: Ref<HTMLButtonElement>;
   readonly seedText: string;
 }> = ({
   background,
   canConfirm,
+  children,
   configRow,
   confirmingReplace,
-  directoriesButtonRef,
   directoriesLabel,
   hubUnavailableReason,
-  initialFocus,
   isModeUnavailable,
   mode,
   onBackgroundChange,
@@ -76,7 +73,6 @@ export const HandoffModalView: FC<{
   planFile,
   project,
   projectItems,
-  projectTriggerRef,
   seedText,
 }) => (
   <Dialog
@@ -85,11 +81,7 @@ export const HandoffModalView: FC<{
     }}
     open={open}
   >
-    <DialogContent
-      className="min-h-0 max-h-[calc(100svh-2rem)] overflow-y-auto sm:max-w-xl"
-      {...(initialFocus === undefined ? {} : { initialFocus })}
-      showCloseButton={false}
-    >
+    <DialogContent className="min-h-0 max-h-[calc(100svh-2rem)] overflow-y-auto sm:max-w-xl" showCloseButton={false}>
       <DialogHeader>
         <DialogTitle>Handoff</DialogTitle>
       </DialogHeader>
@@ -151,7 +143,7 @@ export const HandoffModalView: FC<{
               }}
               value={project}
             >
-              <SelectTrigger className="min-w-50" id="handoff-project" ref={projectTriggerRef}>
+              <SelectTrigger className="min-w-50" id="handoff-project">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -165,7 +157,7 @@ export const HandoffModalView: FC<{
           </div>
           {directoriesLabel === undefined ? null : (
             <div className="flex items-center gap-1">
-              <Button onClick={onEditDirectories} ref={directoriesButtonRef} size="sm" variant="ghost">
+              <Button onClick={onEditDirectories} size="sm" variant="ghost">
                 {directoriesLabel}
               </Button>
               <span className="text-muted-foreground text-xs">For the new session only</span>
@@ -215,6 +207,7 @@ export const HandoffModalView: FC<{
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      {children}
     </DialogContent>
   </Dialog>
 );

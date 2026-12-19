@@ -30,7 +30,6 @@ import type { ConfigValueDiff } from '../../../host/sessionConfiguration.ts';
 import { directoriesButtonLabel } from '../../../host/sessionDirectories.ts';
 import { AdditionalDirectoriesDialog } from '../../AdditionalDirectoriesDialog.tsx';
 import { useDirectoryPicker } from '../../DirectoryPickerContext.tsx';
-import { useNestedModal } from '../../useNestedModal.ts';
 import { ConfigChipRow } from '../configChips/ConfigChipRow.tsx';
 import { HandoffModalView } from './HandoffModalView.tsx';
 import type { HandoffProjectItem } from './HandoffModalView.tsx';
@@ -138,7 +137,7 @@ export const HandoffModal: FC<{
   const [background, setBackground] = useState(false);
   // Target-only directory edits: kept while switching Project or agent, sent only where they apply.
   const [directories, setDirectories] = useState<readonly string[] | undefined>(undefined);
-  const nested = useNestedModal<'directories' | 'project'>();
+  const [nested, setNested] = useState<'directories' | 'project' | undefined>(undefined);
   const [confirmingReplace, setConfirmingReplace] = useState(false);
   const keepsSourceProject = project === SOURCE_PROJECT || project === sourceProject?.id;
   const directoriesApply = keepsSourceProject && targetCapabilities.agentCapabilities.sessionAdditionalDirectories;
@@ -204,85 +203,79 @@ export const HandoffModal: FC<{
   ];
 
   return (
-    <>
-      {/* Hidden (not closed) while a nested editor or host picker is up: state lives here, so the form is intact when
-          it returns, with focus on the control that opened the nested modal. */}
-      <HandoffModalView
-        background={background}
-        canConfirm={canConfirm}
-        configRow={
-          <ConfigChipRow
-            agent={{
-              disabled: false,
-              interactive: true,
-              onChange: next => {
-                setTargetLaunchTarget(next);
-                setConfigValues(
-                  hardResetForAgent(getConfigOptionIndex(next), registry.get(modelPickerPrefsAtom(next))).values,
-                );
-              },
-              selectableLaunchTargets,
-              unavailableReasons,
-              usableLaunchTargets,
-              value: targetLaunchTarget,
-            }}
-            configDisabled={false}
-            configOptions={configOptions}
-            onConfigChange={onConfigOptionChange}
-            unavailableModelIds={index?.unavailableModelIds}
-          />
+    <HandoffModalView
+      background={background}
+      canConfirm={canConfirm}
+      configRow={
+        <ConfigChipRow
+          agent={{
+            disabled: false,
+            interactive: true,
+            onChange: next => {
+              setTargetLaunchTarget(next);
+              setConfigValues(
+                hardResetForAgent(getConfigOptionIndex(next), registry.get(modelPickerPrefsAtom(next))).values,
+              );
+            },
+            selectableLaunchTargets,
+            unavailableReasons,
+            usableLaunchTargets,
+            value: targetLaunchTarget,
+          }}
+          configDisabled={false}
+          configOptions={configOptions}
+          onConfigChange={onConfigOptionChange}
+          unavailableModelIds={index?.unavailableModelIds}
+        />
+      }
+      confirmingReplace={confirmingReplace}
+      {...(directoriesApply ? { directoriesLabel: directoriesButtonLabel(shownDirectories.length) } : {})}
+      {...(hubUnavailableReason === undefined ? {} : { hubUnavailableReason })}
+      isModeUnavailable={modeUnavailable}
+      mode={mode}
+      onBackgroundChange={setBackground}
+      onCancel={onCancel}
+      onConfirm={() => {
+        if (replacesPendingRetry) {
+          setConfirmingReplace(true);
+          return;
         }
-        confirmingReplace={confirmingReplace}
-        directoriesButtonRef={nested.opener('directories')}
-        {...(directoriesApply ? { directoriesLabel: directoriesButtonLabel(shownDirectories.length) } : {})}
-        {...(hubUnavailableReason === undefined ? {} : { hubUnavailableReason })}
-        initialFocus={nested.initialFocus}
-        isModeUnavailable={modeUnavailable}
-        mode={mode}
-        onBackgroundChange={setBackground}
-        onCancel={onCancel}
-        onConfirm={() => {
-          if (replacesPendingRetry) {
-            setConfirmingReplace(true);
-            return;
-          }
-          confirm();
-        }}
-        onDiscardAndStart={() => {
-          setConfirmingReplace(false);
-          confirm();
-        }}
-        onEditDirectories={() => {
-          nested.show('directories');
-        }}
-        onKeepRetry={() => {
-          setConfirmingReplace(false);
-        }}
-        onModeChange={onModeChange}
-        onPlanFileChange={setPlanFile}
-        onProjectChange={value => {
-          if (value === ADD_PROJECT) {
-            nested.show('project');
-            return;
-          }
-          setProject(value);
-        }}
-        onSeedTextChange={text => {
-          setSeedEdits(current => ({ ...current, [mode]: text }));
-        }}
-        open={open && !nested.hidden}
-        planFile={planFile}
-        project={project}
-        projectItems={projectItems}
-        projectTriggerRef={nested.opener('project')}
-        seedText={seedText}
-      />
-      {nested.active === 'directories' ? (
+        confirm();
+      }}
+      onDiscardAndStart={() => {
+        setConfirmingReplace(false);
+        confirm();
+      }}
+      onEditDirectories={() => {
+        setNested('directories');
+      }}
+      onKeepRetry={() => {
+        setConfirmingReplace(false);
+      }}
+      onModeChange={onModeChange}
+      onPlanFileChange={setPlanFile}
+      onProjectChange={value => {
+        if (value === ADD_PROJECT) {
+          setNested('project');
+          return;
+        }
+        setProject(value);
+      }}
+      onSeedTextChange={text => {
+        setSeedEdits(current => ({ ...current, [mode]: text }));
+      }}
+      open={open}
+      planFile={planFile}
+      project={project}
+      projectItems={projectItems}
+      seedText={seedText}
+    >
+      {nested === 'directories' ? (
         <AdditionalDirectoriesDialog
           description="Directories the agent may use besides the first folder, for the new session only. The Project is not changed."
           initial={shownDirectories}
           onClose={() => {
-            nested.hide();
+            setNested(undefined);
           }}
           onSave={next => {
             setDirectories([...next]);
@@ -290,13 +283,13 @@ export const HandoffModal: FC<{
           title="Additional directories"
         />
       ) : null}
-      {nested.active === 'project' && renderDirectoryPicker !== undefined
+      {nested === 'project' && renderDirectoryPicker !== undefined
         ? renderDirectoryPicker({
             onClose: () => {
-              nested.hide();
+              setNested(undefined);
             },
             onSelect: directory => {
-              nested.hide();
+              setNested(undefined);
               // A new Project is a normal, immediate Project action: it stays even if this modal is cancelled.
               ensureProjectForPath(directory)
                 .then(created => {
@@ -311,6 +304,6 @@ export const HandoffModal: FC<{
             },
           })
         : null}
-    </>
+    </HandoffModalView>
   );
 };

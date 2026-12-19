@@ -10,7 +10,6 @@ const base = {
   onCancel: () => undefined,
   onRemove: () => undefined,
   onSave: () => undefined,
-  open: true,
   resetting: false,
   title: 'Additional directories',
 };

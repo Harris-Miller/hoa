@@ -9,7 +9,6 @@ export const NoDirectories = () => (
     onCancel={() => undefined}
     onConfirm={() => undefined}
     onEditDirectories={() => undefined}
-    open
   />
 );
 
@@ -19,6 +18,5 @@ export const WithDirectories = () => (
     onCancel={() => undefined}
     onConfirm={() => undefined}
     onEditDirectories={() => undefined}
-    open
   />
 );

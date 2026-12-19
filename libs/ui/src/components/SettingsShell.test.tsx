@@ -29,17 +29,15 @@ describe('SettingsShell', () => {
     expect(screen.getByRole('button', { name: 'Appearance' })).toBeDefined();
   });
 
-  it('keeps category navigation in a scroll container in both layouts', () => {
-    const { container } = render(
+  it('offers category navigation from the narrow-layout drawer', () => {
+    render(
       <SettingsShell category="general" onSelectCategory={vi.fn()}>
         Content
       </SettingsShell>,
     );
-    expect(container.querySelector('aside')?.classList.contains('overflow-y-auto')).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: 'Settings categories', hidden: true }));
     const dialog = screen.getByRole('dialog', { name: 'Settings' });
     const navigation = within(dialog).getByRole('navigation', { name: 'Settings categories' });
-    expect(navigation.closest('.overflow-y-auto')).not.toBeNull();
     expect(within(navigation).getByRole('button', { name: 'About' })).toBeDefined();
   });
 

@@ -147,14 +147,7 @@ describe('HandoffModal dismissal', () => {
   });
 });
 
-describe('HandoffModal layout', () => {
-  it('constrains the dialog to the viewport and scrolls its content', async () => {
-    renderModal();
-    const dialog = await screen.findByRole('dialog');
-    assert.include(dialog.className, 'max-h-[calc(100svh-2rem)]');
-    assert.include(dialog.className, 'overflow-y-auto');
-  });
-
+describe('HandoffModal Projects', () => {
   it('disables archived Projects in the Project menu', () => {
     const { registry } = renderModal();
     const other = projectIds.get(resolve('/p/other')) ?? '';

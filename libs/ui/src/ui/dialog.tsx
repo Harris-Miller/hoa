@@ -8,7 +8,8 @@ import { tv } from 'tailwind-variants';
 import type { VariantProps } from 'tailwind-variants';
 
 import { Button } from '#ui/button';
-import { usePreviewFrame, usePreviewPortal } from '#ui/hoa/components/preview-frame';
+
+import { usePreviewFrame, usePreviewPortal } from '../components/preview-frame.tsx';
 
 export const Dialog = (props: DialogPrimitive.Root.Props) => <DialogPrimitive.Root data-slot="dialog" {...props} />;
 
@@ -28,7 +29,7 @@ export const DialogClose = (props: DialogPrimitive.Close.Props) => (
 );
 
 export const dialogOverlayVariants = tv({
-  base: 'data-open:animate-in data-closed:animate-out data-closed:fade-out-0 data-open:fade-in-0 bg-black/10 duration-100 supports-backdrop-filter:backdrop-blur-xs fixed inset-0 isolate z-[1400]',
+  base: 'data-open:animate-in data-closed:animate-out data-closed:fade-out-0 data-open:fade-in-0 bg-black/10 duration-100 supports-backdrop-filter:backdrop-blur-xs fixed inset-0 isolate z-50',
 });
 
 export const DialogOverlay = (props: DialogPrimitive.Backdrop.Props) => {
@@ -46,7 +47,7 @@ export const DialogOverlay = (props: DialogPrimitive.Backdrop.Props) => {
 
 export const dialogContentVariants = tv({
   base: [
-    'bg-popover text-popover-foreground data-open:animate-in data-closed:animate-out data-closed:fade-out-0 data-open:fade-in-0 data-closed:zoom-out-95 data-open:zoom-in-95 ring-foreground/10 grid gap-4 rounded-xl p-4 text-sm ring-1 duration-100 sm:max-w-sm relative z-[1400] row-start-2 min-h-min w-full max-w-full outline-none',
+    'bg-popover text-popover-foreground data-open:animate-in data-closed:animate-out data-closed:fade-out-0 data-open:fade-in-0 data-closed:zoom-out-95 data-open:zoom-in-95 ring-foreground/10 grid gap-4 rounded-xl p-4 text-sm ring-1 duration-100 sm:max-w-sm relative z-50 row-start-2 min-h-min w-full max-w-full outline-none',
   ],
   defaultVariants: {
     size: 'md',
@@ -116,7 +117,7 @@ export const DialogContent = (props: DialogContentProps) => {
       <DialogOverlay />
       <div
         className={cn(
-          'z-[1400] grid grid-rows-[1fr_auto_1fr] justify-items-center p-4',
+          'z-50 grid grid-rows-[1fr_auto_1fr] justify-items-center p-4',
           inPreview ? 'absolute inset-0 h-full w-full' : 'fixed inset-0 h-svh w-screen',
           bottomStickOnMobile && 'max-sm:grid-rows-[1fr_auto] max-sm:p-0 max-sm:pt-12',
           positionerClassName,

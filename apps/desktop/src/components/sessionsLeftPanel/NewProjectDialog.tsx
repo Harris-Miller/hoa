@@ -87,43 +87,41 @@ export const NewProjectDialog: FC<{
   };
 
   return (
-    <>
-      <NewProjectDialogView
-        busy={busy}
-        canEditDirectories={!isWorkspace}
-        directories={directories}
-        folder={folder}
-        name={name}
-        onChooseFolder={() => {
-          setPickingFolder(true);
-        }}
-        onChooseWorkspaceFile={() => {
-          hostRunPromise(pickWorkspaceFile)
-            .then(picked => {
-              if (picked !== undefined) choose(picked);
-            })
-            .catch(onClientError);
-        }}
-        onClose={onClose}
-        onCreate={create}
-        onEditDirectories={() => {
-          setEditingDirectories(true);
-        }}
-        onNameChange={next => {
-          setName(next);
-          setNameEdited(true);
-        }}
-        onUnarchive={() => {
-          if (refusal === undefined) return;
-          unarchiveProject(refusal.collision.existingProjectId)
-            .then(() => {
-              onClose();
-            })
-            .catch(onClientError);
-        }}
-        open={!pickingFolder && !editingDirectories}
-        refusal={refusal === undefined ? undefined : { archived: refusal.collision.archived, message: refusal.message }}
-      />
+    <NewProjectDialogView
+      busy={busy}
+      canEditDirectories={!isWorkspace}
+      directories={directories}
+      folder={folder}
+      name={name}
+      onChooseFolder={() => {
+        setPickingFolder(true);
+      }}
+      onChooseWorkspaceFile={() => {
+        hostRunPromise(pickWorkspaceFile)
+          .then(picked => {
+            if (picked !== undefined) choose(picked);
+          })
+          .catch(onClientError);
+      }}
+      onClose={onClose}
+      onCreate={create}
+      onEditDirectories={() => {
+        setEditingDirectories(true);
+      }}
+      onNameChange={next => {
+        setName(next);
+        setNameEdited(true);
+      }}
+      onUnarchive={() => {
+        if (refusal === undefined) return;
+        unarchiveProject(refusal.collision.existingProjectId)
+          .then(() => {
+            onClose();
+          })
+          .catch(onClientError);
+      }}
+      refusal={refusal === undefined ? undefined : { archived: refusal.collision.archived, message: refusal.message }}
+    >
       {pickingFolder ? (
         <CreateSessionDirectoryPicker
           allowWorkspaceFile={false}
@@ -150,6 +148,6 @@ export const NewProjectDialog: FC<{
           title="Additional directories"
         />
       ) : null}
-    </>
+    </NewProjectDialogView>
   );
 };

@@ -119,7 +119,7 @@ describe('NewProjectDialog', () => {
     Effect.gen(function* () {
       yield* mount([], false);
       fireEvent.click(screen.getByRole('button', { name: 'Edit…' }));
-      // The Base UI dialog steps aside while the directory picker is up, so the two focus traps never compete.
+      // The directory picker is a Base UI dialog nested inside this one.
       assert.isNull(screen.queryByRole('button', { name: 'Create' }));
       assert.isNotNull(screen.getByRole('dialog', { name: 'Additional directories' }));
       fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
@@ -137,7 +137,7 @@ describe('NewProjectDialog', () => {
     Effect.gen(function* () {
       yield* mount([], false);
       fireEvent.click(screen.getByRole('button', { name: 'Edit…' }));
-      // The Base UI dialog steps aside while the directory picker is up, so the two focus traps never compete.
+      // The directory picker is a Base UI dialog nested inside this one.
       assert.isNull(screen.queryByRole('button', { name: 'Create' }));
       assert.isNotNull(screen.getByRole('dialog', { name: 'Additional directories' }));
       fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
