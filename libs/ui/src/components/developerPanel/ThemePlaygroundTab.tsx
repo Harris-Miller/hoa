@@ -14,6 +14,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '#ui/collaps
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '#ui/dialog';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '#ui/dropdown-menu';
 import { Input } from '#ui/input';
+import { Item, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemTitle } from '#ui/item';
 import { Progress } from '#ui/progress';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '#ui/select';
 import { Separator } from '#ui/separator';
@@ -205,6 +206,28 @@ export const ThemePlaygroundTab: FC = () => {
           </TabsList>
         </Tabs>
         <p className="mt-2 text-sm text-muted-foreground">Active tab: {tab}</p>
+      </Section>
+
+      <Section title="List row density">
+        <ItemGroup className="max-w-80 gap-0 rounded-lg border" data-testid="list-specimen">
+          <Item aria-current="true" className="bg-accent text-accent-foreground" data-selected="true" size="sm">
+            <ItemMedia variant="icon">
+              <Settings aria-hidden />
+            </ItemMedia>
+            <ItemContent>
+              <ItemTitle>Selected row</ItemTitle>
+              <ItemDescription>Secondary line</ItemDescription>
+            </ItemContent>
+          </Item>
+          <Item size="sm">
+            <ItemMedia variant="icon">
+              <Search aria-hidden />
+            </ItemMedia>
+            <ItemContent>
+              <ItemTitle>Default row</ItemTitle>
+            </ItemContent>
+          </Item>
+        </ItemGroup>
       </Section>
 
       <Section title="Menu density">
