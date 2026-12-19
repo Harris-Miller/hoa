@@ -25,7 +25,6 @@ import { DiagnosticEntry, DiagnosticPre } from './DiagnosticEntry.tsx';
 import { ElicitationPlaygroundTab } from './ElicitationPlaygroundTab.tsx';
 import { FsMentionListingTab } from './FsMentionListingTab.tsx';
 import { HubTab } from './HubTab.tsx';
-import { MuiThemePlaygroundTab } from './MuiThemePlaygroundTab.tsx';
 import { PanelHeader } from './PanelHeader.tsx';
 import { ProviderStateView } from './ProviderStateView.tsx';
 import {
@@ -310,13 +309,6 @@ const BUILT_IN_TABS: readonly BuiltInTab[] = [
     ownScroll: false,
     padded: true,
     render: () => <ElicitationPlaygroundTab />,
-  },
-  {
-    id: 'mui-theme-playground',
-    label: 'MUI playground',
-    ownScroll: false,
-    padded: true,
-    render: () => <MuiThemePlaygroundTab />,
   },
   {
     id: 'transcript-preview',

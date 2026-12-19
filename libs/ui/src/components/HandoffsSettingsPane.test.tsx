@@ -1,7 +1,6 @@
 // @vitest-environment happy-dom
 import { RegistryContext } from '@effect/atom-react';
 import { assert, it } from '@effect/vitest';
-import { ThemeProvider } from '@mui/material/styles';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { Effect, Layer } from 'effect';
 import { layerNoop } from 'effect/FileSystem';
@@ -12,7 +11,6 @@ import { makeRecordingAnalytics, summarize } from '../analytics/recordingAnalyti
 import { mockHostLayer } from '../atoms/mockHostLayer.testing.ts';
 import { createHostRuntime } from '../createHostRuntime.ts';
 import { bindHostRuntime } from '../hostRuntime.ts';
-import { theme } from '../theme/themes.ts';
 
 const analytics = makeRecordingAnalytics();
 const memoryFs = layerNoop({
@@ -35,9 +33,7 @@ it.effect('the Nest Handoff targets switch starts on, turns the setting off and 
     registry.set(userSettingsDocumentAtom, AsyncResult.success({}));
     render(
       <RegistryContext.Provider value={registry}>
-        <ThemeProvider theme={theme}>
-          <HandoffsSettingsPane />
-        </ThemeProvider>
+        <HandoffsSettingsPane />
       </RegistryContext.Provider>,
     );
     const toggle = screen.getByRole('switch', { name: 'Nest Handoff targets under their source in the session list' });
@@ -58,9 +54,7 @@ it.effect('the Experimental: Handoff switch starts off, turns the Handoff settin
     registry.set(userSettingsDocumentAtom, AsyncResult.success({}));
     render(
       <RegistryContext.Provider value={registry}>
-        <ThemeProvider theme={theme}>
-          <HandoffsSettingsPane />
-        </ThemeProvider>
+        <HandoffsSettingsPane />
       </RegistryContext.Provider>,
     );
     const toggle = screen.getByRole('switch', { name: 'Experimental: Handoff' });

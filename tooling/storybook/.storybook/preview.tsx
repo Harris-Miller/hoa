@@ -4,9 +4,8 @@ import { bindHostRuntime, createHostRuntime } from '@lib/ui/host-runtime';
 import { mockHostLayer } from '@lib/ui/mock-host-layer';
 import { DEFAULT_DARK_THEME_ID } from '@lib/ui/theme-id';
 import { ThemeShell } from '@lib/ui/theme-shell';
-import { THEME_COLORS, THEME_IDS, THEME_LABELS, themes } from '@lib/ui/themes';
+import { DEFAULT_THEME_FONT, THEME_COLORS, THEME_IDS, THEME_LABELS } from '@lib/ui/themes';
 import type { ThemeId } from '@lib/ui/themes';
-import CssBaseline from '@mui/material/CssBaseline';
 import type { Preview } from '@storybook/react-vite';
 import { Effect, Layer } from 'effect';
 import { layerNoop } from 'effect/FileSystem';
@@ -36,8 +35,7 @@ const preview: Preview = {
     (Story, context) => {
       const id = context.globals.theme as ThemeId;
       return (
-        <ThemeShell colors={THEME_COLORS[id]} theme={themes[id]}>
-          <CssBaseline />
+        <ThemeShell colors={THEME_COLORS[id]} font={DEFAULT_THEME_FONT}>
           <Story />
         </ThemeShell>
       );

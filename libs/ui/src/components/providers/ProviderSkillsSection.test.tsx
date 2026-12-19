@@ -1,14 +1,12 @@
 // @vitest-environment happy-dom
 import { RegistryContext } from '@effect/atom-react';
 import { assert, describe, it } from '@effect/vitest';
-import { ThemeProvider } from '@mui/material/styles';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { AsyncResult, AtomRegistry } from 'effect/reactivity';
 import { afterEach, vi } from 'vitest';
 
 import { commandCatalogAtom } from '../../atoms/backendState.atoms.ts';
 import { userSettingsDocumentAtom } from '../../atoms/userSettings/userSettingsDocument.atoms.ts';
-import { theme } from '../../theme/themes.ts';
 import { ProviderSkillsSection } from './ProviderSkillsSection.tsx';
 
 // The bound atom needs a Host runtime; swap in one that writes the User settings document directly.
@@ -56,9 +54,7 @@ const mount = (settings: Record<string, unknown> = {}) => {
   });
   render(
     <RegistryContext.Provider value={registry}>
-      <ThemeProvider theme={theme}>
-        <ProviderSkillsSection activeTargets={['codex-acp', 'claude-agent-acp']} />
-      </ThemeProvider>
+      <ProviderSkillsSection activeTargets={['codex-acp', 'claude-agent-acp']} />
     </RegistryContext.Provider>,
   );
   return { settingsNow: () => registry.get(userSettingsDocumentAtom) };

@@ -88,22 +88,6 @@
       "source": "Harris-Miller/mattpocock-skills",
       "sourceType": "github"
     },
-    "material-ui-styling": {
-      "commit": "16cbd02486add8ab7b4b85c22460af4a8f7c45a0",
-      "computedHash": "de001e8b94d49dc4e733fecbaf48dd0755821d04821326a9c069af29df5b0495",
-      "installMode": "copy",
-      "skillPath": "skills/material-ui-styling/SKILL.md",
-      "source": "mui/material-ui",
-      "sourceType": "github"
-    },
-    "material-ui-theming": {
-      "commit": "16cbd02486add8ab7b4b85c22460af4a8f7c45a0",
-      "computedHash": "b3180bb67516fd055dc1c53536e95ee14f16e73bf400e5d08ceddacff3dff3c1",
-      "installMode": "copy",
-      "skillPath": "skills/material-ui-theming/SKILL.md",
-      "source": "mui/material-ui",
-      "sourceType": "github"
-    },
     "pr": {
       "commit": "fe3b143d813e0d9f0b22531e4e4c5f239745d643",
       "computedHash": "a66195583d0f9323004cdd4da169f93449071f29023671f3e31a916e740f6861",

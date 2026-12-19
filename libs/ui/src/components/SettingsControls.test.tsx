@@ -1,7 +1,6 @@
 // @vitest-environment happy-dom
 import { RegistryContext } from '@effect/atom-react';
 import { assert, it } from '@effect/vitest';
-import { ThemeProvider } from '@mui/material/styles';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Effect, Layer } from 'effect';
 import { layerNoop } from 'effect/FileSystem';
@@ -12,7 +11,6 @@ import { makeRecordingAnalytics } from '../analytics/recordingAnalytics.testing.
 import { mockHostLayer } from '../atoms/mockHostLayer.testing.ts';
 import { createHostRuntime } from '../createHostRuntime.ts';
 import { bindHostRuntime } from '../hostRuntime.ts';
-import { theme } from '../theme/themes.ts';
 
 let reads = 0;
 const memoryFs = layerNoop({
@@ -40,9 +38,7 @@ it.effect('saves General switch and send mode changes', () =>
     registry.set(userSettingsDocumentAtom, AsyncResult.success({}));
     render(
       <RegistryContext.Provider value={registry}>
-        <ThemeProvider theme={theme}>
-          <GeneralSettingsPane />
-        </ThemeProvider>
+        <GeneralSettingsPane />
       </RegistryContext.Provider>,
     );
     yield* Effect.promise(() =>
@@ -77,9 +73,7 @@ it.effect('selects and saves Appearance settings with the keyboard', () =>
     registry.set(userSettingsDocumentAtom, AsyncResult.success({}));
     render(
       <RegistryContext.Provider value={registry}>
-        <ThemeProvider theme={theme}>
-          <AppearanceSettingsPane />
-        </ThemeProvider>
+        <AppearanceSettingsPane />
       </RegistryContext.Provider>,
     );
     yield* Effect.promise(() =>

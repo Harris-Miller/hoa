@@ -1,4 +1,4 @@
-import { SHADCN_CSS_VARIABLES } from './shadcnCssVariables.ts';
+import { HOA_FONT_VARIABLES, SHADCN_CSS_VARIABLES } from './shadcnCssVariables.ts';
 
 /** Blocking startup script. The paint cache is only a hint; loaded User settings remain authoritative. */
 export const makePaintBootstrapScript = (legacyColorsJson = '{}'): string => `(() => {
@@ -27,6 +27,8 @@ export const makePaintBootstrapScript = (legacyColorsJson = '{}'): string => `((
       const style = getComputedStyle(root);
       const background = style.getPropertyValue('--vscode-sideBar-background').trim() || style.getPropertyValue('--vscode-editor-background').trim();
       if (background && CSS.supports('color', background)) root.style.backgroundColor = background;
+      root.style.setProperty('${HOA_FONT_VARIABLES.family}', 'var(--vscode-font-family)');
+      root.style.setProperty('${HOA_FONT_VARIABLES.size}', 'var(--vscode-font-size)');
       return;
     }
     if (!colors || typeof colors !== 'object') return;

@@ -12,7 +12,6 @@ import {
   reportClientError,
 } from '@lib/ui';
 import { Spinner } from '@lib/ui/ui/spinner';
-import CssBaseline from '@mui/material/CssBaseline';
 import { RouterProvider } from '@tanstack/react-router';
 import { Effect } from 'effect';
 import { useContext, useEffect, useState } from 'react';
@@ -90,7 +89,6 @@ export const App: FC = () => (
   <RegistryProvider initialValues={[[hostThemeAtom, initialHostTheme]]}>
     <VscodeThemeSync />
     <AppThemeProvider>
-      <CssBaseline />
       <div className="flex h-full min-h-0 flex-col overflow-hidden">
         <HarnessPrerequisites
           host="vscode"

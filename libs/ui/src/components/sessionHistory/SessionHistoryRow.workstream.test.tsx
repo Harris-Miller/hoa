@@ -1,7 +1,6 @@
 // @vitest-environment happy-dom
 import { RegistryContext } from '@effect/atom-react';
 import { assert, it } from '@effect/vitest';
-import { ThemeProvider } from '@mui/material/styles';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Effect } from 'effect';
 import { AtomRegistry } from 'effect/reactivity';
@@ -13,7 +12,6 @@ import { createWorkstreamIn } from '../../atoms/workstreamActions.ts';
 import { adoptIntoWorkstream, workstreamsAtom } from '../../atoms/workstreams.atoms.ts';
 import { createHostRuntime } from '../../createHostRuntime.ts';
 import { bindHostRuntime } from '../../hostRuntime.ts';
-import { theme } from '../../theme/themes.ts';
 
 bindHostRuntime(createHostRuntime(mockHostLayer));
 const { SessionHistoryRow } = await import('./SessionHistoryRow.tsx');
@@ -25,14 +23,12 @@ const registry = AtomRegistry.make();
 const openMenu = (props: { projectId?: string; workstream?: { archived: boolean } }) => {
   render(
     <RegistryContext.Provider value={registry}>
-      <ThemeProvider theme={theme}>
-        <SessionHistoryRow
-          entry={{ cwd: '/p', launchTarget: 'codex-acp', projectId: props.projectId, sessionId: 's', title: 'Child' }}
-          onDeleteRequest={() => undefined}
-          selected={false}
-          workstream={props.workstream}
-        />
-      </ThemeProvider>
+      <SessionHistoryRow
+        entry={{ cwd: '/p', launchTarget: 'codex-acp', projectId: props.projectId, sessionId: 's', title: 'Child' }}
+        onDeleteRequest={() => undefined}
+        selected={false}
+        workstream={props.workstream}
+      />
     </RegistryContext.Provider>,
   );
   fireEvent.click(screen.getByRole('button', { name: 'Session actions' }));

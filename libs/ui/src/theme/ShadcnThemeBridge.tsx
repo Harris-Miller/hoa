@@ -1,13 +1,14 @@
 import { useLayoutEffect } from 'react';
 import type { FC } from 'react';
 
-import { HOA_CSS_VARIABLES, SHADCN_CSS_VARIABLES } from './shadcnCssVariables.ts';
-import type { ThemeColors } from './themes.ts';
+import type { ThemeColors } from './paletteColors.ts';
+import { HOA_CSS_VARIABLES, HOA_FONT_VARIABLES, SHADCN_CSS_VARIABLES } from './shadcnCssVariables.ts';
+import type { ThemeFont } from './themes.ts';
 
 /**
  * Publishes the effective semantic colors as shadcn CSS variables and toggles `.dark` for both hosts.
  */
-export const ShadcnThemeBridge: FC<{ readonly colors: ThemeColors }> = ({ colors }) => {
+export const ShadcnThemeBridge: FC<{ readonly colors: ThemeColors; readonly font: ThemeFont }> = ({ colors, font }) => {
   useLayoutEffect(() => {
     const root = document.documentElement;
     for (const [key, variable] of Object.entries(SHADCN_CSS_VARIABLES)) {
@@ -16,15 +17,19 @@ export const ShadcnThemeBridge: FC<{ readonly colors: ThemeColors }> = ({ colors
     for (const [key, variable] of Object.entries(HOA_CSS_VARIABLES)) {
       root.style.setProperty(variable, colors[key as keyof typeof HOA_CSS_VARIABLES]);
     }
+    root.style.setProperty(HOA_FONT_VARIABLES.family, font.family);
+    root.style.setProperty(HOA_FONT_VARIABLES.size, `${font.sizePx}px`);
     root.classList.toggle('dark', colors.mode === 'dark');
     root.style.backgroundColor = colors.bgDefault;
     return () => {
       for (const variable of [...Object.values(SHADCN_CSS_VARIABLES), ...Object.values(HOA_CSS_VARIABLES)]) {
         root.style.removeProperty(variable);
       }
+      root.style.removeProperty(HOA_FONT_VARIABLES.family);
+      root.style.removeProperty(HOA_FONT_VARIABLES.size);
       root.classList.remove('dark');
       root.style.removeProperty('background-color');
     };
-  }, [colors]);
+  }, [colors, font]);
   return null;
 };

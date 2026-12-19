@@ -1,7 +1,6 @@
 // @vitest-environment happy-dom
 import { RegistryContext } from '@effect/atom-react';
 import { assert, it } from '@effect/vitest';
-import { ThemeProvider } from '@mui/material/styles';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { AtomRegistry } from 'effect/reactivity';
 import type { FC, ReactNode } from 'react';
@@ -15,7 +14,6 @@ import { createHostRuntime } from '../../../../createHostRuntime.ts';
 import { harness, session, subagent } from '../../../../host/harnessSnapshot.testing.ts';
 import { applyLiveSessionUpdate } from '../../../../host/harnessStateTransitions.ts';
 import { bindHostRuntime } from '../../../../hostRuntime.ts';
-import { theme } from '../../../../theme/themes.ts';
 
 const { cancelState, indicatorRenders, rowRenders } = vi.hoisted(() => ({
   cancelState: {
@@ -106,11 +104,9 @@ const mount = (
   };
   render(
     <RegistryContext.Provider value={registry}>
-      <ThemeProvider theme={theme}>
-        <SessionChatSurfaceProvider onClientError={onClientError}>
-          <Parent>{renderChild}</Parent>
-        </SessionChatSurfaceProvider>
-      </ThemeProvider>
+      <SessionChatSurfaceProvider onClientError={onClientError}>
+        <Parent>{renderChild}</Parent>
+      </SessionChatSurfaceProvider>
     </RegistryContext.Provider>,
   );
   return {

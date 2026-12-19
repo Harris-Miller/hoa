@@ -29,8 +29,12 @@ export const SHADCN_CSS_VARIABLES = {
 } satisfies Record<keyof ThemeColors['shadcn'], string>;
 
 /** HOA surface tokens beyond shadcn's set (composer field, command chip), published next to the shadcn variables. */
+/** Host/preset font variables published by the bridge (and the paint bootstrap), consumed by `globals.css`. */
+export const HOA_FONT_VARIABLES = { family: '--hoa-font-family', size: '--hoa-font-size' } as const;
+
 export const HOA_CSS_VARIABLES = {
   commandChipBackground: '--command-chip',
   commandChipForeground: '--command-chip-foreground',
   composerBackground: '--composer',
+  userMessageBackground: '--user-message',
 } satisfies Partial<Record<keyof ThemeColors, string>>;

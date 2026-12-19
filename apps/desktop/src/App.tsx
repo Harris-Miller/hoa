@@ -1,7 +1,6 @@
 import { RegistryProvider } from '@effect/atom-react';
 import { AppThemeProvider, DirectoryPickerContext } from '@lib/ui';
 import type { DirectoryPickerRenderer } from '@lib/ui';
-import CssBaseline from '@mui/material/CssBaseline';
 import { createRouter, RouterProvider } from '@tanstack/react-router';
 import { useEffect } from 'react';
 
@@ -47,7 +46,6 @@ const App = () => {
   return (
     <RegistryProvider>
       <AppThemeProvider>
-        <CssBaseline />
         <div className="min-h-screen min-w-[900px]">
           <DirectoryPickerContext.Provider value={renderDesktopDirectoryPicker}>
             <RouterProvider router={router} />

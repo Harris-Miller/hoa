@@ -1,10 +1,8 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest';
-import { ThemeProvider } from '@mui/material/styles';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach } from 'vitest';
 
-import { theme } from '../../../../theme/themes.ts';
 import type { ChatItemOf } from './chatItemOf.ts';
 import { SessionFailureView } from './SessionFailureView.tsx';
 import type { SessionFailureHandlers } from './SessionFailureView.tsx';
@@ -25,11 +23,7 @@ const item = (overrides: Partial<ChatItemOf<'session_failure'>> = {}): ChatItemO
 });
 
 const renderView = (failure: ChatItemOf<'session_failure'>, handlers: SessionFailureHandlers = {}) =>
-  render(
-    <ThemeProvider theme={theme}>
-      <SessionFailureView handlers={handlers} item={failure} />
-    </ThemeProvider>,
-  );
+  render(<SessionFailureView handlers={handlers} item={failure} />);
 
 const noop = (): void => undefined;
 

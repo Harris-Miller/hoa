@@ -1,7 +1,6 @@
 // @vitest-environment happy-dom
 import { RegistryContext } from '@effect/atom-react';
 import { assert, describe, it } from '@effect/vitest';
-import { ThemeProvider } from '@mui/material/styles';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { Effect, Layer } from 'effect';
 import { AtomRegistry } from 'effect/reactivity';
@@ -15,7 +14,6 @@ import { mockHostLayer } from '../../../atoms/mockHostLayer.testing.ts';
 import { createHostRuntime } from '../../../createHostRuntime.ts';
 import type { AgentLaunchTarget } from '../../../host/agentLaunchTarget.ts';
 import { bindHostRuntime } from '../../../hostRuntime.ts';
-import { theme } from '../../../theme/themes.ts';
 
 const analytics = makeRecordingAnalytics();
 bindHostRuntime(createHostRuntime(Layer.merge(mockHostLayer, analytics.layer)));
@@ -45,11 +43,7 @@ const renderWith = (ui: ReactNode) => {
   const registry = AtomRegistry.make();
   enableProviders(registry, ['codex-acp']);
   updateHarnessSnapshot(registry, 'codex-acp', snapshot => ({ ...snapshot, sessionHistory: history }));
-  render(
-    <RegistryContext.Provider value={registry}>
-      <ThemeProvider theme={theme}>{ui}</ThemeProvider>
-    </RegistryContext.Provider>,
-  );
+  render(<RegistryContext.Provider value={registry}>{ui}</RegistryContext.Provider>);
 };
 
 const opened = () => summarize(analytics.events).filter(event => event.name === 'handoff_lineage_link_opened');
@@ -129,15 +123,13 @@ describe('transcript blocks and marker', () => {
       updateHarnessSnapshot(registry, 'codex-acp', snapshot => ({ ...snapshot, sessionHistory: retried }));
       render(
         <RegistryContext.Provider value={registry}>
-          <ThemeProvider theme={theme}>
-            <HandoffMarkerLink
-              isLast={false}
-              launchTarget="codex-acp"
-              markerId="handoff:call-1"
-              onClientError={() => undefined}
-              sessionId="a"
-            />
-          </ThemeProvider>
+          <HandoffMarkerLink
+            isLast={false}
+            launchTarget="codex-acp"
+            markerId="handoff:call-1"
+            onClientError={() => undefined}
+            sessionId="a"
+          />
         </RegistryContext.Provider>,
       );
       assert.isNotNull(screen.getByRole('button', { name: 'Beta' }));
@@ -158,15 +150,13 @@ describe('transcript blocks and marker', () => {
         updateHarnessSnapshot(registry, 'codex-acp', snapshot => ({ ...snapshot, sessionHistory: legacy }));
         render(
           <RegistryContext.Provider value={registry}>
-            <ThemeProvider theme={theme}>
-              <HandoffMarkerLink
-                isLast={isLast}
-                launchTarget="codex-acp"
-                markerId="handoff:x"
-                onClientError={() => undefined}
-                sessionId="a"
-              />
-            </ThemeProvider>
+            <HandoffMarkerLink
+              isLast={isLast}
+              launchTarget="codex-acp"
+              markerId="handoff:x"
+              onClientError={() => undefined}
+              sessionId="a"
+            />
           </RegistryContext.Provider>,
         );
       };
@@ -199,9 +189,7 @@ describe('header chain archived pills', () => {
     updateHarnessSnapshot(registry, 'codex-acp', snapshot => ({ ...snapshot, sessionHistory: withArchived }));
     render(
       <RegistryContext.Provider value={registry}>
-        <ThemeProvider theme={theme}>
-          <HandoffLineageChain launchTarget="codex-acp" onClientError={() => undefined} sessionId={sessionId} />
-        </ThemeProvider>
+        <HandoffLineageChain launchTarget="codex-acp" onClientError={() => undefined} sessionId={sessionId} />
       </RegistryContext.Provider>,
     );
   };
