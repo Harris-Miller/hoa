@@ -258,18 +258,25 @@ export const reopenSelectionAfterRestart = Effect.fn('reopenSelectionAfterRestar
     }
     return;
   }
-  if (saved.virtual !== undefined) {
-    yield* restoreVirtualAfterProviderRestart(registry, saved.virtual);
-  }
-  const sessionId = selectedSessionId();
-  if (sessionId !== undefined) {
-    yield* reactivateSession(registry, { launchTarget, sessionId }, 'reopenSelectionAfterRestart activate');
-  }
+  // Serialized with Rescan models (it restarts and reactivates under the same lock), so the two never race.
+  yield* reactivateLockOf(registry).withPermits(1)(
+    Effect.gen(function* () {
+      if (saved.virtual !== undefined) {
+        yield* restoreVirtualAfterProviderRestart(registry, saved.virtual);
+      }
+      const sessionId = selectedSessionId();
+      if (sessionId !== undefined) {
+        yield* reactivateSession(registry, { launchTarget, sessionId }, 'reopenSelectionAfterRestart activate');
+      }
+    }),
+  );
 });
 
 /**
- * Wrap the stop of a Provider (runtime install): capture right before it runs, and once it ends (success, failure or
- * interruption) reopen the Selected Session when `enabled()` says the Provider is meant to run again.
+ * Wrap the stop (and restart) of a Provider: capture right before it runs, and once it ends (success or failure)
+ * reopen the Selected Session when `enabled()` says the Provider is meant to run again. The reopen is detached: it waits
+ * for the new Provider to become usable (up to minutes), which must neither hold the caller's job open nor block its
+ * interruption by a repeat call.
  */
 export const withSelectionReopened =
   (
@@ -283,7 +290,11 @@ export const withSelectionReopened =
       const saved = captureStateBeforeRestart(registry, launchTarget);
       return stop.pipe(
         Effect.onExit(() =>
-          enabled() ? reopenSelectionAfterRestart(registry, launchTarget, saved, awaitUsable) : Effect.void,
+          enabled()
+            ? Effect.forkDetach(reopenSelectionAfterRestart(registry, launchTarget, saved, awaitUsable)).pipe(
+                Effect.asVoid,
+              )
+            : Effect.void,
         ),
       );
     });

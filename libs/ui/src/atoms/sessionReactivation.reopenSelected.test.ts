@@ -9,8 +9,32 @@ import { advertise, CLAUDE, freshRegistry, installFakeAgent, installFakeHub } fr
 import { BackendRestartFailed } from './harness.atoms.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';
-import { captureStateBeforeRestart, reopenSelectionAfterRestart } from './sessionReactivation.ts';
-import { ensureVirtual, setVirtualLaunchTarget } from './virtualSession.atoms.ts';
+import {
+  captureStateBeforeRestart,
+  reopenSelectionAfterRestart,
+  withSelectionReopened,
+} from './sessionReactivation.ts';
+import {
+  ensureVirtual,
+  resetVirtualOnProviderStopped,
+  setVirtualLaunchTarget,
+  virtualSessionAtom,
+} from './virtualSession.atoms.ts';
+
+const wallSleep = Effect.promise(
+  () =>
+    new Promise<void>(resolve => {
+      setTimeout(resolve, 10);
+    }),
+);
+
+/** The reopen is detached: poll on wall-clock time until it lands. */
+const waitFor = (check: () => boolean) =>
+  Effect.gen(function* () {
+    for (let tries = 0; tries < 200 && !check(); tries += 1) {
+      yield* wallSleep;
+    }
+  });
 
 const setup = Effect.fnUntraced(function* () {
   const calls: string[] = [];
@@ -117,6 +141,78 @@ describe('reopenSelectionAfterRestart', () => {
         { message: 'Provider restart failed: timed out' },
       ]);
       assert.deepStrictEqual(s.registry.get(selectedAtom), { _tag: 'Session', sessionId: 'a' });
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('restores the Bound draft target and Config after a successful restart', () =>
+    Effect.gen(function* () {
+      const s = yield* setup();
+      yield* ensureVirtual(s.registry, { cwd: '/w' });
+      yield* setVirtualLaunchTarget(s.registry, CLAUDE);
+      const saved = captureStateBeforeRestart(s.registry, CLAUDE);
+      // The stop drops the draft's launch target.
+      resetVirtualOnProviderStopped(s.registry, CLAUDE);
+      assert.strictEqual(s.registry.get(virtualSessionAtom)?.launchTarget, undefined);
+      s.stop();
+      yield* reopenSelectionAfterRestart(s.registry, CLAUDE, saved, Effect.void).pipe(Effect.provide(mockHostLayer));
+      assert.strictEqual(s.registry.get(virtualSessionAtom)?.launchTarget, CLAUDE);
+    }).pipe(Effect.scoped),
+  );
+});
+
+describe('withSelectionReopened', () => {
+  it.effect('captures when the wrapped stop starts and reopens the selection once the stop ends', () =>
+    Effect.gen(function* () {
+      const s = yield* setup();
+      s.registry.set(selectedAtom, { _tag: 'Session', sessionId: 'a' });
+      yield* Effect.sync(s.stop).pipe(
+        withSelectionReopened(s.registry, CLAUDE, Effect.void, () => true),
+        Effect.provide(mockHostLayer),
+      );
+      yield* waitFor(() => s.statusOf('a') === 'active');
+      assert.strictEqual(s.statusOf('a'), 'active');
+      assert.strictEqual(s.statusOf('b'), 'inactive');
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('reopens even when the stop fails, and still fails with the stop error', () =>
+    Effect.gen(function* () {
+      const s = yield* setup();
+      s.registry.set(selectedAtom, { _tag: 'Session', sessionId: 'a' });
+      const error = yield* Effect.sync(s.stop).pipe(
+        Effect.andThen(Effect.fail('stop failed')),
+        withSelectionReopened(s.registry, CLAUDE, Effect.void, () => true),
+        Effect.flip,
+        Effect.provide(mockHostLayer),
+      );
+      assert.strictEqual(error, 'stop failed');
+      yield* waitFor(() => s.statusOf('a') === 'active');
+      assert.strictEqual(s.statusOf('a'), 'active');
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('does not reopen when the Provider is no longer meant to run', () =>
+    Effect.gen(function* () {
+      const s = yield* setup();
+      s.registry.set(selectedAtom, { _tag: 'Session', sessionId: 'a' });
+      yield* Effect.sync(s.stop).pipe(
+        withSelectionReopened(s.registry, CLAUDE, Effect.void, () => false),
+        Effect.provide(mockHostLayer),
+      );
+      yield* wallSleep;
+      assert.strictEqual(s.statusOf('a'), 'inactive');
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('returns without waiting for the new Provider to become usable', () =>
+    Effect.gen(function* () {
+      const s = yield* setup();
+      s.registry.set(selectedAtom, { _tag: 'Session', sessionId: 'a' });
+      yield* Effect.sync(s.stop).pipe(
+        withSelectionReopened(s.registry, CLAUDE, Effect.never, () => true),
+        Effect.provide(mockHostLayer),
+      );
+      assert.strictEqual(s.statusOf('a'), 'inactive');
     }).pipe(Effect.scoped),
   );
 });

@@ -407,8 +407,14 @@ export const createProvidersAtoms = (
         Effect.fn('recheckAtomFn', { root: true })(function* (launchTarget: AgentLaunchTarget, get: Atom.FnContext) {
           yield* refreshProvider(launchTarget, get).pipe(Effect.ignore);
           if (get(enabledLaunchTargetsAtom).includes(launchTarget)) {
-            yield* harness.stopAndReconcile(launchTarget, get);
-            harness.startBackend(launchTarget, get);
+            yield* Effect.gen(function* () {
+              yield* harness.stopAndReconcile(launchTarget, get);
+              harness.startBackend(launchTarget, get);
+            }).pipe(
+              withSelectionReopened(get.registry, launchTarget, awaitBackendUsable(get.registry, launchTarget), () =>
+                get.registry.get(enabledLaunchTargetsAtom).includes(launchTarget),
+              ),
+            );
           }
         }),
       )

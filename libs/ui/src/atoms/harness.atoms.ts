@@ -17,6 +17,7 @@ import { backendDesiredStateAtom } from './backendState.atoms.ts';
 import { makeHarnessEventFold } from './harnessEventFold.ts';
 import { backendHarnessSnapshotAtom, updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { clearRpcWireLog } from './rpcWireLog.ts';
+import { withSelectionReopened } from './sessionReactivation.ts';
 import type { createUserSettingsAtoms } from './userSettings/userSettings.atoms.ts';
 import { resetVirtualOnProviderStopped } from './virtualSession.atoms.ts';
 
@@ -168,8 +169,18 @@ export const createHarnessAtoms = (
       ) {
         yield* Effect.annotateCurrentSpan({ [ACP_LAUNCH_TARGET]: launchTarget });
         yield* Effect.logWarning('Restarting ACP backend harness').pipe(annotateLaunchTargetLogs(launchTarget));
-        yield* stopAndReconcile(launchTarget, get);
-        startBackend(launchTarget, get);
+        // The Selected Session was closed by the stop: reopen it once the Provider is usable again.
+        yield* Effect.gen(function* () {
+          yield* stopAndReconcile(launchTarget, get);
+          startBackend(launchTarget, get);
+        }).pipe(
+          withSelectionReopened(
+            get.registry,
+            launchTarget,
+            awaitBackendUsable(get.registry, launchTarget),
+            () => get.registry.get(backendDesiredStateAtom(launchTarget)) !== 'stopped',
+          ),
+        );
       }),
     )
     .pipe(Atom.keepAlive);
