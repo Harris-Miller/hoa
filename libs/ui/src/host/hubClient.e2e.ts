@@ -36,7 +36,11 @@ import { createSession } from './sessionRpc.ts';
 
 const handoffFields = { currentState: 'state', nextSteps: 'next' };
 
-/** A port nothing listens on right now. */
+/**
+ * A port nothing listens on right now. Only for a hub the client under test starts itself: the client needs the number
+ * before the hub exists, so the gap between release and bind cannot be closed. A hub the test starts first binds port 0
+ * instead (`startHubOnEphemeralPort`) and hands its bound port to the client.
+ */
 const freePort = Effect.promise(
   () =>
     new Promise<number>(resolve => {
@@ -79,6 +83,20 @@ const startHubIn = (home: string, port: number) =>
     }).pipe(Scope.provide(scope));
     yield* hub.awaitStartup;
     return scope;
+  });
+
+/** Like {@link startHubIn} but the hub binds an OS-assigned port, returned with the scope: no reserve-then-release race. */
+const startHubOnEphemeralPort = (home: string) =>
+  Effect.gen(function* () {
+    const scope = yield* Scope.make();
+    const hub = yield* runHubProcess({
+      databaseFile: TEST_DATABASE_FILE,
+      home: join(home, '.hoa'),
+      idleGrace: '10 seconds',
+      port: 0,
+    }).pipe(Scope.provide(scope));
+    yield* hub.awaitStartup;
+    return { port: hub.port, scope };
   });
 
 const waitFor = (predicate: (availability: HubAvailability) => boolean) =>
@@ -167,8 +185,7 @@ describe('hub client + hub', () => {
     const home = mkdtempSync(join(tmpdir(), 'hoa-e2e-'));
     return Effect.gen(function* () {
       yield* Effect.addFinalizer(() => reset);
-      const port = yield* freePort;
-      const hub = yield* startHubIn(home, port);
+      const { port, scope: hub } = yield* startHubOnEphemeralPort(home);
       yield* Effect.addFinalizer(() => Scope.close(hub, Exit.void));
       yield* Effect.forkScoped(
         runHubClient({
@@ -188,7 +205,6 @@ describe('hub client + hub', () => {
     const home = mkdtempSync(join(tmpdir(), 'hoa-e2e-'));
     return Effect.gen(function* () {
       yield* Effect.addFinalizer(() => reset);
-      const packagedPort = yield* freePort;
       const productionPort = yield* freePort;
       const branchPort = yield* freePort;
       const scope = yield* Effect.scope;
@@ -208,10 +224,11 @@ describe('hub client + hub', () => {
         databaseFile: 'hoa.sqlite',
         home: join(home, '.hoa'),
         idleGrace: '10 seconds',
-        port: packagedPort,
+        port: 0,
         buildTarget: 'dev',
       }).pipe(Scope.provide(scope));
       yield* packaged.awaitStartup;
+      const packagedPort = packaged.port;
       const databaseFile = branchDatabase('feature/packaged').file;
       yield* Effect.forkScoped(
         runHubClient({
@@ -386,8 +403,7 @@ describe('hub client + hub', () => {
     );
     return Effect.gen(function* () {
       yield* Effect.addFinalizer(() => reset);
-      const port = yield* freePort;
-      const hub = yield* startHubIn(home, port);
+      const { port, scope: hub } = yield* startHubOnEphemeralPort(home);
       yield* Effect.addFinalizer(() => Scope.close(hub, Exit.void));
       const startHub = Effect.fail(new HubUnavailable({ reason: 'already running' }));
       yield* Effect.forkScoped(
