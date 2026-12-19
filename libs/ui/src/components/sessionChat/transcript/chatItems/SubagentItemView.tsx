@@ -1,8 +1,8 @@
 import { useAtomValue } from '@effect/atom-react';
-import Button from '@mui/material/Button';
-import ListItem from '@mui/material/ListItem';
 import type { FC } from 'react';
 import { memo, useMemo } from 'react';
+
+import { Button } from '#ui/button';
 
 import {
   selectedSessionLaunchTargetAtom,
@@ -22,16 +22,16 @@ const SubagentItemRow: FC<{ readonly childId: string; readonly launchTarget: Age
     const action = useMemo(
       () =>
         cancellable ? (
-          <Button color="warning" disabled={cancelRequested} onClick={cancel} size="small">
+          <Button className="text-warning" disabled={cancelRequested} onClick={cancel} size="sm" variant="ghost">
             Cancel
           </Button>
         ) : undefined,
       [cancellable, cancelRequested, cancel],
     );
     return (
-      <ListItem sx={{ display: 'block', py: 0.25 }}>
+      <li className="py-0.5">
         <SubagentRow action={action} childId={childId} />
-      </ListItem>
+      </li>
     );
   },
 );

@@ -1,18 +1,4 @@
 import { RegistryContext, useAtomSet, useAtomValue } from '@effect/atom-react';
-import Box from '@mui/material/Box';
-import Button from '@mui/material/Button';
-import Checkbox from '@mui/material/Checkbox';
-import Dialog from '@mui/material/Dialog';
-import DialogActions from '@mui/material/DialogActions';
-import DialogContent from '@mui/material/DialogContent';
-import DialogContentText from '@mui/material/DialogContentText';
-import DialogTitle from '@mui/material/DialogTitle';
-import FormControlLabel from '@mui/material/FormControlLabel';
-import MenuItem from '@mui/material/MenuItem';
-import Select from '@mui/material/Select';
-import TextField from '@mui/material/TextField';
-import ToggleButton from '@mui/material/ToggleButton';
-import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import { useContext, useState } from 'react';
 import type { FC } from 'react';
 
@@ -36,12 +22,7 @@ import {
 import { preserveConfigValuesOnModelChange } from '../../../host/configProbe.ts';
 import type { ConfigOptionIndex, ConfigOptionValues } from '../../../host/configProbe.ts';
 import type { HandoffSourceLocation } from '../../../host/handoffLocation.ts';
-import {
-  effectiveSeedText,
-  HANDOFF_MODE_DEFINITIONS,
-  isHandoffMode,
-  VISIBLE_HANDOFF_MODES,
-} from '../../../host/handoffMode.ts';
+import { effectiveSeedText, HANDOFF_MODE_DEFINITIONS, VISIBLE_HANDOFF_MODES } from '../../../host/handoffMode.ts';
 import type { HandoffMode, HandoffModeChoice } from '../../../host/handoffMode.ts';
 import { projectLabelWithCaption } from '../../../host/projectParentCaption.ts';
 import { projectOfRecord } from '../../../host/projectResolution.ts';
@@ -49,11 +30,11 @@ import type { ConfigValueDiff } from '../../../host/sessionConfiguration.ts';
 import { directoriesButtonLabel } from '../../../host/sessionDirectories.ts';
 import { AdditionalDirectoriesDialog } from '../../AdditionalDirectoriesDialog.tsx';
 import { useDirectoryPicker } from '../../DirectoryPickerContext.tsx';
-import { FieldLabel } from '../../FieldLabel.tsx';
 import { ConfigChipRow } from '../configChips/ConfigChipRow.tsx';
+import { HandoffModalView } from './HandoffModalView.tsx';
+import type { HandoffProjectItem } from './HandoffModalView.tsx';
 
 /** Select values that are not a Project path. */
-// Never empty: MUI's Select shows nothing for an empty value.
 const SOURCE_PROJECT = '\u0000source-project';
 const ADD_PROJECT = '\u0000add-project';
 
@@ -156,8 +137,7 @@ export const HandoffModal: FC<{
   const [background, setBackground] = useState(false);
   // Target-only directory edits: kept while switching Project or agent, sent only where they apply.
   const [directories, setDirectories] = useState<readonly string[] | undefined>(undefined);
-  const [editingDirectories, setEditingDirectories] = useState(false);
-  const [pickingProject, setPickingProject] = useState(false);
+  const [nested, setNested] = useState<'directories' | 'project' | undefined>(undefined);
   const [confirmingReplace, setConfirmingReplace] = useState(false);
   const keepsSourceProject = project === SOURCE_PROJECT || project === sourceProject?.id;
   const directoriesApply = keepsSourceProject && targetCapabilities.agentCapabilities.sessionAdditionalDirectories;
@@ -207,235 +187,123 @@ export const HandoffModal: FC<{
     });
   };
 
+  const projectItems: readonly HandoffProjectItem[] = [
+    {
+      label: `${sourceProject === undefined ? source.cwd : projectLabelWithCaption(sourceProject, projects)} (current)`,
+      value: SOURCE_PROJECT,
+    },
+    ...projects
+      .filter(candidate => candidate.id !== sourceProject?.id)
+      .map(candidate => ({
+        archived: candidate.archivedAt !== null,
+        label: projectLabelWithCaption(candidate, projects),
+        value: candidate.id,
+      })),
+    ...(renderDirectoryPicker === undefined ? [] : [{ label: 'Add Project…', value: ADD_PROJECT }]),
+  ];
+
   return (
-    <Dialog fullWidth maxWidth="sm" onClose={onCancel} open={open}>
-      <DialogTitle>Handoff</DialogTitle>
-      <DialogContent>
-        <ToggleButtonGroup
-          aria-label="Handoff mode"
-          exclusive
-          onChange={(_event, next: string | null) => {
-            if (next !== null && isHandoffMode(next)) {
-              onModeChange(next);
-            }
+    <HandoffModalView
+      background={background}
+      canConfirm={canConfirm}
+      configRow={
+        <ConfigChipRow
+          agent={{
+            disabled: false,
+            interactive: true,
+            onChange: next => {
+              setTargetLaunchTarget(next);
+              setConfigValues(
+                hardResetForAgent(getConfigOptionIndex(next), registry.get(modelPickerPrefsAtom(next))).values,
+              );
+            },
+            selectableLaunchTargets,
+            unavailableReasons,
+            usableLaunchTargets,
+            value: targetLaunchTarget,
           }}
-          size="small"
-          value={mode}
-        >
-          {VISIBLE_HANDOFF_MODES.map(candidate => (
-            <ToggleButton
-              disabled={modeUnavailable(candidate)}
-              key={candidate}
-              sx={{ textTransform: 'none' }}
-              value={candidate}
-            >
-              {HANDOFF_MODE_DEFINITIONS[candidate].label}
-            </ToggleButton>
-          ))}
-        </ToggleButtonGroup>
-        {hubUnavailableReason === undefined ? null : (
-          <DialogContentText sx={{ fontSize: 12, mt: 0.5 }}>
-            Modes that ask this session for a handoff document are unavailable: {hubUnavailableReason}
-          </DialogContentText>
-        )}
-        {mode === 'implement_plan' ? (
-          <Box sx={{ mt: 1.5 }}>
-            <FieldLabel fullWidth htmlFor="handoff-plan-file" label="Plan file">
-              <TextField
-                fullWidth
-                id="handoff-plan-file"
-                onChange={event => {
-                  setPlanFile(event.target.value);
-                }}
-                size="small"
-                value={planFile}
-              />
-            </FieldLabel>
-          </Box>
-        ) : null}
-        <Box sx={{ mt: 1.5 }}>
-          <FieldLabel fullWidth htmlFor="handoff-seed-text" label="Seed text">
-            <TextField
-              fullWidth
-              id="handoff-seed-text"
-              minRows={2}
-              multiline
-              onChange={event => {
-                setSeedEdits(current => ({ ...current, [mode]: event.target.value }));
-              }}
-              size="small"
-              value={seedText}
-            />
-          </FieldLabel>
-        </Box>
-        <Box sx={{ alignItems: 'center', display: 'flex', flexWrap: 'wrap', gap: 0.5, mt: 2 }}>
-          <ConfigChipRow
-            agent={{
-              disabled: false,
-              interactive: true,
-              onChange: next => {
-                setTargetLaunchTarget(next);
-                setConfigValues(
-                  hardResetForAgent(getConfigOptionIndex(next), registry.get(modelPickerPrefsAtom(next))).values,
-                );
-              },
-              selectableLaunchTargets,
-              unavailableReasons,
-              usableLaunchTargets,
-              value: targetLaunchTarget,
-            }}
-            configDisabled={false}
-            configOptions={configOptions}
-            onConfigChange={onConfigOptionChange}
-            unavailableModelIds={index?.unavailableModelIds}
-          />
-        </Box>
-        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, mt: 2 }}>
-          <FieldLabel label="Project">
-            <Select
-              onChange={event => {
-                if (event.target.value === ADD_PROJECT) {
-                  setPickingProject(true);
-                  return;
-                }
-                setProject(event.target.value);
-              }}
-              size="small"
-              slotProps={{ input: { 'aria-label': 'Project' } }}
-              sx={{ minWidth: 200 }}
-              value={project}
-            >
-              <MenuItem value={SOURCE_PROJECT}>
-                {sourceProject === undefined ? source.cwd : projectLabelWithCaption(sourceProject, projects)} (current)
-              </MenuItem>
-              {projects
-                .filter(candidate => candidate.id !== sourceProject?.id)
-                .map(candidate => (
-                  <MenuItem
-                    key={candidate.id}
-                    disabled={candidate.archivedAt !== null}
-                    sx={{ opacity: candidate.archivedAt === null ? 1 : 0.6 }}
-                    value={candidate.id}
-                  >
-                    {projectLabelWithCaption(candidate, projects)}
-                  </MenuItem>
-                ))}
-              {renderDirectoryPicker === undefined ? null : <MenuItem value={ADD_PROJECT}>Add Project…</MenuItem>}
-            </Select>
-          </FieldLabel>
-          {directoriesApply ? (
-            <Box>
-              <Button
-                onClick={() => {
-                  setEditingDirectories(true);
-                }}
-                size="small"
-                sx={{ textTransform: 'none' }}
-              >
-                {directoriesButtonLabel(shownDirectories.length)}
-              </Button>
-              <DialogContentText component="span" sx={{ fontSize: 12, ml: 0.5 }}>
-                For the new session only
-              </DialogContentText>
-            </Box>
-          ) : null}
-          <FormControlLabel
-            control={
-              <Checkbox
-                checked={background}
-                onChange={event => {
-                  setBackground(event.target.checked);
-                }}
-              />
-            }
-            label="Run in background"
-          />
-        </Box>
-        {editingDirectories ? (
-          <AdditionalDirectoriesDialog
-            description="Directories the agent may use besides the first folder, for the new session only. The Project is not changed."
-            initial={shownDirectories}
-            onClose={() => {
-              setEditingDirectories(false);
-            }}
-            onSave={next => {
-              setDirectories([...next]);
-            }}
-            title="Additional directories"
-          />
-        ) : null}
-        {pickingProject && renderDirectoryPicker !== undefined
-          ? renderDirectoryPicker({
-              onClose: () => {
-                setPickingProject(false);
-              },
-              onSelect: directory => {
-                setPickingProject(false);
-                // A new Project is a normal, immediate Project action: it stays even if this modal is cancelled.
-                ensureProjectForPath(directory)
-                  .then(created => {
-                    if (created.archivedAt !== null) {
-                      onClientError?.(new Error('Unarchive this Project before starting a Handoff.'));
-                      return;
-                    }
-                    setPickedCwd({ cwd: directory, project: created.id });
-                    setProject(created.id);
-                  })
-                  .catch(onClientError ?? (() => undefined));
-              },
-            })
-          : null}
-        {confirmingReplace ? (
-          <Dialog
-            onClose={() => {
-              setConfirmingReplace(false);
-            }}
-            open
-          >
-            <DialogTitle>Discard the saved Handoff?</DialogTitle>
-            <DialogContent>
-              <DialogContentText>
-                This session has a failed Handoff waiting to be retried. Starting a new Handoff discards its saved
-                document.
-              </DialogContentText>
-            </DialogContent>
-            <DialogActions>
-              <Button
-                onClick={() => {
-                  setConfirmingReplace(false);
-                }}
-              >
-                Keep it
-              </Button>
-              <Button
-                color="error"
-                onClick={() => {
-                  setConfirmingReplace(false);
-                  confirm();
-                }}
-              >
-                Discard and start
-              </Button>
-            </DialogActions>
-          </Dialog>
-        ) : null}
-      </DialogContent>
-      <DialogActions>
-        <Button onClick={onCancel}>Cancel</Button>
-        <Button
-          disabled={!canConfirm}
-          onClick={() => {
-            if (replacesPendingRetry) {
-              setConfirmingReplace(true);
-              return;
-            }
-            confirm();
+          configDisabled={false}
+          configOptions={configOptions}
+          onConfigChange={onConfigOptionChange}
+          unavailableModelIds={index?.unavailableModelIds}
+        />
+      }
+      confirmingReplace={confirmingReplace}
+      {...(directoriesApply ? { directoriesLabel: directoriesButtonLabel(shownDirectories.length) } : {})}
+      {...(hubUnavailableReason === undefined ? {} : { hubUnavailableReason })}
+      isModeUnavailable={modeUnavailable}
+      mode={mode}
+      onBackgroundChange={setBackground}
+      onCancel={onCancel}
+      onConfirm={() => {
+        if (replacesPendingRetry) {
+          setConfirmingReplace(true);
+          return;
+        }
+        confirm();
+      }}
+      onDiscardAndStart={() => {
+        setConfirmingReplace(false);
+        confirm();
+      }}
+      onEditDirectories={() => {
+        setNested('directories');
+      }}
+      onKeepRetry={() => {
+        setConfirmingReplace(false);
+      }}
+      onModeChange={onModeChange}
+      onPlanFileChange={setPlanFile}
+      onProjectChange={value => {
+        if (value === ADD_PROJECT) {
+          setNested('project');
+          return;
+        }
+        setProject(value);
+      }}
+      onSeedTextChange={text => {
+        setSeedEdits(current => ({ ...current, [mode]: text }));
+      }}
+      open={open}
+      planFile={planFile}
+      project={project}
+      projectItems={projectItems}
+      seedText={seedText}
+    >
+      {nested === 'directories' ? (
+        <AdditionalDirectoriesDialog
+          description="Directories the agent may use besides the first folder, for the new session only. The Project is not changed."
+          initial={shownDirectories}
+          onClose={() => {
+            setNested(undefined);
           }}
-          variant="contained"
-        >
-          Confirm
-        </Button>
-      </DialogActions>
-    </Dialog>
+          onSave={next => {
+            setDirectories([...next]);
+          }}
+          title="Additional directories"
+        />
+      ) : null}
+      {nested === 'project' && renderDirectoryPicker !== undefined
+        ? renderDirectoryPicker({
+            onClose: () => {
+              setNested(undefined);
+            },
+            onSelect: directory => {
+              setNested(undefined);
+              // A new Project is a normal, immediate Project action: it stays even if this modal is cancelled.
+              ensureProjectForPath(directory)
+                .then(created => {
+                  if (created.archivedAt !== null) {
+                    onClientError?.(new Error('Unarchive this Project before starting a Handoff.'));
+                    return;
+                  }
+                  setPickedCwd({ cwd: directory, project: created.id });
+                  setProject(created.id);
+                })
+                .catch(onClientError ?? (() => undefined));
+            },
+          })
+        : null}
+    </HandoffModalView>
   );
 };

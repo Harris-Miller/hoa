@@ -1,31 +1,46 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest';
-import { ThemeProvider } from '@mui/material/styles';
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach } from 'vitest';
 
 import { mockHostLayer } from '../../../../atoms/mockHostLayer.testing.ts';
 import { createHostRuntime } from '../../../../createHostRuntime.ts';
 import { bindHostRuntime } from '../../../../hostRuntime.ts';
-import { theme } from '../../../../theme/themes.ts';
 import type { ChatItemOf } from './chatItemOf.ts';
 
 bindHostRuntime(createHostRuntime(mockHostLayer));
 const { UserMessageView } = await import('./UserMessageView.tsx');
+const { ChatMarkdown } = await import('../markdown/ChatMarkdown.tsx');
 
 afterEach(cleanup);
 
 const mount = (item: Partial<ChatItemOf<'user_message'>>) =>
   render(
-    <ThemeProvider theme={theme}>
-      <UserMessageView
-        availableCommands={[{ isSkill: false, name: 'review' }]}
-        item={{ id: 'u1', kind: 'user_message', text: '', ...item }}
-      />
-    </ThemeProvider>,
+    <UserMessageView
+      availableCommands={[{ isSkill: false, name: 'review' }]}
+      item={{ id: 'u1', kind: 'user_message', text: '', ...item }}
+    />,
   );
 
 describe('UserMessageView', () => {
+  it('renders Markdown headings, inline code and code blocks', () => {
+    const { container } = render(
+      <ChatMarkdown
+        text={'# One\n\n## Two\n\n### Three\n\n#### Four\n\n##### Five\n\n###### Six\n\n`inline`\n\n```\nblock\n```'}
+      />,
+    );
+    assert.lengthOf(container.querySelectorAll('h1,h2,h3,h4,h5,h6'), 6);
+    assert.strictEqual(container.querySelector('p code')?.textContent, 'inline');
+    assert.strictEqual(container.querySelector('pre code')?.textContent?.trim(), 'block');
+  });
+
+  it('renders inline markdown within the message text', () => {
+    mount({ text: 'Hello **world**' });
+    const strong = screen.getByText('world');
+    assert.strictEqual(strong.tagName, 'STRONG');
+    assert.include(strong.closest('li')?.textContent, 'Hello world');
+  });
+
   it('renders a command chip with its copy text', () => {
     mount({ text: 'run /review now' });
     assert.strictEqual(screen.getByTestId('transcript-command-chip').getAttribute('data-copy-text'), '/review');

@@ -1,7 +1,6 @@
 import { assert, describe, it } from '@effect/vitest';
 import type { Project } from '@lib/ui';
 import { bindHostRuntime, createHostRuntime } from '@lib/ui/host-runtime';
-import { ThemeProvider } from '@mui/material/styles';
 import { Layer } from 'effect';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -23,28 +22,23 @@ const project = (cwd: string): Project => ({
 
 // The view only reads atoms for display labels, so an empty Host layer is enough to load @lib/ui.
 bindHostRuntime(createHostRuntime(Layer.empty as Parameters<typeof createHostRuntime>[0]));
-const { theme } = await import('@lib/ui');
 const { NewSessionLauncherView } = await import('./NewSessionLauncher.tsx');
 
 // Presentational view only: the desktop package has no DOM test environment, so clicks are covered by the atoms'
 // own tests (setVirtualLaunchTarget / patchVirtualSession).
 const render = (props: Partial<NewSessionLauncherViewProps>) =>
   renderToStaticMarkup(
-    createElement(
-      ThemeProvider,
-      { theme },
-      createElement(NewSessionLauncherView, {
-        disabled: false,
-        launchTarget: undefined,
-        onPickProject: () => undefined,
-        onPickTarget: () => undefined,
-        projectId: undefined,
-        projects: [],
-        projectsLoaded: true,
-        targets: [],
-        ...props,
-      }),
-    ),
+    createElement(NewSessionLauncherView, {
+      disabled: false,
+      launchTarget: undefined,
+      onPickProject: () => undefined,
+      onPickTarget: () => undefined,
+      projectId: undefined,
+      projects: [],
+      projectsLoaded: true,
+      targets: [],
+      ...props,
+    }),
   );
 
 describe('NewSessionLauncher', () => {

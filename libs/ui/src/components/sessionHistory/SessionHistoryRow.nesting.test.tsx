@@ -1,7 +1,6 @@
 // @vitest-environment happy-dom
 import { RegistryContext } from '@effect/atom-react';
 import { assert, it } from '@effect/vitest';
-import { ThemeProvider } from '@mui/material/styles';
 import { cleanup, render, screen } from '@testing-library/react';
 import { Effect } from 'effect';
 import { AtomRegistry } from 'effect/reactivity';
@@ -10,7 +9,6 @@ import { afterEach } from 'vitest';
 import { mockHostLayer } from '../../atoms/mockHostLayer.testing.ts';
 import { createHostRuntime } from '../../createHostRuntime.ts';
 import { bindHostRuntime } from '../../hostRuntime.ts';
-import { theme } from '../../theme/themes.ts';
 
 bindHostRuntime(createHostRuntime(mockHostLayer));
 const { SessionHistoryRow } = await import('./SessionHistoryRow.tsx');
@@ -22,15 +20,13 @@ const registry = AtomRegistry.make();
 const renderRow = (depth: number | undefined) => {
   render(
     <RegistryContext.Provider value={registry}>
-      <ThemeProvider theme={theme}>
-        <SessionHistoryRow
-          caption="Fresh start"
-          depth={depth}
-          entry={{ cwd: '/p', launchTarget: 'codex-acp', sessionId: 's', title: 'Child' }}
-          onDeleteRequest={() => undefined}
-          selected={false}
-        />
-      </ThemeProvider>
+      <SessionHistoryRow
+        caption="Fresh start"
+        depth={depth}
+        entry={{ cwd: '/p', launchTarget: 'codex-acp', sessionId: 's', title: 'Child' }}
+        onDeleteRequest={() => undefined}
+        selected={false}
+      />
     </RegistryContext.Provider>,
   );
   return screen.getByRole('button', { name: /Child/ }).closest('li') as HTMLElement;

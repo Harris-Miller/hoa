@@ -1,7 +1,6 @@
 // @vitest-environment happy-dom
 import { RegistryContext } from '@effect/atom-react';
 import { assert, describe, it } from '@effect/vitest';
-import { ThemeProvider } from '@mui/material/styles';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { AsyncResult, AtomRegistry } from 'effect/reactivity';
 import { afterEach } from 'vitest';
@@ -10,7 +9,6 @@ import { userSettingsDocumentAtom } from '../../../atoms/userSettings/userSettin
 import type { NormalizedConfigOption } from '../../../host/acpSessionBootstrap.ts';
 import type { AgentLaunchTarget } from '../../../host/agentLaunchTarget.ts';
 import type { ConfigValueDiff } from '../../../host/sessionConfiguration.ts';
-import { theme } from '../../../theme/themes.ts';
 import { ConfigChipRow } from './ConfigChipRow.tsx';
 import type { SessionAgentChipProps } from './SessionAgentChip.tsx';
 
@@ -37,6 +35,7 @@ const mount = (
     readonly configDisabled?: boolean;
     readonly configOptions?: readonly NormalizedConfigOption[];
     readonly settings?: Record<string, unknown>;
+    readonly unavailableModelIds?: readonly string[];
   } = {},
 ) => {
   const registry = AtomRegistry.make();
@@ -45,23 +44,21 @@ const mount = (
   const agentChanges: AgentLaunchTarget[] = [];
   render(
     <RegistryContext.Provider value={registry}>
-      <ThemeProvider theme={theme}>
-        <ConfigChipRow
-          agent={{
-            disabled: false,
-            interactive: true,
-            onChange: target => agentChanges.push(target),
-            selectableLaunchTargets: ['codex-acp', 'claude-agent-acp'],
-            usableLaunchTargets: ['codex-acp', 'claude-agent-acp'],
-            value: 'codex-acp',
-            ...overrides.agent,
-          }}
-          configDisabled={overrides.configDisabled ?? false}
-          configOptions={overrides.configOptions ?? configOptions}
-          onConfigChange={diff => changes.push(diff)}
-          unavailableModelIds={undefined}
-        />
-      </ThemeProvider>
+      <ConfigChipRow
+        agent={{
+          disabled: false,
+          interactive: true,
+          onChange: target => agentChanges.push(target),
+          selectableLaunchTargets: ['codex-acp', 'claude-agent-acp'],
+          usableLaunchTargets: ['codex-acp', 'claude-agent-acp'],
+          value: 'codex-acp',
+          ...overrides.agent,
+        }}
+        configDisabled={overrides.configDisabled ?? false}
+        configOptions={overrides.configOptions ?? configOptions}
+        onConfigChange={diff => changes.push(diff)}
+        unavailableModelIds={overrides.unavailableModelIds}
+      />
     </RegistryContext.Provider>,
   );
   return { agentChanges, changes };
@@ -83,14 +80,14 @@ describe('ConfigChipRow', () => {
   it('reports an Options row change as a Config change diff', () => {
     const { changes } = mount();
     fireEvent.click(chip(1));
-    fireEvent.click(screen.getByLabelText('Fast mode'));
+    fireEvent.click(screen.getByRole('switch', { name: 'Fast mode' }));
     assert.deepStrictEqual(changes, [{ configId: 'fast-mode', type: 'boolean', value: true }]);
   });
 
   it('reports the chosen launch target from the agent chip menu', () => {
     const { agentChanges } = mount();
     fireEvent.click(chip(0));
-    fireEvent.click(screen.getByRole('menuitem', { name: /Claude/ }));
+    fireEvent.click(screen.getByRole('menuitemradio', { name: /Claude/ }));
     assert.deepStrictEqual(agentChanges, ['claude-agent-acp']);
   });
 
@@ -110,7 +107,7 @@ describe('ConfigChipRow', () => {
   describe('model picker prefs', () => {
     const models = ['m1', 'm2', 'm3'];
     const modelOptions = (current: string): readonly NormalizedConfigOption[] => [select('model', current, models)];
-    const menuModels = () => screen.getAllByRole('menuitem').map(item => item.textContent);
+    const menuModels = () => screen.getAllByRole('option').map(item => item.textContent);
 
     it('hides Hidden models and applies Model order for the launch target', () => {
       mount({
@@ -155,7 +152,7 @@ describe('ConfigChipRow', () => {
       }) as NormalizedConfigOption;
     const markedRows = () =>
       screen
-        .getAllByRole('menuitem')
+        .getAllByRole('option')
         .filter(item => item.textContent.includes('Recommended'))
         .map(item => item.textContent.replace('Recommended', ''));
 
@@ -180,7 +177,7 @@ describe('ConfigChipRow', () => {
   describe('model picker popover', () => {
     const models = ['m1', 'm2', 'm3'];
     const modelOptions = (current: string): readonly NormalizedConfigOption[] => [select('model', current, models)];
-    const menuModels = () => screen.getAllByRole('menuitem').map(item => item.textContent);
+    const menuModels = () => screen.getAllByRole('option').map(item => item.textContent);
 
     it('reveals Hidden models under Show more and re-hides them', () => {
       mount({ configOptions: modelOptions('m1'), settings: { hiddenModels: { 'codex-acp': ['m2'] } } });
@@ -217,7 +214,7 @@ describe('ConfigChipRow', () => {
       });
       fireEvent.click(chip(1));
       assert.isNotNull(screen.queryByText('first'));
-      fireEvent.mouseEnter(screen.getByRole('menuitem', { name: 'm2' }));
+      fireEvent.mouseEnter(screen.getByRole('option', { name: 'm2' }));
       assert.isNotNull(screen.queryByText('second'));
       fireEvent.change(screen.getByLabelText('Search models'), { target: { value: 'm1' } });
       assert.isNull(screen.queryByText('second'));
@@ -233,13 +230,13 @@ describe('ConfigChipRow', () => {
         ],
       });
       fireEvent.click(chip(1));
-      assert.lengthOf(screen.getAllByLabelText('Ultracode'), 1);
+      assert.lengthOf(screen.getAllByRole('switch', { name: 'Ultracode' }), 1);
     });
 
     it('sets the picked model', () => {
       const { changes } = mount({ configOptions: modelOptions('m1') });
       fireEvent.click(chip(1));
-      fireEvent.click(screen.getByRole('menuitem', { name: 'm2' }));
+      fireEvent.click(screen.getByRole('option', { name: 'm2' }));
       assert.deepStrictEqual(changes, [{ configId: 'model', type: 'select', value: 'm2' }]);
     });
 
@@ -249,21 +246,21 @@ describe('ConfigChipRow', () => {
       });
       fireEvent.click(chip(1));
       assert.isNull(screen.queryByLabelText('Ultracode'));
-      fireEvent.click(screen.getByRole('menuitem', { name: 'ultra' }));
+      fireEvent.click(screen.getByRole('option', { name: 'ultra' }));
       assert.deepStrictEqual(changes, [{ configId: 'reasoning_effort', type: 'select', value: 'ultra' }]);
     });
 
     it('shows a disabled Ultracode row for Claude without an ultracode option', () => {
       mount({ agent: { value: 'claude-agent-acp' }, configOptions: [select('model', 'opus', ['opus'])] });
       fireEvent.click(chip(1));
-      assert.isTrue(screen.getByLabelText<HTMLInputElement>('Ultracode').disabled);
+      assert.isTrue(screen.getByRole('switch', { name: 'Ultracode' }).hasAttribute('data-disabled'));
     });
 
     it('always shows Plan and Fast, disabled when the session does not report them', () => {
       mount({ agent: { value: 'codex-acp' }, configOptions: [select('model', 'gpt', ['gpt'])] });
       fireEvent.click(chip(1));
-      assert.isTrue(screen.getByLabelText<HTMLInputElement>('Plan').disabled);
-      assert.isTrue(screen.getByLabelText<HTMLInputElement>('Fast mode').disabled);
+      assert.isTrue(screen.getByRole('switch', { name: 'Plan' }).hasAttribute('data-disabled'));
+      assert.isTrue(screen.getByRole('switch', { name: 'Fast mode' }).hasAttribute('data-disabled'));
     });
 
     it('falls back to a dropdown when collaboration_mode has more than default|plan', () => {
@@ -284,8 +281,32 @@ describe('ConfigChipRow', () => {
         configOptions: [select('model', 'gpt', ['gpt']), select('collaboration_mode', 'default', ['default', 'plan'])],
       });
       fireEvent.click(chip(1));
-      fireEvent.click(screen.getByLabelText('Plan'));
+      fireEvent.click(screen.getByRole('switch', { name: 'Plan' }));
       assert.deepStrictEqual(changes, [{ configId: 'collaboration_mode', type: 'select', value: 'plan' }]);
+    });
+
+    it('moves between model rows with the arrow keys, and unavailable rows stay focusable', () => {
+      const { changes } = mount({
+        configOptions: modelOptions('m1'),
+        settings: {},
+        unavailableModelIds: ['m2'],
+      });
+      fireEvent.click(chip(1));
+      const search = screen.getByLabelText('Search models');
+      fireEvent.keyDown(search, { key: 'ArrowDown' });
+      const [first, second] = screen.getAllByRole('option');
+      assert.strictEqual(document.activeElement, first);
+      fireEvent.keyDown(first, { key: 'ArrowDown' });
+      assert.strictEqual(document.activeElement, second);
+      assert.strictEqual(second.getAttribute('aria-disabled'), 'true');
+      fireEvent.keyDown(second, { key: 'Enter' });
+      assert.deepStrictEqual(changes, []);
+      fireEvent.keyDown(second, { key: 'ArrowUp' });
+      fireEvent.keyDown(first, { key: 'ArrowUp' });
+      assert.strictEqual(document.activeElement, search);
+      fireEvent.keyDown(search, { key: 'ArrowDown' });
+      fireEvent.keyDown(first, { key: 'Enter' });
+      assert.deepStrictEqual(changes, [{ configId: 'model', type: 'select', value: 'm1' }]);
     });
   });
 });

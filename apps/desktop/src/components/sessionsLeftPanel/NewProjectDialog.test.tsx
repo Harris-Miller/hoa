@@ -1,30 +1,40 @@
+import { resolve } from 'node:path';
+
 // @vitest-environment happy-dom
 import { RegistryContext } from '@effect/atom-react';
 import { assert, describe, it } from '@effect/vitest';
 import { bindHostRuntime, createHostRuntime } from '@lib/ui/host-runtime';
 import { mockHostLayer, seedHub } from '@lib/ui/testing';
-import { ThemeProvider } from '@mui/material/styles';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Effect } from 'effect';
 import { AtomRegistry } from 'effect/reactivity';
 import { afterEach, vi } from 'vitest';
 
+const APP = resolve('/work/app');
+
 // The folder picker browses the real filesystem; here "Choose" picks a fixed folder.
 vi.mock('./CreateSessionDirectoryPicker.tsx', () => ({
-  CreateSessionDirectoryPicker: ({ onSelectDirectory }: { readonly onSelectDirectory: (path: string) => void }) => (
+  CreateSessionDirectoryPicker: ({
+    onClose,
+    onSelectDirectory,
+  }: {
+    readonly onClose: () => void;
+    readonly onSelectDirectory: (path: string) => void;
+  }) => (
     <button
       onClick={() => {
-        onSelectDirectory('/work/app');
+        onSelectDirectory(APP);
+        onClose();
       }}
       type="button"
     >
-      Pick /work/app
+      Pick {APP}
     </button>
   ),
 }));
 
 bindHostRuntime(createHostRuntime(mockHostLayer));
-const { projectsAtom, theme } = await import('@lib/ui');
+const { projectsAtom } = await import('@lib/ui');
 const { NewProjectDialog } = await import('./NewProjectDialog.tsx');
 
 afterEach(cleanup);
@@ -36,16 +46,14 @@ const mount = Effect.fnUntraced(function* (seeds: Parameters<typeof seedHub>[1],
   const closed: boolean[] = [];
   render(
     <RegistryContext.Provider value={registry}>
-      <ThemeProvider theme={theme}>
-        <NewProjectDialog
-          onClientError={error => {
-            throw error instanceof Error ? error : new Error(String(error));
-          }}
-          onClose={() => {
-            closed.push(true);
-          }}
-        />
-      </ThemeProvider>
+      <NewProjectDialog
+        onClientError={error => {
+          throw error instanceof Error ? error : new Error(String(error));
+        }}
+        onClose={() => {
+          closed.push(true);
+        }}
+      />
     </RegistryContext.Provider>,
   );
   return { closed, registry };
@@ -53,7 +61,7 @@ const mount = Effect.fnUntraced(function* (seeds: Parameters<typeof seedHub>[1],
 
 const chooseFolder = () => {
   fireEvent.click(screen.getByRole('button', { name: 'Choose…' }));
-  fireEvent.click(screen.getByText('Pick /work/app'));
+  fireEvent.click(screen.getByText(`Pick ${APP}`));
 };
 
 describe('NewProjectDialog', () => {
@@ -74,14 +82,14 @@ describe('NewProjectDialog', () => {
         );
         assert.deepStrictEqual(
           registry.get(projectsAtom).map(project => [project.cwd, project.name]),
-          [['/work/app', 'app']],
+          [[APP, 'app']],
         );
       }).pipe(Effect.scoped),
   );
 
   it.live('refuses an identical Project with an explanation', () =>
     Effect.gen(function* () {
-      const { closed } = yield* mount(['/work/app'], false);
+      const { closed } = yield* mount([APP], false);
       chooseFolder();
       fireEvent.click(screen.getByRole('button', { name: 'Create' }));
       yield* Effect.promise(() =>
@@ -94,7 +102,7 @@ describe('NewProjectDialog', () => {
 
   it.live('offers to unarchive when the identical Project is archived', () =>
     Effect.gen(function* () {
-      const { closed, registry } = yield* mount(['/work/app'], true);
+      const { closed, registry } = yield* mount([APP], true);
       chooseFolder();
       fireEvent.click(screen.getByRole('button', { name: 'Create' }));
       fireEvent.click(yield* Effect.promise(() => screen.findByRole('button', { name: 'Unarchive' })));
@@ -104,6 +112,42 @@ describe('NewProjectDialog', () => {
         }),
       );
       assert.isNull(registry.get(projectsAtom)[0].archivedAt);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live('hands the screen to the nested picker and back with the dialog state kept', () =>
+    Effect.gen(function* () {
+      yield* mount([], false);
+      fireEvent.click(screen.getByRole('button', { name: 'Edit…' }));
+      // The directory picker is a Base UI dialog nested inside this one.
+      assert.isNull(screen.queryByRole('button', { name: 'Create' }));
+      assert.isNotNull(screen.getByRole('dialog', { name: 'Additional directories' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      yield* Effect.promise(() => screen.findByRole('button', { name: 'Create' }));
+      chooseFolder();
+      yield* Effect.promise(() =>
+        waitFor(() => {
+          assert.strictEqual(screen.getByLabelText<HTMLInputElement>('Folder').value, APP);
+        }),
+      );
+    }).pipe(Effect.scoped),
+  );
+
+  it.live('hands the screen to the nested picker and back with the dialog state kept', () =>
+    Effect.gen(function* () {
+      yield* mount([], false);
+      fireEvent.click(screen.getByRole('button', { name: 'Edit…' }));
+      // The directory picker is a Base UI dialog nested inside this one.
+      assert.isNull(screen.queryByRole('button', { name: 'Create' }));
+      assert.isNotNull(screen.getByRole('dialog', { name: 'Additional directories' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      yield* Effect.promise(() => screen.findByRole('button', { name: 'Create' }));
+      chooseFolder();
+      yield* Effect.promise(() =>
+        waitFor(() => {
+          assert.strictEqual(screen.getByLabelText<HTMLInputElement>('Folder').value, APP);
+        }),
+      );
     }).pipe(Effect.scoped),
   );
 });

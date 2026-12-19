@@ -1,20 +1,15 @@
-import Box from '@mui/material/Box';
-import Collapse from '@mui/material/Collapse';
-import List from '@mui/material/List';
-import ListItem from '@mui/material/ListItem';
-import Typography from '@mui/material/Typography';
 import { Brain } from 'lucide-react';
-import { memo, useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useState } from 'react';
 import type { FC } from 'react';
+
+import { TraceCollapsible, TraceCollapsibleContent, TraceCollapsibleTrigger, TraceLine, TraceTitle } from '#ui/trace';
 
 import { isLimitFailure } from '../../../../host/sessionFailureRetry.ts';
 import type { AvailableCommand, ChatItem } from '../../../../host/sessionUpdateReducer.ts';
-import { LucideMuiIcon } from '../../../LucideMuiIcon.tsx';
 import { SessionFailureRow } from '../chatItems/SessionFailureRow.tsx';
 import { SubagentItemView } from '../chatItems/SubagentItemView.tsx';
 import { ToolCallView } from '../chatItems/ToolCallView.tsx';
 import { ChatItemView } from '../ChatItemView.tsx';
-import { DisclosureButton, DisclosureChevron } from '../DisclosureButton.tsx';
 import { splitWorkSegments, workItemPreviewText, workSegmentLabel } from './groupChatItems.ts';
 import type { WorkRegion, WorkSegment } from './groupChatItems.ts';
 import { workRegionLabel } from './workRegionLabel.ts';
@@ -30,57 +25,53 @@ const WorkItemPreview: FC<{ item: ChatItem }> = ({ item }) => {
     case 'agent_thought':
     case 'plan':
       return (
-        <ListItem sx={{ display: 'block', py: 0 }}>
-          <Box sx={{ alignItems: 'center', display: 'flex', gap: 1, px: 0.5, py: 0.25 }}>
-            {item.kind === 'agent_thought' ? (
-              <LucideMuiIcon icon={Brain} sx={{ color: 'text.secondary', flexShrink: 0, fontSize: 16 }} />
-            ) : null}
-            <Typography color="text.secondary" noWrap sx={{ minWidth: 0 }} variant="body2">
-              {workItemPreviewText(item)}
-            </Typography>
-          </Box>
-        </ListItem>
+        <li className="flex items-center gap-2 px-1 py-0.5 text-muted-foreground">
+          {item.kind === 'agent_thought' ? <Brain aria-hidden className="size-4 shrink-0" /> : null}
+          <span className="min-w-0 truncate text-sm">{workItemPreviewText(item)}</span>
+        </li>
       );
     default:
       return null;
   }
 };
 
-const ChatItemList: FC<{ availableCommands?: readonly AvailableCommand[]; items: readonly ChatItem[] }> = ({
-  availableCommands,
-  items,
-}) => (
-  <List dense disablePadding sx={{ pl: 1 }}>
+const ChatItemList: FC<{
+  availableCommands?: readonly AvailableCommand[];
+  items: readonly ChatItem[];
+  /** Id of the item still streaming, if any. */
+  runningId?: string;
+}> = ({ availableCommands, items, runningId }) => (
+  <ul className="p-0">
     {items.map(item => (
-      <ChatItemView availableCommands={availableCommands} item={item} key={item.id} />
+      <ChatItemView availableCommands={availableCommands} item={item} key={item.id} running={item.id === runningId} />
     ))}
-  </List>
+  </ul>
 );
 
+/** A segment of one item renders as that item, flat; two or more fold under a summary line. */
 const WorkSegmentView: FC<{
   availableCommands?: readonly AvailableCommand[];
   defaultOpen: boolean;
+  runningId?: string;
   segment: WorkSegment;
-}> = ({ availableCommands, defaultOpen, segment }) => {
-  const [open, setOpen] = useState(defaultOpen);
+}> = ({ availableCommands, defaultOpen, runningId, segment }) => {
+  const [only, ...rest] = segment.items;
+  if (only !== undefined && rest.length === 0) {
+    return <ChatItemView availableCommands={availableCommands} item={only} running={only.id === runningId} />;
+  }
   return (
-    <ListItem sx={{ display: 'block', py: 0 }}>
-      <DisclosureButton
-        onToggle={() => {
-          setOpen(!open);
-        }}
-        open={open}
-        sx={{ color: 'text.secondary', gap: 0.5, p: 0.5 }}
-      >
-        <DisclosureChevron open={open} />
-        <Typography color="text.secondary" variant="body2">
-          {workSegmentLabel(segment)}
-        </Typography>
-      </DisclosureButton>
-      <Collapse in={open} unmountOnExit>
-        <ChatItemList availableCommands={availableCommands} items={segment.items} />
-      </Collapse>
-    </ListItem>
+    <li>
+      <TraceCollapsible defaultOpen={defaultOpen}>
+        <TraceCollapsibleTrigger className="p-1">
+          <TraceLine>
+            <TraceTitle>{workSegmentLabel(segment)}</TraceTitle>
+          </TraceLine>
+        </TraceCollapsibleTrigger>
+        <TraceCollapsibleContent keepMounted={false}>
+          <ChatItemList availableCommands={availableCommands} items={segment.items} runningId={runningId} />
+        </TraceCollapsibleContent>
+      </TraceCollapsible>
+    </li>
   );
 };
 
@@ -107,8 +98,6 @@ const sameRegion = (a: WorkRegion, b: WorkRegion): boolean =>
 export const WorkRegionView: FC<WorkRegionViewProps> = memo(
   ({ availableCommands, inFlight, region }) => {
     const [open, setOpen] = useState(false);
-    const regionRef = useRef<HTMLLIElement>(null);
-    const headerRef = useRef<HTMLDivElement>(null);
     const [now, setNow] = useState(() => Date.now());
     useEffect(() => {
       if (!inFlight) return;
@@ -130,74 +119,72 @@ export const WorkRegionView: FC<WorkRegionViewProps> = memo(
     }
     const firstSegmentId = segments.find(entry => entry.kind === 'work_segment')?.id;
     const latest = region.items.findLast(item => item.kind !== 'subagent' && !isLimitFailure(item));
+    const runningId = inFlight ? latest?.id : undefined;
     const subagents = region.items.filter(item => item.kind === 'subagent');
     const limitFailures = region.items.filter(isLimitFailure);
     return (
-      // No top padding on the region: the header's natural top is the region's top, so any gap means it is stuck.
-      <ListItem ref={regionRef} sx={{ display: 'block', pb: 0.5, pt: 0 }}>
-        <Box
-          ref={headerRef}
-          sx={{ bgcolor: 'background.default', position: open ? 'sticky' : 'static', pt: 0.5, top: 0, zIndex: 1 }}
+      <li className="pt-0 pb-1">
+        <TraceCollapsible
+          onOpenChange={next => {
+            setOpen(next);
+            setFirstSegmentOpen(false);
+          }}
+          open={open}
         >
-          <DisclosureButton
-            onToggle={() => {
-              const stuck =
-                (regionRef.current?.getBoundingClientRect().top ?? 0) <
-                (headerRef.current?.getBoundingClientRect().top ?? 0);
-              setOpen(!open);
-              setFirstSegmentOpen(false);
-              // Header's natural spot is the region's top; bring it back while the body collapses.
-              if (open && stuck) regionRef.current?.scrollIntoView({ block: 'start' });
-            }}
-            open={open}
-            sx={{ color: 'text.secondary', gap: 0.5, p: 0.5 }}
-          >
-            <DisclosureChevron open={open} />
-            <Typography color="text.secondary" variant="body2">
-              {workRegionLabel(region, inFlight, now, workRegionPhrase(region.id))}
-            </Typography>
-          </DisclosureButton>
-        </Box>
-        {!open && subagents.length > 0 ? (
-          <List dense disablePadding sx={{ pl: 1 }}>
-            {subagents.map(item => (
-              <SubagentItemView item={item} key={item.id} />
-            ))}
-          </List>
-        ) : null}
-        {!open && limitFailures.length > 0 ? (
-          <List dense disablePadding sx={{ pl: 1 }}>
-            {limitFailures.map(item => (
-              <SessionFailureRow item={item} key={item.id} />
-            ))}
-          </List>
-        ) : null}
-        {inFlight && !open && latest !== undefined ? (
-          <List dense disablePadding sx={{ pl: 1 }}>
-            <WorkItemPreview item={latest} />
-          </List>
-        ) : null}
-        <Collapse in={open} unmountOnExit>
-          {segmentCount === 1 ? (
-            <ChatItemList availableCommands={availableCommands} items={region.items} />
-          ) : (
-            <List dense disablePadding sx={{ pl: 1 }}>
-              {segments.map(entry =>
-                entry.kind === 'work_segment' ? (
-                  <WorkSegmentView
-                    availableCommands={availableCommands}
-                    defaultOpen={firstSegmentOpen && entry.id === firstSegmentId}
-                    key={`segment-${entry.id}`}
-                    segment={entry}
-                  />
-                ) : (
-                  <ChatItemView availableCommands={availableCommands} item={entry} key={entry.id} />
-                ),
-              )}
-            </List>
-          )}
-        </Collapse>
-      </ListItem>
+          <div className="pt-1">
+            <TraceCollapsibleTrigger className="p-1">
+              <TraceLine>
+                <TraceTitle>{workRegionLabel(region, inFlight, now, workRegionPhrase(region.id))}</TraceTitle>
+              </TraceLine>
+            </TraceCollapsibleTrigger>
+          </div>
+          {!open && subagents.length > 0 ? (
+            <ul className="p-0 ps-2">
+              {subagents.map(item => (
+                <SubagentItemView item={item} key={item.id} />
+              ))}
+            </ul>
+          ) : null}
+          {!open && limitFailures.length > 0 ? (
+            <ul className="p-0 ps-2">
+              {limitFailures.map(item => (
+                <SessionFailureRow item={item} key={item.id} />
+              ))}
+            </ul>
+          ) : null}
+          {inFlight && !open && latest !== undefined ? (
+            <ul className="p-0 ps-2">
+              <WorkItemPreview item={latest} />
+            </ul>
+          ) : null}
+          <TraceCollapsibleContent keepMounted={false}>
+            {segmentCount === 1 ? (
+              <ChatItemList availableCommands={availableCommands} items={region.items} runningId={runningId} />
+            ) : (
+              <ul className="p-0">
+                {segments.map(entry =>
+                  entry.kind === 'work_segment' ? (
+                    <WorkSegmentView
+                      availableCommands={availableCommands}
+                      defaultOpen={firstSegmentOpen && entry.id === firstSegmentId}
+                      key={`segment-${entry.id}`}
+                      runningId={runningId}
+                      segment={entry}
+                    />
+                  ) : (
+                    <ChatItemView
+                      availableCommands={availableCommands}
+                      item={entry}
+                      key={entry.id}
+                      running={entry.id === runningId}
+                    />
+                  ),
+                )}
+              </ul>
+            )}
+          </TraceCollapsibleContent>
+        </TraceCollapsible>
+      </li>
     );
   },
   (prev, next) =>

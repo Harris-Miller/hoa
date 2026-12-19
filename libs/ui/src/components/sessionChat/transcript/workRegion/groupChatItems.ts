@@ -64,15 +64,19 @@ export const workSegmentLabel = (segment: WorkSegment): string =>
     return count === 0 ? [] : [`${String(count)} ${noun}${count === 1 ? '' : 's'}`];
   }).join(', ');
 
+/** One-line preview of an agent thought's text: first non-empty line, markdown marks stripped. */
+export const thoughtPreviewText = (text: string): string =>
+  text
+    .split('\n')
+    .map(line => line.trim())
+    .find(line => line.length > 0)
+    ?.replace(/^[#>\s-]+|[*`]/g, '') ?? '';
+
 /** One-line preview of an agent thought (first non-empty line, markdown marks stripped) or plan (progress). */
 export const workItemPreviewText = (item: Extract<ChatItem, { kind: 'agent_thought' | 'plan' }>): string =>
   item.kind === 'plan'
     ? `Plan · ${String(item.entries.filter(entry => entry.status === 'completed').length)}/${String(item.entries.length)} completed`
-    : (item.text
-        .split('\n')
-        .map(line => line.trim())
-        .find(line => line.length > 0)
-        ?.replace(/^[#>\s-]+|[*`]/g, '') ?? '');
+    : thoughtPreviewText(item.text);
 
 /** Cut a turn body into runs separated by (and including, as singleton runs) Elicitation summaries. */
 const splitAtSummaries = (body: readonly ChatItem[]): readonly (readonly ChatItem[])[] =>

@@ -1,8 +1,5 @@
 import { ConfirmSessionDeleteDialog, sessionEntryKey, SessionHistoryRow, useSessionDeleteRequest } from '@lib/ui';
 import type { BulkSessionSelection, UnifiedHistoryEntry } from '@lib/ui';
-import Divider from '@mui/material/Divider';
-import ListItem from '@mui/material/ListItem';
-import Typography from '@mui/material/Typography';
 import { useContext } from 'react';
 import type { FC } from 'react';
 
@@ -33,11 +30,7 @@ export const SessionRows: FC<{
     <>
       {pinnedSessions.length > 0 ? (
         <>
-          <ListItem>
-            <Typography color="text.secondary" variant="subtitle2">
-              Pinned
-            </Typography>
-          </ListItem>
+          <li className="px-4 py-2 text-sm font-medium text-muted-foreground">Pinned</li>
           {pinnedSessions.map(entry => (
             <SessionHistoryRow
               entry={entry}
@@ -48,7 +41,7 @@ export const SessionRows: FC<{
               selection={rowSelection(entry)}
             />
           ))}
-          {sessions.length > 0 ? <Divider sx={{ my: 1 }} /> : null}
+          {sessions.length > 0 ? <li aria-hidden className="my-2 border-t border-solid border-border" /> : null}
         </>
       ) : null}
       {sessions.map(entry => (

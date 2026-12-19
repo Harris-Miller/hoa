@@ -1,6 +1,5 @@
 import { RegistryContext } from '@effect/atom-react';
 import type { UserSettings } from '@lib/hoa-home';
-import { ThemeProvider } from '@mui/material/styles';
 import { render } from '@testing-library/react';
 import { Effect } from 'effect';
 import { AsyncResult, AtomRegistry } from 'effect/reactivity';
@@ -14,7 +13,6 @@ import type { SessionSnapshot } from '../../host/acpSessionBootstrap.ts';
 import { initialSessionSnapshot } from '../../host/acpSessionBootstrap.ts';
 import { NO_AGENT_CAPABILITIES } from '../../host/agentCapabilities.ts';
 import type { AgentCapabilities } from '../../host/agentCapabilities.ts';
-import { theme } from '../../theme/themes.ts';
 
 /**
  * Renders `ui` inside the themed registry with Codex `ready` and Session `s1` Selected, seeded from `session` and
@@ -44,10 +42,6 @@ export const renderInSessionChatSurface = (
       sessions: { s1: { ...initialSessionSnapshot('s1', 'active'), ...options.session } },
     }));
     yield* select(registry, { _tag: 'Session', sessionId: 's1' });
-    const view = render(
-      <RegistryContext.Provider value={registry}>
-        <ThemeProvider theme={theme}>{ui}</ThemeProvider>
-      </RegistryContext.Provider>,
-    );
+    const view = render(<RegistryContext.Provider value={registry}>{ui}</RegistryContext.Provider>);
     return { registry, view };
   });

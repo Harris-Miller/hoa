@@ -1,11 +1,7 @@
 import { useAtomSet, useAtomValue } from '@effect/atom-react';
-import Box from '@mui/material/Box';
-import Breadcrumbs from '@mui/material/Breadcrumbs';
-import Button from '@mui/material/Button';
-import List from '@mui/material/List';
-import ListItem from '@mui/material/ListItem';
-import Typography from '@mui/material/Typography';
 import type { FC } from 'react';
+
+import { Button } from '#ui/button';
 
 import {
   backendHarnessSnapshotAtom,
@@ -26,7 +22,7 @@ import {
   subagentStatus,
   subagentTranscriptItems,
 } from '../../host/subagent.ts';
-import { useChatWidthSx } from './chatWidth.ts';
+import { useChatWidthClass } from './chatWidth.ts';
 import { PendingElicitationCard } from './pendingInteractions/PendingElicitationCard.tsx';
 import { PendingPermissionCard } from './pendingInteractions/PendingPermissionCard.tsx';
 import { WaitingCount } from './pendingInteractions/WaitingCount.tsx';
@@ -50,7 +46,7 @@ const SubagentViewBody: FC<{
   const setViewed = useAtomSet(viewedSubagentAtom);
   const snapshot = useAtomValue(backendHarnessSnapshotAtom(viewed.selectedLaunchTarget));
   const configOptionIndexes = useAtomValue(configOptionIndexByLaunchTargetAtom);
-  const chatWidthSx = useChatWidthSx();
+  const chatWidthClass = useChatWidthClass();
   const { cancel, cancelRequested } = useCancelSubagent(viewed.selectedLaunchTarget, viewed.childId, onClientError);
   const respondPermission = useAtomSet(respondPermissionAtomFn, { mode: 'promise' });
   const respondElicitation = useAtomSet(respondElicitationAtomFn, { mode: 'promise' });
@@ -75,61 +71,76 @@ const SubagentViewBody: FC<{
     respondElicitation({ launchTarget: childLaunchTarget, sessionId: child.sessionId, ...reply }).catch(onClientError);
   };
   return (
-    <Box sx={{ display: 'flex', flex: 1, flexDirection: 'column', minHeight: 0 }}>
-      <Breadcrumbs aria-label="Subagent path" separator="›" sx={{ px: 1, pt: 1 }}>
-        <Button
-          onClick={() => {
-            setViewed(undefined);
-          }}
-          size="small"
-          sx={{ minWidth: 0, textTransform: 'none' }}
-        >
-          {rootTitle}
-        </Button>
-        {crumbs.map((crumb, index) =>
-          index === crumbs.length - 1 ? (
-            <Typography aria-current="page" key={crumb.sessionId} variant="body2">
-              {crumb.name ?? SUBAGENT_FALLBACK_NAME}
-            </Typography>
-          ) : (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <nav aria-label="Subagent path" className="px-2 pt-2">
+        <ol className="flex flex-wrap items-center gap-1 p-0">
+          <li>
             <Button
-              key={crumb.sessionId}
               onClick={() => {
-                setViewed({ ...viewed, childId: crumb.sessionId });
+                setViewed(undefined);
               }}
-              size="small"
-              sx={{ minWidth: 0, textTransform: 'none' }}
+              size="sm"
+              variant="ghost"
             >
-              {crumb.name ?? SUBAGENT_FALLBACK_NAME}
+              {rootTitle}
             </Button>
-          ),
-        )}
-      </Breadcrumbs>
-      <Box sx={{ alignItems: 'center', display: 'flex', gap: 1, p: 1 }}>
+          </li>
+          {crumbs.map((crumb, index) => (
+            <li className="flex items-center gap-1" key={crumb.sessionId}>
+              <span aria-hidden className="text-muted-foreground">
+                ›
+              </span>
+              {index === crumbs.length - 1 ? (
+                <span aria-current="page" className="px-2 text-sm">
+                  {crumb.name ?? SUBAGENT_FALLBACK_NAME}
+                </span>
+              ) : (
+                <Button
+                  onClick={() => {
+                    setViewed({ ...viewed, childId: crumb.sessionId });
+                  }}
+                  size="sm"
+                  variant="ghost"
+                >
+                  {crumb.name ?? SUBAGENT_FALLBACK_NAME}
+                </Button>
+              )}
+            </li>
+          ))}
+        </ol>
+      </nav>
+      <div className="flex items-center gap-2 p-2">
         <Button
           onClick={() => {
             setViewed(parent === undefined ? undefined : { ...viewed, childId: parentId });
           }}
-          size="small"
+          size="sm"
+          variant="ghost"
         >
           ← {parent?.name ?? 'Back'}
         </Button>
         <SubagentStatusIndicator status={subagentStatus(child)} />
-        <Typography sx={{ fontWeight: 600 }}>{child.name ?? SUBAGENT_FALLBACK_NAME}</Typography>
+        <span className="font-semibold">{child.name ?? SUBAGENT_FALLBACK_NAME}</span>
         {running && canCancelSubagent(child) ? (
-          <Button color="warning" disabled={cancelRequested} onClick={cancel} size="small">
+          <Button
+            className="text-warning-foreground"
+            disabled={cancelRequested}
+            onClick={cancel}
+            size="sm"
+            variant="ghost"
+          >
             Cancel
           </Button>
         ) : null}
-      </Box>
-      <Box sx={{ flex: 1, minHeight: 0, overflow: 'auto', p: 0.5 }}>
-        <List dense disablePadding sx={chatWidthSx}>
+      </div>
+      <div className="min-h-0 flex-1 overflow-auto p-1">
+        <ul className={`p-0 ${chatWidthClass}`}>
           <SubagentTaskView task={child.task} />
           {subagentTranscriptItems(child).map(item => (
             <ChatItemView item={item} key={item.id} />
           ))}
           {child.pendingPermission === undefined ? null : (
-            <ListItem sx={{ display: 'block' }}>
+            <li className="block px-4 py-2">
               <WaitingCount count={child.waitingPermissions?.length ?? 0} />
               <PendingPermissionCard
                 agentTitle={child.name ?? SUBAGENT_FALLBACK_NAME}
@@ -142,12 +153,12 @@ const SubagentViewBody: FC<{
                 }}
                 request={child.pendingPermission.request}
               />
-            </ListItem>
+            </li>
           )}
-        </List>
-      </Box>
+        </ul>
+      </div>
       {child.pendingElicitation === undefined ? null : (
-        <Box sx={{ ...chatWidthSx, maxHeight: '40%', overflowY: 'auto', px: 1, py: 0.5 }}>
+        <div className={`max-h-[40%] overflow-y-auto px-2 py-1 ${chatWidthClass}`}>
           <WaitingCount count={child.waitingElicitations?.length ?? 0} />
           <PendingElicitationCard
             agentTitle={child.name ?? SUBAGENT_FALLBACK_NAME}
@@ -163,16 +174,16 @@ const SubagentViewBody: FC<{
             }}
             request={child.pendingElicitation.request}
           />
-        </Box>
+        </div>
       )}
-      <Box sx={chatWidthSx}>
+      <div className={chatWidthClass}>
         <SubagentDock
           configOptions={configOptions}
           launchTarget={childLaunchTarget}
           unavailableModelIds={configOptionIndexes[childLaunchTarget]?.unavailableModelIds}
         />
-      </Box>
-    </Box>
+      </div>
+    </div>
   );
 };
 

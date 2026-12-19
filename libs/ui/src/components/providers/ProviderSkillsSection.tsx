@@ -1,21 +1,17 @@
 /** Settings > Providers > Skills & commands: hide commands and skills from the Composer `/` and `$` menus (Hidden command). */
 import { useAtomSet, useAtomValue } from '@effect/atom-react';
 import type { CatalogCommand } from '@lib/hoa-home';
-import Box from '@mui/material/Box';
-import Button from '@mui/material/Button';
-import Checkbox from '@mui/material/Checkbox';
-import MenuItem from '@mui/material/MenuItem';
-import Select from '@mui/material/Select';
-import Stack from '@mui/material/Stack';
-import Switch from '@mui/material/Switch';
-import Tab from '@mui/material/Tab';
-import Tabs from '@mui/material/Tabs';
-import TextField from '@mui/material/TextField';
-import ToggleButton from '@mui/material/ToggleButton';
-import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
-import Typography from '@mui/material/Typography';
+import { cn } from 'cn';
 import { useMemo, useState } from 'react';
 import type { FC } from 'react';
+
+import { Button } from '#ui/button';
+import { Checkbox } from '#ui/checkbox';
+import { Input } from '#ui/input';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '#ui/select';
+import { Switch } from '#ui/switch';
+import { Tabs, TabsList, TabsTrigger } from '#ui/tabs';
+import { ToggleGroup, ToggleGroupItem } from '#ui/toggle-group';
 
 import { commandCatalogByLaunchTargetAtom } from '../../atoms/backendState.atoms.ts';
 import { commandVisibilityPrefsAtom, setCommandVisibilityPrefsAtomFn } from '../../atoms/boundHarnessAtoms.ts';
@@ -35,7 +31,6 @@ import {
   visibleRows,
 } from '../../host/commandVisibilityPrefs.ts';
 import type { CommandChoice, CommandRow, CommandVisibilityPrefs } from '../../host/commandVisibilityPrefs.ts';
-import { FONT_FAMILY_MONO } from '../../theme/tokens.ts';
 import { AgentLaunchTargetIcon } from '../AgentLaunchTargetIcon.tsx';
 import {
   filterAvailableCommandMatches,
@@ -50,6 +45,42 @@ const STATE_OF_CHOICE = { hide: 'hidden', inherit: 'inherit', show: 'shown' } as
   CommandChoice,
   'hidden' | 'inherit' | 'shown'
 >;
+
+const isCommandChoice = (value: unknown): value is CommandChoice =>
+  value === 'hide' || value === 'inherit' || value === 'show';
+
+const ItemSelect = <T extends string>({
+  ariaLabel,
+  items,
+  onChange,
+  value,
+}: {
+  readonly ariaLabel: string;
+  readonly items: readonly { readonly label: string; readonly value: T }[];
+  readonly onChange: (value: T) => void;
+  readonly value: T;
+}) => (
+  <Select
+    items={items}
+    onValueChange={next => {
+      if (next !== null) {
+        onChange(next);
+      }
+    }}
+    value={value}
+  >
+    <SelectTrigger aria-label={ariaLabel}>
+      <SelectValue />
+    </SelectTrigger>
+    <SelectContent>
+      {items.map(item => (
+        <SelectItem key={item.value} value={item.value}>
+          {item.label}
+        </SelectItem>
+      ))}
+    </SelectContent>
+  </Select>
+);
 
 const matchesFilter = (row: CommandRow, filter: string): boolean => {
   const needle = filter.trim().toLowerCase();
@@ -66,39 +97,36 @@ const Preview: FC<{
   const [kind, setKind] = useState<'dollar' | 'slash'>('slash');
   const matches = filterAvailableCommandMatches(catalogCommands, kind, '', launchTarget, prefs);
   return (
-    <Box aria-label="Composer menu preview" role="region" sx={{ flex: 1, minWidth: 0 }}>
+    <div aria-label="Composer menu preview" className="min-w-0 flex-1" role="region">
       <Tabs
-        onChange={(_event, value: 'dollar' | 'slash') => {
-          setKind(value);
+        onValueChange={value => {
+          setKind(value === 'dollar' ? 'dollar' : 'slash');
         }}
-        sx={{ minHeight: 36 }}
         value={kind}
       >
-        <Tab label="/" sx={{ minHeight: 36 }} value="slash" />
-        <Tab label="$" sx={{ minHeight: 36 }} value="dollar" />
+        <TabsList>
+          <TabsTrigger value="slash">/</TabsTrigger>
+          <TabsTrigger value="dollar">$</TabsTrigger>
+        </TabsList>
       </Tabs>
-      <Stack sx={{ maxHeight: 320, overflow: 'auto', pt: 1 }}>
+      <div className="flex max-h-80 flex-col overflow-auto pt-2">
         {matches.length === 0 ? (
-          <Typography color="text.secondary" sx={{ px: 1 }} variant="body2">
-            Nothing to show.
-          </Typography>
+          <p className="px-2 text-sm text-muted-foreground">Nothing to show.</p>
         ) : (
           matches.map(({ command }) => (
-            <Box key={command.name} sx={{ px: 1, py: 0.5 }}>
-              <Typography noWrap sx={{ fontFamily: FONT_FAMILY_MONO, fontSize: 12 }}>
+            <div className="px-2 py-1" key={command.name}>
+              <div className="truncate font-mono text-xs">
                 {kind === 'slash' && !command.name.startsWith('$') ? '/' : ''}
                 {command.name}
-              </Typography>
+              </div>
               {command.description === undefined ? null : (
-                <Typography color="text.secondary" noWrap sx={{ fontSize: 11 }}>
-                  {command.description}
-                </Typography>
+                <div className="truncate text-xs text-muted-foreground">{command.description}</div>
               )}
-            </Box>
+            </div>
           ))
         )}
-      </Stack>
-    </Box>
+      </div>
+    </div>
   );
 };
 
@@ -183,117 +211,100 @@ export const ProviderSkillsSection: FC<{ readonly activeTargets: readonly AgentL
     });
   };
 
+  const scopeItems: readonly { readonly label: string; readonly value: Scope }[] = [
+    { label: 'All providers', value: 'all' },
+    ...activeTargets.map(launchTarget => {
+      const count = overrideCount(prefs, launchTarget);
+      return { label: `${agentLaunchTargetLabel(launchTarget)}${count > 0 ? ` (${count})` : ''}`, value: launchTarget };
+    }),
+  ];
+  const previewItems = activeTargets.map(launchTarget => ({
+    label: agentLaunchTargetLabel(launchTarget),
+    value: launchTarget,
+  }));
+
   return (
-    <Box component="section">
+    <section>
       <SectionTitle>Skills & commands</SectionTitle>
       <Group>
-        <Stack sx={{ gap: 2, p: 2.5 }}>
-          <Typography color="text.secondary" variant="body2">
+        <div className="flex flex-col gap-4 p-4">
+          <p className="text-sm text-muted-foreground">
             Applies to every project. Hiding only removes entries from the <code>/</code> and <code>$</code> menus; the
             agent still loads and can invoke them.
-          </Typography>
-          <Stack direction="row" sx={{ alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
-            <Select
-              inputProps={{ 'aria-label': 'Scope' }}
-              onChange={event => {
-                setScope(event.target.value);
-              }}
-              size="small"
-              value={effectiveScope}
-            >
-              <MenuItem value="all">All providers</MenuItem>
-              {activeTargets.map(launchTarget => {
-                const count = overrideCount(prefs, launchTarget);
-                return (
-                  <MenuItem key={launchTarget} value={launchTarget}>
-                    {agentLaunchTargetLabel(launchTarget)}
-                    {count > 0 ? ` (${count})` : ''}
-                  </MenuItem>
-                );
-              })}
-            </Select>
-            <TextField
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <ItemSelect ariaLabel="Scope" items={scopeItems} onChange={setScope} value={effectiveScope} />
+            <Input
+              aria-label="Filter commands and skills"
+              className="min-w-40 flex-1"
               onChange={event => {
                 setFilter(event.target.value);
               }}
               placeholder="Filter by name or description"
-              size="small"
-              slotProps={{ htmlInput: { 'aria-label': 'Filter commands and skills' } }}
-              sx={{ flex: 1, minWidth: 160 }}
               value={filter}
             />
-            <Button disabled={resetCount === 0} onClick={reset} size="small">
+            <Button disabled={resetCount === 0} onClick={reset} size="sm" variant="ghost">
               {effectiveScope === 'all' ? `Unhide all (${resetCount})` : `Reset to All (${resetCount})`}
             </Button>
-          </Stack>
-          <Stack sx={{ alignItems: 'flex-start', flexDirection: { md: 'row', xs: 'column' }, gap: 2 }}>
-            <Box sx={{ flex: 2, minWidth: 0, width: '100%' }}>
+          </div>
+          <div className="flex flex-col items-start gap-4 md:flex-row">
+            <div className="w-full min-w-0 flex-2">
               {rows.length === 0 ? (
-                <Typography color="text.secondary" variant="body2">
+                <p className="text-sm text-muted-foreground">
                   No commands or skills yet. They appear once a session has started.
-                </Typography>
+                </p>
               ) : (
                 groupCommandRows(rows).map(({ key, rows: groupRows, title }) => {
                   const shownCount = groupRows.filter(shownIn).length;
                   return (
-                    <Box key={key} sx={{ mb: 1 }}>
-                      <Stack direction="row" sx={{ alignItems: 'center' }}>
+                    <div className="mb-2" key={key}>
+                      <div className="flex items-center gap-2">
                         <Checkbox
+                          aria-label={`Show all ${title}`}
                           checked={shownCount === groupRows.length}
                           indeterminate={shownCount > 0 && shownCount < groupRows.length}
-                          onChange={() => {
+                          onCheckedChange={() => {
                             toggleGroup(groupRows);
                           }}
-                          size="small"
-                          slotProps={{ input: { 'aria-label': `Show all ${title}` } }}
                         />
-                        <Typography sx={{ fontWeight: 600 }} variant="body2">
+                        <span className="text-sm font-semibold">
                           {title} ({groupRows.length})
-                        </Typography>
-                      </Stack>
+                        </span>
+                      </div>
                       {groupRows.map(row => (
-                        <Stack
-                          direction="row"
-                          key={row.name}
-                          sx={{ '&:hover': { bgcolor: 'action.hover' }, alignItems: 'center', gap: 1, pl: 1, py: 0.25 }}
-                        >
-                          <Box sx={{ flex: 1, minWidth: 0 }}>
-                            <Typography
-                              noWrap
-                              sx={{ fontFamily: FONT_FAMILY_MONO, fontSize: 13, opacity: shownIn(row) ? 1 : 0.5 }}
-                            >
+                        <div className="flex items-center gap-2 py-1 pl-2 hover:bg-muted" key={row.name}>
+                          <div className="min-w-0 flex-1">
+                            <div className={cn('truncate font-mono text-xs', !shownIn(row) && 'opacity-50')}>
                               {row.name}
                               {effectiveScope !== 'all' && overrideOf(prefs, effectiveScope, row.name) !== undefined
                                 ? ' •'
                                 : ''}
-                            </Typography>
+                            </div>
                             {row.description === undefined ? null : (
-                              <Typography color="text.secondary" noWrap sx={{ fontSize: 11 }}>
-                                {row.description}
-                              </Typography>
+                              <div className="truncate text-xs text-muted-foreground">{row.description}</div>
                             )}
-                          </Box>
+                          </div>
                           {effectiveScope === 'all' ? (
                             <>
-                              <Stack direction="row" sx={{ gap: 0.5 }}>
+                              <div className="flex gap-1">
                                 {row.loadedIn.map(launchTarget => (
                                   <AgentLaunchTargetIcon key={launchTarget} launchTarget={launchTarget} size={14} />
                                 ))}
-                              </Stack>
+                              </div>
                               <Switch
+                                aria-label={`Show ${row.name}`}
                                 checked={shownIn(row)}
-                                onChange={(_event, checked) => {
+                                onCheckedChange={checked => {
                                   toggleRow(row, checked);
                                 }}
-                                slotProps={{ input: { 'aria-label': `Show ${row.name}` } }}
                               />
                             </>
                           ) : (
-                            <ToggleButtonGroup
+                            <ToggleGroup
                               aria-label={`${row.name} visibility`}
-                              exclusive
-                              onChange={(_event, choice: CommandChoice | null) => {
-                                if (choice === null) {
+                              onValueChange={values => {
+                                const [choice] = values;
+                                if (!isCommandChoice(choice)) {
                                   return;
                                 }
                                 commit(
@@ -302,47 +313,41 @@ export const ProviderSkillsSection: FC<{ readonly activeTargets: readonly AgentL
                                   1,
                                 );
                               }}
-                              size="small"
-                              value={overrideOf(prefs, effectiveScope, row.name) ?? 'inherit'}
+                              size="sm"
+                              spacing={0}
+                              value={[overrideOf(prefs, effectiveScope, row.name) ?? 'inherit']}
+                              variant="outline"
                             >
-                              <ToggleButton value="inherit">
+                              <ToggleGroupItem value="inherit">
                                 Inherit ({isHiddenInAll(prefs, row.name) ? 'hidden' : 'shown'})
-                              </ToggleButton>
-                              <ToggleButton value="show">Show</ToggleButton>
-                              <ToggleButton value="hide">Hide</ToggleButton>
-                            </ToggleButtonGroup>
+                              </ToggleGroupItem>
+                              <ToggleGroupItem value="show">Show</ToggleGroupItem>
+                              <ToggleGroupItem value="hide">Hide</ToggleGroupItem>
+                            </ToggleGroup>
                           )}
-                        </Stack>
+                        </div>
                       ))}
-                    </Box>
+                    </div>
                   );
                 })
               )}
-            </Box>
+            </div>
             {target === undefined ? null : (
-              <Stack sx={{ flex: 1, gap: 1, minWidth: 0, width: '100%' }}>
+              <div className="flex w-full min-w-0 flex-1 flex-col gap-2">
                 {effectiveScope === 'all' ? (
-                  <Select
-                    inputProps={{ 'aria-label': 'Preview provider' }}
-                    onChange={event => {
-                      setPreviewTarget(event.target.value);
-                    }}
-                    size="small"
+                  <ItemSelect
+                    ariaLabel="Preview provider"
+                    items={previewItems}
+                    onChange={setPreviewTarget}
                     value={target}
-                  >
-                    {activeTargets.map(launchTarget => (
-                      <MenuItem key={launchTarget} value={launchTarget}>
-                        {agentLaunchTargetLabel(launchTarget)}
-                      </MenuItem>
-                    ))}
-                  </Select>
+                  />
                 ) : null}
                 <Preview catalogCommands={catalogs[target]?.commands ?? []} launchTarget={target} prefs={prefs} />
-              </Stack>
+              </div>
             )}
-          </Stack>
-        </Stack>
+          </div>
+        </div>
       </Group>
-    </Box>
+    </section>
   );
 };

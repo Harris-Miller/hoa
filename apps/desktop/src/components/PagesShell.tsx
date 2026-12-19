@@ -1,9 +1,5 @@
 import { useAtomValue } from '@effect/atom-react';
-import { LucideMuiIcon, workstreamsAvailableAtom } from '@lib/ui';
-import Box from '@mui/material/Box';
-import IconButton from '@mui/material/IconButton';
-import Stack from '@mui/material/Stack';
-import Tooltip from '@mui/material/Tooltip';
+import { PageNavRail, workstreamsAvailableAtom } from '@lib/ui';
 import { useNavigate } from '@tanstack/react-router';
 import { Layers, MessagesSquare, Settings } from 'lucide-react';
 import type { FC, ReactNode } from 'react';
@@ -22,53 +18,31 @@ export const PagesShell: FC<{ readonly children: ReactNode; readonly page: Page 
   const available = useAtomValue(workstreamsAvailableAtom);
   const navigate = useNavigate();
   return (
-    <Box sx={{ bgcolor: 'background.default', display: 'flex', height: '100vh', overflow: 'hidden' }}>
+    <div className="flex h-screen overflow-hidden bg-background">
       {available ? (
-        <Stack
-          sx={{
-            alignItems: 'center',
-            bgcolor: 'background.paper',
-            borderColor: 'divider',
-            borderRight: 1,
-            flexShrink: 0,
-            gap: 1,
-            py: 1,
-            width: 52,
-          }}
-        >
-          {PAGES.map(candidate => (
-            <Tooltip key={candidate.page} placement="right" title={candidate.label}>
-              <IconButton
-                aria-label={candidate.label}
-                onClick={() => {
-                  navigate({ to: candidate.to }).catch(() => undefined);
-                }}
-                sx={{ bgcolor: candidate.page === page ? 'action.selected' : 'transparent', borderRadius: 1.5 }}
-              >
-                <LucideMuiIcon
-                  icon={candidate.icon}
-                  sx={{ color: candidate.page === page ? 'primary.main' : 'text.secondary' }}
-                />
-              </IconButton>
-            </Tooltip>
-          ))}
-          <Box sx={{ mt: 'auto' }}>
-            <UpdatesIndicatorHost />
-          </Box>
-          <Tooltip placement="right" title="Settings">
-            <IconButton
-              aria-label="Settings"
-              onClick={() => {
+        <PageNavRail
+          bottom={[
+            {
+              active: page === 'settings',
+              icon: Settings,
+              label: 'Settings',
+              onSelect: () => {
                 navigate({ params: { category: 'general' }, to: '/settings/$category' }).catch(() => undefined);
-              }}
-              sx={{ bgcolor: page === 'settings' ? 'action.selected' : 'transparent', borderRadius: 1.5 }}
-            >
-              <LucideMuiIcon icon={Settings} sx={{ color: page === 'settings' ? 'primary.main' : 'text.secondary' }} />
-            </IconButton>
-          </Tooltip>
-        </Stack>
+              },
+            },
+          ]}
+          footer={<UpdatesIndicatorHost />}
+          items={PAGES.map(candidate => ({
+            active: candidate.page === page,
+            icon: candidate.icon,
+            label: candidate.label,
+            onSelect: () => {
+              navigate({ to: candidate.to }).catch(() => undefined);
+            },
+          }))}
+        />
       ) : null}
-      <Box sx={{ flex: 1, minWidth: 0 }}>{children}</Box>
-    </Box>
+      <div className="min-w-0 flex-1">{children}</div>
+    </div>
   );
 };

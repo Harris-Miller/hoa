@@ -1,11 +1,9 @@
-import Box from '@mui/material/Box';
-import Button from '@mui/material/Button';
-import Dialog from '@mui/material/Dialog';
-import DialogActions from '@mui/material/DialogActions';
-import DialogTitle from '@mui/material/DialogTitle';
 import { Maximize, ZoomIn, ZoomOut } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { FC, PointerEvent as ReactPointerEvent } from 'react';
+
+import { Button } from '#ui/button';
+import { Dialog, DialogContent, DialogFooter, DialogTitle } from '#ui/dialog';
 
 import {
   clampPan,
@@ -18,8 +16,6 @@ import {
 } from '../host/imageLightboxZoom.ts';
 import type { ZoomView } from '../host/imageLightboxZoom.ts';
 import { IconTooltipButton } from './IconTooltipButton.tsx';
-
-const TITLE_ID = 'image-lightbox-title';
 
 /** Zoom/pan state lives here so it resets whenever the Dialog (un)mounts its content. */
 const LightboxBody: FC<{ readonly name?: string; readonly onClose: () => void; readonly src: string }> = ({
@@ -78,51 +74,26 @@ const LightboxBody: FC<{ readonly name?: string; readonly onClose: () => void; r
 
   return (
     <>
-      {name !== undefined && (
-        <DialogTitle id={TITLE_ID} sx={{ fontSize: 14, py: 1 }}>
-          {name}
-        </DialogTitle>
-      )}
-      <Box
+      <DialogTitle className="text-sm">{name ?? 'Image preview'}</DialogTitle>
+      <div
+        className={`bg-muted relative min-h-0 flex-1 touch-none overflow-hidden ${dragging ? 'cursor-grabbing' : 'cursor-grab'}`}
         onPointerCancel={endDrag}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={endDrag}
         ref={setViewport}
-        sx={{
-          bgcolor: 'action.hover',
-          cursor: dragging ? 'grabbing' : 'grab',
-          flex: 1,
-          minHeight: 0,
-          overflow: 'hidden',
-          position: 'relative',
-          touchAction: 'none',
-        }}
       >
-        <Box
+        <img
           alt={name ?? ''}
-          component="img"
+          className="size-full object-contain select-none"
           draggable={false}
           src={src}
-          sx={{
-            height: '100%',
-            objectFit: 'contain',
-            transform: `translate(${String(view.x)}px, ${String(view.y)}px) scale(${String(view.scale)})`,
-            userSelect: 'none',
-            width: '100%',
-          }}
+          style={{ transform: `translate(${String(view.x)}px, ${String(view.y)}px) scale(${String(view.scale)})` }}
         />
-        <Box
+        <div
+          className="bg-popover absolute right-2 bottom-2 flex rounded-md"
           onPointerDown={event => {
             event.stopPropagation();
-          }}
-          sx={{
-            bgcolor: 'background.paper',
-            borderRadius: 1,
-            bottom: 8,
-            display: 'flex',
-            position: 'absolute',
-            right: 8,
           }}
         >
           <IconTooltipButton
@@ -148,11 +119,13 @@ const LightboxBody: FC<{ readonly name?: string; readonly onClose: () => void; r
               setView(RESET_VIEW);
             }}
           />
-        </Box>
-      </Box>
-      <DialogActions>
-        <Button onClick={onClose}>Close</Button>
-      </DialogActions>
+        </div>
+      </div>
+      <DialogFooter>
+        <Button onClick={onClose} variant="outline">
+          Close
+        </Button>
+      </DialogFooter>
     </>
   );
 };
@@ -165,13 +138,13 @@ export const ImageLightbox: FC<{
   readonly src: string;
 }> = ({ name, onClose, open, src }) => (
   <Dialog
-    aria-label={name === undefined ? 'Image preview' : undefined}
-    aria-labelledby={name === undefined ? undefined : TITLE_ID}
-    maxWidth={false}
-    onClose={onClose}
+    onOpenChange={next => {
+      if (!next) onClose();
+    }}
     open={open}
-    slotProps={{ paper: { sx: { height: '90vh', width: '90vw' } } }}
   >
-    <LightboxBody name={name} onClose={onClose} src={src} />
+    <DialogContent className="h-[90vh] w-[90vw] sm:max-w-none" showCloseButton={false}>
+      <LightboxBody name={name} onClose={onClose} src={src} />
+    </DialogContent>
   </Dialog>
 );

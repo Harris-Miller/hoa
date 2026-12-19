@@ -13,9 +13,9 @@
   "iconLibrary": "lucide",
   "rtl": false,
   "aliases": {
-    "components": "#ui/shadcn",
-    "utils": "#ui/hoa/cn",
-    "ui": "#ui/shadcn",
+    "components": "#ui",
+    "utils": "cn",
+    "ui": "#ui",
     "lib": "#ui/hoa",
     "hooks": "#ui/hoa"
   },

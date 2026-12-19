@@ -1,7 +1,6 @@
 // @vitest-environment happy-dom
 import { RegistryContext } from '@effect/atom-react';
 import { assert, describe, it } from '@effect/vitest';
-import { ThemeProvider } from '@mui/material/styles';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { AtomRegistry } from 'effect/reactivity';
 import { afterEach, vi } from 'vitest';
@@ -16,7 +15,6 @@ import { harness, session, subagent } from '../../../../host/harnessSnapshot.tes
 import { emptySessionTranscript, reduceSessionUpdate } from '../../../../host/sessionUpdateReducer.ts';
 import type { SubagentSnapshot } from '../../../../host/subagent.ts';
 import { bindHostRuntime } from '../../../../hostRuntime.ts';
-import { theme } from '../../../../theme/themes.ts';
 
 const { cancelMock } = vi.hoisted(() => ({ cancelMock: vi.fn() }));
 
@@ -49,23 +47,22 @@ const mount = (child: SubagentSnapshot, withChildSession = true) => {
   return {
     ...render(
       <RegistryContext.Provider value={registry}>
-        <ThemeProvider theme={theme}>
-          <SessionChatSurfaceProvider onClientError={() => undefined}>
-            <SubagentItemView item={{ id: 'subagent:c1', kind: 'subagent', subagentSessionId: 'c1' }} />
-          </SessionChatSurfaceProvider>
-        </ThemeProvider>
+        <SessionChatSurfaceProvider onClientError={() => undefined}>
+          <SubagentItemView item={{ id: 'subagent:c1', kind: 'subagent', subagentSessionId: 'c1' }} />
+        </SessionChatSurfaceProvider>
       </RegistryContext.Provider>,
     ),
     registry,
   };
 };
 
-const iconFor = (container: HTMLElement, label: string) => container.querySelector(`img[aria-label="${label}"]`);
+const iconFor = (container: HTMLElement, label: string) =>
+  container.querySelector(`[role="img"][aria-label="${label}"]`);
 
 describe('SubagentItemView provider and model', () => {
   it('shows the parent provider icon and no caption for a native child', () => {
     const { container } = mount(subagent('c1', 's1', { name: 'Native' }));
-    assert.strictEqual(container.querySelectorAll('img').length, 1);
+    assert.strictEqual(container.querySelectorAll('[role="img"]').length, 1);
     assert.isNotNull(iconFor(container, agentLaunchTargetLabel(CODEX)));
     assert.isNull(screen.queryByText(/ · /));
     assert.isNull(screen.queryByText(/Opus/));
@@ -77,7 +74,7 @@ describe('SubagentItemView provider and model', () => {
       kind: 'spawned',
       launchTarget: CLAUDE,
     });
-    assert.strictEqual(container.querySelectorAll('img').length, 1);
+    assert.strictEqual(container.querySelectorAll('[role="img"]').length, 1);
     assert.isNotNull(iconFor(container, agentLaunchTargetLabel(CLAUDE)));
     assert.isNull(iconFor(container, agentLaunchTargetLabel(CODEX)));
     assert.isNotNull(screen.getByText('Opus · High'));
@@ -120,11 +117,9 @@ describe('SubagentItemView restored child', () => {
     registry.set(selectedAtom, { _tag: 'Session', sessionId: 's1' });
     const { container } = render(
       <RegistryContext.Provider value={registry}>
-        <ThemeProvider theme={theme}>
-          <SessionChatSurfaceProvider onClientError={() => undefined}>
-            <SubagentItemView item={{ id: 'subagent:c1', kind: 'subagent', subagentSessionId: 'c1' }} />
-          </SessionChatSurfaceProvider>
-        </ThemeProvider>
+        <SessionChatSurfaceProvider onClientError={() => undefined}>
+          <SubagentItemView item={{ id: 'subagent:c1', kind: 'subagent', subagentSessionId: 'c1' }} />
+        </SessionChatSurfaceProvider>
       </RegistryContext.Provider>,
     );
     assert.isNotNull(screen.getByText('Restored'));
@@ -146,11 +141,9 @@ describe('SubagentItemView roll-up over descendants (#277)', () => {
     registry.set(selectedAtom, { _tag: 'Session', sessionId: 's1' });
     render(
       <RegistryContext.Provider value={registry}>
-        <ThemeProvider theme={theme}>
-          <SessionChatSurfaceProvider onClientError={() => undefined}>
-            <SubagentItemView item={{ id: 'subagent:c1', kind: 'subagent', subagentSessionId: 'c1' }} />
-          </SessionChatSurfaceProvider>
-        </ThemeProvider>
+        <SessionChatSurfaceProvider onClientError={() => undefined}>
+          <SubagentItemView item={{ id: 'subagent:c1', kind: 'subagent', subagentSessionId: 'c1' }} />
+        </SessionChatSurfaceProvider>
       </RegistryContext.Provider>,
     );
   };

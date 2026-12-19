@@ -5,7 +5,6 @@ import {
   composerAtom,
   enabledLaunchTargetsAtom,
   launchTargetAvailabilityAtom,
-  LucideMuiIcon,
   pickerProjectsAtom,
   projectDisplayAtom,
   projectsLoadedAtom,
@@ -14,22 +13,13 @@ import {
   virtualSessionAtom,
 } from '@lib/ui';
 import type { AgentLaunchTarget, Project } from '@lib/ui';
-import Box from '@mui/material/Box';
-import ButtonBase from '@mui/material/ButtonBase';
-import type { Theme } from '@mui/material/styles';
-import Typography from '@mui/material/Typography';
 import { FolderOpen } from 'lucide-react';
 import type { FC } from 'react';
 
-const selectableSx = (selected: boolean, theme: Theme) =>
-  ({
-    bgcolor: selected ? 'action.selected' : 'background.paper',
-    border: 1,
-    borderColor: selected ? 'primary.main' : 'divider',
-    transition: theme.transitions.create('border-color'),
-    '&:hover:not(:disabled)': { borderColor: 'primary.main' },
-    '&:disabled': { opacity: 0.6 },
-  }) as const;
+const selectableClass = (selected: boolean) =>
+  `border transition-colors hover:not-disabled:border-primary disabled:opacity-60 ${
+    selected ? 'border-primary bg-accent text-accent-foreground' : 'border-border bg-card text-card-foreground'
+  }`;
 
 const ProjectPill: FC<{
   readonly disabled: boolean;
@@ -40,34 +30,20 @@ const ProjectPill: FC<{
   const { caption, error } = useAtomValue(projectDisplayAtom(project.id));
   const label = project.name;
   return (
-    <ButtonBase
+    <button
       aria-pressed={selected}
+      className={`${selectableClass(selected)} inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 disabled:cursor-default`}
       disabled={disabled || error !== undefined || project.archivedAt !== null}
-      title={project.archivedAt !== null ? 'Unarchive this Project to start a session' : error}
       onClick={() => {
         onPick(project.id);
       }}
-      sx={theme => ({
-        ...selectableSx(selected, theme),
-        alignItems: 'center',
-        borderRadius: 99,
-        gap: 0.75,
-        opacity: project.archivedAt === null ? 1 : 0.6,
-        px: 1.5,
-        py: 0.5,
-      })}
+      title={project.archivedAt !== null ? 'Unarchive this Project to start a session' : error}
       type="button"
     >
-      <LucideMuiIcon icon={FolderOpen} sx={{ fontSize: 14 }} />
-      <Typography component="span" variant="body2">
-        {label}
-      </Typography>
-      {caption === undefined ? null : (
-        <Typography color="text.secondary" component="span" variant="caption">
-          {caption}
-        </Typography>
-      )}
-    </ButtonBase>
+      <FolderOpen aria-hidden className="size-3.5" />
+      <span className="text-sm">{label}</span>
+      {caption === undefined ? null : <span className="text-xs text-muted-foreground">{caption}</span>}
+    </button>
   );
 };
 
@@ -100,78 +76,42 @@ export const NewSessionLauncherView: FC<NewSessionLauncherViewProps> = ({
   targets,
   unavailableReasons,
 }) => (
-  <Box
-    sx={{
-      alignItems: 'center',
-      display: 'flex',
-      flexDirection: 'column',
-      gap: 3,
-      pt: '12vh',
-      px: 2,
-      textAlign: 'center',
-    }}
-  >
-    <Box>
-      <Typography variant="h4">What are we building?</Typography>
-      <Typography color="text.secondary" sx={{ mt: 0.5 }} variant="body1">
-        Pick an agent and a project, then describe the work below.
-      </Typography>
-    </Box>
-    <Box aria-label="Agent" role="group" sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.5, justifyContent: 'center' }}>
+  <div className="flex flex-col items-center gap-6 px-4 pt-[12vh] text-center">
+    <div>
+      <h1 className="text-3xl font-medium">What are we building?</h1>
+      <p className="mt-1 mb-0 text-muted-foreground">Pick an agent and a project, then describe the work below.</p>
+    </div>
+    <div aria-label="Agent" className="flex flex-wrap justify-center gap-3" role="group">
       {targets.map(target => (
-        <ButtonBase
+        <button
           aria-pressed={launchTarget === target}
+          className={`${selectableClass(launchTarget === target)} flex min-w-28 cursor-pointer flex-col items-center justify-center gap-2 rounded-lg px-4 py-3.5 disabled:cursor-default`}
           disabled={disabled || (usableTargets !== undefined && !usableTargets.includes(target))}
           key={target}
           onClick={() => {
             onPickTarget(target);
           }}
-          sx={theme => ({
-            ...selectableSx(launchTarget === target, theme),
-            alignItems: 'center',
-            borderRadius: 2,
-            flexDirection: 'column',
-            gap: 1,
-            justifyContent: 'center',
-            minWidth: 112,
-            px: 2,
-            py: 1.75,
-          })}
           type="button"
         >
           <AgentLaunchTargetIcon launchTarget={target} size={32} />
-          <Typography component="span" variant="body2">
-            {agentLaunchTargetLabel(target)}
-          </Typography>
+          <span className="text-sm">{agentLaunchTargetLabel(target)}</span>
           {usableTargets !== undefined &&
           !usableTargets.includes(target) &&
           unavailableReasons?.[target] !== undefined ? (
-            <Typography color="text.secondary" component="span" sx={{ maxWidth: 112 }} variant="caption">
-              {unavailableReasons[target]}
-            </Typography>
+            <span className="max-w-28 text-xs text-muted-foreground">{unavailableReasons[target]}</span>
           ) : null}
-        </ButtonBase>
+        </button>
       ))}
-    </Box>
+    </div>
     {projects.length === 0 ? (
       projectsLoaded ? (
-        <Typography color="text.secondary" variant="body2">
-          No projects yet. Use “Choose Project” above the prompt.
-        </Typography>
+        <p className="text-sm text-muted-foreground">No projects yet. Use “Choose Project” above the prompt.</p>
       ) : null
     ) : (
-      <Box
+      <div
         aria-label="Project"
+        className="flex max-h-40 max-w-140 flex-wrap justify-center gap-2 overflow-auto"
         role="group"
-        sx={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          gap: 1,
-          justifyContent: 'center',
-          maxHeight: 160,
-          maxWidth: 560,
-          overflow: 'auto',
-        }}
       >
         {projects.map(project => (
           <ProjectPill
@@ -182,9 +122,9 @@ export const NewSessionLauncherView: FC<NewSessionLauncherViewProps> = ({
             selected={projectId === project.id}
           />
         ))}
-      </Box>
+      </div>
     )}
-  </Box>
+  </div>
 );
 
 export const NewSessionLauncher: FC<{ readonly onClientError: (error: unknown) => void }> = ({ onClientError }) => {

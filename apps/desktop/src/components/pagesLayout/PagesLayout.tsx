@@ -1,6 +1,5 @@
 import 'allotment/dist/style.css';
-import { allotmentSashSx, useClientErrorSnackbar, usePersistedLayout } from '@lib/ui';
-import Box from '@mui/material/Box';
+import { reportClientError, usePersistedLayout } from '@lib/ui';
 import { Outlet, useLocation } from '@tanstack/react-router';
 import { Allotment } from 'allotment';
 import { useMemo } from 'react';
@@ -20,7 +19,7 @@ import { PagesLayoutContext } from './PagesLayoutContext.ts';
 
 /** One resizable left panel shared by the Sessions Page and Workstreams Page: it never remounts when switching, so its width and open state carry over. */
 export const PagesLayout: FC = () => {
-  const { clientErrorSnackbar, onClientError } = useClientErrorSnackbar();
+  const onClientError = reportClientError;
   const { commit, layout } = usePersistedLayout({ key: PAGES_LAYOUT_KEY, parse: parsePagesLayout });
   const pathname = useLocation({ select: location => location.pathname });
   const page = pageOfPathname(pathname);
@@ -43,7 +42,7 @@ export const PagesLayout: FC = () => {
   return (
     <PagesLayoutContext value={context}>
       <PagesShell page={page}>
-        <Box sx={theme => ({ ...allotmentSashSx(theme), height: '100%' })}>
+        <div className="hoa-allotment h-full">
           <Allotment
             defaultSizes={layout.horizontalSizes === undefined ? undefined : [...layout.horizontalSizes]}
             onChange={sizes => {
@@ -54,30 +53,19 @@ export const PagesLayout: FC = () => {
             }}
           >
             <Allotment.Pane minSize={LEFT_PANE_MIN_SIZE} preferredSize={LEFT_PANEL_WIDTH} snap visible={leftPanelOpen}>
-              <Box
-                sx={{
-                  bgcolor: 'background.paper',
-                  boxSizing: 'border-box',
-                  containerType: 'inline-size',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  height: '100%',
-                  minHeight: 0,
-                }}
-              >
+              <div className="@container flex h-full min-h-0 flex-col bg-card">
                 {page === 'workstreams' ? (
                   <WorkstreamsLeftPanel onClientError={onClientError} onClose={context.closeLeftPanel} />
                 ) : (
                   <SessionsLeftPanel onClientError={onClientError} onClose={context.closeLeftPanel} />
                 )}
-              </Box>
+              </div>
             </Allotment.Pane>
             <Allotment.Pane minSize={320}>
               <Outlet />
             </Allotment.Pane>
           </Allotment>
-        </Box>
-        {clientErrorSnackbar}
+        </div>
       </PagesShell>
     </PagesLayoutContext>
   );

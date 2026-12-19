@@ -1,6 +1,6 @@
 # ui
 
-Shared Agent Harness webview context: Backend Harness behavior, Harness application state, and shared React surfaces (SettingsCategoryContent for General / Appearance / Providers panes, ThemeSelect, restore-defaults / load-failure chrome helpers, ACP backend mount, AppThemeProvider, PersistUserSettingsToast) consumed by the desktop app and VS Code webview. Both hosts use the router-independent SettingsShell with a permanent category drawer on wide windows and a temporary drawer on narrow windows.
+Shared Agent Harness webview context: Backend Harness behavior, Harness application state, and shared React surfaces (SettingsCategoryContent for General / Appearance / Providers panes, ThemeSelect, restore-defaults / load-failure chrome helpers, ACP backend mount, AppThemeApplier (renders the shared ThemeShell, which Storybook also uses), PersistUserSettingsToast) consumed by the desktop app and VS Code webview. Both hosts use the router-independent SettingsShell with a permanent category drawer on wide windows and a temporary drawer on narrow windows.
 
 Workspace-folder churn policy lives in `src/atoms/workspaceFolders.ts`; hosts provide folder paths and call its boot/change effects.
 
@@ -372,13 +372,9 @@ What deleting a Session removes locally: its Spawned subagent sessions are close
 _Avoid_: delete cleanup, End session (Deactivate's term to avoid)
 
 **Component origin**:
-Where a copied UI component comes from: official shadcn, shadcn.io, or HOA's own compositions. Each origin has its own source directory; a component belongs to exactly one.
+Where a UI component comes from: shadcn.io (the only registry we install from, ADR 0019) or HOA's own compositions (`src/components/`). A component belongs to exactly one.
 _Avoid_: component source, vendor folder
 
 **Vendored component**:
-A component copied unmodified from a registry (shadcn or shadcn.io). It is not edited, linted or reformatted by HOA; HOA behavior goes in an HOA composition.
+A component copied from the shadcn.io registry. HOA can edit, lint, and format it.
 _Avoid_: forked component
-
-**Coexistence**:
-The migration period (#631) in which MUI and shadcn components render together in both hosts, until MUI is removed.
-_Avoid_: dual UI, hybrid

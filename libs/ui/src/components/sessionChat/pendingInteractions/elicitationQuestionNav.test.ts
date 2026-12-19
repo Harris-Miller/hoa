@@ -4,10 +4,9 @@ import { Schema } from 'effect';
 
 import { elicitationFieldViews, initialElicitationValues } from './elicitationFormViews.ts';
 import {
-  applyDigit,
+  autoAdvances,
   checkOther,
-  enterAction,
-  firstInvalidIndex,
+  clearQuestion,
   flagMessage,
   isFlagged,
   questionStatus,
@@ -65,36 +64,33 @@ describe('elicitationQuestionNav', () => {
     assert.strictEqual(flagMessage(int, { ...initial, q3: 9 }), 'At most 5');
   });
 
-  it('navigates on Enter', () => {
-    assert.strictEqual(firstInvalidIndex(views, initial), 0);
-    assert.deepStrictEqual(enterAction(views, initial, 1), { kind: 'go', tab: 2 });
-    assert.deepStrictEqual(enterAction(views, initial, views.length), { kind: 'go', tab: 0 });
-    assert.deepStrictEqual(enterAction(views, { ...initial, q0: 'a', q3: 2 }, views.length), { kind: 'accept' });
+  it('auto-advances only after a plain single or boolean pick that is not last', () => {
+    const picked = { ...initial, q0: 'a' };
+    assert.isTrue(autoAdvances(single, picked, false));
+    assert.isFalse(autoAdvances(single, picked, true));
+    assert.isFalse(autoAdvances(single, initial, false));
+    assert.isFalse(autoAdvances(single, { ...picked, q0_custom: 'x' }, false));
+    assert.isFalse(autoAdvances(multi, { ...initial, q1: ['x'] }, false));
+    assert.isFalse(autoAdvances(int, { ...initial, q3: 2 }, false));
+    assert.isTrue(autoAdvances(bool, initial, false));
   });
 
-  it('picks single options and Other', () => {
-    assert.strictEqual(applyDigit(single, 2, initial).values.q0, 'b');
-    assert.strictEqual(applyDigit(single, 4, initial).values.q0, undefined);
-    const other = applyDigit(single, 3, { ...initial, q0: 'a' });
-    assert.strictEqual(other.values.q0, undefined);
-    assert.strictEqual(other.values.q0_custom, '');
-    assert.strictEqual(other.focusOther, 'q0_custom');
-    assert.strictEqual(applyDigit(single, 1, other.values).values.q0_custom, undefined);
-  });
-
-  it('toggles multi options and Other', () => {
-    const one = applyDigit(multi, 1, initial).values;
-    assert.deepStrictEqual(one.q1, ['x']);
-    assert.deepStrictEqual(applyDigit(multi, 1, one).values.q1, []);
-    const other = applyDigit(multi, 3, one);
-    assert.strictEqual(other.focusOther, 'q1_custom');
-    assert.strictEqual(applyDigit(multi, 3, other.values).values.q1_custom, undefined);
-  });
-
-  it('toggles a boolean with 1 only and ignores digits on text questions', () => {
-    assert.strictEqual(applyDigit(bool, 1, initial).values.q2, true);
-    assert.strictEqual(applyDigit(bool, 2, initial).values, initial);
-    assert.strictEqual(applyDigit(int, 1, initial).values, initial);
+  it('never auto-advances a single question that has a note', () => {
+    const [noted] = elicitationFieldViews(
+      Schema.decodeUnknownSync(CreateElicitationFormRequest)({
+        message: 'Q',
+        mode: 'form',
+        requestedSchema: {
+          properties: {
+            q: { oneOf: [{ const: 'a', title: 'A' }], type: 'string' },
+            q_note: { _meta: { codex: { questionId: 'q', role: 'user_note' } }, title: 'Note', type: 'string' },
+          },
+          type: 'object',
+        },
+        sessionId: 's',
+      }),
+    );
+    assert.isFalse(autoAdvances(noted, { q: 'a' }, false));
   });
 
   it('select/toggle/other helpers', () => {
@@ -115,6 +111,19 @@ describe('elicitationQuestionNav', () => {
     assert.strictEqual(typed.q0_custom, 'hi');
     assert.strictEqual(typed.q0, undefined);
     assert.deepStrictEqual(setOtherText(m, mo, 'hi', { ...initial, q1: ['x'] }).q1, ['x']);
+  });
+});
+
+describe('clearQuestion', () => {
+  it('drops the answer, its Other text and its note, and leaves other questions alone', () => {
+    const cleared = clearQuestion(single, { ...initial, q0: 'a', q0_custom: 'x', q3: 2 });
+    assert.isUndefined(cleared.q0);
+    assert.isUndefined(cleared.q0_custom);
+    assert.strictEqual(cleared.q3, 2);
+  });
+
+  it('unsets a boolean so Skip omits it', () => {
+    assert.isUndefined(clearQuestion(bool, { ...initial, q2: true }).q2);
   });
 });
 

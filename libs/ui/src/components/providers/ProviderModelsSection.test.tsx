@@ -1,7 +1,6 @@
 // @vitest-environment happy-dom
 import { RegistryContext } from '@effect/atom-react';
 import { assert, describe, it } from '@effect/vitest';
-import { ThemeProvider } from '@mui/material/styles';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Deferred, Effect } from 'effect';
 import { AsyncResult, AtomRegistry } from 'effect/reactivity';
@@ -12,7 +11,6 @@ import { updateHarnessSnapshot } from '../../atoms/harnessSnapshot.ts';
 import { userSettingsDocumentAtom } from '../../atoms/userSettings/userSettingsDocument.atoms.ts';
 import { initialSessionSnapshot } from '../../host/acpSessionBootstrap.ts';
 import { configOptionIndexFromProbeResponses, modelSelectOption } from '../../host/configOptionIndexFixtures.ts';
-import { theme } from '../../theme/themes.ts';
 import { orderAfterDrop, ProviderModelsSection } from './ProviderModelsSection.tsx';
 
 const rescan = vi.hoisted(() => ({
@@ -80,9 +78,7 @@ const mount = (modelIds: readonly string[] | undefined, settings: Record<string,
   }
   render(
     <RegistryContext.Provider value={registry}>
-      <ThemeProvider theme={theme}>
-        <ProviderModelsSection launchTarget="codex-acp" />
-      </ThemeProvider>
+      <ProviderModelsSection launchTarget="codex-acp" />
     </RegistryContext.Provider>,
   );
   const settingsNow = () => registry.get(userSettingsDocumentAtom);
@@ -138,7 +134,7 @@ describe('ProviderModelsSection', () => {
     Object.assign(document, { getAnimations: () => [] });
     mount(['a', 'b', 'c']);
     // happy-dom does no layout; give each row its own 30px slot inside a large container so dnd-kit can tell rows apart.
-    const slots = screen.getAllByLabelText(/^Show /).map(input => input.closest('.MuiStack-root'));
+    const slots = screen.getAllByLabelText(/^Show /).map(input => input.closest('[data-slot="model-row"]'));
     vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
       const slot = slots.indexOf(this);
       return slot === -1 ? new DOMRect(0, 0, 300, 1000) : new DOMRect(0, slot * 30, 300, 30);

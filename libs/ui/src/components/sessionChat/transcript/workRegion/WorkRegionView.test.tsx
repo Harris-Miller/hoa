@@ -1,7 +1,6 @@
 // @vitest-environment happy-dom
 import { RegistryContext } from '@effect/atom-react';
 import { assert, describe, it } from '@effect/vitest';
-import { ThemeProvider } from '@mui/material/styles';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { AtomRegistry } from 'effect/reactivity';
 import { afterEach } from 'vitest';
@@ -13,7 +12,6 @@ import { createHostRuntime } from '../../../../createHostRuntime.ts';
 import { harness, session, subagent } from '../../../../host/harnessSnapshot.testing.ts';
 import type { ChatItem } from '../../../../host/sessionUpdateReducer.ts';
 import { bindHostRuntime } from '../../../../hostRuntime.ts';
-import { theme } from '../../../../theme/themes.ts';
 
 bindHostRuntime(createHostRuntime(mockHostLayer));
 const { selectedAtom } = await import('../../../../atoms/backendState.atoms.ts');
@@ -44,21 +42,19 @@ const mount = (inFlight: boolean, regionItems: ChatItem[] = items) => {
   registry.set(selectedAtom, { _tag: 'Session', sessionId: 's1' });
   return render(
     <RegistryContext.Provider value={registry}>
-      <ThemeProvider theme={theme}>
-        <SessionChatSurfaceProvider onClientError={() => undefined}>
-          <WorkRegionView
-            inFlight={inFlight}
-            region={{
-              id: 'w1',
-              isLastInTurn: true,
-              isLastTurn: true,
-              items: regionItems,
-              kind: 'work_region',
-              userMessage: { id: 'u1', kind: 'user_message', text: 'go' },
-            }}
-          />
-        </SessionChatSurfaceProvider>
-      </ThemeProvider>
+      <SessionChatSurfaceProvider onClientError={() => undefined}>
+        <WorkRegionView
+          inFlight={inFlight}
+          region={{
+            id: 'w1',
+            isLastInTurn: true,
+            isLastTurn: true,
+            items: regionItems,
+            kind: 'work_region',
+            userMessage: { id: 'u1', kind: 'user_message', text: 'go' },
+          }}
+        />
+      </SessionChatSurfaceProvider>
     </RegistryContext.Provider>,
   );
 };
@@ -135,11 +131,26 @@ describe('WorkRegionView limit failures', () => {
 
   it('renders a limit failure between two segments once, outside any segment', () => {
     const tool = (id: string): ChatItem => ({ id, kind: 'tool_call', status: 'completed', title: id, toolCallId: id });
-    mount(false, [tool('tool-a'), limitFailure, tool('tool-b')]);
+    mount(false, [tool('tool-a1'), tool('tool-a2'), limitFailure, tool('tool-b1'), tool('tool-b2')]);
     fireEvent.click(screen.getByRole('button', { name: /^Work(ing|ed)/ }));
     // Segments are collapsed (their tool calls unmounted), yet the failure shows: it sits outside any segment.
-    assert.isNull(screen.queryByText('tool-a'));
-    assert.isNull(screen.queryByText('tool-b'));
+    assert.isNull(screen.queryByText('tool-a1'));
+    assert.isNull(screen.queryByText('tool-b1'));
     assert.strictEqual(screen.getAllByText("You've hit your usage limit.").length, 1);
+  });
+});
+
+describe('WorkRegionView segments', () => {
+  const tool = (id: string): ChatItem => ({ id, kind: 'tool_call', status: 'completed', title: id, toolCallId: id });
+  const message: ChatItem = { id: 'm', kind: 'agent_message', text: 'interim' };
+  const thought: ChatItem = { id: 'th', kind: 'agent_thought', text: 'Pondering the plan' };
+
+  it('shows a segment of one item flat and folds a longer one under its summary', () => {
+    mount(false, [tool('tool-a'), message, thought, tool('tool-b')]);
+    fireEvent.click(screen.getByRole('button', { name: /^Work(ing|ed)/ }));
+    assert.isNotNull(screen.getByText('tool-a'));
+    assert.isNotNull(screen.getByText('1 tool call, 1 thought'));
+    assert.isNull(screen.queryByText('tool-b'));
+    assert.isNull(screen.queryByText('1 tool call'));
   });
 });

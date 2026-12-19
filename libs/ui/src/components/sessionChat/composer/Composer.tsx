@@ -1,12 +1,10 @@
 import { useAtomSet, useAtomValue } from '@effect/atom-react';
-import Box from '@mui/material/Box';
-import Button from '@mui/material/Button';
-import IconButton from '@mui/material/IconButton';
-import Paper from '@mui/material/Paper';
-import Typography from '@mui/material/Typography';
+import { cn } from 'cn';
 import { Paperclip } from 'lucide-react';
 import { memo, useCallback, useMemo, useRef, useState } from 'react';
 import type { DragEvent, FC, ReactNode, SubmitEvent } from 'react';
+
+import { Button } from '#ui/button';
 
 import {
   selectedBackendHarnessAntigravityAuthUrlAtom,
@@ -27,12 +25,11 @@ import { classifyFileDrop, filesFromDataTransfer } from '../../../host/composerI
 import { isNotSignedIn } from '../../../host/harnessFailure.ts';
 import type { ConfigValueDiff } from '../../../host/sessionConfiguration.ts';
 import { AntigravitySignInControls } from '../../AntigravitySignInControls.tsx';
-import { LucideMuiIcon } from '../../LucideMuiIcon.tsx';
 import { ConfigChipRow } from '../configChips/ConfigChipRow.tsx';
 import { useElicitationReply } from '../pendingInteractions/useElicitationReply.ts';
 import { UsagePopover } from '../usage/UsagePopover.tsx';
 import { useSessionChatSurface } from '../useSessionChatSurface.tsx';
-import { composerChipRowSx, composerPaperSx } from './composerChrome.ts';
+import { COMPOSER_CHIP_ROW_CLASS, COMPOSER_SURFACE_CLASS } from './composerChrome.ts';
 import { ComposerImageAttachments } from './ComposerImageAttachments.tsx';
 import { composerPlaceholder } from './composerPlaceholder.ts';
 import { ComposerPromptEditor } from './editor/ComposerPromptEditor.tsx';
@@ -114,6 +111,7 @@ export const Composer: FC<{
   const {
     close: closeComposerMenu,
     commandMenuProps,
+    editorAria,
     keyHandlers,
     mentionMenuProps,
     onChange: onComposerChange,
@@ -248,40 +246,26 @@ export const Composer: FC<{
   };
 
   return (
-    <Box sx={{ flexShrink: 0, position: 'relative' }}>
+    <div className="relative shrink-0">
       {selectedSession?.configRestoreNotices?.map(notice => (
-        <Typography key={notice} color="warning.main" sx={{ mb: 1 }} variant="body2">
+        <p className="mt-0 mb-2 text-sm text-warning" key={notice}>
           {notice}
-        </Typography>
+        </p>
       ))}
       {harnessFailure !== undefined ? (
-        <Typography color="error" sx={{ mb: 1 }} variant="body2">
-          {harnessFailure.message}
-        </Typography>
+        <p className="mt-0 mb-2 text-sm text-destructive">{harnessFailure.message}</p>
       ) : null}
       {selectedLaunchTarget === 'antigravity-acp' && harnessPhase !== undefined ? (
-        <Box sx={{ mb: 1 }}>
+        <div className="mb-2">
           <AntigravitySignInControls
             antigravityAuthUrl={antigravityAuthUrl}
             notSignedIn={isNotSignedIn(harnessFailure)}
             phase={harnessPhase}
           />
-        </Box>
+        </div>
       ) : null}
-      <Box component="form" onSubmit={onSubmit} sx={{ display: 'flex', flexDirection: 'column' }}>
-        <Box
-          sx={{
-            bgcolor: 'action.hover',
-            borderRadius: '14px 14px 0 0',
-            color: 'text.secondary',
-            fontSize: 12,
-            mb: '-10px',
-            mx: 1.5,
-            pb: 1.75,
-            pt: 1,
-            px: 1.5,
-          }}
-        >
+      <form className="flex flex-col" onSubmit={onSubmit}>
+        <div className="-mb-2.5 mx-3 rounded-t-[14px] bg-muted px-3 pt-2 pb-3.5 text-xs text-muted-foreground">
           {isVirtual ? null : <HandoffNotices />}
           {planFilePath === undefined ? null : <PlanFileBanner path={planFilePath} />}
           <SessionActionsStrip
@@ -290,22 +274,22 @@ export const Composer: FC<{
               setHandoffModalOpen(true);
             }}
           />
-        </Box>
-        <Paper
+        </div>
+        <div
+          className={cn(
+            COMPOSER_SURFACE_CLASS,
+            'relative focus-within:border-ring',
+            dragActive && 'outline-2 -outline-offset-2 outline-primary outline-dashed',
+          )}
           onDragLeave={onDragLeave}
           onDragOver={onDragOver}
           onDrop={onDrop}
-          sx={[
-            composerPaperSx,
-            { position: 'relative' },
-            dragActive && { outline: '2px dashed', outlineColor: 'primary.main', outlineOffset: -2 },
-          ]}
         >
           <ComposerCommandMenu {...commandMenuProps} />
           <ComposerMentionMenu {...mentionMenuProps} />
           {queued === undefined ? null : (
-            <Box sx={{ alignItems: 'center', color: 'text.secondary', display: 'flex', gap: 1 }}>
-              <Typography noWrap sx={{ flexGrow: 1 }} variant="body2">
+            <div className="flex items-center gap-2 text-muted-foreground">
+              <p className="grow truncate text-sm">
                 Queued:{' '}
                 {[
                   queued.draft.trim(),
@@ -313,17 +297,18 @@ export const Composer: FC<{
                 ]
                   .filter(Boolean)
                   .join(' ')}
-              </Typography>
+              </p>
               <Button
                 disabled={!canEdit}
                 onClick={() => {
                   unqueueMessage().catch(onClientError);
                 }}
-                size="small"
+                size="sm"
+                variant="ghost"
               >
                 Edit
               </Button>
-            </Box>
+            </div>
           )}
           <ComposerImageAttachments
             attachments={attachments}
@@ -338,6 +323,7 @@ export const Composer: FC<{
             disabled={!canEdit}
             focusEndRef={focusComposerEndRef}
             key={isVirtual ? 'virtual' : (selectedSessionId ?? 'none')}
+            menuAria={editorAria}
             onChange={onComposerChange}
             onPasteImages={attachFiles}
             onEscape={selectedSession?.pendingElicitation === undefined ? undefined : cancelElicitation}
@@ -348,7 +334,7 @@ export const Composer: FC<{
             syncCursorRef={syncCursorRef}
             value={draft}
           />
-          <Box sx={composerChipRowSx}>
+          <div className={COMPOSER_CHIP_ROW_CLASS}>
             <ConfigChipRow
               agent={{
                 disabled: chromeLocked,
@@ -366,15 +352,21 @@ export const Composer: FC<{
               onConfigChange={onConfigOptionChange}
               unavailableModelIds={unavailableModelIds}
             />
-            <Box sx={{ flexGrow: 1 }} />
-            <IconButton aria-label="Attach images" disabled={!canEdit} onClick={onAttachImages} size="small">
-              <LucideMuiIcon fontSize="small" icon={Paperclip} />
-            </IconButton>
+            <div className="grow" />
+            <Button
+              aria-label="Attach images"
+              disabled={!canEdit}
+              onClick={onAttachImages}
+              size="icon-sm"
+              variant="ghost"
+            >
+              <Paperclip aria-hidden />
+            </Button>
             {isVirtual ? null : <UsagePopover usage={selectedSession?.usage} />}
             <SendButton onCancelPrompt={onCancelPrompt} onSubmitDraft={submitDraft} />
-          </Box>
-        </Paper>
-      </Box>
+          </div>
+        </div>
+      </form>
       {!isVirtual && selectedLaunchTarget !== undefined && handoffSourceLocation !== undefined && handoffModalOpen ? (
         <HandoffModal
           getConfigOptionIndex={getConfigOptionIndex}
@@ -405,6 +397,6 @@ export const Composer: FC<{
           unavailableReasons={unavailableReasons}
         />
       ) : null}
-    </Box>
+    </div>
   );
 });

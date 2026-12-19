@@ -1,5 +1,4 @@
 import { useAtomValue } from '@effect/atom-react';
-import Typography from '@mui/material/Typography';
 import type { FC } from 'react';
 
 import { handoffLineageAtom, handoffLineageKey } from '../../../atoms/handoffLineage.atoms.ts';
@@ -29,9 +28,7 @@ export const HandoffMarkerLink: FC<{
   if (own.length === 0) return null;
   return (
     <>
-      <Typography color="text.secondary" component="span" variant="body2">
-        →
-      </Typography>
+      <span className="text-sm text-muted-foreground">→</span>
       {own.map(ref => (
         <HandoffLineageLink
           direction="to"

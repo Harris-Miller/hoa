@@ -29,6 +29,18 @@ describe('SettingsShell', () => {
     expect(screen.getByRole('button', { name: 'Appearance' })).toBeDefined();
   });
 
+  it('offers category navigation from the narrow-layout drawer', () => {
+    render(
+      <SettingsShell category="general" onSelectCategory={vi.fn()}>
+        Content
+      </SettingsShell>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Settings categories', hidden: true }));
+    const dialog = screen.getByRole('dialog', { name: 'Settings' });
+    const navigation = within(dialog).getByRole('navigation', { name: 'Settings categories' });
+    expect(within(navigation).getByRole('button', { name: 'About' })).toBeDefined();
+  });
+
   it('releases the modal when an open drawer crosses into the wide layout', async () => {
     const media = Object.assign(new EventTarget(), { matches: false });
     vi.spyOn(window, 'matchMedia').mockImplementation(() => media as MediaQueryList);
@@ -53,6 +65,25 @@ describe('SettingsShell', () => {
     });
     expect(container.getAttribute('aria-hidden')).toBeNull();
     expect(screen.getByRole('button', { name: 'Back to app' })).toBeDefined();
+  });
+
+  it('closes the category drawer with Escape and returns focus to its trigger', async () => {
+    render(
+      <SettingsShell category="general" onSelectCategory={vi.fn()}>
+        Content
+      </SettingsShell>,
+    );
+    const trigger = screen.getByRole('button', { name: 'Settings categories', hidden: true });
+    trigger.focus();
+    fireEvent.click(trigger);
+    expect(screen.getByRole('dialog', { name: 'Settings' })).toBeDefined();
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    await vi.waitFor(() => {
+      expect(screen.getByRole('dialog').hasAttribute('data-closed')).toBe(true);
+    });
+    await vi.waitFor(() => {
+      expect(document.activeElement).toBe(trigger);
+    });
   });
 
   it('selects a category from the temporary drawer and returns to the app', () => {

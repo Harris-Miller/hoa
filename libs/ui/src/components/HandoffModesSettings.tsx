@@ -1,8 +1,9 @@
 import { useAtomSet, useAtomValue } from '@effect/atom-react';
-import Button from '@mui/material/Button';
-import TextField from '@mui/material/TextField';
 import { Fragment, useRef, useState } from 'react';
 import type { FC } from 'react';
+
+import { Button } from '#ui/button';
+import { Textarea } from '#ui/textarea';
 
 import { editHandoffModeAtomFn, resetHandoffModeAtomFn, userSettingsAtom } from '../atoms/boundHarnessAtoms.ts';
 import { unwrapUserSettings } from '../atoms/userSettings/userSettingsDocument.atoms.ts';
@@ -34,11 +35,10 @@ const OverrideField: FC<{
   const [draft, setDraft] = useState<string | undefined>(undefined);
   const committed = useRef(false);
   return (
-    <TextField
+    <Textarea
+      aria-label={ariaLabel}
       disabled={disabled}
-      fullWidth
       id={id}
-      multiline
       onBlur={() => {
         setDraft(undefined);
         if (committed.current) {
@@ -53,8 +53,6 @@ const OverrideField: FC<{
           onCommit(event.target.value);
         }
       }}
-      size="small"
-      slotProps={{ htmlInput: { 'aria-label': ariaLabel } }}
       value={draft ?? value}
     />
   );
@@ -94,8 +92,8 @@ export const HandoffModesSettings: FC<{ readonly disabled: boolean }> = ({ disab
                 onClick={() => {
                   resetMode(mode);
                 }}
-                size="small"
-                sx={{ textTransform: 'none' }}
+                size="sm"
+                variant="outline"
               >
                 Reset to default
               </Button>
@@ -124,15 +122,10 @@ export const HandoffModesSettings: FC<{ readonly disabled: boolean }> = ({ disab
                   title={`${label}: Fixed prompt (read-only)`}
                   description="Redaction and delivery instructions added after the source prompt. Cannot be edited."
                   below={
-                    <TextField
-                      fullWidth
+                    <Textarea
+                      aria-label={`${label} fixed prompt (read-only)`}
                       id={`handoff-${mode}-fixed`}
-                      multiline
-                      size="small"
-                      slotProps={{
-                        htmlInput: { 'aria-label': `${label} fixed prompt (read-only)` },
-                        input: { readOnly: true },
-                      }}
+                      readOnly
                       value={HANDOFF_FIXED_SUFFIX}
                     />
                   }

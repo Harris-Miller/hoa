@@ -1,69 +1,45 @@
-import { styled } from '@mui/material/styles';
-import type { Theme } from '@mui/material/styles';
+import { cn } from 'cn';
 import { ChevronDown } from 'lucide-react';
-import type { FC, MouseEvent, ReactNode } from 'react';
+import type { ComponentProps, FC } from 'react';
 
-import { LucideMuiIcon } from '../../LucideMuiIcon.tsx';
+import { Button } from '#ui/button';
 
-type ChipStyleProps = {
-  readonly active?: boolean;
-  readonly disabled?: boolean;
-};
-
-const composerChromeChipStyle = ({ active = false, disabled = false, theme }: { theme: Theme } & ChipStyleProps) => ({
-  alignItems: 'center',
-  backgroundColor: active ? theme.palette.action.selected : 'transparent',
-  border: 'none',
-  borderRadius: 999,
-  color: theme.palette.text.secondary,
-  display: 'inline-flex',
-  font: 'inherit',
-  fontSize: 13,
-  gap: theme.spacing(0.5),
-  opacity: disabled ? 0.5 : 1,
-  padding: theme.spacing(0.5, 1),
-});
-
-const ComposerChromeChipButton = styled('button', {
-  shouldForwardProp: prop => prop !== 'active',
-})<ChipStyleProps>(({ active = false, disabled = false, theme }) => ({
-  ...composerChromeChipStyle({ active, disabled, theme }),
-  '&:hover': disabled ? undefined : { backgroundColor: theme.palette.action.hover },
-  cursor: disabled ? 'default' : 'pointer',
-}));
-
-const ComposerChromeChipSpan = styled('span', {
-  shouldForwardProp: prop => prop !== 'active' && prop !== 'disabled',
-})<ChipStyleProps>(({ active = false, disabled = false, theme }) => ({
-  ...composerChromeChipStyle({ active, disabled, theme }),
-  cursor: 'default',
-}));
-
-/** Pill chip used by composer / handoff Config chrome. */
-export const ComposerChromeChip: FC<{
-  readonly active?: boolean;
-  readonly children: ReactNode;
-  readonly disabled?: boolean;
-  readonly interactive?: boolean;
-  readonly onClick?: (event: MouseEvent<HTMLElement>) => void;
-}> = ({ active, children, disabled = false, interactive = true, onClick }) => {
+/**
+ * Pill chip used by composer / handoff Config chrome. Interactive, it is a ghost `Button` that works as a menu or
+ * popover trigger's `render` (its open look comes from the button's `aria-expanded` style); otherwise a plain label.
+ */
+export const ComposerChromeChip: FC<ComponentProps<typeof Button> & { readonly interactive?: boolean }> = ({
+  children,
+  className,
+  disabled = false,
+  interactive = true,
+  ...rest
+}) => {
   if (!interactive) {
     return (
-      <ComposerChromeChipSpan active={active} aria-disabled={disabled || undefined} disabled={disabled}>
+      <span
+        aria-disabled={disabled || undefined}
+        className={cn(
+          'inline-flex h-6 items-center gap-1 rounded-full px-2 text-xs text-muted-foreground',
+          disabled && 'opacity-50',
+          className,
+        )}
+      >
         {children}
-      </ComposerChromeChipSpan>
+      </span>
     );
   }
-
   return (
-    <ComposerChromeChipButton
-      active={active}
+    <Button
+      className={cn('font-normal text-muted-foreground', className)}
       disabled={disabled}
-      onClick={disabled || onClick === undefined ? undefined : onClick}
-      type="button"
+      pill
+      size="xs"
+      variant="ghost"
+      {...rest}
     >
       {children}
-      <LucideMuiIcon icon={ChevronDown} sx={{ fontSize: 16, opacity: 0.7 }} />
-    </ComposerChromeChipButton>
+      <ChevronDown aria-hidden className="opacity-70" />
+    </Button>
   );
 };

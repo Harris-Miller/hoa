@@ -1,24 +1,20 @@
 import { RegistryContext } from '@effect/atom-react';
-import Accordion from '@mui/material/Accordion';
-import AccordionDetails from '@mui/material/AccordionDetails';
-import AccordionSummary from '@mui/material/AccordionSummary';
-import Button from '@mui/material/Button';
-import Chip from '@mui/material/Chip';
-import FormControlLabel from '@mui/material/FormControlLabel';
-import Stack from '@mui/material/Stack';
-import Switch from '@mui/material/Switch';
-import TextField from '@mui/material/TextField';
-import Typography from '@mui/material/Typography';
 import { useContext, useEffect, useState } from 'react';
 import type { FC } from 'react';
+
+import { Badge } from '#ui/badge';
+import { Button } from '#ui/button';
+import { Input } from '#ui/input';
+import { Label } from '#ui/label';
+import { Switch } from '#ui/switch';
 
 import { installDevStateBridge, listAtoms } from '../../atoms/atomInspector.ts';
 import type { AtomEntry, AtomNameOf } from '../../atoms/atomInspector.ts';
 import { toJsonSafe } from '../../atoms/atomValue.ts';
 import { writeTextToClipboard } from '../../host/writeTextToClipboard.ts';
 import { hostRunPromise } from '../../hostRuntime.ts';
-import { FONT_FAMILY_MONO } from '../../theme/tokens.ts';
 import { atomValuePreview, AtomValueView } from './AtomValueView.tsx';
+import { DiagnosticEntry } from './DiagnosticEntry.tsx';
 
 const POLL_MS = 500;
 
@@ -51,21 +47,21 @@ export const AtomsTab: FC<{
 
   if (!enabled) {
     return (
-      <Stack spacing={1} sx={{ alignItems: 'flex-start' }}>
-        <Typography color="text.secondary" variant="body2">
+      <div className="flex flex-col items-start gap-2">
+        <p className="text-sm text-muted-foreground">
           Reads every Atom in the registry and exposes them to MCP tools as <code>window.__HOA__</code>.
-        </Typography>
+        </p>
         <Button
           onClick={() => {
             installDevStateBridge(registry, window, nameOf);
             setEntries(listAtoms(registry, nameOf));
             setEnabled(true);
           }}
-          variant="outlined"
+          variant="outline"
         >
           Enable Atom inspector
         </Button>
-      </Stack>
+      </div>
     );
   }
 
@@ -74,42 +70,32 @@ export const AtomsTab: FC<{
   const shown = needle === '' ? eligible : eligible.filter(entry => entry.label.toLowerCase().includes(needle));
 
   return (
-    <Stack spacing={1} sx={{ height: '100%', minHeight: 0 }}>
-      <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexShrink: 0 }} useFlexGap>
-        <TextField
+    <div className="flex h-full min-h-0 flex-col gap-2">
+      <div className="flex shrink-0 items-center gap-2">
+        <Input
+          aria-label="Filter atoms"
+          className="w-56"
           onChange={event => {
             setFilter(event.target.value);
           }}
           placeholder="Filter atoms"
-          size="small"
-          slotProps={{ htmlInput: { 'aria-label': 'Filter atoms' } }}
           value={filter}
         />
-        <Typography color="text.secondary" variant="caption">
+        <span className="text-xs text-muted-foreground">
           {shown.length} / {eligible.length} shown
-        </Typography>
-        <FormControlLabel
-          control={
-            <Switch
-              checked={showInternal}
-              onChange={(_event, checked) => {
-                setShowInternal(checked);
-              }}
-              size="small"
-            />
-          }
-          label="Show internal Atoms"
-        />
-      </Stack>
-      <Stack spacing={1} sx={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
+        </span>
+        <Switch checked={showInternal} id="atoms-show-internal" onCheckedChange={setShowInternal} size="sm" />
+        <Label className="font-normal" htmlFor="atoms-show-internal">
+          Show internal Atoms
+        </Label>
+      </div>
+      <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-auto">
         {shown.map(entry => {
-          const isOpen = expanded.has(entry.label);
           const preview = entry.computed ? atomValuePreview(entry.value) : undefined;
           return (
-            <Accordion
-              expanded={isOpen}
+            <DiagnosticEntry
               key={entry.label}
-              onChange={(_event, open) => {
+              onOpenChange={open => {
                 setExpanded(current => {
                   const nextExpanded = new Set(current);
                   if (open) {
@@ -120,59 +106,37 @@ export const AtomsTab: FC<{
                   return nextExpanded;
                 });
               }}
-              slotProps={{ transition: { unmountOnExit: true } }}
-              sx={{ bgcolor: 'action.hover', borderRadius: 1 }}
+              open={expanded.has(entry.label)}
+              title={
+                <>
+                  <span>{entry.label}</span>
+                  <Badge variant="outline">{entry.kind}</Badge>
+                  {preview === undefined ? null : <span className="truncate text-muted-foreground">{preview}</span>}
+                </>
+              }
             >
-              <AccordionSummary>
-                <Stack direction="row" spacing={1} sx={{ alignItems: 'center', minWidth: 0 }} useFlexGap>
-                  <Typography
-                    component="span"
-                    sx={{ fontFamily: FONT_FAMILY_MONO, fontSize: '0.75rem' }}
-                    variant="body2"
+              {entry.computed ? (
+                <div className="flex flex-col items-start gap-2">
+                  <AtomValueView value={entry.value} />
+                  <Button
+                    onClick={() => {
+                      hostRunPromise(writeTextToClipboard(JSON.stringify(toJsonSafe(entry.value), null, 2))).catch(
+                        onCopyError,
+                      );
+                    }}
+                    size="sm"
+                    variant="ghost"
                   >
-                    {entry.label}
-                  </Typography>
-                  <Chip label={entry.kind} size="small" variant="outlined" />
-                  {preview === undefined ? null : (
-                    <Typography
-                      color="text.secondary"
-                      component="span"
-                      noWrap
-                      sx={{ fontFamily: FONT_FAMILY_MONO, fontSize: '0.75rem' }}
-                      variant="body2"
-                    >
-                      {preview}
-                    </Typography>
-                  )}
-                </Stack>
-              </AccordionSummary>
-              <AccordionDetails sx={{ pt: 0 }}>
-                {entry.computed ? (
-                  <Stack spacing={1}>
-                    <AtomValueView value={entry.value} />
-                    <Button
-                      onClick={() => {
-                        hostRunPromise(writeTextToClipboard(JSON.stringify(toJsonSafe(entry.value), null, 2))).catch(
-                          onCopyError,
-                        );
-                      }}
-                      size="small"
-                      sx={{ alignSelf: 'flex-start' }}
-                      variant="text"
-                    >
-                      copy JSON
-                    </Button>
-                  </Stack>
-                ) : (
-                  <Typography color="text.secondary" variant="body2">
-                    Not computed yet.
-                  </Typography>
-                )}
-              </AccordionDetails>
-            </Accordion>
+                    copy JSON
+                  </Button>
+                </div>
+              ) : (
+                <p className="text-sm text-muted-foreground">Not computed yet.</p>
+              )}
+            </DiagnosticEntry>
           );
         })}
-      </Stack>
-    </Stack>
+      </div>
+    </div>
   );
 };

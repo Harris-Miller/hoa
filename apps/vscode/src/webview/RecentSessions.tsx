@@ -1,7 +1,5 @@
 import { useAtomValue } from '@effect/atom-react';
 import { recentSessionsForCwd, sessionCwdAtom, unifiedSessionHistoryAtom } from '@lib/ui';
-import ListItem from '@mui/material/ListItem';
-import Typography from '@mui/material/Typography';
 import type { FC } from 'react';
 
 import { SessionRows } from './SessionRows.tsx';
@@ -22,11 +20,7 @@ export const RecentSessions: FC = () => {
 
   return (
     <>
-      <ListItem>
-        <Typography color="text.secondary" variant="subtitle2">
-          Recent sessions
-        </Typography>
-      </ListItem>
+      <li className="px-4 py-2 text-sm font-medium text-muted-foreground">Recent sessions</li>
       <SessionRows selectedSessionId={undefined} sessions={sessions} />
     </>
   );

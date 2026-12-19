@@ -1,7 +1,4 @@
 import { useAtomValue } from '@effect/atom-react';
-import Box from '@mui/material/Box';
-import IconButton from '@mui/material/IconButton';
-import Tooltip from '@mui/material/Tooltip';
 import { ArrowRightLeft, FolderOpen, GitFork } from 'lucide-react';
 import { useState } from 'react';
 import type { FC, ReactNode } from 'react';
@@ -10,7 +7,7 @@ import { selectedBackendHarnessCanTakeDirectoriesAtom } from '../../../atoms/bac
 import { appOrchestratedAgentsEnabledAtom } from '../../../atoms/userSettings/userSettingsDocument.atoms.ts';
 import { virtualSessionAtom } from '../../../atoms/virtualSession.atoms.ts';
 import { directoryBasename } from '../../../host/directoryBasename.ts';
-import { LucideMuiIcon } from '../../LucideMuiIcon.tsx';
+import { IconTooltipButton } from '../../IconTooltipButton.tsx';
 import { useSessionChatSurface } from '../useSessionChatSurface.tsx';
 import { ForkDialog } from './ForkDialog.tsx';
 import { SessionDirectoriesButton } from './SessionDirectoriesButton.tsx';
@@ -21,15 +18,15 @@ const CwdLabel: FC = () => {
   const virtualSession = useAtomValue(virtualSessionAtom);
   const cwd = isVirtual ? virtualSession?.cwd : selectedSession?.cwd;
   return (
-    <Box sx={{ alignItems: 'center', display: 'inline-flex', gap: 0.75 }}>
-      <LucideMuiIcon icon={FolderOpen} sx={{ fontSize: 14 }} />
+    <div className="inline-flex items-center gap-1.5">
+      <FolderOpen aria-hidden className="size-3.5" />
       <span>{cwd === undefined ? 'No project' : directoryBasename(cwd)}</span>
       {isVirtual ? (
         <VirtualDirectoriesButton onClientError={onClientError} />
       ) : (
         <SessionDirectoriesButton onClientError={onClientError} />
       )}
-    </Box>
+    </div>
   );
 };
 
@@ -57,10 +54,8 @@ export const SessionActionsStrip: FC<{
   const handoffEnabled = useAtomValue(appOrchestratedAgentsEnabledAtom);
 
   return (
-    <Box sx={{ alignItems: 'center', display: 'flex', gap: 1 }}>
-      <Box sx={{ alignItems: 'center', display: 'flex', flexGrow: 1, minWidth: 0 }}>
-        {aboveComposer ?? <CwdLabel />}
-      </Box>
+    <div className="flex items-center gap-2">
+      <div className="flex min-w-0 grow items-center">{aboveComposer ?? <CwdLabel />}</div>
       {isVirtual ? null : (
         <>
           {forking && selectedLaunchTarget !== undefined ? (
@@ -71,32 +66,27 @@ export const SessionActionsStrip: FC<{
               }}
             />
           ) : null}
-          <Tooltip title={forkUnavailableReason ?? 'Fork this session'}>
-            <span>
-              <IconButton
-                aria-label="Fork"
-                disabled={!canForkBase}
-                onClick={() => {
-                  if (canTakeDirectories) setForking(true);
-                  else requestFork()?.catch(onClientError);
-                }}
-                size="small"
-              >
-                <LucideMuiIcon icon={GitFork} sx={{ fontSize: 16 }} />
-              </IconButton>
-            </span>
-          </Tooltip>
+          <IconTooltipButton
+            disabled={!canForkBase}
+            icon={GitFork}
+            label="Fork"
+            onClick={() => {
+              if (canTakeDirectories) setForking(true);
+              else requestFork()?.catch(onClientError);
+            }}
+            tooltip={forkUnavailableReason ?? 'Fork this session'}
+          />
           {handoffEnabled ? (
-            <Tooltip title={handoffUnavailableReason ?? 'Hand off to another agent'}>
-              <span>
-                <IconButton aria-label="Handoff" disabled={!canHandoffBase} onClick={onRequestHandoff} size="small">
-                  <LucideMuiIcon icon={ArrowRightLeft} sx={{ fontSize: 16 }} />
-                </IconButton>
-              </span>
-            </Tooltip>
+            <IconTooltipButton
+              disabled={!canHandoffBase}
+              icon={ArrowRightLeft}
+              label="Handoff"
+              onClick={onRequestHandoff}
+              tooltip={handoffUnavailableReason ?? 'Hand off to another agent'}
+            />
           ) : null}
         </>
       )}
-    </Box>
+    </div>
   );
 };

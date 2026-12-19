@@ -4,10 +4,8 @@
   "license": "ISC",
   "type": "module",
   "imports": {
-    "#ui/hoa/components/*": "./src/ui/hoa/components/*.tsx",
     "#ui/hoa/*": "./src/ui/hoa/*.ts",
-    "#ui/shadcn/*": "./src/ui/shadcn/*.tsx",
-    "#ui/shadcn-io/*": "./src/ui/shadcn-io/*.tsx"
+    "#ui/*": "./src/ui/*.tsx"
   },
   "exports": {
     ".": "./src/index.ts",
@@ -15,8 +13,15 @@
     "./agent-launch-target": "./src/host/agentLaunchTarget.ts",
     "./fd-listing": "./src/host/fdListing.ts",
     "./host-runtime": "./src/hostRuntimeEntry.ts",
+    "./mock-host-layer": "./src/atoms/mockHostLayer.testing.ts",
+    "./paint-bootstrap": "./src/theme/paintBootstrap.ts",
+    "./theme-paint-colors": "./src/theme/paletteColors.ts",
     "./styles.css": "./src/styles/globals.css",
-    "./testing": "./src/testingEntry.ts"
+    "./theme-id": "./src/theme/themeId.ts",
+    "./theme-shell": "./src/theme/ThemeShell.tsx",
+    "./themes": "./src/theme/themes.ts",
+    "./testing": "./src/testingEntry.ts",
+    "./ui/*": "./src/ui/*.tsx"
   },
   "scripts": {
     "lint": "pnpm run lint:check --fix",
@@ -29,16 +34,14 @@
     "@base-ui/react": "catalog:",
     "@dnd-kit/react": "catalog:",
     "@effect/atom-react": "catalog:",
-    "@emotion/react": "catalog:",
-    "@emotion/styled": "catalog:",
+    "@fontsource-variable/inter": "catalog:",
     "@lexical/react": "catalog:",
     "@lib/context-services": "workspace:^",
     "@lib/effect-acp": "workspace:^",
     "@lib/hoa-home": "workspace:^",
     "@lib/hub": "workspace:^",
-    "@mui/material": "catalog:",
+    "@shadcn/react": "catalog:",
     "@tanstack/react-virtual": "catalog:",
-    "class-variance-authority": "catalog:",
     "cn": "catalog:",
     "effect": "catalog:",
     "fzf": "catalog:",
@@ -47,6 +50,8 @@
     "react": "catalog:",
     "react-markdown": "catalog:",
     "remark-gfm": "catalog:",
+    "sonner": "catalog:",
+    "tailwind-variants": "catalog:",
     "tailwindcss": "catalog:",
     "tw-animate-css": "catalog:"
   },

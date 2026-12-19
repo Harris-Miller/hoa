@@ -40,7 +40,7 @@ CI runs `local-ci`, builds this website, and checks the title on every pull requ
 - **Effect everywhere.** Read `node_modules/effect/AGENTS.md` before writing Effect code. Tests use `@effect/vitest`'s `it.effect`, never `async` + `Effect.runPromise`.
 - **Domain language.** Each package has a `GLOSSARY.md`; `GLOSSARY-MAP.md` at the root indexes them. Use the glossary's terms in code, UI copy and issues.
 - **Decisions as ADRs.** System-wide ADRs live in `docs/adr/`, package-scoped ones under each package's `docs/adr/`.
-- **One theme source.** Every color comes from `libs/ui/src/theme/themes.ts`; components read `theme.palette.*` with no fallbacks.
+- **One theme source.** Every color comes from `libs/ui/src/theme/paletteColors.ts`; components use Tailwind semantic classes backed by CSS variables, with no fallbacks.
 - **Agents welcome.** Coding agents follow `AGENTS.md` (`CLAUDE.md` links to it), which holds these rules in full.
 
 ## This website

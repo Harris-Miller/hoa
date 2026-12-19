@@ -203,12 +203,12 @@ export const elicitationFieldViews = (request: CreateElicitationFormRequest): re
     .map(view => (isChoiceView(view) ? { ...view, note: notes.get(view.name), other: others.get(view.name) } : view));
 };
 
-/** Seed only from `default`; a boolean has no unset state so it seeds `false`. */
+/** Seed only from `default`; a boolean with none starts unanswered. */
 export const initialElicitationValues = (views: readonly ElicitationFieldView[]): ElicitationValues => {
   const values: Record<string, ElicitationValue> = {};
   for (const view of views) {
     if (view.kind !== 'unsupported') {
-      values[view.name] = view.kind === 'boolean' ? (view.default ?? false) : view.default;
+      values[view.name] = view.default;
     }
   }
   return values;

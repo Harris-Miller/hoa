@@ -1,21 +1,14 @@
 import { useAtomValue } from '@effect/atom-react';
-import Accordion from '@mui/material/Accordion';
-import AccordionDetails from '@mui/material/AccordionDetails';
-import AccordionSummary from '@mui/material/AccordionSummary';
-import Box from '@mui/material/Box';
-import Button from '@mui/material/Button';
-import FormControl from '@mui/material/FormControl';
-import FormControlLabel from '@mui/material/FormControlLabel';
-import MenuItem from '@mui/material/MenuItem';
-import Select from '@mui/material/Select';
-import Stack from '@mui/material/Stack';
-import Switch from '@mui/material/Switch';
-import Tab from '@mui/material/Tab';
-import Tabs from '@mui/material/Tabs';
-import Typography from '@mui/material/Typography';
+import { cn } from 'cn';
 import { X } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import type { FC, ReactNode, SyntheticEvent } from 'react';
+import type { FC, ReactNode } from 'react';
+
+import { Button } from '#ui/button';
+import { Label } from '#ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '#ui/select';
+import { Switch } from '#ui/switch';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '#ui/tabs';
 
 import { exportedAtomName } from '../../atoms/atomNames.ts';
 import { allRpcWireCallsAtom, selectedSessionIdAtom } from '../../atoms/backendState.atoms.ts';
@@ -25,14 +18,12 @@ import { agentLaunchTargetLabel, MOUNTED_AGENT_LAUNCH_TARGETS } from '../../host
 import type { RpcWireEntry } from '../../host/backendHarness.ts';
 import { writeTextToClipboard } from '../../host/writeTextToClipboard.ts';
 import { hostRunPromise } from '../../hostRuntime.ts';
-import { FONT_FAMILY_MONO } from '../../theme/tokens.ts';
-import { FieldLabel } from '../FieldLabel.tsx';
 import { AtomsTab } from './AtomsTab.tsx';
 import { ComposerTab } from './ComposerTab.tsx';
+import { DiagnosticEntry, DiagnosticPre } from './DiagnosticEntry.tsx';
 import { ElicitationPlaygroundTab } from './ElicitationPlaygroundTab.tsx';
 import { FsMentionListingTab } from './FsMentionListingTab.tsx';
 import { HubTab } from './HubTab.tsx';
-import { MuiThemePlaygroundTab } from './MuiThemePlaygroundTab.tsx';
 import { PanelHeader } from './PanelHeader.tsx';
 import { ProviderStateView } from './ProviderStateView.tsx';
 import {
@@ -49,6 +40,7 @@ import {
 import type { RpcWireLaunchTargetFilter } from './rpcWireLogFilter.ts';
 import { SessionStateView } from './SessionStateView.tsx';
 import { CLOSE_DEVELOPER_PANEL_LABEL } from './ToggleDeveloperPanelButton.tsx';
+import { TranscriptPreviewTab } from './transcriptPreview/TranscriptPreviewTab.tsx';
 
 export const DEVELOPER_PANEL_HEIGHT = 320;
 
@@ -62,6 +54,43 @@ type DeveloperPanelTab = string;
 
 const rpcWireEntryClipboardText = (entry: RpcWireEntry, launchTarget: AgentLaunchTarget): string =>
   JSON.stringify({ direction: entry.direction, launchTarget, message: entry.message }, null, 2);
+
+/** Labelled single-select filter: an "All" entry (the sentinel value) followed by `options`. */
+const FilterSelect: FC<{
+  readonly disabled?: boolean;
+  readonly id: string;
+  readonly label: string;
+  readonly onChange: (value: string) => void;
+  readonly options: readonly { readonly label: string; readonly value: string }[];
+  readonly value: string;
+  readonly width: string;
+}> = ({ disabled = false, id, label, onChange, options, value, width }) => (
+  <div className="flex items-center gap-2">
+    <Label id={id}>{label}</Label>
+    <Select
+      disabled={disabled}
+      items={[{ label: 'All', value: RPC_WIRE_FILTER_ALL }, ...options]}
+      onValueChange={next => {
+        if (next !== null) {
+          onChange(next);
+        }
+      }}
+      value={value}
+    >
+      <SelectTrigger aria-labelledby={id} className={width} size="sm">
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        <SelectItem value={RPC_WIRE_FILTER_ALL}>All</SelectItem>
+        {options.map(option => (
+          <SelectItem key={option.value} value={option.value}>
+            {option.label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  </div>
+);
 
 const RpcWireLogBody: FC<{
   readonly onCopyError: (error: unknown) => void;
@@ -134,153 +163,91 @@ const RpcWireLogBody: FC<{
   const entryCount = classification.classified.length;
 
   if (entryCount === 0) {
-    return (
-      <Typography color="text.secondary" variant="body2">
-        No RPC traffic yet.
-      </Typography>
-    );
+    return <p className="text-sm text-muted-foreground">No RPC traffic yet.</p>;
   }
 
   return (
-    <Stack spacing={1} sx={{ flex: 1, minHeight: 0 }}>
-      <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexShrink: 0, flexWrap: 'wrap' }} useFlexGap>
-        <FormControlLabel
-          control={
-            <Switch
-              checked={activeSessionOnly}
-              onChange={(_event, checked) => {
-                setActiveSessionOnly(checked);
-              }}
-            />
-          }
-          label="Active session"
+    <div className="flex min-h-0 flex-1 flex-col gap-2">
+      <div className="flex shrink-0 flex-wrap items-center gap-2">
+        <Switch checked={activeSessionOnly} id="rpc-wire-active-session" onCheckedChange={setActiveSessionOnly} />
+        <Label className="font-normal" htmlFor="rpc-wire-active-session">
+          Active session
+        </Label>
+        <FilterSelect
+          disabled={activeSessionOnly}
+          id="rpc-wire-launch-target"
+          label="Launch target"
+          onChange={value => {
+            setLaunchTargetFilter(value as RpcWireLaunchTargetFilter);
+          }}
+          options={MOUNTED_AGENT_LAUNCH_TARGETS.map(launchTarget => ({
+            label: agentLaunchTargetLabel(launchTarget),
+            value: launchTarget,
+          }))}
+          value={launchTargetFilter}
+          width="w-36"
         />
-        <FieldLabel id="rpc-wire-launch-target" label="Launch target">
-          <FormControl disabled={activeSessionOnly} size="small" sx={{ minWidth: 140 }}>
-            <Select
-              aria-labelledby="rpc-wire-launch-target"
-              onChange={event => {
-                setLaunchTargetFilter(event.target.value);
-              }}
-              value={launchTargetFilter}
-            >
-              <MenuItem value={RPC_WIRE_FILTER_ALL}>All</MenuItem>
-              {MOUNTED_AGENT_LAUNCH_TARGETS.map(launchTarget => (
-                <MenuItem key={launchTarget} value={launchTarget}>
-                  {agentLaunchTargetLabel(launchTarget)}
-                </MenuItem>
-              ))}
-            </Select>
-          </FormControl>
-        </FieldLabel>
-        <FieldLabel id="rpc-wire-session" label="Session">
-          <FormControl disabled={activeSessionOnly} size="small" sx={{ minWidth: 140 }}>
-            <Select
-              aria-labelledby="rpc-wire-session"
-              onChange={event => {
-                setSessionFilter(event.target.value);
-              }}
-              value={effectiveSessionFilter}
-            >
-              <MenuItem value={RPC_WIRE_FILTER_ALL}>All</MenuItem>
-              {sessionOptions.map(sessionKey => (
-                <MenuItem key={sessionKey} value={sessionKey}>
-                  {sessionKey}
-                </MenuItem>
-              ))}
-            </Select>
-          </FormControl>
-        </FieldLabel>
-        <FieldLabel id="rpc-wire-tag" label="Tag">
-          <FormControl size="small" sx={{ minWidth: 180 }}>
-            <Select
-              aria-labelledby="rpc-wire-tag"
-              onChange={event => {
-                setTagFilter(event.target.value);
-              }}
-              value={effectiveTagFilter}
-            >
-              <MenuItem value={RPC_WIRE_FILTER_ALL}>All</MenuItem>
-              {tagOptions.map(tag => (
-                <MenuItem key={tag} value={tag}>
-                  {tag}
-                </MenuItem>
-              ))}
-            </Select>
-          </FormControl>
-        </FieldLabel>
-        <FieldLabel id="rpc-wire-id" label="Id">
-          <FormControl size="small" sx={{ minWidth: 120 }}>
-            <Select
-              aria-labelledby="rpc-wire-id"
-              displayEmpty
-              onChange={event => {
-                setWireIdFilter(event.target.value);
-              }}
-              value={effectiveWireIdFilter}
-            >
-              <MenuItem value={RPC_WIRE_FILTER_ALL}>All</MenuItem>
-              {idOptions.map(wireId => (
-                <MenuItem key={wireId} value={wireId}>
-                  {wireId}
-                </MenuItem>
-              ))}
-            </Select>
-          </FormControl>
-        </FieldLabel>
-        <Typography color="text.secondary" variant="caption">
+        <FilterSelect
+          disabled={activeSessionOnly}
+          id="rpc-wire-session"
+          label="Session"
+          onChange={setSessionFilter}
+          options={sessionOptions.map(sessionKey => ({ label: sessionKey, value: sessionKey }))}
+          value={effectiveSessionFilter}
+          width="w-36"
+        />
+        <FilterSelect
+          id="rpc-wire-tag"
+          label="Tag"
+          onChange={setTagFilter}
+          options={tagOptions.map(tag => ({ label: tag, value: tag }))}
+          value={effectiveTagFilter}
+          width="w-44"
+        />
+        <FilterSelect
+          id="rpc-wire-id"
+          label="Id"
+          onChange={setWireIdFilter}
+          options={idOptions.map(wireId => ({ label: wireId, value: wireId }))}
+          value={effectiveWireIdFilter}
+          width="w-32"
+        />
+        <span className="text-xs text-muted-foreground">
           {filtered.length} / {entryCount} shown
-        </Typography>
-      </Stack>
-      <Stack spacing={1} sx={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
+        </span>
+      </div>
+      <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-auto">
         {filtered.length === 0 ? (
-          <Typography color="text.secondary" variant="body2">
-            No RPC traffic match filters.
-          </Typography>
+          <p className="text-sm text-muted-foreground">No RPC traffic match filters.</p>
         ) : (
           filtered.map(({ entry, launchTarget, meta }) => (
-            <Accordion
-              key={entry.id}
-              slotProps={{ transition: { unmountOnExit: true } }}
-              sx={{ bgcolor: 'action.hover', borderRadius: 1 }}
-            >
-              <AccordionSummary>
-                <Typography component="span" sx={{ fontFamily: FONT_FAMILY_MONO, fontSize: '0.75rem' }} variant="body2">
-                  [{agentLaunchTargetLabel(launchTarget)}] {meta.title}
-                </Typography>
+            <DiagnosticEntry
+              action={
                 <Button
-                  component="span"
-                  onClick={event => {
-                    event.stopPropagation();
+                  onClick={() => {
                     hostRunPromise(writeTextToClipboard(rpcWireEntryClipboardText(entry, launchTarget))).catch(
                       onCopyError,
                     );
                   }}
-                  size="small"
-                  variant="text"
+                  size="sm"
+                  variant="ghost"
                 >
                   copy
                 </Button>
-              </AccordionSummary>
-              <AccordionDetails sx={{ pt: 0 }}>
-                <Box
-                  component="pre"
-                  sx={{
-                    fontFamily: FONT_FAMILY_MONO,
-                    fontSize: '0.75rem',
-                    m: 0,
-                    overflow: 'auto',
-                    whiteSpace: 'pre-wrap',
-                  }}
-                >
-                  {rpcWireEntryClipboardText(entry, launchTarget)}
-                </Box>
-              </AccordionDetails>
-            </Accordion>
+              }
+              key={entry.id}
+              title={
+                <>
+                  [{agentLaunchTargetLabel(launchTarget)}] {meta.title}
+                </>
+              }
+            >
+              <DiagnosticPre>{rpcWireEntryClipboardText(entry, launchTarget)}</DiagnosticPre>
+            </DiagnosticEntry>
           ))
         )}
-      </Stack>
-    </Stack>
+      </div>
+    </div>
   );
 };
 
@@ -344,11 +311,11 @@ const BUILT_IN_TABS: readonly BuiltInTab[] = [
     render: () => <ElicitationPlaygroundTab />,
   },
   {
-    id: 'mui-theme-playground',
-    label: 'MUI playground',
-    ownScroll: false,
-    padded: true,
-    render: () => <MuiThemePlaygroundTab />,
+    id: 'transcript-preview',
+    label: 'Transcript preview',
+    ownScroll: true,
+    padded: false,
+    render: () => <TranscriptPreviewTab />,
   },
 ];
 
@@ -361,21 +328,9 @@ export const DeveloperPanelShell: FC<{
   const [activeTab, setActiveTab] = useState<DeveloperPanelTab>(BUILT_IN_TABS[0]?.id ?? '');
   const builtIn = BUILT_IN_TABS.find(tab => tab.id === activeTab);
   const containsOwnScroll = builtIn?.ownScroll ?? false;
-  const bodyPadding = builtIn?.padded === true ? 2 : 0;
 
   return (
-    <Box
-      sx={{
-        bgcolor: 'background.paper',
-        borderTop: 1,
-        borderColor: 'divider',
-        boxSizing: 'border-box',
-        display: 'flex',
-        flexDirection: 'column',
-        height: '100%',
-        minHeight: 0,
-      }}
-    >
+    <div className="flex h-full min-h-0 flex-col border-t border-border bg-card">
       <PanelHeader
         closeAriaLabel={CLOSE_DEVELOPER_PANEL_LABEL}
         closeIcon={X}
@@ -383,34 +338,38 @@ export const DeveloperPanelShell: FC<{
         title="Developer panel"
       />
       <Tabs
-        onChange={(_event: SyntheticEvent, value: DeveloperPanelTab) => {
-          setActiveTab(value);
+        className="min-h-0 flex-1 gap-0"
+        onValueChange={value => {
+          setActiveTab(String(value));
         }}
-        sx={{ flexShrink: 0 }}
         value={activeTab}
-        variant="scrollable"
       >
-        {BUILT_IN_TABS.map(tab => (
-          <Tab key={tab.id} label={tab.label} value={tab.id} />
-        ))}
-        {extraTabs.map(tab => (
-          <Tab key={tab.id} label={tab.label} value={tab.id} />
+        <TabsList className="h-auto w-full shrink-0 justify-start overflow-x-auto rounded-none" variant="line">
+          {BUILT_IN_TABS.map(tab => (
+            <TabsTrigger className="flex-none" key={tab.id} value={tab.id}>
+              {tab.label}
+            </TabsTrigger>
+          ))}
+          {extraTabs.map(tab => (
+            <TabsTrigger className="flex-none" key={tab.id} value={tab.id}>
+              {tab.label}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+        {[...BUILT_IN_TABS, ...extraTabs].map(tab => (
+          <TabsContent
+            className={cn(
+              'min-h-0',
+              tab.id === activeTab && containsOwnScroll ? 'flex flex-col overflow-hidden' : 'overflow-auto',
+              'padded' in tab && tab.padded && 'p-4',
+            )}
+            key={tab.id}
+            value={tab.id}
+          >
+            {tab.id !== activeTab ? null : 'render' in tab ? tab.render({ onCopyError, session }) : tab.content}
+          </TabsContent>
         ))}
       </Tabs>
-      <Box
-        sx={{
-          display: containsOwnScroll ? 'flex' : 'block',
-          flex: 1,
-          flexDirection: 'column',
-          minHeight: 0,
-          overflow: containsOwnScroll ? 'hidden' : 'auto',
-          p: bodyPadding,
-        }}
-      >
-        {builtIn === undefined
-          ? (extraTabs.find(tab => tab.id === activeTab)?.content ?? null)
-          : builtIn.render({ onCopyError, session })}
-      </Box>
-    </Box>
+    </div>
   );
 };

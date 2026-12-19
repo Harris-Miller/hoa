@@ -10,11 +10,24 @@ export const readVscodeTheme = (doc: Document): HostTheme => {
 /**
  * Calls `onChange` at most once per frame after VS Code rewrites the theme: it rewrites `<html style>` and the
  * `<body>` class and `data-vscode-theme-kind` together on a theme switch. `<body style>` is not watched, because
- * MUI's scroll lock writes it on every menu or dialog open. Returns the stop function.
+ * the dialog scroll lock writes it on every menu or dialog open. Returns the stop function.
  */
 export const observeVscodeTheme = (doc: Document, onChange: () => void): (() => void) => {
   let frame: number | undefined;
-  const observer = new MutationObserver(() => {
+  const hostVariables = (): string => {
+    const { style } = doc.documentElement;
+    return Array.from(style)
+      .filter(name => name.startsWith('--vscode-'))
+      .sort()
+      .map(name => `${name}:${style.getPropertyValue(name)}`)
+      .join(';');
+  };
+  let previousVariables = hostVariables();
+  const observer = new MutationObserver(records => {
+    const nextVariables = hostVariables();
+    const hostChanged = previousVariables !== nextVariables;
+    previousVariables = nextVariables;
+    if (!hostChanged && !records.some(record => record.target === doc.body)) return;
     frame ??= requestAnimationFrame(() => {
       frame = undefined;
       onChange();

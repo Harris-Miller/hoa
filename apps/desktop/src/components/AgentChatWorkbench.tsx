@@ -1,13 +1,11 @@
 import 'allotment/dist/style.css';
 import { useAtomSet, useAtomValue } from '@effect/atom-react';
 import {
-  allotmentSashSx,
   DEVELOPER_PANEL_HEIGHT,
   DeveloperPanelShell,
   ensureVirtualSessionAtomFn,
   IconTooltipButton,
   isFiniteNumberArray,
-  PANEL_HEADER_HEIGHT,
   selectedAtom,
   selectedSessionAtom,
   SessionChatBody,
@@ -17,7 +15,6 @@ import {
   usePersistedLayout,
   virtualMaterializingAtom,
 } from '@lib/ui';
-import Box from '@mui/material/Box';
 import { TanStackRouterDevtoolsPanel } from '@tanstack/react-router-devtools';
 import { Allotment } from 'allotment';
 import { PanelRightOpen } from 'lucide-react';
@@ -74,15 +71,7 @@ export const AgentChatWorkbench: FC = () => {
   }, [selected, virtualMaterializing, ensureVirtualSession]);
 
   return (
-    <Box
-      sx={theme => ({
-        ...allotmentSashSx(theme),
-        bgcolor: 'background.default',
-        height: '100%',
-        minHeight: 0,
-        overflow: 'hidden',
-      })}
-    >
+    <div className="hoa-allotment h-full min-h-0 overflow-hidden bg-background">
       <Allotment
         defaultSizes={layout.verticalSizes === undefined ? undefined : [...layout.verticalSizes]}
         onChange={sizes => {
@@ -102,22 +91,10 @@ export const AgentChatWorkbench: FC = () => {
             }}
           >
             <Allotment.Pane minSize={280}>
-              <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, overflow: 'hidden' }}>
-                <Box
-                  sx={{
-                    alignItems: 'center',
-                    bgcolor: 'background.paper',
-                    borderColor: 'divider',
-                    boxSizing: 'border-box',
-                    display: 'flex',
-                    flexShrink: 0,
-                    gap: 1,
-                    height: PANEL_HEADER_HEIGHT,
-                    px: 2,
-                  }}
-                >
+              <div className="flex h-full min-h-0 flex-col overflow-hidden">
+                <div className="h-panel-header flex shrink-0 items-center gap-2 bg-card px-4">
                   <OpenLeftPanelButton />
-                  <SessionHeader onClientError={onClientError} titleProps={{ variant: 'h6' }} />
+                  <SessionHeader onClientError={onClientError} titleClassName="text-xl font-medium" />
                   {RIGHT_PANEL_ENABLED && layout.sessionStateOpen ? null : (
                     <>
                       <ToggleDeveloperPanelButton />
@@ -132,14 +109,14 @@ export const AgentChatWorkbench: FC = () => {
                       ) : null}
                     </>
                   )}
-                </Box>
+                </div>
 
                 <SessionChatBody
                   aboveComposer={cwdStrip}
                   onClientError={onClientError}
                   virtualEmptyState={<NewSessionLauncher onClientError={onClientError} />}
                 />
-              </Box>
+              </div>
             </Allotment.Pane>
 
             {RIGHT_PANEL_ENABLED ? (
@@ -173,6 +150,6 @@ export const AgentChatWorkbench: FC = () => {
           />
         </Allotment.Pane>
       </Allotment>
-    </Box>
+    </div>
   );
 };
