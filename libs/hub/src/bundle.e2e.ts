@@ -26,19 +26,61 @@ for (const file of SHIPPED) {
   copyFileSync(join(built, file), join(dist, file));
 }
 
-/** Run the launcher (it returns at once) for a hub on an ephemeral port that exits 300 ms after going idle. */
+/**
+ * How long a check may take to come true. Generous for a loaded CI runner; a passing check returns as soon as it holds,
+ * and a failing one reports its last error rather than a bare timeout.
+ */
+const POLL_TIMES = 600; // 600 × 50 ms = 30 s
+
+/** Idle grace for hubs a test talks to: long enough that a slow runner cannot lose the hub mid-test. */
+const GRACE = ['--idle-grace-ms', '5000'] as const;
+
+const killPublished = (home: string) => {
+  for (const filename of [DISCOVERY_FILENAME, DEV_DISCOVERY_FILENAME]) {
+    try {
+      const discovery = Schema.decodeUnknownSync(Schema.fromJsonString(Discovery))(
+        readFileSync(join(home, filename), 'utf8'),
+      );
+      process.kill(discovery.pid);
+    } catch {
+      // The hub has already exited or never published its discovery file.
+    }
+  }
+};
+
+/**
+ * Run the launcher (it returns once the detached hub is spawned) for a hub on an ephemeral port that exits after going
+ * idle (300 ms unless `extraArgs` overrides it). Scoped: whatever hub is still published in `home` when the test ends,
+ * including by failure or timeout, is killed so no process outlives its test.
+ */
 const launch = (home: string, extraArgs: readonly string[] = [], env: Record<string, string> = {}) =>
-  Effect.sync(() =>
-    execFileSync(
-      process.execPath,
-      [join(dist, 'hub-launcher.mjs'), join(dist, 'hub.mjs'), '--port', '0', '--idle-grace-ms', '300', ...extraArgs],
-      { env: { ...process.env, HOA_HOME: home, ...env }, timeout: 5000 },
+  Effect.addFinalizer(() =>
+    Effect.sync(() => {
+      killPublished(home);
+    }),
+  ).pipe(
+    Effect.andThen(
+      Effect.sync(() =>
+        execFileSync(
+          process.execPath,
+          [
+            join(dist, 'hub-launcher.mjs'),
+            join(dist, 'hub.mjs'),
+            '--port',
+            '0',
+            '--idle-grace-ms',
+            '300',
+            ...extraArgs,
+          ],
+          { env: { ...process.env, HOA_HOME: home, ...env }, timeout: 30_000 },
+        ),
+      ),
     ),
   );
 
-/** Retry `check` until it succeeds (a few seconds at most). */
+/** Retry `check` until it succeeds (up to 30 s). */
 const eventually = <A>(check: () => A) =>
-  Effect.try(check).pipe(Effect.retry({ schedule: Schedule.spaced('50 millis'), times: 100 }));
+  Effect.try(check).pipe(Effect.retry({ schedule: Schedule.spaced('50 millis'), times: POLL_TIMES }));
 
 const readDiscovery = (home: string, filename = DISCOVERY_FILENAME) =>
   eventually(() =>
@@ -58,7 +100,7 @@ describe('hub bundles', () => {
   it.live('the launcher starts a detached hub that logs to the HOA home and exits once idle', () =>
     Effect.gen(function* () {
       const home = mkdtempSync(join(tmpdir(), 'hoa-hub-bundle-'));
-      yield* launch(home);
+      yield* launch(home, GRACE);
       const discovery = yield* readDiscovery(home);
       if (process.platform !== 'win32') {
         assert.strictEqual((statSync(join(home, DISCOVERY_FILENAME)).mode % 0o1000).toString(8), '600');
@@ -78,7 +120,7 @@ describe('hub bundles', () => {
         fetch(`http://127.0.0.1:${discovery.port}/health`).then(response => response.json()),
       ).pipe(
         Effect.map(Schema.decodeUnknownSync(HealthPayload)),
-        Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: payload => payload.ready, times: 100 }),
+        Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: payload => payload.ready, times: POLL_TIMES }),
       );
       assert.isTrue(ready.ready);
 
@@ -89,19 +131,19 @@ describe('hub bundles', () => {
       yield* eventually(() => {
         assert.isFalse(isAlive(discovery.pid));
       });
-    }),
+    }).pipe(Effect.scoped),
   );
 
   it.live('the shipped hub creates an empty database on its first start and serves it through the Hub store', () =>
     Effect.gen(function* () {
       const home = mkdtempSync(join(tmpdir(), 'hoa-hub-first-start-'));
-      yield* launch(home, ['--idle-grace-ms', '3000']);
+      yield* launch(home, GRACE);
       const discovery = yield* readDiscovery(home);
       yield* Effect.promise(() =>
         fetch(`http://127.0.0.1:${discovery.port}/health`).then(response => response.json()),
       ).pipe(
         Effect.map(Schema.decodeUnknownSync(HealthPayload)),
-        Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: payload => payload.ready, times: 100 }),
+        Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: payload => payload.ready, times: POLL_TIMES }),
       );
 
       yield* Effect.scoped(
@@ -115,46 +157,29 @@ describe('hub bundles', () => {
       yield* eventually(() => {
         assert.isFalse(isAlive(discovery.pid));
       });
-    }),
+    }).pipe(Effect.scoped),
   );
 
-  it.live(
-    'runs production and development hubs concurrently with separate discovery records',
-    () =>
-      Effect.gen(function* () {
-        const home = mkdtempSync(join(tmpdir(), 'hoa-hub-concurrent-'));
-        yield* Effect.addFinalizer(() =>
-          Effect.sync(() => {
-            for (const filename of [DISCOVERY_FILENAME, DEV_DISCOVERY_FILENAME]) {
-              try {
-                const discovery = Schema.decodeUnknownSync(Schema.fromJsonString(Discovery))(
-                  readFileSync(join(home, filename), 'utf8'),
-                );
-                process.kill(discovery.pid);
-              } catch {
-                // The hub has already exited or never published its discovery file.
-              }
-            }
-          }),
+  it.live('runs production and development hubs concurrently with separate discovery records', () =>
+    Effect.gen(function* () {
+      const home = mkdtempSync(join(tmpdir(), 'hoa-hub-concurrent-'));
+      yield* launch(home, [...GRACE, '--build-target', 'prod']);
+      yield* launch(home, [...GRACE, '--build-target', 'dev']);
+      const prod = yield* readDiscovery(home);
+      const dev = yield* readDiscovery(home, DEV_DISCOVERY_FILENAME);
+      assert.notStrictEqual(prod.pid, dev.pid);
+      assert.notStrictEqual(prod.port, dev.port);
+      for (const hub of [prod, dev]) {
+        const health = yield* Effect.promise(() =>
+          fetch(`http://127.0.0.1:${hub.port}/health`).then(response => response.json()),
         );
-        yield* launch(home, ['--idle-grace-ms', '3000', '--build-target', 'prod']);
-        yield* launch(home, ['--idle-grace-ms', '3000', '--build-target', 'dev']);
-        const prod = yield* readDiscovery(home);
-        const dev = yield* readDiscovery(home, DEV_DISCOVERY_FILENAME);
-        assert.notStrictEqual(prod.pid, dev.pid);
-        assert.notStrictEqual(prod.port, dev.port);
-        for (const hub of [prod, dev]) {
-          const health = yield* Effect.promise(() =>
-            fetch(`http://127.0.0.1:${hub.port}/health`).then(response => response.json()),
-          );
-          assert.strictEqual(Schema.decodeUnknownSync(HealthPayload)(health).pid, hub.pid);
-        }
-        yield* eventually(() => {
-          assert.isFalse(isAlive(prod.pid));
-          assert.isFalse(isAlive(dev.pid));
-        });
-      }).pipe(Effect.scoped),
-    15000,
+        assert.strictEqual(Schema.decodeUnknownSync(HealthPayload)(health).pid, hub.pid);
+      }
+      yield* eventually(() => {
+        assert.isFalse(isAlive(prod.pid));
+        assert.isFalse(isAlive(dev.pid));
+      });
+    }).pipe(Effect.scoped),
   );
 
   it.live('a hub log over 1 MiB is rotated aside on the next launch', () =>
@@ -163,14 +188,14 @@ describe('hub bundles', () => {
       mkdirSync(join(home, 'logs'));
       const previous = 'x'.repeat(1024 * 1024 + 1);
       writeFileSync(join(home, 'logs', 'hub.log'), previous);
-      yield* launch(home);
+      yield* launch(home, GRACE);
       const discovery = yield* readDiscovery(home);
       assert.strictEqual(readFileSync(join(home, 'logs', 'hub.log.1'), 'utf8'), previous);
       assert.isBelow(statSync(join(home, 'logs', 'hub.log')).size, previous.length);
       yield* eventually(() => {
         assert.isFalse(isAlive(discovery.pid));
       });
-    }),
+    }).pipe(Effect.scoped),
   );
 
   it.live('a prod-target hub exports nothing, even with an OTLP endpoint in its environment', () =>
@@ -205,7 +230,7 @@ describe('hub bundles', () => {
         return yield* Effect.die(new Error('fake collector has no port'));
       }
       const home = mkdtempSync(join(tmpdir(), 'hoa-hub-bundle-'));
-      yield* launch(home, ['--build-target', 'prod'], {
+      yield* launch(home, [...GRACE, '--build-target', 'prod'], {
         OTEL_EXPORTER_OTLP_ENDPOINT: `http://127.0.0.1:${address.port}`,
       });
       const discovery = yield* readDiscovery(home);
