@@ -18,18 +18,18 @@ TL;DR:
 
 ## 1. What the package is (verified)
 
-| Fact                                                                                                                                                                                                          | Evidence                                                                                  |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| Exists as `@tanstack/markdown`, 1.2.3 (published 2026-12-17), MIT, 24 versions, 0.0.1 first published 2026-06-21, 1.0.0 on 2026-10-01                                                                         | `npm view @tanstack/markdown` (time, versions, license)                                   |
-| Maintainers: tannerlinsley, alemtuzlak, kevinvandy; repo `TanStack/markdown`, 444 stars, 9 open issues                                                                                                        | `npm view`; `gh api repos/TanStack/markdown`                                              |
+| Fact | Evidence |
+| --- | --- |
+| Exists as `@tanstack/markdown`, 1.2.3 (published 2026-12-17), MIT, 24 versions, 0.0.1 first published 2026-06-21, 1.0.0 on 2026-10-01 | `npm view @tanstack/markdown` (time, versions, license) |
+| Maintainers: tannerlinsley, alemtuzlak, kevinvandy; repo `TanStack/markdown`, 444 stars, 9 open issues | `npm view`; `gh api repos/TanStack/markdown` |
 | Zero runtime dependencies. `react >=18` and `octane` are optional peers. Package is about 280 KB of `dist` with 9 export entries (`.`, `./parser`, `./html`, `./react`, `./html/streaming`, `./extensions/*`) | `package.json` in the 1.2.3 tarball (`npm pack`, extracted in a temp dir, no scripts run) |
-| Size: react adapter plus streaming extension 7,183 B gzip; unified remark+rehype 36,843 B gzip                                                                                                                | vendor `reports/sizes.md` (TanStack/markdown, generated 2026-10-01)                       |
-| No `eval`, `new Function` or DOM globals in `dist`; React output uses `dangerouslySetInnerHTML` only for opt-in raw HTML, highlighter output and footnotes (`dist/react.js:35,73,96`)                         | grep of the 1.2.3 tarball                                                                 |
-| The repo root has no `LICENSE` file (GitHub contents listing, `LICENSE` returns 404); the MIT claim rests on `package.json` and the npm `license` field                                                       | `gh api repos/TanStack/markdown/contents`                                                 |
-| Self-described scope: "intentionally not a complete CommonMark, GFM, MDX, or general content-processing implementation" for "controlled technical content"                                                    | tarball `README.md`                                                                       |
-| Vendor CommonMark accounting: 403/652 examples (61.8%), "not a claim of CommonMark conformance". Setext 10/27, indented code 3/12, autolinks 4/19, emphasis 80/132, hard breaks 5/15, entities 5/17           | `reports/conformance.md` (generated 2026-09-30; may be stale for 1.2.3)                   |
-| Unsupported by design: setext headings, indented code, automatic URL linking by default, full GFM autolink, partial entity decoding                                                                           | tarball `skills/render-markdown/SKILL.md`; confirmed by my tests below                    |
-| AST is plain serializable data. Node types have no source position fields (the only `start` is an ordered-list start)                                                                                         | `dist/types.d.ts`                                                                         |
+| Size: react adapter plus streaming extension 7,183 B gzip; unified remark+rehype 36,843 B gzip | vendor `reports/sizes.md` (TanStack/markdown, generated 2026-10-01) |
+| No `eval`, `new Function` or DOM globals in `dist`; React output uses `dangerouslySetInnerHTML` only for opt-in raw HTML, highlighter output and footnotes (`dist/react.js:35,73,96`) | grep of the 1.2.3 tarball |
+| The repo root has no `LICENSE` file (GitHub contents listing, `LICENSE` returns 404); the MIT claim rests on `package.json` and the npm `license` field | `gh api repos/TanStack/markdown/contents` |
+| Self-described scope: "intentionally not a complete CommonMark, GFM, MDX, or general content-processing implementation" for "controlled technical content" | tarball `README.md` |
+| Vendor CommonMark accounting: 403/652 examples (61.8%), "not a claim of CommonMark conformance". Setext 10/27, indented code 3/12, autolinks 4/19, emphasis 80/132, hard breaks 5/15, entities 5/17 | `reports/conformance.md` (generated 2026-09-30; may be stale for 1.2.3) |
+| Unsupported by design: setext headings, indented code, automatic URL linking by default, full GFM autolink, partial entity decoding | tarball `skills/render-markdown/SKILL.md`; confirmed by my tests below |
+| AST is plain serializable data. Node types have no source position fields (the only `start` is an ordered-list start) | `dist/types.d.ts` |
 
 Entry points that matter: `Markdown` (React component), `renderMarkdownReact` / `renderBlockReact` / `renderInlineReact`, `parseMarkdown` from `/parser`, `parseInline` from the **root** entry only (not `/parser`), `streamingMarkdownExtension` from `/extensions/streaming`, `autolinksExtension` from `/extensions/autolinks`.
 
@@ -49,41 +49,41 @@ Entry points that matter: `Markdown` (React component), `renderMarkdownReact` / 
 
 Method: `@tanstack/markdown@1.2.3` and `react-markdown@10.1.0` + `remark-gfm@4.0.1` installed in an empty scratch directory outside the repo; each input rendered with `renderToStaticMarkup`. TanStack options: `frontmatter:false, headingIds:false` (what the migration must use); `urlTransform` that allows `file:` links where noted. "RM" is the current configuration (`skipHtml`).
 
-| Input                                                                      | TanStack                                                | react-markdown (current) | Verdict                                                           |
-| -------------------------------------------------------------------------- | ------------------------------------------------------- | ------------------------ | ----------------------------------------------------------------- |
-| Setext `Heading\n===`                                                      | literal paragraph; `Sub\n---` becomes `<p>` + `<hr/>`   | `h1` / `h2`              | Gap (documented unsupported)                                      |
-| Indented code (4 spaces)                                                   | paragraph                                               | `pre > code`             | Gap (documented unsupported)                                      |
-| Fenced code, 4-backtick wrapper with inner ```                             | correct                                                 | correct                  | Parity                                                            |
-| Tilde fences, fences in list items, nested lists, block quotes, CRLF       | correct                                                 | correct                  | Parity                                                            |
-| GFM table, alignment, task list, `~~x~~`                                   | correct                                                 | correct                  | Parity                                                            |
-| `~one~` single-tilde strike                                                | `del`                                                   | `del`                    | Parity                                                            |
-| Bare URL, `<https://x>`                                                    | literal text                                            | linked                   | Gap unless `autolinksExtension()` (then http(s) and `<...>` link) |
-| `www.x.com`, `a@b.co`                                                      | literal even with the extension                         | linked                   | Gap (documented)                                                  |
-| `&amp; &lt; &copy; &#35;`                                                  | rendered as `&amp;amp;`: user sees `&amp;`              | decoded                  | **Regression**; needs a decode extension                          |
-| Raw HTML (`<b>`, `<script>`, `<div>`, `<br>` in a table cell, `<details>`) | escaped, shown as visible text                          | dropped, inner text kept | Behavior change; visible clutter, safer than a sanitizer gap      |
-| `<path>`, `<agent>` placeholders in prose                                  | shown literally                                         | dropped (text vanishes)  | TanStack better                                                   |
-| Two-space hard break                                                       | no `<br>` (soft newline)                                | `<br>`                   | Gap                                                               |
-| `\` hard break                                                             | `<br>`                                                  | `<br>`                   | Parity                                                            |
-| `codex/*` ... `docs/*`                                                     | wrongly emphasised (`<em>`)                             | literal                  | One emphasis-flanking bug (corpus file 0057)                      |
-| `[x](file:///tmp/a.md)`, `[y](a.ts:14)` with default policy                | label only, no `<a>`                                    | `<a href="">`            | Needs `urlTransform` (works, see below)                           |
-| `[z](javascript:...)`, `data:` link                                        | label only, no `<a>`                                    | `<a href="">`            | Safe in both; TanStack renders plain text, not a styled span      |
-| Image `file:` and `data:`                                                  | `<img>` without `src`                                   | same                     | Parity                                                            |
-| Leading `---\nfoo\n---`                                                    | **swallowed as frontmatter** unless `frontmatter:false` | rendered                 | Must set `frontmatter:false`                                      |
-| Edge whitespace (`'  hi **w**  '`)                                         | trimmed                                                 | trimmed                  | Parity: `UserTextFragment` workaround stays                       |
-| `\- not a list` backslash escapes                                          | literal                                                 | literal                  | `escapeMarkdownBlockMarkers` still works                          |
+| Input | TanStack | react-markdown (current) | Verdict |
+| --- | --- | --- | --- |
+| Setext `Heading\n===` | literal paragraph; `Sub\n---` becomes `<p>` + `<hr/>` | `h1` / `h2` | Gap (documented unsupported) |
+| Indented code (4 spaces) | paragraph | `pre > code` | Gap (documented unsupported) |
+| Fenced code, 4-backtick wrapper with inner ``` | correct | correct | Parity |
+| Tilde fences, fences in list items, nested lists, block quotes, CRLF | correct | correct | Parity |
+| GFM table, alignment, task list, `~~x~~` | correct | correct | Parity |
+| `~one~` single-tilde strike | `del` | `del` | Parity |
+| Bare URL, `<https://x>` | literal text | linked | Gap unless `autolinksExtension()` (then http(s) and `<...>` link) |
+| `www.x.com`, `a@b.co` | literal even with the extension | linked | Gap (documented) |
+| `&amp; &lt; &copy; &#35;` | rendered as `&amp;amp;`: user sees `&amp;` | decoded | **Regression**; needs a decode extension |
+| Raw HTML (`<b>`, `<script>`, `<div>`, `<br>` in a table cell, `<details>`) | escaped, shown as visible text | dropped, inner text kept | Behavior change; visible clutter, safer than a sanitizer gap |
+| `<path>`, `<agent>` placeholders in prose | shown literally | dropped (text vanishes) | TanStack better |
+| Two-space hard break | no `<br>` (soft newline) | `<br>` | Gap |
+| `\` hard break | `<br>` | `<br>` | Parity |
+| `codex/*` ... `docs/*` | wrongly emphasised (`<em>`) | literal | One emphasis-flanking bug (corpus file 0057) |
+| `[x](file:///tmp/a.md)`, `[y](a.ts:14)` with default policy | label only, no `<a>` | `<a href="">` | Needs `urlTransform` (works, see below) |
+| `[z](javascript:...)`, `data:` link | label only, no `<a>` | `<a href="">` | Safe in both; TanStack renders plain text, not a styled span |
+| Image `file:` and `data:` | `<img>` without `src` | same | Parity |
+| Leading `---\nfoo\n---` | **swallowed as frontmatter** unless `frontmatter:false` | rendered | Must set `frontmatter:false` |
+| Edge whitespace (`'  hi **w**  '`) | trimmed | trimmed | Parity: `UserTextFragment` workaround stays |
+| `\- not a list` backslash escapes | literal | literal | `escapeMarkdownBlockMarkers` still works |
 
-Unclosed constructs while streaming (TanStack, with the streaming extension): empty trailing `# `, `> ` and `- ` render nothing; an open fence renders the code so far; a partial closing fence leaves a trailing `` ` ``/` ` ``inside the code block (the shadcn guide trims it with `PARTIAL_FENCE`, see [Streaming](#streaming)); unclosed `**`,`` ` `` and `[l](http://x` stay literal. `react-markdown` linkifies the half-typed `http://x` and does no such trimming.
+Unclosed constructs while streaming (TanStack, with the streaming extension): empty trailing `# `, `> ` and `- ` render nothing; an open fence renders the code so far; a partial closing fence leaves a trailing `` ` ``/`` `` `` inside the code block (the shadcn guide trims it with `PARTIAL_FENCE`, see [Streaming](#streaming)); unclosed `**`, `` ` `` and `[l](http://x` stay literal. `react-markdown` linkifies the half-typed `http://x` and does no such trimming.
 
 ### Proxy corpus
 
 The repo's sample ACP messages (`docs/research/sample_acp_meessages/*.json`) contain session metadata, not agent text, so there is no real chat history in the repo. As a proxy I rendered 299 agent-style documents through both renderers: every repo `.md` file (excluding `node_modules`, `.agents`, `.claude`), the last 60 issue and 60 PR bodies (largely agent-written), and one subagent fixture. After removing class, id and whitespace noise:
 
-| Result                                                                                                                    | Documents |
-| ------------------------------------------------------------------------------------------------------------------------- | --------- |
-| Identical modulo whitespace                                                                                               | 265       |
-| Differ only by two-space hard breaks                                                                                      | 12        |
-| Differ only by a `---`...`---` block (setext `h2` in react-markdown, `hr`+`p` in TanStack; frontmatter-style ADR headers) | 4         |
-| Flagged as different, of which 3 were whitespace artifacts of my normalization (real: about 15)                           | 18        |
+| Result | Documents |
+| --- | --- |
+| Identical modulo whitespace | 265 |
+| Differ only by two-space hard breaks | 12 |
+| Differ only by a `---`...`---` block (setext `h2` in react-markdown, `hr`+`p` in TanStack; frontmatter-style ADR headers) | 4 |
+| Flagged as different, of which 3 were whitespace artifacts of my normalization (real: about 15) | 18 |
 
 The real ones are: raw HTML now visible (README `<p align>`, `<!-- -->` comments in `AGENTS.md` and `providers.md`, `<img>` in five issue bodies); placeholders like `<path>` now visible (an improvement); and the one `*` emphasis bug. Three of the 18 flagged files were trailing-space-in-code artifacts of my normalization, not real differences. No difference involved tables, lists, nested fences, links or inline code, which is where agent output concentrates. Caveat: repo docs are not chat output. The harness is `/tmp`-only; rerun it over saved histories from the hub DB before merging.
 
@@ -91,12 +91,12 @@ The real ones are: raw HTML now visible (README `<p align>`, `<!-- -->` comments
 
 `renderToStaticMarkup`, Node 26.14, M-series Mac; parse plus React element build, no DOM commit. Content: repeated block of heading, paragraph, list, table and fence.
 
-| Size                                                                              | TanStack (with streaming ext) | react-markdown + remark-gfm |
-| --------------------------------------------------------------------------------- | ----------------------------- | --------------------------- |
-| 1.4 KB                                                                            | 0.9 ms                        | 3.6 ms                      |
-| 14 KB                                                                             | 4.5 ms                        | 21.9 ms                     |
-| 142 KB                                                                            | 29 ms (parse alone 6 ms)      | 246 ms                      |
-| 14 KB response streamed in 20-char steps (728 re-renders of the accumulated text) | 1.1 s total                   | 6.9 s total                 |
+| Size | TanStack (with streaming ext) | react-markdown + remark-gfm |
+| --- | --- | --- |
+| 1.4 KB | 0.9 ms | 3.6 ms |
+| 14 KB | 4.5 ms | 21.9 ms |
+| 142 KB | 29 ms (parse alone 6 ms) | 246 ms |
+| 14 KB response streamed in 20-char steps (728 re-renders of the accumulated text) | 1.1 s total | 6.9 s total |
 
 Vendor browser benchmark (not independently reproduced): TanStack React, 64 KiB unfinished fence in 32-char chunks, replay mean 678 ms, update p95 0.09 ms; Streamdown 5,933 ms (`reports/streaming-browser.md`, Chrome 152, 2026-09-12). Both renderers reparse the whole string per update, so neither is incremental; TanStack is just cheaper per pass. I did not measure the desktop or VS Code webview.
 
@@ -147,40 +147,40 @@ Do not do 1 and 4 together; reviewing a Markdown engine swap together with a hig
 
 ### Files touched
 
-| File                                                                                                           | Change                                                                                                                                                                                                                                                    |
-| -------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `libs/ui/src/components/sessionChat/transcript/markdown/ChatMarkdown.tsx`                                      | `Markdown` from `@tanstack/markdown/react` with `frontmatter={false}`, `headingIds={false}`, `urlTransform`, `extensions`, `components`; `PROSE_CLASS` selectors checked against new output (`pre.tm-code`, `data-lang`, no `contains-task-list` classes) |
-| `libs/ui/src/host/openChatLink.ts`                                                                             | replace `chatLinkUrlTransform(value, key)` and the `react-markdown` import with `(url, kind, defaultUrl)`; lines 5, 106-110                                                                                                                               |
-| `libs/ui/src/host/openChatLink.test.ts`                                                                        | adapt the cases at lines 76-80 to the new signature (`kind` `'link'`/`'image'` replaces `'href'`/`'src'`)                                                                                                                                                 |
-| new `.../transcript/markdown/` extension modules                                                               | `chatPillsExtension`, entity decode, `<br>` handler (names illustrative)                                                                                                                                                                                  |
-| `libs/ui/src/components/sessionChat/chips/chipSegments.ts`                                                     | export the shared token matcher                                                                                                                                                                                                                           |
-| `transcript/chatItems/UserMessageView.tsx`                                                                     | phase 3: drop or simplify `UserTextFragment` and pre-splitting (lines 131, 171-190, 200-203, 252-255) once the whitespace behavior is verified                                                                                                            |
-| `transcript/chatItems/AgentMessageView.tsx`, `AgentThoughtView.tsx`, `ToolCallRow.tsx`, `SubagentTaskView.tsx` | no change in phase 1; phase 3 passes `availableCommands` for pills in agent text                                                                                                                                                                          |
-| `libs/ui/package.json`, `apps/desktop/package.json:46`, `pnpm-workspace.yaml:64-65`                            | add `@tanstack/markdown` to the catalog; remove `react-markdown` and `remark-gfm` after the swap; run `pnpm i` (never hand-edit the lockfile)                                                                                                             |
-| `libs/ui/docs/adr/0020-...md:40`                                                                               | line says Markdown keeps `react-markdown`; update                                                                                                                                                                                                         |
-| `libs/ui/GLOSSARY.md`                                                                                          | "Chat Markdown Link" entry and a note that agent text now renders pills                                                                                                                                                                                   |
+| File | Change |
+| --- | --- |
+| `libs/ui/src/components/sessionChat/transcript/markdown/ChatMarkdown.tsx` | `Markdown` from `@tanstack/markdown/react` with `frontmatter={false}`, `headingIds={false}`, `urlTransform`, `extensions`, `components`; `PROSE_CLASS` selectors checked against new output (`pre.tm-code`, `data-lang`, no `contains-task-list` classes) |
+| `libs/ui/src/host/openChatLink.ts` | replace `chatLinkUrlTransform(value, key)` and the `react-markdown` import with `(url, kind, defaultUrl)`; lines 5, 106-110 |
+| `libs/ui/src/host/openChatLink.test.ts` | adapt the cases at lines 76-80 to the new signature (`kind` `'link'`/`'image'` replaces `'href'`/`'src'`) |
+| new `.../transcript/markdown/` extension modules | `chatPillsExtension`, entity decode, `<br>` handler (names illustrative) |
+| `libs/ui/src/components/sessionChat/chips/chipSegments.ts` | export the shared token matcher |
+| `transcript/chatItems/UserMessageView.tsx` | phase 3: drop or simplify `UserTextFragment` and pre-splitting (lines 131, 171-190, 200-203, 252-255) once the whitespace behavior is verified |
+| `transcript/chatItems/AgentMessageView.tsx`, `AgentThoughtView.tsx`, `ToolCallRow.tsx`, `SubagentTaskView.tsx` | no change in phase 1; phase 3 passes `availableCommands` for pills in agent text |
+| `libs/ui/package.json`, `apps/desktop/package.json:46`, `pnpm-workspace.yaml:64-65` | add `@tanstack/markdown` to the catalog; remove `react-markdown` and `remark-gfm` after the swap; run `pnpm i` (never hand-edit the lockfile) |
+| `libs/ui/docs/adr/0020-...md:40` | line says Markdown keeps `react-markdown`; update |
+| `libs/ui/GLOSSARY.md` | "Chat Markdown Link" entry and a note that agent text now renders pills |
 
 ### Component mapping (`components` is keyed by emitted tag)
 
-| Tag / node                                              | Mapping                                                                                                                                                                                                                                                                                |
-| ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `a`                                                     | existing `MarkdownLink` span (`useChatLinkProps`); unsafe links already arrive as plain text, so `href=''` handling goes away                                                                                                                                                          |
-| `hoa-command-chip`, `hoa-mention-chip` (extension tags) | `ChipContent` via the `TranscriptChip` wrapper (adds `data-copy-text`, click props)                                                                                                                                                                                                    |
-| `pre` / `code`                                          | `code` overrides apply to **both** inline and fenced code (verified), so use a `pre` override (child `code` receives a string) or the shadcn guide's block loop with `renderBlockReact` (top-level fences only, misses fences in lists and quotes). A `pre` override is the better fit |
-| `img`                                                   | add an explicit component later; today remote images render as plain `<img>` and are blocked by the VS Code CSP (`img-src data:`)                                                                                                                                                      |
-| `table`, `blockquote`, `ul`, `ol`, headings, `hr`       | styling stays in `PROSE_CLASS`; scroll wrapper for tables if wanted (#630 asks for horizontal scroll)                                                                                                                                                                                  |
+| Tag / node | Mapping |
+| --- | --- |
+| `a` | existing `MarkdownLink` span (`useChatLinkProps`); unsafe links already arrive as plain text, so `href=''` handling goes away |
+| `hoa-command-chip`, `hoa-mention-chip` (extension tags) | `ChipContent` via the `TranscriptChip` wrapper (adds `data-copy-text`, click props) |
+| `pre` / `code` | `code` overrides apply to **both** inline and fenced code (verified), so use a `pre` override (child `code` receives a string) or the shadcn guide's block loop with `renderBlockReact` (top-level fences only, misses fences in lists and quotes). A `pre` override is the better fit |
+| `img` | add an explicit component later; today remote images render as plain `<img>` and are blocked by the VS Code CSP (`img-src data:`) |
+| `table`, `blockquote`, `ul`, `ol`, headings, `hr` | styling stays in `PROSE_CLASS`; scroll wrapper for tables if wanted (#630 asks for horizontal scroll) |
 
 ### Plugins and compat layer
 
-| Gap                                      | Fix                                                                                                 | Size               |
-| ---------------------------------------- | --------------------------------------------------------------------------------------------------- | ------------------ |
-| Entities double-escaped                  | `transformInline` decoding common named and numeric entities in `text` nodes                        | small, required    |
-| Bare URLs                                | `autolinksExtension()` (built in, http(s) only)                                                     | one line           |
+| Gap | Fix | Size |
+| --- | --- | --- |
+| Entities double-escaped | `transformInline` decoding common named and numeric entities in `text` nodes | small, required |
+| Bare URLs | `autolinksExtension()` (built in, http(s) only) | one line |
 | `<br>` in table cells (raw HTML visible) | `inlineParser` on `<` mapping `<br>`, `<br/>` to a `break` node; everything else stays visible text | small, recommended |
-| Two-space hard break                     | `inlineParser` with marker `' '`                                                                    | small, optional    |
-| Setext, indented code                    | accept and document, or `parseBlock` extensions if the real-history gate shows use                  | decide at the gate |
-| `*` emphasis flanking bug                | accept; file upstream                                                                               | none               |
-| `www.` and email autolinks               | accept                                                                                              | none               |
+| Two-space hard break | `inlineParser` with marker `' '` | small, optional |
+| Setext, indented code | accept and document, or `parseBlock` extensions if the real-history gate shows use | decide at the gate |
+| `*` emphasis flanking bug | accept; file upstream | none |
+| `www.` and email autolinks | accept | none |
 
 Put all of these in one `chatMarkdownExtensions` module with golden tests so upstream 1.x patch releases that change parser behavior show up as test diffs. The package says only the AST contract is stable across 1.x, not rendered bytes.
 
@@ -254,16 +254,16 @@ What copying involves and costs for HOA:
 
 Tradeoffs:
 
-| Axis            | TanStack Markdown                                          | copy t3code (Words)                                                                                  |
-| --------------- | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| Syntax fidelity | about 62% of CommonMark examples (vendor); documented gaps | CommonMark 0.31.2 and GFM 0.29 claimed (not verified)                                                |
-| Pills           | parser-level hook, one place, skips code                   | regex over rendered children, per element type                                                       |
-| Dependencies    | 0, about 7 KB gzip                                         | WASM binary (66-100 KB), HAST toolchain, vendored fork                                               |
-| VS Code CSP     | no change                                                  | needs `wasm-unsafe-eval`                                                                             |
-| Code to own     | extension pack of about 150-250 lines (my estimate)        | 4k+ lines, in a monorepo-coupled style                                                               |
-| Streaming       | reparse, cheap; partial-fence trim                         | Words has an `isAnimating`/incomplete mode; t3code adds block splitting and incremental highlighting |
-| Maturity        | 5 months old, active                                       | t3code's pipeline switched 2026-11-21 (about 4 weeks old); Words 0.3.0 pre-1.0                       |
-| Maintenance     | upstream releases                                          | fork and tarball to keep in step                                                                     |
+| Axis | TanStack Markdown | copy t3code (Words) |
+| --- | --- | --- |
+| Syntax fidelity | about 62% of CommonMark examples (vendor); documented gaps | CommonMark 0.31.2 and GFM 0.29 claimed (not verified) |
+| Pills | parser-level hook, one place, skips code | regex over rendered children, per element type |
+| Dependencies | 0, about 7 KB gzip | WASM binary (66-100 KB), HAST toolchain, vendored fork |
+| VS Code CSP | no change | needs `wasm-unsafe-eval` |
+| Code to own | extension pack of about 150-250 lines (my estimate) | 4k+ lines, in a monorepo-coupled style |
+| Streaming | reparse, cheap; partial-fence trim | Words has an `isAnimating`/incomplete mode; t3code adds block splitting and incremental highlighting |
+| Maturity | 5 months old, active | t3code's pipeline switched 2026-11-21 (about 4 weeks old); Words 0.3.0 pre-1.0 |
+| Maintenance | upstream releases | fork and tarball to keep in step |
 
 Words's higher conformance is the one thing TanStack cannot match. That is worth paying for only if the real-history gate shows many syntax gaps that matter, in which case `react-markdown` (which already has conformance and no CSP issue) remains a better fallback than a WASM fork.
 
