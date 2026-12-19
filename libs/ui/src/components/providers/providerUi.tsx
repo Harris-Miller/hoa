@@ -60,7 +60,7 @@ type Pending = { readonly action: ProviderAction; readonly launchTarget: AgentLa
  * Wires provider actions to atoms. Disable, Remove, Install, Recheck and Sign in close this instance's live sessions
  * for that provider, so they ask first (Cancel / Continue) when there are any. Download and Check for latest never do.
  * Render `dialog` once next to the controls. `confirming` is true while it is open (it is a separate portal, so a
- * parent MUI modal must not enforce focus meanwhile).
+ * parent modal must not enforce focus meanwhile).
  */
 export const useProviderControls = () => {
   const providers = useAtomValue(providerViewsAtom);

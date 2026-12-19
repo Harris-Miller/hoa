@@ -42,7 +42,7 @@ export const AntigravitySignInControls: FC<AntigravitySignInControlsProps> = ({
         </div>
       ) : null}
       {signingIn ? (
-        <p className="m-0 text-sm text-muted-foreground">
+        <p className="text-sm text-muted-foreground">
           Waiting for Google Sign in. A browser window should open; you can also copy the URL below.
         </p>
       ) : null}

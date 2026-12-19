@@ -30,7 +30,7 @@ export const SessionRows: FC<{
     <>
       {pinnedSessions.length > 0 ? (
         <>
-          <li className="list-none px-4 py-2 text-sm font-medium text-muted-foreground">Pinned</li>
+          <li className="px-4 py-2 text-sm font-medium text-muted-foreground">Pinned</li>
           {pinnedSessions.map(entry => (
             <SessionHistoryRow
               entry={entry}
@@ -41,9 +41,7 @@ export const SessionRows: FC<{
               selection={rowSelection(entry)}
             />
           ))}
-          {sessions.length > 0 ? (
-            <li aria-hidden className="my-2 list-none border-t border-solid border-border" />
-          ) : null}
+          {sessions.length > 0 ? <li aria-hidden className="my-2 border-t border-solid border-border" /> : null}
         </>
       ) : null}
       {sessions.map(entry => (

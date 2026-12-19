@@ -20,7 +20,7 @@ export const RecentSessions: FC = () => {
 
   return (
     <>
-      <li className="list-none px-4 py-2 text-sm font-medium text-muted-foreground">Recent sessions</li>
+      <li className="px-4 py-2 text-sm font-medium text-muted-foreground">Recent sessions</li>
       <SessionRows selectedSessionId={undefined} sessions={sessions} />
     </>
   );

@@ -37,12 +37,7 @@ export const SessionRow: FC<{
   selected,
   unavailable = false,
 }) => (
-  <li
-    className="m-0 list-none p-0"
-    onBlurCapture={onBlurCapture}
-    onFocusCapture={onFocusCapture}
-    style={{ paddingLeft: depth * 16 }}
-  >
+  <li className="p-0" onBlurCapture={onBlurCapture} onFocusCapture={onFocusCapture} style={{ paddingLeft: depth * 16 }}>
     <div
       aria-disabled={unavailable}
       aria-label={ariaLabel}

@@ -24,7 +24,7 @@ export const HandoffMarkerRow: FC<{
       {lineageLink}
     </div>
     <TraceCollapsibleContent keepMounted={false}>
-      <pre className="m-0 font-sans text-sm whitespace-pre-wrap">{document}</pre>
+      <pre className="font-sans text-sm whitespace-pre-wrap">{document}</pre>
     </TraceCollapsibleContent>
   </TraceCollapsible>
 );

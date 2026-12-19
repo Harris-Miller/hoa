@@ -118,7 +118,7 @@ export const ChatTranscript: FC<{
       onScroll={onScroll}
       ref={chatScrollRef}
     >
-      <ul className={`m-0 list-none p-0 ${chatWidthClass}`}>
+      <ul className={`p-0 ${chatWidthClass}`}>
         {lineageSession === undefined ? null : (
           <HandoffContinuesFromBlock onClientError={onClientError} {...lineageSession} />
         )}

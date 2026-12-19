@@ -140,7 +140,7 @@ export const ImportSessionsPanel: FC<{
         </div>
       </div>
       {unsupported.map(launchTarget => (
-        <p className="m-0 px-2 text-sm text-muted-foreground" key={launchTarget}>
+        <p className="px-2 text-sm text-muted-foreground" key={launchTarget}>
           {agentLaunchTargetLabel(launchTarget)} does not support listing sessions.
         </p>
       ))}
@@ -162,11 +162,11 @@ export const ImportSessionsPanel: FC<{
       )}
       <div className="min-h-0 flex-1 overflow-y-auto">
         {matches.length === 0 && !loading && !hasMore ? (
-          <p className="m-0 p-4 text-sm text-muted-foreground">
+          <p className="p-4 text-sm text-muted-foreground">
             {trimmed === '' ? 'No sessions to import.' : 'No matching sessions.'}
           </p>
         ) : null}
-        <ul className="m-0 list-none p-0">
+        <ul className="p-0">
           {matches.map(({ entry, positions }) => {
             const key = sessionEntryKey(entry);
             const selected = selectedKey === key;
@@ -174,7 +174,7 @@ export const ImportSessionsPanel: FC<{
             const title = entry.title ?? DEFAULT_SESSION_TITLE;
             const time = importRowTime(entry);
             return (
-              <li className="m-0 p-0" key={key}>
+              <li className="p-0" key={key}>
                 <div
                   aria-label={title}
                   className={cn(

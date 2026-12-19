@@ -50,7 +50,7 @@ export const HandoffLineageChain: FC<{
 
   return (
     <Breadcrumb aria-label="Handoff lineage" className="px-2 py-1">
-      <BreadcrumbList className="m-0 list-none p-0">
+      <BreadcrumbList className="p-0">
         {chain.map((group, index) => {
           const node = path[index] ?? (group.length === 1 ? group[0] : undefined);
           const siblings = node === undefined ? group : group.filter(sibling => !sameNode(sibling, node));

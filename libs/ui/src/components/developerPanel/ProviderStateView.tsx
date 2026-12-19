@@ -93,7 +93,7 @@ const ProviderStateSection: FC<{ readonly initialize: NormalizedInitializeState 
 
       <Section title="Capabilities">
         {capabilityGroups.length === 0 ? (
-          <p className="m-0 text-sm text-muted-foreground">None reported</p>
+          <p className="text-sm text-muted-foreground">None reported</p>
         ) : (
           <div className="flex flex-col gap-2.5">
             {capabilityGroups.map(group => (

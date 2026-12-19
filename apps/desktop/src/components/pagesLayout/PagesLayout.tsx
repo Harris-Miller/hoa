@@ -53,7 +53,7 @@ export const PagesLayout: FC = () => {
             }}
           >
             <Allotment.Pane minSize={LEFT_PANE_MIN_SIZE} preferredSize={LEFT_PANEL_WIDTH} snap visible={leftPanelOpen}>
-              <div className="@container box-border flex h-full min-h-0 flex-col bg-card">
+              <div className="@container flex h-full min-h-0 flex-col bg-card">
                 {page === 'workstreams' ? (
                   <WorkstreamsLeftPanel onClientError={onClientError} onClose={context.closeLeftPanel} />
                 ) : (

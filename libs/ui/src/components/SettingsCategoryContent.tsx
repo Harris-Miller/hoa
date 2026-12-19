@@ -30,7 +30,7 @@ export const SettingsCategoryContent: FC<{ readonly category: SettingsCategoryId
   }
   return (
     <>
-      <h2 className="m-0 text-xl font-medium">Coming soon</h2>
+      <h2 className="text-xl font-medium">Coming soon</h2>
       <p className="mt-2 mb-0 text-sm text-muted-foreground">
         Placeholder category <code>{category}</code> — reserved for growth.
       </p>

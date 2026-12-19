@@ -48,7 +48,7 @@ export const AtomsTab: FC<{
   if (!enabled) {
     return (
       <div className="flex flex-col items-start gap-2">
-        <p className="m-0 text-sm text-muted-foreground">
+        <p className="text-sm text-muted-foreground">
           Reads every Atom in the registry and exposes them to MCP tools as <code>window.__HOA__</code>.
         </p>
         <Button
@@ -131,7 +131,7 @@ export const AtomsTab: FC<{
                   </Button>
                 </div>
               ) : (
-                <p className="m-0 text-sm text-muted-foreground">Not computed yet.</p>
+                <p className="text-sm text-muted-foreground">Not computed yet.</p>
               )}
             </DiagnosticEntry>
           );

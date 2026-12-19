@@ -18,6 +18,11 @@
 
 @custom-variant dark (&:is(.dark *));
 
+@theme {
+  /* Shared pane chrome height (page headers, panel headers): `h-panel-header`. */
+  --spacing-panel-header: 44px;
+}
+
 @theme inline {
   --font-sans: 'Inter Variable', sans-serif;
   --font-heading: var(--font-sans);

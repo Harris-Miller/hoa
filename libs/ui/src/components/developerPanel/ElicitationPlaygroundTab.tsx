@@ -25,7 +25,7 @@ const JsonBlock: FC<{ readonly label: string; readonly value: unknown }> = ({ la
       <CollapsibleIndicator />
     </CollapsibleTrigger>
     <CollapsibleContent keepMounted={false}>
-      <pre className="m-0 overflow-auto px-3 pb-3 font-mono text-xs whitespace-pre-wrap">
+      <pre className="overflow-auto px-3 pb-3 font-mono text-xs whitespace-pre-wrap">
         {JSON.stringify(value, null, 2)}
       </pre>
     </CollapsibleContent>
@@ -93,7 +93,7 @@ const ElicitationScenarioView: FC<{ readonly scenario: ElicitationScenario }> = 
             label="elicitation/create response (Accept)"
             value={{ id: REQUEST_ID, jsonrpc: '2.0', result: { action: 'accept', content: result.content } }}
           />
-          <ul className="m-0 list-none p-0">
+          <ul className="p-0">
             <ElicitationSummaryView
               item={{ ...result.summary, id: `playground-${scenario.title}`, kind: 'elicitation_summary' }}
             />

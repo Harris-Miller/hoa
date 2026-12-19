@@ -73,7 +73,7 @@ const SubagentViewBody: FC<{
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <nav aria-label="Subagent path" className="px-2 pt-2">
-        <ol className="m-0 flex list-none flex-wrap items-center gap-1 p-0">
+        <ol className="flex flex-wrap items-center gap-1 p-0">
           <li>
             <Button
               onClick={() => {
@@ -134,7 +134,7 @@ const SubagentViewBody: FC<{
         ) : null}
       </div>
       <div className="min-h-0 flex-1 overflow-auto p-1">
-        <ul className={`m-0 list-none p-0 ${chatWidthClass}`}>
+        <ul className={`p-0 ${chatWidthClass}`}>
           <SubagentTaskView task={child.task} />
           {subagentTranscriptItems(child).map(item => (
             <ChatItemView item={item} key={item.id} />

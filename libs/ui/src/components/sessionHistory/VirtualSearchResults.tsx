@@ -66,7 +66,7 @@ export const VirtualSearchResults = ({
   return (
     <div className="min-h-0 flex-1 overflow-auto" ref={parentRef}>
       {matches.length === 0 ? (
-        <p className="m-0 p-4 text-sm text-muted-foreground">No matching sessions</p>
+        <p className="p-4 text-sm text-muted-foreground">No matching sessions</p>
       ) : (
         <div className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>
           {virtualizer.getVirtualItems().map(row => {

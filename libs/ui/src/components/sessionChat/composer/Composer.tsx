@@ -289,7 +289,7 @@ export const Composer: FC<{
           <ComposerMentionMenu {...mentionMenuProps} />
           {queued === undefined ? null : (
             <div className="flex items-center gap-2 text-muted-foreground">
-              <p className="m-0 grow truncate text-sm">
+              <p className="grow truncate text-sm">
                 Queued:{' '}
                 {[
                   queued.draft.trim(),

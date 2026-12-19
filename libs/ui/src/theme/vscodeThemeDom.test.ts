@@ -54,7 +54,7 @@ describe('observeVscodeTheme', () => {
     }),
   );
 
-  it.effect('ignores body style changes such as the MUI scroll lock', () =>
+  it.effect('ignores body style changes such as the dialog scroll lock', () =>
     Effect.gen(function* () {
       let calls = 0;
       const stop = observeVscodeTheme(document, () => {

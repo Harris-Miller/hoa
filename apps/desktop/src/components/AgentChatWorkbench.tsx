@@ -6,7 +6,6 @@ import {
   ensureVirtualSessionAtomFn,
   IconTooltipButton,
   isFiniteNumberArray,
-  PANEL_HEADER_HEIGHT,
   selectedAtom,
   selectedSessionAtom,
   SessionChatBody,
@@ -93,10 +92,7 @@ export const AgentChatWorkbench: FC = () => {
           >
             <Allotment.Pane minSize={280}>
               <div className="flex h-full min-h-0 flex-col overflow-hidden">
-                <div
-                  className="box-border flex shrink-0 items-center gap-2 bg-card px-4"
-                  style={{ height: PANEL_HEADER_HEIGHT }}
-                >
+                <div className="h-panel-header flex shrink-0 items-center gap-2 bg-card px-4">
                   <OpenLeftPanelButton />
                   <SessionHeader onClientError={onClientError} titleClassName="text-xl font-medium" />
                   {RIGHT_PANEL_ENABLED && layout.sessionStateOpen ? null : (

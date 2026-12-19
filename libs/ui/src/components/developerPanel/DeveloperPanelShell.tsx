@@ -163,7 +163,7 @@ const RpcWireLogBody: FC<{
   const entryCount = classification.classified.length;
 
   if (entryCount === 0) {
-    return <p className="m-0 text-sm text-muted-foreground">No RPC traffic yet.</p>;
+    return <p className="text-sm text-muted-foreground">No RPC traffic yet.</p>;
   }
 
   return (
@@ -218,7 +218,7 @@ const RpcWireLogBody: FC<{
       </div>
       <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-auto">
         {filtered.length === 0 ? (
-          <p className="m-0 text-sm text-muted-foreground">No RPC traffic match filters.</p>
+          <p className="text-sm text-muted-foreground">No RPC traffic match filters.</p>
         ) : (
           filtered.map(({ entry, launchTarget, meta }) => (
             <DiagnosticEntry
@@ -330,7 +330,7 @@ export const DeveloperPanelShell: FC<{
   const containsOwnScroll = builtIn?.ownScroll ?? false;
 
   return (
-    <div className="box-border flex h-full min-h-0 flex-col border-t border-border bg-card">
+    <div className="flex h-full min-h-0 flex-col border-t border-border bg-card">
       <PanelHeader
         closeAriaLabel={CLOSE_DEVELOPER_PANEL_LABEL}
         closeIcon={X}

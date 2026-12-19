@@ -117,7 +117,7 @@ export const WorkstreamsLeftPanel: FC<{
                 ))}
               </div>
               {rows.length === 0 ? (
-                <p className="m-0 pl-6 text-xs text-muted-foreground">
+                <p className="pl-6 text-xs text-muted-foreground">
                   No sessions. Start one, or adopt one from the Sessions Page.
                 </p>
               ) : null}

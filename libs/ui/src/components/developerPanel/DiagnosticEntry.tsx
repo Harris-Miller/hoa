@@ -8,9 +8,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '#ui/collaps
 export const DiagnosticPre: FC<{ readonly children: ReactNode; readonly className?: string }> = ({
   children,
   className,
-}) => (
-  <pre className={cn('m-0 overflow-auto font-mono text-xs break-all whitespace-pre-wrap', className)}>{children}</pre>
-);
+}) => <pre className={cn('overflow-auto font-mono text-xs break-all whitespace-pre-wrap', className)}>{children}</pre>;
 
 /**
  * One collapsible diagnostic row: a disclosure `title` and, outside the disclosure button, an optional `action`

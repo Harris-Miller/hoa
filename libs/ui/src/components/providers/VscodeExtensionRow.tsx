@@ -50,7 +50,7 @@ export const VscodeExtensionRow: FC<{ readonly topBorder?: boolean }> = ({ topBo
       <div className="flex items-center justify-between gap-4">
         <div>
           <div className="font-semibold">VS Code extension</div>
-          <p className="m-0 text-sm text-muted-foreground">
+          <p className="text-sm text-muted-foreground">
             {installed ? `Installed v${version}. ${RELOAD_WINDOW_NOTE}` : describeAvailability(status)}
           </p>
         </div>

@@ -59,9 +59,9 @@ export const SessionFailureView: FC<{
         </div>
         <CollapsibleContent disableAnimation keepMounted={false}>
           <div className="flex flex-col gap-1 pt-1 pl-7">
-            {item.reason === undefined ? null : <p className="m-0 text-sm text-muted-foreground">{item.reason}</p>}
+            {item.reason === undefined ? null : <p className="text-sm text-muted-foreground">{item.reason}</p>}
             {item.details === undefined ? null : (
-              <p className="m-0 text-sm whitespace-pre-wrap text-muted-foreground">{item.details}</p>
+              <p className="text-sm whitespace-pre-wrap text-muted-foreground">{item.details}</p>
             )}
             {showLogin && login.onSignIn === undefined ? (
               <span className="text-xs text-muted-foreground">{login.hint}</span>

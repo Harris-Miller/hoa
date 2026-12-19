@@ -8,7 +8,6 @@ import { Sheet, SheetContent, SheetTitle } from '#ui/sheet';
 
 import { filterSettingsCategories, settingsCategoryLabel } from '../settings/settingsCategories.ts';
 import type { SettingsCategoryId } from '../settings/settingsCategories.ts';
-import { PANEL_HEADER_HEIGHT } from '../theme/tokens.ts';
 import { RestoreUserSettingsDefaultsControl } from './RestoreUserSettingsDefaultsControl.tsx';
 import { UserSettingsLoadFailureAlert } from './UserSettingsLoadFailureAlert.tsx';
 
@@ -47,7 +46,7 @@ export const SettingsShell: FC<{
   }, [open]);
   const drawerContent = (floating: boolean) => (
     <>
-      <div className="flex shrink-0 items-center px-4" style={{ height: PANEL_HEADER_HEIGHT }}>
+      <div className="h-panel-header flex shrink-0 items-center px-4">
         {floating ? (
           <SheetTitle>{appTitle ?? 'Settings'}</SheetTitle>
         ) : (
@@ -103,7 +102,7 @@ export const SettingsShell: FC<{
         </SheetContent>
       </Sheet>
       <div className="flex min-w-0 flex-1 flex-col">
-        <div className="flex shrink-0 items-center gap-2 px-2" style={{ height: PANEL_HEADER_HEIGHT }}>
+        <div className="h-panel-header flex shrink-0 items-center gap-2 px-2">
           {onBack === undefined ? null : (
             <Button variant="ghost" size="icon" aria-label="Back to app" onClick={onBack}>
               <ArrowLeft />

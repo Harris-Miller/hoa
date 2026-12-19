@@ -41,7 +41,7 @@ const ChatItemList: FC<{
   /** Id of the item still streaming, if any. */
   runningId?: string;
 }> = ({ availableCommands, items, runningId }) => (
-  <ul className="m-0 list-none p-0">
+  <ul className="p-0">
     {items.map(item => (
       <ChatItemView availableCommands={availableCommands} item={item} key={item.id} running={item.id === runningId} />
     ))}
@@ -139,21 +139,21 @@ export const WorkRegionView: FC<WorkRegionViewProps> = memo(
             </TraceCollapsibleTrigger>
           </div>
           {!open && subagents.length > 0 ? (
-            <ul className="m-0 list-none p-0 ps-2">
+            <ul className="p-0 ps-2">
               {subagents.map(item => (
                 <SubagentItemView item={item} key={item.id} />
               ))}
             </ul>
           ) : null}
           {!open && limitFailures.length > 0 ? (
-            <ul className="m-0 list-none p-0 ps-2">
+            <ul className="p-0 ps-2">
               {limitFailures.map(item => (
                 <SessionFailureRow item={item} key={item.id} />
               ))}
             </ul>
           ) : null}
           {inFlight && !open && latest !== undefined ? (
-            <ul className="m-0 list-none p-0 ps-2">
+            <ul className="p-0 ps-2">
               <WorkItemPreview item={latest} />
             </ul>
           ) : null}
@@ -161,7 +161,7 @@ export const WorkRegionView: FC<WorkRegionViewProps> = memo(
             {segmentCount === 1 ? (
               <ChatItemList availableCommands={availableCommands} items={region.items} runningId={runningId} />
             ) : (
-              <ul className="m-0 list-none p-0">
+              <ul className="p-0">
                 {segments.map(entry =>
                   entry.kind === 'work_segment' ? (
                     <WorkSegmentView

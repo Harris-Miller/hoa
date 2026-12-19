@@ -11,7 +11,7 @@ export const RIGHT_PANEL_ENABLED = false;
 export const RightPanelPlaceholder: FC<{
   readonly onClose: () => void;
 }> = ({ onClose }) => (
-  <div className="box-border flex h-full min-h-0 flex-col bg-card">
+  <div className="flex h-full min-h-0 flex-col bg-card">
     <PanelHeader
       beforeClose={<ToggleDeveloperPanelButton />}
       closeAriaLabel="Close session state panel"

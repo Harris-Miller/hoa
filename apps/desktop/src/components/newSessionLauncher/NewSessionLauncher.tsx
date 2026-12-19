@@ -78,7 +78,7 @@ export const NewSessionLauncherView: FC<NewSessionLauncherViewProps> = ({
 }) => (
   <div className="flex flex-col items-center gap-6 px-4 pt-[12vh] text-center">
     <div>
-      <h1 className="m-0 text-3xl font-medium">What are we building?</h1>
+      <h1 className="text-3xl font-medium">What are we building?</h1>
       <p className="mt-1 mb-0 text-muted-foreground">Pick an agent and a project, then describe the work below.</p>
     </div>
     <div aria-label="Agent" className="flex flex-wrap justify-center gap-3" role="group">
@@ -105,7 +105,7 @@ export const NewSessionLauncherView: FC<NewSessionLauncherViewProps> = ({
     </div>
     {projects.length === 0 ? (
       projectsLoaded ? (
-        <p className="m-0 text-sm text-muted-foreground">No projects yet. Use “Choose Project” above the prompt.</p>
+        <p className="text-sm text-muted-foreground">No projects yet. Use “Choose Project” above the prompt.</p>
       ) : null
     ) : (
       <div

@@ -33,8 +33,8 @@ export const Section: FC<{ children: ReactNode; pending?: boolean; title: string
   title,
 }) => (
   <div className="flex flex-col gap-2">
-    <h3 className="m-0 text-xs font-semibold tracking-wider uppercase">{title}</h3>
-    {pending === true ? <p className="m-0 text-sm text-muted-foreground">Pending…</p> : children}
+    <h3 className="text-xs font-semibold tracking-wider uppercase">{title}</h3>
+    {pending === true ? <p className="text-sm text-muted-foreground">Pending…</p> : children}
   </div>
 );
 
@@ -48,7 +48,7 @@ const OptionChips: FC<{
   readonly options: readonly NormalizedConfigChoice[];
 }> = ({ currentId, options }) => {
   if (options.length === 0) {
-    return <p className="m-0 text-sm text-muted-foreground">None reported</p>;
+    return <p className="text-sm text-muted-foreground">None reported</p>;
   }
 
   return (
@@ -64,7 +64,7 @@ const OptionChips: FC<{
               </div>
               <span className="font-mono text-xs text-muted-foreground">{option.id}</span>
               {option.description !== undefined ? (
-                <p className="m-0 text-sm text-muted-foreground">{option.description}</p>
+                <p className="text-sm text-muted-foreground">{option.description}</p>
               ) : null}
             </div>
           </SectionCard>
@@ -82,10 +82,8 @@ const ConfigOptionCard: FC<{ readonly option: NormalizedConfigOption }> = ({ opt
         <Badge variant="outline">{option.type}</Badge>
         {option.category !== undefined ? <Badge variant="outline">{option.category}</Badge> : null}
       </div>
-      {option.description !== undefined ? (
-        <p className="m-0 text-sm text-muted-foreground">{option.description}</p>
-      ) : null}
-      <p className="m-0 text-sm">
+      {option.description !== undefined ? <p className="text-sm text-muted-foreground">{option.description}</p> : null}
+      <p className="text-sm">
         Current:{' '}
         <strong>
           {option.currentValue === undefined
@@ -152,7 +150,7 @@ export const SessionStateContent: FC<{
                 <div className="flex flex-col gap-1.5">
                   <Caption>Usage</Caption>
                   {session?.usage === undefined ? (
-                    <p className="m-0 text-sm text-muted-foreground">None reported</p>
+                    <p className="text-sm text-muted-foreground">None reported</p>
                   ) : (
                     <UsageCard usage={session.usage} />
                   )}
@@ -187,9 +185,9 @@ export const SessionStateContent: FC<{
           <Section pending={availableCommands === undefined} title="Commands">
             {availableCommands !== undefined ? (
               availableCommands.length === 0 ? (
-                <p className="m-0 text-sm text-muted-foreground">None reported</p>
+                <p className="text-sm text-muted-foreground">None reported</p>
               ) : (
-                <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
+                <ul className="flex flex-col gap-1.5 p-0">
                   {availableCommands.map(command => (
                     <li className="flex flex-col" key={command.name}>
                       <span className="font-mono text-sm font-semibold">{command.name}</span>
@@ -218,7 +216,7 @@ const HistoryRowState: FC<{ readonly sessionId: string }> = ({ sessionId }) => {
   const snapshot = useAtomValue(selectedBackendHarnessSnapshotAtom);
   const entry = snapshot?.sessionHistory.find(item => item.sessionId === sessionId);
   if (entry === undefined) {
-    return <p className="m-0 text-sm text-muted-foreground">Not in Session History</p>;
+    return <p className="text-sm text-muted-foreground">Not in Session History</p>;
   }
   const meta = airRowMetaOf(entry);
   const rows: readonly (readonly [string, string])[] = [
@@ -234,7 +232,7 @@ const HistoryRowState: FC<{ readonly sessionId: string }> = ({ sessionId }) => {
   return (
     <div className="flex flex-col gap-1">
       {rows.map(([label, value]) => (
-        <p className="m-0 text-sm" key={label}>
+        <p className="text-sm" key={label}>
           <span className="text-muted-foreground">{label}: </span>
           <span className="font-mono">{value}</span>
         </p>
@@ -285,10 +283,10 @@ const SessionLinks: FC<{ readonly sessionId: string }> = ({ sessionId }) => {
   return (
     <Section title="Session links">
       {links.length === 0 ? (
-        <p className="m-0 text-sm">None</p>
+        <p className="text-sm">None</p>
       ) : (
         links.map(link => (
-          <p className="m-0 text-sm" key={JSON.stringify([link.kind, link.from, link.to])}>
+          <p className="text-sm" key={JSON.stringify([link.kind, link.from, link.to])}>
             {link.kind}: {link.from.launchTarget} / {link.from.sessionId} → {link.to.launchTarget} / {link.to.sessionId}
             {link.handoffMode === null ? '' : ` (${link.handoffMode})`}
             {link.toolCallId === null ? '' : ` · tool call ${link.toolCallId}`}

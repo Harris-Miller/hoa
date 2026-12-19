@@ -200,7 +200,7 @@ export const SessionsLeftPanel: FC<{
             {search.active ? (
               <div className="h-full min-h-0 pl-4">{search.results}</div>
             ) : navGroups.length === 0 && pinnedEntries.length === 0 ? (
-              <p className="m-0 p-4 text-sm text-muted-foreground">
+              <p className="p-4 text-sm text-muted-foreground">
                 No Projects yet. Create a Project to see its sessions.
               </p>
             ) : (

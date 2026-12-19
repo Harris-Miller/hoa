@@ -4,7 +4,7 @@ const meta = { title: 'Components/ElicitationSummaryView' };
 export default meta;
 
 export const States = () => (
-  <ul className="flex max-w-xl list-none flex-col p-0">
+  <ul className="flex max-w-xl flex-col p-0">
     <ElicitationSummaryView
       item={{
         id: 'e1',

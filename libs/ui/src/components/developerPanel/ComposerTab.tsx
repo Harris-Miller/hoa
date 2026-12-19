@@ -51,7 +51,7 @@ export const ComposerTab: FC = () => {
   }, [agentCapabilities, attachments, cwd, text]);
 
   return (
-    <pre className="m-0 p-4 font-mono text-xs break-all whitespace-pre-wrap">
+    <pre className="p-4 font-mono text-xs break-all whitespace-pre-wrap">
       {blocks === undefined ? (
         <span className="text-muted-foreground">Resolving…</span>
       ) : (

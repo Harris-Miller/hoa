@@ -67,7 +67,7 @@ export const HandoffNoticesView: FC<{
           </Button>
         </div>
         {failure.showDocument ? (
-          <pre className="m-0 mt-2 font-sans text-xs whitespace-pre-wrap text-foreground">{failure.document}</pre>
+          <pre className="mt-2 font-sans text-xs whitespace-pre-wrap text-foreground">{failure.document}</pre>
         ) : null}
       </Alert>
     )}

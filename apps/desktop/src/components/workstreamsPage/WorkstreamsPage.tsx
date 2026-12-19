@@ -2,7 +2,6 @@ import { useAtomSet, useAtomValue } from '@effect/atom-react';
 import {
   handoffRunningAtom,
   ownedSessionKeysAtom,
-  PANEL_HEADER_HEIGHT,
   pendingWorkstreamAtom,
   selectedAtom,
   selectedSessionLaunchTargetAtom,
@@ -65,7 +64,7 @@ export const WorkstreamsPage: FC = () => {
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden">
-      <div className="flex shrink-0 items-center gap-2 bg-card px-4" style={{ height: PANEL_HEADER_HEIGHT }}>
+      <div className="h-panel-header flex shrink-0 items-center gap-2 bg-card px-4">
         <OpenLeftPanelButton />
         {shownSelected === undefined ? null : (
           <SessionHeader onClientError={onClientError} titleClassName="text-xl font-medium" />
@@ -73,7 +72,7 @@ export const WorkstreamsPage: FC = () => {
       </div>
       {shownSelected === undefined ? (
         <div className="flex flex-1 items-center justify-center p-8">
-          <p className="m-0 text-sm text-muted-foreground">Pick a session.</p>
+          <p className="text-sm text-muted-foreground">Pick a session.</p>
         </div>
       ) : (
         <SessionChatBody onClientError={onClientError} />

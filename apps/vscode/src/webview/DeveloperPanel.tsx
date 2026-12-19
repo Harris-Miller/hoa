@@ -11,7 +11,7 @@ export const WorkspaceCwdTab: FC = () => {
   const listScope = useAtomValue(sessionListScopeAtom);
 
   return (
-    <pre className="m-0 p-4 font-(family-name:--vscode-editor-font-family,monospace) text-xs break-all whitespace-pre-wrap">
+    <pre className="p-4 font-(family-name:--vscode-editor-font-family,monospace) text-xs break-all whitespace-pre-wrap">
       <div className="mb-1 block text-xs font-bold">Workspace cwd</div>
       {`sessionCwd: ${sessionCwd ?? '(none)'}
 listScope: ${JSON.stringify(listScope)}

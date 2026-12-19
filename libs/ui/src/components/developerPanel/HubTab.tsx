@@ -48,10 +48,10 @@ export const HubTab: FC = () => {
       </Section>
       <Section title={`Sessions (${statuses.size})`}>
         {statuses.size === 0 ? (
-          <p className="m-0 text-sm text-muted-foreground">No sessions yet.</p>
+          <p className="text-sm text-muted-foreground">No sessions yet.</p>
         ) : (
           [...statuses].map(([key, status]) => (
-            <p className="m-0 font-mono text-xs" key={key}>
+            <p className="font-mono text-xs" key={key}>
               {key.replace('\u0000', ' / ')}: {status._tag === 'bound' ? 'bound' : `none (${status.reason})`}
             </p>
           ))
@@ -64,7 +64,7 @@ export const HubTab: FC = () => {
           </Button>
         </div>
         {wire.length === 0 ? (
-          <p className="m-0 text-sm text-muted-foreground">No hub traffic yet.</p>
+          <p className="text-sm text-muted-foreground">No hub traffic yet.</p>
         ) : (
           wire.toReversed().map(entry => (
             <DiagnosticEntry key={entry.id} title={entryTitle(entry)}>

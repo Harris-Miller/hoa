@@ -9,7 +9,7 @@ const icon = <span className="size-3.5 rounded-full bg-primary" />;
 const noop = () => undefined;
 
 export const States = () => (
-  <ul className="m-0 w-80 list-none p-0">
+  <ul className="w-80 p-0">
     <SessionRow icon={icon} onActivate={noop} selected={false}>
       <span className="line-clamp-2 flex-1">A session title</span>
     </SessionRow>
