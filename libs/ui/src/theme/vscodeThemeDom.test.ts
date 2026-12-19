@@ -23,7 +23,7 @@ describe('readVscodeTheme', () => {
 
     const { colors } = readVscodeTheme(document);
 
-    assert.strictEqual(colors.bgDefault, '#f3f3f3');
+    assert.strictEqual(colors.shadcn.background, '#f3f3f3');
     assert.strictEqual(colors.mode, 'light');
   });
 });

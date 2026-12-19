@@ -1,5 +1,5 @@
 /*
- * Tailwind v4 + shadcn (preset b2Cjy1qnw, Base UI) entry, shared by both hosts. See libs/ui ADR 0020.
+ * Tailwind v4 + shadcn (preset b2Cjy1qnw, Base UI) entry, shared by both hosts. See libs/ui ADR 0021.
  *
  * Layer order is declared first so it wins no matter which stylesheet loads first. Allotment's stylesheet stays
  * unlayered and so outranks every layer.
@@ -86,7 +86,7 @@
 
 /*
  * Color tokens (--background, --primary, ...) and the `.dark` class are NOT defined here: the single source is the
- * active theme (paletteColors.ts / vscodeTheme.ts), bridged onto <html> by `ShadcnThemeBridge` in theme/ThemeShell.tsx (ADR 0020).
+ * active theme (paletteColors.ts / vscodeTheme.ts), bridged onto <html> by `ShadcnThemeBridge` in theme/ThemeShell.tsx (ADR 0021).
  */
 @layer base {
   html,

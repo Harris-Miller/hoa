@@ -120,8 +120,10 @@ describe('palette registry', () => {
   });
 
   it('has readable primary text on paper for every palette', () => {
-    for (const [id, colors] of Object.entries(THEME_COLORS)) {
-      assert.isTrue(contrast(colors.textPrimary, colors.bgPaper) >= 4.5, id);
+    // The contrast helper reads hex only; the Mira presets use OKLCH.
+    const hexPalettes = Object.entries(THEME_COLORS).filter(([, { shadcn }]) => shadcn.foreground.startsWith('#'));
+    for (const [id, { shadcn }] of hexPalettes) {
+      assert.isTrue(contrast(shadcn.cardForeground, shadcn.card) >= 4.5, id);
     }
   });
 });

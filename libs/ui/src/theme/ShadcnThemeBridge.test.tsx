@@ -11,8 +11,8 @@ describe('ShadcnThemeBridge', () => {
   it('publishes semantic colors and the dark class, and removes them on unmount', () => {
     const root = document.documentElement;
     const { unmount } = render(<ShadcnThemeBridge colors={DEFAULT_DARK_COLORS} font={DEFAULT_THEME_FONT} />);
-    expect(root.style.getPropertyValue('--primary')).toBe(DEFAULT_DARK_COLORS.primaryMain);
-    expect(root.style.getPropertyValue('--background')).toBe(DEFAULT_DARK_COLORS.bgDefault);
+    expect(root.style.getPropertyValue('--primary')).toBe(DEFAULT_DARK_COLORS.shadcn.primary);
+    expect(root.style.getPropertyValue('--background')).toBe(DEFAULT_DARK_COLORS.shadcn.background);
     expect(root.classList.contains('dark')).toBe(true);
     expect(root.style.getPropertyValue('--hoa-font-family')).toBe(DEFAULT_THEME_FONT.family);
     expect(root.style.getPropertyValue('--hoa-font-size')).toBe('16px');

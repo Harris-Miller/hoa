@@ -20,7 +20,7 @@ export const ShadcnThemeBridge: FC<{ readonly colors: ThemeColors; readonly font
     root.style.setProperty(HOA_FONT_VARIABLES.family, font.family);
     root.style.setProperty(HOA_FONT_VARIABLES.size, `${font.sizePx}px`);
     root.classList.toggle('dark', colors.mode === 'dark');
-    root.style.backgroundColor = colors.bgDefault;
+    root.style.backgroundColor = colors.shadcn.background;
     return () => {
       for (const variable of [...Object.values(SHADCN_CSS_VARIABLES), ...Object.values(HOA_CSS_VARIABLES)]) {
         root.style.removeProperty(variable);

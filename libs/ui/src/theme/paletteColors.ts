@@ -8,11 +8,8 @@ const darken = (hex: string, amount: number): string =>
     .join(', ')})`;
 
 export type ThemeColors = {
+  readonly mode: 'dark' | 'light';
   readonly shadcn: ShadcnColors;
-  readonly alertInfoBg: string;
-  readonly alertWarningBg: string;
-  readonly bgDefault: string;
-  readonly bgPaper: string;
   /** Command chip (`/` and `$`) fill and text. */
   readonly commandChipBackground: string;
   readonly commandChipForeground: string;
@@ -20,37 +17,6 @@ export type ThemeColors = {
   readonly composerBackground: string;
   /** User message bubble fill. */
   readonly userMessageBackground: string;
-  readonly divider: string;
-  readonly errorDark: string;
-  readonly errorLight: string;
-  readonly errorMain: string;
-  readonly infoDark: string;
-  readonly infoLight: string;
-  readonly infoMain: string;
-  readonly mode: 'dark' | 'light';
-  readonly onAccent: string;
-  readonly primaryContained: string;
-  readonly primaryContainedHover: string;
-  readonly primaryDark: string;
-  readonly primaryLight: string;
-  readonly primaryMain: string;
-  readonly scrollbarThumb: string;
-  readonly scrollbarTrack: string;
-  readonly secondaryContained: string;
-  readonly secondaryContainedHover: string;
-  readonly secondaryDark: string;
-  readonly secondaryLight: string;
-  readonly secondaryMain: string;
-  readonly successDark: string;
-  readonly successLight: string;
-  readonly successMain: string;
-  readonly switchTrackOff: string;
-  readonly textMuted: string;
-  readonly textPrimary: string;
-  readonly textSecondary: string;
-  readonly warningDark: string;
-  readonly warningLight: string;
-  readonly warningMain: string;
 };
 
 export type ShadcnColors = {
@@ -81,41 +47,6 @@ export type ShadcnColors = {
   readonly ring: string;
 };
 
-/** Preserve the existing bridge colors for palettes without separate shadcn roles. */
-export const withShadcnColors = (colors: Omit<ThemeColors, 'shadcn'>): ThemeColors => {
-  const dark = colors.mode === 'dark';
-  return {
-    ...colors,
-    shadcn: {
-      background: colors.bgDefault,
-      foreground: colors.textPrimary,
-      card: colors.bgPaper,
-      cardForeground: colors.textPrimary,
-      popover: colors.bgPaper,
-      popoverForeground: colors.textPrimary,
-      primary: colors.primaryMain,
-      primaryForeground: colors.onAccent,
-      destructive: colors.errorMain,
-      destructiveForeground: dark ? colors.errorLight : colors.errorDark,
-      info: colors.infoMain,
-      infoForeground: dark ? colors.infoLight : colors.infoDark,
-      success: colors.successMain,
-      successForeground: dark ? colors.successLight : colors.successDark,
-      warning: colors.warningMain,
-      warningForeground: dark ? colors.warningLight : colors.warningDark,
-      border: colors.divider,
-      secondary: colors.secondaryMain,
-      secondaryForeground: colors.onAccent,
-      muted: `color-mix(in srgb, ${colors.textPrimary} 5%, transparent)`,
-      mutedForeground: colors.textSecondary,
-      accent: `color-mix(in srgb, ${colors.textPrimary} 5%, transparent)`,
-      accentForeground: colors.textPrimary,
-      input: colors.divider,
-      ring: colors.primaryMain,
-    },
-  };
-};
-
 type CatppuccinFlavor = {
   readonly base: string;
   readonly blue: string;
@@ -141,93 +72,79 @@ type CatppuccinFlavor = {
 
 const DEFAULT_DARK_SECONDARY_MAIN = '#d48fff';
 
-export const DEFAULT_DARK_COLORS: ThemeColors = withShadcnColors({
-  alertInfoBg: '#1a2a43',
-  alertWarningBg: '#3e2724',
-  bgDefault: '#13171b',
-  bgPaper: '#1d2027',
+export const DEFAULT_DARK_COLORS: ThemeColors = {
   commandChipBackground: alpha(DEFAULT_DARK_SECONDARY_MAIN, 0.08),
   commandChipForeground: DEFAULT_DARK_SECONDARY_MAIN,
   composerBackground: '#1d2027',
-  // Soft hairline (Cursor-like); panel seams come from Allotment, not doubled pane borders
-  divider: 'rgba(255, 255, 255, 0.09)',
-  errorDark: '#962533',
-  errorLight: '#ff6b6b',
-  errorMain: '#d7354a',
-  infoDark: '#1a5fa8',
-  infoLight: '#71beff',
-  infoMain: '#4c97ff',
   mode: 'dark',
-  onAccent: '#ffffff',
-  primaryContained: '#1061ad',
-  primaryContainedHover: '#3178c6',
-  primaryDark: '#1061ad',
-  primaryLight: '#71beff',
-  primaryMain: '#60a7ff',
-  scrollbarThumb: '#454b58',
-  scrollbarTrack: '#13171b',
-  secondaryContained: '#9d62c4',
-  secondaryContainedHover: '#b476dc',
-  secondaryDark: '#9d62c4',
-  secondaryLight: '#e1adff',
-  secondaryMain: DEFAULT_DARK_SECONDARY_MAIN,
-  successDark: '#00664d',
-  successLight: '#43bf9f',
-  successMain: '#008765',
-  switchTrackOff: '#575d6b',
-  textMuted: '#a0a7b5',
-  textPrimary: '#f3f7ff',
-  textSecondary: 'rgba(214, 223, 242, 0.70)',
+  shadcn: {
+    background: '#13171b',
+    foreground: '#f3f7ff',
+    card: '#1d2027',
+    cardForeground: '#f3f7ff',
+    popover: '#1d2027',
+    popoverForeground: '#f3f7ff',
+    primary: '#60a7ff',
+    primaryForeground: '#ffffff',
+    destructive: '#d7354a',
+    destructiveForeground: '#ff6b6b',
+    info: '#4c97ff',
+    infoForeground: '#71beff',
+    success: '#008765',
+    successForeground: '#43bf9f',
+    warning: '#e15428',
+    warningForeground: '#ff8a66',
+    // Soft hairline (Cursor-like); panel seams come from Allotment, not doubled pane borders
+    border: 'rgba(255, 255, 255, 0.09)',
+    secondary: DEFAULT_DARK_SECONDARY_MAIN,
+    secondaryForeground: '#ffffff',
+    muted: 'color-mix(in srgb, #f3f7ff 5%, transparent)',
+    mutedForeground: 'rgba(214, 223, 242, 0.70)',
+    accent: 'color-mix(in srgb, #f3f7ff 5%, transparent)',
+    accentForeground: '#f3f7ff',
+    input: 'rgba(255, 255, 255, 0.09)',
+    ring: '#60a7ff',
+  },
   userMessageBackground: alpha('#60a7ff', 0.32),
-  warningDark: '#9f351c',
-  warningLight: '#ff8a66',
-  warningMain: '#e15428',
-});
+};
 
 /** Catppuccin palette → app tokens. Style guide: mantle pane, base paper, lifted composer, mauve primary, blue secondary. */
 const fromCatppuccin = (f: CatppuccinFlavor): ThemeColors => {
-  const onAccent = f.base;
-  return withShadcnColors({
-    alertInfoBg: alpha(f.sky, 0.14),
-    alertWarningBg: alpha(f.peach, 0.14),
-    bgDefault: f.mantle,
-    bgPaper: f.base,
+  const divider = f.dark ? alpha('#ffffff', 0.09) : alpha(f.overlay0, 0.35);
+  return {
     commandChipBackground: alpha(f.blue, 0.08),
     commandChipForeground: f.blue,
     composerBackground: f.dark ? f.surface0 : f.base,
-    divider: f.dark ? alpha('#ffffff', 0.09) : alpha(f.overlay0, 0.35),
-    errorDark: darken(f.red, 0.2),
-    errorLight: f.red,
-    errorMain: f.red,
-    infoDark: darken(f.sky, 0.2),
-    infoLight: f.sapphire,
-    infoMain: f.sky,
     mode: f.dark ? 'dark' : 'light',
-    onAccent,
-    primaryContained: f.mauve,
-    primaryContainedHover: darken(f.mauve, 0.1),
-    primaryDark: darken(f.mauve, 0.15),
-    primaryLight: f.pink,
-    primaryMain: f.mauve,
-    scrollbarThumb: f.surface1,
-    scrollbarTrack: f.crust,
-    secondaryContained: f.blue,
-    secondaryContainedHover: darken(f.blue, 0.1),
-    secondaryDark: darken(f.blue, 0.15),
-    secondaryLight: f.lavender,
-    secondaryMain: f.blue,
+    shadcn: {
+      background: f.mantle,
+      foreground: f.text,
+      card: f.base,
+      cardForeground: f.text,
+      popover: f.base,
+      popoverForeground: f.text,
+      primary: f.mauve,
+      primaryForeground: f.base,
+      destructive: f.red,
+      destructiveForeground: f.dark ? f.red : darken(f.red, 0.2),
+      info: f.sky,
+      infoForeground: f.dark ? f.sapphire : darken(f.sky, 0.2),
+      success: f.green,
+      successForeground: f.dark ? f.green : darken(f.green, 0.2),
+      warning: f.yellow,
+      warningForeground: f.dark ? f.peach : darken(f.yellow, 0.2),
+      border: divider,
+      secondary: f.blue,
+      secondaryForeground: f.base,
+      muted: `color-mix(in srgb, ${f.text} 5%, transparent)`,
+      mutedForeground: f.subtext0,
+      accent: `color-mix(in srgb, ${f.text} 5%, transparent)`,
+      accentForeground: f.text,
+      input: divider,
+      ring: f.mauve,
+    },
     userMessageBackground: alpha(f.mauve, f.dark ? 0.32 : 0.18),
-    successDark: darken(f.green, 0.2),
-    successLight: f.green,
-    successMain: f.green,
-    switchTrackOff: f.surface1,
-    textMuted: f.overlay1,
-    textPrimary: f.text,
-    textSecondary: f.subtext0,
-    warningDark: darken(f.yellow, 0.2),
-    warningLight: f.peach,
-    warningMain: f.yellow,
-  });
+  };
 };
 
 // Hex from https://github.com/catppuccin/palette/blob/main/palette.json
@@ -325,49 +242,42 @@ const CATPPUCCIN = {
 export const LATTE_COLORS: ThemeColors = fromCatppuccin(CATPPUCCIN.latte);
 
 /** Default (Light): Default (Dark)'s layout and accent hues, darkened to pass contrast on light surfaces. */
-export const DEFAULT_LIGHT_COLORS: ThemeColors = withShadcnColors({
-  alertInfoBg: '#e4effd',
-  alertWarningBg: '#fdece4',
-  bgDefault: '#f3f5f8',
-  bgPaper: '#ffffff',
+export const DEFAULT_LIGHT_COLORS: ThemeColors = {
   commandChipBackground: alpha('#8f3fc9', 0.08),
   commandChipForeground: '#8f3fc9',
   composerBackground: '#ffffff',
-  divider: 'rgba(15, 23, 42, 0.10)',
-  errorDark: '#8f1d2c',
-  errorLight: '#e5566a',
-  errorMain: '#c4283c',
-  infoDark: '#124f8f',
-  infoLight: '#4c97ff',
-  infoMain: '#1a6fc2',
   mode: 'light',
-  onAccent: '#ffffff',
-  primaryContained: '#1f6fd6',
-  primaryContainedHover: '#1a5cb3',
-  primaryDark: '#1550a0',
-  primaryLight: '#60a7ff',
-  primaryMain: '#1f6fd6',
-  scrollbarThumb: '#c3cad6',
-  scrollbarTrack: '#f3f5f8',
-  secondaryContained: '#8f3fc9',
-  secondaryContainedHover: '#7a33ad',
-  secondaryDark: '#6c2a9a',
-  secondaryLight: '#b476dc',
-  secondaryMain: '#8f3fc9',
-  successDark: '#085c44',
-  successLight: '#2fa383',
-  successMain: '#0f7a5c',
-  switchTrackOff: '#c3cad6',
-  textMuted: '#5f6b7d',
-  textPrimary: '#1a2230',
-  textSecondary: 'rgba(26, 34, 48, 0.70)',
+  shadcn: {
+    background: '#f3f5f8',
+    foreground: '#1a2230',
+    card: '#ffffff',
+    cardForeground: '#1a2230',
+    popover: '#ffffff',
+    popoverForeground: '#1a2230',
+    primary: '#1f6fd6',
+    primaryForeground: '#ffffff',
+    destructive: '#c4283c',
+    destructiveForeground: '#8f1d2c',
+    info: '#1a6fc2',
+    infoForeground: '#124f8f',
+    success: '#0f7a5c',
+    successForeground: '#085c44',
+    warning: '#c2410c',
+    warningForeground: '#8f2f0a',
+    border: 'rgba(15, 23, 42, 0.10)',
+    secondary: '#8f3fc9',
+    secondaryForeground: '#ffffff',
+    muted: 'color-mix(in srgb, #1a2230 5%, transparent)',
+    mutedForeground: 'rgba(26, 34, 48, 0.70)',
+    accent: 'color-mix(in srgb, #1a2230 5%, transparent)',
+    accentForeground: '#1a2230',
+    input: 'rgba(15, 23, 42, 0.10)',
+    ring: '#1f6fd6',
+  },
   userMessageBackground: alpha('#1f6fd6', 0.14),
-  warningDark: '#8f2f0a',
-  warningLight: '#e8742e',
-  warningMain: '#c2410c',
-});
+};
 
-/** Hand-picked scheme → app tokens for the popular editor themes. Missing tokens derive like `fromCatppuccin`. */
+/** Hand-picked scheme → app tokens for the popular editor themes. */
 type Scheme = {
   readonly bgDefault: string;
   readonly bgPaper: string;
@@ -378,62 +288,53 @@ type Scheme = {
   readonly mode: 'dark' | 'light';
   readonly onAccent: string;
   readonly primary: string;
-  readonly primaryAlt: string;
-  readonly scrollbarThumb: string;
-  readonly scrollbarTrack: string;
   readonly secondary: string;
-  readonly secondaryAlt: string;
   readonly success: string;
   readonly surface: string;
   readonly text: string;
-  readonly textMuted: string;
   readonly textSecondary: string;
   readonly warning: string;
   readonly warningAlt: string;
 };
 
-const fromScheme = (s: Scheme): ThemeColors =>
-  withShadcnColors({
-    alertInfoBg: alpha(s.info, 0.14),
-    alertWarningBg: alpha(s.warning, 0.14),
-    bgDefault: s.bgDefault,
-    bgPaper: s.bgPaper,
+const fromScheme = (s: Scheme): ThemeColors => {
+  const dark = s.mode === 'dark';
+  const divider = dark ? alpha('#ffffff', 0.09) : alpha(s.text, 0.15);
+  return {
     commandChipBackground: alpha(s.secondary, 0.08),
     commandChipForeground: s.secondary,
     composerBackground: s.composer,
-    divider: s.mode === 'dark' ? alpha('#ffffff', 0.09) : alpha(s.text, 0.15),
-    errorDark: darken(s.error, 0.2),
-    errorLight: s.error,
-    errorMain: s.error,
-    infoDark: darken(s.info, 0.2),
-    infoLight: s.infoAlt,
-    infoMain: s.info,
     mode: s.mode,
-    onAccent: s.onAccent,
-    primaryContained: s.primary,
-    primaryContainedHover: darken(s.primary, 0.1),
-    primaryDark: darken(s.primary, 0.15),
-    primaryLight: s.primaryAlt,
-    primaryMain: s.primary,
-    scrollbarThumb: s.scrollbarThumb,
-    scrollbarTrack: s.scrollbarTrack,
-    secondaryContained: s.secondary,
-    secondaryContainedHover: darken(s.secondary, 0.1),
-    secondaryDark: darken(s.secondary, 0.15),
-    secondaryLight: s.secondaryAlt,
-    secondaryMain: s.secondary,
-    successDark: darken(s.success, 0.2),
-    successLight: s.success,
-    successMain: s.success,
-    switchTrackOff: s.scrollbarThumb,
-    textMuted: s.textMuted,
-    textPrimary: s.text,
-    textSecondary: s.textSecondary,
-    userMessageBackground: alpha(s.surface, s.mode === 'dark' ? 0.6 : 0.5),
-    warningDark: darken(s.warning, 0.2),
-    warningLight: s.warningAlt,
-    warningMain: s.warning,
-  });
+    shadcn: {
+      background: s.bgDefault,
+      foreground: s.text,
+      card: s.bgPaper,
+      cardForeground: s.text,
+      popover: s.bgPaper,
+      popoverForeground: s.text,
+      primary: s.primary,
+      primaryForeground: s.onAccent,
+      destructive: s.error,
+      destructiveForeground: dark ? s.error : darken(s.error, 0.2),
+      info: s.info,
+      infoForeground: dark ? s.infoAlt : darken(s.info, 0.2),
+      success: s.success,
+      successForeground: dark ? s.success : darken(s.success, 0.2),
+      warning: s.warning,
+      warningForeground: dark ? s.warningAlt : darken(s.warning, 0.2),
+      border: divider,
+      secondary: s.secondary,
+      secondaryForeground: s.onAccent,
+      muted: `color-mix(in srgb, ${s.text} 5%, transparent)`,
+      mutedForeground: s.textSecondary,
+      accent: `color-mix(in srgb, ${s.text} 5%, transparent)`,
+      accentForeground: s.text,
+      input: divider,
+      ring: s.primary,
+    },
+    userMessageBackground: alpha(s.surface, dark ? 0.6 : 0.5),
+  };
+};
 
 const DRACULA_COLORS = fromScheme({
   bgDefault: '#21222c',
@@ -445,15 +346,10 @@ const DRACULA_COLORS = fromScheme({
   mode: 'dark',
   onAccent: '#282a36',
   primary: '#bd93f9',
-  primaryAlt: '#ff79c6',
-  scrollbarThumb: '#44475a',
-  scrollbarTrack: '#21222c',
   secondary: '#ff79c6',
-  secondaryAlt: '#ff79c6',
   success: '#50fa7b',
   surface: '#44475a',
   text: '#f8f8f2',
-  textMuted: '#6272a4',
   textSecondary: alpha('#f8f8f2', 0.72),
   warning: '#ffb86c',
   warningAlt: '#f1fa8c',
@@ -469,15 +365,10 @@ const NORD_COLORS = fromScheme({
   mode: 'dark',
   onAccent: '#2e3440',
   primary: '#88c0d0',
-  primaryAlt: '#8fbcbb',
-  scrollbarThumb: '#4c566a',
-  scrollbarTrack: '#2e3440',
   secondary: '#b48ead',
-  secondaryAlt: '#b48ead',
   success: '#a3be8c',
   surface: '#434c5e',
   text: '#eceff4',
-  textMuted: '#81a1c1',
   textSecondary: '#d8dee9',
   warning: '#ebcb8b',
   warningAlt: '#d08770',
@@ -493,15 +384,10 @@ const TOKYO_NIGHT_COLORS = fromScheme({
   mode: 'dark',
   onAccent: '#1a1b26',
   primary: '#7aa2f7',
-  primaryAlt: '#7dcfff',
-  scrollbarThumb: '#414868',
-  scrollbarTrack: '#16161e',
   secondary: '#bb9af7',
-  secondaryAlt: '#bb9af7',
   success: '#9ece6a',
   surface: '#292e42',
   text: '#c0caf5',
-  textMuted: '#565f89',
   textSecondary: '#a9b1d6',
   warning: '#e0af68',
   warningAlt: '#ff9e64',
@@ -517,15 +403,10 @@ const GITHUB_DARK_COLORS = fromScheme({
   mode: 'dark',
   onAccent: '#ffffff',
   primary: '#2f81f7',
-  primaryAlt: '#58a6ff',
-  scrollbarThumb: '#30363d',
-  scrollbarTrack: '#010409',
   secondary: '#a371f7',
-  secondaryAlt: '#a371f7',
   success: '#3fb950',
   surface: '#161b22',
   text: '#e6edf3',
-  textMuted: '#7d8590',
   textSecondary: alpha('#e6edf3', 0.72),
   warning: '#d29922',
   warningAlt: '#db6d28',
@@ -541,15 +422,10 @@ const ONE_DARK_COLORS = fromScheme({
   mode: 'dark',
   onAccent: '#21252b',
   primary: '#61afef',
-  primaryAlt: '#56b6c2',
-  scrollbarThumb: '#3e4451',
-  scrollbarTrack: '#21252b',
   secondary: '#c678dd',
-  secondaryAlt: '#c678dd',
   success: '#98c379',
   surface: '#3e4451',
   text: '#abb2bf',
-  textMuted: '#5c6370',
   textSecondary: alpha('#abb2bf', 0.8),
   warning: '#e5c07b',
   warningAlt: '#d19a66',
@@ -565,15 +441,10 @@ const GITHUB_LIGHT_COLORS = fromScheme({
   mode: 'light',
   onAccent: '#ffffff',
   primary: '#0969da',
-  primaryAlt: '#0969da',
-  scrollbarThumb: '#d0d7de',
-  scrollbarTrack: '#f6f8fa',
   secondary: '#8250df',
-  secondaryAlt: '#8250df',
   success: '#1a7f37',
   surface: '#d0d7de',
   text: '#1f2328',
-  textMuted: '#656d76',
   textSecondary: '#656d76',
   warning: '#9a6700',
   warningAlt: '#bc4c00',
@@ -589,15 +460,10 @@ const ONE_LIGHT_COLORS = fromScheme({
   mode: 'light',
   onAccent: '#ffffff',
   primary: '#4078f2',
-  primaryAlt: '#4078f2',
-  scrollbarThumb: '#dbdbdc',
-  scrollbarTrack: '#f0f0f1',
   secondary: '#a626a4',
-  secondaryAlt: '#a626a4',
   success: '#50a14f',
   surface: '#eaeaeb',
   text: '#383a42',
-  textMuted: '#a0a1a7',
   textSecondary: alpha('#383a42', 0.7),
   warning: '#c18401',
   warningAlt: '#986801',
@@ -613,15 +479,10 @@ const SOLARIZED_LIGHT_COLORS = fromScheme({
   mode: 'light',
   onAccent: '#fdf6e3',
   primary: '#268bd2',
-  primaryAlt: '#268bd2',
-  scrollbarThumb: '#93a1a1',
-  scrollbarTrack: '#eee8d5',
   secondary: '#6c71c4',
-  secondaryAlt: '#6c71c4',
   success: '#859900',
   surface: '#eee8d5',
   text: '#586e75',
-  textMuted: '#93a1a1',
   textSecondary: '#657b83',
   warning: '#b58900',
   warningAlt: '#cb4b16',
@@ -637,45 +498,21 @@ const ROSE_PINE_DAWN_COLORS = fromScheme({
   mode: 'light',
   onAccent: '#fffaf3',
   primary: '#907aa9',
-  primaryAlt: '#d7827e',
-  scrollbarThumb: '#dfdad9',
-  scrollbarTrack: '#f2e9e1',
   secondary: '#286983',
-  secondaryAlt: '#56949f',
   success: '#56949f',
   surface: '#dfdad9',
   text: '#575279',
-  textMuted: '#9893a5',
   textSecondary: '#797593',
   warning: '#ea9d34',
   warningAlt: '#d7827e',
 });
 
-// sRGB equivalents of the preset's OKLCH colors, for MUI's color helpers.
 const MIRA_LIGHT_COLORS: ThemeColors = {
-  ...fromScheme({
-    bgDefault: '#ffffff',
-    bgPaper: '#ffffff',
-    composer: '#ffffff',
-    error: '#e7000b',
-    info: '#2563eb',
-    infoAlt: '#60a5fa',
-    mode: 'light',
-    onAccent: '#fdf4ff',
-    primary: '#a800b7',
-    primaryAlt: '#d946ef',
-    scrollbarThumb: '#9ca8ab',
-    scrollbarTrack: '#ffffff',
-    secondary: '#f4f4f5',
-    secondaryAlt: '#ffffff',
-    success: '#059669',
-    surface: '#f4f4f5',
-    text: '#090b0c',
-    textMuted: '#67787c',
-    textSecondary: '#67787c',
-    warning: '#d97706',
-    warningAlt: '#fbbf24',
-  }),
+  commandChipBackground: alpha('#f4f4f5', 0.08),
+  commandChipForeground: '#f4f4f5',
+  composerBackground: '#ffffff',
+  mode: 'light',
+  userMessageBackground: alpha('#f4f4f5', 0.5),
   shadcn: {
     background: 'oklch(1 0 0)',
     foreground: 'oklch(0.148 0.004 228.8)',
@@ -705,29 +542,11 @@ const MIRA_LIGHT_COLORS: ThemeColors = {
   },
 };
 const MIRA_DARK_COLORS: ThemeColors = {
-  ...fromScheme({
-    bgDefault: '#090b0c',
-    bgPaper: '#161b1d',
-    composer: '#161b1d',
-    error: '#ff6467',
-    info: '#60a5fa',
-    infoAlt: '#93c5fd',
-    mode: 'dark',
-    onAccent: '#fdf4ff',
-    primary: '#8a0194',
-    primaryAlt: '#d946ef',
-    scrollbarThumb: '#67787c',
-    scrollbarTrack: '#090b0c',
-    secondary: '#27272a',
-    secondaryAlt: '#3f3f46',
-    success: '#34d399',
-    surface: '#27272a',
-    text: '#f9fbfb',
-    textMuted: '#9ca8ab',
-    textSecondary: '#9ca8ab',
-    warning: '#fbbf24',
-    warningAlt: '#fcd34d',
-  }),
+  commandChipBackground: alpha('#27272a', 0.08),
+  commandChipForeground: '#27272a',
+  composerBackground: '#161b1d',
+  mode: 'dark',
+  userMessageBackground: alpha('#27272a', 0.6),
   shadcn: {
     background: 'oklch(0.148 0.004 228.8)',
     foreground: 'oklch(0.987 0.002 197.1)',

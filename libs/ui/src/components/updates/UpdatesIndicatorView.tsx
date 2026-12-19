@@ -49,7 +49,7 @@ export const UpdatesIndicatorView: FC<{
                   <Icon aria-hidden className={hasUpdates ? 'text-primary' : 'text-muted-foreground'} />
                   {hasUpdates || warn ? (
                     <span
-                      className={`absolute -top-1 -end-1 flex min-w-4 items-center justify-center rounded-full px-1 text-[10px] leading-4 ${warn ? 'bg-warning text-white' : 'bg-primary text-primary-foreground'}`}
+                      className={`absolute -top-1 -end-1 flex min-w-4 items-center justify-center rounded-full px-1 text-[10px] leading-4 ${warn ? 'bg-warning text-background' : 'bg-primary text-primary-foreground'}`}
                     >
                       {warn ? '!' : count}
                     </span>
