@@ -286,18 +286,23 @@ export const withSelectionReopened =
     enabled: () => boolean,
   ) =>
   <A, E, R>(stop: Effect.Effect<A, E, R>) =>
-    Effect.suspend(() => {
-      const saved = captureStateBeforeRestart(registry, launchTarget);
-      return stop.pipe(
-        Effect.onExit(() =>
-          enabled()
-            ? Effect.forkDetach(reopenSelectionAfterRestart(registry, launchTarget, saved, awaitUsable)).pipe(
-                Effect.asVoid,
-              )
-            : Effect.void,
-        ),
-      );
-    });
+    // Under the reactivation lock: a Rescan that holds it is mid Deactivate / restart / Activate, so capturing (or stopping)
+    // meanwhile would see its sessions inactive, or stop the Provider it is restarting. The detached reopen only queues
+    // for the lock once this releases, and `restartBackend` never goes through here, so there is no re-entrancy.
+    reactivateLockOf(registry).withPermits(1)(
+      Effect.suspend(() => {
+        const saved = captureStateBeforeRestart(registry, launchTarget);
+        return stop.pipe(
+          Effect.onExit(() =>
+            enabled()
+              ? Effect.forkDetach(reopenSelectionAfterRestart(registry, launchTarget, saved, awaitUsable)).pipe(
+                  Effect.asVoid,
+                )
+              : Effect.void,
+          ),
+        );
+      }),
+    );
 
 /** What a Rescan models run did. */
 export type RescanModelsOutcome = 'AlreadyRunning' | 'Rescanned';

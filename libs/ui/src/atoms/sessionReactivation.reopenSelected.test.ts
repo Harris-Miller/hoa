@@ -1,6 +1,6 @@
 /** `reopenSelectionAfterRestart` (Provider runtime install): the still-Selected session is reopened on the new process. */
 import { assert, describe, it } from '@effect/vitest';
-import { Effect } from 'effect';
+import { Deferred, Effect, Fiber } from 'effect';
 
 import { initialSessionSnapshot } from '../host/acpSessionBootstrap.ts';
 import { reconcileConnectionLost } from '../host/harnessStateTransitions.ts';
@@ -11,6 +11,7 @@ import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';
 import {
   captureStateBeforeRestart,
+  reactivateActiveSessions,
   reopenSelectionAfterRestart,
   withSelectionReopened,
 } from './sessionReactivation.ts';
@@ -213,6 +214,40 @@ describe('withSelectionReopened', () => {
         Effect.provide(mockHostLayer),
       );
       assert.strictEqual(s.statusOf('a'), 'inactive');
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('waits for an in-flight Rescan: neither captures nor stops mid-restart, then reopens', () =>
+    Effect.gen(function* () {
+      const s = yield* setup();
+      s.registry.set(selectedAtom, { _tag: 'Session', sessionId: 'a' });
+      const gate = yield* Deferred.make<undefined>();
+      // Rescan's restart: holds the reactivation lock with the sessions Deactivated, until the gate opens.
+      const rescan = yield* reactivateActiveSessions(s.registry, () =>
+        Deferred.await(gate).pipe(Effect.andThen(Effect.sync(s.stop))),
+      ).pipe(Effect.provide(mockHostLayer), Effect.forkChild);
+      yield* Effect.forEach(Array.from({ length: 50 }), () => Effect.yieldNow, { discard: true });
+      assert.strictEqual(s.statusOf('a'), 'inactive');
+
+      let stops = 0;
+      const install = yield* Effect.sync(() => {
+        stops += 1;
+        s.stop();
+      }).pipe(
+        withSelectionReopened(s.registry, CLAUDE, Effect.void, () => true),
+        Effect.provide(mockHostLayer),
+        Effect.forkChild,
+      );
+      yield* wallSleep;
+      assert.strictEqual(stops, 0, 'the install stop must wait for the Rescan');
+
+      yield* Deferred.succeed(gate, undefined);
+      yield* Fiber.join(rescan);
+      yield* Fiber.join(install);
+      assert.strictEqual(stops, 1);
+      // Captured after the Rescan reactivated a: the reopen after the install stop brings it back.
+      yield* waitFor(() => s.statusOf('a') === 'active');
+      assert.strictEqual(s.statusOf('a'), 'active');
     }).pipe(Effect.scoped),
   );
 });
