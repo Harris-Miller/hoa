@@ -92,7 +92,6 @@ describe('reopenSelectionAfterRestart', () => {
   it.effect('captures a Bound draft even when a session is the Selected view', () =>
     Effect.gen(function* () {
       const s = yield* setup();
-      s.registry.set(selectedAtom, { _tag: 'Session', sessionId: 'a' });
       yield* ensureVirtual(s.registry, { cwd: '/w' });
       yield* setVirtualLaunchTarget(s.registry, CLAUDE);
       s.registry.set(selectedAtom, { _tag: 'Session', sessionId: 'a' });

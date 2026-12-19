@@ -37,8 +37,7 @@ import {
 } from './backendState.atoms.ts';
 import { awaitBackendUsable } from './harness.atoms.ts';
 import type { createHarnessAtoms } from './harness.atoms.ts';
-import { captureStateBeforeRestart, reopenSelectionAfterRestart, rescanModels } from './sessionReactivation.ts';
-import type { StateBeforeRestart } from './sessionReactivation.ts';
+import { rescanModels, withSelectionReopened } from './sessionReactivation.ts';
 import { unwrapUserSettings } from './userSettings/userSettings.atoms.ts';
 import type { createUserSettingsAtoms } from './userSettings/userSettings.atoms.ts';
 
@@ -316,39 +315,36 @@ export const createProvidersAtoms = (
           if (version === undefined) {
             return;
           }
-          // Filled right before the stop (the user may select another session while the runtime is activated).
-          const before: { state?: StateBeforeRestart } = {};
           yield* runJob(
             get,
             launchTarget,
             { _tag: 'Installing', version },
             Effect.gen(function* () {
               yield* activateDownloadedRuntime(launchTarget, version);
-              before.state = captureStateBeforeRestart(get.registry, launchTarget);
               // Once the new runtime is active, bootstrap it even if the stop failed; only then delete the old ones,
               // so a cleanup failure is reported on the job but never leaves the provider stopped.
-              yield* harness.stopAndReconcile(launchTarget, get).pipe(
-                Effect.ensuring(
-                  Effect.sync(() => {
-                    if (get(enabledLaunchTargetsAtom).includes(launchTarget)) {
-                      harness.startBackend(launchTarget, get);
-                    }
-                  }),
+              yield* Effect.gen(function* () {
+                yield* harness.stopAndReconcile(launchTarget, get).pipe(
+                  Effect.ensuring(
+                    Effect.sync(() => {
+                      if (get(enabledLaunchTargetsAtom).includes(launchTarget)) {
+                        harness.startBackend(launchTarget, get);
+                      }
+                    }),
+                  ),
+                );
+                yield* purgeSupersededRuntimes(launchTarget);
+              }).pipe(
+                // Captured right before the stop (the user may select another session while the runtime is activated).
+                withSelectionReopened(
+                  get.registry,
+                  launchTarget,
+                  awaitBackendUsable(get.registry, launchTarget),
+                  // Through the registry: a repeat install disposes `get` (see `runJob`).
+                  () => get.registry.get(enabledLaunchTargetsAtom).includes(launchTarget),
                 ),
               );
-              yield* purgeSupersededRuntimes(launchTarget);
-            }).pipe(
-              Effect.onExit(() =>
-                before.state !== undefined && get(enabledLaunchTargetsAtom).includes(launchTarget)
-                  ? reopenSelectionAfterRestart(
-                      get.registry,
-                      launchTarget,
-                      before.state,
-                      awaitBackendUsable(get.registry, launchTarget),
-                    )
-                  : Effect.void,
-              ),
-            ),
+            }),
           );
         }),
       )

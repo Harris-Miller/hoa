@@ -48,28 +48,45 @@ type ReactivateOptions = GroupOptions & {
 /** How a launch target's group ended. */
 type GroupOutcome = 'Restarted' | { readonly restartFailed: string };
 
-const activateGroup = (registry: Registry, launchTarget: AgentLaunchTarget, group: readonly SessionTarget[]) =>
-  Effect.forEach(
-    group,
-    target =>
-      activateSession(registry, { ...target, keepSelection: true }).pipe(
-        Effect.catchTag('AgentCapabilityMissing', error =>
-          Effect.sync(() => {
-            updateHarnessSnapshot(registry, launchTarget, current =>
-              failActivation(
-                current,
-                target.sessionId,
-                [{ message: `${error.message} Start a new session to continue.` }],
-                undefined,
-              ),
-            );
-          }),
-        ),
-        logSessionFailure('reactivateActiveSessions activate', target),
-        Effect.ignore,
-      ),
-    { concurrency: 1 },
+/** Show a failure on each Session's chat (the "Activation failed" banner with Retry). */
+const failSessions = (
+  registry: Registry,
+  launchTarget: AgentLaunchTarget,
+  sessionIds: readonly string[],
+  message: string,
+) => {
+  updateHarnessSnapshot(registry, launchTarget, current =>
+    sessionIds.reduce((next, sessionId) => failActivation(next, sessionId, [{ message }], undefined), current),
   );
+};
+
+/** Activate one Session after its Provider restarted. A failure is shown on the Session and logged; never fails. */
+const reactivateSession = (registry: Registry, target: SessionTarget, label: string) =>
+  activateSession(registry, { ...target, keepSelection: true }).pipe(
+    Effect.catchTag('AgentCapabilityMissing', error =>
+      Effect.sync(() => {
+        failSessions(
+          registry,
+          target.launchTarget,
+          [target.sessionId],
+          `${error.message} Start a new session to continue.`,
+        );
+      }),
+    ),
+    logSessionFailure(label, target),
+    Effect.ignore,
+  );
+
+const activateGroup = (registry: Registry, group: readonly SessionTarget[]) =>
+  Effect.forEach(group, target => reactivateSession(registry, target, 'reactivateActiveSessions activate'), {
+    concurrency: 1,
+  });
+
+/** The Virtual session when it is Bound to this launch target; a restart drops its target and Config. */
+const boundVirtualOf = (registry: Registry, launchTarget: AgentLaunchTarget) => {
+  const virtual = registry.get(virtualSessionAtom);
+  return virtual?.launchTarget === launchTarget ? virtual : undefined;
+};
 
 /** Deactivate every session of one launch target, restart its Provider, then Activate them again. */
 const reactivateTargetGroup = Effect.fnUntraced(function* (
@@ -81,7 +98,7 @@ const reactivateTargetGroup = Effect.fnUntraced(function* (
 ) {
   yield* Effect.forEach(group, target => deactivateSession(registry, target).pipe(Effect.ignore), { concurrency: 1 });
   // The restart drops a Bound Virtual draft's target and Config; capture them to restore it after.
-  const virtualBefore = registry.get(virtualSessionAtom);
+  const virtualBefore = boundVirtualOf(registry, launchTarget);
   // Restart rather than only close and resume: a Provider (Codex) may ignore changed MCP servers on a resume after a close.
   const restartError = yield* restartBackend(launchTarget, registry).pipe(
     Effect.andThen(options.afterRestart ?? Effect.void),
@@ -94,14 +111,16 @@ const reactivateTargetGroup = Effect.fnUntraced(function* (
     );
     // The sessions stay inactive: say so in each one's chat (the "Activation failed" banner with Retry).
     const reason = 'reason' in restartError ? restartError.reason : restartError.message;
-    const message = `Provider restart failed: ${reason}`;
-    updateHarnessSnapshot(registry, launchTarget, current =>
-      group.reduce((next, target) => failActivation(next, target.sessionId, [{ message }], undefined), current),
+    failSessions(
+      registry,
+      launchTarget,
+      group.map(target => target.sessionId),
+      `Provider restart failed: ${reason}`,
     );
     return { restartFailed: reason };
   }
-  yield* activateGroup(registry, launchTarget, group);
-  if (virtualBefore?.launchTarget === launchTarget) {
+  yield* activateGroup(registry, group);
+  if (virtualBefore !== undefined) {
     yield* restoreVirtualAfterProviderRestart(registry, virtualBefore);
   }
   return 'Restarted' as const;
@@ -187,21 +206,19 @@ export const reactivateActiveSessions = Effect.fn('reactivateActiveSessions')(fu
 /** What a launch target held right before its Provider stopped: its active Sessions and its Bound draft. */
 export type StateBeforeRestart = {
   readonly activeSessionIds: ReadonlySet<string>;
-  readonly virtual: NonNullable<ReturnType<typeof virtualOf>> | undefined;
+  readonly virtual: Parameters<typeof restoreVirtualAfterProviderRestart>[1] | undefined;
 };
-const virtualOf = (registry: Registry) => registry.get(virtualSessionAtom);
 
 /** Capture, right before the Provider stops (not earlier: the user may select something else first). */
 export const captureStateBeforeRestart = (registry: Registry, launchTarget: AgentLaunchTarget): StateBeforeRestart => {
   const { sessions } = registry.get(backendHarnessSnapshotAtom(launchTarget));
-  const virtual = virtualOf(registry);
   return {
     activeSessionIds: new Set(
       Object.entries(sessions)
         .filter(([, session]) => isSessionActiveOrActivating(session.status))
         .map(([id]) => id),
     ),
-    virtual: virtual?.launchTarget === launchTarget ? virtual : undefined,
+    virtual: boundVirtualOf(registry, launchTarget),
   };
 };
 
@@ -237,10 +254,7 @@ export const reopenSelectionAfterRestart = Effect.fn('reopenSelectionAfterRestar
     );
     const sessionId = selectedSessionId();
     if (sessionId !== undefined) {
-      const message = `Provider restart failed: ${failure.reason}`;
-      updateHarnessSnapshot(registry, launchTarget, current =>
-        failActivation(current, sessionId, [{ message }], undefined),
-      );
+      failSessions(registry, launchTarget, [sessionId], `Provider restart failed: ${failure.reason}`);
     }
     return;
   }
@@ -248,26 +262,31 @@ export const reopenSelectionAfterRestart = Effect.fn('reopenSelectionAfterRestar
     yield* restoreVirtualAfterProviderRestart(registry, saved.virtual);
   }
   const sessionId = selectedSessionId();
-  if (sessionId === undefined) {
-    return;
+  if (sessionId !== undefined) {
+    yield* reactivateSession(registry, { launchTarget, sessionId }, 'reopenSelectionAfterRestart activate');
   }
-  yield* activateSession(registry, { launchTarget, sessionId, keepSelection: true }).pipe(
-    Effect.catchTag('AgentCapabilityMissing', error =>
-      Effect.sync(() => {
-        updateHarnessSnapshot(registry, launchTarget, current =>
-          failActivation(
-            current,
-            sessionId,
-            [{ message: `${error.message} Start a new session to continue.` }],
-            undefined,
-          ),
-        );
-      }),
-    ),
-    logSessionFailure('reopenSelectionAfterRestart activate', { launchTarget, sessionId }),
-    Effect.ignore,
-  );
 });
+
+/**
+ * Wrap the stop of a Provider (runtime install): capture right before it runs, and once it ends (success, failure or
+ * interruption) reopen the Selected Session when `enabled()` says the Provider is meant to run again.
+ */
+export const withSelectionReopened =
+  (
+    registry: Registry,
+    launchTarget: AgentLaunchTarget,
+    awaitUsable: Effect.Effect<void, BackendRestartFailed>,
+    enabled: () => boolean,
+  ) =>
+  <A, E, R>(stop: Effect.Effect<A, E, R>) =>
+    Effect.suspend(() => {
+      const saved = captureStateBeforeRestart(registry, launchTarget);
+      return stop.pipe(
+        Effect.onExit(() =>
+          enabled() ? reopenSelectionAfterRestart(registry, launchTarget, saved, awaitUsable) : Effect.void,
+        ),
+      );
+    });
 
 /** What a Rescan models run did. */
 export type RescanModelsOutcome = 'AlreadyRunning' | 'Rescanned';
