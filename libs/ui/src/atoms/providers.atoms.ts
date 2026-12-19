@@ -35,8 +35,9 @@ import {
   harnessAvailabilityAtom,
   providerJobAtom,
 } from './backendState.atoms.ts';
+import { awaitBackendUsable } from './harness.atoms.ts';
 import type { createHarnessAtoms } from './harness.atoms.ts';
-import { rescanModels } from './sessionReactivation.ts';
+import { captureSelectionToReopen, reopenSelectionAfterRestart, rescanModels } from './sessionReactivation.ts';
 import { unwrapUserSettings } from './userSettings/userSettings.atoms.ts';
 import type { createUserSettingsAtoms } from './userSettings/userSettings.atoms.ts';
 
@@ -314,6 +315,8 @@ export const createProvidersAtoms = (
           if (version === undefined) {
             return;
           }
+          // The stop closes every session of the provider; the Selected one is reopened once the new runtime is usable.
+          const selection = captureSelectionToReopen(get.registry, launchTarget);
           yield* runJob(
             get,
             launchTarget,
@@ -332,7 +335,18 @@ export const createProvidersAtoms = (
                 ),
               );
               yield* purgeSupersededRuntimes(launchTarget);
-            }),
+            }).pipe(
+              Effect.onExit(() =>
+                get(enabledLaunchTargetsAtom).includes(launchTarget)
+                  ? reopenSelectionAfterRestart(
+                      get.registry,
+                      launchTarget,
+                      selection,
+                      awaitBackendUsable(get.registry, launchTarget),
+                    )
+                  : Effect.void,
+              ),
+            ),
           );
         }),
       )

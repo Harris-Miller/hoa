@@ -184,6 +184,92 @@ export const reactivateActiveSessions = Effect.fn('reactivateActiveSessions')(fu
   );
 });
 
+/** What the Selected view was on a launch target before its Provider restarted. */
+export type SelectionToReopen =
+  | { readonly _tag: 'Session'; readonly sessionId: string }
+  | { readonly _tag: 'Virtual'; readonly virtual: NonNullable<ReturnType<typeof virtualOf>> };
+const virtualOf = (registry: Registry) => registry.get(virtualSessionAtom);
+
+/** Capture, before the Provider stops, the Selected active Session (or Bound draft) of `launchTarget`; none otherwise. */
+export const captureSelectionToReopen = (
+  registry: Registry,
+  launchTarget: AgentLaunchTarget,
+): SelectionToReopen | undefined => {
+  const selected = registry.get(selectedAtom);
+  if (selected?._tag === 'Session') {
+    const session = registry.get(backendHarnessSnapshotAtom(launchTarget)).sessions[selected.sessionId];
+    return session !== undefined && isSessionActiveOrActivating(session.status)
+      ? { _tag: 'Session', sessionId: selected.sessionId }
+      : undefined;
+  }
+  const virtual = virtualOf(registry);
+  return selected?._tag === 'Virtual' && virtual?.launchTarget === launchTarget
+    ? { _tag: 'Virtual', virtual }
+    : undefined;
+};
+
+/**
+ * After a Provider restart (runtime install): wait until it is usable, then reopen what was Selected, unless the user
+ * selected something else meanwhile. Reopening uses the normal Activate path (`session/resume` / `session/load`). A restart
+ * that never became usable leaves the Session inactive with the failure on it ("Activation failed" banner with Retry).
+ * Never fails; other sessions stay inactive until selected.
+ */
+export const reopenSelectionAfterRestart = Effect.fn('reopenSelectionAfterRestart')(function* (
+  registry: Registry,
+  launchTarget: AgentLaunchTarget,
+  saved: SelectionToReopen | undefined,
+  awaitUsable: Effect.Effect<void, BackendRestartFailed>,
+) {
+  if (saved === undefined) {
+    return;
+  }
+  const stillSelected = () => {
+    const selected = registry.get(selectedAtom);
+    return saved._tag === 'Session'
+      ? selected?._tag === 'Session' && selected.sessionId === saved.sessionId
+      : selected?._tag === 'Virtual';
+  };
+  const failure = yield* awaitUsable.pipe(
+    Effect.as(undefined),
+    Effect.catch(error => Effect.succeed(error)),
+  );
+  if (failure !== undefined) {
+    yield* Effect.logError('reopenSelectionAfterRestart restart failed', failure).pipe(
+      annotateLaunchTargetLogs(launchTarget),
+    );
+    if (saved._tag === 'Session') {
+      const message = `Provider restart failed: ${failure.reason}`;
+      updateHarnessSnapshot(registry, launchTarget, current =>
+        failActivation(current, saved.sessionId, [{ message }], undefined),
+      );
+    }
+    return;
+  }
+  if (!stillSelected()) {
+    return;
+  }
+  if (saved._tag === 'Virtual') {
+    yield* restoreVirtualAfterProviderRestart(registry, saved.virtual);
+    return;
+  }
+  yield* activateSession(registry, { launchTarget, sessionId: saved.sessionId, keepSelection: true }).pipe(
+    Effect.catchTag('AgentCapabilityMissing', error =>
+      Effect.sync(() => {
+        updateHarnessSnapshot(registry, launchTarget, current =>
+          failActivation(
+            current,
+            saved.sessionId,
+            [{ message: `${error.message} Start a new session to continue.` }],
+            undefined,
+          ),
+        );
+      }),
+    ),
+    logSessionFailure('reopenSelectionAfterRestart activate', { launchTarget, sessionId: saved.sessionId }),
+    Effect.ignore,
+  );
+});
+
 /** What a Rescan models run did. */
 export type RescanModelsOutcome = 'AlreadyRunning' | 'Rescanned';
 
