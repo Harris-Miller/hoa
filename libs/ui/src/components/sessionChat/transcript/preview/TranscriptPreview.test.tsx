@@ -2,28 +2,24 @@
 import { RegistryContext } from '@effect/atom-react';
 import { assert, it } from '@effect/vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { Effect, Layer } from 'effect';
+import { Effect } from 'effect';
 import { AtomRegistry } from 'effect/reactivity';
 import { afterEach, vi } from 'vitest';
 
-import { makeRecordingAnalytics, summarize } from '../../../analytics/recordingAnalytics.testing.ts';
-import { backendHarnessSnapshotAtom, selectedAtom } from '../../../atoms/backendState.atoms.ts';
-import { mockHostLayer } from '../../../atoms/mockHostLayer.testing.ts';
-import { createHostRuntime } from '../../../createHostRuntime.ts';
-import type { ChatItem, ToolKind } from '../../../host/sessionUpdateReducer.ts';
-import type { SubagentStatus } from '../../../host/subagent.ts';
-import { subagentStatus } from '../../../host/subagent.ts';
-import { bindHostRuntime } from '../../../hostRuntime.ts';
+import { backendHarnessSnapshotAtom, selectedAtom } from '../../../../atoms/backendState.atoms.ts';
+import { mockHostLayer } from '../../../../atoms/mockHostLayer.testing.ts';
+import { createHostRuntime } from '../../../../createHostRuntime.ts';
+import type { ChatItem, ToolKind } from '../../../../host/sessionUpdateReducer.ts';
+import type { SubagentStatus } from '../../../../host/subagent.ts';
+import { subagentStatus } from '../../../../host/subagent.ts';
+import { bindHostRuntime } from '../../../../hostRuntime.ts';
 import { showcaseItems, showcaseSubagents } from './transcriptPreviewFixtures.ts';
 
-const recording = makeRecordingAnalytics();
-bindHostRuntime(createHostRuntime(Layer.merge(mockHostLayer, recording.layer)));
-const { blockHostActions, TranscriptPreviewTab } = await import('./TranscriptPreviewTab.tsx');
+bindHostRuntime(createHostRuntime(mockHostLayer));
+const { blockHostActions, EmptyStatesPreview, TranscriptPreview } = await import('./TranscriptPreview.tsx');
+const { PREVIEW_SCENARIOS } = await import('./transcriptPreviewScenarios.ts');
 
-afterEach(() => {
-  cleanup();
-  recording.events.length = 0;
-});
+afterEach(cleanup);
 
 // Fails to compile when a new Chat item kind is added without a fixture decision here.
 const KINDS: Record<ChatItem['kind'], true> = {
@@ -50,11 +46,27 @@ const expandRegions = () => {
   });
 };
 
-const mount = () => {
+const scenarioOf = (id: (typeof PREVIEW_SCENARIOS)[number]['id']) => {
+  const found = PREVIEW_SCENARIOS.find(candidate => candidate.id === id);
+  assert.isDefined(found);
+  return found;
+};
+
+const mount = (id: (typeof PREVIEW_SCENARIOS)[number]['id'] = 'showcase') => {
   const outer = AtomRegistry.make();
   const view = render(
     <RegistryContext.Provider value={outer}>
-      <TranscriptPreviewTab />
+      <TranscriptPreview scenario={scenarioOf(id)} />
+    </RegistryContext.Provider>,
+  );
+  return { outer, view };
+};
+
+const mountEmpty = () => {
+  const outer = AtomRegistry.make();
+  const view = render(
+    <RegistryContext.Provider value={outer}>
+      <EmptyStatesPreview />
     </RegistryContext.Provider>,
   );
   return { outer, view };
@@ -77,26 +89,21 @@ it.effect('renders messages, tool calls, failures and handoff markers through Ch
   }),
 );
 
-it.effect('the Markdown sample lives on its own tab, not in the Showcase', () =>
+it.effect('the Markdown sample lives in its own story, not in the Showcase', () =>
   Effect.gen(function* () {
     mount();
     yield* Effect.promise(() => screen.findByText('Here are two images.'));
     assert.isNull(screen.queryByText('Markdown sample'));
-    act(() => {
-      screen.getByRole('button', { name: 'Markdown' }).click();
-    });
+    cleanup();
+    mount('markdown');
     yield* Effect.promise(() => screen.findByText('Markdown sample'));
     assert.isNull(screen.queryByText('Here are two images.'));
   }),
 );
 
-it.effect('the Empty states tab shows every empty state at once', () =>
+it.effect('the Empty states story shows every empty state at once', () =>
   Effect.gen(function* () {
-    mount();
-    yield* Effect.promise(() => screen.findByText('Here are two images.'));
-    act(() => {
-      screen.getByRole('button', { name: 'Empty states' }).click();
-    });
+    mountEmpty();
     yield* Effect.promise(() => screen.findByText('Activating session…'));
     assert.isNull(screen.queryByText('Here are two images.'));
     assert.deepStrictEqual(
@@ -142,35 +149,9 @@ it.effect('step controls reveal the transcript one Chat item at a time', () =>
   }),
 );
 
-it.effect('stepping captures one catalog event with the control only, and a tab change resets to the end', () =>
+it.effect('the Turn in flight story shows the live region with a running clock, unlike a finished turn', () =>
   Effect.gen(function* () {
-    mount();
-    yield* Effect.promise(() => screen.findByText('Here are two images.'));
-    act(() => {
-      screen.getByRole('button', { name: 'Start' }).click();
-    });
-    yield* Effect.promise(() =>
-      vi.waitFor(() => {
-        assert.lengthOf(recording.events, 1);
-      }),
-    );
-    assert.deepStrictEqual(summarize(recording.events), [
-      { name: 'transcript_preview_stepped', properties: { control: 'start' } },
-    ]);
-    act(() => {
-      screen.getByRole('button', { name: 'Turn in flight' }).click();
-    });
-    assert.strictEqual(stepLabel(), 'Item 3 of 3');
-  }),
-);
-
-it.effect('the Turn in flight tab shows the live region with a running clock, unlike a finished turn', () =>
-  Effect.gen(function* () {
-    mount();
-    yield* Effect.promise(() => screen.findByText('Here are two images.'));
-    act(() => {
-      screen.getByRole('button', { name: 'Turn in flight' }).click();
-    });
+    mount('in-flight');
     yield* Effect.promise(() => screen.findByText(/^Working for \d+s$/));
     assert.isNull(screen.queryByText(/^Worked for/));
     act(() => {
@@ -187,12 +168,8 @@ it.effect('the Turn in flight tab shows the live region with a running clock, un
 
 it.effect('never touches the outer registry', () =>
   Effect.gen(function* () {
-    const { outer, view } = mount();
+    const { outer, view } = mount('permission');
     const before = outer.get(backendHarnessSnapshotAtom('codex-acp'));
-    yield* Effect.promise(() => screen.findByText('Here are two images.'));
-    act(() => {
-      screen.getByRole('button', { name: 'Pending permission' }).click();
-    });
     yield* Effect.promise(() => screen.findByText(/needs permission/));
     assert.strictEqual(outer.get(backendHarnessSnapshotAtom('codex-acp')), before);
     assert.isUndefined(outer.get(selectedAtom));
@@ -260,11 +237,7 @@ it('the showcase fixture covers every Tool kind, Tool and Plan status, and Subag
 
 it.effect('action controls are inert: no click reaches a handler, while disclosure toggles still work', () =>
   Effect.gen(function* () {
-    mount();
-    yield* Effect.promise(() => screen.findByText('Here are two images.'));
-    act(() => {
-      screen.getByRole('button', { name: 'Empty states' }).click();
-    });
+    mountEmpty();
     const retry = yield* Effect.promise(() => screen.findByRole('button', { name: 'Retry' }));
     const reached = vi.fn();
     document.body.addEventListener('click', reached);
@@ -273,9 +246,8 @@ it.effect('action controls are inert: no click reaches a handler, while disclosu
     });
     document.body.removeEventListener('click', reached);
     assert.strictEqual(reached.mock.calls.length, 0);
-    act(() => {
-      screen.getByRole('button', { name: 'Showcase' }).click();
-    });
+    cleanup();
+    mount();
     yield* Effect.promise(() => screen.findByText('Here are two images.'));
     const collapsed = screen
       .getAllByTestId('chat-transcript-scroll')[0]
@@ -286,25 +258,6 @@ it.effect('action controls are inert: no click reaches a handler, while disclosu
       screen.getAllByTestId('chat-transcript-scroll')[0]?.querySelectorAll('button[aria-expanded="true"]').length ?? 0,
       0,
     );
-  }),
-);
-
-it.effect('selecting a scenario captures one catalog event with the scenario id only', () =>
-  Effect.gen(function* () {
-    mount();
-    yield* Effect.promise(() => screen.findByText('Here are two images.'));
-    act(() => {
-      screen.getByRole('button', { name: 'Pending permission' }).click();
-    });
-    yield* Effect.promise(() => screen.findByText(/needs permission/));
-    yield* Effect.promise(() =>
-      vi.waitFor(() => {
-        assert.lengthOf(recording.events, 1);
-      }),
-    );
-    assert.deepStrictEqual(summarize(recording.events), [
-      { name: 'transcript_preview_scenario_selected', properties: { scenario: 'permission' } },
-    ]);
   }),
 );
 
@@ -370,18 +323,17 @@ it('blockHostActions blocks Enter and Space on a link or action, but not on disc
 
 it.effect('Enter on a rendered action control is swallowed before any handler, while a disclosure still toggles', () =>
   Effect.gen(function* () {
-    mount();
-    yield* Effect.promise(() => screen.findByText('Here are two images.'));
-    act(() => {
-      screen.getByRole('button', { name: 'Empty states' }).click();
-    });
+    mountEmpty();
     const retry = yield* Effect.promise(() => screen.findByRole('button', { name: 'Retry' }));
     const reached = vi.fn();
     document.body.addEventListener('keydown', reached);
     fireEvent.keyDown(retry, { key: 'Enter' });
     document.body.removeEventListener('keydown', reached);
     assert.strictEqual(reached.mock.calls.length, 0);
-    const toolbarButton = screen.getByRole('button', { name: 'Showcase' });
+    cleanup();
+    mount();
+    yield* Effect.promise(() => screen.findByText('Here are two images.'));
+    const toolbarButton = screen.getByRole('button', { name: 'Start' });
     document.body.addEventListener('keydown', reached);
     fireEvent.keyDown(toolbarButton, { key: 'Enter' });
     document.body.removeEventListener('keydown', reached);

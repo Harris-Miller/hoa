@@ -13,7 +13,6 @@ import { createProjectsAtoms } from '../atoms/projects.atoms.ts';
 import { projectsAtom } from '../atoms/projectsState.atoms.ts';
 import { runAtomFn } from '../atoms/runAtomFn.testing.ts';
 import { createSessionLifecycleAtoms } from '../atoms/sessionLifecycle.atoms.ts';
-import { createTranscriptPreviewAtoms } from '../atoms/transcriptPreview.atoms.ts';
 import { createVirtualSessionAtoms } from '../atoms/virtualSession.atoms.ts';
 import { createWorkstreamActionAtoms } from '../atoms/workstreamActions.atoms.ts';
 import { createWorkstreamIn } from '../atoms/workstreamActions.ts';
@@ -44,8 +43,7 @@ const setup = Effect.fnUntraced(function* () {
   const chat = createChatAtoms(hostBag);
   const projectAtoms = createProjectsAtoms(hostBag);
   const workstreamAtoms = createWorkstreamActionAtoms(hostBag);
-  const transcriptPreview = createTranscriptPreviewAtoms(hostBag);
-  return { chat, events: recording.events, lifecycle, projectAtoms, registry, transcriptPreview, workstreamAtoms };
+  return { chat, events: recording.events, lifecycle, projectAtoms, registry, workstreamAtoms };
 });
 
 const target = { launchTarget: CODEX, sessionId: 's1' };
@@ -103,26 +101,6 @@ describe('action triggers', () => {
         { name: 'workstream_default_changed', properties: { action: 'cleared' } },
       ]);
       assert.notInclude(JSON.stringify(summarize(s.events)), MARKER);
-    }).pipe(Effect.scoped),
-  );
-
-  it.effect('selecting a Transcript preview scenario records its id only', () =>
-    Effect.gen(function* () {
-      const s = yield* setup();
-      yield* runAtomFn(s.registry, s.transcriptPreview.selectPreviewScenarioAtomFn, 'empty');
-      assert.deepStrictEqual(summarize(s.events), [
-        { name: 'transcript_preview_scenario_selected', properties: { scenario: 'empty' } },
-      ]);
-    }).pipe(Effect.scoped),
-  );
-
-  it.effect('using a Transcript preview step control records the control only', () =>
-    Effect.gen(function* () {
-      const s = yield* setup();
-      yield* runAtomFn(s.registry, s.transcriptPreview.stepPreviewAtomFn, 'next');
-      assert.deepStrictEqual(summarize(s.events), [
-        { name: 'transcript_preview_stepped', properties: { control: 'next' } },
-      ]);
     }).pipe(Effect.scoped),
   );
 

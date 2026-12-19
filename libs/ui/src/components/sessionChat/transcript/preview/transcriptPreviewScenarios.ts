@@ -1,17 +1,21 @@
 /**
- * Scenarios for the Developer panel's Transcript preview, and the isolated registry they are applied to. The registry is
+ * Scenarios for the Storybook transcript preview (story-only, never imported by the app), and the isolated registry they are applied to. The registry is
  * a fresh one: nothing here touches the app's own harness snapshot, selection, settings or sessions.
  */
 import { AsyncResult, AtomRegistry } from 'effect/reactivity';
 
-import { providerBootstrapDoneAtom, selectedAtom } from '../../../atoms/backendState.atoms.ts';
-import { updateHarnessSnapshot } from '../../../atoms/harnessSnapshot.ts';
-import { userSettingsDocumentAtom } from '../../../atoms/userSettings/userSettingsDocument.atoms.ts';
-import type { AcpBootstrapPhase, BackendHarnessSnapshot, SessionSnapshot } from '../../../host/acpSessionBootstrap.ts';
-import { initialSessionSnapshot } from '../../../host/acpSessionBootstrap.ts';
-import type { HandoffRef } from '../../../host/historyEntry.ts';
-import type { ChatItem } from '../../../host/sessionUpdateReducer.ts';
-import type { SubagentRecord } from '../../../host/subagent.ts';
+import { providerBootstrapDoneAtom, selectedAtom } from '../../../../atoms/backendState.atoms.ts';
+import { updateHarnessSnapshot } from '../../../../atoms/harnessSnapshot.ts';
+import { userSettingsDocumentAtom } from '../../../../atoms/userSettings/userSettingsDocument.atoms.ts';
+import type {
+  AcpBootstrapPhase,
+  BackendHarnessSnapshot,
+  SessionSnapshot,
+} from '../../../../host/acpSessionBootstrap.ts';
+import { initialSessionSnapshot } from '../../../../host/acpSessionBootstrap.ts';
+import type { HandoffRef } from '../../../../host/historyEntry.ts';
+import type { ChatItem } from '../../../../host/sessionUpdateReducer.ts';
+import type { SubagentRecord } from '../../../../host/subagent.ts';
 import {
   inFlightItems,
   markdownItems,
@@ -24,11 +28,11 @@ import {
 /** Every fixture lives on this launch target, in the preview's own registry. */
 const PREVIEW_LAUNCH_TARGET = 'codex-acp' as const;
 const HANDOFF_TARGET_ID = 'preview-handoff-target';
-/** The closed set of scenario ids: an Analytics property must be a closed union, never a free string. */
-export const PREVIEW_SCENARIO_IDS = ['showcase', 'markdown', 'in-flight', 'permission', 'empty'] as const;
+/** The closed set of scenario ids. */
+export const PREVIEW_SCENARIO_IDS = ['showcase', 'markdown', 'in-flight', 'permission'] as const;
 export type PreviewScenarioId = (typeof PREVIEW_SCENARIO_IDS)[number];
 
-/** The step controls, also a closed union for Analytics. */
+/** The step controls. */
 export const PREVIEW_STEP_CONTROLS = ['start', 'previous', 'next', 'end'] as const;
 export type PreviewStepControl = (typeof PREVIEW_STEP_CONTROLS)[number];
 
@@ -40,9 +44,9 @@ export type PreviewState = {
   readonly withHandoffLineage?: true;
 };
 
-/** A transcript the Developer panel steps through one Chat item at a time. */
+/** A transcript the preview steps through one Chat item at a time. */
 export type PreviewScenario = {
-  readonly id: Exclude<PreviewScenarioId, 'empty'>;
+  readonly id: PreviewScenarioId;
   /** Built on demand so a timestamp is fresh each time the scenario is opened. */
   readonly items: () => readonly ChatItem[];
   readonly label: string;
@@ -97,8 +101,6 @@ export const PREVIEW_SCENARIOS: readonly PreviewScenario[] = [
     subagents: {},
   },
 ];
-
-export const EMPTY_PREVIEW_TAB = { id: 'empty', label: 'Empty states' } as const;
 
 /** Every empty-transcript state, shown together. */
 export const EMPTY_PREVIEW_STATES: readonly EmptyPreviewState[] = [
