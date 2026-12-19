@@ -27,6 +27,8 @@ export const makePaintBootstrapScript = (legacyColorsJson = '{}'): string => `((
       const style = getComputedStyle(root);
       const background = style.getPropertyValue('--vscode-sideBar-background').trim() || style.getPropertyValue('--vscode-editor-background').trim();
       if (background && CSS.supports('color', background)) root.style.backgroundColor = background;
+      root.style.setProperty('--hoa-font-family', 'var(--vscode-font-family)');
+      root.style.setProperty('--hoa-font-size', 'var(--vscode-font-size)');
       return;
     }
     if (!colors || typeof colors !== 'object') return;

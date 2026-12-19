@@ -209,10 +209,8 @@ export const UserMessageView: FC<{
       <Message align="end">
         <MessageContent className="group/copy max-w-[min(85%,42rem)] items-end">
           <Bubble align="end" variant="muted">
-            <BubbleContent
-              className="flex flex-col gap-2 px-3.5 py-2.5"
-              style={{ backgroundColor: 'var(--user-message)' }}
-            >
+            {/* `!` beats the Bubble `muted` variant's child-selector background. */}
+            <BubbleContent className="flex flex-col gap-2 bg-user-message! px-3.5 py-2.5">
               {steering ? (
                 <span className="text-xs text-muted-foreground" data-testid="transcript-steering-label">
                   Steering

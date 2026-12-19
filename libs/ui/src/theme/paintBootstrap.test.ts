@@ -96,6 +96,14 @@ describe('startup paint', () => {
     expect(document.documentElement.style.backgroundColor).toBe('#eeeeee');
   });
 
+  it('paints the VS Code font before React mounts when matching the Host theme', () => {
+    document.body.dataset.vscodeThemeKind = 'vscode-dark';
+    vi.stubGlobal('CSS', { supports: () => true });
+    runInThisContext(paintBootstrapScript);
+    expect(document.documentElement.style.getPropertyValue('--hoa-font-family')).toBe('var(--vscode-font-family)');
+    expect(document.documentElement.style.getPropertyValue('--hoa-font-size')).toBe('var(--vscode-font-size)');
+  });
+
   it('uses the host slot and cached palette when matching is disabled', () => {
     writePaintThemeSettings(resolveThemeSettings({ lightTheme: 'mira-light', paintedSlot: 'dark' }), false);
     document.body.dataset.vscodeThemeKind = 'vscode-light';
