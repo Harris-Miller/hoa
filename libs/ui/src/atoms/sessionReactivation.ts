@@ -48,28 +48,45 @@ type ReactivateOptions = GroupOptions & {
 /** How a launch target's group ended. */
 type GroupOutcome = 'Restarted' | { readonly restartFailed: string };
 
-const activateGroup = (registry: Registry, launchTarget: AgentLaunchTarget, group: readonly SessionTarget[]) =>
-  Effect.forEach(
-    group,
-    target =>
-      activateSession(registry, { ...target, keepSelection: true }).pipe(
-        Effect.catchTag('AgentCapabilityMissing', error =>
-          Effect.sync(() => {
-            updateHarnessSnapshot(registry, launchTarget, current =>
-              failActivation(
-                current,
-                target.sessionId,
-                [{ message: `${error.message} Start a new session to continue.` }],
-                undefined,
-              ),
-            );
-          }),
-        ),
-        logSessionFailure('reactivateActiveSessions activate', target),
-        Effect.ignore,
-      ),
-    { concurrency: 1 },
+/** Show a failure on each Session's chat (the "Activation failed" banner with Retry). */
+const failSessions = (
+  registry: Registry,
+  launchTarget: AgentLaunchTarget,
+  sessionIds: readonly string[],
+  message: string,
+) => {
+  updateHarnessSnapshot(registry, launchTarget, current =>
+    sessionIds.reduce((next, sessionId) => failActivation(next, sessionId, [{ message }], undefined), current),
   );
+};
+
+/** Activate one Session after its Provider restarted. A failure is shown on the Session and logged; never fails. */
+const reactivateSession = (registry: Registry, target: SessionTarget, label: string) =>
+  activateSession(registry, { ...target, keepSelection: true }).pipe(
+    Effect.catchTag('AgentCapabilityMissing', error =>
+      Effect.sync(() => {
+        failSessions(
+          registry,
+          target.launchTarget,
+          [target.sessionId],
+          `${error.message} Start a new session to continue.`,
+        );
+      }),
+    ),
+    logSessionFailure(label, target),
+    Effect.ignore,
+  );
+
+const activateGroup = (registry: Registry, group: readonly SessionTarget[]) =>
+  Effect.forEach(group, target => reactivateSession(registry, target, 'reactivateActiveSessions activate'), {
+    concurrency: 1,
+  });
+
+/** The Virtual session when it is Bound to this launch target; a restart drops its target and Config. */
+const boundVirtualOf = (registry: Registry, launchTarget: AgentLaunchTarget) => {
+  const virtual = registry.get(virtualSessionAtom);
+  return virtual?.launchTarget === launchTarget ? virtual : undefined;
+};
 
 /** Deactivate every session of one launch target, restart its Provider, then Activate them again. */
 const reactivateTargetGroup = Effect.fnUntraced(function* (
@@ -81,7 +98,7 @@ const reactivateTargetGroup = Effect.fnUntraced(function* (
 ) {
   yield* Effect.forEach(group, target => deactivateSession(registry, target).pipe(Effect.ignore), { concurrency: 1 });
   // The restart drops a Bound Virtual draft's target and Config; capture them to restore it after.
-  const virtualBefore = registry.get(virtualSessionAtom);
+  const virtualBefore = boundVirtualOf(registry, launchTarget);
   // Restart rather than only close and resume: a Provider (Codex) may ignore changed MCP servers on a resume after a close.
   const restartError = yield* restartBackend(launchTarget, registry).pipe(
     Effect.andThen(options.afterRestart ?? Effect.void),
@@ -94,14 +111,16 @@ const reactivateTargetGroup = Effect.fnUntraced(function* (
     );
     // The sessions stay inactive: say so in each one's chat (the "Activation failed" banner with Retry).
     const reason = 'reason' in restartError ? restartError.reason : restartError.message;
-    const message = `Provider restart failed: ${reason}`;
-    updateHarnessSnapshot(registry, launchTarget, current =>
-      group.reduce((next, target) => failActivation(next, target.sessionId, [{ message }], undefined), current),
+    failSessions(
+      registry,
+      launchTarget,
+      group.map(target => target.sessionId),
+      `Provider restart failed: ${reason}`,
     );
     return { restartFailed: reason };
   }
-  yield* activateGroup(registry, launchTarget, group);
-  if (virtualBefore?.launchTarget === launchTarget) {
+  yield* activateGroup(registry, group);
+  if (virtualBefore !== undefined) {
     yield* restoreVirtualAfterProviderRestart(registry, virtualBefore);
   }
   return 'Restarted' as const;
@@ -183,6 +202,107 @@ export const reactivateActiveSessions = Effect.fn('reactivateActiveSessions')(fu
     }),
   );
 });
+
+/** What a launch target held right before its Provider stopped: its active Sessions and its Bound draft. */
+export type StateBeforeRestart = {
+  readonly activeSessionIds: ReadonlySet<string>;
+  readonly virtual: Parameters<typeof restoreVirtualAfterProviderRestart>[1] | undefined;
+};
+
+/** Capture, right before the Provider stops (not earlier: the user may select something else first). */
+export const captureStateBeforeRestart = (registry: Registry, launchTarget: AgentLaunchTarget): StateBeforeRestart => {
+  const { sessions } = registry.get(backendHarnessSnapshotAtom(launchTarget));
+  return {
+    activeSessionIds: new Set(
+      Object.entries(sessions)
+        .filter(([, session]) => isSessionActiveOrActivating(session.status))
+        .map(([id]) => id),
+    ),
+    virtual: boundVirtualOf(registry, launchTarget),
+  };
+};
+
+/**
+ * After a Provider restart (runtime install): wait until it is usable, then restore the draft and reopen the Session
+ * that is Selected now, if it was active before the stop (so a selection made during the install is honored; a
+ * selection of something else, or of a session that was already inactive, is left alone). Reopening uses the normal
+ * Activate path (`session/resume` / `session/load`). A restart that never became usable leaves the Selected Session
+ * inactive with the failure on it. Never fails; other sessions stay inactive until selected.
+ */
+export const reopenSelectionAfterRestart = Effect.fn('reopenSelectionAfterRestart')(function* (
+  registry: Registry,
+  launchTarget: AgentLaunchTarget,
+  saved: StateBeforeRestart,
+  awaitUsable: Effect.Effect<void, BackendRestartFailed>,
+) {
+  const selectedSessionId = () => {
+    const selected = registry.get(selectedAtom);
+    return selected?._tag === 'Session' && saved.activeSessionIds.has(selected.sessionId)
+      ? selected.sessionId
+      : undefined;
+  };
+  if (saved.activeSessionIds.size === 0 && saved.virtual === undefined) {
+    return;
+  }
+  const failure = yield* awaitUsable.pipe(
+    Effect.as(undefined),
+    Effect.catch(error => Effect.succeed(error)),
+  );
+  if (failure !== undefined) {
+    yield* Effect.logError('reopenSelectionAfterRestart restart failed', failure).pipe(
+      annotateLaunchTargetLogs(launchTarget),
+    );
+    const sessionId = selectedSessionId();
+    if (sessionId !== undefined) {
+      failSessions(registry, launchTarget, [sessionId], `Provider restart failed: ${failure.reason}`);
+    }
+    return;
+  }
+  // Serialized with Rescan models (it restarts and reactivates under the same lock), so the two never race.
+  yield* reactivateLockOf(registry).withPermits(1)(
+    Effect.gen(function* () {
+      if (saved.virtual !== undefined) {
+        yield* restoreVirtualAfterProviderRestart(registry, saved.virtual);
+      }
+      const sessionId = selectedSessionId();
+      if (sessionId !== undefined) {
+        yield* reactivateSession(registry, { launchTarget, sessionId }, 'reopenSelectionAfterRestart activate');
+      }
+    }),
+  );
+});
+
+/**
+ * Wrap the stop (and restart) of a Provider: capture right before it runs, and once it ends (success or failure)
+ * reopen the Selected Session when `enabled()` says the Provider is meant to run again. The reopen is detached: it waits
+ * for the new Provider to become usable (up to minutes), which must neither hold the caller's job open nor block its
+ * interruption by a repeat call.
+ */
+export const withSelectionReopened =
+  (
+    registry: Registry,
+    launchTarget: AgentLaunchTarget,
+    awaitUsable: Effect.Effect<void, BackendRestartFailed>,
+    enabled: () => boolean,
+  ) =>
+  <A, E, R>(stop: Effect.Effect<A, E, R>) =>
+    // Under the reactivation lock: a Rescan that holds it is mid Deactivate / restart / Activate, so capturing (or stopping)
+    // meanwhile would see its sessions inactive, or stop the Provider it is restarting. The detached reopen only queues
+    // for the lock once this releases, and `restartBackend` never goes through here, so there is no re-entrancy.
+    reactivateLockOf(registry).withPermits(1)(
+      Effect.suspend(() => {
+        const saved = captureStateBeforeRestart(registry, launchTarget);
+        return stop.pipe(
+          Effect.onExit(() =>
+            enabled()
+              ? Effect.forkDetach(reopenSelectionAfterRestart(registry, launchTarget, saved, awaitUsable)).pipe(
+                  Effect.asVoid,
+                )
+              : Effect.void,
+          ),
+        );
+      }),
+    );
 
 /** What a Rescan models run did. */
 export type RescanModelsOutcome = 'AlreadyRunning' | 'Rescanned';
