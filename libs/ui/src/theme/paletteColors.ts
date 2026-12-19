@@ -85,7 +85,7 @@ export const DEFAULT_DARK_COLORS: ThemeColors = {
     popover: '#1d2027',
     popoverForeground: '#f3f7ff',
     primary: '#60a7ff',
-    primaryForeground: '#ffffff',
+    primaryForeground: '#13171b',
     destructive: '#d7354a',
     destructiveForeground: '#ff6b6b',
     info: '#4c97ff',
@@ -508,8 +508,8 @@ const ROSE_PINE_DAWN_COLORS = fromScheme({
 });
 
 const MIRA_LIGHT_COLORS: ThemeColors = {
-  commandChipBackground: alpha('#f4f4f5', 0.08),
-  commandChipForeground: '#f4f4f5',
+  commandChipBackground: alpha('#86198f', 0.08),
+  commandChipForeground: '#86198f',
   composerBackground: '#ffffff',
   mode: 'light',
   userMessageBackground: alpha('#f4f4f5', 0.5),
@@ -542,8 +542,8 @@ const MIRA_LIGHT_COLORS: ThemeColors = {
   },
 };
 const MIRA_DARK_COLORS: ThemeColors = {
-  commandChipBackground: alpha('#27272a', 0.08),
-  commandChipForeground: '#27272a',
+  commandChipBackground: alpha('#93c5fd', 0.08),
+  commandChipForeground: '#93c5fd',
   composerBackground: 'oklch(0.26 0.006 271.191)',
   mode: 'dark',
   userMessageBackground: alpha('#27272a', 0.6),

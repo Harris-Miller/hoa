@@ -1,5 +1,7 @@
+import { useId } from 'react';
 import type { FC, ReactNode } from 'react';
 
+import { Label } from '#ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '#ui/select';
 import { Switch } from '#ui/switch';
 import { Tooltip, TooltipContent, TooltipTrigger } from '#ui/tooltip';
@@ -19,13 +21,16 @@ import type { AbsentOptionRow } from './wellKnownConfigOption.ts';
 
 const ROW_CLASS = 'flex min-h-7 items-center justify-between gap-4 rounded-md px-2 py-1 text-xs';
 
-const Row: FC<{ readonly children: ReactNode; readonly label: string; readonly title?: string }> = ({
-  children,
-  label,
-  title,
-}) => (
+const Row: FC<{
+  readonly children: ReactNode;
+  readonly id: string;
+  readonly label: string;
+  readonly title?: string;
+}> = ({ children, id, label, title }) => (
   <div className={ROW_CLASS} title={title}>
-    <span>{label}</span>
+    <Label className="text-xs font-normal" htmlFor={id}>
+      {label}
+    </Label>
     {children}
   </div>
 );
@@ -36,11 +41,14 @@ const SwitchRow: FC<{
   readonly label: string;
   readonly onChange: (on: boolean) => void;
   readonly title?: string;
-}> = ({ checked, disabled, label, onChange, title }) => (
-  <Row label={label} title={title}>
-    <Switch aria-label={label} checked={checked} disabled={disabled} onCheckedChange={onChange} size="sm" />
-  </Row>
-);
+}> = ({ checked, disabled, label, onChange, title }) => {
+  const id = useId();
+  return (
+    <Row id={id} label={label} title={title}>
+      <Switch id={id} aria-label={label} checked={checked} disabled={disabled} onCheckedChange={onChange} size="sm" />
+    </Row>
+  );
+};
 
 /** A disabled row cannot take focus, so the row (not the disabled control) is the tooltip's trigger and is made a tab stop so keyboard users can read the reason. */
 const ReasonTooltip: FC<{ readonly children: ReactNode; readonly reason: string }> = ({ children, reason }) =>
@@ -77,6 +85,7 @@ export const OptionRow: FC<{
   readonly onChange: (diff: ConfigValueDiff) => void;
   readonly option: NormalizedConfigOption;
 }> = ({ disabled, launchTarget, onChange, option }) => {
+  const id = useId();
   const label = optionRowLabel(launchTarget, option);
 
   if (option.type === 'boolean') {
@@ -109,7 +118,7 @@ export const OptionRow: FC<{
     return null;
   }
   return (
-    <Row label={label} title={option.description}>
+    <Row id={id} label={label} title={option.description}>
       <Select
         disabled={disabled}
         items={option.choices.map(choice => ({ label: choice.name, value: choice.id }))}
@@ -118,7 +127,7 @@ export const OptionRow: FC<{
         }}
         value={option.currentValue ?? ''}
       >
-        <SelectTrigger aria-label={label} className="min-w-30" size="sm">
+        <SelectTrigger id={id} aria-label={label} className="min-w-30" size="sm">
           <SelectValue />
         </SelectTrigger>
         <SelectContent>

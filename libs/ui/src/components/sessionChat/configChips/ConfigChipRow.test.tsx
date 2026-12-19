@@ -80,7 +80,7 @@ describe('ConfigChipRow', () => {
   it('reports an Options row change as a Config change diff', () => {
     const { changes } = mount();
     fireEvent.click(chip(1));
-    fireEvent.click(screen.getByLabelText('Fast mode'));
+    fireEvent.click(screen.getByRole('switch', { name: 'Fast mode' }));
     assert.deepStrictEqual(changes, [{ configId: 'fast-mode', type: 'boolean', value: true }]);
   });
 
@@ -230,7 +230,7 @@ describe('ConfigChipRow', () => {
         ],
       });
       fireEvent.click(chip(1));
-      assert.lengthOf(screen.getAllByLabelText('Ultracode'), 1);
+      assert.lengthOf(screen.getAllByRole('switch', { name: 'Ultracode' }), 1);
     });
 
     it('sets the picked model', () => {
@@ -253,14 +253,14 @@ describe('ConfigChipRow', () => {
     it('shows a disabled Ultracode row for Claude without an ultracode option', () => {
       mount({ agent: { value: 'claude-agent-acp' }, configOptions: [select('model', 'opus', ['opus'])] });
       fireEvent.click(chip(1));
-      assert.isTrue(screen.getByLabelText('Ultracode').hasAttribute('data-disabled'));
+      assert.isTrue(screen.getByRole('switch', { name: 'Ultracode' }).hasAttribute('data-disabled'));
     });
 
     it('always shows Plan and Fast, disabled when the session does not report them', () => {
       mount({ agent: { value: 'codex-acp' }, configOptions: [select('model', 'gpt', ['gpt'])] });
       fireEvent.click(chip(1));
-      assert.isTrue(screen.getByLabelText('Plan').hasAttribute('data-disabled'));
-      assert.isTrue(screen.getByLabelText('Fast mode').hasAttribute('data-disabled'));
+      assert.isTrue(screen.getByRole('switch', { name: 'Plan' }).hasAttribute('data-disabled'));
+      assert.isTrue(screen.getByRole('switch', { name: 'Fast mode' }).hasAttribute('data-disabled'));
     });
 
     it('falls back to a dropdown when collaboration_mode has more than default|plan', () => {
@@ -281,7 +281,7 @@ describe('ConfigChipRow', () => {
         configOptions: [select('model', 'gpt', ['gpt']), select('collaboration_mode', 'default', ['default', 'plan'])],
       });
       fireEvent.click(chip(1));
-      fireEvent.click(screen.getByLabelText('Plan'));
+      fireEvent.click(screen.getByRole('switch', { name: 'Plan' }));
       assert.deepStrictEqual(changes, [{ configId: 'collaboration_mode', type: 'select', value: 'plan' }]);
     });
 
