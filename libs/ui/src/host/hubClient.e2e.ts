@@ -36,24 +36,6 @@ import { createSession } from './sessionRpc.ts';
 
 const handoffFields = { currentState: 'state', nextSteps: 'next' };
 
-/**
- * A port nothing listens on right now. Only for a hub the client under test starts itself: the client needs the number
- * before the hub exists, so the gap between release and bind cannot be closed. A hub the test starts first binds port 0
- * instead (`startHubOnEphemeralPort`) and hands its bound port to the client.
- */
-const freePort = Effect.promise(
-  () =>
-    new Promise<number>(resolve => {
-      const server = createServer();
-      server.listen(0, '127.0.0.1', () => {
-        const { port } = server.address() as AddressInfo;
-        server.close(() => {
-          resolve(port);
-        });
-      });
-    }),
-);
-
 /** A temp OS home; the hub writes `<home>/.hoa/hub.json` and the client reads it from there. */
 const homeLayer = (home: string) =>
   Layer.mergeAll(
@@ -71,8 +53,11 @@ const homeLayer = (home: string) =>
 
 const TEST_DATABASE_FILE = 'hoa-test.sqlite';
 
-/** Run a hub process (discovery file included) in its own scope; close the scope to stop it. */
-const startHubIn = (home: string, port: number) =>
+/**
+ * Run a hub process (discovery file included) in its own scope; close the scope to stop it. Port 0 binds an OS-assigned
+ * port (no reserve-then-release race); a fixed port is only for restarting a hub where its predecessor was.
+ */
+const startHubIn = (home: string, port = 0) =>
   Effect.gen(function* () {
     const scope = yield* Scope.make();
     const hub = yield* runHubProcess({
@@ -82,22 +67,10 @@ const startHubIn = (home: string, port: number) =>
       port,
     }).pipe(Scope.provide(scope));
     yield* hub.awaitStartup;
-    return scope;
-  });
-
-/** Like {@link startHubIn} but the hub binds an OS-assigned port, returned with the scope: no reserve-then-release race. */
-const startHubOnEphemeralPort = (home: string) =>
-  Effect.gen(function* () {
-    const scope = yield* Scope.make();
-    const hub = yield* runHubProcess({
-      databaseFile: TEST_DATABASE_FILE,
-      home: join(home, '.hoa'),
-      idleGrace: '10 seconds',
-      port: 0,
-    }).pipe(Scope.provide(scope));
-    yield* hub.awaitStartup;
     return { port: hub.port, scope };
   });
+
+const startHubOnEphemeralPort = (home: string) => startHubIn(home);
 
 const waitFor = (predicate: (availability: HubAvailability) => boolean) =>
   Effect.callback<HubAvailability>(resume => {
@@ -145,8 +118,9 @@ describe('hub client + hub', () => {
     const home = mkdtempSync(join(tmpdir(), 'hoa-e2e-'));
     return Effect.gen(function* () {
       yield* Effect.addFinalizer(() => reset);
-      const productionPort = yield* freePort;
-      const port = yield* freePort;
+      // Port 0: the client learns each hub's port from its discovery file.
+      const productionPort = 0;
+      const port = 0;
       const databaseFile = branchDatabase('feature/test').file;
       const scope = yield* Effect.scope;
       const start = (file: string, hubPort: number, target: 'dev' | 'prod') =>
@@ -205,8 +179,8 @@ describe('hub client + hub', () => {
     const home = mkdtempSync(join(tmpdir(), 'hoa-e2e-'));
     return Effect.gen(function* () {
       yield* Effect.addFinalizer(() => reset);
-      const productionPort = yield* freePort;
-      const branchPort = yield* freePort;
+      const productionPort = 0;
+      const branchPort = 0;
       const scope = yield* Effect.scope;
       const start = (databaseFile: string, port: number) =>
         runHubProcess({
@@ -253,12 +227,12 @@ describe('hub client + hub', () => {
     const home = mkdtempSync(join(tmpdir(), 'hoa-e2e-'));
     return Effect.gen(function* () {
       yield* Effect.addFinalizer(() => reset);
-      const port = yield* freePort;
+      const port = 0;
       let hub: Scope.Closeable | undefined;
       yield* Effect.addFinalizer(() => (hub === undefined ? Effect.void : Scope.close(hub, Exit.void)));
       // Stands in for the launcher: starts a hub process (bind + discovery file) when the client finds none.
       const startHub = Effect.gen(function* () {
-        hub = yield* startHubIn(home, port);
+        hub = (yield* startHubIn(home, port)).scope;
       }).pipe(Effect.mapError(() => new HubUnavailable({ reason: 'start failed' })));
 
       yield* Effect.forkScoped(
@@ -267,7 +241,7 @@ describe('hub client + hub', () => {
       yield* waitFor(isAvailable);
 
       const { sessionId, token, url } = yield* sessionWithCredential();
-      assert.strictEqual(url, `http://127.0.0.1:${port}/mcp`);
+      assert.match(url, /^http:\/\/127\.0\.0\.1:[1-9]\d*\/mcp$/);
       assert.strictEqual(
         yield* agentSubmitsHandoff(url, token, sessionId, 'end to end plan'),
         renderHandoffDocument({ currentState: 'state', goal: 'end to end plan', nextSteps: 'next' }),
@@ -281,11 +255,11 @@ describe('hub client + hub', () => {
       const home = mkdtempSync(join(tmpdir(), 'hoa-e2e-'));
       return Effect.gen(function* () {
         yield* Effect.addFinalizer(() => reset);
-        const port = yield* freePort;
+        const port = 0;
         let hub: Scope.Closeable | undefined;
         yield* Effect.addFinalizer(() => (hub === undefined ? Effect.void : Scope.close(hub, Exit.void)));
         const startHub = Effect.gen(function* () {
-          hub = yield* startHubIn(home, port);
+          hub = (yield* startHubIn(home, port)).scope;
         }).pipe(Effect.mapError(() => new HubUnavailable({ reason: 'start failed' })));
         yield* Effect.forkScoped(
           runHubClient({ clientKind: 'test', databaseFile: TEST_DATABASE_FILE, port, registry, startHub }),
@@ -323,11 +297,11 @@ describe('hub client + hub', () => {
     const home = mkdtempSync(join(tmpdir(), 'hoa-e2e-'));
     return Effect.gen(function* () {
       yield* Effect.addFinalizer(() => reset);
-      const port = yield* freePort;
+      const port = 0;
       let hub: Scope.Closeable | undefined;
       yield* Effect.addFinalizer(() => (hub === undefined ? Effect.void : Scope.close(hub, Exit.void)));
       const startHub = Effect.gen(function* () {
-        hub = yield* startHubIn(home, port);
+        hub = (yield* startHubIn(home, port)).scope;
       }).pipe(Effect.mapError(() => new HubUnavailable({ reason: 'start failed' })));
       yield* Effect.forkScoped(
         runHubClient({ clientKind: 'test', databaseFile: TEST_DATABASE_FILE, port, registry, startHub }),
@@ -354,7 +328,7 @@ describe('hub client + hub', () => {
     const home = mkdtempSync(join(tmpdir(), 'hoa-e2e-dev-'));
     return Effect.gen(function* () {
       yield* Effect.addFinalizer(() => reset);
-      const port = yield* freePort;
+      const port = 0;
       let hub: Scope.Closeable | undefined;
       yield* Effect.addFinalizer(() => (hub === undefined ? Effect.void : Scope.close(hub, Exit.void)));
       const startHub = Effect.gen(function* () {
@@ -439,11 +413,12 @@ describe('hub client + hub', () => {
     );
     return Effect.gen(function* () {
       yield* Effect.addFinalizer(() => reset);
-      const port = yield* freePort;
-      let hub = yield* startHubIn(home, port);
+      // The first hub binds port 0; only the restart must reuse its port (the client's contract), which cannot be reserved.
+      const { port, scope: first } = yield* startHubOnEphemeralPort(home);
+      let hub = first;
       yield* Effect.addFinalizer(() => Scope.close(hub, Exit.void));
       const startHub = Effect.gen(function* () {
-        hub = yield* startHubIn(home, port);
+        hub = (yield* startHubIn(home, port)).scope;
       }).pipe(Effect.mapError(() => new HubUnavailable({ reason: 'start failed' })));
 
       yield* Effect.forkScoped(
@@ -478,15 +453,15 @@ describe('hub client + hub', () => {
     const home = mkdtempSync(join(tmpdir(), 'hoa-e2e-'));
     return Effect.gen(function* () {
       yield* Effect.addFinalizer(() => reset);
-      const port = yield* freePort;
-      // What a SIGKILLed hub leaves behind: same fixed port, a dead pid, a secret no live hub accepts.
+      const port = 0;
+      // What a SIGKILLed hub leaves behind: a dead pid on a port nobody serves, a secret no live hub accepts.
       mkdirSync(join(home, '.hoa'), { recursive: true });
       writeFileSync(
         join(home, '.hoa', 'hub.json'),
         JSON.stringify({
           databaseIdentity: databaseIdentity(TEST_DATABASE_FILE),
           pid: 999_999,
-          port,
+          port: 1,
           protocolVersion: PROTOCOL_VERSION,
           secret: 'dead',
         }),
@@ -495,6 +470,7 @@ describe('hub client + hub', () => {
       const testScope = yield* Effect.scope;
       const startHub = Effect.gen(function* () {
         const running = yield* startHubServer({ ...testHubDatabase(), idleGrace: '10 seconds', port, secret: 'live' });
+        const livePort = running.port;
         yield* running.awaitStartup;
         yield* Effect.forkIn(
           Effect.andThen(
@@ -505,7 +481,7 @@ describe('hub client + hub', () => {
                 JSON.stringify({
                   databaseIdentity: databaseIdentity(TEST_DATABASE_FILE),
                   pid: hubPid,
-                  port,
+                  port: livePort,
                   protocolVersion: PROTOCOL_VERSION,
                   secret: 'live',
                 }),
@@ -535,15 +511,17 @@ describe('hub client + hub', () => {
   it.live('degrades with a reason when another program holds the port', () =>
     Effect.gen(function* () {
       yield* Effect.addFinalizer(() => reset);
-      const port = yield* freePort;
       const squatter = createServer((_request, response) => {
         response.end('not a hub');
       });
-      yield* Effect.acquireRelease(
+      // Bind port 0 and use the bound port: no reserve-then-release race.
+      const port = yield* Effect.acquireRelease(
         Effect.promise(
           () =>
-            new Promise<void>(resolve => {
-              squatter.listen(port, '127.0.0.1', resolve);
+            new Promise<number>(resolve => {
+              squatter.listen(0, '127.0.0.1', () => {
+                resolve((squatter.address() as AddressInfo).port);
+              });
             }),
         ),
         () =>
@@ -569,7 +547,7 @@ describe('hub client + hub', () => {
   it.live("degrades with the launcher's reason when no hub can be started", () =>
     Effect.gen(function* () {
       yield* Effect.addFinalizer(() => reset);
-      const port = yield* freePort;
+      const port = 0;
       const startHub = Effect.fail(new HubUnavailable({ reason: 'Node.js was not found on PATH.' }));
 
       yield* Effect.forkScoped(

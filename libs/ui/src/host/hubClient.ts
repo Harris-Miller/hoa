@@ -61,6 +61,10 @@ class HubConnectionLost extends Schema.TaggedError<HubConnectionLost>()('HubConn
 export type HubClientOptions<R> = HubToolContext & {
   readonly clientKind: ClientKind;
   readonly buildTarget?: 'dev' | 'prod';
+  /**
+   * The hub's fixed port. `0` (tests only) means the hub binds an OS-assigned port and the client learns it from the hub's
+   * own discovery file, with no reserve-then-release race; the hub is not restarted after a failed startup in that mode.
+   */
   readonly port: number;
   /** Start a hub when none answers (the launcher); fails with why it cannot (Node missing, bundle missing…). */
   readonly startHub: Effect.Effect<void, HubUnavailable, R>;
@@ -69,6 +73,7 @@ export type HubClientOptions<R> = HubToolContext & {
     | {
         readonly databaseFile: string;
         readonly production: {
+          /** `0` as for {@link HubClientOptions.port}. */
           readonly port: number;
           readonly packagedDevPort: number;
           readonly startHub: Effect.Effect<void, HubUnavailable, R>;
@@ -243,37 +248,66 @@ const settledHub = Effect.fnUntraced(function* <R>(options: HubClientOptions<R>,
   return hub;
 });
 
+/**
+ * Port-0 mode: the live hub recorded in the discovery file, else a hub started now. A leftover file of a dead hub is never
+ * trusted: the new file must carry another secret and name a pid that answers `/health` on its port.
+ */
+const resolveDiscoveredPort = Effect.fnUntraced(function* <R>(options: HubClientOptions<R>) {
+  const target = options.buildTarget ?? 'prod';
+  const read = readDiscovery(target, options.databaseFile).pipe(Effect.option);
+  const live = (discovery: Discovery) =>
+    probe(discovery.port).pipe(Effect.map(found => found._tag === 'hub' && found.pid === discovery.pid));
+  const before = yield* read;
+  if (before._tag === 'Some' && (yield* live(before.value))) {
+    return before.value.port;
+  }
+  yield* Effect.logInfo('No hub answering; starting one');
+  yield* options.startHub;
+  const started = yield* read.pipe(
+    Effect.flatMap(next =>
+      next._tag === 'Some' && next.value.secret !== (before._tag === 'Some' ? before.value.secret : undefined)
+        ? live(next.value).pipe(Effect.map(ok => (ok ? next.value.port : undefined)))
+        : Effect.succeed(undefined),
+    ),
+    Effect.repeat({ schedule: Schedule.spaced('200 millis'), until: port => port !== undefined }),
+    Effect.timeoutOption(START_TIMEOUT),
+  );
+  if (started._tag === 'None' || started.value === undefined) {
+    return yield* new HubUnavailable({ reason: HUB_DID_NOT_START });
+  }
+  return started.value;
+});
+
 /** A hub answering on `port` with a matching protocol, and its discovery record; starts one if none answers. */
 const ensureHub = Effect.fnUntraced(function* <R>(
-  options: HubClientOptions<R>,
+  input: HubClientOptions<R>,
   cycle: RestartCycle,
 ): Effect.fn.Return<Discovery, HubUnavailable, R | FileSystem | Path | OS> {
-  if (options.production !== undefined && options.databaseFile !== undefined) {
+  if (input.production !== undefined && input.databaseFile !== undefined) {
     const fs = yield* FileSystem;
     const path = yield* Path;
     const exists = yield* fs
-      .exists(path.join(yield* resolveHome(), options.databaseFile))
+      .exists(path.join(yield* resolveHome(), input.databaseFile))
       .pipe(Effect.mapError(() => new HubUnavailable({ reason: 'Could not check the branch database.' })));
     if (!exists) {
-      const packaged = yield* probe(options.production.packagedDevPort);
+      const packaged = yield* probe(input.production.packagedDevPort);
       const usePackaged =
         packaged._tag === 'hub' &&
         packaged.ready &&
         packaged.version === PROTOCOL_VERSION &&
         packaged.databaseIdentity === databaseIdentity(PRODUCTION_DATABASE_FILE);
-      const productionPort = usePackaged ? options.production.packagedDevPort : options.production.port;
       const production = yield* ensureHub(
         {
-          clientKind: options.clientKind,
-          registry: options.registry,
-          port: productionPort,
+          clientKind: input.clientKind,
+          registry: input.registry,
+          port: usePackaged ? input.production.packagedDevPort : input.production.port,
           startHub: usePackaged
             ? Effect.fail(
                 new HubUnavailable({
                   reason: 'The packaged development hub stopped. Retrying the branch database copy.',
                 }),
               )
-            : options.production.startHub,
+            : input.production.startHub,
           buildTarget: usePackaged ? 'dev' : 'prod',
           databaseFile: PRODUCTION_DATABASE_FILE,
         },
@@ -281,7 +315,7 @@ const ensureHub = Effect.fnUntraced(function* <R>(
       );
       const response = yield* Effect.tryPromise(() =>
         fetch(
-          `http://${HUB_HOST}:${productionPort}/bootstrap?secret=${encodeURIComponent(production.secret)}&database=${encodeURIComponent(options.databaseFile ?? '')}`,
+          `http://${HUB_HOST}:${production.port}/bootstrap?secret=${encodeURIComponent(production.secret)}&database=${encodeURIComponent(input.databaseFile ?? '')}`,
           { method: 'POST' },
         ),
       ).pipe(Effect.mapError(() => new HubUnavailable({ reason: BRANCH_COPY_FAILED })));
@@ -290,6 +324,8 @@ const ensureHub = Effect.fnUntraced(function* <R>(
       }
     }
   }
+  const options: HubClientOptions<R> =
+    input.port === 0 ? { ...input, port: yield* resolveDiscoveredPort(input) } : input;
   let found = yield* probe(options.port);
   if (found._tag === 'absent') {
     yield* Effect.logInfo('No hub answering; starting one', options.port);
@@ -397,7 +433,7 @@ const wireSummary = (message: ClientMessage | HubMessage): unknown => {
 /** One connection: connect, install, serve until the socket drops (always ends in `HubUnavailable`). */
 const connectOnce = Effect.fnUntraced(function* <R>(options: HubClientOptions<R>, cycle: RestartCycle) {
   const discovery = yield* ensureHub(options, cycle);
-  const url = `ws://${HUB_HOST}:${options.port}/clients?${clientsQuery({ appSessionId, clientKind: options.clientKind, secret: discovery.secret })}`;
+  const url = `ws://${HUB_HOST}:${discovery.port}/clients?${clientsQuery({ appSessionId, clientKind: options.clientKind, secret: discovery.secret })}`;
   const socket = yield* Socket.makeWebSocket(url).pipe(Effect.provide(Socket.layerWebSocketConstructorGlobal));
   // The reader dials and waits for open; the writer is only usable after that.
   const pull = yield* Socket.readerString(socket).pipe(
@@ -453,7 +489,7 @@ const connectOnce = Effect.fnUntraced(function* <R>(options: HubClientOptions<R>
         token,
         type: 'bind',
       }),
-    mcpUrl: `http://${HUB_HOST}:${options.port}/mcp`,
+    mcpUrl: `http://${HUB_HOST}:${discovery.port}/mcp`,
     register: token =>
       Effect.gen(function* () {
         const answer = Deferred.makeUnsafe<boolean>();
@@ -491,7 +527,7 @@ const connectOnce = Effect.fnUntraced(function* <R>(options: HubClientOptions<R>
   );
   yield* installHubStore(storeApi);
   setHubAvailability({ _tag: 'available' });
-  yield* Effect.logInfo('Hub client connected', { clientKind: options.clientKind, port: options.port });
+  yield* Effect.logInfo('Hub client connected', { clientKind: options.clientKind, port: discovery.port });
 
   const decode = Schema.decodeUnknownEffect(Schema.fromJsonString(HubMessage));
   const restored = Effect.fnUntraced(function* (token: string, accepted: boolean) {
