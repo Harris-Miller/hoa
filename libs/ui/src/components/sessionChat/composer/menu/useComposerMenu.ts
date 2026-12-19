@@ -3,7 +3,7 @@
  * match lists, focus clamping and choose/close semantics, and hands back what the editor and the two menus consume.
  */
 import { useAtomValue } from '@effect/atom-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 
 import type { ComposerImageSource } from '../../../../atoms/composer.atoms.ts';
@@ -12,7 +12,11 @@ import { commandVisibilityPrefsAtom } from '../../../../atoms/userSettings/userS
 import type { AgentLaunchTarget } from '../../../../host/agentLaunchTarget.ts';
 import type { AvailableCommand } from '../../../../host/sessionUpdateReducer.ts';
 import { hostRuntime } from '../../../../hostRuntime.ts';
-import type { ComposerCommandMenuKeyHandlers, ComposerPromptChange } from '../editor/ComposerPromptEditor.tsx';
+import type {
+  ComposerCommandMenuKeyHandlers,
+  ComposerMenuAria,
+  ComposerPromptChange,
+} from '../editor/ComposerPromptEditor.tsx';
 import type { ComposerCommandMenuProps } from './ComposerCommandMenu.tsx';
 import type { ComposerMentionMenuProps } from './ComposerMentionMenu.tsx';
 import {
@@ -23,6 +27,7 @@ import {
   moveComposerMenuFocus,
 } from './composerMenu.ts';
 import type { ComposerMenuChoice } from './composerMenu.ts';
+import { composerMenuOptionId } from './ComposerMenuShell.tsx';
 import { detectComposerTrigger, isCommandTrigger } from './composerTrigger.ts';
 import { filterAvailableCommandMatches } from './filterAvailableCommands.ts';
 import { filterFsListingMatches } from './filterFsListingEntries.ts';
@@ -47,6 +52,8 @@ export type UseComposerMenu = {
   /** Reset to closed (Composer calls this on Send). */
   readonly close: () => void;
   readonly commandMenuProps: ComposerCommandMenuProps;
+  /** What the editor exposes to assistive tech while a menu is open (focus stays in the editor). */
+  readonly editorAria: ComposerMenuAria;
   /** Editor key handlers; drive both the command and the mention menu. */
   readonly keyHandlers: ComposerCommandMenuKeyHandlers;
   readonly mentionMenuProps: ComposerMentionMenuProps;
@@ -156,7 +163,17 @@ export const useComposerMenu = ({
     [launchTarget, setDraft],
   );
 
+  const listboxId = useId();
+  const menuOpen = commandOpen || mentionOpen;
   const activeMenuCount = mentionTrigger !== null ? filteredMentions.length : filteredCommandMatches.length;
+  const editorAria: ComposerMenuAria = {
+    activeDescendant:
+      menuOpen && !mentionLoading && activeMenuCount > 0
+        ? composerMenuOptionId(listboxId, mentionTrigger !== null ? clampedMentionFocus : clampedCommandFocus)
+        : undefined,
+    controls: listboxId,
+    expanded: menuOpen,
+  };
 
   const keyHandlers = useMemo(
     () => ({
@@ -231,6 +248,7 @@ export const useComposerMenu = ({
     close,
     commandMenuProps: {
       focusedIndex: clampedCommandFocus,
+      listboxId,
       matches: filteredCommandMatches,
       onFocusIndexChange: setMenuFocus,
       onSelect: command => {
@@ -238,9 +256,11 @@ export const useComposerMenu = ({
       },
       open: commandOpen,
     },
+    editorAria,
     keyHandlers,
     mentionMenuProps: {
       focusedIndex: clampedMentionFocus,
+      listboxId,
       loading: mentionLoading,
       matches: filteredMentions,
       onFocusIndexChange: setMenuFocus,

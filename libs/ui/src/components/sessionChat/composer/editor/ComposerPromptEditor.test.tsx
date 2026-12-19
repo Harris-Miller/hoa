@@ -1,6 +1,5 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest';
-import { ThemeProvider } from '@mui/material/styles';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { Effect } from 'effect';
 import {
@@ -18,7 +17,6 @@ import { mockHostLayer } from '../../../../atoms/mockHostLayer.testing.ts';
 import { createHostRuntime } from '../../../../createHostRuntime.ts';
 import type { AvailableCommand } from '../../../../host/sessionUpdateReducer.ts';
 import { bindHostRuntime } from '../../../../hostRuntime.ts';
-import { theme } from '../../../../theme/themes.ts';
 import type { ComposerPromptChange } from './ComposerPromptEditor.tsx';
 
 bindHostRuntime(createHostRuntime(mockHostLayer));
@@ -46,11 +44,9 @@ const mount = (
     placeholder: 'Message',
   };
   const tree = (next: string) => (
-    <ThemeProvider theme={theme}>
-      <div onDrop={options.onDropCapture}>
-        <ComposerPromptEditor {...props} value={next} />
-      </div>
-    </ThemeProvider>
+    <div onDrop={options.onDropCapture}>
+      <ComposerPromptEditor {...props} value={next} />
+    </div>
   );
   const view = render(tree(value));
   return {

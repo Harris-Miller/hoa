@@ -1,11 +1,10 @@
-import Alert from '@mui/material/Alert';
-import Box from '@mui/material/Box';
-import Paper from '@mui/material/Paper';
 import type { FC } from 'react';
+
+import { Alert } from '#ui/alert';
 
 import type { NormalizedConfigOption } from '../../host/acpSessionBootstrap.ts';
 import type { AgentLaunchTarget } from '../../host/agentLaunchTarget.ts';
-import { composerChipRowSx, composerPaperSx } from './composer/composerChrome.ts';
+import { COMPOSER_CHIP_ROW_CLASS, COMPOSER_SURFACE_CLASS } from './composer/composerChrome.ts';
 import { ConfigChipRow } from './configChips/ConfigChipRow.tsx';
 
 const noop = () => undefined;
@@ -16,9 +15,11 @@ export const SubagentDock: FC<{
   readonly launchTarget: AgentLaunchTarget;
   readonly unavailableModelIds: readonly string[] | undefined;
 }> = ({ configOptions, launchTarget, unavailableModelIds }) => (
-  <Paper sx={[composerPaperSx, { m: 1 }]}>
-    <Alert severity="info">Subagent session — read-only.</Alert>
-    <Box sx={composerChipRowSx}>
+  <div className={`${COMPOSER_SURFACE_CLASS} m-2`}>
+    <Alert role="status" variant="info">
+      Subagent session — read-only.
+    </Alert>
+    <div className={COMPOSER_CHIP_ROW_CLASS}>
       <ConfigChipRow
         agent={{
           disabled: true,
@@ -33,6 +34,6 @@ export const SubagentDock: FC<{
         onConfigChange={noop}
         unavailableModelIds={unavailableModelIds}
       />
-    </Box>
-  </Paper>
+    </div>
+  </div>
 );

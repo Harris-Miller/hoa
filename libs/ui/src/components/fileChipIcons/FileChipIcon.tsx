@@ -1,4 +1,4 @@
-/** MUI-free theme-aware file/folder/link icon (Tailwind). The MUI `FileChipIconView` stays for the composer (#659). */
+/** Theme-aware file/folder/link icon (Tailwind). */
 import { useAtomValue } from '@effect/atom-react';
 import type { FC } from 'react';
 

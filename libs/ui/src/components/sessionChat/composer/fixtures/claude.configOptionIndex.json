@@ -1,0 +1,503 @@
+{
+  "defaultModelId": "haiku",
+  "unavailableModelIds": ["claude-fable-5-1"],
+  "byModel": {
+    "haiku": [
+      {
+        "type": "select",
+        "id": "model",
+        "name": "Model",
+        "category": "model",
+        "description": "AI model to use",
+        "choices": [
+          {
+            "id": "opus",
+            "name": "Opus 5.5",
+            "description": "For complex work and everyday tasks"
+          },
+          {
+            "id": "sonnet",
+            "name": "Sonnet 5.5",
+            "description": "Most efficient for simpler tasks"
+          },
+          {
+            "id": "fable",
+            "name": "Fable 5.2",
+            "description": "For your toughest challenges"
+          },
+          {
+            "id": "haiku",
+            "name": "Haiku 5.5",
+            "description": "Fastest for quick answers"
+          },
+          {
+            "id": "claude-fable-5-1",
+            "name": "Fable 5.1",
+            "description": "Most capable for your hardest and longest-running tasks"
+          },
+          {
+            "id": "claude-haiku-4-5-20251001",
+            "name": "Haiku 4.5",
+            "description": "Fastest for quick answers"
+          },
+          {
+            "id": "claude-sonnet-5",
+            "name": "Sonnet 5",
+            "description": "Efficient for routine tasks"
+          },
+          {
+            "id": "claude-opus-5",
+            "name": "Opus 5",
+            "description": "Best for everyday, complex tasks"
+          },
+          {
+            "id": "claude-fable-5",
+            "name": "Fable 5",
+            "description": "Most capable for your hardest and longest-running tasks"
+          },
+          {
+            "id": "claude-opus-4-8",
+            "name": "Opus 4.8",
+            "description": "Best for everyday, complex tasks"
+          },
+          {
+            "id": "claude-opus-4-7",
+            "name": "Opus 4.7",
+            "description": "Best for everyday, complex tasks"
+          },
+          {
+            "id": "claude-opus-4-6",
+            "name": "Opus 4.6",
+            "description": "Best for everyday, complex tasks"
+          },
+          {
+            "id": "claude-sonnet-4-6",
+            "name": "Sonnet 4.6",
+            "description": "Efficient for routine tasks"
+          }
+        ],
+        "currentValue": "haiku",
+        "recommendedValue": "opus"
+      },
+      {
+        "type": "select",
+        "id": "effort",
+        "name": "Effort",
+        "category": "thought_level",
+        "description": "Available effort levels for this model",
+        "choices": [
+          {
+            "id": "low",
+            "name": "Low"
+          },
+          {
+            "id": "medium",
+            "name": "Medium"
+          },
+          {
+            "id": "high",
+            "name": "High"
+          },
+          {
+            "id": "xhigh",
+            "name": "Xhigh"
+          },
+          {
+            "id": "max",
+            "name": "Max"
+          }
+        ],
+        "currentValue": "low",
+        "recommendedValue": "medium"
+      },
+      {
+        "type": "select",
+        "id": "mode",
+        "name": "Mode",
+        "category": "mode",
+        "description": "Session permission mode",
+        "choices": [
+          {
+            "id": "default",
+            "name": "Manual",
+            "description": "Always ask before making changes"
+          },
+          {
+            "id": "acceptEdits",
+            "name": "Accept edits",
+            "description": "Automatically accept all file edits"
+          },
+          {
+            "id": "plan",
+            "name": "Plan",
+            "description": "Create a plan before making changes"
+          },
+          {
+            "id": "auto",
+            "name": "Auto",
+            "description": "Claude handles permission decisions"
+          },
+          {
+            "id": "bypassPermissions",
+            "name": "Bypass permissions",
+            "description": "Accepts all permissions"
+          }
+        ],
+        "currentValue": "bypassPermissions"
+      },
+      {
+        "type": "select",
+        "id": "agent",
+        "name": "Agent",
+        "description": "Main-thread agent persona",
+        "choices": [
+          {
+            "id": "default",
+            "name": "Default",
+            "description": "Standard Claude Code agent"
+          },
+          {
+            "id": "search",
+            "name": "search",
+            "description": "Cheap read-only agent for finding files, symbols, and facts in a codebase. Use for lookups and \"where is X\" questions that need no edits or deep reasoning."
+          }
+        ],
+        "currentValue": "default"
+      }
+    ],
+    "opus": [
+      {
+        "type": "select",
+        "id": "model",
+        "name": "Model",
+        "category": "model",
+        "description": "AI model to use",
+        "choices": [
+          {
+            "id": "opus",
+            "name": "Opus 5.5",
+            "description": "For complex work and everyday tasks"
+          },
+          {
+            "id": "sonnet",
+            "name": "Sonnet 5.5",
+            "description": "Most efficient for simpler tasks"
+          },
+          {
+            "id": "fable",
+            "name": "Fable 5.2",
+            "description": "For your toughest challenges"
+          },
+          {
+            "id": "haiku",
+            "name": "Haiku 5.5",
+            "description": "Fastest for quick answers"
+          },
+          {
+            "id": "claude-fable-5-1",
+            "name": "Fable 5.1",
+            "description": "Most capable for your hardest and longest-running tasks"
+          },
+          {
+            "id": "claude-haiku-4-5-20251001",
+            "name": "Haiku 4.5",
+            "description": "Fastest for quick answers"
+          },
+          {
+            "id": "claude-sonnet-5",
+            "name": "Sonnet 5",
+            "description": "Efficient for routine tasks"
+          },
+          {
+            "id": "claude-opus-5",
+            "name": "Opus 5",
+            "description": "Best for everyday, complex tasks"
+          },
+          {
+            "id": "claude-fable-5",
+            "name": "Fable 5",
+            "description": "Most capable for your hardest and longest-running tasks"
+          },
+          {
+            "id": "claude-opus-4-8",
+            "name": "Opus 4.8",
+            "description": "Best for everyday, complex tasks"
+          },
+          {
+            "id": "claude-opus-4-7",
+            "name": "Opus 4.7",
+            "description": "Best for everyday, complex tasks"
+          },
+          {
+            "id": "claude-opus-4-6",
+            "name": "Opus 4.6",
+            "description": "Best for everyday, complex tasks"
+          },
+          {
+            "id": "claude-sonnet-4-6",
+            "name": "Sonnet 4.6",
+            "description": "Efficient for routine tasks"
+          }
+        ],
+        "currentValue": "opus",
+        "recommendedValue": "haiku"
+      },
+      {
+        "type": "select",
+        "id": "effort",
+        "name": "Effort",
+        "category": "thought_level",
+        "description": "Available effort levels for this model",
+        "choices": [
+          {
+            "id": "low",
+            "name": "Low"
+          },
+          {
+            "id": "medium",
+            "name": "Medium"
+          },
+          {
+            "id": "high",
+            "name": "High"
+          },
+          {
+            "id": "xhigh",
+            "name": "Xhigh"
+          },
+          {
+            "id": "max",
+            "name": "Max"
+          }
+        ],
+        "currentValue": "high",
+        "recommendedValue": "medium"
+      },
+      {
+        "type": "boolean",
+        "id": "fast",
+        "name": "Fast mode",
+        "category": "speed",
+        "description": "Faster responses on supported models",
+        "currentValue": false
+      },
+      {
+        "type": "select",
+        "id": "mode",
+        "name": "Mode",
+        "category": "mode",
+        "description": "Session permission mode",
+        "choices": [
+          {
+            "id": "default",
+            "name": "Manual",
+            "description": "Always ask before making changes"
+          },
+          {
+            "id": "acceptEdits",
+            "name": "Accept edits",
+            "description": "Automatically accept all file edits"
+          },
+          {
+            "id": "plan",
+            "name": "Plan",
+            "description": "Create a plan before making changes"
+          },
+          {
+            "id": "auto",
+            "name": "Auto",
+            "description": "Claude handles permission decisions"
+          },
+          {
+            "id": "bypassPermissions",
+            "name": "Bypass permissions",
+            "description": "Accepts all permissions"
+          }
+        ],
+        "currentValue": "bypassPermissions"
+      },
+      {
+        "type": "select",
+        "id": "agent",
+        "name": "Agent",
+        "description": "Main-thread agent persona",
+        "choices": [
+          {
+            "id": "default",
+            "name": "Default",
+            "description": "Standard Claude Code agent"
+          },
+          {
+            "id": "search",
+            "name": "search",
+            "description": "Cheap read-only agent for finding files, symbols, and facts in a codebase. Use for lookups and \"where is X\" questions that need no edits or deep reasoning."
+          }
+        ],
+        "currentValue": "default"
+      }
+    ],
+    "sonnet": [
+      {
+        "type": "select",
+        "id": "model",
+        "name": "Model",
+        "category": "model",
+        "description": "AI model to use",
+        "choices": [
+          {
+            "id": "opus",
+            "name": "Opus 5.5",
+            "description": "For complex work and everyday tasks"
+          },
+          {
+            "id": "sonnet",
+            "name": "Sonnet 5.5",
+            "description": "Most efficient for simpler tasks"
+          },
+          {
+            "id": "fable",
+            "name": "Fable 5.2",
+            "description": "For your toughest challenges"
+          },
+          {
+            "id": "haiku",
+            "name": "Haiku 5.5",
+            "description": "Fastest for quick answers"
+          },
+          {
+            "id": "claude-fable-5-1",
+            "name": "Fable 5.1",
+            "description": "Most capable for your hardest and longest-running tasks"
+          },
+          {
+            "id": "claude-haiku-4-5-20251001",
+            "name": "Haiku 4.5",
+            "description": "Fastest for quick answers"
+          },
+          {
+            "id": "claude-sonnet-5",
+            "name": "Sonnet 5",
+            "description": "Efficient for routine tasks"
+          },
+          {
+            "id": "claude-opus-5",
+            "name": "Opus 5",
+            "description": "Best for everyday, complex tasks"
+          },
+          {
+            "id": "claude-fable-5",
+            "name": "Fable 5",
+            "description": "Most capable for your hardest and longest-running tasks"
+          },
+          {
+            "id": "claude-opus-4-8",
+            "name": "Opus 4.8",
+            "description": "Best for everyday, complex tasks"
+          },
+          {
+            "id": "claude-opus-4-7",
+            "name": "Opus 4.7",
+            "description": "Best for everyday, complex tasks"
+          },
+          {
+            "id": "claude-opus-4-6",
+            "name": "Opus 4.6",
+            "description": "Best for everyday, complex tasks"
+          },
+          {
+            "id": "claude-sonnet-4-6",
+            "name": "Sonnet 4.6",
+            "description": "Efficient for routine tasks"
+          }
+        ],
+        "currentValue": "sonnet",
+        "recommendedValue": "opus"
+      },
+      {
+        "type": "select",
+        "id": "effort",
+        "name": "Effort",
+        "category": "thought_level",
+        "description": "Available effort levels for this model",
+        "choices": [
+          {
+            "id": "low",
+            "name": "Low"
+          },
+          {
+            "id": "medium",
+            "name": "Medium"
+          },
+          {
+            "id": "high",
+            "name": "High"
+          },
+          {
+            "id": "xhigh",
+            "name": "Xhigh"
+          },
+          {
+            "id": "max",
+            "name": "Max"
+          }
+        ],
+        "currentValue": "low",
+        "recommendedValue": "medium"
+      },
+      {
+        "type": "select",
+        "id": "mode",
+        "name": "Mode",
+        "category": "mode",
+        "description": "Session permission mode",
+        "choices": [
+          {
+            "id": "default",
+            "name": "Manual",
+            "description": "Always ask before making changes"
+          },
+          {
+            "id": "acceptEdits",
+            "name": "Accept edits",
+            "description": "Automatically accept all file edits"
+          },
+          {
+            "id": "plan",
+            "name": "Plan",
+            "description": "Create a plan before making changes"
+          },
+          {
+            "id": "auto",
+            "name": "Auto",
+            "description": "Claude handles permission decisions"
+          },
+          {
+            "id": "bypassPermissions",
+            "name": "Bypass permissions",
+            "description": "Accepts all permissions"
+          }
+        ],
+        "currentValue": "bypassPermissions"
+      },
+      {
+        "type": "select",
+        "id": "agent",
+        "name": "Agent",
+        "description": "Main-thread agent persona",
+        "choices": [
+          {
+            "id": "default",
+            "name": "Default",
+            "description": "Standard Claude Code agent"
+          },
+          {
+            "id": "search",
+            "name": "search",
+            "description": "Cheap read-only agent for finding files, symbols, and facts in a codebase. Use for lookups and \"where is X\" questions that need no edits or deep reasoning."
+          }
+        ],
+        "currentValue": "default"
+      }
+    ]
+  }
+}
