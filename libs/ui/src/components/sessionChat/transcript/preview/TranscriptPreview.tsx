@@ -1,40 +1,31 @@
 /**
- * Developer panel tab: renders the production `ChatTranscript` against synthetic fixtures in an isolated atom registry,
- * so every Chat item kind and view state can be inspected without a live agent.
+ * Story-only transcript preview: renders the production `ChatTranscript` against synthetic fixtures in an isolated atom
+ * registry, so every Chat item kind and view state can be inspected in Storybook without a live agent. Nothing in the app
+ * imports this file, so it never reaches the production bundle.
  *
  * Isolation: the registry is private, but the transcript's actions (activation retry, resend, sign-in, permission
- * response, cancel, links, image open, copy) run on the app's bound Host runtime, which a registry cannot swap. So
- * `blockHostActions` swallows every click (and Enter / Space keypress) on an action control in the React capture phase, before any handler runs; only
- * plain disclosure toggles and the scenario toolbar work. The toolbar states this read-only limit (`READ_ONLY_NOTE`).
- *
- * Analytics: selecting a scenario runs `selectPreviewScenarioAtomFn` (root span + `transcript_preview_scenario_selected`);
- * a step control runs `stepPreviewAtomFn` (`transcript_preview_stepped`).
+ * response, cancel, links, image open, copy) run on the bound Host runtime, which a registry cannot swap. So
+ * `blockHostActions` swallows every click (and Enter / Space keypress) on an action control in the React capture phase,
+ * before any handler runs; only plain disclosure toggles and the step toolbar work. The toolbar states this read-only
+ * limit (`READ_ONLY_NOTE`).
  */
-import { RegistryContext, useAtomSet } from '@effect/atom-react';
+import { RegistryContext } from '@effect/atom-react';
 import type { AtomRegistry } from 'effect/reactivity';
 import { useEffect, useMemo, useState } from 'react';
 import type { FC, SyntheticEvent } from 'react';
 
 import { Button } from '#ui/button';
 
-import { selectPreviewScenarioAtomFn, stepPreviewAtomFn } from '../../../atoms/boundHarnessAtoms.ts';
-import { ThoughtAnalyticsEnabledContext } from '../../sessionChat/transcript/chatItems/AgentThoughtView.tsx';
-import { ChatTranscript } from '../../sessionChat/transcript/ChatTranscript.tsx';
-import { SessionChatSurfaceProvider } from '../../sessionChat/useSessionChatSurface.tsx';
+import { SessionChatSurfaceProvider } from '../../useSessionChatSurface.tsx';
+import { ThoughtAnalyticsEnabledContext } from '../chatItems/AgentThoughtView.tsx';
+import { ChatTranscript } from '../ChatTranscript.tsx';
 import {
   applyPreviewScenario,
   EMPTY_PREVIEW_STATES,
-  EMPTY_PREVIEW_TAB,
   makePreviewRegistry,
-  PREVIEW_SCENARIOS,
   previewStateAt,
 } from './transcriptPreviewScenarios.ts';
-import type { PreviewScenarioId, PreviewState, PreviewStepControl } from './transcriptPreviewScenarios.ts';
-
-const TABS: readonly { readonly id: PreviewScenarioId; readonly label: string }[] = [
-  ...PREVIEW_SCENARIOS,
-  EMPTY_PREVIEW_TAB,
-];
+import type { PreviewScenario, PreviewState, PreviewStepControl } from './transcriptPreviewScenarios.ts';
 
 const STEP_CONTROLS: readonly { readonly control: PreviewStepControl; readonly label: string }[] = [
   { control: 'start', label: 'Start' },
@@ -122,94 +113,78 @@ const PreviewTranscript: FC<{ readonly state: PreviewState }> = ({ state }) => {
   );
 };
 
-export const TranscriptPreviewTab: FC = () => {
-  const [tabId, setTabId] = useState<PreviewScenarioId>(PREVIEW_SCENARIOS[0]?.id ?? 'empty');
-  const scenario = PREVIEW_SCENARIOS.find(candidate => candidate.id === tabId);
-  const [items, setItems] = useState(() => PREVIEW_SCENARIOS[0]?.items() ?? []);
+/** One scenario, revealed one Chat item at a time through the Start / Previous / Next / End controls. */
+export const TranscriptPreview: FC<{ readonly scenario: PreviewScenario }> = ({ scenario }) => {
+  // Built once per mount so a timestamp (a turn in flight) is fresh when the story opens.
+  const items = useMemo(() => scenario.items(), [scenario]);
   const total = items.length;
   const [step, setStep] = useState(total);
-  const selectScenario = useAtomSet(selectPreviewScenarioAtomFn);
-  const stepPreview = useAtomSet(stepPreviewAtomFn);
-  const state = useMemo(
-    () => (scenario === undefined ? undefined : previewStateAt(scenario, items, step)),
-    [scenario, items, step],
-  );
+  const state = useMemo(() => previewStateAt(scenario, items, step), [scenario, items, step]);
 
   const move = (control: PreviewStepControl): void => {
     const targets = { end: total, next: Math.min(total, step + 1), previous: Math.max(1, step - 1), start: 1 };
     setStep(targets[control]);
-    stepPreview(control);
   };
 
   return (
     <div
-      className="flex h-full min-h-0 flex-col"
+      className="flex h-screen min-h-0 flex-col"
       data-testid="transcript-preview"
       onAuxClickCapture={blockHostActions}
       onClickCapture={blockHostActions}
       onKeyDownCapture={blockHostActions}
       onSubmitCapture={blockHostActions}
     >
-      <div className="flex shrink-0 flex-wrap gap-1 border-b p-1" role="toolbar" aria-label="Transcript scenarios">
-        {TABS.map(candidate => (
-          <Button
-            aria-pressed={candidate.id === tabId}
-            key={candidate.id}
-            onClick={() => {
-              setTabId(candidate.id);
-              const nextItems = PREVIEW_SCENARIOS.find(entry => entry.id === candidate.id)?.items() ?? [];
-              setItems(nextItems);
-              setStep(nextItems.length);
-              selectScenario(candidate.id);
-            }}
-            size="sm"
-            variant={candidate.id === tabId ? 'default' : 'outline'}
-          >
-            {candidate.label}
-          </Button>
-        ))}
-        {scenario === undefined ? null : (
-          <div className="flex basis-full items-center gap-1" role="toolbar" aria-label="Step through the transcript">
-            {STEP_CONTROLS.map(({ control, label }) => (
-              <Button
-                disabled={control === 'start' || control === 'previous' ? step <= 1 : step >= total}
-                key={control}
-                onClick={() => {
-                  move(control);
-                }}
-                size="sm"
-                variant="outline"
-              >
-                {label}
-              </Button>
-            ))}
-            <span className="ms-1 text-xs text-muted-foreground tabular-nums" data-testid="transcript-preview-step">
-              Item {step} of {total}
-            </span>
-          </div>
-        )}
+      <div className="flex shrink-0 flex-wrap gap-1 border-b p-1">
+        <div className="flex basis-full items-center gap-1" role="toolbar" aria-label="Step through the transcript">
+          {STEP_CONTROLS.map(({ control, label }) => (
+            <Button
+              disabled={control === 'start' || control === 'previous' ? step <= 1 : step >= total}
+              key={control}
+              onClick={() => {
+                move(control);
+              }}
+              size="sm"
+              variant="outline"
+            >
+              {label}
+            </Button>
+          ))}
+          <span className="ms-1 text-xs text-muted-foreground tabular-nums" data-testid="transcript-preview-step">
+            Item {step} of {total}
+          </span>
+        </div>
         <p className="basis-full text-xs text-muted-foreground" data-testid="transcript-preview-note">
           {READ_ONLY_NOTE}
         </p>
       </div>
-      {state === undefined ? (
-        <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-auto p-2">
-          {EMPTY_PREVIEW_STATES.map(empty => (
-            <section
-              aria-label={empty.label}
-              className="flex h-72 shrink-0 flex-col rounded-md border"
-              key={empty.label}
-            >
-              <h3 className="shrink-0 border-b px-2 py-1 text-xs font-medium text-muted-foreground">{empty.label}</h3>
-              <div className="flex min-h-0 flex-1 flex-col">
-                <PreviewTranscript state={empty} />
-              </div>
-            </section>
-          ))}
-        </div>
-      ) : (
-        <PreviewTranscript state={state} />
-      )}
+      <PreviewTranscript state={state} />
     </div>
   );
 };
+
+/** Every empty-transcript state, shown together. */
+export const EmptyStatesPreview: FC = () => (
+  <div
+    className="flex h-screen min-h-0 flex-col"
+    data-testid="transcript-preview"
+    onAuxClickCapture={blockHostActions}
+    onClickCapture={blockHostActions}
+    onKeyDownCapture={blockHostActions}
+    onSubmitCapture={blockHostActions}
+  >
+    <p className="shrink-0 border-b p-1 text-xs text-muted-foreground" data-testid="transcript-preview-note">
+      {READ_ONLY_NOTE}
+    </p>
+    <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-auto p-2">
+      {EMPTY_PREVIEW_STATES.map(empty => (
+        <section aria-label={empty.label} className="flex h-72 shrink-0 flex-col rounded-md border" key={empty.label}>
+          <h3 className="shrink-0 border-b px-2 py-1 text-xs font-medium text-muted-foreground">{empty.label}</h3>
+          <div className="flex min-h-0 flex-1 flex-col">
+            <PreviewTranscript state={empty} />
+          </div>
+        </section>
+      ))}
+    </div>
+  </div>
+);

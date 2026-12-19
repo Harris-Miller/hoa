@@ -4,8 +4,8 @@
  */
 import type { RequestPermissionRequest } from '@lib/effect-acp';
 
-import type { ChatItem, ToolKind } from '../../../host/sessionUpdateReducer.ts';
-import type { SubagentRecord } from '../../../host/subagent.ts';
+import type { ChatItem, ToolKind } from '../../../../host/sessionUpdateReducer.ts';
+import type { SubagentRecord } from '../../../../host/subagent.ts';
 
 export const PREVIEW_SESSION_ID = 'transcript-preview';
 const CHILD_RUNNING = 'preview-child-running';
