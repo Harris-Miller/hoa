@@ -1,5 +1,7 @@
 # Tailwind and MUI coexist through cascade layers, without Preflight
 
+> **Superseded by the MUI removal (#663).** MUI, Emotion, `createTheme`, `CssBaseline`, the `mui` layer and `StyledEngineProvider` are gone. `globals.css` now declares `@layer theme, base, components, utilities;` and imports Tailwind Preflight into `base`; Allotment stays unlayered. See [Behavior changes (#663)](#behavior-changes-and-compatibility-adjustments-663). The sections below are historical.
+
 While MUI and shadcn render together (#631), both hosts load `src/styles/globals.css`, which declares `@layer theme, base, mui, components, utilities;` first. `ThemeShell` (rendered by `AppThemeProvider`) wraps MUI in `StyledEngineProvider enableCssLayer` so MUI and Emotion styles land in `mui`; Tailwind utilities (a later layer) override MUI when a component asks for it. Allotment's stylesheet is unlayered, so it outranks every layer.
 
 **Preflight is omitted.** Only `tailwindcss/theme.css` and `utilities.css` are imported. Preflight's resets (buttons, headings, lists, borders, images) would rewrite MUI and Allotment markup. Revisit when MUI is removed. `@source` lists `libs/ui/src` (in `globals.css`) and each host's own source (its `index.css`), because Tailwind's automatic detection ignores workspace packages. Storybook (`tooling/storybook`) is a third consumer: it has its own `@source` in `.storybook/preview.css` and decorates stories with `ThemeShell`.
@@ -53,3 +55,13 @@ Pending interactions (permission, URL and form elicitation cards, the dock, the 
 - **Cancel is an X** icon button in the card header; **Decline** is a ghost button beside the actions.
 - **A Codex note without a selection** counts as an answer for a required choice, as before migration.
 - **Spike findings (`@shadcn/react` 0.3.1).** `item`/`onItemChange` drive it controlled; controlled `checked`/`value` feed its answer status, and validity (`invalid`, `required`) is ours via `canAcceptElicitation`. The registry install overwrote `button.tsx` and `spinner.tsx` with formatting-only changes, which were reverted, and the theme CSS variables it added to `globals.css` were reverted (themes stay the single source, above).
+
+## Behavior changes and compatibility adjustments (#663)
+
+MUI is removed from both hosts, Storybook and the test setup.
+
+- **Base styles.** Preflight is imported (layer `base`); `html`/`body` take `--background`/`--foreground`; the scoped `[data-slot]` reset stand-ins are deleted (only the `button[data-slot]` cursor rules remain). `CssBaseline` is gone.
+- **Font.** MUI typography is gone. `ShadcnThemeBridge` publishes `--hoa-font-family` and `--hoa-font-size` from the effective theme (a Host theme's `font-family`/`font-size`, else Inter at 16px), and `body` reads them, so VS Code font matching stays live. Presets are unchanged.
+- **Theme.** `createAppTheme`, `themes`, `theme`, `muiThemeOf` and the MUI `Palette` augmentation are deleted. `ThemeShell` takes `colors` + `font`. `userMessageBackground` is the `--user-message` variable (`bg-user-message`). Palettes and saved/unset defaults are untouched; `alpha`/`darken`/`lighten` for Host colors are now `theme/colorMath.ts` (unparseable colors pass through instead of throwing).
+- **Removed.** The developer panel's "MUI playground" tab (a showcase of MUI components), `LucideMuiIcon`, `ControlGlyphs`, and the MUI geometry/focus tests (shadcn focus rings are covered by Base UI/shadcn defaults).
+- **VS Code shell.** The inline `@layer` declaration and `body` rule in `sidebarViewProvider.ts` are deleted; `globals.css` owns them.

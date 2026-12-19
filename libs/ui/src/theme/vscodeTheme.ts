@@ -1,5 +1,4 @@
-import { alpha, darken, lighten } from '@mui/material/styles';
-
+import { alpha, darken, lighten } from './colorMath.ts';
 import { DEFAULT_DARK_COLORS, DEFAULT_LIGHT_COLORS, DEFAULT_THEME_FONT, withShadcnColors } from './themes.ts';
 import type { ThemeColors, ThemeFont } from './themes.ts';
 

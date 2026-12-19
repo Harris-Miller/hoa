@@ -1,7 +1,6 @@
 // @vitest-environment happy-dom
 import { RegistryContext } from '@effect/atom-react';
 import { assert, describe, it } from '@effect/vitest';
-import { ThemeProvider } from '@mui/material/styles';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Effect } from 'effect';
 import type { Atom } from 'effect/reactivity';
@@ -10,7 +9,6 @@ import { afterEach, vi } from 'vitest';
 
 import { providerViewsAtom } from '../../atoms/boundHarnessAtoms.ts';
 import type { ProviderView } from '../../host/providerView.ts';
-import { theme } from '../../theme/themes.ts';
 import { ProvidersSettingsPane } from './ProvidersSettingsPane.tsx';
 
 const calls = vi.hoisted(() => ({ list: [] as string[] }));
@@ -75,9 +73,7 @@ const mount = (providers: readonly ProviderView[]) => {
   registry.set(providerViewsAtom as unknown as Atom.Writable<readonly ProviderView[]>, providers);
   render(
     <RegistryContext.Provider value={registry}>
-      <ThemeProvider theme={theme}>
-        <ProvidersSettingsPane />
-      </ThemeProvider>
+      <ProvidersSettingsPane />
     </RegistryContext.Provider>,
   );
 };

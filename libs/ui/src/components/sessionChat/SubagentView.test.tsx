@@ -1,7 +1,6 @@
 // @vitest-environment happy-dom
 import { RegistryContext } from '@effect/atom-react';
 import { assert, describe, it } from '@effect/vitest';
-import { ThemeProvider } from '@mui/material/styles';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { AtomRegistry } from 'effect/reactivity';
 import { afterEach } from 'vitest';
@@ -15,7 +14,6 @@ import { agentLaunchTargetLabel } from '../../host/agentLaunchTarget.ts';
 import { harness, session, subagent } from '../../host/harnessSnapshot.testing.ts';
 import type { NativeSubagentSnapshot, SubagentSnapshot } from '../../host/subagent.ts';
 import { bindHostRuntime } from '../../hostRuntime.ts';
-import { theme } from '../../theme/themes.ts';
 
 bindHostRuntime(createHostRuntime(mockHostLayer));
 const { viewedSubagentAtom } = await import('../../atoms/backendState.atoms.ts');
@@ -27,9 +25,7 @@ const renderView = (registry: AtomRegistry.AtomRegistry) => {
   registry.set(viewedSubagentAtom, { childId: 'c1', selectedLaunchTarget: CODEX, rootSessionId: 's1' });
   return render(
     <RegistryContext.Provider value={registry}>
-      <ThemeProvider theme={theme}>
-        <SubagentView onClientError={() => undefined} />
-      </ThemeProvider>
+      <SubagentView onClientError={() => undefined} />
     </RegistryContext.Provider>,
   );
 };
@@ -140,9 +136,7 @@ describe('SubagentView breadcrumb (nested)', () => {
     registry.set(viewedSubagentAtom, { childId: 'g1', selectedLaunchTarget: CODEX, rootSessionId: 's1' });
     render(
       <RegistryContext.Provider value={registry}>
-        <ThemeProvider theme={theme}>
-          <SubagentView onClientError={() => undefined} />
-        </ThemeProvider>
+        <SubagentView onClientError={() => undefined} />
       </RegistryContext.Provider>,
     );
     return registry;

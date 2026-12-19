@@ -1,4 +1,3 @@
-import { useTheme } from '@mui/material/styles';
 import { cn } from 'cn';
 import { ImageOff } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -195,7 +194,6 @@ export const UserMessageView: FC<{
   readonly item: ChatItemOf<'user_message'>;
 }> = ({ availableCommands, item }) => {
   const { images, text } = item;
-  const { userMessageBackground } = useTheme().palette;
   const steering = item.steering === true;
   const segments = splitChipSegments(prepareChatMarkdownText(text), availableCommands);
   const markdown = chipSegmentsMarkdown(segments);
@@ -213,7 +211,7 @@ export const UserMessageView: FC<{
           <Bubble align="end" variant="muted">
             <BubbleContent
               className="flex flex-col gap-2 px-3.5 py-2.5"
-              style={{ backgroundColor: userMessageBackground }}
+              style={{ backgroundColor: 'var(--user-message)' }}
             >
               {steering ? (
                 <span className="text-xs text-muted-foreground" data-testid="transcript-steering-label">

@@ -1,9 +1,7 @@
 // @vitest-environment happy-dom
-import { ThemeProvider } from '@mui/material/styles';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { theme } from '../../theme/themes.ts';
 import { ComposerImageAttachments } from './composer/ComposerImageAttachments.tsx';
 import { TranscriptImageTile } from './transcript/chatItems/UserMessageView.tsx';
 import type { OpenFileSupport } from './useChatLinkProps.ts';
@@ -25,17 +23,8 @@ const SRC = 'data:image/png;base64,AAAA';
 const attachment = { id: 'a', name: 'pic', previewDataUrl: SRC, uri: 'file:///x/pic.png' };
 
 const renderComposer = () =>
-  render(
-    <ThemeProvider theme={theme}>
-      <ComposerImageAttachments attachments={[attachment as never]} onRemove={vi.fn()} />
-    </ThemeProvider>,
-  );
-const renderTile = (image: object) =>
-  render(
-    <ThemeProvider theme={theme}>
-      <TranscriptImageTile image={image as never} index={0} />
-    </ThemeProvider>,
-  );
+  render(<ComposerImageAttachments attachments={[attachment as never]} onRemove={vi.fn()} />);
+const renderTile = (image: object) => render(<TranscriptImageTile image={image as never} index={0} />);
 
 describe('image tile lightbox gating', () => {
   it('composer tile opens the lightbox when open-file is resolved unsupported', () => {

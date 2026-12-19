@@ -3,7 +3,6 @@ import { RegistryContext } from '@effect/atom-react';
 import { assert, describe, it } from '@effect/vitest';
 import { bindHostRuntime, createHostRuntime } from '@lib/ui/host-runtime';
 import { mockHostLayer, seedHub } from '@lib/ui/testing';
-import { ThemeProvider } from '@mui/material/styles';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Effect } from 'effect';
 import { AtomRegistry } from 'effect/reactivity';
@@ -31,7 +30,7 @@ vi.mock('./CreateSessionDirectoryPicker.tsx', () => ({
 }));
 
 bindHostRuntime(createHostRuntime(mockHostLayer));
-const { projectsAtom, theme } = await import('@lib/ui');
+const { projectsAtom } = await import('@lib/ui');
 const { NewProjectDialog } = await import('./NewProjectDialog.tsx');
 
 afterEach(cleanup);
@@ -43,16 +42,14 @@ const mount = Effect.fnUntraced(function* (seeds: Parameters<typeof seedHub>[1],
   const closed: boolean[] = [];
   render(
     <RegistryContext.Provider value={registry}>
-      <ThemeProvider theme={theme}>
-        <NewProjectDialog
-          onClientError={error => {
-            throw error instanceof Error ? error : new Error(String(error));
-          }}
-          onClose={() => {
-            closed.push(true);
-          }}
-        />
-      </ThemeProvider>
+      <NewProjectDialog
+        onClientError={error => {
+          throw error instanceof Error ? error : new Error(String(error));
+        }}
+        onClose={() => {
+          closed.push(true);
+        }}
+      />
     </RegistryContext.Provider>,
   );
   return { closed, registry };

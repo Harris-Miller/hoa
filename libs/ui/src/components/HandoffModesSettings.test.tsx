@@ -1,7 +1,6 @@
 // @vitest-environment happy-dom
 import { RegistryContext } from '@effect/atom-react';
 import { assert, describe, it } from '@effect/vitest';
-import { ThemeProvider } from '@mui/material/styles';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { Effect, Layer } from 'effect';
 import { layerNoop } from 'effect/FileSystem';
@@ -14,7 +13,6 @@ import { unwrapUserSettings, userSettingsDocumentAtom } from '../atoms/userSetti
 import { createHostRuntime } from '../createHostRuntime.ts';
 import { DEFAULT_SEED_TEXT } from '../host/handoffDocument.ts';
 import { bindHostRuntime } from '../hostRuntime.ts';
-import { theme } from '../theme/themes.ts';
 
 const analytics = makeRecordingAnalytics();
 /** Settings persistence needs a writable filesystem; the mock host's is a noop. */
@@ -34,9 +32,7 @@ const mount = Effect.fnUntraced(function* (settings: Record<string, unknown>, di
   const registry = AtomRegistry.make();
   render(
     <RegistryContext.Provider value={registry}>
-      <ThemeProvider theme={theme}>
-        <HandoffModesSettings disabled={disabled === true} />
-      </ThemeProvider>
+      <HandoffModesSettings disabled={disabled === true} />
     </RegistryContext.Provider>,
   );
   yield* Effect.sleep('20 millis');

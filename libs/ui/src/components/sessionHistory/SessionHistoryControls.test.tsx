@@ -1,7 +1,6 @@
 // @vitest-environment happy-dom
 import { RegistryContext } from '@effect/atom-react';
 import { assert, it } from '@effect/vitest';
-import { ThemeProvider } from '@mui/material/styles';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Effect, Layer } from 'effect';
 import { layerNoop } from 'effect/FileSystem';
@@ -13,7 +12,6 @@ import { mockHostLayer } from '../../atoms/mockHostLayer.testing.ts';
 import { createHostRuntime } from '../../createHostRuntime.ts';
 import { NO_AGENT_CAPABILITIES } from '../../host/agentCapabilities.ts';
 import { bindHostRuntime } from '../../hostRuntime.ts';
-import { theme } from '../../theme/themes.ts';
 
 // The settings file the User-settings atom reloads from keeps Codex enabled.
 const settingsFs = layerNoop({
@@ -51,11 +49,7 @@ const readyRegistry = () => {
 };
 
 const wrap = (registry: AtomRegistry.AtomRegistry, children: React.ReactNode) =>
-  render(
-    <RegistryContext.Provider value={registry}>
-      <ThemeProvider theme={theme}>{children}</ThemeProvider>
-    </RegistryContext.Provider>,
-  );
+  render(<RegistryContext.Provider value={registry}>{children}</RegistryContext.Provider>);
 
 const openMenu = () => {
   fireEvent.click(screen.getByRole('button', { name: 'Session actions' }));

@@ -1,16 +1,13 @@
 /*
  * Tailwind v4 + shadcn (preset b2Cjy1qnw, Base UI) entry, shared by both hosts. See libs/ui ADR 0020.
  *
- * Layer order is declared first so it wins no matter which stylesheet loads first. MUI renders into `mui`
- * (`StyledEngineProvider enableCssLayer` in ThemeShell); Allotment's stylesheet stays unlayered and so
- * outranks every layer.
- *
- * Preflight is deliberately NOT imported while MUI and shadcn coexist: its element resets (buttons, headings,
- * lists, borders, images) would rewrite MUI and Allotment's markup. Only `theme` and `utilities` are imported.
+ * Layer order is declared first so it wins no matter which stylesheet loads first. Allotment's stylesheet stays
+ * unlayered and so outranks every layer.
  */
-@layer theme, base, mui, components, utilities;
+@layer theme, base, components, utilities;
 
 @import 'tailwindcss/theme.css' layer(theme);
+@import 'tailwindcss/preflight.css' layer(base);
 @import 'tailwindcss/utilities.css' layer(utilities);
 @import 'tw-animate-css';
 @import 'shadcn/tailwind.css';
@@ -72,6 +69,7 @@
   --color-command-chip: var(--command-chip);
   --color-command-chip-foreground: var(--command-chip-foreground);
   --color-composer: var(--composer);
+  --color-user-message: var(--user-message);
   @keyframes tw-shimmer {
     from {
       background-position: 100% 0;
@@ -89,68 +87,20 @@
 /*
  * Color tokens (--background, --primary, ...) and the `.dark` class are NOT defined here: the single source is the
  * active theme (themes.ts), bridged onto <html> by `ShadcnThemeBridge` in theme/ThemeShell.tsx (ADR 0020).
- *
- * Minimal stand-in for the Preflight button reset, scoped to shadcn buttons so MUI and Allotment are untouched.
  */
 @layer base {
-  /* Preflight is disabled during coexistence; scope its control defaults to shadcn. */
-  [data-slot='input'],
-  [data-slot='questionnaire-input'],
-  [data-slot='textarea'],
-  [data-slot='select-trigger'],
-  [data-slot='switch'],
-  [data-slot='sheet-content'] {
-    box-sizing: border-box;
-    border-style: solid;
-    font: inherit;
-    color: inherit;
+  html,
+  body {
+    background-color: var(--background);
+    color: var(--foreground);
   }
-  [data-slot='checkbox'],
-  [data-slot='questionnaire-choice'],
-  [data-slot='questionnaire-choice-indicator'],
-  [data-slot='questionnaire-choice-shortcut'],
-  [data-slot='dialog-footer'],
-  [data-slot='trace-collapsible-content-inner'],
-  [data-slot='marker'],
-  [data-slot='bubble-content'] {
-    box-sizing: border-box;
-    border-style: solid;
-  }
-  [data-slot='dialog-footer'] {
-    border-width: 0;
-    border-color: var(--border);
-  }
-  [data-slot='trace-collapsible-content-inner'],
-  [data-slot='marker'],
-  [data-slot='bubble-content'] {
-    border-width: 0;
-  }
-  /* A Base UI trigger's data-slot replaces the Button/Toggle one it renders as, so they share the button reset. */
-  [data-slot='button'],
-  [data-slot='toggle'],
-  [data-slot='toggle-group-item'],
-  [data-slot='questionnaire-previous'],
-  [data-slot='questionnaire-skip'],
-  [data-slot='questionnaire-next'],
-  [data-slot='questionnaire-submit'],
-  [data-slot='tooltip-trigger'],
-  [data-slot='popover-trigger'],
-  [data-slot='dropdown-menu-trigger'],
-  [data-slot='collapsible-trigger'],
-  [data-slot='trace-collapsible-trigger'],
-  [data-slot='dialog-close'] {
-    background-color: transparent;
-    color: inherit;
-    font: inherit;
-    border-width: 0;
-    border-style: solid;
-    border-color: var(--border);
+  /* Host theme font (VS Code's editor font and size) wins over the bundled UI font when published. */
+  body {
+    font-family: var(--hoa-font-family, var(--font-sans));
+    font-size: var(--hoa-font-size, 1rem);
   }
   button[data-slot] {
     cursor: pointer;
-  }
-  [data-slot='trace-collapsible-trigger'] {
-    padding: 0;
   }
   button[data-slot]:disabled {
     cursor: default;

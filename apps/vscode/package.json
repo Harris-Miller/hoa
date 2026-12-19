@@ -46,13 +46,10 @@
   },
   "dependencies": {
     "@effect/atom-react": "catalog:",
-    "@emotion/react": "catalog:",
-    "@emotion/styled": "catalog:",
     "@lib/context-services": "workspace:^",
     "@lib/context-services-vscode-webview": "workspace:^",
     "@lib/hoa-home": "workspace:^",
     "@lib/ui": "workspace:^",
-    "@mui/material": "catalog:",
     "@tanstack/react-router": "catalog:",
     "allotment": "catalog:",
     "dotenv": "catalog:",

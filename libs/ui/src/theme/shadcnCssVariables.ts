@@ -33,4 +33,5 @@ export const HOA_CSS_VARIABLES = {
   commandChipBackground: '--command-chip',
   commandChipForeground: '--command-chip-foreground',
   composerBackground: '--composer',
+  userMessageBackground: '--user-message',
 } satisfies Partial<Record<keyof ThemeColors, string>>;

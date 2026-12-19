@@ -1,7 +1,6 @@
 // @vitest-environment happy-dom
 import { RegistryContext } from '@effect/atom-react';
 import { assert, it } from '@effect/vitest';
-import { ThemeProvider } from '@mui/material/styles';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { Effect, Layer } from 'effect';
 import { layerNoop } from 'effect/FileSystem';
@@ -12,7 +11,6 @@ import { makeRecordingAnalytics } from '../analytics/recordingAnalytics.testing.
 import { mockHostLayer } from '../atoms/mockHostLayer.testing.ts';
 import { createHostRuntime } from '../createHostRuntime.ts';
 import { bindHostRuntime } from '../hostRuntime.ts';
-import { theme } from '../theme/themes.ts';
 
 const memoryFs = layerNoop({
   exists: () => Effect.succeed(true),
@@ -33,9 +31,7 @@ it.effect('the Experimental: Workstreams switch starts off and persists the sett
     registry.set(userSettingsDocumentAtom, AsyncResult.success({}));
     render(
       <RegistryContext.Provider value={registry}>
-        <ThemeProvider theme={theme}>
-          <WorkstreamsSettingsPane />
-        </ThemeProvider>
+        <WorkstreamsSettingsPane />
       </RegistryContext.Provider>,
     );
     const toggle = screen.getByRole('switch', { name: 'Experimental: Workstreams' });

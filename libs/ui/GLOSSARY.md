@@ -378,7 +378,3 @@ _Avoid_: component source, vendor folder
 **Vendored component**:
 A component copied from the shadcn.io registry. HOA can edit, lint, and format it.
 _Avoid_: forked component
-
-**Coexistence**:
-The migration period (#631) in which MUI and shadcn components render together in both hosts, until MUI is removed.
-_Avoid_: dual UI, hybrid
