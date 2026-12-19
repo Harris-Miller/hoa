@@ -1,12 +1,12 @@
 'use client';
 
 import { Questionnaire as QuestionnairePrimitive } from '@shadcn/react/questionnaire';
+import { cn } from 'cn';
 import { CheckIcon } from 'lucide-react';
 import type * as React from 'react';
 
 import { buttonVariants } from '#ui/button';
 import type { Button } from '#ui/button';
-import { cn } from '#ui/hoa/cn';
 
 const Questionnaire = ({ className, ...props }: React.ComponentProps<typeof QuestionnairePrimitive.Root>) => {
   return (

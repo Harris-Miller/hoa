@@ -1,10 +1,10 @@
 'use client';
 
+import { cn } from 'cn';
 import { ChevronRightIcon } from 'lucide-react';
 import type * as React from 'react';
 
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '#ui/collapsible';
-import { cn } from '#ui/hoa/cn';
 
 const Trace = ({ className, ...props }: React.ComponentProps<'div'>) => {
   return (

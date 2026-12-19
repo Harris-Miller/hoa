@@ -1,8 +1,7 @@
 'use client';
 
 import { Switch as SwitchPrimitive } from '@base-ui/react/switch';
-
-import { cn } from '#ui/hoa/cn';
+import { cn } from 'cn';
 
 export const Switch = (
   props: SwitchPrimitive.Root.Props & {

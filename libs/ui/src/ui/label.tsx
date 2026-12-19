@@ -1,8 +1,7 @@
 'use client';
 
+import { cn } from 'cn';
 import type React from 'react';
-
-import { cn } from '#ui/hoa/cn';
 
 export const Label = (props: React.ComponentProps<'label'>) => {
   const { children, className, htmlFor, ...rest } = props;

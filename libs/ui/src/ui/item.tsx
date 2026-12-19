@@ -1,12 +1,12 @@
 'use client';
 
+import { cn } from 'cn';
 import type React from 'react';
 import { cloneElement, createContext, useContext } from 'react';
 import type { ReactElement } from 'react';
 import { tv } from 'tailwind-variants';
 import type { VariantProps } from 'tailwind-variants';
 
-import { cn } from '#ui/hoa/cn';
 import { Separator } from '#ui/separator';
 
 // Whether a part sits in an `ItemGroup`, whose list needs list items.

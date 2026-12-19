@@ -1,13 +1,13 @@
 'use client';
 
 import { Dialog as DialogPrimitive } from '@base-ui/react/dialog';
+import { cn } from 'cn';
 import { XIcon } from 'lucide-react';
 import type React from 'react';
 import { tv } from 'tailwind-variants';
 import type { VariantProps } from 'tailwind-variants';
 
 import { Button } from '#ui/button';
-import { cn } from '#ui/hoa/cn';
 import { usePreviewFrame, usePreviewPortal } from '#ui/hoa/components/preview-frame';
 
 export const Dialog = (props: DialogPrimitive.Root.Props) => <DialogPrimitive.Root data-slot="dialog" {...props} />;

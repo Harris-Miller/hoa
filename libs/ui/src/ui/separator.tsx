@@ -1,8 +1,7 @@
 'use client';
 
 import { Separator as SeparatorPrimitive } from '@base-ui/react/separator';
-
-import { cn } from '#ui/hoa/cn';
+import { cn } from 'cn';
 
 export const Separator = (props: SeparatorPrimitive.Props) => {
   const { className, orientation = 'horizontal', ...rest } = props;

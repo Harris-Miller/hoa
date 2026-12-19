@@ -1,9 +1,8 @@
 'use client';
 
 import { Popover as PopoverPrimitive } from '@base-ui/react/popover';
+import { cn } from 'cn';
 import type React from 'react';
-
-import { cn } from '#ui/hoa/cn';
 
 export const Popover = (props: PopoverPrimitive.Root.Props) => <PopoverPrimitive.Root data-slot="popover" {...props} />;
 

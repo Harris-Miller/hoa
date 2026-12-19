@@ -1,9 +1,9 @@
 import { useAtomSet } from '@effect/atom-react';
+import { cn } from 'cn';
 import type { FC } from 'react';
 
 import { Badge, badgeVariants } from '#ui/badge';
 import { Button } from '#ui/button';
-import { cn } from '#ui/hoa/cn';
 
 import { restartBackendAtomFn } from '../atoms/boundHarnessAtoms.ts';
 import type { AcpBootstrapPhase } from '../host/acpSessionBootstrap.ts';

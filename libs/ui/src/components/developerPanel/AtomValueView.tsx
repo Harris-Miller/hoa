@@ -1,9 +1,9 @@
+import { cn } from 'cn';
 import { Cause, Option } from 'effect';
 import type { FC, ReactNode } from 'react';
 
 /** Developer panel rendering of one Atom value, in the form that fits its kind (see {@link classifyValue}). */
 import { Badge } from '#ui/badge';
-import { cn } from '#ui/hoa/cn';
 
 import {
   asyncResultState,

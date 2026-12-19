@@ -1,10 +1,10 @@
+import { cn } from 'cn';
 import { ChevronDown, ChevronRight, TriangleAlert } from 'lucide-react';
 import { useState } from 'react';
 import type { FC } from 'react';
 
 import { Button } from '#ui/button';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '#ui/collapsible';
-import { cn } from '#ui/hoa/cn';
 
 import type { ChatItemOf } from './chatItemOf.ts';
 

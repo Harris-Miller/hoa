@@ -2,10 +2,9 @@
 
 import { mergeProps } from '@base-ui/react/merge-props';
 import { useRender } from '@base-ui/react/use-render';
+import { cn } from 'cn';
 import { ChevronRightIcon, MoreHorizontalIcon } from 'lucide-react';
 import type React from 'react';
-
-import { cn } from '#ui/hoa/cn';
 
 export const Breadcrumb = (props: React.ComponentProps<'nav'>) => {
   const { className, ...rest } = props;

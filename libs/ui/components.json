@@ -14,7 +14,7 @@
   "rtl": false,
   "aliases": {
     "components": "#ui",
-    "utils": "#ui/hoa/cn",
+    "utils": "cn",
     "ui": "#ui",
     "lib": "#ui/hoa",
     "hooks": "#ui/hoa"

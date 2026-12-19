@@ -1,10 +1,9 @@
 'use client';
 
 import { Tabs as TabsPrimitive } from '@base-ui/react/tabs';
+import { cn } from 'cn';
 import { tv } from 'tailwind-variants';
 import type { VariantProps } from 'tailwind-variants';
-
-import { cn } from '#ui/hoa/cn';
 
 const tabsRootClassName = cn('gap-2 group/tabs flex data-horizontal:flex-col');
 

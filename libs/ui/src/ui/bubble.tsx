@@ -2,11 +2,10 @@
 
 import { mergeProps } from '@base-ui/react/merge-props';
 import { useRender } from '@base-ui/react/use-render';
+import { cn } from 'cn';
 import type * as React from 'react';
 import { tv } from 'tailwind-variants';
 import type { VariantProps } from 'tailwind-variants';
-
-import { cn } from '#ui/hoa/cn';
 
 const BubbleGroup = ({ className, ...props }: React.ComponentProps<'div'>) => {
   return <div className={cn('gap-2 flex min-w-0 flex-col', className)} data-slot="bubble-group" {...props} />;

@@ -1,7 +1,6 @@
+import { cn } from 'cn';
 import type { LucideIcon } from 'lucide-react';
 import type { FC, ReactNode } from 'react';
-
-import { cn } from '#ui/hoa/cn';
 
 import { IconTooltipButton } from './IconTooltipButton.tsx';
 

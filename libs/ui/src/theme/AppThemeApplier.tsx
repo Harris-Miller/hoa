@@ -5,7 +5,7 @@ import { effectiveThemeAtom } from '../atoms/boundHarnessAtoms.ts';
 import { colorsOf, fontOf } from './effectiveTheme.ts';
 import { ThemeShell } from './ThemeShell.tsx';
 
-export const AppThemeProvider: FC<{ readonly children: ReactNode }> = ({ children }) => {
+export const AppThemeApplier: FC<{ readonly children: ReactNode }> = ({ children }) => {
   const effectiveTheme = useAtomValue(effectiveThemeAtom);
 
   return (

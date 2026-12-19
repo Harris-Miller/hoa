@@ -1,7 +1,6 @@
+import { cn } from 'cn';
 import { Check } from 'lucide-react';
 import type { ComponentProps, FC, KeyboardEvent, ReactNode } from 'react';
-
-import { cn } from '#ui/hoa/cn';
 
 const options = (list: HTMLElement) => Array.from(list.querySelectorAll<HTMLElement>('[role="option"]'));
 

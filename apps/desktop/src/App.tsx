@@ -1,5 +1,5 @@
 import { RegistryProvider } from '@effect/atom-react';
-import { AppThemeProvider, DirectoryPickerContext } from '@lib/ui';
+import { AppThemeApplier, DirectoryPickerContext } from '@lib/ui';
 import type { DirectoryPickerRenderer } from '@lib/ui';
 import { createRouter, RouterProvider } from '@tanstack/react-router';
 import { useEffect } from 'react';
@@ -32,7 +32,7 @@ const renderDesktopDirectoryPicker: DirectoryPickerRenderer = ({ onClose, onSele
   />
 );
 
-/** Registry must wrap AppThemeProvider so theme reads the same atoms Settings hydrate/write. */
+/** Registry must wrap AppThemeApplier so theme reads the same atoms Settings hydrate/write. */
 const App = () => {
   useEffect(() => {
     const controller = installContextMenu(import.meta.env.PROD);
@@ -45,13 +45,13 @@ const App = () => {
 
   return (
     <RegistryProvider>
-      <AppThemeProvider>
+      <AppThemeApplier>
         <div className="min-h-screen min-w-[900px]">
           <DirectoryPickerContext.Provider value={renderDesktopDirectoryPicker}>
             <RouterProvider router={router} />
           </DirectoryPickerContext.Provider>
         </div>
-      </AppThemeProvider>
+      </AppThemeApplier>
     </RegistryProvider>
   );
 };

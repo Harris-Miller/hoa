@@ -1,7 +1,6 @@
 import { useAtomValue } from '@effect/atom-react';
+import { cn } from 'cn';
 import type { FC } from 'react';
-
-import { cn } from '#ui/hoa/cn';
 
 import { sessionHeaderAtom } from '../../../atoms/sessionHeader.atoms.ts';
 import { AgentLaunchTargetIcon } from '../../AgentLaunchTargetIcon.tsx';

@@ -1,8 +1,8 @@
+import { cn } from 'cn';
 import { X } from 'lucide-react';
 import type { FC } from 'react';
 
 import { Button } from '#ui/button';
-import { cn } from '#ui/hoa/cn';
 
 import type { ChatLinkProps } from '../useChatLinkProps.ts';
 

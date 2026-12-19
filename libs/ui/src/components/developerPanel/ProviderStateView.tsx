@@ -1,8 +1,8 @@
 import { useAtomValue } from '@effect/atom-react';
+import { cn } from 'cn';
 import type { FC } from 'react';
 
 import { Badge } from '#ui/badge';
-import { cn } from '#ui/hoa/cn';
 import { Separator } from '#ui/separator';
 
 import { allInitializeResultsAtom, allLaunchTargetPhasesAtom } from '../../atoms/backendState.atoms.ts';

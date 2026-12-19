@@ -43,7 +43,6 @@
     "@lib/hub": "workspace:^",
     "@shadcn/react": "catalog:",
     "@tanstack/react-virtual": "catalog:",
-    "class-variance-authority": "catalog:",
     "cn": "catalog:",
     "effect": "catalog:",
     "fzf": "catalog:",

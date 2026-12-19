@@ -1,8 +1,7 @@
 'use client';
 
 import { Input as InputPrimitive } from '@base-ui/react/input';
-
-import { cn } from '#ui/hoa/cn';
+import { cn } from 'cn';
 
 export const Input = (props: InputPrimitive.Props) => {
   const { className, type = 'text', ...rest } = props;

@@ -1,9 +1,8 @@
 'use client';
 
 import { Checkbox as CheckboxPrimitive } from '@base-ui/react/checkbox';
+import { cn } from 'cn';
 import { CheckIcon, MinusIcon } from 'lucide-react';
-
-import { cn } from '#ui/hoa/cn';
 
 export const Checkbox = (props: CheckboxPrimitive.Root.Props) => {
   const { className, ...rest } = props;

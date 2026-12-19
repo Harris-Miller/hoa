@@ -1,10 +1,10 @@
 import { useAtomValue } from '@effect/atom-react';
+import { cn } from 'cn';
 import { X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import type { FC, ReactNode } from 'react';
 
 import { Button } from '#ui/button';
-import { cn } from '#ui/hoa/cn';
 import { Label } from '#ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '#ui/select';
 import { Switch } from '#ui/switch';
@@ -18,7 +18,6 @@ import { agentLaunchTargetLabel, MOUNTED_AGENT_LAUNCH_TARGETS } from '../../host
 import type { RpcWireEntry } from '../../host/backendHarness.ts';
 import { writeTextToClipboard } from '../../host/writeTextToClipboard.ts';
 import { hostRunPromise } from '../../hostRuntime.ts';
-import { FieldLabel } from '../FieldLabel.tsx';
 import { AtomsTab } from './AtomsTab.tsx';
 import { ComposerTab } from './ComposerTab.tsx';
 import { DiagnosticEntry, DiagnosticPre } from './DiagnosticEntry.tsx';
@@ -66,7 +65,8 @@ const FilterSelect: FC<{
   readonly value: string;
   readonly width: string;
 }> = ({ disabled = false, id, label, onChange, options, value, width }) => (
-  <FieldLabel id={id} label={label}>
+  <div className="flex items-center gap-2">
+    <Label id={id}>{label}</Label>
     <Select
       disabled={disabled}
       items={[{ label: 'All', value: RPC_WIRE_FILTER_ALL }, ...options]}
@@ -89,7 +89,7 @@ const FilterSelect: FC<{
         ))}
       </SelectContent>
     </Select>
-  </FieldLabel>
+  </div>
 );
 
 const RpcWireLogBody: FC<{

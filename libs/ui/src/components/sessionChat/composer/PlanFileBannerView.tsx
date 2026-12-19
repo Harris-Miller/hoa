@@ -1,7 +1,7 @@
+import { cn } from 'cn';
 import { FileText } from 'lucide-react';
 import type { FC } from 'react';
 
-import { cn } from '#ui/hoa/cn';
 import { Tooltip, TooltipContent, TooltipTrigger } from '#ui/tooltip';
 
 import type { ChatLinkProps } from '../useChatLinkProps.ts';

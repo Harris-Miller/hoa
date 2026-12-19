@@ -1,3 +1,4 @@
+import { cn } from 'cn';
 /**
  * Desktop-only "VS Code extension" row for the startup Providers modal and Settings > General: Install / Update,
  * manual steps when VS Code has no CLI. Renders nothing when the feature is unavailable (see `loadVscodeExtensionAvailability`).
@@ -6,7 +7,6 @@ import { Check } from 'lucide-react';
 import type { FC } from 'react';
 
 import { Button } from '#ui/button';
-import { cn } from '#ui/hoa/cn';
 import { Spinner } from '#ui/spinner';
 
 import type { VscodeExtensionAvailability } from '../../host/vscodeExtension.ts';

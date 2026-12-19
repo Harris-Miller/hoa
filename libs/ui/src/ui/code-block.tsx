@@ -1,10 +1,9 @@
 'use client';
 
+import { cn } from 'cn';
 import type * as React from 'react';
 import { tv } from 'tailwind-variants';
 import type { VariantProps } from 'tailwind-variants';
-
-import { cn } from '#ui/hoa/cn';
 
 // Trimmed from shadcn.io Code Block (@shadcnio/base/code-block): container and content only. Header, actions, copy
 // button, footer, line numbers and syntax highlighting are not used by the transcript; add them from the registry when

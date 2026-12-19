@@ -1,8 +1,8 @@
+import { cn } from 'cn';
 import { ChevronDown } from 'lucide-react';
 import type { ComponentProps, FC } from 'react';
 
 import { Button } from '#ui/button';
-import { cn } from '#ui/hoa/cn';
 
 /**
  * Pill chip used by composer / handoff Config chrome. Interactive, it is a ghost `Button` that works as a menu or

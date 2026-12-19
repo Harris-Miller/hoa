@@ -1,7 +1,7 @@
 import { RegistryContext, RegistryProvider } from '@effect/atom-react';
 import { onWorkspaceFoldersChanged, requestWorkspaceFolders } from '@lib/context-services-vscode-webview';
 import {
-  AppThemeProvider,
+  AppThemeApplier,
   bootWorkspaceFolders,
   handleWorkspaceFoldersChanged,
   HarnessMounts,
@@ -88,7 +88,7 @@ const initialHostTheme = readVscodeTheme(document);
 export const App: FC = () => (
   <RegistryProvider initialValues={[[hostThemeAtom, initialHostTheme]]}>
     <VscodeThemeSync />
-    <AppThemeProvider>
+    <AppThemeApplier>
       <div className="flex h-full min-h-0 flex-col overflow-hidden">
         <HarnessPrerequisites
           host="vscode"
@@ -99,6 +99,6 @@ export const App: FC = () => (
           <WorkspaceFoldersGate />
         </HarnessPrerequisites>
       </div>
-    </AppThemeProvider>
+    </AppThemeApplier>
   </RegistryProvider>
 );

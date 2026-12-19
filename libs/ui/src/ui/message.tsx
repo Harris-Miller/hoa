@@ -1,8 +1,7 @@
 'use client';
 
+import { cn } from 'cn';
 import type * as React from 'react';
-
-import { cn } from '#ui/hoa/cn';
 
 const MessageGroup = ({ className, ...props }: React.ComponentProps<'div'>) => {
   return <div className={cn('gap-2 flex min-w-0 flex-col', className)} data-slot="message-group" {...props} />;

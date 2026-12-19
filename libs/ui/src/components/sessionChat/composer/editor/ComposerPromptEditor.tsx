@@ -4,12 +4,11 @@ import { LexicalExtensionComposer } from '@lexical/react/LexicalExtensionCompose
 import { HistoryPlugin } from '@lexical/react/LexicalHistoryPlugin';
 import { OnChangePlugin } from '@lexical/react/LexicalOnChangePlugin';
 import { PlainTextPlugin } from '@lexical/react/LexicalPlainTextPlugin';
+import { cn } from 'cn';
 import { $getRoot, defineExtension } from 'lexical';
 import type { EditorThemeClasses } from 'lexical';
 import { useRef, useState } from 'react';
 import type { FC, JSX, RefObject } from 'react';
-
-import { cn } from '#ui/hoa/cn';
 
 import type { AvailableCommand } from '../../../../host/sessionUpdateReducer.ts';
 import { $getLogicalCursorAndAdjacency, $setComposerContent } from './editorDraft.ts';

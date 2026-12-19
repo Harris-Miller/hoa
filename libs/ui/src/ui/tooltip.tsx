@@ -1,9 +1,8 @@
 'use client';
 
 import { Tooltip as TooltipPrimitive } from '@base-ui/react/tooltip';
+import { cn } from 'cn';
 import { createContext, useContext, useEffect, useId, useMemo, useState } from 'react';
-
-import { cn } from '#ui/hoa/cn';
 
 // Base UI gives the popup no role and the trigger no `aria-describedby`, so a
 // screen reader would never read the tooltip. While the popup is in the DOM it

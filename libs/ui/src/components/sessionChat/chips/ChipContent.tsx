@@ -1,6 +1,5 @@
+import { cn } from 'cn';
 import type { FC } from 'react';
-
-import { cn } from '#ui/hoa/cn';
 
 import { FileChipIcon } from '../../fileChipIcons/FileChipIcon.tsx';
 

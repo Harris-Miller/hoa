@@ -1,3 +1,5 @@
+import { resolve } from 'node:path';
+
 // @vitest-environment happy-dom
 import { RegistryContext } from '@effect/atom-react';
 import { assert, describe, it } from '@effect/vitest';
@@ -7,6 +9,8 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { Effect } from 'effect';
 import { AtomRegistry } from 'effect/reactivity';
 import { afterEach, vi } from 'vitest';
+
+const APP = resolve('/work/app');
 
 // The folder picker browses the real filesystem; here "Choose" picks a fixed folder.
 vi.mock('./CreateSessionDirectoryPicker.tsx', () => ({
@@ -19,12 +23,12 @@ vi.mock('./CreateSessionDirectoryPicker.tsx', () => ({
   }) => (
     <button
       onClick={() => {
-        onSelectDirectory('/work/app');
+        onSelectDirectory(APP);
         onClose();
       }}
       type="button"
     >
-      Pick /work/app
+      Pick {APP}
     </button>
   ),
 }));
@@ -57,7 +61,7 @@ const mount = Effect.fnUntraced(function* (seeds: Parameters<typeof seedHub>[1],
 
 const chooseFolder = () => {
   fireEvent.click(screen.getByRole('button', { name: 'Choose…' }));
-  fireEvent.click(screen.getByText('Pick /work/app'));
+  fireEvent.click(screen.getByText(`Pick ${APP}`));
 };
 
 describe('NewProjectDialog', () => {
@@ -78,14 +82,14 @@ describe('NewProjectDialog', () => {
         );
         assert.deepStrictEqual(
           registry.get(projectsAtom).map(project => [project.cwd, project.name]),
-          [['/work/app', 'app']],
+          [[APP, 'app']],
         );
       }).pipe(Effect.scoped),
   );
 
   it.live('refuses an identical Project with an explanation', () =>
     Effect.gen(function* () {
-      const { closed } = yield* mount(['/work/app'], false);
+      const { closed } = yield* mount([APP], false);
       chooseFolder();
       fireEvent.click(screen.getByRole('button', { name: 'Create' }));
       yield* Effect.promise(() =>
@@ -98,7 +102,7 @@ describe('NewProjectDialog', () => {
 
   it.live('offers to unarchive when the identical Project is archived', () =>
     Effect.gen(function* () {
-      const { closed, registry } = yield* mount(['/work/app'], true);
+      const { closed, registry } = yield* mount([APP], true);
       chooseFolder();
       fireEvent.click(screen.getByRole('button', { name: 'Create' }));
       fireEvent.click(yield* Effect.promise(() => screen.findByRole('button', { name: 'Unarchive' })));
@@ -123,7 +127,7 @@ describe('NewProjectDialog', () => {
       chooseFolder();
       yield* Effect.promise(() =>
         waitFor(() => {
-          assert.strictEqual(screen.getByLabelText<HTMLInputElement>('Folder').value, '/work/app');
+          assert.strictEqual(screen.getByLabelText<HTMLInputElement>('Folder').value, APP);
         }),
       );
     }).pipe(Effect.scoped),
@@ -141,7 +145,7 @@ describe('NewProjectDialog', () => {
       chooseFolder();
       yield* Effect.promise(() =>
         waitFor(() => {
-          assert.strictEqual(screen.getByLabelText<HTMLInputElement>('Folder').value, '/work/app');
+          assert.strictEqual(screen.getByLabelText<HTMLInputElement>('Folder').value, APP);
         }),
       );
     }).pipe(Effect.scoped),

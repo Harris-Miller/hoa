@@ -1,9 +1,8 @@
 'use client';
 
 import { Field as FieldPrimitive } from '@base-ui/react/field';
+import { cn } from 'cn';
 import type React from 'react';
-
-import { cn } from '#ui/hoa/cn';
 
 export const Textarea = (props: React.ComponentProps<'textarea'>) => {
   const { className, ...rest } = props;

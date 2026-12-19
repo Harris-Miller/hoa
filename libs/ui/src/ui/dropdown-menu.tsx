@@ -1,10 +1,9 @@
 'use client';
 
 import { Menu as MenuPrimitive } from '@base-ui/react/menu';
+import { cn } from 'cn';
 import { ChevronRightIcon } from 'lucide-react';
 import type { ComponentProps } from 'react';
-
-import { cn } from '#ui/hoa/cn';
 
 export const DropdownMenu = (props: MenuPrimitive.Root.Props) => (
   <MenuPrimitive.Root data-slot="dropdown-menu" {...props} />

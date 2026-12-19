@@ -6,7 +6,7 @@ import type { ThemeColors } from './paletteColors.ts';
 import { ShadcnThemeBridge } from './ShadcnThemeBridge.tsx';
 import type { ThemeFont } from './themes.ts';
 
-/** Pure theme wiring shared by `AppThemeProvider` and Storybook: no host atoms. */
+/** Pure theme wiring shared by `AppThemeApplier` and Storybook: no host atoms. */
 export const ThemeShell: FC<{
   readonly colors: ThemeColors;
   readonly font: ThemeFont;

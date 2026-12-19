@@ -1,8 +1,7 @@
 'use client';
 
 import { Progress as ProgressPrimitive } from '@base-ui/react/progress';
-
-import { cn } from '#ui/hoa/cn';
+import { cn } from 'cn';
 
 export const ProgressTrack = (props: ProgressPrimitive.Track.Props) => {
   const { className, ...rest } = props;

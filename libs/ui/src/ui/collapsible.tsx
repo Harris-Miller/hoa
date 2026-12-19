@@ -1,10 +1,9 @@
 'use client';
 
 import { Collapsible as CollapsiblePrimitive } from '@base-ui/react/collapsible';
+import { cn } from 'cn';
 import { ChevronDownIcon } from 'lucide-react';
 import type React from 'react';
-
-import { cn } from '#ui/hoa/cn';
 
 export const Collapsible = (props: CollapsiblePrimitive.Root.Props) => {
   const { className, ...rest } = props;

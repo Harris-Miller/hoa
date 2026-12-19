@@ -1,10 +1,10 @@
 import { useAtomSet, useAtomValue } from '@effect/atom-react';
+import { cn } from 'cn';
 import { Paperclip } from 'lucide-react';
 import { memo, useCallback, useMemo, useRef, useState } from 'react';
 import type { DragEvent, FC, ReactNode, SubmitEvent } from 'react';
 
 import { Button } from '#ui/button';
-import { cn } from '#ui/hoa/cn';
 
 import {
   selectedBackendHarnessAntigravityAuthUrlAtom,

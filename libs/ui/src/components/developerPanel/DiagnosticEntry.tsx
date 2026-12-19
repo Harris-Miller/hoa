@@ -1,8 +1,8 @@
+import { cn } from 'cn';
 import { ChevronRight } from 'lucide-react';
 import type { FC, ReactNode } from 'react';
 
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '#ui/collapsible';
-import { cn } from '#ui/hoa/cn';
 
 /** Monospace pre-wrapped block used for JSON and error text in the developer panel. */
 export const DiagnosticPre: FC<{ readonly children: ReactNode; readonly className?: string }> = ({

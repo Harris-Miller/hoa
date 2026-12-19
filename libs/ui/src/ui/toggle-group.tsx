@@ -2,10 +2,10 @@
 
 import { Toggle as TogglePrimitive } from '@base-ui/react/toggle';
 import { ToggleGroup as ToggleGroupPrimitive } from '@base-ui/react/toggle-group';
+import { cn } from 'cn';
 import React, { useMemo } from 'react';
 import type { VariantProps } from 'tailwind-variants';
 
-import { cn } from '#ui/hoa/cn';
 import { toggleVariants } from '#ui/toggle';
 
 const ToggleGroupContext = React.createContext<

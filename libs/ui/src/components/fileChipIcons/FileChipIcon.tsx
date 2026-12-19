@@ -1,8 +1,7 @@
 /** Theme-aware file/folder/link icon (Tailwind). */
 import { useAtomValue } from '@effect/atom-react';
+import { cn } from 'cn';
 import type { FC } from 'react';
-
-import { cn } from '#ui/hoa/cn';
 
 import { themeAtom } from '../../atoms/boundHarnessAtoms.ts';
 import type { FdListingEntry } from '../../host/fdListing.ts';

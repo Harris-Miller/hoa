@@ -1,7 +1,7 @@
+import { cn } from 'cn';
 import { createContext, useContext, useLayoutEffect, useMemo, useRef } from 'react';
 import type { FC, ReactNode, Ref } from 'react';
 
-import { cn } from '#ui/hoa/cn';
 import { Tooltip, TooltipContent, TooltipTrigger } from '#ui/tooltip';
 
 type RowRefRegistry = {

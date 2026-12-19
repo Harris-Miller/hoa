@@ -65,7 +65,6 @@ export * from './components/developerPanel/useDeveloperPanelOpen.ts';
 export * from './components/FdPrerequisiteGate.tsx';
 export * from './components/NodePrerequisiteGate.tsx';
 export * from './components/ProviderBootstrapGate.tsx';
-export * from './components/FieldLabel.tsx';
 export * from './components/IconTooltipButton.tsx';
 export * from './components/HubMount.tsx';
 export * from './components/KeepAwakeMount.tsx';
@@ -143,7 +142,7 @@ export {
 } from './hostRuntime.ts';
 export * from './isRecord.ts';
 export * from './settings/settingsCategories.ts';
-export * from './theme/AppThemeProvider.tsx';
+export * from './theme/AppThemeApplier.tsx';
 export * from './theme/themeId.ts';
 export * from './theme/themePaintCache.ts';
 export * from './theme/themeSettings.ts';
