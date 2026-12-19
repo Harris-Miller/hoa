@@ -25,7 +25,6 @@ import { DiagnosticEntry, DiagnosticPre } from './DiagnosticEntry.tsx';
 import { ElicitationPlaygroundTab } from './ElicitationPlaygroundTab.tsx';
 import { FsMentionListingTab } from './FsMentionListingTab.tsx';
 import { HubTab } from './HubTab.tsx';
-import { MuiThemePlaygroundTab } from './MuiThemePlaygroundTab.tsx';
 import { PanelHeader } from './PanelHeader.tsx';
 import { ProviderStateView } from './ProviderStateView.tsx';
 import {
@@ -41,6 +40,7 @@ import {
 } from './rpcWireLogFilter.ts';
 import type { RpcWireLaunchTargetFilter } from './rpcWireLogFilter.ts';
 import { SessionStateView } from './SessionStateView.tsx';
+import { ThemePlaygroundTab } from './ThemePlaygroundTab.tsx';
 import { CLOSE_DEVELOPER_PANEL_LABEL } from './ToggleDeveloperPanelButton.tsx';
 import { TranscriptPreviewTab } from './transcriptPreview/TranscriptPreviewTab.tsx';
 
@@ -312,11 +312,11 @@ const BUILT_IN_TABS: readonly BuiltInTab[] = [
     render: () => <ElicitationPlaygroundTab />,
   },
   {
-    id: 'mui-theme-playground',
-    label: 'MUI playground',
+    id: 'theme-playground',
+    label: 'Theme playground',
     ownScroll: false,
     padded: true,
-    render: () => <MuiThemePlaygroundTab />,
+    render: () => <ThemePlaygroundTab />,
   },
   {
     id: 'transcript-preview',

@@ -66,7 +66,7 @@ describe('DeveloperPanelShell tabs', () => {
     mount();
     const names = screen.getAllByRole('tab').map(tab => tab.textContent);
     expect(names.slice(0, 2)).toEqual(['RPC wire', 'Provider State']);
-    expect(names).toContain('MUI playground');
+    expect(names).toContain('Theme playground');
     expect(names.at(-1)).toBe('Host extra');
     expect(screen.getByRole('tab', { name: 'RPC wire' }).getAttribute('aria-selected')).toBe('true');
   });
