@@ -9,7 +9,8 @@ import { advertise, CLAUDE, freshRegistry, installFakeAgent, installFakeHub } fr
 import { BackendRestartFailed } from './harness.atoms.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';
-import { captureSelectionToReopen, reopenSelectionAfterRestart } from './sessionReactivation.ts';
+import { captureStateBeforeRestart, reopenSelectionAfterRestart } from './sessionReactivation.ts';
+import { ensureVirtual, setVirtualLaunchTarget } from './virtualSession.atoms.ts';
 
 const setup = Effect.fnUntraced(function* () {
   const calls: string[] = [];
@@ -38,7 +39,7 @@ describe('reopenSelectionAfterRestart', () => {
     Effect.gen(function* () {
       const s = yield* setup();
       s.registry.set(selectedAtom, { _tag: 'Session', sessionId: 'a' });
-      const saved = captureSelectionToReopen(s.registry, CLAUDE);
+      const saved = captureStateBeforeRestart(s.registry, CLAUDE);
       s.stop();
       assert.strictEqual(s.statusOf('a'), 'inactive');
       yield* reopenSelectionAfterRestart(s.registry, CLAUDE, saved, Effect.void).pipe(Effect.provide(mockHostLayer));
@@ -52,7 +53,7 @@ describe('reopenSelectionAfterRestart', () => {
     Effect.gen(function* () {
       const s = yield* setup();
       s.registry.set(selectedAtom, { _tag: 'Session', sessionId: 'a' });
-      const saved = captureSelectionToReopen(s.registry, CLAUDE);
+      const saved = captureStateBeforeRestart(s.registry, CLAUDE);
       s.stop();
       s.registry.set(selectedAtom, { _tag: 'Session', sessionId: 'b' });
       yield* reopenSelectionAfterRestart(s.registry, CLAUDE, saved, Effect.void).pipe(Effect.provide(mockHostLayer));
@@ -61,14 +62,42 @@ describe('reopenSelectionAfterRestart', () => {
     }).pipe(Effect.scoped),
   );
 
-  it.effect('nothing to reopen when the selected session is on another launch target or none is selected', () =>
+  it.effect('honors a session selected during the install, before the stop', () =>
     Effect.gen(function* () {
       const s = yield* setup();
-      assert.isUndefined(captureSelectionToReopen(s.registry, CLAUDE));
-      s.registry.set(selectedAtom, { _tag: 'Session', sessionId: 'unknown' });
-      assert.isUndefined(captureSelectionToReopen(s.registry, CLAUDE));
-      s.registry.set(selectedAtom, { _tag: 'Virtual' });
-      assert.isUndefined(captureSelectionToReopen(s.registry, CLAUDE));
+      s.registry.set(selectedAtom, { _tag: 'Session', sessionId: 'a' });
+      // The user picks b while the runtime is still being activated; capture happens right before the stop.
+      s.registry.set(selectedAtom, { _tag: 'Session', sessionId: 'b' });
+      const saved = captureStateBeforeRestart(s.registry, CLAUDE);
+      s.stop();
+      yield* reopenSelectionAfterRestart(s.registry, CLAUDE, saved, Effect.void).pipe(Effect.provide(mockHostLayer));
+      assert.strictEqual(s.statusOf('b'), 'active');
+      assert.strictEqual(s.statusOf('a'), 'inactive');
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('does not activate a selected session that was already inactive before the stop', () =>
+    Effect.gen(function* () {
+      const s = yield* setup();
+      updateHarnessSnapshot(s.registry, CLAUDE, reconcileConnectionLost);
+      s.registry.set(selectedAtom, { _tag: 'Session', sessionId: 'a' });
+      const saved = captureStateBeforeRestart(s.registry, CLAUDE);
+      assert.strictEqual(saved.activeSessionIds.size, 0);
+      s.stop();
+      yield* reopenSelectionAfterRestart(s.registry, CLAUDE, saved, Effect.void).pipe(Effect.provide(mockHostLayer));
+      assert.strictEqual(s.statusOf('a'), 'inactive');
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('captures a Bound draft even when a session is the Selected view', () =>
+    Effect.gen(function* () {
+      const s = yield* setup();
+      s.registry.set(selectedAtom, { _tag: 'Session', sessionId: 'a' });
+      yield* ensureVirtual(s.registry, { cwd: '/w' });
+      yield* setVirtualLaunchTarget(s.registry, CLAUDE);
+      s.registry.set(selectedAtom, { _tag: 'Session', sessionId: 'a' });
+      const saved = captureStateBeforeRestart(s.registry, CLAUDE);
+      assert.strictEqual(saved.virtual?.launchTarget, CLAUDE);
     }).pipe(Effect.scoped),
   );
 
@@ -76,7 +105,7 @@ describe('reopenSelectionAfterRestart', () => {
     Effect.gen(function* () {
       const s = yield* setup();
       s.registry.set(selectedAtom, { _tag: 'Session', sessionId: 'a' });
-      const saved = captureSelectionToReopen(s.registry, CLAUDE);
+      const saved = captureStateBeforeRestart(s.registry, CLAUDE);
       s.stop();
       yield* reopenSelectionAfterRestart(
         s.registry,

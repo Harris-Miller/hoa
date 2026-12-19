@@ -37,7 +37,8 @@ import {
 } from './backendState.atoms.ts';
 import { awaitBackendUsable } from './harness.atoms.ts';
 import type { createHarnessAtoms } from './harness.atoms.ts';
-import { captureSelectionToReopen, reopenSelectionAfterRestart, rescanModels } from './sessionReactivation.ts';
+import { captureStateBeforeRestart, reopenSelectionAfterRestart, rescanModels } from './sessionReactivation.ts';
+import type { StateBeforeRestart } from './sessionReactivation.ts';
 import { unwrapUserSettings } from './userSettings/userSettings.atoms.ts';
 import type { createUserSettingsAtoms } from './userSettings/userSettings.atoms.ts';
 
@@ -315,14 +316,15 @@ export const createProvidersAtoms = (
           if (version === undefined) {
             return;
           }
-          // The stop closes every session of the provider; the Selected one is reopened once the new runtime is usable.
-          const selection = captureSelectionToReopen(get.registry, launchTarget);
+          // Filled right before the stop (the user may select another session while the runtime is activated).
+          const before: { state?: StateBeforeRestart } = {};
           yield* runJob(
             get,
             launchTarget,
             { _tag: 'Installing', version },
             Effect.gen(function* () {
               yield* activateDownloadedRuntime(launchTarget, version);
+              before.state = captureStateBeforeRestart(get.registry, launchTarget);
               // Once the new runtime is active, bootstrap it even if the stop failed; only then delete the old ones,
               // so a cleanup failure is reported on the job but never leaves the provider stopped.
               yield* harness.stopAndReconcile(launchTarget, get).pipe(
@@ -337,11 +339,11 @@ export const createProvidersAtoms = (
               yield* purgeSupersededRuntimes(launchTarget);
             }).pipe(
               Effect.onExit(() =>
-                get(enabledLaunchTargetsAtom).includes(launchTarget)
+                before.state !== undefined && get(enabledLaunchTargetsAtom).includes(launchTarget)
                   ? reopenSelectionAfterRestart(
                       get.registry,
                       launchTarget,
-                      selection,
+                      before.state,
                       awaitBackendUsable(get.registry, launchTarget),
                     )
                   : Effect.void,
