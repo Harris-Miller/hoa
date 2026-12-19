@@ -1,6 +1,6 @@
 import { AttachmentTileView } from './AttachmentTileView.tsx';
 
-const meta = { title: 'Session Chat/AttachmentTileView' };
+const meta = { title: 'Prompt Composer/AttachmentTileView' };
 export default meta;
 
 const PIXEL =

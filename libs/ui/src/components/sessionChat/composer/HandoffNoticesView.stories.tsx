@@ -1,7 +1,7 @@
 import { HandoffNoticesView } from './HandoffNoticesView.tsx';
 import type { HandoffFailureNotice } from './HandoffNoticesView.tsx';
 
-const meta = { title: 'Session Chat/HandoffNoticesView' };
+const meta = { title: 'Prompt Composer/HandoffNoticesView' };
 export default meta;
 
 const noop = () => undefined;

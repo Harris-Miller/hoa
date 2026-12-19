@@ -1,6 +1,6 @@
 import { DirectoriesCountButton } from './DirectoriesCountButton.tsx';
 
-const meta = { title: 'Session Chat/DirectoriesCountButton' };
+const meta = { title: 'Prompt Composer/DirectoriesCountButton' };
 export default meta;
 
 export const States = () => (

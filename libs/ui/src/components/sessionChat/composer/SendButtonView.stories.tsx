@@ -1,6 +1,6 @@
 import { SendButtonView } from './SendButtonView.tsx';
 
-const meta = { title: 'Session Chat/SendButtonView' };
+const meta = { title: 'Prompt Composer/SendButtonView' };
 export default meta;
 
 const noop = () => undefined;

@@ -5,7 +5,7 @@ import { SessionAgentChip } from './SessionAgentChip.tsx';
 import { SessionConfigOptionSelect } from './SessionConfigOptionSelect.tsx';
 import { SessionModelEffortChip } from './SessionModelEffortChip.tsx';
 
-const meta = { title: 'Session Chat/Config chips' };
+const meta = { title: 'Prompt Composer/Config chips' };
 export default meta;
 
 const noop = () => undefined;

@@ -1,6 +1,6 @@
 import { ComposerChromeChip } from './ComposerChromeChip.tsx';
 
-const meta = { title: 'Session Chat/ComposerChromeChip' };
+const meta = { title: 'Prompt Composer/ComposerChromeChip' };
 export default meta;
 
 export const States = () => (

@@ -4,7 +4,7 @@ import type { AvailableCommandMatch } from './filterAvailableCommands.ts';
 import { EMPTY_FZF_POSITIONS } from './filterAvailableCommands.ts';
 import type { FsListingMatch } from './filterFsListingEntries.ts';
 
-const meta = { title: 'Session Chat/Composer menus' };
+const meta = { title: 'Prompt Composer/Composer menus' };
 export default meta;
 
 const noop = () => undefined;

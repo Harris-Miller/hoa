@@ -1,6 +1,6 @@
 import { PickerListbox, PickerOption } from './PickerListbox.tsx';
 
-const meta = { title: 'Session Chat/Picker listbox' };
+const meta = { title: 'Prompt Composer/Picker listbox' };
 export default meta;
 
 const noop = () => undefined;

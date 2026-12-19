@@ -2,7 +2,7 @@ import { Button } from '#ui/button';
 
 import { HandoffModalView } from './HandoffModalView.tsx';
 
-const meta = { title: 'Session Chat/HandoffModalView' };
+const meta = { title: 'Prompt Composer/HandoffModalView' };
 export default meta;
 
 const noop = () => undefined;
