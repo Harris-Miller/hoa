@@ -100,12 +100,3 @@ permissions:
     skills: false
   tsdown:
     skills: false
-
-# Storybook 11.0.7 was published inside pnpm's default minimumReleaseAge window, so install fails without these.
-# Remove once 11.0.7 ages past that window.
-minimumReleaseAgeExclude:
-  - '@storybook/builder-vite@11.0.7'
-  - '@storybook/react-vite@11.0.7'
-  - '@storybook/react@11.0.7'
-  - storybook@11.0.7
-  - '@storybook/addon-mcp@11.0.7'
