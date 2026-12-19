@@ -11,7 +11,7 @@ import { join } from 'node:path';
  * Needs `dist/` (turbo runs `build` before `test`). `it.live`: real processes and timers.
  */
 import { assert, describe, it } from '@effect/vitest';
-import { Effect, Schedule, Schema } from 'effect';
+import { Effect, Schedule, Schema, Scope } from 'effect';
 
 import { clientsQuery, DEV_DISCOVERY_FILENAME, Discovery, DISCOVERY_FILENAME, HealthPayload } from './protocol.ts';
 import { connectTestClient, storeCall } from './testing.ts';
@@ -245,13 +245,14 @@ describe('hub bundles', () => {
   it.live('a hub nobody ever connects to exits after its grace and removes its discovery file', () =>
     Effect.gen(function* () {
       const home = mkdtempSync(join(tmpdir(), 'hoa-hub-never-'));
-      yield* launch(home, ['--idle-grace-ms', '1000']);
+      const marker = yield* launch(home, ['--idle-grace-ms', '1000']);
       // The hub's own log is the evidence that it ran and idled out, so a slow runner cannot miss a live window.
       yield* eventually(() => {
         assert.include(readFileSync(join(home, 'logs', 'hub.log'), 'utf8'), 'Hub idle; exiting');
       });
       yield* eventually(() => {
         assert.isFalse(existsSync(join(home, DISCOVERY_FILENAME)));
+        assert.deepStrictEqual(markedPids(marker), []);
       });
     }).pipe(Effect.scoped),
   );
@@ -276,14 +277,15 @@ describe('hub bundles', () => {
   it.live('runs production and development hubs concurrently with separate discovery records', () =>
     Effect.gen(function* () {
       const home = mkdtempSync(join(tmpdir(), 'hoa-hub-concurrent-'));
+      const hubScope = yield* Effect.scope;
       const [prod, dev] = yield* Effect.scoped(
         Effect.gen(function* () {
           // Each hub gets its client before the next one is launched, so a slow launch cannot idle out the first.
-          yield* launch(home, ['--build-target', 'prod']);
+          yield* launch(home, ['--build-target', 'prod']).pipe(Scope.provide(hubScope));
           const prodHub = yield* readDiscovery(home);
           yield* connectClient(prodHub);
           // Its own database file: two hubs on one file is a startup failure, which is not what this test is about.
-          yield* launch(home, ['--build-target', 'dev', '--db', 'hoa-dev.sqlite']);
+          yield* launch(home, ['--build-target', 'dev', '--db', 'hoa-dev.sqlite']).pipe(Scope.provide(hubScope));
           const devHub = yield* readDiscovery(home, DEV_DISCOVERY_FILENAME);
           yield* connectClient(devHub);
           assert.notStrictEqual(prodHub.pid, devHub.pid);
