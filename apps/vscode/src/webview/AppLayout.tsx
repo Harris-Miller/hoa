@@ -2,6 +2,7 @@ import 'allotment/dist/style.css';
 import { useAtomValue } from '@effect/atom-react';
 import {
   DEVELOPER_PANEL_HEIGHT,
+  developerModeAtom,
   isFiniteNumberArray,
   readDeveloperPanelOpen,
   selectedSessionAtom,
@@ -11,11 +12,12 @@ import {
 import { Outlet } from '@tanstack/react-router';
 import { Allotment } from 'allotment';
 import type { AllotmentHandle } from 'allotment';
-import { useContext, useEffect, useRef } from 'react';
+import { lazy, Suspense, useContext, useEffect, useRef } from 'react';
 import type { FC } from 'react';
 
-import { DeveloperPanel } from './DeveloperPanel.tsx';
 import { OnClientErrorContext } from './onClientError.tsx';
+
+const DeveloperPanel = lazy(() => import('./DeveloperPanel.tsx').then(module => ({ default: module.DeveloperPanel })));
 
 const LAYOUT_KEY = 'hoa-vscode-app-layout';
 const DEVELOPER_PANE_MIN = 120;
@@ -57,6 +59,7 @@ export const AppLayout: FC = () => {
   });
   const allotmentRef = useRef<AllotmentHandle | null>(null);
   const { close: closeDeveloperPanel, onPaneVisibleChange, visible: panelVisible } = useDeveloperPanelOpen();
+  const developerMode = useAtomValue(developerModeAtom);
   const selectedSession = useAtomValue(selectedSessionAtom);
   const onClientError = useContext(OnClientErrorContext);
 
@@ -97,7 +100,11 @@ export const AppLayout: FC = () => {
           snap
           visible={panelVisible}
         >
-          <DeveloperPanel onClose={closeDeveloperPanel} onCopyError={onClientError} session={selectedSession} />
+          {developerMode && (
+            <Suspense fallback={null}>
+              <DeveloperPanel onClose={closeDeveloperPanel} onCopyError={onClientError} session={selectedSession} />
+            </Suspense>
+          )}
         </Allotment.Pane>
       </Allotment>
     </div>

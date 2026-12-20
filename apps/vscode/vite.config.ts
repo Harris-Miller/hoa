@@ -31,7 +31,7 @@ export default defineConfig(({ command, mode }) => {
       lib: {
         entry: path.join(rootDir, 'src/webview/index.tsx'),
         fileName: () => 'main.js',
-        formats: ['iife'],
+        formats: ['es'],
         name: 'HoaWebview',
       },
       minify: mode === 'production',

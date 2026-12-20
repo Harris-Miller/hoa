@@ -1,6 +1,7 @@
 import { useAtomValue } from '@effect/atom-react';
 import type { SessionSnapshot } from '@lib/ui';
-import { DeveloperPanelShell, sessionCwdAtom, sessionListScopeAtom, workspaceFolderPathsAtom } from '@lib/ui';
+import { sessionCwdAtom, sessionListScopeAtom, workspaceFolderPathsAtom } from '@lib/ui';
+import { DeveloperPanelShell } from '@lib/ui/developer-panel';
 import type { FC } from 'react';
 
 const WORKSPACE_CWD_TAB = 'workspace-cwd' as const;

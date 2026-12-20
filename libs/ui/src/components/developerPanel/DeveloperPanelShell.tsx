@@ -41,8 +41,6 @@ import type { RpcWireLaunchTargetFilter } from './rpcWireLogFilter.ts';
 import { SessionStateView } from './SessionStateView.tsx';
 import { CLOSE_DEVELOPER_PANEL_LABEL } from './ToggleDeveloperPanelButton.tsx';
 
-export const DEVELOPER_PANEL_HEIGHT = 320;
-
 export type DeveloperPanelExtraTab = {
   readonly content: ReactNode;
   readonly id: string;

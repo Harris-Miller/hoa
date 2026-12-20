@@ -2,7 +2,7 @@ import 'allotment/dist/style.css';
 import { useAtomSet, useAtomValue } from '@effect/atom-react';
 import {
   DEVELOPER_PANEL_HEIGHT,
-  DeveloperPanelShell,
+  developerModeAtom,
   ensureVirtualSessionAtomFn,
   IconTooltipButton,
   isFiniteNumberArray,
@@ -15,10 +15,9 @@ import {
   usePersistedLayout,
   virtualMaterializingAtom,
 } from '@lib/ui';
-import { TanStackRouterDevtoolsPanel } from '@tanstack/react-router-devtools';
 import { Allotment } from 'allotment';
 import { PanelRightOpen } from 'lucide-react';
-import { useEffect, useMemo } from 'react';
+import { lazy, Suspense, useEffect, useMemo } from 'react';
 import type { FC } from 'react';
 
 import { NewSessionLauncher } from './newSessionLauncher/NewSessionLauncher.tsx';
@@ -28,7 +27,7 @@ import { RIGHT_PANEL_ENABLED, RIGHT_PANEL_WIDTH, RightPanelPlaceholder } from '.
 import { SessionCwdStrip } from './SessionCwdStrip.tsx';
 
 const WORKBENCH_LAYOUT_KEY = 'agent-chat-workbench-layout';
-const TANSTACK_ROUTER_TAB = 'tanstack-router' as const;
+const DeveloperPanel = lazy(() => import('./DeveloperPanel.tsx'));
 const HORIZONTAL_PANE_COUNT = RIGHT_PANEL_ENABLED ? 2 : 1;
 
 type WorkbenchLayout = {
@@ -55,6 +54,7 @@ export const AgentChatWorkbench: FC = () => {
     parse: parseWorkbenchLayout,
   });
   const { close: closeDeveloperPanel, onPaneVisibleChange, visible: developerPanelVisible } = useDeveloperPanelOpen();
+  const developerMode = useAtomValue(developerModeAtom);
   const selectedSession = useAtomValue(selectedSessionAtom);
   const selected = useAtomValue(selectedAtom);
   const virtualMaterializing = useAtomValue(virtualMaterializingAtom);
@@ -132,22 +132,11 @@ export const AgentChatWorkbench: FC = () => {
         </Allotment.Pane>
 
         <Allotment.Pane minSize={120} preferredSize={DEVELOPER_PANEL_HEIGHT} snap visible={developerPanelVisible}>
-          <DeveloperPanelShell
-            extraTabs={[
-              {
-                content: (
-                  <TanStackRouterDevtoolsPanel
-                    style={{ height: '100%', maxHeight: '100%', overflow: 'auto', width: '100%' }}
-                  />
-                ),
-                id: TANSTACK_ROUTER_TAB,
-                label: 'TanStack Router',
-              },
-            ]}
-            onClose={closeDeveloperPanel}
-            onCopyError={onClientError}
-            session={selectedSession}
-          />
+          {developerMode && (
+            <Suspense fallback={null}>
+              <DeveloperPanel onClose={closeDeveloperPanel} onCopyError={onClientError} session={selectedSession} />
+            </Suspense>
+          )}
         </Allotment.Pane>
       </Allotment>
     </div>
