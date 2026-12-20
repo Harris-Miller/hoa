@@ -13,6 +13,7 @@
     "./agent-launch-target": "./src/host/agentLaunchTarget.ts",
     "./developer-panel": "./src/components/developerPanel/DeveloperPanelShell.tsx",
     "./fd-listing": "./src/host/fdListing.ts",
+    "./import-sessions": "./src/components/sessionHistory/ImportSessionsPanel.tsx",
     "./host-runtime": "./src/hostRuntimeEntry.ts",
     "./mock-host-layer": "./src/atoms/mockHostLayer.testing.ts",
     "./paint-bootstrap": "./src/theme/paintBootstrap.ts",

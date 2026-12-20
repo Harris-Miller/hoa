@@ -1,32 +1,70 @@
+import { lazy, Suspense } from 'react';
 import type { FC } from 'react';
 
 import type { SettingsCategoryId } from '../settings/settingsCategories.ts';
-import { AboutSettingsPane } from './AboutSettingsPane.tsx';
-import { AppearanceSettingsPane } from './AppearanceSettingsPane.tsx';
-import { GeneralSettingsPane } from './GeneralSettingsPane.tsx';
-import { HandoffsSettingsPane } from './HandoffsSettingsPane.tsx';
-import { ProvidersSettingsPane } from './providers/ProvidersSettingsPane.tsx';
-import { WorkstreamsSettingsPane } from './WorkstreamsSettingsPane.tsx';
+
+const AboutSettingsPane = lazy(() =>
+  import('./AboutSettingsPane.tsx').then(module => ({ default: module.AboutSettingsPane })),
+);
+const AppearanceSettingsPane = lazy(() =>
+  import('./AppearanceSettingsPane.tsx').then(module => ({ default: module.AppearanceSettingsPane })),
+);
+const GeneralSettingsPane = lazy(() =>
+  import('./GeneralSettingsPane.tsx').then(module => ({ default: module.GeneralSettingsPane })),
+);
+const HandoffsSettingsPane = lazy(() =>
+  import('./HandoffsSettingsPane.tsx').then(module => ({ default: module.HandoffsSettingsPane })),
+);
+const ProvidersSettingsPane = lazy(() =>
+  import('./providers/ProvidersSettingsPane.tsx').then(module => ({ default: module.ProvidersSettingsPane })),
+);
+const WorkstreamsSettingsPane = lazy(() =>
+  import('./WorkstreamsSettingsPane.tsx').then(module => ({ default: module.WorkstreamsSettingsPane })),
+);
 
 /** Shared Settings category pane body (host shells supply chrome). */
 export const SettingsCategoryContent: FC<{ readonly category: SettingsCategoryId }> = ({ category }) => {
   if (category === 'about') {
-    return <AboutSettingsPane />;
+    return (
+      <Suspense fallback={null}>
+        <AboutSettingsPane />
+      </Suspense>
+    );
   }
   if (category === 'appearance') {
-    return <AppearanceSettingsPane />;
+    return (
+      <Suspense fallback={null}>
+        <AppearanceSettingsPane />
+      </Suspense>
+    );
   }
   if (category === 'general') {
-    return <GeneralSettingsPane />;
+    return (
+      <Suspense fallback={null}>
+        <GeneralSettingsPane />
+      </Suspense>
+    );
   }
   if (category === 'handoffs') {
-    return <HandoffsSettingsPane />;
+    return (
+      <Suspense fallback={null}>
+        <HandoffsSettingsPane />
+      </Suspense>
+    );
   }
   if (category === 'providers') {
-    return <ProvidersSettingsPane />;
+    return (
+      <Suspense fallback={null}>
+        <ProvidersSettingsPane />
+      </Suspense>
+    );
   }
   if (category === 'workstreams') {
-    return <WorkstreamsSettingsPane />;
+    return (
+      <Suspense fallback={null}>
+        <WorkstreamsSettingsPane />
+      </Suspense>
+    );
   }
   return (
     <>

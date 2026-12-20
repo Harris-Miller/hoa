@@ -58,7 +58,7 @@ export default defineConfig(({ command, mode }) => {
           },
         ],
       },
-      tanstackRouter({ autoCodeSplitting: false, target: 'react' }),
+      tanstackRouter({ autoCodeSplitting: true, target: 'react' }),
       react(),
       tailwindcss(),
     ],

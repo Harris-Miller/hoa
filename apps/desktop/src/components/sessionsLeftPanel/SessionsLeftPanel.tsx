@@ -9,7 +9,6 @@ import {
   ensureVirtualSessionAtomFn,
   groupAndSortSessionsForNav,
   IconTooltipButton,
-  ImportSessionsPanel,
   listedSessionHistoryAtom,
   NavSection,
   navSessionGroupStableKey,
@@ -35,7 +34,7 @@ import {
 import { Button } from '@lib/ui/ui/button';
 import { useNavigate } from '@tanstack/react-router';
 import { FolderPlus, PanelLeftClose, Pin, Settings, SquarePen } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import type { FC } from 'react';
 
 import { UpdatesIndicatorHost } from '../UpdatesIndicatorHost.tsx';
@@ -43,6 +42,10 @@ import { AppTitle } from './AppTitle.tsx';
 import { NewProjectDialog } from './NewProjectDialog.tsx';
 import { PageTitle } from './PageTitle.tsx';
 import { ProjectGroup } from './ProjectGroup.tsx';
+
+const ImportSessionsPanel = lazy(() =>
+  import('@lib/ui/import-sessions').then(module => ({ default: module.ImportSessionsPanel })),
+);
 
 export const LEFT_PANEL_WIDTH = 400;
 
@@ -253,13 +256,15 @@ export const SessionsLeftPanel: FC<{
         </>
       ) : (
         <div className="min-h-0 flex-1">
-          <ImportSessionsPanel
-            onClientError={onClientError}
-            projectId={importing.projectId}
-            onDone={() => {
-              setImporting(undefined);
-            }}
-          />
+          <Suspense fallback={null}>
+            <ImportSessionsPanel
+              onClientError={onClientError}
+              projectId={importing.projectId}
+              onDone={() => {
+                setImporting(undefined);
+              }}
+            />
+          </Suspense>
         </div>
       )}
       {workstreamsEnabled ? null : (

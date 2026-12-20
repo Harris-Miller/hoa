@@ -68,7 +68,6 @@ export * from './components/HubMount.tsx';
 export * from './components/KeepAwakeMount.tsx';
 export * from './components/PersistUserSettingsToast.tsx';
 export * from './components/providers/ProviderUpdateCheckMount.tsx';
-export * from './components/providers/ProvidersSettingsPane.tsx';
 export * from './components/providers/ProvidersStartupMount.tsx';
 export * from './components/providers/VscodeExtensionUpdateDialog.tsx';
 export * from './components/RestoreUserSettingsDefaultsControl.tsx';
@@ -154,7 +153,6 @@ export { SettingsShell } from './components/SettingsShell.tsx';
 export { SettingsSection, SettingsRow } from './components/SettingsSection.tsx';
 
 export * from './components/sessionHistory/useSessionHistorySearch.tsx';
-export * from './components/sessionHistory/ImportSessionsPanel.tsx';
 export * from './host/cwdCaption.ts';
 export * from './components/AdditionalDirectoriesDialog.tsx';
 export * from './components/NewProjectDialogView.tsx';

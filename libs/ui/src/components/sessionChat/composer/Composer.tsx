@@ -1,7 +1,7 @@
 import { useAtomSet, useAtomValue } from '@effect/atom-react';
 import { cn } from 'cn';
 import { Paperclip } from 'lucide-react';
-import { memo, useCallback, useMemo, useRef, useState } from 'react';
+import { lazy, memo, Suspense, useCallback, useMemo, useRef, useState } from 'react';
 import type { DragEvent, FC, ReactNode, SubmitEvent } from 'react';
 
 import { Button } from '#ui/button';
@@ -33,7 +33,6 @@ import { COMPOSER_CHIP_ROW_CLASS, COMPOSER_SURFACE_CLASS } from './composerChrom
 import { ComposerImageAttachments } from './ComposerImageAttachments.tsx';
 import { composerPlaceholder } from './composerPlaceholder.ts';
 import { ComposerPromptEditor } from './editor/ComposerPromptEditor.tsx';
-import { HandoffModal } from './HandoffModal.tsx';
 import { HandoffNotices } from './HandoffNotices.tsx';
 import { latestPlanFilePath } from './latestPlanFilePath.ts';
 import { ComposerCommandMenu } from './menu/ComposerCommandMenu.tsx';
@@ -42,6 +41,8 @@ import { useComposerMenu } from './menu/useComposerMenu.ts';
 import { PlanFileBanner } from './PlanFileBanner.tsx';
 import { SendButton } from './SendButton.tsx';
 import { SessionActionsStrip } from './SessionActionsStrip.tsx';
+
+const HandoffModal = lazy(() => import('./HandoffModal.tsx').then(module => ({ default: module.HandoffModal })));
 
 export const Composer: FC<{
   readonly aboveComposer?: ReactNode;
@@ -368,34 +369,38 @@ export const Composer: FC<{
         </div>
       </form>
       {!isVirtual && selectedLaunchTarget !== undefined && handoffSourceLocation !== undefined && handoffModalOpen ? (
-        <HandoffModal
-          getConfigOptionIndex={getConfigOptionIndex}
-          key={`${selectedLaunchTarget}:${selectedSessionId ?? ''}`}
-          onCancel={() => {
-            setHandoffModalOpen(false);
-          }}
-          {...(handoffHubUnavailableReason === undefined ? {} : { hubUnavailableReason: handoffHubUnavailableReason })}
-          onClientError={onClientError}
-          onConfirm={choice => {
-            if (selectedSessionId === undefined) {
-              return;
-            }
-            setHandoffModalOpen(false);
-            handoffSession({
-              ...choice,
-              sourceLaunchTarget: selectedLaunchTarget,
-              sourceSessionId: selectedSessionId,
-            }).catch(onClientError);
-          }}
-          open
-          {...(planFilePath === undefined ? {} : { planFilePath })}
-          replacesPendingRetry={handoffSource?.pending !== undefined}
-          source={handoffSourceLocation}
-          usableLaunchTargets={usableLaunchTargets}
-          selectableLaunchTargets={selectableLaunchTargets}
-          sourceLaunchTarget={selectedLaunchTarget}
-          unavailableReasons={unavailableReasons}
-        />
+        <Suspense fallback={null}>
+          <HandoffModal
+            getConfigOptionIndex={getConfigOptionIndex}
+            key={`${selectedLaunchTarget}:${selectedSessionId ?? ''}`}
+            onCancel={() => {
+              setHandoffModalOpen(false);
+            }}
+            {...(handoffHubUnavailableReason === undefined
+              ? {}
+              : { hubUnavailableReason: handoffHubUnavailableReason })}
+            onClientError={onClientError}
+            onConfirm={choice => {
+              if (selectedSessionId === undefined) {
+                return;
+              }
+              setHandoffModalOpen(false);
+              handoffSession({
+                ...choice,
+                sourceLaunchTarget: selectedLaunchTarget,
+                sourceSessionId: selectedSessionId,
+              }).catch(onClientError);
+            }}
+            open
+            {...(planFilePath === undefined ? {} : { planFilePath })}
+            replacesPendingRetry={handoffSource?.pending !== undefined}
+            source={handoffSourceLocation}
+            usableLaunchTargets={usableLaunchTargets}
+            selectableLaunchTargets={selectableLaunchTargets}
+            sourceLaunchTarget={selectedLaunchTarget}
+            unavailableReasons={unavailableReasons}
+          />
+        </Suspense>
       ) : null}
     </div>
   );
