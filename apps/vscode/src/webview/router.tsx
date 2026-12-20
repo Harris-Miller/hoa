@@ -1,9 +1,17 @@
 import { isSettingsCategoryId } from '@lib/ui';
-import { createMemoryHistory, createRootRoute, createRoute, createRouter, redirect } from '@tanstack/react-router';
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  lazyRouteComponent,
+  redirect,
+} from '@tanstack/react-router';
 
 import { AppLayout } from './AppLayout.tsx';
 import { SessionHome } from './SessionHome.tsx';
-import { SettingsPage } from './settings/SettingsPage.tsx';
+
+const SettingsPage = lazyRouteComponent(() => import('./settings/SettingsPage.tsx'), 'SettingsPage');
 
 const rootRoute = createRootRoute({
   component: AppLayout,

@@ -4,7 +4,6 @@ import {
   BulkSelectToggle,
   enabledLaunchTargetPhasesAtom,
   IconTooltipButton,
-  ImportSessionsPanel,
   isUsablePhase,
   pinnedEntriesAtom,
   selectedSessionIdAtom,
@@ -22,13 +21,17 @@ import {
 import { Button } from '@lib/ui/ui/button';
 import { useNavigate } from '@tanstack/react-router';
 import { Download } from 'lucide-react';
-import { useContext, useState } from 'react';
+import { lazy, Suspense, useContext, useState } from 'react';
 import type { FC } from 'react';
 
 import { CreateVirtualSessionButton } from './CreateVirtualSessionButton.tsx';
 import { OnClientErrorContext } from './onClientError.tsx';
 import { SessionRows } from './SessionRows.tsx';
 import { SettingsButton } from './SettingsButton.tsx';
+
+const ImportSessionsPanel = lazy(() =>
+  import('@lib/ui/import-sessions').then(module => ({ default: module.ImportSessionsPanel })),
+);
 
 export const SessionHistory: FC = () => {
   const history = useAtomValue(visibleSessionHistoryAtom);
@@ -60,13 +63,15 @@ export const SessionHistory: FC = () => {
   if (importing && sessionCwd !== undefined) {
     return (
       <div className="h-full min-h-0">
-        <ImportSessionsPanel
-          cwd={sessionCwd}
-          onClientError={onClientError}
-          onDone={() => {
-            setImporting(false);
-          }}
-        />
+        <Suspense fallback={null}>
+          <ImportSessionsPanel
+            cwd={sessionCwd}
+            onClientError={onClientError}
+            onDone={() => {
+              setImporting(false);
+            }}
+          />
+        </Suspense>
       </div>
     );
   }

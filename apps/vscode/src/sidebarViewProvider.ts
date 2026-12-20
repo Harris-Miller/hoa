@@ -139,7 +139,7 @@ export class SidebarViewProvider implements vscode.WebviewViewProvider {
     <meta charset="UTF-8" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'none'; img-src data:; font-src ${webview.cspSource} data:; style-src ${webview.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src ${HUB_CONNECT_SRC};"
+      content="default-src 'none'; img-src data:; font-src ${webview.cspSource} data:; style-src ${webview.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}' ${webview.cspSource}; connect-src ${HUB_CONNECT_SRC};"
     />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Harness Orchestrating Agents</title>
@@ -149,7 +149,7 @@ export class SidebarViewProvider implements vscode.WebviewViewProvider {
   <body>
     <script nonce="${nonce}">${paintBootstrapScript}</script>
     <div id="root"></div>
-    <script nonce="${nonce}" src="${String(scriptUri)}"></script>
+    <script type="module" nonce="${nonce}" src="${String(scriptUri)}"></script>
   </body>
 </html>`;
   }
