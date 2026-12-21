@@ -526,6 +526,12 @@ pub fn run() {
 
     builder
         .setup(|app| {
+            // Debug/test builds only (like the MCP bridge), never release. Cleanup mode for the live-app launcher: remove one run's WebView profile and exit, with no window.
+            #[cfg(debug_assertions)]
+            if let Some(home) = std::env::var_os("HOA_REMOVE_WEBVIEW_PROFILE") {
+                remove_isolated_profile(app.handle().clone(), PathBuf::from(home));
+                return Ok(());
+            }
             create_isolated_windows(app)?;
             Ok(())
         })
@@ -577,6 +583,24 @@ fn create_isolated_windows(app: &tauri::App) -> tauri::Result<()> {
         }
     }
     Ok(())
+}
+
+/// Removes the WKWebView profile `create_isolated_windows` made for `home` (it lives outside the run directory, in
+/// `~/Library/WebKit`, so deleting the run does not remove it), then exits. Windows and Linux keep the profile inside
+/// `home/webview`, which the launcher deletes with the run, so there is nothing to do there.
+#[cfg(debug_assertions)]
+fn remove_isolated_profile(app: tauri::AppHandle, home: PathBuf) {
+    tauri::async_runtime::spawn(async move {
+        #[cfg(target_os = "macos")]
+        if let Err(error) = app.remove_profile(webview_profile_id(&home)).await {
+            eprintln!("Could not remove WebView profile for {}: {error}", home.display());
+            std::process::exit(1);
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = &home;
+        // `app.exit` tears the event loop down and crashed (SIGSEGV) with no window; nothing needs flushing here.
+        std::process::exit(0);
+    });
 }
 
 /// A stable 16-byte WebView profile id for one HOA home (FNV-1a over the path, two seeds).

@@ -18,23 +18,36 @@
  */
 import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer, Socket } from 'node:net';
 import { homedir, release } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
+import { scanForRunProcesses } from './processScan.ts';
 import {
+  APP_MARKER_PENDING,
+  APP_MARKER_SPAWNING,
+  APP_PID_FILE,
+  appExitFailed,
   assertRemovableRunRoot,
+  classifyAppMarker,
+  formatProcessMarker,
   isRunDirName,
   LAUNCHER_PID_FILE,
   liveAppEnv,
   liveAppRunPaths,
   liveAppSettings,
+  markerIsLive,
+  parsePinnedPorts,
+  parseProcessMarker,
+  runIsSweepable,
+  sweepPortsClear,
   treeKillCommand,
   unownedListeningPorts,
   webviewIsolationSupported,
 } from './runEnv.ts';
+import type { AppState } from './runEnv.ts';
 
 const { values } = parseArgs({
   options: { keep: { default: false, type: 'boolean' }, scenario: { default: 'basic-stream', type: 'string' } },
@@ -110,7 +123,17 @@ const reserved = await reservePorts();
 const [hubPort, devHubPort] = reserved.ports;
 mkdirSync(run.hoaHome, { recursive: true });
 mkdirSync(run.workspace, { recursive: true });
-writeFileSync(join(run.root, LAUNCHER_PID_FILE), String(process.pid));
+/** Start time of `pid` as `ps` reports it, to tell a pid's owner from a later process that reused it. */
+const startTokenOf = (pid: number): string | undefined => {
+  if (process.platform === 'win32') {
+    return undefined;
+  }
+  const { stdout, status } = spawnSync('ps', ['-p', String(pid), '-o', 'lstart='], { encoding: 'utf8' });
+  const token = stdout.trim();
+  return status === 0 && token !== '' ? token : undefined;
+};
+writeFileSync(join(run.root, APP_PID_FILE), APP_MARKER_PENDING);
+writeFileSync(join(run.root, LAUNCHER_PID_FILE), formatProcessMarker(process.pid, startTokenOf(process.pid)));
 writeFileSync(join(run.hoaHome, 'settings.json'), `${JSON.stringify(liveAppSettings({ devHubPort, hubPort }))}\n`);
 spawnSync('git', ['init', '--quiet'], { cwd: run.workspace });
 console.log(
@@ -157,16 +180,10 @@ const readFileSyncOrEmpty = (path: string): string => {
   }
 };
 
-/** The `hubPort` / `devHubPort` a run's `settings.json` pinned. */
+/** The `hubPort` / `devHubPort` a run's `settings.json` pinned; empty unless both are valid. */
 const readPinnedPorts = (hoaHome: string): number[] => {
   try {
-    const settings: unknown = JSON.parse(readFileSyncOrEmpty(join(hoaHome, 'settings.json')));
-    return typeof settings === 'object' && settings !== null
-      ? ['hubPort', 'devHubPort'].flatMap(key => {
-          const port: unknown = (settings as Record<string, unknown>)[key];
-          return typeof port === 'number' ? [port] : [];
-        })
-      : [];
+    return parsePinnedPorts(JSON.parse(readFileSyncOrEmpty(join(hoaHome, 'settings.json'))));
   } catch {
     return [];
   }
@@ -212,23 +229,60 @@ const stopHub = (hub: Discovery): Promise<boolean> => {
   return waitUntilClosed(hub.port, 40_000);
 };
 
+/**
+ * On macOS the run's WKWebView profile lives in `~/Library/WebKit`, outside the run directory. Starts the app binary in
+ * its profile-removal mode (no window) to delete it through Tauri's `remove_profile`. False if that failed.
+ */
+const removeWebviewProfile = (hoaHome: string): Promise<boolean> =>
+  process.platform !== 'darwin'
+    ? Promise.resolve(true)
+    : new Promise(done => {
+        const remover = spawn(binary, [], {
+          env: { ...process.env, HOA_HOME: hoaHome, HOA_REMOVE_WEBVIEW_PROFILE: hoaHome },
+          stdio: 'inherit',
+        });
+        const timer = setTimeout(() => {
+          remover.kill('SIGKILL');
+        }, 30_000);
+        remover.once('error', () => {
+          clearTimeout(timer);
+          done(false);
+        });
+        remover.once('exit', code => {
+          clearTimeout(timer);
+          done(code === 0);
+        });
+      });
+
 const cleanup = async (): Promise<number> => {
   let failures = 0;
   const stopped = await Promise.all(discoveries().map(stopHub));
   failures += stopped.filter(closed => !closed).length;
   const listening = await Promise.all([hubPort, devHubPort].map(isListening));
   failures += listening.filter(Boolean).length;
-  if (values.keep || failures > 0) {
+  if (values.keep && failures === 0) {
+    // Intentional keep: drop the launcher marker so the next launch's sweep does not treat the run as crashed.
+    rmSync(join(run.root, LAUNCHER_PID_FILE), { force: true });
     console.log(`Kept ${run.root}`);
-  } else {
+  } else if (failures > 0) {
+    console.log(`Kept ${run.root}`);
+  } else if (await removeWebviewProfile(run.hoaHome)) {
     assertRemovableRunRoot(testRoot, run.root);
     rmSync(run.root, { force: true, recursive: true });
     if (existsSync(run.root)) {
       console.error(`${run.root} still exists`);
       failures += 1;
     }
+  } else {
+    // Keep the run (and its launcher marker) so a later sweep can retry the profile removal.
+    console.error(`WebView profile removal failed; kept ${run.root} for a later sweep`);
+    failures += 1;
   }
-  console.log(failures === 0 ? 'Cleanup verified: Hub stopped, ports closed, run removed.' : 'Cleanup incomplete.');
+  console.log(
+    failures === 0
+      ? `Cleanup verified: Hub stopped, ports closed${values.keep ? ', run kept' : ', run removed'}.`
+      : 'Cleanup incomplete.',
+  );
   return failures;
 };
 
@@ -242,24 +296,61 @@ const pidAlive = (pid: number): boolean => {
   }
 };
 
+const appStateOf = (root: string): AppState => {
+  const text = existsSync(join(root, APP_PID_FILE)) ? readFileSyncOrEmpty(join(root, APP_PID_FILE)) : undefined;
+  return classifyAppMarker(text, marker =>
+    markerIsLive(marker, { alive: pidAlive(marker.pid), startToken: startTokenOf(marker.pid) }),
+  );
+};
+
+const markerFileLive = (root: string, file: string): boolean => {
+  const marker = parseProcessMarker(readFileSyncOrEmpty(join(root, file)));
+  return markerIsLive(marker, {
+    alive: marker !== undefined && pidAlive(marker.pid),
+    startToken: marker === undefined ? undefined : startTokenOf(marker.pid),
+  });
+};
+
+const runAgeMs = (root: string): number => {
+  try {
+    return Date.now() - statSync(root).mtimeMs;
+  } catch {
+    return 0;
+  }
+};
+
 /**
- * Removes runs whose launcher is gone after their Hub ports close. Returns what it could not clean.
+ * Removes runs nothing is using: launcher and app both gone (pid and start time checked), past the startup grace, and
+ * their Hub ports closed. A run that cannot be proven dead is kept. Returns what it could not clean.
  */
 const sweepStaleRuns = async (): Promise<string[]> => {
   const isStale = (root: string): boolean => {
-    const pid = Number.parseInt(readFileSyncOrEmpty(join(root, LAUNCHER_PID_FILE)), 10);
-    return root !== run.root && !Number.isNaN(pid) && !pidAlive(pid);
+    if (root === run.root) {
+      return false;
+    }
+    const appState = appStateOf(root);
+    return runIsSweepable({
+      ageMs: runAgeMs(root),
+      appProcesses: appState === 'unknown' ? scanForRunProcesses(join(root, '.hoa')) : 'none',
+      appState,
+      hasLauncherMarker: existsSync(join(root, LAUNCHER_PID_FILE)),
+      launcherLive: markerFileLive(root, LAUNCHER_PID_FILE),
+    });
   };
   const sweepOne = async (root: string): Promise<string | undefined> => {
     const staleHome = join(root, '.hoa');
     const pinned = readPinnedPorts(staleHome);
-    const hubs = discoveriesIn(staleHome).filter(hub => pinned.includes(hub.port));
+    // Every pinned port, not just discovered Hubs: a Hub can be bound before it writes its discovery file.
     const closed = await Promise.all(
-      hubs.map(async hub => {
-        return await waitUntilClosed(hub.port, 40_000);
+      pinned.map(async port => {
+        return await waitUntilClosed(port, 40_000);
       }),
     );
-    if (!closed.every(Boolean)) {
+    // Re-check after the wait: the app may have come up meanwhile.
+    if (!sweepPortsClear({ appState: appStateOf(root), closedPorts: closed, pinnedPorts: pinned }) || !isStale(root)) {
+      return root;
+    }
+    if (!(await removeWebviewProfile(staleHome))) {
       return root;
     }
     assertRemovableRunRoot(testRoot, root);
@@ -277,10 +368,15 @@ if (staleFailures.length > 0) {
   console.error(`Could not clean stale runs (Hub still listening): ${staleFailures.join(', ')}`);
 }
 
+writeFileSync(join(run.root, APP_PID_FILE), APP_MARKER_SPAWNING);
 const app = spawn(binary, [], {
   env: liveAppEnv({ baseEnv: process.env, hoaHome: run.hoaHome, mockEntry, scenario: values.scenario }),
   stdio: 'inherit',
 });
+
+if (app.pid !== undefined) {
+  writeFileSync(join(run.root, APP_PID_FILE), formatProcessMarker(app.pid, startTokenOf(app.pid)));
+}
 
 let stopping = false;
 let collided = false;
@@ -339,11 +435,19 @@ const watch = setInterval(() => {
     .catch(() => undefined);
 }, 500);
 
-await new Promise<void>(done => {
-  app.once('exit', () => {
-    done();
+const appFailed = await new Promise<boolean>(done => {
+  app.once('error', error => {
+    console.error('Failed to start the app', error);
+    done(true);
+  });
+  app.once('exit', (code, signal) => {
+    const failed = appExitFailed({ code, signal, stoppedByLauncher: stopping });
+    if (failed) {
+      console.error(`App crashed (exit code ${code ?? 'none'}, signal ${signal ?? 'none'}).`);
+    }
+    done(failed);
   });
 });
 clearInterval(watch);
 const failures = await cleanup();
-process.exit(failures === 0 && !collided ? 0 : 1);
+process.exit(failures === 0 && !collided && !appFailed ? 0 : 1);
