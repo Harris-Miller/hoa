@@ -69,7 +69,7 @@ A turn with no `stop` step ends `end_turn`. Ids are fixed in the scenario (`sess
 
 1. Add `src/scenarios/<name>.ts` exporting a `ScenarioDefinition` (`name`, `description`, `make(params)` returning plain data).
 2. Register it in `src/scenarios/registry.ts`.
-3. Cover it in `src/crossProcess.test.ts` if it adds protocol behavior.
+3. Cover it in `src/crossProcess.e2e.ts` if it adds protocol behavior.
 
 ## Gates and cancellation
 
@@ -81,4 +81,4 @@ Scenarios contain synthetic data only. Never commit real session content, prompt
 
 ## Tests
 
-`src/crossProcess.test.ts` spawns `node src/main.ts` and drives it through `connectAcpAgent`. It runs under `pnpm run test`, with no build step.
+`src/crossProcess.e2e.ts` spawns `node src/main.ts` and drives it through `connectAcpAgent`. It runs under `pnpm run test:e2e` (CI `e2e` job), not `pnpm run test`/`local-ci`, with no build step.
