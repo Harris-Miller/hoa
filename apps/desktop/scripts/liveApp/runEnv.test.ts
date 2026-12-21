@@ -9,6 +9,7 @@ import {
   liveAppSettings,
   treeKillCommand,
   unownedListeningPorts,
+  webviewIsolationSupported,
 } from './runEnv.ts';
 
 const testRoot = resolve('/users', 'operator', '.hoa-test');
@@ -104,5 +105,15 @@ describe('unownedListeningPorts', () => {
       unownedListeningPorts({ discoveredPorts: [50_001], listeningPorts: [50_001, 50_002, 9_999], pinnedPorts }),
       [50_002],
     );
+  });
+});
+
+describe('webviewIsolationSupported', () => {
+  it('needs macOS 14 (Darwin 23) but nothing special elsewhere', () => {
+    assert.isTrue(webviewIsolationSupported('darwin', '24.1.0'));
+    assert.isTrue(webviewIsolationSupported('darwin', '23.0.0'));
+    assert.isFalse(webviewIsolationSupported('darwin', '22.6.0'));
+    assert.isTrue(webviewIsolationSupported('win32', '10.0.22631'));
+    assert.isTrue(webviewIsolationSupported('linux', '6.1.0'));
   });
 });

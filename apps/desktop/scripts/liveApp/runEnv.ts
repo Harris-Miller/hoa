@@ -6,6 +6,11 @@ import { basename, dirname, join, resolve } from 'node:path';
 
 const RUN_DIR_PREFIX = 'run-';
 
+/** Name of the file in a run root holding the launcher's pid, so a later launch can tell a crashed run from a live one. */
+export const LAUNCHER_PID_FILE = 'launcher.pid';
+
+export const isRunDirName = (name: string): boolean => name.startsWith(RUN_DIR_PREFIX);
+
 export type LiveAppRunPaths = {
   /** `<testRoot>/run-<id>`: everything the run writes. Removed on cleanup. */
   readonly root: string;
@@ -69,3 +74,10 @@ export const unownedListeningPorts = (options: {
   readonly pinnedPorts: readonly number[];
 }): number[] =>
   options.pinnedPorts.filter(port => options.listeningPorts.includes(port) && !options.discoveredPorts.includes(port));
+
+/**
+ * Whether per-run WebView storage isolation works: macOS needs 14+ (WKWebView profile ids), where `os.release()` is
+ * Darwin 23+. Windows and Linux isolate by data directory.
+ */
+export const webviewIsolationSupported = (platform: NodeJS.Platform, osRelease: string): boolean =>
+  platform !== 'darwin' || Number.parseInt(osRelease, 10) >= 23;

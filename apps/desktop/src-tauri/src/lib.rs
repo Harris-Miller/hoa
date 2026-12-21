@@ -12,6 +12,14 @@ use tauri::{Manager, State};
 /// `capabilities/*.json` shell scopes (guarded by `tauriShellScope.test.ts`).
 const HOA_HOME_DIRNAME: &str = ".hoa";
 
+/// The HOA home: `HOA_HOME` when set (the same override `@lib/hoa-home` and the Hub honour), else `<home>/.hoa`.
+fn hoa_home_dir(home: &Path) -> PathBuf {
+    match std::env::var_os("HOA_HOME") {
+        Some(over) if !over.is_empty() => PathBuf::from(over),
+        _ => home.join(HOA_HOME_DIRNAME),
+    }
+}
+
 #[derive(Serialize)]
 struct HostProcessInfo {
     cwd: String,
@@ -121,7 +129,7 @@ fn is_safe_segment(segment: &str) -> bool {
 }
 
 /// Resolve the active runtime's recorded command + args. Pure, so it is unit-testable.
-fn resolve_antigravity_spawn(home: &Path, document: &str) -> Result<AntigravitySpawn, String> {
+fn resolve_antigravity_spawn(hoa_home: &Path, document: &str) -> Result<AntigravitySpawn, String> {
     let document: RuntimeDocument = serde_json::from_str(document).map_err(|error| error.to_string())?;
     let active = document.active.ok_or("No Antigravity runtime installed")?;
     let entry = document
@@ -136,8 +144,7 @@ fn resolve_antigravity_spawn(home: &Path, document: &str) -> Result<AntigravityS
     if !is_safe_segment(&entry.version) || !is_safe_segment(cmd) {
         return Err("Antigravity runtime version or command is unsafe".into());
     }
-    let command = home
-        .join(HOA_HOME_DIRNAME)
+    let command = hoa_home
         .join("providers")
         .join("antigravity-acp")
         .join("runtime")
@@ -181,9 +188,10 @@ fn spawn_antigravity_provider(
     stdins: State<'_, ProviderStdins>,
 ) -> Result<u32, String> {
     let home = app.path().home_dir().map_err(|error| error.to_string())?;
-    let document = std::fs::read_to_string(home.join(HOA_HOME_DIRNAME).join("providers/antigravity-acp/current.json"))
+    let hoa_home = hoa_home_dir(&home);
+    let document = std::fs::read_to_string(hoa_home.join("providers/antigravity-acp/current.json"))
         .map_err(|error| error.to_string())?;
-    let spawn = resolve_antigravity_spawn(&home, &document)?;
+    let spawn = resolve_antigravity_spawn(&hoa_home, &document)?;
     let mut child = Command::new(&spawn.command)
         .args(&spawn.args)
         .env_clear()
@@ -229,9 +237,9 @@ fn write_provider_stdin(pid: u32, data: Vec<u8>, stdins: State<'_, ProviderStdin
     stdin.write_all(&data).and_then(|_| stdin.flush()).map_err(|error| error.to_string())
 }
 
-/// True only for `<home>/.hoa/providers/<launch-target>/current.json` with no traversal.
-fn is_provider_current_json(home: &Path, path: &Path) -> bool {
-    let root = home.join(HOA_HOME_DIRNAME).join("providers");
+/// True only for `<hoa home>/providers/<launch-target>/current.json` with no traversal.
+fn is_provider_current_json(hoa_home: &Path, path: &Path) -> bool {
+    let root = hoa_home.join("providers");
     let Ok(relative) = path.strip_prefix(&root) else {
         return false;
     };
@@ -258,7 +266,7 @@ fn atomic_replace_provider_state(
 ) -> Result<(), String> {
     let home = app.path().home_dir().map_err(|error| error.to_string())?;
     let target = PathBuf::from(&path);
-    if !is_provider_current_json(&home, &target) {
+    if !is_provider_current_json(&hoa_home_dir(&home), &target) {
         return Err(format!("atomic replace refused for path outside provider state: {path}"));
     }
     let dir = target.parent().ok_or("missing parent directory")?;
@@ -493,7 +501,16 @@ pub fn run() {
         .plugin(tauri_plugin_http::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
-        .plugin(tauri_plugin_window_state::Builder::default().build())
+        .plugin(
+            // An isolated `HOA_HOME` run starts from a fresh window: the saved size/position is per identifier, shared by runs.
+            tauri_plugin_window_state::Builder::default()
+                .with_state_flags(if std::env::var_os("HOA_HOME").is_some() {
+                    tauri_plugin_window_state::StateFlags::empty()
+                } else {
+                    tauri_plugin_window_state::StateFlags::all()
+                })
+                .build(),
+        )
         .manage(TrackedChildPids::default())
         .manage(ProviderStdins::default())
         .on_page_load(|webview, payload| {
@@ -591,7 +608,7 @@ mod tests {
 
     #[test]
     fn resolves_the_recorded_antigravity_command() {
-        let home = Path::new("/home/operator");
+        let home = Path::new("/home/operator/.hoa");
         let document = r#"{"schemaVersion":1,"active":{"version":"1.4.5","dir":"runtime/1.4.5"},"catalog":[{"version":"1.4.5","dir":"runtime/1.4.5","distribution":{"_tag":"binary","version":"1.4.5","platform":"linux-x86_64","archive":"https://dl.google.com/agy-extensions/a.zip","sha256":"aa","cmd":"agy_acp_server.par","args":["--uid="]},"state":{"_tag":"completed"}}]}"#;
         let spawn = resolve_antigravity_spawn(home, document).unwrap();
         assert_eq!(spawn.command, Path::new("/home/operator/.hoa/providers/antigravity-acp/runtime/1.4.5/agy_acp_server.par"));
@@ -604,7 +621,7 @@ mod tests {
 
     #[test]
     fn accepts_only_provider_current_json() {
-        let home = Path::new("/home/operator");
+        let home = Path::new("/home/operator/.hoa");
         assert!(is_provider_current_json(home, Path::new("/home/operator/.hoa/providers/claude-agent-acp/current.json")));
         for bad in [
             "/home/operator/.hoa/settings.json",

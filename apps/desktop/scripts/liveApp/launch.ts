@@ -13,23 +13,27 @@
  * Both ports are reserved together (distinct) and released just before the app starts. A port can still be taken in
  * that window, and the app would then attach to the other Hub, so the launcher watches for a pinned port that
  * something listens on without a discovery file in the run home, and ends the run as failed if it sees one.
- * Cleanup: stop the run's Hub (pid from its discovery file), confirm its port is closed, then delete the run.
+ * Cleanup: stop the run's Hub (pid from its discovery file), confirm its port is closed, then delete the run. A launcher
+ * that crashed leaves its run behind (marked by `launcher.pid`); the next launch sweeps those the same way.
  */
 import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, Socket } from 'node:net';
-import { homedir } from 'node:os';
+import { homedir, release } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
 import {
   assertRemovableRunRoot,
+  isRunDirName,
+  LAUNCHER_PID_FILE,
   liveAppEnv,
   liveAppRunPaths,
   liveAppSettings,
   treeKillCommand,
   unownedListeningPorts,
+  webviewIsolationSupported,
 } from './runEnv.ts';
 
 const { values } = parseArgs({
@@ -50,6 +54,13 @@ const testRoot = join(homedir(), '.hoa-test');
 
 if (!existsSync(binary)) {
   console.error(`No test build at ${binary}. Run \`pnpm run tauri:build:e2e\` first.`);
+  process.exit(1);
+}
+
+if (!webviewIsolationSupported(process.platform, release())) {
+  console.error(
+    'Live-app runs need macOS 14+: older macOS shares WebView storage between runs, so they are not isolated.',
+  );
   process.exit(1);
 }
 
@@ -99,6 +110,7 @@ const reserved = await reservePorts();
 const [hubPort, devHubPort] = reserved.ports;
 mkdirSync(run.hoaHome, { recursive: true });
 mkdirSync(run.workspace, { recursive: true });
+writeFileSync(join(run.root, LAUNCHER_PID_FILE), String(process.pid));
 writeFileSync(join(run.hoaHome, 'settings.json'), `${JSON.stringify(liveAppSettings({ devHubPort, hubPort }))}\n`);
 spawnSync('git', ['init', '--quiet'], { cwd: run.workspace });
 console.log(
@@ -112,11 +124,6 @@ if ((await Promise.all([hubPort, devHubPort].map(isListening))).some(Boolean)) {
   process.exit(1);
 }
 
-const app = spawn(binary, [], {
-  env: liveAppEnv({ baseEnv: process.env, hoaHome: run.hoaHome, mockEntry, scenario: values.scenario }),
-  stdio: 'inherit',
-});
-
 type Discovery = { readonly pid: number; readonly port: number };
 
 const isDiscovery = (value: unknown): value is Discovery =>
@@ -127,18 +134,43 @@ const isDiscovery = (value: unknown): value is Discovery =>
   'port' in value &&
   typeof value.port === 'number';
 
-/** Hub discovery files in the run home (`hub*.json`): the pid and port of each Hub the app started. */
-const discoveries = (): Discovery[] =>
-  readdirSync(run.hoaHome)
+/** Hub discovery files in `hoaHome` (`hub*.json`): the pid and port of each Hub the app started. */
+const discoveriesIn = (hoaHome: string): Discovery[] =>
+  (existsSync(hoaHome) ? readdirSync(hoaHome) : [])
     .filter(name => /^hub.*\.json$/u.test(name))
     .flatMap(name => {
       try {
-        const parsed: unknown = JSON.parse(readFileSync(join(run.hoaHome, name), 'utf8'));
+        const parsed: unknown = JSON.parse(readFileSync(join(hoaHome, name), 'utf8'));
         return isDiscovery(parsed) ? [parsed] : [];
       } catch {
         return [];
       }
     });
+
+const discoveries = (): Discovery[] => discoveriesIn(run.hoaHome);
+
+const readFileSyncOrEmpty = (path: string): string => {
+  try {
+    return readFileSync(path, 'utf8');
+  } catch {
+    return '';
+  }
+};
+
+/** The `hubPort` / `devHubPort` a run's `settings.json` pinned. */
+const readPinnedPorts = (hoaHome: string): number[] => {
+  try {
+    const settings: unknown = JSON.parse(readFileSyncOrEmpty(join(hoaHome, 'settings.json')));
+    return typeof settings === 'object' && settings !== null
+      ? ['hubPort', 'devHubPort'].flatMap(key => {
+          const port: unknown = (settings as Record<string, unknown>)[key];
+          return typeof port === 'number' ? [port] : [];
+        })
+      : [];
+  } catch {
+    return [];
+  }
+};
 
 const delay = (ms: number): Promise<void> =>
   new Promise(done => {
@@ -203,6 +235,58 @@ const cleanup = async (): Promise<number> => {
   console.log(failures === 0 ? 'Cleanup verified: Hub stopped, ports closed, run removed.' : 'Cleanup incomplete.');
   return failures;
 };
+
+const pidAlive = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    // EPERM: the process exists but is not ours to signal.
+    return error instanceof Error && 'code' in error && error.code === 'EPERM';
+  }
+};
+
+/**
+ * Removes the runs earlier launchers crashed out of (a `run-*` whose `launcher.pid` is not a live process): stops their
+ * Hub, which only ever listens on that run's own pinned ports, then deletes the run. Returns what it could not clean.
+ */
+const sweepStaleRuns = async (): Promise<string[]> => {
+  const isStale = (root: string): boolean => {
+    const pid = Number.parseInt(readFileSyncOrEmpty(join(root, LAUNCHER_PID_FILE)), 10);
+    return root !== run.root && !Number.isNaN(pid) && !pidAlive(pid);
+  };
+  const sweepOne = async (root: string): Promise<string | undefined> => {
+    const staleHome = join(root, '.hoa');
+    const pinned = readPinnedPorts(staleHome);
+    const hubs = discoveriesIn(staleHome).filter(hub => pinned.includes(hub.port));
+    const closed = await Promise.all(
+      hubs.map(async hub => {
+        killTree(hub.pid);
+        return await waitUntilClosed(hub.port, 10_000);
+      }),
+    );
+    if (!closed.every(Boolean)) {
+      return root;
+    }
+    assertRemovableRunRoot(testRoot, root);
+    rmSync(root, { force: true, recursive: true });
+    console.log(`Swept stale run ${root}`);
+    return undefined;
+  };
+  const roots = (existsSync(testRoot) ? readdirSync(testRoot).filter(isRunDirName) : [])
+    .map(name => join(testRoot, name))
+    .filter(isStale);
+  return (await Promise.all(roots.map(sweepOne))).filter((root): root is string => root !== undefined);
+};
+const staleFailures = await sweepStaleRuns();
+if (staleFailures.length > 0) {
+  console.error(`Could not clean stale runs (Hub still listening): ${staleFailures.join(', ')}`);
+}
+
+const app = spawn(binary, [], {
+  env: liveAppEnv({ baseEnv: process.env, hoaHome: run.hoaHome, mockEntry, scenario: values.scenario }),
+  stdio: 'inherit',
+});
 
 let stopping = false;
 let collided = false;
