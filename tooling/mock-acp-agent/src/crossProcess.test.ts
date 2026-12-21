@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { NodeServices } from '@effect/platform-node';
 import { assert, describe, it } from '@effect/vitest';
 import { ClientRpcs, connectAcpAgent } from '@lib/effect-acp';
-import { Effect, Fiber, Queue, Stream } from 'effect';
+import { Effect, Exit, Fiber, Queue, Schedule, Scope, Stream } from 'effect';
 import { ChildProcess } from 'effect/process';
 
 import { RELEASE_GATE_METHOD } from './agent.ts';
@@ -223,13 +223,59 @@ describe('mock-acp-agent over stdio', () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
-  it.effect('exits 0 when stdin closes, even with a long delay pending', () =>
+  it.effect('exits 0 when stdin closes', () =>
     Effect.gen(function* () {
       const handle = yield* spawnCommand('--scenario=basic-stream');
       yield* Stream.empty.pipe(Stream.run(handle.stdin));
       const code = yield* handle.exitCode;
       assert.strictEqual(Number(code), 0);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect('process exits when the scope closes, even with a turn blocked on a gate', () =>
+    Effect.gen(function* () {
+      const scope = yield* Scope.make();
+      const handle = yield* Scope.provide(spawnCommand('--scenario=cancel-midstream'), scope);
+      const requests = [
+        { id: 1, jsonrpc: '2.0', method: 'initialize', params: { clientCapabilities: {}, protocolVersion: 1 } },
+        { id: 2, jsonrpc: '2.0', method: 'session/new', params: { cwd: MOCK_CWD, mcpServers: [] } },
+        {
+          id: 3,
+          jsonrpc: '2.0',
+          method: 'session/prompt',
+          params: { prompt: [{ text: 'go', type: 'text' }], sessionId: 'mock-session-1' },
+        },
+      ];
+      // stdin stays open (never ends), so only scope closure can stop the process.
+      yield* Stream.make(...requests.map(request => `${JSON.stringify(request)}\n`)).pipe(
+        Stream.concat(Stream.never),
+        Stream.encodeText,
+        Stream.run(handle.stdin),
+        Effect.forkIn(scope),
+      );
+      // The turn streams 'before-gate' then blocks on the gate: wait until the prompt is in flight.
+      yield* Stream.runHead(
+        Stream.decodeText(handle.stdout).pipe(Stream.filter(chunk => chunk.includes('before-gate'))),
+      );
+
+      const pid = Number(handle.pid);
+      yield* Scope.close(scope, Exit.void);
+
+      const alive = () =>
+        Effect.sync(() => {
+          try {
+            process.kill(pid, 0);
+            return true;
+          } catch {
+            return false;
+          }
+        });
+      yield* alive().pipe(
+        Effect.repeat({ schedule: Schedule.spaced('25 millis'), until: isAlive => !isAlive }),
+        Effect.timeout('5 seconds'),
+      );
+      assert.isFalse(yield* alive());
+    }).pipe(Effect.provide(NodeServices.layer)),
   );
 
   it.effect('exits 2 on a usage error', () =>
