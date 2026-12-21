@@ -1,5 +1,5 @@
 {
   "extends": "@tooling/tsconfig/tsconfig.base.json",
-  "include": ["*.ts"],
+  "include": ["*.ts", "scripts/**/*.ts"],
   "exclude": ["node_modules", "dist", "coverage"]
 }

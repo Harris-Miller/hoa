@@ -9,9 +9,18 @@ import type { UserSettings } from './UserSettings.ts';
 /** Directory name under the user home for Harness Orchestrating Agents state. */
 export const HOA_HOME_DIRNAME = '.hoa' as const;
 
+/**
+ * The HOA home. `HOA_HOME` (host process env) replaces the whole `~/.hoa` directory, matching the Hub process's
+ * `hubHome()`: how a test build isolates app state, Hub discovery and the database from the real home. Unset or empty
+ * in every normal build.
+ */
 export const resolveHome = Effect.fn('resolveHome')(function* () {
   const os = yield* OS;
   const path = yield* Path;
+  const override = os.env().HOA_HOME;
+  if (override !== undefined && override !== '') {
+    return override;
+  }
   return path.join(os.homedir(), HOA_HOME_DIRNAME);
 });
 

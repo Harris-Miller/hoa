@@ -8,6 +8,7 @@ describe('parseCli', () => {
       _tag: 'run',
       params: {},
       scenario: 'basic-stream',
+      sessionCount: undefined,
     });
   });
 
@@ -16,6 +17,7 @@ describe('parseCli', () => {
       _tag: 'run',
       params: {},
       scenario: 'permission',
+      sessionCount: undefined,
     });
     const parsed = parseCli(['--scenario=a'], { HOA_MOCK_ACP_SCENARIO: 'b' });
     assert.deepStrictEqual(parsed._tag === 'run' && parsed.scenario, 'a');
@@ -26,7 +28,19 @@ describe('parseCli', () => {
       _tag: 'run',
       params: { a: 'b=c', chunks: '10' },
       scenario: 'x',
+      sessionCount: undefined,
     });
+  });
+
+  it('reads the session pool size from --session-count or HOA_MOCK_ACP_SESSION_COUNT', () => {
+    const flag = parseCli(['--scenario=x', '--session-count=5'], { HOA_MOCK_ACP_SESSION_COUNT: '9' });
+    assert.deepStrictEqual(flag._tag === 'run' && flag.sessionCount, 5);
+    const env = parseCli(['--scenario=x'], { HOA_MOCK_ACP_SESSION_COUNT: '9' });
+    assert.deepStrictEqual(env._tag === 'run' && env.sessionCount, 9);
+    const none = parseCli(['--scenario=x'], {});
+    assert.deepStrictEqual(none._tag === 'run' && none.sessionCount, undefined);
+    assert.strictEqual(parseCli(['--scenario=x', '--session-count=0'], {})._tag, 'usage');
+    assert.strictEqual(parseCli(['--scenario=x', '--session-count=abc'], {})._tag, 'usage');
   });
 
   it('--list-scenarios needs no scenario', () => {

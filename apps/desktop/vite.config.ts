@@ -40,6 +40,9 @@ export default defineConfig(({ command, mode }) => {
       'process.env.HOA_APP_VERSION': JSON.stringify(appVersion ?? 'unknown'),
       'process.env.HOA_BUILD_TARGET': JSON.stringify(mode === 'development' ? 'dev' : 'prod'),
       'process.env.HOA_CURSOR_BETA': JSON.stringify(env.HOA_CURSOR_BETA || ''),
+      // Test-only mock ACP launch target: on only in `--mode e2e` (`tauri:build:e2e`), never from a shell variable, so
+      // no release or dev build can pick it up by accident.
+      'process.env.HOA_MOCK_ACP': JSON.stringify(mode === 'e2e' ? 'true' : ''),
       'process.env.HOA_DEV_BRANCH': JSON.stringify(branch),
       'process.env.POSTHOG_PROJECT_TOKEN': JSON.stringify(
         mode === 'development' ? env.POSTHOG_PROJECT_TOKEN || '' : '',

@@ -10,6 +10,7 @@ export default mergeConfig(
       env: {
         HOA_ANTIGRAVITY_BETA: 'true',
         HOA_CURSOR_BETA: 'true',
+        HOA_MOCK_ACP: 'true',
       },
     },
   }),

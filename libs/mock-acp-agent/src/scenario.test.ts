@@ -1,8 +1,16 @@
 import { assert, describe, it } from '@effect/vitest';
 
-import { decodeScenario } from './scenario.ts';
+import { decodeScenario, withSessionCount } from './scenario.ts';
 
 const minimal = { name: 'minimal', turns: [{ steps: [{ kind: 'message', text: 'hi' }] }] };
+
+describe('withSessionCount', () => {
+  it('pads the configured ids with stable generated ones, never shrinking', () => {
+    assert.deepStrictEqual(withSessionCount(['a'], 3), ['a', 'mock-session-2', 'mock-session-3']);
+    assert.deepStrictEqual(withSessionCount(['a', 'b'], 1), ['a', 'b']);
+    assert.deepStrictEqual(withSessionCount(['a'], undefined), ['a']);
+  });
+});
 
 describe('decodeScenario', () => {
   it('accepts a minimal scenario and applies defaults', () => {

@@ -116,6 +116,14 @@ export const PROVIDER_META = {
     runtime: undefined,
     signIn: { _tag: 'Cli', command: 'cursor-agent login', hint: 'Run cursor-agent login in a terminal.' },
   },
+  // Test-only: no CLI, no managed runtime, no sign-in, so it is `ready` as soon as the harness is usable.
+  'mock-acp': {
+    cliInstall: [],
+    cliName: undefined,
+    label: 'Mock ACP',
+    runtime: undefined,
+    signIn: { _tag: 'InApp', hint: 'The scripted mock agent needs no sign-in.' },
+  },
 } as const satisfies Record<AgentLaunchTarget, ProviderMeta>;
 
 export const runtimeDirLabel = (id: AgentLaunchTarget, version: string): string =>

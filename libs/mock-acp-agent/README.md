@@ -9,13 +9,18 @@ pnpm --filter=@lib/mock-acp-agent run start --scenario=basic-stream
 node libs/mock-acp-agent/src/main.ts --list-scenarios
 ```
 
-| Flag / env                   | Meaning                                                   |
-| ---------------------------- | --------------------------------------------------------- |
-| `--scenario=<name>`          | Scenario to serve. Falls back to `HOA_MOCK_ACP_SCENARIO`. |
-| `--param=key=value` (repeat) | Parameters for generated scenarios (see `long-stream`).   |
-| `--list-scenarios`           | Print scenario names and descriptions to stderr, exit 0.  |
+| Flag / env                   | Meaning                                                                                                  |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `--scenario=<name>`          | Scenario to serve. Falls back to `HOA_MOCK_ACP_SCENARIO`.                                                |
+| `--param=key=value` (repeat) | Parameters for generated scenarios (see `long-stream`).                                                  |
+| `--session-count=<n>`        | Pad the scenario's session ids to `n` (`mock-session-2`, …). Falls back to `HOA_MOCK_ACP_SESSION_COUNT`. |
+| `--list-scenarios`           | Print scenario names and descriptions to stderr, exit 0.                                                 |
 
 Stdout carries protocol traffic only; logs go to stderr. Exit codes: `0` when stdin closes, `2` on a usage error or unknown scenario.
+
+## In the live app
+
+The desktop test build spawns this agent as the `mock-acp` launch target, with `HOA_MOCK_ACP_SCENARIO` and a padded session pool (`HOA_MOCK_ACP_SESSION_COUNT`: the app probes config options on a throwaway session first). See "Live-app testing with the mock ACP agent" in [`CONTRIBUTING.md`](../../CONTRIBUTING.md).
 
 ## Scenarios
 
@@ -64,7 +69,7 @@ A turn with no `stop` step ends `end_turn`. Ids are fixed in the scenario (`sess
 
 1. Add `src/scenarios/<name>.ts` exporting a `ScenarioDefinition` (`name`, `description`, `make(params)` returning plain data).
 2. Register it in `src/scenarios/registry.ts`.
-3. Cover it in `src/crossProcess.test.ts` if it adds protocol behavior.
+3. Cover it in `src/crossProcess.e2e.ts` if it adds protocol behavior.
 
 ## Gates and cancellation
 
@@ -76,4 +81,4 @@ Scenarios contain synthetic data only. Never commit real session content, prompt
 
 ## Tests
 
-`src/crossProcess.test.ts` spawns `node src/main.ts` and drives it through `connectAcpAgent`. It runs under `pnpm run test`, with no build step.
+`src/crossProcess.e2e.ts` spawns `node src/main.ts` and drives it through `connectAcpAgent`. It runs under `pnpm run test:e2e` (CI `e2e` job), not `pnpm run test`/`local-ci`, with no build step.
