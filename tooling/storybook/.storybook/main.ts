@@ -15,6 +15,7 @@ const config: StorybookConfig = {
         'process.env.HOA_APP_VERSION': JSON.stringify('storybook'),
         'process.env.HOA_BUILD_TARGET': JSON.stringify('dev'),
         'process.env.HOA_CURSOR_BETA': JSON.stringify(''),
+        'process.env.HOA_MOCK_ACP': JSON.stringify(''),
         'process.env.HOA_DEV_BRANCH': JSON.stringify(''),
         'process.env.POSTHOG_PROJECT_TOKEN': JSON.stringify(''),
       },

@@ -28,20 +28,21 @@ pnpm run local-ci   # sanity check: should pass on a fresh clone
 
 A [Turborepo](https://turborepo.com/) + pnpm workspaces monorepo.
 
-| Path                                                | What it is                                                                       |
-| --------------------------------------------------- | -------------------------------------------------------------------------------- |
-| `apps/desktop`                                      | Tauri + React desktop app (the Agent Harness)                                    |
-| `apps/vscode`                                       | VS Code extension: the same app in the Secondary Side Bar                        |
-| `apps/website`                                      | VitePress docs site, deployed to GitHub Pages                                    |
-| `libs/ui`                                           | Shared React UI and Harness application state used by both apps                  |
-| `libs/effect-acp`                                   | Effect library for the [Agent Client Protocol](https://agentclientprotocol.com/) |
-| `libs/hoa-home`                                     | HOA's on-disk home (`~/.hoa`): settings, Projects, provider runtimes             |
-| `libs/hub`                                          | Machine-wide MCP hub process shared by every HOA client                          |
-| `libs/context-services`                             | Portable host abstractions (Effect services)                                     |
-| `libs/context-services-{node,tauri,vscode-webview}` | Live implementations of those services per host                                  |
-| `libs/analytics-posthog`                            | PostHog implementation of product Analytics                                      |
-| `tooling/`                                          | Shared Oxlint, tsconfig and Vitest config, and the root Storybook                |
-| `docs/`                                             | System-wide ADRs, research notes, and dev guides                                 |
+| Path                                                | What it is                                                                                  |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `apps/desktop`                                      | Tauri + React desktop app (the Agent Harness)                                               |
+| `apps/vscode`                                       | VS Code extension: the same app in the Secondary Side Bar                                   |
+| `apps/website`                                      | VitePress docs site, deployed to GitHub Pages                                               |
+| `libs/ui`                                           | Shared React UI and Harness application state used by both apps                             |
+| `libs/effect-acp`                                   | Effect library for the [Agent Client Protocol](https://agentclientprotocol.com/)            |
+| `libs/mock-acp-agent`                               | Scripted mock ACP agent for deterministic tests ([README](./libs/mock-acp-agent/README.md)) |
+| `libs/hoa-home`                                     | HOA's on-disk home (`~/.hoa`): settings, Projects, provider runtimes                        |
+| `libs/hub`                                          | Machine-wide MCP hub process shared by every HOA client                                     |
+| `libs/context-services`                             | Portable host abstractions (Effect services)                                                |
+| `libs/context-services-{node,tauri,vscode-webview}` | Live implementations of those services per host                                             |
+| `libs/analytics-posthog`                            | PostHog implementation of product Analytics                                                 |
+| `tooling/`                                          | Shared Oxlint, tsconfig and Vitest config, and the root Storybook                           |
+| `docs/`                                             | System-wide ADRs, research notes, and dev guides                                            |
 
 [`GLOSSARY-MAP.md`](./GLOSSARY-MAP.md) indexes each package's `GLOSSARY.md` and explains how the packages relate. Read the relevant glossary before you work in a package.
 
@@ -73,6 +74,28 @@ On first use, the Hub that owns the production database copies it into the branc
 Each branch has a stable Hub port and discovery file. If its port collides with another Hub, set a per-branch override in `~/.hoa/settings.json`, for example `"devBranchHubPorts": { "feature/example": 49000 }`, then restart the dev server. The port must differ from both `hubPort` and `devHubPort`.
 
 Branch databases are not backed up or deleted automatically. To remove one, close all apps using the branch and wait for its Hub to exit. Then remove its `hoa-<branch>-<hash>.sqlite` file and any matching `-wal` and `-shm` files together. Keep `hoa.sqlite` and its sidecars.
+
+### Live-app testing with the mock ACP agent
+
+Drive the real desktop app against the [scripted mock ACP agent](./libs/mock-acp-agent/README.md): no provider credentials, no downloaded runtime, and no shared state with your HOA.
+
+```sh
+pnpm run tauri:build:e2e                      # once per change: debug build, no bundle (needs Rust)
+pnpm run tauri:e2e                            # launch an isolated run (add -- --scenario=<name>, --keep)
+```
+
+`tauri:build:e2e` builds the frontend with `vite --mode e2e`, which bakes in the test-only `mock-acp` launch target (`HOA_MOCK_ACP`), and builds Rust in the debug profile, which compiles in the MCP bridge (`.mcp.json` drives it; it binds the first free port from 9223, so parallel runs and a `tauri:dev` app each get their own). Neither is in a release build: `vite build` drops the mock launch code, and release Cargo builds omit the bridge. The binary is `apps/desktop/src-tauri/target/debug/desktop` and uses its own identifier `com.hoa.e2e`. Its window is created at startup (`create_isolated_windows` in `src-tauri/src/lib.rs`) with a WebView profile derived from `HOA_HOME`, so each run gets fresh `localStorage`/IndexedDB (macOS 14+: profile id; Windows/Linux: `HOA_HOME/webview`).
+
+Each `tauri:e2e` run is isolated under `~/.hoa-test/run-<id>/` (inside your home because the app's file scope is `$HOME`):
+
+- `HOA_HOME` points the app and its Hub at `run-<id>/.hoa`: settings, database, Hub discovery file. It replaces `~/.hoa` for the app and the Hub (the Hub already honoured it).
+- `settings.json` pins a free `hubPort` and `devHubPort` (reserved together, so distinct), enables only Mock ACP, so runs never share a Hub with each other or an installed HOA. The ports are released just before the app starts; if something grabs one in that window the launcher notices (a pinned port listening with no discovery file in the run home), stops the app and exits non-zero rather than test against another Hub.
+- `run-<id>/workspace` is a fresh git folder to open as a Project. In the app: New Project, Choose…, tick Show hidden, open `.hoa-test`, the run folder and `workspace`.
+- Mock session and message ids are fixed by the scenario, so assert on text. The app still generates its own ids.
+
+Quit the app (or Ctrl+C the launcher) to clean up: the launcher waits up to 40 seconds for the Hub to exit on idle, checks its ports are closed and deletes `run-<id>`. It prints `Cleanup verified` on success; `--keep` leaves the run. If cleanup fails or the launcher crashes, the run remains and the next `tauri:e2e` retries after the Hub port closes.
+
+Known gaps: the launcher refuses to run on macOS before 14, which has no WebView profile support (storage would be shared); the MCP bridge listens on all interfaces (R6 in the research note); `HOA_HOME` redirects the Rust-side provider paths too, but not the provider-runtime shell scopes in `capabilities/*.json`, so only the mock provider works under an isolated home; the mock agent starts with the `node` on `PATH`; the port reservation is narrowed and detected, not eliminated. **Windows is untested**: the per-run WebView data directory, `taskkill /T /F` app cleanup and normal-exit cleanup have not been run on Windows, only the command construction is unit-tested; the app does not kill its child process tree there (`kill_process_tree` is Unix-only), so a mock agent child may outlive a normal exit.
 
 ### VS Code extension
 

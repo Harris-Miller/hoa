@@ -12,6 +12,9 @@
     "tauri:build:dev": {
       "dependsOn": ["hoa-vscode#package:dev", "@lib/hub#build"]
     },
+    "tauri:build:e2e": {
+      "dependsOn": ["@lib/hub#build"]
+    },
     "tauri:dev": {
       "dependsOn": ["@lib/hub#build"]
     }

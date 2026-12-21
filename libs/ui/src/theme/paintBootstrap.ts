@@ -29,6 +29,8 @@ export const makePaintBootstrapScript = (legacyColorsJson = '{}'): string => `((
       if (background && CSS.supports('color', background)) root.style.backgroundColor = background;
       root.style.setProperty('${HOA_FONT_VARIABLES.family}', 'var(--vscode-font-family)');
       root.style.setProperty('${HOA_FONT_VARIABLES.size}', 'var(--vscode-font-size)');
+      root.style.setProperty('${HOA_FONT_VARIABLES.editorSize}', 'var(--vscode-editor-font-size, var(--vscode-font-size))');
+      root.style.setProperty('${HOA_FONT_VARIABLES.mono}', 'var(--vscode-editor-font-family)');
       return;
     }
     if (!colors || typeof colors !== 'object') return;

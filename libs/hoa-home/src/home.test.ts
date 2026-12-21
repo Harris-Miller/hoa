@@ -22,13 +22,16 @@ const SETTINGS = `${HOME}/settings.json`;
 
 type FsEntry = { readonly content: string; readonly kind: 'file' } | { readonly kind: 'dir' };
 
-const osLayer = Layer.succeed(OS, {
-  arch: () => 'arm64',
-  cwd: () => HOMEDIR,
-  env: () => ({}),
-  homedir: () => HOMEDIR,
-  platform: () => 'linux',
-});
+const makeOsLayer = (env: Readonly<Record<string, string>> = {}) =>
+  Layer.succeed(OS, {
+    arch: () => 'arm64',
+    cwd: () => HOMEDIR,
+    env: () => env,
+    homedir: () => HOMEDIR,
+    platform: () => 'linux',
+  });
+
+const osLayer = makeOsLayer();
 
 const notFound = (method: string, path: string) =>
   PlatformError.systemError({
@@ -94,6 +97,20 @@ describe('hoa-home', () => {
       const home = yield* resolveHome();
       assert.strictEqual(home, HOME);
     }).pipe(Effect.provide(services(new Map()))),
+  );
+
+  it.effect('resolveHome uses HOA_HOME as the whole home when set (isolated test runs)', () =>
+    Effect.gen(function* () {
+      const home = yield* resolveHome();
+      assert.strictEqual(home, '/runs/run-1/.hoa');
+    }).pipe(Effect.provide(Layer.provideMerge(posixPathLayer, makeOsLayer({ HOA_HOME: '/runs/run-1/.hoa' })))),
+  );
+
+  it.effect('resolveHome ignores an empty HOA_HOME', () =>
+    Effect.gen(function* () {
+      const home = yield* resolveHome();
+      assert.strictEqual(home, HOME);
+    }).pipe(Effect.provide(Layer.provideMerge(posixPathLayer, makeOsLayer({ HOA_HOME: '' })))),
   );
 
   it.effect('settingsPath is settings.json under home', () =>

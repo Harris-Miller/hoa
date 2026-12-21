@@ -92,6 +92,7 @@ const PROVIDER_QUIRKS: Readonly<Record<AgentLaunchTarget, ProviderQuirks>> = {
     neverResume: false,
   },
   'cursor-acp': { airClientCapabilities: [], claudeCodeOptions: false, neverResume: true },
+  'mock-acp': { airClientCapabilities: [], claudeCodeOptions: false, neverResume: false },
 };
 
 /** True when the client offers AIR `sessionIndex` to this launch target (its `session/list` honours the AIR list meta). */

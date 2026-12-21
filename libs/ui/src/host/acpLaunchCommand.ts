@@ -25,6 +25,8 @@ import { requireVendorCliAuthenticated } from './vendorCliAuth.ts';
 /** Claude's per-request MCP timer (default 60 s) must outlast the foreground subagent bound, or the call dies first. */
 const CLAUDE_MCP_TOOL_TIMEOUT_MS = MAX_SUBAGENT_WAIT_MS + 30_000;
 
+declare const process: { readonly env: Record<string, string | undefined> };
+
 const pipedSpawnOptions = {
   extendEnv: true,
   stderr: 'inherit' as const,
@@ -131,6 +133,25 @@ const makeAntigravityCommand = Effect.fn('makeAntigravityCommand')(function* () 
   });
 });
 
+/** Env var naming the scripted mock agent entry (`libs/mock-acp-agent/src/main.ts`), set by the live-app test launcher. */
+const MOCK_ACP_ENTRY_ENV = 'HOA_MOCK_ACP_ENTRY';
+
+/**
+ * Test-only: the scripted mock ACP agent as a stdio process. No PATH or sign-in probes and no credentials. The
+ * scenario comes from `HOA_MOCK_ACP_SCENARIO`, which the mock reads from the inherited environment.
+ */
+const makeMockAcpCommand = /* @__PURE__ */ Effect.fn('makeMockAcpCommand')(function* () {
+  const os = yield* OS;
+  const entry = os.env()[MOCK_ACP_ENTRY_ENV];
+  if (entry === undefined || entry === '') {
+    return yield* new MissingLaunchPrerequisite({
+      executable: 'mock-acp',
+      message: `${MOCK_ACP_ENTRY_ENV} is not set: start the app with the live-app test launcher`,
+    });
+  }
+  return ChildProcess.make('node', [entry], pipedSpawnOptions);
+});
+
 /** Resolve PATH/auth prerequisites and return the ACP spawn command for a launch target. */
 export const makeAcpLaunchCommand = Effect.fn('makeAcpLaunchCommand')(
   function* (launchTarget: AgentLaunchTarget) {
@@ -142,6 +163,13 @@ export const makeAcpLaunchCommand = Effect.fn('makeAcpLaunchCommand')(
 
     if (launchTarget === 'antigravity-acp') {
       return yield* makeAntigravityCommand();
+    }
+
+    if (launchTarget === 'mock-acp') {
+      // Inline compile-time check (Vite `define`): in a release build the mock launch code is dead and dropped.
+      return process.env.HOA_MOCK_ACP === 'true'
+        ? yield* makeMockAcpCommand()
+        : yield* new MissingLaunchPrerequisite({ executable: 'mock-acp', message: 'Not available in this build' });
     }
 
     yield* requireExecutableOnPath('node');

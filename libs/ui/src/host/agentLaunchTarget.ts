@@ -6,7 +6,7 @@ import { Schema } from 'effect';
 
 declare const process: { readonly env: Record<string, string | undefined> };
 
-export type AgentLaunchTarget = 'antigravity-acp' | 'claude-agent-acp' | 'codex-acp' | 'cursor-acp';
+export type AgentLaunchTarget = 'antigravity-acp' | 'claude-agent-acp' | 'codex-acp' | 'cursor-acp' | 'mock-acp';
 
 /** A session on a launch target. */
 export type SessionRef = { readonly launchTarget: AgentLaunchTarget; readonly sessionId: string };
@@ -19,6 +19,7 @@ export const ALL_AGENT_LAUNCH_TARGETS = [
   'claude-agent-acp',
   'antigravity-acp',
   'cursor-acp',
+  'mock-acp',
 ] as const satisfies readonly AgentLaunchTarget[];
 
 export const knownLaunchTarget = (value: string): AgentLaunchTarget | undefined =>
@@ -37,6 +38,9 @@ export const isLaunchTargetEnabled = (launchTarget: AgentLaunchTarget): boolean 
       return true;
     case 'cursor-acp':
       return process.env.HOA_CURSOR_BETA === 'true';
+    // Test-only scripted mock agent: baked in by the live-app test build (`HOA_MOCK_ACP`), never in a release build.
+    case 'mock-acp':
+      return process.env.HOA_MOCK_ACP === 'true';
   }
 };
 
@@ -53,6 +57,8 @@ export const agentLaunchTargetLabel = (launchTarget: AgentLaunchTarget): string 
       return 'Codex';
     case 'cursor-acp':
       return 'Cursor (beta)';
+    case 'mock-acp':
+      return 'Mock ACP (test)';
   }
 };
 

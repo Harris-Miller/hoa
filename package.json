@@ -16,6 +16,8 @@
     "local-ci": "pnpm run fmt:check && turbo run typecheck-root typecheck lint:check test",
     "prepare": "effect-tsgo patch",
     "tauri:build": "turbo run tauri:build --filter=@apps/desktop",
+    "tauri:build:e2e": "turbo run tauri:build:e2e --filter=@apps/desktop",
+    "tauri:e2e": "pnpm --filter=@apps/desktop run tauri:e2e",
     "tauri:build:dev": "node scripts/build-dev.ts tauri:build:dev --filter=@apps/desktop",
     "tauri:dev": "turbo run tauri:dev --filter=@apps/desktop",
     "test": "turbo run test",

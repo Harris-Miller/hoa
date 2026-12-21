@@ -6,6 +6,7 @@
   "scripts": {
     "build": "tsc && vite build",
     "build:dev": "tsc && vite build --mode development",
+    "build:e2e": "tsc && vite build --mode e2e",
     "dev": "vite",
     "lint": "pnpm run lint:check --fix",
     "lint:check": "oxlint --type-aware --deny-warnings --report-unused-disable-directives",
@@ -14,6 +15,8 @@
     "tauri:dev": "tauri dev",
     "tauri:build": "tauri build --config src-tauri/tauri.bundle.conf.json",
     "tauri:build:dev": "node scripts/tauri-build-dev.mjs",
+    "tauri:build:e2e": "node scripts/tauri-build-e2e.mjs",
+    "tauri:e2e": "node scripts/liveApp/launch.ts",
     "test": "vitest run",
     "typecheck": "tsc -b tsconfig.json --noEmit"
   },

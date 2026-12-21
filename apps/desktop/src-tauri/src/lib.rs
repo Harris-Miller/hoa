@@ -12,6 +12,14 @@ use tauri::{Manager, State};
 /// `capabilities/*.json` shell scopes (guarded by `tauriShellScope.test.ts`).
 const HOA_HOME_DIRNAME: &str = ".hoa";
 
+/// The HOA home: `HOA_HOME` when set (the same override `@lib/hoa-home` and the Hub honour), else `<home>/.hoa`.
+fn hoa_home_dir(home: &Path) -> PathBuf {
+    match std::env::var_os("HOA_HOME") {
+        Some(over) if !over.is_empty() => PathBuf::from(over),
+        _ => home.join(HOA_HOME_DIRNAME),
+    }
+}
+
 #[derive(Serialize)]
 struct HostProcessInfo {
     cwd: String,
@@ -121,7 +129,7 @@ fn is_safe_segment(segment: &str) -> bool {
 }
 
 /// Resolve the active runtime's recorded command + args. Pure, so it is unit-testable.
-fn resolve_antigravity_spawn(home: &Path, document: &str) -> Result<AntigravitySpawn, String> {
+fn resolve_antigravity_spawn(hoa_home: &Path, document: &str) -> Result<AntigravitySpawn, String> {
     let document: RuntimeDocument = serde_json::from_str(document).map_err(|error| error.to_string())?;
     let active = document.active.ok_or("No Antigravity runtime installed")?;
     let entry = document
@@ -136,8 +144,7 @@ fn resolve_antigravity_spawn(home: &Path, document: &str) -> Result<AntigravityS
     if !is_safe_segment(&entry.version) || !is_safe_segment(cmd) {
         return Err("Antigravity runtime version or command is unsafe".into());
     }
-    let command = home
-        .join(HOA_HOME_DIRNAME)
+    let command = hoa_home
         .join("providers")
         .join("antigravity-acp")
         .join("runtime")
@@ -181,9 +188,10 @@ fn spawn_antigravity_provider(
     stdins: State<'_, ProviderStdins>,
 ) -> Result<u32, String> {
     let home = app.path().home_dir().map_err(|error| error.to_string())?;
-    let document = std::fs::read_to_string(home.join(HOA_HOME_DIRNAME).join("providers/antigravity-acp/current.json"))
+    let hoa_home = hoa_home_dir(&home);
+    let document = std::fs::read_to_string(hoa_home.join("providers/antigravity-acp/current.json"))
         .map_err(|error| error.to_string())?;
-    let spawn = resolve_antigravity_spawn(&home, &document)?;
+    let spawn = resolve_antigravity_spawn(&hoa_home, &document)?;
     let mut child = Command::new(&spawn.command)
         .args(&spawn.args)
         .env_clear()
@@ -229,9 +237,9 @@ fn write_provider_stdin(pid: u32, data: Vec<u8>, stdins: State<'_, ProviderStdin
     stdin.write_all(&data).and_then(|_| stdin.flush()).map_err(|error| error.to_string())
 }
 
-/// True only for `<home>/.hoa/providers/<launch-target>/current.json` with no traversal.
-fn is_provider_current_json(home: &Path, path: &Path) -> bool {
-    let root = home.join(HOA_HOME_DIRNAME).join("providers");
+/// True only for `<hoa home>/providers/<launch-target>/current.json` with no traversal.
+fn is_provider_current_json(hoa_home: &Path, path: &Path) -> bool {
+    let root = hoa_home.join("providers");
     let Ok(relative) = path.strip_prefix(&root) else {
         return false;
     };
@@ -258,7 +266,7 @@ fn atomic_replace_provider_state(
 ) -> Result<(), String> {
     let home = app.path().home_dir().map_err(|error| error.to_string())?;
     let target = PathBuf::from(&path);
-    if !is_provider_current_json(&home, &target) {
+    if !is_provider_current_json(&hoa_home_dir(&home), &target) {
         return Err(format!("atomic replace refused for path outside provider state: {path}"));
     }
     let dir = target.parent().ok_or("missing parent directory")?;
@@ -493,7 +501,16 @@ pub fn run() {
         .plugin(tauri_plugin_http::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
-        .plugin(tauri_plugin_window_state::Builder::default().build())
+        .plugin(
+            // An isolated `HOA_HOME` run starts from a fresh window: the saved size/position is per identifier, shared by runs.
+            tauri_plugin_window_state::Builder::default()
+                .with_state_flags(if std::env::var_os("HOA_HOME").is_some() {
+                    tauri_plugin_window_state::StateFlags::empty()
+                } else {
+                    tauri_plugin_window_state::StateFlags::all()
+                })
+                .build(),
+        )
         .manage(TrackedChildPids::default())
         .manage(ProviderStdins::default())
         .on_page_load(|webview, payload| {
@@ -508,6 +525,16 @@ pub fn run() {
     }
 
     builder
+        .setup(|app| {
+            // Debug/test builds only (like the MCP bridge), never release. Cleanup mode for the live-app launcher: remove one run's WebView profile and exit, with no window.
+            #[cfg(debug_assertions)]
+            if let Some(home) = std::env::var_os("HOA_REMOVE_WEBVIEW_PROFILE") {
+                remove_isolated_profile(app.handle().clone(), PathBuf::from(home));
+                return Ok(());
+            }
+            create_isolated_windows(app)?;
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             atomic_replace_provider_state,
             bundled_vscode_extension,
@@ -532,13 +559,80 @@ pub fn run() {
         });
 }
 
+/// Live-app test builds (`tauri:build:e2e`) declare their windows with `create: false` so this can give each one a
+/// WebView profile of its own: `localStorage` and IndexedDB are otherwise shared by every run of one bundle identifier.
+/// The profile follows `HOA_HOME`, so each isolated run gets a fresh, run-scoped store. Release builds create their
+/// windows from config as usual and this does nothing.
+fn create_isolated_windows(app: &tauri::App) -> tauri::Result<()> {
+    let windows = app.config().app.windows.clone();
+    for config in windows.iter().filter(|config| !config.create) {
+        let builder = tauri::WebviewWindowBuilder::from_config(app.handle(), config)?;
+        match std::env::var_os("HOA_HOME") {
+            Some(home) => {
+                let home = PathBuf::from(home);
+                // WKWebView has no data directory: macOS (>= 14) isolates by profile id; Windows and Linux by directory.
+                #[cfg(target_os = "macos")]
+                let builder = builder.profile_identifier(webview_profile_id(&home));
+                #[cfg(not(target_os = "macos"))]
+                let builder = builder.data_directory(home.join("webview"));
+                builder.build()?;
+            }
+            None => {
+                builder.build()?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Removes the WKWebView profile `create_isolated_windows` made for `home` (it lives outside the run directory, in
+/// `~/Library/WebKit`, so deleting the run does not remove it), then exits. Windows and Linux keep the profile inside
+/// `home/webview`, which the launcher deletes with the run, so there is nothing to do there.
+#[cfg(debug_assertions)]
+fn remove_isolated_profile(app: tauri::AppHandle, home: PathBuf) {
+    tauri::async_runtime::spawn(async move {
+        #[cfg(target_os = "macos")]
+        if let Err(error) = app.remove_profile(webview_profile_id(&home)).await {
+            eprintln!("Could not remove WebView profile for {}: {error}", home.display());
+            std::process::exit(1);
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = &home;
+        // `app.exit` tears the event loop down and crashed (SIGSEGV) with no window; nothing needs flushing here.
+        std::process::exit(0);
+    });
+}
+
+/// A stable 16-byte WebView profile id for one HOA home (FNV-1a over the path, two seeds).
+#[cfg(target_os = "macos")]
+fn webview_profile_id(home: &Path) -> [u8; 16] {
+    let bytes = home.to_string_lossy();
+    let hash = |seed: u64| {
+        bytes
+            .bytes()
+            .fold(seed, |acc, byte| (acc ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3))
+    };
+    let mut id = [0u8; 16];
+    id[..8].copy_from_slice(&hash(0xcbf2_9ce4_8422_2325).to_le_bytes());
+    id[8..].copy_from_slice(&hash(0x8422_2325_cbf2_9ce4).to_le_bytes());
+    id
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn webview_profile_ids_differ_per_home_and_are_stable() {
+        let a = Path::new("/runs/a/.hoa");
+        assert_eq!(webview_profile_id(a), webview_profile_id(a));
+        assert_ne!(webview_profile_id(a), webview_profile_id(Path::new("/runs/b/.hoa")));
+    }
+
     #[test]
     fn resolves_the_recorded_antigravity_command() {
-        let home = Path::new("/home/operator");
+        let home = Path::new("/home/operator/.hoa");
         let document = r#"{"schemaVersion":1,"active":{"version":"1.4.5","dir":"runtime/1.4.5"},"catalog":[{"version":"1.4.5","dir":"runtime/1.4.5","distribution":{"_tag":"binary","version":"1.4.5","platform":"linux-x86_64","archive":"https://dl.google.com/agy-extensions/a.zip","sha256":"aa","cmd":"agy_acp_server.par","args":["--uid="]},"state":{"_tag":"completed"}}]}"#;
         let spawn = resolve_antigravity_spawn(home, document).unwrap();
         assert_eq!(spawn.command, Path::new("/home/operator/.hoa/providers/antigravity-acp/runtime/1.4.5/agy_acp_server.par"));
@@ -551,7 +645,7 @@ mod tests {
 
     #[test]
     fn accepts_only_provider_current_json() {
-        let home = Path::new("/home/operator");
+        let home = Path::new("/home/operator/.hoa");
         assert!(is_provider_current_json(home, Path::new("/home/operator/.hoa/providers/claude-agent-acp/current.json")));
         for bad in [
             "/home/operator/.hoa/settings.json",

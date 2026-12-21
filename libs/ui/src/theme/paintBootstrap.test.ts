@@ -102,6 +102,19 @@ describe('startup paint', () => {
     runInThisContext(paintBootstrapScript);
     expect(document.documentElement.style.getPropertyValue('--hoa-font-family')).toBe('var(--vscode-font-family)');
     expect(document.documentElement.style.getPropertyValue('--hoa-font-size')).toBe('var(--vscode-font-size)');
+    expect(document.documentElement.style.getPropertyValue('--hoa-editor-font-size')).toBe(
+      'var(--vscode-editor-font-size, var(--vscode-font-size))',
+    );
+    expect(document.documentElement.style.getPropertyValue('--hoa-font-mono')).toBe('var(--vscode-editor-font-family)');
+  });
+
+  it('paints no editor font size in VS Code when matching is disabled', () => {
+    writePaintThemeSettings(resolveThemeSettings({ paintedSlot: 'dark' }), false);
+    document.body.dataset.vscodeThemeKind = 'vscode-dark';
+    vi.stubGlobal('CSS', { supports: () => true });
+    runInThisContext(paintBootstrapScript);
+    expect(document.documentElement.style.getPropertyValue('--hoa-editor-font-size')).toBe('');
+    expect(document.documentElement.style.getPropertyValue('--hoa-font-mono')).toBe('');
   });
 
   it('uses the host slot and cached palette when matching is disabled', () => {
