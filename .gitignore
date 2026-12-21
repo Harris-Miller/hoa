@@ -9,3 +9,6 @@ coverage/
 .DS_Store
 *.tsbuildinfo
 docs/plans
+.env.local
+storybook-static/
+storybook.lock

@@ -1,5 +1,3 @@
-import Box from '@mui/material/Box';
-import Typography from '@mui/material/Typography';
 import { defaultRangeExtractor, useVirtualizer } from '@tanstack/react-virtual';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
@@ -66,29 +64,28 @@ export const VirtualSearchResults = ({
     else virtualizer.scrollToIndex(index, { align: 'auto' });
   }, [highlightedKey, matches, resetKey, virtualizer]);
   return (
-    <Box ref={parentRef} sx={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
+    <div className="min-h-0 flex-1 overflow-auto" ref={parentRef}>
       {matches.length === 0 ? (
-        <Typography color="text.secondary" sx={{ p: 2 }} variant="body2">
-          No matching sessions
-        </Typography>
+        <p className="p-4 text-sm text-muted-foreground">No matching sessions</p>
       ) : (
-        <Box sx={{ height: virtualizer.getTotalSize(), position: 'relative', width: '100%' }}>
+        <div className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>
           {virtualizer.getVirtualItems().map(row => {
             const match = matches[row.index];
             return (
-              <Box
-                key={row.key}
-                data-index={row.index}
+              <div
+                className="absolute top-0 left-0 w-full"
                 data-highlighted={sessionEntryKey(match.entry) === highlightedKey}
+                data-index={row.index}
+                key={row.key}
                 ref={virtualizer.measureElement}
-                sx={{ position: 'absolute', top: 0, left: 0, width: '100%', transform: `translateY(${row.start}px)` }}
+                style={{ transform: `translateY(${row.start}px)` }}
               >
                 {renderRow(match.entry, match.positions, onInteractionChange)}
-              </Box>
+              </div>
             );
           })}
-        </Box>
+        </div>
       )}
-    </Box>
+    </div>
   );
 };

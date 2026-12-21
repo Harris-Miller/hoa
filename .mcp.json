@@ -23,6 +23,10 @@
         "--browser-url=http://127.0.0.1:9222",
         "--experimental-include-all-pages"
       ]
+    },
+    "storybook": {
+      "url": "http://localhost:6006/mcp",
+      "type": "http"
     }
   }
 }

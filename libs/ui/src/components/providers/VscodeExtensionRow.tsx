@@ -1,18 +1,16 @@
+import { cn } from 'cn';
 /**
  * Desktop-only "VS Code extension" row for the startup Providers modal and Settings > General: Install / Update,
  * manual steps when VS Code has no CLI. Renders nothing when the feature is unavailable (see `loadVscodeExtensionAvailability`).
  */
-import Alert from '@mui/material/Alert';
-import Box from '@mui/material/Box';
-import Button from '@mui/material/Button';
-import CircularProgress from '@mui/material/CircularProgress';
-import Stack from '@mui/material/Stack';
-import Typography from '@mui/material/Typography';
 import { Check } from 'lucide-react';
 import type { FC } from 'react';
 
+import { Button } from '#ui/button';
+import { Spinner } from '#ui/spinner';
+
 import type { VscodeExtensionAvailability } from '../../host/vscodeExtension.ts';
-import { LucideMuiIcon } from '../LucideMuiIcon.tsx';
+import { Notice } from './providerPresentation.tsx';
 import {
   ManualInstallSteps,
   RELOAD_WINDOW_NOTE,
@@ -48,20 +46,20 @@ export const VscodeExtensionRow: FC<{ readonly topBorder?: boolean }> = ({ topBo
   const upToDate = status._tag === 'Ready' && status.state === 'up-to-date';
 
   return (
-    <Box sx={{ borderColor: 'divider', borderTop: topBorder ? 1 : 0, px: 2, py: 1.5 }}>
-      <Stack direction="row" sx={{ alignItems: 'center', gap: 2, justifyContent: 'space-between' }}>
-        <Box>
-          <Typography sx={{ fontWeight: 600 }}>VS Code extension</Typography>
-          <Typography color="text.secondary" variant="body2">
+    <div className={cn('px-4 py-3', topBorder && 'border-t border-border')}>
+      <div className="flex items-center justify-between gap-4">
+        <div>
+          <div className="font-semibold">VS Code extension</div>
+          <p className="text-sm text-muted-foreground">
             {installed ? `Installed v${version}. ${RELOAD_WINDOW_NOTE}` : describeAvailability(status)}
-          </Typography>
-        </Box>
+          </p>
+        </div>
         {status._tag !== 'Ready' ? null : installing ? (
-          <CircularProgress size={16} />
+          <Spinner className="size-4" />
         ) : upToDate || installed ? (
-          <LucideMuiIcon icon={Check} sx={{ color: 'success.main', fontSize: 18 }} />
+          <Check aria-label="Installed" className="size-4 text-success-foreground" role="img" />
         ) : (
-          <Button onClick={install} size="small" variant="contained">
+          <Button onClick={install} size="sm">
             {status.state === 'outdated'
               ? `Update to v${version}`
               : status.state === 'newer-installed'
@@ -69,15 +67,15 @@ export const VscodeExtensionRow: FC<{ readonly topBorder?: boolean }> = ({ topBo
                 : 'Install'}
           </Button>
         )}
-      </Stack>
+      </div>
       {status._tag === 'ManualInstall' || error !== undefined ? (
         <ManualInstallSteps path={status.bundled.path} />
       ) : null}
       {error === undefined ? null : (
-        <Alert severity="error" sx={{ mt: 1.25, whiteSpace: 'pre-wrap' }}>
+        <Notice className="mt-2.5 whitespace-pre-wrap" severity="error">
           {error}
-        </Alert>
+        </Notice>
       )}
-    </Box>
+    </div>
   );
 };

@@ -1,16 +1,13 @@
-import Box from '@mui/material/Box';
-import Button from '@mui/material/Button';
-import InputBase from '@mui/material/InputBase';
-import MenuList from '@mui/material/MenuList';
-import Typography from '@mui/material/Typography';
 import { ChevronDown, ChevronUp } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { FC } from 'react';
 
-import { LucideMuiIcon } from '../../LucideMuiIcon.tsx';
-import { CheckedMenuItem } from './CheckedMenuItem.tsx';
+import { Button } from '#ui/button';
+import { Input } from '#ui/input';
+
 import { searchModelRows, splitModelRows } from './modelPickerList.ts';
 import type { ModelRow } from './modelPickerList.ts';
+import { focusFirstOption, PickerListbox, PickerOption } from './PickerListbox.tsx';
 
 /** Left pane: search box, models by name only, Hidden models behind "Show more". */
 export const ModelPickerList: FC<{
@@ -25,6 +22,8 @@ export const ModelPickerList: FC<{
   const [query, setQuery] = useState('');
   const [expanded, setExpanded] = useState(false);
   const searching = query.trim() !== '';
+  const searchRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
 
   // Rows unmount without `mouseleave` (search, collapse, popover close), so drop the hovered description explicitly.
   useEffect(
@@ -35,7 +34,7 @@ export const ModelPickerList: FC<{
   );
 
   const row = (model: ModelRow) => (
-    <CheckedMenuItem
+    <PickerOption
       key={`${model.launchTarget ?? ''}:${model.id}`}
       label={model.label}
       onBlur={() => {
@@ -64,49 +63,61 @@ export const ModelPickerList: FC<{
   const hits = searching ? searchModelRows(rows, query) : [];
 
   return (
-    <Box sx={{ minWidth: 0 }}>
-      <InputBase
+    <div className="min-w-0">
+      <Input
+        aria-label="Search models"
         autoFocus
-        inputProps={{ 'aria-label': 'Search models' }}
+        className="rounded-none border-0 border-b bg-transparent px-4 shadow-none focus-visible:ring-0 dark:bg-transparent"
         onChange={event => {
           setQuery(event.target.value);
           onHover(undefined);
         }}
+        onKeyDown={event => {
+          if (event.key === 'ArrowDown') {
+            event.preventDefault();
+            focusFirstOption(listRef.current);
+          }
+        }}
         placeholder={searchPlaceholder}
-        sx={{ borderBottom: 1, borderColor: 'divider', fontSize: 14, px: 2, py: 1, width: '100%' }}
+        ref={searchRef}
         value={query}
       />
-      <MenuList dense sx={{ maxHeight: { sm: maxHeight, xs: 300 }, overflowY: 'auto', p: 1 }}>
-        {searching ? (
-          hits.length === 0 ? (
-            <Typography color="text.secondary" sx={{ fontSize: 13, px: 1, py: 1 }}>
-              No models match
-            </Typography>
+      <div className="overflow-y-auto p-1" style={{ maxHeight }}>
+        <PickerListbox
+          aria-label="Models"
+          onLeaveStart={() => {
+            searchRef.current?.focus();
+          }}
+          ref={listRef}
+        >
+          {searching ? (
+            hits.length === 0 ? (
+              <div className="px-2 py-2 text-xs text-muted-foreground">No models match</div>
+            ) : (
+              hits.map(model => row(model))
+            )
           ) : (
-            hits.map(model => row(model))
-          )
-        ) : (
-          <>
-            {shown.map(model => row(model))}
-            {hidden.length > 0 ? (
-              <Button
-                color="inherit"
-                endIcon={<LucideMuiIcon icon={expanded ? ChevronUp : ChevronDown} sx={{ fontSize: 16 }} />}
-                fullWidth
-                onClick={() => {
-                  setExpanded(!expanded);
-                  onHover(undefined);
-                }}
-                size="small"
-                sx={{ color: 'text.secondary', justifyContent: 'flex-start', textTransform: 'none' }}
-              >
-                {expanded ? 'Hide more' : `Show more (${hidden.length})`}
-              </Button>
-            ) : null}
-            {expanded ? hidden.map(model => row(model)) : null}
-          </>
-        )}
-      </MenuList>
-    </Box>
+            <>
+              {shown.map(model => row(model))}
+              {expanded ? hidden.map(model => row(model)) : null}
+            </>
+          )}
+        </PickerListbox>
+        {!searching && hidden.length > 0 ? (
+          <Button
+            className="w-full justify-start text-muted-foreground"
+            onClick={() => {
+              setExpanded(!expanded);
+              onHover(undefined);
+            }}
+            size="sm"
+            variant="ghost"
+          >
+            {expanded ? 'Hide more' : `Show more (${hidden.length})`}
+            {expanded ? <ChevronUp aria-hidden /> : <ChevronDown aria-hidden />}
+          </Button>
+        ) : null}
+      </div>
+    </div>
   );
 };

@@ -1,15 +1,12 @@
 import { useAtomSet } from '@effect/atom-react';
-import Box from '@mui/material/Box';
-import Button from '@mui/material/Button';
-import Stack from '@mui/material/Stack';
-import Typography from '@mui/material/Typography';
 import type { FC } from 'react';
+
+import { Button } from '#ui/button';
 
 import { signInAntigravityAtomFn } from '../atoms/boundHarnessAtoms.ts';
 import type { AcpBootstrapPhase } from '../host/acpSessionBootstrap.ts';
 import { writeTextToClipboard } from '../host/writeTextToClipboard.ts';
 import { hostRunPromise } from '../hostRuntime.ts';
-import { FONT_FAMILY_MONO } from '../theme/tokens.ts';
 
 type AntigravitySignInControlsProps = {
   readonly antigravityAuthUrl?: string;
@@ -31,50 +28,38 @@ export const AntigravitySignInControls: FC<AntigravitySignInControlsProps> = ({
   }
 
   return (
-    <Stack spacing={1} sx={{ mt: 1 }}>
+    <div className="mt-2 flex flex-col gap-2">
       {notSignedIn ? (
-        <Box>
+        <div>
           <Button
             onClick={() => {
               signIn(undefined).catch(() => undefined);
             }}
-            size="small"
-            variant="contained"
+            size="sm"
           >
             Sign in
           </Button>
-        </Box>
+        </div>
       ) : null}
       {signingIn ? (
-        <Typography color="text.secondary" variant="body2">
+        <p className="text-sm text-muted-foreground">
           Waiting for Google Sign in. A browser window should open; you can also copy the URL below.
-        </Typography>
+        </p>
       ) : null}
       {antigravityAuthUrl !== undefined ? (
-        <Stack direction="row" spacing={1} sx={{ alignItems: 'flex-start' }}>
-          <Typography
-            component="span"
-            sx={{
-              flex: 1,
-              fontFamily: FONT_FAMILY_MONO,
-              fontSize: '0.75rem',
-              overflowWrap: 'anywhere',
-            }}
-            variant="body2"
-          >
-            {antigravityAuthUrl}
-          </Typography>
+        <div className="flex items-start gap-2">
+          <span className="flex-1 font-mono text-xs [overflow-wrap:anywhere]">{antigravityAuthUrl}</span>
           <Button
             onClick={() => {
               hostRunPromise(writeTextToClipboard(antigravityAuthUrl)).catch(() => undefined);
             }}
-            size="small"
-            variant="text"
+            size="sm"
+            variant="ghost"
           >
             Copy
           </Button>
-        </Stack>
+        </div>
       ) : null}
-    </Stack>
+    </div>
   );
 };

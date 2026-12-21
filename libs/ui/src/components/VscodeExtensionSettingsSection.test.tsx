@@ -1,9 +1,7 @@
 // @vitest-environment happy-dom
-import { ThemeProvider } from '@mui/material/styles';
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { theme } from '../theme/themes.ts';
 import { VscodeExtensionSettingsSection } from './VscodeExtensionSettingsSection.tsx';
 
 const availability = vi.hoisted(() => ({ current: { _tag: 'Hidden' } as unknown }));
@@ -20,12 +18,7 @@ afterEach(() => {
   availability.current = { _tag: 'Hidden' };
 });
 
-const renderSection = () =>
-  render(
-    <ThemeProvider theme={theme}>
-      <VscodeExtensionSettingsSection />
-    </ThemeProvider>,
-  );
+const renderSection = () => render(<VscodeExtensionSettingsSection />);
 
 describe('VscodeExtensionSettingsSection', () => {
   it('shows the installer in its own section when available', () => {

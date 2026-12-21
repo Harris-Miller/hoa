@@ -1,5 +1,4 @@
 import { useAtomSet, useAtomValue } from '@effect/atom-react';
-import Button from '@mui/material/Button';
 import { useState } from 'react';
 import type { FC } from 'react';
 
@@ -9,6 +8,7 @@ import { virtualMaterializingAtom, virtualSessionAtom } from '../../../atoms/vir
 import { directoriesButtonLabel } from '../../../host/sessionDirectories.ts';
 import { AdditionalDirectoriesDialog } from '../../AdditionalDirectoriesDialog.tsx';
 import { useDirectoryPicker } from '../../DirectoryPickerContext.tsx';
+import { DirectoriesCountButton } from './DirectoriesCountButton.tsx';
 
 /**
  * The Virtual session's Additional directories for this session only, in the shared editor (the host's directory picker
@@ -32,15 +32,12 @@ export const VirtualDirectoriesButton: FC<{ readonly onClientError: (error: unkn
 
   return (
     <>
-      <Button
+      <DirectoriesCountButton
+        label={directoriesButtonLabel(count)}
         onClick={() => {
           setOpen(true);
         }}
-        size="small"
-        sx={{ color: 'text.secondary', fontSize: 12, minWidth: 0, ml: 1, p: 0, textTransform: 'none' }}
-      >
-        {directoriesButtonLabel(count)}
-      </Button>
+      />
       {open ? (
         <AdditionalDirectoriesDialog
           key={JSON.stringify([virtual.id, virtual.cwd, virtual.workspaceFile])}

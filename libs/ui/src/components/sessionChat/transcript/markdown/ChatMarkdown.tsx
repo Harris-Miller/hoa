@@ -1,12 +1,10 @@
-import Box from '@mui/material/Box';
-import type { SxProps, Theme } from '@mui/material/styles';
+import { cn } from 'cn';
 import type { FC, ReactNode } from 'react';
 import type { Components } from 'react-markdown';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
 import { chatLinkUrlTransform } from '../../../../host/openChatLink.ts';
-import { FONT_FAMILY_MONO } from '../../../../theme/tokens.ts';
 import { useChatLinkProps } from '../../useChatLinkProps.ts';
 import { prepareChatMarkdownText } from './stripEmbeddedContextBlocks.ts';
 
@@ -14,13 +12,9 @@ import { prepareChatMarkdownText } from './stripEmbeddedContextBlocks.ts';
 const MarkdownLink: FC<{ children?: ReactNode; href?: string }> = ({ children, href = '' }) => {
   const linkProps = useChatLinkProps(href);
   return (
-    <Box
-      component="span"
-      sx={{ color: 'primary.main', textDecoration: 'underline', ...(linkProps && { cursor: 'pointer' }) }}
-      {...linkProps}
-    >
+    <span className={cn('text-primary underline', linkProps && 'cursor-pointer')} {...linkProps}>
       {children}
-    </Box>
+    </span>
   );
 };
 
@@ -28,57 +22,24 @@ const remarkPlugins = [remarkGfm];
 
 const markdownComponents = { a: MarkdownLink } satisfies Components;
 
-const baseSx = {
-  '& blockquote': {
-    borderColor: 'divider',
-    borderLeft: 3,
-    color: 'text.secondary',
-    m: 0,
-    mb: 1,
-    pl: 1.5,
-  },
-  '& code': {
-    bgcolor: 'action.hover',
-    borderRadius: 0.5,
-    fontFamily: FONT_FAMILY_MONO,
-    fontSize: '1em',
-    px: 0.5,
-    py: 0.125,
-  },
-  '& h1': { fontSize: '1.47rem' },
-  '& h1, & h2, & h3, & h4, & h5, & h6': {
-    '&:first-of-type': { mt: 0 },
-    fontWeight: 600,
-    lineHeight: 1.3,
-    mb: 1,
-    mt: 1.5,
-  },
-  '& h2': { fontSize: '1.29rem' },
-  '& h3, & h4, & h5, & h6': { fontSize: '1.18rem' },
-  '& hr': { borderColor: 'divider', my: 1.5 },
-  '& ol, & ul': { m: 0, mb: 1, pl: 2.5 },
-  '& p': { '&:last-child': { mb: 0 }, m: 0, mb: 1 },
-  '& pre': {
-    '& code': {
-      bgcolor: 'transparent',
-      borderRadius: 0,
-      display: 'block',
-      p: 0,
-    },
-    bgcolor: 'action.hover',
-    borderRadius: 1,
-    mb: 1,
-    overflow: 'auto',
-    p: 1.5,
-  },
-  '& table': { borderCollapse: 'collapse', mb: 1 },
-  '& th, & td': { border: 1, borderColor: 'divider', px: 1, py: 0.5 },
-  color: 'text.primary',
-  typography: 'body1',
-};
+/** Prose scale: 18px on narrow panes, 16px from 48rem and in print; block margins are explicit. */
+const PROSE_CLASS = [
+  'text-[18px] leading-[1.75] text-foreground min-[48rem]:text-[16px] print:text-[16px]',
+  '[&_blockquote]:m-0 [&_blockquote]:mb-2 [&_blockquote]:border-l-[3px] [&_blockquote]:border-border [&_blockquote]:pl-3 [&_blockquote]:text-muted-foreground',
+  '[&_code]:rounded-sm [&_code]:bg-muted [&_code]:px-1 [&_code]:py-px [&_code]:font-mono [&_code]:text-[0.85em]',
+  '[&_:is(h1,h2,h3,h4,h5,h6)]:mt-3 [&_:is(h1,h2,h3,h4,h5,h6)]:mb-2 [&_:is(h1,h2,h3,h4,h5,h6)]:font-semibold [&_:is(h1,h2,h3,h4,h5,h6):first-of-type]:mt-0',
+  '[&_h1]:text-[1.75em] [&_h1]:leading-[1.3] [&_h2]:text-[1.25em] [&_h2]:leading-[1.4] [&_h3]:text-[1.125em] [&_h3]:leading-[1.45]',
+  '[&_h4]:text-[1em] [&_h4]:leading-normal [&_h5]:text-[0.875em] [&_h5]:leading-normal [&_h5]:font-medium [&_h6]:text-[0.8125em] [&_h6]:leading-normal [&_h6]:font-medium',
+  '[&_hr]:my-3 [&_hr]:border-border',
+  '[&_ol]:m-0 [&_ol]:mb-2 [&_ol]:list-decimal [&_ol]:pl-5 [&_ul]:m-0 [&_ul]:mb-2 [&_ul]:list-disc [&_ul]:pl-5',
+  '[&_p]:m-0 [&_p]:mb-2 [&_p:last-child]:mb-0',
+  '[&_pre]:mb-2 [&_pre]:overflow-auto [&_pre]:rounded-md [&_pre]:bg-muted [&_pre]:p-3 [&_pre]:text-[0.875em] [&_pre]:leading-normal',
+  '[&_pre_code]:block [&_pre_code]:rounded-none [&_pre_code]:bg-transparent! [&_pre_code]:p-0! [&_pre_code]:text-[inherit]',
+  '[&_table]:mb-2 [&_table]:border-collapse [&_td]:border [&_td]:border-border [&_td]:px-2 [&_td]:py-1 [&_th]:border [&_th]:border-border [&_th]:px-2 [&_th]:py-1',
+].join(' ');
 
-export const ChatMarkdown: FC<{ sx?: SxProps<Theme>; text: string }> = ({ sx, text }) => (
-  <Box sx={[baseSx, sx] as SxProps<Theme>}>
+export const ChatMarkdown: FC<{ className?: string; text: string }> = ({ className, text }) => (
+  <div className={cn(PROSE_CLASS, className)}>
     <Markdown
       components={markdownComponents}
       remarkPlugins={remarkPlugins}
@@ -87,5 +48,5 @@ export const ChatMarkdown: FC<{ sx?: SxProps<Theme>; text: string }> = ({ sx, te
     >
       {prepareChatMarkdownText(text)}
     </Markdown>
-  </Box>
+  </div>
 );

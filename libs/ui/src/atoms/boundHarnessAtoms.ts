@@ -81,6 +81,7 @@ export const {
   respondElicitationAtomFn,
   respondPermissionAtomFn,
   setConfigOptionAtomFn,
+  toggleAgentThoughtAtomFn,
 } = createChatAtoms(hostBag);
 
 export const {

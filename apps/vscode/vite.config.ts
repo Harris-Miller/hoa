@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defineConfig, loadEnv } from 'vite';
 
@@ -30,7 +31,7 @@ export default defineConfig(({ command, mode }) => {
       lib: {
         entry: path.join(rootDir, 'src/webview/index.tsx'),
         fileName: () => 'main.js',
-        formats: ['iife'],
+        formats: ['es'],
         name: 'HoaWebview',
       },
       minify: mode === 'production',
@@ -60,7 +61,7 @@ export default defineConfig(({ command, mode }) => {
     optimizeDeps: {
       entries: ['src/webview/index.tsx'],
     },
-    plugins: [react()],
+    plugins: [react(), tailwindcss()],
     server: {
       cors: true,
       origin: WEBVIEW_VITE_ORIGIN,

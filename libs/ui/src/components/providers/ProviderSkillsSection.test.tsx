@@ -1,14 +1,12 @@
 // @vitest-environment happy-dom
 import { RegistryContext } from '@effect/atom-react';
 import { assert, describe, it } from '@effect/vitest';
-import { ThemeProvider } from '@mui/material/styles';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { AsyncResult, AtomRegistry } from 'effect/reactivity';
 import { afterEach, vi } from 'vitest';
 
 import { commandCatalogAtom } from '../../atoms/backendState.atoms.ts';
 import { userSettingsDocumentAtom } from '../../atoms/userSettings/userSettingsDocument.atoms.ts';
-import { theme } from '../../theme/themes.ts';
 import { ProviderSkillsSection } from './ProviderSkillsSection.tsx';
 
 // The bound atom needs a Host runtime; swap in one that writes the User settings document directly.
@@ -56,17 +54,19 @@ const mount = (settings: Record<string, unknown> = {}) => {
   });
   render(
     <RegistryContext.Provider value={registry}>
-      <ThemeProvider theme={theme}>
-        <ProviderSkillsSection activeTargets={['codex-acp', 'claude-agent-acp']} />
-      </ThemeProvider>
+      <ProviderSkillsSection activeTargets={['codex-acp', 'claude-agent-acp']} />
     </RegistryContext.Provider>,
   );
   return { settingsNow: () => registry.get(userSettingsDocumentAtom) };
 };
 
 const selectScope = (label: string) => {
-  fireEvent.mouseDown(screen.getByLabelText('Scope'));
-  fireEvent.click(within(screen.getByRole('listbox')).getByText(label));
+  const trigger = screen.getByRole('combobox', { name: 'Scope' });
+  trigger.focus();
+  fireEvent.keyDown(trigger, { key: 'ArrowDown' });
+  const option = screen.getByRole('option', { name: label });
+  option.focus();
+  fireEvent.keyDown(option, { key: 'Enter' });
 };
 
 describe('ProviderSkillsSection', () => {
@@ -140,5 +140,17 @@ describe('ProviderSkillsSection', () => {
     assert.deepStrictEqual((settingsNow() as { value: { commandOverrides?: unknown } }).value.commandOverrides, {
       'codex-acp': { caveman: 'hide', solo: 'hide' },
     });
+  });
+
+  it('Provider view: the visibility group moves between Show, Hide and Inherit', () => {
+    const { settingsNow } = mount({ commandOverrides: { 'codex-acp': { status: 'show' } } });
+    selectScope('Codex (1)');
+    const group = within(screen.getByLabelText('status visibility'));
+    fireEvent.click(group.getByText('Hide'));
+    assert.deepStrictEqual((settingsNow() as { value: { commandOverrides?: unknown } }).value.commandOverrides, {
+      'codex-acp': { status: 'hide' },
+    });
+    fireEvent.click(group.getByText(/^Inherit/));
+    assert.isUndefined((settingsNow() as { value: { commandOverrides?: unknown } }).value.commandOverrides);
   });
 });

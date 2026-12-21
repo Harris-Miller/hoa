@@ -76,6 +76,10 @@ _Avoid_: answers, answered questions, elicitation result
 An optional free-text field paired with a choice question of a form-mode Elicitation. Adds context beside the picked option instead of replacing it, and is sent as its own content key.
 _Avoid_: second question, Other (a different mechanism — it replaces the pick)
 
+**Elicitation question**:
+One field of a form-mode Elicitation, shown by the Pending elicitation card: its label, its answer control (choices, text, number or boolean) and, for a choice question, its Other text and Elicitation note. The card steps through the questions one at a time; a single-choice or boolean answer moves on by itself unless it is the last question. An optional question is passed with Skip, which also drops anything entered for it.
+_Avoid_: tab, prompt
+
 **Bootstrap phase**:
 Harness-reported lifecycle while bringing a backend harness online: `connecting` → `initialized` → (`signing-in` when Antigravity Sign in is in flight) → `usable` → `ready`, or `error`. Describes Client-side setup only — not an ACP Session or Turn. `usable`: initialize (and Sign in) is done and a Config option index exists (cached, or seeded by the Config probe), so session RPCs work. `ready`: `session/list` has also published.
 _Avoid_: Status, connection state

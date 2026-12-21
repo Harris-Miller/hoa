@@ -4,8 +4,7 @@ import {
   AdditionalDirectoriesDialog,
   archiveProjectAtomFn,
   ensureVirtualSessionAtomFn,
-  FieldLabel,
-  LucideMuiIcon,
+  NavSection,
   pickWorkspaceFile,
   pinProjectAtomFn,
   projectDisplayAtom,
@@ -22,23 +21,12 @@ import {
   useHandoffRows,
 } from '@lib/ui';
 import { hostRunPromise } from '@lib/ui/host-runtime';
-import Accordion from '@mui/material/Accordion';
-import AccordionDetails from '@mui/material/AccordionDetails';
-import AccordionSummary from '@mui/material/AccordionSummary';
-import Box from '@mui/material/Box';
-import Button from '@mui/material/Button';
-import Dialog from '@mui/material/Dialog';
-import DialogActions from '@mui/material/DialogActions';
-import DialogContent from '@mui/material/DialogContent';
-import DialogContentText from '@mui/material/DialogContentText';
-import DialogTitle from '@mui/material/DialogTitle';
-import IconButton from '@mui/material/IconButton';
-import ListItemIcon from '@mui/material/ListItemIcon';
-import Menu from '@mui/material/Menu';
-import MenuItem from '@mui/material/MenuItem';
-import TextField from '@mui/material/TextField';
-import Tooltip from '@mui/material/Tooltip';
-import Typography from '@mui/material/Typography';
+import { Button } from '@lib/ui/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@lib/ui/ui/dialog';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@lib/ui/ui/dropdown-menu';
+import { Input } from '@lib/ui/ui/input';
+import { Label } from '@lib/ui/ui/label';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@lib/ui/ui/tooltip';
 import {
   Archive,
   ArchiveRestore,
@@ -55,7 +43,7 @@ import {
   SquarePen,
   TriangleAlert,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { FC } from 'react';
 
 /** Rows a Project cwd group shows before its Show more box. */
@@ -66,9 +54,9 @@ export type ProjectGroupData = {
   readonly sessions: readonly UnifiedHistoryEntry[];
 };
 
-/** A Project's Session History accordion: `⋯` menu (Rename, Pin, Additional directories, Import, Archive), "+" and its Tracked sessions. */
+/** A Project's Session History section: `⋯` menu (Rename, Pin, Additional directories, Import, Archive), "+" and its Tracked sessions. */
 export const ProjectGroup: FC<{
-  readonly expansion: { readonly expanded: boolean; readonly onChange: (event: unknown, expanded: boolean) => void };
+  readonly expansion: { readonly expanded: boolean; readonly onChange: (expanded: boolean) => void };
   readonly group: ProjectGroupData;
   readonly onClientError: (error: unknown) => void;
   readonly onImport: (projectId: string) => void;
@@ -107,7 +95,14 @@ export const ProjectGroup: FC<{
   const [renaming, setRenaming] = useState<string | undefined>();
   const reload = useAtomSet(reloadProjectAtomFn, { mode: 'promise' });
   const repick = useAtomSet(repickProjectAtomFn, { mode: 'promise' });
-  const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  // Items that open a dialog run it once the menu has closed, and the menu then leaves focus to that dialog.
+  const afterClose = useRef<(() => void) | undefined>(undefined);
+  const returnFocus = useRef(true);
+  const closeThen = (action: () => void) => () => {
+    afterClose.current = action;
+    returnFocus.current = false;
+  };
   const [confirmingArchive, setConfirmingArchive] = useState(false);
   const rows = useHandoffRows(group.sessions);
   const overflowCount = rows.length - CWD_GROUP_ROW_LIMIT;
@@ -129,214 +124,180 @@ export const ProjectGroup: FC<{
 
   return (
     <>
-      <Accordion {...expansion} sx={{ bgcolor: 'transparent', borderBottom: 0, opacity: archived ? 0.6 : 1 }}>
-        <AccordionSummary
-          sx={{
-            '&:hover': { bgcolor: 'action.hover' },
-            '& .header-action': { opacity: menuAnchor === null ? 0 : 1 },
-            '&:hover .header-action, &:focus-within .header-action': { opacity: 1 },
-            '& .folder-open': { display: 'none' },
-            '&.Mui-expanded .folder-closed': { display: 'none' },
-            '&.Mui-expanded .folder-open': { display: 'inline-flex' },
-            '& .MuiAccordionSummary-content': { alignItems: 'center', gap: 0.75, m: 0, width: '100%' },
-            fontWeight: 600,
-            minHeight: 0,
-            pl: 2,
-            pr: 1.375,
-            py: 1,
-          }}
-        >
-          <LucideMuiIcon className="folder-closed" icon={Folder} sx={{ flexShrink: 0, fontSize: '1rem' }} />
-          <LucideMuiIcon className="folder-open" icon={FolderOpen} sx={{ flexShrink: 0, fontSize: '1rem' }} />
-          {pinned ? <LucideMuiIcon icon={Pin} sx={{ flexShrink: 0, fontSize: '0.9rem' }} /> : null}
-          <Tooltip title={[projectPath(project), ...project.additionalDirectories].join('\n')}>
-            <Box component="span" sx={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere', whiteSpace: 'normal' }}>
+      <NavSection
+        actions={
+          <>
+            <DropdownMenu
+              onOpenChange={open => {
+                setMenuOpen(open);
+                if (open) {
+                  afterClose.current = undefined;
+                  returnFocus.current = true;
+                }
+              }}
+              onOpenChangeComplete={open => {
+                if (open) return;
+                const action = afterClose.current;
+                afterClose.current = undefined;
+                action?.();
+              }}
+              open={menuOpen}
+            >
+              <DropdownMenuTrigger
+                render={
+                  <Button
+                    aria-label={`Project actions for ${label}`}
+                    className="shrink-0"
+                    size="icon-xs"
+                    variant="ghost"
+                  />
+                }
+              >
+                <Ellipsis aria-hidden />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" finalFocus={() => returnFocus.current}>
+                {error === undefined ? null : (
+                  <DropdownMenuItem
+                    onClick={() => {
+                      reload(projectId).catch(onClientError);
+                    }}
+                  >
+                    <RefreshCw aria-hidden />
+                    Reload workspace file
+                  </DropdownMenuItem>
+                )}
+                {error === undefined ? null : (
+                  <DropdownMenuItem onClick={runRepick}>
+                    <FolderSearch aria-hidden />
+                    Re-pick workspace file…
+                  </DropdownMenuItem>
+                )}
+                <DropdownMenuItem
+                  onClick={closeThen(() => {
+                    setRenaming(project.name);
+                  })}
+                >
+                  <Pencil aria-hidden />
+                  Rename…
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onClick={() => {
+                    (pinned ? unpinProject : pinProject)(projectId).catch(onClientError);
+                  }}
+                >
+                  {pinned ? <PinOff aria-hidden /> : <Pin aria-hidden />}
+                  {pinned ? 'Unpin' : 'Pin'}
+                </DropdownMenuItem>
+                {project.kind === 'workspace' ? null : (
+                  <DropdownMenuItem
+                    onClick={closeThen(() => {
+                      setEditingDirectories(true);
+                    })}
+                  >
+                    <FolderPlus aria-hidden />
+                    Additional directories…
+                  </DropdownMenuItem>
+                )}
+                <DropdownMenuItem
+                  disabled={error !== undefined || archived}
+                  onClick={() => {
+                    onImport(projectId);
+                  }}
+                >
+                  <Download aria-hidden />
+                  Import
+                </DropdownMenuItem>
+                {archived ? (
+                  <DropdownMenuItem
+                    onClick={() => {
+                      unarchiveProject(projectId).catch(onClientError);
+                    }}
+                  >
+                    <ArchiveRestore aria-hidden />
+                    Unarchive
+                  </DropdownMenuItem>
+                ) : (
+                  <DropdownMenuItem
+                    onClick={
+                      activeSessions.length === 0
+                        ? runArchive
+                        : closeThen(() => {
+                            setConfirmingArchive(true);
+                          })
+                    }
+                    variant="destructive"
+                  >
+                    <Archive aria-hidden />
+                    Archive
+                  </DropdownMenuItem>
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
+            <Button
+              aria-label={`Create session in ${label}`}
+              className="shrink-0"
+              disabled={error !== undefined || archived}
+              onClick={() => {
+                ensureVirtualSession({ patchCwdIfSelectedVirtual: true, project: projectId }).catch(onClientError);
+              }}
+              size="icon-xs"
+              variant="ghost"
+            >
+              <SquarePen aria-hidden />
+            </Button>
+          </>
+        }
+        actionsPinned={menuOpen}
+        dimmed={archived}
+        expanded={expansion.expanded}
+        heading={
+          <Tooltip>
+            <TooltipTrigger render={<span className="block" />}>
               {label}
               {disambiguation === undefined ? null : (
-                <Typography color="text.secondary" component="span" sx={{ display: 'block' }} variant="caption">
-                  {disambiguation}
-                </Typography>
+                <span className="block text-xs font-normal text-muted-foreground">{disambiguation}</span>
               )}
-              {archived ? (
-                <Typography color="text.secondary" component="span" sx={{ display: 'block' }} variant="caption">
-                  Archived
-                </Typography>
-              ) : null}
+              {archived ? <span className="block text-xs font-normal text-muted-foreground">Archived</span> : null}
               {error === undefined ? null : (
-                <Typography
-                  color="error"
-                  component="span"
-                  sx={{ alignItems: 'center', display: 'flex', gap: 0.5 }}
-                  variant="caption"
-                >
-                  <LucideMuiIcon icon={TriangleAlert} sx={{ fontSize: 12 }} />
+                <span className="flex items-center gap-1 text-xs font-normal text-destructive">
+                  <TriangleAlert aria-hidden className="size-3" />
                   {error}
-                </Typography>
+                </span>
               )}
-            </Box>
+            </TooltipTrigger>
+            <TooltipContent className="whitespace-pre-line" side="right">
+              {[projectPath(project), ...project.additionalDirectories].join('\n')}
+            </TooltipContent>
           </Tooltip>
-          <IconButton
-            aria-label={`Project actions for ${label}`}
-            className="header-action"
-            component="span"
-            onClick={event => {
-              event.stopPropagation();
-              setMenuAnchor(event.currentTarget);
-            }}
-            size="small"
-            sx={{ flexShrink: 0 }}
-          >
-            <LucideMuiIcon fontSize="small" icon={Ellipsis} />
-          </IconButton>
-          <IconButton
-            aria-label={`Create session in ${label}`}
-            className="header-action"
-            component="span"
-            disabled={error !== undefined || archived}
-            edge="end"
-            onClick={event => {
-              event.stopPropagation();
-              ensureVirtualSession({ patchCwdIfSelectedVirtual: true, project: projectId }).catch(onClientError);
-            }}
-            size="small"
-            sx={{ flexShrink: 0 }}
-          >
-            <LucideMuiIcon fontSize="small" icon={SquarePen} />
-          </IconButton>
-        </AccordionSummary>
-        <AccordionDetails sx={{ pl: 2, pr: 0, py: 0 }}>
-          {(showAllRows ? rows : rows.slice(0, CWD_GROUP_ROW_LIMIT)).map(({ caption, depth, entry }) => (
-            <SessionHistoryRow
-              caption={caption}
-              depth={depth}
-              entry={entry}
-              key={sessionEntryKey(entry)}
-              onClientError={onClientError}
-              onDeleteRequest={onDeleteRequest}
-              selected={selectedSessionId === entry.sessionId}
-              selection={rowSelection(entry)}
-            />
-          ))}
-          {overflowCount > 0 ? (
-            <Box sx={{ display: 'flex', justifyContent: 'center', mb: 1, mr: 2, mt: 0.5 }}>
-              <Button onClick={onToggleShowMore} size="small" variant="outlined">
-                {showAllRows ? 'Show less' : `Show more (${overflowCount})`}
-              </Button>
-            </Box>
-          ) : null}
-        </AccordionDetails>
-      </Accordion>
-      <Menu
-        anchorEl={menuAnchor}
-        onClose={() => {
-          setMenuAnchor(null);
-        }}
-        open={menuAnchor !== null}
+        }
+        icon={
+          <>
+            {expansion.expanded ? <FolderOpen className="size-3.5" /> : <Folder className="size-3.5" />}
+            {pinned ? <Pin className="ml-1.5 size-3.5" /> : null}
+          </>
+        }
+        onExpandedChange={expansion.onChange}
       >
-        {error === undefined ? null : (
-          <MenuItem
-            onClick={() => {
-              setMenuAnchor(null);
-              reload(projectId).catch(onClientError);
-            }}
-          >
-            <ListItemIcon sx={{ color: 'inherit', minWidth: 32 }}>
-              <LucideMuiIcon fontSize="small" icon={RefreshCw} />
-            </ListItemIcon>
-            Reload workspace file
-          </MenuItem>
-        )}
-        {error === undefined ? null : (
-          <MenuItem
-            onClick={() => {
-              setMenuAnchor(null);
-              runRepick();
-            }}
-          >
-            <ListItemIcon sx={{ color: 'inherit', minWidth: 32 }}>
-              <LucideMuiIcon fontSize="small" icon={FolderSearch} />
-            </ListItemIcon>
-            Re-pick workspace file…
-          </MenuItem>
-        )}
-        <MenuItem
-          onClick={() => {
-            setMenuAnchor(null);
-            setRenaming(project.name);
-          }}
-        >
-          <ListItemIcon sx={{ color: 'inherit', minWidth: 32 }}>
-            <LucideMuiIcon fontSize="small" icon={Pencil} />
-          </ListItemIcon>
-          Rename…
-        </MenuItem>
-        <MenuItem
-          onClick={() => {
-            setMenuAnchor(null);
-            (pinned ? unpinProject : pinProject)(projectId).catch(onClientError);
-          }}
-        >
-          <ListItemIcon sx={{ color: 'inherit', minWidth: 32 }}>
-            <LucideMuiIcon fontSize="small" icon={pinned ? PinOff : Pin} />
-          </ListItemIcon>
-          {pinned ? 'Unpin' : 'Pin'}
-        </MenuItem>
-        {project.kind === 'workspace' ? null : (
-          <MenuItem
-            onClick={() => {
-              setMenuAnchor(null);
-              setEditingDirectories(true);
-            }}
-          >
-            <ListItemIcon sx={{ color: 'inherit', minWidth: 32 }}>
-              <LucideMuiIcon fontSize="small" icon={FolderPlus} />
-            </ListItemIcon>
-            Additional directories…
-          </MenuItem>
-        )}
-        <MenuItem
-          disabled={error !== undefined || archived}
-          onClick={() => {
-            setMenuAnchor(null);
-            onImport(projectId);
-          }}
-        >
-          <ListItemIcon sx={{ color: 'inherit', minWidth: 32 }}>
-            <LucideMuiIcon fontSize="small" icon={Download} />
-          </ListItemIcon>
-          Import
-        </MenuItem>
-        {archived ? (
-          <MenuItem
-            onClick={() => {
-              setMenuAnchor(null);
-              unarchiveProject(projectId).catch(onClientError);
-            }}
-          >
-            <ListItemIcon sx={{ color: 'inherit', minWidth: 32 }}>
-              <LucideMuiIcon fontSize="small" icon={ArchiveRestore} />
-            </ListItemIcon>
-            Unarchive
-          </MenuItem>
-        ) : (
-          <MenuItem
-            onClick={() => {
-              setMenuAnchor(null);
-              if (activeSessions.length === 0) {
-                runArchive();
-              } else {
-                setConfirmingArchive(true);
-              }
-            }}
-            sx={{ color: 'error.main' }}
-          >
-            <ListItemIcon sx={{ color: 'inherit', minWidth: 32 }}>
-              <LucideMuiIcon fontSize="small" icon={Archive} />
-            </ListItemIcon>
-            Archive
-          </MenuItem>
-        )}
-      </Menu>
+        {(showAllRows ? rows : rows.slice(0, CWD_GROUP_ROW_LIMIT)).map(({ caption, depth, entry }) => (
+          <SessionHistoryRow
+            caption={caption}
+            depth={depth}
+            entry={entry}
+            key={sessionEntryKey(entry)}
+            onClientError={onClientError}
+            onDeleteRequest={onDeleteRequest}
+            selected={selectedSessionId === entry.sessionId}
+            selection={rowSelection(entry)}
+          />
+        ))}
+        {overflowCount > 0 ? (
+          <div className="mt-1 mr-4 mb-2 flex justify-center">
+            <Button onClick={onToggleShowMore} size="sm" variant="outline">
+              {showAllRows ? 'Show less' : `Show more (${overflowCount})`}
+            </Button>
+          </div>
+        ) : null}
+      </NavSection>
       {editingDirectories ? (
         <AdditionalDirectoriesDialog
           description={`New sessions in ${label} start with these directories as well. Sessions that already exist keep theirs.`}
@@ -350,84 +311,79 @@ export const ProjectGroup: FC<{
           title={`Additional directories for ${label}`}
         />
       ) : null}
-      {renaming === undefined ? null : (
-        <Dialog
-          fullWidth
-          maxWidth="xs"
-          onClose={() => {
-            setRenaming(undefined);
-          }}
-          open
-        >
-          <DialogTitle>Rename Project</DialogTitle>
-          <DialogContent>
-            <FieldLabel fullWidth htmlFor={`rename-project-${projectId}`} label="Name">
-              <TextField
-                autoFocus
-                fullWidth
-                id={`rename-project-${projectId}`}
-                onChange={event => {
-                  setRenaming(event.target.value);
-                }}
-                size="small"
-                value={renaming}
-              />
-            </FieldLabel>
-          </DialogContent>
-          <DialogActions>
+      <Dialog
+        onOpenChange={open => {
+          if (!open) setRenaming(undefined);
+        }}
+        open={renaming !== undefined}
+      >
+        <DialogContent showCloseButton={false}>
+          <DialogHeader>
+            <DialogTitle>Rename Project</DialogTitle>
+          </DialogHeader>
+          <div className="flex items-center gap-2">
+            <Label htmlFor={`rename-project-${projectId}`}>Name</Label>
+            <Input
+              autoFocus
+              id={`rename-project-${projectId}`}
+              onChange={event => {
+                setRenaming(event.target.value);
+              }}
+              value={renaming ?? ''}
+            />
+          </div>
+          <DialogFooter>
             <Button
               onClick={() => {
                 setRenaming(undefined);
               }}
+              variant="outline"
             >
               Cancel
             </Button>
             <Button
-              disabled={renaming.trim() === ''}
+              disabled={(renaming ?? '').trim() === ''}
               onClick={() => {
+                if (renaming === undefined) return;
                 renameProject({ name: renaming, projectId }).catch(onClientError);
                 setRenaming(undefined);
               }}
-              variant="contained"
             >
               Rename
             </Button>
-          </DialogActions>
-        </Dialog>
-      )}
-      <Dialog
-        onClose={() => {
-          setConfirmingArchive(false);
-        }}
-        open={confirmingArchive}
-      >
-        <DialogTitle>Archive {label}?</DialogTitle>
-        <DialogContent>
-          <DialogContentText>
-            This will stop and close {activeSessions.length} active{' '}
-            {activeSessions.length === 1 ? 'session' : 'sessions'}. Sessions are not deleted, and unarchiving the
-            Project brings them back to Session History.
-          </DialogContentText>
+          </DialogFooter>
         </DialogContent>
-        <DialogActions>
-          <Button
-            onClick={() => {
-              setConfirmingArchive(false);
-            }}
-          >
-            Cancel
-          </Button>
-          <Button
-            color="error"
-            onClick={() => {
-              setConfirmingArchive(false);
-              runArchive();
-            }}
-            variant="contained"
-          >
-            Archive
-          </Button>
-        </DialogActions>
+      </Dialog>
+      <Dialog onOpenChange={setConfirmingArchive} open={confirmingArchive}>
+        <DialogContent showCloseButton={false}>
+          <DialogHeader>
+            <DialogTitle>Archive {label}?</DialogTitle>
+            <DialogDescription>
+              This will stop and close {activeSessions.length} active{' '}
+              {activeSessions.length === 1 ? 'session' : 'sessions'}. Sessions are not deleted, and unarchiving the
+              Project brings them back to Session History.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              onClick={() => {
+                setConfirmingArchive(false);
+              }}
+              variant="outline"
+            >
+              Cancel
+            </Button>
+            <Button
+              onClick={() => {
+                setConfirmingArchive(false);
+                runArchive();
+              }}
+              variant="destructive"
+            >
+              Archive
+            </Button>
+          </DialogFooter>
+        </DialogContent>
       </Dialog>
     </>
   );

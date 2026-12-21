@@ -1,9 +1,8 @@
 import { useAtomSet, useAtomValue } from '@effect/atom-react';
-import Button from '@mui/material/Button';
-import Stack from '@mui/material/Stack';
-import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 import type { FC } from 'react';
+
+import { Button } from '#ui/button';
 
 import { archiveCapableLaunchTargetsAtom } from '../../atoms/backendState.atoms.ts';
 import {
@@ -20,7 +19,53 @@ import type { BulkSessionSelection } from './useBulkSessionSelection.ts';
 
 const targetOf = ({ launchTarget, sessionId }: UnifiedHistoryEntry) => ({ launchTarget, sessionId });
 
-/** Shown while Bulk select is active: selection count, Select all / Clear, and the Bulk actions. Each action then leaves Bulk select. */
+/** Selection count, Select all / Clear, and the Bulk actions that fit the selection (a count of 0 hides that action). */
+export const BulkActionBarView: FC<{
+  readonly archivableCount: number;
+  readonly onArchive: () => void;
+  readonly onClear: () => void;
+  readonly onDelete: () => void;
+  readonly onSelectAll: () => void;
+  readonly onUnarchive: () => void;
+  readonly selectedCount: number;
+  readonly unarchivableCount: number;
+}> = ({
+  archivableCount,
+  onArchive,
+  onClear,
+  onDelete,
+  onSelectAll,
+  onUnarchive,
+  selectedCount,
+  unarchivableCount,
+}) => (
+  <div className="flex flex-wrap items-center gap-1 px-3 py-1">
+    <span className="mr-auto text-sm">{selectedCount} selected</span>
+    <Button onClick={onSelectAll} size="sm" variant="ghost">
+      Select all
+    </Button>
+    <Button disabled={selectedCount === 0} onClick={onClear} size="sm" variant="ghost">
+      Clear
+    </Button>
+    {archivableCount > 0 ? (
+      <Button onClick={onArchive} size="sm" variant="outline">
+        Archive ({archivableCount})
+      </Button>
+    ) : null}
+    {unarchivableCount > 0 ? (
+      <Button onClick={onUnarchive} size="sm" variant="outline">
+        Unarchive ({unarchivableCount})
+      </Button>
+    ) : null}
+    {selectedCount > 0 ? (
+      <Button onClick={onDelete} size="sm" variant="destructive">
+        Delete ({selectedCount})
+      </Button>
+    ) : null}
+  </div>
+);
+
+/** Shown while Bulk select is active: runs the Bulk actions, each of which then leaves Bulk select. */
 export const BulkActionBar: FC<{
   readonly onClientError?: (error: unknown) => void;
   readonly selection: BulkSessionSelection;
@@ -48,54 +93,25 @@ export const BulkActionBar: FC<{
 
   return (
     <>
-      <Stack direction="row" sx={{ alignItems: 'center', flexWrap: 'wrap', gap: 0.5, px: 1.5, py: 0.5 }}>
-        <Typography sx={{ mr: 'auto' }} variant="body2">
-          {all.length} selected
-        </Typography>
-        <Button onClick={selection.selectAll} size="small">
-          Select all
-        </Button>
-        <Button disabled={all.length === 0} onClick={selection.clear} size="small">
-          Clear
-        </Button>
-        {archivable.length > 0 ? (
-          <Button
-            onClick={() => {
-              archiveSessions(archivable.map(targetOf)).catch(onClientError);
-              selection.toggleMode();
-            }}
-            size="small"
-            variant="outlined"
-          >
-            Archive ({archivable.length})
-          </Button>
-        ) : null}
-        {unarchivable.length > 0 ? (
-          <Button
-            onClick={() => {
-              unarchiveSessions(unarchivable.map(targetOf)).catch(onClientError);
-              selection.toggleMode();
-            }}
-            size="small"
-            variant="outlined"
-          >
-            Unarchive ({unarchivable.length})
-          </Button>
-        ) : null}
-        {all.length > 0 ? (
-          <Button
-            color="error"
-            onClick={() => {
-              if (confirmSessionDelete) setConfirmingDelete(all);
-              else runDelete(all);
-            }}
-            size="small"
-            variant="outlined"
-          >
-            Delete ({all.length})
-          </Button>
-        ) : null}
-      </Stack>
+      <BulkActionBarView
+        archivableCount={archivable.length}
+        onArchive={() => {
+          archiveSessions(archivable.map(targetOf)).catch(onClientError);
+          selection.toggleMode();
+        }}
+        onClear={selection.clear}
+        onDelete={() => {
+          if (confirmSessionDelete) setConfirmingDelete(all);
+          else runDelete(all);
+        }}
+        onSelectAll={selection.selectAll}
+        onUnarchive={() => {
+          unarchiveSessions(unarchivable.map(targetOf)).catch(onClientError);
+          selection.toggleMode();
+        }}
+        selectedCount={all.length}
+        unarchivableCount={unarchivable.length}
+      />
       <ConfirmBulkSessionDeleteDialog
         count={confirmingDelete.length}
         onCancel={() => {

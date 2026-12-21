@@ -23,7 +23,7 @@ describe('readVscodeTheme', () => {
 
     const { colors } = readVscodeTheme(document);
 
-    assert.strictEqual(colors.bgDefault, '#f3f3f3');
+    assert.strictEqual(colors.shadcn.background, '#f3f3f3');
     assert.strictEqual(colors.mode, 'light');
   });
 });
@@ -54,7 +54,7 @@ describe('observeVscodeTheme', () => {
     }),
   );
 
-  it.effect('ignores body style changes such as the MUI scroll lock', () =>
+  it.effect('ignores body style changes such as the dialog scroll lock', () =>
     Effect.gen(function* () {
       let calls = 0;
       const stop = observeVscodeTheme(document, () => {
@@ -65,6 +65,19 @@ describe('observeVscodeTheme', () => {
       yield* settle;
       stop();
 
+      assert.strictEqual(calls, 0);
+    }),
+  );
+
+  it.effect('ignores HOA color variables written on the document root', () =>
+    Effect.gen(function* () {
+      let calls = 0;
+      const stop = observeVscodeTheme(document, () => {
+        calls += 1;
+      });
+      document.documentElement.style.setProperty('--background', '#123456');
+      yield* settle;
+      stop();
       assert.strictEqual(calls, 0);
     }),
   );

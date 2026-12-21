@@ -1,7 +1,6 @@
 // @vitest-environment happy-dom
 import { RegistryContext } from '@effect/atom-react';
 import { assert, describe, it } from '@effect/vitest';
-import { ThemeProvider } from '@mui/material/styles';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { AtomRegistry } from 'effect/reactivity';
 import { afterEach } from 'vitest';
@@ -14,7 +13,6 @@ import type { AgentLaunchTarget } from '../../host/agentLaunchTarget.ts';
 import { harness, session, subagent } from '../../host/harnessSnapshot.testing.ts';
 import type { SubagentSnapshot } from '../../host/subagent.ts';
 import { bindHostRuntime } from '../../hostRuntime.ts';
-import { theme } from '../../theme/themes.ts';
 
 bindHostRuntime(createHostRuntime(mockHostLayer));
 const { selectedAtom, subagentViewAtom, viewedSubagentAtom } = await import('../../atoms/backendState.atoms.ts');
@@ -37,12 +35,10 @@ const openFromRow = (childLaunchTarget: AgentLaunchTarget) => {
   registry.set(selectedAtom, { _tag: 'Session', sessionId: 's1' });
   render(
     <RegistryContext.Provider value={registry}>
-      <ThemeProvider theme={theme}>
-        <SessionChatSurfaceProvider onClientError={() => undefined}>
-          <SubagentItemView item={{ id: 'subagent:c1', kind: 'subagent', subagentSessionId: 'c1' }} />
-          <SubagentView onClientError={() => undefined} />
-        </SessionChatSurfaceProvider>
-      </ThemeProvider>
+      <SessionChatSurfaceProvider onClientError={() => undefined}>
+        <SubagentItemView item={{ id: 'subagent:c1', kind: 'subagent', subagentSessionId: 'c1' }} />
+        <SubagentView onClientError={() => undefined} />
+      </SessionChatSurfaceProvider>
     </RegistryContext.Provider>,
   );
   fireEvent.click(screen.getByRole('button'));

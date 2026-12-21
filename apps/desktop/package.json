@@ -19,15 +19,12 @@
   },
   "dependencies": {
     "@effect/atom-react": "catalog:",
-    "@emotion/react": "catalog:",
-    "@emotion/styled": "catalog:",
     "@lexical/react": "catalog:",
     "@lib/context-services": "workspace:^",
     "@lib/context-services-tauri": "workspace:^",
     "@lib/effect-acp": "workspace:^",
     "@lib/hoa-home": "workspace:^",
     "@lib/ui": "workspace:^",
-    "@mui/material": "catalog:",
     "@tanstack/react-router": "catalog:",
     "@tanstack/react-router-devtools": "catalog:",
     "@tauri-apps/api": "catalog:",
@@ -47,6 +44,7 @@
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",
+    "@tailwindcss/vite": "catalog:",
     "@tanstack/router-cli": "catalog:",
     "@tanstack/router-plugin": "catalog:",
     "@tauri-apps/cli": "catalog:",

@@ -51,6 +51,10 @@ export const commandVisibilityChanged = (
 export const commandVisibilityReset = (scope: CommandVisibilityScope, count: number) =>
   makeAnalyticsEvent('command_visibility_reset', { count, scope });
 
+/** An Agent thought was expanded or collapsed in the transcript. The resulting state only (a closed union), never the text. */
+export const agentThoughtToggled = (state: 'collapsed' | 'expanded') =>
+  makeAnalyticsEvent('agent_thought_toggled', { state });
+
 export const promptCancelled = onLaunchTarget('prompt_cancelled');
 export const subagentCancelled = onLaunchTarget('subagent_cancelled');
 

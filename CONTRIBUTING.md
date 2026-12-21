@@ -40,10 +40,14 @@ A [Turborepo](https://turborepo.com/) + pnpm workspaces monorepo.
 | `libs/context-services`                             | Portable host abstractions (Effect services)                                     |
 | `libs/context-services-{node,tauri,vscode-webview}` | Live implementations of those services per host                                  |
 | `libs/analytics-posthog`                            | PostHog implementation of product Analytics                                      |
-| `tooling/`                                          | Shared Oxlint, tsconfig and Vitest config                                        |
+| `tooling/`                                          | Shared Oxlint, tsconfig and Vitest config, and the root Storybook                |
 | `docs/`                                             | System-wide ADRs, research notes, and dev guides                                 |
 
 [`GLOSSARY-MAP.md`](./GLOSSARY-MAP.md) indexes each package's `GLOSSARY.md` and explains how the packages relate. Read the relevant glossary before you work in a package.
+
+## Adding shadcn components
+
+Copied components live in `libs/ui/src/ui/` (components) and `libs/ui/src/ui/hoa/` (HOA-authored) (see `libs/ui/docs/adr/0018`–`0020`). Always preview first: `pnpm --filter=@lib/ui exec shadcn add <item> --dry-run`, check destinations and dependencies, then install, then `pnpm --filter=@lib/ui run typecheck`. Copied components are linted and formatted with the rest of the repository. shadcn.io items need a free account token in `libs/ui/.env.local` (`SHADCNIO_TOKEN`).
 
 ## Running locally
 
@@ -58,7 +62,7 @@ Frontend changes (`apps/desktop/src`, `libs/*`) hot-reload; Rust changes (`apps/
 > [!WARNING]
 > **Don't use a `tauri:dev` HOA to have agents edit this same checkout.** Every edit an agent makes triggers a reload or a Rust rebuild, which restarts the app and kills the agent sessions mid-turn. To work on HOA with HOA, run the dev app from a separate clone or git worktree, or use a built app (`pnpm run tauri:build`, or an installed release).
 
-`pnpm run tauri:build` produces an installable bundle (it also packages the VS Code extension, which the desktop app ships with). `pnpm run tauri:build:dev` does the same as a development build (frontend and extension webview built in development mode), stamped `0.0.0-local.<unix seconds>` instead of `0.0.0` so the app offers to update a VS Code extension installed from an earlier local build.
+`pnpm run tauri:build` produces an installable bundle (it also packages the VS Code extension, which the desktop app ships with). `pnpm run tauri:build:dev` does the same as a development build (frontend and extension webview built in development mode), stamped `X.Y.Z-local.<unix seconds>` (`X.Y.Z` is the latest `v*` release tag; fetch tags first) instead of `0.0.0`, so it sorts above that release and the app offers to update a VS Code extension installed from an earlier local build.
 
 ### Live development databases
 
@@ -92,6 +96,14 @@ pnpm --filter=@apps/website dev             # hot reload
 
 Pages live in `apps/website/content/`. See [`apps/website/README.md`](./apps/website/README.md).
 
+### Storybook
+
+```sh
+pnpm run storybook   # http://localhost:6006
+```
+
+One Storybook (`tooling/storybook`) renders every `*.stories.tsx` under a package's `src/` in `apps/*` and `libs/*`; new stories need no config edit. Stories get the app theme and global styles, and the toolbar's Theme item switches presets (default `default-dark`), so stories never wrap themselves. The preview binds a fake Host whose filesystem serves an empty settings document, so atom-backed stories render with defaults. Tailwind scans `libs/ui/src` (via `globals.css`) and `apps/*/src`; a story in another lib needs a matching `@source` line in `tooling/storybook/.storybook/preview.css` if it uses Tailwind classes not already scanned. Stories are never imported by app code, so they stay out of production builds.
+
 ### Environment and beta flags
 
 Each app's committed `.env.development` sets dev defaults, including the beta-agent flags `HOA_ANTIGRAVITY_BETA` and `HOA_CURSOR_BETA`. Put personal overrides and secrets in a gitignored `.env` next to it (for example `POSTHOG_PROJECT_TOKEN`). Never commit a `.env`.
@@ -106,7 +118,7 @@ docker compose up -d   # Grafana at http://localhost:3000
 
 Product analytics go to a PostHog you run yourself; with no token set they are a no-op. See [`docs/local-posthog.md`](./docs/local-posthog.md) and [`docs/observability-debugging.md`](./docs/observability-debugging.md).
 
-The MCP servers in `.mcp.json` and `.codex/config.toml` (Tauri, Grafana, Tempo, Chrome DevTools, PostHog) are for coding agents and expect these local services. You don't need them to contribute.
+The MCP servers in `.mcp.json` and `.codex/config.toml` (Tauri, Grafana, Tempo, Chrome DevTools, PostHog, Storybook) are for coding agents and expect these local services; the Storybook one needs `pnpm run storybook` running on port 6006. You don't need them to contribute.
 
 ## Making a change
 
@@ -132,6 +144,10 @@ pnpm run local-ci   # fmt:check + typecheck + lint:check + test — must pass
 ```
 
 CI runs `local-ci` and builds the website on every PR. If you changed `package.json` dependencies, run `pnpm install` and commit the updated `pnpm-lock.yaml`; never edit the lockfile by hand.
+
+### Open as a draft
+
+Open every PR as a **Draft** (`gh pr create --draft`, or "Create draft pull request" in the web UI). Mark it ready for review once CI is green and you have reviewed your own diff. Coding agents must never mark a PR ready; a human does.
 
 ### Pull request title
 
@@ -163,7 +179,7 @@ The full list is in [`AGENTS.md`](./AGENTS.md). The ones reviewers check most:
 - **Effect everywhere.** Read `node_modules/effect/AGENTS.md` before writing Effect code. Tests that run an Effect use `it.effect` from `@effect/vitest`, never `async` + `Effect.runPromise`.
 - **Domain language.** Use the terms in the package's `GLOSSARY.md` in code, UI copy, issues and PRs.
 - **Decisions as ADRs.** System-wide ADRs live in [`docs/adr/`](./docs/adr/), package-scoped ones in each package's `docs/adr/`. If your change contradicts an ADR, say so in the PR.
-- **One theme source.** Every color comes from `libs/ui/src/theme/themes.ts`; components read `theme.palette.*` with no fallbacks.
+- **One theme source.** Preset colors come from `libs/ui/src/theme/paletteColors.ts`, and VS Code Host colors come from `vscodeTheme.ts`. Components use Tailwind semantic classes backed by the CSS variables `ShadcnThemeBridge` publishes, with no fallbacks.
 - **Telemetry.** New user-facing actions get an Analytics event from the catalog in `libs/ui/src/analytics/catalog.ts`. Never put prompt text, paths, titles or ids in events or unredacted logs.
 - **Cross-platform.** HOA runs on macOS and Windows. Build paths with `join()` / `resolve()`, in tests too.
 - **No migrations yet.** Until Beta, settings and on-disk formats can change without migration code.

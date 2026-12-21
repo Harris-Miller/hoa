@@ -1,6 +1,4 @@
 import { useAtomValue } from '@effect/atom-react';
-import Button from '@mui/material/Button';
-import Tooltip from '@mui/material/Tooltip';
 import { useState } from 'react';
 import type { FC } from 'react';
 
@@ -17,6 +15,7 @@ import type { AgentLaunchTarget } from '../../../host/agentLaunchTarget.ts';
 import { directoriesButtonLabel } from '../../../host/sessionDirectories.ts';
 import { useDirectoryPicker } from '../../DirectoryPickerContext.tsx';
 import { SessionDirectoriesDialog } from '../../sessionHistory/SessionDirectoriesDialog.tsx';
+import { DirectoriesCountButton } from './DirectoriesCountButton.tsx';
 
 const OpenDialogFor: FC<{
   readonly launchTarget: AgentLaunchTarget;
@@ -68,20 +67,13 @@ export const SessionDirectoriesButton: FC<{ readonly onClientError: (error: unkn
 
   return (
     <>
-      <Tooltip title={disabledReason ?? ''}>
-        <span>
-          <Button
-            disabled={disabledReason !== undefined}
-            onClick={() => {
-              setOpen(true);
-            }}
-            size="small"
-            sx={{ color: 'text.secondary', fontSize: 12, minWidth: 0, ml: 1, p: 0, textTransform: 'none' }}
-          >
-            {directoriesButtonLabel(count)}
-          </Button>
-        </span>
-      </Tooltip>
+      <DirectoriesCountButton
+        {...(disabledReason === undefined ? {} : { disabledReason })}
+        label={directoriesButtonLabel(count)}
+        onClick={() => {
+          setOpen(true);
+        }}
+      />
       {open ? (
         <OpenDialog
           onClientError={onClientError}

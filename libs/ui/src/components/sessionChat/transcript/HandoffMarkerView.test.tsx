@@ -1,6 +1,5 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest';
-import { ThemeProvider } from '@mui/material/styles';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach } from 'vitest';
 
@@ -8,7 +7,6 @@ import { mockHostLayer } from '../../../atoms/mockHostLayer.testing.ts';
 import { createHostRuntime } from '../../../createHostRuntime.ts';
 import { emptySessionTranscript, reduceSessionUpdate } from '../../../host/sessionUpdateReducer.ts';
 import { bindHostRuntime } from '../../../hostRuntime.ts';
-import { theme } from '../../../theme/themes.ts';
 import { groupChatItems } from './workRegion/groupChatItems.ts';
 
 bindHostRuntime(createHostRuntime(mockHostLayer));
@@ -18,11 +16,7 @@ afterEach(cleanup);
 
 describe('HandoffMarkerView', () => {
   it('is collapsed until expanded, then shows the document', () => {
-    render(
-      <ThemeProvider theme={theme}>
-        <HandoffMarkerView marker={{ document: 'the plan', id: 'handoff:h', kind: 'handoff_marker' }} />
-      </ThemeProvider>,
-    );
+    render(<HandoffMarkerView marker={{ document: 'the plan', id: 'handoff:h', kind: 'handoff_marker' }} />);
     assert.isNull(screen.queryByText('the plan'));
     const toggle = screen.getByRole('button', { name: 'Handed off' });
     assert.strictEqual(toggle.getAttribute('aria-expanded'), 'false');

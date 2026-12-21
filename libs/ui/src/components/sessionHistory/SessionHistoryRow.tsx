@@ -1,14 +1,11 @@
 import { useAtomSet, useAtomValue } from '@effect/atom-react';
-import Box from '@mui/material/Box';
-import Checkbox from '@mui/material/Checkbox';
-import CircularProgress from '@mui/material/CircularProgress';
-import ListItem from '@mui/material/ListItem';
-import Paper from '@mui/material/Paper';
-import Stack from '@mui/material/Stack';
-import Typography from '@mui/material/Typography';
+import { cn } from 'cn';
 import { Archive, FolderTree } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { FC } from 'react';
+
+import { Checkbox } from '#ui/checkbox';
+import { Spinner } from '#ui/spinner';
 
 import { backendHarnessSnapshotAtom } from '../../atoms/backendState.atoms.ts';
 import { activateSessionAtomFn } from '../../atoms/boundHarnessAtoms.ts';
@@ -17,30 +14,13 @@ import { sessionDirectoriesBadge } from '../../host/sessionDirectories.ts';
 import { hasBackgroundActivity } from '../../host/subagent.ts';
 import { AgentLaunchTargetIcon } from '../AgentLaunchTargetIcon.tsx';
 import { HighlightFzfChars } from '../HighlightFzfChars.tsx';
-import { LucideMuiIcon } from '../LucideMuiIcon.tsx';
 import { isSessionHistoryEntryAvailable } from './isSessionHistoryEntryAvailable.ts';
 import { noopClientError } from './noopClientError.ts';
 import { SessionActionsMenu } from './SessionActionsMenu.tsx';
+import { SessionRow } from './SessionRow.tsx';
 import { DEFAULT_SESSION_TITLE } from './sessionRowMeta.ts';
 import { SessionTitleInlineRename } from './SessionTitleInlineRename.tsx';
 import { useSessionTitleRename } from './useSessionTitleRename.ts';
-
-const sessionCardSx = (selected: boolean, actionsPinned: boolean) =>
-  ({
-    borderLeft: 2,
-    borderLeftStyle: 'solid',
-    borderLeftColor: selected ? 'primary.main' : 'transparent',
-    borderRadius: 0,
-    cursor: 'pointer',
-    overflow: 'hidden',
-    width: '100%',
-    bgcolor: selected ? 'action.selected' : 'transparent',
-    '& .row-actions': { opacity: actionsPinned ? 1 : 0 },
-    '&:hover': {
-      bgcolor: selected ? 'action.selected' : 'action.hover',
-    },
-    '&:hover .row-actions, &:focus-within .row-actions': { opacity: 1 },
-  }) as const;
 
 export const SessionHistoryRow: FC<{
   /** Secondary line under the title (Pinned region shows the session's folder). */
@@ -109,112 +89,81 @@ export const SessionHistoryRow: FC<{
   };
 
   return (
-    <ListItem
-      onFocusCapture={() => {
-        setFocused(true);
-      }}
+    <SessionRow
+      actions={
+        selection === undefined ? (
+          <SessionActionsMenu
+            entry={entry}
+            onClientError={onClientError}
+            onDeleteRequest={onDeleteRequest}
+            onInteractionChange={setMenuOpen}
+            onRenameRequest={rename.onRenameRequest}
+            workstream={workstream}
+          />
+        ) : undefined
+      }
+      actionsPinned={menuOpen}
+      ariaLabel={positions === undefined ? undefined : displayTitle}
+      badges={
+        <>
+          {archived ? (
+            <span className="inline-flex shrink-0 text-muted-foreground/70" title="Archived">
+              <Archive aria-label="Archived" className="size-3.5" role="img" />
+            </span>
+          ) : null}
+          {directoriesBadge === undefined ? null : (
+            <span className="inline-flex shrink-0 text-muted-foreground/70" title={directoriesBadge}>
+              <FolderTree aria-label={directoriesBadge} className="size-3.5" role="img" />
+            </span>
+          )}
+          {pendingClientRequest ? <Spinner aria-label="Pending client request" className="size-3.5 shrink-0" /> : null}
+        </>
+      }
+      depth={depth}
+      highlighted={highlighted}
+      icon={
+        <span className={cn('inline-flex shrink-0', archived && 'opacity-50')}>
+          <AgentLaunchTargetIcon launchTarget={entry.launchTarget} size={14} />
+        </span>
+      }
+      leading={
+        selection === undefined ? undefined : (
+          <Checkbox
+            aria-label={`Select ${displayTitle}`}
+            checked={selection.checked}
+            disabled={unavailable}
+            onCheckedChange={selection.onToggle}
+            onClick={event => {
+              event.stopPropagation();
+            }}
+          />
+        )
+      }
+      onActivate={activateHistoryEntry}
       onBlurCapture={event => {
         if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false);
       }}
-      disablePadding
-      sx={depth === 0 ? undefined : { pl: depth * 2 }}
+      onFocusCapture={() => {
+        setFocused(true);
+      }}
+      selected={selected}
+      unavailable={unavailable}
     >
-      <Paper
-        elevation={0}
-        aria-disabled={unavailable}
-        aria-label={positions === undefined ? undefined : displayTitle}
-        onClick={activateHistoryEntry}
-        onKeyDown={event => {
-          if (event.target !== event.currentTarget) return;
-          if (event.key === 'Enter' || event.key === ' ') {
-            event.preventDefault();
-            activateHistoryEntry();
-          }
-        }}
-        role="button"
-        sx={{
-          ...sessionCardSx(selected, menuOpen),
-          ...(highlighted === true
-            ? { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: '-2px' }
-            : {}),
-          ...(unavailable ? { cursor: 'default', opacity: 0.55 } : {}),
-        }}
-        tabIndex={0}
-      >
-        <Stack direction="row" sx={{ alignItems: 'center', gap: 0.5, pl: 1, pr: 3.375, py: 0.5 }}>
-          {selection === undefined ? null : (
-            <Checkbox
-              checked={selection.checked}
-              disabled={unavailable}
-              onChange={selection.onToggle}
-              onClick={event => {
-                event.stopPropagation();
-              }}
-              size="small"
-              slotProps={{ input: { 'aria-label': `Select ${displayTitle}` } }}
-              sx={{ ml: -0.75, p: 0.5 }}
-            />
-          )}
-          <Box sx={{ display: 'inline-flex', opacity: archived ? 0.5 : 1 }}>
-            <AgentLaunchTargetIcon launchTarget={entry.launchTarget} />
-          </Box>
-          <Stack sx={{ flex: rename.titleProps.editing ? 1 : '0 1 auto', minWidth: 0 }}>
-            <SessionTitleInlineRename {...rename.titleProps} entry={entry} onClientError={onClientError}>
-              <Typography
-                color={archived ? 'text.secondary' : undefined}
-                sx={{
-                  display: '-webkit-box',
-                  fontWeight: selected ? 600 : 400,
-                  lineHeight: 1.4,
-                  opacity: archived ? 0.5 : 1,
-                  overflow: 'hidden',
-                  WebkitBoxOrient: 'vertical',
-                  WebkitLineClamp: 2,
-                  width: '100%',
-                }}
-                variant="body2"
-              >
-                {positions === undefined ? (
-                  displayTitle
-                ) : (
-                  <HighlightFzfChars text={displayTitle} positions={positions} />
-                )}
-              </Typography>
-            </SessionTitleInlineRename>
-            {caption === undefined ? null : (
-              <Typography color="text.secondary" noWrap variant="caption">
-                {caption}
-              </Typography>
+      <div className={cn('flex min-w-0 flex-col', rename.titleProps.editing ? 'flex-1' : 'flex-[0_1_auto]')}>
+        <SessionTitleInlineRename {...rename.titleProps} entry={entry} onClientError={onClientError}>
+          <span
+            className={cn(
+              'line-clamp-2 w-full text-xs leading-snug',
+              selected && 'font-semibold',
+              archived && 'text-muted-foreground opacity-50',
             )}
-          </Stack>
-          {archived ? (
-            <LucideMuiIcon icon={Archive} titleAccess="Archived" sx={{ color: 'text.disabled', fontSize: '0.9rem' }} />
-          ) : null}
-          {directoriesBadge === undefined ? null : (
-            <LucideMuiIcon
-              icon={FolderTree}
-              sx={{ color: 'text.disabled', flexShrink: 0, fontSize: '0.9rem' }}
-              titleAccess={directoriesBadge}
-            />
-          )}
-          <Box sx={{ flex: 1 }} />
-          {pendingClientRequest ? (
-            <CircularProgress aria-label="Pending client request" size={14} sx={{ flexShrink: 0 }} />
-          ) : null}
-          {selection === undefined ? (
-            <SessionActionsMenu
-              className="row-actions"
-              onInteractionChange={setMenuOpen}
-              entry={entry}
-              onClientError={onClientError}
-              onDeleteRequest={onDeleteRequest}
-              onRenameRequest={rename.onRenameRequest}
-              sx={{ mr: -0.5 }}
-              workstream={workstream}
-            />
-          ) : null}
-        </Stack>
-      </Paper>
-    </ListItem>
+          >
+            {positions === undefined ? displayTitle : <HighlightFzfChars text={displayTitle} positions={positions} />}
+          </span>
+        </SessionTitleInlineRename>
+        {caption === undefined ? null : <span className="truncate text-xs text-muted-foreground">{caption}</span>}
+      </div>
+      <div className="flex-1" />
+    </SessionRow>
   );
 };

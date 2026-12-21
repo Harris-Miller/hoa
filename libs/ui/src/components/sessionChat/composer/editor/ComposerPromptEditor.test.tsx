@@ -1,6 +1,5 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest';
-import { ThemeProvider } from '@mui/material/styles';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { Effect } from 'effect';
 import {
@@ -8,6 +7,7 @@ import {
   $createTextNode,
   $getRoot,
   HISTORY_PUSH_TAG,
+  KEY_ENTER_COMMAND,
   PASTE_COMMAND,
   UNDO_COMMAND,
 } from 'lexical';
@@ -18,8 +18,8 @@ import { mockHostLayer } from '../../../../atoms/mockHostLayer.testing.ts';
 import { createHostRuntime } from '../../../../createHostRuntime.ts';
 import type { AvailableCommand } from '../../../../host/sessionUpdateReducer.ts';
 import { bindHostRuntime } from '../../../../hostRuntime.ts';
-import { theme } from '../../../../theme/themes.ts';
 import type { ComposerPromptChange } from './ComposerPromptEditor.tsx';
+import type { ComposerCommandMenuKeyHandlers } from './plugins/CommandMenuKeyPlugin.tsx';
 
 bindHostRuntime(createHostRuntime(mockHostLayer));
 const { ComposerPromptEditor } = await import('./ComposerPromptEditor.tsx');
@@ -32,6 +32,8 @@ const mount = (
   value: string,
   options: {
     readonly availableCommands?: readonly AvailableCommand[];
+    readonly commandMenu?: ComposerCommandMenuKeyHandlers;
+    readonly onSubmit?: () => void;
     readonly onChange?: (next: ComposerPromptChange) => void;
     readonly onPasteImages?: (files: readonly File[]) => void;
     readonly onDropCapture?: (event: React.DragEvent) => void;
@@ -39,18 +41,17 @@ const mount = (
 ) => {
   const props = {
     availableCommands: options.availableCommands,
+    commandMenu: options.commandMenu,
     disabled: false,
     onChange: options.onChange ?? (() => undefined),
     onPasteImages: options.onPasteImages,
-    onSubmit: () => undefined,
+    onSubmit: options.onSubmit ?? (() => undefined),
     placeholder: 'Message',
   };
   const tree = (next: string) => (
-    <ThemeProvider theme={theme}>
-      <div onDrop={options.onDropCapture}>
-        <ComposerPromptEditor {...props} value={next} />
-      </div>
-    </ThemeProvider>
+    <div onDrop={options.onDropCapture}>
+      <ComposerPromptEditor {...props} value={next} />
+    </div>
   );
   const view = render(tree(value));
   return {
@@ -329,6 +330,77 @@ describe('ComposerPromptEditor paste and undo', () => {
         assert.strictEqual(last?.text, 'a');
       });
       assert.strictEqual(editable().textContent, 'a');
+    }),
+  );
+});
+
+const pressEnter = (shiftKey: boolean): KeyboardEvent => {
+  const event = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Enter', shiftKey });
+  lexicalEditor().dispatchCommand(KEY_ENTER_COMMAND, event);
+  return event;
+};
+
+describe('ComposerPromptEditor Enter', () => {
+  it.effect('submits on Enter', () =>
+    Effect.gen(function* () {
+      let submitted = 0;
+      mount('hello', {
+        onSubmit: () => {
+          submitted += 1;
+        },
+      });
+      yield* eventually(() => {
+        assert.strictEqual(editable().textContent, 'hello');
+      });
+      const event = pressEnter(false);
+      assert.strictEqual(submitted, 1);
+      assert.isTrue(event.defaultPrevented);
+    }),
+  );
+
+  it.effect('leaves Shift+Enter for a newline instead of submitting', () =>
+    Effect.gen(function* () {
+      let submitted = 0;
+      mount('hello', {
+        onSubmit: () => {
+          submitted += 1;
+        },
+      });
+      yield* eventually(() => {
+        assert.strictEqual(editable().textContent, 'hello');
+      });
+      const event = pressEnter(true);
+      assert.strictEqual(submitted, 0);
+      assert.isFalse(event.defaultPrevented);
+    }),
+  );
+
+  it.effect('selects the menu item instead of submitting while the command menu is open', () =>
+    Effect.gen(function* () {
+      let submitted = 0;
+      let selected = 0;
+      mount('/st', {
+        availableCommands: statusCommand,
+        commandMenu: {
+          onArrowDown: () => undefined,
+          onArrowUp: () => undefined,
+          onDismiss: () => undefined,
+          onSelect: () => {
+            selected += 1;
+          },
+          onSpaceDismiss: () => undefined,
+          open: true,
+        },
+        onSubmit: () => {
+          submitted += 1;
+        },
+      });
+      yield* eventually(() => {
+        assert.strictEqual(editable().textContent, '/st');
+      });
+      pressEnter(false);
+      assert.strictEqual(submitted, 0);
+      assert.strictEqual(selected, 1);
     }),
   );
 });

@@ -1,10 +1,9 @@
-/** Developer panel rendering of one Atom value, in the form that fits its kind (see {@link classifyValue}). */
-import Box from '@mui/material/Box';
-import Chip from '@mui/material/Chip';
-import Stack from '@mui/material/Stack';
-import Typography from '@mui/material/Typography';
+import { cn } from 'cn';
 import { Cause, Option } from 'effect';
 import type { FC, ReactNode } from 'react';
+
+/** Developer panel rendering of one Atom value, in the form that fits its kind (see {@link classifyValue}). */
+import { Badge } from '#ui/badge';
 
 import {
   asyncResultState,
@@ -19,47 +18,32 @@ import {
   MAX_DEPTH,
 } from '../../atoms/atomValue.ts';
 import type { ClassifiedValue } from '../../atoms/atomValue.ts';
-import { FONT_FAMILY_MONO } from '../../theme/tokens.ts';
-
-const monoSx = { fontFamily: FONT_FAMILY_MONO, fontSize: '0.75rem', wordBreak: 'break-all' } as const;
+import { DiagnosticPre } from './DiagnosticEntry.tsx';
 
 const Mono: FC<{ readonly children: ReactNode; readonly muted?: boolean }> = ({ children, muted = false }) => (
-  <Typography
-    color={muted ? 'text.secondary' : 'text.primary'}
-    component="span"
-    sx={{ ...monoSx, whiteSpace: 'pre-wrap' }}
-    variant="body2"
-  >
+  <span className={cn('font-mono text-xs break-all whitespace-pre-wrap', muted && 'text-muted-foreground')}>
     {children}
-  </Typography>
+  </span>
 );
 
-const Pre: FC<{ readonly children: ReactNode }> = ({ children }) => (
-  <Box component="pre" sx={{ ...monoSx, m: 0, overflow: 'auto', whiteSpace: 'pre-wrap' }}>
-    {children}
-  </Box>
-);
+const Pre = DiagnosticPre;
 
 const Group: FC<{ readonly children: ReactNode; readonly depth: number; readonly summary: string }> = ({
   children,
   depth,
   summary,
 }) => (
-  <Box component="details" open={depth === 0}>
-    <Box component="summary" sx={{ ...monoSx, cursor: 'pointer' }}>
-      {summary}
-    </Box>
-    <Stack spacing={0.5} sx={{ borderColor: 'divider', borderLeft: 1, ml: 0.5, pl: 1.5, pt: 0.5 }}>
-      {children}
-    </Stack>
-  </Box>
+  <details open={depth === 0}>
+    <summary className="cursor-pointer font-mono text-xs break-all">{summary}</summary>
+    <div className="ml-1 flex flex-col gap-1 border-l border-border pt-1 pl-3">{children}</div>
+  </details>
 );
 
 const Row: FC<{ readonly children: ReactNode; readonly label: ReactNode }> = ({ children, label }) => (
-  <Stack direction="row" spacing={1} useFlexGap>
-    <Box sx={{ flexShrink: 0 }}>{typeof label === 'string' ? <Mono muted>{label}</Mono> : label}</Box>
-    <Box sx={{ minWidth: 0 }}>{children}</Box>
-  </Stack>
+  <div className="flex gap-2">
+    <div className="shrink-0">{typeof label === 'string' ? <Mono muted>{label}</Mono> : label}</div>
+    <div className="min-w-0">{children}</div>
+  </div>
 );
 
 /** First items with their position; position is the identity of a snapshot row. */
@@ -103,7 +87,11 @@ export const AtomValueView: FC<{ readonly depth?: number; readonly value: unknow
   const text = inlineText(classified);
   if (text !== undefined) {
     if (classified.kind === 'boolean') {
-      return <Chip color={classified.value ? 'success' : 'default'} label={text} size="small" />;
+      return (
+        <Badge className={classified.value ? 'bg-success/15 text-success-foreground' : undefined} variant="secondary">
+          {text}
+        </Badge>
+      );
     }
     return (
       <Mono muted={classified.kind === 'null' || classified.kind === 'undefined' || classified.kind === 'function'}>
@@ -117,29 +105,36 @@ export const AtomValueView: FC<{ readonly depth?: number; readonly value: unknow
   switch (classified.kind) {
     case 'option':
       return Option.isSome(classified.value) ? (
-        <Stack direction="row" spacing={1} useFlexGap>
-          <Chip label="Some" size="small" />
+        <div className="flex gap-2">
+          <Badge variant="secondary">Some</Badge>
           <AtomValueView depth={next} value={classified.value.value} />
-        </Stack>
+        </div>
       ) : (
-        <Chip label="None" size="small" variant="outlined" />
+        <Badge variant="outline">None</Badge>
       );
     case 'async-result': {
       const result = classified.value;
       const state = asyncResultState(result);
       return (
-        <Stack spacing={0.5}>
-          <Stack direction="row" spacing={0.5} useFlexGap>
-            <Chip
-              color={state === 'Success' ? 'success' : state === 'Failure' ? 'error' : 'default'}
-              label={state}
-              size="small"
-            />
-            {result.waiting ? <Chip label="waiting" size="small" variant="outlined" /> : null}
-          </Stack>
+        <div className="flex flex-col gap-1">
+          <div className="flex gap-1">
+            <Badge
+              className={
+                state === 'Success'
+                  ? 'bg-success/15 text-success-foreground'
+                  : state === 'Failure'
+                    ? 'bg-destructive/15 text-destructive'
+                    : undefined
+              }
+              variant="secondary"
+            >
+              {state}
+            </Badge>
+            {result.waiting ? <Badge variant="outline">waiting</Badge> : null}
+          </div>
           {result._tag === 'Success' ? <AtomValueView depth={next} value={result.value} /> : null}
           {result._tag === 'Failure' ? <Pre>{Cause.pretty(result.cause)}</Pre> : null}
-        </Stack>
+        </div>
       );
     }
     case 'cause':

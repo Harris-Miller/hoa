@@ -29,17 +29,14 @@ describe('themeFromVscode', () => {
       'vscode-dark',
     );
 
-    assert.strictEqual(colors.bgDefault, '#252526');
-    assert.strictEqual(colors.bgPaper, '#202020');
-    assert.strictEqual(colors.divider, '#454545');
-    assert.strictEqual(colors.textPrimary, '#cccccc');
-    assert.strictEqual(colors.textSecondary, '#9d9d9d');
-    assert.strictEqual(colors.primaryMain, '#0e639c');
-    assert.strictEqual(colors.primaryContained, '#0e639c');
-    assert.strictEqual(colors.primaryContainedHover, '#1177bb');
-    assert.strictEqual(colors.onAccent, '#ffffff');
-    assert.strictEqual(colors.errorMain, '#f48771');
-    assert.strictEqual(colors.scrollbarThumb, '#79797966');
+    assert.strictEqual(colors.shadcn.background, '#252526');
+    assert.strictEqual(colors.shadcn.card, '#202020');
+    assert.strictEqual(colors.shadcn.border, '#454545');
+    assert.strictEqual(colors.shadcn.foreground, '#cccccc');
+    assert.strictEqual(colors.shadcn.mutedForeground, '#9d9d9d');
+    assert.strictEqual(colors.shadcn.primary, '#0e639c');
+    assert.strictEqual(colors.shadcn.primaryForeground, '#ffffff');
+    assert.strictEqual(colors.shadcn.destructive, '#f48771');
     assert.strictEqual(colors.mode, 'dark');
     assert.deepStrictEqual(font, { family: '"Segoe UI", sans-serif', sizePx: 14 });
   });
@@ -56,20 +53,19 @@ describe('themeFromVscode', () => {
 
   it('walks each variable chain in order', () => {
     const viaEditor = themeFromVscode(readerOf({ 'editor.background': '#111111' }), 'vscode-dark').colors;
-    assert.strictEqual(viaEditor.bgDefault, '#111111');
+    assert.strictEqual(viaEditor.shadcn.background, '#111111');
 
     const viaMenu = themeFromVscode(readerOf({ 'menu.background': '#222222' }), 'vscode-dark').colors;
-    assert.strictEqual(viaMenu.bgPaper, '#222222');
+    assert.strictEqual(viaMenu.shadcn.card, '#222222');
 
     const widgetWins = themeFromVscode(
       readerOf({ 'editorWidget.background': '#333333', 'menu.background': '#222222' }),
       'vscode-dark',
     ).colors;
-    assert.strictEqual(widgetWins.bgPaper, '#333333');
+    assert.strictEqual(widgetWins.shadcn.card, '#333333');
 
     const viaFocus = themeFromVscode(readerOf({ focusBorder: '#007fd4' }), 'vscode-dark').colors;
-    assert.strictEqual(viaFocus.primaryMain, '#007fd4');
-    assert.strictEqual(viaFocus.primaryContained, '#007fd4');
+    assert.strictEqual(viaFocus.shadcn.primary, '#007fd4');
   });
 
   it('trims values and treats blank as missing', () => {
@@ -78,8 +74,8 @@ describe('themeFromVscode', () => {
       'vscode-dark',
     );
 
-    assert.strictEqual(colors.bgDefault, '#252526');
-    assert.strictEqual(colors.bgPaper, '#222222');
+    assert.strictEqual(colors.shadcn.background, '#252526');
+    assert.strictEqual(colors.shadcn.card, '#222222');
   });
 
   it('falls back to Default (Dark) for dark kinds with every field set', () => {
@@ -87,12 +83,13 @@ describe('themeFromVscode', () => {
       const { colors, font } = themeFromVscode(readerOf({}), kind);
 
       assert.strictEqual(colors.mode, 'dark');
-      assert.strictEqual(colors.bgDefault, DEFAULT_DARK_COLORS.bgDefault);
-      assert.strictEqual(colors.bgPaper, DEFAULT_DARK_COLORS.bgPaper);
-      assert.strictEqual(colors.textPrimary, DEFAULT_DARK_COLORS.textPrimary);
-      assert.strictEqual(colors.primaryMain, DEFAULT_DARK_COLORS.primaryMain);
+      assert.strictEqual(colors.shadcn.background, DEFAULT_DARK_COLORS.shadcn.background);
+      assert.strictEqual(colors.shadcn.card, DEFAULT_DARK_COLORS.shadcn.card);
+      assert.strictEqual(colors.shadcn.foreground, DEFAULT_DARK_COLORS.shadcn.foreground);
+      assert.strictEqual(colors.shadcn.primary, DEFAULT_DARK_COLORS.shadcn.primary);
       assert.deepStrictEqual(font, DEFAULT_THEME_FONT);
-      for (const [key, value] of Object.entries(colors)) {
+      const { shadcn, ...otherColors } = colors;
+      for (const [key, value] of Object.entries({ ...otherColors, ...shadcn })) {
         assert.isTrue(value.length > 0, `${kind}: ${key} is empty`);
       }
     }
@@ -103,11 +100,12 @@ describe('themeFromVscode', () => {
       const { colors } = themeFromVscode(readerOf({}), kind);
 
       assert.strictEqual(colors.mode, 'light');
-      assert.strictEqual(colors.bgDefault, DEFAULT_LIGHT_COLORS.bgDefault);
-      assert.strictEqual(colors.bgPaper, DEFAULT_LIGHT_COLORS.bgPaper);
-      assert.strictEqual(colors.textPrimary, DEFAULT_LIGHT_COLORS.textPrimary);
-      assert.strictEqual(colors.primaryMain, DEFAULT_LIGHT_COLORS.primaryMain);
-      for (const [key, value] of Object.entries(colors)) {
+      assert.strictEqual(colors.shadcn.background, DEFAULT_LIGHT_COLORS.shadcn.background);
+      assert.strictEqual(colors.shadcn.card, DEFAULT_LIGHT_COLORS.shadcn.card);
+      assert.strictEqual(colors.shadcn.foreground, DEFAULT_LIGHT_COLORS.shadcn.foreground);
+      assert.strictEqual(colors.shadcn.primary, DEFAULT_LIGHT_COLORS.shadcn.primary);
+      const { shadcn, ...otherColors } = colors;
+      for (const [key, value] of Object.entries({ ...otherColors, ...shadcn })) {
         assert.isTrue(value.length > 0, `${kind}: ${key} is empty`);
       }
     }

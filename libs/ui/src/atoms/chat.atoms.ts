@@ -5,7 +5,13 @@ import { Effect } from 'effect';
 import { Atom } from 'effect/reactivity';
 import type { AtomRegistry } from 'effect/reactivity';
 
-import { elicitationResponded, permissionResponded, promptCancelled, subagentCancelled } from '../analytics/catalog.ts';
+import {
+  agentThoughtToggled,
+  elicitationResponded,
+  permissionResponded,
+  promptCancelled,
+  subagentCancelled,
+} from '../analytics/catalog.ts';
 import { captureEvent, trackEvent } from '../analytics/trackEvent.ts';
 import type { HostRuntimeBag } from '../createHostRuntime.ts';
 import type { AgentLaunchTarget, SessionRef } from '../host/agentLaunchTarget.ts';
@@ -186,11 +192,22 @@ export const createChatAtoms = (runtime: HostRuntimeBag) => {
     )
     .pipe(Atom.keepAlive);
 
+  /** An Agent thought was expanded or collapsed. The disclosure state itself lives in the view. */
+  const toggleAgentThoughtAtomFn = atomRuntime
+    .fn((state: 'collapsed' | 'expanded') =>
+      Effect.void.pipe(
+        trackEvent(agentThoughtToggled(state)),
+        Effect.withSpan('toggleAgentThoughtAtomFn', { attributes: { state }, root: true }),
+      ),
+    )
+    .pipe(Atom.keepAlive);
+
   return {
     cancelPromptAtomFn,
     cancelSubagentAtomFn,
     respondElicitationAtomFn,
     respondPermissionAtomFn,
     setConfigOptionAtomFn,
+    toggleAgentThoughtAtomFn,
   };
 };

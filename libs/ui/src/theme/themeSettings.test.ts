@@ -102,6 +102,17 @@ const contrast = (a: string, b: string) => {
 };
 
 describe('palette registry', () => {
+  it('keeps the existing defaults and accepts Mira palettes independently', () => {
+    const settings = resolveThemeSettings({ lightTheme: 'mira-light', darkTheme: 'mira-dark' });
+    assert.strictEqual(settings.lightTheme, 'mira-light');
+    assert.strictEqual(settings.darkTheme, 'mira-dark');
+    assert.deepStrictEqual(resolveThemeSettings({}), defaults);
+    assert.deepStrictEqual(parsePaintThemeRaw(JSON.stringify(settings)), settings);
+  });
+
+  it('uses Mira Light’s dark secondary foreground', () => {
+    assert.strictEqual(THEME_COLORS['mira-light'].shadcn.secondaryForeground, 'oklch(0.21 0.006 285.885)');
+  });
   it('lists every palette in the slot that matches its mode', () => {
     assert.strictEqual(LIGHT_THEME_IDS.length + DARK_THEME_IDS.length, THEME_IDS.length);
     for (const id of LIGHT_THEME_IDS) assert.strictEqual(THEME_COLORS[id].mode, 'light', id);
@@ -109,8 +120,10 @@ describe('palette registry', () => {
   });
 
   it('has readable primary text on paper for every palette', () => {
-    for (const [id, colors] of Object.entries(THEME_COLORS)) {
-      assert.isTrue(contrast(colors.textPrimary, colors.bgPaper) >= 4.5, id);
+    // The contrast helper reads hex only; the Mira presets use OKLCH.
+    const hexPalettes = Object.entries(THEME_COLORS).filter(([, { shadcn }]) => shadcn.foreground.startsWith('#'));
+    for (const [id, { shadcn }] of hexPalettes) {
+      assert.isTrue(contrast(shadcn.cardForeground, shadcn.card) >= 4.5, id);
     }
   });
 });

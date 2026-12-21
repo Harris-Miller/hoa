@@ -1,15 +1,11 @@
-import Box from '@mui/material/Box';
-import Button from '@mui/material/Button';
-import Collapse from '@mui/material/Collapse';
-import ListItem from '@mui/material/ListItem';
-import Stack from '@mui/material/Stack';
-import Typography from '@mui/material/Typography';
-import { TriangleAlert } from 'lucide-react';
+import { cn } from 'cn';
+import { ChevronDown, ChevronRight, TriangleAlert } from 'lucide-react';
 import { useState } from 'react';
 import type { FC } from 'react';
 
-import { LucideMuiIcon } from '../../../LucideMuiIcon.tsx';
-import { DisclosureButton, DisclosureChevron } from '../DisclosureButton.tsx';
+import { Button } from '#ui/button';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '#ui/collapsible';
+
 import type { ChatItemOf } from './chatItemOf.ts';
 
 /** What each action does; an action without a handler (or hint) is not shown. */
@@ -35,71 +31,63 @@ export const SessionFailureView: FC<{
   const showNewSession = item.actions.includes('new_session') && onNewSession !== undefined;
   const hasButtons = showRetry || showNewSession || (showLogin && login.onSignIn !== undefined);
   return (
-    <ListItem sx={{ alignItems: 'flex-start', display: 'block', py: 0 }}>
-      <Box sx={{ alignItems: 'center', display: 'flex', gap: 1 }}>
-        <DisclosureButton
-          onToggle={() => {
-            setOpen(current => !current);
-          }}
-          open={open}
-          sx={{ alignItems: 'center', color: 'inherit', flex: 1, gap: 1, minWidth: 0, px: 0.5, py: 0.25 }}
-        >
-          <LucideMuiIcon
-            aria-label={item.severity}
-            icon={TriangleAlert}
-            sx={{ color: item.severity === 'error' ? 'error.main' : 'warning.main', fontSize: 16 }}
-          />
-          <Typography noWrap sx={{ flex: 1, textAlign: 'left' }} variant="body2">
-            {item.title}
-          </Typography>
-          <DisclosureChevron open={open} />
-        </DisclosureButton>
-        {showContinue ? (
-          <Button onClick={onContinue} size="small" variant="contained">
-            Continue
-          </Button>
-        ) : null}
-      </Box>
-      <Collapse in={open} unmountOnExit>
-        <Stack spacing={0.5} sx={{ pl: 3.5, pt: 0.5 }}>
-          {item.reason === undefined ? null : (
-            <Typography color="text.secondary" variant="body2">
-              {item.reason}
-            </Typography>
-          )}
-          {item.details === undefined ? null : (
-            <Typography color="text.secondary" sx={{ whiteSpace: 'pre-wrap' }} variant="body2">
-              {item.details}
-            </Typography>
-          )}
-          {showLogin && login.onSignIn === undefined ? (
-            <Typography color="text.secondary" variant="caption">
-              {login.hint}
-            </Typography>
+    <li className="block py-0">
+      <Collapsible
+        onOpenChange={next => {
+          setOpen(next);
+        }}
+        open={open}
+      >
+        <div className="flex items-center gap-2">
+          <CollapsibleTrigger className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md border-0 bg-transparent px-1 py-0.5 text-start focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
+            <TriangleAlert
+              aria-label={item.severity}
+              className={cn(
+                'size-4 shrink-0',
+                item.severity === 'error' ? 'text-destructive' : 'text-warning-foreground',
+              )}
+              role="img"
+            />
+            <span className="min-w-0 flex-1 truncate text-sm">{item.title}</span>
+            {open ? <ChevronDown aria-hidden className="size-4" /> : <ChevronRight aria-hidden className="size-4" />}
+          </CollapsibleTrigger>
+          {showContinue ? (
+            <Button onClick={onContinue} size="sm">
+              Continue
+            </Button>
           ) : null}
-          {hasButtons ? (
-            <Box>
-              <Stack direction="row" spacing={1}>
+        </div>
+        <CollapsibleContent disableAnimation keepMounted={false}>
+          <div className="flex flex-col gap-1 pt-1 pl-7">
+            {item.reason === undefined ? null : <p className="text-sm text-muted-foreground">{item.reason}</p>}
+            {item.details === undefined ? null : (
+              <p className="text-sm whitespace-pre-wrap text-muted-foreground">{item.details}</p>
+            )}
+            {showLogin && login.onSignIn === undefined ? (
+              <span className="text-xs text-muted-foreground">{login.hint}</span>
+            ) : null}
+            {hasButtons ? (
+              <div className="flex gap-2">
                 {showRetry ? (
-                  <Button onClick={onRetry} size="small">
+                  <Button onClick={onRetry} size="sm" variant="outline">
                     Retry
                   </Button>
                 ) : null}
                 {showLogin && login.onSignIn !== undefined ? (
-                  <Button onClick={login.onSignIn} size="small">
+                  <Button onClick={login.onSignIn} size="sm" variant="outline">
                     Sign in
                   </Button>
                 ) : null}
                 {showNewSession ? (
-                  <Button onClick={onNewSession} size="small">
+                  <Button onClick={onNewSession} size="sm" variant="outline">
                     New session
                   </Button>
                 ) : null}
-              </Stack>
-            </Box>
-          ) : null}
-        </Stack>
-      </Collapse>
-    </ListItem>
+              </div>
+            ) : null}
+          </div>
+        </CollapsibleContent>
+      </Collapsible>
+    </li>
   );
 };

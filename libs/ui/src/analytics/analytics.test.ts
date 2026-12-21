@@ -104,6 +104,18 @@ describe('action triggers', () => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect('toggling an Agent thought records the resulting state only', () =>
+    Effect.gen(function* () {
+      const s = yield* setup();
+      yield* runAtomFn(s.registry, s.chat.toggleAgentThoughtAtomFn, 'expanded');
+      yield* runAtomFn(s.registry, s.chat.toggleAgentThoughtAtomFn, 'collapsed');
+      assert.deepStrictEqual(summarize(s.events), [
+        { name: 'agent_thought_toggled', properties: { state: 'expanded' } },
+        { name: 'agent_thought_toggled', properties: { state: 'collapsed' } },
+      ]);
+    }).pipe(Effect.scoped),
+  );
+
   it.effect('Handoff destination creation records one event only when a Project is created', () =>
     Effect.gen(function* () {
       const s = yield* setup();

@@ -2,25 +2,16 @@ import { useAtomSet, useAtomValue } from '@effect/atom-react';
 import type { Workstream } from '@lib/ui';
 import {
   directoryBasename,
-  FieldLabel,
-  LucideMuiIcon,
   pickerProjectsAtom,
   projectDefaultAtomFn,
   projectLabelWithCaption,
   setWorkstreamDefaultAtomFn,
   useDirectoryPicker,
 } from '@lib/ui';
-import Box from '@mui/material/Box';
-import Button from '@mui/material/Button';
-import Dialog from '@mui/material/Dialog';
-import DialogActions from '@mui/material/DialogActions';
-import DialogContent from '@mui/material/DialogContent';
-import DialogContentText from '@mui/material/DialogContentText';
-import DialogTitle from '@mui/material/DialogTitle';
-import IconButton from '@mui/material/IconButton';
-import MenuItem from '@mui/material/MenuItem';
-import TextField from '@mui/material/TextField';
-import Typography from '@mui/material/Typography';
+import { Button } from '@lib/ui/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@lib/ui/ui/dialog';
+import { Label } from '@lib/ui/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@lib/ui/ui/select';
 import { FolderPlus, X } from 'lucide-react';
 import { useRef, useState } from 'react';
 import type { FC } from 'react';
@@ -49,22 +40,33 @@ export const WorkstreamDefaultDialog: FC<{
   };
 
   return (
-    <>
-      <Dialog fullWidth maxWidth="sm" onClose={onClose} open>
-        <DialogTitle>Default folders for {ws.name}</DialogTitle>
-        <DialogContent>
-          <DialogContentText sx={{ mb: 1 }}>
+    <Dialog
+      onOpenChange={open => {
+        if (!open) onClose();
+      }}
+      open
+    >
+      <DialogContent className="sm:max-w-xl" showCloseButton={false}>
+        <DialogHeader>
+          <DialogTitle>Default folders for {ws.name}</DialogTitle>
+          <DialogDescription>
             New sessions in this Workstream start here. It is a copy of these folders, not a link to a Project, and it
             never changes sessions that already exist.
-          </DialogContentText>
+          </DialogDescription>
+        </DialogHeader>
+        <div className="flex flex-col gap-1 text-sm">
           {projects.length === 0 ? null : (
-            <FieldLabel fullWidth htmlFor="workstream-default-project" label="Prefill from a Project">
-              <TextField
-                fullWidth
-                id="workstream-default-project"
-                onChange={event => {
+            <div className="mb-2 flex flex-col gap-2">
+              <Label htmlFor="workstream-default-project">Prefill from a Project</Label>
+              <Select
+                items={projects.map(project => ({
+                  label: projectLabelWithCaption(project, projects),
+                  value: project.id,
+                }))}
+                onValueChange={value => {
+                  if (value === null) return;
                   const pick = latestPick.current;
-                  resolveProject(event.target.value)
+                  resolveProject(value)
                     .then(resolved => {
                       if (pick !== latestPick.current) return;
                       setCwd(resolved.cwd);
@@ -72,116 +74,111 @@ export const WorkstreamDefaultDialog: FC<{
                     })
                     .catch(onClientError);
                 }}
-                select
-                size="small"
-                slotProps={{ select: { displayEmpty: true } }}
-                value=""
+                value={null}
               >
-                <MenuItem disabled value="">
-                  Choose a Project…
-                </MenuItem>
-                {projects.map(project => (
-                  <MenuItem key={project.id} value={project.id}>
-                    {projectLabelWithCaption(project, projects)}
-                  </MenuItem>
-                ))}
-              </TextField>
-            </FieldLabel>
+                <SelectTrigger className="w-full" id="workstream-default-project">
+                  <SelectValue placeholder="Choose a Project…" />
+                </SelectTrigger>
+                <SelectContent>
+                  {projects.map(project => (
+                    <SelectItem key={project.id} value={project.id}>
+                      {projectLabelWithCaption(project, projects)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
           )}
-          <Typography color="text.secondary" sx={{ mt: 1.5 }} variant="caption">
-            Folder (cwd)
-          </Typography>
-          <Box sx={{ alignItems: 'center', display: 'flex', gap: 1 }}>
-            <Typography noWrap sx={{ flex: 1, minWidth: 0 }} title={cwd} variant="body2">
+          <span className="text-xs text-muted-foreground">Folder (cwd)</span>
+          <div className="flex items-center gap-2">
+            <span className="min-w-0 flex-1 truncate" title={cwd}>
               {cwd ?? 'None'}
-            </Typography>
+            </span>
             {renderPicker === undefined ? null : (
               <Button
                 onClick={() => {
                   setPicking('cwd');
                 }}
-                size="small"
-                sx={{ textTransform: 'none' }}
+                size="sm"
+                variant="ghost"
               >
                 Choose folder…
               </Button>
             )}
-          </Box>
-          <Typography color="text.secondary" sx={{ mt: 1 }} variant="caption">
-            Additional directories
-          </Typography>
+          </div>
+          <span className="mt-2 text-xs text-muted-foreground">Additional directories</span>
           {directories.length === 0 ? (
-            <Typography color="text.secondary" variant="body2">
-              None
-            </Typography>
+            <span className="text-muted-foreground">None</span>
           ) : (
             directories.map(directory => (
-              <Box key={directory} sx={{ alignItems: 'center', display: 'flex', gap: 1 }}>
-                <Typography noWrap sx={{ flex: 1, minWidth: 0 }} title={directory} variant="body2">
+              <div className="flex items-center gap-2" key={directory}>
+                <span className="min-w-0 flex-1 truncate" title={directory}>
                   {directoryBasename(directory)}
-                  <Typography color="text.secondary" component="span" sx={{ ml: 1 }} variant="caption">
-                    {directory}
-                  </Typography>
-                </Typography>
-                <IconButton
+                  <span className="ms-2 text-xs text-muted-foreground">{directory}</span>
+                </span>
+                <Button
                   aria-label={`Remove ${directory}`}
                   onClick={() => {
                     setDirectories(current => current.filter(item => item !== directory));
                   }}
-                  size="small"
+                  size="icon-xs"
+                  variant="ghost"
                 >
-                  <LucideMuiIcon fontSize="small" icon={X} />
-                </IconButton>
-              </Box>
+                  <X aria-hidden />
+                </Button>
+              </div>
             ))
           )}
           {renderPicker === undefined ? null : (
             <Button
+              className="mt-1 self-start"
               onClick={() => {
                 setPicking('directory');
               }}
-              size="small"
-              startIcon={<LucideMuiIcon fontSize="small" icon={FolderPlus} />}
-              sx={{ mt: 1, textTransform: 'none' }}
+              size="sm"
+              variant="ghost"
             >
+              <FolderPlus aria-hidden />
               Add directory…
             </Button>
           )}
-        </DialogContent>
-        <DialogActions>
+        </div>
+        <DialogFooter>
           {ws.defaultCwd === null ? null : (
             <Button
+              className="me-auto"
               onClick={() => {
                 save(null);
               }}
-              sx={{ mr: 'auto' }}
+              variant="ghost"
             >
               Clear default
             </Button>
           )}
-          <Button onClick={onClose}>Cancel</Button>
+          <Button onClick={onClose} variant="outline">
+            Cancel
+          </Button>
           <Button
             disabled={cwd === undefined}
             onClick={() => {
               if (cwd !== undefined) save({ additionalDirectories: directories.filter(dir => dir !== cwd), cwd });
             }}
-            variant="contained"
           >
             Save
           </Button>
-        </DialogActions>
-      </Dialog>
-      {picking === undefined || renderPicker === undefined
-        ? null
-        : renderPicker({
-            onClose: () => {
-              setPicking(undefined);
-            },
-            onSelect: directory => {
-              if (picking === 'cwd') setCwd(directory);
-              else setDirectories(current => (current.includes(directory) ? current : [...current, directory]));
-            },
-          })}
-    </>
+        </DialogFooter>
+        {picking === undefined || renderPicker === undefined
+          ? null
+          : renderPicker({
+              onClose: () => {
+                setPicking(undefined);
+              },
+              onSelect: directory => {
+                if (picking === 'cwd') setCwd(directory);
+                else setDirectories(current => (current.includes(directory) ? current : [...current, directory]));
+              },
+            })}
+      </DialogContent>
+    </Dialog>
   );
 };

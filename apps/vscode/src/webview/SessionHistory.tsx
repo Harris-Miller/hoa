@@ -4,9 +4,7 @@ import {
   BulkSelectToggle,
   enabledLaunchTargetPhasesAtom,
   IconTooltipButton,
-  ImportSessionsPanel,
   isUsablePhase,
-  PANEL_HEADER_HEIGHT,
   pinnedEntriesAtom,
   selectedSessionIdAtom,
   sessionCwdAtom,
@@ -20,19 +18,20 @@ import {
   visibleSessionHistoryAtom,
   withoutPinned,
 } from '@lib/ui';
-import Box from '@mui/material/Box';
-import Button from '@mui/material/Button';
-import Stack from '@mui/material/Stack';
-import Typography from '@mui/material/Typography';
+import { Button } from '@lib/ui/ui/button';
 import { useNavigate } from '@tanstack/react-router';
 import { Download } from 'lucide-react';
-import { useContext, useState } from 'react';
+import { lazy, Suspense, useContext, useState } from 'react';
 import type { FC } from 'react';
 
 import { CreateVirtualSessionButton } from './CreateVirtualSessionButton.tsx';
 import { OnClientErrorContext } from './onClientError.tsx';
 import { SessionRows } from './SessionRows.tsx';
 import { SettingsButton } from './SettingsButton.tsx';
+
+const ImportSessionsPanel = lazy(() =>
+  import('@lib/ui/import-sessions').then(module => ({ default: module.ImportSessionsPanel })),
+);
 
 export const SessionHistory: FC = () => {
   const history = useAtomValue(visibleSessionHistoryAtom);
@@ -63,28 +62,25 @@ export const SessionHistory: FC = () => {
 
   if (importing && sessionCwd !== undefined) {
     return (
-      <Box sx={{ height: '100%', minHeight: 0 }}>
-        <ImportSessionsPanel
-          cwd={sessionCwd}
-          onClientError={onClientError}
-          onDone={() => {
-            setImporting(false);
-          }}
-        />
-      </Box>
+      <div className="h-full min-h-0">
+        <Suspense fallback={null}>
+          <ImportSessionsPanel
+            cwd={sessionCwd}
+            onClientError={onClientError}
+            onDone={() => {
+              setImporting(false);
+            }}
+          />
+        </Suspense>
+      </div>
     );
   }
 
   return (
-    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1, height: '100%', minHeight: 0, px: 1, pb: 1 }}>
-      <Stack
-        direction="row"
-        sx={{ alignItems: 'center', gap: 0.5, height: PANEL_HEADER_HEIGHT, flexShrink: 0, boxSizing: 'border-box' }}
-      >
-        <Typography sx={{ fontWeight: 600 }} variant="subtitle1">
-          Session History
-        </Typography>
-        <Box sx={{ flex: 1 }} />
+    <div className="flex h-full min-h-0 flex-col gap-2 px-2 pb-2">
+      <div className="h-panel-header flex shrink-0 items-center gap-1">
+        <h2 className="text-base font-semibold">Session History</h2>
+        <div className="flex-1" />
         <BulkSelectToggle active={bulk.active} disabled={search.active} onToggle={bulk.toggleMode} />
         <ShowArchivedToggle />
         {noFolder ? null : (
@@ -99,45 +95,45 @@ export const SessionHistory: FC = () => {
         <ToggleDeveloperPanelButton />
         <CreateVirtualSessionButton disabled={noFolder} />
         <SettingsButton />
-      </Stack>
+      </div>
 
       <BulkActionBar onClientError={onClientError} selection={bulk} />
       {search.field}
       {noFolder ? (
-        <Typography color="text.secondary" variant="body2">
-          Open a workspace folder to create and list sessions.
-        </Typography>
+        <p className="text-sm text-muted-foreground">Open a workspace folder to create and list sessions.</p>
       ) : search.active ? (
-        <Box sx={{ flex: 1, minHeight: 0 }}>{search.results}</Box>
+        <div className="min-h-0 flex-1">{search.results}</div>
       ) : workspaceSessions.length === 0 ? (
-        <Stack spacing={1} sx={{ p: 1 }}>
-          <Typography color="text.secondary" variant="body2">
+        <div className="flex flex-col gap-2 p-2">
+          <p className="text-sm text-muted-foreground">
             {anyUsable
               ? 'No sessions yet. Create one to get started, or Import existing ones.'
               : 'No sessions yet. Configure a provider before creating a session.'}
-          </Typography>
+          </p>
           {!anyUsable ? (
             <Button
               onClick={() => {
                 navigate({ to: '/settings' }).catch(() => undefined);
               }}
-              size="small"
-              variant="outlined"
+              size="sm"
+              variant="outline"
             >
               Open Settings
             </Button>
           ) : null}
-        </Stack>
+        </div>
       ) : (
-        <Box sx={{ flex: 1, minHeight: 0, overflow: 'auto', py: 0.5 }}>
-          <SessionRows
-            bulk={bulk}
-            pinnedSessions={pinnedSessions}
-            selectedSessionId={selectedSessionId}
-            sessions={sessions}
-          />
-        </Box>
+        <div className="min-h-0 flex-1 overflow-auto py-1">
+          <ul className="p-0">
+            <SessionRows
+              bulk={bulk}
+              pinnedSessions={pinnedSessions}
+              selectedSessionId={selectedSessionId}
+              sessions={sessions}
+            />
+          </ul>
+        </div>
       )}
-    </Box>
+    </div>
   );
 };

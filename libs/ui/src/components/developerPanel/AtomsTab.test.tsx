@@ -73,7 +73,7 @@ describe('AtomsTab', () => {
     setup();
     expect(screen.queryByText(/^anonymous#/)).toBeNull();
 
-    fireEvent.click(screen.getByLabelText('Show internal Atoms'));
+    fireEvent.click(screen.getByText('Show internal Atoms'));
 
     expect(screen.getByText(/^anonymous#/)).toBeDefined();
   });

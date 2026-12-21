@@ -110,6 +110,7 @@ jobs:
       - uses: swatinem/rust-cache@v2
         with:
           workspaces: apps/desktop/src-tauri -> target
+          key: ${{ matrix.args }}
 
       - run: pnpm install --frozen-lockfile
 

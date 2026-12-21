@@ -1,5 +1,4 @@
 import { PanelHeader, ToggleDeveloperPanelButton } from '@lib/ui';
-import Box from '@mui/material/Box';
 import { PanelRightClose } from 'lucide-react';
 import type { FC } from 'react';
 
@@ -12,16 +11,7 @@ export const RIGHT_PANEL_ENABLED = false;
 export const RightPanelPlaceholder: FC<{
   readonly onClose: () => void;
 }> = ({ onClose }) => (
-  <Box
-    sx={{
-      bgcolor: 'background.paper',
-      boxSizing: 'border-box',
-      display: 'flex',
-      flexDirection: 'column',
-      height: '100%',
-      minHeight: 0,
-    }}
-  >
+  <div className="flex h-full min-h-0 flex-col bg-card">
     <PanelHeader
       beforeClose={<ToggleDeveloperPanelButton />}
       closeAriaLabel="Close session state panel"
@@ -29,5 +19,5 @@ export const RightPanelPlaceholder: FC<{
       onClose={onClose}
       title="Panel"
     />
-  </Box>
+  </div>
 );

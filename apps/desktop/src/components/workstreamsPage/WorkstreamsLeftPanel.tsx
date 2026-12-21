@@ -5,7 +5,6 @@ import {
   createWorkstreamAtomFn,
   cwdCaption,
   handoffRowsOf,
-  LucideMuiIcon,
   nestHandoffTargetsAtom,
   PanelHeader,
   renameWorkstreamAtomFn,
@@ -20,12 +19,7 @@ import {
   visibleSessionHistoryAtom,
   workstreamsAtom,
 } from '@lib/ui';
-import Box from '@mui/material/Box';
-import ListItemButton from '@mui/material/ListItemButton';
-import ListItemIcon from '@mui/material/ListItemIcon';
-import ListItemText from '@mui/material/ListItemText';
-import Stack from '@mui/material/Stack';
-import Typography from '@mui/material/Typography';
+import { Button } from '@lib/ui/ui/button';
 import { PanelLeftClose, Plus } from 'lucide-react';
 import { useState } from 'react';
 import type { FC } from 'react';
@@ -65,20 +59,19 @@ export const WorkstreamsLeftPanel: FC<{
         title={<AppTitle />}
       />
       <PageTitle>Workstreams</PageTitle>
-      <Box sx={{ flexShrink: 0, pt: 1, px: 1 }}>
-        <ListItemButton
+      <div className="flex shrink-0 flex-col px-2 pt-2">
+        <Button
+          className="justify-start"
           onClick={() => {
             setDialog({ workstream: undefined });
           }}
-          sx={{ borderRadius: 1, py: 0.75 }}
+          variant="ghost"
         >
-          <ListItemIcon sx={{ color: 'text.secondary', minWidth: 32 }}>
-            <LucideMuiIcon fontSize="small" icon={Plus} />
-          </ListItemIcon>
-          <ListItemText primary="New Workstream" slotProps={{ primary: { variant: 'body2' } }} />
-        </ListItemButton>
-      </Box>
-      <Box sx={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
+          <Plus aria-hidden />
+          New Workstream
+        </Button>
+      </div>
+      <div className="min-h-0 flex-1 overflow-auto">
         {shown.map(ws => {
           const rows = handoffRowsOf(
             ws.sessions.flatMap(session => {
@@ -89,12 +82,12 @@ export const WorkstreamsLeftPanel: FC<{
             nestHandoffs,
           );
           return (
-            <Box key={ws.id} sx={{ opacity: ws.archived ? 0.6 : 1, pb: 1 }}>
-              <Stack direction="row" sx={{ alignItems: 'center', gap: 1, pl: 2, pr: 1, pt: 1 }}>
-                <Typography noWrap sx={{ flex: 1, fontWeight: 600 }} variant="body2">
+            <div className={ws.archived ? 'pb-2 opacity-60' : 'pb-2'} key={ws.id}>
+              <div className="flex items-center gap-2 pt-2 pr-2 pl-4">
+                <span className="min-w-0 flex-1 truncate text-sm font-semibold">
                   {ws.name}
                   {ws.archived ? ' (archived)' : ''}
-                </Typography>
+                </span>
                 <WorkstreamMenu
                   onClientError={onClientError}
                   onEdit={() => {
@@ -102,8 +95,8 @@ export const WorkstreamsLeftPanel: FC<{
                   }}
                   ws={ws}
                 />
-              </Stack>
-              <Box sx={{ pl: 2 }}>
+              </div>
+              <div className="pl-4">
                 {rows.map(({ caption, depth, entry }) => (
                   <SessionHistoryRow
                     caption={[cwdCaption(entry.cwd), caption]
@@ -122,16 +115,16 @@ export const WorkstreamsLeftPanel: FC<{
                     workstream={{ archived: ws.archived }}
                   />
                 ))}
-              </Box>
+              </div>
               {rows.length === 0 ? (
-                <Typography color="text.disabled" sx={{ display: 'block', pl: 3 }} variant="caption">
+                <p className="pl-6 text-xs text-muted-foreground">
                   No sessions. Start one, or adopt one from the Sessions Page.
-                </Typography>
+                </p>
               ) : null}
-            </Box>
+            </div>
           );
         })}
-      </Box>
+      </div>
 
       {dialog === undefined ? null : (
         <WorkstreamDialog

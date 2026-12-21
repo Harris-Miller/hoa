@@ -61,8 +61,30 @@ describe('SessionActionsStrip', () => {
   it.effect('disables Handoff and Fork when their gates are false', () =>
     Effect.gen(function* () {
       const { registry } = yield* mount({ settings: HANDOFF_ON });
-      assert.strictEqual(screen.getByRole('button', { name: 'Handoff' }).hasAttribute('disabled'), true);
-      assert.strictEqual(screen.getByRole('button', { name: 'Fork' }).hasAttribute('disabled'), true);
+      assert.strictEqual(screen.getByRole('button', { name: 'Handoff' }).getAttribute('aria-disabled'), 'true');
+      assert.strictEqual(screen.getByRole('button', { name: 'Fork' }).getAttribute('aria-disabled'), 'true');
+      registry.dispose();
+    }),
+  );
+
+  it.effect('keeps unavailable Fork and Handoff focusable, described by their reason, and inert on click', () =>
+    Effect.gen(function* () {
+      const onRequestHandoff = vi.fn();
+      const { registry } = yield* mount({ settings: HANDOFF_ON }, { onRequestHandoff });
+      const fork = screen.getByRole('button', { name: 'Fork' });
+      const handoff = screen.getByRole('button', { name: 'Handoff' });
+      assert.isFalse(fork.hasAttribute('disabled'));
+      fork.focus();
+      assert.strictEqual(document.activeElement, fork);
+      assert.include(document.getElementById(fork.getAttribute('aria-describedby') ?? '')?.textContent, 'cannot fork');
+      assert.strictEqual(
+        document.getElementById(handoff.getAttribute('aria-describedby') ?? '')?.textContent,
+        'The hub client has not started.',
+      );
+      fireEvent.click(fork);
+      fireEvent.click(handoff);
+      assert.strictEqual(onRequestHandoff.mock.calls.length, 0);
+      assert.isNull(screen.queryByText('Fork session'));
       registry.dispose();
     }),
   );
@@ -70,8 +92,8 @@ describe('SessionActionsStrip', () => {
   it.effect('names why Fork and Handoff are unavailable in their tooltips', () =>
     Effect.gen(function* () {
       const { registry } = yield* mount({ settings: HANDOFF_ON });
-      assert.isNotNull(screen.getByLabelText('Agent cannot fork sessions'));
-      assert.isNotNull(screen.getByLabelText('The hub client has not started.'));
+      assert.isNotNull(screen.getByText('Agent cannot fork sessions'));
+      assert.isNotNull(screen.getByText('The hub client has not started.'));
       registry.dispose();
     }),
   );
@@ -113,7 +135,7 @@ describe('SessionActionsStrip', () => {
           },
         } as never;
         const { registry } = yield* mount({ session, settings: HANDOFF_ON });
-        assert.strictEqual(screen.getByRole('button', { name: 'Handoff' }).hasAttribute('disabled'), disabled);
+        assert.strictEqual(screen.getByRole('button', { name: 'Handoff' }).hasAttribute('aria-disabled'), disabled);
         registry.dispose();
       }),
   );
@@ -124,7 +146,7 @@ describe('SessionActionsStrip', () => {
       yield* installFakeAgent(calls);
       const { registry } = yield* mount({ capabilities: { sessionFork: true }, session: gatedSession });
       const fork = screen.getByRole('button', { name: 'Fork' });
-      assert.strictEqual(fork.hasAttribute('disabled'), false);
+      assert.isFalse(fork.hasAttribute('aria-disabled'));
       fireEvent.click(fork);
       assert.isNull(screen.queryByText('Fork session'));
       yield* Effect.promise(() =>
@@ -160,7 +182,7 @@ describe('SessionDirectoriesButton on the strip', () => {
     Effect.gen(function* () {
       const { registry } = yield* withHistory(['/x/a']);
       const button = screen.getByRole('button', { name: '+1 directories' });
-      assert.isFalse(button.hasAttribute('disabled'));
+      assert.isFalse(button.hasAttribute('aria-disabled'));
       fireEvent.click(button);
       assert.isNotNull(screen.getByText('Session directories'));
       registry.dispose();
@@ -170,7 +192,11 @@ describe('SessionDirectoriesButton on the strip', () => {
   it.effect('is disabled while a prompt is running', () =>
     Effect.gen(function* () {
       const { registry } = yield* withHistory(['/x/a'], { pendingClientRequest: 'prompt' });
-      assert.isTrue(screen.getByRole('button', { name: '+1 directories' }).hasAttribute('disabled'));
+      const button = screen.getByRole('button', { name: '+1 directories' });
+      assert.strictEqual(button.getAttribute('aria-disabled'), 'true');
+      assert.isFalse(button.hasAttribute('disabled'));
+      fireEvent.click(button);
+      assert.isNull(screen.queryByText('Session directories'));
       registry.dispose();
     }),
   );
@@ -184,6 +210,26 @@ describe('SessionDirectoriesButton on the strip', () => {
       assert.isNotNull(screen.getByText('Fork session'));
       fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
       assert.deepStrictEqual(calls, []);
+      registry.dispose();
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('Escape closes the Fork dialog without forking and focus returns to Fork', () =>
+    Effect.gen(function* () {
+      const calls: string[] = [];
+      yield* installFakeAgent(calls);
+      const { registry } = yield* withHistory(['/x/a']);
+      const fork = screen.getByRole('button', { name: 'Fork' });
+      fork.focus();
+      fireEvent.click(fork);
+      fireEvent.keyDown(yield* Effect.promise(() => screen.findByRole('dialog')), { key: 'Escape' });
+      yield* Effect.promise(() =>
+        waitFor(() => {
+          assert.isNull(screen.queryByRole('dialog'));
+        }),
+      );
+      assert.deepStrictEqual(calls, []);
+      assert.strictEqual(document.activeElement, fork);
       registry.dispose();
     }).pipe(Effect.scoped),
   );

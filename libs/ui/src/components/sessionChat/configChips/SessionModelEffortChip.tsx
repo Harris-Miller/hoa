@@ -1,17 +1,14 @@
-import Box from '@mui/material/Box';
-import Divider from '@mui/material/Divider';
-import MenuList from '@mui/material/MenuList';
-import Popover from '@mui/material/Popover';
-import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 import type { FC } from 'react';
+
+import { Popover, PopoverContent, PopoverTrigger } from '#ui/popover';
+import { Separator } from '#ui/separator';
 
 import type { NormalizedConfigOption, NormalizedSelectConfigOption } from '../../../host/acpSessionBootstrap.ts';
 import type { AgentLaunchTarget } from '../../../host/agentLaunchTarget.ts';
 import type { ModelPickerPrefs } from '../../../host/modelPickerPrefs.ts';
 import type { ConfigValueDiff } from '../../../host/sessionConfiguration.ts';
 import { ComposerChromeChip } from './ComposerChromeChip.tsx';
-import { COMPOSER_MODEL_MENU_MIN_WIDTH, useComposerChromeMenu } from './composerChromeMenu.ts';
 import { pickerViewModel } from './modelPickerList.ts';
 import type { ModelRow } from './modelPickerList.ts';
 import { ModelPickerList } from './ModelPickerList.tsx';
@@ -21,9 +18,9 @@ import { ReasoningList } from './ReasoningList.tsx';
 import { configOptionChoiceLabel } from './sessionConfigOptionSelectViews.ts';
 import { ultracodeToggleDiffs } from './ultracode.ts';
 
-const POPOVER_WIDTH = 680;
-
 export const SessionModelEffortChip: FC<{
+  /** Mount with the popover open (stories). */
+  readonly defaultOpen?: boolean;
   readonly disabled?: boolean;
   readonly effort?: NormalizedSelectConfigOption;
   readonly launchTarget?: AgentLaunchTarget;
@@ -33,8 +30,17 @@ export const SessionModelEffortChip: FC<{
   readonly options?: readonly NormalizedConfigOption[];
   readonly prefs: ModelPickerPrefs;
   readonly unavailableModelIds?: readonly string[];
-}> = ({ disabled = false, effort, launchTarget, model, onChange, options = [], prefs, unavailableModelIds = [] }) => {
-  const menu = useComposerChromeMenu();
+}> = ({
+  defaultOpen = false,
+  disabled = false,
+  effort,
+  launchTarget,
+  model,
+  onChange,
+  options = [],
+  prefs,
+  unavailableModelIds = [],
+}) => {
   const [hover, setHover] = useState<ModelRow | undefined>();
 
   const { optionRows, paneHeight, rows, suffix, ultracode } = pickerViewModel(launchTarget, {
@@ -58,75 +64,62 @@ export const SessionModelEffortChip: FC<{
   };
 
   return (
-    <>
-      <ComposerChromeChip active={menu.active} disabled={disabled} onClick={menu.openFromClick}>
-        <Typography component="span" sx={{ color: 'text.primary', fontSize: 13 }}>
-          {configOptionChoiceLabel(model)}
-        </Typography>
-        {suffix.length > 0 ? (
-          <Typography component="span" sx={{ color: 'text.secondary', fontSize: 13 }}>
-            · {suffix.join(' · ')}
-          </Typography>
-        ) : null}
-      </ComposerChromeChip>
-      <Popover
-        anchorEl={menu.menuProps.anchorEl}
-        anchorOrigin={menu.menuProps.anchorOrigin}
-        onClose={() => {
-          setHover(undefined);
-          menu.close();
-        }}
-        open={menu.menuProps.open}
-        slotProps={{ paper: { sx: { maxHeight: 'calc(100vh - 32px)', overflowY: 'auto' } } }}
-        transformOrigin={menu.menuProps.transformOrigin}
+    <Popover
+      defaultOpen={defaultOpen}
+      onOpenChange={open => {
+        if (!open) setHover(undefined);
+      }}
+    >
+      <PopoverTrigger disabled={disabled} render={<ComposerChromeChip />}>
+        <span className="text-foreground">{configOptionChoiceLabel(model)}</span>
+        {suffix.length > 0 ? <span>· {suffix.join(' · ')}</span> : null}
+      </PopoverTrigger>
+      <PopoverContent
+        align="start"
+        className="max-h-[calc(100vh-2rem)] w-170 max-w-[calc(100vw-2rem)] gap-0 overflow-y-auto p-0"
+        side="top"
       >
-        <Box sx={{ maxWidth: 'calc(100vw - 32px)', width: POPOVER_WIDTH }}>
-          <Box sx={{ display: 'flex', flexWrap: 'wrap' }}>
-            <Box sx={{ flex: '1 1 240px', minWidth: COMPOSER_MODEL_MENU_MIN_WIDTH }}>
-              <ModelPickerList
-                maxHeight={modelListMaxHeight(paneHeight)}
-                currentId={model.currentValue}
-                onHover={setHover}
-                onPick={pickModel}
-                rows={rows}
-                searchPlaceholder="Search models…"
-              />
-            </Box>
-            <Divider flexItem sx={{ display: { xs: 'none', sm: 'block' } }} orientation="vertical" />
-            <Box sx={{ flex: '1 1 240px', maxWidth: { sm: 300 }, minHeight: { sm: paneHeight } }}>
-              {effort === undefined ? null : <ReasoningList effort={effort} onChange={onChange} />}
-              <Typography color="text.secondary" sx={{ display: 'block', px: 2, pt: 1.25 }} variant="caption">
-                Options
-              </Typography>
-              <MenuList dense sx={{ p: 1 }}>
-                {ultracode === undefined ? null : (
-                  <UltracodeOptionRow disabled={disabled} onToggle={toggleUltracode} row={ultracode} />
-                )}
-                {optionRows.map(row =>
-                  row.kind === 'absent' ? (
-                    <AbsentOptionRowView key={row.label} row={row} />
-                  ) : (
-                    <OptionRow
-                      disabled={disabled}
-                      key={row.option.id}
-                      launchTarget={launchTarget}
-                      onChange={onChange}
-                      option={row.option}
-                    />
-                  ),
-                )}
-              </MenuList>
-            </Box>
-          </Box>
-          <Divider />
-          <Box sx={{ minHeight: 56, px: 2, py: 1 }}>
-            <Typography sx={{ fontSize: 13, fontWeight: 600 }}>{described.label}</Typography>
-            <Typography color="text.secondary" sx={{ fontSize: 12.5 }}>
-              {described.description}
-            </Typography>
-          </Box>
-        </Box>
-      </Popover>
-    </>
+        <div className="flex flex-wrap">
+          <div className="min-w-37 flex-[1_1_240px]">
+            <ModelPickerList
+              currentId={model.currentValue}
+              maxHeight={modelListMaxHeight(paneHeight)}
+              onHover={setHover}
+              onPick={pickModel}
+              rows={rows}
+              searchPlaceholder="Search models…"
+            />
+          </div>
+          <Separator className="hidden sm:block" orientation="vertical" />
+          <div className="flex-[1_1_240px] sm:max-w-75" style={{ minHeight: paneHeight }}>
+            {effort === undefined ? null : <ReasoningList effort={effort} onChange={onChange} />}
+            <div className="px-4 pt-2.5 text-xs text-muted-foreground">Options</div>
+            <div className="p-1" role="group" aria-label="Options">
+              {ultracode === undefined ? null : (
+                <UltracodeOptionRow disabled={disabled} onToggle={toggleUltracode} row={ultracode} />
+              )}
+              {optionRows.map(row =>
+                row.kind === 'absent' ? (
+                  <AbsentOptionRowView key={row.label} row={row} />
+                ) : (
+                  <OptionRow
+                    disabled={disabled}
+                    key={row.option.id}
+                    launchTarget={launchTarget}
+                    onChange={onChange}
+                    option={row.option}
+                  />
+                ),
+              )}
+            </div>
+          </div>
+        </div>
+        <Separator />
+        <div className="min-h-14 px-4 py-2 text-xs">
+          <div className="font-semibold">{described.label}</div>
+          <div className="text-muted-foreground">{described.description}</div>
+        </div>
+      </PopoverContent>
+    </Popover>
   );
 };

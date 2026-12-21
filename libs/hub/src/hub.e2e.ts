@@ -96,11 +96,13 @@ const MCP_SPAN_ATTRIBUTE_ALLOWLIST = [
   'rpc.system.name',
 ];
 const allowedSpanKeys = (name: string): readonly string[] | undefined =>
-  name === 'hub.toolCall'
-    ? TOOL_CALL_ATTRIBUTE_ALLOWLIST
-    : name === 'initialize' || name.startsWith('tools/call ') || name.startsWith('McpServer/Notifications.')
-      ? MCP_SPAN_ATTRIBUTE_ALLOWLIST
-      : undefined;
+  name === 'worktreeConsolidation'
+    ? ['projects.checked', 'projects.merged', 'projects.moved', 'projects.skipped', 'sessions.moved']
+    : name === 'hub.toolCall'
+      ? TOOL_CALL_ATTRIBUTE_ALLOWLIST
+      : name === 'initialize' || name.startsWith('tools/call ') || name.startsWith('McpServer/Notifications.')
+        ? MCP_SPAN_ATTRIBUTE_ALLOWLIST
+        : undefined;
 
 /** Call `submit_handoff` as `token` through `owner` and answer it with `resultText`. */
 const callHandoff = Effect.fnUntraced(function* (

@@ -3,14 +3,13 @@ import { RegistryContext } from '@effect/atom-react';
 import { assert, describe, it } from '@effect/vitest';
 import { bindHostRuntime, createHostRuntime } from '@lib/ui/host-runtime';
 import { mockHostLayer, seedHub } from '@lib/ui/testing';
-import { ThemeProvider } from '@mui/material/styles';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Effect } from 'effect';
 import { AtomRegistry } from 'effect/reactivity';
 import { afterEach } from 'vitest';
 
 bindHostRuntime(createHostRuntime(mockHostLayer));
-const { projectsAtom, refreshProjects, theme } = await import('@lib/ui');
+const { projectsAtom, refreshProjects } = await import('@lib/ui');
 const { ProjectGroup } = await import('./ProjectGroup.tsx');
 
 afterEach(cleanup);
@@ -31,21 +30,19 @@ const mount = Effect.fnUntraced(function* (
   if (project === undefined) throw new Error('missing project');
   render(
     <RegistryContext.Provider value={registry}>
-      <ThemeProvider theme={theme}>
-        <ProjectGroup
-          expansion={{ expanded: true, onChange: () => undefined }}
-          group={{ project, sessions: [] }}
-          onClientError={error => {
-            throw error instanceof Error ? error : new Error(String(error));
-          }}
-          onDeleteRequest={() => undefined}
-          onImport={() => undefined}
-          onToggleShowMore={() => undefined}
-          rowSelection={() => undefined}
-          selectedSessionId={undefined}
-          showAllRows={false}
-        />
-      </ThemeProvider>
+      <ProjectGroup
+        expansion={{ expanded: true, onChange: () => undefined }}
+        group={{ project, sessions: [] }}
+        onClientError={error => {
+          throw error instanceof Error ? error : new Error(String(error));
+        }}
+        onDeleteRequest={() => undefined}
+        onImport={() => undefined}
+        onToggleShowMore={() => undefined}
+        rowSelection={() => undefined}
+        selectedSessionId={undefined}
+        showAllRows={false}
+      />
     </RegistryContext.Provider>,
   );
   return { hub, project, registry };
@@ -71,7 +68,7 @@ describe('ProjectGroup', () => {
     Effect.gen(function* () {
       yield* mount(['/a/app'], 0, [0]);
       assert.isNotNull(screen.queryByText('Archived'));
-      assert.isTrue(screen.getByLabelText('Create session in app').hasAttribute('aria-disabled'));
+      assert.isTrue(screen.getByRole<HTMLButtonElement>('button', { name: 'Create session in app' }).disabled);
       openMenu('app');
       assert.isNotNull(screen.queryByText('Unarchive'));
       assert.isNull(screen.queryByText('Archive'));
@@ -96,7 +93,9 @@ describe('ProjectGroup', () => {
       const { project, registry } = yield* mount(['/a/app'], 0);
       openMenu('app');
       fireEvent.click(screen.getByText('Rename…'));
-      fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Billing' } });
+      // The dialog opens once the menu has finished closing.
+      const name = yield* Effect.promise(() => screen.findByLabelText('Name'));
+      fireEvent.change(name, { target: { value: 'Billing' } });
       fireEvent.click(screen.getByRole('button', { name: 'Rename' }));
       yield* Effect.promise(() =>
         waitFor(() => {

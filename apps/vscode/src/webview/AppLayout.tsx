@@ -1,23 +1,23 @@
 import 'allotment/dist/style.css';
 import { useAtomValue } from '@effect/atom-react';
 import {
-  allotmentSashSx,
   DEVELOPER_PANEL_HEIGHT,
+  developerModeAtom,
   isFiniteNumberArray,
   readDeveloperPanelOpen,
   selectedSessionAtom,
   useDeveloperPanelOpen,
   usePersistedLayout,
 } from '@lib/ui';
-import Box from '@mui/material/Box';
 import { Outlet } from '@tanstack/react-router';
 import { Allotment } from 'allotment';
 import type { AllotmentHandle } from 'allotment';
-import { useContext, useEffect, useRef } from 'react';
+import { lazy, Suspense, useContext, useEffect, useRef } from 'react';
 import type { FC } from 'react';
 
-import { DeveloperPanel } from './DeveloperPanel.tsx';
 import { OnClientErrorContext } from './onClientError.tsx';
+
+const DeveloperPanel = lazy(() => import('./DeveloperPanel.tsx').then(module => ({ default: module.DeveloperPanel })));
 
 const LAYOUT_KEY = 'hoa-vscode-app-layout';
 const DEVELOPER_PANE_MIN = 120;
@@ -59,6 +59,7 @@ export const AppLayout: FC = () => {
   });
   const allotmentRef = useRef<AllotmentHandle | null>(null);
   const { close: closeDeveloperPanel, onPaneVisibleChange, visible: panelVisible } = useDeveloperPanelOpen();
+  const developerMode = useAtomValue(developerModeAtom);
   const selectedSession = useAtomValue(selectedSessionAtom);
   const onClientError = useContext(OnClientErrorContext);
 
@@ -77,14 +78,7 @@ export const AppLayout: FC = () => {
   }, [commitLayout, latestLayout, panelVisible]);
 
   return (
-    <Box
-      sx={theme => ({
-        ...allotmentSashSx(theme),
-        height: '100%',
-        minHeight: 0,
-        overflow: 'hidden',
-      })}
-    >
+    <div className="hoa-allotment h-full min-h-0 overflow-hidden">
       <Allotment
         defaultSizes={layout.verticalSizes === undefined ? undefined : [...layout.verticalSizes]}
         onChange={sizes => {
@@ -95,9 +89,9 @@ export const AppLayout: FC = () => {
         vertical
       >
         <Allotment.Pane key="main">
-          <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, overflow: 'hidden' }}>
+          <div className="flex h-full min-h-0 flex-col overflow-hidden">
             <Outlet />
-          </Box>
+          </div>
         </Allotment.Pane>
         <Allotment.Pane
           key="developer"
@@ -106,9 +100,13 @@ export const AppLayout: FC = () => {
           snap
           visible={panelVisible}
         >
-          <DeveloperPanel onClose={closeDeveloperPanel} onCopyError={onClientError} session={selectedSession} />
+          {developerMode && (
+            <Suspense fallback={null}>
+              <DeveloperPanel onClose={closeDeveloperPanel} onCopyError={onClientError} session={selectedSession} />
+            </Suspense>
+          )}
         </Allotment.Pane>
       </Allotment>
-    </Box>
+    </div>
   );
 };

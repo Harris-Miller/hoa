@@ -1,13 +1,11 @@
 import 'allotment/dist/style.css';
 import { useAtomSet, useAtomValue } from '@effect/atom-react';
 import {
-  allotmentSashSx,
   DEVELOPER_PANEL_HEIGHT,
-  DeveloperPanelShell,
+  developerModeAtom,
   ensureVirtualSessionAtomFn,
   IconTooltipButton,
   isFiniteNumberArray,
-  PANEL_HEADER_HEIGHT,
   selectedAtom,
   selectedSessionAtom,
   SessionChatBody,
@@ -17,11 +15,9 @@ import {
   usePersistedLayout,
   virtualMaterializingAtom,
 } from '@lib/ui';
-import Box from '@mui/material/Box';
-import { TanStackRouterDevtoolsPanel } from '@tanstack/react-router-devtools';
 import { Allotment } from 'allotment';
 import { PanelRightOpen } from 'lucide-react';
-import { useEffect, useMemo } from 'react';
+import { lazy, Suspense, useEffect, useMemo } from 'react';
 import type { FC } from 'react';
 
 import { NewSessionLauncher } from './newSessionLauncher/NewSessionLauncher.tsx';
@@ -31,7 +27,7 @@ import { RIGHT_PANEL_ENABLED, RIGHT_PANEL_WIDTH, RightPanelPlaceholder } from '.
 import { SessionCwdStrip } from './SessionCwdStrip.tsx';
 
 const WORKBENCH_LAYOUT_KEY = 'agent-chat-workbench-layout';
-const TANSTACK_ROUTER_TAB = 'tanstack-router' as const;
+const DeveloperPanel = lazy(() => import('./DeveloperPanel.tsx'));
 const HORIZONTAL_PANE_COUNT = RIGHT_PANEL_ENABLED ? 2 : 1;
 
 type WorkbenchLayout = {
@@ -58,6 +54,7 @@ export const AgentChatWorkbench: FC = () => {
     parse: parseWorkbenchLayout,
   });
   const { close: closeDeveloperPanel, onPaneVisibleChange, visible: developerPanelVisible } = useDeveloperPanelOpen();
+  const developerMode = useAtomValue(developerModeAtom);
   const selectedSession = useAtomValue(selectedSessionAtom);
   const selected = useAtomValue(selectedAtom);
   const virtualMaterializing = useAtomValue(virtualMaterializingAtom);
@@ -74,15 +71,7 @@ export const AgentChatWorkbench: FC = () => {
   }, [selected, virtualMaterializing, ensureVirtualSession]);
 
   return (
-    <Box
-      sx={theme => ({
-        ...allotmentSashSx(theme),
-        bgcolor: 'background.default',
-        height: '100%',
-        minHeight: 0,
-        overflow: 'hidden',
-      })}
-    >
+    <div className="hoa-allotment h-full min-h-0 overflow-hidden bg-background">
       <Allotment
         defaultSizes={layout.verticalSizes === undefined ? undefined : [...layout.verticalSizes]}
         onChange={sizes => {
@@ -102,22 +91,10 @@ export const AgentChatWorkbench: FC = () => {
             }}
           >
             <Allotment.Pane minSize={280}>
-              <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, overflow: 'hidden' }}>
-                <Box
-                  sx={{
-                    alignItems: 'center',
-                    bgcolor: 'background.paper',
-                    borderColor: 'divider',
-                    boxSizing: 'border-box',
-                    display: 'flex',
-                    flexShrink: 0,
-                    gap: 1,
-                    height: PANEL_HEADER_HEIGHT,
-                    px: 2,
-                  }}
-                >
+              <div className="flex h-full min-h-0 flex-col overflow-hidden">
+                <div className="h-panel-header flex shrink-0 items-center gap-2 bg-card px-4">
                   <OpenLeftPanelButton />
-                  <SessionHeader onClientError={onClientError} titleProps={{ variant: 'h6' }} />
+                  <SessionHeader onClientError={onClientError} titleClassName="text-xl font-medium" />
                   {RIGHT_PANEL_ENABLED && layout.sessionStateOpen ? null : (
                     <>
                       <ToggleDeveloperPanelButton />
@@ -132,14 +109,14 @@ export const AgentChatWorkbench: FC = () => {
                       ) : null}
                     </>
                   )}
-                </Box>
+                </div>
 
                 <SessionChatBody
                   aboveComposer={cwdStrip}
                   onClientError={onClientError}
                   virtualEmptyState={<NewSessionLauncher onClientError={onClientError} />}
                 />
-              </Box>
+              </div>
             </Allotment.Pane>
 
             {RIGHT_PANEL_ENABLED ? (
@@ -155,24 +132,13 @@ export const AgentChatWorkbench: FC = () => {
         </Allotment.Pane>
 
         <Allotment.Pane minSize={120} preferredSize={DEVELOPER_PANEL_HEIGHT} snap visible={developerPanelVisible}>
-          <DeveloperPanelShell
-            extraTabs={[
-              {
-                content: (
-                  <TanStackRouterDevtoolsPanel
-                    style={{ height: '100%', maxHeight: '100%', overflow: 'auto', width: '100%' }}
-                  />
-                ),
-                id: TANSTACK_ROUTER_TAB,
-                label: 'TanStack Router',
-              },
-            ]}
-            onClose={closeDeveloperPanel}
-            onCopyError={onClientError}
-            session={selectedSession}
-          />
+          {developerMode && (
+            <Suspense fallback={null}>
+              <DeveloperPanel onClose={closeDeveloperPanel} onCopyError={onClientError} session={selectedSession} />
+            </Suspense>
+          )}
         </Allotment.Pane>
       </Allotment>
-    </Box>
+    </div>
   );
 };

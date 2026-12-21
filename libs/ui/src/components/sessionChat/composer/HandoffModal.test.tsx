@@ -3,8 +3,7 @@ import { resolve } from 'node:path';
 // @vitest-environment happy-dom
 import { RegistryContext } from '@effect/atom-react';
 import { assert, describe, it } from '@effect/vitest';
-import { ThemeProvider } from '@mui/material/styles';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { AsyncResult, AtomRegistry } from 'effect/reactivity';
 import type { ComponentProps } from 'react';
 import { afterEach } from 'vitest';
@@ -18,7 +17,6 @@ import type { ConfigOptionIndex } from '../../../host/configProbe.ts';
 import { DEFAULT_SEED_TEXT } from '../../../host/handoffDocument.ts';
 import { directoryProject } from '../../../host/project.testing.ts';
 import { bindHostRuntime } from '../../../hostRuntime.ts';
-import { theme } from '../../../theme/themes.ts';
 import { DirectoryPickerContext } from '../../DirectoryPickerContext.tsx';
 import type { HandoffModalConfirm } from './HandoffModal.tsx';
 
@@ -56,15 +54,42 @@ const indexWithRecommendations: ConfigOptionIndex = {
   unavailableModelIds: [],
 };
 
-const PICKER = () => null;
+const PICKER = ({ onClose, onSelect }: { onClose: () => void; onSelect: (directory: string) => void }) => (
+  <div aria-label="Picker" role="dialog">
+    <button
+      onClick={() => {
+        onSelect(resolve('/p/other'));
+        onClose();
+      }}
+      type="button"
+    >
+      Choose other
+    </button>
+    <button onClick={onClose} type="button">
+      Cancel picker
+    </button>
+  </div>
+);
 
 /** The Project select's option labels, with the menu opened. */
 const openProjectMenu = () => {
-  fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Project' }));
+  const trigger = screen.getByRole('combobox', { name: 'Project' });
+  trigger.focus();
+  fireEvent.keyDown(trigger, { key: 'ArrowDown' });
   return screen.getAllByRole('option');
 };
-const chooseProject = (name: string) => {
-  fireEvent.click(openProjectMenu().find(option => option.textContent === name)!);
+const pickOption = (name: string) => {
+  const option = openProjectMenu().find(candidate => candidate.textContent?.startsWith(name))!;
+  option.focus();
+  fireEvent.keyDown(option, { key: 'Enter' });
+};
+const chooseProject = async (name: string) => {
+  const option = openProjectMenu().find(candidate => candidate.textContent?.startsWith(name))!;
+  option.focus();
+  fireEvent.keyDown(option, { key: 'Enter' });
+  await waitFor(() => {
+    assert.include(screen.getByRole('combobox', { name: 'Project' }).textContent, name);
+  });
 };
 /** The ids of the Projects the modal under test lists, by cwd. */
 const projectIds = new Map<string, string>();
@@ -87,31 +112,63 @@ const renderModal = (
   );
   const ui = (
     <RegistryContext.Provider value={registry}>
-      <ThemeProvider theme={theme}>
-        <DirectoryPickerContext.Provider value={options.picker === true ? PICKER : undefined}>
-          <HandoffModal
-            getConfigOptionIndex={() => undefined}
-            onCancel={() => undefined}
-            onConfirm={arg => confirmed.push(arg)}
-            open
-            selectableLaunchTargets={[CODEX]}
-            source={SOURCE}
-            sourceLaunchTarget={CODEX}
-            usableLaunchTargets={[CODEX]}
-            {...props}
-          />
-        </DirectoryPickerContext.Provider>
-      </ThemeProvider>
+      <DirectoryPickerContext.Provider value={options.picker === true ? PICKER : undefined}>
+        <HandoffModal
+          getConfigOptionIndex={() => undefined}
+          onCancel={() => undefined}
+          onConfirm={arg => confirmed.push(arg)}
+          open
+          selectableLaunchTargets={[CODEX]}
+          source={SOURCE}
+          sourceLaunchTarget={CODEX}
+          usableLaunchTargets={[CODEX]}
+          {...props}
+        />
+      </DirectoryPickerContext.Provider>
     </RegistryContext.Provider>
   );
   render(ui);
   return { confirmed, registry };
 };
 
+describe('HandoffModal dismissal', () => {
+  it('Escape cancels without confirming', async () => {
+    let cancelled = 0;
+    const { confirmed } = renderModal({
+      onCancel: () => {
+        cancelled += 1;
+      },
+    });
+    fireEvent.keyDown(await screen.findByRole('dialog'), { key: 'Escape' });
+    await waitFor(() => {
+      assert.strictEqual(cancelled, 1);
+    });
+    assert.deepStrictEqual(confirmed, []);
+  });
+});
+
+describe('HandoffModal Projects', () => {
+  it('disables archived Projects in the Project menu', () => {
+    const { registry } = renderModal();
+    const other = projectIds.get(resolve('/p/other')) ?? '';
+    registry.set(userSettingsDocumentAtom, AsyncResult.success({ showArchived: true }));
+    registry.set(projectsAtom, [
+      directoryProject(resolve('/p/main')),
+      { ...directoryProject(resolve('/p/other')), archivedAt: 1, id: other },
+    ]);
+    const options = openProjectMenu();
+    const archived = options.find(option => option.textContent?.startsWith('other'))!;
+    assert.strictEqual(archived.getAttribute('aria-disabled'), 'true');
+  });
+});
+
 describe('HandoffModal location and background', () => {
   it('defaults to the source Project, no directory edit and foreground', () => {
     const { confirmed } = renderModal();
-    assert.strictEqual(screen.getByLabelText<HTMLInputElement>('Run in background').checked, false);
+    assert.strictEqual(
+      screen.getByRole('checkbox', { name: 'Run in background' }).getAttribute('aria-checked'),
+      'false',
+    );
     fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
     assert.deepStrictEqual(confirmed, [
       {
@@ -125,15 +182,15 @@ describe('HandoffModal location and background', () => {
     ]);
   });
 
-  it('lists the real Projects, the source first, and sends the chosen one', () => {
+  it('lists the real Projects, the source first, and sends the chosen one', async () => {
     const { confirmed } = renderModal();
     // The current Project is what the closed select shows by default.
-    assert.strictEqual(screen.getByRole('combobox', { name: 'Project' }).textContent, 'main (current)');
+    assert.include(screen.getByRole('combobox', { name: 'Project' }).textContent, 'main (current)');
     assert.deepStrictEqual(
       openProjectMenu().map(option => option.textContent),
       ['main (current)', 'other'],
     );
-    fireEvent.click(screen.getByRole('option', { name: 'other' }));
+    await chooseProject('other');
     fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
     assert.deepStrictEqual(confirmed[0].location, {
       _tag: 'Project',
@@ -157,20 +214,20 @@ describe('HandoffModal location and background', () => {
 
   it('sends the background choice', () => {
     const { confirmed } = renderModal();
-    fireEvent.click(screen.getByLabelText('Run in background'));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Run in background' }));
     fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
     assert.isTrue(confirmed[0].background);
   });
 
-  it('edits the target directories, keeps the edit while the Project changes, and sends it only for the source Project', () => {
+  it('edits the target directories, keeps the edit while the Project changes, and sends it only for the source Project', async () => {
     const { confirmed } = renderModal({}, { dirs: true });
     fireEvent.click(screen.getByRole('button', { name: '+1 directories' }));
     fireEvent.click(screen.getByRole('button', { name: `Remove ${resolve('/lib/a')}` }));
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
-    chooseProject('other');
+    await chooseProject('other');
     assert.isNull(screen.queryByRole('button', { name: '+ directories' }));
-    chooseProject('main (current)');
+    await chooseProject('main (current)');
     fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
 
     assert.deepStrictEqual(confirmed[0].location, { _tag: 'SourceProject', additionalDirectories: [] });
@@ -224,18 +281,16 @@ describe('HandoffModal confirm', () => {
     let index: ConfigOptionIndex | undefined;
     const ui = () => (
       <RegistryContext.Provider value={registry}>
-        <ThemeProvider theme={theme}>
-          <HandoffModal
-            getConfigOptionIndex={() => index}
-            onCancel={() => undefined}
-            onConfirm={arg => confirmed.push(arg)}
-            open
-            selectableLaunchTargets={[CODEX]}
-            source={SOURCE}
-            sourceLaunchTarget={CODEX}
-            usableLaunchTargets={[CODEX]}
-          />
-        </ThemeProvider>
+        <HandoffModal
+          getConfigOptionIndex={() => index}
+          onCancel={() => undefined}
+          onConfirm={arg => confirmed.push(arg)}
+          open
+          selectableLaunchTargets={[CODEX]}
+          source={SOURCE}
+          sourceLaunchTarget={CODEX}
+          usableLaunchTargets={[CODEX]}
+        />
       </RegistryContext.Provider>
     );
 
@@ -289,5 +344,40 @@ describe('HandoffModal modes', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: 'Fresh start' }));
     assert.strictEqual(confirmAfter(confirmed).seedText, 'Go on.');
+  });
+});
+
+describe('HandoffModal nested modal focus return', () => {
+  it('keeps the form and focuses Add Project\u2019s Project select when its picker is cancelled', async () => {
+    renderModal({}, { picker: true });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Seed text' }), { target: { value: 'my seed' } });
+    pickOption('Add Project…');
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel picker' }));
+    const trigger = await screen.findByRole('combobox', { name: 'Project' });
+    await waitFor(() => {
+      assert.strictEqual(document.activeElement, trigger);
+    });
+    assert.strictEqual(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Seed text' }).value, 'my seed');
+  });
+
+  it('focuses the Project select after a picked directory is selected', async () => {
+    renderModal({}, { picker: true });
+    pickOption('Add Project…');
+    fireEvent.click(await screen.findByRole('button', { name: 'Choose other' }));
+    const trigger = await screen.findByRole('combobox', { name: 'Project' });
+    await waitFor(() => {
+      assert.strictEqual(document.activeElement, trigger);
+    });
+  });
+
+  it('focuses the directories button when the directories editor closes', async () => {
+    renderModal({}, { dirs: true });
+    const open = screen.getByRole('button', { name: /director/i });
+    open.focus();
+    fireEvent.click(open);
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+    await waitFor(() => {
+      assert.strictEqual(document.activeElement, screen.getByRole('button', { name: /director/i }));
+    });
   });
 });

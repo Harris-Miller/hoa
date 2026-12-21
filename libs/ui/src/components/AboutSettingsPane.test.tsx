@@ -1,13 +1,11 @@
 import { it } from '@effect/vitest';
 // @vitest-environment happy-dom
 import { OpenUrl } from '@lib/context-services';
-import { ThemeProvider } from '@mui/material/styles';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Effect, Layer, ManagedRuntime } from 'effect';
 import { afterEach, describe, expect, vi } from 'vitest';
 
 import { mockHostLayer } from '../atoms/mockHostLayer.testing.ts';
-import { theme } from '../theme/themes.ts';
 import { AboutSettingsPane, GITHUB_REPO_URL } from './AboutSettingsPane.tsx';
 
 const open = vi.hoisted(() => vi.fn());
@@ -28,11 +26,7 @@ afterEach(async () => {
 
 const renderPane = () => {
   runtime.current = ManagedRuntime.make(Layer.merge(mockHostLayer, Layer.succeed(OpenUrl, { open })));
-  render(
-    <ThemeProvider theme={theme}>
-      <AboutSettingsPane />
-    </ThemeProvider>,
-  );
+  render(<AboutSettingsPane />);
 };
 
 describe('AboutSettingsPane', () => {
