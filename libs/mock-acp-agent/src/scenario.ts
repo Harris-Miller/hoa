@@ -151,3 +151,15 @@ export type ScenarioDefinition = {
   readonly make: (params: Readonly<Record<string, string>>) => unknown;
   readonly name: string;
 };
+
+/**
+ * Pads `sessionIds` to `count` with `mock-session-<n>` ids (never shrinks). A live app creates more sessions than a
+ * scenario scripts (it probes the agent's config options on a throwaway session first), so its launcher asks for more.
+ */
+export const withSessionCount = (sessionIds: readonly string[], count: number | undefined): readonly string[] => [
+  ...sessionIds,
+  ...Array.from(
+    { length: Math.max(0, (count ?? 0) - sessionIds.length) },
+    (_, i) => `mock-session-${sessionIds.length + i + 1}`,
+  ),
+];

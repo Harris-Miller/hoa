@@ -4,6 +4,7 @@ import { ndJsonStream } from '@agentclientprotocol/sdk';
 
 import { makeMockAgent } from './agent.ts';
 import { parseCli, usageText } from './cli.ts';
+import { withSessionCount } from './scenario.ts';
 import { loadScenario, scenarios } from './scenarios/registry.ts';
 
 // Stdout carries protocol traffic only; everything human-readable goes to stderr.
@@ -25,7 +26,8 @@ if (command._tag === 'usage') {
 
 let scenario;
 try {
-  scenario = loadScenario(command.scenario, command.params);
+  const loaded = loadScenario(command.scenario, command.params);
+  scenario = { ...loaded, sessionIds: withSessionCount(loaded.sessionIds, command.sessionCount) };
 } catch (error) {
   log(error instanceof Error ? error.message : String(error));
   process.exit(2);

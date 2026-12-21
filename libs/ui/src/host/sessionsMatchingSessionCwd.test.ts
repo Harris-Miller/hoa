@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest';
 
+import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
 import { firstFolderPath, sessionsMatchingSessionCwd } from './sessionsMatchingSessionCwd.ts';
 
 const emptySnapshot = { sessionHistory: [], sessions: {} };
@@ -8,7 +9,7 @@ const never = () => false;
 
 describe('sessionsMatchingSessionCwd', () => {
   it('matches active and activating by resolved cwd; skips inactive', () => {
-    const getSnapshot = (launchTarget: 'claude-agent-acp' | 'codex-acp' | 'cursor-acp' | 'antigravity-acp') => {
+    const getSnapshot = (launchTarget: AgentLaunchTarget) => {
       if (launchTarget !== 'codex-acp') {
         return emptySnapshot;
       }
@@ -33,7 +34,7 @@ describe('sessionsMatchingSessionCwd', () => {
   });
 
   it('leaves out a Spawned subagent session: its parent deactivation ends it', () => {
-    const getSnapshot = (launchTarget: 'claude-agent-acp' | 'codex-acp' | 'cursor-acp' | 'antigravity-acp') =>
+    const getSnapshot = (launchTarget: AgentLaunchTarget) =>
       launchTarget === 'claude-agent-acp'
         ? {
             sessionHistory: [],
@@ -56,7 +57,7 @@ describe('sessionsMatchingSessionCwd', () => {
   });
 
   it('uses history cwd when snapshot cwd missing', () => {
-    const getSnapshot = (launchTarget: 'claude-agent-acp' | 'codex-acp' | 'cursor-acp' | 'antigravity-acp') => {
+    const getSnapshot = (launchTarget: AgentLaunchTarget) => {
       if (launchTarget !== 'codex-acp') {
         return emptySnapshot;
       }
@@ -73,7 +74,7 @@ describe('sessionsMatchingSessionCwd', () => {
   });
 
   it('matches undefined previous cwd when session cwd unresolved', () => {
-    const getSnapshot = (launchTarget: 'claude-agent-acp' | 'codex-acp' | 'cursor-acp' | 'antigravity-acp') => {
+    const getSnapshot = (launchTarget: AgentLaunchTarget) => {
       if (launchTarget !== 'codex-acp') {
         return emptySnapshot;
       }

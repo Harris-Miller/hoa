@@ -75,6 +75,28 @@ Each branch has a stable Hub port and discovery file. If its port collides with 
 
 Branch databases are not backed up or deleted automatically. To remove one, close all apps using the branch and wait for its Hub to exit. Then remove its `hoa-<branch>-<hash>.sqlite` file and any matching `-wal` and `-shm` files together. Keep `hoa.sqlite` and its sidecars.
 
+### Live-app testing with the mock ACP agent
+
+Drive the real desktop app against the [scripted mock ACP agent](./libs/mock-acp-agent/README.md): no provider credentials, no downloaded runtime, and no shared state with your HOA.
+
+```sh
+pnpm run tauri:build:e2e                      # once per change: debug build, no bundle (needs Rust)
+pnpm --filter=@apps/desktop run tauri:e2e     # launch an isolated run (add -- --scenario=<name>, --keep)
+```
+
+`tauri:build:e2e` builds the frontend with `vite --mode e2e`, which bakes in the test-only `mock-acp` launch target (`HOA_MOCK_ACP`), and builds Rust in the debug profile, which compiles in the MCP bridge (`.mcp.json` drives it on port 9223; stop a running `tauri:dev` first). Neither is in a release build: `vite build` drops the mock launch code, and release Cargo builds omit the bridge. The binary is `apps/desktop/src-tauri/target/debug/desktop` and uses its own identifier `com.hoa.e2e`.
+
+Each `tauri:e2e` run is isolated under `~/.hoa-test/run-<id>/` (inside your home because the app's file scope is `$HOME`):
+
+- `HOA_HOME` points the app and its Hub at `run-<id>/.hoa`: settings, database, Hub discovery file. It replaces `~/.hoa` for the app and the Hub (the Hub already honoured it).
+- `settings.json` pins a free `hubPort` and `devHubPort`, enables only Mock ACP, so runs never share a Hub with each other or an installed HOA.
+- `run-<id>/workspace` is a fresh git folder to open as a Project. In the app: New Project, Choose…, tick Show hidden, open `.hoa-test`, the run folder and `workspace`.
+- Mock session and message ids are fixed by the scenario, so assert on text. The app still generates its own ids.
+
+Quit the app (or Ctrl+C the launcher) to clean up: the launcher stops the run's Hub, checks its ports are closed and deletes `run-<id>`. It prints `Cleanup verified` on success; `--keep` leaves the run. A crashed launcher leaves `~/.hoa-test/run-*`: stop any `hub.mjs` still listening, then delete it.
+
+Known gaps: a test build still has the updater and the OS-level WebView storage of `com.hoa.e2e` is shared between runs; the launcher has been run on macOS only (Windows is untested, see below). On Windows the app does not kill its child process tree (`kill_process_tree` is Unix-only), so the launcher ends the app with `taskkill /T`.
+
 ### VS Code extension
 
 ```sh
