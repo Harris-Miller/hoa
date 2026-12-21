@@ -68,7 +68,7 @@ A turn with no `stop` step ends `end_turn`. Ids are fixed in the scenario (`sess
 
 ## Gates and cancellation
 
-Gates replace wall-clock sleeps. A test waits for the chunk streamed before the gate, then either sends `session/cancel` (the turn stops at once with `cancelled`) or notifies `_mock/release_gate` with `{ name }` (the turn continues). Cancellation also interrupts `delay`, `permission` and `elicit` waits. With `ignoreCancel`, cancel does nothing, simulating a stuck agent.
+Gates replace wall-clock sleeps. A test waits for the chunk streamed before the gate, then either sends `session/cancel` (the turn stops at once with `cancelled`) or notifies `_mock/release_gate` with `{ name }` (the turn continues). Cancellation also interrupts `delay`, `permission` and `elicit` waits. Gates are agent-global latches: once released they stay open for every later turn and session. A `session/cancel` with no turn in flight is a no-op. With `ignoreCancel`, cancel does nothing, simulating a stuck agent.
 
 ## Data policy
 

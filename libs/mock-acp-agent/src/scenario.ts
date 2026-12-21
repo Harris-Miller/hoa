@@ -132,7 +132,7 @@ export const Scenario = Schema.Struct({
   /** Simulates a stuck agent: `session/cancel` is accepted and ignored. */
   ignoreCancel: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
   name: Schema.String,
-  /** Ids handed out by successive `session/new` calls (the last one repeats once exhausted). */
+  /** Ids handed out by successive `session/new` calls (`session/new` errors once exhausted). */
   sessionIds: Schema.Array(Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed(['mock-session-1']))),
   /** Pre-existing sessions replayed by `session/load`. */
   sessions: Schema.Record(Schema.String, Schema.Struct({ history: Schema.Array(HistoryItem) })).pipe(

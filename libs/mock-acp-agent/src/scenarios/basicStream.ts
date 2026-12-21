@@ -3,7 +3,6 @@ import type { ScenarioDefinition } from '../scenario.ts';
 export const basicStream: ScenarioDefinition = {
   description: 'One turn: thought, a tool call that completes, then three message chunks (stable ids)',
   make: () => ({
-    name: 'basic-stream',
     turns: [
       {
         steps: [

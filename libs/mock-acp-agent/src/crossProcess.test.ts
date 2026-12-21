@@ -2,7 +2,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { NodeServices } from '@effect/platform-node';
-import { assert, describe, it } from '@effect/vitest';
+import { assert, layer } from '@effect/vitest';
 import { ClientRpcs, connectAcpAgent } from '@lib/effect-acp';
 import { Effect, Exit, Fiber, Queue, Schedule, Scope, Stream } from 'effect';
 import { ChildProcess } from 'effect/process';
@@ -60,9 +60,9 @@ const connect = Effect.fn('connect')(function* (
 /** The wire schema types are open unions; read plain fields untyped. */
 const field = (value: unknown, key: string): unknown => (value as Record<string, unknown> | undefined)?.[key];
 
-const text = (value: Update): unknown => (value.update.content as { text?: string } | undefined)?.text;
+const messageText = (value: Update): unknown => (value.update.content as { text?: string } | undefined)?.text;
 
-describe('mock-acp-agent over stdio', () => {
+layer(NodeServices.layer)('mock-acp-agent over stdio', it => {
   it.effect('streams a scripted turn with stable ids and end_turn', () =>
     Effect.gen(function* () {
       const { connection, initialize, take } = yield* connect('basic-stream');
@@ -91,9 +91,9 @@ describe('mock-acp-agent over stdio', () => {
           'agent_message_chunk',
         ],
       );
-      assert.deepStrictEqual(updates.slice(3).map(text), ['Hello', ', ', 'world.']);
+      assert.deepStrictEqual(updates.slice(3).map(messageText), ['Hello', ', ', 'world.']);
       assert.ok(updates.slice(3).every(u => u.update.messageId === 'basic-msg-1'));
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.scoped),
   );
 
   it.effect('fails extra prompts with a clear error', () =>
@@ -104,7 +104,7 @@ describe('mock-acp-agent over stdio', () => {
       yield* connection.agent['session/prompt'](prompt);
       const error = yield* connection.agent['session/prompt'](prompt).pipe(Effect.flip);
       assert.strictEqual(field(error, 'code'), -32602);
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.scoped),
   );
 
   it.effect('replays history on session/load and rejects unknown ids', () =>
@@ -115,7 +115,7 @@ describe('mock-acp-agent over stdio', () => {
       yield* connection.agent['session/load']({ cwd: MOCK_CWD, mcpServers: [], sessionId: 'history-session-1' });
       const replay = yield* take(2);
       assert.deepStrictEqual(
-        replay.map(u => [u.update.sessionUpdate, u.update.messageId, text(u)]),
+        replay.map(u => [u.update.sessionUpdate, u.update.messageId, messageText(u)]),
         [
           ['user_message_chunk', 'hist-user-1', 'What is 2+2?'],
           ['agent_message_chunk', 'hist-agent-1', 'Four.'],
@@ -128,7 +128,7 @@ describe('mock-acp-agent over stdio', () => {
         sessionId: 'nope',
       }).pipe(Effect.flip);
       assert.strictEqual(field(failure, 'code'), -32602);
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.scoped),
   );
 
   it.effect('cancel stops a turn blocked on a gate with stopReason cancelled', () =>
@@ -141,12 +141,12 @@ describe('mock-acp-agent over stdio', () => {
       }).pipe(Effect.forkScoped);
 
       const [first] = yield* take(1);
-      assert.strictEqual(text(first), 'before-gate');
+      assert.strictEqual(messageText(first), 'before-gate');
       yield* connection.notify('session/cancel', { sessionId: session.sessionId });
 
       const result = yield* Fiber.join(prompt);
       assert.strictEqual(result.stopReason, 'cancelled');
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.scoped),
   );
 
   it.effect('releasing the gate lets the turn finish', () =>
@@ -164,8 +164,8 @@ describe('mock-acp-agent over stdio', () => {
       const result = yield* Fiber.join(prompt);
       assert.strictEqual(result.stopReason, 'end_turn');
       const [last] = yield* take(1);
-      assert.strictEqual(text(last), 'after-gate');
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+      assert.strictEqual(messageText(last), 'after-gate');
+    }).pipe(Effect.scoped),
   );
 
   it.effect('session/new rejects once the configured session ids are exhausted', () =>
@@ -174,8 +174,8 @@ describe('mock-acp-agent over stdio', () => {
       const first = yield* connection.agent['session/new']({ cwd: MOCK_CWD, mcpServers: [] });
       assert.strictEqual(first.sessionId, 'mock-session-1');
       const second = yield* Effect.flip(connection.agent['session/new']({ cwd: MOCK_CWD, mcpServers: [] }));
-      assert.isDefined(second);
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+      assert.strictEqual(field(second, 'code'), -32602);
+    }).pipe(Effect.scoped),
   );
 
   it.effect('permission: a selected outcome continues, a cancelled outcome cancels the turn', () =>
@@ -195,7 +195,7 @@ describe('mock-acp-agent over stdio', () => {
         sessionId: s2.sessionId,
       });
       assert.strictEqual(cancelled.stopReason, 'cancelled');
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.scoped),
   );
 
   it.effect('elicitation: an accepted form continues the turn', () =>
@@ -207,7 +207,7 @@ describe('mock-acp-agent over stdio', () => {
         sessionId: session.sessionId,
       });
       assert.strictEqual(result.stopReason, 'end_turn');
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.scoped),
   );
 
   it.effect('session/set_config_option updates and echoes the options', () =>
@@ -220,7 +220,7 @@ describe('mock-acp-agent over stdio', () => {
         value: 'other-model',
       });
       assert.strictEqual(field(result.configOptions[0], 'currentValue'), 'other-model');
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.scoped),
   );
 
   it.effect('exits 0 when stdin closes', () =>
@@ -229,7 +229,7 @@ describe('mock-acp-agent over stdio', () => {
       yield* Stream.empty.pipe(Stream.run(handle.stdin));
       const code = yield* handle.exitCode;
       assert.strictEqual(Number(code), 0);
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.scoped),
   );
 
   it.effect('process exits when the scope closes, even with a turn blocked on a gate', () =>
@@ -275,13 +275,13 @@ describe('mock-acp-agent over stdio', () => {
         Effect.timeout('5 seconds'),
       );
       assert.isFalse(yield* alive());
-    }).pipe(Effect.provide(NodeServices.layer)),
+    }),
   );
 
   it.effect('exits 2 on a usage error', () =>
     Effect.gen(function* () {
       const handle = yield* spawnCommand('--scenario=does-not-exist');
       assert.strictEqual(Number(yield* handle.exitCode), 2);
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.scoped),
   );
 });

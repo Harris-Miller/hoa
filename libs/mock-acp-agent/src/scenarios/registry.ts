@@ -22,5 +22,5 @@ export const loadScenario = (name: string, params: Readonly<Record<string, strin
   if (definition === undefined) {
     throw new Error(`unknown scenario "${name}". Known: ${scenarios.map(candidate => candidate.name).join(', ')}`);
   }
-  return decodeScenario(definition.make(params));
+  return decodeScenario({ ...(definition.make(params) as object), name: definition.name });
 };

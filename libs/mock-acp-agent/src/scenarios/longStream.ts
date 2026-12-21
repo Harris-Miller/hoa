@@ -25,7 +25,6 @@ export const longStream: ScenarioDefinition = {
     const chunks = positiveInt(params, 'chunks', 2000);
     const chunkSize = positiveInt(params, 'chunkSize', 40);
     return {
-      name: 'long-stream',
       turns: [
         {
           steps: Array.from({ length: chunks }, (_, index) => ({

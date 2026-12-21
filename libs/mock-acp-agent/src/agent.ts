@@ -7,6 +7,7 @@ import type {
 } from '@agentclientprotocol/sdk';
 import { agent, methods, PROTOCOL_VERSION, RequestError } from '@agentclientprotocol/sdk';
 
+import { untilAborted } from './abort.ts';
 import { makeGates } from './gates.ts';
 import type { ConfigOption, Scenario, Step } from './scenario.ts';
 
@@ -22,25 +23,13 @@ type SessionState = {
   turnsRun: number;
 };
 
-/** Resolves `true` after `ms`, `false` if `signal` aborts first. Never leaves a timer pending after abort. */
+/** Resolves `true` after `ms`, `false` if `signal` aborts first. */
 const sleep = (ms: number, signal: AbortSignal): Promise<boolean> =>
-  new Promise<boolean>(resolve => {
-    if (signal.aborted) {
-      resolve(false);
-      return;
-    }
-    // Settling twice is a no-op, so the listener left behind after the timer fires is harmless.
-    const timer = setTimeout(() => {
-      resolve(true);
-    }, ms);
-    signal.addEventListener(
-      'abort',
-      () => {
-        clearTimeout(timer);
-        resolve(false);
-      },
-      { once: true },
-    );
+  untilAborted(signal, done => {
+    const timer = setTimeout(done, ms);
+    return () => {
+      clearTimeout(timer);
+    };
   });
 
 /** Settles with `promise`, or `undefined` as soon as `signal` aborts (the late result is dropped). */
@@ -73,7 +62,7 @@ const toWire = (option: MutableConfigOption): SessionConfigOption => ({
 
 type PermissionResult = { readonly outcome: { readonly outcome: string } };
 
-const text = (value: string) => ({ text: value, type: 'text' as const });
+const textContent = (value: string) => ({ text: value, type: 'text' as const });
 
 export const makeMockAgent = (scenario: Scenario): AgentApp => {
   const gates = makeGates();
@@ -111,7 +100,7 @@ export const makeMockAgent = (scenario: Scenario): AgentApp => {
       case 'message':
       case 'thought': {
         await update(client, sessionId, {
-          content: text(step.text),
+          content: textContent(step.text),
           ...(step.messageId === undefined ? {} : { messageId: step.messageId }),
           sessionUpdate: step.kind === 'message' ? 'agent_message_chunk' : 'agent_thought_chunk',
         });
@@ -168,99 +157,102 @@ export const makeMockAgent = (scenario: Scenario): AgentApp => {
     }
   };
 
-  return agent({ name: 'mock-acp-agent' })
-    .onRequest(methods.agent.initialize, () => ({
-      agentCapabilities: {
-        loadSession: Object.keys(scenario.sessions).length > 0,
-        ...scenario.agentCapabilities,
-      },
-      agentInfo: { name: 'mock-acp-agent', version: '0.0.0' },
-      protocolVersion: PROTOCOL_VERSION,
-    }))
-    .onRequest(methods.agent.session.new, () => {
-      const sessionId = scenario.sessionIds[nextSessionIndex];
-      if (sessionId === undefined) {
-        throw RequestError.invalidParams(
-          { configured: scenario.sessionIds.length },
-          `scenario configures ${scenario.sessionIds.length} session id(s); all handed out`,
-        );
-      }
-      if (sessions.has(sessionId)) {
-        throw RequestError.invalidParams({ sessionId }, `session "${sessionId}" already open`);
-      }
-      nextSessionIndex += 1;
-      const state = openSession(sessionId);
-      return { configOptions: state.configOptions.map(toWire), sessionId };
-    })
-    .onRequest(methods.agent.session.load, async ({ client, params }) => {
-      const known = scenario.sessions[params.sessionId];
-      if (known === undefined) {
-        throw RequestError.invalidParams({ sessionId: params.sessionId }, `unknown session "${params.sessionId}"`);
-      }
-      const state = sessions.get(params.sessionId) ?? openSession(params.sessionId);
-      for (const item of known.history) {
-        // oxlint-disable-next-line no-await-in-loop -- replay order is part of the contract
-        await update(client, params.sessionId, {
-          content: text(item.text),
-          messageId: item.messageId,
-          sessionUpdate: item.role === 'user' ? 'user_message_chunk' : 'agent_message_chunk',
-        });
-      }
-      return { configOptions: state.configOptions.map(toWire) };
-    })
-    .onRequest(methods.agent.session.setConfigOption, ({ params }) => {
-      const state = requireSession(params.sessionId);
-      const option = state.configOptions.find(candidate => candidate.id === params.configId);
-      if (option === undefined || typeof params.value !== 'string') {
-        throw RequestError.invalidParams({ configId: params.configId }, `unknown select option "${params.configId}"`);
-      }
-      option.currentValue = params.value;
-      return { configOptions: state.configOptions.map(toWire) };
-    })
-    .onRequest(methods.agent.session.prompt, async ({ client, params }) => {
-      const state = requireSession(params.sessionId);
-      const turn = scenario.turns[state.turnsRun];
-      if (turn === undefined) {
-        throw RequestError.invalidParams(
-          { turn: state.turnsRun + 1 },
-          `scenario "${scenario.name}" has no turn ${state.turnsRun + 1} (it defines ${scenario.turns.length})`,
-        );
-      }
-      state.turnsRun += 1;
-      const abort = new AbortController();
-      state.abort = abort;
-      try {
-        for (const step of turn.steps) {
-          if (abort.signal.aborted) {
-            return { stopReason: 'cancelled' as const };
-          }
-          // oxlint-disable-next-line no-await-in-loop -- steps are strictly ordered
-          const stop = await runStep(client, params.sessionId, step, abort.signal);
-          if (stop !== undefined) {
-            return { stopReason: stop };
-          }
+  return (
+    agent({ name: 'mock-acp-agent' })
+      .onRequest(methods.agent.initialize, () => ({
+        agentCapabilities: {
+          loadSession: Object.keys(scenario.sessions).length > 0,
+          ...scenario.agentCapabilities,
+        },
+        agentInfo: { name: 'mock-acp-agent', version: '0.0.0' },
+        protocolVersion: PROTOCOL_VERSION,
+      }))
+      .onRequest(methods.agent.session.new, () => {
+        const sessionId = scenario.sessionIds[nextSessionIndex];
+        if (sessionId === undefined) {
+          throw RequestError.invalidParams(
+            { configured: scenario.sessionIds.length },
+            `scenario configures ${scenario.sessionIds.length} session id(s); all handed out`,
+          );
         }
-        return { stopReason: abort.signal.aborted ? ('cancelled' as const) : ('end_turn' as const) };
-      } finally {
-        state.abort = undefined;
-      }
-    })
-    .onNotification(methods.agent.session.cancel, ({ params }) => {
-      if (!scenario.ignoreCancel) {
-        sessions.get(params.sessionId)?.abort?.abort();
-      }
-    })
-    .onNotification(
-      RELEASE_GATE_METHOD,
-      (raw: unknown) => {
-        const name = (raw as { name?: unknown } | null)?.name;
-        if (typeof name !== 'string') {
-          throw new Error(`${RELEASE_GATE_METHOD} requires { name: string }`);
+        if (sessions.has(sessionId)) {
+          throw RequestError.invalidParams({ sessionId }, `session "${sessionId}" already open`);
         }
-        return name;
-      },
-      ({ params }) => {
-        gates.release(params);
-      },
-    );
+        nextSessionIndex += 1;
+        const state = openSession(sessionId);
+        return { configOptions: state.configOptions.map(toWire), sessionId };
+      })
+      .onRequest(methods.agent.session.load, async ({ client, params }) => {
+        const known = scenario.sessions[params.sessionId];
+        if (known === undefined) {
+          throw RequestError.invalidParams({ sessionId: params.sessionId }, `unknown session "${params.sessionId}"`);
+        }
+        const state = openSession(params.sessionId);
+        for (const item of known.history) {
+          // oxlint-disable-next-line no-await-in-loop -- replay order is part of the contract
+          await update(client, params.sessionId, {
+            content: textContent(item.text),
+            messageId: item.messageId,
+            sessionUpdate: item.role === 'user' ? 'user_message_chunk' : 'agent_message_chunk',
+          });
+        }
+        return { configOptions: state.configOptions.map(toWire) };
+      })
+      .onRequest(methods.agent.session.setConfigOption, ({ params }) => {
+        const state = requireSession(params.sessionId);
+        const option = state.configOptions.find(candidate => candidate.id === params.configId);
+        if (option === undefined || typeof params.value !== 'string') {
+          throw RequestError.invalidParams({ configId: params.configId }, `unknown select option "${params.configId}"`);
+        }
+        option.currentValue = params.value;
+        return { configOptions: state.configOptions.map(toWire) };
+      })
+      .onRequest(methods.agent.session.prompt, async ({ client, params }) => {
+        const state = requireSession(params.sessionId);
+        const turn = scenario.turns[state.turnsRun];
+        if (turn === undefined) {
+          throw RequestError.invalidParams(
+            { turn: state.turnsRun + 1 },
+            `scenario "${scenario.name}" has no turn ${state.turnsRun + 1} (it defines ${scenario.turns.length})`,
+          );
+        }
+        state.turnsRun += 1;
+        const abort = new AbortController();
+        state.abort = abort;
+        try {
+          for (const step of turn.steps) {
+            if (abort.signal.aborted) {
+              return { stopReason: 'cancelled' as const };
+            }
+            // oxlint-disable-next-line no-await-in-loop -- steps are strictly ordered
+            const stop = await runStep(client, params.sessionId, step, abort.signal);
+            if (stop !== undefined) {
+              return { stopReason: stop };
+            }
+          }
+          return { stopReason: abort.signal.aborted ? ('cancelled' as const) : ('end_turn' as const) };
+        } finally {
+          state.abort = undefined;
+        }
+      })
+      // A cancel with no turn in flight is a no-op, as in the protocol: it never carries over to a later prompt.
+      .onNotification(methods.agent.session.cancel, ({ params }) => {
+        if (!scenario.ignoreCancel) {
+          sessions.get(params.sessionId)?.abort?.abort();
+        }
+      })
+      .onNotification(
+        RELEASE_GATE_METHOD,
+        (raw: unknown) => {
+          const name = (raw as { name?: unknown } | null)?.name;
+          if (typeof name !== 'string') {
+            throw new Error(`${RELEASE_GATE_METHOD} requires { name: string }`);
+          }
+          return name;
+        },
+        ({ params }) => {
+          gates.release(params);
+        },
+      )
+  );
 };

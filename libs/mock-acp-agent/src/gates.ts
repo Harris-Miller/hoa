@@ -1,4 +1,9 @@
-/** Named release points. A gate is a latch: releasing before anyone waits still lets a later wait pass. */
+import { untilAborted } from './abort.ts';
+
+/**
+ * Named release points. A gate is an agent-global latch: releasing before anyone waits still lets a later wait pass,
+ * and once released it stays open for every later turn and session of this process.
+ */
 export type Gates = {
   readonly release: (name: string) => void;
   /** Resolves `true` when released, `false` when `signal` aborts first. */
@@ -18,28 +23,17 @@ export const makeGates = (): Gates => {
       waiters.delete(name);
     },
     wait: (name, signal) =>
-      new Promise<boolean>(resolve => {
+      untilAborted(signal, done => {
         if (released.has(name)) {
-          resolve(true);
-          return;
-        }
-        if (signal.aborted) {
-          resolve(false);
-          return;
+          done();
+          return () => undefined;
         }
         const set = waiters.get(name) ?? new Set<() => void>();
         waiters.set(name, set);
-        // Settling twice is a no-op, so a stale waiter left behind by an abort is harmless.
-        set.add(() => {
-          resolve(true);
-        });
-        signal.addEventListener(
-          'abort',
-          () => {
-            resolve(false);
-          },
-          { once: true },
-        );
+        set.add(done);
+        return () => {
+          set.delete(done);
+        };
       }),
   };
 };

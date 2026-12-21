@@ -4,7 +4,6 @@ import type { ScenarioDefinition } from '../scenario.ts';
 export const cancelMidstream: ScenarioDefinition = {
   description: 'Streams a chunk, blocks on gate "hold", then streams a final chunk (cancel or release the gate)',
   make: () => ({
-    name: 'cancel-midstream',
     turns: [
       {
         steps: [

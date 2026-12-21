@@ -10,13 +10,14 @@ _Avoid_: Fixture, recording, replay
 
 **Turn script**:
 The ordered **Steps** run for one `session/prompt`. The nth prompt on a Session runs the nth Turn script; a prompt beyond the last one fails with invalid params.
-_Avoid_: Turn (alone; ambiguous with the Harness's Prompt turn)
+In code this is `Turn` / `Scenario.turns`.
+_Avoid_: "Turn" alone in prose (ambiguous with the Harness's Prompt turn)
 
 **Step**:
 One action in a Turn script: `message`, `thought`, `toolCall`, `plan`, `permission`, `elicit`, `delay`, `gate` or `stop`. Steps run strictly in order, and cancellation is observed between them.
 
 **Gate**:
-A named release point a `gate` Step blocks on. It is a latch: once released it stays open. The Client releases it with the `_mock/release_gate` notification (`{ name }`); `session/cancel` ends a turn blocked on one.
+A named release point a `gate` Step blocks on. It is an agent-global latch: once released it stays open for every later turn and Session of the process. The Client releases it with the `_mock/release_gate` notification (`{ name }`); `session/cancel` ends a turn blocked on one.
 _Avoid_: Sleep, timer (use a `delay` Step for fixed waits)
 
 **Session history**:

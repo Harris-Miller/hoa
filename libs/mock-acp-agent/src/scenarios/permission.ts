@@ -3,7 +3,6 @@ import type { ScenarioDefinition } from '../scenario.ts';
 export const permission: ScenarioDefinition = {
   description: 'Requests permission for a tool call, then continues (a cancelled outcome ends the turn cancelled)',
   make: () => ({
-    name: 'permission',
     turns: [
       {
         steps: [
