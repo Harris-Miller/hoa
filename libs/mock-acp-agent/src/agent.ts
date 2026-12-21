@@ -60,7 +60,7 @@ const toWire = (option: MutableConfigOption): SessionConfigOption => ({
   options: option.options.map(entry => ({ ...entry })),
 });
 
-type PermissionResult = { readonly outcome: { readonly outcome: string } };
+type PermissionResult = { readonly outcome: { readonly outcome: string; readonly optionId?: string } };
 
 const textContent = (value: string) => ({ text: value, type: 'text' as const });
 
@@ -129,9 +129,20 @@ export const makeMockAgent = (scenario: Scenario): AgentApp => {
           } satisfies RequestPermissionRequest),
           signal,
         );
-        return response === undefined || (response as PermissionResult).outcome.outcome === 'cancelled'
-          ? 'cancelled'
-          : undefined;
+        if (response === undefined || (response as PermissionResult).outcome.outcome === 'cancelled') {
+          return 'cancelled';
+        }
+        const selected = (response as PermissionResult).outcome.optionId;
+        const option = step.options.find(candidate => candidate.optionId === selected);
+        if (option?.kind === 'reject_once' || option?.kind === 'reject_always') {
+          await update(client, sessionId, {
+            sessionUpdate: 'tool_call_update',
+            status: 'failed',
+            toolCallId: step.toolCallId,
+          });
+          return 'end_turn';
+        }
+        return undefined;
       }
       case 'elicit': {
         const response = await orAborted(

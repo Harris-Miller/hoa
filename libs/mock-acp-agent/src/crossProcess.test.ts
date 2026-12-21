@@ -25,7 +25,7 @@ type Update = { readonly sessionId: string; readonly update: Record<string, unkn
 /** Spawns the mock as a real child process behind the production client wire code. */
 const connect = Effect.fn('connect')(function* (
   scenario: string,
-  options?: { readonly permissionOutcome?: 'cancelled' | 'selected'; readonly args?: readonly string[] },
+  options?: { readonly permissionOutcome?: 'cancelled' | 'selected' | 'rejected'; readonly args?: readonly string[] },
 ) {
   const updates = yield* Queue.unbounded<Update>();
   const handlers = ClientRpcs.toLayer(
@@ -38,7 +38,12 @@ const connect = Effect.fn('connect')(function* (
         Effect.succeed(
           options?.permissionOutcome === 'cancelled'
             ? { outcome: { outcome: 'cancelled' as const } }
-            : { outcome: { optionId: 'allow', outcome: 'selected' as const } },
+            : {
+                outcome: {
+                  optionId: options?.permissionOutcome === 'rejected' ? 'reject' : 'allow',
+                  outcome: 'selected' as const,
+                },
+              },
         ),
       'session/update': payload =>
         Queue.offer(updates, { sessionId: payload.sessionId, update: payload.update as Record<string, unknown> }).pipe(
@@ -195,6 +200,21 @@ layer(NodeServices.layer)('mock-acp-agent over stdio', it => {
         sessionId: s2.sessionId,
       });
       assert.strictEqual(cancelled.stopReason, 'cancelled');
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('rejected permission fails the tool without running subsequent steps', () =>
+    Effect.gen(function* () {
+      const { connection, take, updates: queue } = yield* connect('permission', { permissionOutcome: 'rejected' });
+      const session = yield* connection.agent['session/new']({ cwd: MOCK_CWD, mcpServers: [] });
+      const result = yield* connection.agent['session/prompt']({
+        prompt: [{ text: 'go', type: 'text' }],
+        sessionId: session.sessionId,
+      });
+      assert.strictEqual(result.stopReason, 'end_turn');
+      const updates = yield* take(2);
+      assert.strictEqual(updates[1]?.update.status, 'failed');
+      assert.strictEqual(yield* Queue.size(queue), 0);
     }).pipe(Effect.scoped),
   );
 

@@ -5,7 +5,7 @@ A scripted mock ACP Agent for deterministic tests. It runs as a real stdio proce
 ## Run
 
 ```sh
-pnpm --filter=@lib/mock-acp-agent run start -- --scenario=basic-stream
+pnpm --filter=@lib/mock-acp-agent run start --scenario=basic-stream
 node libs/mock-acp-agent/src/main.ts --list-scenarios
 ```
 
@@ -46,17 +46,17 @@ A scenario is plain data validated by the Schema in [`src/scenario.ts`](./src/sc
 
 ### Steps
 
-| `kind`       | Fields                                                  | Effect                                                                      |
-| ------------ | ------------------------------------------------------- | --------------------------------------------------------------------------- |
-| `message`    | `text`, `messageId?`                                    | `agent_message_chunk`                                                       |
-| `thought`    | `text`, `messageId?`                                    | `agent_thought_chunk`                                                       |
-| `toolCall`   | `toolCallId`, `title`, `status`, `toolKind?`, `update?` | `tool_call`, or `tool_call_update` when `update: true`                      |
-| `plan`       | `entries: [{ content, priority, status }]`              | `plan`                                                                      |
-| `permission` | `toolCallId`, `title`, `options`                        | `session/request_permission`; `cancelled` outcome ends the turn `cancelled` |
-| `elicit`     | `message`, `properties`                                 | form-mode `elicitation/create`; `cancel` action ends the turn `cancelled`   |
-| `delay`      | `ms`                                                    | Wait; cancel interrupts it. Prefer gates for test synchronization.          |
-| `gate`       | `name`                                                  | Block until released or cancelled                                           |
-| `stop`       | `reason`                                                | End the turn with that stop reason                                          |
+| `kind`       | Fields                                                  | Effect                                                                                   |
+| ------------ | ------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `message`    | `text`, `messageId?`                                    | `agent_message_chunk`                                                                    |
+| `thought`    | `text`, `messageId?`                                    | `agent_thought_chunk`                                                                    |
+| `toolCall`   | `toolCallId`, `title`, `status`, `toolKind?`, `update?` | `tool_call`, or `tool_call_update` when `update: true`                                   |
+| `plan`       | `entries: [{ content, priority, status }]`              | `plan`                                                                                   |
+| `permission` | `toolCallId`, `title`, `options`                        | Request permission; rejection fails the tool and ends the turn, cancellation cancels it. |
+| `elicit`     | `message`, `properties`                                 | form-mode `elicitation/create`; `cancel` action ends the turn `cancelled`                |
+| `delay`      | `ms`                                                    | Wait; cancel interrupts it. Prefer gates for test synchronization.                       |
+| `gate`       | `name`                                                  | Block until released or cancelled                                                        |
+| `stop`       | `reason`                                                | End the turn with that stop reason                                                       |
 
 A turn with no `stop` step ends `end_turn`. Ids are fixed in the scenario (`sessionId`, `messageId`, `toolCallId`), never random, so assertions are stable.
 
