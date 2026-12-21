@@ -26,6 +26,18 @@
 @theme inline {
   --font-sans: 'Inter Variable', sans-serif;
   --font-heading: var(--font-sans);
+  /* Code text follows the Host's editor font when matching; Tailwind's default stack otherwise. */
+  --font-mono: var(
+    --hoa-font-mono,
+    ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    Monaco,
+    Consolas,
+    'Liberation Mono',
+    'Courier New',
+    monospace
+  );
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -120,6 +132,20 @@
  * --focus-border / --sash-hover-size; do not set .sash-hover backgroundColor, that fills the full --sash-size hit target.
  */
 @layer components {
+  /*
+   * Chat prose and the composer use plain `text-sm`. In VS Code with Match VS Code theme on, the bridge and paint
+   * bootstrap publish `--hoa-editor-font-size` (`editor.fontSize`) and this scope swaps it in for `--text-sm` on the
+   * element itself. Descendants get the stock value back, so a nested `text-sm` control never resizes with the prose.
+   */
+  :root {
+    --hoa-text-sm: var(--text-sm);
+  }
+  .hoa-editor-text * {
+    --text-sm: var(--hoa-text-sm);
+  }
+  .hoa-editor-text {
+    --text-sm: var(--hoa-editor-font-size, var(--hoa-text-sm));
+  }
   .hoa-allotment {
     --focus-border: var(--primary);
     --sash-hover-size: 3px;

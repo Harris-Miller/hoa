@@ -55,6 +55,10 @@ export const themeFromVscode = (read: VscodeVarReader, kind: string | undefined)
   const muted = `color-mix(in srgb, ${foreground} 5%, transparent)`;
 
   const sizePx = Number.parseFloat(read('font-size'));
+  const validSize = Number.isFinite(sizePx) && sizePx > 0;
+  // Chat prose and the composer follow the user's editor font size (`editor.fontSize`); the workbench size
+  // (`--vscode-font-size`) stays the base for UI chrome and is the fallback when the editor size is unset.
+  const editorSizePx = Number.parseFloat(read('editor-font-size'));
 
   return {
     colors: {
@@ -93,7 +97,9 @@ export const themeFromVscode = (read: VscodeVarReader, kind: string | undefined)
     },
     font: {
       family: pick(DEFAULT_THEME_FONT.family, 'font-family'),
-      sizePx: Number.isFinite(sizePx) && sizePx > 0 ? sizePx : DEFAULT_THEME_FONT.sizePx,
+      sizePx: validSize ? sizePx : DEFAULT_THEME_FONT.sizePx,
+      editorSizePx: editorSizePx > 0 ? editorSizePx : validSize ? sizePx : DEFAULT_THEME_FONT.sizePx,
+      monoFamily: pick(DEFAULT_THEME_FONT.monoFamily, 'editor-font-family'),
     },
   };
 };

@@ -16,9 +16,26 @@ describe('ShadcnThemeBridge', () => {
     expect(root.classList.contains('dark')).toBe(true);
     expect(root.style.getPropertyValue('--hoa-font-family')).toBe(DEFAULT_THEME_FONT.family);
     expect(root.style.getPropertyValue('--hoa-font-size')).toBe('16px');
+    expect(root.style.getPropertyValue('--hoa-editor-font-size')).toBe('');
+    expect(root.style.getPropertyValue('--hoa-font-mono')).toBe(DEFAULT_THEME_FONT.monoFamily);
     unmount();
+    expect(root.style.getPropertyValue('--hoa-font-mono')).toBe('');
     expect(root.style.getPropertyValue('--primary')).toBe('');
     expect(root.classList.contains('dark')).toBe(false);
+  });
+
+  it('publishes the editor font size only for a font that carries one, live and removed on unmount', () => {
+    const root = document.documentElement;
+    const { rerender, unmount } = render(
+      <ShadcnThemeBridge colors={DEFAULT_DARK_COLORS} font={{ ...DEFAULT_THEME_FONT, editorSizePx: 17 }} />,
+    );
+    expect(root.style.getPropertyValue('--hoa-editor-font-size')).toBe('17px');
+    rerender(<ShadcnThemeBridge colors={DEFAULT_DARK_COLORS} font={DEFAULT_THEME_FONT} />);
+    expect(root.style.getPropertyValue('--hoa-editor-font-size')).toBe('');
+    rerender(<ShadcnThemeBridge colors={DEFAULT_DARK_COLORS} font={{ ...DEFAULT_THEME_FONT, editorSizePx: 12 }} />);
+    expect(root.style.getPropertyValue('--hoa-editor-font-size')).toBe('12px');
+    unmount();
+    expect(root.style.getPropertyValue('--hoa-editor-font-size')).toBe('');
   });
 
   it('uses the distinct secondary and input colors of Mira Dark', () => {
