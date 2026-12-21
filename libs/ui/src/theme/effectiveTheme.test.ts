@@ -44,7 +44,14 @@ describe('fontOf chat sizes', () => {
   });
 
   it('uses the Host font with matching on', () => {
-    const font = { family: 'Host Sans', sizePx: 13, chatSizePx: 13, chatNarrowSizePx: 13 };
+    const font = {
+      ...DEFAULT_THEME_FONT,
+      family: 'Host Sans',
+      sizePx: 13,
+      chatSizePx: 13,
+      chatNarrowSizePx: 13,
+      monoFamily: 'Fira Code',
+    };
     const effective = selectEffectiveTheme({
       hostTheme: { colors: DEFAULT_DARK_COLORS, font },
       matchVscodeTheme: true,

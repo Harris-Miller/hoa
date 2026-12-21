@@ -1,5 +1,5 @@
 import { alpha, darken, lighten } from './colorMath.ts';
-import { DEFAULT_DARK_COLORS, DEFAULT_LIGHT_COLORS, DEFAULT_THEME_FONT } from './themes.ts';
+import { DEFAULT_DARK_COLORS, DEFAULT_LIGHT_COLORS, DEFAULT_THEME_FONT, HOSTED_PRESET_THEME_FONT } from './themes.ts';
 import type { ThemeColors, ThemeFont } from './themes.ts';
 
 /** Colors and font a Host reads from its own theme and hands to the shared UI (VS Code only today). */
@@ -56,7 +56,10 @@ export const themeFromVscode = (read: VscodeVarReader, kind: string | undefined)
 
   const sizePx = Number.parseFloat(read('font-size'));
   const validSize = Number.isFinite(sizePx) && sizePx > 0;
-  const chatSizePx = validSize ? sizePx : DEFAULT_THEME_FONT.chatSizePx;
+  // Chat prose, composer and code follow the user's editor font (`editor.fontSize` / `editor.fontFamily`); the
+  // workbench size (`--vscode-font-size`) stays the base for UI chrome and is the fallback when the editor size is unset.
+  const editorSizePx = Number.parseFloat(read('editor-font-size'));
+  const matchedSizePx = editorSizePx > 0 ? editorSizePx : validSize ? sizePx : undefined;
 
   return {
     colors: {
@@ -96,8 +99,11 @@ export const themeFromVscode = (read: VscodeVarReader, kind: string | undefined)
     font: {
       family: pick(DEFAULT_THEME_FONT.family, 'font-family'),
       sizePx: validSize ? sizePx : DEFAULT_THEME_FONT.sizePx,
-      chatSizePx,
-      chatNarrowSizePx: chatSizePx,
+      chatSizePx: matchedSizePx ?? HOSTED_PRESET_THEME_FONT.chatSizePx,
+      chatNarrowSizePx: matchedSizePx ?? HOSTED_PRESET_THEME_FONT.chatNarrowSizePx,
+      composerSizePx: matchedSizePx ?? HOSTED_PRESET_THEME_FONT.composerSizePx,
+      composerNarrowSizePx: matchedSizePx ?? HOSTED_PRESET_THEME_FONT.composerNarrowSizePx,
+      monoFamily: pick(DEFAULT_THEME_FONT.monoFamily, 'editor-font-family'),
     },
   };
 };

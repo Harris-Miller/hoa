@@ -345,7 +345,7 @@ The colors and font a Host reads from its own app and hands to the shared UI; on
 _Avoid_: VS Code theme id, custom theme
 
 **Match VS Code theme**:
-The User setting (`matchVscodeTheme`, on when unset) that makes the Harness UI use the Host theme instead of the Light palette and Dark palette, following the VS Code color theme live. Offered only where a Host theme exists, so desktop never shows it and ignores the setting. Both palette pickers are disabled while it is on, and the painted Theme preference still picks the file-icon set. The font follows too: VS Code's font family and size drive the whole UI, including chat prose. With it off in VS Code, chat prose keeps the desktop default size (14px) at every pane width.
+The User setting (`matchVscodeTheme`, on when unset) that makes the Harness UI use the Host theme instead of the Light palette and Dark palette, following the VS Code color theme live. Offered only where a Host theme exists, so desktop never shows it and ignores the setting. Both palette pickers are disabled while it is on, and the painted Theme preference still picks the file-icon set. The font follows too: VS Code's UI font family and size drive the UI chrome, while the editor font (`editor.fontSize`, `editor.fontFamily`) drives chat prose and composer size and all monospace text (code, paths, ids). With it off in VS Code, chat prose keeps the desktop default size (14px) at every pane width.
 _Avoid_: VS Code theme preference, sync theme, follow VS Code
 
 **Chat width**:

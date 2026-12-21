@@ -35,6 +35,9 @@ export const HOA_FONT_VARIABLES = {
   size: '--hoa-font-size',
   chatSize: '--hoa-chat-font-size',
   chatSizeNarrow: '--hoa-chat-font-size-narrow',
+  composerSize: '--hoa-composer-font-size',
+  composerSizeNarrow: '--hoa-composer-font-size-narrow',
+  mono: '--hoa-font-mono',
 } as const;
 
 export const HOA_CSS_VARIABLES = {

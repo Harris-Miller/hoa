@@ -18,7 +18,12 @@ describe('ShadcnThemeBridge', () => {
     expect(root.style.getPropertyValue('--hoa-font-size')).toBe('16px');
     expect(root.style.getPropertyValue('--hoa-chat-font-size')).toBe('14px');
     expect(root.style.getPropertyValue('--hoa-chat-font-size-narrow')).toBe('16px');
+    expect(root.style.getPropertyValue('--hoa-composer-font-size')).toBe('12px');
+    expect(root.style.getPropertyValue('--hoa-composer-font-size-narrow')).toBe('14px');
+    expect(root.style.getPropertyValue('--hoa-font-mono')).toBe(DEFAULT_THEME_FONT.monoFamily);
     unmount();
+    expect(root.style.getPropertyValue('--hoa-composer-font-size')).toBe('');
+    expect(root.style.getPropertyValue('--hoa-font-mono')).toBe('');
     expect(root.style.getPropertyValue('--hoa-chat-font-size')).toBe('');
     expect(root.style.getPropertyValue('--hoa-chat-font-size-narrow')).toBe('');
     expect(root.style.getPropertyValue('--primary')).toBe('');

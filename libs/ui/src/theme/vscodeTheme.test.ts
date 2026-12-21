@@ -43,6 +43,9 @@ describe('themeFromVscode', () => {
       sizePx: 14,
       chatSizePx: 14,
       chatNarrowSizePx: 14,
+      composerSizePx: 14,
+      composerNarrowSizePx: 14,
+      monoFamily: DEFAULT_THEME_FONT.monoFamily,
     });
   });
 
@@ -125,10 +128,29 @@ describe('themeFromVscode', () => {
     assert.strictEqual(light, 'rgba(128, 128, 128, 0.18)');
   });
 
-  it('sizes chat text from the user-configured VS Code font size at every width', () => {
-    const { font } = themeFromVscode(readerOf({ 'font-size': '13px' }), 'vscode-dark');
-    assert.strictEqual(font.chatSizePx, 13);
-    assert.strictEqual(font.chatNarrowSizePx, 13);
+  it('sizes chat and composer text from the editor font size (editor.fontSize) at every width', () => {
+    const { font } = themeFromVscode(readerOf({ 'font-size': '13px', 'editor-font-size': '17px' }), 'vscode-dark');
+    assert.strictEqual(font.sizePx, 13);
+    for (const size of [font.chatSizePx, font.chatNarrowSizePx, font.composerSizePx, font.composerNarrowSizePx]) {
+      assert.strictEqual(size, 17);
+    }
+  });
+
+  it('falls back to the workbench font size when the editor font size is unusable', () => {
+    for (const size of ['', 'large', '0px']) {
+      const { font } = themeFromVscode(readerOf({ 'font-size': '13px', 'editor-font-size': size }), 'vscode-dark');
+      assert.strictEqual(font.chatSizePx, 13);
+      assert.strictEqual(font.composerSizePx, 13);
+    }
+  });
+
+  it('uses the editor font family (editor.fontFamily) for monospace text only', () => {
+    const { font } = themeFromVscode(
+      readerOf({ 'font-family': 'Segoe UI', 'editor-font-family': '"Fira Code", monospace' }),
+      'vscode-dark',
+    );
+    assert.strictEqual(font.monoFamily, '"Fira Code", monospace');
+    assert.strictEqual(font.family, 'Segoe UI');
   });
 
   it('ignores an unusable font size', () => {
@@ -137,6 +159,7 @@ describe('themeFromVscode', () => {
       assert.strictEqual(font.sizePx, DEFAULT_THEME_FONT.sizePx);
       assert.strictEqual(font.chatSizePx, DEFAULT_THEME_FONT.chatSizePx);
       assert.strictEqual(font.chatNarrowSizePx, DEFAULT_THEME_FONT.chatSizePx);
+      assert.strictEqual(font.composerSizePx, DEFAULT_THEME_FONT.composerSizePx);
     }
   });
 });

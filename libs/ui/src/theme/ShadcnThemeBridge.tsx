@@ -21,6 +21,9 @@ export const ShadcnThemeBridge: FC<{ readonly colors: ThemeColors; readonly font
     root.style.setProperty(HOA_FONT_VARIABLES.size, `${font.sizePx}px`);
     root.style.setProperty(HOA_FONT_VARIABLES.chatSize, `${font.chatSizePx}px`);
     root.style.setProperty(HOA_FONT_VARIABLES.chatSizeNarrow, `${font.chatNarrowSizePx}px`);
+    root.style.setProperty(HOA_FONT_VARIABLES.composerSize, `${font.composerSizePx}px`);
+    root.style.setProperty(HOA_FONT_VARIABLES.composerSizeNarrow, `${font.composerNarrowSizePx}px`);
+    root.style.setProperty(HOA_FONT_VARIABLES.mono, font.monoFamily);
     root.classList.toggle('dark', colors.mode === 'dark');
     root.style.backgroundColor = colors.shadcn.background;
     return () => {
@@ -31,6 +34,9 @@ export const ShadcnThemeBridge: FC<{ readonly colors: ThemeColors; readonly font
       root.style.removeProperty(HOA_FONT_VARIABLES.size);
       root.style.removeProperty(HOA_FONT_VARIABLES.chatSize);
       root.style.removeProperty(HOA_FONT_VARIABLES.chatSizeNarrow);
+      root.style.removeProperty(HOA_FONT_VARIABLES.composerSize);
+      root.style.removeProperty(HOA_FONT_VARIABLES.composerSizeNarrow);
+      root.style.removeProperty(HOA_FONT_VARIABLES.mono);
       root.classList.remove('dark');
       root.style.removeProperty('background-color');
     };
