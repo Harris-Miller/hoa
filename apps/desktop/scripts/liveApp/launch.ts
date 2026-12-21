@@ -13,8 +13,8 @@
  * Both ports are reserved together (distinct) and released just before the app starts. A port can still be taken in
  * that window, and the app would then attach to the other Hub, so the launcher watches for a pinned port that
  * something listens on without a discovery file in the run home, and ends the run as failed if it sees one.
- * Cleanup: stop the run's Hub (pid from its discovery file), confirm its port is closed, then delete the run. A launcher
- * that crashed leaves its run behind (marked by `launcher.pid`); the next launch sweeps those the same way.
+ * Cleanup: wait for the run's Hub to exit on idle, confirm its port is closed, then delete the run. Failed cleanup
+ * keeps the run for a later sweep. A crashed launcher also leaves its run behind (marked by `launcher.pid`).
  */
 import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -205,15 +205,11 @@ const killTree = (pid: number): boolean => {
 };
 
 const stopHub = (hub: Discovery): Promise<boolean> => {
-  // `/shutdown` only stops a Hub that is not ready, so end this run's own Hub (pid from its discovery file) directly.
-  // Only a Hub on this run's pinned ports: nothing else's pid is ever signalled.
+  // A discovery PID may have been reused. Let the Hub exit on idle instead of signalling an unverified process.
   if (hub.port !== hubPort && hub.port !== devHubPort) {
     return Promise.resolve(true);
   }
-  if (!killTree(hub.pid)) {
-    console.error(`taskkill failed for Hub pid ${hub.pid}`);
-  }
-  return waitUntilClosed(hub.port, 10_000);
+  return waitUntilClosed(hub.port, 40_000);
 };
 
 const cleanup = async (): Promise<number> => {
@@ -222,7 +218,7 @@ const cleanup = async (): Promise<number> => {
   failures += stopped.filter(closed => !closed).length;
   const listening = await Promise.all([hubPort, devHubPort].map(isListening));
   failures += listening.filter(Boolean).length;
-  if (values.keep) {
+  if (values.keep || failures > 0) {
     console.log(`Kept ${run.root}`);
   } else {
     assertRemovableRunRoot(testRoot, run.root);
@@ -247,8 +243,7 @@ const pidAlive = (pid: number): boolean => {
 };
 
 /**
- * Removes the runs earlier launchers crashed out of (a `run-*` whose `launcher.pid` is not a live process): stops their
- * Hub, which only ever listens on that run's own pinned ports, then deletes the run. Returns what it could not clean.
+ * Removes runs whose launcher is gone after their Hub ports close. Returns what it could not clean.
  */
 const sweepStaleRuns = async (): Promise<string[]> => {
   const isStale = (root: string): boolean => {
@@ -261,8 +256,7 @@ const sweepStaleRuns = async (): Promise<string[]> => {
     const hubs = discoveriesIn(staleHome).filter(hub => pinned.includes(hub.port));
     const closed = await Promise.all(
       hubs.map(async hub => {
-        killTree(hub.pid);
-        return await waitUntilClosed(hub.port, 10_000);
+        return await waitUntilClosed(hub.port, 40_000);
       }),
     );
     if (!closed.every(Boolean)) {

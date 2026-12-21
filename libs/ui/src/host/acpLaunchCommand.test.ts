@@ -1,3 +1,5 @@
+import { join } from 'node:path';
+
 import { assert, describe, it } from '@effect/vitest';
 import { OS } from '@lib/context-services';
 import { Effect, Layer } from 'effect';
@@ -26,15 +28,16 @@ const services = (env: Readonly<Record<string, string>>) =>
   );
 
 describe('makeAcpLaunchCommand mock-acp', () => {
+  const mockEntry = join('repo', 'libs', 'mock-acp-agent', 'src', 'main.ts');
   it.effect('spawns node on the configured mock entry without PATH or sign-in probes', () =>
     Effect.gen(function* () {
       const command = yield* makeAcpLaunchCommand('mock-acp');
       assert.strictEqual(command._tag, 'StandardCommand');
       if (command._tag === 'StandardCommand') {
         assert.strictEqual(command.command, 'node');
-        assert.deepStrictEqual(command.args, ['/repo/libs/mock-acp-agent/src/main.ts']);
+        assert.deepStrictEqual(command.args, [mockEntry]);
       }
-    }).pipe(Effect.provide(services({ HOA_MOCK_ACP_ENTRY: '/repo/libs/mock-acp-agent/src/main.ts' }))),
+    }).pipe(Effect.provide(services({ HOA_MOCK_ACP_ENTRY: mockEntry }))),
   );
 
   it.effect('fails with a clear error when the mock entry is not configured', () =>
