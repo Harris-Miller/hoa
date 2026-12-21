@@ -1,12 +1,12 @@
-# @tooling/mock-acp-agent
+# @lib/mock-acp-agent
 
 A scripted mock ACP Agent for deterministic tests. It runs as a real stdio process, so tests exercise the same client wire code as production (`connectAcpAgent` from `@lib/effect-acp`). Stable ACP V1 only. See [`GLOSSARY.md`](./GLOSSARY.md) for the terms.
 
 ## Run
 
 ```sh
-pnpm --filter=@tooling/mock-acp-agent run start -- --scenario=basic-stream
-node tooling/mock-acp-agent/src/main.ts --list-scenarios
+pnpm --filter=@lib/mock-acp-agent run start -- --scenario=basic-stream
+node libs/mock-acp-agent/src/main.ts --list-scenarios
 ```
 
 | Flag / env                   | Meaning                                                   |

@@ -1,5 +1,5 @@
 {
-  "name": "@tooling/mock-acp-agent",
+  "name": "@lib/mock-acp-agent",
   "private": true,
   "bin": {
     "mock-acp-agent": "./src/main.ts"

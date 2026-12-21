@@ -1,6 +1,6 @@
 # mock-acp-agent
 
-A scripted [ACP](https://agentclientprotocol.com/) **Agent** run as a child process over stdio, for deterministic tests. It speaks stable V1 only. Terms shared with the wire protocol (**Agent**, **Client**, **Session**) are defined in [`libs/effect-acp/GLOSSARY.md`](../../libs/effect-acp/GLOSSARY.md).
+A scripted [ACP](https://agentclientprotocol.com/) **Agent** run as a child process over stdio, for deterministic tests. It speaks stable V1 only. Terms shared with the wire protocol (**Agent**, **Client**, **Session**) are defined in [`libs/effect-acp/GLOSSARY.md`](../effect-acp/GLOSSARY.md).
 
 ## Language
 
