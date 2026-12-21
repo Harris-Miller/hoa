@@ -12,6 +12,8 @@ export const sharedConfig = defineConfig({
       reportsDirectory: './coverage',
     },
     include: ['src/**/*.test.ts'],
+    // `local-ci` runs many turbo tasks at once; cap workers so they don't oversubscribe the cores.
+    maxWorkers: 2,
     outputFile: {
       blob: 'coverage/blob/report.json',
     },
