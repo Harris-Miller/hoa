@@ -119,10 +119,10 @@ export const ComposerPromptEditor: FC<ComposerPromptEditorProps> = ({
               aria-haspopup={menuAria === undefined ? undefined : 'listbox'}
               aria-multiline={menuAria === undefined ? true : undefined}
               aria-placeholder={placeholder}
-              className="max-h-50 min-h-10 overflow-y-auto px-3 py-2 text-[length:var(--hoa-composer-font-size-narrow)] leading-[1.43] wrap-break-word whitespace-pre-wrap outline-none md:text-[length:var(--hoa-composer-font-size)] md:leading-[1.625] [&_.composer-command-chip-host]:inline [&_.composer-command-chip-host]:align-baseline [&_.composer-markdown-link-chip-host]:inline [&_.composer-markdown-link-chip-host]:align-baseline"
+              className="max-h-50 min-h-10 overflow-y-auto px-3 py-2 text-sm leading-[1.5] wrap-break-word whitespace-pre-wrap outline-none hoa-editor-text [&_.composer-command-chip-host]:inline [&_.composer-command-chip-host]:align-baseline [&_.composer-markdown-link-chip-host]:inline [&_.composer-markdown-link-chip-host]:align-baseline"
               data-testid="composer-editor"
               placeholder={
-                <div className="pointer-events-none absolute top-2 right-3 left-3 truncate text-[length:var(--hoa-composer-font-size-narrow)] leading-[1.43] whitespace-nowrap text-muted-foreground select-none md:text-[length:var(--hoa-composer-font-size)] md:leading-[1.625]">
+                <div className="pointer-events-none absolute top-2 right-3 left-3 truncate text-sm leading-[1.5] whitespace-nowrap text-muted-foreground select-none hoa-editor-text">
                   {placeholder}
                 </div>
               }

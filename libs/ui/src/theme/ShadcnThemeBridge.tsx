@@ -19,10 +19,11 @@ export const ShadcnThemeBridge: FC<{ readonly colors: ThemeColors; readonly font
     }
     root.style.setProperty(HOA_FONT_VARIABLES.family, font.family);
     root.style.setProperty(HOA_FONT_VARIABLES.size, `${font.sizePx}px`);
-    root.style.setProperty(HOA_FONT_VARIABLES.chatSize, `${font.chatSizePx}px`);
-    root.style.setProperty(HOA_FONT_VARIABLES.chatSizeNarrow, `${font.chatNarrowSizePx}px`);
-    root.style.setProperty(HOA_FONT_VARIABLES.composerSize, `${font.composerSizePx}px`);
-    root.style.setProperty(HOA_FONT_VARIABLES.composerSizeNarrow, `${font.composerNarrowSizePx}px`);
+    if (font.editorSizePx === undefined) {
+      root.style.removeProperty(HOA_FONT_VARIABLES.editorSize);
+    } else {
+      root.style.setProperty(HOA_FONT_VARIABLES.editorSize, `${font.editorSizePx}px`);
+    }
     root.style.setProperty(HOA_FONT_VARIABLES.mono, font.monoFamily);
     root.classList.toggle('dark', colors.mode === 'dark');
     root.style.backgroundColor = colors.shadcn.background;
@@ -32,10 +33,7 @@ export const ShadcnThemeBridge: FC<{ readonly colors: ThemeColors; readonly font
       }
       root.style.removeProperty(HOA_FONT_VARIABLES.family);
       root.style.removeProperty(HOA_FONT_VARIABLES.size);
-      root.style.removeProperty(HOA_FONT_VARIABLES.chatSize);
-      root.style.removeProperty(HOA_FONT_VARIABLES.chatSizeNarrow);
-      root.style.removeProperty(HOA_FONT_VARIABLES.composerSize);
-      root.style.removeProperty(HOA_FONT_VARIABLES.composerSizeNarrow);
+      root.style.removeProperty(HOA_FONT_VARIABLES.editorSize);
       root.style.removeProperty(HOA_FONT_VARIABLES.mono);
       root.classList.remove('dark');
       root.style.removeProperty('background-color');

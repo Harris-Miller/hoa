@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest';
 
-import { DEFAULT_DARK_COLORS, DEFAULT_LIGHT_COLORS, DEFAULT_THEME_FONT, HOSTED_PRESET_THEME_FONT } from './themes.ts';
+import { DEFAULT_DARK_COLORS, DEFAULT_LIGHT_COLORS, DEFAULT_THEME_FONT } from './themes.ts';
 import { themeFromVscode } from './vscodeTheme.ts';
 
 /** Fake variable reader: unset names read as `''`, exactly like a missing `--vscode-*` property. */
@@ -41,10 +41,7 @@ describe('themeFromVscode', () => {
     assert.deepStrictEqual(font, {
       family: '"Segoe UI", sans-serif',
       sizePx: 14,
-      chatSizePx: 14,
-      chatNarrowSizePx: 14,
-      composerSizePx: 14,
-      composerNarrowSizePx: 14,
+      editorSizePx: 14,
       monoFamily: DEFAULT_THEME_FONT.monoFamily,
     });
   });
@@ -95,7 +92,7 @@ describe('themeFromVscode', () => {
       assert.strictEqual(colors.shadcn.card, DEFAULT_DARK_COLORS.shadcn.card);
       assert.strictEqual(colors.shadcn.foreground, DEFAULT_DARK_COLORS.shadcn.foreground);
       assert.strictEqual(colors.shadcn.primary, DEFAULT_DARK_COLORS.shadcn.primary);
-      assert.deepStrictEqual(font, HOSTED_PRESET_THEME_FONT);
+      assert.deepStrictEqual(font, { ...DEFAULT_THEME_FONT, editorSizePx: DEFAULT_THEME_FONT.sizePx });
       const { shadcn, ...otherColors } = colors;
       for (const [key, value] of Object.entries({ ...otherColors, ...shadcn })) {
         assert.isTrue(value.length > 0, `${kind}: ${key} is empty`);
@@ -128,19 +125,16 @@ describe('themeFromVscode', () => {
     assert.strictEqual(light, 'rgba(128, 128, 128, 0.18)');
   });
 
-  it('sizes chat and composer text from the editor font size (editor.fontSize) at every width', () => {
+  it('carries the editor font size (editor.fontSize) apart from the workbench size', () => {
     const { font } = themeFromVscode(readerOf({ 'font-size': '13px', 'editor-font-size': '17px' }), 'vscode-dark');
     assert.strictEqual(font.sizePx, 13);
-    for (const size of [font.chatSizePx, font.chatNarrowSizePx, font.composerSizePx, font.composerNarrowSizePx]) {
-      assert.strictEqual(size, 17);
-    }
+    assert.strictEqual(font.editorSizePx, 17);
   });
 
   it('falls back to the workbench font size when the editor font size is unusable', () => {
     for (const size of ['', 'large', '0px']) {
       const { font } = themeFromVscode(readerOf({ 'font-size': '13px', 'editor-font-size': size }), 'vscode-dark');
-      assert.strictEqual(font.chatSizePx, 13);
-      assert.strictEqual(font.composerSizePx, 13);
+      assert.strictEqual(font.editorSizePx, 13);
     }
   });
 
@@ -157,9 +151,7 @@ describe('themeFromVscode', () => {
     for (const size of ['', 'large', '0px', '-3px']) {
       const { font } = themeFromVscode(readerOf({ 'font-size': size }), 'vscode-dark');
       assert.strictEqual(font.sizePx, DEFAULT_THEME_FONT.sizePx);
-      assert.strictEqual(font.chatSizePx, DEFAULT_THEME_FONT.chatSizePx);
-      assert.strictEqual(font.chatNarrowSizePx, DEFAULT_THEME_FONT.chatSizePx);
-      assert.strictEqual(font.composerSizePx, DEFAULT_THEME_FONT.composerSizePx);
+      assert.strictEqual(font.editorSizePx, DEFAULT_THEME_FONT.sizePx);
     }
   });
 });

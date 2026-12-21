@@ -102,27 +102,18 @@ describe('startup paint', () => {
     runInThisContext(paintBootstrapScript);
     expect(document.documentElement.style.getPropertyValue('--hoa-font-family')).toBe('var(--vscode-font-family)');
     expect(document.documentElement.style.getPropertyValue('--hoa-font-size')).toBe('var(--vscode-font-size)');
-    const editorSize = 'var(--vscode-editor-font-size, var(--vscode-font-size))';
-    for (const variable of [
-      '--hoa-chat-font-size',
-      '--hoa-chat-font-size-narrow',
-      '--hoa-composer-font-size',
-      '--hoa-composer-font-size-narrow',
-    ]) {
-      expect(document.documentElement.style.getPropertyValue(variable)).toBe(editorSize);
-    }
+    expect(document.documentElement.style.getPropertyValue('--hoa-editor-font-size')).toBe(
+      'var(--vscode-editor-font-size, var(--vscode-font-size))',
+    );
     expect(document.documentElement.style.getPropertyValue('--hoa-font-mono')).toBe('var(--vscode-editor-font-family)');
   });
 
-  it('paints the desktop default chat size at every width in VS Code when matching is disabled', () => {
+  it('paints no editor font size in VS Code when matching is disabled', () => {
     writePaintThemeSettings(resolveThemeSettings({ paintedSlot: 'dark' }), false);
     document.body.dataset.vscodeThemeKind = 'vscode-dark';
     vi.stubGlobal('CSS', { supports: () => true });
     runInThisContext(paintBootstrapScript);
-    expect(document.documentElement.style.getPropertyValue('--hoa-chat-font-size')).toBe('14px');
-    expect(document.documentElement.style.getPropertyValue('--hoa-chat-font-size-narrow')).toBe('14px');
-    expect(document.documentElement.style.getPropertyValue('--hoa-composer-font-size')).toBe('12px');
-    expect(document.documentElement.style.getPropertyValue('--hoa-composer-font-size-narrow')).toBe('14px');
+    expect(document.documentElement.style.getPropertyValue('--hoa-editor-font-size')).toBe('');
     expect(document.documentElement.style.getPropertyValue('--hoa-font-mono')).toBe('');
   });
 

@@ -33,10 +33,7 @@ export const SHADCN_CSS_VARIABLES = {
 export const HOA_FONT_VARIABLES = {
   family: '--hoa-font-family',
   size: '--hoa-font-size',
-  chatSize: '--hoa-chat-font-size',
-  chatSizeNarrow: '--hoa-chat-font-size-narrow',
-  composerSize: '--hoa-composer-font-size',
-  composerSizeNarrow: '--hoa-composer-font-size-narrow',
+  editorSize: '--hoa-editor-font-size',
   mono: '--hoa-font-mono',
 } as const;
 
