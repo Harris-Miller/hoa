@@ -508,6 +508,10 @@ pub fn run() {
     }
 
     builder
+        .setup(|app| {
+            create_isolated_windows(app)?;
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             atomic_replace_provider_state,
             bundled_vscode_extension,
@@ -532,9 +536,58 @@ pub fn run() {
         });
 }
 
+/// Live-app test builds (`tauri:build:e2e`) declare their windows with `create: false` so this can give each one a
+/// WebView profile of its own: `localStorage` and IndexedDB are otherwise shared by every run of one bundle identifier.
+/// The profile follows `HOA_HOME`, so each isolated run gets a fresh, run-scoped store. Release builds create their
+/// windows from config as usual and this does nothing.
+fn create_isolated_windows(app: &tauri::App) -> tauri::Result<()> {
+    let windows = app.config().app.windows.clone();
+    for config in windows.iter().filter(|config| !config.create) {
+        let builder = tauri::WebviewWindowBuilder::from_config(app.handle(), config)?;
+        match std::env::var_os("HOA_HOME") {
+            Some(home) => {
+                let home = PathBuf::from(home);
+                // WKWebView has no data directory: macOS (>= 14) isolates by profile id; Windows and Linux by directory.
+                #[cfg(target_os = "macos")]
+                let builder = builder.profile_identifier(webview_profile_id(&home));
+                #[cfg(not(target_os = "macos"))]
+                let builder = builder.data_directory(home.join("webview"));
+                builder.build()?;
+            }
+            None => {
+                builder.build()?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// A stable 16-byte WebView profile id for one HOA home (FNV-1a over the path, two seeds).
+#[cfg(target_os = "macos")]
+fn webview_profile_id(home: &Path) -> [u8; 16] {
+    let bytes = home.to_string_lossy();
+    let hash = |seed: u64| {
+        bytes
+            .bytes()
+            .fold(seed, |acc, byte| (acc ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3))
+    };
+    let mut id = [0u8; 16];
+    id[..8].copy_from_slice(&hash(0xcbf2_9ce4_8422_2325).to_le_bytes());
+    id[8..].copy_from_slice(&hash(0x8422_2325_cbf2_9ce4).to_le_bytes());
+    id
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn webview_profile_ids_differ_per_home_and_are_stable() {
+        let a = Path::new("/runs/a/.hoa");
+        assert_eq!(webview_profile_id(a), webview_profile_id(a));
+        assert_ne!(webview_profile_id(a), webview_profile_id(Path::new("/runs/b/.hoa")));
+    }
 
     #[test]
     fn resolves_the_recorded_antigravity_command() {

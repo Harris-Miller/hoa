@@ -53,3 +53,19 @@ export const assertRemovableRunRoot = (testRoot: string, root: string): void => 
     );
   }
 };
+
+/** The command that ends `pid` and its children: `taskkill /T /F` on Windows (no process-group kill there), else none. */
+export const treeKillCommand = (platform: NodeJS.Platform, pid: number) =>
+  platform === 'win32' ? { args: ['/PID', String(pid), '/T', '/F'], command: 'taskkill' } : undefined;
+
+/**
+ * Pinned ports something listens on that no Hub started from this run's home claims (no discovery file names the
+ * port). The app attaches to whatever speaks the Hub protocol there, so a non-empty result means the run is not
+ * isolated: another process took a port between reserving it and the app binding it.
+ */
+export const unownedListeningPorts = (options: {
+  readonly discoveredPorts: readonly number[];
+  readonly listeningPorts: readonly number[];
+  readonly pinnedPorts: readonly number[];
+}): number[] =>
+  options.pinnedPorts.filter(port => options.listeningPorts.includes(port) && !options.discoveredPorts.includes(port));

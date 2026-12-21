@@ -2,7 +2,14 @@ import { join, resolve } from 'node:path';
 
 import { assert, describe, it } from '@effect/vitest';
 
-import { assertRemovableRunRoot, liveAppEnv, liveAppRunPaths, liveAppSettings } from './runEnv.ts';
+import {
+  assertRemovableRunRoot,
+  liveAppEnv,
+  liveAppRunPaths,
+  liveAppSettings,
+  treeKillCommand,
+  unownedListeningPorts,
+} from './runEnv.ts';
 
 const testRoot = resolve('/users', 'operator', '.hoa-test');
 
@@ -31,17 +38,21 @@ describe('liveAppSettings', () => {
 
 describe('liveAppEnv', () => {
   it('points the app and its Hub at the isolated home and the mock agent', () => {
+    const realHome = resolve('real', '.hoa');
+    const hoaHome = resolve('run', '.hoa');
+    const mockEntry = resolve('repo', 'libs', 'mock-acp-agent', 'src', 'main.ts');
+    const binDir = resolve('usr', 'bin');
     const env = liveAppEnv({
-      baseEnv: { PATH: '/usr/bin', HOA_HOME: '/real/.hoa' },
-      hoaHome: '/run/.hoa',
-      mockEntry: '/repo/libs/mock-acp-agent/src/main.ts',
+      baseEnv: { HOA_HOME: realHome, PATH: binDir },
+      hoaHome,
+      mockEntry,
       scenario: 'basic-stream',
     });
-    assert.strictEqual(env.HOA_HOME, '/run/.hoa');
-    assert.strictEqual(env.HOA_MOCK_ACP_ENTRY, '/repo/libs/mock-acp-agent/src/main.ts');
+    assert.strictEqual(env.HOA_HOME, hoaHome);
+    assert.strictEqual(env.HOA_MOCK_ACP_ENTRY, mockEntry);
     assert.strictEqual(env.HOA_MOCK_ACP_SCENARIO, 'basic-stream');
     assert.strictEqual(env.HOA_MOCK_ACP_SESSION_COUNT, '50');
-    assert.strictEqual(env.PATH, '/usr/bin');
+    assert.strictEqual(env.PATH, binDir);
   });
 });
 
@@ -66,5 +77,32 @@ describe('assertRemovableRunRoot', () => {
     assert.throws(() => {
       assertRemovableRunRoot(testRoot, join(testRoot, 'run-x', 'nested'));
     });
+  });
+});
+
+describe('treeKillCommand', () => {
+  it('uses taskkill with the tree flags on Windows only', () => {
+    assert.deepStrictEqual(treeKillCommand('win32', 42), { args: ['/PID', '42', '/T', '/F'], command: 'taskkill' });
+    assert.isUndefined(treeKillCommand('darwin', 42));
+    assert.isUndefined(treeKillCommand('linux', 42));
+  });
+});
+
+describe('unownedListeningPorts', () => {
+  const pinnedPorts = [50_001, 50_002];
+
+  it('is empty when nothing listens yet or every listener has a discovery file', () => {
+    assert.deepStrictEqual(unownedListeningPorts({ discoveredPorts: [], listeningPorts: [], pinnedPorts }), []);
+    assert.deepStrictEqual(
+      unownedListeningPorts({ discoveredPorts: [50_001], listeningPorts: [50_001], pinnedPorts }),
+      [],
+    );
+  });
+
+  it('reports a pinned port something else listens on', () => {
+    assert.deepStrictEqual(
+      unownedListeningPorts({ discoveredPorts: [50_001], listeningPorts: [50_001, 50_002, 9_999], pinnedPorts }),
+      [50_002],
+    );
   });
 });
