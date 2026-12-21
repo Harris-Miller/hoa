@@ -178,8 +178,16 @@ export const makeMockAgent = (scenario: Scenario): AgentApp => {
       protocolVersion: PROTOCOL_VERSION,
     }))
     .onRequest(methods.agent.session.new, () => {
-      const ids = scenario.sessionIds;
-      const sessionId = ids[Math.min(nextSessionIndex, ids.length - 1)] ?? 'mock-session-1';
+      const sessionId = scenario.sessionIds[nextSessionIndex];
+      if (sessionId === undefined) {
+        throw RequestError.invalidParams(
+          { configured: scenario.sessionIds.length },
+          `scenario configures ${scenario.sessionIds.length} session id(s); all handed out`,
+        );
+      }
+      if (sessions.has(sessionId)) {
+        throw RequestError.invalidParams({ sessionId }, `session "${sessionId}" already open`);
+      }
       nextSessionIndex += 1;
       const state = openSession(sessionId);
       return { configOptions: state.configOptions.map(toWire), sessionId };
@@ -189,7 +197,7 @@ export const makeMockAgent = (scenario: Scenario): AgentApp => {
       if (known === undefined) {
         throw RequestError.invalidParams({ sessionId: params.sessionId }, `unknown session "${params.sessionId}"`);
       }
-      const state = openSession(params.sessionId);
+      const state = sessions.get(params.sessionId) ?? openSession(params.sessionId);
       for (const item of known.history) {
         // oxlint-disable-next-line no-await-in-loop -- replay order is part of the contract
         await update(client, params.sessionId, {

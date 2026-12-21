@@ -34,15 +34,15 @@ Stdout carries protocol traffic only; logs go to stderr. Exit codes: `0` when st
 
 A scenario is plain data validated by the Schema in [`src/scenario.ts`](./src/scenario.ts):
 
-| Field               | Notes                                                                                              |
-| ------------------- | -------------------------------------------------------------------------------------------------- |
-| `name`              | Required.                                                                                          |
-| `turns`             | Required. `[{ steps: Step[] }]`; the nth `session/prompt` on a session runs turn n.                |
-| `sessionIds`        | Ids handed out by `session/new`, in order (default `['mock-session-1']`, last repeats).            |
-| `sessions`          | `{ [sessionId]: { history: [{ messageId, role: 'user' \| 'agent', text }] } }` for `session/load`. |
-| `configOptions`     | `session/new` select options. Default: a `model` select, so a Client reaches `usable`.             |
-| `agentCapabilities` | Merged into the `initialize` response. `loadSession` is true when `sessions` is non-empty.         |
-| `ignoreCancel`      | `true` accepts and ignores `session/cancel` (a stuck agent).                                       |
+| Field               | Notes                                                                                                          |
+| ------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `name`              | Required.                                                                                                      |
+| `turns`             | Required. `[{ steps: Step[] }]`; the nth `session/prompt` on a session runs turn n.                            |
+| `sessionIds`        | Ids handed out by `session/new`, in order (default `['mock-session-1']`); `session/new` errors once exhausted. |
+| `sessions`          | `{ [sessionId]: { history: [{ messageId, role: 'user' \| 'agent', text }] } }` for `session/load`.             |
+| `configOptions`     | `session/new` select options. Default: a `model` select, so a Client reaches `usable`.                         |
+| `agentCapabilities` | Merged into the `initialize` response. `loadSession` is true when `sessions` is non-empty.                     |
+| `ignoreCancel`      | `true` accepts and ignores `session/cancel` (a stuck agent).                                                   |
 
 ### Steps
 

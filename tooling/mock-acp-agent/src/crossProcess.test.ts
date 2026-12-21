@@ -1,3 +1,4 @@
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { NodeServices } from '@effect/platform-node';
@@ -8,6 +9,7 @@ import { ChildProcess } from 'effect/process';
 
 import { RELEASE_GATE_METHOD } from './agent.ts';
 
+const MOCK_CWD = resolve(join('mock', 'cwd'));
 const mainPath = fileURLToPath(new URL('./main.ts', import.meta.url));
 
 const spawnCommand = (...args: readonly string[]) =>
@@ -67,7 +69,7 @@ describe('mock-acp-agent over stdio', () => {
       assert.strictEqual(initialize.protocolVersion, 1);
       assert.strictEqual(field(initialize.agentCapabilities, 'loadSession'), false);
 
-      const session = yield* connection.agent['session/new']({ cwd: '/tmp/mock', mcpServers: [] });
+      const session = yield* connection.agent['session/new']({ cwd: MOCK_CWD, mcpServers: [] });
       assert.strictEqual(session.sessionId, 'mock-session-1');
       assert.strictEqual(field(session.configOptions?.[0], 'id'), 'model');
 
@@ -97,7 +99,7 @@ describe('mock-acp-agent over stdio', () => {
   it.effect('fails extra prompts with a clear error', () =>
     Effect.gen(function* () {
       const { connection } = yield* connect('basic-stream');
-      const session = yield* connection.agent['session/new']({ cwd: '/tmp/mock', mcpServers: [] });
+      const session = yield* connection.agent['session/new']({ cwd: MOCK_CWD, mcpServers: [] });
       const prompt = { prompt: [{ text: 'hi', type: 'text' as const }], sessionId: session.sessionId };
       yield* connection.agent['session/prompt'](prompt);
       const error = yield* connection.agent['session/prompt'](prompt).pipe(Effect.flip);
@@ -110,7 +112,7 @@ describe('mock-acp-agent over stdio', () => {
       const { connection, initialize, take } = yield* connect('load-history');
       assert.strictEqual(field(initialize.agentCapabilities, 'loadSession'), true);
 
-      yield* connection.agent['session/load']({ cwd: '/tmp/mock', mcpServers: [], sessionId: 'history-session-1' });
+      yield* connection.agent['session/load']({ cwd: MOCK_CWD, mcpServers: [], sessionId: 'history-session-1' });
       const replay = yield* take(2);
       assert.deepStrictEqual(
         replay.map(u => [u.update.sessionUpdate, u.update.messageId, text(u)]),
@@ -121,7 +123,7 @@ describe('mock-acp-agent over stdio', () => {
       );
 
       const failure = yield* connection.agent['session/load']({
-        cwd: '/tmp/mock',
+        cwd: MOCK_CWD,
         mcpServers: [],
         sessionId: 'nope',
       }).pipe(Effect.flip);
@@ -132,7 +134,7 @@ describe('mock-acp-agent over stdio', () => {
   it.effect('cancel stops a turn blocked on a gate with stopReason cancelled', () =>
     Effect.gen(function* () {
       const { connection, take } = yield* connect('cancel-midstream');
-      const session = yield* connection.agent['session/new']({ cwd: '/tmp/mock', mcpServers: [] });
+      const session = yield* connection.agent['session/new']({ cwd: MOCK_CWD, mcpServers: [] });
       const prompt = yield* connection.agent['session/prompt']({
         prompt: [{ text: 'go', type: 'text' }],
         sessionId: session.sessionId,
@@ -150,7 +152,7 @@ describe('mock-acp-agent over stdio', () => {
   it.effect('releasing the gate lets the turn finish', () =>
     Effect.gen(function* () {
       const { connection, take } = yield* connect('cancel-midstream');
-      const session = yield* connection.agent['session/new']({ cwd: '/tmp/mock', mcpServers: [] });
+      const session = yield* connection.agent['session/new']({ cwd: MOCK_CWD, mcpServers: [] });
       const prompt = yield* connection.agent['session/prompt']({
         prompt: [{ text: 'go', type: 'text' }],
         sessionId: session.sessionId,
@@ -166,10 +168,20 @@ describe('mock-acp-agent over stdio', () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
+  it.effect('session/new rejects once the configured session ids are exhausted', () =>
+    Effect.gen(function* () {
+      const { connection } = yield* connect('basic-stream');
+      const first = yield* connection.agent['session/new']({ cwd: MOCK_CWD, mcpServers: [] });
+      assert.strictEqual(first.sessionId, 'mock-session-1');
+      const second = yield* Effect.flip(connection.agent['session/new']({ cwd: MOCK_CWD, mcpServers: [] }));
+      assert.isDefined(second);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
   it.effect('permission: a selected outcome continues, a cancelled outcome cancels the turn', () =>
     Effect.gen(function* () {
       const allowed = yield* connect('permission');
-      const s1 = yield* allowed.connection.agent['session/new']({ cwd: '/tmp/mock', mcpServers: [] });
+      const s1 = yield* allowed.connection.agent['session/new']({ cwd: MOCK_CWD, mcpServers: [] });
       const done = yield* allowed.connection.agent['session/prompt']({
         prompt: [{ text: 'go', type: 'text' }],
         sessionId: s1.sessionId,
@@ -177,7 +189,7 @@ describe('mock-acp-agent over stdio', () => {
       assert.strictEqual(done.stopReason, 'end_turn');
 
       const denied = yield* connect('permission', { permissionOutcome: 'cancelled' });
-      const s2 = yield* denied.connection.agent['session/new']({ cwd: '/tmp/mock', mcpServers: [] });
+      const s2 = yield* denied.connection.agent['session/new']({ cwd: MOCK_CWD, mcpServers: [] });
       const cancelled = yield* denied.connection.agent['session/prompt']({
         prompt: [{ text: 'go', type: 'text' }],
         sessionId: s2.sessionId,
@@ -189,7 +201,7 @@ describe('mock-acp-agent over stdio', () => {
   it.effect('elicitation: an accepted form continues the turn', () =>
     Effect.gen(function* () {
       const { connection } = yield* connect('elicitation');
-      const session = yield* connection.agent['session/new']({ cwd: '/tmp/mock', mcpServers: [] });
+      const session = yield* connection.agent['session/new']({ cwd: MOCK_CWD, mcpServers: [] });
       const result = yield* connection.agent['session/prompt']({
         prompt: [{ text: 'go', type: 'text' }],
         sessionId: session.sessionId,
@@ -201,7 +213,7 @@ describe('mock-acp-agent over stdio', () => {
   it.effect('session/set_config_option updates and echoes the options', () =>
     Effect.gen(function* () {
       const { connection } = yield* connect('basic-stream');
-      const session = yield* connection.agent['session/new']({ cwd: '/tmp/mock', mcpServers: [] });
+      const session = yield* connection.agent['session/new']({ cwd: MOCK_CWD, mcpServers: [] });
       const result = yield* connection.agent['session/set_config_option']({
         configId: 'model',
         sessionId: session.sessionId,
