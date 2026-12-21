@@ -7,6 +7,8 @@ import type { Update } from '@tauri-apps/plugin-updater';
 import { Atom } from 'effect/reactivity';
 import type { AtomRegistry } from 'effect/reactivity';
 
+declare const process: { readonly env: Record<string, string | undefined> };
+
 export const appUpdateAtom = Atom.make<AppUpdateView>({ _tag: 'Idle' }).pipe(Atom.keepAlive);
 
 /**
@@ -22,7 +24,8 @@ const isBusy = (state: AppUpdateView): boolean => state._tag === 'Checking' || i
 
 /** Offline / no release yet: errors are swallowed and the state stays as it was. */
 export const checkAppUpdate = async (registry: AtomRegistry.AtomRegistry): Promise<void> => {
-  if (!import.meta.env.PROD || isBusy(registry.get(appUpdateAtom))) {
+  // The mock-ACP test build (`vite --mode e2e`) is isolated: it never contacts GitHub releases.
+  if (!import.meta.env.PROD || process.env.HOA_MOCK_ACP === 'true' || isBusy(registry.get(appUpdateAtom))) {
     return;
   }
   const idle = registry.get(appUpdateAtom)._tag === 'Idle';

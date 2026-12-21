@@ -15,7 +15,7 @@ import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, Socket } from 'node:net';
 import { homedir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
 import { assertRemovableRunRoot, liveAppEnv, liveAppRunPaths, liveAppSettings } from './runEnv.ts';
@@ -24,7 +24,7 @@ const { values } = parseArgs({
   options: { keep: { default: false, type: 'boolean' }, scenario: { default: 'basic-stream', type: 'string' } },
 });
 
-const desktopDir = resolve(dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/u, '$1')), '..', '..');
+const desktopDir = resolve(import.meta.dirname, '..', '..');
 const repoRoot = resolve(desktopDir, '..', '..');
 const binary = join(
   desktopDir,

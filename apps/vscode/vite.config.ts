@@ -49,6 +49,7 @@ export default defineConfig(({ command, mode }) => {
       'process.env.HOA_APP_VERSION': JSON.stringify(appVersion ?? 'unknown'),
       'process.env.HOA_BUILD_TARGET': JSON.stringify(mode === 'development' ? 'dev' : 'prod'),
       'process.env.HOA_CURSOR_BETA': JSON.stringify(env.HOA_CURSOR_BETA || ''),
+      'process.env.HOA_MOCK_ACP': JSON.stringify(''),
       'process.env.HOA_DEV_BRANCH': JSON.stringify(branch),
       'process.env.POSTHOG_PROJECT_TOKEN': JSON.stringify(
         mode === 'development' ? env.POSTHOG_PROJECT_TOKEN || '' : '',

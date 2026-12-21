@@ -81,10 +81,10 @@ Drive the real desktop app against the [scripted mock ACP agent](./libs/mock-acp
 
 ```sh
 pnpm run tauri:build:e2e                      # once per change: debug build, no bundle (needs Rust)
-pnpm --filter=@apps/desktop run tauri:e2e     # launch an isolated run (add -- --scenario=<name>, --keep)
+pnpm run tauri:e2e                            # launch an isolated run (add -- --scenario=<name>, --keep)
 ```
 
-`tauri:build:e2e` builds the frontend with `vite --mode e2e`, which bakes in the test-only `mock-acp` launch target (`HOA_MOCK_ACP`), and builds Rust in the debug profile, which compiles in the MCP bridge (`.mcp.json` drives it on port 9223; stop a running `tauri:dev` first). Neither is in a release build: `vite build` drops the mock launch code, and release Cargo builds omit the bridge. The binary is `apps/desktop/src-tauri/target/debug/desktop` and uses its own identifier `com.hoa.e2e`.
+`tauri:build:e2e` builds the frontend with `vite --mode e2e`, which bakes in the test-only `mock-acp` launch target (`HOA_MOCK_ACP`), and builds Rust in the debug profile, which compiles in the MCP bridge (`.mcp.json` drives it; it binds the first free port from 9223, so parallel runs and a `tauri:dev` app each get their own). Neither is in a release build: `vite build` drops the mock launch code, and release Cargo builds omit the bridge. The binary is `apps/desktop/src-tauri/target/debug/desktop` and uses its own identifier `com.hoa.e2e`.
 
 Each `tauri:e2e` run is isolated under `~/.hoa-test/run-<id>/` (inside your home because the app's file scope is `$HOME`):
 
@@ -95,7 +95,7 @@ Each `tauri:e2e` run is isolated under `~/.hoa-test/run-<id>/` (inside your home
 
 Quit the app (or Ctrl+C the launcher) to clean up: the launcher stops the run's Hub, checks its ports are closed and deletes `run-<id>`. It prints `Cleanup verified` on success; `--keep` leaves the run. A crashed launcher leaves `~/.hoa-test/run-*`: stop any `hub.mjs` still listening, then delete it.
 
-Known gaps: a test build still has the updater and the OS-level WebView storage of `com.hoa.e2e` is shared between runs; the launcher has been run on macOS only (Windows is untested, see below). On Windows the app does not kill its child process tree (`kill_process_tree` is Unix-only), so the launcher ends the app with `taskkill /T`.
+Known gaps: the OS-level WebView storage of `com.hoa.e2e` is shared between runs (the app keeps its state in `HOA_HOME`, so this does not matter today); the MCP bridge listens on all interfaces (R6 in the research note); `HOA_HOME` does not redirect Rust-side `.hoa` paths or the provider-runtime shell scopes, so only the mock provider works under an isolated home; the launcher is verified on macOS only, not Windows. On Windows the app does not kill its child process tree (`kill_process_tree` is Unix-only), so the launcher ends the app with `taskkill /T`.
 
 ### VS Code extension
 
