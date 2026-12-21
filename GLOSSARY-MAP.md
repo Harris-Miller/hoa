@@ -7,6 +7,7 @@ Multi-context index for **Harness Orchestrating Agents**. Each package under `ap
 | Context                             | Glossary                                                                                                       | ADRs                                                                                                               | Scope                                                                                                                                                     |
 | ----------------------------------- | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **effect-acp**                      | [`libs/effect-acp/GLOSSARY.md`](./libs/effect-acp/GLOSSARY.md)                                                 | —                                                                                                                  | Effect library for the [Agent Client Protocol](https://agentclientprotocol.com/) (ACP): JSON-RPC over stdio, schema, transport, and connection lifecycle  |
+| **mock-acp-agent**                  | [`libs/mock-acp-agent/GLOSSARY.md`](./libs/mock-acp-agent/GLOSSARY.md)                                         | —                                                                                                                  | Scripted mock ACP Agent (stdio) that replays scenario files, for deterministic Harness tests and perf work                                                |
 | **context-services**                | [`libs/context-services/GLOSSARY.md`](./libs/context-services/GLOSSARY.md)                                     | [`libs/context-services/docs/adr/`](./libs/context-services/docs/adr/)                                             | Portable host abstractions (OS, BundledResource, Clipboard, Host services) exposed as Effect `Context` services                                           |
 | **analytics-posthog**               | — (term "Analytics event" lives in [`libs/context-services/GLOSSARY.md`](./libs/context-services/GLOSSARY.md)) | [`docs/adr/0004-analytics-events-separate-from-otlp.md`](./docs/adr/0004-analytics-events-separate-from-otlp.md)   | PostHog Live for the portable `Analytics` Host service: the only code that knows PostHog's wire format; no-op in prod builds and with an empty token      |
 | **context-services-node**           | [`libs/context-services-node/GLOSSARY.md`](./libs/context-services-node/GLOSSARY.md)                           | —                                                                                                                  | Node.js live layers for `@lib/context-services`                                                                                                           |
@@ -22,6 +23,7 @@ Multi-context index for **Harness Orchestrating Agents**. Each package under `ap
 
 - **context-services-tauri / context-services-vscode-webview → analytics-posthog**: both Hosts compose the PostHog Live as their `Analytics` service
 - **analytics-posthog → context-services**: implements the portable `Analytics` tag
+- **mock-acp-agent → effect-acp**: the cross-process test drives the mock through effect-acp's `connectAcpAgent`, the same client wire code production uses
 - **desktop → effect-acp**: the Agent Harness (this repo's Orchestrator) is the ACP Client; effect-acp is its wire library (`connectAcpAgent`, schemas, transport)
 - **desktop → context-services**: portable host abstractions (`OS`, `BundledResource`, `Clipboard`, Host services)
 - **desktop → context-services-tauri**: Tauri live layers (`TauriServicesLive`) for Host services
@@ -43,6 +45,7 @@ Multi-context index for **Harness Orchestrating Agents**. Each package under `ap
 ## Which context to read
 
 - **ACP protocol, RPC, transport, agent connection** → effect-acp
+- **Scripted fake Agent for tests (scenarios, gates, mock stdio process)** → mock-acp-agent
 - **Desktop app, Agent Harness, provider backends, Tauri host** → desktop
 - **HOA home (`~/.hoa`), User settings on disk** → hoa-home
 - **Host OS / environment / bundled resources / clipboard / VS Code webview Host Live + extension↔webview IPC** → context-services (+ context-services-node for Node bindings; context-services-tauri for Tauri bindings; context-services-vscode-webview for webview Live + IPC codec)

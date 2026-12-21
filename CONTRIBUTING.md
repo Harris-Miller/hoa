@@ -28,20 +28,21 @@ pnpm run local-ci   # sanity check: should pass on a fresh clone
 
 A [Turborepo](https://turborepo.com/) + pnpm workspaces monorepo.
 
-| Path                                                | What it is                                                                       |
-| --------------------------------------------------- | -------------------------------------------------------------------------------- |
-| `apps/desktop`                                      | Tauri + React desktop app (the Agent Harness)                                    |
-| `apps/vscode`                                       | VS Code extension: the same app in the Secondary Side Bar                        |
-| `apps/website`                                      | VitePress docs site, deployed to GitHub Pages                                    |
-| `libs/ui`                                           | Shared React UI and Harness application state used by both apps                  |
-| `libs/effect-acp`                                   | Effect library for the [Agent Client Protocol](https://agentclientprotocol.com/) |
-| `libs/hoa-home`                                     | HOA's on-disk home (`~/.hoa`): settings, Projects, provider runtimes             |
-| `libs/hub`                                          | Machine-wide MCP hub process shared by every HOA client                          |
-| `libs/context-services`                             | Portable host abstractions (Effect services)                                     |
-| `libs/context-services-{node,tauri,vscode-webview}` | Live implementations of those services per host                                  |
-| `libs/analytics-posthog`                            | PostHog implementation of product Analytics                                      |
-| `tooling/`                                          | Shared Oxlint, tsconfig and Vitest config, and the root Storybook                |
-| `docs/`                                             | System-wide ADRs, research notes, and dev guides                                 |
+| Path                                                | What it is                                                                                  |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `apps/desktop`                                      | Tauri + React desktop app (the Agent Harness)                                               |
+| `apps/vscode`                                       | VS Code extension: the same app in the Secondary Side Bar                                   |
+| `apps/website`                                      | VitePress docs site, deployed to GitHub Pages                                               |
+| `libs/ui`                                           | Shared React UI and Harness application state used by both apps                             |
+| `libs/effect-acp`                                   | Effect library for the [Agent Client Protocol](https://agentclientprotocol.com/)            |
+| `libs/mock-acp-agent`                               | Scripted mock ACP agent for deterministic tests ([README](./libs/mock-acp-agent/README.md)) |
+| `libs/hoa-home`                                     | HOA's on-disk home (`~/.hoa`): settings, Projects, provider runtimes                        |
+| `libs/hub`                                          | Machine-wide MCP hub process shared by every HOA client                                     |
+| `libs/context-services`                             | Portable host abstractions (Effect services)                                                |
+| `libs/context-services-{node,tauri,vscode-webview}` | Live implementations of those services per host                                             |
+| `libs/analytics-posthog`                            | PostHog implementation of product Analytics                                                 |
+| `tooling/`                                          | Shared Oxlint, tsconfig and Vitest config, and the root Storybook                           |
+| `docs/`                                             | System-wide ADRs, research notes, and dev guides                                            |
 
 [`GLOSSARY-MAP.md`](./GLOSSARY-MAP.md) indexes each package's `GLOSSARY.md` and explains how the packages relate. Read the relevant glossary before you work in a package.
 
