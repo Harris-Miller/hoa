@@ -107,6 +107,11 @@
     font-family: var(--hoa-font-family, var(--font-sans));
     font-size: var(--hoa-font-size, 1rem);
   }
+  /* Chat prose sizes before the theme bridge mounts (and in Storybook); the bridge and paint bootstrap override inline. */
+  html {
+    --hoa-chat-font-size: 14px;
+    --hoa-chat-font-size-narrow: 16px;
+  }
   button[data-slot] {
     cursor: pointer;
   }

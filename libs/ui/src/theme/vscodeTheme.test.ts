@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest';
 
-import { DEFAULT_DARK_COLORS, DEFAULT_LIGHT_COLORS, DEFAULT_THEME_FONT } from './themes.ts';
+import { DEFAULT_DARK_COLORS, DEFAULT_LIGHT_COLORS, DEFAULT_THEME_FONT, HOSTED_PRESET_THEME_FONT } from './themes.ts';
 import { themeFromVscode } from './vscodeTheme.ts';
 
 /** Fake variable reader: unset names read as `''`, exactly like a missing `--vscode-*` property. */
@@ -38,7 +38,12 @@ describe('themeFromVscode', () => {
     assert.strictEqual(colors.shadcn.primaryForeground, '#ffffff');
     assert.strictEqual(colors.shadcn.destructive, '#f48771');
     assert.strictEqual(colors.mode, 'dark');
-    assert.deepStrictEqual(font, { family: '"Segoe UI", sans-serif', sizePx: 14 });
+    assert.deepStrictEqual(font, {
+      family: '"Segoe UI", sans-serif',
+      sizePx: 14,
+      chatSizePx: 14,
+      chatNarrowSizePx: 14,
+    });
   });
 
   it('maps the slash-command colors onto the command chip', () => {
@@ -87,7 +92,7 @@ describe('themeFromVscode', () => {
       assert.strictEqual(colors.shadcn.card, DEFAULT_DARK_COLORS.shadcn.card);
       assert.strictEqual(colors.shadcn.foreground, DEFAULT_DARK_COLORS.shadcn.foreground);
       assert.strictEqual(colors.shadcn.primary, DEFAULT_DARK_COLORS.shadcn.primary);
-      assert.deepStrictEqual(font, DEFAULT_THEME_FONT);
+      assert.deepStrictEqual(font, HOSTED_PRESET_THEME_FONT);
       const { shadcn, ...otherColors } = colors;
       for (const [key, value] of Object.entries({ ...otherColors, ...shadcn })) {
         assert.isTrue(value.length > 0, `${kind}: ${key} is empty`);
@@ -120,10 +125,18 @@ describe('themeFromVscode', () => {
     assert.strictEqual(light, 'rgba(128, 128, 128, 0.18)');
   });
 
+  it('sizes chat text from the user-configured VS Code font size at every width', () => {
+    const { font } = themeFromVscode(readerOf({ 'font-size': '13px' }), 'vscode-dark');
+    assert.strictEqual(font.chatSizePx, 13);
+    assert.strictEqual(font.chatNarrowSizePx, 13);
+  });
+
   it('ignores an unusable font size', () => {
     for (const size of ['', 'large', '0px', '-3px']) {
       const { font } = themeFromVscode(readerOf({ 'font-size': size }), 'vscode-dark');
       assert.strictEqual(font.sizePx, DEFAULT_THEME_FONT.sizePx);
+      assert.strictEqual(font.chatSizePx, DEFAULT_THEME_FONT.chatSizePx);
+      assert.strictEqual(font.chatNarrowSizePx, DEFAULT_THEME_FONT.chatSizePx);
     }
   });
 });

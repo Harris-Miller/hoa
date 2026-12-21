@@ -18,7 +18,7 @@ describe('effectiveThemeAtom', () => {
     const { effectiveThemeAtom } = makeAtoms();
     const registry = AtomRegistry.make();
 
-    assert.deepStrictEqual(registry.get(effectiveThemeAtom), { _tag: 'Preset', id: 'mocha' });
+    assert.deepStrictEqual(registry.get(effectiveThemeAtom), { _tag: 'Preset', hosted: false, id: 'mocha' });
   });
 
   it('is the Host theme from the first read when the Host app seeds it, so the first paint never shows the preset', () => {
@@ -42,7 +42,7 @@ describe('effectiveThemeAtom', () => {
     assert.strictEqual(registry.get(effectiveThemeAtom)._tag, 'Host');
 
     registry.set(matchVscodeThemeAtom, false);
-    assert.deepStrictEqual(registry.get(effectiveThemeAtom), { _tag: 'Preset', id: 'mocha' });
+    assert.deepStrictEqual(registry.get(effectiveThemeAtom), { _tag: 'Preset', hosted: true, id: 'mocha' });
 
     registry.set(matchVscodeThemeAtom, true);
     assert.strictEqual(registry.get(effectiveThemeAtom)._tag, 'Host');

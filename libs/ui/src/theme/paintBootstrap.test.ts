@@ -102,6 +102,19 @@ describe('startup paint', () => {
     runInThisContext(paintBootstrapScript);
     expect(document.documentElement.style.getPropertyValue('--hoa-font-family')).toBe('var(--vscode-font-family)');
     expect(document.documentElement.style.getPropertyValue('--hoa-font-size')).toBe('var(--vscode-font-size)');
+    expect(document.documentElement.style.getPropertyValue('--hoa-chat-font-size')).toBe('var(--vscode-font-size)');
+    expect(document.documentElement.style.getPropertyValue('--hoa-chat-font-size-narrow')).toBe(
+      'var(--vscode-font-size)',
+    );
+  });
+
+  it('paints the desktop default chat size at every width in VS Code when matching is disabled', () => {
+    writePaintThemeSettings(resolveThemeSettings({ paintedSlot: 'dark' }), false);
+    document.body.dataset.vscodeThemeKind = 'vscode-dark';
+    vi.stubGlobal('CSS', { supports: () => true });
+    runInThisContext(paintBootstrapScript);
+    expect(document.documentElement.style.getPropertyValue('--hoa-chat-font-size')).toBe('14px');
+    expect(document.documentElement.style.getPropertyValue('--hoa-chat-font-size-narrow')).toBe('14px');
   });
 
   it('uses the host slot and cached palette when matching is disabled', () => {

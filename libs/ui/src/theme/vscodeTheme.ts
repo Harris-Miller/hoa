@@ -55,6 +55,8 @@ export const themeFromVscode = (read: VscodeVarReader, kind: string | undefined)
   const muted = `color-mix(in srgb, ${foreground} 5%, transparent)`;
 
   const sizePx = Number.parseFloat(read('font-size'));
+  const validSize = Number.isFinite(sizePx) && sizePx > 0;
+  const chatSizePx = validSize ? sizePx : DEFAULT_THEME_FONT.chatSizePx;
 
   return {
     colors: {
@@ -93,7 +95,9 @@ export const themeFromVscode = (read: VscodeVarReader, kind: string | undefined)
     },
     font: {
       family: pick(DEFAULT_THEME_FONT.family, 'font-family'),
-      sizePx: Number.isFinite(sizePx) && sizePx > 0 ? sizePx : DEFAULT_THEME_FONT.sizePx,
+      sizePx: validSize ? sizePx : DEFAULT_THEME_FONT.sizePx,
+      chatSizePx,
+      chatNarrowSizePx: chatSizePx,
     },
   };
 };

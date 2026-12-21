@@ -22,9 +22,12 @@ const remarkPlugins = [remarkGfm];
 
 const markdownComponents = { a: MarkdownLink } satisfies Components;
 
-/** Prose scale: 16px on narrow panes, 14px from 48rem and in print; block margins are explicit. */
+/**
+ * Prose scale from the Host-aware `--hoa-chat-font-size[-narrow]` variables (desktop: 16px on narrow panes, 14px from
+ * 48rem and in print; VS Code: 14px, or the user's VS Code font size when matching its theme); block margins are explicit.
+ */
 const PROSE_CLASS = [
-  'text-[16px] leading-[1.6] text-foreground min-[48rem]:text-[14px] print:text-[14px]',
+  'text-[length:var(--hoa-chat-font-size-narrow)] leading-[1.6] text-foreground min-[48rem]:text-[length:var(--hoa-chat-font-size)] print:text-[length:var(--hoa-chat-font-size)]',
   '[&_blockquote]:m-0 [&_blockquote]:mb-2 [&_blockquote]:border-l-[3px] [&_blockquote]:border-border [&_blockquote]:pl-3 [&_blockquote]:text-muted-foreground',
   '[&_code]:rounded-sm [&_code]:bg-muted [&_code]:px-1 [&_code]:py-px [&_code]:font-mono [&_code]:text-[0.85em]',
   '[&_:is(h1,h2,h3,h4,h5,h6)]:mt-3 [&_:is(h1,h2,h3,h4,h5,h6)]:mb-2 [&_:is(h1,h2,h3,h4,h5,h6)]:font-semibold [&_:is(h1,h2,h3,h4,h5,h6):first-of-type]:mt-0',

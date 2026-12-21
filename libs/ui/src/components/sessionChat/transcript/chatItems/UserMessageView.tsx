@@ -219,7 +219,7 @@ export const UserMessageView: FC<{
               {hasImages ? <TranscriptImageStrip images={images} /> : null}
               {hasText ? (
                 <div
-                  className="text-[16px] leading-[1.6] wrap-anywhere whitespace-pre-wrap md:text-[14px] print:text-[14px]"
+                  className="text-[length:var(--hoa-chat-font-size-narrow)] leading-[1.6] wrap-anywhere whitespace-pre-wrap md:text-[length:var(--hoa-chat-font-size)] print:text-[length:var(--hoa-chat-font-size)]"
                   onCopy={onUserMessageCopy}
                 >
                   {segments.map((segment, index) => {
