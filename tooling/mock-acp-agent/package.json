@@ -1,0 +1,35 @@
+{
+  "name": "@tooling/mock-acp-agent",
+  "private": true,
+  "bin": {
+    "mock-acp-agent": "./src/main.ts"
+  },
+  "type": "module",
+  "exports": {
+    ".": "./src/scenario.ts"
+  },
+  "scripts": {
+    "lint": "pnpm run lint:check --fix",
+    "lint:check": "oxlint --type-aware --deny-warnings --report-unused-disable-directives",
+    "start": "node src/main.ts",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@agentclientprotocol/sdk": "catalog:",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@effect/platform-node": "catalog:",
+    "@effect/vitest": "catalog:",
+    "@lib/effect-acp": "workspace:^",
+    "@tooling/oxlint": "workspace:^",
+    "@tooling/tsconfig": "workspace:^",
+    "@tooling/vitest": "workspace:^",
+    "@types/node": "catalog:",
+    "oxlint": "catalog:",
+    "oxlint-tsgolint": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}
