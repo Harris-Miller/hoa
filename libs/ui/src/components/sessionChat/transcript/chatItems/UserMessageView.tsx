@@ -265,9 +265,9 @@ export const UserMessageView: FC<{
               )}
             </BubbleContent>
           </Bubble>
-          {hasText ? (
+          {hasText || hasImages ? (
             <MessageFooter className="px-0">
-              <CopyMessageButton getText={() => markdown} />
+              {hasText ? <CopyMessageButton getText={() => markdown} /> : null}
               <RewindButton itemId={item.id} />
             </MessageFooter>
           ) : null}

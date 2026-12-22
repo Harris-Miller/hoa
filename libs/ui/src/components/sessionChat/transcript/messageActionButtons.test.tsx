@@ -27,6 +27,7 @@ vi.mock('@effect/atom-react', async importOriginal => {
 
 bindHostRuntime(createHostRuntime(mockHostLayer));
 const { RewindButton } = await import('./RewindButton.tsx');
+const { UserMessageView } = await import('./chatItems/UserMessageView.tsx');
 
 afterEach(() => {
   cleanup();
@@ -103,5 +104,24 @@ describe('RewindButton', () => {
       assert.isNull(screen.queryByRole('button', { name: 'Rewind to here' }));
       unmount();
     }
+  });
+});
+
+describe('UserMessageView footer', () => {
+  const view = (item: {
+    readonly images?: { readonly mimeType: string; readonly name: string }[];
+    readonly text: string;
+  }) => <UserMessageView availableCommands={[]} item={{ id: 'user', kind: 'user_message', ...item }} />;
+
+  it('offers rewind but no copy on an image-only message', () => {
+    mount(setup(), view({ images: [{ mimeType: 'image/png', name: 'a.png' }], text: '' }));
+    assert.isNotNull(screen.queryByRole('button', { name: 'Rewind to here' }));
+    assert.isNull(screen.queryByRole('button', { name: /copy/i }));
+  });
+
+  it('keeps copy and rewind on a text message', () => {
+    mount(setup(), view({ text: 'hello' }));
+    assert.isNotNull(screen.queryByRole('button', { name: 'Rewind to here' }));
+    assert.isNotNull(screen.queryByRole('button', { name: /copy/i }));
   });
 });
