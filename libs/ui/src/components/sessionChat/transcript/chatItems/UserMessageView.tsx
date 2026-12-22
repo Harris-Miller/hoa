@@ -25,6 +25,7 @@ import { CopyMessageButton } from '../CopyMessageButton.tsx';
 import { ChatMarkdown } from '../markdown/ChatMarkdown.tsx';
 import { escapeMarkdownBlockMarkers, hasInlineMarkdown } from '../markdown/escapeMarkdownBlockMarkers.ts';
 import { prepareChatMarkdownText } from '../markdown/stripEmbeddedContextBlocks.ts';
+import { RewindButton } from '../RewindButton.tsx';
 import type { ChatItemOf } from './chatItemOf.ts';
 import { chipSegmentsMarkdown, clipboardTextFromSelectionInRoot } from './userMessageClipboard.ts';
 
@@ -267,6 +268,7 @@ export const UserMessageView: FC<{
           {hasText ? (
             <MessageFooter className="px-0">
               <CopyMessageButton getText={() => markdown} />
+              <RewindButton itemId={item.id} />
             </MessageFooter>
           ) : null}
         </MessageContent>
