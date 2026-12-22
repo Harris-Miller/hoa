@@ -19,6 +19,7 @@ The **Chat Markdown Renderer** setting (Settings > Appearance > Markdown rendere
 | Setext headings (`Title\n===`)                  | heading                                                | paragraph with literal `===`                                                                                        |
 | HTML entities (`&amp;`, `&copy;`)               | decoded                                                | literal                                                                                                             |
 | `www.x.com`, `a@b.co`                           | linked (GFM autolink literal)                          | literal text; only bare `http(s)://` and `<https://…>` link                                                         |
+| Tab-indented code                               | code block (`pre`)                                     | paragraph (tested)                                                                                                  |
 | Raw HTML                                        | tags dropped, inner text kept (`skipHtml`)             | shown as literal text                                                                                               |
 | Block spacing in the DOM                        | `\n` text nodes between blocks                         | adjacent block elements, no text nodes                                                                              |
 | Fenced code text                                | ends with a newline                                    | no trailing newline                                                                                                 |
@@ -28,6 +29,8 @@ The **Chat Markdown Renderer** setting (Settings > Appearance > Markdown rendere
 | User messages                                   | chips, edge-whitespace handling, block markers escaped | plain standard Markdown (`- x` is a list, `# x` a heading); no chips; `/command` is raw text                        |
 | Single newlines in a user message (Shift+Enter) | kept (`whitespace-pre-wrap`)                           | collapse to a space inside a paragraph, as in standard Markdown; a blank line or a backslash at the line end breaks |
 | Selection copy of a user message                | chip-aware (`data-copy-text`)                          | the browser's native copy (no custom handler, so block breaks survive)                                              |
+
+Lost in both (not a difference): two-space hard breaks and space-indented code, because `prepareChatMarkdownText` collapses runs of spaces.
 
 Same in both: headings, lists, task lists, GFM tables, fences, emphasis, strikethrough, blockquotes, backslash hard breaks, links in emphasis. Agent-message copy uses the Markdown source and is unchanged.
 

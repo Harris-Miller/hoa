@@ -171,12 +171,25 @@ describe('TanStack Chat Markdown Links', () => {
       'vbscript:x',
       'data:text/html,x',
       ` ${['java', 'script:alert(1)'].join('')}`,
+      ['java', '\tscript:alert(1)'].join(''),
+      `\t${['java', 'script:alert(1)'].join('')}`,
     ]) {
       links.hrefs = [];
       const container = tanstack(`[label](<${href}>)`);
       assert.strictEqual(container.textContent, 'label', href);
       assert.deepStrictEqual(links.hrefs, [], href);
       assert.isNull(container.querySelector('[role=link]'), href);
+    }
+  });
+});
+
+describe('TanStack unbracketed unsupported links', () => {
+  it('keeps plain [x](scheme:…) destinations inert', () => {
+    for (const href of [['java', 'script:alert(1)'].join(''), 'vbscript:x', 'data:text/html,x']) {
+      links.hrefs = [];
+      const container = tanstack(`[label](${href})`);
+      assert.strictEqual(container.textContent, 'label', href);
+      assert.deepStrictEqual(links.hrefs, [], href);
     }
   });
 });
@@ -411,6 +424,18 @@ describe('side-by-side compatibility (see libs/ui/docs/chat-markdown-renderers.m
       assert.isNull(container.querySelector('br'), renderer);
       unmount();
     }
+  });
+
+  it('tab-indented code is a code block in the default renderer only', () => {
+    const text = 'out:\n\n\t$ ls\n\ta b';
+    const shape = (renderer: 'default' | 'tanstack') => {
+      const { container, unmount } = render(view(registryWith(renderer), text));
+      const result = container.querySelectorAll('pre').length;
+      unmount();
+      return result;
+    };
+    assert.strictEqual(shape('default'), 1);
+    assert.strictEqual(shape('tanstack'), 0);
   });
 
   it('separates paragraphs into block elements so a native selection copy keeps line breaks', () => {

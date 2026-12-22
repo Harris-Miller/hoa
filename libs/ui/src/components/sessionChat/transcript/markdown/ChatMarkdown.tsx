@@ -34,7 +34,7 @@ const remarkPlugins = [remarkGfm];
 const markdownComponents = { a: MarkdownLink } satisfies Components;
 
 /** Prose scale: `text-sm` (14px; VS Code editor font size when matching, see `.hoa-editor-text`); block margins are explicit. */
-export const PROSE_CLASS = [
+const PROSE_CLASS = [
   'hoa-editor-text text-sm leading-[1.6] text-foreground',
   '[&_blockquote]:m-0 [&_blockquote]:mb-2 [&_blockquote]:border-l-[3px] [&_blockquote]:border-border [&_blockquote]:pl-3 [&_blockquote]:text-muted-foreground',
   '[&_code]:rounded-sm [&_code]:bg-muted [&_code]:px-1 [&_code]:py-px [&_code]:font-mono [&_code]:text-[0.85em]',
@@ -75,9 +75,9 @@ export const tanstackOptions = {
  * One top-level TanStack block, memoized by its serialized AST. A settled block is serialized identically on every
  * update, so React skips building and committing its elements; only the changed tail re-renders.
  */
-const TanstackBlock: FC<{ readonly json: string; readonly node: BlockNode }> = memo(
+const TanstackBlock: FC<{ readonly nodeKey: string; readonly node: BlockNode }> = memo(
   ({ node }) => renderBlockReact(node, tanstackOptions),
-  (previous, next) => previous.json === next.json,
+  (previous, next) => previous.nodeKey === next.nodeKey,
 );
 TanstackBlock.displayName = 'TanstackBlock';
 
@@ -94,7 +94,7 @@ const TanstackChatMarkdown: FC<{ readonly text: string }> = ({ text }) => (
   <>
     {parseMarkdown(text, tanstackOptions).children.map((node, index) => (
       // oxlint-disable-next-line react/no-array-index-key -- blocks keep their position as text grows
-      <TanstackBlock key={index} json={JSON.stringify(node)} node={node} />
+      <TanstackBlock key={index} nodeKey={JSON.stringify(node)} node={node} />
     ))}
   </>
 );
