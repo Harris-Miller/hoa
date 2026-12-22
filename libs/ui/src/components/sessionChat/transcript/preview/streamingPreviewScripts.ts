@@ -6,6 +6,7 @@ import type { ChatItem } from '../../../../host/sessionUpdateReducer.ts';
 
 /** One thing the Agent or the Harness does inside a step. */
 export type StreamEvent =
+  | { readonly kind: 'answer' }
   | { readonly kind: 'cancel' }
   | { readonly kind: 'chunk'; readonly text: string; readonly thought?: true }
   | { readonly kind: 'end' }
@@ -77,7 +78,12 @@ const SCRIPTS: readonly StreamScript[] = [
     id: 'cancelled',
   },
   {
-    groups: [...OPENING, { events: [{ kind: 'permission' }], label: 'A permission request arrives after the text' }],
+    groups: [
+      ...OPENING,
+      { events: [{ kind: 'permission' }], label: 'A permission request arrives after the text' },
+      { events: [{ kind: 'answer' }], label: 'The user allows it: the request clears' },
+      { events: [{ kind: 'end' }], label: 'The turn completes' },
+    ],
     history: promptHistory,
     id: 'permission',
   },
@@ -122,6 +128,8 @@ export const streamScript = (id: StreamScript['id']): StreamScript => {
 /** One line for the event list. Chunk text is shown as it is: it is synthetic. */
 export const describeEvent = (event: StreamEvent): string => {
   switch (event.kind) {
+    case 'answer':
+      return 'permission request answered (Allow once)';
     case 'cancel':
       return 'Prompt turn cancel';
     case 'chunk':

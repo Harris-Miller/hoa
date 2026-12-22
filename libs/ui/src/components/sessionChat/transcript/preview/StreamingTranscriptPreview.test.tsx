@@ -101,13 +101,21 @@ it('cancelling mid-stream keeps the streamed text', () => {
   assert.include(transcript(), 'turbo run build');
 });
 
-it('a permission request shows after the text already sent', () => {
+it('a permission request shows after the text, clears when answered, then the turn completes', () => {
   mount('permission');
   for (let i = 0; i < 7; i += 1) {
     press('Next');
   }
-  const text = transcript();
-  assert.include(text, 'The build passed.');
+  assert.include(transcript(), 'The build passed.');
+  assert.include(step(), 'Step 7 of 9: A permission request arrives');
+  assert.isNotNull(screen.queryByText('Run `rm -rf build`'));
+  press('Next');
+  assert.include(step(), 'Step 8 of 9: The user allows it');
+  assert.isNull(screen.queryByText('Run `rm -rf build`'));
+  press('Next');
+  assert.include(step(), 'Step 9 of 9: The turn completes');
+  assert.isTrue(screen.getByRole<HTMLButtonElement>('button', { name: 'Next' }).disabled);
+  assert.include(transcript(), 'The build passed.');
 });
 
 it('Play advances on its own timer and Pause stops it', () => {

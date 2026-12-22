@@ -14,7 +14,9 @@ import { Button } from '#ui/button';
 import { discardBufferedChunks } from '../../../../atoms/harnessChunkBuffer.ts';
 import { makeHarnessEventFold } from '../../../../atoms/harnessEventFold.ts';
 import { updateHarnessSnapshot } from '../../../../atoms/harnessSnapshot.ts';
-import { endClientRequest, requestPromptCancel } from '../../../../host/harnessStateTransitions.ts';
+import { answerPermission, endClientRequest, requestPromptCancel } from '../../../../host/harnessStateTransitions.ts';
+import { permissionsOf } from '../../../../host/pendingInteractions.ts';
+import { sessionOrSubagentOf } from '../../../../host/subagentRouting.ts';
 import { SessionChatSurfaceProvider } from '../../useSessionChatSurface.tsx';
 import { ThoughtAnalyticsEnabledContext } from '../chatItems/AgentThoughtView.tsx';
 import { ChatTranscript } from '../ChatTranscript.tsx';
@@ -54,6 +56,17 @@ const startLive = (script: StreamScript): Live => {
   });
   const applyEvent = (event: StreamEvent): void => {
     switch (event.kind) {
+      case 'answer':
+        // As `respondPermissionAtomFn`: answer the agent, then clear the request the Session holds.
+        updateHarnessSnapshot(registry, LAUNCH_TARGET, current => {
+          const [held] = permissionsOf(sessionOrSubagentOf(current, PREVIEW_SESSION_ID) ?? {});
+          if (held === undefined) {
+            return current;
+          }
+          held.resolve({ outcome: { optionId: 'allow-once', outcome: 'selected' } });
+          return answerPermission(current, PREVIEW_SESSION_ID, held);
+        });
+        return;
       case 'cancel':
         updateHarnessSnapshot(registry, LAUNCH_TARGET, current =>
           endClientRequest(
