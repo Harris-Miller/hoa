@@ -41,6 +41,7 @@ import {
   registerBackendConnection,
   setBackendAdditionalDirectories,
   setBackendMcpHttp,
+  setBackendRewind,
   setBackendSystemPrompt,
 } from './sessionRpc.ts';
 import type { VendorNotAuthenticated } from './vendorCliAuth.ts';
@@ -166,6 +167,7 @@ const bootstrapOnce = Effect.fn('bootstrapOnce', { root: true })(
     setBackendMcpHttp(launchTarget, supportsMcpHttp(initializeResult));
     setBackendAdditionalDirectories(launchTarget, capabilities.sessionAdditionalDirectories);
     setBackendSystemPrompt(launchTarget, capabilities.sessionSystemPrompt);
+    setBackendRewind(launchTarget, capabilities.sessionRewind);
     handlers.onInitializeResult(initializeResult);
     handlers.onPhase('initialized');
     yield* Effect.logInfo('ACP harness initialized');

@@ -4,10 +4,14 @@ import type { ChatItem } from './sessionUpdateReducer.ts';
 import {
   appendUserChatMessage,
   emptySessionTranscript,
+  forkMessageIdForItem,
   lastAgentMessage,
   markNonFinishedToolCallsCancelled,
   reduceSessionUpdate,
+  resolveCursorPosition,
+  rewindCursorForUserMessage,
   stampUserMessageTiming,
+  trimTranscriptToCursor,
 } from './sessionUpdateReducer.ts';
 
 const expectUserMessage = (item: ChatItem | undefined) => {
@@ -856,5 +860,128 @@ describe('submit_handoff evidence', () => {
     const other = call('Run tests', { ...accepted });
     assert.isUndefined(only(other).handoffDocument);
     assert.isUndefined(only(other).handoffAccepted);
+  });
+});
+
+describe('rewind cursors', () => {
+  it('resolves live and replay anchors, trims, and removes cursors', () => {
+    let t = reduceSessionUpdate(emptySessionTranscript(), {
+      sessionUpdate: 'agent_message_chunk',
+      messageId: 'a1',
+      content: { type: 'text', text: 'answer' },
+    });
+    t = reduceSessionUpdate(t, {
+      sessionUpdate: 'agent_message_chunk',
+      messageId: 'a2',
+      content: { type: 'text', text: 'more' },
+    });
+    const anchor = { type: 'agent_message', messageId: 'a2', position: 'after' };
+    t = reduceSessionUpdate(t, {
+      sessionUpdate: 'cursor_update',
+      cursorId: 'before:live',
+      capabilities: { rewind: {} },
+      anchor,
+    });
+    t = appendUserChatMessage(t, 'local');
+    t = reduceSessionUpdate(t, {
+      sessionUpdate: 'agent_message_chunk',
+      messageId: 'reply',
+      content: { type: 'text', text: 'reply' },
+    });
+    assert.strictEqual(resolveCursorPosition(t, 'before:live'), 1);
+    assert.strictEqual(rewindCursorForUserMessage(t, 1), 'before:live');
+    assert.strictEqual(trimTranscriptToCursor(t, 'before:live').items.length, 1);
+    t = reduceSessionUpdate(t, {
+      sessionUpdate: 'user_message_chunk',
+      messageId: 'wire',
+      content: { type: 'text', text: 'wire' },
+    });
+    t = reduceSessionUpdate(t, {
+      sessionUpdate: 'cursor_update',
+      cursorId: 'before:wire',
+      capabilities: { rewind: {} },
+      anchor: { type: 'user_message', messageId: 'wire', position: 'before' },
+    });
+    assert.strictEqual(rewindCursorForUserMessage(t, 3), 'before:wire');
+    t = reduceSessionUpdate(t, { sessionUpdate: 'tool_call', toolCallId: 'tool', title: 'Tool' });
+    t = reduceSessionUpdate(t, {
+      sessionUpdate: 'cursor_update',
+      cursorId: 'after:end',
+      capabilities: { fork: {} },
+      anchor: { type: 'tool_call', toolCallId: 'tool', position: 'after' },
+    });
+    assert.strictEqual(resolveCursorPosition(t, 'after:end'), 5);
+    assert.strictEqual(trimTranscriptToCursor(t, 'after:end'), t);
+    t = reduceSessionUpdate(t, { sessionUpdate: 'cursor_update', cursorId: 'before:live', capabilities: null, anchor });
+    assert.isFalse(t.cursors.has('before:live'));
+    assert.isFalse(t.cursors.get('after:end')?.rewindable);
+    // Rewind eligibility comes from the capability, never from the opaque cursor id.
+    t = reduceSessionUpdate(t, {
+      sessionUpdate: 'cursor_update',
+      cursorId: 'opaque-1',
+      capabilities: { rewind: {} },
+      anchor: { type: 'user_message', messageId: 'wire', position: 'before' },
+    });
+    assert.isTrue(t.cursors.get('opaque-1')?.rewindable);
+  });
+
+  it('never picks a cursor from earlier in the previous agent turn', () => {
+    let t = emptySessionTranscript();
+    t = reduceSessionUpdate(t, {
+      sessionUpdate: 'user_message_chunk',
+      messageId: 'u1',
+      content: { type: 'text', text: 'one' },
+    });
+    t = reduceSessionUpdate(t, {
+      sessionUpdate: 'agent_message_chunk',
+      messageId: 'a1',
+      content: { type: 'text', text: 'answer' },
+    });
+    t = reduceSessionUpdate(t, { sessionUpdate: 'tool_call', toolCallId: 'tool', title: 'Tool' });
+    t = reduceSessionUpdate(t, {
+      sessionUpdate: 'user_message_chunk',
+      messageId: 'u2',
+      content: { type: 'text', text: 'two' },
+    });
+    // Mid-turn cursor (after a1); u2's own cursor is missing.
+    t = reduceSessionUpdate(t, {
+      sessionUpdate: 'cursor_update',
+      cursorId: 'mid',
+      capabilities: { rewind: {} },
+      anchor: { type: 'agent_message', messageId: 'a1', position: 'after' },
+    });
+    assert.strictEqual(resolveCursorPosition(t, 'mid'), 2);
+    assert.isUndefined(rewindCursorForUserMessage(t, 3));
+    // Its own cursor, plus a sibling at the same boundary, resolve; the sibling survives the trim.
+    t = reduceSessionUpdate(t, {
+      sessionUpdate: 'cursor_update',
+      cursorId: 'before:u2',
+      capabilities: { rewind: {} },
+      anchor: { type: 'user_message', messageId: 'u2', position: 'before' },
+    });
+    t = reduceSessionUpdate(t, {
+      sessionUpdate: 'cursor_update',
+      cursorId: 'after:tool',
+      capabilities: { fork: {} },
+      anchor: { type: 'tool_call', toolCallId: 'tool', position: 'after' },
+    });
+    assert.strictEqual(rewindCursorForUserMessage(t, 3), 'before:u2');
+    const trimmed = trimTranscriptToCursor(t, 'before:u2');
+    assert.lengthOf(trimmed.items, 3);
+    assert.sameMembers([...trimmed.cursors.keys()], ['mid', 'after:tool']);
+  });
+
+  it('forks a merged agent bubble at its last wire message id', () => {
+    let t = emptySessionTranscript();
+    for (const messageId of ['m1', 'm2']) {
+      t = reduceSessionUpdate(t, {
+        sessionUpdate: 'agent_message_chunk',
+        messageId,
+        content: { type: 'text', text: messageId },
+      });
+    }
+    assert.lengthOf(t.items, 1);
+    assert.strictEqual(forkMessageIdForItem(t, 'm1'), 'm2');
+    assert.isUndefined(forkMessageIdForItem(t, 'missing'));
   });
 });

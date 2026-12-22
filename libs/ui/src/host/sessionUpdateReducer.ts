@@ -1,6 +1,6 @@
 /** Pure reducer turning ACP `session/update` payloads into ordered chat items. */
 
-import type { SessionFailure, SessionFailureAction, SessionFailureSeverity } from '@lib/effect-acp';
+import type { CursorUpdate, SessionFailure, SessionFailureAction, SessionFailureSeverity } from '@lib/effect-acp';
 import { isSessionFailureAction, isSessionFailureSeverity } from '@lib/effect-acp';
 
 import { isRecord } from '../isRecord.ts';
@@ -89,7 +89,7 @@ export type ChatItem =
       readonly steering?: true;
       readonly text: string;
     })
-  | { readonly id: string; readonly kind: 'agent_message'; readonly text: string }
+  | { readonly id: string; readonly kind: 'agent_message'; readonly text: string; readonly fromWire?: true }
   | { readonly id: string; readonly kind: 'agent_thought'; readonly text: string }
   | (ElicitationSummary & { readonly id: string; readonly kind: 'elicitation_summary' })
   /** Row for a spawned child; live fields come from `BackendHarnessSnapshot.subagents[subagentSessionId]`. */
@@ -148,6 +148,7 @@ export type ElicitationSummary = {
 
 export type SessionTranscript = {
   readonly items: readonly ChatItem[];
+  readonly cursors: ReadonlyMap<string, { readonly anchor: CursorUpdate['anchor']; readonly rewindable: boolean }>;
   readonly messageIndices: ReadonlyMap<string, number>;
   readonly toolCallIndices: ReadonlyMap<string, number>;
 };
@@ -405,12 +406,19 @@ const appendMessageChunk = (
     if (last?.kind === kind) {
       const items = [...transcript.items];
       items[items.length - 1] = { ...last, text: `${last.text}${text}` };
-      return { ...transcript, items };
+      const messageIndices =
+        messageId !== undefined && !transcript.messageIndices.has(messageId)
+          ? new Map(transcript.messageIndices).set(messageId, items.length - 1)
+          : transcript.messageIndices;
+      return { ...transcript, items, messageIndices };
     }
   }
 
   const id = messageId ?? crypto.randomUUID();
-  const items = [...transcript.items, { id, kind, text }];
+  const items = [
+    ...transcript.items,
+    { id, kind, text, ...(messageId !== undefined && kind !== 'agent_thought' ? { fromWire: true as const } : {}) },
+  ];
   const messageIndices =
     messageId === undefined
       ? transcript.messageIndices
@@ -638,9 +646,90 @@ export const parseAvailableCommands = (value: unknown): readonly AvailableComman
 
 export const emptySessionTranscript = (): SessionTranscript => ({
   items: [],
+  cursors: new Map(),
   messageIndices: new Map(),
   toolCallIndices: new Map(),
 });
+
+export const resolveCursorPosition = (transcript: SessionTranscript, cursorId: string): number | undefined => {
+  const anchor = transcript.cursors.get(cursorId)?.anchor;
+  if (!anchor) return undefined;
+  const index =
+    anchor.type === 'tool_call'
+      ? transcript.toolCallIndices.get(anchor.toolCallId)
+      : anchor.type === 'user_message' || anchor.type === 'agent_message' || anchor.type === 'agent_thought'
+        ? transcript.messageIndices.get(anchor.messageId)
+        : undefined;
+  return index === undefined ? undefined : index + (anchor.position === 'after' ? 1 : 0);
+};
+
+/** Position of a cursor the agent marked rewindable and the transcript can resolve; else undefined. */
+export const rewindablePosition = (transcript: SessionTranscript, cursorId: string): number | undefined =>
+  transcript.cursors.get(cursorId)?.rewindable === true ? resolveCursorPosition(transcript, cursorId) : undefined;
+
+/** Item kinds a cursor can anchor to; removing one of these is a visible loss beyond the rewound message itself. */
+const isCursorEntity = (item: ChatItem | undefined): boolean =>
+  item?.kind === 'user_message' ||
+  item?.kind === 'agent_message' ||
+  item?.kind === 'agent_thought' ||
+  item?.kind === 'tool_call';
+
+/**
+ * The rewindable cursor whose position is this user message's own boundary: at its index, or earlier only across rows
+ * no cursor can anchor to (the live prompt's cursor sits `after` the previous entity). A cursor further back would
+ * also remove the earlier entities between it and the message, so it is never returned.
+ */
+export const rewindCursorForUserMessage = (transcript: SessionTranscript, itemIndex: number): string | undefined => {
+  if (transcript.items[itemIndex]?.kind !== 'user_message') return undefined;
+  let floor = -1;
+  for (let i = itemIndex - 1; i >= 0; i -= 1) {
+    if (isCursorEntity(transcript.items[i])) {
+      floor = i;
+      break;
+    }
+  }
+  let best: string | undefined;
+  let bestPosition = -1;
+  for (const id of transcript.cursors.keys()) {
+    const position = rewindablePosition(transcript, id);
+    if (position !== undefined && position <= itemIndex && position > floor && position > bestPosition) {
+      best = id;
+      bestPosition = position;
+    }
+  }
+  return best;
+};
+
+/**
+ * The wire messageId a "Fork from here" on this agent item must target: consecutive agent chunks with different ids
+ * merge into one item, and the fork must include all of its text, so the LAST id recorded for the item wins.
+ */
+export const forkMessageIdForItem = (transcript: SessionTranscript, itemId: string): string | undefined => {
+  const index = transcript.messageIndices.get(itemId);
+  if (index === undefined) return undefined;
+  let last: string | undefined;
+  for (const [messageId, i] of transcript.messageIndices) if (i === index) last = messageId;
+  return last;
+};
+
+/** How many wire message ids merged into the item at `index` (more than one: its text is no single id's text). */
+export const wireMessageIdCount = (transcript: SessionTranscript, index: number): number => {
+  let count = 0;
+  for (const i of transcript.messageIndices.values()) if (i === index) count += 1;
+  return count;
+};
+
+export const trimTranscriptToCursor = (transcript: SessionTranscript, cursorId: string): SessionTranscript => {
+  const index = rewindablePosition(transcript, cursorId);
+  if (index === undefined) return transcript;
+  const items = transcript.items.slice(0, index);
+  const messageIndices = new Map([...transcript.messageIndices].filter(([, i]) => i < index));
+  const toolCallIndices = new Map([...transcript.toolCallIndices].filter(([, i]) => i < index));
+  const trimmed = { ...transcript, items, messageIndices, toolCallIndices };
+  // Keep a cursor whose anchor survives (a sibling `after` the last kept entity is still a valid boundary).
+  const cursors = new Map([...transcript.cursors].filter(([id]) => resolveCursorPosition(trimmed, id) !== undefined));
+  return { ...transcript, items, messageIndices, toolCallIndices, cursors };
+};
 
 const FINISHED_TOOL_STATUSES = new Set(['cancelled', 'completed', 'failed']);
 
@@ -752,6 +841,26 @@ export const reduceSessionUpdate = (transcript: SessionTranscript, update: unkno
     case 'config_option_update':
     case 'usage_update':
       return transcript;
+
+    case 'cursor_update': {
+      if (
+        !isRecord(update.anchor) ||
+        typeof update.anchor.type !== 'string' ||
+        (update.anchor.position !== 'before' && update.anchor.position !== 'after') ||
+        typeof update.cursorId !== 'string'
+      ) {
+        return transcript;
+      }
+      const cursors = new Map(transcript.cursors);
+      if (update.capabilities == null) cursors.delete(update.cursorId);
+      else if (isRecord(update.capabilities)) {
+        cursors.set(update.cursorId, {
+          anchor: update.anchor as CursorUpdate['anchor'],
+          rewindable: update.capabilities.rewind != null,
+        });
+      }
+      return { ...transcript, cursors };
+    }
 
     case 'session_info_update': {
       const failure = sessionFailureOf(update._meta);

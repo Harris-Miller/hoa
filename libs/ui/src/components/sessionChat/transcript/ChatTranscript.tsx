@@ -21,6 +21,7 @@ import { PendingPermissionCard } from '../pendingInteractions/PendingPermissionC
 import { WaitingCount } from '../pendingInteractions/WaitingCount.tsx';
 import { useSessionChatSurface } from '../useSessionChatSurface.tsx';
 import { ChatItemView } from './ChatItemView.tsx';
+import { ForkSessionDialogHost } from './ForkFromHereButton.tsx';
 import { HandoffMarkerView } from './HandoffMarkerView.tsx';
 import { useTranscriptScroll } from './useTranscriptScroll.ts';
 import { groupChatItems, isFoldedSubagentToolCall, isLiveRegion, isWaitToolCall } from './workRegion/groupChatItems.ts';
@@ -182,6 +183,7 @@ export const ChatTranscript: FC<{
           </li>
         ) : null}
       </ul>
+      <ForkSessionDialogHost />
     </div>
   );
 };

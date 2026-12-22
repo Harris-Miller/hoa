@@ -5,17 +5,20 @@
  * runtime Install or Remove, Recheck), on a failed bootstrap attempt before its retry, and on the last failed attempt.
  * A Provider process that dies after `ready` is not yet noticed: its registration stays until one of those.
  */
-import type { AcpAgentConnection, ContentBlock, StopReason } from '@lib/effect-acp';
+import type { AcpAgentConnection, AirForkMeta, ContentBlock, StopReason } from '@lib/effect-acp';
 import { ACP_FORK_SOURCE_SESSION_ID, sessionAttributes } from '@lib/hub/telemetryKeys';
 import { Clock, Effect, Exit, Redacted, Schedule, Schema } from 'effect';
 import type { Scope, Tracer } from 'effect';
 
 import { promptResponseTelemetry } from './acpTelemetry.ts';
+import { AgentCapabilityMissing } from './agentCapabilities.ts';
 import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
+import { agentLaunchTargetLabel } from './agentLaunchTarget.ts';
 import { rootAncestor } from './ancestry.ts';
 import type { ConfigIndexEvent } from './configOptionIndexHydrate.ts';
 import { isTransportFailure } from './configProbe.ts';
 import type { ConfigOptionIndex } from './configProbe.ts';
+import type { ForkPoint } from './forkPoint.ts';
 import { beginMcp, revokeLaunchTargetMcp, revokeSessionMcp } from './hubSessions.ts';
 import { listSessionPage } from './listSessionPages.ts';
 import type { PromptTurn } from './promptTurnTelemetry.ts';
@@ -43,7 +46,14 @@ export type BackendConnectionReports = {
 
 type ConnectionHandles = Pick<
   AcpAgentConnection,
-  'agent' | 'notify' | 'sessionArchive' | 'sessionFork' | 'sessionRename' | 'sessionSteering' | 'sessionUnarchive'
+  | 'agent'
+  | 'notify'
+  | 'sessionArchive'
+  | 'sessionFork'
+  | 'sessionRename'
+  | 'sessionRewind'
+  | 'sessionSteering'
+  | 'sessionUnarchive'
 >;
 
 type BackendConnection = ConnectionHandles & {
@@ -51,6 +61,8 @@ type BackendConnection = ConnectionHandles & {
   additionalDirectories: boolean;
   /** The Agent advertised `sessionCapabilities.systemPrompt`, so session requests may carry an appended system prompt. */
   systemPrompt: boolean;
+  /** The Agent advertised AIR `sessionRewind`, so `_session/rewind` may be sent. */
+  rewind: boolean;
   /** The Agent advertised `mcpCapabilities.http`, so the hub can be injected as an MCP server. */
   mcpHttp: boolean;
   readonly onConfigIndexEvent: BackendConnectionReports['onConfigIndexEvent'];
@@ -95,10 +107,12 @@ export const registerBackendConnection = (
         sessionArchive: connection.sessionArchive,
         sessionFork: connection.sessionFork,
         sessionRename: connection.sessionRename,
+        sessionRewind: connection.sessionRewind,
         sessionSteering: connection.sessionSteering,
         sessionUnarchive: connection.sessionUnarchive,
         subagentParents: new Map(),
         systemPrompt: false,
+        rewind: false,
       };
       backendConnections.set(launchTarget, record);
       return record;
@@ -143,6 +157,12 @@ export const setBackendSystemPrompt = (launchTarget: AgentLaunchTarget, supporte
   if (connection !== undefined) {
     connection.systemPrompt = supported;
   }
+};
+
+/** Record whether the Backend connection's Agent advertised AIR `sessionRewind`. */
+export const setBackendRewind = (launchTarget: AgentLaunchTarget, supported: boolean): void => {
+  const connection = backendConnections.get(launchTarget);
+  if (connection !== undefined) connection.rewind = supported;
 };
 
 /**
@@ -286,16 +306,28 @@ export type CreateSessionOptions = SessionDirectoriesOptions & {
 export const createSession = (launchTarget: AgentLaunchTarget, cwd: string, options: CreateSessionOptions = {}) =>
   createSessionTraced(launchTarget, cwd, options);
 
-/** Unstable `session/fork`. Caller owns any UI materialize of the response. */
-export const forkSession = Effect.fn('forkSession')(
-  function* (launchTarget: AgentLaunchTarget, sessionId: string, cwd: string, options: SessionDirectoriesOptions = {}) {
+const forkSessionImpl = Effect.fn('forkSession')(
+  function* (
+    launchTarget: AgentLaunchTarget,
+    sessionId: string,
+    cwd: string,
+    options: SessionDirectoriesOptions & { readonly atMessage?: ForkPoint } = {},
+  ) {
     const { additionalDirectories: capable, mcpHttp, sessionFork } = yield* requireBackendConnection(launchTarget);
     const directories = wireDirectories(capable, options.additionalDirectories);
     yield* Effect.logInfo('Forking ACP session').pipe(Effect.annotateLogs({ cwd: Redacted.make(cwd) }));
     const mcp = yield* beginMcp(launchTarget, mcpHttp);
-    const result = yield* sessionFork({ cwd, ...directories.params, ...mcp.params, sessionId }).pipe(
-      Effect.onError(() => mcp.abandon),
-    );
+    const fork: AirForkMeta | undefined =
+      options.atMessage === undefined
+        ? undefined
+        : { jetbrains: { air: { fork: { version: 1, ...options.atMessage } } } };
+    const result = yield* sessionFork({
+      cwd,
+      ...directories.params,
+      ...mcp.params,
+      sessionId,
+      ...(fork === undefined ? {} : { _meta: { ...mcp.params._meta, ...fork } }),
+    }).pipe(Effect.onError(() => mcp.abandon));
     // Some agents answer without an id (the caller then skips the fork); the credential has no session to bind to.
     yield* (result.sessionId as string | undefined) === undefined ? mcp.abandon : mcp.bind(result.sessionId);
     yield* Effect.logInfo('Forked ACP session').pipe(
@@ -308,6 +340,46 @@ export const forkSession = Effect.fn('forkSession')(
   },
   (effect, launchTarget, sessionId) =>
     effect.pipe(logFailure('session/fork failed'), annotateSessionLogs(launchTarget, sessionId)),
+);
+
+/** Unstable `session/fork`: the whole Session, or (with `atMessage`) up to and including that agent message. */
+export function forkSession(
+  launchTarget: AgentLaunchTarget,
+  sessionId: string,
+  cwd: string,
+  options?: SessionDirectoriesOptions,
+): ReturnType<typeof forkSessionImpl>;
+export function forkSession(
+  launchTarget: AgentLaunchTarget,
+  sessionId: string,
+  cwd: string,
+  options: SessionDirectoriesOptions & { readonly atMessage: ForkPoint },
+): ReturnType<typeof forkSessionImpl>;
+export function forkSession(
+  launchTarget: AgentLaunchTarget,
+  sessionId: string,
+  cwd: string,
+  options: SessionDirectoriesOptions & { readonly atMessage?: ForkPoint } = {},
+): ReturnType<typeof forkSessionImpl> {
+  return forkSessionImpl(launchTarget, sessionId, cwd, options);
+}
+
+/** AIR `_session/rewind`: drop the Session's history from a Cursor onward (needs the advertised `sessionRewind`). */
+export const rewindSession = Effect.fn('rewindSession')(
+  function* (launchTarget: AgentLaunchTarget, sessionId: string, cursorId: string) {
+    const connection = yield* requireBackendConnection(launchTarget);
+    if (!connection.rewind) {
+      return yield* new AgentCapabilityMissing({
+        capability: 'sessionRewind',
+        launchTarget,
+        message: `${agentLaunchTargetLabel(launchTarget)} does not support sessionRewind`,
+      });
+    }
+    yield* Effect.logInfo('Rewinding ACP session');
+    return yield* connection.sessionRewind({ sessionId, cursorId });
+  },
+  (effect, launchTarget, sessionId) =>
+    effect.pipe(logFailure('session/rewind failed'), annotateSessionLogs(launchTarget, sessionId)),
 );
 
 export const loadSession = Effect.fn('loadSession')(

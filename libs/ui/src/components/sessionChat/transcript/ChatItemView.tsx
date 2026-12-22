@@ -21,7 +21,7 @@ export const ChatItemView: FC<{
 }> = memo(({ availableCommands = [], item, running = false }) => {
   switch (item.kind) {
     case 'agent_message':
-      return <AgentMessageView text={item.text} />;
+      return <AgentMessageView id={item.id} text={item.text} />;
 
     case 'agent_thought':
       return <AgentThoughtView running={running} text={item.text} />;

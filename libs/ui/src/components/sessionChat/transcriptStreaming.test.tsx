@@ -93,6 +93,7 @@ const setup = (items: readonly ChatItem[] = [{ id: 'u1', kind: 'user_message', t
         session: {
           transcript: {
             items,
+            cursors: new Map(),
             messageIndices: new Map(
               items.flatMap((item, index) => (item.kind === 'agent_message' ? [[item.id, index] as const] : [])),
             ),

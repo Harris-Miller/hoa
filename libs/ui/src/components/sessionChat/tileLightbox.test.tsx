@@ -16,6 +16,7 @@ vi.mock('./useChatLinkProps.ts', () => ({
 
 vi.mock('./transcript/markdown/ChatMarkdown.tsx', () => ({ ChatMarkdown: () => null }));
 vi.mock('./chips/ChipContent.tsx', () => ({ ChipContent: () => null }));
+vi.mock('./transcript/RewindButton.tsx', () => ({ RewindButton: () => null }));
 
 afterEach(cleanup);
 

@@ -63,6 +63,7 @@ it.effect('own-session and child-activity updates do not re-render a Subagent it
               { id: 'u1', kind: 'user_message', text: 'go' },
               { id: 'subagent:c1', kind: 'subagent', subagentSessionId: 'c1' },
             ],
+            cursors: new Map(),
             messageIndices: new Map(),
             toolCallIndices: new Map(),
           },

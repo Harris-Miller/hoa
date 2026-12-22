@@ -22,6 +22,7 @@ import {
   SessionPrompt,
   SessionRename,
   SessionResume,
+  SessionRewind,
   SessionSetConfigOption,
   SessionSetMode,
   SessionSetModel,
@@ -163,6 +164,7 @@ export class UnstableSessionSetModelRpcs extends RpcGroup.make(SessionSetModel) 
 
 /** Unstable Client→Agent session fork; not part of stable AgentRpcs allowlist. */
 export class UnstableSessionForkRpcs extends RpcGroup.make(SessionFork) {}
+export class UnstableSessionRewindRpcs extends RpcGroup.make(SessionRewind) {}
 
 /** AIR `_session/archive` and `_session/unarchive`; not part of stable AgentRpcs allowlist. */
 export class UnstableSessionArchiveRpcs extends RpcGroup.make(SessionArchive, SessionUnarchive) {}

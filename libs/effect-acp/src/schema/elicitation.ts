@@ -171,6 +171,7 @@ export class ClientSessionCapabilities extends Schema.Opaque<ClientSessionCapabi
   Schema.Struct({
     _meta: MetaField,
     configOptions: optional(Schema.NullOr(SessionConfigOptionsCapabilities)),
+    cursors: optional(Schema.Struct({})),
   }),
 ) {}
 

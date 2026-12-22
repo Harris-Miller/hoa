@@ -68,6 +68,13 @@ describe('elicitation schemas', () => {
     assert.deepStrictEqual(decoded.session, { configOptions: { boolean: {} } });
   });
 
+  it('round-trips clientCapabilities.session.cursors', () => {
+    const wire = { session: { configOptions: { boolean: {} }, cursors: {} } };
+    const decoded = Schema.decodeSync(ClientCapabilities)(wire);
+    assert.deepStrictEqual(decoded.session, wire.session);
+    assert.deepStrictEqual(Schema.encodeSync(ClientCapabilities)(decoded).session, wire.session);
+  });
+
   it('clientSupportsFormElicitation requires present non-null form', () => {
     assert.strictEqual(clientSupportsFormElicitation({ elicitation: { form: {} } }), true);
     assert.strictEqual(clientSupportsFormElicitation({ elicitation: { form: null } }), false);

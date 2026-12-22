@@ -72,6 +72,7 @@ it.effect('subagent child chunks do not re-render the ChatTranscript', () =>
           transcript: {
             // No Subagent rows: Profiler also counts descendant commits, which would mask ChatTranscript's own renders.
             items: [{ id: 'u1', kind: 'user_message', text: 'go' }],
+            cursors: new Map(),
             messageIndices: new Map(),
             toolCallIndices: new Map(),
           },
@@ -140,6 +141,7 @@ it.effect('own-session chunks re-render only the last transcript row', () =>
         session: {
           transcript: {
             items,
+            cursors: new Map(),
             messageIndices: new Map(Array.from({ length: ROWS }, (_, i) => [`m${String(i)}`, i * 2 + 1] as const)),
             toolCallIndices: new Map(),
           },
@@ -194,6 +196,7 @@ it.effect('own-session updates re-render only the live WorkRegionView, and it sh
         session: {
           transcript: {
             items,
+            cursors: new Map(),
             messageIndices: new Map(),
             toolCallIndices: new Map(Array.from({ length: REGIONS }, (_, i) => [`t${String(i)}`, i * 2 + 1] as const)),
           },

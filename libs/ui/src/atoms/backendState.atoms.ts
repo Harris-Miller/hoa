@@ -304,6 +304,11 @@ export const selectedBackendHarnessCanForkAtom = Atom.make(
   get => get(selectedBackendHarnessSnapshotAtom)?.agentCapabilities.sessionFork === true,
 ).pipe(Atom.keepAlive);
 
+/** Whether the selected Backend harness's agent can rewind sessions. */
+export const selectedBackendHarnessCanRewindAtom = Atom.make(
+  get => get(selectedBackendHarnessSnapshotAtom)?.agentCapabilities.sessionRewind === true,
+).pipe(Atom.keepAlive);
+
 /** Whether the selected Backend harness's Agent takes Additional directories (Fork then offers a per-fork list). */
 export const selectedBackendHarnessCanTakeDirectoriesAtom = Atom.make(
   get => get(selectedBackendHarnessSnapshotAtom)?.agentCapabilities.sessionAdditionalDirectories === true,

@@ -1,4 +1,5 @@
 import type { HostServices } from '@lib/context-services';
+import { RewindRefusalReason } from '@lib/effect-acp';
 import { normalizeProjectDirectories } from '@lib/hoa-home';
 import { ACP_FORK_SOURCE_SESSION_ID, ACP_FORKED_SESSION_ID, ACP_SESSION_LOAD_MODE } from '@lib/hub/telemetryKeys';
 /**
@@ -7,7 +8,7 @@ import { ACP_FORK_SOURCE_SESSION_ID, ACP_FORKED_SESSION_ID, ACP_SESSION_LOAD_MOD
  * React edge, the Idle session sweep, Workspace folders, Import) composes them with ordinary Effect concurrency: one
  * verb's run never interrupts another's.
  */
-import { Effect, Exit, Redacted } from 'effect';
+import { Effect, Exit, Redacted, Schema } from 'effect';
 
 import {
   applySessionInfoTitle,
@@ -26,6 +27,7 @@ import {
   unavailableModelReset,
 } from '../host/configOptionIndexUi.ts';
 import { configValuesFromOptions } from '../host/configProbe.ts';
+import type { ForkPoint } from '../host/forkPoint.ts';
 import {
   applyLoadedConfiguration,
   beginActivation,
@@ -49,10 +51,12 @@ import {
   loadSession,
   renameSession as renameOnAgent,
   resumeSession,
+  rewindSession as rewindOnAgent,
   unarchiveSession as unarchiveOnAgent,
 } from '../host/sessionRpc.ts';
 import { normalizeSystemPrompt } from '../host/sessionSystemPrompt.ts';
 import { annotateLaunchTargetLogs, annotateSessionLogs } from '../host/sessionTelemetry.ts';
+import { rewindablePosition, trimTranscriptToCursor } from '../host/sessionUpdateReducer.ts';
 import { sessionHasLiveWork } from '../host/subagent.ts';
 import { backendHarnessSnapshotAtom, configOptionIndexAtom, requireLaunchTargetUsable } from './backendState.atoms.ts';
 import { cancelPrompt } from './chat.atoms.ts';
@@ -438,7 +442,11 @@ export const deactivateSession = Effect.fn('deactivateSession')(
 export const forkSession = Effect.fn('forkSession')(
   function* (
     registry: Registry,
-    arg: SessionTarget & { readonly cwd: string; readonly directories?: readonly string[] },
+    arg: SessionTarget & {
+      readonly cwd: string;
+      readonly directories?: readonly string[];
+      readonly atMessage?: ForkPoint;
+    },
   ) {
     yield* sessionSpan(arg);
     const snapshot = yield* usableHarnessOrSkip(registry, arg.launchTarget, 'forkSession');
@@ -461,9 +469,11 @@ export const forkSession = Effect.fn('forkSession')(
             ...(inherited.workspaceFile === undefined ? {} : { workspaceFile: inherited.workspaceFile }),
           });
 
-    const result = yield* forkOnAgent(arg.launchTarget, arg.sessionId, arg.cwd, directories).pipe(
-      reportRequestError(registry, arg, 'session/fork'),
-    );
+    const forkRequest =
+      arg.atMessage === undefined
+        ? forkOnAgent(arg.launchTarget, arg.sessionId, arg.cwd, directories)
+        : forkOnAgent(arg.launchTarget, arg.sessionId, arg.cwd, { ...directories, atMessage: arg.atMessage });
+    const result = yield* forkRequest.pipe(reportRequestError(registry, arg, 'session/fork'));
     if (result === undefined) {
       return false;
     }
@@ -492,6 +502,56 @@ export const forkSession = Effect.fn('forkSession')(
     return true;
   },
   (effect, _registry, arg) => effect.pipe(logSessionFailure('forkSession', arg)),
+);
+
+export class SessionRewindRunningTurn extends Schema.TaggedError<SessionRewindRunningTurn>()(
+  'SessionRewindRunningTurn',
+  {},
+) {}
+export class SessionRewindCursorUnavailable extends Schema.TaggedError<SessionRewindCursorUnavailable>()(
+  'SessionRewindCursorUnavailable',
+  { cursorId: Schema.String },
+) {}
+export class SessionRewindRefused extends Schema.TaggedError<SessionRewindRefused>()('SessionRewindRefused', {
+  reason: RewindRefusalReason,
+}) {}
+
+export const rewindSession = Effect.fn('rewindSession')(
+  function* (registry: Registry, arg: SessionTarget & { readonly cursorId: string }) {
+    yield* sessionSpan(arg);
+    const snapshot = yield* usableHarnessOrSkip(registry, arg.launchTarget, 'rewindSession');
+    if (snapshot === undefined) return false;
+    yield* requireAgentCapability(snapshot.agentCapabilities, arg.launchTarget, 'sessionRewind');
+    if (snapshot.sessions[arg.sessionId]?.pendingClientRequest === 'prompt') {
+      return yield* new SessionRewindRunningTurn({});
+    }
+    // Never call the agent for a cursor the transcript cannot resolve: the trim would silently do nothing.
+    const transcript = snapshot.sessions[arg.sessionId]?.transcript;
+    if (transcript === undefined || rewindablePosition(transcript, arg.cursorId) === undefined) {
+      return yield* new SessionRewindCursorUnavailable({ cursorId: arg.cursorId });
+    }
+    const result = yield* rewindOnAgent(arg.launchTarget, arg.sessionId, arg.cursorId).pipe(
+      reportRequestError(registry, arg, '_session/rewind'),
+    );
+    if (result === undefined) return false;
+    if (!result.rewound) return yield* new SessionRewindRefused({ reason: result.reason });
+    updateHarnessSnapshot(registry, arg.launchTarget, current => {
+      const session = current.sessions[arg.sessionId];
+      if (session === undefined) return current;
+      return {
+        ...current,
+        sessions: {
+          ...current.sessions,
+          [arg.sessionId]: {
+            ...session,
+            transcript: trimTranscriptToCursor(session.transcript, arg.cursorId),
+          },
+        },
+      };
+    });
+    return true;
+  },
+  (effect, _registry, arg) => effect.pipe(logSessionFailure('rewindSession', arg)),
 );
 
 /**

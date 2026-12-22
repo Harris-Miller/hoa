@@ -5,6 +5,7 @@ import type { FC } from 'react';
 import { writeTextToClipboard } from '../../../host/writeTextToClipboard.ts';
 import { hostRunPromise } from '../../../hostRuntime.ts';
 import { FocusableTooltipButton } from '../../FocusableTooltipButton.tsx';
+import { MESSAGE_ACTION_REVEAL_CLASS } from './messageActionReveal.ts';
 
 const COPIED_MS = 1500;
 
@@ -26,7 +27,7 @@ export const CopyMessageButton: FC<{ readonly getText: () => string }> = ({ getT
   return (
     <FocusableTooltipButton
       aria-label={copied ? 'Copied' : 'Copy message'}
-      className="opacity-0 transition-opacity focus-visible:opacity-100 group-focus-within/copy:opacity-100 group-hover/copy:opacity-100 pointer-coarse:opacity-100"
+      className={MESSAGE_ACTION_REVEAL_CLASS}
       onClick={() => {
         clearTimeout(revertTimeout.current);
         hostRunPromise(writeTextToClipboard(getText()))
