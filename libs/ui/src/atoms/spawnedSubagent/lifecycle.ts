@@ -32,8 +32,7 @@ import { createSession } from '../../host/sessionRpc.ts';
 import { lastAgentMessage } from '../../host/sessionUpdateReducer.ts';
 import { validateSubagentConfig } from '../../host/subagentTargets.ts';
 import { backendHarnessSnapshotAtom } from '../backendState.atoms.ts';
-import { flushBufferedChunks } from '../harnessChunkBuffer.ts';
-import { updateHarnessSnapshot } from '../harnessSnapshot.ts';
+import { committedHarnessSnapshot, updateHarnessSnapshot } from '../harnessSnapshot.ts';
 import { cancelPromptTurn, sendPromptTurn, sessionIn } from '../promptTurn.ts';
 import type { PromptTurnResult } from '../promptTurn.ts';
 import { applySessionConfigValues } from '../sessionConfigChange.ts';
@@ -196,7 +195,7 @@ const outcomeOfTurn = (registry: Registry, link: SpawnedLink, result: PromptTurn
     return { status: 'failed', text: 'The subagent refused the task.' };
   }
   // The child's last message is read as committed: publish any text still held for its window.
-  flushBufferedChunks(registry, link.childLaunchTarget);
+  committedHarnessSnapshot(registry, link.childLaunchTarget);
   const transcript = sessionIn(registry, link.childLaunchTarget, link.childSessionId)?.transcript;
   return {
     status: 'completed',

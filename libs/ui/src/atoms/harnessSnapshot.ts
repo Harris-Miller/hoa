@@ -40,6 +40,19 @@ export const setPendingDrain = (
   }
 };
 
+/**
+ * The snapshot with every update that already arrived published: the read for code that decides from the transcript
+ * without writing first (a Session verb, a subagent's last message). A plain `registry.get` can miss text still held
+ * for its streaming window.
+ */
+export const committedHarnessSnapshot = (
+  registry: AtomRegistry.AtomRegistry,
+  launchTarget: AgentLaunchTarget,
+): BackendHarnessSnapshot => {
+  pendingDrains.get(registry)?.get(launchTarget)?.();
+  return registry.get(backendHarnessSnapshotAtom(launchTarget));
+};
+
 const holdersOf = (snapshot: BackendHarnessSnapshot) => [
   ...Object.values(snapshot.sessions),
   ...Object.values(snapshot.subagents),

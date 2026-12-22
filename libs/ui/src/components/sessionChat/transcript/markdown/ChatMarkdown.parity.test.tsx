@@ -30,6 +30,8 @@ const CORPUS: Readonly<Record<string, string>> = {
   rawHtml: '<div>hi</div>\n\ntext <b>x</b>\n\n<!-- c\n\nstill comment -->\n\nend',
   inlineEdgeCases:
     '[link](https://example.com) and `code` ** unclosed\n\nnext **bold** para\n\n![img](a.png)\n\nhard  \nbreak',
+  looseOrderedLists: '1. a\n\n2. b\n\n10. c\n\ntext\n\n1) a\n\n2) b\n\n- x\n\n- y\n\n+ p\n\n+ q',
+  nestedAndSpacedLists: '1. a\n\n   continued\n\n2. b\n\n- x\n\n  1. y\n\n  2. z\n\n3. w\n\n\n4. v',
   lineEndingsAndBlanks: 'a\r\n\r\nb\r\n\r\nc\n   \nd\n\t\ne',
 };
 
@@ -105,5 +107,8 @@ describe('splitMarkdownBlocks', () => {
     assert.deepStrictEqual(splitMarkdownBlocks('para\n```js').settled, []);
     assert.deepStrictEqual(splitMarkdownBlocks('para\n```js\n').settled, ['para\n']);
     assert.deepStrictEqual(splitMarkdownBlocks('para\n\n```js').settled, ['para\n\n']);
+    // A list may still be continued by an item whose marker takes more than one character to recognise.
+    assert.deepStrictEqual(splitMarkdownBlocks('1. a\n\n2').settled, []);
+    assert.deepStrictEqual(splitMarkdownBlocks('1. a\n\n2\n').settled, ['1. a\n\n']);
   });
 });

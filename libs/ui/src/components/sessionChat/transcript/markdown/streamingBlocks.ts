@@ -42,7 +42,7 @@ const followsBlankLine = (text: string, boundary: number): boolean =>
 
 /**
  * The blocks of `text`, reusing `previous` when `text` only extends what it was computed from. A node settles once the
- * node after it has begun after a blank line, or on a line that is already complete: a still-typed first line that
+ * node after it has begun on a line that is already complete, or after a blank line that does not follow a list: a still-typed first line that
  * interrupts a paragraph (an unfinished fence info string, an `#` that may turn out to be a paragraph) must not move a
  * settled boundary.
  */
@@ -63,13 +63,17 @@ export const splitMarkdownBlocks = (text: string, previous?: BlockSplit): BlockS
   }
   const next: string[] = [];
   let start = 0;
-  for (const node of nodes.slice(1)) {
+  for (const [rest, node] of nodes.slice(1).entries()) {
+    const index = rest + 1;
     const offset = node.position?.start.offset;
     if (offset === undefined) {
       return whole(text);
     }
     const boundary = lineStart(tail, offset);
-    if (!followsBlankLine(tail, boundary) && !tail.includes('\n', boundary)) {
+    // A blank line ends any block but a list, which a later item continues (`1. a`, blank, `2` then `. b`): after a
+    // list the next line must be complete too.
+    const certain = nodes[index - 1]?.type !== 'list' && followsBlankLine(tail, boundary);
+    if (!certain && !tail.includes('\n', boundary)) {
       break;
     }
     next.push(tail.slice(start, boundary));

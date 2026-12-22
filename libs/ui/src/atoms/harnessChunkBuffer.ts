@@ -1,3 +1,4 @@
+import { Predicate } from 'effect';
 import type { AtomRegistry } from 'effect/reactivity';
 
 import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
@@ -41,7 +42,7 @@ const asTextChunk = (
   sessionId: string,
   update: unknown,
 ): { readonly run: Omit<Run, 'pieces'>; readonly text: string } | undefined => {
-  if (typeof update !== 'object' || update === null) {
+  if (!Predicate.isObject(update)) {
     return undefined;
   }
   const { content, messageId, sessionUpdate, ...rest } = update as Record<string, unknown>;
@@ -52,7 +53,7 @@ const asTextChunk = (
   if (Object.keys(rest).length > 0 || (messageId !== undefined && typeof messageId !== 'string')) {
     return undefined;
   }
-  if (typeof content !== 'object' || content === null) {
+  if (!Predicate.isObject(content)) {
     return undefined;
   }
   const { text, type, ...contentRest } = content as Record<string, unknown>;
@@ -103,6 +104,18 @@ export const flushBufferedChunks = (registry: AtomRegistry.AtomRegistry, launchT
 /** Drop what is buffered without publishing it (the target's registry is going away). */
 export const discardBufferedChunks = (registry: AtomRegistry.AtomRegistry, launchTarget: AgentLaunchTarget): void => {
   drop(registry, launchTarget);
+};
+
+/**
+ * Publish what is buffered when a launch target's mount ends (a Stop right after streaming keeps the text). When the
+ * registry is already disposed there is nowhere to publish to: the text is dropped.
+ */
+export const settleBufferedChunks = (registry: AtomRegistry.AtomRegistry, launchTarget: AgentLaunchTarget): void => {
+  try {
+    flushBufferedChunks(registry, launchTarget);
+  } catch {
+    discardBufferedChunks(registry, launchTarget);
+  }
 };
 
 /**

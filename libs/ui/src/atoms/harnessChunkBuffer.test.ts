@@ -7,7 +7,7 @@ import { initialSessionSnapshot } from '../host/acpSessionBootstrap.ts';
 import type { BackendHarnessSnapshot } from '../host/acpSessionBootstrap.ts';
 import { applyLiveSessionUpdate } from '../host/harnessStateTransitions.ts';
 import { CODEX } from './fakeAgent.testing.ts';
-import { STREAM_FLUSH_WINDOW_MS } from './harnessChunkBuffer.ts';
+import { settleBufferedChunks, STREAM_FLUSH_WINDOW_MS } from './harnessChunkBuffer.ts';
 import { makeHarnessEventFold } from './harnessEventFold.ts';
 import { backendHarnessSnapshotAtom, updateHarnessSnapshot } from './harnessSnapshot.ts';
 
@@ -118,4 +118,37 @@ it.effect('coalescing never changes the transcript: random streams equal applyin
       }
     }
   }).pipe(Effect.scoped),
+);
+
+it.effect('settling when a mount ends publishes held text, and drops it quietly once the registry is disposed', () =>
+  Effect.sync(() => {
+    vi.useFakeTimers();
+    const text = (registry: AtomRegistry.AtomRegistry) =>
+      registry
+        .get(backendHarnessSnapshotAtom(CODEX))
+        .sessions.s1?.transcript.items.map(item => 'text' in item && item.text);
+    const chunk = { content: { text: 'held', type: 'text' }, sessionUpdate: 'agent_message_chunk' };
+    const open = () => {
+      const registry = AtomRegistry.make();
+      seeded(registry);
+      const fold = makeHarnessEventFold({
+        launchTarget: CODEX,
+        registry,
+        runFork: () => undefined,
+        setModelPickerPrefs: () => undefined,
+      });
+      fold.onSessionUpdate('s1', chunk);
+      return registry;
+    };
+    const stopped = open();
+    settleBufferedChunks(stopped, CODEX);
+    assert.deepStrictEqual(text(stopped), ['held']);
+    stopped.dispose();
+
+    const disposed = open();
+    disposed.dispose();
+    settleBufferedChunks(disposed, CODEX);
+    // The timer was cancelled with the buffer: nothing fires later either.
+    vi.advanceTimersByTime(STREAM_FLUSH_WINDOW_MS * 2);
+  }),
 );

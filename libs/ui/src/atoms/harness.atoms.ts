@@ -14,7 +14,7 @@ import { reconcileConnectionLost } from '../host/harnessStateTransitions.ts';
 /** ACP backend harness lifecycle Atoms (mount + restart). */
 import { annotateLaunchTargetLogs } from '../host/sessionTelemetry.ts';
 import { backendDesiredStateAtom } from './backendState.atoms.ts';
-import { discardBufferedChunks } from './harnessChunkBuffer.ts';
+import { settleBufferedChunks } from './harnessChunkBuffer.ts';
 import { makeHarnessEventFold } from './harnessEventFold.ts';
 import { backendHarnessSnapshotAtom, updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { clearRpcWireLog } from './rpcWireLog.ts';
@@ -99,9 +99,9 @@ export const createHarnessAtoms = (
           registry.set(setModelPickerPrefsAtom, { launchTarget, prefs });
         },
       });
-      // The mount ends with its registry or after a stop (whose reconcile already published held text): drop the timer.
+      // The mount ends on a Stop, a restart or with its registry: text still held for its window is published.
       get.addFinalizer(() => {
-        discardBufferedChunks(registry, launchTarget);
+        settleBufferedChunks(registry, launchTarget);
       });
       lifecycle.start(launchTarget, runBackendHarness(launchTarget, fold));
     }).pipe(Atom.withLabel(`backendHarness:${launchTarget}`), Atom.keepAlive),
