@@ -10,6 +10,14 @@ export const isFastOption = (launchTarget: AgentLaunchTarget | undefined, option
     : capabilities?.fastSelectOptionIds.includes(option.id) === true;
 };
 
+export const isFastSwitch = (launchTarget: AgentLaunchTarget | undefined, option: NormalizedConfigOption): boolean =>
+  isFastOption(launchTarget, option) &&
+  option.type === 'select' &&
+  (option.choices.length < 2 ||
+    (option.choices.length === 2 &&
+      option.choices.some(choice => choice.id === 'off') &&
+      option.choices.some(choice => choice.id === 'fast')));
+
 const isFastOn = (option: NormalizedConfigOption): boolean =>
   option.type === 'boolean'
     ? option.currentValue === true
