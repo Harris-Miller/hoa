@@ -45,19 +45,19 @@ const asTextChunk = (
   if (!Predicate.isObject(update)) {
     return undefined;
   }
-  const { content, messageId, sessionUpdate, ...rest } = update as Record<string, unknown>;
+  const { content, messageId, sessionUpdate, ...rest } = update;
   if (sessionUpdate !== 'agent_message_chunk' && sessionUpdate !== 'agent_thought_chunk') {
     return undefined;
   }
   // Extra fields (`_meta` links, annotations) may matter to routing: such a chunk is applied immediately.
-  if (Object.keys(rest).length > 0 || (messageId !== undefined && typeof messageId !== 'string')) {
+  if (Object.keys(rest).length > 0 || (messageId !== undefined && !Predicate.isString(messageId))) {
     return undefined;
   }
   if (!Predicate.isObject(content)) {
     return undefined;
   }
-  const { text, type, ...contentRest } = content as Record<string, unknown>;
-  if (type !== 'text' || typeof text !== 'string' || Object.keys(contentRest).length > 0) {
+  const { text, type, ...contentRest } = content;
+  if (type !== 'text' || !Predicate.isString(text) || Object.keys(contentRest).length > 0) {
     return undefined;
   }
   return { run: { kind: sessionUpdate, messageId, sessionId }, text };

@@ -1,7 +1,7 @@
 import { assert, it } from '@effect/vitest';
 import { Effect } from 'effect';
 import { AtomRegistry } from 'effect/reactivity';
-import { afterEach, vi } from 'vitest';
+import { vi } from 'vitest';
 
 import { initialSessionSnapshot } from '../host/acpSessionBootstrap.ts';
 import type { BackendHarnessSnapshot } from '../host/acpSessionBootstrap.ts';
@@ -11,9 +11,16 @@ import { settleBufferedChunks, STREAM_FLUSH_WINDOW_MS } from './harnessChunkBuff
 import { makeHarnessEventFold } from './harnessEventFold.ts';
 import { backendHarnessSnapshotAtom, updateHarnessSnapshot } from './harnessSnapshot.ts';
 
-afterEach(() => {
-  vi.useRealTimers();
-});
+/** Fake timers for the test's scope, restored when the scope closes. */
+const useFakeTimers = Effect.acquireRelease(
+  Effect.sync(() => {
+    vi.useFakeTimers();
+  }),
+  () =>
+    Effect.sync(() => {
+      vi.useRealTimers();
+    }),
+);
 
 /** A linear congruential generator: a deterministic stream of numbers in [0, 1). */
 const prng = (seed: number) => {
@@ -81,7 +88,7 @@ const seeded = (registry: AtomRegistry.AtomRegistry) => {
 
 it.effect('coalescing never changes the transcript: random streams equal applying each update as it arrived', () =>
   Effect.gen(function* () {
-    vi.useFakeTimers();
+    yield* useFakeTimers;
     for (let seed = 1; seed <= 40; seed += 1) {
       const random = prng(seed);
       const registry = yield* Effect.acquireRelease(Effect.sync(AtomRegistry.make), r =>
@@ -121,8 +128,8 @@ it.effect('coalescing never changes the transcript: random streams equal applyin
 );
 
 it.effect('settling when a mount ends publishes held text, and drops it quietly once the registry is disposed', () =>
-  Effect.sync(() => {
-    vi.useFakeTimers();
+  Effect.gen(function* () {
+    yield* useFakeTimers;
     const text = (registry: AtomRegistry.AtomRegistry) =>
       registry
         .get(backendHarnessSnapshotAtom(CODEX))
@@ -143,12 +150,14 @@ it.effect('settling when a mount ends publishes held text, and drops it quietly 
     const stopped = open();
     settleBufferedChunks(stopped, CODEX);
     assert.deepStrictEqual(text(stopped), ['held']);
+    assert.strictEqual(vi.getTimerCount(), 0);
     stopped.dispose();
 
     const disposed = open();
     disposed.dispose();
     settleBufferedChunks(disposed, CODEX);
-    // The timer was cancelled with the buffer: nothing fires later either.
+    // The timer was cancelled with the buffer: nothing is left to fire later.
+    assert.strictEqual(vi.getTimerCount(), 0);
     vi.advanceTimersByTime(STREAM_FLUSH_WINDOW_MS * 2);
-  }),
+  }).pipe(Effect.scoped),
 );
