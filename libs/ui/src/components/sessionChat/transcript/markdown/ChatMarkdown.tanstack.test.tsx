@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { RegistryContext } from '@effect/atom-react';
 import { assert, describe, it } from '@effect/vitest';
-import type { MarkdownExtension } from '@tanstack/markdown';
+import type { BlockNode, MarkdownExtension } from '@tanstack/markdown';
 import { autolinksExtension } from '@tanstack/markdown/extensions/autolinks';
 import { streamingMarkdownExtension } from '@tanstack/markdown/extensions/streaming';
 import { parseMarkdown } from '@tanstack/markdown/parser';
@@ -230,6 +230,29 @@ describe('TanStack streaming', () => {
     assert.strictEqual(view0.container.firstElementChild?.innerHTML, html('tanstack', FIXTURE));
   });
 
+  it('an incrementally streamed render equals a fresh render at every prefix (block memoization is never stale)', () => {
+    const registry = registryWith('tanstack');
+    const streamed = render(view(registry, ''));
+    for (let end = 0; end <= FIXTURE.length; end += 1) {
+      const prefix = FIXTURE.slice(0, end);
+      streamed.rerender(view(registry, prefix));
+      const fresh = render(view(registry, prefix));
+      assert.strictEqual(streamed.container.innerHTML, fresh.container.innerHTML, JSON.stringify(prefix));
+      fresh.unmount();
+    }
+  });
+
+  it('reuses the DOM of settled blocks while the last block grows', () => {
+    const registry = registryWith('tanstack');
+    const { container, rerender } = render(view(registry, '# Title\n\nfirst paragraph\n\nsecond'));
+    const [heading, first] = [...container.querySelectorAll('h1, p')];
+    rerender(view(registry, '# Title\n\nfirst paragraph\n\nsecond paragraph grows'));
+    const after = [...container.querySelectorAll('h1, p')];
+    assert.strictEqual(after[0], heading);
+    assert.strictEqual(after[1], first);
+    assert.strictEqual(after[2]?.textContent, 'second paragraph grows');
+  });
+
   it('the streaming extension only drops an empty trailing heading, list item or quote, at every prefix', () => {
     const docs = [
       FIXTURE,
@@ -246,24 +269,51 @@ describe('TanStack streaming', () => {
       parseMarkdown(text, { extensions, frontmatter: false, headingIds: false });
     const withStreaming = [streamingMarkdownExtension(), autolinksExtension()];
     const without = [autolinksExtension()];
+    /** Oracle: the block with its empty trailing heading, list item or quote removed; `undefined` when nothing is left. */
+    const withoutEmptyTail = (block: BlockNode): BlockNode | undefined => {
+      switch (block.type) {
+        case 'heading':
+          return block.children.length === 0 ? undefined : block;
+        case 'blockquote': {
+          const tail = block.children.at(-1);
+          const stripped = tail === undefined ? undefined : withoutEmptyTail(tail);
+          const children = [...block.children.slice(0, -1), ...(stripped === undefined ? [] : [stripped])];
+          return children.length === 0 ? undefined : { ...block, children };
+        }
+        case 'list': {
+          const item = block.items.at(-1);
+          const tail = item?.children.at(-1);
+          const stripped = tail === undefined ? undefined : withoutEmptyTail(tail);
+          const kept =
+            item === undefined ? [] : [...item.children.slice(0, -1), ...(stripped === undefined ? [] : [stripped])];
+          const items = [
+            ...block.items.slice(0, -1),
+            ...(item === undefined || kept.length === 0 ? [] : [{ ...item, children: kept }]),
+          ];
+          return items.length === 0 ? undefined : { ...block, items };
+        }
+        default:
+          return block;
+      }
+    };
+    let dropped = 0;
     for (const doc of docs) {
       for (let end = 0; end <= doc.length; end += 1) {
         const prefix = doc.slice(0, end);
         const trimmed = parse(withStreaming, prefix).children;
         const full = parse(without, prefix).children;
-        const message = JSON.stringify(prefix);
-        // Equal, or the only change is the removal of one empty trailing block (or the empty tail of the last one).
+        const last = full.at(-1);
+        const tail = last === undefined ? undefined : withoutEmptyTail(last);
+        const expected = [...full.slice(0, -1), ...(tail === undefined ? [] : [tail])];
+        // Every block before the last is untouched and the last loses at most its empty tail.
+        assert.deepStrictEqual(trimmed, expected, JSON.stringify(prefix));
         if (JSON.stringify(trimmed) !== JSON.stringify(full)) {
-          assert.isTrue(full.length - trimmed.length === 0 || full.length - trimmed.length === 1, message);
-          const dropped = full.length === trimmed.length ? full.at(-1) : full.at(trimmed.length);
-          assert.include(
-            full.length === trimmed.length ? ['list', 'blockquote'] : ['heading', 'list', 'blockquote'],
-            dropped?.type,
-            message,
-          );
+          dropped += 1;
         }
       }
     }
+    // The comparison is not vacuous: the fixtures do hit the dropping path.
+    assert.isAbove(dropped, 0);
   });
 
   it('drops only empty trailing blocks relative to the settled text', () => {

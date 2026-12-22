@@ -33,9 +33,21 @@ Same in both: headings, lists, task lists, GFM tables, fences, emphasis, striket
 
 ## Streaming
 
-TanStack re-parses the accumulated text on each update (the existing renderer splits at block boundaries; its remark-based boundaries are not valid for TanStack, so they are not reused). `streamingMarkdownExtension` only drops an empty trailing heading, empty list item or empty quote while text grows. Gate (issue #721): add TanStack-boundary block splitting only if the p95 update time exceeds one frame (16 ms) at 64 KiB in a real webview.
+TanStack re-parses the accumulated text on each update (the existing renderer splits at block boundaries; its remark-based boundaries are not valid for TanStack, so they are not reused; this is a documented exception to the block-wise rendering in ADR 0022, which the issue's plan requests unless the gate fails). Each top-level block of that one parse renders through a `memo` keyed by the block's serialized AST, so settled blocks cost no element creation or DOM commit. Because the key is the parsed content, reference links and footnotes stay correct. `streamingMarkdownExtension` only drops an empty trailing heading, empty list item or empty quote while text grows (tested against an oracle at every prefix of the fixtures).
 
-Measured so far, Node 24, parse + React element creation without a DOM commit, 200 runs of a prose/list/fence mix: 32 KiB p50 3.1 ms / p95 5.3 ms; 64 KiB p50 6.4 ms / p95 8.2 ms; 128 KiB p50 13.6 ms / p95 16.0 ms. **Not yet measured in the desktop or VS Code webview** (React commit and layout come on top), so the gate is open.
+Gate (issue #721): p95 update time at 64 KiB must stay under one frame (16 ms), else add TanStack-boundary block splitting. Measured as React `flushSync` commit plus forced layout per 100-char chunk, for updates at 60-68 KiB, prose/list/fence/table mix, Chromium 158 (headless Chrome via a Vite harness, unthrottled, M-series Mac; the VS Code webview engine family):
+
+| Renderer                         | p50    | p95                |
+| -------------------------------- | ------ | ------------------ |
+| TanStack, full render per update | 18 ms  | 29 ms (gate fails) |
+| TanStack, memoized blocks (now)  | 4.2 ms | 13 ms              |
+| `default` (block-split)          | 4.6 ms | 6 ms               |
+
+Parsing alone is about 1.5 ms (p50) at 64 KiB; the rest was React element creation and commit, which is what the block memo removes. Node-only numbers from before (6.4 ms p50 at 64 KiB) understated the cost.
+
+Not verified, exact blockers: the **Tauri desktop webview (WKWebView)** and the **VS Code webview itself** were not driven. No installed desktop build contains this branch (building one needs a full `tauri:build`; `tauri:dev` against this checkout is forbidden), and the VS Code webview was not attempted (it needs an interactive VS Code with the extension built). A Safari (WebKit) run of the same harness posted no result: Safari could not be automated (`Allow JavaScript from Apple Events` is off, and the background tab did not finish). Settings persistence across a real restart, host switching on an open transcript, and saved-transcript rendering in those hosts are covered only by the happy-dom tests (`SettingsControls`, `userSettings.atoms`, `ChatMarkdown.tanstack`, `UserMessageView.tanstack`); re-measure the gate in both hosts before release. A single very large block (one 64 KiB code fence) is not helped by block memoization.
+
+Native copy of a TanStack user message (real Chromium, whole message selected, no handler intervenes): `one\n\ntwo\n\nx\ny\ncode` for `one`, `two`, a list and a fence; paragraphs keep their blank-line separation and list items and code each take a line.
 
 ## Follow-ups (both renderers)
 

@@ -76,24 +76,28 @@ describe('UserMessageView with the TanStack renderer', () => {
     assert.include(container.textContent, 'run /review now');
   });
 
-  it('does not take over copy: the browser copies the plain selection with its block breaks', () => {
-    const { container } = mount('tanstack', 'one\n\ntwo');
-    const target = container.querySelector('p');
-    assert.isNotNull(target);
-    const range = document.createRange();
-    range.selectNodeContents(container.querySelectorAll('p')[0]);
+  it('does not take over copy: a multi-paragraph selection is left to the browser', () => {
+    const { container } = mount('tanstack', 'one\n\ntwo\n\n- x\n- y');
     const selection = window.getSelection();
+    assert.isNotNull(selection);
     selection?.removeAllRanges();
+    const range = document.createRange();
+    range.selectNodeContents(container.firstElementChild ?? container);
     selection?.addRange(range);
     const data = new Map<string, string>();
-    const notPrevented = fireEvent.copy(target, {
+    const notPrevented = fireEvent.copy(container.querySelector('p') ?? container, {
       clipboardData: { setData: (type: string, value: string) => data.set(type, value) },
     });
+    // No handler calls preventDefault or setData, so the native copy of the whole selection runs.
     assert.isTrue(notPrevented);
     assert.strictEqual(data.size, 0);
+    // happy-dom has no layout, so `selection.toString()` cannot show line breaks; the block elements the browser's
+    // native copy turns into lines are asserted instead. Real-browser copy output is recorded in the PR notes.
     assert.deepStrictEqual(
-      [...container.querySelectorAll('p')].map(p => p.textContent),
-      ['one', 'two'],
+      [...container.querySelectorAll('p, li')]
+        .filter(node => node.querySelector('p, li') === null)
+        .map(node => node.textContent),
+      ['one', 'two', 'x', 'y'],
     );
   });
 });

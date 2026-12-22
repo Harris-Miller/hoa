@@ -1,7 +1,10 @@
 import { useAtomValue } from '@effect/atom-react';
+import type { BlockNode } from '@tanstack/markdown';
 import { autolinksExtension } from '@tanstack/markdown/extensions/autolinks';
 import { streamingMarkdownExtension } from '@tanstack/markdown/extensions/streaming';
-import { Markdown as TanstackMarkdown } from '@tanstack/markdown/react';
+import { parseMarkdown } from '@tanstack/markdown/parser';
+import { renderBlockReact } from '@tanstack/markdown/react';
+import type { MarkdownReactOptions } from '@tanstack/markdown/react';
 import { cn } from 'cn';
 import { Fragment, memo, useState } from 'react';
 import type { FC, ReactNode } from 'react';
@@ -60,18 +63,39 @@ MarkdownBlock.displayName = 'MarkdownBlock';
  * a reply opening with `---` loses no lines, and heading ids are off so DOM ids stay unique across messages. Raw HTML
  * (`allowHtml` unset) renders as inert literal text.
  */
-const tanstackExtensions = [streamingMarkdownExtension(), autolinksExtension()];
+const tanstackOptions = {
+  components: markdownComponents,
+  extensions: [streamingMarkdownExtension(), autolinksExtension()],
+  frontmatter: false,
+  headingIds: false,
+  urlTransform: tanstackChatLinkUrlTransform,
+} satisfies MarkdownReactOptions;
 
+/**
+ * One top-level TanStack block, memoized by its serialized AST. A settled block is serialized identically on every
+ * update, so React skips building and committing its elements; only the changed tail re-renders.
+ */
+const TanstackBlock: FC<{ readonly json: string; readonly node: BlockNode }> = memo(
+  ({ node }) => renderBlockReact(node, tanstackOptions),
+  (previous, next) => previous.json === next.json,
+);
+TanstackBlock.displayName = 'TanstackBlock';
+
+/**
+ * Re-parses the whole text on every update (ADR 0022 splits at the remark parser's block boundaries, which differ from
+ * TanStack's: setext headings, indented code, lists), then renders each block of that single parse through a memo keyed
+ * by the block's content. Measured in Chromium (the VS Code webview engine), a 64 KiB reply spent about 1.5 ms parsing
+ * and about 16 ms building and committing elements, so the gate in issue #721 (p95 16 ms) is met by skipping settled
+ * blocks, not by splitting the text. Memoizing on the parsed node keeps reference links and footnotes correct, since a
+ * block whose resolved content changes serializes differently.
+ */
 const TanstackChatMarkdown: FC<{ readonly text: string }> = ({ text }) => (
-  <TanstackMarkdown
-    components={markdownComponents}
-    extensions={tanstackExtensions}
-    frontmatter={false}
-    headingIds={false}
-    urlTransform={tanstackChatLinkUrlTransform}
-  >
-    {text}
-  </TanstackMarkdown>
+  <>
+    {parseMarkdown(text, tanstackOptions).children.map((node, index) => (
+      // oxlint-disable-next-line react/no-array-index-key -- blocks keep their position as text grows
+      <TanstackBlock key={index} json={JSON.stringify(node)} node={node} />
+    ))}
+  </>
 );
 
 /**
