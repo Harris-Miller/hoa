@@ -8,6 +8,7 @@ import remarkGfm from 'remark-gfm';
 import { chatLinkUrlTransform } from '../../../../host/openChatLink.ts';
 import { useChatLinkProps } from '../../useChatLinkProps.ts';
 import { splitMarkdownBlocks } from './streamingBlocks.ts';
+import type { BlockSplit } from './streamingBlocks.ts';
 import { prepareChatMarkdownText } from './stripEmbeddedContextBlocks.ts';
 
 /** Look like a link; never emit a real <a href> (Tauri navigates absolute paths and breaks the shell). */
@@ -51,16 +52,26 @@ MarkdownBlock.displayName = 'MarkdownBlock';
 /**
  * Renders as the blocks of a single full parse (`\n` between top-level blocks, like the full render), re-parsing only
  * the open last block while the text grows. See `splitMarkdownBlocks` for when it falls back to one block.
+ *
+ * Text that never changes after mount (settled history, reloaded Sessions) renders as one block and is parsed once:
+ * splitting is only paid for once the text grows, which is what streaming does.
  */
 export const ChatMarkdown: FC<{ className?: string; text: string }> = ({ className, text }) => {
   const prepared = prepareChatMarkdownText(text);
-  const [kept, setKept] = useState(() => splitMarkdownBlocks(prepared));
+  // `mounted` is the text this component first rendered; `kept` stays unset until the text changes.
+  const [state, setState] = useState<{ readonly kept?: BlockSplit; readonly mounted: string }>({ mounted: prepared });
+  const { kept, mounted } = state;
   // Derived state: when the text changed, extend the kept split (React re-renders this component before committing).
-  const split = kept.text === prepared ? kept : splitMarkdownBlocks(prepared, kept);
-  if (split !== kept) {
-    setKept(split);
+  const split =
+    kept === undefined && prepared === mounted
+      ? undefined
+      : kept?.text === prepared
+        ? kept
+        : splitMarkdownBlocks(prepared, kept);
+  if (split !== undefined && split !== kept) {
+    setState({ kept: split, mounted });
   }
-  const blocks = split.whole ? [split.tail] : [...split.settled, split.tail];
+  const blocks = split === undefined || split.whole ? [prepared] : [...split.settled, split.tail];
   return (
     <div className={cn(PROSE_CLASS, className)}>
       {blocks.map((block, index) => (
