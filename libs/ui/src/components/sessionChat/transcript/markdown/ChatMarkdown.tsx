@@ -1,3 +1,7 @@
+import { useAtomValue } from '@effect/atom-react';
+import { autolinksExtension } from '@tanstack/markdown/extensions/autolinks';
+import { streamingMarkdownExtension } from '@tanstack/markdown/extensions/streaming';
+import { Markdown as TanstackMarkdown } from '@tanstack/markdown/react';
 import { cn } from 'cn';
 import { Fragment, memo, useState } from 'react';
 import type { FC, ReactNode } from 'react';
@@ -5,7 +9,8 @@ import type { Components } from 'react-markdown';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
-import { chatLinkUrlTransform } from '../../../../host/openChatLink.ts';
+import { chatMarkdownRendererModeAtom } from '../../../../atoms/userSettings/userSettingsDocument.atoms.ts';
+import { chatLinkUrlTransform, tanstackChatLinkUrlTransform } from '../../../../host/openChatLink.ts';
 import { useChatLinkProps } from '../../useChatLinkProps.ts';
 import { splitMarkdownBlocks } from './streamingBlocks.ts';
 import type { BlockSplit } from './streamingBlocks.ts';
@@ -26,7 +31,7 @@ const remarkPlugins = [remarkGfm];
 const markdownComponents = { a: MarkdownLink } satisfies Components;
 
 /** Prose scale: `text-sm` (14px; VS Code editor font size when matching, see `.hoa-editor-text`); block margins are explicit. */
-const PROSE_CLASS = [
+export const PROSE_CLASS = [
   'hoa-editor-text text-sm leading-[1.6] text-foreground',
   '[&_blockquote]:m-0 [&_blockquote]:mb-2 [&_blockquote]:border-l-[3px] [&_blockquote]:border-border [&_blockquote]:pl-3 [&_blockquote]:text-muted-foreground',
   '[&_code]:rounded-sm [&_code]:bg-muted [&_code]:px-1 [&_code]:py-px [&_code]:font-mono [&_code]:text-[0.85em]',
@@ -50,14 +55,33 @@ export const MarkdownBlock: FC<{ readonly text: string }> = memo(({ text }) => (
 MarkdownBlock.displayName = 'MarkdownBlock';
 
 /**
+ * TanStack Markdown, configured once: `streamingMarkdownExtension` drops empty trailing blocks while text grows and
+ * `autolinksExtension` links bare `http(s)://` and `<https://…>` (`www.` and email stay literal). Frontmatter is off so
+ * a reply opening with `---` loses no lines, and heading ids are off so DOM ids stay unique across messages. Raw HTML
+ * (`allowHtml` unset) renders as inert literal text.
+ */
+const tanstackExtensions = [streamingMarkdownExtension(), autolinksExtension()];
+
+const TanstackChatMarkdown: FC<{ readonly text: string }> = ({ text }) => (
+  <TanstackMarkdown
+    components={markdownComponents}
+    extensions={tanstackExtensions}
+    frontmatter={false}
+    headingIds={false}
+    urlTransform={tanstackChatLinkUrlTransform}
+  >
+    {text}
+  </TanstackMarkdown>
+);
+
+/**
  * Renders as the blocks of a single full parse (`\n` between top-level blocks, like the full render), re-parsing only
  * the open last block while the text grows. See `splitMarkdownBlocks` for when it falls back to one block.
  *
  * Text that never changes after mount (settled history, reloaded Sessions) renders as one block and is parsed once:
  * splitting is only paid for once the text grows, which is what streaming does.
  */
-export const ChatMarkdown: FC<{ className?: string; text: string }> = ({ className, text }) => {
-  const prepared = prepareChatMarkdownText(text);
+const DefaultChatMarkdown: FC<{ className?: string; prepared: string }> = ({ className, prepared }) => {
   // `mounted` is the text this component first rendered; `kept` stays unset until the text changes.
   const [state, setState] = useState<{ readonly kept?: BlockSplit; readonly mounted: string }>({ mounted: prepared });
   const { kept, mounted } = state;
@@ -82,5 +106,22 @@ export const ChatMarkdown: FC<{ className?: string; text: string }> = ({ classNa
         </Fragment>
       ))}
     </div>
+  );
+};
+
+/**
+ * Chat Markdown for transcript text, drawn by the Chat Markdown Renderer chosen in Settings (read live, so switching
+ * re-renders every open transcript). Context stripping, link handling and prose styling are shared by both renderers.
+ * A full reparse per update is the TanStack streaming strategy: block splitting would need TanStack's own boundaries.
+ */
+export const ChatMarkdown: FC<{ className?: string; text: string }> = ({ className, text }) => {
+  const renderer = useAtomValue(chatMarkdownRendererModeAtom);
+  const prepared = prepareChatMarkdownText(text);
+  return renderer === 'tanstack' ? (
+    <div className={cn(PROSE_CLASS, className)}>
+      <TanstackChatMarkdown text={prepared} />
+    </div>
+  ) : (
+    <DefaultChatMarkdown className={className} prepared={prepared} />
   );
 };

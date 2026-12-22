@@ -1,3 +1,4 @@
+import { useAtomValue } from '@effect/atom-react';
 import { cn } from 'cn';
 import { ImageOff } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -6,6 +7,7 @@ import type { ClipboardEventHandler, FC } from 'react';
 import { Bubble, BubbleContent } from '#ui/bubble';
 import { Message, MessageContent, MessageFooter } from '#ui/message';
 
+import { chatMarkdownRendererModeAtom } from '../../../../atoms/userSettings/userSettingsDocument.atoms.ts';
 import { loadFileUriThumbnail } from '../../../../host/loadFileUriThumbnail.ts';
 import {
   base64ImageFromDataUrl,
@@ -194,8 +196,10 @@ export const UserMessageView: FC<{
   readonly item: ChatItemOf<'user_message'>;
 }> = ({ availableCommands, item }) => {
   const { images, text } = item;
+  const renderer = useAtomValue(chatMarkdownRendererModeAtom);
   const steering = item.steering === true;
-  const segments = splitChipSegments(prepareChatMarkdownText(text), availableCommands);
+  const prepared = prepareChatMarkdownText(text);
+  const segments = splitChipSegments(prepared, availableCommands);
   const markdown = chipSegmentsMarkdown(segments);
   const hasText = markdown.trim().length > 0;
   const hasImages = images !== undefined && images.length > 0;
@@ -217,7 +221,14 @@ export const UserMessageView: FC<{
                 </span>
               ) : null}
               {hasImages ? <TranscriptImageStrip images={images} /> : null}
-              {hasText ? (
+              {hasText && renderer === 'tanstack' ? (
+                // Standard Markdown, no chips or pills; its blocks are real elements, so the browser's own copy
+                // keeps their line breaks (the chip-aware copy handler below would join them without any).
+                <div className="wrap-anywhere">
+                  <ChatMarkdown text={prepared} />
+                </div>
+              ) : null}
+              {hasText && renderer !== 'tanstack' ? (
                 <div
                   className="hoa-editor-text text-sm leading-[1.6] wrap-anywhere whitespace-pre-wrap"
                   onCopy={onUserMessageCopy}

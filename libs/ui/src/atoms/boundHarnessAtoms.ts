@@ -44,6 +44,7 @@ export const {
   workstreamsSettingAtom,
   nestHandoffTargetsSettingAtom,
   chatWidthAtom,
+  setChatMarkdownRendererAtomFn,
   confirmSessionDeleteAtom,
   darkThemeAtom,
   developerModeAtom,

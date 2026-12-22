@@ -43,6 +43,7 @@
     "@lib/hoa-home": "workspace:^",
     "@lib/hub": "workspace:^",
     "@shadcn/react": "catalog:",
+    "@tanstack/markdown": "catalog:",
     "@tanstack/react-virtual": "catalog:",
     "cn": "catalog:",
     "effect": "catalog:",
