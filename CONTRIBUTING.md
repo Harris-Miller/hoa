@@ -158,6 +158,12 @@ Name your branch after what it does, with the issue number if there is one (for 
 
 Bugs and features are tracked in [GitHub Issues](https://github.com/Harris-Miller/hoa/issues). For anything bigger than a small fix, open or comment on an issue first so we can agree on the approach.
 
+### Architecture changes
+
+[`docs/architecture/README.md`](./docs/architecture/README.md) lists the protected areas of HOA's architecture and a checklist for spotting a change to one: who owns processes and state, the Hub as state authority, ACP as the agent boundary, the Host services seam, Harness state discipline, and what is stored where. Most features work inside these areas and need nothing extra.
+
+If your change alters one of them, agree on the approach before you build it: in the issue for a human contributor, or in the approved plan for a coding agent. If you discover partway through that you need such a change, pause and get the plan updated first. Update `docs/architecture/` in the same PR. Work under epic #647 (Hub-owned sessions) is already approved for the changes it describes.
+
 ### Before you open a pull request
 
 ```sh

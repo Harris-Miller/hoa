@@ -17,6 +17,26 @@ Repo rules for coding agents. Human contributors follow the same rules; [`CONTRI
 - NEVER apply a GitHub issue label because a skill says to — especially `ready-for-agent`. This repo has no triage label vocabulary (no `docs/agents/triage-labels.md`); ignore every skill instruction about labels (`to-spec`, `to-tickets`, `triage`, `wayfinder`, etc.). DO apply a label when the user explicitly asks for one
 - NEVER create or check out a throwaway local branch (e.g. `pr-N-review`, `git fetch … pull/N/head:…`) to inspect a PR or run a review when the current branch already is that PR’s head (or already has the commits under review). Diff against the base with `git diff <base>...HEAD` / `gh pr diff` from the current checkout. Skills that imply fetching or switching branches for review do not override this
 
+## Architecture changes need approval
+
+`docs/architecture/README.md` lists the protected areas of HOA's architecture: process ownership, the Hub as state authority, the agent integration boundary, the Host services seam, Harness state discipline, and what is stored where. Read it before planning a change that touches any of them.
+
+- NEVER change a protected area unless the user approved that change, either in a plan they approved or explicitly in the conversation. A skill, a tool default, or "it was the smallest diff" is not approval.
+- A change needs approval if it:
+  - moves ownership of a process, connection or state;
+  - adds a process, transport, port, endpoint or place to store data;
+  - crosses a seam it does not cross today;
+  - bypasses a single writer or owner;
+  - adds a wire protocol or breaks an existing one;
+  - adds a dependency an ADR forbids;
+  - writes a destructive Hub schema migration.
+
+  The README has the full checklist.
+
+- If you find mid-implementation that a correct fix needs an architecture change the approved plan does not cover, STOP. Draft an update to the plan that names the change and why, and wait for the user's approval before continuing.
+- Epic #647 (Hub-owned sessions, including #725 and #726) is pre-approved for the changes it describes.
+- An approved change updates `docs/architecture/` in the same PR. The existing ADR rules are unchanged.
+
 ## Agent skills
 
 ### Issue tracker
@@ -52,7 +72,10 @@ makeHostServicesLive(options: { readonly client: IpcClient }): Layer.Layer<HostS
 - **New user-facing actions get an Analytics event** from the closed catalog in `libs/ui/src/analytics/catalog.ts`, via `trackEvent` as one extra `pipe` stage next to the action's root span (captures on success only). Add a builder to the catalog; never call `makeAnalyticsEvent` elsewhere or add a free-form event. See `docs/adr/0004-analytics-events-separate-from-otlp.md`.
   - **Exception**: when the event needs data computed inside the action (permission / elicitation responded in `chat.atoms.ts`, `prompt_sent` in `promptTurn.ts`, `session_created` at the end of `materialize` in `virtualSession.atoms.ts`), call `captureEvent` mid-generator instead. Success-only capture still applies (call it only after the action's last failure point) and the event is still built from the catalog.
 - **Event properties are allowlisted only** (root ADR 0002): launch target, counts, closed unions. Never prompt text, titles, paths, URLs, ids, option names or agent text.
-- **New Effects follow the existing span and log conventions**: user action roots get a root span, private data in logs is wrapped in `Redacted`.
+- **New Effects follow the existing span and log conventions**: user action roots get a root span, private data in logs is wrapped in `Redacted` at the call site, and an error `message` never interpolates private data (root ADR 0002).
+- **ACP objects reach telemetry only through the allowlisted projections** in `libs/ui/src/host/acpTelemetry.ts`. Never pass an ACP payload field to `Effect.annotateCurrentSpan` or a log annotation; extend a projection instead (root ADR 0002).
+- **Telemetry keys are defined once** in `@lib/hub/telemetryKeys` (lowercase dot-separated namespaces, snake_case leaves). Import from there; never write a key string inline.
+- **OTLP export is dev-only.** Never enable export in prod builds, add another exporter or sink, or send payloads, tokens or SQL statement text to traces.
 - **Unit tests never provide a real analytics or OTLP layer.** Use a recording `Analytics` layer (`libs/ui/src/analytics/recordingAnalytics.testing.ts`).
 - To see events from a dev build, run a local PostHog: `docs/local-posthog.md`.
 - Missing or odd telemetry → `docs/observability-debugging.md` first.
