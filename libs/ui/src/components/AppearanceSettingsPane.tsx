@@ -26,7 +26,7 @@ const CHAT_WIDTH_LABELS: Record<ChatWidth, string> = { comfortable: 'Comfortable
 
 const CHAT_MARKDOWN_RENDERER_LABELS: Record<ChatMarkdownRenderer, string> = {
   default: 'Default',
-  tanstack: 'TanStack (selectable)',
+  tanstack: 'TanStack',
 };
 
 const PAINTED_SLOT_LABELS: Record<PaintedSlotSetting, string> = {
@@ -123,7 +123,7 @@ export const AppearanceSettingsPane: FC = () => {
       </SettingsRow>
       <SettingsRow
         title={<Label id="chat-markdown-renderer-label">Markdown renderer</Label>}
-        description="How the conversation renders Markdown. TanStack follows standard Markdown, shows your own messages as plain Markdown instead of chips, and may differ from Default in details such as indented code and line breaks."
+        description="How the conversation renders Markdown. TanStack shows your own messages as plain Markdown instead of chips, and differs from Default in details: setext headings, HTML entities, www. and email links, and single line breaks in your messages."
       >
         <Select
           disabled={editsDisabled}

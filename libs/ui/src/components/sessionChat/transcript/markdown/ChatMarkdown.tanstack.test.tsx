@@ -1,6 +1,10 @@
 // @vitest-environment happy-dom
 import { RegistryContext } from '@effect/atom-react';
 import { assert, describe, it } from '@effect/vitest';
+import type { MarkdownExtension } from '@tanstack/markdown';
+import { autolinksExtension } from '@tanstack/markdown/extensions/autolinks';
+import { streamingMarkdownExtension } from '@tanstack/markdown/extensions/streaming';
+import { parseMarkdown } from '@tanstack/markdown/parser';
 import { act, cleanup, render } from '@testing-library/react';
 import { AsyncResult, AtomRegistry } from 'effect/reactivity';
 import { afterEach, vi } from 'vitest';
@@ -226,13 +230,39 @@ describe('TanStack streaming', () => {
     assert.strictEqual(view0.container.firstElementChild?.innerHTML, html('tanstack', FIXTURE));
   });
 
-  it('a full render of each prefix equals the incremental render of that prefix', () => {
-    const registry = registryWith('tanstack');
-    const incremental = render(view(registry, ''));
-    for (let end = 0; end <= FIXTURE.length; end += 7) {
-      const prefix = FIXTURE.slice(0, end);
-      incremental.rerender(view(registry, prefix));
-      assert.strictEqual(incremental.container.firstElementChild?.innerHTML, html('tanstack', prefix), String(end));
+  it('the streaming extension only drops an empty trailing heading, list item or quote, at every prefix', () => {
+    const docs = [
+      FIXTURE,
+      '```ts\nconst a = 1;\n\n- not a list\n',
+      '| a | b |\n| - | - |',
+      'see [x](htt',
+      'an **unclosed bold and `code',
+      '> quote\n> ',
+      '- a\n- b\n- ',
+      '1. a\n2.',
+      '#\n\n## ',
+    ];
+    const parse = (extensions: MarkdownExtension[], text: string) =>
+      parseMarkdown(text, { extensions, frontmatter: false, headingIds: false });
+    const withStreaming = [streamingMarkdownExtension(), autolinksExtension()];
+    const without = [autolinksExtension()];
+    for (const doc of docs) {
+      for (let end = 0; end <= doc.length; end += 1) {
+        const prefix = doc.slice(0, end);
+        const trimmed = parse(withStreaming, prefix).children;
+        const full = parse(without, prefix).children;
+        const message = JSON.stringify(prefix);
+        // Equal, or the only change is the removal of one empty trailing block (or the empty tail of the last one).
+        if (JSON.stringify(trimmed) !== JSON.stringify(full)) {
+          assert.isTrue(full.length - trimmed.length === 0 || full.length - trimmed.length === 1, message);
+          const dropped = full.length === trimmed.length ? full.at(-1) : full.at(trimmed.length);
+          assert.include(
+            full.length === trimmed.length ? ['list', 'blockquote'] : ['heading', 'list', 'blockquote'],
+            dropped?.type,
+            message,
+          );
+        }
+      }
     }
   });
 

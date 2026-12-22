@@ -8,6 +8,7 @@ import { afterEach } from 'vitest';
 import { mockHostLayer } from '../../../../atoms/mockHostLayer.testing.ts';
 import { createHostRuntime } from '../../../../createHostRuntime.ts';
 import { bindHostRuntime } from '../../../../hostRuntime.ts';
+import { fsMentionMarkdownLink } from '../../composer/menu/mentionMarkdown.ts';
 import type { ChatItemOf } from './chatItemOf.ts';
 
 bindHostRuntime(createHostRuntime(mockHostLayer));
@@ -46,6 +47,17 @@ describe('UserMessageView with the TanStack renderer', () => {
     const { container } = mount('tanstack', 'see [docs](https://example.com/a)');
     assert.lengthOf(container.querySelectorAll('a'), 0);
     assert.strictEqual(container.querySelector('span.underline')?.textContent, 'docs');
+  });
+
+  it('renders a real composer filesystem mention as a link', () => {
+    const { container } = mount(
+      'tanstack',
+      `open ${fsMentionMarkdownLink('a.ts', '/ws/libs/a.ts')} and ${fsMentionMarkdownLink('b.ts', 'C:\\ws\\b.ts')}`,
+    );
+    assert.deepStrictEqual(
+      [...container.querySelectorAll('span.underline')].map(node => node.textContent),
+      ['@a.ts', '@b.ts'],
+    );
   });
 
   it('keeps chips and block-marker escaping on the default renderer', () => {

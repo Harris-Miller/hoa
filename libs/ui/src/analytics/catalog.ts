@@ -6,6 +6,7 @@
  */
 import { makeAnalyticsEvent } from '@lib/context-services';
 import type { PermissionOptionKind } from '@lib/effect-acp';
+import type { UserSettings } from '@lib/hoa-home';
 
 import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
 import type { HandoffLinkDirection, HandoffLinkSurface } from '../host/handoffLineage.ts';
@@ -31,7 +32,7 @@ export const handoffModeReset = (mode: HandoffMode) => makeAnalyticsEvent('hando
 export const handoffModeEdited = (mode: HandoffMode, field: 'seed_text' | 'source_prompt') =>
   makeAnalyticsEvent('handoff_mode_edited', { field, mode });
 /** The Chat Markdown Renderer was changed and persisted. The renderer now in use (a closed union). */
-export const chatMarkdownRendererChanged = (renderer: 'default' | 'tanstack') =>
+export const chatMarkdownRendererChanged = (renderer: NonNullable<UserSettings['chatMarkdownRenderer']>) =>
   makeAnalyticsEvent('chat_markdown_renderer_changed', { renderer });
 /** The Nest Handoff targets setting was changed and persisted. Whether it is now on (a boolean). */
 export const handoffNestingChanged = (enabled: boolean) => makeAnalyticsEvent('handoff_nesting_changed', { enabled });

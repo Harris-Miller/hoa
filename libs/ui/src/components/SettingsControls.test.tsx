@@ -130,7 +130,7 @@ it.effect('chooses, persists and restores the Chat Markdown Renderer', () =>
     trigger.focus();
     fireEvent.keyDown(trigger, { key: 'ArrowDown' });
     yield* Effect.yieldNow;
-    const tanstack = screen.getByRole('option', { name: 'TanStack (selectable)' });
+    const tanstack = screen.getByRole('option', { name: 'TanStack' });
     tanstack.focus();
     fireEvent.keyDown(tanstack, { key: 'Enter' });
     yield* Effect.promise(() =>
