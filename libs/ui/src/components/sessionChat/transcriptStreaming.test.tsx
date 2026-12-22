@@ -14,7 +14,12 @@ import { backendHarnessSnapshotAtom, updateHarnessSnapshot } from '../../atoms/h
 import { mockHostLayer } from '../../atoms/mockHostLayer.testing.ts';
 import { createHostRuntime } from '../../createHostRuntime.ts';
 import { initialSessionSnapshot } from '../../host/acpSessionBootstrap.ts';
-import { appendRequestError, appendSteeredMessage } from '../../host/harnessStateTransitions.ts';
+import {
+  appendRequestError,
+  appendSteeredMessage,
+  endPromptTurn,
+  requestPromptCancel,
+} from '../../host/harnessStateTransitions.ts';
 import type { ChatItem } from '../../host/sessionUpdateReducer.ts';
 import { bindHostRuntime } from '../../hostRuntime.ts';
 import { renderInSessionChatSurface } from './sessionChatSurface.testing.tsx';
@@ -305,6 +310,89 @@ it.effect('every lifecycle barrier publishes the buffered text first, in order, 
     }
     assert.isDefined(registry);
   }).pipe(Effect.scoped),
+);
+
+it.effect(
+  'each barrier publishes exactly the text before it, once, in order: transcript items equal the arrival sequence',
+  () =>
+    Effect.gen(function* () {
+      vi.useFakeTimers();
+      const { feed, fold, registry, write } = yield* setup();
+      /** The session's transcript as a sequence of `kind:text` entries (tool calls by id), straight from the snapshot. */
+      const sequence = () =>
+        (registry.get(backendHarnessSnapshotAtom(CODEX)).sessions.s1?.transcript.items ?? [])
+          .filter(item => item.kind !== 'user_message')
+          .map(item => {
+            switch (item.kind) {
+              case 'agent_message':
+                return `msg:${item.text}`;
+              case 'tool_call':
+                return `tool:${item.toolCallId}`;
+              default:
+                return item.kind;
+            }
+          });
+      const expected: string[] = [];
+
+      feed('s1', chunk('A '));
+      feed('s1', chunk('B'));
+      feed('s1', { sessionUpdate: 'tool_call', status: 'pending', title: 'T', toolCallId: 't1' });
+      expected.push('msg:A B', 'tool:t1');
+      assert.deepStrictEqual(sequence(), expected);
+
+      // Permission request: the text before it is published; it adds no transcript row, so later chunks join `msg:C`.
+      feed('s1', chunk('C'));
+      act(() => {
+        fold.onPermissionRequest(
+          's1',
+          {
+            options: [{ kind: 'allow_once', name: 'Allow', optionId: 'a' }],
+            sessionId: 's1',
+            toolCall: { title: 'PERM', toolCallId: 't2' },
+          } as never,
+          () => undefined,
+        );
+      });
+      expected.push('msg:C');
+      assert.deepStrictEqual(sequence(), expected);
+
+      // Elicitation request.
+      feed('s1', chunk('D'));
+      act(() => {
+        fold.onElicitationCreate(
+          's1',
+          { message: 'ELICIT', mode: 'form', requestedSchema: { properties: {}, type: 'object' } },
+          () => undefined,
+        );
+      });
+      expected[expected.length - 1] = 'msg:CD';
+      assert.deepStrictEqual(sequence(), expected);
+
+      // Prompt turn end.
+      feed('s1', chunk('E'));
+      write(current => endPromptTurn(current, 's1', 'u1', 1));
+      expected[expected.length - 1] = 'msg:CDE';
+      assert.deepStrictEqual(sequence(), expected);
+
+      // Prompt turn cancel.
+      feed('s1', chunk('F'));
+      write(current => requestPromptCancel(current, 's1', { elicitations: [], permissions: [] }));
+      expected[expected.length - 1] = 'msg:CDEF';
+      assert.deepStrictEqual(sequence(), expected);
+
+      // Connection lost.
+      feed('s1', chunk('G'));
+      act(() => {
+        fold.onConnectionLost();
+      });
+      expected[expected.length - 1] = 'msg:CDEFG';
+      assert.deepStrictEqual(sequence(), expected);
+
+      // Barriers that add no row leave the trailing message open, so anonymous chunks keep joining it; no window
+      // republishes or duplicates anything.
+      vi.advanceTimersByTime(WINDOW_MS);
+      assert.deepStrictEqual(sequence(), expected);
+    }).pipe(Effect.scoped),
 );
 
 it.effect(

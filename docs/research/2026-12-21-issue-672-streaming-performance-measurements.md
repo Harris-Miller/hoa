@@ -126,3 +126,34 @@ Text selection was kept while the reply grew from 31 to 60 paragraphs; scrolling
 | F1 / F2 gap p95 <= 28 ms           | 27-29         | 20                          | yes |
 
 F3 trial 1 is excluded from this table because of the occlusion gaps; its steady-state figures (blockedMs 2356, gap p95 23, max 33) agree with trials 2 and 3.
+
+## Retained and skipped
+
+The issue's seven changes are candidates; the measurements above decided which stayed.
+
+| Change                                         | Decision | Why                                                                                                         |
+| ---------------------------------------------- | -------- | ----------------------------------------------------------------------------------------------------------- |
+| 1 Separate live state for the open text        | Skipped  | Reducer cost over 3277 chunks was 0.7 ms in total; coalescing already removes the per-chunk snapshot write. |
+| 2 Coalescing at ordering barriers              | Retained | 50 ms window; every snapshot write drains the buffer first.                                                 |
+| 3 Per-row subscriptions                        | Skipped  | Rows are already memoized by item reference; the transcript commits once per window, not once per row.      |
+| 4 Incremental grouping                         | Skipped  | `groupChatItems` x 3277 over 201 items was 19.6 ms in total.                                                |
+| 5 Block-wise Markdown                          | Retained | The quadratic cost: a full render is linear per render, so quadratic per stream (314 ms at 131K chars).     |
+| 6 Virtualization / scroll-follow without reads | Skipped  | Targets were met without it; scroll-follow now ignores growth under an unmoved position instead.            |
+| 7 Render-budget tests                          | Partial  | See below.                                                                                                  |
+
+**Render-budget gate (change 7) is only partly met.** The seam test asserts transcript commits per window and the Markdown characters parsed (<= 3x the final length). It does not assert per-row or list render counts ("earlier rows render zero times", "regrouping of settled turns does not run"): with changes 3 and 4 skipped there is no per-row budget to hold, and a regression there would show in the transcript commit count only if it added commits.
+
+## Remaining scaling limits
+
+Streaming is no longer quadratic for a long run of ordinary blocks, but these cases still are:
+
+- **One huge open block.** A block settles only when the next one starts. A single long list, an unclosed code fence or one very long paragraph is re-parsed in full on every publish, so its cost per publish grows with that block's length.
+- **Document-wide syntax.** Any link reference definition (`[x]: url`), footnote (`[^`) or raw HTML makes the whole message render as one block from then on, which is the old full-parse cost. The check over-matches by design (a line that merely looks like a definition also triggers it).
+- **Fixture bias.** The fixtures are plain paragraphs, the best case for block splitting. Replies dominated by lists, tables in one block or code fences were not measured.
+- **History size.** Grouping and the transcript list are still proportional to the item count; the profile shows this is small at 200 items (about 20 ms per 3277 regroupings). Thousands of items were not measured. The transcript is not virtualized.
+- **Reload.** `session/load` replay and message mount cost were not measured. A message whose text never changes after mount renders as one block and is parsed once (`60bfd4a0`); splitting only starts when the text grows.
+- **Hosts.** Only the desktop app on macOS was measured. VS Code, Windows and WebKitGTK were not.
+
+## Commits after the measured build
+
+The numbers above are from `c2b912d8`. Later commits were verified by tests and `pnpm run local-ci`, not re-measured: chunk-buffer hardening (narrower error handling, a shared live-update helper, `HeldChunks` rename) and the mount-time split skip (`60bfd4a0`), which only removes work for text that never changes.
