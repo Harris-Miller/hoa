@@ -7,7 +7,7 @@ import { ACP_FORK_SOURCE_SESSION_ID, ACP_FORKED_SESSION_ID, ACP_SESSION_LOAD_MOD
  * React edge, the Idle session sweep, Workspace folders, Import) composes them with ordinary Effect concurrency: one
  * verb's run never interrupts another's.
  */
-import { Effect, Exit, Redacted } from 'effect';
+import { Data, Effect, Exit, Redacted } from 'effect';
 
 import {
   applySessionInfoTitle,
@@ -49,10 +49,12 @@ import {
   loadSession,
   renameSession as renameOnAgent,
   resumeSession,
+  rewindSession as rewindOnAgent,
   unarchiveSession as unarchiveOnAgent,
 } from '../host/sessionRpc.ts';
 import { normalizeSystemPrompt } from '../host/sessionSystemPrompt.ts';
 import { annotateLaunchTargetLogs, annotateSessionLogs } from '../host/sessionTelemetry.ts';
+import { trimTranscriptToCursor } from '../host/sessionUpdateReducer.ts';
 import { sessionHasLiveWork } from '../host/subagent.ts';
 import { backendHarnessSnapshotAtom, configOptionIndexAtom, requireLaunchTargetUsable } from './backendState.atoms.ts';
 import { cancelPrompt } from './chat.atoms.ts';
@@ -438,7 +440,11 @@ export const deactivateSession = Effect.fn('deactivateSession')(
 export const forkSession = Effect.fn('forkSession')(
   function* (
     registry: Registry,
-    arg: SessionTarget & { readonly cwd: string; readonly directories?: readonly string[] },
+    arg: SessionTarget & {
+      readonly cwd: string;
+      readonly directories?: readonly string[];
+      readonly atMessageId?: string;
+    },
   ) {
     yield* sessionSpan(arg);
     const snapshot = yield* usableHarnessOrSkip(registry, arg.launchTarget, 'forkSession');
@@ -461,9 +467,10 @@ export const forkSession = Effect.fn('forkSession')(
             ...(inherited.workspaceFile === undefined ? {} : { workspaceFile: inherited.workspaceFile }),
           });
 
-    const result = yield* forkOnAgent(arg.launchTarget, arg.sessionId, arg.cwd, directories).pipe(
-      reportRequestError(registry, arg, 'session/fork'),
-    );
+    const result = yield* forkOnAgent(arg.launchTarget, arg.sessionId, arg.cwd, {
+      ...directories,
+      ...(arg.atMessageId === undefined ? {} : { atMessageId: arg.atMessageId }),
+    }).pipe(reportRequestError(registry, arg, 'session/fork'));
     if (result === undefined) {
       return false;
     }
@@ -493,6 +500,44 @@ export const forkSession = Effect.fn('forkSession')(
   },
   (effect, _registry, arg) => effect.pipe(logSessionFailure('forkSession', arg)),
 );
+
+export class SessionRewindRunningTurn extends Data.TaggedError('SessionRewindRunningTurn')<Record<string, never>> {}
+export class SessionRewindRefused extends Data.TaggedError('SessionRewindRefused')<{
+  readonly reason: 'busy' | 'backgroundWork' | 'providerRefused' | 'persistFailed' | 'beforeCompaction';
+}> {}
+
+export const rewindSession = Effect.fn('rewindSession')(function* (
+  registry: Registry,
+  arg: SessionTarget & { readonly cursorId: string },
+) {
+  yield* sessionSpan(arg);
+  const snapshot = yield* usableHarnessOrSkip(registry, arg.launchTarget, 'rewindSession');
+  if (snapshot === undefined) return false;
+  yield* requireAgentCapability(snapshot.agentCapabilities, arg.launchTarget, 'sessionRewind');
+  if (snapshot.sessions[arg.sessionId]?.pendingClientRequest === 'prompt') {
+    return yield* new SessionRewindRunningTurn({});
+  }
+  const result = yield* rewindOnAgent(arg.launchTarget, arg.sessionId, arg.cursorId).pipe(
+    reportRequestError(registry, arg, '_session/rewind'),
+  );
+  if (result === undefined) return false;
+  if (!result.rewound) return yield* new SessionRewindRefused({ reason: result.reason });
+  updateHarnessSnapshot(registry, arg.launchTarget, current => {
+    const session = current.sessions[arg.sessionId];
+    if (session === undefined) return current;
+    return {
+      ...current,
+      sessions: {
+        ...current.sessions,
+        [arg.sessionId]: {
+          ...session,
+          transcript: trimTranscriptToCursor(session.transcript, arg.cursorId),
+        },
+      },
+    };
+  });
+  return true;
+});
 
 /**
  * Archive: flips the app-owned archived flag (and drops the row from selection), then `session/archive` where declared:

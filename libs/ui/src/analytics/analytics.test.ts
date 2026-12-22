@@ -19,7 +19,7 @@ import { createWorkstreamIn } from '../atoms/workstreamActions.ts';
 import { createHostRuntime } from '../createHostRuntime.ts';
 import { initialSessionSnapshot } from '../host/acpSessionBootstrap.ts';
 import type { PendingElicitation, PendingPermission } from '../host/pendingInteractions.ts';
-import { appOpened, sessionArchived } from './catalog.ts';
+import { appOpened, sessionArchived, sessionForkedAtMessage, sessionRewound } from './catalog.ts';
 import { makeRecordingAnalytics, summarize } from './recordingAnalytics.testing.ts';
 import { captureAppOpened, trackEvent } from './trackEvent.ts';
 
@@ -64,6 +64,21 @@ describe('trackEvent', () => {
       const recording = makeRecordingAnalytics();
       yield* Effect.flip(Effect.fail('boom').pipe(trackEvent(sessionArchived(CODEX)), Effect.provide(recording.layer)));
       assert.deepStrictEqual(recording.events, []);
+    }),
+  );
+
+  it.effect('fork-at-message and rewind events carry only the launch target', () =>
+    Effect.gen(function* () {
+      const recording = makeRecordingAnalytics();
+      yield* Effect.void.pipe(
+        trackEvent(sessionForkedAtMessage(CODEX)),
+        trackEvent(sessionRewound(CODEX)),
+        Effect.provide(recording.layer),
+      );
+      assert.deepStrictEqual(summarize(recording.events), [
+        { name: 'session_forked_at_message', properties: { launch_target: CODEX } },
+        { name: 'session_rewound', properties: { launch_target: CODEX } },
+      ]);
     }),
   );
 

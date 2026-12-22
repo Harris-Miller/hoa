@@ -405,7 +405,7 @@ const appendMessageChunk = (
   // v1 messageId is optional: consecutive agent/thought stream chunks append to the trailing item.
   if (kind !== 'user_message') {
     const last = transcript.items.at(-1);
-    if (last?.kind === kind && messageId === undefined) {
+    if (last?.kind === kind) {
       const items = [...transcript.items];
       items[items.length - 1] = { ...last, text: `${last.text}${text}` };
       return { ...transcript, items };

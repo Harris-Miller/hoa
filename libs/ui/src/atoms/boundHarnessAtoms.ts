@@ -128,6 +128,8 @@ export const {
   deactivateSessionAtomFn,
   deleteSessionAtomFn,
   forkSessionAtomFn,
+  forkSessionAtMessageAtomFn,
+  rewindSessionAtomFn,
   openHandoffLineageLinkAtomFn,
   renameSessionAtomFn,
   archiveProjectAtomFn,

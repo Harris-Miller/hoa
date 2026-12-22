@@ -13,7 +13,9 @@ import {
   sessionArchived,
   sessionDeleted,
   sessionForked,
+  sessionForkedAtMessage,
   sessionRenamed,
+  sessionRewound,
   sessionUnarchived,
 } from '../analytics/catalog.ts';
 import { captureEvent, trackEvent } from '../analytics/trackEvent.ts';
@@ -27,6 +29,7 @@ import {
   deactivateSession,
   forkSession,
   renameSession,
+  rewindSession,
   unarchiveSession,
   unarchiveSessions,
 } from './sessionLifecycle.ts';
@@ -74,6 +77,32 @@ export const createSessionLifecycleAtoms = (runtime: HostRuntimeBag) => {
           trackEvent(sessionForked(arg.launchTarget), Boolean),
           rootSpan('forkSessionAtomFn', arg),
         ),
+    )
+    .pipe(Atom.keepAlive);
+
+  const forkSessionAtMessageAtomFn = atomRuntime
+    .fn(
+      (
+        arg: SessionTarget & {
+          readonly cwd: string;
+          readonly directories?: readonly string[];
+          readonly atMessageId: string;
+        },
+        get: Atom.FnContext,
+      ) =>
+        forkSession(get.registry, arg).pipe(
+          trackEvent(sessionForkedAtMessage(arg.launchTarget), Boolean),
+          rootSpan('forkSessionAtMessageAtomFn', arg),
+        ),
+    )
+    .pipe(Atom.keepAlive);
+
+  const rewindSessionAtomFn = atomRuntime
+    .fn((arg: SessionTarget & { readonly cursorId: string }, get: Atom.FnContext) =>
+      rewindSession(get.registry, arg).pipe(
+        trackEvent(sessionRewound(arg.launchTarget), Boolean),
+        rootSpan('rewindSessionAtomFn', arg),
+      ),
     )
     .pipe(Atom.keepAlive);
 
@@ -159,6 +188,8 @@ export const createSessionLifecycleAtoms = (runtime: HostRuntimeBag) => {
     deactivateSessionAtomFn,
     deleteSessionAtomFn,
     forkSessionAtomFn,
+    forkSessionAtMessageAtomFn,
+    rewindSessionAtomFn,
     openHandoffLineageLinkAtomFn,
     renameSessionAtomFn,
     archiveProjectAtomFn,
