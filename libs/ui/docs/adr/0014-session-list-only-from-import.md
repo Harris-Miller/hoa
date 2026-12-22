@@ -1,4 +1,6 @@
-# `session/list` runs only from Import
+# Import owns Session History listing
+
+> **Amendment.** Antigravity bootstrap may issue a single `session/list` request to verify sign-in when a cached Config option index lets it skip the usual probe and the agent advertises listing. The response is discarded. Import owns the listings shown when choosing a session to track.
 
 Supersedes [ADR 0012](./0012-eager-per-project-history-lists.md): no per-Project eager listing. `session/list` is called only by Import (desktop Project `⋯` menu, VS Code Session History header), one merged list across usable launch targets with one cursor per target, paged on scroll and in the background while a search is typed (ACP has no server-side query). Amends [ADR 0008](./0008-show-archived-filters-in-app.md).
 

@@ -102,7 +102,7 @@ export const probeFreshConfigOptionIndex = Effect.fn('probeFreshConfigOptionInde
     effect.pipe(Effect.annotateLogs({ [ACP_LAUNCH_TARGET]: launchTarget, [CODE_NAMESPACE]: 'backendHarness' })),
 );
 
-/** Connect + initialize + Config probe when the index cache is missing (`usable`), then `ready`. Session History is never listed here: `session/list` runs only from Import, except Antigravity's single auth check on a warm cache. */
+/** Connect + initialize + Config probe when the index cache is missing (`usable`), then `ready`. A warm Antigravity bootstrap verifies sign-in before reporting the connection usable. */
 const bootstrapOnce = Effect.fn('bootstrapOnce', { root: true })(
   function* (launchTarget: AgentLaunchTarget, handlers: BackendHarnessCallbacks, onReady: () => void) {
     yield* Effect.annotateCurrentSpan({ [ACP_LAUNCH_TARGET]: launchTarget });
