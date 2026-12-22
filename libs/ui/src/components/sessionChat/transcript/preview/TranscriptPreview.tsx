@@ -16,6 +16,7 @@ import type { FC, SyntheticEvent } from 'react';
 
 import { Button } from '#ui/button';
 
+import type { ChatMarkdownRenderer } from '../../../../atoms/userSettings/userSettingsDocument.atoms.ts';
 import { SessionChatSurfaceProvider } from '../../useSessionChatSurface.tsx';
 import { ThoughtAnalyticsEnabledContext } from '../chatItems/AgentThoughtView.tsx';
 import { ChatTranscript } from '../ChatTranscript.tsx';
@@ -84,17 +85,20 @@ export const blockHostActions = (event: SyntheticEvent): void => {
 };
 
 /** One production `ChatTranscript` on a registry of its own, kept in step with `state`. */
-const PreviewTranscript: FC<{ readonly state: PreviewState }> = ({ state }) => {
+const PreviewTranscript: FC<{ readonly state: PreviewState; readonly renderer?: ChatMarkdownRenderer }> = ({
+  state,
+  renderer,
+}) => {
   const [registry, setRegistry] = useState<AtomRegistry.AtomRegistry | undefined>(undefined);
 
   useEffect(() => {
-    const next = makePreviewRegistry();
+    const next = makePreviewRegistry(renderer);
     // oxlint-disable-next-line react-hooks/set-state-in-effect, react/set-state-in-effect -- the registry is an external resource: created on mount, disposed on unmount (StrictMode-safe)
     setRegistry(next);
     return () => {
       next.dispose();
     };
-  }, []);
+  }, [renderer]);
 
   useEffect(() => {
     if (registry !== undefined) {
@@ -114,7 +118,10 @@ const PreviewTranscript: FC<{ readonly state: PreviewState }> = ({ state }) => {
 };
 
 /** One scenario, revealed one Chat item at a time through the Start / Previous / Next / End controls. */
-export const TranscriptPreview: FC<{ readonly scenario: PreviewScenario }> = ({ scenario }) => {
+export const TranscriptPreview: FC<{
+  readonly scenario: PreviewScenario;
+  readonly renderer?: ChatMarkdownRenderer;
+}> = ({ scenario, renderer }) => {
   // Built once per mount so a timestamp (a turn in flight) is fresh when the story opens.
   const items = useMemo(() => scenario.items(), [scenario]);
   const total = items.length;
@@ -158,7 +165,7 @@ export const TranscriptPreview: FC<{ readonly scenario: PreviewScenario }> = ({ 
           {READ_ONLY_NOTE}
         </p>
       </div>
-      <PreviewTranscript state={state} />
+      <PreviewTranscript state={state} renderer={renderer} />
     </div>
   );
 };

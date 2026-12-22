@@ -3,7 +3,12 @@ import { OpenFile, OpenFileFailed, OpenUrl, OpenUrlFailed } from '@lib/context-s
 import { Effect, Layer } from 'effect';
 import { layer as posixPathLayer } from 'effect/Path';
 
-import { chatLinkUrlTransform, classifyChatLinkHref, openChatLink } from './openChatLink.ts';
+import {
+  chatLinkUrlTransform,
+  classifyChatLinkHref,
+  openChatLink,
+  tanstackChatLinkUrlTransform,
+} from './openChatLink.ts';
 
 const unsafeScriptHref = ['java', 'script:alert(1)'].join('');
 
@@ -78,6 +83,52 @@ describe('classifyChatLinkHref', () => {
     assert.strictEqual(chatLinkUrlTransform(unsafeScriptHref, 'href'), '');
     assert.strictEqual(chatLinkUrlTransform('a.ts:14', 'href'), 'a.ts:14');
     assert.strictEqual(chatLinkUrlTransform('tel:123', 'href'), '');
+  });
+});
+
+describe('tanstackChatLinkUrlTransform', () => {
+  const link = (url: string) => tanstackChatLinkUrlTransform(url, 'link', 'ignored');
+  const image = (url: string) => tanstackChatLinkUrlTransform(url, 'image', 'ignored');
+
+  it('matches the default renderer for hrefs', () => {
+    for (const href of ['file:///tmp/a.png', 'file://localhost/tmp/a.png', 'a.ts:14', 'a.ts:14-16', 'a.ts:14:3']) {
+      assert.strictEqual(link(href), chatLinkUrlTransform(href, 'href'), href);
+      assert.strictEqual(link(href), href);
+    }
+    for (const href of ['libs/a.ts', 'https://example.com/x', './x', '#frag', 'my file.ts']) {
+      assert.strictEqual(link(href), chatLinkUrlTransform(href, 'href'), href);
+      assert.strictEqual(link(href), href);
+    }
+  });
+
+  it('keeps whitespace inside a destination', () => {
+    assert.strictEqual(link('my file.ts'), 'my file.ts');
+    assert.strictEqual(link('docs/my file.ts:3'), 'docs/my file.ts:3');
+  });
+
+  it('blanks unsupported schemes whatever the case, tabs or leading spaces', () => {
+    for (const href of [
+      unsafeScriptHref,
+      unsafeScriptHref.toUpperCase(),
+      ['Java', 'Script:alert(1)'].join(''),
+      ` ${unsafeScriptHref}`,
+      `\t${unsafeScriptHref}`,
+      `java\tscript:alert(1)`,
+      'vbscript:msgbox(1)',
+      'data:text/html,<b>x</b>',
+      'DATA:text/html,x',
+      'tel:123',
+    ]) {
+      assert.strictEqual(link(href), '', JSON.stringify(href));
+    }
+  });
+
+  it('blanks file and data images, keeps http(s) and relative ones', () => {
+    assert.strictEqual(image('file:///tmp/a.png'), null);
+    assert.strictEqual(image('data:image/png;base64,AAAA'), null);
+    assert.strictEqual(image('https://example.com/a.png'), 'https://example.com/a.png');
+    assert.strictEqual(image('http://example.com/a.png'), 'http://example.com/a.png');
+    assert.strictEqual(image('img/a.png'), 'img/a.png');
   });
 });
 

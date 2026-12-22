@@ -19,6 +19,21 @@ describe('UserSettings provider fields', () => {
     }),
   );
 
+  it.effect('round-trips chatMarkdownRenderer and rejects unknown renderers', () =>
+    Effect.gen(function* () {
+      const decoded = yield* Schema.decodeEffect(UserSettingsJsonString)(
+        JSON.stringify({ chatMarkdownRenderer: 'tanstack' }),
+      );
+      assert.strictEqual(decoded.chatMarkdownRenderer, 'tanstack');
+      const encoded = yield* Schema.encodeEffect(UserSettingsJsonString)(decoded);
+      assert.deepStrictEqual(JSON.parse(encoded), { chatMarkdownRenderer: 'tanstack' });
+      const unset = yield* Schema.decodeEffect(UserSettingsJsonString)('{}');
+      assert.isUndefined(unset.chatMarkdownRenderer);
+      const bad = yield* Effect.exit(Schema.decodeEffect(UserSettingsJsonString)('{"chatMarkdownRenderer":"nope"}'));
+      assert.isTrue(bad._tag === 'Failure');
+    }),
+  );
+
   it.effect('round-trips workstreamsEnabled', () =>
     Effect.gen(function* () {
       const decoded = yield* Schema.decodeEffect(UserSettingsJsonString)(JSON.stringify({ workstreamsEnabled: true }));

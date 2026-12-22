@@ -13,7 +13,18 @@ const scenario = (id: (typeof PREVIEW_SCENARIOS)[number]['id']) => {
 };
 
 export const Showcase = () => <TranscriptPreview scenario={scenario('showcase')} />;
-export const Markdown = () => <TranscriptPreview scenario={scenario('markdown')} />;
+export const Markdown = () => (
+  <div className="grid grid-cols-2">
+    <section className="min-w-0" aria-label="react-markdown">
+      <h2>react-markdown</h2>
+      <TranscriptPreview scenario={scenario('markdown')} renderer="default" />
+    </section>
+    <section className="min-w-0" aria-label="TanStack Markdown">
+      <h2>TanStack Markdown</h2>
+      <TranscriptPreview scenario={scenario('markdown')} renderer="tanstack" />
+    </section>
+  </div>
+);
 export const TurnInFlight = () => <TranscriptPreview scenario={scenario('in-flight')} />;
 export const PendingPermission = () => <TranscriptPreview scenario={scenario('permission')} />;
 export const EmptyStates = () => <EmptyStatesPreview />;

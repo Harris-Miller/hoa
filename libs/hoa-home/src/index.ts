@@ -37,6 +37,7 @@ export {
 } from './home.ts';
 export { type LaunchTarget, LaunchTargetSchema } from './LaunchTarget.ts';
 export {
+  CHAT_MARKDOWN_RENDERERS,
   CHAT_WIDTHS,
   defaultSettings,
   normalizeAlwaysHiddenGlobs,

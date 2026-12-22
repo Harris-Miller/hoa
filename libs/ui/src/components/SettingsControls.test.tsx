@@ -108,3 +108,47 @@ it.effect('selects and saves Appearance settings with the keyboard', () =>
     assert.include(light.textContent, 'Catppuccin Latte');
   }),
 );
+
+it.effect('chooses, persists and restores the Chat Markdown Renderer', () =>
+  Effect.gen(function* () {
+    reads = 0;
+    const registry = AtomRegistry.make();
+    registry.set(userSettingsDocumentAtom, AsyncResult.success({}));
+    render(
+      <RegistryContext.Provider value={registry}>
+        <AppearanceSettingsPane />
+      </RegistryContext.Provider>,
+    );
+    yield* Effect.promise(() =>
+      waitFor(() => {
+        assert.isAbove(reads, 0);
+      }),
+    );
+    const trigger = screen.getByRole('combobox', { name: 'Markdown renderer' });
+    assert.include(trigger.textContent, 'Default');
+    assert.isUndefined(currentUserSettings(registry).chatMarkdownRenderer);
+    trigger.focus();
+    fireEvent.keyDown(trigger, { key: 'ArrowDown' });
+    yield* Effect.yieldNow;
+    const tanstack = screen.getByRole('option', { name: 'TanStack' });
+    tanstack.focus();
+    fireEvent.keyDown(tanstack, { key: 'Enter' });
+    yield* Effect.promise(() =>
+      waitFor(() => {
+        assert.strictEqual(currentUserSettings(registry).chatMarkdownRenderer, 'tanstack');
+      }),
+    );
+    assert.include(trigger.textContent, 'TanStack');
+    fireEvent.keyDown(trigger, { key: 'ArrowDown' });
+    yield* Effect.yieldNow;
+    const restore = screen.getByRole('option', { name: 'Default' });
+    restore.focus();
+    fireEvent.keyDown(restore, { key: 'Enter' });
+    yield* Effect.promise(() =>
+      waitFor(() => {
+        assert.strictEqual(currentUserSettings(registry).chatMarkdownRenderer, 'default');
+      }),
+    );
+    assert.include(trigger.textContent, 'Default');
+  }),
+);

@@ -1,5 +1,6 @@
 import type { Base64Image } from '@lib/context-services';
 import { OpenableImageMimeType, OpenFile, OpenUrl } from '@lib/context-services';
+import type { UrlTransform } from '@tanstack/markdown';
 import { Effect, Option, Schema } from 'effect';
 import { Path } from 'effect/Path';
 import { defaultUrlTransform } from 'react-markdown';
@@ -103,11 +104,25 @@ export const openChatImageData: (image: Base64Image) => Effect.Effect<void, neve
   effect => Effect.ignore(effect),
 );
 
-// `a.ts:14` has a colon before any slash, so `defaultUrlTransform` would blank it as an unknown protocol.
-export const chatLinkUrlTransform = (value: string, key: string) =>
-  key === 'href' && (value.startsWith('file:') || splitLineSuffix(value) !== undefined)
-    ? value
-    : defaultUrlTransform(value);
+/**
+ * Pure URL policy shared by both Chat Markdown Renderers. `a.ts:14` has a colon before any slash, so
+ * `defaultUrlTransform` would blank it as an unknown protocol; `file:` hrefs are Chat Markdown Links, never images.
+ */
+const transformChatUrl = (value: string, isLink: boolean): string =>
+  isLink && (value.startsWith('file:') || splitLineSuffix(value) !== undefined) ? value : defaultUrlTransform(value);
+
+/** react-markdown's `urlTransform`: `key` is the mdast property (`href`, `src`, …). */
+export const chatLinkUrlTransform = (value: string, key: string) => transformChatUrl(value, key === 'href');
+
+/**
+ * TanStack Markdown's `urlTransform`. It runs on the raw destination before TanStack's own sanitizer (which strips
+ * whitespace, so `<my file.ts>` would silently point at `myfile.ts`, and rejects `a.ts:14`). A blanked image is `null`
+ * so only its alt text renders; a blanked link is `''` so only its label renders.
+ */
+export const tanstackChatLinkUrlTransform: UrlTransform = (url, kind) => {
+  const transformed = transformChatUrl(url, kind === 'link');
+  return kind === 'image' && transformed === '' ? null : transformed;
+};
 
 export const openChatLink: (link: ChatLink) => Effect.Effect<void, never, OpenFile | OpenUrl | Path> = Effect.fn(
   'openChatLink',

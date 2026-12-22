@@ -89,6 +89,21 @@ export const chatWidthModeAtom = Atom.make(get =>
   chatWidthMode(unwrapUserSettings(get(userSettingsDocumentAtom))),
 ).pipe(Atom.withLabel('chatWidth'), Atom.keepAlive);
 
+/** Which Markdown renderer draws the Chat transcript. */
+export type ChatMarkdownRenderer = NonNullable<UserSettings['chatMarkdownRenderer']>;
+
+/** The default renderer (react-markdown) is the Chat Markdown Renderer when the Settings field is unset. */
+export const chatMarkdownRendererMode = (settings: UserSettings): ChatMarkdownRenderer =>
+  settings.chatMarkdownRenderer ?? 'default';
+
+/**
+ * Effective Chat Markdown Renderer, read from the User settings document so every consumer re-renders live. Write
+ * through `setChatMarkdownRendererAtomFn`.
+ */
+export const chatMarkdownRendererModeAtom = Atom.make(get =>
+  chatMarkdownRendererMode(unwrapUserSettings(get(userSettingsDocumentAtom))),
+).pipe(Atom.withLabel('chatMarkdownRenderer'), Atom.keepAlive);
+
 const withoutKey = <V>(record: Readonly<Record<string, V>> | undefined, key: string): Record<string, V> => {
   const { [key]: _removed, ...rest } = record ?? {};
   return rest;

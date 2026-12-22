@@ -1,3 +1,10 @@
+import { useAtomValue } from '@effect/atom-react';
+import type { BlockNode } from '@tanstack/markdown';
+import { autolinksExtension } from '@tanstack/markdown/extensions/autolinks';
+import { streamingMarkdownExtension } from '@tanstack/markdown/extensions/streaming';
+import { parseMarkdown } from '@tanstack/markdown/parser';
+import { renderBlockReact } from '@tanstack/markdown/react';
+import type { MarkdownReactOptions } from '@tanstack/markdown/react';
 import { cn } from 'cn';
 import { Fragment, memo, useState } from 'react';
 import type { FC, ReactNode } from 'react';
@@ -5,7 +12,8 @@ import type { Components } from 'react-markdown';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
-import { chatLinkUrlTransform } from '../../../../host/openChatLink.ts';
+import { chatMarkdownRendererModeAtom } from '../../../../atoms/userSettings/userSettingsDocument.atoms.ts';
+import { chatLinkUrlTransform, tanstackChatLinkUrlTransform } from '../../../../host/openChatLink.ts';
 import { useChatLinkProps } from '../../useChatLinkProps.ts';
 import { splitMarkdownBlocks } from './streamingBlocks.ts';
 import type { BlockSplit } from './streamingBlocks.ts';
@@ -50,14 +58,55 @@ export const MarkdownBlock: FC<{ readonly text: string }> = memo(({ text }) => (
 MarkdownBlock.displayName = 'MarkdownBlock';
 
 /**
+ * TanStack Markdown, configured once: `streamingMarkdownExtension` drops empty trailing blocks while text grows and
+ * `autolinksExtension` links bare `http(s)://` and `<https://…>` (`www.` and email stay literal). Frontmatter is off so
+ * a reply opening with `---` loses no lines, and heading ids are off so DOM ids stay unique across messages. Raw HTML
+ * (`allowHtml` unset) renders as inert literal text.
+ */
+export const tanstackOptions = {
+  components: markdownComponents,
+  extensions: [streamingMarkdownExtension(), autolinksExtension()],
+  frontmatter: false,
+  headingIds: false,
+  urlTransform: tanstackChatLinkUrlTransform,
+} satisfies MarkdownReactOptions;
+
+/**
+ * One top-level TanStack block, memoized by its serialized AST. A settled block is serialized identically on every
+ * update, so React skips building and committing its elements; only the changed tail re-renders.
+ */
+const TanstackBlock: FC<{ readonly nodeKey: string; readonly node: BlockNode }> = memo(
+  ({ node }) => renderBlockReact(node, tanstackOptions),
+  (previous, next) => previous.nodeKey === next.nodeKey,
+);
+TanstackBlock.displayName = 'TanstackBlock';
+
+/**
+ * Re-parses the whole text on every update (ADR 0022 splits at the remark parser's block boundaries, which differ from
+ * TanStack's: setext headings, indented code, lists), then renders each block of that single parse through a memo keyed
+ * by the block's content. In a headless Chromium proxy (not a real host), a 64 KiB reply spent about 1.5 ms parsing
+ * and about 16 ms building and committing elements, and memoizing settled blocks brought p95 from about 29 ms to 13 ms.
+ * The issue #721 gate (p95 under 16 ms at 64 KiB in the desktop and VS Code webviews) is still unmeasured there; only if
+ * it fails would TanStack-boundary block splitting be needed. Memoizing on the parsed node keeps reference links and
+ * footnotes correct, since a block whose resolved content changes serializes differently.
+ */
+const TanstackChatMarkdown: FC<{ readonly text: string }> = ({ text }) => (
+  <>
+    {parseMarkdown(text, tanstackOptions).children.map((node, index) => (
+      // oxlint-disable-next-line react/no-array-index-key -- blocks keep their position as text grows
+      <TanstackBlock key={index} nodeKey={JSON.stringify(node)} node={node} />
+    ))}
+  </>
+);
+
+/**
  * Renders as the blocks of a single full parse (`\n` between top-level blocks, like the full render), re-parsing only
  * the open last block while the text grows. See `splitMarkdownBlocks` for when it falls back to one block.
  *
  * Text that never changes after mount (settled history, reloaded Sessions) renders as one block and is parsed once:
  * splitting is only paid for once the text grows, which is what streaming does.
  */
-export const ChatMarkdown: FC<{ className?: string; text: string }> = ({ className, text }) => {
-  const prepared = prepareChatMarkdownText(text);
+const DefaultChatMarkdown: FC<{ className?: string; prepared: string }> = ({ className, prepared }) => {
   // `mounted` is the text this component first rendered; `kept` stays unset until the text changes.
   const [state, setState] = useState<{ readonly kept?: BlockSplit; readonly mounted: string }>({ mounted: prepared });
   const { kept, mounted } = state;
@@ -82,5 +131,22 @@ export const ChatMarkdown: FC<{ className?: string; text: string }> = ({ classNa
         </Fragment>
       ))}
     </div>
+  );
+};
+
+/**
+ * Chat Markdown for transcript text, drawn by the Chat Markdown Renderer chosen in Settings (read live, so switching
+ * re-renders every open transcript). Context stripping, link handling and prose styling are shared by both renderers.
+ * A full reparse per update is the TanStack streaming strategy: block splitting would need TanStack's own boundaries.
+ */
+export const ChatMarkdown: FC<{ className?: string; text: string }> = ({ className, text }) => {
+  const renderer = useAtomValue(chatMarkdownRendererModeAtom);
+  const prepared = prepareChatMarkdownText(text);
+  return renderer === 'tanstack' ? (
+    <div className={cn(PROSE_CLASS, className)}>
+      <TanstackChatMarkdown text={prepared} />
+    </div>
+  ) : (
+    <DefaultChatMarkdown className={className} prepared={prepared} />
   );
 };

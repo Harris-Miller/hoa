@@ -19,3 +19,4 @@ Two changes remain, and both keep the committed transcript exactly what it was:
 - Text reaches the snapshot up to 50 ms after the Agent sent it; a test or reader that feeds the fold and reads the snapshot at once must flush or wait one window.
 - Block-wise parity with a full parse is held by a fuzz test over every prefix of a corpus of tricky documents; a new Markdown plugin that adds document-wide syntax must extend `DOCUMENT_WIDE_SYNTAX` / `DOCUMENT_WIDE_NODES`.
 - Scroll-follow treats only an upward move as the user scrolling away, since a batch of text can grow the content past the pin threshold before the scroll event arrives.
+- **Exception: the TanStack Chat Markdown Renderer (#721)** does not split text at block boundaries (the remark boundaries do not match TanStack's); it re-parses the whole text per update. The default renderer keeps the block-wise path above. Measurements and the open host gate live in `libs/ui/docs/chat-markdown-renderers.md`.
