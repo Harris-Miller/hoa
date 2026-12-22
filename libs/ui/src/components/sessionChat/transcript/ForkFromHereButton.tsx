@@ -1,12 +1,14 @@
 import { RegistryContext, useAtomSet, useAtomValue } from '@effect/atom-react';
+import { Atom } from 'effect/reactivity';
 import { GitFork } from 'lucide-react';
-import { useContext, useState } from 'react';
+import { useContext, useEffect } from 'react';
 import type { FC } from 'react';
 import { toast } from 'sonner';
 
 import {
   selectedBackendHarnessCanTakeDirectoriesAtom,
   selectedSessionAtom,
+  selectedSessionIdAtom,
 } from '../../../atoms/backendState.atoms.ts';
 import { forkSessionAtMessageAtomFn } from '../../../atoms/boundHarnessAtoms.ts';
 import { messageForkModeAtom } from '../../../atoms/messageActions.atoms.ts';
@@ -14,42 +16,61 @@ import { selectedActiveSessionAtom } from '../../../atoms/selectedActiveSession.
 import { forkMessageIdForItem } from '../../../host/sessionUpdateReducer.ts';
 import { FocusableTooltipButton } from '../../FocusableTooltipButton.tsx';
 import { ForkDialog } from '../composer/ForkDialog.tsx';
-import { useSessionChatSurface } from '../useSessionChatSurface.tsx';
+import { useForkSurface } from '../useSessionChatSurface.tsx';
 import { MESSAGE_ACTION_REVEAL_CLASS } from './CopyMessageButton.tsx';
+
+/** Whole-session Fork dialog open state, outside the button so the dialog survives the button remounting or flipping variant. */
+const forkDialogOpenAtom = Atom.make(false);
+
+/** Renders the whole-session Fork dialog once, in a stable parent (the transcript). Closes when the Selected session changes. */
+export const ForkSessionDialogHost: FC = () => {
+  const { selectedLaunchTarget } = useForkSurface();
+  const open = useAtomValue(forkDialogOpenAtom);
+  const setOpen = useAtomSet(forkDialogOpenAtom);
+  const sessionId = useAtomValue(selectedSessionIdAtom);
+  useEffect(() => {
+    setOpen(false);
+  }, [sessionId, setOpen]);
+  if (!open || selectedLaunchTarget === undefined) return null;
+  return (
+    <ForkDialog
+      launchTarget={selectedLaunchTarget}
+      onClose={() => {
+        setOpen(false);
+      }}
+    />
+  );
+};
 
 /** Whole-session Fork on the last agent message: same gating, reasons, dialog and action the session strip used to have. */
 const ForkSessionButton: FC = () => {
-  const { canForkBase, forkUnavailableReason, onClientError, requestFork, selectedLaunchTarget } =
-    useSessionChatSurface();
+  const { canForkBase, forkUnavailableReason, onClientError, requestFork } = useForkSurface();
   const canTakeDirectories = useAtomValue(selectedBackendHarnessCanTakeDirectoriesAtom);
-  const [forking, setForking] = useState(false);
+  const setForking = useAtomSet(forkDialogOpenAtom);
   return (
-    <>
-      {forking && selectedLaunchTarget !== undefined ? (
-        <ForkDialog
-          launchTarget={selectedLaunchTarget}
-          onClose={() => {
-            setForking(false);
-          }}
-        />
-      ) : null}
-      <FocusableTooltipButton
-        aria-label="Fork"
-        className={MESSAGE_ACTION_REVEAL_CLASS}
-        {...(canForkBase ? {} : { description: forkUnavailableReason })}
-        disabled={!canForkBase}
-        onClick={() => {
-          if (canTakeDirectories) setForking(true);
-          else requestFork()?.catch(onClientError);
-        }}
-        size="icon-xs"
-        tooltip={forkUnavailableReason ?? 'Fork this session'}
-        variant="ghost"
-      >
-        <GitFork aria-hidden />
-      </FocusableTooltipButton>
-    </>
+    <FocusableTooltipButton
+      aria-label="Fork"
+      className={MESSAGE_ACTION_REVEAL_CLASS}
+      {...(canForkBase ? {} : { description: forkUnavailableReason })}
+      disabled={!canForkBase}
+      onClick={() => {
+        if (canTakeDirectories) setForking(true);
+        else requestFork()?.catch(onClientError);
+      }}
+      size="icon-xs"
+      tooltip={forkUnavailableReason ?? 'Fork this session'}
+      variant="ghost"
+    >
+      <GitFork aria-hidden />
+    </FocusableTooltipButton>
   );
+};
+
+/** Whether the footer shows a fork button for `itemId` (so it renders even when the Copy button is hidden). */
+export const useHasForkButton = (itemId: string): boolean => {
+  const mode = useAtomValue(messageForkModeAtom(itemId));
+  const active = useAtomValue(selectedActiveSessionAtom);
+  return mode === 'session' || (mode === 'at-message' && active?.cwd !== undefined);
 };
 
 /**

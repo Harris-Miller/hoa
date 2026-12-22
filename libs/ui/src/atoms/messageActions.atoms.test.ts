@@ -53,6 +53,30 @@ describe('message action availability', () => {
     assert.strictEqual(registry.get(messageForkModeAtom('agent')), 'hidden');
   });
 
+  it('keeps the whole-session Fork on the last agent message past trailing thoughts and tool calls', () => {
+    const registry = setup();
+    updateHarnessSnapshot(registry, 'claude-agent-acp', s => {
+      const { transcript } = s.sessions.s1;
+      return {
+        ...s,
+        sessions: {
+          s1: {
+            ...s.sessions.s1,
+            transcript: {
+              ...transcript,
+              items: [
+                ...transcript.items,
+                { id: 'th', kind: 'agent_thought' as const, text: 'hm' },
+                { id: 'tc', kind: 'tool_call' as const, status: 'pending' as const, title: 't', toolCallId: 'tc' },
+              ],
+            },
+          },
+        },
+      };
+    });
+    assert.strictEqual(registry.get(messageForkModeAtom('local')), 'session');
+  });
+
   it('keeps unrelated primitive results stable when another message streams', () => {
     const registry = setup();
     const fork = messageForkModeAtom('agent');

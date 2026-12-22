@@ -1,21 +1,29 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest';
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
-import { Effect } from 'effect';
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { Effect, Layer } from 'effect';
+import { Profiler } from 'react';
 import { afterEach } from 'vitest';
 
-import { installFakeAgent } from '../../../atoms/fakeAgent.testing.ts';
+import { makeRecordingAnalytics, summarize } from '../../../analytics/recordingAnalytics.testing.ts';
+import { CODEX, installFakeAgent } from '../../../atoms/fakeAgent.testing.ts';
+import { updateHarnessSnapshot } from '../../../atoms/harnessSnapshot.ts';
 import { mockHostLayer } from '../../../atoms/mockHostLayer.testing.ts';
 import { createHostRuntime } from '../../../createHostRuntime.ts';
+import { applyLiveSessionUpdate } from '../../../host/harnessStateTransitions.ts';
 import { emptySessionTranscript } from '../../../host/sessionUpdateReducer.ts';
 import { bindHostRuntime } from '../../../hostRuntime.ts';
 import { renderInSessionChatSurface } from '../sessionChatSurface.testing.tsx';
 
-bindHostRuntime(createHostRuntime(mockHostLayer));
+const recording = makeRecordingAnalytics();
+bindHostRuntime(createHostRuntime(Layer.merge(mockHostLayer, recording.layer)));
 const { SessionChatSurfaceProvider } = await import('../useSessionChatSurface.tsx');
-const { ForkFromHereButton } = await import('./ForkFromHereButton.tsx');
+const { ForkFromHereButton, ForkSessionDialogHost } = await import('./ForkFromHereButton.tsx');
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  recording.events.length = 0;
+});
 
 const session = {
   cwd: '/proj',
@@ -34,6 +42,7 @@ const mount = (options: Parameters<typeof renderInSessionChatSurface>[1]) =>
     <SessionChatSurfaceProvider onClientError={() => undefined}>
       <ForkFromHereButton itemId="a1" />
       <ForkFromHereButton itemId="a2" />
+      <ForkSessionDialogHost />
     </SessionChatSurfaceProvider>,
     options,
   );
@@ -79,11 +88,18 @@ describe('whole-session Fork in the message footer', () => {
     Effect.gen(function* () {
       const calls: string[] = [];
       yield* installFakeAgent(calls);
-      const { registry } = yield* mount({ capabilities: { sessionFork: true }, session });
+      const { registry } = yield* mount({ capabilities: { sessionFork: true, sessionLoad: true }, session });
       fireEvent.click(screen.getByRole('button', { name: 'Fork' }));
       yield* Effect.promise(() =>
         waitFor(() => {
           assert.include(calls, 'fork:s1');
+        }),
+      );
+      yield* Effect.promise(() =>
+        waitFor(() => {
+          assert.deepStrictEqual(summarize(recording.events), [
+            { name: 'session_forked', properties: { launch_target: CODEX } },
+          ]);
         }),
       );
       registry.dispose();
@@ -102,6 +118,107 @@ describe('whole-session Fork in the message footer', () => {
       assert.isNotNull(screen.getByText('Fork session'));
       fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
       assert.deepStrictEqual(calls, []);
+      registry.dispose();
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('Escape closes the Fork dialog without forking and focus returns to Fork', () =>
+    Effect.gen(function* () {
+      const calls: string[] = [];
+      yield* installFakeAgent(calls);
+      const { registry } = yield* mount({
+        capabilities: { sessionAdditionalDirectories: true, sessionFork: true, sessionLoad: true },
+        session,
+      });
+      const fork = screen.getByRole('button', { name: 'Fork' });
+      fork.focus();
+      fireEvent.click(fork);
+      fireEvent.keyDown(yield* Effect.promise(() => screen.findByRole('dialog')), { key: 'Escape' });
+      yield* Effect.promise(() =>
+        waitFor(() => {
+          assert.isNull(screen.queryByRole('dialog'));
+        }),
+      );
+      assert.deepStrictEqual(calls, []);
+      assert.strictEqual(document.activeElement, fork);
+      registry.dispose();
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('keeps the dialog open when a new agent message moves the button', () =>
+    Effect.gen(function* () {
+      const calls: string[] = [];
+      yield* installFakeAgent(calls);
+      const { registry } = yield* mount({
+        capabilities: { sessionAdditionalDirectories: true, sessionFork: true, sessionLoad: true },
+        session,
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Fork' }));
+      yield* Effect.promise(() => screen.findByRole('dialog'));
+      act(() => {
+        updateHarnessSnapshot(
+          registry,
+          CODEX,
+          current =>
+            applyLiveSessionUpdate(current, 's1', {
+              content: { text: 'x', type: 'text' },
+              messageId: 'a3',
+              sessionUpdate: 'agent_message_chunk',
+            }).snapshot,
+        );
+      });
+      assert.isNotNull(screen.queryByRole('dialog'));
+      registry.dispose();
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('does not re-render on a tool call after the last agent message', () =>
+    Effect.gen(function* () {
+      let commits = 0;
+      const { registry } = yield* renderInSessionChatSurface(
+        <SessionChatSurfaceProvider onClientError={() => undefined}>
+          <Profiler
+            id="fork"
+            onRender={() => {
+              commits += 1;
+            }}
+          >
+            <ForkFromHereButton itemId="a2" />
+          </Profiler>
+        </SessionChatSurfaceProvider>,
+        { capabilities: { sessionFork: true }, session },
+      );
+      assert.isNotNull(screen.getByRole('button', { name: 'Fork' }));
+      commits = 0;
+      for (let i = 0; i < 5; i += 1) {
+        act(() => {
+          updateHarnessSnapshot(
+            registry,
+            CODEX,
+            current =>
+              applyLiveSessionUpdate(current, 's1', {
+                sessionUpdate: 'tool_call',
+                title: `t${String(i)}`,
+                toolCallId: `t${String(i)}`,
+              }).snapshot,
+          );
+        });
+      }
+      assert.strictEqual(commits, 0);
+      // Positive control: a new agent message moves the button, so this one commits.
+      act(() => {
+        updateHarnessSnapshot(
+          registry,
+          CODEX,
+          current =>
+            applyLiveSessionUpdate(current, 's1', {
+              content: { text: 'x', type: 'text' },
+              messageId: 'a3',
+              sessionUpdate: 'agent_message_chunk',
+            }).snapshot,
+        );
+      });
+      assert.isAtLeast(commits, 1);
       registry.dispose();
     }).pipe(Effect.scoped),
   );

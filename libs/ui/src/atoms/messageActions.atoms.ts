@@ -16,6 +16,17 @@ import {
  */
 export type MessageForkMode = 'at-message' | 'hidden' | 'session';
 
+/** Id of the last agent message, scanned once per transcript change rather than once per row. */
+export const lastAgentMessageIdAtom = Atom.make((get): string | undefined => {
+  const items = get(selectedSessionAtom)?.transcript.items;
+  if (items === undefined) return undefined;
+  for (let i = items.length - 1; i >= 0; i -= 1) {
+    const item = items[i];
+    if (item?.kind === 'agent_message') return item.id;
+  }
+  return undefined;
+});
+
 export const messageForkModeAtom = Atom.family((itemId: string) =>
   Atom.make((get): MessageForkMode => {
     const launchTarget = get(selectedSessionLaunchTargetAtom);
@@ -26,11 +37,7 @@ export const messageForkModeAtom = Atom.family((itemId: string) =>
     const index = transcript.messageIndices.get(itemId);
     const item = index === undefined ? undefined : transcript.items[index];
     if (item?.kind === 'agent_message' && item.fromWire === true && forksAtMessage(launchTarget)) return 'at-message';
-    for (let i = transcript.items.length - 1; i >= 0; i -= 1) {
-      const last = transcript.items[i];
-      if (last?.kind === 'agent_message') return last.id === itemId ? 'session' : 'hidden';
-    }
-    return 'hidden';
+    return get(lastAgentMessageIdAtom) === itemId ? 'session' : 'hidden';
   }),
 );
 

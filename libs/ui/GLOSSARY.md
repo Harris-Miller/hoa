@@ -31,8 +31,10 @@ Composer text and attachments the user keeps editing while a prompt turn is in f
 _Avoid_: Queued prompt, pending message, outbox
 
 **Fork from here**:
-A fork action in the footer of an agent message. On a provider that forks at a message (Claude) it forks the Session into a new one holding the conversation up to and including that message, offered when the message id came from the agent and the launch target advertises fork. Other providers (and a Claude last message with no agent id) get a whole-session Fork, offered on the last agent message only, with the same availability, disabled reasons and Additional directories dialog the **Session actions strip** Fork used to have.
-_Avoid_: branch from message, split
+A fork action in the footer of an agent message, on a provider that forks at a message (Claude). It forks the Session into a new one holding the conversation up to and including that message, offered when the message id came from the agent and the launch target advertises fork. Providers without fork-at-message, and a last message with no agent id, get **Fork session** instead.
+
+**Fork session**:
+The whole-session Fork button in the footer of the last agent message (providers without fork-at-message, or a last message with no agent id). Same availability, disabled reasons and Additional directories dialog the **Session actions strip** Fork used to have. Shown even when the message has no text to copy.
 
 **Rewind**:
 A per-user-message action that rolls a Session back to just before that message, dropping it and everything after it from the transcript, in place (no new Session). Offered only when the Agent advertises rewind and has announced a **Rewind cursor** for the message; refused while a Turn or background work is running.
@@ -47,7 +49,7 @@ What the Send button and Enter do while Steering is offered: Steering or Queue, 
 _Avoid_: Send mode, queue mode
 
 **Session actions strip**:
-The strip above the Composer: the host's cwd control (or a read-only cwd label) on the left, a Handoff icon button on the right (Fork lives in the agent message footer, see **Fork from here**). Always shown; Handoff is disabled with a tooltip reason when unavailable, and hidden for a Virtual session. Handoff is hidden while the User setting Experimental: Handoff (`appOrchestratedAgentsEnabled`) is off.
+The strip above the Composer: the host's cwd control (or a read-only cwd label) on the left, a Handoff icon button on the right (Fork lives in the agent message footer, see **Fork session** and **Fork from here**). Always shown; Handoff is disabled with a tooltip reason when unavailable, and hidden for a Virtual session. Handoff is hidden while the User setting Experimental: Handoff (`appOrchestratedAgentsEnabled`) is off.
 _Avoid_: Send options menu, toolbar
 
 **Queued message**:
