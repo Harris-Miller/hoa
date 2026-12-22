@@ -54,6 +54,28 @@ describe('useTranscriptScroll', () => {
     assert.strictEqual(scroll.scrollTop, 700);
   });
 
+  it('stays pinned when content grows by more than the threshold before the scroll event arrives', () => {
+    const { rerender } = render(<Probe items={1} />);
+    const scroll = screen.getByTestId('scroll');
+    stubLayout(scroll, 500);
+    rerender(<Probe items={2} />);
+    assert.strictEqual(scroll.scrollTop, 500);
+
+    // A batch of streamed text lands (the gap is now 500px) before the browser delivers the scroll event of our own
+    // scroll to the bottom: the scroll position did not move up, so this is growth, not the user scrolling away.
+    stubLayout(scroll, 1100);
+    fireEvent.scroll(scroll);
+    rerender(<Probe items={3} />);
+    assert.strictEqual(scroll.scrollTop, 1100);
+
+    // Scrolling up by the user still unpins.
+    scroll.scrollTop = 200;
+    fireEvent.scroll(scroll);
+    stubLayout(scroll, 1500);
+    rerender(<Probe items={4} />);
+    assert.strictEqual(scroll.scrollTop, 200);
+  });
+
   it('holds the empty state at the top', () => {
     const { rerender } = render(<Probe items={1} />);
     const scroll = screen.getByTestId('scroll');
