@@ -66,6 +66,8 @@ type ProviderQuirks = {
    * `loadReplayEnd` (the agent marks the end of a `session/load` replay).
    */
   readonly airClientCapabilities: readonly AirCapability[];
+  /** Offer `session.cursors`: the adapter then announces `cursor_update` rows. */
+  readonly announcesCursors: boolean;
   /**
    * The adapter takes Claude Agent SDK options in `_meta.claudeCode.options`, whose `allowedTools` run without a
    * permission prompt: how injected MCP tools are pre-approved.
@@ -76,7 +78,12 @@ type ProviderQuirks = {
 };
 
 const PROVIDER_QUIRKS: Readonly<Record<AgentLaunchTarget, ProviderQuirks>> = {
-  'antigravity-acp': { airClientCapabilities: [], claudeCodeOptions: false, neverResume: false },
+  'antigravity-acp': {
+    airClientCapabilities: [],
+    announcesCursors: false,
+    claudeCodeOptions: false,
+    neverResume: false,
+  },
   'claude-agent-acp': {
     airClientCapabilities: [
       airCapability.sessionIndex,
@@ -84,17 +91,25 @@ const PROVIDER_QUIRKS: Readonly<Record<AgentLaunchTarget, ProviderQuirks>> = {
       airCapability.loadReplayEnd,
       airCapability.recommendedValue,
       airCapability.backgroundSubagents,
+      airCapability.sessionRewind,
     ],
+    announcesCursors: true,
     claudeCodeOptions: true,
     neverResume: false,
   },
   'codex-acp': {
-    airClientCapabilities: [airCapability.sessionIndex, airCapability.sessionFailure, airCapability.recommendedValue],
+    airClientCapabilities: [
+      airCapability.sessionIndex,
+      airCapability.sessionFailure,
+      airCapability.recommendedValue,
+      airCapability.sessionRewind,
+    ],
+    announcesCursors: true,
     claudeCodeOptions: false,
     neverResume: false,
   },
-  'cursor-acp': { airClientCapabilities: [], claudeCodeOptions: false, neverResume: true },
-  'mock-acp': { airClientCapabilities: [], claudeCodeOptions: false, neverResume: false },
+  'cursor-acp': { airClientCapabilities: [], announcesCursors: false, claudeCodeOptions: false, neverResume: true },
+  'mock-acp': { airClientCapabilities: [], announcesCursors: false, claudeCodeOptions: false, neverResume: false },
 };
 
 /** True when the client offers AIR `sessionIndex` to this launch target (its `session/list` honours the AIR list meta). */
@@ -168,7 +183,11 @@ export const clientCapabilitiesFor = (launchTarget: AgentLaunchTarget): Initiali
     ? { _meta: airMeta({ capabilities: PROVIDER_QUIRKS[launchTarget].airClientCapabilities }) }
     : {}),
   elicitation: { form: {}, url: {} },
-  session: { configOptions: { boolean: {} } },
+  // `cursors` makes Claude and Codex announce `cursor_update` rows (what Fork from here and Rewind target).
+  session: {
+    configOptions: { boolean: {} },
+    ...(PROVIDER_QUIRKS[launchTarget].announcesCursors ? { cursors: {} } : {}),
+  },
   subagents: {},
 });
 

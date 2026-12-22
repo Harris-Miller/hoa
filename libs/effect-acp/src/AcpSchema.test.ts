@@ -270,7 +270,7 @@ describe('AIR rewind and cursor updates', () => {
     const cursor = {
       sessionUpdate: 'cursor_update',
       cursorId: 'c',
-      capabilities: { fork: true, rewind: false },
+      capabilities: { fork: {}, rewind: {} },
       anchor: { type: 'user_message', messageId: 'm', position: 'before' },
     } as const;
     assert.deepStrictEqual(Schema.decodeUnknownSync(CursorUpdate)(cursor), cursor);
