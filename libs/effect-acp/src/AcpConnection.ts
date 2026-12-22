@@ -13,12 +13,14 @@ import {
   SESSION_ARCHIVE_METHOD,
   SESSION_FORK_METHOD,
   SESSION_RENAME_METHOD,
+  SESSION_REWIND_METHOD,
   SESSION_SET_MODEL_METHOD,
   SESSION_STEERING_METHOD,
   SESSION_UNARCHIVE_METHOD,
   UnstableSessionArchiveRpcs,
   UnstableSessionForkRpcs,
   UnstableSessionRenameRpcs,
+  UnstableSessionRewindRpcs,
   UnstableSessionSetModelRpcs,
   UnstableSessionSteeringRpcs,
 } from './AcpSchema.ts';
@@ -251,6 +253,10 @@ export type AcpAgentConnection = {
   >[typeof SESSION_ARCHIVE_METHOD];
   /** Unstable `session/fork`. Not part of stable AgentRpcs. */
   readonly sessionFork: RpcClient.FromGroup<typeof UnstableSessionForkRpcs, RpcClientError>[typeof SESSION_FORK_METHOD];
+  readonly sessionRewind: RpcClient.FromGroup<
+    typeof UnstableSessionRewindRpcs,
+    RpcClientError
+  >[typeof SESSION_REWIND_METHOD];
   /** AIR `_session/rename`. Not part of stable AgentRpcs. */
   readonly sessionRename: RpcClient.FromGroup<
     typeof UnstableSessionRenameRpcs,
@@ -388,6 +394,9 @@ export const connectAcpAgent = Effect.fnUntraced(
     const forkClient = yield* RpcClient.make(UnstableSessionForkRpcs).pipe(
       Effect.provideService(RpcClient.Protocol, clientProtocol),
     );
+    const rewindClient = yield* RpcClient.make(UnstableSessionRewindRpcs).pipe(
+      Effect.provideService(RpcClient.Protocol, clientProtocol),
+    );
     const renameClient = yield* RpcClient.make(UnstableSessionRenameRpcs).pipe(
       Effect.provideService(RpcClient.Protocol, clientProtocol),
     );
@@ -407,6 +416,7 @@ export const connectAcpAgent = Effect.fnUntraced(
       notify: transport.notify,
       sessionArchive: archiveClient[SESSION_ARCHIVE_METHOD],
       sessionFork: forkClient[SESSION_FORK_METHOD],
+      sessionRewind: rewindClient[SESSION_REWIND_METHOD],
       sessionRename: renameClient[SESSION_RENAME_METHOD],
       sessionSetModel: setModelClient[SESSION_SET_MODEL_METHOD],
       sessionSteering: steeringClient[SESSION_STEERING_METHOD],

@@ -30,6 +30,18 @@ _Avoid_: primary button state, canSend, canSteer
 Composer text and attachments the user keeps editing while a prompt turn is in flight. Never auto-sent: with Steering supported it can be sent as Steering or Queued (a Queued message); otherwise it stays in the Composer and is sent as a normal prompt after the turn ends. If Steering fails, the message goes back into that Session's Composer, ahead of anything typed since.
 _Avoid_: Queued prompt, pending message, outbox
 
+**Fork from here**:
+A per-message action on a user or agent message in a Claude session that forks the Session into a new one holding the conversation up to and including that message. Offered only when the message id came from the agent and the launch target advertises fork; distinct from the **Session actions strip** Fork, which copies the whole Session.
+_Avoid_: branch from message, split
+
+**Rewind**:
+A per-user-message action that rolls a Session back to just before that message, dropping it and everything after it from the transcript, in place (no new Session). Offered only when the Agent advertises rewind and has announced a **Rewind cursor** for the message; refused while a Turn or background work is running.
+_Avoid_: undo, revert, rollback
+
+**Rewind cursor**:
+An agent-announced point in a Session's history, tied to a user message, that **Rewind** (and the agent's own fork) can target. The Harness never invents one: a message without a cursor cannot be rewound.
+_Avoid_: checkpoint, restore point
+
 **Mid-turn send**:
 What the Send button and Enter do while Steering is offered: Steering or Queue, by the `midTurnSend` User setting (Steering when unset). A small outlined button beside Send, labelled with the other one, sends that message the other way (shown only while Steering is offered). Not offered when Steering is not supported.
 _Avoid_: Send mode, queue mode
@@ -125,7 +137,7 @@ A Backend harness's live ACP Connection together with what lives exactly as long
 _Avoid_: connected agent, Connection (unqualified)
 
 **Agent capabilities**:
-What the Harness may ask of a launch target's ACP Agent on the current Backend connection: Steering, image and embedded-context prompts, and Session close, fork, list, load, resume, archive and rename. Read once from the initialize result and narrowed per Provider where the advertisement is not yet trusted; none until initialize, and gone with Connection lost. What the Harness refuses or does best-effort without them is recorded in desktop ADR 0013.
+What the Harness may ask of a launch target's ACP Agent on the current Backend connection: Steering, image and embedded-context prompts, and Session close, fork, rewind, list, load, resume, archive and rename. Read once from the initialize result and narrowed per Provider where the advertisement is not yet trusted; none until initialize, and gone with Connection lost. What the Harness refuses or does best-effort without them is recorded in desktop ADR 0013.
 _Avoid_: initialize result (the raw response), ACP `agentCapabilities` (the wire field: only part of what is read, and not narrowed), capability helpers, advertised capabilities (when a Provider narrows them)
 
 **Bootstrap phase**:

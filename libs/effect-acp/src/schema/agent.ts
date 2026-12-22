@@ -70,6 +70,7 @@ export const SESSION_SET_MODEL_METHOD = 'session/set_model' as const;
 
 /** Unstable ACP session fork. Not in stable AgentRpcs. */
 export const SESSION_FORK_METHOD = 'session/fork' as const;
+export const SESSION_REWIND_METHOD = '_session/rewind' as const;
 
 /** AIR `_session/archive`. Not in stable AgentRpcs. */
 export const SESSION_ARCHIVE_METHOD = '_session/archive' as const;
@@ -163,9 +164,26 @@ export class LoadSessionResponse extends Schema.Opaque<LoadSessionResponse>()(
 ) {}
 
 /** Unstable: request options align with `session/load`. */
+const ForkMetaField = optional(
+  Schema.NullOr(
+    Schema.Struct({
+      jetbrains: Schema.Struct({
+        air: Schema.Struct({
+          fork: Schema.Struct({
+            version: Schema.Literal(1),
+            messageId: Schema.String,
+            messageFingerprint: optional(Schema.String),
+            messageOccurrence: optional(Schema.Number),
+          }),
+        }),
+      }),
+    }),
+  ),
+);
+
 export class ForkSessionRequest extends Schema.Opaque<ForkSessionRequest>()(
   Schema.Struct({
-    _meta: MetaField,
+    _meta: ForkMetaField,
     additionalDirectories: optional(Schema.Array(Schema.String)),
     cwd: Schema.String,
     mcpServers: Schema.Array(McpServer),
@@ -182,6 +200,19 @@ export class ForkSessionResponse extends Schema.Opaque<ForkSessionResponse>()(
     sessionId: SessionId,
   }),
 ) {}
+
+export class RewindSessionRequest extends Schema.Opaque<RewindSessionRequest>()(
+  Schema.Struct({ _meta: MetaField, sessionId: SessionId, cursorId: Schema.String }),
+) {}
+
+export const RewindSessionResponse = Schema.Union([
+  Schema.Struct({ rewound: Schema.Literal(true) }),
+  Schema.Struct({
+    rewound: Schema.Literal(false),
+    reason: Schema.Literals(['busy', 'backgroundWork', 'providerRefused', 'persistFailed', 'beforeCompaction']),
+  }),
+]);
+export type RewindSessionResponse = typeof RewindSessionResponse.Type;
 
 export class ListSessionsRequest extends Schema.Opaque<ListSessionsRequest>()(
   Schema.Struct({
@@ -454,6 +485,12 @@ export class SessionFork extends Rpc.make(SESSION_FORK_METHOD, {
   error: AcpError,
   payload: ForkSessionRequest,
   success: ForkSessionResponse,
+}) {}
+
+export class SessionRewind extends Rpc.make(SESSION_REWIND_METHOD, {
+  error: AcpError,
+  payload: RewindSessionRequest,
+  success: RewindSessionResponse,
 }) {}
 
 export class SessionSetConfigOption extends Rpc.make(AGENT_METHODS.session_set_config_option, {

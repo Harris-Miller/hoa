@@ -10,12 +10,18 @@ import {
   ClientNotificationRpcs,
   ClientRequestRpcs,
   ContentBlock,
+  CursorUpdate,
+  ForkSessionRequest,
   isAuthRequiredError,
   makeAcpError,
   ProtocolNotificationRpcs,
+  RewindSessionRequest,
+  RewindSessionResponse,
+  SESSION_REWIND_METHOD,
   UnstableSessionArchiveRpcs,
   UnstableSessionForkRpcs,
   UnstableSessionRenameRpcs,
+  UnstableSessionRewindRpcs,
   UnstableSessionSteeringRpcs,
 } from './AcpSchema.ts';
 import {
@@ -239,5 +245,46 @@ describe('AcpError', () => {
     assert.strictEqual(acpErrorMessage(error), wire.message);
     assert.deepStrictEqual(acpErrorData(error), wire.data);
     assert.deepStrictEqual(Schema.encodeSync(AcpError)(error), wire);
+  });
+});
+
+describe('AIR rewind and cursor updates', () => {
+  it('validates rewind requests and all response reasons', () => {
+    assert.deepStrictEqual(Schema.decodeUnknownSync(RewindSessionRequest)({ sessionId: 's', cursorId: 'c' }), {
+      sessionId: 's',
+      cursorId: 'c',
+    });
+    for (const reason of ['busy', 'backgroundWork', 'providerRefused', 'persistFailed', 'beforeCompaction'] as const) {
+      assert.deepStrictEqual(Schema.decodeUnknownSync(RewindSessionResponse)({ rewound: false, reason }), {
+        rewound: false,
+        reason,
+      });
+    }
+    assert.deepStrictEqual(Schema.decodeUnknownSync(RewindSessionResponse)({ rewound: true }), { rewound: true });
+    assert.throws(() => Schema.decodeUnknownSync(RewindSessionResponse)({ rewound: false, reason: 'unknown' }));
+    assert.strictEqual(tagsOf(AgentRequestRpcs).has(SESSION_REWIND_METHOD), false);
+    assertExactTags(UnstableSessionRewindRpcs, [SESSION_REWIND_METHOD]);
+  });
+
+  it('round trips a cursor update and fork metadata', () => {
+    const cursor = {
+      sessionUpdate: 'cursor_update',
+      cursorId: 'c',
+      capabilities: { fork: true, rewind: false },
+      anchor: { type: 'user_message', messageId: 'm', position: 'before' },
+    } as const;
+    assert.deepStrictEqual(Schema.decodeUnknownSync(CursorUpdate)(cursor), cursor);
+    const request = {
+      sessionId: 's',
+      cwd: '/tmp',
+      mcpServers: [],
+      _meta: {
+        jetbrains: { air: { fork: { version: 1, messageId: 'm', messageFingerprint: 'f', messageOccurrence: 2 } } },
+      },
+    } as const;
+    assert.deepStrictEqual(
+      Schema.encodeSync(ForkSessionRequest)(Schema.decodeUnknownSync(ForkSessionRequest)(request)),
+      request,
+    );
   });
 });

@@ -180,6 +180,18 @@ export const McpServer = Schema.Union([
 ]);
 export type McpServer = typeof McpServer.Type;
 
+export const CursorUpdate = Schema.Struct({
+  sessionUpdate: Schema.Literal('cursor_update'),
+  cursorId: Schema.String,
+  capabilities: Schema.Struct({ fork: optional(Schema.Boolean), rewind: optional(Schema.Boolean) }),
+  anchor: Schema.Struct({
+    type: Schema.Literal('user_message'),
+    messageId: Schema.String,
+    position: Schema.Literal('before'),
+  }),
+});
+export type CursorUpdate = typeof CursorUpdate.Type;
+
 /** Opaque placeholders for large nested unions (expand later). */
 export class SessionUpdate extends Schema.Opaque<SessionUpdate>()(Schema.Unknown) {}
 export class AgentCapabilities extends Schema.Opaque<AgentCapabilities>()(Schema.Unknown) {}
