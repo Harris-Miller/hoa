@@ -1,5 +1,5 @@
 import type { HostServices } from '@lib/context-services';
-import type { RewindRefusalReason } from '@lib/effect-acp';
+import { RewindRefusalReason } from '@lib/effect-acp';
 import { normalizeProjectDirectories } from '@lib/hoa-home';
 import { ACP_FORK_SOURCE_SESSION_ID, ACP_FORKED_SESSION_ID, ACP_SESSION_LOAD_MODE } from '@lib/hub/telemetryKeys';
 /**
@@ -8,7 +8,7 @@ import { ACP_FORK_SOURCE_SESSION_ID, ACP_FORKED_SESSION_ID, ACP_SESSION_LOAD_MOD
  * React edge, the Idle session sweep, Workspace folders, Import) composes them with ordinary Effect concurrency: one
  * verb's run never interrupts another's.
  */
-import { Data, Effect, Exit, Redacted } from 'effect';
+import { Effect, Exit, Redacted, Schema } from 'effect';
 
 import {
   applySessionInfoTitle,
@@ -55,7 +55,7 @@ import {
 } from '../host/sessionRpc.ts';
 import { normalizeSystemPrompt } from '../host/sessionSystemPrompt.ts';
 import { annotateLaunchTargetLogs, annotateSessionLogs } from '../host/sessionTelemetry.ts';
-import { resolveCursorPosition, trimTranscriptToCursor } from '../host/sessionUpdateReducer.ts';
+import { rewindablePosition, trimTranscriptToCursor } from '../host/sessionUpdateReducer.ts';
 import { sessionHasLiveWork } from '../host/subagent.ts';
 import { backendHarnessSnapshotAtom, configOptionIndexAtom, requireLaunchTargetUsable } from './backendState.atoms.ts';
 import { cancelPrompt } from './chat.atoms.ts';
@@ -503,13 +503,17 @@ export const forkSession = Effect.fn('forkSession')(
   (effect, _registry, arg) => effect.pipe(logSessionFailure('forkSession', arg)),
 );
 
-export class SessionRewindRunningTurn extends Data.TaggedError('SessionRewindRunningTurn')<Record<string, never>> {}
-export class SessionRewindCursorUnavailable extends Data.TaggedError('SessionRewindCursorUnavailable')<{
-  readonly cursorId: string;
-}> {}
-export class SessionRewindRefused extends Data.TaggedError('SessionRewindRefused')<{
-  readonly reason: RewindRefusalReason;
-}> {}
+export class SessionRewindRunningTurn extends Schema.TaggedError<SessionRewindRunningTurn>()(
+  'SessionRewindRunningTurn',
+  {},
+) {}
+export class SessionRewindCursorUnavailable extends Schema.TaggedError<SessionRewindCursorUnavailable>()(
+  'SessionRewindCursorUnavailable',
+  { cursorId: Schema.String },
+) {}
+export class SessionRewindRefused extends Schema.TaggedError<SessionRewindRefused>()('SessionRewindRefused', {
+  reason: RewindRefusalReason,
+}) {}
 
 export const rewindSession = Effect.fn('rewindSession')(function* (
   registry: Registry,
@@ -524,10 +528,7 @@ export const rewindSession = Effect.fn('rewindSession')(function* (
   }
   // Never call the agent for a cursor the transcript cannot resolve: the trim would silently do nothing.
   const transcript = snapshot.sessions[arg.sessionId]?.transcript;
-  if (
-    transcript?.cursors.get(arg.cursorId)?.rewindable !== true ||
-    resolveCursorPosition(transcript, arg.cursorId) === undefined
-  ) {
+  if (transcript === undefined || rewindablePosition(transcript, arg.cursorId) === undefined) {
     return yield* new SessionRewindCursorUnavailable({ cursorId: arg.cursorId });
   }
   const result = yield* rewindOnAgent(arg.launchTarget, arg.sessionId, arg.cursorId).pipe(

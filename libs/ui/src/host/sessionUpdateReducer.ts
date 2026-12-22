@@ -663,6 +663,10 @@ export const resolveCursorPosition = (transcript: SessionTranscript, cursorId: s
   return index === undefined ? undefined : index + (anchor.position === 'after' ? 1 : 0);
 };
 
+/** Position of a cursor the agent marked rewindable and the transcript can resolve; else undefined. */
+export const rewindablePosition = (transcript: SessionTranscript, cursorId: string): number | undefined =>
+  transcript.cursors.get(cursorId)?.rewindable === true ? resolveCursorPosition(transcript, cursorId) : undefined;
+
 export const rewindCursorForUserMessage = (transcript: SessionTranscript, itemIndex: number): string | undefined => {
   if (transcript.items[itemIndex]?.kind !== 'user_message') return undefined;
   // A cursor belongs to this message only when no other user message sits between it and the message.
@@ -675,8 +679,8 @@ export const rewindCursorForUserMessage = (transcript: SessionTranscript, itemIn
   }
   let best: string | undefined;
   let bestPosition = -1;
-  for (const [id, cursor] of transcript.cursors) {
-    const position = cursor.rewindable ? resolveCursorPosition(transcript, id) : undefined;
+  for (const id of transcript.cursors.keys()) {
+    const position = rewindablePosition(transcript, id);
     if (position !== undefined && position <= itemIndex && position > floor && position > bestPosition) {
       best = id;
       bestPosition = position;
@@ -698,8 +702,8 @@ export const forkMessageIdForItem = (transcript: SessionTranscript, itemId: stri
 };
 
 export const trimTranscriptToCursor = (transcript: SessionTranscript, cursorId: string): SessionTranscript => {
-  const index = resolveCursorPosition(transcript, cursorId);
-  if (transcript.cursors.get(cursorId)?.rewindable !== true || index === undefined) return transcript;
+  const index = rewindablePosition(transcript, cursorId);
+  if (index === undefined) return transcript;
   const items = transcript.items.slice(0, index);
   const messageIndices = new Map([...transcript.messageIndices].filter(([, i]) => i < index));
   const toolCallIndices = new Map([...transcript.toolCallIndices].filter(([, i]) => i < index));
