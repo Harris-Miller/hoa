@@ -39,15 +39,18 @@ The desktop test build spawns this agent as the `mock-acp` launch target, with `
 
 A scenario is plain data validated by the Schema in [`src/scenario.ts`](./src/scenario.ts):
 
-| Field               | Notes                                                                                                          |
-| ------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `name`              | Required.                                                                                                      |
-| `turns`             | Required. `[{ steps: Step[] }]`; the nth `session/prompt` on a session runs turn n.                            |
-| `sessionIds`        | Ids handed out by `session/new`, in order (default `['mock-session-1']`); `session/new` errors once exhausted. |
-| `sessions`          | `{ [sessionId]: { history: [{ messageId, role: 'user' \| 'agent', text }] } }` for `session/load`.             |
-| `configOptions`     | `session/new` select options. Default: a `model` select, so a Client reaches `usable`.                         |
-| `agentCapabilities` | Merged into the `initialize` response. `loadSession` is true when `sessions` is non-empty.                     |
-| `ignoreCancel`      | `true` accepts and ignores `session/cancel` (a stuck agent).                                                   |
+| Field               | Notes                                                                                                                                                                |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`              | Required.                                                                                                                                                            |
+| `turns`             | Required. `[{ steps: Step[] }]`; the nth `session/prompt` on a session runs turn n.                                                                                  |
+| `sessionIds`        | Ids handed out by `session/new`, in order (default `['mock-session-1']`); `session/new` errors once exhausted.                                                       |
+| `sessions`          | `{ [sessionId]: { history: [{ messageId, role: 'user' \| 'agent', text }] } }` for `session/load`.                                                                   |
+| `configOptions`     | `session/new` select options. Default: a `model` select, so a Client reaches `usable`.                                                                               |
+| `agentCapabilities` | Merged into the `initialize` response. `loadSession` is true when `sessions` is non-empty.                                                                           |
+| `rewind`            | Set to `{}` to advertise AIR rewind when offered by the client; `refuse` may be `busy`, `backgroundWork`, `providerRefused`, `persistFailed`, or `beforeCompaction`. |
+| `ignoreCancel`      | `true` accepts and ignores `session/cancel` (a stuck agent).                                                                                                         |
+
+`session/fork` copies history through the requested `_meta.jetbrains.air.fork.messageId` (or all history if omitted) into a newly allocated session. Configure `agentCapabilities.sessionCapabilities.fork` to advertise fork support. `_session/rewind` removes history from the user message identified by `before:<messageId>` onward; a configured refusal leaves history unchanged. Unknown message IDs and cursors return invalid params.
 
 ### Steps
 

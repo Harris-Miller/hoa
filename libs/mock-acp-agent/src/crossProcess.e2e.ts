@@ -136,6 +136,36 @@ layer(NodeServices.layer)('mock-acp-agent over stdio', it => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect('forks and rewinds session history', () =>
+    Effect.gen(function* () {
+      const { connection, take } = yield* connect('load-history');
+      yield* connection.agent['session/load']({ cwd: MOCK_CWD, mcpServers: [], sessionId: 'history-session-1' });
+      yield* take(2);
+      const fork = yield* connection.sessionFork({
+        cwd: MOCK_CWD,
+        mcpServers: [],
+        sessionId: 'history-session-1',
+        _meta: { jetbrains: { air: { fork: { version: 1, messageId: 'hist-user-1' } } } },
+      });
+      yield* connection.agent['session/load']({ cwd: MOCK_CWD, mcpServers: [], sessionId: fork.sessionId });
+      assert.deepStrictEqual((yield* take(1)).map(messageText), ['What is 2+2?']);
+      const unknownMessage = yield* connection
+        .sessionFork({
+          cwd: MOCK_CWD,
+          mcpServers: [],
+          sessionId: 'history-session-1',
+          _meta: { jetbrains: { air: { fork: { version: 1, messageId: 'missing' } } } },
+        })
+        .pipe(Effect.flip);
+      assert.strictEqual(field(unknownMessage, 'code'), -32602);
+      yield* connection.sessionRewind({ sessionId: 'history-session-1', cursorId: 'before:hist-user-1' });
+      const unknownCursor = yield* connection
+        .sessionRewind({ sessionId: 'history-session-1', cursorId: 'before:hist-user-1' })
+        .pipe(Effect.flip);
+      assert.strictEqual(field(unknownCursor, 'code'), -32602);
+    }).pipe(Effect.scoped),
+  );
+
   it.effect('cancel stops a turn blocked on a gate with stopReason cancelled', () =>
     Effect.gen(function* () {
       const { connection, take } = yield* connect('cancel-midstream');

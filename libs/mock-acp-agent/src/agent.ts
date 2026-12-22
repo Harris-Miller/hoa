@@ -20,6 +20,7 @@ type MutableConfigOption = { -readonly [K in keyof ConfigOption]: ConfigOption[K
 type SessionState = {
   abort: AbortController | undefined;
   configOptions: MutableConfigOption[];
+  history: Scenario['sessions'][string]['history'];
   turnsRun: number;
 };
 
@@ -73,6 +74,7 @@ export const makeMockAgent = (scenario: Scenario): AgentApp => {
     const state: SessionState = {
       abort: undefined,
       configOptions: scenario.configOptions.map(option => ({ ...option })),
+      history: [...(scenario.sessions[sessionId]?.history ?? [])],
       turnsRun: 0,
     };
     sessions.set(sessionId, state);
@@ -168,38 +170,80 @@ export const makeMockAgent = (scenario: Scenario): AgentApp => {
     }
   };
 
+  const allocateSession = () => {
+    const sessionId = scenario.sessionIds[nextSessionIndex];
+    if (sessionId === undefined) {
+      throw RequestError.invalidParams(
+        { configured: scenario.sessionIds.length },
+        `scenario configures ${scenario.sessionIds.length} session id(s); all handed out`,
+      );
+    }
+    if (sessions.has(sessionId)) {
+      throw RequestError.invalidParams({ sessionId }, `session "${sessionId}" already open`);
+    }
+    nextSessionIndex += 1;
+    return { sessionId, state: openSession(sessionId) };
+  };
+
   return (
     agent({ name: 'mock-acp-agent' })
-      .onRequest(methods.agent.initialize, () => ({
-        agentCapabilities: {
-          loadSession: Object.keys(scenario.sessions).length > 0,
-          ...scenario.agentCapabilities,
-        },
-        agentInfo: { name: 'mock-acp-agent', version: '0.0.0' },
-        protocolVersion: PROTOCOL_VERSION,
-      }))
+      .onRequest(methods.agent.initialize, ({ params }) => {
+        const air = (
+          params.clientCapabilities?._meta as
+            | { jetbrains?: { air?: { version?: number; capabilities?: string[] } } }
+            | undefined
+        )?.jetbrains?.air;
+        return {
+          ...(scenario.rewind && (air?.version ?? 0) >= 1 && air?.capabilities?.includes('sessionRewind') === true
+            ? { _meta: { jetbrains: { air: { version: 1, capabilities: ['sessionRewind'] } } } }
+            : {}),
+          agentCapabilities: { loadSession: Object.keys(scenario.sessions).length > 0, ...scenario.agentCapabilities },
+          agentInfo: { name: 'mock-acp-agent', version: '0.0.0' },
+          protocolVersion: PROTOCOL_VERSION,
+        };
+      })
       .onRequest(methods.agent.session.new, () => {
-        const sessionId = scenario.sessionIds[nextSessionIndex];
-        if (sessionId === undefined) {
-          throw RequestError.invalidParams(
-            { configured: scenario.sessionIds.length },
-            `scenario configures ${scenario.sessionIds.length} session id(s); all handed out`,
-          );
-        }
-        if (sessions.has(sessionId)) {
-          throw RequestError.invalidParams({ sessionId }, `session "${sessionId}" already open`);
-        }
-        nextSessionIndex += 1;
-        const state = openSession(sessionId);
+        const { sessionId, state } = allocateSession();
         return { configOptions: state.configOptions.map(toWire), sessionId };
       })
+      .onRequest(
+        'session/fork',
+        (raw: unknown) =>
+          raw as { sessionId: string; _meta?: { jetbrains?: { air?: { fork?: { messageId?: string } } } } },
+        ({ params }) => {
+          const source = requireSession(params.sessionId);
+          const messageId = params._meta?.jetbrains?.air?.fork?.messageId;
+          const index =
+            messageId === undefined
+              ? source.history.length - 1
+              : source.history.findIndex(item => item.messageId === messageId);
+          if (messageId !== undefined && index < 0) throw RequestError.invalidParams({ messageId }, 'unknown message');
+          const { sessionId, state } = allocateSession();
+          state.history = source.history.slice(0, index + 1);
+          return { sessionId, configOptions: state.configOptions.map(toWire) };
+        },
+      )
+      .onRequest(
+        '_session/rewind',
+        (raw: unknown) => raw as { sessionId: string; cursorId: string },
+        ({ params }) => {
+          const state = requireSession(params.sessionId);
+          const index = state.history.findIndex(
+            item => item.role === 'user' && `before:${item.messageId}` === params.cursorId,
+          );
+          if (index < 0) throw RequestError.invalidParams({ cursorId: params.cursorId }, 'unknown cursor');
+          if (scenario.rewind?.refuse) return { rewound: false as const, reason: scenario.rewind.refuse };
+          state.history = state.history.slice(0, index);
+          return { rewound: true as const };
+        },
+      )
       .onRequest(methods.agent.session.load, async ({ client, params }) => {
-        const known = scenario.sessions[params.sessionId];
-        if (known === undefined) {
+        const existing = sessions.get(params.sessionId);
+        if (existing === undefined && scenario.sessions[params.sessionId] === undefined) {
           throw RequestError.invalidParams({ sessionId: params.sessionId }, `unknown session "${params.sessionId}"`);
         }
-        const state = openSession(params.sessionId);
-        for (const item of known.history) {
+        const state = existing ?? openSession(params.sessionId);
+        for (const item of state.history) {
           // oxlint-disable-next-line no-await-in-loop -- replay order is part of the contract
           await update(client, params.sessionId, {
             content: textContent(item.text),
