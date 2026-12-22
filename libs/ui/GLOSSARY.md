@@ -302,6 +302,10 @@ _Avoid_: Command Chip, mention chip, hyperlink (when you mean this pill)
 **Chat Markdown Link**:
 Inline link in rendered chat markdown from agent text, thoughts, or tool results. Only `http(s)` and Host-supported `file://` or workspace-path links are clickable; clicks never navigate the webview. Transcript Markdown Link Chips (user `resource` / `resource_link` prompts) follow the same rules. Scheme-less workspace paths resolve against the session cwd.
 
+**Chat Markdown Renderer**:
+The engine that turns chat markdown (agent text, thoughts, tool results, subagent task text, and user messages) into transcript content. The User picks one in Settings: the default, or the opt-in TanStack renderer, which shows standard Markdown and no Markdown Link Chips or Command Chips in user messages. The choice applies to the visible transcript immediately and persists. Chat Markdown Link rules are the same under either.
+_Avoid_: markdown engine, markdown mode
+
 **Wait tool call**:
 An agent tool call with ACP kind `other` and title exactly `wait`. Never shown in chat; it stays in the transcript. Any other `other` call, or a `wait` of another kind, is shown normally.
 _Avoid_: waiting call, sleep call
