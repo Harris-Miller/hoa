@@ -22,3 +22,6 @@ _Avoid_: Sleep, timer (use a `delay` Step for fixed waits)
 
 **Session history**:
 Pre-existing messages declared per Session id in a Scenario and replayed by `session/load`. Every entry has a fixed `messageId`, so replays are byte-identical.
+
+**Cursor**:
+A `before:<messageId>` position the mock announces (`cursor_update`) for each user message in a Session's history when the Client declared `session.cursors`. `_session/rewind` takes one; `rewind` on a Scenario enables it (and `rewind.refuse` makes it refuse with a fixed reason).
