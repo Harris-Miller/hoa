@@ -11,6 +11,8 @@ import type { AgentLaunchTarget } from '../../../host/agentLaunchTarget.ts';
 import type { ConfigValueDiff } from '../../../host/sessionConfiguration.ts';
 import type { ultracodeRow } from './ultracode.ts';
 import {
+  fastSwitchValue,
+  isFastOn,
   isFastSwitch,
   isPlanOn,
   isPlanSwitch,
@@ -92,11 +94,11 @@ export const OptionRow: FC<{
   if (option.type === 'select' && isFastSwitch(launchTarget, option)) {
     return (
       <SwitchRow
-        checked={option.currentValue === 'fast'}
+        checked={isFastOn(launchTarget, option)}
         disabled={disabled || option.choices.length < 2}
         label="Fast mode"
         onChange={on => {
-          onChange({ configId: option.id, type: 'select', value: on ? 'fast' : 'off' });
+          onChange({ configId: option.id, type: 'select', value: fastSwitchValue(on) });
         }}
         title={option.description}
       />
