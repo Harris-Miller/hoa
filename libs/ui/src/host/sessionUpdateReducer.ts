@@ -1,6 +1,6 @@
 /** Pure reducer turning ACP `session/update` payloads into ordered chat items. */
 
-import type { SessionFailure, SessionFailureAction, SessionFailureSeverity } from '@lib/effect-acp';
+import type { CursorUpdate, SessionFailure, SessionFailureAction, SessionFailureSeverity } from '@lib/effect-acp';
 import { isSessionFailureAction, isSessionFailureSeverity } from '@lib/effect-acp';
 
 import { isRecord } from '../isRecord.ts';
@@ -149,7 +149,7 @@ export type ElicitationSummary = {
 
 export type SessionTranscript = {
   readonly items: readonly ChatItem[];
-  readonly cursors: ReadonlyMap<string, string>;
+  readonly cursors: ReadonlyMap<string, { readonly anchor: CursorUpdate['anchor']; readonly rewindable: boolean }>;
   readonly messageIndices: ReadonlyMap<string, number>;
   readonly toolCallIndices: ReadonlyMap<string, number>;
 };
@@ -408,7 +408,11 @@ const appendMessageChunk = (
     if (last?.kind === kind) {
       const items = [...transcript.items];
       items[items.length - 1] = { ...last, text: `${last.text}${text}` };
-      return { ...transcript, items };
+      const messageIndices =
+        messageId !== undefined && !transcript.messageIndices.has(messageId)
+          ? new Map(transcript.messageIndices).set(messageId, items.length - 1)
+          : transcript.messageIndices;
+      return { ...transcript, items, messageIndices };
     }
   }
 
@@ -649,14 +653,50 @@ export const emptySessionTranscript = (): SessionTranscript => ({
   toolCallIndices: new Map(),
 });
 
+export const resolveCursorPosition = (transcript: SessionTranscript, cursorId: string): number | undefined => {
+  const anchor = transcript.cursors.get(cursorId)?.anchor;
+  if (!anchor) return undefined;
+  const index =
+    anchor.type === 'tool_call'
+      ? transcript.toolCallIndices.get(anchor.toolCallId)
+      : anchor.type === 'user_message' || anchor.type === 'agent_message' || anchor.type === 'agent_thought'
+        ? transcript.messageIndices.get(anchor.messageId)
+        : undefined;
+  return index === undefined ? undefined : index + (anchor.position === 'after' ? 1 : 0);
+};
+
+export const rewindCursorForUserMessage = (transcript: SessionTranscript, itemIndex: number): string | undefined => {
+  if (transcript.items[itemIndex]?.kind !== 'user_message') return undefined;
+  let best: string | undefined;
+  let bestPosition = -1;
+  for (const [id, cursor] of transcript.cursors) {
+    const position = resolveCursorPosition(transcript, id);
+    if (
+      cursor.rewindable &&
+      position !== undefined &&
+      position <= itemIndex &&
+      position > bestPosition &&
+      !transcript.items.slice(position, itemIndex).some(item => item.kind === 'user_message')
+    ) {
+      best = id;
+      bestPosition = position;
+    }
+  }
+  return best;
+};
+
 export const trimTranscriptToCursor = (transcript: SessionTranscript, cursorId: string): SessionTranscript => {
-  const anchor = [...transcript.cursors].find(([, id]) => id === cursorId)?.[0];
-  const index = anchor === undefined ? undefined : transcript.messageIndices.get(anchor);
-  if (index === undefined || transcript.items[index]?.kind !== 'user_message') return transcript;
+  const index = resolveCursorPosition(transcript, cursorId);
+  if (transcript.cursors.get(cursorId)?.rewindable !== true || index === undefined) return transcript;
   const items = transcript.items.slice(0, index);
   const messageIndices = new Map([...transcript.messageIndices].filter(([, i]) => i < index));
   const toolCallIndices = new Map([...transcript.toolCallIndices].filter(([, i]) => i < index));
-  const cursors = new Map([...transcript.cursors].filter(([id]) => messageIndices.has(id)));
+  const cursors = new Map(
+    [...transcript.cursors].filter(([id]) => {
+      const position = resolveCursorPosition(transcript, id);
+      return position !== undefined && position < index;
+    }),
+  );
   return { ...transcript, items, messageIndices, toolCallIndices, cursors };
 };
 
@@ -774,17 +814,20 @@ export const reduceSessionUpdate = (transcript: SessionTranscript, update: unkno
     case 'cursor_update': {
       if (
         !isRecord(update.anchor) ||
-        update.anchor.type !== 'user_message' ||
-        update.anchor.position !== 'before' ||
-        typeof update.anchor.messageId !== 'string' ||
-        typeof update.cursorId !== 'string' ||
-        !isRecord(update.capabilities)
+        typeof update.anchor.type !== 'string' ||
+        (update.anchor.position !== 'before' && update.anchor.position !== 'after') ||
+        typeof update.cursorId !== 'string'
       ) {
         return transcript;
       }
       const cursors = new Map(transcript.cursors);
-      if (update.capabilities.rewind === true) cursors.set(update.anchor.messageId, update.cursorId);
-      else cursors.delete(update.anchor.messageId);
+      if (update.capabilities == null) cursors.delete(update.cursorId);
+      else if (isRecord(update.capabilities)) {
+        cursors.set(update.cursorId, {
+          anchor: update.anchor as CursorUpdate['anchor'],
+          rewindable: update.cursorId.startsWith('before:') && update.capabilities.rewind != null,
+        });
+      }
       return { ...transcript, cursors };
     }
 

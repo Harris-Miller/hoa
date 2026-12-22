@@ -7,6 +7,8 @@ import {
   lastAgentMessage,
   markNonFinishedToolCallsCancelled,
   reduceSessionUpdate,
+  resolveCursorPosition,
+  rewindCursorForUserMessage,
   stampUserMessageTiming,
   trimTranscriptToCursor,
 } from './sessionUpdateReducer.ts';
@@ -861,35 +863,55 @@ describe('submit_handoff evidence', () => {
 });
 
 describe('rewind cursors', () => {
-  it('tracks rewind cursors, wire ids, and trims all later state', () => {
-    const message = (id: string) => ({
-      sessionUpdate: 'user_message_chunk',
-      messageId: id,
-      content: { type: 'text', text: id },
+  it('resolves live and replay anchors, trims, and removes cursors', () => {
+    let t = reduceSessionUpdate(emptySessionTranscript(), {
+      sessionUpdate: 'agent_message_chunk',
+      messageId: 'a1',
+      content: { type: 'text', text: 'answer' },
     });
-    const cursor = (id: string, rewind: boolean) => ({
+    t = reduceSessionUpdate(t, {
+      sessionUpdate: 'agent_message_chunk',
+      messageId: 'a2',
+      content: { type: 'text', text: 'more' },
+    });
+    const anchor = { type: 'agent_message', messageId: 'a2', position: 'after' };
+    t = reduceSessionUpdate(t, {
       sessionUpdate: 'cursor_update',
-      cursorId: `c-${id}`,
-      capabilities: { rewind },
-      anchor: { type: 'user_message', messageId: id, position: 'before' },
+      cursorId: 'before:live',
+      capabilities: { rewind: {} },
+      anchor,
     });
-    let t = reduceSessionUpdate(emptySessionTranscript(), message('one'));
-    t = reduceSessionUpdate(t, cursor('one', true));
-    t = reduceSessionUpdate(t, message('two'));
-    t = reduceSessionUpdate(t, cursor('two', true));
-    t = reduceSessionUpdate(t, cursor('ignored', false));
+    t = appendUserChatMessage(t, 'local');
+    t = reduceSessionUpdate(t, {
+      sessionUpdate: 'agent_message_chunk',
+      messageId: 'reply',
+      content: { type: 'text', text: 'reply' },
+    });
+    assert.strictEqual(resolveCursorPosition(t, 'before:live'), 1);
+    assert.strictEqual(rewindCursorForUserMessage(t, 1), 'before:live');
+    assert.strictEqual(trimTranscriptToCursor(t, 'before:live').items.length, 1);
+    t = reduceSessionUpdate(t, {
+      sessionUpdate: 'user_message_chunk',
+      messageId: 'wire',
+      content: { type: 'text', text: 'wire' },
+    });
+    t = reduceSessionUpdate(t, {
+      sessionUpdate: 'cursor_update',
+      cursorId: 'before:wire',
+      capabilities: { rewind: {} },
+      anchor: { type: 'user_message', messageId: 'wire', position: 'before' },
+    });
+    assert.strictEqual(rewindCursorForUserMessage(t, 3), 'before:wire');
     t = reduceSessionUpdate(t, { sessionUpdate: 'tool_call', toolCallId: 'tool', title: 'Tool' });
-    assert.strictEqual(expectUserMessage(t.items[0]).fromWire, true);
-    assert.strictEqual(
-      expectUserMessage(appendUserChatMessage(emptySessionTranscript(), 'local').items[0]).fromWire,
-      undefined,
-    );
-    assert.strictEqual(t.cursors.size, 2);
-    assert.strictEqual(trimTranscriptToCursor(t, 'unknown'), t);
-    const trimmed = trimTranscriptToCursor(t, 'c-two');
-    assert.strictEqual(trimmed.items.length, 1);
-    assert.deepStrictEqual([...trimmed.messageIndices], [['one', 0]]);
-    assert.deepStrictEqual([...trimmed.cursors], [['one', 'c-one']]);
-    assert.strictEqual(trimmed.toolCallIndices.size, 0);
+    t = reduceSessionUpdate(t, {
+      sessionUpdate: 'cursor_update',
+      cursorId: 'after:end',
+      capabilities: { fork: {}, rewind: {} },
+      anchor: { type: 'tool_call', toolCallId: 'tool', position: 'after' },
+    });
+    assert.strictEqual(resolveCursorPosition(t, 'after:end'), 5);
+    assert.strictEqual(trimTranscriptToCursor(t, 'after:end'), t);
+    t = reduceSessionUpdate(t, { sessionUpdate: 'cursor_update', cursorId: 'before:live', capabilities: null, anchor });
+    assert.isFalse(t.cursors.has('before:live'));
   });
 });

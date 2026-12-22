@@ -31,8 +31,8 @@ const setup = Effect.fnUntraced(function* (options: FakeAgentOpts = {}, advertis
     });
     transcript = reduceSessionUpdate(transcript, {
       sessionUpdate: 'cursor_update',
-      cursorId: `c-${id}`,
-      capabilities: { rewind: true },
+      cursorId: `before:${id}`,
+      capabilities: { rewind: {} },
       anchor: { type: 'user_message', messageId: id, position: 'before' },
     });
   }
@@ -90,8 +90,8 @@ describe('fork and rewind', () => {
   it.effect('rewinds and trims the transcript', () =>
     Effect.gen(function* () {
       const s = yield* setup();
-      yield* runAtomFn(s.registry, s.atoms.rewindSessionAtomFn, { ...target, cursorId: 'c-two' });
-      assert.deepStrictEqual(s.calls, ['rewind:s1:c-two']);
+      yield* runAtomFn(s.registry, s.atoms.rewindSessionAtomFn, { ...target, cursorId: 'before:two' });
+      assert.deepStrictEqual(s.calls, ['rewind:s1:before:two']);
       assert.strictEqual(s.snapshot().sessions.s1.transcript.items.length, 1);
       assert.deepStrictEqual(summarize(s.events), [{ name: 'session_rewound', properties: { launch_target: CODEX } }]);
     }).pipe(Effect.scoped),
@@ -101,7 +101,7 @@ describe('fork and rewind', () => {
       const s = yield* setup({ rewindResponse: { rewound: false, reason: 'busy' } });
       const before = s.snapshot().sessions.s1.transcript;
       const error = yield* Effect.flip(
-        runAtomFn(s.registry, s.atoms.rewindSessionAtomFn, { ...target, cursorId: 'c-two' }),
+        runAtomFn(s.registry, s.atoms.rewindSessionAtomFn, { ...target, cursorId: 'before:two' }),
       );
       assert.instanceOf(error, SessionRewindRefused);
       assert.strictEqual(error.reason, 'busy');
@@ -114,7 +114,7 @@ describe('fork and rewind', () => {
       Effect.gen(function* () {
         const s = yield* setup({}, running, running);
         const error = yield* Effect.flip(
-          runAtomFn(s.registry, s.atoms.rewindSessionAtomFn, { ...target, cursorId: 'c-two' }),
+          runAtomFn(s.registry, s.atoms.rewindSessionAtomFn, { ...target, cursorId: 'before:two' }),
         );
         if (running) assert.instanceOf(error, SessionRewindRunningTurn);
         else assert.instanceOf(error, AgentCapabilityMissing);
