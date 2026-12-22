@@ -36,7 +36,7 @@ describe('hub MCP injection', () => {
       yield* installFakeHub([]);
       const received: McpReceived[] = [];
       yield* installFakeAgent([], { mcp: { received } }, CLAUDE);
-      yield* forkSession(CLAUDE, 's', '/w', { atMessageId: 'm1' });
+      yield* forkSession(CLAUDE, 's', '/w', { atMessage: { messageId: 'm1' } });
       const meta = received[0].meta as Record<string, unknown>;
       assert.deepStrictEqual(meta.jetbrains, { air: { fork: { version: 1, messageId: 'm1' } } });
       assert.isAbove(Object.keys(meta).length, 1);

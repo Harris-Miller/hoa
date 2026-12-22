@@ -13,7 +13,7 @@ import {
 import { forkSessionAtMessageAtomFn } from '../../../atoms/boundHarnessAtoms.ts';
 import { messageForkModeAtom } from '../../../atoms/messageActions.atoms.ts';
 import { selectedActiveSessionAtom } from '../../../atoms/selectedActiveSession.atoms.ts';
-import { forkMessageIdForItem } from '../../../host/sessionUpdateReducer.ts';
+import { forkPointForItem } from '../../../host/forkPoint.ts';
 import { FocusableTooltipButton } from '../../FocusableTooltipButton.tsx';
 import { ForkDialog } from '../composer/ForkDialog.tsx';
 import { useForkSurface } from '../useSessionChatSurface.tsx';
@@ -92,11 +92,12 @@ export const ForkFromHereButton: FC<{ readonly itemId: string }> = ({ itemId }) 
       onClick={() => {
         // Resolved at click time: streaming may have merged later messages into this bubble since it rendered.
         const transcript = registry.get(selectedSessionAtom)?.transcript;
-        const atMessageId = transcript === undefined ? undefined : forkMessageIdForItem(transcript, itemId);
-        if (atMessageId === undefined) return;
-        fork({ atMessageId, cwd, launchTarget, sessionId }).catch(() => {
-          toast.error('Could not fork the session');
-        });
+        if (transcript === undefined) return;
+        forkPointForItem(transcript, itemId)
+          .then(atMessage => (atMessage === undefined ? undefined : fork({ atMessage, cwd, launchTarget, sessionId })))
+          .catch(() => {
+            toast.error('Could not fork the session');
+          });
       }}
       size="icon-xs"
       tooltip="Fork from here"

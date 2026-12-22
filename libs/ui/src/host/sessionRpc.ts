@@ -18,6 +18,7 @@ import { rootAncestor } from './ancestry.ts';
 import type { ConfigIndexEvent } from './configOptionIndexHydrate.ts';
 import { isTransportFailure } from './configProbe.ts';
 import type { ConfigOptionIndex } from './configProbe.ts';
+import type { ForkPoint } from './forkPoint.ts';
 import { beginMcp, revokeLaunchTargetMcp, revokeSessionMcp } from './hubSessions.ts';
 import { listSessionPage } from './listSessionPages.ts';
 import type { PromptTurn } from './promptTurnTelemetry.ts';
@@ -308,16 +309,16 @@ const forkSessionImpl = Effect.fn('forkSession')(
     launchTarget: AgentLaunchTarget,
     sessionId: string,
     cwd: string,
-    options: SessionDirectoriesOptions & { readonly atMessageId?: string } = {},
+    options: SessionDirectoriesOptions & { readonly atMessage?: ForkPoint } = {},
   ) {
     const { additionalDirectories: capable, mcpHttp, sessionFork } = yield* requireBackendConnection(launchTarget);
     const directories = wireDirectories(capable, options.additionalDirectories);
     yield* Effect.logInfo('Forking ACP session').pipe(Effect.annotateLogs({ cwd: Redacted.make(cwd) }));
     const mcp = yield* beginMcp(launchTarget, mcpHttp);
     const fork: AirForkMeta | undefined =
-      options.atMessageId === undefined
+      options.atMessage === undefined
         ? undefined
-        : { jetbrains: { air: { fork: { version: 1, messageId: options.atMessageId } } } };
+        : { jetbrains: { air: { fork: { version: 1, ...options.atMessage } } } };
     const result = yield* sessionFork({
       cwd,
       ...directories.params,
@@ -339,7 +340,7 @@ const forkSessionImpl = Effect.fn('forkSession')(
     effect.pipe(logFailure('session/fork failed'), annotateSessionLogs(launchTarget, sessionId)),
 );
 
-/** Unstable `session/fork`: the whole Session, or (with `atMessageId`) up to and including that agent message. */
+/** Unstable `session/fork`: the whole Session, or (with `atMessage`) up to and including that agent message. */
 export function forkSession(
   launchTarget: AgentLaunchTarget,
   sessionId: string,
@@ -350,13 +351,13 @@ export function forkSession(
   launchTarget: AgentLaunchTarget,
   sessionId: string,
   cwd: string,
-  options: SessionDirectoriesOptions & { readonly atMessageId: string },
+  options: SessionDirectoriesOptions & { readonly atMessage: ForkPoint },
 ): ReturnType<typeof forkSessionImpl>;
 export function forkSession(
   launchTarget: AgentLaunchTarget,
   sessionId: string,
   cwd: string,
-  options: SessionDirectoriesOptions & { readonly atMessageId?: string } = {},
+  options: SessionDirectoriesOptions & { readonly atMessage?: ForkPoint } = {},
 ): ReturnType<typeof forkSessionImpl> {
   return forkSessionImpl(launchTarget, sessionId, cwd, options);
 }

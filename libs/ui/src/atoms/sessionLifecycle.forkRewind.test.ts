@@ -69,7 +69,11 @@ describe('fork and rewind', () => {
     Effect.gen(function* () {
       const received: NonNullable<FakeAgentOpts['mcp']>['received'] = [];
       const s = yield* setup({ mcp: { received } });
-      yield* runAtomFn(s.registry, s.atoms.forkSessionAtMessageAtomFn, { ...target, cwd: '/proj', atMessageId: 'two' });
+      yield* runAtomFn(s.registry, s.atoms.forkSessionAtMessageAtomFn, {
+        ...target,
+        cwd: '/proj',
+        atMessage: { messageId: 'two' },
+      });
       assert.includeMembers(s.calls, ['fork:s1', 'load:fork-1']);
       assert.strictEqual(s.snapshot().sessions['fork-1'].status, 'active');
       assert.deepStrictEqual(received[0].meta, { jetbrains: { air: { fork: { version: 1, messageId: 'two' } } } });

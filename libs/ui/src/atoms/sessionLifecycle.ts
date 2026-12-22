@@ -27,6 +27,7 @@ import {
   unavailableModelReset,
 } from '../host/configOptionIndexUi.ts';
 import { configValuesFromOptions } from '../host/configProbe.ts';
+import type { ForkPoint } from '../host/forkPoint.ts';
 import {
   applyLoadedConfiguration,
   beginActivation,
@@ -444,7 +445,7 @@ export const forkSession = Effect.fn('forkSession')(
     arg: SessionTarget & {
       readonly cwd: string;
       readonly directories?: readonly string[];
-      readonly atMessageId?: string;
+      readonly atMessage?: ForkPoint;
     },
   ) {
     yield* sessionSpan(arg);
@@ -469,9 +470,9 @@ export const forkSession = Effect.fn('forkSession')(
           });
 
     const forkRequest =
-      arg.atMessageId === undefined
+      arg.atMessage === undefined
         ? forkOnAgent(arg.launchTarget, arg.sessionId, arg.cwd, directories)
-        : forkOnAgent(arg.launchTarget, arg.sessionId, arg.cwd, { ...directories, atMessageId: arg.atMessageId });
+        : forkOnAgent(arg.launchTarget, arg.sessionId, arg.cwd, { ...directories, atMessage: arg.atMessage });
     const result = yield* forkRequest.pipe(reportRequestError(registry, arg, 'session/fork'));
     if (result === undefined) {
       return false;

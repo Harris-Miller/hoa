@@ -20,6 +20,7 @@ import {
 } from '../analytics/catalog.ts';
 import { captureEvent, trackEvent } from '../analytics/trackEvent.ts';
 import type { HostRuntimeBag } from '../createHostRuntime.ts';
+import type { ForkPoint } from '../host/forkPoint.ts';
 import type { HandoffLinkDirection, HandoffLinkSurface } from '../host/handoffLineage.ts';
 import type { SessionTarget } from '../host/projectSessions.ts';
 import {
@@ -86,7 +87,7 @@ export const createSessionLifecycleAtoms = (runtime: HostRuntimeBag) => {
         arg: SessionTarget & {
           readonly cwd: string;
           readonly directories?: readonly string[];
-          readonly atMessageId: string;
+          readonly atMessage: ForkPoint;
         },
         get: Atom.FnContext,
       ) =>
