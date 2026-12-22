@@ -5,6 +5,7 @@ import type { BlockNode, MarkdownExtension } from '@tanstack/markdown';
 import { autolinksExtension } from '@tanstack/markdown/extensions/autolinks';
 import { streamingMarkdownExtension } from '@tanstack/markdown/extensions/streaming';
 import { parseMarkdown } from '@tanstack/markdown/parser';
+import { Markdown } from '@tanstack/markdown/react';
 import { act, cleanup, render } from '@testing-library/react';
 import { AsyncResult, AtomRegistry } from 'effect/reactivity';
 import { afterEach, vi } from 'vitest';
@@ -27,7 +28,7 @@ vi.mock('../../useChatLinkProps.ts', async importOriginal => {
 });
 
 bindHostRuntime(createHostRuntime(mockHostLayer));
-const { ChatMarkdown } = await import('./ChatMarkdown.tsx');
+const { ChatMarkdown, tanstackOptions } = await import('./ChatMarkdown.tsx');
 const { userSettingsDocumentAtom } = await import('../../../../atoms/userSettings/userSettingsDocument.atoms.ts');
 const { prepareChatMarkdownText } = await import('./stripEmbeddedContextBlocks.ts');
 
@@ -251,6 +252,30 @@ describe('TanStack streaming', () => {
     assert.strictEqual(after[0], heading);
     assert.strictEqual(after[1], first);
     assert.strictEqual(after[2]?.textContent, 'second paragraph grows');
+  });
+
+  it("renders the same DOM as the library's <Markdown> with the same options, at every prefix", () => {
+    // `TanstackChatMarkdown` unrolls `<Markdown>` (parse, then `renderBlockReact` per block) only to memoize blocks.
+    const texts = [
+      FIXTURE,
+      '[ref]: https://example.com/ref\n\nSee [the ref][ref] and a footnote[^1].\n\n[^1]: The note.',
+      '```ts\nconst a = 1;\n\n- not a list\n',
+      '- [x] done\n- [ ] todo\n\nhttps://example.com and <https://example.org>',
+    ];
+    const registry = registryWith('tanstack');
+    for (const text of texts) {
+      for (let end = 0; end <= text.length; end += 1) {
+        const prefix = prepareChatMarkdownText(text.slice(0, end));
+        const library = render(
+          <RegistryContext.Provider value={registry}>
+            <Markdown {...tanstackOptions}>{prefix}</Markdown>
+          </RegistryContext.Provider>,
+        );
+        const libraryHtml = library.container.innerHTML;
+        library.unmount();
+        assert.strictEqual(html('tanstack', text.slice(0, end)), libraryHtml, JSON.stringify(prefix));
+      }
+    }
   });
 
   it('the streaming extension only drops an empty trailing heading, list item or quote, at every prefix', () => {

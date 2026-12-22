@@ -63,7 +63,7 @@ MarkdownBlock.displayName = 'MarkdownBlock';
  * a reply opening with `---` loses no lines, and heading ids are off so DOM ids stay unique across messages. Raw HTML
  * (`allowHtml` unset) renders as inert literal text.
  */
-const tanstackOptions = {
+export const tanstackOptions = {
   components: markdownComponents,
   extensions: [streamingMarkdownExtension(), autolinksExtension()],
   frontmatter: false,
