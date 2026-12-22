@@ -263,6 +263,19 @@ describe('ConfigChipRow', () => {
       assert.isTrue(screen.getByRole('switch', { name: 'Fast mode' }).hasAttribute('data-disabled'));
     });
 
+    it('shows a single Speed select (no extra Fast mode row) when Codex advertises fast-mode as a select', () => {
+      mount({
+        agent: { value: 'codex-acp' },
+        configOptions: [
+          select('model', 'gpt', ['gpt']),
+          { ...select('fast-mode', 'off', ['off', 'fast']), name: 'Speed' },
+        ],
+      });
+      fireEvent.click(chip(1));
+      assert.isNotNull(screen.queryByRole('combobox', { name: 'Speed' }));
+      assert.isNull(screen.queryByRole('switch', { name: 'Fast mode' }));
+    });
+
     it('falls back to a dropdown when collaboration_mode has more than default|plan', () => {
       mount({
         agent: { value: 'codex-acp' },

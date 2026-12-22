@@ -3,8 +3,17 @@ import type { AgentLaunchTarget } from '../../../host/agentLaunchTarget.ts';
 import type { ConfigValueDiff } from '../../../host/sessionConfiguration.ts';
 import { providerCapabilities } from './providerCapabilities.ts';
 
-export const isFastOption = (launchTarget: AgentLaunchTarget | undefined, option: NormalizedConfigOption): boolean =>
-  option.type === 'boolean' && providerCapabilities(launchTarget)?.fastOptionIds.includes(option.id) === true;
+export const isFastOption = (launchTarget: AgentLaunchTarget | undefined, option: NormalizedConfigOption): boolean => {
+  const capabilities = providerCapabilities(launchTarget);
+  return option.type === 'boolean'
+    ? capabilities?.fastOptionIds.includes(option.id) === true
+    : capabilities?.fastSelectOptionIds.includes(option.id) === true;
+};
+
+const isFastOn = (option: NormalizedConfigOption): boolean =>
+  option.type === 'boolean'
+    ? option.currentValue === true
+    : option.currentValue !== undefined && option.currentValue !== 'off';
 
 /** Codex `collaboration_mode`. */
 export const isPlanOption = (launchTarget: AgentLaunchTarget | undefined, option: NormalizedConfigOption): boolean => {
@@ -37,7 +46,7 @@ export const toggleSuffixParts = (
   launchTarget: AgentLaunchTarget | undefined,
   options: readonly NormalizedConfigOption[],
 ): readonly string[] => [
-  ...(options.some(option => isFastOption(launchTarget, option) && option.currentValue === true) ? ['Fast'] : []),
+  ...(options.some(option => isFastOption(launchTarget, option) && isFastOn(option)) ? ['Fast'] : []),
   ...(options.some(option => isPlanOption(launchTarget, option) && isPlanOn(option)) ? ['Plan'] : []),
 ];
 
