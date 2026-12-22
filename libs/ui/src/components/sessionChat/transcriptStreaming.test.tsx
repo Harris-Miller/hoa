@@ -36,6 +36,16 @@ vi.mock('react-markdown', async importOriginal => {
     },
   };
 });
+const rowRenders: string[] = [];
+vi.mock('./transcript/chatItems/AgentMessageView.tsx', async importOriginal => {
+  const actual = await importOriginal<typeof import('./transcript/chatItems/AgentMessageView.tsx')>();
+  return {
+    AgentMessageView: (props: ComponentProps<typeof actual.AgentMessageView>) => {
+      rowRenders.push(props.text);
+      return <actual.AgentMessageView {...props} />;
+    },
+  };
+});
 vi.mock('./transcript/chatItems/ToolCallView.tsx', () => ({
   ToolCallView: ({ item }: { readonly item: { readonly title: string } }) => <li>{item.title}</li>,
 }));
@@ -199,6 +209,26 @@ it.effect('a long streamed Markdown reply is parsed in proportion to its length,
     // Render budget: a re-parse of the whole message per chunk would hand the parser ~chunks/2 times the final text.
     const parsedChars = parsed.reduce((sum, p) => sum + p.length, 0);
     assert.isAtMost(parsedChars, 3 * longMarkdown.length);
+  }).pipe(Effect.scoped),
+);
+
+it.effect('settled rows do not render while the last message streams', () =>
+  Effect.gen(function* () {
+    vi.useFakeTimers();
+    const items: ChatItem[] = Array.from({ length: 100 }, (_, i) => [
+      { id: `u${String(i)}`, kind: 'user_message' as const, text: `question ${String(i)}` },
+      { id: `a${String(i)}`, kind: 'agent_message' as const, text: `answer ${String(i)}` },
+    ]).flat();
+    const { elapse, feed } = yield* setup(items);
+    feed('s1', chunk('x', { messageId: 'live' }));
+    elapse(WINDOW_MS);
+    rowRenders.length = 0;
+    for (let i = 0; i < 200; i += 1) {
+      feed('s1', chunk('x', { messageId: 'live' }));
+      elapse(WINDOW_MS);
+    }
+    assert.isAbove(rowRenders.length, 0);
+    assert.deepStrictEqual([...new Set(rowRenders.filter(text => !/^answer 99x+$/u.test(text)))], []);
   }).pipe(Effect.scoped),
 );
 

@@ -27,6 +27,7 @@ const CORPUS: Readonly<Record<string, string>> = {
   nestedAndIndented:
     '- a\n  ```\n  code\n\n  more\n  ```\n- b\n\n\n    indented code\n\ntext\n\n  - loose\n\n  - list\n',
   definitionsAndFootnotes: 'see [x][ref] and a note[^1]\n\n[ref]: https://example.com "title"\n\n[^1]: the note\n\nend',
+  nestedMultilineDefinition: 'See [foo bar].\n\n> [foo\n> bar]: https://example.com\n\nend',
   rawHtml: '<div>hi</div>\n\ntext <b>x</b>\n\n<!-- c\n\nstill comment -->\n\nend',
   inlineEdgeCases:
     '[link](https://example.com) and `code` ** unclosed\n\nnext **bold** para\n\n![img](a.png)\n\nhard  \nbreak',

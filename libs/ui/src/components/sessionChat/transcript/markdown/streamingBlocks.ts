@@ -32,6 +32,11 @@ const DOCUMENT_WIDE_SYNTAX = /^[\s>*+\-\d.)]*\[[^\]\n]*\]:|\[\^/mu;
 /** Top-level node kinds that render nothing or depend on the rest of the document: not safe to render on their own. */
 const DOCUMENT_WIDE_NODES = new Set(['definition', 'footnoteDefinition', 'html', 'yaml', 'toml']);
 
+const hasDocumentWideNode = (node: { type: string; children?: readonly unknown[] }): boolean =>
+  DOCUMENT_WIDE_NODES.has(node.type) ||
+  (node.children?.some(child => hasDocumentWideNode(child as { type: string; children?: readonly unknown[] })) ??
+    false);
+
 const whole = (text: string): BlockSplit => ({ settled: [], tail: text, text, whole: true });
 
 const lineStart = (text: string, offset: number): number => text.lastIndexOf('\n', offset - 1) + 1;
@@ -58,7 +63,7 @@ export const splitMarkdownBlocks = (text: string, previous?: BlockSplit): BlockS
     return whole(text);
   }
   const nodes = parser.parse(tail).children;
-  if (nodes.some(node => DOCUMENT_WIDE_NODES.has(node.type))) {
+  if (nodes.some(hasDocumentWideNode)) {
     return whole(text);
   }
   const next: string[] = [];
