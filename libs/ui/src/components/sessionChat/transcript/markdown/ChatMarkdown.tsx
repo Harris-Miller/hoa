@@ -1,4 +1,5 @@
 import { cn } from 'cn';
+import { Fragment, memo, useState } from 'react';
 import type { FC, ReactNode } from 'react';
 import type { Components } from 'react-markdown';
 import Markdown from 'react-markdown';
@@ -6,6 +7,8 @@ import remarkGfm from 'remark-gfm';
 
 import { chatLinkUrlTransform } from '../../../../host/openChatLink.ts';
 import { useChatLinkProps } from '../../useChatLinkProps.ts';
+import { splitMarkdownBlocks } from './streamingBlocks.ts';
+import type { BlockSplit } from './streamingBlocks.ts';
 import { prepareChatMarkdownText } from './stripEmbeddedContextBlocks.ts';
 
 /** Look like a link; never emit a real <a href> (Tauri navigates absolute paths and breaks the shell). */
@@ -38,15 +41,46 @@ const PROSE_CLASS = [
   '[&_table]:mb-2 [&_table]:border-collapse [&_td]:border [&_td]:border-border [&_td]:px-2 [&_td]:py-1 [&_th]:border [&_th]:border-border [&_th]:px-2 [&_th]:py-1',
 ].join(' ');
 
-export const ChatMarkdown: FC<{ className?: string; text: string }> = ({ className, text }) => (
-  <div className={cn(PROSE_CLASS, className)}>
-    <Markdown
-      components={markdownComponents}
-      remarkPlugins={remarkPlugins}
-      skipHtml
-      urlTransform={chatLinkUrlTransform}
-    >
-      {prepareChatMarkdownText(text)}
-    </Markdown>
-  </div>
-);
+/** One top-level block; memoized by its text, so a settled block is parsed once however long the message grows. */
+export const MarkdownBlock: FC<{ readonly text: string }> = memo(({ text }) => (
+  <Markdown components={markdownComponents} remarkPlugins={remarkPlugins} skipHtml urlTransform={chatLinkUrlTransform}>
+    {text}
+  </Markdown>
+));
+MarkdownBlock.displayName = 'MarkdownBlock';
+
+/**
+ * Renders as the blocks of a single full parse (`\n` between top-level blocks, like the full render), re-parsing only
+ * the open last block while the text grows. See `splitMarkdownBlocks` for when it falls back to one block.
+ *
+ * Text that never changes after mount (settled history, reloaded Sessions) renders as one block and is parsed once:
+ * splitting is only paid for once the text grows, which is what streaming does.
+ */
+export const ChatMarkdown: FC<{ className?: string; text: string }> = ({ className, text }) => {
+  const prepared = prepareChatMarkdownText(text);
+  // `mounted` is the text this component first rendered; `kept` stays unset until the text changes.
+  const [state, setState] = useState<{ readonly kept?: BlockSplit; readonly mounted: string }>({ mounted: prepared });
+  const { kept, mounted } = state;
+  // Derived state: when the text changed, extend the kept split (React re-renders this component before committing).
+  const split =
+    kept === undefined && prepared === mounted
+      ? undefined
+      : kept?.text === prepared
+        ? kept
+        : splitMarkdownBlocks(prepared, kept);
+  if (split !== undefined && split !== kept) {
+    setState({ kept: split, mounted });
+  }
+  const blocks = split === undefined || split.whole ? [prepared] : [...split.settled, split.tail];
+  return (
+    <div className={cn(PROSE_CLASS, className)}>
+      {blocks.map((block, index) => (
+        // oxlint-disable-next-line react/no-array-index-key -- blocks only ever append; an index is their identity
+        <Fragment key={index}>
+          {index === 0 ? null : '\n'}
+          <MarkdownBlock text={block} />
+        </Fragment>
+      ))}
+    </div>
+  );
+};

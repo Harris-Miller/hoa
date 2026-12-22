@@ -81,7 +81,7 @@ Drive the real desktop app against the [scripted mock ACP agent](./libs/mock-acp
 
 ```sh
 pnpm run tauri:build:e2e                      # once per change: debug build, no bundle (needs Rust)
-pnpm run tauri:e2e                            # launch an isolated run (add -- --scenario=<name>, --keep)
+pnpm run tauri:e2e                            # launch an isolated run (add -- --scenario=<name>, --param=key=value, --keep)
 ```
 
 `tauri:build:e2e` builds the frontend with `vite --mode e2e`, which bakes in the test-only `mock-acp` launch target (`HOA_MOCK_ACP`), and builds Rust in the debug profile, which compiles in the MCP bridge (`.mcp.json` drives it; it binds the first free port from 9223, so parallel runs and a `tauri:dev` app each get their own). Neither is in a release build: `vite build` drops the mock launch code, and release Cargo builds omit the bridge. The binary is `apps/desktop/src-tauri/target/debug/desktop` and uses its own identifier `com.hoa.e2e`. Its window is created at startup (`create_isolated_windows` in `src-tauri/src/lib.rs`) with a WebView profile derived from `HOA_HOME`, so each run gets fresh `localStorage`/IndexedDB (macOS 14+: profile id; Windows/Linux: `HOA_HOME/webview`).

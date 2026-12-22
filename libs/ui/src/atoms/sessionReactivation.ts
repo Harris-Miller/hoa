@@ -17,7 +17,7 @@ import {
   selectedAtom,
 } from './backendState.atoms.ts';
 import type { BackendRestartFailed } from './harness.atoms.ts';
-import { updateHarnessSnapshot } from './harnessSnapshot.ts';
+import { committedHarnessSnapshot, updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { activateSession, deactivateSession } from './sessionLifecycle.ts';
 import { logSessionFailure } from './sessionVerb.ts';
 import type { Registry } from './sessionVerb.ts';
@@ -344,7 +344,7 @@ export const rescanModels = Effect.fn('rescanModels')(function* <E, R>(
     }
     // A session with no transcript has nothing for `session/load` to read (Codex: "no rollout found"), so the restart would
     // strand it inactive and unopenable. Refuse before touching anything; the user sends a first prompt or closes it.
-    const empty = Object.values(registry.get(backendHarnessSnapshotAtom(launchTarget)).sessions).some(
+    const empty = Object.values(committedHarnessSnapshot(registry, launchTarget).sessions).some(
       session => isSessionActiveOrActivating(session.status) && session.transcript.items.length === 0,
     );
     if (empty) {

@@ -58,7 +58,7 @@ export type PreviewScenario = {
 
 export type EmptyPreviewState = PreviewState & { readonly label: string };
 
-const transcriptOf = (items: readonly ChatItem[]) => ({
+export const transcriptOf = (items: readonly ChatItem[]) => ({
   items,
   messageIndices: new Map<string, number>(),
   toolCallIndices: new Map<string, number>(),

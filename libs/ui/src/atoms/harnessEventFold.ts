@@ -19,7 +19,6 @@ import { configOptionIndexIsNonempty } from '../host/configProbe.ts';
 import {
   applyBootstrapPhase,
   applyInitializeResult,
-  applyLiveSessionUpdate,
   raiseElicitation,
   raisePermission,
   reconcileConnectionLost,
@@ -31,18 +30,20 @@ import type { AttentionEvent } from '../host/notifyAttention.ts';
 import { notifySessionAttention } from '../host/notifyAttention.ts';
 import { pendingElicitation, pendingPermission } from '../host/pendingInteractions.ts';
 import { redactRpcWireMessage } from '../host/rpcWireRedact.ts';
-import { setSubagentParent } from '../host/sessionRpc.ts';
 /**
  * Harness event fold: the one consumer of what a Backend harness reports for its launch target (including its Backend
  * connection's Lazy-hydrate events and Connection lost). Folds each report into the latest Backend harness snapshot
  * (atomically) and carries out its consequences — a Subagent session's parent recorded for
  * turn-correlated tracing, Attention events, the `usable` Bind, pin reconcile, Config option index publish, and on
  * Connection lost: pending interactions cancelled and the Virtual session unbound. Consequences run fire-and-forget
- * through `runFork` and never fail the fold.
+ * through `runFork` and never fail the fold. Streamed agent text is coalesced per short window before it reaches the
+ * snapshot; every other write publishes it first, so the transcript order is the order of arrival.
  */
 import { annotateLaunchTargetLogs } from '../host/sessionTelemetry.ts';
 import { parseAvailableCommands } from '../host/sessionUpdateReducer.ts';
 import { backendHarnessSnapshotAtom, commandCatalogAtom, configOptionIndexAtom } from './backendState.atoms.ts';
+import { bufferTextChunk } from './harnessChunkBuffer.ts';
+import { applyLiveSessionUpdates } from './harnessLiveUpdate.ts';
 import { modifyHarnessSnapshot, updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { appendRpcWireEntry } from './rpcWireLog.ts';
 import { onLaunchTargetConnectionLost, spawnedMirrorOf } from './spawnedSubagent/index.ts';
@@ -200,14 +201,12 @@ export const makeHarnessEventFold = ({
       });
     },
     onSessionUpdate: (sessionId, sessionUpdate) => {
-      captureCommandCatalog(sessionUpdate);
-      const linked = modifyHarnessSnapshot(registry, launchTarget, current => {
-        const applied = applyLiveSessionUpdate(current, sessionId, sessionUpdate);
-        return [applied.linked, applied.snapshot];
-      });
-      if (linked !== undefined) {
-        setSubagentParent(launchTarget, linked.childId, linked.parentId);
+      // Plain streamed text is held for a short window; every other update drains it first (see harnessChunkBuffer).
+      if (bufferTextChunk(registry, launchTarget, sessionId, sessionUpdate)) {
+        return;
       }
+      captureCommandCatalog(sessionUpdate);
+      applyLiveSessionUpdates(registry, launchTarget, [{ sessionId, update: sessionUpdate }]);
     },
   };
 };

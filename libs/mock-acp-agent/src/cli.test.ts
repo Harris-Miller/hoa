@@ -32,6 +32,12 @@ describe('parseCli', () => {
     });
   });
 
+  it('reads HOA_MOCK_ACP_PARAMS as comma-separated key=value, --param wins per key', () => {
+    const parsed = parseCli(['--scenario=x', '--param=chunks=5'], { HOA_MOCK_ACP_PARAMS: 'chunks=10,history=200' });
+    assert.deepStrictEqual(parsed._tag === 'run' && parsed.params, { chunks: '5', history: '200' });
+    assert.strictEqual(parseCli(['--scenario=x'], { HOA_MOCK_ACP_PARAMS: 'novalue' })._tag, 'usage');
+  });
+
   it('reads the session pool size from --session-count or HOA_MOCK_ACP_SESSION_COUNT', () => {
     const flag = parseCli(['--scenario=x', '--session-count=5'], { HOA_MOCK_ACP_SESSION_COUNT: '9' });
     assert.deepStrictEqual(flag._tag === 'run' && flag.sessionCount, 5);
