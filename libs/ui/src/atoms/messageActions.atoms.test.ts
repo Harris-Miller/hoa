@@ -5,7 +5,7 @@ import { initialBackendHarnessSnapshot, initialSessionSnapshot } from '../host/a
 import { emptySessionTranscript } from '../host/sessionUpdateReducer.ts';
 import { selectedAtom } from './backendState.atoms.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
-import { forkFromHereAvailableAtom, rewindCursorForItemAtom } from './messageActions.atoms.ts';
+import { messageForkModeAtom, rewindCursorForItemAtom } from './messageActions.atoms.ts';
 
 const setup = (target: 'claude-agent-acp' | 'codex-acp' = 'claude-agent-acp') => {
   const registry = AtomRegistry.make();
@@ -38,22 +38,24 @@ const setup = (target: 'claude-agent-acp' | 'codex-acp' = 'claude-agent-acp') =>
 };
 
 describe('message action availability', () => {
-  it('requires a wire agent message and fork capability', () => {
+  it('forks at a wire message, falls back to the whole session on the last message, and is hidden otherwise', () => {
     const registry = setup();
-    assert.isTrue(registry.get(forkFromHereAvailableAtom('agent')));
-    for (const id of ['user', 'local', 'missing']) assert.isFalse(registry.get(forkFromHereAvailableAtom(id)));
+    assert.strictEqual(registry.get(messageForkModeAtom('agent')), 'at-message');
+    assert.strictEqual(registry.get(messageForkModeAtom('local')), 'session');
+    for (const id of ['user', 'missing']) assert.strictEqual(registry.get(messageForkModeAtom(id)), 'hidden');
     updateHarnessSnapshot(registry, 'claude-agent-acp', s => ({
       ...s,
       agentCapabilities: { ...s.agentCapabilities, sessionFork: false },
     }));
-    assert.isFalse(registry.get(forkFromHereAvailableAtom('agent')));
+    assert.strictEqual(registry.get(messageForkModeAtom('agent')), 'hidden');
+    assert.strictEqual(registry.get(messageForkModeAtom('local')), 'hidden');
     registry.set(selectedAtom, { _tag: 'Virtual' });
-    assert.isFalse(registry.get(forkFromHereAvailableAtom('agent')));
+    assert.strictEqual(registry.get(messageForkModeAtom('agent')), 'hidden');
   });
 
   it('keeps unrelated primitive results stable when another message streams', () => {
     const registry = setup();
-    const fork = forkFromHereAvailableAtom('agent');
+    const fork = messageForkModeAtom('agent');
     const rewind = rewindCursorForItemAtom('user');
     const before = [registry.get(fork), registry.get(rewind)];
     let changes = 0;
@@ -92,9 +94,10 @@ describe('message action availability', () => {
     assert.isUndefined(registry.get(rewindCursorForItemAtom('user')));
   });
 
-  it('offers rewind but not fork on codex, and nothing for Virtual', () => {
+  it('offers rewind and a last-message session fork on codex, and nothing for Virtual', () => {
     const registry = setup('codex-acp');
-    assert.isFalse(registry.get(forkFromHereAvailableAtom('agent')));
+    assert.strictEqual(registry.get(messageForkModeAtom('agent')), 'hidden');
+    assert.strictEqual(registry.get(messageForkModeAtom('local')), 'session');
     assert.strictEqual(registry.get(rewindCursorForItemAtom('user')), 'cursor');
     registry.set(selectedAtom, { _tag: 'Virtual' });
     assert.isUndefined(registry.get(rewindCursorForItemAtom('user')));

@@ -31,7 +31,7 @@ Composer text and attachments the user keeps editing while a prompt turn is in f
 _Avoid_: Queued prompt, pending message, outbox
 
 **Fork from here**:
-A per-message action on a user or agent message in a Claude session that forks the Session into a new one holding the conversation up to and including that message. Offered only when the message id came from the agent and the launch target advertises fork; distinct from the **Session actions strip** Fork, which copies the whole Session.
+A fork action in the footer of an agent message. On a provider that forks at a message (Claude) it forks the Session into a new one holding the conversation up to and including that message, offered when the message id came from the agent and the launch target advertises fork. Other providers (and a Claude last message with no agent id) get a whole-session Fork, offered on the last agent message only, with the same availability, disabled reasons and Additional directories dialog the **Session actions strip** Fork used to have.
 _Avoid_: branch from message, split
 
 **Rewind**:
@@ -47,7 +47,7 @@ What the Send button and Enter do while Steering is offered: Steering or Queue, 
 _Avoid_: Send mode, queue mode
 
 **Session actions strip**:
-The strip above the Composer: the host's cwd control (or a read-only cwd label) on the left, Fork and Handoff icon buttons on the right. Always shown; Fork and Handoff are disabled with a tooltip reason when unavailable, and hidden for a Virtual session. Handoff is also hidden while the User setting Experimental: Handoff (`appOrchestratedAgentsEnabled`) is off.
+The strip above the Composer: the host's cwd control (or a read-only cwd label) on the left, a Handoff icon button on the right (Fork lives in the agent message footer, see **Fork from here**). Always shown; Handoff is disabled with a tooltip reason when unavailable, and hidden for a Virtual session. Handoff is hidden while the User setting Experimental: Handoff (`appOrchestratedAgentsEnabled`) is off.
 _Avoid_: Send options menu, toolbar
 
 **Queued message**:
