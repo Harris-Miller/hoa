@@ -19,7 +19,6 @@ import { configOptionIndexIsNonempty } from '../host/configProbe.ts';
 import {
   applyBootstrapPhase,
   applyInitializeResult,
-  applyLiveSessionUpdate,
   raiseElicitation,
   raisePermission,
   reconcileConnectionLost,
@@ -31,7 +30,6 @@ import type { AttentionEvent } from '../host/notifyAttention.ts';
 import { notifySessionAttention } from '../host/notifyAttention.ts';
 import { pendingElicitation, pendingPermission } from '../host/pendingInteractions.ts';
 import { redactRpcWireMessage } from '../host/rpcWireRedact.ts';
-import { setSubagentParent } from '../host/sessionRpc.ts';
 /**
  * Harness event fold: the one consumer of what a Backend harness reports for its launch target (including its Backend
  * connection's Lazy-hydrate events and Connection lost). Folds each report into the latest Backend harness snapshot
@@ -45,6 +43,7 @@ import { annotateLaunchTargetLogs } from '../host/sessionTelemetry.ts';
 import { parseAvailableCommands } from '../host/sessionUpdateReducer.ts';
 import { backendHarnessSnapshotAtom, commandCatalogAtom, configOptionIndexAtom } from './backendState.atoms.ts';
 import { bufferTextChunk } from './harnessChunkBuffer.ts';
+import { applyLiveSessionUpdates } from './harnessLiveUpdate.ts';
 import { modifyHarnessSnapshot, updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { appendRpcWireEntry } from './rpcWireLog.ts';
 import { onLaunchTargetConnectionLost, spawnedMirrorOf } from './spawnedSubagent/index.ts';
@@ -207,13 +206,7 @@ export const makeHarnessEventFold = ({
         return;
       }
       captureCommandCatalog(sessionUpdate);
-      const linked = modifyHarnessSnapshot(registry, launchTarget, current => {
-        const applied = applyLiveSessionUpdate(current, sessionId, sessionUpdate);
-        return [applied.linked, applied.snapshot];
-      });
-      if (linked !== undefined) {
-        setSubagentParent(launchTarget, linked.childId, linked.parentId);
-      }
+      applyLiveSessionUpdates(registry, launchTarget, [{ sessionId, update: sessionUpdate }]);
     },
   };
 };

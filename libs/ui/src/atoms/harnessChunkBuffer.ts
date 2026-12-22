@@ -2,9 +2,8 @@ import { Predicate } from 'effect';
 import type { AtomRegistry } from 'effect/reactivity';
 
 import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
-import { applyLiveSessionUpdate } from '../host/harnessStateTransitions.ts';
-import { setSubagentParent } from '../host/sessionRpc.ts';
-import { modifyHarnessSnapshot, setPendingDrain } from './harnessSnapshot.ts';
+import { applyLiveSessionUpdates } from './harnessLiveUpdate.ts';
+import { setPendingDrain } from './harnessSnapshot.ts';
 
 /**
  * Streaming text coalescing at the Harness event boundary. Agent message and thought chunks are held for a short window
@@ -30,11 +29,11 @@ type Run = {
   readonly sessionId: string;
 };
 
-type Buffer = { readonly runs: Run[]; readonly timer: ReturnType<typeof setTimeout> };
+type HeldChunks = { readonly runs: Run[]; readonly timer: ReturnType<typeof setTimeout> };
 
-const buffers = new WeakMap<AtomRegistry.AtomRegistry, Map<AgentLaunchTarget, Buffer>>();
+const buffers = new WeakMap<AtomRegistry.AtomRegistry, Map<AgentLaunchTarget, HeldChunks>>();
 
-const bufferOf = (registry: AtomRegistry.AtomRegistry, launchTarget: AgentLaunchTarget): Buffer | undefined =>
+const bufferOf = (registry: AtomRegistry.AtomRegistry, launchTarget: AgentLaunchTarget): HeldChunks | undefined =>
   buffers.get(registry)?.get(launchTarget);
 
 /** The run a plain text chunk belongs to, or `undefined` for anything the reducer must see as it arrived. */
@@ -63,7 +62,7 @@ const asTextChunk = (
   return { run: { kind: sessionUpdate, messageId, sessionId }, text };
 };
 
-const drop = (registry: AtomRegistry.AtomRegistry, launchTarget: AgentLaunchTarget): Buffer | undefined => {
+const drop = (registry: AtomRegistry.AtomRegistry, launchTarget: AgentLaunchTarget): HeldChunks | undefined => {
   const buffer = bufferOf(registry, launchTarget);
   if (buffer === undefined) {
     return undefined;
@@ -80,25 +79,18 @@ export const flushBufferedChunks = (registry: AtomRegistry.AtomRegistry, launchT
   if (buffer === undefined) {
     return;
   }
-  const linked = modifyHarnessSnapshot(registry, launchTarget, current => {
-    let snapshot = current;
-    const links: { readonly childId: string; readonly parentId: string }[] = [];
-    for (const run of buffer.runs) {
-      const applied = applyLiveSessionUpdate(snapshot, run.sessionId, {
+  applyLiveSessionUpdates(
+    registry,
+    launchTarget,
+    buffer.runs.map(run => ({
+      sessionId: run.sessionId,
+      update: {
         content: { text: run.pieces.join(''), type: 'text' },
         sessionUpdate: run.kind,
         ...(run.messageId === undefined ? {} : { messageId: run.messageId }),
-      });
-      ({ snapshot } = applied);
-      if (applied.linked !== undefined) {
-        links.push(applied.linked);
-      }
-    }
-    return [links, snapshot];
-  });
-  for (const link of linked) {
-    setSubagentParent(launchTarget, link.childId, link.parentId);
-  }
+      },
+    })),
+  );
 };
 
 /** Drop what is buffered without publishing it (the target's registry is going away). */
@@ -113,8 +105,12 @@ export const discardBufferedChunks = (registry: AtomRegistry.AtomRegistry, launc
 export const settleBufferedChunks = (registry: AtomRegistry.AtomRegistry, launchTarget: AgentLaunchTarget): void => {
   try {
     flushBufferedChunks(registry, launchTarget);
-  } catch {
+  } catch (error) {
     discardBufferedChunks(registry, launchTarget);
+    // Only a disposed registry is expected here; any other failure is a real bug and must surface.
+    if (!(error instanceof Error && error.message.endsWith('registry is disposed'))) {
+      throw error;
+    }
   }
 };
 
@@ -149,7 +145,7 @@ export const bufferTextChunk = (
     existing.runs.push(run);
     return true;
   }
-  const byTarget = buffers.get(registry) ?? new Map<AgentLaunchTarget, Buffer>();
+  const byTarget = buffers.get(registry) ?? new Map<AgentLaunchTarget, HeldChunks>();
   buffers.set(registry, byTarget);
   byTarget.set(launchTarget, {
     runs: [run],

@@ -43,7 +43,8 @@ export const setPendingDrain = (
 /**
  * The snapshot with every update that already arrived published: the read for code that decides from the transcript
  * without writing first (a Session verb, a subagent's last message). A plain `registry.get` can miss text still held
- * for its streaming window.
+ * for its streaming window. Audited: every other reader of the snapshot looks at phase, capabilities, configuration or
+ * transcript items a non-chunk update created (which drained first), so only text-dependent decisions need this.
  */
 export const committedHarnessSnapshot = (
   registry: AtomRegistry.AtomRegistry,
