@@ -395,6 +395,24 @@ describe('side-by-side compatibility (see libs/ui/docs/chat-markdown-renderers.m
     assert.include(container.textContent, '&copy;');
   });
 
+  it('decodes entities in the default renderer only; setext headings differ too', () => {
+    const text = 'Setext\n===\n\n&amp; &copy;';
+    const left = render(view(registryWith('default'), text)).container;
+    assert.isNotNull(left.querySelector('h1'));
+    assert.include(left.textContent, '& \u00a9');
+    cleanup();
+    assert.include(tanstack(text).textContent, '&amp; &copy;');
+  });
+
+  it('indented code and two-space hard breaks are lost in both renderers (tool-result output collapses)', () => {
+    for (const renderer of ['default', 'tanstack'] as const) {
+      const { container, unmount } = render(view(registryWith(renderer), 'out:\n\n    $ ls\n    a b\n\nx  \ny'));
+      assert.isNull(container.querySelector('pre'), renderer);
+      assert.isNull(container.querySelector('br'), renderer);
+      unmount();
+    }
+  });
+
   it('separates paragraphs into block elements so a native selection copy keeps line breaks', () => {
     const container = tanstack('one\n\ntwo\n\n- a\n- b');
     assert.deepStrictEqual(

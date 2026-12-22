@@ -4,7 +4,7 @@ The **Chat Markdown Renderer** setting (Settings > Appearance > Markdown rendere
 
 ## Shared by both renderers
 
-- `prepareChatMarkdownText` (strips embedded context blocks). It also collapses runs of two or more spaces to one, so **two-space hard breaks and 4-space indented code are already lost in both renderers**; that is why command output relying on indented code is a paragraph either way.
+- `prepareChatMarkdownText` (strips embedded context blocks). It also collapses runs of two or more spaces to one, so **two-space hard breaks and 4-space indented code are already lost in both renderers**; that is why command output relying on indented code (for example in tool results) is a paragraph either way. Tested in `ChatMarkdown.tanstack.test.tsx`.
 - The span-based Chat Markdown Link (never a real `<a href>`), click rules (`useChatLinkProps` → `classifyChatLinkHref` → `openChatLink`), and `PROSE_CLASS` styling.
 - URL policy (`chatLinkUrlTransform` / `tanstackChatLinkUrlTransform` share one pure function): `http(s)`, `file:`, `path:N`, `path:N-M`, `path:N:C`, relative and `#` hrefs pass; other schemes are inert. Images: `http(s)` and relative render; `data:` and `file:` are blanked.
 
