@@ -56,6 +56,7 @@ it.effect('subagent child chunks do not re-render the Composer; no row re-render
         session: {
           transcript: {
             items: [{ id: 'u1', kind: 'user_message', text: 'go' }, ...items],
+            cursors: new Map(),
             messageIndices: new Map(),
             toolCallIndices: new Map(),
           },

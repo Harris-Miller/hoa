@@ -61,6 +61,7 @@ export type EmptyPreviewState = PreviewState & { readonly label: string };
 
 export const transcriptOf = (items: readonly ChatItem[]) => ({
   items,
+  cursors: new Map(),
   messageIndices: new Map<string, number>(),
   toolCallIndices: new Map<string, number>(),
 });

@@ -8,6 +8,7 @@ import {
   markNonFinishedToolCallsCancelled,
   reduceSessionUpdate,
   stampUserMessageTiming,
+  trimTranscriptToCursor,
 } from './sessionUpdateReducer.ts';
 
 const expectUserMessage = (item: ChatItem | undefined) => {
@@ -856,5 +857,39 @@ describe('submit_handoff evidence', () => {
     const other = call('Run tests', { ...accepted });
     assert.isUndefined(only(other).handoffDocument);
     assert.isUndefined(only(other).handoffAccepted);
+  });
+});
+
+describe('rewind cursors', () => {
+  it('tracks rewind cursors, wire ids, and trims all later state', () => {
+    const message = (id: string) => ({
+      sessionUpdate: 'user_message_chunk',
+      messageId: id,
+      content: { type: 'text', text: id },
+    });
+    const cursor = (id: string, rewind: boolean) => ({
+      sessionUpdate: 'cursor_update',
+      cursorId: `c-${id}`,
+      capabilities: { rewind },
+      anchor: { type: 'user_message', messageId: id, position: 'before' },
+    });
+    let t = reduceSessionUpdate(emptySessionTranscript(), message('one'));
+    t = reduceSessionUpdate(t, cursor('one', true));
+    t = reduceSessionUpdate(t, message('two'));
+    t = reduceSessionUpdate(t, cursor('two', true));
+    t = reduceSessionUpdate(t, cursor('ignored', false));
+    t = reduceSessionUpdate(t, { sessionUpdate: 'tool_call', toolCallId: 'tool', title: 'Tool' });
+    assert.strictEqual(expectUserMessage(t.items[0]).fromWire, true);
+    assert.strictEqual(
+      expectUserMessage(appendUserChatMessage(emptySessionTranscript(), 'local').items[0]).fromWire,
+      undefined,
+    );
+    assert.strictEqual(t.cursors.size, 2);
+    assert.strictEqual(trimTranscriptToCursor(t, 'unknown'), t);
+    const trimmed = trimTranscriptToCursor(t, 'c-two');
+    assert.strictEqual(trimmed.items.length, 1);
+    assert.deepStrictEqual([...trimmed.messageIndices], [['one', 0]]);
+    assert.deepStrictEqual([...trimmed.cursors], [['one', 'c-one']]);
+    assert.strictEqual(trimmed.toolCallIndices.size, 0);
   });
 });

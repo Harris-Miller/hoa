@@ -83,13 +83,14 @@ export type ChatItem =
   | { readonly entries: readonly PlanEntry[]; readonly id: string; readonly kind: 'plan' }
   | (TurnTiming & {
       readonly id: string;
+      readonly fromWire?: true;
       readonly images?: readonly UserMessageImageRef[];
       readonly kind: 'user_message';
       /** Sent via `_session/steering` into an in-flight turn (no turn timing of its own). */
       readonly steering?: true;
       readonly text: string;
     })
-  | { readonly id: string; readonly kind: 'agent_message'; readonly text: string }
+  | { readonly id: string; readonly kind: 'agent_message'; readonly text: string; readonly fromWire?: true }
   | { readonly id: string; readonly kind: 'agent_thought'; readonly text: string }
   | (ElicitationSummary & { readonly id: string; readonly kind: 'elicitation_summary' })
   /** Row for a spawned child; live fields come from `BackendHarnessSnapshot.subagents[subagentSessionId]`. */
@@ -148,6 +149,7 @@ export type ElicitationSummary = {
 
 export type SessionTranscript = {
   readonly items: readonly ChatItem[];
+  readonly cursors: ReadonlyMap<string, string>;
   readonly messageIndices: ReadonlyMap<string, number>;
   readonly toolCallIndices: ReadonlyMap<string, number>;
 };
@@ -334,6 +336,7 @@ const appendUserMessageChunk = (
     {
       id,
       kind: 'user_message' as const,
+      ...(messageId === undefined ? {} : { fromWire: true as const }),
       text: text ?? '',
       ...(hasImages ? { images } : {}),
     },
@@ -402,7 +405,7 @@ const appendMessageChunk = (
   // v1 messageId is optional: consecutive agent/thought stream chunks append to the trailing item.
   if (kind !== 'user_message') {
     const last = transcript.items.at(-1);
-    if (last?.kind === kind) {
+    if (last?.kind === kind && messageId === undefined) {
       const items = [...transcript.items];
       items[items.length - 1] = { ...last, text: `${last.text}${text}` };
       return { ...transcript, items };
@@ -410,7 +413,10 @@ const appendMessageChunk = (
   }
 
   const id = messageId ?? crypto.randomUUID();
-  const items = [...transcript.items, { id, kind, text }];
+  const items = [
+    ...transcript.items,
+    { id, kind, text, ...(messageId !== undefined && kind !== 'agent_thought' ? { fromWire: true as const } : {}) },
+  ];
   const messageIndices =
     messageId === undefined
       ? transcript.messageIndices
@@ -638,9 +644,21 @@ export const parseAvailableCommands = (value: unknown): readonly AvailableComman
 
 export const emptySessionTranscript = (): SessionTranscript => ({
   items: [],
+  cursors: new Map(),
   messageIndices: new Map(),
   toolCallIndices: new Map(),
 });
+
+export const trimTranscriptToCursor = (transcript: SessionTranscript, cursorId: string): SessionTranscript => {
+  const anchor = [...transcript.cursors].find(([, id]) => id === cursorId)?.[0];
+  const index = anchor === undefined ? undefined : transcript.messageIndices.get(anchor);
+  if (index === undefined || transcript.items[index]?.kind !== 'user_message') return transcript;
+  const items = transcript.items.slice(0, index);
+  const messageIndices = new Map([...transcript.messageIndices].filter(([, i]) => i < index));
+  const toolCallIndices = new Map([...transcript.toolCallIndices].filter(([, i]) => i < index));
+  const cursors = new Map([...transcript.cursors].filter(([id]) => messageIndices.has(id)));
+  return { ...transcript, items, messageIndices, toolCallIndices, cursors };
+};
 
 const FINISHED_TOOL_STATUSES = new Set(['cancelled', 'completed', 'failed']);
 
@@ -752,6 +770,23 @@ export const reduceSessionUpdate = (transcript: SessionTranscript, update: unkno
     case 'config_option_update':
     case 'usage_update':
       return transcript;
+
+    case 'cursor_update': {
+      if (
+        !isRecord(update.anchor) ||
+        update.anchor.type !== 'user_message' ||
+        update.anchor.position !== 'before' ||
+        typeof update.anchor.messageId !== 'string' ||
+        typeof update.cursorId !== 'string' ||
+        !isRecord(update.capabilities)
+      ) {
+        return transcript;
+      }
+      const cursors = new Map(transcript.cursors);
+      if (update.capabilities.rewind === true) cursors.set(update.anchor.messageId, update.cursorId);
+      else cursors.delete(update.anchor.messageId);
+      return { ...transcript, cursors };
+    }
 
     case 'session_info_update': {
       const failure = sessionFailureOf(update._meta);

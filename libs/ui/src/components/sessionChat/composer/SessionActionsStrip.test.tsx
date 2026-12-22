@@ -24,6 +24,7 @@ const gatedSession = {
   cwd: '/proj',
   transcript: {
     items: [{ id: 'u1', kind: 'user_message', startedAt: 1, text: 'hello' }],
+    cursors: new Map(),
     messageIndices: new Map<string, number>(),
     toolCallIndices: new Map<string, number>(),
   },

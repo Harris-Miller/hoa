@@ -318,6 +318,7 @@ const subagent = (
   task,
   transcript: {
     items: transcriptItems,
+    cursors: new Map(),
     messageIndices: new Map(),
     toolCallIndices: new Map(),
   },

@@ -48,7 +48,7 @@ const renderSource = (items: readonly ChatItem[], handoffTo = [ref('b', 'h1'), r
       <SessionChatSurfaceProvider onClientError={() => undefined}>
         <ChatTranscript />
       </SessionChatSurfaceProvider>,
-      { session: { transcript: { items, messageIndices: new Map(), toolCallIndices: new Map() } } },
+      { session: { transcript: { items, cursors: new Map(), messageIndices: new Map(), toolCallIndices: new Map() } } },
     );
     act(() => {
       updateHarnessSnapshot(registry, CODEX, current => ({
