@@ -52,10 +52,12 @@
     "react": "catalog:",
     "react-markdown": "catalog:",
     "remark-gfm": "catalog:",
+    "remark-parse": "catalog:",
     "sonner": "catalog:",
     "tailwind-variants": "catalog:",
     "tailwindcss": "catalog:",
-    "tw-animate-css": "catalog:"
+    "tw-animate-css": "catalog:",
+    "unified": "catalog:"
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",
