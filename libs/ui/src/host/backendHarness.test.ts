@@ -1,10 +1,13 @@
 import { assert, describe, it } from '@effect/vitest';
+import { makeAcpError } from '@lib/effect-acp';
 import { Deferred, Effect, Fiber } from 'effect';
 import { TestClock } from 'effect/testing';
 import { vi } from 'vitest';
 
 import type { AcpBootstrapPhase } from './acpSessionBootstrap.ts';
+import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
 import type { BackendHarnessCallbacks } from './backendHarness.ts';
+import type { HarnessFailure } from './harnessFailure.ts';
 import { listSessionsPayload } from './sessionListScope.ts';
 import { BackendNotConnected, createSession, listSessionsPage } from './sessionRpc.ts';
 
@@ -187,6 +190,96 @@ describe('runBackendHarness', () => {
       assert.instanceOf(error, BackendNotConnected);
     }),
   );
+
+  describe('Antigravity warm cache', () => {
+    const AGY = 'antigravity-acp' as const satisfies AgentLaunchTarget;
+    const runAgy = (events: string[], failures: HarnessFailure[]) =>
+      Effect.forkChild(
+        Effect.scoped(
+          runBackendHarness(AGY, {
+            ...makeHandlers(events, true),
+            onPhase: (phase: AcpBootstrapPhase, failure?: HarnessFailure) => {
+              events.push(phase);
+              if (failure !== undefined) {
+                failures.push(failure);
+              }
+            },
+          }),
+        ) as Effect.Effect<void>,
+      );
+
+    it.effect('signed out: initialize succeeds but the warm auth check surfaces NotSignedIn, never ready', () =>
+      Effect.gen(function* () {
+        const events: string[] = [];
+        const failures: HarnessFailure[] = [];
+        let lists = 0;
+        control.initializeResult = { agentCapabilities: { sessionCapabilities: { list: {} } } };
+        control.listGate = Effect.suspend(() => {
+          lists += 1;
+          return Effect.fail(makeAcpError(-32000, 'Authentication required'));
+        });
+        control.probeCalls = 0;
+        control.newRequests = [];
+
+        const fiber = yield* runAgy(events, failures);
+        yield* TestClock.adjust('1 second');
+        yield* TestClock.adjust('1 second');
+        yield* Fiber.await(fiber);
+        control.initializeResult = {};
+        assert.notInclude(events, 'ready');
+        assert.notInclude(events, 'usable');
+        assert.strictEqual(lists, 3);
+        assert.strictEqual(control.probeCalls, 0);
+        assert.deepStrictEqual(control.newRequests, []);
+        assert.isTrue(failures.length > 0);
+        for (const failure of failures) {
+          assert.strictEqual(failure._tag, 'NotSignedIn');
+          assert.include(failure.message, 'agy acp --login');
+        }
+      }),
+    );
+
+    it.effect('signed in: one read-only list, no probe session, cached index kept, ready', () =>
+      Effect.gen(function* () {
+        const events: string[] = [];
+        let lists = 0;
+        control.initializeResult = { agentCapabilities: { sessionCapabilities: { list: {} } } };
+        control.listGate = Effect.suspend(() => {
+          lists += 1;
+          return Effect.succeed({ sessions: [] });
+        });
+        control.probeCalls = 0;
+
+        const fiber = yield* runAgy(events, []);
+        yield* Effect.yieldNow;
+        yield* Effect.yieldNow;
+        control.initializeResult = {};
+        assert.include(events, 'ready');
+        assert.strictEqual(lists, 1);
+        assert.strictEqual(control.probeCalls, 0);
+        assert.notInclude(events, 'index');
+        yield* Fiber.interrupt(fiber);
+      }),
+    );
+
+    it.effect('without an advertised session/list the warm check falls back to a discarded probe', () =>
+      Effect.gen(function* () {
+        const events: string[] = [];
+        control.initializeResult = {};
+        control.listGate = Effect.never;
+        control.probe = Effect.succeed({ byModel: {}, defaultModelId: 'a', unavailableModelIds: [] });
+        control.probeCalls = 0;
+
+        const fiber = yield* runAgy(events, []);
+        yield* Effect.yieldNow;
+        yield* Effect.yieldNow;
+        assert.include(events, 'ready');
+        assert.strictEqual(control.probeCalls, 1);
+        assert.notInclude(events, 'index');
+        yield* Fiber.interrupt(fiber);
+      }),
+    );
+  });
 
   const newRequestAfterInitialize = (initializeResult: unknown) =>
     Effect.gen(function* () {

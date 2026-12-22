@@ -102,7 +102,7 @@ export const probeFreshConfigOptionIndex = Effect.fn('probeFreshConfigOptionInde
     effect.pipe(Effect.annotateLogs({ [ACP_LAUNCH_TARGET]: launchTarget, [CODE_NAMESPACE]: 'backendHarness' })),
 );
 
-/** Connect + initialize + Config probe when the index cache is missing (`usable`), then `ready`. Session History is never listed here: `session/list` runs only from Import. */
+/** Connect + initialize + Config probe when the index cache is missing (`usable`), then `ready`. Session History is never listed here: `session/list` runs only from Import, except Antigravity's single auth check on a warm cache. */
 const bootstrapOnce = Effect.fn('bootstrapOnce', { root: true })(
   function* (launchTarget: AgentLaunchTarget, handlers: BackendHarnessCallbacks, onReady: () => void) {
     yield* Effect.annotateCurrentSpan({ [ACP_LAUNCH_TARGET]: launchTarget });
@@ -150,6 +150,10 @@ const bootstrapOnce = Effect.fn('bootstrapOnce', { root: true })(
       if (!handlers.hasConfigOptionIndex()) {
         handlers.onConfigOptionIndexPublish(probed);
       }
+    } else if (launchTarget === 'antigravity-acp') {
+      // `agy` initializes unsigned; only session methods answer `auth_required`. A warm cache must not hide that.
+      // Prefer one read-only `session/list`; fall back to a probe session (discarded, cache untouched) without it.
+      yield* capabilities.sessionList ? agent['session/list']({}) : runConfigProbe(agent);
     }
 
     handlers.onPhase('usable');

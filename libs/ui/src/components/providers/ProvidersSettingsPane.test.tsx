@@ -141,4 +141,28 @@ describe('ProvidersSettingsPane', () => {
     assert.include(current.textContent, 'Claude');
     assert.deepStrictEqual(calls.list, ['disable:codex-acp']);
   });
+  const NO_RUNTIME_CONTROLS = [/Download/, /Install/, /Remove/, /Check for latest/, /Update/];
+  const assertNoRuntimeControls = () => {
+    for (const name of NO_RUNTIME_CONTROLS) {
+      assert.isNull(screen.queryByRole('button', { name }), String(name));
+    }
+  };
+
+  it('Antigravity without the CLI shows install guidance and no runtime controls', () => {
+    mount([view({ cli: { _tag: 'Missing' }, id: 'antigravity-acp' })]);
+    assert.isNotNull(screen.queryByText(/was not found on your PATH/));
+    assert.isNotNull(screen.queryByText('curl -fsSL https://antigravity.google/cli/install.sh | bash'));
+    assert.isNotNull(screen.queryByText('irm https://antigravity.google/cli/install.ps1 | iex'));
+    assert.isAbove(screen.queryAllByRole('button', { name: 'Recheck' }).length, 0);
+    assertNoRuntimeControls();
+  });
+
+  it('a signed-out Antigravity shows `agy acp --login` guidance, Recheck and no runtime controls', () => {
+    mount([view({ auth: 'NotSignedIn', cli: { _tag: 'Found', path: '/usr/bin/agy' }, id: 'antigravity-acp' })]);
+    assert.isNotNull(screen.queryByText(/Run agy acp --login in a terminal\. Then Recheck\./));
+    assert.isNotNull(screen.queryByText('agy acp --login'));
+    assert.isAbove(screen.queryAllByRole('button', { name: 'Recheck' }).length, 0);
+    assert.isNull(screen.queryByRole('button', { name: 'Sign in' }));
+    assertNoRuntimeControls();
+  });
 });

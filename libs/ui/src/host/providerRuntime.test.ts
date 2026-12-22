@@ -79,6 +79,9 @@ const npmInstalls =
   (store: Map<string, MapFsEntry>, options: { readonly exitCode?: number; readonly writeEntry?: boolean } = {}) =>
   (call: Spawned): Effect.Effect<SpawnResult, PlatformError.PlatformError> =>
     Effect.sync(() => {
+      if (call.command === 'npm' && call.args[0] === '--version') {
+        return { exitCode: 0, stdout: '10.8.1\n' };
+      }
       if (call.command === 'npm' && call.args[0] === 'view') {
         return { exitCode: 0, stdout: '2.0.0\n' };
       }
@@ -222,8 +225,33 @@ describe('provider runtime download (npm)', () => {
         ),
         Effect.flip,
       );
-      assert.include(error.message, 'spawn');
+      assert.include(error.message, 'npm not found');
       assert.isFalse([...store.keys()].some(key => key.startsWith(`${CLAUDE}/runtime/`)));
+    }),
+  );
+
+  it.effect('without npm, Check and Download fail with install guidance and catalog nothing', () =>
+    Effect.gen(function* () {
+      const store = new Map<string, MapFsEntry>();
+      const noNpm = (call: Spawned): Effect.Effect<SpawnResult, PlatformError.PlatformError> =>
+        call.command === 'npm'
+          ? Effect.fail(
+              PlatformError.systemError({
+                _tag: 'NotFound',
+                description: 'npm: not found',
+                method: 'spawn',
+                module: 'ChildProcess',
+              }),
+            )
+          : Effect.succeed({ exitCode: 0 });
+      const check = yield* run(resolveLatestRuntime('claude-agent-acp'), store, noNpm).pipe(Effect.flip);
+      assert.include(check.message, 'npm not found');
+      assert.include(check.message, 'https://nodejs.org/en/download');
+      const download = yield* run(downloadProviderRuntime('claude-agent-acp', npm('1.0.0')), store, noNpm).pipe(
+        Effect.flip,
+      );
+      assert.include(download.message, 'npm not found');
+      assert.isFalse(store.has(`${CLAUDE}/current.json`));
     }),
   );
 
@@ -238,7 +266,10 @@ describe('provider runtime download (npm)', () => {
         calls,
       ).pipe(Effect.flip);
       assert.include(error.message, 'Refusing');
-      assert.strictEqual(calls.length, 0);
+      assert.deepStrictEqual(
+        calls.filter(call => call.args[0] !== '--version'),
+        [],
+      );
     }),
   );
 });
@@ -260,7 +291,7 @@ describe('provider runtime resolve, cleanup and launch', () => {
       const calls: Spawned[] = [];
       const latest = yield* run(resolveLatestRuntime('claude-agent-acp'), store, npmInstalls(store), calls);
       assert.deepStrictEqual(latest, npm('2.0.0'));
-      assert.deepStrictEqual(calls[0], {
+      assert.deepStrictEqual(calls[1], {
         args: ['view', '@agentclientprotocol/claude-agent-acp@latest', 'version'],
         command: 'npm',
       });
@@ -270,8 +301,8 @@ describe('provider runtime resolve, cleanup and launch', () => {
   it.effect('resolveLatestRuntime rejects non-semver output', () =>
     Effect.gen(function* () {
       const store = new Map<string, MapFsEntry>();
-      const error = yield* run(resolveLatestRuntime('claude-agent-acp'), store, () =>
-        Effect.succeed({ exitCode: 0, stdout: 'not-a-version; rm -rf /' }),
+      const error = yield* run(resolveLatestRuntime('claude-agent-acp'), store, call =>
+        Effect.succeed({ exitCode: 0, stdout: call.args[0] === '--version' ? '10.8.1' : 'not-a-version; rm -rf /' }),
       ).pipe(Effect.flip);
       assert.include(error.message, 'invalid version');
     }),
@@ -318,6 +349,47 @@ describe('provider runtime resolve, cleanup and launch', () => {
         Effect.flip,
       );
       assert.include(incomplete.message, 'incomplete');
+    }),
+  );
+
+  const legacyBinaryCatalog = (store: Map<string, MapFsEntry>) => {
+    const file = store.get(`${CLAUDE}/current.json`);
+    assert.strictEqual(file?.kind, 'file');
+    const document = JSON.parse((file as { content: string }).content) as {
+      catalog: { distribution: unknown }[];
+    };
+    for (const entry of document.catalog) {
+      entry.distribution = {
+        _tag: 'binary',
+        archive: 'a.tgz',
+        args: [],
+        cmd: 'x',
+        platform: 'darwin-arm64',
+        sha256: '0',
+        version: '1.0.0',
+      };
+    }
+    store.set(`${CLAUDE}/current.json`, { content: JSON.stringify(document), kind: 'file' });
+  };
+
+  it.effect('a legacy binary descriptor is rejected at launch and reuse, never passes as complete', () =>
+    Effect.gen(function* () {
+      const store = new Map<string, MapFsEntry>();
+      yield* run(downloadProviderRuntime('claude-agent-acp', npm('1.0.0')), store, npmInstalls(store));
+      legacyBinaryCatalog(store);
+      // The entry file is still on disk: a vacuous required-file check would accept it.
+      assert.isTrue(store.has(ENTRY('1.0.0')));
+
+      const launch = yield* run(resolveActiveRuntime('claude-agent-acp'), store, npmInstalls(store)).pipe(Effect.flip);
+      assert.strictEqual(launch._tag, 'MissingLaunchPrerequisite');
+      assert.include(launch.message, 'not a claude-agent-acp npm runtime');
+
+      const reuse = yield* run(
+        downloadProviderRuntime('claude-agent-acp', npm('1.0.0')),
+        store,
+        npmInstalls(store),
+      ).pipe(Effect.flip);
+      assert.include(reuse.message, 'does not match this provider');
     }),
   );
 

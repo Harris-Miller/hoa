@@ -1,3 +1,5 @@
+import { posix, win32 } from 'node:path';
+
 import { assert, describe, it } from '@effect/vitest';
 import { BundledResource, OpenUrl, OS } from '@lib/context-services';
 import { PathLive } from '@lib/context-services-tauri';
@@ -266,8 +268,9 @@ describe('makeAcpLaunchCommand', () => {
     ),
   );
 
-  it.effect('builds `agy acp` from the CLI on PATH with no managed runtime and no auth probe', () =>
-    Effect.gen(function* () {
+  it.effect('builds `agy acp` from the CLI on PATH with no managed runtime and no auth probe', () => {
+    const binDir = posix.join('/home', 'operator', '.local', 'bin');
+    return Effect.gen(function* () {
       const command = yield* makeAcpLaunchCommand('antigravity-acp');
       assert.strictEqual(command._tag, 'StandardCommand');
       assert.strictEqual(command.command, 'agy');
@@ -277,31 +280,28 @@ describe('makeAcpLaunchCommand', () => {
     }).pipe(
       // A failing auth spawner proves no `status` probe runs: a signed-out CLI answers over ACP instead.
       Effect.provide(
-        adapterServices(
-          { PATH: '/home/operator/.local/bin:/usr/bin' },
-          new Set(['/home/operator/.local/bin/agy']),
-          authFailSpawnerLayer,
-        ),
+        adapterServices({ PATH: `${binDir}:/usr/bin` }, new Set([posix.join(binDir, 'agy')]), authFailSpawnerLayer),
       ),
-    ),
-  );
+    );
+  });
 
-  it.effect('finds the official Windows install location `agy.exe` on PATH', () =>
-    Effect.gen(function* () {
+  it.effect('finds the official Windows install location `agy.exe` on PATH', () => {
+    const agyDir = win32.join('C:\\', 'Users', 'op', 'AppData', 'Local', 'agy', 'bin');
+    return Effect.gen(function* () {
       const command = yield* makeAcpLaunchCommand('antigravity-acp');
       assert.strictEqual(command.command, 'agy');
       assert.deepStrictEqual(command.args, ['acp']);
     }).pipe(
       Effect.provide(
         adapterServices(
-          { PATH: 'C:\\Users\\op\\AppData\\Local\\agy\\bin;C:\\Windows' },
-          new Set(['C:\\Users\\op\\AppData\\Local\\agy\\bin\\agy.exe']),
+          { PATH: `${agyDir};C:\\Windows` },
+          new Set([win32.join(agyDir, 'agy.exe')]),
           authOkSpawnerLayer,
           'win32',
         ),
       ),
-    ),
-  );
+    );
+  });
 
   it.effect('fails with the missing CLI when `agy` is not on PATH', () =>
     Effect.gen(function* () {

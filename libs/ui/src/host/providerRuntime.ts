@@ -30,6 +30,7 @@ import { Path } from 'effect/Path';
 
 import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
 import { MissingLaunchPrerequisite } from './findExecutableOnPath.ts';
+import { checkNpmPrerequisite, describeToolStatus } from './nodePrerequisite.ts';
 import { PROVIDER_META } from './providerView.ts';
 import { runCapturedProcess } from './runCapturedProcess.ts';
 /**
@@ -62,9 +63,19 @@ const fail = (launchTarget: ManagedProviderLaunchTarget, message: string) =>
 export const npmAdapterEntryRelativePath = (launchTarget: NpmProviderId): string =>
   `node_modules/${PROVIDER_NPM_PACKAGES[launchTarget]}/dist/index.js`;
 
+/** The npm descriptor this provider may run, or undefined: legacy `binary` or foreign package descriptors decode but never launch. */
+const ownNpmDistribution = (
+  launchTarget: ManagedProviderLaunchTarget,
+  distribution: ProviderDistribution,
+): Extract<ProviderDistribution, { readonly _tag: 'npm' }> | undefined =>
+  distribution._tag === 'npm' && distribution.package === PROVIDER_NPM_PACKAGES[launchTarget]
+    ? distribution
+    : undefined;
+
 /** Files that must exist before a runtime may be marked completed. */
-export const requiredRuntimeFiles = (launchTarget: ManagedProviderLaunchTarget, distribution: ProviderDistribution) =>
-  distribution._tag === 'npm' ? [npmAdapterEntryRelativePath(launchTarget)] : [];
+export const requiredRuntimeFiles = (launchTarget: ManagedProviderLaunchTarget) => [
+  npmAdapterEntryRelativePath(launchTarget),
+];
 
 const mapProviderError = <A, E extends { readonly message: string }, R>(
   launchTarget: ManagedProviderLaunchTarget,
@@ -109,8 +120,23 @@ const updateDocument = Effect.fnUntraced(function* (
 // Resolve latest
 // ---------------------------------------------------------------------------------------------
 
+/**
+ * Managed runtimes are npm packages, so Check and Download need npm. Enforced here rather than at startup so
+ * native-CLI providers (Antigravity, Cursor) work without it.
+ */
+const requireNpm = Effect.fnUntraced(function* (launchTarget: ManagedProviderLaunchTarget) {
+  const status = yield* checkNpmPrerequisite();
+  if (status._tag !== 'Ok') {
+    return yield* fail(
+      launchTarget,
+      `${describeToolStatus('npm', status)}. Install Node.js (it includes npm) from https://nodejs.org/en/download, then try again`,
+    );
+  }
+});
+
 /** `npm view <pkg>@latest version` → exact validated package/version descriptor. */
 const resolveNpmDistribution = Effect.fn('resolveNpmDistribution')(function* (launchTarget: NpmProviderId) {
+  yield* requireNpm(launchTarget);
   const pkg = PROVIDER_NPM_PACKAGES[launchTarget];
   const result = yield* runCapturedProcess('npm', ['view', `${pkg}@latest`, 'version']).pipe(
     Effect.mapError(error => fail(launchTarget, `npm view failed to start: ${error.message}`)),
@@ -143,8 +169,11 @@ const missingRequiredFiles = Effect.fnUntraced(function* (
 ) {
   const fs = yield* FileSystem;
   const path = yield* Path;
+  if (ownNpmDistribution(launchTarget, distribution) === undefined) {
+    return yield* fail(launchTarget, 'Cataloged runtime does not match this provider');
+  }
   const missing: string[] = [];
-  for (const relative of requiredRuntimeFiles(launchTarget, distribution)) {
+  for (const relative of requiredRuntimeFiles(launchTarget)) {
     const present = yield* fs.exists(path.join(runtimeDir, relative)).pipe(Effect.orElseSucceed(() => false));
     if (!present) {
       missing.push(relative);
@@ -284,6 +313,8 @@ export const downloadProviderRuntime = Effect.fn('downloadProviderRuntime')(func
     return yield* fail(launchTarget, `Runtime ${version} is cataloged but its files are incomplete`);
   }
 
+  yield* requireNpm(launchTarget);
+
   // Record the attempt before its directory exists.
   yield* updateDocument(launchTarget, document => beginRuntimeAttempt(document, distribution));
 
@@ -375,7 +406,13 @@ export const resolveActiveRuntime = Effect.fn('resolveActiveRuntime')(function* 
     return yield* missing(`Active ${launchTarget} runtime is not cataloged. ${downloadInstructions(launchTarget)}`);
   }
   const runtimeDir = yield* providerRuntimeDir(asTarget(launchTarget), active.version);
-  const absent = yield* missingRequiredFiles(launchTarget, runtimeDir, entry.distribution);
+  const absent = yield* missingRequiredFiles(launchTarget, runtimeDir, entry.distribution).pipe(
+    Effect.mapError(() =>
+      missing(
+        `Active ${launchTarget} runtime ${active.version} is not a ${launchTarget} npm runtime. ${downloadInstructions(launchTarget)}`,
+      ),
+    ),
+  );
   if (absent.length > 0) {
     return yield* missing(
       `Active ${launchTarget} runtime ${active.version} is incomplete (${absent.join(', ')}). Remove it in Settings > Providers, then Download again`,

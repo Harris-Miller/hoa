@@ -30,7 +30,7 @@
         { "path": "C:/ProgramData/chocolatey/bin/**" },
         { "path": "$USERPROFILE/scoop/shims/**" },
         { "path": "$USERPROFILE/AppData/Local/Microsoft/WinGet/Links/**" },
-        { "path": "$LOCALAPPDATA/agy/bin/**" },
+        { "path": "$LOCALDATA/agy/bin/**" },
         { "path": "$HOME/.local/bin/**" },
         { "path": "$HOME/bin/**" }
       ]

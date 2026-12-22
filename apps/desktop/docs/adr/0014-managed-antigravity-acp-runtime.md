@@ -1,6 +1,6 @@
 # Managed Antigravity ACP runtime (native launch)
 
-> **Superseded (issue #735).** Google ships ACP in Antigravity CLI 1.5.0 and newer (`agy acp`), so HOA no longer downloads a runtime. `antigravity-acp` now launches the `agy` CLI on PATH as a native Vendor CLI ACP target ([ADR 0013](0013-native-cli-acp-launch-targets.md)). Everything below is historical. Files left under `~/.hoa/providers/antigravity-acp/` are neither read, migrated nor deleted.
+> **Superseded (issue #735).** Google ships ACP in Antigravity CLI 1.5.0 and newer (`agy acp`), so HOA no longer downloads a runtime. `antigravity-acp` now launches the `agy` CLI on PATH as a native Vendor CLI ACP target ([ADR 0013](0013-native-cli-acp-launch-targets.md)). Everything below is historical. The old runtime, managed profile and `current.json` left under `~/.hoa/providers/antigravity-acp/` are neither read, migrated nor deleted; HOA's own per-provider caches there (`config-option-index.json`, the command catalog) are still read and written.
 
 > **Amended by [ADR 0017](0017-user-installed-provider-runtimes.md).** The pin, `~/.hoa/antigravity-acp/` layout, lazy download at launch and fixed shell-scope path described below are historical: the runtime is now user-downloaded under `~/.hoa/providers/antigravity-acp/` from the ACP registry, selected by `current.json`, and spawned through a constrained native boundary.
 
