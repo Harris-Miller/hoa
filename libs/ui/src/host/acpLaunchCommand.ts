@@ -181,7 +181,10 @@ export const makeAcpLaunchCommand = Effect.fn('makeAcpLaunchCommand')(
           {
             envKey: 'CLAUDE_CODE_EXECUTABLE',
             executable: 'claude',
-            extraEnv: { MCP_TOOL_TIMEOUT: String(CLAUDE_MCP_TOOL_TIMEOUT_MS) },
+            extraEnv: {
+              CLAUDE_CODE_THINKING_DISPLAY: 'summarized',
+              MCP_TOOL_TIMEOUT: String(CLAUDE_MCP_TOOL_TIMEOUT_MS),
+            },
             launchTarget,
           },
           entry,
