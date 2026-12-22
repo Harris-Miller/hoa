@@ -21,4 +21,36 @@ describe('long-stream', () => {
     assert.throws(() => longStream.make({ chunks: 'abc' }));
     assert.throws(() => longStream.make({ chunks: '0' }));
   });
+
+  it('streams Markdown of exactly chunks x chunkSize chars when markdown=true', () => {
+    const steps =
+      loadScenario('long-stream', { chunks: '50', chunkSize: '40', markdown: 'true' }).turns[0]?.steps ?? [];
+    const text = steps.map(step => (step.kind === 'message' ? step.text : '')).join('');
+    assert.strictEqual(text.length, 2000);
+    assert.include(text, '## Section 0');
+    assert.include(text, '```ts');
+    assert.include(text, '| key | value |');
+  });
+
+  it('prefixes history pairs and a start delay, and paces chunks with delays', () => {
+    const steps =
+      loadScenario('long-stream', { chunks: '2', chunkDelayMs: '5', history: '3', startDelayMs: '100' }).turns[0]
+        ?.steps ?? [];
+    assert.deepStrictEqual(
+      steps.map(step => step.kind),
+      [
+        'toolCall',
+        'message',
+        'toolCall',
+        'message',
+        'toolCall',
+        'message',
+        'delay',
+        'message',
+        'delay',
+        'message',
+        'delay',
+      ],
+    );
+  });
 });

@@ -45,11 +45,14 @@ export const liveAppEnv = (options: {
   readonly baseEnv: Readonly<Record<string, string | undefined>>;
   readonly hoaHome: string;
   readonly mockEntry: string;
+  /** Scenario parameters (`key=value`), handed to the mock as `HOA_MOCK_ACP_PARAMS`. */
+  readonly params?: readonly string[];
   readonly scenario: string;
 }): Record<string, string | undefined> => ({
   ...options.baseEnv,
   HOA_HOME: options.hoaHome,
   HOA_MOCK_ACP_ENTRY: options.mockEntry,
+  HOA_MOCK_ACP_PARAMS: (options.params ?? []).join(','),
   HOA_MOCK_ACP_SCENARIO: options.scenario,
   // The app probes the agent's config options on a throwaway session before the user's own: script plenty of ids.
   HOA_MOCK_ACP_SESSION_COUNT: '50',

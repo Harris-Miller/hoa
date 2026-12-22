@@ -2,7 +2,7 @@
  * Live-app test launcher: starts the `tauri:build:e2e` binary against the scripted mock ACP agent in an isolated run,
  * then cleans the run up when the app exits.
  *
- * Usage: node scripts/liveApp/launch.ts [--scenario=<name>] [--keep]
+ * Usage: node scripts/liveApp/launch.ts [--scenario=<name>] [--param=key=value ...] [--keep]
  *
  * Isolation per run, all under `~/.hoa-test/run-<id>/` (inside the real home because the app's file scope is `$HOME`):
  *  - `HOA_HOME` points the app and its Hub at the run's own home: settings, database, Hub discovery file;
@@ -50,7 +50,11 @@ import {
 import type { AppState } from './runEnv.ts';
 
 const { values } = parseArgs({
-  options: { keep: { default: false, type: 'boolean' }, scenario: { default: 'basic-stream', type: 'string' } },
+  options: {
+    keep: { default: false, type: 'boolean' },
+    param: { multiple: true, type: 'string' },
+    scenario: { default: 'basic-stream', type: 'string' },
+  },
 });
 
 const desktopDir = resolve(import.meta.dirname, '..', '..');
@@ -370,7 +374,13 @@ if (staleFailures.length > 0) {
 
 writeFileSync(join(run.root, APP_PID_FILE), APP_MARKER_SPAWNING);
 const app = spawn(binary, [], {
-  env: liveAppEnv({ baseEnv: process.env, hoaHome: run.hoaHome, mockEntry, scenario: values.scenario }),
+  env: liveAppEnv({
+    baseEnv: process.env,
+    hoaHome: run.hoaHome,
+    mockEntry,
+    params: values.param,
+    scenario: values.scenario,
+  }),
   stdio: 'inherit',
 });
 

@@ -9,12 +9,12 @@ pnpm --filter=@lib/mock-acp-agent run start --scenario=basic-stream
 node libs/mock-acp-agent/src/main.ts --list-scenarios
 ```
 
-| Flag / env                   | Meaning                                                                                                  |
-| ---------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `--scenario=<name>`          | Scenario to serve. Falls back to `HOA_MOCK_ACP_SCENARIO`.                                                |
-| `--param=key=value` (repeat) | Parameters for generated scenarios (see `long-stream`).                                                  |
-| `--session-count=<n>`        | Pad the scenario's session ids to `n` (`mock-session-2`, …). Falls back to `HOA_MOCK_ACP_SESSION_COUNT`. |
-| `--list-scenarios`           | Print scenario names and descriptions to stderr, exit 0.                                                 |
+| Flag / env                   | Meaning                                                                                                        |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `--scenario=<name>`          | Scenario to serve. Falls back to `HOA_MOCK_ACP_SCENARIO`.                                                      |
+| `--param=key=value` (repeat) | Parameters for generated scenarios (see `long-stream`). Falls back to `HOA_MOCK_ACP_PARAMS` (comma-separated). |
+| `--session-count=<n>`        | Pad the scenario's session ids to `n` (`mock-session-2`, …). Falls back to `HOA_MOCK_ACP_SESSION_COUNT`.       |
+| `--list-scenarios`           | Print scenario names and descriptions to stderr, exit 0.                                                       |
 
 Stdout carries protocol traffic only; logs go to stderr. Exit codes: `0` when stdin closes, `2` on a usage error or unknown scenario.
 
@@ -33,7 +33,7 @@ The desktop test build spawns this agent as the `mock-acp` launch target, with `
 | `elicitation`      | Form-mode `elicitation/create`, then continues (a `cancel` action cancels the turn). |
 | `long-stream`      | Many small deterministic chunks for streaming perf (#672).                           |
 
-`long-stream` params: `--param=chunks=<n>` (default 2000), `--param=chunkSize=<chars>` (default 40).
+`long-stream` params: `chunks=<n>` (default 2000), `chunkSize=<chars>` (default 40), `markdown=true` (stream Markdown sections instead of plain words), `chunkDelayMs=<ms>` (pause after every chunk), `history=<n>` (n completed tool call + message pairs before the stream) and `startDelayMs=<ms>` (quiet gap between the history and the stream). In the live app pass them to the launcher: `pnpm run tauri:e2e -- --scenario=long-stream --param=chunks=820 --param=markdown=true`.
 
 ## Scenario format
 

@@ -67,6 +67,18 @@ describe('liveAppEnv', () => {
     assert.strictEqual(env.HOA_MOCK_ACP_SCENARIO, 'basic-stream');
     assert.strictEqual(env.HOA_MOCK_ACP_SESSION_COUNT, '50');
     assert.strictEqual(env.PATH, binDir);
+    assert.strictEqual(env.HOA_MOCK_ACP_PARAMS, '');
+  });
+
+  it('hands scenario params to the mock as one comma-separated variable', () => {
+    const env = liveAppEnv({
+      baseEnv: {},
+      hoaHome: resolve('run', '.hoa'),
+      mockEntry: resolve('mock.ts'),
+      params: ['chunks=820', 'markdown=true'],
+      scenario: 'long-stream',
+    });
+    assert.strictEqual(env.HOA_MOCK_ACP_PARAMS, 'chunks=820,markdown=true');
   });
 });
 
