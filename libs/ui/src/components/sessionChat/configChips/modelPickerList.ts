@@ -7,7 +7,7 @@ import type { OptionRowKind } from './pickerLayout.ts';
 import { modelSelectChoiceLabel } from './sessionConfigOptionSelectViews.ts';
 import { ultracodeRow, ultracodeSuffixParts, withoutUltracodeOption } from './ultracode.ts';
 import type { UltracodeRow } from './ultracode.ts';
-import { isPlanSwitch, optionRowsFor, toggleSuffixParts } from './wellKnownConfigOption.ts';
+import { isFastSwitch, isPlanSwitch, optionRowsFor, toggleSuffixParts } from './wellKnownConfigOption.ts';
 import type { OptionRowModel } from './wellKnownConfigOption.ts';
 
 /** One row of the picker's model list. */
@@ -80,7 +80,12 @@ export const chipSuffixParts = (
 
 /** What `OptionRow` renders for a row: a switch, a select, or nothing (a select with no choices). */
 const optionRowKind = (launchTarget: AgentLaunchTarget | undefined, row: OptionRowModel): OptionRowKind | undefined => {
-  if (row.kind === 'absent' || row.option.type === 'boolean' || isPlanSwitch(launchTarget, row.option)) {
+  if (
+    row.kind === 'absent' ||
+    row.option.type === 'boolean' ||
+    isPlanSwitch(launchTarget, row.option) ||
+    isFastSwitch(launchTarget, row.option)
+  ) {
     return 'switch';
   }
   return row.option.choices.length === 0 ? undefined : 'select';

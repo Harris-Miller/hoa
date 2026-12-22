@@ -77,6 +77,28 @@ describe('always-shown options', () => {
     ]);
   });
 
+  it('treats a Codex Speed select on the fast-mode id as the one Fast row (no placeholder, no duplicate)', () => {
+    const speed: NormalizedConfigOption = {
+      choices: [
+        { id: 'off', name: 'Standard' },
+        { id: 'fast', name: 'Fast' },
+      ],
+      currentValue: 'off',
+      id: 'fast-mode',
+      name: 'Speed',
+      type: 'select',
+    };
+    const plan = select('collaboration_mode');
+    assert.isTrue(isFastOption('codex-acp', speed));
+    assert.isFalse(isFastOption('claude-agent-acp', speed));
+    assert.deepStrictEqual(optionRowsFor('codex-acp', [speed, plan]), [
+      { kind: 'option', option: plan },
+      { kind: 'option', option: speed },
+    ]);
+    assert.deepStrictEqual(toggleSuffixParts('codex-acp', [speed]), []);
+    assert.deepStrictEqual(toggleSuffixParts('codex-acp', [{ ...speed, currentValue: 'fast' }]), ['Fast']);
+  });
+
   it('is a Plan switch only for exactly default|plan', () => {
     const three = {
       ...select('collaboration_mode'),

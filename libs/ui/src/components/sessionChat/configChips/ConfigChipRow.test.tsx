@@ -263,6 +263,38 @@ describe('ConfigChipRow', () => {
       assert.isTrue(screen.getByRole('switch', { name: 'Fast mode' }).hasAttribute('data-disabled'));
     });
 
+    it('toggles Codex Speed using its select values', () => {
+      const { changes } = mount({
+        agent: { value: 'codex-acp' },
+        configOptions: [
+          select('model', 'gpt', ['gpt']),
+          { ...select('fast-mode', 'off', ['off', 'fast']), name: 'Speed' },
+        ],
+      });
+      fireEvent.click(chip(1));
+      fireEvent.click(screen.getByRole('switch', { name: 'Fast mode' }));
+      assert.deepStrictEqual(changes, [{ configId: 'fast-mode', type: 'select', value: 'fast' }]);
+    });
+
+    for (const choices of [[], ['fast']]) {
+      it(`disables Fast mode with ${choices.length} choices`, () => {
+        mount({ configOptions: [select('model', 'gpt', ['gpt']), select('fast-mode', 'fast', choices)] });
+        fireEvent.click(chip(1));
+        assert.isTrue(screen.getByRole('switch', { name: 'Fast mode' }).hasAttribute('data-disabled'));
+      });
+    }
+
+    it('uses a select for expanded Speed choices', () => {
+      mount({
+        configOptions: [
+          select('model', 'gpt', ['gpt']),
+          { ...select('fast-mode', 'off', ['off', 'fast', 'faster']), name: 'Speed' },
+        ],
+      });
+      fireEvent.click(chip(1));
+      assert.isNotNull(screen.getByRole('combobox', { name: 'Speed' }));
+    });
+
     it('falls back to a dropdown when collaboration_mode has more than default|plan', () => {
       mount({
         agent: { value: 'codex-acp' },
