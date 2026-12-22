@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { RegistryContext } from '@effect/atom-react';
 import { assert, describe, it } from '@effect/vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { AtomRegistry } from 'effect/reactivity';
 import { afterEach, vi } from 'vitest';
 
@@ -26,7 +26,6 @@ vi.mock('@effect/atom-react', async importOriginal => {
 });
 
 bindHostRuntime(createHostRuntime(mockHostLayer));
-const { ForkFromHereButton } = await import('./ForkFromHereButton.tsx');
 const { RewindButton } = await import('./RewindButton.tsx');
 
 afterEach(() => {
@@ -76,27 +75,6 @@ const setup = (options: { readonly rewind?: boolean; readonly running?: boolean 
 
 const mount = (registry: AtomRegistry.AtomRegistry, ui: React.ReactNode) =>
   render(<RegistryContext.Provider value={registry}>{ui}</RegistryContext.Provider>);
-
-describe('ForkFromHereButton', () => {
-  it('forks at the last wire message merged into the bubble', async () => {
-    mount(setup(), <ForkFromHereButton itemId="agent" />);
-    fireEvent.click(screen.getByRole('button', { name: 'Fork from here' }));
-    await waitFor(() => {
-      assert.lengthOf(calls, 1);
-    });
-    assert.deepStrictEqual(calls[0]?.arg, {
-      atMessage: { messageId: 'agent-2' },
-      cwd: '/proj',
-      launchTarget: 'claude-agent-acp',
-      sessionId: 's1',
-    });
-  });
-
-  it('is hidden for a non-agent message', () => {
-    mount(setup(), <ForkFromHereButton itemId="user" />);
-    assert.isNull(screen.queryByRole('button', { name: 'Fork from here' }));
-  });
-});
 
 describe('RewindButton', () => {
   it('calls the atom only after confirming', () => {

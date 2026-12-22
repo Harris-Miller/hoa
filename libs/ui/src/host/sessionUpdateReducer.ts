@@ -667,12 +667,23 @@ export const resolveCursorPosition = (transcript: SessionTranscript, cursorId: s
 export const rewindablePosition = (transcript: SessionTranscript, cursorId: string): number | undefined =>
   transcript.cursors.get(cursorId)?.rewindable === true ? resolveCursorPosition(transcript, cursorId) : undefined;
 
+/** Item kinds a cursor can anchor to; removing one of these is a visible loss beyond the rewound message itself. */
+const isCursorEntity = (item: ChatItem | undefined): boolean =>
+  item?.kind === 'user_message' ||
+  item?.kind === 'agent_message' ||
+  item?.kind === 'agent_thought' ||
+  item?.kind === 'tool_call';
+
+/**
+ * The rewindable cursor whose position is this user message's own boundary: at its index, or earlier only across rows
+ * no cursor can anchor to (the live prompt's cursor sits `after` the previous entity). A cursor further back would
+ * also remove the earlier entities between it and the message, so it is never returned.
+ */
 export const rewindCursorForUserMessage = (transcript: SessionTranscript, itemIndex: number): string | undefined => {
   if (transcript.items[itemIndex]?.kind !== 'user_message') return undefined;
-  // A cursor belongs to this message only when no other user message sits between it and the message.
   let floor = -1;
   for (let i = itemIndex - 1; i >= 0; i -= 1) {
-    if (transcript.items[i]?.kind === 'user_message') {
+    if (isCursorEntity(transcript.items[i])) {
       floor = i;
       break;
     }
@@ -701,18 +712,22 @@ export const forkMessageIdForItem = (transcript: SessionTranscript, itemId: stri
   return last;
 };
 
+/** How many wire message ids merged into the item at `index` (more than one: its text is no single id's text). */
+export const wireMessageIdCount = (transcript: SessionTranscript, index: number): number => {
+  let count = 0;
+  for (const i of transcript.messageIndices.values()) if (i === index) count += 1;
+  return count;
+};
+
 export const trimTranscriptToCursor = (transcript: SessionTranscript, cursorId: string): SessionTranscript => {
   const index = rewindablePosition(transcript, cursorId);
   if (index === undefined) return transcript;
   const items = transcript.items.slice(0, index);
   const messageIndices = new Map([...transcript.messageIndices].filter(([, i]) => i < index));
   const toolCallIndices = new Map([...transcript.toolCallIndices].filter(([, i]) => i < index));
-  const cursors = new Map(
-    [...transcript.cursors].filter(([id]) => {
-      const position = resolveCursorPosition(transcript, id);
-      return position !== undefined && position < index;
-    }),
-  );
+  const trimmed = { ...transcript, items, messageIndices, toolCallIndices };
+  // Keep a cursor whose anchor survives (a sibling `after` the last kept entity is still a valid boundary).
+  const cursors = new Map([...transcript.cursors].filter(([id]) => resolveCursorPosition(trimmed, id) !== undefined));
   return { ...transcript, items, messageIndices, toolCallIndices, cursors };
 };
 

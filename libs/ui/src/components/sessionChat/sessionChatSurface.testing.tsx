@@ -13,6 +13,7 @@ import type { SessionSnapshot } from '../../host/acpSessionBootstrap.ts';
 import { initialSessionSnapshot } from '../../host/acpSessionBootstrap.ts';
 import { NO_AGENT_CAPABILITIES } from '../../host/agentCapabilities.ts';
 import type { AgentCapabilities } from '../../host/agentCapabilities.ts';
+import type { AgentLaunchTarget } from '../../host/agentLaunchTarget.ts';
 
 /**
  * Renders `ui` inside the themed registry with Codex `ready` and Session `s1` Selected, seeded from `session` and
@@ -23,19 +24,22 @@ export const renderInSessionChatSurface = (
   ui: ReactNode,
   options: {
     readonly capabilities?: Partial<AgentCapabilities>;
+    /** The Session's Launch target (default Codex). */
+    readonly launchTarget?: AgentLaunchTarget;
     readonly session?: Partial<SessionSnapshot>;
     /** User settings merged over the test's defaults (the document counts as loaded). */
     readonly settings?: UserSettings;
   } = {},
 ) =>
   Effect.gen(function* () {
+    const launchTarget = options.launchTarget ?? CODEX;
     const registry = AtomRegistry.make();
-    enableProviders(registry, [CODEX]);
+    enableProviders(registry, [launchTarget]);
     registry.set(
       userSettingsDocumentAtom,
       AsyncResult.success({ ...unwrapUserSettings(registry.get(userSettingsDocumentAtom)), ...options.settings }),
     );
-    updateHarnessSnapshot(registry, CODEX, current => ({
+    updateHarnessSnapshot(registry, launchTarget, current => ({
       ...current,
       agentCapabilities: { ...NO_AGENT_CAPABILITIES, ...options.capabilities },
       phase: 'ready',

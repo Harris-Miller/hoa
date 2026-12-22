@@ -516,43 +516,43 @@ export class SessionRewindRefused extends Schema.TaggedError<SessionRewindRefuse
   reason: RewindRefusalReason,
 }) {}
 
-export const rewindSession = Effect.fn('rewindSession')(function* (
-  registry: Registry,
-  arg: SessionTarget & { readonly cursorId: string },
-) {
-  yield* sessionSpan(arg);
-  const snapshot = yield* usableHarnessOrSkip(registry, arg.launchTarget, 'rewindSession');
-  if (snapshot === undefined) return false;
-  yield* requireAgentCapability(snapshot.agentCapabilities, arg.launchTarget, 'sessionRewind');
-  if (snapshot.sessions[arg.sessionId]?.pendingClientRequest === 'prompt') {
-    return yield* new SessionRewindRunningTurn({});
-  }
-  // Never call the agent for a cursor the transcript cannot resolve: the trim would silently do nothing.
-  const transcript = snapshot.sessions[arg.sessionId]?.transcript;
-  if (transcript === undefined || rewindablePosition(transcript, arg.cursorId) === undefined) {
-    return yield* new SessionRewindCursorUnavailable({ cursorId: arg.cursorId });
-  }
-  const result = yield* rewindOnAgent(arg.launchTarget, arg.sessionId, arg.cursorId).pipe(
-    reportRequestError(registry, arg, '_session/rewind'),
-  );
-  if (result === undefined) return false;
-  if (!result.rewound) return yield* new SessionRewindRefused({ reason: result.reason });
-  updateHarnessSnapshot(registry, arg.launchTarget, current => {
-    const session = current.sessions[arg.sessionId];
-    if (session === undefined) return current;
-    return {
-      ...current,
-      sessions: {
-        ...current.sessions,
-        [arg.sessionId]: {
-          ...session,
-          transcript: trimTranscriptToCursor(session.transcript, arg.cursorId),
+export const rewindSession = Effect.fn('rewindSession')(
+  function* (registry: Registry, arg: SessionTarget & { readonly cursorId: string }) {
+    yield* sessionSpan(arg);
+    const snapshot = yield* usableHarnessOrSkip(registry, arg.launchTarget, 'rewindSession');
+    if (snapshot === undefined) return false;
+    yield* requireAgentCapability(snapshot.agentCapabilities, arg.launchTarget, 'sessionRewind');
+    if (snapshot.sessions[arg.sessionId]?.pendingClientRequest === 'prompt') {
+      return yield* new SessionRewindRunningTurn({});
+    }
+    // Never call the agent for a cursor the transcript cannot resolve: the trim would silently do nothing.
+    const transcript = snapshot.sessions[arg.sessionId]?.transcript;
+    if (transcript === undefined || rewindablePosition(transcript, arg.cursorId) === undefined) {
+      return yield* new SessionRewindCursorUnavailable({ cursorId: arg.cursorId });
+    }
+    const result = yield* rewindOnAgent(arg.launchTarget, arg.sessionId, arg.cursorId).pipe(
+      reportRequestError(registry, arg, '_session/rewind'),
+    );
+    if (result === undefined) return false;
+    if (!result.rewound) return yield* new SessionRewindRefused({ reason: result.reason });
+    updateHarnessSnapshot(registry, arg.launchTarget, current => {
+      const session = current.sessions[arg.sessionId];
+      if (session === undefined) return current;
+      return {
+        ...current,
+        sessions: {
+          ...current.sessions,
+          [arg.sessionId]: {
+            ...session,
+            transcript: trimTranscriptToCursor(session.transcript, arg.cursorId),
+          },
         },
-      },
-    };
-  });
-  return true;
-});
+      };
+    });
+    return true;
+  },
+  (effect, _registry, arg) => effect.pipe(logSessionFailure('rewindSession', arg)),
+);
 
 /**
  * Archive: flips the app-owned archived flag (and drops the row from selection), then `session/archive` where declared:

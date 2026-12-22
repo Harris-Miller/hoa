@@ -11,8 +11,8 @@ import { rewindSessionAtomFn } from '../../../atoms/boundHarnessAtoms.ts';
 import { rewindCursorForItemAtom } from '../../../atoms/messageActions.atoms.ts';
 import { selectedActiveSessionAtom } from '../../../atoms/selectedActiveSession.atoms.ts';
 import { FocusableTooltipButton } from '../../FocusableTooltipButton.tsx';
-import { MESSAGE_ACTION_REVEAL_CLASS } from './CopyMessageButton.tsx';
 import { rewindErrorMessage } from './messageActionError.ts';
+import { MESSAGE_ACTION_REVEAL_CLASS } from './messageActionReveal.ts';
 
 /** "Rewind to here" on a user message; renders nothing unless the gating atom yields a cursor. Needs a `group/copy` ancestor. */
 export const RewindButton: FC<{ readonly itemId: string }> = ({ itemId }) => {

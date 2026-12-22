@@ -3,7 +3,7 @@
  * `registerBackendConnection`, released with the test's scope), a disposable registry, and a phase flip.
  */
 import { makeAcpError } from '@lib/effect-acp';
-import type { SessionSteeringResponse, StopReason } from '@lib/effect-acp';
+import type { RewindSessionResponse, SessionSteeringResponse, StopReason } from '@lib/effect-acp';
 import { Deferred, Effect } from 'effect';
 import type { Scope } from 'effect';
 import { AsyncResult, AtomRegistry } from 'effect/reactivity';
@@ -77,8 +77,10 @@ export type FakeAgentOpts = FakeSetConfig & {
   readonly additionalDirectories?: boolean;
   /** The Agent advertised `sessionCapabilities.systemPrompt`: session requests may carry an appended prompt (default: not). */
   readonly systemPrompt?: boolean;
+  /** The Agent advertised AIR `sessionRewind`, so `_session/rewind` is callable (default: not). */
   readonly rewind?: boolean;
-  readonly rewindResponse?: import('@lib/effect-acp').RewindSessionResponse;
+  /** What `_session/rewind` answers (default: `{ rewound: true }`). */
+  readonly rewindResponse?: RewindSessionResponse;
   /** Collects each session RPC's request params (minus the hub `mcpServers`), to see exactly what went on the wire. */
   readonly requests?: SessionRequest[];
   readonly failArchive?: boolean;

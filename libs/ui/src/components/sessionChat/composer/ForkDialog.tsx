@@ -4,16 +4,19 @@ import type { FC } from 'react';
 
 import { backendHarnessSnapshotAtom } from '../../../atoms/backendState.atoms.ts';
 import type { AgentLaunchTarget } from '../../../host/agentLaunchTarget.ts';
+import type { ForkPoint } from '../../../host/forkPoint.ts';
 import { directoriesButtonLabel, resolveSessionDirectories } from '../../../host/sessionDirectories.ts';
 import { AdditionalDirectoriesDialog } from '../../AdditionalDirectoriesDialog.tsx';
 import { useSessionChatSurface } from '../useSessionChatSurface.tsx';
 import { ForkDialogView } from './ForkDialogView.tsx';
 
 /** Confirms a Fork and lets the user change the new session's Additional directories first (the source is not changed). */
-export const ForkDialog: FC<{ readonly launchTarget: AgentLaunchTarget; readonly onClose: () => void }> = ({
-  launchTarget,
-  onClose,
-}) => {
+export const ForkDialog: FC<{
+  /** Fork at this agent message instead of the whole session. */
+  readonly atMessage?: ForkPoint;
+  readonly launchTarget: AgentLaunchTarget;
+  readonly onClose: () => void;
+}> = ({ atMessage, launchTarget, onClose }) => {
   const { onClientError, requestFork, selectedSession } = useSessionChatSurface();
   const snapshot = useAtomValue(backendHarnessSnapshotAtom(launchTarget));
   const entry = snapshot.sessionHistory.find(row => row.sessionId === selectedSession?.sessionId);
@@ -28,7 +31,7 @@ export const ForkDialog: FC<{ readonly launchTarget: AgentLaunchTarget; readonly
       onCancel={onClose}
       onConfirm={() => {
         onClose();
-        requestFork(directories)?.catch(onClientError);
+        requestFork(directories, atMessage)?.catch(onClientError);
       }}
       onEditDirectories={() => {
         setEditing(true);

@@ -5,12 +5,9 @@ import type { FC } from 'react';
 import { writeTextToClipboard } from '../../../host/writeTextToClipboard.ts';
 import { hostRunPromise } from '../../../hostRuntime.ts';
 import { FocusableTooltipButton } from '../../FocusableTooltipButton.tsx';
+import { MESSAGE_ACTION_REVEAL_CLASS } from './messageActionReveal.ts';
 
 const COPIED_MS = 1500;
-
-/** Hover/focus reveal for the message action icons; their message must carry the `group/copy` class. */
-export const MESSAGE_ACTION_REVEAL_CLASS =
-  'opacity-0 transition-opacity focus-visible:opacity-100 group-focus-within/copy:opacity-100 group-hover/copy:opacity-100 pointer-coarse:opacity-100';
 
 /**
  * Small icon-only "Copy message" control, shown only while the message is hovered or focused (or on touch). Its message

@@ -925,6 +925,52 @@ describe('rewind cursors', () => {
     assert.isTrue(t.cursors.get('opaque-1')?.rewindable);
   });
 
+  it('never picks a cursor from earlier in the previous agent turn', () => {
+    let t = emptySessionTranscript();
+    t = reduceSessionUpdate(t, {
+      sessionUpdate: 'user_message_chunk',
+      messageId: 'u1',
+      content: { type: 'text', text: 'one' },
+    });
+    t = reduceSessionUpdate(t, {
+      sessionUpdate: 'agent_message_chunk',
+      messageId: 'a1',
+      content: { type: 'text', text: 'answer' },
+    });
+    t = reduceSessionUpdate(t, { sessionUpdate: 'tool_call', toolCallId: 'tool', title: 'Tool' });
+    t = reduceSessionUpdate(t, {
+      sessionUpdate: 'user_message_chunk',
+      messageId: 'u2',
+      content: { type: 'text', text: 'two' },
+    });
+    // Mid-turn cursor (after a1); u2's own cursor is missing.
+    t = reduceSessionUpdate(t, {
+      sessionUpdate: 'cursor_update',
+      cursorId: 'mid',
+      capabilities: { rewind: {} },
+      anchor: { type: 'agent_message', messageId: 'a1', position: 'after' },
+    });
+    assert.strictEqual(resolveCursorPosition(t, 'mid'), 2);
+    assert.isUndefined(rewindCursorForUserMessage(t, 3));
+    // Its own cursor, plus a sibling at the same boundary, resolve; the sibling survives the trim.
+    t = reduceSessionUpdate(t, {
+      sessionUpdate: 'cursor_update',
+      cursorId: 'before:u2',
+      capabilities: { rewind: {} },
+      anchor: { type: 'user_message', messageId: 'u2', position: 'before' },
+    });
+    t = reduceSessionUpdate(t, {
+      sessionUpdate: 'cursor_update',
+      cursorId: 'after:tool',
+      capabilities: { fork: {} },
+      anchor: { type: 'tool_call', toolCallId: 'tool', position: 'after' },
+    });
+    assert.strictEqual(rewindCursorForUserMessage(t, 3), 'before:u2');
+    const trimmed = trimTranscriptToCursor(t, 'before:u2');
+    assert.lengthOf(trimmed.items, 3);
+    assert.sameMembers([...trimmed.cursors.keys()], ['mid', 'after:tool']);
+  });
+
   it('forks a merged agent bubble at its last wire message id', () => {
     let t = emptySessionTranscript();
     for (const messageId of ['m1', 'm2']) {

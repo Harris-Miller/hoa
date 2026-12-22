@@ -61,6 +61,7 @@ type BackendConnection = ConnectionHandles & {
   additionalDirectories: boolean;
   /** The Agent advertised `sessionCapabilities.systemPrompt`, so session requests may carry an appended system prompt. */
   systemPrompt: boolean;
+  /** The Agent advertised AIR `sessionRewind`, so `_session/rewind` may be sent. */
   rewind: boolean;
   /** The Agent advertised `mcpCapabilities.http`, so the hub can be injected as an MCP server. */
   mcpHttp: boolean;
@@ -158,6 +159,7 @@ export const setBackendSystemPrompt = (launchTarget: AgentLaunchTarget, supporte
   }
 };
 
+/** Record whether the Backend connection's Agent advertised AIR `sessionRewind`. */
 export const setBackendRewind = (launchTarget: AgentLaunchTarget, supported: boolean): void => {
   const connection = backendConnections.get(launchTarget);
   if (connection !== undefined) connection.rewind = supported;

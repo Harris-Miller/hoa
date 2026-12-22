@@ -10,100 +10,89 @@ import {
   selectedSessionAtom,
   selectedSessionIdAtom,
 } from '../../../atoms/backendState.atoms.ts';
-import { forkSessionAtMessageAtomFn } from '../../../atoms/boundHarnessAtoms.ts';
 import { messageForkModeAtom } from '../../../atoms/messageActions.atoms.ts';
-import { selectedActiveSessionAtom } from '../../../atoms/selectedActiveSession.atoms.ts';
 import { forkPointForItem } from '../../../host/forkPoint.ts';
+import type { ForkPoint } from '../../../host/forkPoint.ts';
 import { FocusableTooltipButton } from '../../FocusableTooltipButton.tsx';
 import { ForkDialog } from '../composer/ForkDialog.tsx';
 import { useForkSurface } from '../useSessionChatSurface.tsx';
-import { MESSAGE_ACTION_REVEAL_CLASS } from './CopyMessageButton.tsx';
+import { MESSAGE_ACTION_REVEAL_CLASS } from './messageActionReveal.ts';
 
-/** Whole-session Fork dialog open state, outside the button so the dialog survives the button remounting or flipping variant. */
-const forkDialogOpenAtom = Atom.make(false);
+/** Fork dialog state, outside the button so the dialog survives the button remounting or flipping variant. `atMessage` is set for "Fork from here". */
+const forkDialogAtom = Atom.make<{ readonly atMessage?: ForkPoint } | undefined>(undefined);
 
-/** Renders the whole-session Fork dialog once, in a stable parent (the transcript). Closes when the Selected session changes. */
+/** Renders the Fork dialog once, in a stable parent (the transcript). Closes when the Selected session changes. */
 export const ForkSessionDialogHost: FC = () => {
   const { selectedLaunchTarget } = useForkSurface();
-  const open = useAtomValue(forkDialogOpenAtom);
-  const setOpen = useAtomSet(forkDialogOpenAtom);
+  const dialog = useAtomValue(forkDialogAtom);
+  const setDialog = useAtomSet(forkDialogAtom);
   const sessionId = useAtomValue(selectedSessionIdAtom);
   useEffect(() => {
-    setOpen(false);
-  }, [sessionId, setOpen]);
-  if (!open || selectedLaunchTarget === undefined) return null;
+    setDialog(undefined);
+  }, [sessionId, setDialog]);
+  if (dialog === undefined || selectedLaunchTarget === undefined) return null;
   return (
     <ForkDialog
+      {...(dialog.atMessage === undefined ? {} : { atMessage: dialog.atMessage })}
       launchTarget={selectedLaunchTarget}
       onClose={() => {
-        setOpen(false);
+        setDialog(undefined);
       }}
     />
   );
 };
 
-/** Whole-session Fork on the last agent message: same gating, reasons, dialog and action the session strip used to have. */
-const ForkSessionButton: FC = () => {
+/** Whether the footer shows a fork button for `itemId` (so it renders even when the Copy button is hidden). */
+export const useHasForkButton = (itemId: string): boolean => useAtomValue(messageForkModeAtom(itemId)) !== 'hidden';
+
+const ForkButton: FC<{ readonly atMessageMode: boolean; readonly itemId: string }> = ({ atMessageMode, itemId }) => {
   const { canForkBase, forkUnavailableReason, onClientError, requestFork } = useForkSurface();
   const canTakeDirectories = useAtomValue(selectedBackendHarnessCanTakeDirectoriesAtom);
-  const setForking = useAtomSet(forkDialogOpenAtom);
+  const setDialog = useAtomSet(forkDialogAtom);
+  const registry = useContext(RegistryContext);
+  const fork = (atMessage?: ForkPoint) => {
+    if (canTakeDirectories) setDialog(atMessage === undefined ? {} : { atMessage });
+    else requestFork(undefined, atMessage)?.catch(onClientError);
+  };
+  const label = atMessageMode ? 'Fork from here' : 'Fork';
   return (
     <FocusableTooltipButton
-      aria-label="Fork"
+      aria-label={label}
       className={MESSAGE_ACTION_REVEAL_CLASS}
       {...(canForkBase ? {} : { description: forkUnavailableReason })}
       disabled={!canForkBase}
       onClick={() => {
-        if (canTakeDirectories) setForking(true);
-        else requestFork()?.catch(onClientError);
-      }}
-      size="icon-xs"
-      tooltip={forkUnavailableReason ?? 'Fork this session'}
-      variant="ghost"
-    >
-      <GitFork aria-hidden />
-    </FocusableTooltipButton>
-  );
-};
-
-/** Whether the footer shows a fork button for `itemId` (so it renders even when the Copy button is hidden). */
-export const useHasForkButton = (itemId: string): boolean => {
-  const mode = useAtomValue(messageForkModeAtom(itemId));
-  const active = useAtomValue(selectedActiveSessionAtom);
-  return mode === 'session' || (mode === 'at-message' && active?.cwd !== undefined);
-};
-
-/**
- * Fork on an agent message. `at-message` forks at that message ("Fork from here", providers that fork at a message);
- * `session` forks the whole session (last agent message only). Renders nothing otherwise. Needs a `group/copy` ancestor.
- */
-export const ForkFromHereButton: FC<{ readonly itemId: string }> = ({ itemId }) => {
-  const mode = useAtomValue(messageForkModeAtom(itemId));
-  const active = useAtomValue(selectedActiveSessionAtom);
-  const registry = useContext(RegistryContext);
-  const fork = useAtomSet(forkSessionAtMessageAtomFn, { mode: 'promise' });
-  if (mode === 'session') return <ForkSessionButton />;
-  if (mode !== 'at-message' || active?.cwd === undefined) return null;
-  const { cwd, launchTarget, sessionId } = active;
-  return (
-    <FocusableTooltipButton
-      aria-label="Fork from here"
-      className={MESSAGE_ACTION_REVEAL_CLASS}
-      onClick={() => {
+        if (!atMessageMode) {
+          fork();
+          return;
+        }
         // Resolved at click time: streaming may have merged later messages into this bubble since it rendered.
         const transcript = registry.get(selectedSessionAtom)?.transcript;
         if (transcript === undefined) return;
         forkPointForItem(transcript, itemId)
-          .then(atMessage => (atMessage === undefined ? undefined : fork({ atMessage, cwd, launchTarget, sessionId })))
+          .then(atMessage => {
+            if (atMessage !== undefined) fork(atMessage);
+          })
           .catch(() => {
             toast.error('Could not fork the session');
           });
       }}
       size="icon-xs"
-      tooltip="Fork from here"
+      tooltip={forkUnavailableReason ?? (atMessageMode ? 'Fork from here' : 'Fork this session')}
       variant="ghost"
     >
       <GitFork aria-hidden />
     </FocusableTooltipButton>
   );
+};
+
+/**
+ * Fork on an agent message, with the gating, disabled reasons, directories dialog and action the session strip's Fork
+ * had. `at-message` forks at that message ("Fork from here", providers that fork at a message); `session` forks the
+ * whole session (last agent message only). Renders nothing when hidden. Needs a `group/copy` ancestor.
+ */
+export const ForkFromHereButton: FC<{ readonly itemId: string }> = ({ itemId }) => {
+  const mode = useAtomValue(messageForkModeAtom(itemId));
+  // Split so surfaces without a fork surface (Subagent views, where the mode is always hidden) never need one.
+  return mode === 'hidden' ? null : <ForkButton atMessageMode={mode === 'at-message'} itemId={itemId} />;
 };

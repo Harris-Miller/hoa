@@ -1,6 +1,6 @@
 import type { AirForkMeta } from '@lib/effect-acp';
 
-import { forkMessageIdForItem } from './sessionUpdateReducer.ts';
+import { forkMessageIdForItem, wireMessageIdCount } from './sessionUpdateReducer.ts';
 import type { SessionTranscript } from './sessionUpdateReducer.ts';
 
 /** What `session/fork` needs to find an agent message: its id, plus content hash and 1-based rank to disambiguate. */
@@ -24,8 +24,7 @@ export const forkPointForItem = async (
   const index = transcript.messageIndices.get(itemId);
   const item = index === undefined ? undefined : transcript.items[index];
   if (messageId === undefined || index === undefined || item?.kind !== 'agent_message') return undefined;
-  const ids = [...transcript.messageIndices.values()].filter(i => i === index).length;
-  if (ids !== 1) return { messageId };
+  if (wireMessageIdCount(transcript, index) !== 1) return { messageId };
   const messageOccurrence = transcript.items
     .slice(0, index + 1)
     .filter(other => other.kind === 'agent_message' && other.text === item.text).length;
