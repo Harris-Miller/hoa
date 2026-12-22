@@ -44,7 +44,6 @@ vi.mock('../../atoms/boundHarnessAtoms.ts', async () => {
         },
       ),
     showProvidersOnStartupAtom: A.make(true),
-    signInAntigravityAtomFn: noop(),
   };
 });
 

@@ -65,7 +65,7 @@ const providers = [
   { name: 'Codex', via: 'codex-acp adapter', beta: false },
   { name: 'Claude', via: 'claude-agent-acp adapter', beta: false },
   // { name: 'Cursor', via: 'cursor-agent acp', beta: true },
-  // { name: 'Antigravity', via: 'managed ACP binary', beta: true },
+  // { name: 'Antigravity', via: 'agy CLI', beta: true },
 ];
 </script>
 

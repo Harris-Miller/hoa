@@ -244,12 +244,12 @@ describe('provider runtime download (npm)', () => {
 });
 
 describe('managed providers', () => {
-  it('are the launch targets with a runtime; Cursor runs its CLI directly', () => {
-    assert.isTrue(isManagedProvider('antigravity-acp'));
+  it('are the launch targets with a runtime; Antigravity and Cursor run their CLIs directly', () => {
+    assert.isFalse(isManagedProvider('antigravity-acp'));
     assert.isTrue(isManagedProvider('claude-agent-acp'));
     assert.isTrue(isManagedProvider('codex-acp'));
     assert.isFalse(isManagedProvider('cursor-acp'));
-    expectTypeOf<ManagedProviderLaunchTarget>().toEqualTypeOf<'antigravity-acp' | 'claude-agent-acp' | 'codex-acp'>();
+    expectTypeOf<ManagedProviderLaunchTarget>().toEqualTypeOf<'claude-agent-acp' | 'codex-acp'>();
   });
 });
 
@@ -332,90 +332,6 @@ describe('provider runtime resolve, cleanup and launch', () => {
       ).pipe(Effect.flip);
       assert.include(error.message, 'Could not read provider state');
       assert.deepStrictEqual(store.get(`${CLAUDE}/current.json`), { content: '{oops', kind: 'file' });
-    }),
-  );
-});
-
-describe('provider runtime download (antigravity)', () => {
-  const ANTI = `${ROOT}/antigravity-acp`;
-  const archiveBytes = new TextEncoder().encode('zip-bytes');
-  const sha256 = async (bytes: Uint8Array<ArrayBuffer>) =>
-    [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))]
-      .map(b => b.toString(16).padStart(2, '0'))
-      .join('');
-  const distribution = async (overrides: { readonly sha256?: string } = {}): Promise<ProviderDistribution> => ({
-    _tag: 'binary',
-    archive: 'https://dl.google.com/agy-extensions/releases/linux/a.zip',
-    args: ['--uid='],
-    cmd: 'agy_acp_server.par',
-    platform: 'linux-x86_64',
-    sha256: overrides.sha256 ?? (await sha256(archiveBytes)),
-    version: '1.4.5',
-  });
-  const zipHttp = Layer.succeed(
-    HttpClient.HttpClient,
-    HttpClient.make(request => Effect.succeed(HttpClientResponse.fromWeb(request, new Response(archiveBytes)))),
-  );
-  const unzips =
-    (store: Map<string, MapFsEntry>, members: readonly string[]) =>
-    (call: Spawned): Effect.Effect<SpawnResult, PlatformError.PlatformError> =>
-      Effect.sync(() => {
-        if (call.command === 'unzip') {
-          for (const member of members) {
-            store.set(`${call.args[3]}/${member}`, { content: member, kind: 'file' });
-          }
-        }
-        return { exitCode: 0 };
-      });
-  const runAnti = <A, E, R>(
-    effect: Effect.Effect<A, E, R>,
-    store: Map<string, MapFsEntry>,
-    respond: ReturnType<typeof unzips>,
-  ) => effect.pipe(Effect.provide(Layer.mergeAll(mapFsTestServices(store), spawnerLayer(respond, []), zipHttp)));
-
-  it.effect('verifies SHA-256, extracts, requires both binaries, and records command/arguments', () =>
-    Effect.gen(function* () {
-      const store = new Map<string, MapFsEntry>();
-      const dist = yield* Effect.promise(() => distribution());
-      const outcome = yield* runAnti(
-        downloadProviderRuntime('antigravity-acp', dist),
-        store,
-        unzips(store, ['agy_acp_server.par', 'localharness_external']),
-      );
-      assert.deepStrictEqual(outcome, { activated: true, version: '1.4.5' });
-      assert.isTrue(store.has(`${ANTI}/runtime/1.4.5/agy_acp_server.par`));
-      assert.isTrue(store.has(`${ANTI}/runtime/1.4.5/localharness_external`));
-      const active = yield* runAnti(resolveActiveRuntime('antigravity-acp'), store, unzips(store, []));
-      assert.strictEqual(active.distribution._tag === 'binary' && active.distribution.args[0], '--uid=');
-      assert.isFalse([...store.keys()].some(key => key.startsWith('/tmp/hoa-antigravity-')));
-    }),
-  );
-
-  it.effect('fails a SHA-256 mismatch and a missing harness binary, leaving nothing installable', () =>
-    Effect.gen(function* () {
-      const store = new Map<string, MapFsEntry>();
-      const bad = yield* Effect.promise(() => distribution({ sha256: 'f'.repeat(64) }));
-      const shaError = yield* runAnti(
-        downloadProviderRuntime('antigravity-acp', bad),
-        store,
-        unzips(store, ['agy_acp_server.par', 'localharness_external']),
-      ).pipe(Effect.flip);
-      assert.include(shaError.message, 'SHA-256');
-
-      const good = yield* Effect.promise(() => distribution());
-      const missing = yield* runAnti(
-        downloadProviderRuntime('antigravity-acp', good),
-        store,
-        unzips(store, ['agy_acp_server.par']),
-      ).pipe(Effect.flip);
-      assert.include(missing.message, 'localharness_external');
-      assert.isFalse([...store.keys()].some(key => key.startsWith(`${ANTI}/runtime/`)));
-      const state = yield* runAnti(
-        readProviderRuntimeState(LaunchTargetSchema.make('antigravity-acp')),
-        store,
-        unzips(store, []),
-      );
-      assert.deepStrictEqual(state._tag === 'Present' && state.document.catalog, []);
     }),
   );
 });

@@ -10,8 +10,8 @@ import type { ChatItemOf } from './chatItemOf.ts';
 
 /** What each action does; an action without a handler (or hint) is not shown. */
 export type SessionFailureHandlers = {
-  /** `login`: a sign-in button, or a caption hint when the provider signs in outside the app. */
-  readonly login?: { readonly hint: string; readonly onSignIn?: () => void };
+  /** `login`: a caption hint; every provider signs in outside the app. */
+  readonly login?: { readonly hint: string };
   /** With the `retry` action: continues the Session with a fixed prompt. The Row supplies this or `onRetry`, not both. */
   readonly onContinue?: () => void;
   readonly onNewSession?: () => void;
@@ -29,7 +29,7 @@ export const SessionFailureView: FC<{
   const showRetry = item.actions.includes('retry') && onRetry !== undefined;
   const showLogin = item.actions.includes('login') && login !== undefined;
   const showNewSession = item.actions.includes('new_session') && onNewSession !== undefined;
-  const hasButtons = showRetry || showNewSession || (showLogin && login.onSignIn !== undefined);
+  const hasButtons = showRetry || showNewSession;
   return (
     <li className="block py-0">
       <Collapsible
@@ -63,19 +63,12 @@ export const SessionFailureView: FC<{
             {item.details === undefined ? null : (
               <p className="text-sm whitespace-pre-wrap text-muted-foreground">{item.details}</p>
             )}
-            {showLogin && login.onSignIn === undefined ? (
-              <span className="text-xs text-muted-foreground">{login.hint}</span>
-            ) : null}
+            {showLogin ? <span className="text-xs text-muted-foreground">{login.hint}</span> : null}
             {hasButtons ? (
               <div className="flex gap-2">
                 {showRetry ? (
                   <Button onClick={onRetry} size="sm" variant="outline">
                     Retry
-                  </Button>
-                ) : null}
-                {showLogin && login.onSignIn !== undefined ? (
-                  <Button onClick={login.onSignIn} size="sm" variant="outline">
-                    Sign in
                   </Button>
                 ) : null}
                 {showNewSession ? (

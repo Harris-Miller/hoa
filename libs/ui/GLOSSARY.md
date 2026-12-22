@@ -143,12 +143,12 @@ What the Harness may ask of a launch target's ACP Agent on the current Backend c
 _Avoid_: initialize result (the raw response), ACP `agentCapabilities` (the wire field: only part of what is read, and not narrowed), capability helpers, advertised capabilities (when a Provider narrows them)
 
 **Bootstrap phase**:
-Harness-reported lifecycle while bringing a backend harness online: connecting → initialized → (signing-in for Antigravity Sign in) → usable → ready, or error. `usable`: initialize (and Sign in) done, and a Config option index exists (cached, or seeded by Config probe), so session RPCs (Bind, Materialize, resume) work and the launch target is selectable. `ready`: the backend is fully online; it does NOT wait for per-Project session lists (those run after `usable`, see Project list completeness). The retry counter resets here. Client-side setup only — not an ACP Session or Turn.
+Harness-reported lifecycle while bringing a backend harness online: connecting → initialized → usable → ready, or error. `usable`: initialize done, and a Config option index exists (cached, or seeded by Config probe), so session RPCs (Bind, Materialize, resume) work and the launch target is selectable. `ready`: the backend is fully online; it does NOT wait for per-Project session lists (those run after `usable`, see Project list completeness). The retry counter resets here. Client-side setup only — not an ACP Session or Turn.
 _Avoid_: Status, connection state, phase atoms
 
 **Sign in**:
-User-gated Antigravity Google account flow (`oauth-personal` / ACP `authenticate`) from Providers or the session composer. Product verb; not Vendor CLI `login`. Classified from the ACP `auth_required` error (or our own sign-in timeout), never from message text.
-_Avoid_: authenticate (wire), login, OAuth elicitation
+Done outside HOA, in the Vendor CLI (`claude`, `codex login`, `cursor-agent login`, `agy acp --login`); HOA shows the instruction, then Recheck / Restart. An Antigravity signed-out state is classified from the ACP `auth_required` error, never from message text.
+_Avoid_: authenticate (wire), OAuth elicitation, in-app sign-in
 
 **Plan file**:
 The file a Claude `ExitPlanMode` tool call names (`rawInput.planFilePath`), surfaced as a link above the Composer (plain text where the host cannot open files). Codex plans arrive as markdown with no file.
@@ -171,8 +171,8 @@ The button beside the Settings gear. Its badge counts pending Provider and App u
 _Avoid_: update toast, snackbar
 
 **Managed provider**:
-A Provider that has a Provider runtime (Claude, Codex, Antigravity). Cursor is not managed: it runs the Vendor CLI directly. Download, Install, Remove, and Check for latest apply only to managed providers.
-_Avoid_: Managed ACP Agent (a spawn kind, Antigravity only), bundled provider
+A Provider that has a Provider runtime (Claude, Codex). Antigravity and Cursor are not managed: they run the Vendor CLI directly. Download, Install, Remove, and Check for latest apply only to managed providers.
+_Avoid_: Managed ACP Agent (removed), bundled provider
 
 **Disabled**:
 The user switched a Provider off: no running backend, hidden from pickers, runtime files kept.
@@ -191,10 +191,6 @@ A global Node >= 22.16 and npm, checked at startup. The blocking Node modal (det
 
 **Startup Providers modal**:
 The compact provider matrix shown on every launch while "Show Providers on startup" is on, after the Node prerequisite and settings load. Closing it never unmounts providers.
-
-**Antigravity auth URL**:
-OAuth URL from the capture-only `BROWSER` helper during Sign in — copyable in UI; Host OpenUrl opens it.
-_Avoid_: elicitation URL
 
 **Config option index**:
 Per-launch-target index of default model, per-model selectable option rows, and Unavailable models. Hydrated from hoa-home cache before Backend Harnesses mount, seeded by Config probe when the cache is missing, then kept current and persisted by Lazy hydrate. Rows may be missing for models not yet selected.

@@ -37,8 +37,7 @@ Multi-context index for **Harness Orchestrating Agents**. Each package under `ap
 - **context-services → context-services-node**: context-services-node provides the Node/Bun live layer for the OS service defined in context-services
 - **context-services → context-services-tauri**: context-services-tauri provides the Tauri live layers for Host services and Effect platform primitives
 - **context-services → context-services-vscode-webview**: context-services-vscode-webview provides the webview Host services Live and extension↔webview IPC codec (Clipboard + IPC clients + OS snapshot; issue #83)
-- **desktop → external ACP agents**: Harness spawns provider subprocesses — ACP adapters from the adapter resource tree (`codex-acp`, `claude-agent-acp`), native Vendor CLI ACP (`cursor-acp` → `cursor-agent acp`), or managed Antigravity ACP (`antigravity-acp` → `agy_acp_server` under `~/.hoa/antigravity-acp/`) — and connects over stdio
-- **ui → hoa-home (Antigravity)**: pin download materializes into HOA home; spawn env sets `GEMINI_HOME` to `~/.hoa/antigravity-acp/home`
+- **desktop → external ACP agents**: Harness spawns provider subprocesses — ACP adapters from the adapter resource tree (`codex-acp`, `claude-agent-acp`), or native Vendor CLI ACP (`cursor-acp` → `cursor-agent acp`, `antigravity-acp` → `agy acp`) — and connects over stdio
 - **vscode → ui**: VS Code webview supplies Host Live via `@lib/context-services-vscode-webview` and reuses Harness application state (Track B / #83)
 - **vscode → context-services-vscode-webview**: extension host imports protocol codec/types for fulfillment; webview boots `makeHostServicesLive`
 

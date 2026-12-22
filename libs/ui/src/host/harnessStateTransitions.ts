@@ -469,7 +469,7 @@ const reconcileKeptConnectionLost = (snapshot: BackendHarnessSnapshot): BackendH
 /**
  * Connection lost: local state once the provider's ACP Connection is gone. Every session inactive with pendings
  * cleared, history and transcripts preserved (history marked unavailable), connection-scoped state reset to a fresh
- * bootstrap (phase, failure, initialize result and Agent capabilities, Sign in URL). Idempotent. Sessions are not
+ * bootstrap (phase, failure, initialize result and Agent capabilities). Idempotent. Sessions are not
  * reopened; the caller cancels pending interactions and unbinds the Virtual session.
  */
 export const reconcileConnectionLost = (snapshot: BackendHarnessSnapshot): BackendHarnessSnapshot => {
@@ -481,25 +481,18 @@ export const reconcileConnectionLost = (snapshot: BackendHarnessSnapshot): Backe
   return reconcileKeptConnectionLost(kept);
 };
 
-/** Bootstrap phase reported with its failure; the Sign in URL is dropped once the attempt is past signing in. */
+/** Bootstrap phase reported with its failure. */
 export const applyBootstrapPhase = (
   snapshot: BackendHarnessSnapshot,
   phase: AcpBootstrapPhase,
   failure: HarnessFailure | undefined,
 ): BackendHarnessSnapshot => ({
   ...snapshot,
-  ...(isUsablePhase(phase) || phase === 'error' || phase === 'connecting' ? { antigravityAuthUrl: undefined } : {}),
   failure,
   phase,
   sessionHistory: isUsablePhase(phase)
     ? snapshot.sessionHistory.map(({ unavailable: _unavailable, ...entry }) => entry)
     : snapshot.sessionHistory,
-});
-
-/** Antigravity Sign in URL captured from the BROWSER helper. */
-export const setAntigravityAuthUrl = (snapshot: BackendHarnessSnapshot, url: string): BackendHarnessSnapshot => ({
-  ...snapshot,
-  antigravityAuthUrl: url,
 });
 
 /**

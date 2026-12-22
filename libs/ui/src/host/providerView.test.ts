@@ -5,6 +5,7 @@ import {
   isRuntimeJobIdle,
   isSwitchingJob,
   overallStatus,
+  PROVIDER_META,
   providersToCheckForUpdates,
   readyToInstallVersion,
   STATUS_META,
@@ -31,6 +32,41 @@ const view = (overrides: Partial<ProviderView> = {}): ProviderView => ({
   liveSessions: 0,
   runtime: runtime(),
   ...overrides,
+});
+
+describe('Antigravity as a native CLI provider', () => {
+  const antigravity = (overrides: Partial<ProviderView> = {}) =>
+    view({
+      cli: { _tag: 'Found', path: '/home/op/.local/bin/agy' },
+      id: 'antigravity-acp',
+      runtime: undefined,
+      ...overrides,
+    });
+
+  it('has no runtime download: ready as soon as the CLI is found and signed in', () => {
+    assert.isUndefined(PROVIDER_META['antigravity-acp'].runtime);
+    assert.strictEqual(overallStatus(antigravity()), 'ready');
+  });
+
+  it('a missing CLI is unavailable with install guidance', () => {
+    const missing = antigravity({ cli: { _tag: 'Missing' } });
+    assert.strictEqual(overallStatus(missing), 'cli-missing');
+    assert.strictEqual(unavailableReason(missing), 'agy not found on PATH');
+    assert.isAbove(PROVIDER_META['antigravity-acp'].cliInstall.length, 0);
+  });
+
+  it('signs in through the CLI in a terminal', () => {
+    assert.strictEqual(overallStatus(antigravity({ auth: 'NotSignedIn' })), 'not-signed-in');
+    assert.deepStrictEqual(PROVIDER_META['antigravity-acp'].signIn, {
+      _tag: 'Cli',
+      command: 'agy acp --login',
+      hint: 'Run agy acp --login in a terminal.',
+    });
+  });
+
+  it('is never checked for runtime updates', () => {
+    assert.deepStrictEqual(providersToCheckForUpdates([antigravity()]), []);
+  });
 });
 
 describe('provider status', () => {
@@ -69,7 +105,6 @@ describe('provider status', () => {
   it('maps real harness phases from the failure tag, not its wording', () => {
     assert.deepStrictEqual(authFromHarness('connecting', undefined), { auth: 'Checking', harnessError: undefined });
     assert.deepStrictEqual(authFromHarness('initialized', undefined), { auth: 'Checking', harnessError: undefined });
-    assert.deepStrictEqual(authFromHarness('signing-in', undefined), { auth: 'SigningIn', harnessError: undefined });
     assert.deepStrictEqual(authFromHarness('usable', undefined), { auth: 'SignedIn', harnessError: undefined });
     assert.deepStrictEqual(authFromHarness('ready', undefined), { auth: 'SignedIn', harnessError: undefined });
     // The tag decides, so instruction wording can change freely...
@@ -104,7 +139,6 @@ const VIEW_BY_STATUS: Readonly<Record<OverallStatus, ProviderView>> = {
   'needs-runtime': view({ runtime: runtime(noRuntime) }),
   'not-signed-in': view({ auth: 'NotSignedIn' }),
   ready: view(),
-  'signing-in': view({ auth: 'SigningIn' }),
   switching: view({ runtime: runtime({ job: { _tag: 'Removing' } }) }),
 };
 
@@ -128,13 +162,7 @@ describe('per-status decisions', () => {
     const withHelp = entries
       .filter(([, provider]) => STATUS_META[overallStatus(provider)].startupHelp)
       .map(([status]) => status);
-    assert.deepStrictEqual(withHelp.toSorted(), [
-      'cli-missing',
-      'download-failed',
-      'error',
-      'not-signed-in',
-      'signing-in',
-    ]);
+    assert.deepStrictEqual(withHelp.toSorted(), ['cli-missing', 'download-failed', 'error', 'not-signed-in']);
   });
 
   it('treats only Idle and Failed jobs as idle', () => {
@@ -158,7 +186,8 @@ describe('providersToCheckForUpdates', () => {
     const views = [
       view(),
       view({ id: 'codex-acp', runtime: runtime({ latest: { _tag: 'Checking' } }) }),
-      view({ id: 'antigravity-acp', runtime: runtime({ job: { _tag: 'Installing', version: '1' } }) }),
+      view({ id: 'claude-agent-acp', runtime: runtime({ job: { _tag: 'Installing', version: '1' } }) }),
+      view({ id: 'antigravity-acp', runtime: undefined }),
       view({ id: 'cursor-acp', runtime: undefined }),
     ];
     assert.deepStrictEqual(providersToCheckForUpdates(views), ['claude-agent-acp']);

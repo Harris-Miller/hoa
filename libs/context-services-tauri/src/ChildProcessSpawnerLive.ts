@@ -9,7 +9,7 @@
  * WebView reload can reap orphans whose Effect finalizers never ran.
  */
 import { mapSpawnError, openQueuedChildProcessStdio, OS } from '@lib/context-services';
-import { Channel, invoke } from '@tauri-apps/api/core';
+import { invoke } from '@tauri-apps/api/core';
 import { Command } from '@tauri-apps/plugin-shell';
 import { Effect, Layer, Redacted } from 'effect';
 import * as PlatformError from 'effect/PlatformError';
@@ -54,65 +54,6 @@ const encodeChunk = (chunk: unknown): Uint8Array => {
   }
   throw new TypeError(`Unsupported shell IO chunk: ${Object.prototype.toString.call(chunk)}`);
 };
-
-/** Logical name of the Antigravity ACP server (`ANTIGRAVITY_ACP_SPAWN_NAME` in `@lib/hoa-home`). */
-const ANTIGRAVITY_SPAWN_NAME = 'agy_acp_server';
-
-type ProviderEvent =
-  | { readonly data: { readonly code: number }; readonly event: 'exit' }
-  | { readonly data: unknown; readonly event: 'stderr' | 'stdout' };
-
-/**
- * Antigravity is spawned by the constrained `spawn_antigravity_provider` Rust command, which reads the active
- * runtime's command and arguments from `current.json` itself (no symlink, never a webview-supplied path).
- * Stdio and exit arrive over a Channel; kill goes through the tracked process-tree kill.
- */
-const spawnAntigravityProvider = Effect.fnUntraced(function* (
-  command: Extract<EffectCommand, { readonly _tag: 'StandardCommand' }>,
-) {
-  yield* Effect.logInfo('Spawning Antigravity provider');
-  const env: Record<string, string> = {};
-  for (const [key, value] of Object.entries(command.options.env ?? {})) {
-    if (value !== undefined) {
-      env[key] = Redacted.isRedacted(value) ? Redacted.value(value) : value;
-    }
-  }
-  const stdio = yield* openQueuedChildProcessStdio();
-  const channel = new Channel<ProviderEvent>();
-  channel.onmessage = message => {
-    try {
-      switch (message.event) {
-        case 'stdout':
-          stdio.onStdoutChunk(encodeChunk(message.data));
-          break;
-        case 'stderr':
-          stdio.onStderrChunk(encodeChunk(message.data));
-          break;
-        case 'exit':
-          stdio.onExit(message.data.code);
-          break;
-      }
-    } catch (cause) {
-      stdio.onStdoutFail(cause);
-    }
-  };
-  const pid = yield* Effect.tryPromise({
-    catch: cause => mapSpawnError('spawn', cause),
-    try: () => invoke<number>('spawn_antigravity_provider', { env, onEvent: channel }),
-  }).pipe(Effect.tapError(error => Effect.logError('Antigravity spawn failed', error.message)));
-  return yield* stdio.finalize({
-    kill: Effect.tryPromise({
-      catch: cause => mapSpawnError('kill', cause),
-      try: () => invoke('kill_tracked_process_tree', { pid }),
-    }).pipe(Effect.asVoid),
-    pid,
-    writeStdin: chunk =>
-      Effect.tryPromise({
-        catch: cause => mapSpawnError('stdin', cause),
-        try: () => invoke('write_provider_stdin', { data: Array.from(chunk), pid }),
-      }).pipe(Effect.asVoid),
-  });
-});
 
 const spawnStandard = Effect.fnUntraced(
   function* (
@@ -246,9 +187,7 @@ const makeSpawn =
         ),
       );
     }
-    return command.command === ANTIGRAVITY_SPAWN_NAME
-      ? spawnAntigravityProvider(command)
-      : spawnStandard(command, hostEnv);
+    return spawnStandard(command, hostEnv);
   };
 
 /** Tauri `ChildProcessSpawner` Layer (requires {@link OS} for extendEnv). */

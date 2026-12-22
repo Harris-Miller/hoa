@@ -10,8 +10,8 @@ import * as PlatformError from 'effect/PlatformError';
 import { ChildProcessSpawner } from 'effect/process';
 
 import { makeAcpLaunchCommand } from './acpLaunchCommand.ts';
-import { AntigravitySignInTimedOut, classifyBootstrapFailure } from './antigravityAuth.ts';
 import { runBackendHarness } from './backendHarness.ts';
+import { classifyBootstrapFailure } from './bootstrapFailure.ts';
 import { findExecutableOnPath, requireExecutableOnPath } from './findExecutableOnPath.ts';
 import type { HarnessFailure } from './harnessFailure.ts';
 
@@ -47,7 +47,7 @@ const PROVIDERS = '/home/operator/.hoa/providers';
 
 /** `current.json` + required files for an active, completed runtime. */
 const activeRuntime = (
-  launchTarget: 'antigravity-acp' | 'claude-agent-acp' | 'codex-acp',
+  launchTarget: 'claude-agent-acp' | 'codex-acp',
   distribution: Record<string, unknown>,
   requiredFiles: readonly string[],
 ): Record<string, string> => {
@@ -67,21 +67,6 @@ const npmRuntime = (launchTarget: 'claude-agent-acp' | 'codex-acp') =>
   activeRuntime(launchTarget, { _tag: 'npm', package: `@agentclientprotocol/${launchTarget}`, version: '1.0.0' }, [
     `node_modules/@agentclientprotocol/${launchTarget}/dist/index.js`,
   ]);
-
-const antigravityRuntime = () =>
-  activeRuntime(
-    'antigravity-acp',
-    {
-      _tag: 'binary',
-      archive: 'https://dl.google.com/agy-extensions/a.zip',
-      args: ['--uid='],
-      cmd: 'agy_acp_server.par',
-      platform: 'linux-x86_64',
-      sha256: 'a'.repeat(64),
-      version: '1.4.5',
-    },
-    ['agy_acp_server.par', 'localharness_external'],
-  );
 
 const bundledResourceLayer = Layer.succeed(BundledResource, {
   resolve: (resourcePath: string) => Effect.succeed(`/resources/${resourcePath}`),
@@ -281,26 +266,50 @@ describe('makeAcpLaunchCommand', () => {
     ),
   );
 
-  it.effect('builds agy_acp_server from the recorded command and arguments, offline', () =>
+  it.effect('builds `agy acp` from the CLI on PATH with no managed runtime and no auth probe', () =>
     Effect.gen(function* () {
       const command = yield* makeAcpLaunchCommand('antigravity-acp');
       assert.strictEqual(command._tag, 'StandardCommand');
-      assert.strictEqual(command.command, 'agy_acp_server');
-      assert.deepStrictEqual(command.args, ['--uid=']);
-      assert.strictEqual(command.options.extendEnv, false);
-      assert.strictEqual(command.options.env?.GEMINI_HOME, `${PROVIDERS}/antigravity-acp/home`);
-      assert.strictEqual(command.options.env?.AGY_ACP_FORCE_FILE_STORAGE, '1');
-      assert.strictEqual(command.options.env?.BROWSER, `${PROVIDERS}/antigravity-acp/browser-helper`);
-      assert.strictEqual(
-        command.options.env?.ANTIGRAVITY_HARNESS_PATH,
-        `${PROVIDERS}/antigravity-acp/runtime/1.4.5/localharness_external`,
-      );
-      assert.strictEqual(command.options.stderr, 'pipe');
+      assert.strictEqual(command.command, 'agy');
+      assert.deepStrictEqual(command.args, ['acp']);
+      assert.strictEqual(command.options.extendEnv, true);
+      assert.isUndefined(command.options.env);
     }).pipe(
+      // A failing auth spawner proves no `status` probe runs: a signed-out CLI answers over ACP instead.
       Effect.provide(
-        adapterServices({ PATH: '/usr/bin' }, new Set(), authOkSpawnerLayer, 'linux', antigravityRuntime()),
+        adapterServices(
+          { PATH: '/home/operator/.local/bin:/usr/bin' },
+          new Set(['/home/operator/.local/bin/agy']),
+          authFailSpawnerLayer,
+        ),
       ),
     ),
+  );
+
+  it.effect('finds the official Windows install location `agy.exe` on PATH', () =>
+    Effect.gen(function* () {
+      const command = yield* makeAcpLaunchCommand('antigravity-acp');
+      assert.strictEqual(command.command, 'agy');
+      assert.deepStrictEqual(command.args, ['acp']);
+    }).pipe(
+      Effect.provide(
+        adapterServices(
+          { PATH: 'C:\\Users\\op\\AppData\\Local\\agy\\bin;C:\\Windows' },
+          new Set(['C:\\Users\\op\\AppData\\Local\\agy\\bin\\agy.exe']),
+          authOkSpawnerLayer,
+          'win32',
+        ),
+      ),
+    ),
+  );
+
+  it.effect('fails with the missing CLI when `agy` is not on PATH', () =>
+    Effect.gen(function* () {
+      const error = yield* makeAcpLaunchCommand('antigravity-acp').pipe(Effect.flip);
+      assert.strictEqual(error._tag, 'MissingLaunchPrerequisite');
+      assert.strictEqual(error.executable, 'agy');
+      assert.strictEqual(error.message, '`agy` not found on PATH');
+    }).pipe(Effect.provide(adapterServices({ PATH: '/usr/bin' }, new Set(['/usr/bin/node'])))),
   );
 
   it.effect('fails without spawning when vendor CLI is missing', () =>
@@ -485,7 +494,7 @@ describe('auth messages through bootstrap publication', () => {
       _tag: 'NotSignedIn',
       message: '`codex` is not authenticated — run `codex login`',
     });
-    // Wording never decides: only the ACP `auth_required` code or our own timeout do.
+    // Wording never decides: only the ACP `auth_required` code does, and it carries the CLI sign-in instruction.
     assert.deepStrictEqual(classifyBootstrapFailure('antigravity-acp', Cause.fail(new Error('please sign in'))), {
       _tag: 'Failed',
       message: 'please sign in',
@@ -496,15 +505,7 @@ describe('auth messages through bootstrap publication', () => {
     );
     assert.deepStrictEqual(
       classifyBootstrapFailure('antigravity-acp', Cause.fail(makeAcpError(-32000, 'Session unavailable'))),
-      { _tag: 'NotSignedIn', message: 'Session unavailable' },
-    );
-    // The sign-in timeout stays NotSignedIn (Sign in button shows) but keeps its own wording.
-    assert.deepStrictEqual(
-      classifyBootstrapFailure(
-        'antigravity-acp',
-        Cause.fail(new AntigravitySignInTimedOut({ message: 'Gave up waiting for the browser' })),
-      ),
-      { _tag: 'NotSignedIn', message: 'Gave up waiting for the browser' },
+      { _tag: 'NotSignedIn', message: '`agy` is not authenticated — run `agy acp --login`' },
     );
     assert.deepStrictEqual(classifyBootstrapFailure('antigravity-acp', Cause.die('boom')), {
       _tag: 'Failed',

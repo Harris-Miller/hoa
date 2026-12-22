@@ -3,7 +3,12 @@ import { assert, describe, it } from '@effect/vitest';
 import { classifyVendorAuthFailure, notAuthenticatedMessage } from './authMessages.ts';
 import type { VendorAuthLaunchTarget } from './authMessages.ts';
 
-const VENDOR_TARGETS: readonly VendorAuthLaunchTarget[] = ['claude-agent-acp', 'codex-acp', 'cursor-acp'];
+const VENDOR_TARGETS: readonly VendorAuthLaunchTarget[] = [
+  'antigravity-acp',
+  'claude-agent-acp',
+  'codex-acp',
+  'cursor-acp',
+];
 
 describe('classifyVendorAuthFailure', () => {
   it('classifies known auth failures as NotSignedIn with the instruction text', () => {
@@ -26,12 +31,5 @@ describe('classifyVendorAuthFailure', () => {
     ]) {
       assert.deepStrictEqual(classifyVendorAuthFailure('codex-acp', message), { _tag: 'Failed', message });
     }
-  });
-
-  it('does not classify antigravity here', () => {
-    assert.deepStrictEqual(classifyVendorAuthFailure('antigravity-acp', 'not signed in'), {
-      _tag: 'Failed',
-      message: 'not signed in',
-    });
   });
 });

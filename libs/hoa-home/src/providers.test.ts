@@ -10,12 +10,7 @@ import {
   readProviderRuntimeState,
   writeProviderRuntimeDocument,
 } from './providerRuntimeState.ts';
-import {
-  antigravityProviderBrowserHelperPath,
-  antigravityProviderHomeDir,
-  providerCurrentJsonPath,
-  providerRuntimeDir,
-} from './providers.ts';
+import { providerCurrentJsonPath, providerRuntimeDir } from './providers.ts';
 import { mapFsTestServices } from './testing/mapFsTestServices.ts';
 import type { MapFsEntry } from './testing/mapFsTestServices.ts';
 
@@ -30,12 +25,10 @@ describe('provider paths and runtime state', () => {
   });
 
   layer(mapFsTestServices(store))(layeredIt => {
-    layeredIt.effect('resolves runtime, current.json and Antigravity paths under providers/', () =>
+    layeredIt.effect('resolves runtime, and current.json paths under providers/', () =>
       Effect.gen(function* () {
         assert.strictEqual(yield* providerRuntimeDir(claude, '1.2.3'), `${ROOT}/claude-agent-acp/runtime/1.2.3`);
         assert.strictEqual(yield* providerCurrentJsonPath(claude), `${ROOT}/claude-agent-acp/current.json`);
-        assert.strictEqual(yield* antigravityProviderHomeDir(), `${ROOT}/antigravity-acp/home`);
-        assert.strictEqual(yield* antigravityProviderBrowserHelperPath(), `${ROOT}/antigravity-acp/browser-helper`);
       }),
     );
 

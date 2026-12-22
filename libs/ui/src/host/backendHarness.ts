@@ -18,19 +18,13 @@ import {
   PROCESS_PID,
   RETRY_MAX_ATTEMPTS,
 } from '@lib/hub/telemetryKeys';
-import { Cause, Effect, Exit, Ref } from 'effect';
+import { Cause, Effect, Exit } from 'effect';
 
 import { makeAcpLaunchCommand } from './acpLaunchCommand.ts';
 import type { AcpBootstrapPhase } from './acpSessionBootstrap.ts';
 import { agentCapabilitiesFrom, clientCapabilitiesFor, supportsMcpHttp } from './agentCapabilities.ts';
 import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
-import {
-  ANTIGRAVITY_OAUTH_PERSONAL,
-  ANTIGRAVITY_SIGN_IN_TIMEOUT,
-  AntigravitySignInTimedOut,
-  classifyBootstrapFailure,
-  consumeAntigravityAuthStderr,
-} from './antigravityAuth.ts';
+import { classifyBootstrapFailure } from './bootstrapFailure.ts';
 import { makeClientHandlers } from './clientHandlers.ts';
 import type { ConfigOptionIndex } from './configProbe.ts';
 import { runConfigProbe, runFullConfigProbe } from './configProbe.ts';
@@ -46,8 +40,6 @@ import {
 } from './sessionRpc.ts';
 import type { VendorNotAuthenticated } from './vendorCliAuth.ts';
 
-export { AntigravitySignInTimedOut };
-
 export type RpcWireEntry = {
   readonly direction: 'in' | 'out';
   readonly id: string;
@@ -56,7 +48,6 @@ export type RpcWireEntry = {
 };
 
 export type BackendHarnessCallbacks = BackendConnectionReports & {
-  readonly onAntigravityAuthUrl?: (url: string) => void;
   readonly hasConfigOptionIndex: () => boolean;
   readonly onConfigOptionIndexPublish: (index: ConfigOptionIndex) => void;
   readonly onElicitationCreate: (
@@ -74,26 +65,6 @@ export type BackendHarnessCallbacks = BackendConnectionReports & {
   readonly onRpcMessage: (direction: RpcWireEntry['direction'], message: unknown) => void;
   readonly onSessionUpdate: (sessionId: string, update: unknown) => void;
 };
-
-const pendingSignInRefs = new Map<AgentLaunchTarget, Ref.Ref<boolean>>();
-
-const getOrCreateBoolRef = (
-  map: Map<AgentLaunchTarget, Ref.Ref<boolean>>,
-  launchTarget: AgentLaunchTarget,
-): Ref.Ref<boolean> => {
-  const existing = map.get(launchTarget);
-  if (existing !== undefined) {
-    return existing;
-  }
-  const created = Ref.makeUnsafe(false);
-  map.set(launchTarget, created);
-  return created;
-};
-
-/** Mark Antigravity harness to run Sign in (`authenticate`) on the next bootstrap. */
-export const requestAntigravitySignIn = Effect.fn('requestAntigravitySignIn')(function* () {
-  yield* Ref.set(getOrCreateBoolRef(pendingSignInRefs, 'antigravity-acp'), true);
-});
 
 const MAX_CONNECT_ATTEMPTS = 3;
 
@@ -131,7 +102,7 @@ export const probeFreshConfigOptionIndex = Effect.fn('probeFreshConfigOptionInde
     effect.pipe(Effect.annotateLogs({ [ACP_LAUNCH_TARGET]: launchTarget, [CODE_NAMESPACE]: 'backendHarness' })),
 );
 
-/** Connect + initialize + optional Sign in + Config probe when the index cache is missing (`usable`), then `ready`. Session History is never listed here: `session/list` runs only from Import. */
+/** Connect + initialize + Config probe when the index cache is missing (`usable`), then `ready`. Session History is never listed here: `session/list` runs only from Import. */
 const bootstrapOnce = Effect.fn('bootstrapOnce', { root: true })(
   function* (launchTarget: AgentLaunchTarget, handlers: BackendHarnessCallbacks, onReady: () => void) {
     yield* Effect.annotateCurrentSpan({ [ACP_LAUNCH_TARGET]: launchTarget });
@@ -171,26 +142,6 @@ const bootstrapOnce = Effect.fn('bootstrapOnce', { root: true })(
     handlers.onInitializeResult(initializeResult);
     handlers.onPhase('initialized');
     yield* Effect.logInfo('ACP harness initialized');
-
-    const pendingSignIn =
-      launchTarget === 'antigravity-acp' &&
-      (yield* Ref.getAndSet(getOrCreateBoolRef(pendingSignInRefs, launchTarget), false));
-    if (pendingSignIn) {
-      handlers.onPhase('signing-in');
-      yield* Effect.logInfo('ACP harness Antigravity Sign in');
-      yield* Effect.forkScoped(
-        consumeAntigravityAuthStderr(connection.handle.stderr, handlers.onAntigravityAuthUrl).pipe(
-          Effect.catchCause(cause => Effect.logWarning('Antigravity stderr auth consumer stopped', cause)),
-        ),
-      );
-      yield* agent.authenticate({ methodId: ANTIGRAVITY_OAUTH_PERSONAL }).pipe(
-        Effect.timeoutOrElse({
-          duration: ANTIGRAVITY_SIGN_IN_TIMEOUT,
-          orElse: () => Effect.fail(new AntigravitySignInTimedOut({ message: 'Antigravity Sign in timed out' })),
-        }),
-      );
-      yield* Effect.logInfo('ACP harness Antigravity Sign in complete');
-    }
 
     // Cold cache only: one probe session seeds the index; later rows arrive by Lazy hydrate.
     if (!handlers.hasConfigOptionIndex()) {

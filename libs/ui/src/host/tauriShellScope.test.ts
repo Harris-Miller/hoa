@@ -41,6 +41,11 @@ describe('Tauri shell scope', () => {
     assert.deepStrictEqual(entry.args, hold.args);
   });
 
+  it('spawns the Antigravity CLI only as `agy acp`', () => {
+    const entries = spawnScope().filter(candidate => candidate.cmd === 'agy');
+    assert.deepStrictEqual(entries, [{ args: ['acp'], cmd: 'agy', name: 'agy' }]);
+  });
+
   it.each([
     ['unix', npmUnix, 'npm'],
     ['windows', npmWindows, 'npm.cmd'],

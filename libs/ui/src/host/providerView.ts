@@ -50,7 +50,7 @@ export type RuntimeView = {
   readonly latest: LatestCheck;
 };
 
-export type AuthState = 'Checking' | 'NotSignedIn' | 'SignedIn' | 'SigningIn' | 'Unknown';
+export type AuthState = 'Checking' | 'NotSignedIn' | 'SignedIn' | 'Unknown';
 
 export type ProviderView = {
   readonly auth: AuthState;
@@ -61,7 +61,7 @@ export type ProviderView = {
   readonly id: AgentLaunchTarget;
   /** Live sessions of THIS instance. */
   readonly liveSessions: number;
-  /** `undefined` = provider has no managed runtime (Cursor). */
+  /** `undefined` = provider has no managed runtime (native CLI providers). */
   readonly runtime: RuntimeView | undefined;
 };
 
@@ -71,23 +71,23 @@ export type ProviderMeta = {
   readonly cliInstall: readonly CommandHint[];
   readonly cliName: string | undefined;
   readonly label: string;
-  /** `undefined` = no managed runtime (Cursor). */
-  readonly runtime:
-    | { readonly _tag: 'npm'; readonly package: string }
-    | { readonly _tag: 'registry'; readonly package: string }
-    | undefined;
+  /** `undefined` = no managed runtime (native CLI providers). */
+  readonly runtime: { readonly _tag: 'npm'; readonly package: string } | undefined;
   readonly signIn:
     | { readonly _tag: 'Cli'; readonly command: string; readonly hint: string }
-    | { readonly _tag: 'InApp'; readonly hint: string };
+    | { readonly _tag: 'None'; readonly hint: string };
 };
 
 export const PROVIDER_META = {
   'antigravity-acp': {
-    cliInstall: [],
-    cliName: undefined,
+    cliInstall: [
+      { command: 'curl -fsSL https://antigravity.google/cli/install.sh | bash', label: 'macOS / Linux' },
+      { command: 'irm https://antigravity.google/cli/install.ps1 | iex', label: 'Windows (PowerShell)' },
+    ],
+    cliName: 'agy',
     label: 'Antigravity',
-    runtime: { _tag: 'registry', package: 'agy_acp_server' },
-    signIn: { _tag: 'InApp', hint: 'Sign in with Google in your browser. No CLI needed.' },
+    runtime: undefined,
+    signIn: { _tag: 'Cli', command: 'agy acp --login', hint: 'Run agy acp --login in a terminal.' },
   },
   'claude-agent-acp': {
     cliInstall: [
@@ -122,7 +122,7 @@ export const PROVIDER_META = {
     cliName: undefined,
     label: 'Mock ACP',
     runtime: undefined,
-    signIn: { _tag: 'InApp', hint: 'The scripted mock agent needs no sign-in.' },
+    signIn: { _tag: 'None', hint: 'The scripted mock agent needs no sign-in.' },
   },
 } as const satisfies Record<AgentLaunchTarget, ProviderMeta>;
 
@@ -141,7 +141,6 @@ export type OverallStatus =
   | 'needs-runtime'
   | 'not-signed-in'
   | 'ready'
-  | 'signing-in'
   | 'switching';
 
 /**
@@ -179,8 +178,6 @@ export const overallStatus = (p: ProviderView): OverallStatus => {
       return p.harnessError === undefined ? 'checking' : 'error';
     case 'NotSignedIn':
       return 'not-signed-in';
-    case 'SigningIn':
-      return 'signing-in';
     case 'SignedIn':
       return 'ready';
   }
@@ -222,7 +219,6 @@ export const STATUS_META: Readonly<Record<OverallStatus, StatusMeta>> = {
   },
   'not-signed-in': { label: 'Not signed in', startupHelp: true, tone: 'warning', unavailable: undefined },
   ready: { label: 'Ready', startupHelp: false, tone: 'success', unavailable: undefined },
-  'signing-in': { label: 'Signing in…', startupHelp: true, tone: 'info', unavailable: undefined },
   switching: { label: 'Switching runtime…', startupHelp: false, tone: 'info', unavailable: undefined },
 };
 
@@ -245,7 +241,6 @@ export const statusHeadline = (p: ProviderView): string => {
     case 'downloading':
     case 'needs-runtime':
     case 'not-signed-in':
-    case 'signing-in':
     case 'switching':
       return STATUS_META[status].label;
   }
@@ -280,8 +275,6 @@ export const authFromHarness = (
     case 'usable':
     case 'ready':
       return { auth: 'SignedIn', harnessError: undefined };
-    case 'signing-in':
-      return { auth: 'SigningIn', harnessError: undefined };
     case 'connecting':
     case 'initialized':
       return { auth: 'Checking', harnessError: undefined };

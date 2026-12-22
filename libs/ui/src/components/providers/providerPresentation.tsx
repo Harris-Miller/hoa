@@ -155,15 +155,8 @@ export const ProviderHelp = ({
     case 'error':
       return <Notice severity="error">{provider.harnessError}</Notice>;
     case 'not-signed-in':
-    case 'signing-in':
-      if (meta.signIn._tag === 'InApp') {
-        return (
-          <p className="text-sm text-muted-foreground">
-            {status === 'signing-in'
-              ? 'Waiting for Google sign-in. A browser window should have opened.'
-              : meta.signIn.hint}
-          </p>
-        );
+      if (meta.signIn._tag === 'None') {
+        return <p className="text-sm text-muted-foreground">{meta.signIn.hint}</p>;
       }
       return (
         <div className={cn('flex flex-col', gap)}>
@@ -174,9 +167,9 @@ export const ProviderHelp = ({
     case 'needs-runtime':
       return (
         <p className="text-sm text-muted-foreground">
-          {meta.runtime?._tag === 'npm'
-            ? `Downloads ${meta.runtime.package} (latest) with npm into ${providerDisplayPath(provider.id, PROVIDER_RUNTIME_DIRNAME)}/.`
-            : `Downloads agy_acp_server (latest from the ACP registry, sha256-verified) into ${providerDisplayPath(provider.id, PROVIDER_RUNTIME_DIRNAME)}/.`}
+          {meta.runtime === undefined
+            ? null
+            : `Downloads ${meta.runtime.package} (latest) with npm into ${providerDisplayPath(provider.id, PROVIDER_RUNTIME_DIRNAME)}/.`}
         </p>
       );
     case 'checking':

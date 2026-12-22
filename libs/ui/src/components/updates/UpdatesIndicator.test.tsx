@@ -35,10 +35,6 @@ vi.mock('../../atoms/boundHarnessAtoms.ts', async () => {
     ),
     removeAtomFn: recorder('remove'),
     setProviderEnabledAtomFn: recorder('enable'),
-    signInAntigravityAtomFn: A.writable(
-      () => undefined,
-      () => undefined,
-    ),
   };
 });
 

@@ -56,7 +56,7 @@ describe('SessionFailureView', () => {
   it('shows only offered, handled actions after expanding and calls their handlers', () => {
     const calls: string[] = [];
     renderView(item({ actions: ['retry', 'new_session'] }), {
-      login: { hint: 'ignored', onSignIn: () => calls.push('login') },
+      login: { hint: 'ignored' },
       onNewSession: () => calls.push('new'),
       onRetry: () => calls.push('retry'),
     });
@@ -73,16 +73,11 @@ describe('SessionFailureView', () => {
     assert.isNull(screen.queryByText('Retry'));
   });
 
-  it('login without an in-app sign-in shows the hint as text; with one, a button', () => {
-    renderView(item({ actions: ['login'] }), { login: { hint: 'Run codex login in a terminal.' } });
+  it('login shows the sign-in hint as text', () => {
+    renderView(item({ actions: ['login'] }), { login: { hint: 'Run agy acp --login in a terminal.' } });
     expand();
-    assert.isNotNull(screen.queryByText('Run codex login in a terminal.'));
-    cleanup();
-    const calls: string[] = [];
-    renderView(item({ actions: ['login'] }), { login: { hint: 'h', onSignIn: () => calls.push('in') } });
-    expand();
-    fireEvent.click(screen.getByText('Sign in'));
-    assert.deepStrictEqual(calls, ['in']);
+    assert.isNotNull(screen.queryByText('Run agy acp --login in a terminal.'));
+    assert.isNull(screen.queryByText('Sign in'));
   });
 
   it('Continue handler with retry action shows Continue while collapsed and calls it', () => {

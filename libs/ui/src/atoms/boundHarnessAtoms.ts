@@ -97,13 +97,7 @@ export const { refreshSessionFsListingAtomFn } = createSessionFsListingAtoms(hos
 
 const harnessAtoms = createHarnessAtoms(hostBag, { setModelPickerPrefsAtom });
 
-export const {
-  backendHarnessAtom,
-  restartBackendAtomFn,
-  signInAntigravityAtomFn,
-  startBackendAtomFn,
-  stopBackendAtomFn,
-} = harnessAtoms;
+export const { backendHarnessAtom, restartBackendAtomFn, startBackendAtomFn, stopBackendAtomFn } = harnessAtoms;
 
 export const {
   checkLatestAtomFn,

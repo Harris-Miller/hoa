@@ -21,7 +21,7 @@ import { emptySessionTranscript } from './sessionUpdateReducer.ts';
 import type { SessionUsage } from './sessionUsage.ts';
 import type { SubagentRecord } from './subagent.ts';
 
-export type AcpBootstrapPhase = 'connecting' | 'error' | 'initialized' | 'ready' | 'signing-in' | 'usable';
+export type AcpBootstrapPhase = 'connecting' | 'error' | 'initialized' | 'ready' | 'usable';
 
 /** `usable`: initialize (and Sign in) done and a Config option index exists (cached or probe-seeded), so session RPCs work. `ready`: session list published too. */
 export const isUsablePhase = (phase: AcpBootstrapPhase): boolean => phase === 'usable' || phase === 'ready';
@@ -155,8 +155,6 @@ export type UnifiedHistoryEntry = {
 export type BackendHarnessSnapshot = {
   /** What the Harness may use on this Backend connection; read once from the initialize result. */
   readonly agentCapabilities: AgentCapabilities;
-  /** Google OAuth URL captured from Antigravity BROWSER helper during Sign in. */
-  readonly antigravityAuthUrl?: string;
   readonly failure?: HarnessFailure;
   /** Raw initialize response, Developer panel only; Harness decisions read `agentCapabilities`. */
   readonly initializeResult?: unknown;
