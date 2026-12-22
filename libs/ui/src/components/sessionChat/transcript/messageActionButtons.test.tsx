@@ -45,6 +45,7 @@ const setup = (options: { readonly rewind?: boolean; readonly running?: boolean 
     messageIndices: new Map([
       ['user', 0],
       ['agent', 1],
+      ['agent-2', 1],
     ]),
     cursors: new Map([
       [
@@ -77,11 +78,11 @@ const mount = (registry: AtomRegistry.AtomRegistry, ui: React.ReactNode) =>
   render(<RegistryContext.Provider value={registry}>{ui}</RegistryContext.Provider>);
 
 describe('ForkFromHereButton', () => {
-  it('forks at the message id', () => {
+  it('forks at the last wire message merged into the bubble', () => {
     mount(setup(), <ForkFromHereButton itemId="agent" />);
     fireEvent.click(screen.getByRole('button', { name: 'Fork from here' }));
     assert.deepStrictEqual(calls[0]?.arg, {
-      atMessageId: 'agent',
+      atMessageId: 'agent-2',
       cwd: '/proj',
       launchTarget: 'claude-agent-acp',
       sessionId: 's1',

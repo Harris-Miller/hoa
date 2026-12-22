@@ -152,10 +152,19 @@ layer(NodeServices.layer)('mock-acp-agent over stdio', it => {
         cwd: MOCK_CWD,
         mcpServers: [],
         sessionId: 'history-session-1',
-        _meta: { jetbrains: { air: { fork: { version: 1, messageId: 'hist-user-1' } } } },
+        _meta: { jetbrains: { air: { fork: { version: 1, messageId: 'hist-agent-1' } } } },
       });
       yield* connection.agent['session/load']({ cwd: MOCK_CWD, mcpServers: [], sessionId: fork.sessionId });
-      assert.deepStrictEqual((yield* take(1)).map(messageText), ['What is 2+2?']);
+      assert.deepStrictEqual((yield* take(2)).map(messageText), ['What is 2+2?', 'Four.']);
+      const userMessage = yield* connection
+        .sessionFork({
+          cwd: MOCK_CWD,
+          mcpServers: [],
+          sessionId: 'history-session-1',
+          _meta: { jetbrains: { air: { fork: { version: 1, messageId: 'hist-user-1' } } } },
+        })
+        .pipe(Effect.flip);
+      assert.strictEqual(field(userMessage, 'code'), -32602);
       const unknownMessage = yield* connection
         .sessionFork({
           cwd: MOCK_CWD,

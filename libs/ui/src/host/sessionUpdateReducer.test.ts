@@ -4,6 +4,7 @@ import type { ChatItem } from './sessionUpdateReducer.ts';
 import {
   appendUserChatMessage,
   emptySessionTranscript,
+  forkMessageIdForItem,
   lastAgentMessage,
   markNonFinishedToolCallsCancelled,
   reduceSessionUpdate,
@@ -906,12 +907,35 @@ describe('rewind cursors', () => {
     t = reduceSessionUpdate(t, {
       sessionUpdate: 'cursor_update',
       cursorId: 'after:end',
-      capabilities: { fork: {}, rewind: {} },
+      capabilities: { fork: {} },
       anchor: { type: 'tool_call', toolCallId: 'tool', position: 'after' },
     });
     assert.strictEqual(resolveCursorPosition(t, 'after:end'), 5);
     assert.strictEqual(trimTranscriptToCursor(t, 'after:end'), t);
     t = reduceSessionUpdate(t, { sessionUpdate: 'cursor_update', cursorId: 'before:live', capabilities: null, anchor });
     assert.isFalse(t.cursors.has('before:live'));
+    assert.isFalse(t.cursors.get('after:end')?.rewindable);
+    // Rewind eligibility comes from the capability, never from the opaque cursor id.
+    t = reduceSessionUpdate(t, {
+      sessionUpdate: 'cursor_update',
+      cursorId: 'opaque-1',
+      capabilities: { rewind: {} },
+      anchor: { type: 'user_message', messageId: 'wire', position: 'before' },
+    });
+    assert.isTrue(t.cursors.get('opaque-1')?.rewindable);
+  });
+
+  it('forks a merged agent bubble at its last wire message id', () => {
+    let t = emptySessionTranscript();
+    for (const messageId of ['m1', 'm2']) {
+      t = reduceSessionUpdate(t, {
+        sessionUpdate: 'agent_message_chunk',
+        messageId,
+        content: { type: 'text', text: messageId },
+      });
+    }
+    assert.lengthOf(t.items, 1);
+    assert.strictEqual(forkMessageIdForItem(t, 'm1'), 'm2');
+    assert.isUndefined(forkMessageIdForItem(t, 'missing'));
   });
 });

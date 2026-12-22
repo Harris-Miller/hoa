@@ -83,7 +83,6 @@ export type ChatItem =
   | { readonly entries: readonly PlanEntry[]; readonly id: string; readonly kind: 'plan' }
   | (TurnTiming & {
       readonly id: string;
-      readonly fromWire?: true;
       readonly images?: readonly UserMessageImageRef[];
       readonly kind: 'user_message';
       /** Sent via `_session/steering` into an in-flight turn (no turn timing of its own). */
@@ -336,7 +335,6 @@ const appendUserMessageChunk = (
     {
       id,
       kind: 'user_message' as const,
-      ...(messageId === undefined ? {} : { fromWire: true as const }),
       text: text ?? '',
       ...(hasImages ? { images } : {}),
     },
@@ -667,22 +665,36 @@ export const resolveCursorPosition = (transcript: SessionTranscript, cursorId: s
 
 export const rewindCursorForUserMessage = (transcript: SessionTranscript, itemIndex: number): string | undefined => {
   if (transcript.items[itemIndex]?.kind !== 'user_message') return undefined;
+  // A cursor belongs to this message only when no other user message sits between it and the message.
+  let floor = -1;
+  for (let i = itemIndex - 1; i >= 0; i -= 1) {
+    if (transcript.items[i]?.kind === 'user_message') {
+      floor = i;
+      break;
+    }
+  }
   let best: string | undefined;
   let bestPosition = -1;
   for (const [id, cursor] of transcript.cursors) {
-    const position = resolveCursorPosition(transcript, id);
-    if (
-      cursor.rewindable &&
-      position !== undefined &&
-      position <= itemIndex &&
-      position > bestPosition &&
-      !transcript.items.slice(position, itemIndex).some(item => item.kind === 'user_message')
-    ) {
+    const position = cursor.rewindable ? resolveCursorPosition(transcript, id) : undefined;
+    if (position !== undefined && position <= itemIndex && position > floor && position > bestPosition) {
       best = id;
       bestPosition = position;
     }
   }
   return best;
+};
+
+/**
+ * The wire messageId a "Fork from here" on this agent item must target: consecutive agent chunks with different ids
+ * merge into one item, and the fork must include all of its text, so the LAST id recorded for the item wins.
+ */
+export const forkMessageIdForItem = (transcript: SessionTranscript, itemId: string): string | undefined => {
+  const index = transcript.messageIndices.get(itemId);
+  if (index === undefined) return undefined;
+  let last: string | undefined;
+  for (const [messageId, i] of transcript.messageIndices) if (i === index) last = messageId;
+  return last;
 };
 
 export const trimTranscriptToCursor = (transcript: SessionTranscript, cursorId: string): SessionTranscript => {
@@ -825,7 +837,7 @@ export const reduceSessionUpdate = (transcript: SessionTranscript, update: unkno
       else if (isRecord(update.capabilities)) {
         cursors.set(update.cursorId, {
           anchor: update.anchor as CursorUpdate['anchor'],
-          rewindable: update.cursorId.startsWith('before:') && update.capabilities.rewind != null,
+          rewindable: update.capabilities.rewind != null,
         });
       }
       return { ...transcript, cursors };

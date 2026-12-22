@@ -13,7 +13,7 @@ import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';
 import { runAtomFn } from './runAtomFn.testing.ts';
 import { createSessionLifecycleAtoms } from './sessionLifecycle.atoms.ts';
-import { SessionRewindRefused, SessionRewindRunningTurn } from './sessionLifecycle.ts';
+import { SessionRewindCursorUnavailable, SessionRewindRefused, SessionRewindRunningTurn } from './sessionLifecycle.ts';
 
 const target = { launchTarget: CODEX, sessionId: 's1' } as const;
 const setup = Effect.fnUntraced(function* (options: FakeAgentOpts = {}, advertised = true, running = false) {
@@ -106,6 +106,17 @@ describe('fork and rewind', () => {
       assert.instanceOf(error, SessionRewindRefused);
       assert.strictEqual(error.reason, 'busy');
       assert.strictEqual(s.snapshot().sessions.s1.transcript, before);
+      assert.deepStrictEqual(s.events, []);
+    }).pipe(Effect.scoped),
+  );
+  it.effect('refuses an unresolvable cursor before any RPC', () =>
+    Effect.gen(function* () {
+      const s = yield* setup();
+      const error = yield* Effect.flip(
+        runAtomFn(s.registry, s.atoms.rewindSessionAtomFn, { ...target, cursorId: 'before:gone' }),
+      );
+      assert.instanceOf(error, SessionRewindCursorUnavailable);
+      assert.deepStrictEqual(s.calls, []);
       assert.deepStrictEqual(s.events, []);
     }).pipe(Effect.scoped),
   );

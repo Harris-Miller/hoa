@@ -54,7 +54,7 @@ import {
 } from '../host/sessionRpc.ts';
 import { normalizeSystemPrompt } from '../host/sessionSystemPrompt.ts';
 import { annotateLaunchTargetLogs, annotateSessionLogs } from '../host/sessionTelemetry.ts';
-import { trimTranscriptToCursor } from '../host/sessionUpdateReducer.ts';
+import { resolveCursorPosition, trimTranscriptToCursor } from '../host/sessionUpdateReducer.ts';
 import { sessionHasLiveWork } from '../host/subagent.ts';
 import { backendHarnessSnapshotAtom, configOptionIndexAtom, requireLaunchTargetUsable } from './backendState.atoms.ts';
 import { cancelPrompt } from './chat.atoms.ts';
@@ -502,6 +502,9 @@ export const forkSession = Effect.fn('forkSession')(
 );
 
 export class SessionRewindRunningTurn extends Data.TaggedError('SessionRewindRunningTurn')<Record<string, never>> {}
+export class SessionRewindCursorUnavailable extends Data.TaggedError('SessionRewindCursorUnavailable')<{
+  readonly cursorId: string;
+}> {}
 export class SessionRewindRefused extends Data.TaggedError('SessionRewindRefused')<{
   readonly reason: 'busy' | 'backgroundWork' | 'providerRefused' | 'persistFailed' | 'beforeCompaction';
 }> {}
@@ -516,6 +519,14 @@ export const rewindSession = Effect.fn('rewindSession')(function* (
   yield* requireAgentCapability(snapshot.agentCapabilities, arg.launchTarget, 'sessionRewind');
   if (snapshot.sessions[arg.sessionId]?.pendingClientRequest === 'prompt') {
     return yield* new SessionRewindRunningTurn({});
+  }
+  // Never call the agent for a cursor the transcript cannot resolve: the trim would silently do nothing.
+  const transcript = snapshot.sessions[arg.sessionId]?.transcript;
+  if (
+    transcript?.cursors.get(arg.cursorId)?.rewindable !== true ||
+    resolveCursorPosition(transcript, arg.cursorId) === undefined
+  ) {
+    return yield* new SessionRewindCursorUnavailable({ cursorId: arg.cursorId });
   }
   const result = yield* rewindOnAgent(arg.launchTarget, arg.sessionId, arg.cursorId).pipe(
     reportRequestError(registry, arg, '_session/rewind'),

@@ -27,6 +27,7 @@ export const rewindCursorForItemAtom = Atom.family((itemId: string) =>
     if (session === undefined || session.pendingClientRequest === 'prompt') return undefined;
     const { transcript } = session;
     const index = transcript.messageIndices.get(itemId) ?? transcript.items.findIndex(item => item.id === itemId);
+    if (transcript.items[index]?.kind !== 'user_message') return undefined;
     return rewindCursorForUserMessage(transcript, index);
   }),
 );

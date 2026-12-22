@@ -246,11 +246,14 @@ export const makeMockAgent = (scenario: Scenario): AgentApp => {
         async ({ client, params }) => {
           const source = requireSession(params.sessionId);
           const messageId = params._meta?.jetbrains?.air?.fork?.messageId;
+          // Like the real adapter, only an agent message is a fork point (forks up to and including it).
           const index =
             messageId === undefined
               ? source.history.length - 1
-              : source.history.findIndex(item => item.messageId === messageId);
-          if (messageId !== undefined && index < 0) throw RequestError.invalidParams({ messageId }, 'unknown message');
+              : source.history.findIndex(item => item.role === 'agent' && item.messageId === messageId);
+          if (messageId !== undefined && index < 0) {
+            throw RequestError.invalidParams({ messageId }, `Fork point message ${messageId} was not found`);
+          }
           const { sessionId, state } = allocateSession();
           state.history = source.history.slice(0, index + 1);
           await announceCursors(client, sessionId, state.history);
