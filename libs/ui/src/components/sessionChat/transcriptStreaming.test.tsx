@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { assert, it } from '@effect/vitest';
+import { makeAcpError } from '@lib/effect-acp';
 import { act, cleanup, fireEvent } from '@testing-library/react';
 import { Effect } from 'effect';
 import { Profiler } from 'react';
@@ -7,11 +8,13 @@ import type { ComponentProps, ReactNode } from 'react';
 import { afterEach, vi } from 'vitest';
 
 import { CODEX } from '../../atoms/fakeAgent.testing.ts';
+import { discardBufferedChunks } from '../../atoms/harnessChunkBuffer.ts';
 import { makeHarnessEventFold } from '../../atoms/harnessEventFold.ts';
-import { updateHarnessSnapshot } from '../../atoms/harnessSnapshot.ts';
+import { backendHarnessSnapshotAtom, updateHarnessSnapshot } from '../../atoms/harnessSnapshot.ts';
 import { mockHostLayer } from '../../atoms/mockHostLayer.testing.ts';
 import { createHostRuntime } from '../../createHostRuntime.ts';
 import { initialSessionSnapshot } from '../../host/acpSessionBootstrap.ts';
+import { appendRequestError, appendSteeredMessage } from '../../host/harnessStateTransitions.ts';
 import type { ChatItem } from '../../host/sessionUpdateReducer.ts';
 import { bindHostRuntime } from '../../hostRuntime.ts';
 import { renderInSessionChatSurface } from './sessionChatSurface.testing.tsx';
@@ -36,7 +39,13 @@ bindHostRuntime(createHostRuntime(mockHostLayer));
 const { SessionChatSurfaceProvider } = await import('./useSessionChatSurface.tsx');
 const { ChatTranscript } = await import('./transcript/ChatTranscript.tsx');
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
+
+/** Longer than the streaming window: every buffered chunk has been published. */
+const WINDOW_MS = 200;
 
 const commits = new Map<string, number>();
 const Counted = ({ children, id }: { readonly children: ReactNode; readonly id: string }) => (
@@ -97,6 +106,17 @@ const setup = (items: readonly ChatItem[] = [{ id: 'u1', kind: 'user_message', t
         fold.onSessionUpdate(sessionId, update);
       });
     };
+    /** Let `ms` of (fake) time pass, running any timer that comes due inside React's act. */
+    const elapse = (ms: number) => {
+      act(() => {
+        vi.advanceTimersByTime(ms);
+      });
+    };
+    const write = (transition: Parameters<typeof updateHarnessSnapshot>[2]) => {
+      act(() => {
+        updateHarnessSnapshot(registry, CODEX, transition);
+      });
+    };
     const scroll = () => view.container.querySelector('[data-testid=chat-transcript-scroll]');
     /** Open every collapsed Work region / segment, so settled rows are in the DOM. */
     const expandAll = () => {
@@ -112,7 +132,7 @@ const setup = (items: readonly ChatItem[] = [{ id: 'u1', kind: 'user_message', t
       expandAll();
       return scroll()?.textContent ?? '';
     };
-    return { feed, transcriptText, view };
+    return { elapse, feed, fold, registry, transcriptText, view, write };
   });
 
 /** Many top-level blocks, so a block-wise renderer has finished blocks to reuse. */
@@ -124,12 +144,14 @@ const longMarkdown = Array.from(
 
 it.effect('streamed chunks render in order around a tool call and equal their concatenation', () =>
   Effect.gen(function* () {
-    const { feed, transcriptText } = yield* setup();
+    vi.useFakeTimers();
+    const { elapse, feed, transcriptText } = yield* setup();
     feed('s1', chunk('Hello '));
     feed('s1', chunk('wor'));
     feed('s1', chunk('ld'));
     feed('s1', { sessionUpdate: 'tool_call', status: 'pending', title: 'TOOLROW', toolCallId: 't1' });
     feed('s1', chunk('after-tool'));
+    elapse(WINDOW_MS);
     const text = transcriptText();
     assert.include(text, 'Hello world');
     assert.isBelow(text.indexOf('Hello world'), text.indexOf('TOOLROW'));
@@ -139,11 +161,13 @@ it.effect('streamed chunks render in order around a tool call and equal their co
 
 it.effect('identified chunks update their earlier message and thoughts stay apart from messages', () =>
   Effect.gen(function* () {
-    const { feed, transcriptText } = yield* setup();
+    vi.useFakeTimers();
+    const { elapse, feed, transcriptText } = yield* setup();
     feed('s1', chunk('first-', { messageId: 'm1' }));
     feed('s1', { content: { text: 'musing', type: 'text' }, sessionUpdate: 'agent_thought_chunk' });
     feed('s1', chunk('second', { messageId: 'm2' }));
     feed('s1', chunk('one', { messageId: 'm1' }));
+    elapse(WINDOW_MS);
     const text = transcriptText();
     assert.include(text, 'first-one');
     assert.include(text, 'second');
@@ -153,12 +177,15 @@ it.effect('identified chunks update their earlier message and thoughts stay apar
 
 it.effect('a long streamed Markdown reply is parsed in proportion to its length, not its chunk count', () =>
   Effect.gen(function* () {
-    const { feed, view } = yield* setup();
+    vi.useFakeTimers();
+    const { elapse, feed, view } = yield* setup();
     parsed.length = 0;
     const size = 20;
     const chunks = Math.ceil(longMarkdown.length / size);
     for (let i = 0; i < chunks; i += 1) {
       feed('s1', chunk(longMarkdown.slice(i * size, (i + 1) * size), { messageId: 'long' }));
+      // One window per chunk: the slowest stream, where every chunk is its own commit.
+      elapse(WINDOW_MS);
     }
     // Final content: every block rendered once, in order.
     const paragraphs = [...view.container.querySelectorAll('p')].map(p => p.textContent);
@@ -172,17 +199,189 @@ it.effect('a long streamed Markdown reply is parsed in proportion to its length,
 
 it.effect('chunks for a session that is not selected do not commit the selected transcript', () =>
   Effect.gen(function* () {
-    const { feed } = yield* setup();
+    vi.useFakeTimers();
+    const { elapse, feed } = yield* setup();
     for (let i = 0; i < 10; i += 1) {
       feed('s2', chunk(`warm${String(i)} `));
+      elapse(WINDOW_MS);
     }
     commits.clear();
     for (let i = 0; i < 50; i += 1) {
       feed('s2', chunk(`w${String(i)} `));
+      elapse(WINDOW_MS);
     }
     assert.strictEqual(commits.get('ChatTranscript') ?? 0, 0);
     // Positive control: the selected session's own chunk commits.
     feed('s1', chunk('own'));
+    elapse(WINDOW_MS);
     assert.isAtLeast(commits.get('ChatTranscript') ?? 0, 1);
+  }).pipe(Effect.scoped),
+);
+
+it.effect('chunks arriving within a window commit once, and an idle agent still publishes its text', () =>
+  Effect.gen(function* () {
+    vi.useFakeTimers();
+    const { elapse, feed, transcriptText } = yield* setup();
+    commits.clear();
+    for (let i = 0; i < 10; i += 1) {
+      feed('s1', chunk(`w${String(i)} `));
+    }
+    assert.strictEqual(commits.get('ChatTranscript') ?? 0, 0);
+    // Nothing else happens (the agent goes quiet): the window alone publishes everything, in one commit.
+    elapse(WINDOW_MS);
+    assert.strictEqual(commits.get('ChatTranscript') ?? 0, 1);
+    assert.include(transcriptText(), 'w0 w1 w2 w3 w4 w5 w6 w7 w8 w9');
+  }).pipe(Effect.scoped),
+);
+
+it.effect('every lifecycle barrier publishes the buffered text first, in order, exactly once', () =>
+  Effect.gen(function* () {
+    vi.useFakeTimers();
+    const { elapse, feed, fold, registry, transcriptText, write } = yield* setup();
+    const text = () => transcriptText();
+    const countOf = (needle: string) => text().split(needle).length - 1;
+
+    // A tool call (any non-chunk update).
+    feed('s1', chunk('before-tool '));
+    feed('s1', { sessionUpdate: 'tool_call', status: 'pending', title: 'TOOL', toolCallId: 't1' });
+    assert.isBelow(text().indexOf('before-tool'), text().indexOf('TOOL'));
+
+    // A permission request.
+    feed('s1', chunk('before-permission '));
+    act(() => {
+      fold.onPermissionRequest(
+        's1',
+        {
+          options: [{ kind: 'allow_once', name: 'Allow', optionId: 'a' }],
+          sessionId: 's1',
+          toolCall: { title: 'PERM', toolCallId: 't2' },
+        } as never,
+        () => undefined,
+      );
+    });
+    assert.isBelow(text().indexOf('before-permission'), text().indexOf('PERM'));
+
+    // An elicitation request.
+    feed('s1', chunk('before-elicitation '));
+    act(() => {
+      fold.onElicitationCreate(
+        's1',
+        { message: 'ELICIT', mode: 'form', requestedSchema: { properties: {}, type: 'object' } },
+        () => undefined,
+      );
+    });
+    assert.include(text(), 'before-elicitation');
+
+    // Steering into the turn.
+    feed('s1', chunk('before-steer '));
+    write(current => appendSteeredMessage(current, 's1', 'STEERED', []));
+    assert.isBelow(text().indexOf('before-steer'), text().indexOf('STEERED'));
+
+    // The Prompt turn ending with a Request error.
+    feed('s1', chunk('before-error '));
+    write(current =>
+      appendRequestError(current, 's1', { error: makeAcpError(-32603, 'REQERR'), method: 'session/prompt' }),
+    );
+    assert.isBelow(text().indexOf('before-error'), text().indexOf('REQERR'));
+
+    // Connection lost.
+    feed('s1', chunk('before-lost '));
+    act(() => {
+      fold.onConnectionLost();
+    });
+    assert.include(text(), 'before-lost');
+
+    // Nothing was published twice, and a later window publishes nothing more.
+    elapse(WINDOW_MS);
+    for (const marker of [
+      'before-tool',
+      'before-permission',
+      'before-elicitation',
+      'before-steer',
+      'before-error',
+      'before-lost',
+    ]) {
+      assert.strictEqual(countOf(marker), 1, marker);
+    }
+    assert.isDefined(registry);
+  }).pipe(Effect.scoped),
+);
+
+it.effect(
+  'anonymous chunks join the trailing message across a window, identified chunks reach an earlier message',
+  () =>
+    Effect.gen(function* () {
+      vi.useFakeTimers();
+      const { elapse, feed, transcriptText } = yield* setup();
+      feed('s1', chunk('one-'));
+      elapse(WINDOW_MS);
+      feed('s1', chunk('two'));
+      elapse(WINDOW_MS);
+      assert.include(transcriptText(), 'one-two');
+
+      feed('s1', { sessionUpdate: 'tool_call', status: 'pending', title: 'TOOL0', toolCallId: 't0' });
+      feed('s1', chunk('A1 ', { messageId: 'a' }));
+      feed('s1', { sessionUpdate: 'tool_call', status: 'pending', title: 'TOOL', toolCallId: 't1' });
+      feed('s1', chunk('B1 ', { messageId: 'b' }));
+      elapse(WINDOW_MS);
+      feed('s1', chunk('A2', { messageId: 'a' }));
+      elapse(WINDOW_MS);
+      const text = transcriptText();
+      assert.include(text, 'A1 A2');
+      assert.isBelow(text.indexOf('A1 A2'), text.indexOf('B1'));
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  'buffered chunks of several sessions publish in arrival order, and background sessions never commit the transcript',
+  () =>
+    Effect.gen(function* () {
+      vi.useFakeTimers();
+      const { elapse, feed, registry } = yield* setup();
+      feed('s2', chunk('s2-a '));
+      feed('s1', chunk('s1-a '));
+      feed('s2', chunk('s2-b'));
+      commits.clear();
+      elapse(WINDOW_MS);
+      const { sessions } = registry.get(backendHarnessSnapshotAtom(CODEX));
+      assert.deepStrictEqual(
+        ['s1', 's2'].map(id =>
+          sessions[id]?.transcript.items.filter(item => item.kind === 'agent_message').map(item => item.text),
+        ),
+        [['s1-a '], ['s2-a s2-b']],
+      );
+      // Only the selected session's own text changed the selected transcript: one commit, not three.
+      assert.strictEqual(commits.get('ChatTranscript') ?? 0, 1);
+      for (let i = 0; i < 20; i += 1) {
+        feed('s2', chunk(`bg${String(i)} `));
+        elapse(WINDOW_MS);
+      }
+      assert.strictEqual(commits.get('ChatTranscript') ?? 0, 1);
+    }).pipe(Effect.scoped),
+);
+
+it.effect('a buffered chunk the teardown discards is never published later', () =>
+  Effect.gen(function* () {
+    vi.useFakeTimers();
+    const { elapse, feed, registry, transcriptText } = yield* setup();
+    feed('s1', chunk('lost'));
+    discardBufferedChunks(registry, CODEX);
+    elapse(WINDOW_MS);
+    assert.notInclude(transcriptText(), 'lost');
+    // A fresh chunk after the discard buffers and publishes normally.
+    feed('s1', chunk('kept'));
+    elapse(WINDOW_MS);
+    assert.include(transcriptText(), 'kept');
+  }).pipe(Effect.scoped),
+);
+
+it.effect('chunks that carry more than text are applied immediately and in order', () =>
+  Effect.gen(function* () {
+    vi.useFakeTimers();
+    const { feed, transcriptText } = yield* setup();
+    feed('s1', chunk('plain '));
+    feed('s1', { content: { text: 'with-meta', type: 'text' }, sessionUpdate: 'agent_message_chunk', _meta: { x: 1 } });
+    const text = transcriptText();
+    assert.include(text, 'plain with-meta');
   }).pipe(Effect.scoped),
 );

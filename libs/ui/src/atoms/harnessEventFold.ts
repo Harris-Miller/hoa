@@ -38,11 +38,13 @@ import { setSubagentParent } from '../host/sessionRpc.ts';
  * (atomically) and carries out its consequences — a Subagent session's parent recorded for
  * turn-correlated tracing, Attention events, the `usable` Bind, pin reconcile, Config option index publish, and on
  * Connection lost: pending interactions cancelled and the Virtual session unbound. Consequences run fire-and-forget
- * through `runFork` and never fail the fold.
+ * through `runFork` and never fail the fold. Streamed agent text is coalesced per short window before it reaches the
+ * snapshot; every other write publishes it first, so the transcript order is the order of arrival.
  */
 import { annotateLaunchTargetLogs } from '../host/sessionTelemetry.ts';
 import { parseAvailableCommands } from '../host/sessionUpdateReducer.ts';
 import { backendHarnessSnapshotAtom, commandCatalogAtom, configOptionIndexAtom } from './backendState.atoms.ts';
+import { bufferTextChunk } from './harnessChunkBuffer.ts';
 import { modifyHarnessSnapshot, updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { appendRpcWireEntry } from './rpcWireLog.ts';
 import { onLaunchTargetConnectionLost, spawnedMirrorOf } from './spawnedSubagent/index.ts';
@@ -200,6 +202,10 @@ export const makeHarnessEventFold = ({
       });
     },
     onSessionUpdate: (sessionId, sessionUpdate) => {
+      // Plain streamed text is held for a short window; every other update drains it first (see harnessChunkBuffer).
+      if (bufferTextChunk(registry, launchTarget, sessionId, sessionUpdate)) {
+        return;
+      }
       captureCommandCatalog(sessionUpdate);
       const linked = modifyHarnessSnapshot(registry, launchTarget, current => {
         const applied = applyLiveSessionUpdate(current, sessionId, sessionUpdate);

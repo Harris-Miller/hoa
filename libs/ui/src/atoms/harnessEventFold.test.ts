@@ -9,6 +9,7 @@ import type { MapFsEntry } from '@lib/hoa-home/testing';
 import type { Tracer } from 'effect';
 import { Effect, Layer, Option } from 'effect';
 import { AsyncResult, AtomRegistry } from 'effect/reactivity';
+import { vi } from 'vitest';
 
 import fixture from '../../fixtures/claude_subagent_session_updates.json' with { type: 'json' };
 import { initialSessionSnapshot } from '../host/acpSessionBootstrap.ts';
@@ -21,6 +22,7 @@ import { buildLegacySubagentResult as buildSubagentResult } from '../host/subage
 import type { SubagentResult } from '../host/subagentResult.ts';
 import { commandCatalogAtom, configOptionIndexAtom } from './backendState.atoms.ts';
 import { connectFakeAgent, enableProviders, installFakeAgent } from './fakeAgent.testing.ts';
+import { STREAM_FLUSH_WINDOW_MS } from './harnessChunkBuffer.ts';
 import { makeHarnessEventFold } from './harnessEventFold.ts';
 import { backendHarnessSnapshotAtom, updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';
@@ -138,16 +140,24 @@ describe('Harness event fold: session/update', () => {
 
   it.effect('a message chunk for an unseen id seeds its transcript', () =>
     Effect.gen(function* () {
+      vi.useFakeTimers();
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          vi.useRealTimers();
+        }),
+      );
       const h = yield* setup();
 
       h.fold.onSessionUpdate('s1', { content: { text: 'hello', type: 'text' }, sessionUpdate: 'agent_message_chunk' });
+      // Held for the streaming window, then published (see harnessChunkBuffer).
+      vi.advanceTimersByTime(STREAM_FLUSH_WINDOW_MS);
       yield* h.drain;
 
       const { items } = h.snapshot().sessions.s1.transcript;
       assert.strictEqual(items.length, 1);
       assert.deepInclude(items[0], { kind: 'agent_message', text: 'hello' });
       assert.strictEqual(h.store.size, 0);
-    }),
+    }).pipe(Effect.scoped),
   );
 
   it.effect('session_info_update retitles the Session History entry', () =>
