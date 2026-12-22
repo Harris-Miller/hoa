@@ -255,10 +255,11 @@ describe('makeAcpLaunchCommand', () => {
       assert.strictEqual(command._tag, 'StandardCommand');
       assert.strictEqual(command.command, 'node');
       assert.strictEqual(command.options.env?.CLAUDE_CODE_EXECUTABLE, '/usr/local/bin/claude');
+      assert.strictEqual(command.options.env?.CLAUDE_CODE_THINKING_DISPLAY, 'summarized');
     }).pipe(
       Effect.provide(
         adapterServices(
-          { PATH: '/usr/local/bin:/usr/bin' },
+          { CLAUDE_CODE_THINKING_DISPLAY: 'omitted', PATH: '/usr/local/bin:/usr/bin' },
           new Set(['/usr/local/bin/claude', '/usr/local/bin/node']),
           authOkSpawnerLayer,
           'linux',
