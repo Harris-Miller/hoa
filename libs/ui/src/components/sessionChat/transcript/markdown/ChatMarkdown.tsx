@@ -84,10 +84,11 @@ TanstackBlock.displayName = 'TanstackBlock';
 /**
  * Re-parses the whole text on every update (ADR 0022 splits at the remark parser's block boundaries, which differ from
  * TanStack's: setext headings, indented code, lists), then renders each block of that single parse through a memo keyed
- * by the block's content. Measured in Chromium (the VS Code webview engine), a 64 KiB reply spent about 1.5 ms parsing
- * and about 16 ms building and committing elements, so the gate in issue #721 (p95 16 ms) is met by skipping settled
- * blocks, not by splitting the text. Memoizing on the parsed node keeps reference links and footnotes correct, since a
- * block whose resolved content changes serializes differently.
+ * by the block's content. In a headless Chromium proxy (not a real host), a 64 KiB reply spent about 1.5 ms parsing
+ * and about 16 ms building and committing elements, and memoizing settled blocks brought p95 from about 29 ms to 13 ms.
+ * The issue #721 gate (p95 under 16 ms at 64 KiB in the desktop and VS Code webviews) is still unmeasured there; only if
+ * it fails would TanStack-boundary block splitting be needed. Memoizing on the parsed node keeps reference links and
+ * footnotes correct, since a block whose resolved content changes serializes differently.
  */
 const TanstackChatMarkdown: FC<{ readonly text: string }> = ({ text }) => (
   <>
