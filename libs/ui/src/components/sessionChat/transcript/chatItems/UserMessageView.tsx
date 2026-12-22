@@ -221,14 +221,13 @@ export const UserMessageView: FC<{
                 </span>
               ) : null}
               {hasImages ? <TranscriptImageStrip images={images} /> : null}
-              {hasText && renderer === 'tanstack' ? (
+              {!hasText ? null : renderer === 'tanstack' ? (
                 // Standard Markdown, no chips or pills; its blocks are real elements, so the browser's own copy
                 // keeps their line breaks (the chip-aware copy handler below would join them without any).
                 <div className="wrap-anywhere">
                   <ChatMarkdown text={prepared} />
                 </div>
-              ) : null}
-              {hasText && renderer !== 'tanstack' ? (
+              ) : (
                 <div
                   className="hoa-editor-text text-sm leading-[1.6] wrap-anywhere whitespace-pre-wrap"
                   onCopy={onUserMessageCopy}
@@ -262,7 +261,7 @@ export const UserMessageView: FC<{
                     return <UserTextFragment key={key} text={segment.value} />;
                   })}
                 </div>
-              ) : null}
+              )}
             </BubbleContent>
           </Bubble>
           {hasText ? (
