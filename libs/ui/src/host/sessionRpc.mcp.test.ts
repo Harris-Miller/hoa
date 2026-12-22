@@ -7,6 +7,7 @@ import { TestClock } from 'effect/testing';
 import { bearerOf, CLAUDE, CODEX, installFakeAgent, installFakeHub } from '../atoms/fakeAgent.testing.ts';
 import type { McpReceived } from '../atoms/fakeAgent.testing.ts';
 import { mockHostLayer } from '../atoms/mockHostLayer.testing.ts';
+import { AgentCapabilityMissing } from './agentCapabilities.ts';
 import { setHubAvailability } from './hubConnection.ts';
 import {
   beginMcp,
@@ -15,13 +16,57 @@ import {
   registeredTokens,
 } from './hubSessions.ts';
 import type { HubToolCall } from './hubSessions.ts';
-import { closeSession, createSession, deleteSession, forkSession, loadSession, resumeSession } from './sessionRpc.ts';
+import {
+  closeSession,
+  createSession,
+  deleteSession,
+  forkSession,
+  loadSession,
+  resumeSession,
+  rewindSession,
+} from './sessionRpc.ts';
 
 /** A tool call with a throwaway registry and mock Host services (these handlers need neither). */
 const handleHubToolCall = (call: HubToolCall) =>
   callHubTool(call, { registry: AtomRegistry.make() }).pipe(Effect.provide(mockHostLayer));
 
 describe('hub MCP injection', () => {
+  it.effect('fork at a message preserves hub metadata', () =>
+    Effect.gen(function* () {
+      yield* installFakeHub([]);
+      const received: McpReceived[] = [];
+      yield* installFakeAgent([], { mcp: { received } }, CLAUDE);
+      yield* forkSession(CLAUDE, 's', '/w', { atMessageId: 'm1' });
+      const meta = received[0].meta as Record<string, unknown>;
+      assert.deepStrictEqual(meta.jetbrains, { air: { fork: { version: 1, messageId: 'm1' } } });
+      assert.isAbove(Object.keys(meta).length, 1);
+    }),
+  );
+
+  it.effect('rewind returns success and refusal', () =>
+    Effect.gen(function* () {
+      const calls: string[] = [];
+      yield* installFakeAgent(calls, { rewind: true, rewindResponse: { rewound: false, reason: 'busy' } });
+      assert.deepStrictEqual(yield* rewindSession(CODEX, 's', 'c'), { rewound: false, reason: 'busy' });
+      assert.include(calls, 'rewind:s:c');
+    }),
+  );
+
+  it.effect('rewind succeeds when supported', () =>
+    Effect.gen(function* () {
+      yield* installFakeAgent([], { rewind: true });
+      assert.deepStrictEqual(yield* rewindSession(CODEX, 's', 'c'), { rewound: true });
+    }),
+  );
+
+  it.effect('rewind refuses without capability', () =>
+    Effect.gen(function* () {
+      yield* installFakeAgent([]);
+      const error = yield* Effect.flip(rewindSession(CODEX, 's', 'c'));
+      assert.instanceOf(error, AgentCapabilityMissing);
+    }),
+  );
+
   it.effect('new, load, resume and fork each carry a distinct hub server; new binds after the response', () =>
     Effect.gen(function* () {
       const hubCalls: string[] = [];

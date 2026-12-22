@@ -16,6 +16,7 @@ const ALL: AgentCapabilities = {
   sessionList: true,
   sessionRename: true,
   sessionResume: true,
+  sessionRewind: false,
   // Neither fixture advertises `systemPrompt`.
   sessionSystemPrompt: false,
   steeringSupported: true,
@@ -80,6 +81,14 @@ describe('agentCapabilitiesFrom sessionSystemPrompt', () => {
 });
 
 describe('agentCapabilitiesFrom', () => {
+  it('reads the AIR rewind capability', () => {
+    assert.isTrue(
+      agentCapabilitiesFrom('claude-agent-acp', {
+        _meta: { jetbrains: { air: { capabilities: ['sessionRewind'] } } },
+      }).sessionRewind,
+    );
+    assert.isFalse(NO_AGENT_CAPABILITIES.sessionRewind);
+  });
   const table: readonly (readonly [string, AgentLaunchTarget, unknown, AgentCapabilities])[] = [
     ['Claude with AIR advertises everything', 'claude-agent-acp', claudeWithAir, ALL],
     [

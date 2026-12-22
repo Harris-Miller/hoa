@@ -11,6 +11,7 @@ export const airCapability = {
   sessionFailure: 'sessionFailure',
   sessionIndex: 'sessionIndex',
   sessionRename: 'sessionRename',
+  sessionRewind: 'sessionRewind',
 } as const;
 
 export type AirCapability = (typeof airCapability)[keyof typeof airCapability];
