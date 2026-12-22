@@ -164,26 +164,27 @@ export class LoadSessionResponse extends Schema.Opaque<LoadSessionResponse>()(
 ) {}
 
 /** Unstable: request options align with `session/load`. */
-const ForkMetaField = optional(
-  Schema.NullOr(
-    Schema.Struct({
-      jetbrains: Schema.Struct({
-        air: Schema.Struct({
-          fork: Schema.Struct({
-            version: Schema.Literal(1),
-            messageId: Schema.String,
-            messageFingerprint: optional(Schema.String),
-            messageOccurrence: optional(Schema.Number),
-          }),
-        }),
+/**
+ * `_meta.jetbrains.air.fork` on `session/fork`: fork the Session at a message. The request `_meta` stays a loose map
+ * because the Hub credential rides in the same object; build the fork part with this schema.
+ */
+export const AirForkMeta = Schema.Struct({
+  jetbrains: Schema.Struct({
+    air: Schema.Struct({
+      fork: Schema.Struct({
+        version: Schema.Literal(1),
+        messageId: Schema.String,
+        messageFingerprint: optional(Schema.String),
+        messageOccurrence: optional(Schema.Number),
       }),
     }),
-  ),
-);
+  }),
+});
+export type AirForkMeta = typeof AirForkMeta.Type;
 
 export class ForkSessionRequest extends Schema.Opaque<ForkSessionRequest>()(
   Schema.Struct({
-    _meta: ForkMetaField,
+    _meta: MetaField,
     additionalDirectories: optional(Schema.Array(Schema.String)),
     cwd: Schema.String,
     mcpServers: Schema.Array(McpServer),
