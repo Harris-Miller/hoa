@@ -16,7 +16,11 @@ import { createSessionLifecycleAtoms } from './sessionLifecycle.atoms.ts';
 import { SessionRewindCursorUnavailable, SessionRewindRefused, SessionRewindRunningTurn } from './sessionLifecycle.ts';
 
 const target = { launchTarget: CODEX, sessionId: 's1' } as const;
-const setup = Effect.fnUntraced(function* (options: FakeAgentOpts = {}, advertised = true, running = false) {
+const setup = Effect.fnUntraced(function* (
+  options: FakeAgentOpts = {},
+  flags: { readonly advertised?: boolean; readonly running?: boolean } = {},
+) {
+  const { advertised = true, running = false } = flags;
   const calls: string[] = [];
   const registry = yield* freshRegistry;
   yield* installFakeAgent(calls, { ...options, rewind: true });
@@ -44,13 +48,13 @@ const setup = Effect.fnUntraced(function* (options: FakeAgentOpts = {}, advertis
         ...initialSessionSnapshot('s1', 'active'),
         cwd: '/proj',
         transcript,
-        ...(running === true ? { pendingClientRequest: 'prompt' as const } : {}),
+        ...(running ? { pendingClientRequest: 'prompt' as const } : {}),
       },
     },
   }));
   advertise(registry, CODEX, {
     agentCapabilities: { loadSession: true, sessionCapabilities: { fork: {} } },
-    _meta: { jetbrains: { air: { capabilities: advertised === true ? ['sessionRewind'] : [], version: 1 } } },
+    _meta: { jetbrains: { air: { capabilities: advertised ? ['sessionRewind'] : [], version: 1 } } },
   });
   return {
     atoms,
@@ -61,32 +65,30 @@ const setup = Effect.fnUntraced(function* (options: FakeAgentOpts = {}, advertis
   };
 });
 describe('fork and rewind', () => {
-  for (const atMessage of [true, false]) {
-    it.effect(atMessage ? 'forks at a message' : 'forks normally', () =>
-      Effect.gen(function* () {
-        const received: NonNullable<FakeAgentOpts['mcp']>['received'] = [];
-        const s = yield* setup({ mcp: { received } });
-        if (atMessage) {
-          yield* runAtomFn(s.registry, s.atoms.forkSessionAtMessageAtomFn, {
-            ...target,
-            cwd: '/proj',
-            atMessageId: 'two',
-          });
-        } else {
-          yield* runAtomFn(s.registry, s.atoms.forkSessionAtomFn, { ...target, cwd: '/proj' });
-        }
-        assert.includeMembers(s.calls, ['fork:s1', 'load:fork-1']);
-        assert.strictEqual(s.snapshot().sessions['fork-1'].status, 'active');
-        assert.deepStrictEqual(
-          received[0].meta,
-          atMessage ? { jetbrains: { air: { fork: { version: 1, messageId: 'two' } } } } : undefined,
-        );
-        assert.deepStrictEqual(summarize(s.events), [
-          { name: atMessage ? 'session_forked_at_message' : 'session_forked', properties: { launch_target: CODEX } },
-        ]);
-      }).pipe(Effect.scoped),
-    );
-  }
+  it.effect('forks at a message', () =>
+    Effect.gen(function* () {
+      const received: NonNullable<FakeAgentOpts['mcp']>['received'] = [];
+      const s = yield* setup({ mcp: { received } });
+      yield* runAtomFn(s.registry, s.atoms.forkSessionAtMessageAtomFn, { ...target, cwd: '/proj', atMessageId: 'two' });
+      assert.includeMembers(s.calls, ['fork:s1', 'load:fork-1']);
+      assert.strictEqual(s.snapshot().sessions['fork-1'].status, 'active');
+      assert.deepStrictEqual(received[0].meta, { jetbrains: { air: { fork: { version: 1, messageId: 'two' } } } });
+      assert.deepStrictEqual(summarize(s.events), [
+        { name: 'session_forked_at_message', properties: { launch_target: CODEX } },
+      ]);
+    }).pipe(Effect.scoped),
+  );
+  it.effect('forks normally', () =>
+    Effect.gen(function* () {
+      const received: NonNullable<FakeAgentOpts['mcp']>['received'] = [];
+      const s = yield* setup({ mcp: { received } });
+      yield* runAtomFn(s.registry, s.atoms.forkSessionAtomFn, { ...target, cwd: '/proj' });
+      assert.includeMembers(s.calls, ['fork:s1', 'load:fork-1']);
+      assert.strictEqual(s.snapshot().sessions['fork-1'].status, 'active');
+      assert.isUndefined(received[0].meta);
+      assert.deepStrictEqual(summarize(s.events), [{ name: 'session_forked', properties: { launch_target: CODEX } }]);
+    }).pipe(Effect.scoped),
+  );
   it.effect('rewinds and trims the transcript', () =>
     Effect.gen(function* () {
       const s = yield* setup();
@@ -123,7 +125,7 @@ describe('fork and rewind', () => {
   for (const running of [true, false]) {
     it.effect(running ? 'refuses during a prompt' : 'refuses without capability', () =>
       Effect.gen(function* () {
-        const s = yield* setup({}, running, running);
+        const s = yield* setup({}, { advertised: running, running });
         const error = yield* Effect.flip(
           runAtomFn(s.registry, s.atoms.rewindSessionAtomFn, { ...target, cursorId: 'before:two' }),
         );

@@ -1,3 +1,4 @@
+import { RewindRefusalReason } from '@lib/effect-acp';
 import { Effect, Schema } from 'effect';
 
 /**
@@ -128,9 +129,7 @@ export const Scenario = Schema.Struct({
   /** When set, rewind requests are refused with this reason. */
   rewind: Schema.optionalKey(
     Schema.Struct({
-      refuse: Schema.optionalKey(
-        Schema.Literals(['busy', 'backgroundWork', 'providerRefused', 'persistFailed', 'beforeCompaction']),
-      ),
+      refuse: Schema.optionalKey(RewindRefusalReason),
     }),
   ),
   /** Merged over `{ loadSession }` in the `initialize` response. */

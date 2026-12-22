@@ -1,6 +1,11 @@
 import { assert, describe, it } from '@effect/vitest';
 
-import { agentCapabilitiesFrom, clientCapabilitiesFor, NO_AGENT_CAPABILITIES } from './agentCapabilities.ts';
+import {
+  agentCapabilitiesFrom,
+  clientCapabilitiesFor,
+  forksAtMessage,
+  NO_AGENT_CAPABILITIES,
+} from './agentCapabilities.ts';
 import type { AgentCapabilities } from './agentCapabilities.ts';
 import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
 
@@ -205,6 +210,13 @@ describe('clientCapabilitiesFor', () => {
       const capabilities = clientCapabilitiesFor(launchTarget);
       assert.notInclude(JSON.stringify(capabilities), 'cursors');
       assert.notInclude(JSON.stringify(capabilities), 'sessionRewind');
+    }
+  });
+
+  it('flags fork-at-message for Claude only', () => {
+    assert.isTrue(forksAtMessage('claude-agent-acp'));
+    for (const launchTarget of ['antigravity-acp', 'codex-acp', 'cursor-acp', 'mock-acp'] as const) {
+      assert.isFalse(forksAtMessage(launchTarget));
     }
   });
 

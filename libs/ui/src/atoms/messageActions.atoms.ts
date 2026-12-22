@@ -1,5 +1,6 @@
 import { Atom } from 'effect/reactivity';
 
+import { forksAtMessage } from '../host/agentCapabilities.ts';
 import { rewindCursorForUserMessage } from '../host/sessionUpdateReducer.ts';
 import {
   selectedBackendHarnessCanForkAtom,
@@ -10,7 +11,8 @@ import {
 
 export const forkFromHereAvailableAtom = Atom.family((itemId: string) =>
   Atom.make(get => {
-    if (get(selectedSessionLaunchTargetAtom) !== 'claude-agent-acp' || !get(selectedBackendHarnessCanForkAtom)) {
+    const launchTarget = get(selectedSessionLaunchTargetAtom);
+    if (launchTarget === undefined || !forksAtMessage(launchTarget) || !get(selectedBackendHarnessCanForkAtom)) {
       return false;
     }
     const transcript = get(selectedSessionAtom)?.transcript;

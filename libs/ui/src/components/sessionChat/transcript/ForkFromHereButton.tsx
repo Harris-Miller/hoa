@@ -10,6 +10,7 @@ import { forkFromHereAvailableAtom } from '../../../atoms/messageActions.atoms.t
 import { selectedActiveSessionAtom } from '../../../atoms/selectedActiveSession.atoms.ts';
 import { forkMessageIdForItem } from '../../../host/sessionUpdateReducer.ts';
 import { FocusableTooltipButton } from '../../FocusableTooltipButton.tsx';
+import { MESSAGE_ACTION_REVEAL_CLASS } from './CopyMessageButton.tsx';
 
 /** "Fork from here" on an agent message; renders nothing unless the gating atom allows it. Needs a `group/copy` ancestor. */
 export const ForkFromHereButton: FC<{ readonly itemId: string }> = ({ itemId }) => {
@@ -22,7 +23,7 @@ export const ForkFromHereButton: FC<{ readonly itemId: string }> = ({ itemId }) 
   return (
     <FocusableTooltipButton
       aria-label="Fork from here"
-      className="opacity-0 transition-opacity focus-visible:opacity-100 group-focus-within/copy:opacity-100 group-hover/copy:opacity-100 pointer-coarse:opacity-100"
+      className={MESSAGE_ACTION_REVEAL_CLASS}
       onClick={() => {
         // Resolved at click time: streaming may have merged later messages into this bubble since it rendered.
         const transcript = registry.get(selectedSessionAtom)?.transcript;

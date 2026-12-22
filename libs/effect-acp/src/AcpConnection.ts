@@ -253,6 +253,7 @@ export type AcpAgentConnection = {
   >[typeof SESSION_ARCHIVE_METHOD];
   /** Unstable `session/fork`. Not part of stable AgentRpcs. */
   readonly sessionFork: RpcClient.FromGroup<typeof UnstableSessionForkRpcs, RpcClientError>[typeof SESSION_FORK_METHOD];
+  /** AIR `_session/rewind`. Not part of stable AgentRpcs. */
   readonly sessionRewind: RpcClient.FromGroup<
     typeof UnstableSessionRewindRpcs,
     RpcClientError

@@ -70,6 +70,7 @@ export const SESSION_SET_MODEL_METHOD = 'session/set_model' as const;
 
 /** Unstable ACP session fork. Not in stable AgentRpcs. */
 export const SESSION_FORK_METHOD = 'session/fork' as const;
+/** AIR `_session/rewind`: drop the Session's history from a Cursor onward. Not in stable AgentRpcs. */
 export const SESSION_REWIND_METHOD = '_session/rewind' as const;
 
 /** AIR `_session/archive`. Not in stable AgentRpcs. */
@@ -163,7 +164,6 @@ export class LoadSessionResponse extends Schema.Opaque<LoadSessionResponse>()(
   }),
 ) {}
 
-/** Unstable: request options align with `session/load`. */
 /**
  * `_meta.jetbrains.air.fork` on `session/fork`: fork the Session at a message. The request `_meta` stays a loose map
  * because the Hub credential rides in the same object; build the fork part with this schema.
@@ -182,6 +182,7 @@ export const AirForkMeta = Schema.Struct({
 });
 export type AirForkMeta = typeof AirForkMeta.Type;
 
+/** Unstable: request options align with `session/load`. */
 export class ForkSessionRequest extends Schema.Opaque<ForkSessionRequest>()(
   Schema.Struct({
     _meta: MetaField,
@@ -206,12 +207,19 @@ export class RewindSessionRequest extends Schema.Opaque<RewindSessionRequest>()(
   Schema.Struct({ _meta: MetaField, sessionId: SessionId, cursorId: Schema.String }),
 ) {}
 
+/** Why an Agent declined a `_session/rewind` (the Session is left untouched). */
+export const RewindRefusalReason = Schema.Literals([
+  'busy',
+  'backgroundWork',
+  'providerRefused',
+  'persistFailed',
+  'beforeCompaction',
+]);
+export type RewindRefusalReason = typeof RewindRefusalReason.Type;
+
 export const RewindSessionResponse = Schema.Union([
   Schema.Struct({ rewound: Schema.Literal(true) }),
-  Schema.Struct({
-    rewound: Schema.Literal(false),
-    reason: Schema.Literals(['busy', 'backgroundWork', 'providerRefused', 'persistFailed', 'beforeCompaction']),
-  }),
+  Schema.Struct({ rewound: Schema.Literal(false), reason: RewindRefusalReason }),
 ]);
 export type RewindSessionResponse = typeof RewindSessionResponse.Type;
 
@@ -488,6 +496,7 @@ export class SessionFork extends Rpc.make(SESSION_FORK_METHOD, {
   success: ForkSessionResponse,
 }) {}
 
+/** Unstable: keep out of AgentRequestRpcs allowlist; Client via connectAcpAgent.sessionRewind. */
 export class SessionRewind extends Rpc.make(SESSION_REWIND_METHOD, {
   error: AcpError,
   payload: RewindSessionRequest,

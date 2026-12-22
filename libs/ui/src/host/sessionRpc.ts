@@ -5,7 +5,7 @@
  * runtime Install or Remove, Recheck), on a failed bootstrap attempt before its retry, and on the last failed attempt.
  * A Provider process that dies after `ready` is not yet noticed: its registration stays until one of those.
  */
-import type { AcpAgentConnection, ContentBlock, StopReason } from '@lib/effect-acp';
+import type { AcpAgentConnection, AirForkMeta, ContentBlock, StopReason } from '@lib/effect-acp';
 import { ACP_FORK_SOURCE_SESSION_ID, sessionAttributes } from '@lib/hub/telemetryKeys';
 import { Clock, Effect, Exit, Redacted, Schedule, Schema } from 'effect';
 import type { Scope, Tracer } from 'effect';
@@ -303,31 +303,27 @@ export type CreateSessionOptions = SessionDirectoriesOptions & {
 export const createSession = (launchTarget: AgentLaunchTarget, cwd: string, options: CreateSessionOptions = {}) =>
   createSessionTraced(launchTarget, cwd, options);
 
-/** Unstable `session/fork`. Caller owns any UI materialize of the response. */
-export const forkSession = Effect.fn('forkSession')(
+const forkSessionImpl = Effect.fn('forkSession')(
   function* (
     launchTarget: AgentLaunchTarget,
     sessionId: string,
     cwd: string,
-    options: SessionDirectoriesOptions & ({ readonly atMessageId?: never } | { readonly atMessageId: string }) = {},
+    options: SessionDirectoriesOptions & { readonly atMessageId?: string } = {},
   ) {
     const { additionalDirectories: capable, mcpHttp, sessionFork } = yield* requireBackendConnection(launchTarget);
     const directories = wireDirectories(capable, options.additionalDirectories);
     yield* Effect.logInfo('Forking ACP session').pipe(Effect.annotateLogs({ cwd: Redacted.make(cwd) }));
     const mcp = yield* beginMcp(launchTarget, mcpHttp);
+    const fork: AirForkMeta | undefined =
+      options.atMessageId === undefined
+        ? undefined
+        : { jetbrains: { air: { fork: { version: 1, messageId: options.atMessageId } } } };
     const result = yield* sessionFork({
       cwd,
       ...directories.params,
       ...mcp.params,
       sessionId,
-      ...(options.atMessageId === undefined
-        ? {}
-        : {
-            _meta: {
-              ...mcp.params._meta,
-              jetbrains: { air: { fork: { version: 1, messageId: options.atMessageId } } },
-            },
-          }),
+      ...(fork === undefined ? {} : { _meta: { ...mcp.params._meta, ...fork } }),
     }).pipe(Effect.onError(() => mcp.abandon));
     // Some agents answer without an id (the caller then skips the fork); the credential has no session to bind to.
     yield* (result.sessionId as string | undefined) === undefined ? mcp.abandon : mcp.bind(result.sessionId);
@@ -343,6 +339,29 @@ export const forkSession = Effect.fn('forkSession')(
     effect.pipe(logFailure('session/fork failed'), annotateSessionLogs(launchTarget, sessionId)),
 );
 
+/** Unstable `session/fork`: the whole Session, or (with `atMessageId`) up to and including that agent message. */
+export function forkSession(
+  launchTarget: AgentLaunchTarget,
+  sessionId: string,
+  cwd: string,
+  options?: SessionDirectoriesOptions,
+): ReturnType<typeof forkSessionImpl>;
+export function forkSession(
+  launchTarget: AgentLaunchTarget,
+  sessionId: string,
+  cwd: string,
+  options: SessionDirectoriesOptions & { readonly atMessageId: string },
+): ReturnType<typeof forkSessionImpl>;
+export function forkSession(
+  launchTarget: AgentLaunchTarget,
+  sessionId: string,
+  cwd: string,
+  options: SessionDirectoriesOptions & { readonly atMessageId?: string } = {},
+): ReturnType<typeof forkSessionImpl> {
+  return forkSessionImpl(launchTarget, sessionId, cwd, options);
+}
+
+/** AIR `_session/rewind`: drop the Session's history from a Cursor onward (needs the advertised `sessionRewind`). */
 export const rewindSession = Effect.fn('rewindSession')(
   function* (launchTarget: AgentLaunchTarget, sessionId: string, cursorId: string) {
     const connection = yield* requireBackendConnection(launchTarget);

@@ -187,6 +187,7 @@ export const CursorUpdate = Schema.Struct({
     Schema.NullOr(
       Schema.Struct({
         fork: optional(Schema.Struct({})),
+        /** The Agent can drop the Session's history from this Cursor onward (`_session/rewind`). */
         rewind: optional(Schema.Struct({})),
       }),
     ),

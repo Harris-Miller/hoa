@@ -1,4 +1,5 @@
 import type { HostServices } from '@lib/context-services';
+import type { RewindRefusalReason } from '@lib/effect-acp';
 import { normalizeProjectDirectories } from '@lib/hoa-home';
 import { ACP_FORK_SOURCE_SESSION_ID, ACP_FORKED_SESSION_ID, ACP_SESSION_LOAD_MODE } from '@lib/hub/telemetryKeys';
 /**
@@ -467,10 +468,11 @@ export const forkSession = Effect.fn('forkSession')(
             ...(inherited.workspaceFile === undefined ? {} : { workspaceFile: inherited.workspaceFile }),
           });
 
-    const result = yield* forkOnAgent(arg.launchTarget, arg.sessionId, arg.cwd, {
-      ...directories,
-      ...(arg.atMessageId === undefined ? {} : { atMessageId: arg.atMessageId }),
-    }).pipe(reportRequestError(registry, arg, 'session/fork'));
+    const forkRequest =
+      arg.atMessageId === undefined
+        ? forkOnAgent(arg.launchTarget, arg.sessionId, arg.cwd, directories)
+        : forkOnAgent(arg.launchTarget, arg.sessionId, arg.cwd, { ...directories, atMessageId: arg.atMessageId });
+    const result = yield* forkRequest.pipe(reportRequestError(registry, arg, 'session/fork'));
     if (result === undefined) {
       return false;
     }
@@ -506,7 +508,7 @@ export class SessionRewindCursorUnavailable extends Data.TaggedError('SessionRew
   readonly cursorId: string;
 }> {}
 export class SessionRewindRefused extends Data.TaggedError('SessionRewindRefused')<{
-  readonly reason: 'busy' | 'backgroundWork' | 'providerRefused' | 'persistFailed' | 'beforeCompaction';
+  readonly reason: RewindRefusalReason;
 }> {}
 
 export const rewindSession = Effect.fn('rewindSession')(function* (

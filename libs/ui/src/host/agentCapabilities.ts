@@ -66,6 +66,11 @@ type ProviderQuirks = {
    * `loadReplayEnd` (the agent marks the end of a `session/load` replay).
    */
   readonly airClientCapabilities: readonly AirCapability[];
+  /**
+   * Fork from here (`session/fork` at a message id) works: the adapter honours `_meta.jetbrains.air.fork`, but
+   * advertises no marker for it, so it is flagged per launch target.
+   */
+  readonly forksAtMessage: boolean;
   /** Offer `session.cursors`: the adapter then announces `cursor_update` rows. */
   readonly announcesCursors: boolean;
   /**
@@ -82,6 +87,7 @@ const PROVIDER_QUIRKS: Readonly<Record<AgentLaunchTarget, ProviderQuirks>> = {
     airClientCapabilities: [],
     announcesCursors: false,
     claudeCodeOptions: false,
+    forksAtMessage: false,
     neverResume: false,
   },
   'claude-agent-acp': {
@@ -95,6 +101,7 @@ const PROVIDER_QUIRKS: Readonly<Record<AgentLaunchTarget, ProviderQuirks>> = {
     ],
     announcesCursors: true,
     claudeCodeOptions: true,
+    forksAtMessage: true,
     neverResume: false,
   },
   'codex-acp': {
@@ -106,15 +113,32 @@ const PROVIDER_QUIRKS: Readonly<Record<AgentLaunchTarget, ProviderQuirks>> = {
     ],
     announcesCursors: true,
     claudeCodeOptions: false,
+    forksAtMessage: false,
     neverResume: false,
   },
-  'cursor-acp': { airClientCapabilities: [], announcesCursors: false, claudeCodeOptions: false, neverResume: true },
-  'mock-acp': { airClientCapabilities: [], announcesCursors: false, claudeCodeOptions: false, neverResume: false },
+  'cursor-acp': {
+    airClientCapabilities: [],
+    announcesCursors: false,
+    claudeCodeOptions: false,
+    forksAtMessage: false,
+    neverResume: true,
+  },
+  'mock-acp': {
+    airClientCapabilities: [],
+    announcesCursors: false,
+    claudeCodeOptions: false,
+    forksAtMessage: false,
+    neverResume: false,
+  },
 };
 
 /** True when the client offers AIR `sessionIndex` to this launch target (its `session/list` honours the AIR list meta). */
 export const declaresSessionIndex = (launchTarget: AgentLaunchTarget): boolean =>
   PROVIDER_QUIRKS[launchTarget].airClientCapabilities.includes(airCapability.sessionIndex);
+
+/** True when this launch target's adapter can fork at a message id ("Fork from here"). */
+export const forksAtMessage = (launchTarget: AgentLaunchTarget): boolean =>
+  PROVIDER_QUIRKS[launchTarget].forksAtMessage;
 
 /** Value at `path`, or undefined when any step is not an object. */
 const at = (value: unknown, path: readonly string[]): unknown =>
