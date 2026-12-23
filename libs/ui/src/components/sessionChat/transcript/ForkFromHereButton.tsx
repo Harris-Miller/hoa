@@ -42,9 +42,6 @@ export const ForkSessionDialogHost: FC = () => {
   );
 };
 
-/** Whether the footer shows a fork button for `itemId` (so it renders even when the Copy button is hidden). */
-export const useHasForkButton = (itemId: string): boolean => useAtomValue(messageForkModeAtom(itemId)) !== 'hidden';
-
 const ForkButton: FC<{ readonly atMessageMode: boolean; readonly itemId: string }> = ({ atMessageMode, itemId }) => {
   const { canForkBase, forkUnavailableReason, onClientError, requestFork } = useForkSurface();
   const canTakeDirectories = useAtomValue(selectedBackendHarnessCanTakeDirectoriesAtom);

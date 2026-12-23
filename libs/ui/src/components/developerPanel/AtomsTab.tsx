@@ -13,7 +13,8 @@ import type { AtomEntry, AtomNameOf } from '../../atoms/atomInspector.ts';
 import { toJsonSafe } from '../../atoms/atomValue.ts';
 import { writeTextToClipboard } from '../../host/writeTextToClipboard.ts';
 import { hostRunPromise } from '../../hostRuntime.ts';
-import { atomValuePreview, AtomValueView } from './AtomValueView.tsx';
+import { atomValuePreview } from './atomValuePreview.ts';
+import { AtomValueView } from './AtomValueView.tsx';
 import { DiagnosticEntry } from './DiagnosticEntry.tsx';
 
 const POLL_MS = 500;

@@ -15,7 +15,7 @@ import { bindHostRuntime } from '../../../../hostRuntime.ts';
 
 bindHostRuntime(createHostRuntime(mockHostLayer));
 const { selectedAtom } = await import('../../../../atoms/backendState.atoms.ts');
-const { SessionChatSurfaceProvider } = await import('../../useSessionChatSurface.tsx');
+const { SessionChatSurfaceProvider } = await import('../../SessionChatSurfaceProvider.tsx');
 const { WorkRegionView } = await import('./WorkRegionView.tsx');
 
 afterEach(cleanup);

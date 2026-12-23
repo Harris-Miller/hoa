@@ -6,7 +6,7 @@ import { cn } from 'cn';
 import React, { useMemo } from 'react';
 import type { VariantProps } from 'tailwind-variants';
 
-import { toggleVariants } from '#ui/toggle';
+import { toggleVariants } from '#ui/toggle-variants';
 
 const ToggleGroupContext = React.createContext<
   VariantProps<typeof toggleVariants> & {

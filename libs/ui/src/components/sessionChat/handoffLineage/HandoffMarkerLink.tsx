@@ -4,7 +4,8 @@ import type { FC } from 'react';
 import { handoffLineageAtom, handoffLineageKey } from '../../../atoms/handoffLineage.atoms.ts';
 import type { AgentLaunchTarget } from '../../../host/agentLaunchTarget.ts';
 import { markerTargetsOf } from '../../../host/handoffLineage.ts';
-import { HandoffLineageLink, refTarget } from './HandoffLineageLink.tsx';
+import { HandoffLineageLink } from './HandoffLineageLink.tsx';
+import { refTarget } from './lineageTarget.ts';
 
 /**
  * After a "Handed off" marker: an arrow and a link to every Handoff target created from that very marker (a retry's too), matched by the

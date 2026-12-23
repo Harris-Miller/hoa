@@ -18,7 +18,7 @@ import { renderInSessionChatSurface } from '../sessionChatSurface.testing.tsx';
 
 const recording = makeRecordingAnalytics();
 bindHostRuntime(createHostRuntime(Layer.merge(mockHostLayer, recording.layer)));
-const { SessionChatSurfaceProvider } = await import('../useSessionChatSurface.tsx');
+const { SessionChatSurfaceProvider } = await import('../SessionChatSurfaceProvider.tsx');
 const { ForkFromHereButton, ForkSessionDialogHost } = await import('./ForkFromHereButton.tsx');
 
 afterEach(() => {

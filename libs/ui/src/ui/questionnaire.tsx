@@ -5,8 +5,8 @@ import { cn } from 'cn';
 import { CheckIcon } from 'lucide-react';
 import type * as React from 'react';
 
-import { buttonVariants } from '#ui/button';
 import type { Button } from '#ui/button';
+import { buttonVariants } from '#ui/button-variants';
 
 const Questionnaire = ({ className, ...props }: React.ComponentProps<typeof QuestionnairePrimitive.Root>) => {
   return (

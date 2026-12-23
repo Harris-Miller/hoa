@@ -6,8 +6,9 @@ import { checkNodePrerequisite, isNodePrerequisiteMet } from '../host/nodePrereq
 import type { NodePrerequisite } from '../host/nodePrerequisite.ts';
 import { hostRuntime } from '../hostRuntime.ts';
 import { NodeRequiredDialogView } from './gateDialogViews.tsx';
-import { GateProgress, useStartupTask } from './startupGateParts.tsx';
+import { GateProgress } from './startupGateParts.tsx';
 import { useOpenExternalUrl } from './useOpenExternalUrl.ts';
+import { useStartupTask } from './useStartupTask.ts';
 
 export const NODE_DOWNLOAD_URL = 'https://nodejs.org/en/download';
 

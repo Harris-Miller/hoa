@@ -16,7 +16,8 @@ import { bindHostRuntime } from '../../../../hostRuntime.ts';
 import { showcaseItems, showcaseSubagents } from './transcriptPreviewFixtures.ts';
 
 bindHostRuntime(createHostRuntime(mockHostLayer));
-const { blockHostActions, EmptyStatesPreview, TranscriptPreview } = await import('./TranscriptPreview.tsx');
+const { blockHostActions } = await import('./blockHostActions.ts');
+const { EmptyStatesPreview, TranscriptPreview } = await import('./TranscriptPreview.tsx');
 const { PREVIEW_SCENARIOS } = await import('./transcriptPreviewScenarios.ts');
 
 afterEach(cleanup);

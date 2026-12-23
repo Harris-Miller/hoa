@@ -17,12 +17,12 @@ import { updateHarnessSnapshot } from '../../../../atoms/harnessSnapshot.ts';
 import { answerPermission, endClientRequest, requestPromptCancel } from '../../../../host/harnessStateTransitions.ts';
 import { permissionsOf } from '../../../../host/pendingInteractions.ts';
 import { sessionOrSubagentOf } from '../../../../host/subagentRouting.ts';
-import { SessionChatSurfaceProvider } from '../../useSessionChatSurface.tsx';
-import { ThoughtAnalyticsEnabledContext } from '../chatItems/AgentThoughtView.tsx';
+import { SessionChatSurfaceProvider } from '../../SessionChatSurfaceProvider.tsx';
+import { ThoughtAnalyticsEnabledContext } from '../chatItems/thoughtAnalyticsContext.ts';
 import { ChatTranscript } from '../ChatTranscript.tsx';
+import { blockHostActions } from './blockHostActions.ts';
 import { describeEvent } from './streamingPreviewScripts.ts';
 import type { StreamEvent, StreamGroup, StreamScript } from './streamingPreviewScripts.ts';
-import { blockHostActions } from './TranscriptPreview.tsx';
 import { PREVIEW_PERMISSION_REQUEST, PREVIEW_SESSION_ID } from './transcriptPreviewFixtures.ts';
 import { applyPreviewScenario, makePreviewRegistry, transcriptOf } from './transcriptPreviewScenarios.ts';
 

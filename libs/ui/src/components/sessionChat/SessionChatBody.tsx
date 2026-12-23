@@ -13,9 +13,9 @@ import { Composer } from './composer/Composer.tsx';
 import { usePreloadSessionFsListing } from './composer/menu/usePreloadSessionFsListing.ts';
 import { HandoffLineageChain } from './handoffLineage/HandoffLineageChain.tsx';
 import { PendingElicitationDock } from './pendingInteractions/PendingElicitationDock.tsx';
+import { SessionChatSurfaceProvider } from './SessionChatSurfaceProvider.tsx';
 import { SubagentView } from './SubagentView.tsx';
 import { ChatTranscript } from './transcript/ChatTranscript.tsx';
-import { SessionChatSurfaceProvider } from './useSessionChatSurface.tsx';
 
 const SessionChatBodyInner: FC<{
   readonly aboveComposer?: ReactNode;

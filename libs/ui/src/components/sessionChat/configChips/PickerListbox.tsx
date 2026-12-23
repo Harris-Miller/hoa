@@ -44,11 +44,6 @@ export const PickerListbox: FC<Omit<ComponentProps<'div'>, 'onKeyDown'> & { read
   );
 };
 
-/** Focus the first option of the `PickerListbox` that contains or follows `from` (the search box ArrowDown path). */
-export const focusFirstOption = (list: HTMLElement | null) => {
-  list?.querySelector<HTMLElement>('[role="option"]')?.focus();
-};
-
 /**
  * One row of a `PickerListbox`: label, an optional "Recommended" note and a check when selected. `unavailable` greys it
  * and ignores activation but keeps it focusable and hoverable so the description strip still updates.

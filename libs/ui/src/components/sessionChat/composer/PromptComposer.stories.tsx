@@ -17,7 +17,7 @@ import type { AgentLaunchTarget } from '../../../host/agentLaunchTarget.ts';
 import type { ConfigOptionIndex } from '../../../host/configProbe.ts';
 import { setHubAvailability } from '../../../host/hubConnection.ts';
 import { beginMcp } from '../../../host/hubSessions.ts';
-import { SessionChatSurfaceProvider } from '../useSessionChatSurface.tsx';
+import { SessionChatSurfaceProvider } from '../SessionChatSurfaceProvider.tsx';
 import { Composer } from './Composer.tsx';
 import claudeCommandCatalog from './fixtures/claude.commandCatalog.json' with { type: 'json' };
 import claudeConfigOptionIndex from './fixtures/claude.configOptionIndex.json' with { type: 'json' };

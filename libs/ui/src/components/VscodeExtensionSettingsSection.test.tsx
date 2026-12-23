@@ -6,10 +6,10 @@ import { VscodeExtensionSettingsSection } from './VscodeExtensionSettingsSection
 
 const availability = vi.hoisted(() => ({ current: { _tag: 'Hidden' } as unknown }));
 
-vi.mock('./providers/vscodeExtensionShared.tsx', () => ({
+vi.mock('./providers/ManualInstallSteps.tsx', () => ({ ManualInstallSteps: () => null }));
+vi.mock('./providers/useVscodeExtension.ts', () => ({
   useVscodeExtensionAvailability: () => availability.current,
   useInstallVscodeExtension: () => ({ install: vi.fn(), installed: false, installing: false }),
-  ManualInstallSteps: () => null,
   RELOAD_WINDOW_NOTE: 'Reload window',
 }));
 

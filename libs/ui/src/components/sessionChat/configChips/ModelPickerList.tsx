@@ -7,7 +7,12 @@ import { Input } from '#ui/input';
 
 import { searchModelRows, splitModelRows } from './modelPickerList.ts';
 import type { ModelRow } from './modelPickerList.ts';
-import { focusFirstOption, PickerListbox, PickerOption } from './PickerListbox.tsx';
+import { PickerListbox, PickerOption } from './PickerListbox.tsx';
+
+/** Focus the first option of the `PickerListbox` that contains or follows `from` (the search box ArrowDown path). */
+const focusFirstOption = (list: HTMLElement | null) => {
+  list?.querySelector<HTMLElement>('[role="option"]')?.focus();
+};
 
 /** Left pane: search box, models by name only, Hidden models behind "Show more". */
 export const ModelPickerList: FC<{

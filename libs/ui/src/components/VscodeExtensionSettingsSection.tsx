@@ -1,7 +1,7 @@
 import type { FC } from 'react';
 
+import { useVscodeExtensionAvailability } from './providers/useVscodeExtension.ts';
 import { VscodeExtensionRow } from './providers/VscodeExtensionRow.tsx';
-import { useVscodeExtensionAvailability } from './providers/vscodeExtensionShared.tsx';
 import { SettingsSection } from './SettingsSection.tsx';
 
 /** Settings → General: its own section; renders nothing when the extension is unavailable on this host. */

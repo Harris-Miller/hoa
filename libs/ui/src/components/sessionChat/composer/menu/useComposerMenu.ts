@@ -27,7 +27,7 @@ import {
   moveComposerMenuFocus,
 } from './composerMenu.ts';
 import type { ComposerMenuChoice } from './composerMenu.ts';
-import { composerMenuOptionId } from './ComposerMenuShell.tsx';
+import { composerMenuOptionId } from './composerMenuOptionId.ts';
 import { detectComposerTrigger, isCommandTrigger } from './composerTrigger.ts';
 import { filterAvailableCommandMatches } from './filterAvailableCommands.ts';
 import { filterFsListingMatches } from './filterFsListingEntries.ts';

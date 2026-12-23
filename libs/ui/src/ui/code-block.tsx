@@ -71,4 +71,4 @@ const CodeBlockContent = ({
   );
 };
 
-export { CodeBlock, CodeBlockContent, codeBlockVariants };
+export { CodeBlock, CodeBlockContent };
