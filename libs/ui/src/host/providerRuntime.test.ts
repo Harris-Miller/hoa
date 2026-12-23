@@ -10,7 +10,6 @@ import type { ProviderDistribution } from '@lib/hoa-home';
 import { mapFsTestServices } from '@lib/hoa-home/testing';
 import type { MapFsEntry } from '@lib/hoa-home/testing';
 import { Effect, Layer, Sink, Stream } from 'effect';
-import { HttpClient, HttpClientResponse } from 'effect/http';
 import * as PlatformError from 'effect/PlatformError';
 import { ChildProcessSpawner } from 'effect/process';
 import { expectTypeOf } from 'vitest';
@@ -100,11 +99,6 @@ const npmInstalls =
 
 const target = LaunchTargetSchema.make('claude-agent-acp');
 
-const noHttp = Layer.succeed(
-  HttpClient.HttpClient,
-  HttpClient.make(request => Effect.succeed(HttpClientResponse.fromWeb(request, new Response('', { status: 500 })))),
-);
-
 const run = <A, E, R>(
   effect: Effect.Effect<A, E, R>,
   store: Map<string, MapFsEntry>,
@@ -113,9 +107,7 @@ const run = <A, E, R>(
 ) =>
   effect.pipe(
     Effect.provide(
-      Layer.mergeAll(mapFsTestServices(store), spawnerLayer(respond, calls), noHttp).pipe(
-        Layer.provideMerge(Layer.empty),
-      ),
+      Layer.mergeAll(mapFsTestServices(store), spawnerLayer(respond, calls)).pipe(Layer.provideMerge(Layer.empty)),
     ),
   );
 
@@ -220,7 +212,6 @@ describe('provider runtime download (npm)', () => {
                 ),
               ),
             ),
-            noHttp,
           ),
         ),
         Effect.flip,
@@ -416,7 +407,6 @@ describe('provider runtime cleanup failure reporting', () => {
       const stuck = Layer.mergeAll(
         mapFsTestServices(store, { failRemoveUnder: [`${CLAUDE}/runtime/1.0.0`] }),
         spawnerLayer(npmInstalls(store, { exitCode: 1 }), []),
-        noHttp,
       );
       const error = yield* downloadProviderRuntime('claude-agent-acp', npm('1.0.0')).pipe(
         Effect.provide(stuck),
@@ -505,7 +495,6 @@ describe('provider runtime install and remove', () => {
       const stuck = Layer.mergeAll(
         mapFsTestServices(store, { failRemoveUnder: [`${CLAUDE}/runtime/1.0.0`] }),
         spawnerLayer(npmInstalls(store), []),
-        noHttp,
       );
       const failures = yield* purgeSupersededRuntimes('claude-agent-acp').pipe(Effect.provide(stuck));
       assert.deepStrictEqual(

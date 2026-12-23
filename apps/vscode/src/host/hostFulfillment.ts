@@ -266,8 +266,7 @@ export const makeHostIpcFulfillment = (deps: {
       const handleId = tracker.allocateHandleId();
       const opts = message.options ?? {};
       const env = { ...(opts.extendEnv === false ? {} : stringEnv()), ...opts.env };
-      const resolved = { args: message.args, command: message.command };
-      const child = spawn(resolved.command, [...resolved.args], {
+      const child = spawn(message.command, [...message.args], {
         cwd: opts.cwd,
         env,
         stdio: [toNodeStdio(opts.stdin), toNodeStdio(opts.stdout), toNodeStdio(opts.stderr)],

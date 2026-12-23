@@ -23,7 +23,7 @@ import type { SubagentRecord } from './subagent.ts';
 
 export type AcpBootstrapPhase = 'connecting' | 'error' | 'initialized' | 'ready' | 'usable';
 
-/** `usable`: initialize (and Sign in) done and a Config option index exists (cached or probe-seeded), so session RPCs work. `ready`: session list published too. */
+/** `usable`: initialize done and a Config option index exists (cached or probe-seeded), so session RPCs work; a warm Antigravity start has also verified sign-in. `ready`: the backend is fully online. */
 export const isUsablePhase = (phase: AcpBootstrapPhase): boolean => phase === 'usable' || phase === 'ready';
 
 export type SessionStatus = 'activating' | 'active' | 'inactive';

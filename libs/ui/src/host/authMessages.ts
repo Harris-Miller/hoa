@@ -29,8 +29,14 @@ const looksLikeVendorAuthFailure = (message: string): boolean =>
     message,
   );
 
-/** Classify adapter / CLI text at the wire boundary: sign-in failures become instructions, everything else survives. */
-export const classifyVendorAuthFailure = (launchTarget: AgentLaunchTarget, message: string): HarnessFailure =>
+/**
+ * Classify adapter / CLI text at the wire boundary: sign-in failures become instructions, everything else survives.
+ * Antigravity is excluded: its signed-out state is the typed ACP `auth_required` error, never message text.
+ */
+export const classifyVendorAuthFailure = (
+  launchTarget: Exclude<AgentLaunchTarget, 'antigravity-acp'>,
+  message: string,
+): HarnessFailure =>
   isVendorAuthLaunchTarget(launchTarget) && looksLikeVendorAuthFailure(message)
     ? { _tag: 'NotSignedIn', message: notAuthenticatedMessage(launchTarget) }
     : { _tag: 'Failed', message };

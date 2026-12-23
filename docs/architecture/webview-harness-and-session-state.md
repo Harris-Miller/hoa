@@ -89,7 +89,10 @@ flowchart TD
   REG --> INIT["initialize (protocol 1)<br/>record Agent capabilities<br/>phase: initialized"]
   INIT --> IDX{"Config option index<br/>cached?"}
   IDX -- no --> PROBE["Config probe<br/>(one probe session)"]
-  IDX -- yes --> USABLE
+  IDX -- yes --> WARM{"Antigravity?"}
+  WARM -- no --> USABLE
+  WARM -- yes --> SIGNIN["Verify sign-in: one session/list,<br/>or a probe session if listing is unsupported<br/>(result discarded)"]
+  SIGNIN --> USABLE
   PROBE --> USABLE["phase: usable<br/>then ready"]
   USABLE --> HOLD["Hold the connection open<br/>until interrupted"]
 
@@ -100,7 +103,7 @@ flowchart TD
 ```
 
 - **Phases** (`AcpBootstrapPhase`): `connecting`, `initialized`, `usable`, `ready`, `error`. Session RPCs work from `usable` onwards ([desktop ADR 0003](../../apps/desktop/docs/adr/0003-bootstrap-ready-includes-config-probe.md)).
-- **Import lists sessions available to track.** A warm Antigravity bootstrap can make one `session/list` call to check sign-in and discards the response ([UI ADR 0014](../../libs/ui/docs/adr/0014-session-list-only-from-import.md)).
+- **Import lists sessions available to track.** A warm Antigravity bootstrap can make one `session/list` call to check sign-in and discards the response; if the agent does not advertise listing, it uses a disposable probe session instead ([UI ADR 0014](../../libs/ui/docs/adr/0014-session-list-only-from-import.md)).
 - **Rescan models** probes in a separate, short-lived process that is never registered, so a failed probe or an unchanged model list leaves the live process and its sessions untouched. When the list changed, the live Provider is restarted: in-flight Prompt turns are cancelled, Spawned subagent sessions end, and the active sessions are reactivated (see [Closing and removing sessions](#closing-and-removing-sessions)).
 - **Process tracking.** Spawned pids are tracked by the Host, so they die with the app or the webview: in Rust for desktop, and in the extension host for VS Code ([VS Code ADR 0003](../../apps/vscode/docs/adr/0003-webview-lifetime-process-tracker.md)).
 

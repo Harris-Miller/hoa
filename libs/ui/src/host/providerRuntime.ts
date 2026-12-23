@@ -134,8 +134,13 @@ const requireNpm = Effect.fnUntraced(function* (launchTarget: ManagedProviderLau
   }
 });
 
-/** `npm view <pkg>@latest version` → exact validated package/version descriptor. */
-const resolveNpmDistribution = Effect.fn('resolveNpmDistribution')(function* (launchTarget: NpmProviderId) {
+/**
+ * Manual "Check for latest": `npm view <pkg>@latest version` → exact validated package/version descriptor.
+ * Pure network/metadata; never touches the active runtime or sessions.
+ */
+export const resolveLatestRuntime = Effect.fn('resolveLatestRuntime')(function* (
+  launchTarget: ManagedProviderLaunchTarget,
+) {
   yield* requireNpm(launchTarget);
   const pkg = PROVIDER_NPM_PACKAGES[launchTarget];
   const result = yield* runCapturedProcess('npm', ['view', `${pkg}@latest`, 'version']).pipe(
@@ -149,13 +154,6 @@ const resolveNpmDistribution = Effect.fn('resolveNpmDistribution')(function* (la
     return yield* fail(launchTarget, `npm view returned an invalid version: ${JSON.stringify(version)}`);
   }
   return { _tag: 'npm', package: pkg, version } satisfies ProviderDistribution;
-});
-
-/** Manual "Check for latest". Pure network/metadata; never touches the active runtime or sessions. */
-export const resolveLatestRuntime = Effect.fn('resolveLatestRuntime')(function* (
-  launchTarget: ManagedProviderLaunchTarget,
-) {
-  return yield* resolveNpmDistribution(launchTarget);
 });
 
 // ---------------------------------------------------------------------------------------------
