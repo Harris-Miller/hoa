@@ -738,6 +738,20 @@ export const makeHubStore = (
     ),
   );
 
+  const restoreSessionCwd = request<'restoreSessionCwd', StoreTrackedSession>(input =>
+    transact(
+      Effect.gen(function* () {
+        yield* previewedSession(input);
+        yield* sql`
+          UPDATE sessions SET reopen_cwd = NULL, revision = ${crypto.randomUUID()}
+          WHERE launch_target = ${input.launchTarget} AND session_id = ${input.sessionId}
+        `;
+        const restored = yield* selectSession(input.launchTarget, input.sessionId);
+        return yield* Option.match(restored, { onNone: () => new StaleMove({}), onSome: Effect.succeed });
+      }),
+    ).pipe(Effect.tap(() => movedSessionsChanged([input]))),
+  );
+
   // -------------------------------------------------------------------------------------------------------------------
   // Session links
   // -------------------------------------------------------------------------------------------------------------------
@@ -1009,6 +1023,7 @@ export const makeHubStore = (
     relocateProject,
     renameProject,
     renameWorkstream,
+    restoreSessionCwd,
     setProjectDirectories,
     setProjectWorkspaceFile,
     setWorkstreamArchived,

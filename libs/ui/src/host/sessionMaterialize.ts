@@ -16,6 +16,7 @@ export type SessionActivationCarry = Partial<
     | 'availableCommands'
     | 'configRestoreNotices'
     | 'cwd'
+    | 'cwdFromMove'
     | 'systemPrompt'
     | 'transcript'
     | 'usage'
@@ -43,6 +44,7 @@ export const buildActivatedSession = (
   configuration,
   configRestoreNotices: existing?.configRestoreNotices,
   cwd: existing?.cwd,
+  ...(existing?.cwdFromMove === true ? { cwdFromMove: true as const } : {}),
   sessionId,
   status: 'active',
   transcript: existing?.transcript ?? emptySessionTranscript(),

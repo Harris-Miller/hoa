@@ -8,6 +8,7 @@ import {
   projectLabel,
   projectRelocationInterruptsWorkAtom,
   relocateProjectAtomFn,
+  unarchiveProjectAtomFn,
 } from '@lib/ui';
 import type { MovePreview, MovingSession, Project, RelocationPreview, UnifiedHistoryEntry } from '@lib/ui';
 import { Button } from '@lib/ui/ui/button';
@@ -31,7 +32,8 @@ const SessionList: FC<{ readonly sessions: readonly MovingSession[] }> = ({ sess
         {session.title ?? 'New Session'} ({agentLaunchTargetLabel(session.launchTarget)})
         {session.honorsReopenCwd ? null : (
           <span className="block text-xs font-normal text-destructive">
-            This agent is not verified to reopen in a different folder, so it may not reopen until moved back.
+            This agent is not verified to reopen in a different folder, so it may not reopen until its original folder
+            is restored.
           </span>
         )}
       </li>
@@ -125,8 +127,8 @@ export const RelocateProjectDialog: FC<{ readonly onClose: () => void; readonly 
 }) => {
   const previewRelocation = useAtomSet(previewRelocationAtomFn, { mode: 'promise' });
   const relocate = useAtomSet(relocateProjectAtomFn, { mode: 'promise' });
-  const interruptsWork = useAtomValue(projectRelocationInterruptsWorkAtom(project.id));
   const [preview, setPreview] = useState<RelocationPreview | undefined>();
+  const interruptsWork = useAtomValue(projectRelocationInterruptsWorkAtom(preview));
   const [picking, setPicking] = useState(true);
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -161,7 +163,7 @@ export const RelocateProjectDialog: FC<{ readonly onClose: () => void; readonly 
         if (preview === undefined) return;
         setBusy(true);
         setError(undefined);
-        relocate({ preview })
+        relocate({ allowInterruptions: interruptsWork, preview })
           .then(({ failed }) => {
             if (failed === 0) {
               onClose();
@@ -220,6 +222,7 @@ export const MoveSessionsDialog: FC<{
 }> = ({ entries, onClose, onMoved }) => {
   const previewMove = useAtomSet(previewMoveAtomFn, { mode: 'promise' });
   const move = useAtomSet(moveSessionsAtomFn, { mode: 'promise' });
+  const unarchive = useAtomSet(unarchiveProjectAtomFn, { mode: 'promise' });
   const [preview, setPreview] = useState<MovePreview | undefined>();
   const [picking, setPicking] = useState(true);
   const [projectId, setProjectId] = useState<string | undefined>();
@@ -247,7 +250,8 @@ export const MoveSessionsDialog: FC<{
       });
   };
 
-  const creating = preview?.candidates.length === 0;
+  const archived = preview?.archived;
+  const creating = preview?.candidates.length === 0 && archived === undefined;
 
   return (
     <PreviewDialog
@@ -308,7 +312,32 @@ export const MoveSessionsDialog: FC<{
               <FromTo from={from} to={preview.cwd} />
             </section>
           ))}
-          {creating ? (
+          {archived !== undefined ? (
+            <div className="flex flex-col items-start gap-1">
+              <p>
+                The archived Project {projectLabel(archived)} already uses {preview.root}. Unarchive it to move sessions
+                there.
+              </p>
+              <Button
+                disabled={busy}
+                onClick={() => {
+                  setBusy(true);
+                  setError(undefined);
+                  unarchive(archived.id)
+                    .then(() => {
+                      choose(preview.cwd);
+                    })
+                    .catch((cause: unknown) => {
+                      setError(messageOf(cause));
+                      setBusy(false);
+                    });
+                }}
+                variant="outline"
+              >
+                Unarchive Project
+              </Button>
+            </div>
+          ) : creating ? (
             <div className="flex flex-col gap-1">
               <p>No Project is at {preview.root}. Saving creates one.</p>
               <Label htmlFor="move-sessions-project-name">New Project name</Label>

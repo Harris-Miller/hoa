@@ -135,6 +135,8 @@ export type ReopenCommit = {
 
 export type ReopenOptions = {
   readonly forceLoad?: true;
+  /** Reopen an open session where it is running, leaving a saved move for its next activation (desktop ADR 0027). */
+  readonly liveCwd?: string;
   /** Used only when the Session has no History row (Import before its commit). */
   readonly candidate?: NormalizedSessionInfo;
   /**
@@ -181,10 +183,14 @@ export const reopenSession = Effect.fnUntraced(function* (
     });
   }
   const historyEntry = snapshot.sessionHistory.find(entry => entry.sessionId === arg.sessionId) ?? options.candidate;
-  // The History row says where to reopen (a move's destination, else the Session cwd); a cached inactive snapshot only
-  // says where the session last ran, which may be a folder it was since moved from.
-  const reopenCwd = historyEntry?.reopenCwd;
-  const cwd = reopenCwd ?? resolveSessionCwd(historyEntry?.cwd, existingSession?.cwd);
+  // A move's destination wins. Otherwise the cached snapshot's cwd does, unless a move since undone stamped it.
+  const reopenCwd = options.liveCwd === undefined ? historyEntry?.reopenCwd : undefined;
+  const cwd =
+    options.liveCwd ??
+    reopenCwd ??
+    (existingSession?.cwdFromMove === true
+      ? resolveSessionCwd(historyEntry?.cwd, existingSession.cwd)
+      : resolveSessionCwd(existingSession?.cwd, historyEntry?.cwd));
   const storedDirectories = resolveSessionDirectories(existingSession, historyEntry);
   // The snapshot the session was created with, re-sent as is: never a later edit of any saved prompt. None: no key.
   const reopenPrompt = normalizeSystemPrompt(existingSession?.systemPrompt ?? historyEntry?.systemPrompt);
@@ -230,13 +236,15 @@ export const reopenSession = Effect.fnUntraced(function* (
 
   // A deleted worktree: load from the owning Project's folder this once; the stored cwd (the Session's own) is untouched.
   const loadCwd =
-    reopenCwd === undefined
-      ? yield* resolveLoadCwd(
-          cwd,
-          registry.get(projectsAtom).find(project => project.id === historyEntry?.projectId),
-          registry.get(workspaceFilesAtom),
-        )
-      : yield* resolveReopenCwd(arg.launchTarget, reopenCwd);
+    options.liveCwd !== undefined
+      ? ({ _tag: 'Stored' } as const)
+      : reopenCwd === undefined
+        ? yield* resolveLoadCwd(
+            cwd,
+            registry.get(projectsAtom).find(project => project.id === historyEntry?.projectId),
+            registry.get(workspaceFilesAtom),
+          )
+        : yield* resolveReopenCwd(arg.launchTarget, reopenCwd);
   // The Workspace file's current folders (minus the stored cwd) replace the stored list; the cwd itself never changes.
   const directories = yield* currentWorkspaceDirectories(storedDirectories, cwd);
   // The cwd and directories lookups yield: a reconnect meanwhile means this connection's session must not start on the new one.
@@ -260,7 +268,7 @@ export const reopenSession = Effect.fnUntraced(function* (
   if (
     historyEntry !== undefined &&
     historyEntry !== options.candidate &&
-    (latestEntry === undefined || latestEntry.reopenCwd !== reopenCwd)
+    (latestEntry === undefined || latestEntry.reopenCwd !== historyEntry.reopenCwd)
   ) {
     yield* Effect.logWarning('Session activation rejected; its History row left or moved meanwhile').pipe(
       annotateSessionLogs(arg.launchTarget, arg.sessionId),
@@ -286,6 +294,7 @@ export const reopenSession = Effect.fnUntraced(function* (
       useResume ? 'resume' : 'load',
       directories,
       options.candidate !== undefined && !current.sessionHistory.some(entry => entry.sessionId === arg.sessionId),
+      reopenCwd !== undefined || (options.liveCwd !== undefined && existingSession?.cwdFromMove === true),
     ),
   );
 

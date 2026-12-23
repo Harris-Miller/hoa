@@ -1,5 +1,17 @@
 import { useAtomSet } from '@effect/atom-react';
-import { Archive, ArchiveRestore, Ellipsis, FolderTree, Moon, Pencil, Pin, PinOff, Trash2, Unlink } from 'lucide-react';
+import {
+  Archive,
+  ArchiveRestore,
+  Ellipsis,
+  FolderTree,
+  Moon,
+  Pencil,
+  Pin,
+  PinOff,
+  Trash2,
+  Undo2,
+  Unlink,
+} from 'lucide-react';
 import { useRef, useState } from 'react';
 import type { FC, SyntheticEvent } from 'react';
 
@@ -7,7 +19,7 @@ import { Button } from '#ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '#ui/dropdown-menu';
 import { Tooltip, TooltipContent, TooltipTrigger } from '#ui/tooltip';
 
-import { orphanSessionAtomFn } from '../../atoms/boundHarnessAtoms.ts';
+import { orphanSessionAtomFn, restoreSessionCwdAtomFn } from '../../atoms/boundHarnessAtoms.ts';
 import type { UnifiedHistoryEntry } from '../../host/acpSessionBootstrap.ts';
 import { noopClientError } from './noopClientError.ts';
 import { SessionDirectoriesDialog } from './SessionDirectoriesDialog.tsx';
@@ -40,6 +52,7 @@ export const SessionActionsMenu: FC<{
   workstream,
 }) => {
   const orphan = useAtomSet(orphanSessionAtomFn, { mode: 'promise' });
+  const restoreCwd = useAtomSet(restoreSessionCwdAtomFn, { mode: 'promise' });
   const actions = useSessionActions({ canRename: onRenameRequest !== undefined, entry, onBeforeAction, onClientError });
   const [open, setOpen] = useState(false);
   const [directoriesOpen, setDirectoriesOpen] = useState(false);
@@ -155,6 +168,16 @@ export const SessionActionsMenu: FC<{
             <FolderTree aria-hidden />
             Directories…
           </DropdownMenuItem>
+          {entry.reopenCwd === undefined ? null : (
+            <DropdownMenuItem
+              onClick={() => {
+                restoreCwd({ launchTarget: entry.launchTarget, sessionId: entry.sessionId }).catch(onClientError);
+              }}
+            >
+              <Undo2 aria-hidden />
+              Restore original folder
+            </DropdownMenuItem>
+          )}
           <DropdownMenuItem
             disabled={actions.delete.disabled}
             onClick={closeThen(() => {

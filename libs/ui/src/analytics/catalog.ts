@@ -121,6 +121,9 @@ export const projectRelocated = (sessionCount: number) =>
 export const sessionsMoved = (sessionCount: number, destination: 'create' | 'project') =>
   makeAnalyticsEvent('sessions_moved', { destination, session_count: sessionCount });
 
+/** A moved session's saved folder was dropped, so it reopens in its original one. */
+export const sessionCwdRestored = () => makeAnalyticsEvent('session_cwd_restored');
+
 /** How many default Additional directories the Project now has (0 = cleared), never their paths. */
 export const projectDirectoriesChanged = (directoryCount: number) =>
   makeAnalyticsEvent('project_directories_changed', { directory_count: directoryCount });

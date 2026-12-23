@@ -9,6 +9,7 @@ import { listedSessionHistoryAtom, visibleListedSessionHistoryAtom } from './lis
 import { projectsAtom, windowProjectIdAtom } from './projectsState.atoms.ts';
 import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
 import { userSettingsDocumentAtom } from './userSettings/userSettingsDocument.atoms.ts';
+import { workstreamsAtom } from './workstreamsState.atoms.ts';
 
 describe('listed cwds', () => {
   it.effect('restricts Session History rows to listed cwds and tracks Projects', () =>
@@ -77,6 +78,36 @@ describe('listed cwds', () => {
         registry.get(visibleListedSessionHistoryAtom).map(entry => entry.sessionId),
         ['in'],
       );
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('keeps Workstream-owned rows in the VS Code window, which has no page for them', () =>
+    Effect.gen(function* () {
+      const registry = yield* freshRegistry;
+      const a = directoryProject('/a');
+      updateHarnessSnapshot(registry, CODEX, current => ({
+        ...current,
+        sessionHistory: [{ cwd: '/a', projectId: a.id, sessionId: 'owned' }],
+      }));
+      registry.set(projectsAtom, [a]);
+      registry.set(userSettingsDocumentAtom, AsyncResult.success({ workstreamsEnabled: true }));
+      registry.set(workstreamsAtom, [
+        {
+          archived: false,
+          createdAt: 0,
+          defaultAdditionalDirectories: [],
+          defaultCwd: null,
+          id: 'w',
+          name: 'W',
+          ordinal: 0,
+          sessions: [{ launchTarget: CODEX, sessionId: 'owned' }],
+        },
+      ]);
+      const ids = () => registry.get(visibleListedSessionHistoryAtom).map(entry => entry.sessionId);
+      assert.deepStrictEqual(ids(), []);
+      registry.set(windowProjectIdAtom, a.id);
+      registry.set(sessionListScopeAtom, { _tag: 'Cwd', cwd: '/a' });
+      assert.deepStrictEqual(ids(), ['owned']);
     }).pipe(Effect.scoped),
   );
 

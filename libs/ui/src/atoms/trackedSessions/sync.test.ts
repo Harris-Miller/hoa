@@ -1,3 +1,5 @@
+import { resolve } from 'node:path';
+
 import { assert, describe, it } from '@effect/vitest';
 import { mapFsTestServices } from '@lib/hoa-home/testing';
 import { StoreNotReady } from '@lib/hub/protocol';
@@ -46,7 +48,7 @@ describe('reconcileExternalTracked', () => {
   });
   it('applies a move elsewhere to a row in memory, even one now out of scope, keeping its pending edit', () => {
     const known = row('s1', { projectId: 'p1', title: 'old' });
-    const moved = row('s1', { cwd: '/a', projectId: 'p2', reopenCwd: '/b', title: 'old' });
+    const moved = row('s1', { projectId: 'p2', reopenCwd: resolve('/b'), title: 'old' });
     const out = reconcileExternalTracked(
       [moved],
       [{ ...known, title: 'local' }],

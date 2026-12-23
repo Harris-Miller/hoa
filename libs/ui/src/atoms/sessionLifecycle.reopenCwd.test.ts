@@ -148,6 +148,19 @@ describe('Activate a moved session', () => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect('a never-moved session keeps the cached snapshot cwd', () =>
+    Effect.gen(function* () {
+      const s = yield* setup({});
+      s.moveBack();
+      s.patchSession({ cwd: MOVED });
+      yield* s.run;
+      assert.deepStrictEqual(
+        s.requests.map(request => request.params.cwd),
+        [MOVED],
+      );
+    }).pipe(Effect.scoped),
+  );
+
   it.effect('a move back after a refused reopen asks for the original cwd', () =>
     Effect.gen(function* () {
       const s = yield* setup({ failLoad: true });

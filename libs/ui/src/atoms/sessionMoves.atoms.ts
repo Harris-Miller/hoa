@@ -2,35 +2,38 @@
 import { Effect } from 'effect';
 import { Atom } from 'effect/reactivity';
 
-import { projectRelocated, sessionsMoved } from '../analytics/catalog.ts';
+import { projectRelocated, sessionCwdRestored, sessionsMoved } from '../analytics/catalog.ts';
 import { trackEvent } from '../analytics/trackEvent.ts';
 import type { HostRuntimeBag } from '../createHostRuntime.ts';
 import { MOUNTED_AGENT_LAUNCH_TARGETS } from '../host/agentLaunchTarget.ts';
 import type { SessionTarget } from '../host/projectSessions.ts';
-import { effectiveCwdOf, honorsReopenCwd, needsReopen } from '../host/reopenCwd.ts';
+import { needsReopen } from '../host/reopenCwd.ts';
 import { sessionDirectoriesBusyReason } from '../host/sessionDirectoriesLive.ts';
 import { backendHarnessSnapshotAtom } from './backendState.atoms.ts';
-import { projectsAtom } from './projectsState.atoms.ts';
-import { previewMove, previewRelocation, rerootedCwd, saveMove, saveRelocation } from './sessionMoves.ts';
+import {
+  canReopenElsewhere,
+  previewMove,
+  previewRelocation,
+  restoreSessionCwd,
+  saveMove,
+  saveRelocation,
+} from './sessionMoves.ts';
 import type { MoveDestination, MovePreview, RelocationPreview } from './sessionMoves.ts';
 
-/** Whether relocating would close a busy session: the ones `saveRelocation` reopens (destinations are unknown here). */
-export const projectRelocationInterruptsWorkAtom = Atom.family((projectId: string) =>
+/** Whether saving `preview` would close a busy session: one `saveRelocation` reopens. */
+export const projectRelocationInterruptsWorkAtom = Atom.family((preview: RelocationPreview | undefined) =>
   Atom.make(get => {
-    const projectCwd = get(projectsAtom).find(project => project.id === projectId)?.cwd;
-    return MOUNTED_AGENT_LAUNCH_TARGETS.some(launchTarget => {
+    if (preview === undefined) return false;
+    return preview.sessions.some(({ destinationUsable, launchTarget, reopenCwd, sessionId }) => {
+      if (!destinationUsable || !MOUNTED_AGENT_LAUNCH_TARGETS.includes(launchTarget)) return false;
       const snapshot = get(backendHarnessSnapshotAtom(launchTarget));
-      if (!snapshot.agentCapabilities.sessionLoad || !honorsReopenCwd(launchTarget)) return false;
-      return snapshot.sessionHistory.some(row => {
-        const session = snapshot.sessions[row.sessionId];
-        return (
-          row.projectId === projectId &&
-          session !== undefined &&
-          sessionDirectoriesBusyReason(snapshot, session) !== undefined &&
-          (needsReopen(session, row) ||
-            (projectCwd != null && rerootedCwd(effectiveCwdOf(row), projectCwd, projectCwd) !== undefined))
-        );
-      });
+      const session = snapshot.sessions[sessionId];
+      return (
+        session?.status === 'active' &&
+        canReopenElsewhere(snapshot, launchTarget) &&
+        needsReopen(session, { cwd: reopenCwd }) &&
+        sessionDirectoriesBusyReason(snapshot, session) !== undefined
+      );
     });
   }),
 );
@@ -45,8 +48,8 @@ export const createSessionMoveAtoms = ({ atomRuntime }: Pick<HostRuntimeBag, 'at
     .pipe(Atom.keepAlive);
 
   const relocateProjectAtomFn = atomRuntime
-    .fn((arg: { readonly preview: RelocationPreview }, get: Atom.FnContext) =>
-      saveRelocation(get.registry, arg.preview).pipe(
+    .fn((arg: { readonly preview: RelocationPreview; readonly allowInterruptions: boolean }, get: Atom.FnContext) =>
+      saveRelocation(get.registry, arg.preview, arg.allowInterruptions).pipe(
         trackEvent(projectRelocated(arg.preview.sessions.length)),
         Effect.withSpan('relocateProjectAtomFn', { root: true }),
       ),
@@ -70,10 +73,20 @@ export const createSessionMoveAtoms = ({ atomRuntime }: Pick<HostRuntimeBag, 'at
     )
     .pipe(Atom.keepAlive);
 
+  const restoreSessionCwdAtomFn = atomRuntime
+    .fn((arg: SessionTarget, get: Atom.FnContext) =>
+      restoreSessionCwd(get.registry, arg).pipe(
+        trackEvent(sessionCwdRestored()),
+        Effect.withSpan('restoreSessionCwdAtomFn', { root: true }),
+      ),
+    )
+    .pipe(Atom.keepAlive);
+
   return {
     moveSessionsAtomFn,
     previewMoveAtomFn,
     previewRelocationAtomFn,
     relocateProjectAtomFn,
+    restoreSessionCwdAtomFn,
   };
 };

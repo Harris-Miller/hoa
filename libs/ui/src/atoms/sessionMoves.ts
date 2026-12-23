@@ -10,6 +10,7 @@ import { Effect, Option, Schema } from 'effect';
 import { FileSystem } from 'effect/FileSystem';
 import type { AtomRegistry } from 'effect/reactivity';
 
+import type { BackendHarnessSnapshot } from '../host/acpSessionBootstrap.ts';
 import { ALL_AGENT_LAUNCH_TARGETS } from '../host/agentLaunchTarget.ts';
 import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
 import { projectFolderOf } from '../host/gitRepoRoot.ts';
@@ -17,6 +18,7 @@ import { hubStore } from '../host/hubStore.ts';
 import type { Project } from '../host/projectResolution.ts';
 import type { SessionTarget } from '../host/projectSessions.ts';
 import { effectiveCwdOf, honorsReopenCwd, needsReopen } from '../host/reopenCwd.ts';
+import { sessionDirectoriesBusyReason } from '../host/sessionDirectoriesLive.ts';
 import { backendHarnessSnapshotAtom } from './backendState.atoms.ts';
 import { dropTrackedRow } from './harnessHydration.ts';
 import { refreshProjects } from './projects.atoms.ts';
@@ -41,14 +43,23 @@ export type MovingSession = {
   readonly title: string | undefined;
 };
 
+export type RelocatingSession = MovingSession & {
+  /** Whether `reopenCwd` was a usable folder at preview time. */
+  readonly destinationUsable: boolean;
+  /** Where it reopens once the Project is relocated. */
+  readonly reopenCwd: string;
+};
+
 export type RelocationPreview = {
   readonly cwd: string;
   readonly fromCwd: string;
-  readonly sessions: readonly MovingSession[];
+  readonly sessions: readonly RelocatingSession[];
   readonly project: Project;
 };
 
 export type MovePreview = {
+  /** An archived Project holding `root`'s default identity, when no unarchived one qualifies: nothing can be created. */
+  readonly archived: Project | undefined;
   /** The unarchived directory Projects at `root`; none means the save creates one. */
   readonly candidates: readonly Project[];
   readonly cwd: string;
@@ -134,19 +145,31 @@ export const previewRelocation = Effect.fn('previewRelocation')(function* (
   const members = (yield* Effect.forEach(ALL_AGENT_LAUNCH_TARGETS, launchTarget =>
     Effect.map(targetRows(launchTarget, [projectId]), rows => rows.map(row => movingSession(launchTarget, row))),
   )).flat();
-  return { cwd, fromCwd, sessions: members, project } satisfies RelocationPreview;
+  const sessions = yield* Effect.forEach(members, member => {
+    const reopenCwd = rerootedCwd(member.from, fromCwd, cwd) ?? member.from;
+    return Effect.map(usableFolder(reopenCwd), destinationUsable => ({ ...member, destinationUsable, reopenCwd }));
+  });
+  return { cwd, fromCwd, sessions, project } satisfies RelocationPreview;
 });
+
+/** Whether this Harness can move an open session: its Agent loads sessions and is verified to honor a changed folder. */
+export const canReopenElsewhere = (snapshot: BackendHarnessSnapshot, launchTarget: AgentLaunchTarget): boolean =>
+  snapshot.agentCapabilities.sessionLoad && honorsReopenCwd(launchTarget);
 
 const reopenRelocatedSession = Effect.fnUntraced(function* (
   registry: AtomRegistry.AtomRegistry,
   target: SessionTarget,
   destination: string,
+  allowInterruptions: boolean,
 ) {
-  const snapshot = registry.get(backendHarnessSnapshotAtom(target.launchTarget));
-  if (snapshot.sessions[target.sessionId]?.status !== 'active') return true;
-  if (!snapshot.agentCapabilities.sessionLoad || !honorsReopenCwd(target.launchTarget)) return false;
   // Checked before closing: a session with nowhere to go keeps running.
-  if (!(yield* usableFolder(destination))) return false;
+  const usable = yield* usableFolder(destination);
+  const snapshot = registry.get(backendHarnessSnapshotAtom(target.launchTarget));
+  const session = snapshot.sessions[target.sessionId];
+  if (session?.status !== 'active' || !needsReopen(session, { cwd: destination })) return true;
+  if (!usable || !canReopenElsewhere(snapshot, target.launchTarget)) return false;
+  // In-flight work may have started since the last preview the user saw.
+  if (!allowInterruptions && sessionDirectoriesBusyReason(snapshot, session) !== undefined) return false;
   const result = yield* deactivateSession(registry, { ...target, keepSelection: true }).pipe(
     Effect.andThen(reopenSession(registry, { ...target, keepSelection: true }, { forceLoad: true })),
     Effect.exit,
@@ -158,11 +181,12 @@ const reopenRelocatedSession = Effect.fnUntraced(function* (
 export const saveRelocation = Effect.fn('saveRelocation')(function* (
   registry: AtomRegistry.AtomRegistry,
   preview: RelocationPreview,
+  allowInterruptions?: boolean,
 ) {
   yield* requireUsableFolder(preview.cwd);
-  const sessions = preview.sessions.map(({ from, launchTarget, revision, sessionId }) => ({
+  const sessions = preview.sessions.map(({ launchTarget, reopenCwd, revision, sessionId }) => ({
     launchTarget,
-    reopenCwd: rerootedCwd(from, preview.fromCwd, preview.cwd) ?? from,
+    reopenCwd,
     revision,
     sessionId,
   }));
@@ -184,7 +208,11 @@ export const saveRelocation = Effect.fn('saveRelocation')(function* (
     if (stale.length > 0) {
       const synced = yield* syncExternalTrackedSessions(registry, launchTarget, { dropRow: dropTrackedRow(registry) });
       for (const target of stale) {
-        if (!(synced && (yield* reopenRelocatedSession(registry, target, target.reopenCwd)))) failed += 1;
+        if (!(
+          synced && (yield* reopenRelocatedSession(registry, target, target.reopenCwd, allowInterruptions === true))
+        )) {
+          failed += 1;
+        }
       }
     }
   }
@@ -200,9 +228,12 @@ export const previewMove = Effect.fn('previewMove')(function* (
   const cwd = normalizeProjectPath(destination);
   yield* requireUsableFolder(cwd);
   const root = normalizeProjectPath(yield* projectFolderOf(cwd));
-  const candidates = (yield* refreshProjects(registry)).filter(
-    project => project.kind === 'directory' && project.cwd === root && project.archivedAt === null,
+  const atRoot = (yield* refreshProjects(registry)).filter(
+    project => project.kind === 'directory' && project.cwd === root,
   );
+  const candidates = atRoot.filter(project => project.archivedAt === null);
+  const archived =
+    candidates.length === 0 ? atRoot.find(project => project.additionalDirectories.length === 0) : undefined;
   const sessions = (yield* Effect.forEach(
     [...Map.groupBy(targets, target => target.launchTarget)],
     ([launchTarget, selected]) =>
@@ -214,7 +245,7 @@ export const previewMove = Effect.fn('previewMove')(function* (
   // A selected row that is gone would make this a partial (or empty) move.
   const selected = new Set(targets.map(target => JSON.stringify([target.launchTarget, target.sessionId])));
   if (sessions.length === 0 || sessions.length !== selected.size) return yield* new StaleMove({});
-  return { candidates, cwd, root, sessions } satisfies MovePreview;
+  return { archived, candidates, cwd, root, sessions } satisfies MovePreview;
 });
 
 export const saveMove = Effect.fn('saveMove')(function* (
@@ -242,4 +273,15 @@ export const saveMove = Effect.fn('saveMove')(function* (
     })),
   });
   yield* reloadAfterSave(registry);
+});
+
+/** Drops a session's Reopen cwd, keeping its Project. The original folder is not checked: it may not be back yet. */
+export const restoreSessionCwd = Effect.fn('restoreSessionCwd')(function* (
+  registry: AtomRegistry.AtomRegistry,
+  { launchTarget, sessionId }: SessionTarget,
+) {
+  const row = (yield* targetRows(launchTarget)).find(candidate => candidate.sessionId === sessionId);
+  if (row === undefined) return yield* new StaleMove({});
+  yield* hubStore.restoreSessionCwd({ launchTarget, revision: row.revision, sessionId });
+  yield* syncExternalTrackedSessions(registry, launchTarget, { dropRow: dropTrackedRow(registry) });
 });

@@ -1,4 +1,5 @@
 /** Editing a session's Additional directories (desktop ADRs 0024, 0027): the record changes; an open idle session reloads with it. */
+import { PathState } from '@lib/context-services';
 import { normalizeProjectDirectories } from '@lib/hoa-home';
 import { Effect } from 'effect';
 import type { AtomRegistry } from 'effect/reactivity';
@@ -10,6 +11,7 @@ import type { HostRuntimeBag } from '../createHostRuntime.ts';
 import { closeOnAgent } from '../host/closeOnAgent.ts';
 import { markSessionInactive, replaceSessionHistory } from '../host/harnessStateTransitions.ts';
 import type { SessionTarget } from '../host/projectSessions.ts';
+import { needsReopen } from '../host/reopenCwd.ts';
 import { resolveSessionDirectories, sameDirectories } from '../host/sessionDirectories.ts';
 import { canApplySessionDirectoriesLive, sessionDirectoriesBusyReason } from '../host/sessionDirectoriesLive.ts';
 import { backendHarnessSnapshotAtom } from './backendState.atoms.ts';
@@ -72,10 +74,27 @@ export const applySessionDirectories = Effect.fn('applySessionDirectories')(func
   if (unchanged || session === undefined || !canApplySessionDirectoriesLive(snapshot, session)) {
     return setSessionDirectories(registry, target, directories);
   }
+  // A session moved while open reloads where it runs: the edit must not depend on the saved destination.
+  const inPlace = needsReopen(session, entry) && session.cwd !== undefined ? { liveCwd: session.cwd } : {};
+  if (inPlace.liveCwd !== undefined) {
+    const pathState = yield* PathState;
+    if ((yield* pathState.stateOf(inPlace.liveCwd)) === 'absent') {
+      return yield* Effect.fail(
+        new Error('The current session folder is missing. Reopen the session before editing its directories.'),
+      );
+    }
+    const latest = registry.get(backendHarnessSnapshotAtom(target.launchTarget));
+    const latestSession = latest.sessions[target.sessionId];
+    if (latestSession?.status !== 'active' || latestSession.cwd !== inPlace.liveCwd) {
+      return yield* Effect.fail(new Error('The session changed while checking its folder. Try saving again.'));
+    }
+    const reason = sessionDirectoriesBusyReason(latest, latestSession);
+    if (reason !== undefined) return yield* Effect.fail(new Error(reason));
+  }
   yield* closeOnAgent(snapshot.agentCapabilities, target.launchTarget, target.sessionId);
   updateHarnessSnapshot(registry, target.launchTarget, current => markSessionInactive(current, target.sessionId));
   const edit = setSessionDirectories(registry, target, directories);
-  const reopened = yield* reopenSession(registry, { ...target, keepSelection: true });
+  const reopened = yield* reopenSession(registry, { ...target, keepSelection: true }, inPlace);
   if (reopened._tag === 'Activated') return edit;
   // The new list did not open: put the old record back and reopen with it, so the conversation is not left closed.
   const previous = resolveSessionDirectories(session, entry).additionalDirectories;
@@ -96,7 +115,7 @@ export const applySessionDirectories = Effect.fn('applySessionDirectories')(func
       },
     };
   });
-  yield* reopenSession(registry, { ...target, keepSelection: true });
+  yield* reopenSession(registry, { ...target, keepSelection: true }, inPlace);
   return yield* Effect.fail(
     new Error('Could not reopen the session with the new directories; the previous ones were restored.'),
   );

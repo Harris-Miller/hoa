@@ -21,7 +21,14 @@ import { mockHostLayer } from './mockHostLayer.testing.ts';
 import { windowProjectIdAtom } from './projectsState.atoms.ts';
 import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
 import { projectRelocationInterruptsWorkAtom } from './sessionMoves.atoms.ts';
-import { previewMove, previewRelocation, rerootedCwd, saveMove, saveRelocation } from './sessionMoves.ts';
+import {
+  previewMove,
+  previewRelocation,
+  rerootedCwd,
+  restoreSessionCwd,
+  saveMove,
+  saveRelocation,
+} from './sessionMoves.ts';
 import { syncExternalTracked } from './syncExternalTracked.testing.ts';
 import { hydrateTrackedSessions } from './trackedSessions/index.ts';
 
@@ -139,9 +146,10 @@ describe('Relocate Project', () => {
 
   it.effect('warns only for a busy session that relocation would close', () =>
     Effect.gen(function* () {
-      const { project, registry } = yield* setup({ sub: SUB, tree: WORKTREE });
+      const { project, registry } = yield* setup({ gone: GONE, sub: SUB, tree: WORKTREE });
       advertise(registry, CODEX, { agentCapabilities: { loadSession: true } });
       yield* hydrateTrackedSessions(registry, CODEX);
+      const preview = yield* previewRelocation(registry, project.id, NEW);
       const warns = (sessionId: string, cwd: string) => {
         updateHarnessSnapshot(registry, CODEX, current => ({
           ...current,
@@ -153,10 +161,36 @@ describe('Relocate Project', () => {
             },
           },
         }));
-        return registry.get(projectRelocationInterruptsWorkAtom(project.id));
+        return registry.get(projectRelocationInterruptsWorkAtom(preview));
       };
       assert.isTrue(warns('sub', SUB));
+      // Stays put: an external worktree, and a session whose destination subfolder is missing.
       assert.isFalse(warns('tree', WORKTREE));
+      assert.isFalse(warns('gone', GONE));
+    }).pipe(Effect.scoped, Effect.provide(Layer.provideMerge(host, mockHostLayer))),
+  );
+
+  it.effect('saves the destination without stopping work that started after confirmation', () =>
+    Effect.gen(function* () {
+      const { project, registry, rows } = yield* setup({ root: OLD });
+      const calls: string[] = [];
+      yield* installFakeAgent(calls, {}, CODEX);
+      advertise(registry, CODEX, { agentCapabilities: { loadSession: true } });
+      yield* hydrateTrackedSessions(registry, CODEX);
+      const preview = yield* previewRelocation(registry, project.id, NEW);
+      const allowInterruptions = registry.get(projectRelocationInterruptsWorkAtom(preview));
+      assert.isFalse(allowInterruptions);
+      updateHarnessSnapshot(registry, CODEX, current => ({
+        ...current,
+        sessions: {
+          root: { ...initialSessionSnapshot('root', 'active'), cwd: OLD, pendingClientRequest: 'prompt' },
+        },
+      }));
+
+      assert.deepStrictEqual(yield* saveRelocation(registry, preview, allowInterruptions), { failed: 1 });
+      assert.deepStrictEqual(calls, []);
+      assert.strictEqual(registry.get(backendHarnessSnapshotAtom(CODEX)).sessions.root.pendingClientRequest, 'prompt');
+      assert.strictEqual((yield* rows).root.reopenCwd, NEW);
     }).pipe(Effect.scoped, Effect.provide(Layer.provideMerge(host, mockHostLayer))),
   );
 
@@ -226,6 +260,38 @@ describe('Move sessions', () => {
     }).pipe(Effect.scoped, Effect.provide(Layer.provideMerge(host, mockHostLayer))),
   );
 
+  it.effect('offers the archived Project holding the folder, never a creation that would collide', () =>
+    Effect.gen(function* () {
+      const { registry } = yield* setup({ one: OLD });
+      const held = yield* hubStore.createProject({
+        _tag: 'directory',
+        additionalDirectories: [],
+        cwd: NEW,
+        name: 'held',
+      });
+      yield* hubStore.archiveProject({ id: held.id });
+      const preview = yield* previewMove(registry, [target('one')], NEW);
+      assert.deepStrictEqual([preview.candidates, preview.archived?.id], [[], held.id]);
+    }).pipe(Effect.scoped, Effect.provide(Layer.provideMerge(host, mockHostLayer))),
+  );
+
+  it.effect('restores the original folder while it is missing, keeping the Project', () =>
+    Effect.gen(function* () {
+      const { registry, rows } = yield* setup({ one: OLD });
+      yield* hydrateTrackedSessions(registry, CODEX);
+      yield* saveMove(registry, yield* previewMove(registry, [target('one')], NEW), { _tag: 'create', name: 'new' });
+      yield* syncExternalTracked(registry, CODEX);
+      const moved = (yield* rows).one;
+      assert.isFalse(present.has(OLD));
+
+      yield* restoreSessionCwd(registry, target('one'));
+
+      const restored = (yield* rows).one;
+      assert.deepStrictEqual([restored.reopenCwd, restored.projectId], [null, moved.projectId]);
+      assert.isUndefined(registry.get(backendHarnessSnapshotAtom(CODEX)).sessionHistory[0]?.reopenCwd);
+    }).pipe(Effect.scoped, Effect.provide(Layer.provideMerge(host, mockHostLayer))),
+  );
+
   it.effect('lists every Project at the folder for the user to choose from', () =>
     Effect.gen(function* () {
       const { registry } = yield* setup({ one: OLD });
@@ -268,7 +334,9 @@ describe('destination validation', () => {
     Effect.gen(function* () {
       const { project, registry } = yield* setup({});
       const preview = yield* previewRelocation(registry, project.id, NEW).pipe(
-        Effect.provide(fakeGit({ [NEW]: { commonDir: '/work/.git', prefix: 'new/', topLevel: '/work' } })),
+        Effect.provide(
+          fakeGit({ [NEW]: { commonDir: resolve('/work', '.git'), prefix: 'new/', topLevel: resolve('/work') } }),
+        ),
       );
       yield* saveRelocation(registry, preview);
       const [saved] = yield* hubStore.listProjects({});

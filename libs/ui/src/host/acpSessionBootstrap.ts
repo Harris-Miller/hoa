@@ -40,6 +40,8 @@ export type SessionSnapshot = SessionDirectories & {
   readonly availableCommands?: readonly AvailableCommand[];
   /** Session cwd when known (create, handoff, or activate resolve). Absent until stamped. */
   readonly cwd?: string;
+  /** `cwd` was stamped from a **Reopen cwd**, so it is stale once the History row no longer has one. */
+  readonly cwdFromMove?: true;
   /** Die defects from a failed `session/load` or `session/resume` Exit cause. Cleared on re-activate. */
   readonly defects?: readonly unknown[];
   /** Outstanding client→agent RPC kind; absent/undefined when none. */

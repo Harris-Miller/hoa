@@ -162,7 +162,7 @@ flowchart LR
 
 - **Operations** (`StoreOps` in `storeProtocol.ts`):
   - Projects: create, ensure, list, rename, archive and unarchive, pin and unpin, directories, workspace file, relocate
-  - Tracked sessions: create, list, update, delete, pin and unpin, record activity, mark viewed, bulk move (sets each row's Reopen cwd and Project)
+  - Tracked sessions: create, list, update, delete, pin and unpin, record activity, mark viewed, bulk move (sets each row's Reopen cwd and Project), restore original cwd (clears the Reopen cwd at the expected revision, keeping Project and Workstream)
   - Session links: list, record
   - Workstreams: create, delete, list, rename, archive and unarchive, set defaults, adopt and orphan sessions
   - Cross-home import: `importFromPeer`, `legacyBranchImportStatus`, `retryLegacyBranchImports`
