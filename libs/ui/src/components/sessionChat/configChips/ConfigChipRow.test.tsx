@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { RegistryContext } from '@effect/atom-react';
 import { assert, describe, it } from '@effect/vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { AsyncResult, AtomRegistry } from 'effect/reactivity';
 import { afterEach } from 'vitest';
 
@@ -252,10 +252,12 @@ describe('ConfigChipRow', () => {
 
     it('lists Antigravity thought_level as Reasoning and sends the original wire id', () => {
       const { changes } = mount({
+        agent: { value: 'antigravity-acp' },
         configOptions: [select('model', 'gemini', ['gemini']), select('thought_level', 'low', ['low', 'high'])],
       });
       fireEvent.click(chip(1));
-      fireEvent.click(screen.getByRole('option', { name: 'high' }));
+      const reasoning = within(screen.getByRole('listbox', { name: 'Reasoning' }));
+      fireEvent.click(reasoning.getByRole('option', { name: 'high' }));
       assert.deepStrictEqual(changes, [{ configId: 'thought_level', type: 'select', value: 'high' }]);
     });
 

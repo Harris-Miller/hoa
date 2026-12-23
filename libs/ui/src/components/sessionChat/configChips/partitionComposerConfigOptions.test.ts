@@ -42,23 +42,13 @@ describe('partitionComposerConfigOptions', () => {
     assert.deepStrictEqual(partitioned.leftovers, []);
   });
 
-  it('groups model + reasoning_effort', () => {
+  it.each(['reasoning_effort', 'thought_level'])('groups model + %s as effort', id => {
     const model = selectOption('model', 'gpt', ['gpt']);
-    const effort = selectOption('reasoning_effort', 'medium', ['low', 'medium']);
+    const effort = selectOption(id, 'medium', ['low', 'medium']);
     const partitioned = partitionComposerConfigOptions([model, effort]);
 
     assert.isUndefined(partitioned.mode);
     assert.deepStrictEqual(partitioned.modelEffort, { effort, model, options: [] });
-    assert.deepStrictEqual(partitioned.leftovers, []);
-  });
-
-  it('groups model + thought_level (Antigravity) as effort, keeping the wire id', () => {
-    const model = selectOption('model', 'gemini', ['gemini']);
-    const effort = selectOption('thought_level', 'high', ['low', 'high']);
-    const partitioned = partitionComposerConfigOptions([model, effort]);
-
-    assert.deepStrictEqual(partitioned.modelEffort, { effort, model, options: [] });
-    assert.strictEqual(partitioned.modelEffort?.effort?.id, 'thought_level');
     assert.deepStrictEqual(partitioned.leftovers, []);
   });
 
