@@ -77,7 +77,6 @@ export const categories = { correctness: 'off' } as const;
 export const ignorePatterns = [
   '**/.repos/**',
   '**/dist/**',
-  '**/graphify-out/**',
   '**/.agents/**',
   '**/coverage/**',
   '**/storybook-static/**',
