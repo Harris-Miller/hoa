@@ -30,7 +30,9 @@
       "passThroughEnv": ["HOA_LOCAL_VERSION"]
     },
     "test": {},
-    "test:e2e": {},
+    "test:e2e": {
+      "cache": false
+    },
     "typecheck": {
       "outputs": ["*.tsbuildinfo"]
     },
