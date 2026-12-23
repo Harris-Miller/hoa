@@ -47,6 +47,11 @@ export const importFromDev = hubStore.importFromPeer({}).pipe(
   Effect.withSpan('peerImport.importFromDev'),
 );
 
+/** The user's "Retry failed imports". */
+export const retryLegacyBranchImports = hubStore
+  .retryLegacyBranchImports({})
+  .pipe(Effect.withSpan('peerImport.retryLegacyBranchImports'));
+
 const storeConnected = Effect.callback<undefined>(resume => {
   if (hubStoreConnected()) {
     resume(Effect.succeed(undefined));

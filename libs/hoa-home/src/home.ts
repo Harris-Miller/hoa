@@ -1,6 +1,6 @@
 import { buildTarget, OS } from '@lib/context-services';
 import type { BuildTarget } from '@lib/context-services';
-import { Effect, Redacted, Schema } from 'effect';
+import { Effect, Redacted, Schema, Semaphore } from 'effect';
 import { FileSystem } from 'effect/FileSystem';
 import { Path } from 'effect/Path';
 
@@ -128,15 +128,17 @@ export const SEEDABLE_USER_SETTING_KEYS = [
   'workstreamsEnabled',
 ] as const satisfies readonly (keyof UserSettings)[];
 
+type SeedOptions = { readonly target?: BuildTarget; readonly prodHome?: string };
+
+const seedLock = Semaphore.makeUnsafe(1);
+
 /**
  * Once, on a development home with neither `settings.json` nor a database, copies production's ordinary preferences.
  * Writes the file even when there is nothing to copy, so it never runs again. Never fails: seeding cannot block startup.
  * Returns whether it wrote. `prodHome` overrides the production home (tests).
  */
-export const seedDevUserSettingsIfNeeded = (
-  options: { readonly target?: BuildTarget; readonly prodHome?: string } = {},
-) =>
-  Effect.gen(function* () {
+export const seedDevUserSettingsIfNeeded = Effect.fn('seedDevUserSettingsIfNeeded')(
+  function* (options: SeedOptions = {}) {
     const os = yield* OS;
     const override = os.env().HOA_HOME;
     // An isolated run never reads the real production home.
@@ -163,9 +165,14 @@ export const seedDevUserSettingsIfNeeded = (
     yield* fs.makeDirectory(devHome, { recursive: true });
     yield* fs.writeFileString(settingsFile, `${encoded.trimEnd()}\n`);
     return true;
-  }).pipe(
-    Effect.catch(error =>
-      Effect.logWarning('Could not seed the development settings', Redacted.make(error)).pipe(Effect.as(false)),
+  },
+  // Startup has several callers; unserialized they would race to write a fresh home's `settings.json`.
+  (effect, _options?: SeedOptions) =>
+    seedLock.withPermits(1)(
+      effect.pipe(
+        Effect.catch(error =>
+          Effect.logWarning('Could not seed the development settings', Redacted.make(error)).pipe(Effect.as(false)),
+        ),
+      ),
     ),
-    Effect.withSpan('seedDevUserSettingsIfNeeded'),
-  );
+);

@@ -23,7 +23,9 @@ if (hubPath === undefined) {
   process.exit(2);
 }
 
-const buildTarget = hubArgs[hubArgs.indexOf('--build-target') + 1] === 'dev' ? 'dev' : 'prod';
+const flagIndex = hubArgs.indexOf('--build-target');
+const buildTarget =
+  (flagIndex >= 0 && hubArgs[flagIndex + 1] === 'dev') || hubArgs.includes('--build-target=dev') ? 'dev' : 'prod';
 const logDir = join(hubHome(buildTarget), 'logs');
 const logPath = join(logDir, 'hub.log');
 mkdirSync(logDir, { recursive: true });

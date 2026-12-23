@@ -9,7 +9,8 @@ vi.mock('@tauri-apps/plugin-updater', () => ({ check: mocks.check }));
 vi.mock('@lib/ui', () => import('../../../../libs/ui/src/host/updatesView.ts'));
 vi.mock('@tauri-apps/plugin-process', () => ({ relaunch: mocks.relaunch }));
 
-const { appUpdateAtom, checkAppUpdate, downloadAppUpdate, retryAppUpdate } = await import('./appUpdate.atoms.ts');
+const { appUpdateAtom, checkAppUpdate, downloadAppUpdate, retryAppUpdate, updatesEnabled } =
+  await import('./appUpdate.atoms.ts');
 
 const fakeUpdate = (download: () => Promise<void> = () => Promise.resolve()) => ({
   download,
@@ -18,6 +19,14 @@ const fakeUpdate = (download: () => Promise<void> = () => Promise.resolve()) => 
 });
 
 describe('appUpdate atoms', () => {
+  it('only a real production build checks for updates', () => {
+    const release = { mockAcp: false, prod: true, target: 'prod' } as const;
+    assert.isTrue(updatesEnabled(release));
+    assert.isFalse(updatesEnabled({ ...release, target: 'dev' }));
+    assert.isFalse(updatesEnabled({ ...release, prod: false }));
+    assert.isFalse(updatesEnabled({ ...release, mockAcp: true }));
+  });
+
   it('does not clobber a Download that started while a check was in flight', async () => {
     vi.stubEnv('PROD', true);
     const registry = AtomRegistry.make();

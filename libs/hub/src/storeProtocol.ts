@@ -394,7 +394,7 @@ export type StoreApi = {
 /** What changed, by entity kind: `ids` are Project / Workstream ids, or session ids with the `launchTargets` they are under. */
 export const StoreChange = Schema.Struct({
   ids: Schema.Array(Schema.String),
-  kind: Schema.Literals(['backup', 'projects', 'sessions', 'workstreams']),
+  kind: Schema.Literals(['backup', 'legacyImports', 'projects', 'sessions', 'workstreams']),
   launchTargets: Schema.optionalKey(Schema.Array(Schema.String)),
 });
 export type StoreChange = typeof StoreChange.Type;

@@ -7,8 +7,8 @@ import type { FC } from 'react';
 import { Badge } from '#ui/badge';
 import { Button } from '#ui/button';
 
-import { hubStore } from '../../host/hubStore.ts';
-import { importFromDev, peerImportFailureMessage } from '../../host/peerImport.ts';
+import { hubStore, onHubStoreEvent } from '../../host/hubStore.ts';
+import { importFromDev, peerImportFailureMessage, retryLegacyBranchImports } from '../../host/peerImport.ts';
 import { hostRunPromise } from '../../hostRuntime.ts';
 import { Section } from './SessionStateView.tsx';
 
@@ -73,24 +73,47 @@ export const ImportFromDevSection: FC<{ readonly available: boolean }> = ({ avai
 export const LegacyImportsSection: FC<{ readonly available: boolean }> = ({ available }) => {
   const [entries, setEntries] = useState<readonly LegacyBranchImportEntry[]>([]);
   const [retrying, setRetrying] = useState(false);
+  const [error, setError] = useState<string>();
 
   useEffect(() => {
-    if (available) {
+    if (!available) {
+      return undefined;
+    }
+    let cancelled = false;
+    let generation = 0;
+    const refresh = () => {
+      generation += 1;
+      const request = generation;
       hostRunPromise(hubStore.legacyBranchImportStatus({}))
         .then(report => {
-          setEntries(report.entries);
+          if (!cancelled && request === generation) {
+            setEntries(report.entries);
+          }
         })
         .catch(() => undefined);
-    }
+    };
+    refresh();
+    const unsubscribe = onHubStoreEvent(event => {
+      if (event._tag === 'connected' || event.change.kind === 'legacyImports') {
+        refresh();
+      }
+    });
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
   }, [available]);
 
   const retry = () => {
     setRetrying(true);
-    hostRunPromise(hubStore.retryLegacyBranchImports({}))
+    setError(undefined);
+    hostRunPromise(retryLegacyBranchImports)
       .then(report => {
         setEntries(report.entries);
       })
-      .catch(() => undefined)
+      .catch(() => {
+        setError('The retry failed. Check the HOA logs.');
+      })
       .finally(() => {
         setRetrying(false);
       });
@@ -127,6 +150,7 @@ export const LegacyImportsSection: FC<{ readonly available: boolean }> = ({ avai
           </Button>
         </div>
       ) : null}
+      {error === undefined ? null : <p className="text-sm text-muted-foreground">{error}</p>}
     </Section>
   );
 };

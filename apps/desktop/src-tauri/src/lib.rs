@@ -199,9 +199,9 @@ const PROD_BUNDLED_VSIX_NAME: &str = "hoa-vscode.vsix";
 const DEV_VSCODE_EXTENSION_ID: &str = "harris-miller.hoa-vscode-dev";
 const DEV_BUNDLED_VSIX_NAME: &str = "hoa-vscode-dev.vsix";
 
-/// The extension id and bundled `.vsix` name this app ships: HOA Dev installs its own, beside production's.
+/// The extension id and bundled `.vsix` name this app ships: the development profile uses its own, beside production's.
 fn vscode_extension_spec(identifier: &str) -> (&'static str, &'static str) {
-    if is_dev_app_identifier(identifier) {
+    if is_dev_profile(identifier) {
         (DEV_VSCODE_EXTENSION_ID, DEV_BUNDLED_VSIX_NAME)
     } else {
         (PROD_VSCODE_EXTENSION_ID, PROD_BUNDLED_VSIX_NAME)
@@ -631,8 +631,11 @@ mod tests {
         assert_eq!(hoa_home_dir_for(home, true, Some(OsStr::new(""))), home.join(".hoa-dev"));
         assert_eq!(hoa_home_dir_for(home, true, Some(OsStr::new("/runs/a"))), PathBuf::from("/runs/a"));
 
-        assert_eq!(vscode_extension_spec("com.hoa"), (PROD_VSCODE_EXTENSION_ID, PROD_BUNDLED_VSIX_NAME));
-        assert_eq!(vscode_extension_spec("com.hoa.dev"), (DEV_VSCODE_EXTENSION_ID, DEV_BUNDLED_VSIX_NAME));
+        let prod = (PROD_VSCODE_EXTENSION_ID, PROD_BUNDLED_VSIX_NAME);
+        let dev = (DEV_VSCODE_EXTENSION_ID, DEV_BUNDLED_VSIX_NAME);
+        assert_eq!(vscode_extension_spec("com.hoa.dev"), dev);
+        assert_eq!(vscode_extension_spec("com.hoa.e2e"), prod);
+        assert_eq!(vscode_extension_spec("com.hoa"), if cfg!(debug_assertions) { dev } else { prod });
     }
 
     #[test]

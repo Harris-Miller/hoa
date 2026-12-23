@@ -426,7 +426,11 @@ export const startHub = Effect.fnUntraced(function* (
         Effect.andThen(Effect.tryPromise(() => readFile(staging))),
         Effect.ensuring(
           Effect.promise(() =>
-            Promise.all(['', '-wal', '-shm', '-journal'].map(suffix => rm(`${staging}${suffix}`, { force: true }))),
+            Promise.all(
+              ['', '-wal', '-shm', '-journal'].map(suffix =>
+                rm(`${staging}${suffix}`, { force: true }).catch(() => undefined),
+              ),
+            ),
           ),
         ),
         Effect.option,

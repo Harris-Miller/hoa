@@ -24,6 +24,7 @@ import {
   LegacyBranchDatabaseFile,
   PRODUCTION_DATABASE_FILE,
   PROTOCOL_VERSION,
+  StartupCode,
   StoreInternalError,
 } from '../protocol.ts';
 import type { HubProfile, LegacyBranchImportEntry } from '../protocol.ts';
@@ -87,6 +88,7 @@ const HealthIdentity = Schema.Struct({
   databaseIdentity: Schema.optionalKey(Schema.String),
   pid: Schema.Number,
   protocolVersion: Schema.Number,
+  code: Schema.optionalKey(StartupCode),
   ready: Schema.optionalKey(Schema.Boolean),
 });
 
@@ -120,7 +122,12 @@ export const snapshotPeerDatabase = Effect.fnUntraced(function* (
         return yield* failed('incompatible-hub');
       }
       if (health.value.ready !== true) {
-        return yield* failed('source-busy');
+        const { code } = health.value;
+        return yield* failed(
+          code === 'schema-too-new' || code === 'database-damaged' || code === 'database-incomplete'
+            ? code
+            : 'source-busy',
+        );
       }
       const bytes = yield* Effect.tryPromise({
         catch: () => failed('snapshot-failed'),
@@ -308,6 +315,9 @@ export const applySnapshotToDestination = Effect.fnUntraced(function* (
       }
     }
 
+    const knownWorkstreams = new Set(
+      (yield* sql<{ readonly id: string }>`SELECT id FROM workstreams`).map(row => row.id),
+    );
     const changedSessions = new Map<string, Set<string>>();
     const touch = (launchTarget: string, sessionId: string) => {
       changedSessions.set(launchTarget, (changedSessions.get(launchTarget) ?? new Set()).add(sessionId));
@@ -337,7 +347,8 @@ export const applySnapshotToDestination = Effect.fnUntraced(function* (
             : session.project_membership === 'project'
               ? 'unmatched_legacy'
               : session.project_membership;
-        const workstreamId = session.workstream_id;
+        const workstreamId =
+          session.workstream_id !== null && knownWorkstreams.has(session.workstream_id) ? session.workstream_id : null;
         yield* sql`
           INSERT INTO sessions (
             launch_target, session_id, cwd, revision, project_id, workstream_id, ordinal, pin_ordinal, workstream_ordinal,
@@ -501,17 +512,36 @@ export const makeImportOps = (options: ImportOptions): ImportOps => {
       }),
     );
 
-  /** Every legacy database not yet imported, in name order. */
+  /**
+   * Every legacy database not yet imported, in name order. Forgets failures whose file is gone, and announces any row
+   * change (also when the run fails part way).
+   */
   const importLegacyDatabases = Effect.gen(function* () {
     if (profile !== 'dev' || peerHome === undefined || home === undefined) {
       return;
     }
     const fs = yield* FileSystem;
-    const names = yield* fs.readDirectory(peerHome).pipe(Effect.orElseSucceed((): string[] => []));
-    const done = new Set((yield* report).entries.flatMap(e => (e.status === 'imported' ? [e.filename] : [])));
-    for (const filename of names.filter(name => isLegacyFile(name) && !done.has(name)).toSorted()) {
-      yield* importLegacy(peerHome, filename);
+    // An unreadable home says nothing about which files are gone.
+    const names = yield* fs.readDirectory(peerHome).pipe(Effect.option);
+    if (Option.isNone(names)) {
+      return;
     }
+    const files = new Set(names.value.filter(name => isLegacyFile(name)));
+    const { entries } = yield* report;
+    const stale = entries.filter(entry => entry.status === 'failed' && !files.has(entry.filename));
+    const done = new Set(entries.flatMap(entry => (entry.status === 'imported' ? [entry.filename] : [])));
+    const pending = [...files].filter(name => !done.has(name)).toSorted();
+    if (stale.length === 0 && pending.length === 0) {
+      return;
+    }
+    yield* Effect.gen(function* () {
+      for (const { filename } of stale) {
+        yield* sql`DELETE FROM legacy_branch_imports WHERE filename = ${filename} AND status = 'failed'`;
+      }
+      for (const filename of pending) {
+        yield* importLegacy(peerHome, filename);
+      }
+    }).pipe(Effect.ensuring(notify({ ids: [], kind: 'legacyImports' })));
   });
 
   return {

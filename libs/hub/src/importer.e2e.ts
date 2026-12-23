@@ -2,7 +2,7 @@
  * Cross-home import between two real hubs (root ADR 0008): a source that is running (its `/snapshot`) or stopped (a
  * read-only copy of its file), and the legacy branch databases. `it.live`: real sockets, files and SQLite.
  */
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -40,12 +40,21 @@ const startHubAt = Effect.fnUntraced(function* (profile: HubProfile, home: strin
   // Suspended: every run is a new request.
   const call = (op: string) =>
     Effect.suspend(() => storeCall(client, op, {})).pipe(Effect.map(response => response.value));
+  // A second window on the same hub: it only sees what is broadcast.
+  const watch = Effect.gen(function* () {
+    const other = yield* connectTestClient(hub.port, query.toString());
+    return (kind: string) =>
+      Effect.promise(() =>
+        other.waitFor(m => m.type === 'storeChanged' && (m.change as { kind: string }).kind === kind),
+      );
+  });
   return {
     importFromPeer: call('importFromPeer').pipe(Effect.map(Schema.decodeUnknownSync(PeerImportResult))),
     legacyStatus: call('legacyBranchImportStatus').pipe(Effect.map(Schema.decodeUnknownSync(LegacyBranchImportReport))),
     port: hub.port,
     retryLegacy: call('retryLegacyBranchImports').pipe(Effect.map(Schema.decodeUnknownSync(LegacyBranchImportReport))),
     store: storeOf(database),
+    watch,
   };
 });
 
@@ -84,6 +93,13 @@ const seed = (store: StoreApi) =>
     });
   });
 
+/** Staging directories hold nothing once a request is over (absent when nothing was ever staged). */
+const assertNothingStaged = (...homes: string[]) => {
+  for (const directory of homes.flatMap(home => [join(home, 'tmp-import'), join(home, 'tmp-snapshots')])) {
+    assert.deepStrictEqual(existsSync(directory) ? readdirSync(directory) : [], [], directory);
+  }
+};
+
 const added = (result: PeerImportResult) =>
   result._tag === 'imported'
     ? [result.projectsAdded, result.workstreamsAdded, result.sessionsAdded, result.linksAdded]
@@ -96,10 +112,14 @@ describe('cross-home import', () => {
       const prod = yield* startHubAt('prod', prodHome, devHome);
       const dev = yield* startHubAt('dev', devHome, prodHome);
       yield* seed(prod.store);
+      const changed = yield* dev.watch;
 
       const first = yield* dev.importFromPeer;
       assert.strictEqual(first._tag === 'imported' && first.sourceState, 'running');
       assert.deepStrictEqual(added(first), [1, 1, 2, 1]);
+      yield* changed('projects');
+      yield* changed('workstreams');
+      yield* changed('sessions');
       yield* track(prod.store, '/work/app', 's3');
       const overlapping = yield* Effect.all([dev.importFromPeer, dev.importFromPeer], { concurrency: 'unbounded' });
       assert.deepStrictEqual(overlapping.map(added).toSorted(), [
@@ -213,6 +233,26 @@ describe('cross-home import', () => {
       yield* Scope.close(owner, Exit.void);
 
       assert.lengthOf(yield* sessionsOf(dev.store), 0);
+      assertNothingStaged(devHome, prodHome, busy);
+    }).pipe(Effect.scoped, Effect.provide(services)),
+  );
+
+  it.live('passes on why a running source failed to start', () =>
+    Effect.gen(function* () {
+      const [prodHome, devHome] = [newHome(), newHome()];
+      writeFileSync(join(prodHome, PRODUCTION_DATABASE_FILE), 'garbage'.repeat(1000));
+      const broken = yield* runHubProcess({
+        buildTarget: 'prod',
+        databaseFile: PRODUCTION_DATABASE_FILE,
+        home: prodHome,
+        idleGrace: '30 seconds',
+        port: 0,
+      });
+      assert.isTrue(Exit.isFailure(yield* Effect.exit(broken.awaitStartup)));
+      const dev = yield* startHubAt('dev', devHome, prodHome);
+      // From its `/health`; without the code this would read as 'source-busy'.
+      assert.strictEqual(added(yield* dev.importFromPeer), 'database-damaged');
+      assertNothingStaged(devHome, prodHome);
     }).pipe(Effect.scoped, Effect.provide(services)),
   );
 
@@ -242,6 +282,7 @@ describe('cross-home import', () => {
       const original = readFileSync(join(prodHome, good));
 
       const dev = yield* startHubAt('dev', devHome, prodHome);
+      const changed = yield* dev.watch;
       // Startup imports in the background; a retry queues behind it.
       const report = yield* dev.retryLegacy;
       assert.deepStrictEqual(
@@ -255,6 +296,12 @@ describe('cross-home import', () => {
       assert.lengthOf(yield* sessionsOf(dev.store), 1);
 
       rmSync(join(prodHome, bad));
+      const pruned = yield* dev.retryLegacy;
+      assert.deepStrictEqual(
+        pruned.entries.map(e => e.filename),
+        [good],
+      );
+
       yield* withClosedDatabase(prodHome, store => track(store, '/work/a', 'legacy-b'), bad);
       const retried = yield* dev.retryLegacy;
       assert.deepStrictEqual(
@@ -262,6 +309,9 @@ describe('cross-home import', () => {
         ['imported', 'imported'],
       );
       assert.deepStrictEqual(yield* dev.legacyStatus, retried);
+      yield* changed('legacyImports');
+      yield* changed('projects');
+      yield* changed('sessions');
       assert.lengthOf(yield* sessionsOf(dev.store), 2);
     }).pipe(Effect.scoped, Effect.provide(services)),
   );

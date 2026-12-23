@@ -8,7 +8,7 @@ Versions that stored state in JSON files are not imported. If you roll back to o
 
 ## Check that the Hub has exited
 
-The Hub is a background `node` process running `hub.mjs`. It exits by itself about 30 seconds after the last HOA window closes. Its default port is 47821 (the `hubPort` setting in `~/.hoa/settings.json`; development builds use `devHubPort`, 47822 by default). While it runs, its process id is in `~/.hoa/hub.json`; the Hub removes that file when it exits.
+The Hub is a background `node` process running `hub.mjs`. It exits by itself about 30 seconds after the last HOA window closes. Its default port is 47821 (the `hubPort` setting in `~/.hoa/settings.json`; development builds use `devHubPort` in `~/.hoa-dev/settings.json`, 47822 by default). While it runs, its process id is in `~/.hoa/hub.json` (`~/.hoa-dev/hub-dev.json` for development builds); the Hub removes that file when it exits.
 
 On macOS, in Terminal. No output from either command means the Hub has exited:
 

@@ -166,7 +166,7 @@ flowchart LR
   - Workstreams: create, delete, list, rename, archive and unarchive, set defaults, adopt and orphan sessions
   - `recoveryBackupStatus`
 - **Ordering.** The response always goes out before the change notification, so the writer applies its own result before it sees the broadcast about it.
-- **Change notifications** carry the entity kind (`projects`, `sessions`, `workstreams`, `backup`), the ids, and optionally the launch targets. Clients refetch and resynchronize, and they also refetch after a reconnect. Tracked sessions carry a `revision` that detects concurrent edits.
+- **Change notifications** carry the entity kind (`projects`, `sessions`, `workstreams`, `backup`, `legacyImports`), the ids, and optionally the launch targets. Clients refetch and resynchronize, and they also refetch after a reconnect. Tracked sessions carry a `revision` that detects concurrent edits.
 - **The store is not traced.** SQL spans would record statement text, so the tracer is disabled around store work (root ADR 0002).
 
 ### Database startup and backups
@@ -174,17 +174,16 @@ flowchart LR
 ```mermaid
 flowchart TD
   S["After bind"] --> EX{"Database file exists?"}
-  EX -- "no, but a recovery backup exists" --> INC["Fail: database-incomplete"]
-  EX -- "no, production" --> AB{"Recovery backup exists?"}
-  AB -- yes --> REF["Fail: refuse to start empty<br/>over an existing backup"]
+  EX -- no --> AB{"Recovery backup exists?"}
+  AB -- yes --> REF["Fail: database-missing-backup-exists"]
   AB -- no --> NEW["Stage an empty database,<br/>publish atomically"]
   EX -- yes --> OPEN
   NEW --> OPEN["Open with an exclusive lock"]
   OPEN --> VER{"Schema version vs this build"}
   VER -- "newer" --> TOO["Fail: schema-too-new<br/>(never downgraded)"]
-  VER -- "older" --> PRE["Pre-migration copy (production only),<br/>then run bundled migrations"]
+  VER -- "older" --> PRE["Pre-migration copy,<br/>then run bundled migrations"]
   VER -- "same" --> RB
-  PRE --> RB["Production only: recovery backup now,<br/>then at most one per 30 s after changes,<br/>and one on clean shutdown"]
+  PRE --> RB["Recovery backup now,<br/>then at most one per 30 s after changes,<br/>and one on clean shutdown"]
   RB --> READY["ready"]
 ```
 
