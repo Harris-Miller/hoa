@@ -38,7 +38,7 @@ jobs:
             apps/*/*.tsbuildinfo
             libs/*/*.tsbuildinfo
             tooling/*/*.tsbuildinfo
-          key: turbo-${{ runner.os }}-pr-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}
+          key: turbo-${{ runner.os }}-pr-${{ github.event.pull_request.number }}-${{ github.sha }}
           restore-keys: |
             turbo-${{ runner.os }}-pr-${{ github.event.pull_request.number }}-
             turbo-${{ runner.os }}-
@@ -49,8 +49,7 @@ jobs:
       # the output directories are not part of the cache, nor do I want it to be
       - run: pnpm --filter=@apps/website run build
 
-  # Live hub and client tests, kept apart from `local-ci` so a flaky or failing run is visible on its own.
-  # No retries: a failure here is a real failure. `libs/hub`'s `test:e2e` builds the shipped bundles it runs.
+  # Run live tests separately so failures have their own check.
   e2e:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -68,5 +67,14 @@ jobs:
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
+
+      # Cache the build dependencies. The live tests run on every attempt.
+      - uses: actions/cache@v4
+        with:
+          path: .turbo/cache
+          key: turbo-e2e-${{ runner.os }}-pr-${{ github.event.pull_request.number }}-${{ github.sha }}
+          restore-keys: |
+            turbo-e2e-${{ runner.os }}-pr-${{ github.event.pull_request.number }}-
+            turbo-e2e-${{ runner.os }}-
 
       - run: pnpm run test:e2e
