@@ -418,7 +418,7 @@ describe('makeAcpLaunchCommand', () => {
     }).pipe(
       Effect.provide(
         adapterServices(
-          { PATH: `${agyDir};C:\\Windows` },
+          { PATH: `${agyDir};${win32.join('C:\\', 'Windows')}` },
           new Set([win32.join(agyDir, 'agy.exe')]),
           authOkSpawnerLayer,
           'win32',
@@ -433,7 +433,11 @@ describe('makeAcpLaunchCommand', () => {
       assert.strictEqual(error._tag, 'MissingLaunchPrerequisite');
       assert.strictEqual(error.executable, 'agy');
       assert.strictEqual(error.message, '`agy` not found on PATH');
-    }).pipe(Effect.provide(adapterServices({ PATH: '/usr/bin' }, new Set(['/usr/bin/node'])))),
+    }).pipe(
+      Effect.provide(
+        adapterServices({ PATH: posix.join('/', 'usr', 'bin') }, new Set([posix.join('/', 'usr', 'bin', 'node')])),
+      ),
+    ),
   );
 
   it.effect('fails without spawning when vendor CLI is missing', () =>
@@ -530,7 +534,11 @@ describe('makeAcpLaunchCommand', () => {
       const error = yield* makeAcpLaunchCommand('cursor-acp').pipe(Effect.flip);
       assert.strictEqual(error._tag, 'MissingLaunchPrerequisite');
       assert.strictEqual(error.executable, 'cursor-agent');
-    }).pipe(Effect.provide(adapterServices({ PATH: '/usr/bin' }, new Set(['/usr/bin/node'])))),
+    }).pipe(
+      Effect.provide(
+        adapterServices({ PATH: posix.join('/', 'usr', 'bin') }, new Set([posix.join('/', 'usr', 'bin', 'node')])),
+      ),
+    ),
   );
 });
 

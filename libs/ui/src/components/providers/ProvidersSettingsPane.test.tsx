@@ -195,4 +195,20 @@ describe('ProvidersSettingsPane', () => {
     assert.isNull(screen.queryByRole('button', { name: 'Sign in' }));
     assertNoRuntimeControls();
   });
+
+  it('an Antigravity too-old-CLI error shows `agy update` guidance, Recheck and no runtime controls', () => {
+    const message = '`agy` 1.4.9 is too old (need 1.5.0 or later). Run `agy update` in a terminal, then Recheck';
+    mount([
+      view({
+        auth: 'Unknown',
+        cli: { _tag: 'Found', path: join('usr', 'bin', 'agy') },
+        harnessError: message,
+        id: 'antigravity-acp',
+      }),
+    ]);
+    assert.isAbove(screen.queryAllByText(message).length, 0);
+    assert.isAbove(screen.queryAllByText(/agy update/).length, 0);
+    assert.isAbove(screen.queryAllByRole('button', { name: 'Recheck' }).length, 0);
+    assertNoRuntimeControls();
+  });
 });

@@ -217,6 +217,9 @@ export const runBackendHarness = Effect.fnUntraced(
         Effect.annotateLogs({ [FAILURE_TAG]: failure._tag }),
       );
       handlers.onPhase('error', failure);
+      if (failure._tag === 'NotSignedIn') {
+        return;
+      }
       consecutiveFailures.count += 1;
       if (consecutiveFailures.count >= MAX_CONNECT_ATTEMPTS) {
         yield* Effect.logFatal('ACP harness exhausted connect retries').pipe(

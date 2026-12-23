@@ -3,13 +3,7 @@ import { cn } from 'cn';
 import type { FC } from 'react';
 
 import { agentLaunchTargetLabel } from '../../host/agentLaunchTarget.ts';
-import {
-  activeVersionLabel,
-  overallStatus,
-  PROVIDER_META,
-  STATUS_META,
-  statusHeadline,
-} from '../../host/providerView.ts';
+import { activeVersionLabel, overallStatus, STATUS_META, statusHeadline } from '../../host/providerView.ts';
 import type { ProviderView } from '../../host/providerView.ts';
 import { AgentLaunchTargetIcon } from '../AgentLaunchTargetIcon.tsx';
 import { Mono, toneTextClass } from './providerPresentation.tsx';
@@ -24,9 +18,7 @@ export const ProviderItem: FC<{ readonly provider: ProviderView }> = ({ provider
       </div>
       <div className="min-w-0">
         <div className="flex items-baseline gap-2">
-          <span className="truncate text-sm font-semibold">
-            {provider.id === 'antigravity-acp' ? agentLaunchTargetLabel(provider.id) : PROVIDER_META[provider.id].label}
-          </span>
+          <span className="truncate text-sm font-semibold">{agentLaunchTargetLabel(provider.id)}</span>
           {version === undefined ? null : <Mono>{version}</Mono>}
         </div>
         <div

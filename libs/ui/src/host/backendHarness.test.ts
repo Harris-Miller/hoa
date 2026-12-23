@@ -199,11 +199,11 @@ describe('runBackendHarness', () => {
 
   describe('Antigravity warm cache', () => {
     const AGY = 'antigravity-acp' as const satisfies AgentLaunchTarget;
-    const runAgy = (events: string[], failures: HarnessFailure[]) =>
+    const runAgy = (events: string[], failures: HarnessFailure[], hasConfigIndex = true) =>
       Effect.forkChild(
         Effect.scoped(
           runBackendHarness(AGY, {
-            ...makeHandlers(events, true),
+            ...makeHandlers(events, hasConfigIndex),
             onPhase: (phase: AcpBootstrapPhase, failure?: HarnessFailure) => {
               events.push(phase);
               if (failure !== undefined) {
@@ -228,20 +228,16 @@ describe('runBackendHarness', () => {
         control.newRequests = [];
 
         const fiber = yield* runAgy(events, failures);
-        yield* TestClock.adjust('1 second');
-        yield* TestClock.adjust('1 second');
         yield* Fiber.await(fiber);
         control.initializeResult = {};
         assert.notInclude(events, 'ready');
         assert.notInclude(events, 'usable');
-        assert.strictEqual(lists, 3);
+        assert.strictEqual(lists, 1);
         assert.strictEqual(control.probeCalls, 0);
         assert.deepStrictEqual(control.newRequests, []);
-        assert.isTrue(failures.length > 0);
-        for (const failure of failures) {
-          assert.strictEqual(failure._tag, 'NotSignedIn');
-          assert.include(failure.message, 'agy acp --login');
-        }
+        assert.strictEqual(failures.length, 1);
+        assert.strictEqual(failures[0]._tag, 'NotSignedIn');
+        assert.include(failures[0].message, 'agy acp --login');
       }),
     );
 
@@ -254,30 +250,14 @@ describe('runBackendHarness', () => {
         control.probe = Effect.fail(makeAcpError(-32000, 'Authentication required'));
         control.probeCalls = 0;
 
-        const fiber = yield* Effect.forkChild(
-          Effect.scoped(
-            runBackendHarness(AGY, {
-              ...makeHandlers(events, false),
-              onPhase: (phase: AcpBootstrapPhase, failure?: HarnessFailure) => {
-                events.push(phase);
-                if (failure !== undefined) {
-                  failures.push(failure);
-                }
-              },
-            }),
-          ) as Effect.Effect<void>,
-        );
-        yield* TestClock.adjust('1 second');
-        yield* TestClock.adjust('1 second');
+        const fiber = yield* runAgy(events, failures, false);
         yield* Fiber.await(fiber);
         assert.notInclude(events, 'usable');
         assert.notInclude(events, 'ready');
-        assert.strictEqual(control.probeCalls, 3);
-        assert.isTrue(failures.length > 0);
-        for (const failure of failures) {
-          assert.strictEqual(failure._tag, 'NotSignedIn');
-          assert.include(failure.message, 'agy acp --login');
-        }
+        assert.strictEqual(control.probeCalls, 1);
+        assert.strictEqual(failures.length, 1);
+        assert.strictEqual(failures[0]._tag, 'NotSignedIn');
+        assert.include(failures[0].message, 'agy acp --login');
       }),
     );
 
