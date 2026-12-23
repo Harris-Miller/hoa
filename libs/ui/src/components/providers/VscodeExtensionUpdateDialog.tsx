@@ -5,12 +5,8 @@ import type { FC } from 'react';
 
 import { installVscodeExtensionAtomFn, skippedExtensionVersionAtom } from '../../atoms/boundHarnessAtoms.ts';
 import { compareExtensionVersions, shouldOfferExtensionUpdate } from '../../host/vscodeExtension.ts';
-import {
-  failureMessage,
-  ManualInstallSteps,
-  RELOAD_WINDOW_NOTE,
-  useVscodeExtensionAvailability,
-} from './vscodeExtensionShared.tsx';
+import { ManualInstallSteps } from './ManualInstallSteps.tsx';
+import { failureMessage, RELOAD_WINDOW_NOTE, useVscodeExtensionAvailability } from './useVscodeExtension.ts';
 import { VscodeExtensionUpdateDialogView } from './VscodeExtensionUpdateDialogView.tsx';
 
 /** Once an update starts, the dialog owns what it shows: a refreshed availability must not close it mid-flow. */

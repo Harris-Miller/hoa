@@ -50,7 +50,7 @@ export const react = () => ({
     ...reactRules,
     'jsx-a11y/prefer-tag-over-role': 'off',
     'react/incompatible-library': 'off',
-    'react/only-export-components': 'off',
+    'react/only-export-components': ['error', { allowConstantExport: true }],
     'react/preserve-manual-memoization': 'off',
   },
 });

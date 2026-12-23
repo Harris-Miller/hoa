@@ -32,7 +32,7 @@ vi.mock('./transcript/workRegion/workRegionPhrase.ts', () => ({
 }));
 
 bindHostRuntime(createHostRuntime(mockHostLayer));
-const { SessionChatSurfaceProvider } = await import('./useSessionChatSurface.tsx');
+const { SessionChatSurfaceProvider } = await import('./SessionChatSurfaceProvider.tsx');
 const { ChatTranscript } = await import('./transcript/ChatTranscript.tsx');
 
 afterEach(() => {

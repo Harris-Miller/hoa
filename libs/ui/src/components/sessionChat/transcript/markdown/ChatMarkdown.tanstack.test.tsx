@@ -28,7 +28,8 @@ vi.mock('../../useChatLinkProps.ts', async importOriginal => {
 });
 
 bindHostRuntime(createHostRuntime(mockHostLayer));
-const { ChatMarkdown, tanstackOptions } = await import('./ChatMarkdown.tsx');
+const { ChatMarkdown } = await import('./ChatMarkdown.tsx');
+const { tanstackOptions } = await import('./markdownOptions.ts');
 const { userSettingsDocumentAtom } = await import('../../../../atoms/userSettings/userSettingsDocument.atoms.ts');
 const { prepareChatMarkdownText } = await import('./stripEmbeddedContextBlocks.ts');
 

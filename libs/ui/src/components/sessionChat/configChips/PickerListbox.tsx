@@ -2,7 +2,7 @@ import { cn } from 'cn';
 import { Check } from 'lucide-react';
 import type { ComponentProps, FC, KeyboardEvent, ReactNode } from 'react';
 
-const options = (list: HTMLElement) => Array.from(list.querySelectorAll<HTMLElement>('[role="option"]'));
+import { listboxOptions } from './listboxOptions.ts';
 
 /**
  * A single-select list inside the model picker popover. A popover has no arrow-key navigation, so this adds it:
@@ -14,7 +14,7 @@ export const PickerListbox: FC<Omit<ComponentProps<'div'>, 'onKeyDown'> & { read
   ...rest
 }) => {
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    const rows = options(event.currentTarget);
+    const rows = listboxOptions(event.currentTarget);
     const index = rows.findIndex(row => row === document.activeElement);
     const target =
       event.key === 'ArrowDown'
@@ -42,11 +42,6 @@ export const PickerListbox: FC<Omit<ComponentProps<'div'>, 'onKeyDown'> & { read
       {children}
     </div>
   );
-};
-
-/** Focus the first option of the `PickerListbox` that contains or follows `from` (the search box ArrowDown path). */
-export const focusFirstOption = (list: HTMLElement | null) => {
-  list?.querySelector<HTMLElement>('[role="option"]')?.focus();
 };
 
 /**

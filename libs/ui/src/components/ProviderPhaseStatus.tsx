@@ -2,7 +2,8 @@ import { useAtomSet } from '@effect/atom-react';
 import { cn } from 'cn';
 import type { FC } from 'react';
 
-import { Badge, badgeVariants } from '#ui/badge';
+import { Badge } from '#ui/badge';
+import { badgeVariants } from '#ui/badge-variants';
 import { Button } from '#ui/button';
 
 import { restartBackendAtomFn } from '../atoms/boundHarnessAtoms.ts';

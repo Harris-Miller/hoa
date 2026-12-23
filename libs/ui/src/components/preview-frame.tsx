@@ -14,17 +14,9 @@ import {
 } from 'react';
 import type { ReactElement, ReactNode } from 'react';
 
-const PreviewFrameContext = createContext(false);
+export const PreviewFrameContext = createContext(false);
 
-const PreviewPortalNodeContext = createContext<HTMLElement | null>(null);
-
-export const PreviewFrameProvider = (props: { children: ReactNode; container?: HTMLElement | null }) => (
-  <PreviewFrameContext.Provider value>
-    <PreviewPortalNodeContext.Provider value={props.container ?? null}>
-      {props.children}
-    </PreviewPortalNodeContext.Provider>
-  </PreviewFrameContext.Provider>
-);
+export const PreviewPortalNodeContext = createContext<HTMLElement | null>(null);
 
 export const usePreviewFrame = () => useContext(PreviewFrameContext);
 

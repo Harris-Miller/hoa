@@ -28,7 +28,7 @@ export const DialogClose = (props: DialogPrimitive.Close.Props) => (
   <DialogPrimitive.Close data-slot="dialog-close" {...props} />
 );
 
-export const dialogOverlayVariants = tv({
+const dialogOverlayVariants = tv({
   base: 'data-open:animate-in data-closed:animate-out data-closed:fade-out-0 data-open:fade-in-0 bg-black/10 duration-100 supports-backdrop-filter:backdrop-blur-xs fixed inset-0 isolate z-50',
 });
 
@@ -45,7 +45,7 @@ export const DialogOverlay = (props: DialogPrimitive.Backdrop.Props) => {
   );
 };
 
-export const dialogContentVariants = tv({
+const dialogContentVariants = tv({
   base: [
     'bg-popover text-popover-foreground data-open:animate-in data-closed:animate-out data-closed:fade-out-0 data-open:fade-in-0 data-closed:zoom-out-95 data-open:zoom-in-95 ring-foreground/10 grid gap-4 rounded-xl p-4 text-sm ring-1 duration-100 sm:max-w-sm relative z-50 row-start-2 min-h-min w-full max-w-full outline-none',
   ],

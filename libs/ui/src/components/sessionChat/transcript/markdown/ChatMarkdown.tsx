@@ -1,37 +1,21 @@
 import { useAtomValue } from '@effect/atom-react';
 import type { BlockNode } from '@tanstack/markdown';
-import { autolinksExtension } from '@tanstack/markdown/extensions/autolinks';
-import { streamingMarkdownExtension } from '@tanstack/markdown/extensions/streaming';
 import { parseMarkdown } from '@tanstack/markdown/parser';
 import { renderBlockReact } from '@tanstack/markdown/react';
-import type { MarkdownReactOptions } from '@tanstack/markdown/react';
 import { cn } from 'cn';
 import { Fragment, memo, useState } from 'react';
-import type { FC, ReactNode } from 'react';
-import type { Components } from 'react-markdown';
+import type { FC } from 'react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
 import { chatMarkdownRendererModeAtom } from '../../../../atoms/userSettings/userSettingsDocument.atoms.ts';
-import { chatLinkUrlTransform, tanstackChatLinkUrlTransform } from '../../../../host/openChatLink.ts';
-import { useChatLinkProps } from '../../useChatLinkProps.ts';
+import { chatLinkUrlTransform } from '../../../../host/openChatLink.ts';
+import { markdownComponents, tanstackOptions } from './markdownOptions.ts';
 import { splitMarkdownBlocks } from './streamingBlocks.ts';
 import type { BlockSplit } from './streamingBlocks.ts';
 import { prepareChatMarkdownText } from './stripEmbeddedContextBlocks.ts';
 
-/** Look like a link; never emit a real <a href> (Tauri navigates absolute paths and breaks the shell). */
-const MarkdownLink: FC<{ children?: ReactNode; href?: string }> = ({ children, href = '' }) => {
-  const linkProps = useChatLinkProps(href);
-  return (
-    <span className={cn('text-primary underline', linkProps && 'cursor-pointer')} {...linkProps}>
-      {children}
-    </span>
-  );
-};
-
 const remarkPlugins = [remarkGfm];
-
-const markdownComponents = { a: MarkdownLink } satisfies Components;
 
 /** Prose scale: `text-sm` (14px; VS Code editor font size when matching, see `.hoa-editor-text`); block margins are explicit. */
 const PROSE_CLASS = [
@@ -56,20 +40,6 @@ export const MarkdownBlock: FC<{ readonly text: string }> = memo(({ text }) => (
   </Markdown>
 ));
 MarkdownBlock.displayName = 'MarkdownBlock';
-
-/**
- * TanStack Markdown, configured once: `streamingMarkdownExtension` drops empty trailing blocks while text grows and
- * `autolinksExtension` links bare `http(s)://` and `<https://…>` (`www.` and email stay literal). Frontmatter is off so
- * a reply opening with `---` loses no lines, and heading ids are off so DOM ids stay unique across messages. Raw HTML
- * (`allowHtml` unset) renders as inert literal text.
- */
-export const tanstackOptions = {
-  components: markdownComponents,
-  extensions: [streamingMarkdownExtension(), autolinksExtension()],
-  frontmatter: false,
-  headingIds: false,
-  urlTransform: tanstackChatLinkUrlTransform,
-} satisfies MarkdownReactOptions;
 
 /**
  * One top-level TanStack block, memoized by its serialized AST. A settled block is serialized identically on every

@@ -21,7 +21,7 @@ export const Tabs = (props: TabsPrimitive.Root.Props) => {
   );
 };
 
-export const tabsListVariants = tv({
+const tabsListVariants = tv({
   base: 'rounded-lg p-[3px] group-data-horizontal/tabs:h-8 data-[variant=line]:rounded-none group/tabs-list inline-flex w-fit items-center justify-center text-muted-foreground group-data-vertical/tabs:h-fit group-data-vertical/tabs:flex-col',
   defaultVariants: {
     variant: 'default',

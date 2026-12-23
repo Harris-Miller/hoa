@@ -84,6 +84,18 @@ export const reorderModels = (
   return [...ids, ...order.filter(id => !advertised.has(id))];
 };
 
+/** The order to write after `fromId` was dropped on the shown row at `toIndex`; undefined when nothing moved. */
+export const orderAfterDrop = (
+  advertisedIds: readonly string[],
+  order: readonly string[],
+  shownIds: readonly string[],
+  fromId: string,
+  toIndex: number,
+): readonly string[] | undefined => {
+  const toId = shownIds[toIndex];
+  return toId === undefined || toId === fromId ? undefined : reorderModels(advertisedIds, order, fromId, toId);
+};
+
 /** New models go to the top of Model order and are shown (not Hidden). Same object when there are none. */
 export const withNewModelsFirst = (prefs: ModelPickerPrefs, newIds: readonly string[]): ModelPickerPrefs => {
   if (newIds.length === 0) {

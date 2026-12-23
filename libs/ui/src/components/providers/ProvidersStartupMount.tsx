@@ -11,7 +11,8 @@ import { overallStatus, STATUS_META } from '../../host/providerView.ts';
 import { ProviderItem } from './ProviderItem.tsx';
 import { ProviderHelp } from './providerPresentation.tsx';
 import { ProvidersStartupDialogView } from './ProvidersStartupDialogView.tsx';
-import { ProviderEnabledSwitch, ProviderPrimaryAction, useProviderControls } from './providerUi.tsx';
+import { ProviderEnabledSwitch, ProviderPrimaryAction } from './providerUi.tsx';
+import { useProviderControls } from './useProviderControls.tsx';
 import { VscodeExtensionRow } from './VscodeExtensionRow.tsx';
 
 export const ProvidersStartupMount: FC = () => {

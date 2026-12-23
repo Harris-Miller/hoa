@@ -4,7 +4,6 @@
  */
 import { useAtomSet, useAtomValue } from '@effect/atom-react';
 import { createContext, useCallback, useContext, useMemo } from 'react';
-import type { FC, ReactNode } from 'react';
 
 import {
   configOptionIndexByLaunchTargetAtom,
@@ -42,7 +41,8 @@ const EMPTY_CONFIGURATION: SessionConfiguration = [];
 /** Stable empty Virtual blob values. */
 const EMPTY_VALUES: ConfigOptionValues = {};
 
-const useSessionChatSurfaceValue = (onClientError: (error: unknown) => void) => {
+/** Computes the surface; only `SessionChatSurfaceProvider` calls it, everything else reads the context. */
+export const useSessionChatSurfaceValue = (onClientError: (error: unknown) => void) => {
   const composer = useAtomValue(composerAtom);
   const isVirtual = useAtomValue(selectedAtom)?._tag === 'Virtual';
   const virtualSession = useAtomValue(virtualSessionAtom);
@@ -197,7 +197,7 @@ const useSessionChatSurfaceValue = (onClientError: (error: unknown) => void) => 
 
 type SessionChatSurface = ReturnType<typeof useSessionChatSurfaceValue>;
 
-const SessionChatSurfaceContext = createContext<SessionChatSurface | null>(null);
+export const SessionChatSurfaceContext = createContext<SessionChatSurface | null>(null);
 
 /** Fork gate and action only: unlike the full surface it does not change per streamed chunk (no `chatItems`). */
 type ForkSurface = Pick<
@@ -205,27 +205,7 @@ type ForkSurface = Pick<
   'canForkBase' | 'forkUnavailableReason' | 'onClientError' | 'requestFork' | 'selectedLaunchTarget'
 >;
 
-const ForkSurfaceContext = createContext<ForkSurface | null>(null);
-
-/** Computes the chat surface once per render; consumers read it via `useSessionChatSurface`. */
-export const SessionChatSurfaceProvider: FC<{
-  readonly children: ReactNode;
-  readonly onClientError: (error: unknown) => void;
-}> = ({ children, onClientError }) => {
-  const value = useSessionChatSurfaceValue(onClientError);
-  // oxlint-disable-next-line react-hooks/exhaustive-deps, react/use-memo -- memoized over every field of `value`
-  const memo = useMemo(() => value, Object.values(value));
-  const { canForkBase, forkUnavailableReason, requestFork, selectedLaunchTarget } = value;
-  const fork = useMemo(
-    () => ({ canForkBase, forkUnavailableReason, onClientError, requestFork, selectedLaunchTarget }),
-    [canForkBase, forkUnavailableReason, onClientError, requestFork, selectedLaunchTarget],
-  );
-  return (
-    <SessionChatSurfaceContext.Provider value={memo}>
-      <ForkSurfaceContext.Provider value={fork}>{children}</ForkSurfaceContext.Provider>
-    </SessionChatSurfaceContext.Provider>
-  );
-};
+export const ForkSurfaceContext = createContext<ForkSurface | null>(null);
 
 export const useForkSurface = (): ForkSurface => {
   const value = useContext(ForkSurfaceContext);
