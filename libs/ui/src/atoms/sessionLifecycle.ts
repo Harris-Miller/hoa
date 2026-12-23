@@ -180,9 +180,10 @@ export const reopenSession = Effect.fnUntraced(function* (
     });
   }
   const historyEntry = snapshot.sessionHistory.find(entry => entry.sessionId === arg.sessionId) ?? options.candidate;
-  // A move's destination wins over the cached inactive snapshot, which still says where the session last ran.
+  // The History row says where to reopen (a move's destination, else the Session cwd); a cached inactive snapshot only
+  // says where the session last ran, which may be a folder it was since restored from.
   const reopenCwd = historyEntry?.reopenCwd;
-  const cwd = reopenCwd ?? resolveSessionCwd(existingSession?.cwd, historyEntry?.cwd);
+  const cwd = reopenCwd ?? resolveSessionCwd(historyEntry?.cwd, existingSession?.cwd);
   const storedDirectories = resolveSessionDirectories(existingSession, historyEntry);
   // The snapshot the session was created with, re-sent as is: never a later edit of any saved prompt. None: no key.
   const reopenPrompt = normalizeSystemPrompt(existingSession?.systemPrompt ?? historyEntry?.systemPrompt);
@@ -254,14 +255,16 @@ export const reopenSession = Effect.fnUntraced(function* (
   // The History row read above is how the Session is known to belong to its Project. An archive cleanup that ran during
   // the yields since (unarchive, Project cwd and directories lookups) dropped it, and a Session activated now would be Active with no owner
   // to find it by: never start it. (A candidate row is committed with the activation, so it is not subject to this.)
+  const latestEntry = registry
+    .get(backendHarnessSnapshotAtom(arg.launchTarget))
+    .sessionHistory.find(entry => entry.sessionId === arg.sessionId);
+  // A move or restore during those yields also outdates the folder checked above.
   if (
     historyEntry !== undefined &&
     historyEntry !== options.candidate &&
-    !registry
-      .get(backendHarnessSnapshotAtom(arg.launchTarget))
-      .sessionHistory.some(entry => entry.sessionId === arg.sessionId)
+    (latestEntry === undefined || latestEntry.reopenCwd !== reopenCwd)
   ) {
-    yield* Effect.logWarning('Session activation rejected; its History row left meanwhile').pipe(
+    yield* Effect.logWarning('Session activation rejected; its History row left or moved meanwhile').pipe(
       annotateSessionLogs(arg.launchTarget, arg.sessionId),
     );
     return { _tag: 'Rejected' } as const satisfies ReopenResult;

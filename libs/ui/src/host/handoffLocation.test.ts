@@ -19,6 +19,11 @@ describe('resolveHandoffSource', () => {
     assert.deepStrictEqual(source, { additionalDirectories: [a], cwd: resolve('/live') });
   });
 
+  it('hands off from the cwd an active session is actually using after a move', () => {
+    const source = resolveHandoffSource({ cwd: resolve('/live'), status: 'active' }, { cwd: resolve('/original') });
+    assert.strictEqual(source.cwd, resolve('/live'));
+  });
+
   it('uses the History row alone with no live snapshot', () => {
     const source = resolveHandoffSource(undefined, {
       additionalDirectories: [b],

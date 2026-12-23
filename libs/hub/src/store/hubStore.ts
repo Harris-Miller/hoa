@@ -14,6 +14,7 @@ import { Clock, Effect, Option, Schema } from 'effect';
 import type { SqlError } from 'effect/sql/SqlError';
 
 import type { HubSql } from '../database/hubSql.ts';
+import { RELOCATED_PROJECT_KEY_PREFIX } from '../database/migrations.ts';
 import {
   InvalidStoreRequest,
   ProjectCollision,
@@ -674,12 +675,11 @@ export const makeHubStore = (
           }
           yield* saveMoved(session, project.id, preview.reopenCwd);
         }
-        // A name that was just the old folder's follows the folder; a chosen one stays.
-        const name =
-          project.name === defaultProjectName(input.fromCwd, 'directory')
-            ? defaultProjectName(cwd, 'directory')
-            : project.name;
-        yield* sql`UPDATE projects SET cwd = ${cwd}, name = ${name} WHERE id = ${project.id}`;
+        yield* sql`UPDATE projects SET cwd = ${cwd} WHERE id = ${project.id}`;
+        // The user chose this exact folder: worktree consolidation leaves the Project there (root ADR 0007).
+        yield* sql`
+          INSERT OR REPLACE INTO meta (key, value) VALUES (${RELOCATED_PROJECT_KEY_PREFIX + project.id}, ${cwd})
+        `;
         return project.id;
       }),
     ).pipe(
@@ -693,11 +693,26 @@ export const makeHubStore = (
     transact(
       Effect.gen(function* () {
         const { destination } = input;
+        if (input.sessions.length === 0) {
+          return yield* invalid('Choose at least one session to move.');
+        }
         let projectId: string;
         if (destination._tag === 'project') {
           const project = yield* loadProject(destination.projectId);
           if (project.kind !== 'directory' || project.cwd !== destination.projectCwd) {
             return yield* new StaleMove({});
+          }
+          // An archived Project takes no new folder; only restoring its own members' original folder is allowed.
+          if (project.archivedAt !== null) {
+            for (const preview of input.sessions) {
+              const session = yield* previewedSession(preview);
+              if (
+                session.projectId !== project.id ||
+                normalizeProjectPath(session.cwd) !== normalizeProjectPath(input.cwd)
+              ) {
+                return yield* new StaleMove({});
+              }
+            }
           }
           projectId = project.id;
         } else {
@@ -709,6 +724,13 @@ export const makeHubStore = (
           const existing = yield* findCollision({ cwd, dirsKey: '' });
           if (existing !== undefined) {
             return yield* collision(existing);
+          }
+          // The preview offered to create one because no Project was here; one with Additional directories may be now.
+          const active = yield* sql`
+            SELECT 1 FROM projects WHERE kind = 'directory' AND cwd = ${cwd} AND archived_at IS NULL
+          `;
+          if (active.length > 0) {
+            return yield* new StaleMove({});
           }
           projectId = yield* insertDirectoryProject(name, cwd, []);
         }

@@ -4,12 +4,14 @@ import { join, resolve } from 'node:path';
 import { assert, describe, it } from '@effect/vitest';
 import { PathState } from '@lib/context-services';
 import { Effect, Layer } from 'effect';
+import { layerNoop } from 'effect/FileSystem';
+import type { File } from 'effect/FileSystem';
 
 import { initialSessionSnapshot } from '../host/acpSessionBootstrap.ts';
 import { fakeGit } from '../host/fakeGit.testing.ts';
 import { hubStore } from '../host/hubStore.ts';
 import { needsReopen } from '../host/reopenCwd.ts';
-import { backendHarnessSnapshotAtom } from './backendState.atoms.ts';
+import { backendHarnessSnapshotAtom, selectedAtom, selectedPendingReopenAtom } from './backendState.atoms.ts';
 import { CODEX, freshRegistry } from './fakeAgent.testing.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { seedHub } from './hubProjects.testing.ts';
@@ -17,7 +19,14 @@ import { listedSessionHistoryAtom } from './listedCwds.atoms.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';
 import { windowProjectIdAtom } from './projectsState.atoms.ts';
 import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
-import { previewMove, previewRelocation, restoreSessionCwd, saveMove, saveRelocation } from './sessionMoves.ts';
+import {
+  previewMove,
+  previewRelocation,
+  rerootedCwd,
+  restoreSessionCwd,
+  saveMove,
+  saveRelocation,
+} from './sessionMoves.ts';
 import { syncExternalTracked } from './syncExternalTracked.testing.ts';
 import { hydrateTrackedSessions } from './trackedSessions/index.ts';
 
@@ -28,8 +37,16 @@ const GONE = join(OLD, 'gone');
 const WORKTREE = resolve('/work', 'old-wt');
 const REPLACEMENT = join(NEW, 'api');
 
-const present = new Set([NEW, join(NEW, 'web'), WORKTREE]);
+const FILE = resolve('/work', 'notes.txt');
+
+const present = new Set([NEW, join(NEW, 'web'), WORKTREE, FILE]);
+/** Every path is a directory but {@link FILE}. */
+const files = layerNoop({
+  stat: path =>
+    path === FILE ? Effect.succeed({ type: 'File' } as File.Info) : Effect.succeed({ type: 'Directory' } as File.Info),
+});
 const host = Layer.mergeAll(
+  files,
   Layer.succeed(PathState, {
     stateOf: path => Effect.succeed(present.has(path) ? ('present' as const) : ('absent' as const)),
   }),
@@ -38,7 +55,7 @@ const host = Layer.mergeAll(
 
 const setup = Effect.fnUntraced(function* (cwds: Readonly<Record<string, string>>) {
   const registry = yield* freshRegistry;
-  const { projects } = yield* seedHub(registry, [OLD]);
+  const { hub, projects } = yield* seedHub(registry, [OLD]);
   for (const [sessionId, cwd] of Object.entries(cwds)) {
     yield* hubStore.createTrackedSession({
       launchTarget: CODEX,
@@ -50,7 +67,7 @@ const setup = Effect.fnUntraced(function* (cwds: Readonly<Record<string, string>
   const rows = hubStore
     .listTrackedSessions({ launchTarget: CODEX })
     .pipe(Effect.map(all => Object.fromEntries(all.map(row => [row.sessionId, row]))));
-  return { project: projects[0], registry, rows };
+  return { hub, project: projects[0], registry, rows };
 });
 
 describe('Relocate Project', () => {
@@ -132,8 +149,11 @@ describe('Move sessions', () => {
       assert.strictEqual(snapshot.sessions.one?.status, 'active');
       assert.strictEqual(snapshot.sessions.one?.cwd, OLD);
       assert.isTrue(needsReopen(snapshot.sessions.one, snapshot.sessionHistory[0]));
+      // The selected chat says so even though the row left this window's list.
+      registry.set(selectedAtom, { _tag: 'Session', sessionId: 'one' });
+      assert.include(registry.get(selectedPendingReopenAtom), NEW);
       assert.lengthOf(registry.get(listedSessionHistoryAtom), 0);
-    }).pipe(Effect.scoped, Effect.provide(Layer.merge(mockHostLayer, host))),
+    }).pipe(Effect.scoped, Effect.provide(Layer.provideMerge(host, mockHostLayer))),
   );
 
   it.effect('lists every Project at the folder for the user to choose from', () =>
@@ -147,6 +167,92 @@ describe('Move sessions', () => {
         preview.candidates.map(project => project.name),
         ['plain', 'extra'],
       );
+    }).pipe(Effect.scoped, Effect.provide(host)),
+  );
+});
+
+describe('rerootedCwd', () => {
+  it('rebases POSIX and Windows folders, roots included, without taking a sibling', () => {
+    const cases = [
+      ['/a/b', '/a', '/x', '/x/b'],
+      ['/a/b/', '/a/', '/x/', '/x/b'],
+      ['/a-wt', '/a', '/x', undefined],
+      ['/a', '/', '/x', '/x/a'],
+      ['/x/a', '/x', '/', '/a'],
+      ['C:\\a\\b', 'C:\\', 'D:\\x', 'D:\\x\\a\\b'],
+      ['c:/Repo/sub', 'C:\\repo', 'D:\\', 'D:\\sub'],
+      ['C:\\repo-wt', 'C:\\repo', 'D:\\x', undefined],
+      ['\\\\host\\share\\app\\web', '\\\\host\\share\\app', 'C:\\app', 'C:\\app\\web'],
+      ['C:\\app\\web', 'C:\\app', '/srv/app', '/srv/app/web'],
+    ] as const;
+    for (const [cwd, from, to, expected] of cases) {
+      assert.strictEqual(rerootedCwd(cwd, from, to), expected, `${cwd} from ${from} to ${to}`);
+    }
+  });
+});
+
+describe('destination validation', () => {
+  const target = (sessionId: string) => ({ launchTarget: CODEX, sessionId });
+
+  it.effect('relocates to exactly the picked folder of a repo, keeping the Project name', () =>
+    Effect.gen(function* () {
+      const { project, registry } = yield* setup({});
+      const preview = yield* previewRelocation(registry, project.id, NEW).pipe(
+        Effect.provide(fakeGit({ [NEW]: { commonDir: '/work/.git', prefix: 'new/', topLevel: '/work' } })),
+      );
+      yield* saveRelocation(registry, preview, {});
+      const [saved] = yield* hubStore.listProjects({});
+      assert.deepStrictEqual([saved?.cwd, saved?.name], [NEW, project.name]);
+    }).pipe(Effect.scoped, Effect.provide(host)),
+  );
+
+  it.effect('refuses a file, and a folder gone since the preview, even for a Project with no sessions', () =>
+    Effect.gen(function* () {
+      const { project, registry } = yield* setup({});
+      const file = yield* Effect.flip(previewRelocation(registry, project.id, FILE));
+      assert.strictEqual(file._tag, 'MoveDestinationMissing');
+
+      const preview = yield* previewRelocation(registry, project.id, NEW);
+      const gone = yield* Effect.flip(saveRelocation(registry, preview, {})).pipe(
+        Effect.provide(Layer.succeed(PathState, { stateOf: () => Effect.succeed('absent' as const) })),
+      );
+      assert.strictEqual(gone._tag, 'MoveDestinationMissing');
+      assert.strictEqual((yield* hubStore.listProjects({}))[0]?.cwd, OLD);
+
+      // A folder the host cannot check is not a missing one.
+      yield* saveRelocation(registry, preview, {}).pipe(
+        Effect.provide(Layer.succeed(PathState, { stateOf: () => Effect.succeed('inaccessible' as const) })),
+      );
+      assert.strictEqual((yield* hubStore.listProjects({}))[0]?.cwd, NEW);
+    }).pipe(Effect.scoped, Effect.provide(host)),
+  );
+
+  it.effect('refuses a move whose selected rows are gone, wholly or partly', () =>
+    Effect.gen(function* () {
+      const { registry } = yield* setup({ one: OLD });
+      for (const targets of [[target('one'), target('nope')], [target('nope')]]) {
+        const failed = yield* Effect.flip(previewMove(registry, targets, NEW));
+        assert.strictEqual(failed._tag, 'StaleMove');
+      }
+    }).pipe(Effect.scoped, Effect.provide(host)),
+  );
+
+  it.effect('a failed reload after the save is not a failed save', () =>
+    Effect.gen(function* () {
+      const { hub, registry, rows } = yield* setup({ one: OLD });
+      const preview = yield* previewMove(registry, [target('one')], NEW);
+      Object.assign(hub.store, { listProjects: () => Effect.die('offline') });
+      assert.strictEqual(yield* saveMove(registry, preview, { _tag: 'create', name: 'new' }), 1);
+      assert.strictEqual((yield* rows).one?.reopenCwd, NEW);
+    }).pipe(Effect.scoped, Effect.provide(host)),
+  );
+
+  it.effect('restoring a session that was not moved writes nothing', () =>
+    Effect.gen(function* () {
+      const { rows } = yield* setup({ one: OLD });
+      const before = (yield* rows).one?.revision;
+      assert.isFalse(yield* restoreSessionCwd(target('one')));
+      assert.strictEqual((yield* rows).one?.revision, before);
     }).pipe(Effect.scoped, Effect.provide(host)),
   );
 });

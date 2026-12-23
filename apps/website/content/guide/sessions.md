@@ -39,6 +39,8 @@ When the agent supports it, use **Fork** above the composer to create a new sess
 
 ## Moved or renamed folders
 
+If you use HOA in both desktop and VS Code, update them together. Close windows running the older version so the shared Hub can restart.
+
 Move or rename the folder on disk first, then tell HOA (desktop app):
 
 - **Relocate Project…** (in a Project's menu) points the whole Project at its new folder. Subfolders keep their relative path, existing external worktrees stay where they are, and you choose a replacement for anything missing.

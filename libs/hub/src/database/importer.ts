@@ -31,7 +31,7 @@ import type { HubProfile, LegacyBranchImportEntry } from '../protocol.ts';
 import type { ImportOps, StoreChangeSink } from '../store/hubStore.ts';
 import { IMPORT_CODE } from '../telemetryKeys.ts';
 import type { HubSql } from './hubSql.ts';
-import { LATEST_SCHEMA_VERSION } from './migrations.ts';
+import { LATEST_SCHEMA_VERSION, RELOCATED_PROJECT_KEY_PREFIX } from './migrations.ts';
 import { COMPLETION_KEY } from './open.ts';
 import { sqlitePrimaryCode } from './startupFailure.ts';
 
@@ -237,6 +237,7 @@ const readSnapshot = (snapshotPath: string) =>
           directories: all('SELECT * FROM project_directories ORDER BY project_id, ordinal') as readonly DirectoryRow[],
           links: all('SELECT * FROM session_links ORDER BY id') as readonly LinkRow[],
           projects: all('SELECT * FROM projects ORDER BY ordinal') as readonly ProjectRow[],
+          metaKeys: new Set((all('SELECT key FROM meta') as readonly { readonly key: string }[]).map(row => row.key)),
           sessions: all('SELECT * FROM sessions ORDER BY launch_target, pin_ordinal, ordinal') as readonly SessionRow[],
           workstreams: all('SELECT * FROM workstreams ORDER BY ordinal') as readonly WorkstreamRow[],
         };
@@ -291,6 +292,11 @@ export const applySnapshotToDestination = Effect.fnUntraced(function* (
           yield* sql`
             INSERT INTO project_directories (project_id, ordinal, path)
             VALUES (${id}, ${directory.ordinal}, ${directory.path})
+          `;
+        }
+        if (source.metaKeys.has(RELOCATED_PROJECT_KEY_PREFIX + project.id)) {
+          yield* sql`
+            INSERT OR REPLACE INTO meta (key, value) VALUES (${RELOCATED_PROJECT_KEY_PREFIX + id}, ${project.cwd})
           `;
         }
         projectIds.set(project.id, id);

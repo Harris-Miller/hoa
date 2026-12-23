@@ -5,7 +5,7 @@
 import { isSessionActiveOrActivating } from './acpSessionBootstrap.ts';
 import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
 
-type Cwds = { readonly cwd: string; readonly reopenCwd?: string | undefined };
+type Cwds = { readonly cwd: string; readonly reopenCwd?: string | null | undefined };
 
 /**
  * Providers verified to run a reopened session in a different folder, with its transcript, over both `session/load` and

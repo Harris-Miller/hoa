@@ -83,6 +83,25 @@ const setup = Effect.fnUntraced(function* (
 });
 
 describe('worktree consolidation', () => {
+  it.effect('leaves a relocated Project at the folder the user picked, keeping its name', () =>
+    Effect.gen(function* () {
+      const { projects, run, store } = yield* setup();
+      yield* project(store, MAIN);
+      const moved = yield* project(store, resolve('/elsewhere'), 'mine');
+      yield* store.relocateProject({ cwd: WT, fromCwd: resolve('/elsewhere'), id: moved.id, sessions: [] });
+
+      yield* run();
+
+      assert.deepStrictEqual(
+        (yield* projects()).map(entry => [entry.cwd, entry.name]),
+        [
+          [MAIN, 'main'],
+          [WT, 'mine'],
+        ],
+      );
+    }),
+  );
+
   it.effect('merges a worktree, a worktree subfolder and a primary subfolder Project into the root Project', () =>
     Effect.gen(function* () {
       const s = yield* setup();

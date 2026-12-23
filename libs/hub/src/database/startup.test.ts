@@ -231,6 +231,7 @@ describe('a moved session', () => {
       yield* Scope.close(first.scope, Exit.void);
 
       const second = yield* startInScope(home);
+      assert.isTrue(Exit.isSuccess(second.result));
       if (Exit.isSuccess(second.result)) {
         const [row] = yield* makeHubStore(second.result.value.sql, () => Effect.void)
           .listTrackedSessions({ launchTarget: 'codex-acp' })

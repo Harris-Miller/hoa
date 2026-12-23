@@ -138,6 +138,9 @@ const reopenCwd = Effect.gen(function* () {
   yield* sql`ALTER TABLE sessions ADD COLUMN reopen_cwd TEXT`;
 });
 
+/** `meta` key (plus the Project id) marking a user-relocated Project, which worktree consolidation leaves alone. */
+export const RELOCATED_PROJECT_KEY_PREFIX = 'relocated-project:';
+
 const MIGRATIONS = {
   '0001_initial': initial,
   '0002_import_tracking': importTracking,

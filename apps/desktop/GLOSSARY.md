@@ -116,7 +116,7 @@ The folder a moved or relocated **Tracked session** is next reopened in, saved b
 _Avoid_: new cwd, relocated cwd, moved session cwd
 
 **Relocate Project**:
-Point a directory **Project** at the folder's new location after it was moved or renamed, keeping its id and sessions. Its root and subfolders keep their relative path, external worktrees that still exist stay put, and the user picks a replacement for each missing folder; every member gets its **Reopen cwd** in one save. A **Workspace project** uses Re-pick instead.
+Point a directory **Project** at the folder's new location after it was moved or renamed, keeping its id, name and sessions. The Project takes exactly the picked folder (never its repo root, root ADR 0007). Its root and subfolders keep their relative path, external worktrees that still exist stay put, and the user picks a replacement for each missing folder; every member gets its **Reopen cwd** in one save. A **Workspace project** uses Re-pick instead.
 _Avoid_: rename Project, repick
 
 **Move sessions**:

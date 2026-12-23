@@ -4,8 +4,10 @@
  */
 import { PathState } from '@lib/context-services';
 import { normalizeProjectPath } from '@lib/hoa-home/projectPaths';
+import { StaleMove } from '@lib/hub/protocol';
 import type { StoreTrackedSession } from '@lib/hub/protocol';
-import { Effect, Schema } from 'effect';
+import { Effect, Option, Schema } from 'effect';
+import { FileSystem } from 'effect/FileSystem';
 import type { AtomRegistry } from 'effect/reactivity';
 
 import { ALL_AGENT_LAUNCH_TARGETS } from '../host/agentLaunchTarget.ts';
@@ -14,13 +16,13 @@ import { projectFolderOf } from '../host/gitRepoRoot.ts';
 import { hubStore } from '../host/hubStore.ts';
 import type { Project } from '../host/projectResolution.ts';
 import type { SessionTarget } from '../host/projectSessions.ts';
-import { honorsReopenCwd } from '../host/reopenCwd.ts';
+import { effectiveCwdOf, honorsReopenCwd } from '../host/reopenCwd.ts';
 import { refreshProjects } from './projects.atoms.ts';
 
 /** The preview no longer has what it needs to be saved. */
 export class MoveDestinationMissing extends Schema.TaggedError<MoveDestinationMissing>()('MoveDestinationMissing', {}) {
   override get message(): string {
-    return 'Choose an existing folder for every missing one.';
+    return 'Choose an existing folder. A file or a missing path cannot be used.';
   }
 }
 
@@ -63,7 +65,7 @@ export type MoveDestination =
   | { readonly _tag: 'project'; readonly projectId: string };
 
 const movingSession = (launchTarget: AgentLaunchTarget, row: StoreTrackedSession): MovingSession => ({
-  from: row.reopenCwd ?? row.cwd,
+  from: effectiveCwdOf(row),
   honorsReopenCwd: honorsReopenCwd(launchTarget),
   launchTarget,
   projectId: row.projectId,
@@ -72,16 +74,47 @@ const movingSession = (launchTarget: AgentLaunchTarget, row: StoreTrackedSession
   title: typeof row.payload.title === 'string' ? row.payload.title : undefined,
 });
 
-/** `cwd` under `from`, moved under `to`; `undefined` when it is not `from` or inside it (an external worktree). */
-export const rerootedCwd = (cwd: string, from: string, to: string): string | undefined =>
-  cwd === from
-    ? to
-    : cwd.startsWith(from) && /^[/\\]/u.test(cwd.slice(from.length))
-      ? to + cwd.slice(from.length)
-      : undefined;
+/** A Windows drive or UNC path: either separator splits it, and its names compare ignoring case. */
+const isWindowsPath = (path: string): boolean => /^(?:[A-Za-z]:|\\\\)/u.test(path);
 
-const exists = (path: string) =>
-  Effect.flatMap(Effect.service(PathState), state => state.stateOf(path)).pipe(Effect.map(state => state !== 'absent'));
+/** `cwd` under `from`, moved under `to`; `undefined` when it is not `from` or inside it (an external worktree). */
+export const rerootedCwd = (cwd: string, from: string, to: string): string | undefined => {
+  const windows = isWindowsPath(from);
+  // A backslash is an ordinary file name character on POSIX.
+  const segments = (path: string) => path.split(windows ? /[\\/]+/u : /\/+/u).filter(segment => segment !== '');
+  const key = (segment: string) => (windows ? segment.toLowerCase() : segment);
+  const base = segments(from);
+  const parts = segments(cwd);
+  if (isWindowsPath(cwd) !== windows || !base.every((segment, index) => key(segment) === key(parts[index] ?? ''))) {
+    return undefined;
+  }
+  const rest = parts.slice(base.length);
+  if (rest.length === 0) return to;
+  const separator = isWindowsPath(to) && (to.includes('\\') || !to.includes('/')) ? '\\' : '/';
+  return [to.replace(isWindowsPath(to) ? /[\\/]+$/u : /\/+$/u, ''), ...rest].join(separator);
+};
+
+/**
+ * Whether sessions can be sent to `path`: a directory, or a path the host cannot check (`inaccessible`, or a refused
+ * stat), which is never read as missing.
+ */
+const usableFolder = Effect.fnUntraced(function* (path: string) {
+  const state = yield* (yield* PathState).stateOf(path);
+  if (state !== 'present') return state === 'inaccessible';
+  const info = yield* Effect.option((yield* FileSystem).stat(path));
+  return Option.isNone(info) || info.value.type === 'Directory';
+});
+
+const requireUsableFolder = Effect.fnUntraced(function* (path: string) {
+  if (!(yield* usableFolder(path))) return yield* new MoveDestinationMissing();
+});
+
+/** The save is committed: a failed reload of the Projects is not a failed save (the change notification reloads too). */
+const reloadAfterSave = (registry: AtomRegistry.AtomRegistry) =>
+  refreshProjects(registry).pipe(
+    Effect.asVoid,
+    Effect.catchCause(() => Effect.logWarning('Projects could not be reloaded after a saved move')),
+  );
 
 const targetRows = (launchTarget: AgentLaunchTarget, projectIds?: readonly string[]) =>
   hubStore.listTrackedSessions(projectIds === undefined ? { launchTarget } : { launchTarget, projectIds });
@@ -99,7 +132,9 @@ export const previewRelocation = Effect.fn('previewRelocation')(function* (
   const project = (yield* refreshProjects(registry)).find(candidate => candidate.id === projectId);
   if (project?.cwd == null) return yield* new MoveDestinationMissing();
   const fromCwd = project.cwd;
-  const cwd = normalizeProjectPath(yield* projectFolderOf(destination));
+  // Exactly the picked folder, never its repo root: that is where the user says the Project now is.
+  const cwd = normalizeProjectPath(destination);
+  yield* requireUsableFolder(cwd);
   const members = (yield* Effect.forEach(ALL_AGENT_LAUNCH_TARGETS, launchTarget =>
     Effect.map(targetRows(launchTarget, [projectId]), rows => rows.map(row => movingSession(launchTarget, row))),
   )).flat();
@@ -107,7 +142,10 @@ export const previewRelocation = Effect.fn('previewRelocation')(function* (
     [...Map.groupBy(members, member => member.from)].toSorted(([left], [right]) => left.localeCompare(right)),
     ([from, sessions]) => {
       const to = rerootedCwd(from, fromCwd, cwd) ?? from;
-      return Effect.map(exists(to), present => ({ from, sessions, to: present ? to : undefined }) satisfies CwdGroup);
+      return Effect.map(
+        usableFolder(to),
+        usable => ({ from, sessions, to: usable ? to : undefined }) satisfies CwdGroup,
+      );
     },
   );
   return { cwd, fromCwd, groups, project } satisfies RelocationPreview;
@@ -119,10 +157,12 @@ export const saveRelocation = Effect.fn('saveRelocation')(function* (
   preview: RelocationPreview,
   replacements: Readonly<Record<string, string>>,
 ) {
+  yield* requireUsableFolder(preview.cwd);
   const sessions = yield* Effect.forEach(preview.groups, group =>
     Effect.gen(function* () {
       const to = replacements[group.from] ?? group.to;
-      if (to === undefined || !(yield* exists(to))) return yield* new MoveDestinationMissing();
+      if (to === undefined) return yield* new MoveDestinationMissing();
+      yield* requireUsableFolder(to);
       return group.sessions.map(({ launchTarget, revision, sessionId }) => ({
         launchTarget,
         reopenCwd: to,
@@ -137,7 +177,7 @@ export const saveRelocation = Effect.fn('saveRelocation')(function* (
     id: preview.project.id,
     sessions: sessions.flat(),
   });
-  yield* refreshProjects(registry);
+  yield* reloadAfterSave(registry);
   return sessions.flat().length;
 });
 
@@ -148,6 +188,7 @@ export const previewMove = Effect.fn('previewMove')(function* (
   destination: string,
 ) {
   const cwd = normalizeProjectPath(destination);
+  yield* requireUsableFolder(cwd);
   const root = normalizeProjectPath(yield* projectFolderOf(cwd));
   const candidates = (yield* refreshProjects(registry)).filter(
     project => project.kind === 'directory' && project.cwd === root && project.archivedAt === null,
@@ -160,6 +201,9 @@ export const previewMove = Effect.fn('previewMove')(function* (
         return rows.filter(row => wanted.has(row.sessionId)).map(row => movingSession(launchTarget, row));
       }),
   )).flat();
+  // A selected row that is gone would make this a partial (or empty) move.
+  const selected = new Set(targets.map(target => JSON.stringify([target.launchTarget, target.sessionId])));
+  if (sessions.length === 0 || sessions.length !== selected.size) return yield* new StaleMove({});
   return { candidates, cwd, root, sessions } satisfies MovePreview;
 });
 
@@ -173,6 +217,7 @@ export const saveMove = Effect.fn('saveMove')(function* (
       ? preview.candidates.find(project => project.id === destination.projectId)
       : undefined;
   if (destination._tag === 'project' && chosen === undefined) return yield* new MoveDestinationMissing();
+  yield* requireUsableFolder(preview.cwd);
   yield* hubStore.moveSessions({
     cwd: preview.cwd,
     destination:
@@ -186,7 +231,7 @@ export const saveMove = Effect.fn('saveMove')(function* (
       sessionId,
     })),
   });
-  yield* refreshProjects(registry);
+  yield* reloadAfterSave(registry);
   return preview.sessions.length;
 });
 
@@ -194,7 +239,8 @@ export const saveMove = Effect.fn('saveMove')(function* (
 export const restoreSessionCwd = Effect.fn('restoreSessionCwd')(function* (target: SessionTarget) {
   const row = (yield* targetRows(target.launchTarget)).find(candidate => candidate.sessionId === target.sessionId);
   const project = (yield* hubStore.listProjects({})).find(candidate => candidate.id === row?.projectId);
-  if (row === undefined || project?.cwd == null) return false;
+  // Nothing to restore writes nothing.
+  if (typeof row?.reopenCwd !== 'string' || project?.cwd == null) return false;
   yield* hubStore.moveSessions({
     cwd: row.cwd,
     destination: { _tag: 'project', projectCwd: project.cwd, projectId: project.id },

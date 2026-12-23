@@ -24,6 +24,8 @@ const setup = Effect.fnUntraced(function* (options: {
   readonly existing?: readonly string[];
   readonly failLoad?: boolean;
   readonly launchTarget?: AgentLaunchTarget;
+  /** Runs during each folder check: the moment the History row can change under a pending activation. */
+  readonly onStateOf?: () => void;
 }) {
   const launchTarget = options.launchTarget ?? CODEX;
   const requests: SessionRequest[] = [];
@@ -35,7 +37,11 @@ const setup = Effect.fnUntraced(function* (options: {
   const layer = Layer.merge(
     mockHostLayer,
     Layer.succeed(PathState, {
-      stateOf: path => Effect.succeed(existing.includes(path) ? ('present' as const) : ('absent' as const)),
+      stateOf: path =>
+        Effect.sync(() => {
+          options.onStateOf?.();
+          return existing.includes(path) ? ('present' as const) : ('absent' as const);
+        }),
     }),
   );
   const atoms = createSessionLifecycleAtoms(createHostRuntime(layer));
@@ -54,7 +60,13 @@ const setup = Effect.fnUntraced(function* (options: {
       sessions: { s1: { ...current.sessions.s1, ...patch } },
     }));
   };
-  return { patchSession, requests, run, snapshot };
+  const restore = () => {
+    updateHarnessSnapshot(registry, launchTarget, current => ({
+      ...current,
+      sessionHistory: [{ cwd: ORIGINAL, projectId: projects[0].id, sessionId: 's1' }],
+    }));
+  };
+  return { patchSession, requests, restore, run, snapshot };
 });
 
 describe('Activate a moved session', () => {
@@ -101,6 +113,50 @@ describe('Activate a moved session', () => {
       assert.strictEqual(s.snapshot().sessions.s1.status, 'inactive');
       assert.include(JSON.stringify(s.snapshot().sessions.s1.defects), 'saved in HOA');
       assert.strictEqual(s.snapshot().sessionHistory[0]?.reopenCwd, MOVED);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('a restore after reopening there and snoozing asks for the original cwd, not the cached one', () =>
+    Effect.gen(function* () {
+      const s = yield* setup({});
+      yield* s.run;
+      s.patchSession({ status: 'inactive' });
+      s.restore();
+      yield* s.run;
+      assert.deepStrictEqual(
+        s.requests.map(request => request.params.cwd),
+        [MOVED, ORIGINAL],
+      );
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('a restore after a refused reopen asks for the original cwd', () =>
+    Effect.gen(function* () {
+      const s = yield* setup({ failLoad: true });
+      yield* s.run;
+      s.restore();
+      yield* s.run;
+      assert.deepStrictEqual(
+        s.requests.map(request => request.params.cwd),
+        [MOVED, ORIGINAL],
+      );
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('a restore arriving during the folder checks stops the outdated reopen', () =>
+    Effect.gen(function* () {
+      const during: (() => void)[] = [];
+      const s = yield* setup({
+        onStateOf: () => {
+          during.forEach(change => {
+            change();
+          });
+        },
+      });
+      during.push(s.restore);
+      yield* s.run;
+      assert.lengthOf(s.requests, 0);
+      assert.strictEqual(s.snapshot().sessions.s1.status, 'inactive');
     }).pipe(Effect.scoped),
   );
 });

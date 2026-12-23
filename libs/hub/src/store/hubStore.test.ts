@@ -993,4 +993,51 @@ describe('Project relocation and bulk session moves', () => {
       );
     }).pipe(Effect.scoped),
   );
+
+  it.effect('takes no move into an archived Project, except restoring its own sessions', () =>
+    Effect.gen(function* () {
+      const { store } = yield* makeTestHubStore();
+      const source = yield* directory(store, ROOT);
+      const archived = yield* directory(store, MOVED);
+      yield* track(store, source, 'one', ROOT);
+      yield* track(store, source, 'two', ROOT);
+      const to = { _tag: 'project', projectCwd: MOVED, projectId: archived.id } as const;
+      yield* store.moveSessions({
+        cwd: MOVED,
+        destination: to,
+        sessions: [selected(yield* sessionNamed(store, 'one'))],
+      });
+      yield* store.archiveProject({ id: archived.id });
+
+      const stale = yield* failureOf(
+        store.moveSessions({ cwd: MOVED, destination: to, sessions: [selected(yield* sessionNamed(store, 'two'))] }),
+      );
+      assert.strictEqual(stale?._tag, 'StaleMove');
+
+      yield* store.moveSessions({
+        cwd: ROOT,
+        destination: to,
+        sessions: [selected(yield* sessionNamed(store, 'one'))],
+      });
+      assert.isNull((yield* sessionNamed(store, 'one')).reopenCwd);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('refuses an empty move, and a create once any active Project is at the folder', () =>
+    Effect.gen(function* () {
+      const { store } = yield* makeTestHubStore();
+      const source = yield* directory(store, ROOT);
+      yield* track(store, source, 'one', ROOT);
+      const destination = { _tag: 'create', cwd: MOVED, name: 'renamed' } as const;
+
+      const empty = yield* failureOf(store.moveSessions({ cwd: MOVED, destination, sessions: [] }));
+      assert.strictEqual(empty?._tag, 'InvalidStoreRequest');
+      yield* directory(store, MOVED, [LIB]);
+      const stale = yield* failureOf(
+        store.moveSessions({ cwd: MOVED, destination, sessions: [selected(yield* sessionNamed(store, 'one'))] }),
+      );
+      assert.strictEqual(stale?._tag, 'StaleMove');
+      assert.lengthOf(yield* store.listProjects({}), 2);
+    }).pipe(Effect.scoped),
+  );
 });

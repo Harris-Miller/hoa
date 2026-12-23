@@ -24,6 +24,7 @@ import { harnessAvailabilityEqual, harnessUnavailableReason } from '../host/laun
 import type { HarnessAvailability } from '../host/launchTargetAvailability.ts';
 import { isSwitchingJob } from '../host/providerView.ts';
 import type { RuntimeJob } from '../host/providerView.ts';
+import { effectiveCwdOf, needsReopen } from '../host/reopenCwd.ts';
 import {
   canCancelSubagent,
   getSubagent,
@@ -216,6 +217,19 @@ export const selectedSessionAtom = Atom.make(get => {
   }
   return get(backendHarnessSnapshotAtom(launchTarget)).sessions[sessionId];
 }).pipe(Atom.keepAlive);
+
+/** Set while the selected open Session still runs in the folder it had before a move or restore. */
+export const selectedPendingReopenAtom = Atom.make(get => {
+  const sessionId = get(selectedSessionIdAtom);
+  const launchTarget = get(selectedSessionLaunchTargetAtom);
+  if (sessionId === undefined || launchTarget === undefined) return undefined;
+  const snapshot = get(backendHarnessSnapshotAtom(launchTarget));
+  const entry = snapshot.sessionHistory.find(candidate => candidate.sessionId === sessionId);
+  const session = Object.hasOwn(snapshot.sessions, sessionId) ? snapshot.sessions[sessionId] : undefined;
+  return entry !== undefined && needsReopen(session, entry)
+    ? `This session is still running in ${session?.cwd ?? ''}. Snooze and reopen it to use ${effectiveCwdOf(entry)}.`
+    : undefined;
+});
 
 /**
  * A Session's live snapshot and History row for one launch target, read without scanning every target's History. A row

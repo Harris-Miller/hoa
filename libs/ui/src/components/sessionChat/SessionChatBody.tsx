@@ -3,6 +3,7 @@ import type { FC, ReactNode } from 'react';
 
 import {
   selectedAtom,
+  selectedPendingReopenAtom,
   selectedSessionIdAtom,
   selectedSessionLaunchTargetAtom,
   subagentViewAtom,
@@ -24,6 +25,7 @@ const SessionChatBodyInner: FC<{
   const isVirtual = useAtomValue(selectedAtom)?._tag === 'Virtual';
   const sessionId = useAtomValue(selectedSessionIdAtom);
   const launchTarget = useAtomValue(selectedSessionLaunchTargetAtom);
+  const pendingReopen = useAtomValue(selectedPendingReopenAtom);
   usePreloadSessionFsListing();
   const chatWidthClass = useChatWidthClass();
 
@@ -31,6 +33,11 @@ const SessionChatBodyInner: FC<{
     <main className="flex min-h-0 min-w-0 flex-1 flex-col gap-1 overflow-hidden bg-background p-1">
       {isVirtual || sessionId === undefined || launchTarget === undefined ? null : (
         <HandoffLineageChain launchTarget={launchTarget} onClientError={onClientError} sessionId={sessionId} />
+      )}
+      {pendingReopen === undefined ? null : (
+        <p className="px-2 text-xs break-all text-muted-foreground" role="status">
+          {pendingReopen}
+        </p>
       )}
       <ChatTranscript virtualEmptyState={virtualEmptyState} />
       <div className={`flex min-w-0 flex-col gap-1 ${chatWidthClass}`}>

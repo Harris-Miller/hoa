@@ -4,7 +4,8 @@
  * Worktree consolidation: a Project is keyed by the git repo's primary checkout root, so the Projects that earlier versions
  * made at a linked worktree or a subfolder of the repo move to (or merge into) the Project at the root. Run by the hub on
  * every start, in the background. A Project with Additional directories, a Workspace project, a folder that is gone and a
- * folder git cannot answer for are left alone (retried next start). Sessions keep their cwd, ordinal, pins and Workstream.
+ * folder git cannot answer for are left alone (retried next start). Sessions keep their cwd, ordinal, pins and Workstream. A user-relocated
+ * Project is never moved or merged away.
  * A merge deletes the merged Project: it is irreversible, so a one-time backup is made before the first change.
  */
 import { execFile } from 'node:child_process';
@@ -21,6 +22,7 @@ import { Path } from 'effect/Path';
 
 import { BackupFailed, publishCopy } from './database/backups.ts';
 import type { HubSql } from './database/hubSql.ts';
+import { RELOCATED_PROJECT_KEY_PREFIX } from './database/migrations.ts';
 import type { StoreChangeSink } from './store/hubStore.ts';
 import {
   CONSOLIDATION_PROJECTS_CHECKED,
@@ -193,8 +195,10 @@ export const runWorktreeConsolidation = (options: ConsolidationOptions): Effect.
       SELECT id, name, cwd, created_at FROM projects WHERE kind = 'directory' AND dirs_key = '' AND cwd IS NOT NULL
     `;
     checked = rows.length;
+    const relocated = new Set((yield* sql<{ readonly key: string }>`SELECT key FROM meta`).map(row => row.key));
     const groups = new Map<string, Row[]>();
-    for (const row of rows) {
+    // A relocated Project stays exactly where the user put it.
+    for (const row of rows.filter(candidate => !relocated.has(RELOCATED_PROJECT_KEY_PREFIX + candidate.id))) {
       // Git only runs for a Project that could be consolidated, and only for a folder that still exists.
       const root = (yield* exists(row.cwd))
         ? Option.map(yield* primaryRootOf(row.cwd), normalizeProjectPath)
