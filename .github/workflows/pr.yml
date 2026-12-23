@@ -45,9 +45,31 @@ jobs:
 
       - run: pnpm run local-ci
 
-      # this is here so local-ci fails if `pnpm run build` on `apps/website` fails to prevent PR merging
-      # the output directories are not part of the cache, nor do I want it to be
-      - run: pnpm --filter=@apps/website run build
+  website-build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - uses: actions/cache@v4
+        with:
+          path: .turbo/cache
+          key: turbo-website-${{ runner.os }}-pr-${{ github.event.pull_request.number }}-${{ github.sha }}
+          restore-keys: |
+            turbo-website-${{ runner.os }}-pr-${{ github.event.pull_request.number }}-
+            turbo-website-${{ runner.os }}-
+
+      - run: pnpm exec turbo run build --filter=@apps/website
 
   # Run live tests separately so failures have their own check.
   e2e:
