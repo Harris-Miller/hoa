@@ -324,7 +324,7 @@ What **Rescan models** does when it finds changes: every active session is Deact
 _Avoid_: Reload sessions (the Project list refresh)
 
 **Pending client request**:
-Harness flag on a session snapshot while a client→agent RPC is outstanding for that session, discriminated as a prompt turn or a config-option change. Blocks overlapping outbound RPCs until the response arrives. Prompt-kind pending enables Prompt turn cancel in the Harness UI; config-kind pending does not. Harness UX policy — stricter than ACP minimum, which allows mode changes during generation. Distinct from a pending interaction (Agent→Client).
+Harness flag on a session snapshot while a client→agent RPC is outstanding for that session, discriminated as a prompt turn, a config-option change or a rewind (**Edit from here**, which also pauses Composer editing). Blocks overlapping outbound RPCs until the response arrives. Prompt-kind pending enables Prompt turn cancel in the Harness UI; config-kind pending does not. Harness UX policy — stricter than ACP minimum, which allows mode changes during generation. Distinct from a pending interaction (Agent→Client).
 _Avoid_: In flight, loading, busy flag
 
 **Prompt turn cancel**:

@@ -1,10 +1,11 @@
 import { resolveSessionCwd } from './acpSessionBootstrap.ts';
+import type { PendingClientRequestKind } from './acpSessionBootstrap.ts';
 import { MOUNTED_AGENT_LAUNCH_TARGETS } from './agentLaunchTarget.ts';
 import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
 
 type SessionLike = {
   readonly cwd?: string;
-  readonly pendingClientRequest?: 'config' | 'prompt' | undefined;
+  readonly pendingClientRequest?: PendingClientRequestKind | undefined;
   readonly sessionId: string;
   readonly status: 'activating' | 'active' | 'inactive';
 };
@@ -16,7 +17,7 @@ type SnapshotLike = {
 
 export type MatchedSession = {
   readonly launchTarget: AgentLaunchTarget;
-  readonly pendingClientRequest: 'config' | 'prompt' | undefined;
+  readonly pendingClientRequest: PendingClientRequestKind | undefined;
   readonly sessionId: string;
 };
 

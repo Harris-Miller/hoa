@@ -19,7 +19,7 @@ import { createWorkstreamIn } from '../atoms/workstreamActions.ts';
 import { createHostRuntime } from '../createHostRuntime.ts';
 import { initialSessionSnapshot } from '../host/acpSessionBootstrap.ts';
 import type { PendingElicitation, PendingPermission } from '../host/pendingInteractions.ts';
-import { appOpened, sessionArchived, sessionForkedAtMessage, sessionRewound } from './catalog.ts';
+import { appOpened, sessionArchived, sessionForkedAtMessage, sessionRewoundForEdit } from './catalog.ts';
 import { makeRecordingAnalytics, summarize } from './recordingAnalytics.testing.ts';
 import { captureAppOpened, trackEvent } from './trackEvent.ts';
 
@@ -72,12 +72,12 @@ describe('trackEvent', () => {
       const recording = makeRecordingAnalytics();
       yield* Effect.void.pipe(
         trackEvent(sessionForkedAtMessage(CODEX)),
-        trackEvent(sessionRewound(CODEX)),
+        trackEvent(sessionRewoundForEdit(CODEX)),
         Effect.provide(recording.layer),
       );
       assert.deepStrictEqual(summarize(recording.events), [
         { name: 'session_forked_at_message', properties: { launch_target: CODEX } },
-        { name: 'session_rewound', properties: { launch_target: CODEX } },
+        { name: 'session_rewound_for_edit', properties: { launch_target: CODEX } },
       ]);
     }),
   );

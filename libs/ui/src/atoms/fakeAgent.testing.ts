@@ -79,6 +79,8 @@ export type FakeAgentOpts = FakeSetConfig & {
   readonly systemPrompt?: boolean;
   /** The Agent advertised AIR `sessionRewind`, so `_session/rewind` is callable (default: not). */
   readonly rewind?: boolean;
+  /** Runs inside `_session/rewind` before it resolves. */
+  readonly duringRewind?: Effect.Effect<void>;
   /** What `_session/rewind` answers (default: `{ rewound: true }`). */
   readonly rewindResponse?: RewindSessionResponse;
   /** Collects each session RPC's request params (minus the hub `mcpServers`), to see exactly what went on the wire. */
@@ -278,7 +280,7 @@ export const installFakeAgent = (
       },
       sessionRewind: ({ sessionId, cursorId }: { sessionId: string; cursorId: string }) => {
         calls.push(`rewind:${sessionId}:${cursorId}`);
-        return Effect.succeed(opts.rewindResponse ?? { rewound: true as const });
+        return Effect.as(opts.duringRewind ?? Effect.void, opts.rewindResponse ?? { rewound: true as const });
       },
       sessionRename: ({ sessionId }: { sessionId: string }) => {
         calls.push(`rename:${sessionId}`);

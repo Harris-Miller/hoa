@@ -1,7 +1,7 @@
-import { useAtomSet, useAtomValue } from '@effect/atom-react';
+import { useAtom, useAtomSet, useAtomValue } from '@effect/atom-react';
 import { cn } from 'cn';
 import { Paperclip } from 'lucide-react';
-import { lazy, memo, Suspense, useCallback, useMemo, useRef, useState } from 'react';
+import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { DragEvent, FC, ReactNode, SubmitEvent } from 'react';
 
 import { Button } from '#ui/button';
@@ -12,6 +12,7 @@ import {
   refreshSessionFsListingAtomFn,
   setConfigOptionAtomFn,
 } from '../../../atoms/boundHarnessAtoms.ts';
+import { composerFocusEndAtom } from '../../../atoms/composer.atoms.ts';
 import { handoffSourceAtom, handoffSourceKey } from '../../../atoms/handoffState.atoms.ts';
 import type { MidTurnSend } from '../../../atoms/userSettings/userSettings.atoms.ts';
 import { useSelectedSessionFsListing } from '../../../atoms/useSelectedSessionFsListing.ts';
@@ -121,6 +122,23 @@ export const Composer: FC<{
     targetId: composer.target?._tag === 'Virtual' ? composer.target.blobId : composer.target?.sessionId,
   });
   const focusComposerEndRef = useRef<(() => void) | null>(null);
+
+  const [focusEndSessionId, setFocusEndSessionId] = useAtom(composerFocusEndAtom);
+  useEffect(() => {
+    if (focusEndSessionId === undefined || !canEdit) {
+      return undefined;
+    }
+    // A frame later: the editor turns editable and takes the new draft after this commit.
+    const frame = requestAnimationFrame(() => {
+      if (focusEndSessionId === selectedSessionId) {
+        focusComposerEndRef.current?.();
+      }
+      setFocusEndSessionId(undefined);
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+    };
+  }, [canEdit, focusEndSessionId, selectedSessionId, setFocusEndSessionId]);
 
   const onAttachImages = () => {
     if (!canEdit) {

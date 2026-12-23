@@ -33,7 +33,7 @@ export type SessionStatus = 'activating' | 'active' | 'inactive';
 export const isSessionActiveOrActivating = (status: SessionStatus): boolean =>
   status === 'active' || status === 'activating';
 
-export type PendingClientRequestKind = 'config' | 'prompt';
+export type PendingClientRequestKind = 'config' | 'prompt' | 'rewind';
 
 export type SessionSnapshot = SessionDirectories & {
   /** System prompt snapshot applied at creation (private: never logged or sent to analytics). Absent: Provider default. */

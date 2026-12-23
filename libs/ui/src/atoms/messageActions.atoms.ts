@@ -45,7 +45,7 @@ export const rewindCursorForItemAtom = Atom.family((itemId: string) =>
   Atom.make((get): string | undefined => {
     if (!get(selectedBackendHarnessCanRewindAtom)) return undefined;
     const session = get(selectedSessionAtom);
-    if (session === undefined || session.pendingClientRequest === 'prompt') return undefined;
+    if (session?.status !== 'active' || session.pendingClientRequest !== undefined) return undefined;
     const { transcript } = session;
     const index = transcript.messageIndices.get(itemId) ?? transcript.items.findIndex(item => item.id === itemId);
     if (transcript.items[index]?.kind !== 'user_message') return undefined;

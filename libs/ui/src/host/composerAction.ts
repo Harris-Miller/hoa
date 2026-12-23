@@ -119,7 +119,7 @@ export const composerGates = (subject: ComposerSubject): ComposerGates => {
   return {
     // Steering and Prompt turn cancel stay available during a Handoff; only a new Send is locked out.
     action: action._tag === 'Send' && locked ? unavailable('Locked') : action,
-    canEdit: session?.status === 'active' && !locked,
+    canEdit: session?.status === 'active' && session.pendingClientRequest !== 'rewind' && !locked,
     controlsEnabled:
       !locked && turnAction(session, { backgroundActive, hasContent: true, steeringSupported })._tag === 'Send',
     locked,

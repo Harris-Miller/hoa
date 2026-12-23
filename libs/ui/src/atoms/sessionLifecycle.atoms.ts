@@ -15,7 +15,7 @@ import {
   sessionForked,
   sessionForkedAtMessage,
   sessionRenamed,
-  sessionRewound,
+  sessionRewoundForEdit,
   sessionUnarchived,
 } from '../analytics/catalog.ts';
 import { captureEvent, trackEvent } from '../analytics/trackEvent.ts';
@@ -23,6 +23,8 @@ import type { HostRuntimeBag } from '../createHostRuntime.ts';
 import type { ForkPoint } from '../host/forkPoint.ts';
 import type { HandoffLinkDirection, HandoffLinkSurface } from '../host/handoffLineage.ts';
 import type { SessionTarget } from '../host/projectSessions.ts';
+import { editFromHere } from './editFromHere.ts';
+import type { EditFromHereArg } from './editFromHere.ts';
 import {
   activateSession,
   archiveSession,
@@ -30,7 +32,6 @@ import {
   deactivateSession,
   forkSession,
   renameSession,
-  rewindSession,
   unarchiveSession,
   unarchiveSessions,
 } from './sessionLifecycle.ts';
@@ -98,12 +99,15 @@ export const createSessionLifecycleAtoms = (runtime: HostRuntimeBag) => {
     )
     .pipe(Atom.keepAlive);
 
-  const rewindSessionAtomFn = atomRuntime
-    .fn((arg: SessionTarget & { readonly cursorId: string }, get: Atom.FnContext) =>
-      rewindSession(get.registry, arg).pipe(
-        trackEvent(sessionRewound(arg.launchTarget), Boolean),
-        rootSpan('rewindSessionAtomFn', arg),
-      ),
+  const editFromHereAtomFn = atomRuntime
+    .fn(
+      (arg: EditFromHereArg, get: Atom.FnContext) =>
+        editFromHere(get.registry, arg).pipe(
+          trackEvent(sessionRewoundForEdit(arg.launchTarget), Boolean),
+          rootSpan('editFromHereAtomFn', arg),
+        ),
+      // Each Session gates itself; editing in one must not interrupt an edit still running in another.
+      { concurrent: true },
     )
     .pipe(Atom.keepAlive);
 
@@ -190,7 +194,7 @@ export const createSessionLifecycleAtoms = (runtime: HostRuntimeBag) => {
     deleteSessionAtomFn,
     forkSessionAtomFn,
     forkSessionAtMessageAtomFn,
-    rewindSessionAtomFn,
+    editFromHereAtomFn,
     openHandoffLineageLinkAtomFn,
     renameSessionAtomFn,
     archiveProjectAtomFn,

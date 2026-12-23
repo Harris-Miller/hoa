@@ -26,7 +26,7 @@ vi.mock('@effect/atom-react', async importOriginal => {
 });
 
 bindHostRuntime(createHostRuntime(mockHostLayer));
-const { RewindButton } = await import('./RewindButton.tsx');
+const { EditFromHereButton } = await import('./EditFromHereButton.tsx');
 const { UserMessageView } = await import('./chatItems/UserMessageView.tsx');
 
 afterEach(() => {
@@ -77,19 +77,25 @@ const setup = (options: { readonly rewind?: boolean; readonly running?: boolean 
 const mount = (registry: AtomRegistry.AtomRegistry, ui: React.ReactNode) =>
   render(<RegistryContext.Provider value={registry}>{ui}</RegistryContext.Provider>);
 
-describe('RewindButton', () => {
+describe('EditFromHereButton', () => {
   it('calls the atom only after confirming', () => {
-    mount(setup(), <RewindButton itemId="user" />);
-    fireEvent.click(screen.getByRole('button', { name: 'Rewind to here' }));
+    mount(setup(), <EditFromHereButton itemId="user" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Edit from here' }));
     assert.lengthOf(calls, 0);
-    assert.isNotNull(screen.queryByText(/everything after it will be removed/));
+    assert.isNotNull(screen.queryByText(/everything after it will be removed from the transcript/));
+    assert.isNotNull(screen.queryByText(/appended to the Composer/));
     fireEvent.click(screen.getByRole('button', { name: 'Rewind' }));
-    assert.deepStrictEqual(calls[0]?.arg, { cursorId: 'cursor', launchTarget: 'claude-agent-acp', sessionId: 's1' });
+    assert.deepStrictEqual(calls[0]?.arg, {
+      cursorId: 'cursor',
+      itemId: 'user',
+      launchTarget: 'claude-agent-acp',
+      sessionId: 's1',
+    });
   });
 
   it('does not call the atom on cancel', () => {
-    mount(setup(), <RewindButton itemId="user" />);
-    fireEvent.click(screen.getByRole('button', { name: 'Rewind to here' }));
+    mount(setup(), <EditFromHereButton itemId="user" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Edit from here' }));
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     assert.lengthOf(calls, 0);
   });
@@ -100,8 +106,8 @@ describe('RewindButton', () => {
       [setup({ rewind: false }), 'user'],
       [setup(), 'agent'],
     ] as const) {
-      const { unmount } = mount(registry, <RewindButton itemId={id} />);
-      assert.isNull(screen.queryByRole('button', { name: 'Rewind to here' }));
+      const { unmount } = mount(registry, <EditFromHereButton itemId={id} />);
+      assert.isNull(screen.queryByRole('button', { name: 'Edit from here' }));
       unmount();
     }
   });
@@ -113,15 +119,15 @@ describe('UserMessageView footer', () => {
     readonly text: string;
   }) => <UserMessageView availableCommands={[]} item={{ id: 'user', kind: 'user_message', ...item }} />;
 
-  it('offers rewind but no copy on an image-only message', () => {
+  it('offers Edit from here but no copy on an image-only message', () => {
     mount(setup(), view({ images: [{ mimeType: 'image/png', name: 'a.png' }], text: '' }));
-    assert.isNotNull(screen.queryByRole('button', { name: 'Rewind to here' }));
+    assert.isNotNull(screen.queryByRole('button', { name: 'Edit from here' }));
     assert.isNull(screen.queryByRole('button', { name: /copy/i }));
   });
 
-  it('keeps copy and rewind on a text message', () => {
+  it('keeps copy and Edit from here on a text message', () => {
     mount(setup(), view({ text: 'hello' }));
-    assert.isNotNull(screen.queryByRole('button', { name: 'Rewind to here' }));
+    assert.isNotNull(screen.queryByRole('button', { name: 'Edit from here' }));
     assert.isNotNull(screen.queryByRole('button', { name: /copy/i }));
   });
 });

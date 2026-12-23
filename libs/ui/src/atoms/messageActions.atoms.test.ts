@@ -110,6 +110,21 @@ describe('message action availability', () => {
       sessions: { s1: { ...s.sessions.s1, pendingClientRequest: 'prompt' } },
     }));
     assert.isUndefined(registry.get(rewindCursorForItemAtom('user')));
+    for (const patch of [
+      { pendingClientRequest: 'config' as const },
+      { pendingClientRequest: 'rewind' as const },
+      { pendingClientRequest: undefined, status: 'inactive' as const },
+    ]) {
+      updateHarnessSnapshot(registry, 'claude-agent-acp', s => ({
+        ...s,
+        sessions: { s1: { ...s.sessions.s1, ...patch } },
+      }));
+      assert.isUndefined(registry.get(rewindCursorForItemAtom('user')));
+    }
+    updateHarnessSnapshot(registry, 'claude-agent-acp', s => ({
+      ...s,
+      sessions: { s1: { ...s.sessions.s1, status: 'active' } },
+    }));
     updateHarnessSnapshot(registry, 'claude-agent-acp', s => ({
       ...s,
       agentCapabilities: { ...s.agentCapabilities, sessionRewind: false },

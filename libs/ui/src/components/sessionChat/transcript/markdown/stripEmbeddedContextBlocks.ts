@@ -38,3 +38,20 @@ export const stripSubagentReportBlocks = (text: string): string =>
 /** Strip embedded context / system-reminder / ide_selection / subagent-report bodies for ChatMarkdown (FS mention labels keep `@`). */
 export const prepareChatMarkdownText = (text: string): string =>
   stripSubagentReportBlocks(stripIdeSelectionBlocks(stripSystemReminderBlocks(stripEmbeddedContextBlocks(text))));
+
+/**
+ * A sent prompt as editable Composer text: the hidden blocks above removed, everything else (indentation, repeated
+ * spaces, chips' raw syntax) left as typed.
+ */
+export const recallPromptText = (text: string): string => {
+  const recalled = [
+    EMBEDDED_CONTEXT_BLOCK_RE,
+    SYSTEM_REMINDER_BLOCK_RE,
+    IDE_SELECTION_BLOCK_RE,
+    SUBAGENT_REPORT_BLOCK_RE,
+  ].reduce(
+    (current, block) => current.replace(block, match => (match.startsWith('\n') || match.endsWith('\n') ? '\n' : '')),
+    text,
+  );
+  return recalled === text ? text : recalled.trim();
+};

@@ -23,7 +23,7 @@ export const modelsRescanned = onLaunchTarget('models_rescanned');
 export const sessionCreated = onLaunchTarget('session_created');
 export const sessionForked = onLaunchTarget('session_forked');
 export const sessionForkedAtMessage = onLaunchTarget('session_forked_at_message');
-export const sessionRewound = onLaunchTarget('session_rewound');
+export const sessionRewoundForEdit = onLaunchTarget('session_rewound_for_edit');
 export const sessionArchived = onLaunchTarget('session_archived');
 /** A Handoff's target first turn ended successfully (also after a retry). The target launch target and the mode (a closed union). */
 export const handoffCompleted = (launchTarget: AgentLaunchTarget, mode: HandoffMode) =>

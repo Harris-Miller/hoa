@@ -34,6 +34,8 @@
  * - A failed Steering puts the message back into the steered Session's draft, ahead of anything typed since, unless
  *   its fallback Send had begun (the message is in the transcript then).
  * - A refused Send puts the draft back the same way (nothing was appended). A Send that started does not.
+ * - Edit from here appends the recalled prompt after the draft only once the Rewind succeeded
+ *   ({@link appendSessionDraft}); the Composer is not editable while it is pending.
  * - Queue moves the draft into the Session's one Queued message slot (a second Queue merges into it, newline-joined).
  *   The submit that fills an empty slot waits for the turn to be over, then takes the slot and Sends it through
  *   {@link sendPromptTurn}; a refusal puts it back into the draft. An empty slot at that point (unqueued) does nothing.
@@ -216,6 +218,12 @@ export const composerAtom = Atom.make((get): Composer => {
   };
 }).pipe(Atom.keepAlive);
 
+/** The Session whose Composer should take focus with the caret at the end of its draft; the Composer clears it. */
+export const composerFocusEndAtom = Atom.make<string | undefined>(undefined).pipe(
+  Atom.withLabel('composerFocusEnd'),
+  Atom.keepAlive,
+);
+
 const setSessionDraft = (registry: Registry, sessionId: string, edit: ComposerEdit): void => {
   if (edit.draft !== undefined) {
     registry.set(sessionDraftAtom(sessionId), edit.draft);
@@ -303,6 +311,19 @@ const restoreSessionDraft = (registry: Registry, sessionId: string, taken: Draft
     draft: registry.get(sessionDraftAtom(sessionId)),
   });
   setSessionDraft(registry, sessionId, merged);
+};
+
+/** A Session's image attachments as they are now. */
+export const sessionDraftAttachments = (registry: Registry, sessionId: string): readonly ComposerImageAttachment[] =>
+  registry.get(sessionAttachmentsAtom(sessionId));
+
+/** Add a recalled prompt after the Session's draft: a blank line between texts, images de-duplicated. */
+export const appendSessionDraft = (registry: Registry, sessionId: string, recalled: Draft): void => {
+  const draft = registry.get(sessionDraftAtom(sessionId));
+  setSessionDraft(registry, sessionId, {
+    attachments: appendUniqueComposerAttachments(sessionDraftAttachments(registry, sessionId), recalled.attachments),
+    draft: draft.length === 0 || recalled.draft.length === 0 ? draft + recalled.draft : `${draft}\n\n${recalled.draft}`,
+  });
 };
 
 /** Add `taken` to the Session's Queued message; `'Started'` when the slot was empty (the caller then owns sending it). */
