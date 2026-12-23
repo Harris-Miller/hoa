@@ -178,9 +178,12 @@ export const RelocateProjectDialog: FC<{ readonly onClose: () => void; readonly 
         </Button>
       ) : (
         <>
-          <p>
-            Project folder: {preview.fromCwd} → {preview.cwd}
-          </p>
+          <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1">
+            <dt>From</dt>
+            <dd>{preview.fromCwd}</dd>
+            <dt>To</dt>
+            <dd>{preview.cwd}</dd>
+          </dl>
           {interruptsWork ? <p role="alert">Relocating will stop in-flight prompts and subagent activity.</p> : null}
         </>
       )}
