@@ -112,11 +112,11 @@ The absolute directory that is a session's primary filesystem context (ACP `cwd`
 _Avoid_: Host cwd, working folder, project root (when you mean the ACP session parameter)
 
 **Reopen cwd**:
-The folder a moved or relocated **Tracked session** is next reopened in, saved by HOA beside its original **Session cwd**, which is unchanged. It wins over an inactive **Session snapshot**'s cwd; an open session keeps running where it is until reopened. Saving it asks nothing of the agent: reopening can still fail (the provider is not verified to honor a different folder, the folder is missing, or the agent refuses), and the History entry and saved folder stay. **Restore original folder** clears it, keeping the session in its Project.
+The folder a moved or relocated **Tracked session** is next reopened in, saved by HOA beside its original **Session cwd**, which is unchanged. It wins over an inactive **Session snapshot**'s cwd; an open session keeps running where it is until reopened. Reopening can still fail (the provider is not verified to honor a different folder, the folder is missing, or the agent refuses), and the History entry and saved folder stay. **Restore original folder** clears it, keeping the session in its Project.
 _Avoid_: new cwd, relocated cwd, moved session cwd
 
 **Relocate Project**:
-Point a directory **Project** at the folder's new location after it was moved or renamed, keeping its id, name and sessions. The Project takes exactly the picked folder (never its repo root, root ADR 0007). Its root and subfolders keep their relative path, external worktrees that still exist stay put, and the user picks a replacement for each missing folder; every member gets its **Reopen cwd** in one save. A **Workspace project** uses Re-pick instead.
+Point a directory **Project** at the folder's new location after it was moved or renamed, keeping its id, name and sessions. The Project takes exactly the picked folder (never its repo root, root ADR 0007). Its root and subfolders keep their relative paths even when a destination subfolder is missing. External worktrees keep their paths. HOA saves the **Reopen cwd** for all members, then closes and loads supported Active sessions in the current Harness. A **Workspace project** uses Re-pick instead.
 _Avoid_: rename Project, repick
 
 **Move sessions**:

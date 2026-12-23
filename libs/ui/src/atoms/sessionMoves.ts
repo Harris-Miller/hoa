@@ -1,6 +1,6 @@
 /**
  * Relocate Project and Move sessions (desktop glossary): a preview read from the Hub store, then one transactional save of
- * it. Saving only records where each session is next reopened; nothing is asked of an agent here.
+ * it. Project relocation also reopens active sessions in this Harness.
  */
 import { PathState } from '@lib/context-services';
 import { normalizeProjectPath } from '@lib/hoa-home/projectPaths';
@@ -17,7 +17,11 @@ import { hubStore } from '../host/hubStore.ts';
 import type { Project } from '../host/projectResolution.ts';
 import type { SessionTarget } from '../host/projectSessions.ts';
 import { effectiveCwdOf, honorsReopenCwd } from '../host/reopenCwd.ts';
+import { backendHarnessSnapshotAtom } from './backendState.atoms.ts';
+import { dropTrackedRow } from './harnessHydration.ts';
 import { refreshProjects } from './projects.atoms.ts';
+import { deactivateSession, reopenSession } from './sessionLifecycle.ts';
+import { syncExternalTrackedSessions } from './trackedSessions/index.ts';
 
 /** The preview no longer has what it needs to be saved. */
 export class MoveDestinationMissing extends Schema.TaggedError<MoveDestinationMissing>()('MoveDestinationMissing', {}) {
@@ -37,17 +41,10 @@ export type MovingSession = {
   readonly title: string | undefined;
 };
 
-/** Sessions sharing a folder, and where they would go (`undefined`: missing, the user picks a replacement). */
-export type CwdGroup = {
-  readonly from: string;
-  readonly sessions: readonly MovingSession[];
-  readonly to: string | undefined;
-};
-
 export type RelocationPreview = {
   readonly cwd: string;
   readonly fromCwd: string;
-  readonly groups: readonly CwdGroup[];
+  readonly sessions: readonly MovingSession[];
   readonly project: Project;
 };
 
@@ -121,8 +118,7 @@ const targetRows = (launchTarget: AgentLaunchTarget, projectIds?: readonly strin
 
 /**
  * Where each member of a directory Project would go when its folder is now `destination`: the root and its subfolders keep
- * their relative path, a folder outside it (an external worktree) stays where it is, and whatever does not exist there is
- * left for the user. Every launch target's members are read: the hub refuses a save that leaves one out.
+ * their relative path, a folder outside it (an external worktree) stays where it is. Every launch target's members are read: the hub refuses a save that leaves one out.
  */
 export const previewRelocation = Effect.fn('previewRelocation')(function* (
   registry: AtomRegistry.AtomRegistry,
@@ -138,47 +134,55 @@ export const previewRelocation = Effect.fn('previewRelocation')(function* (
   const members = (yield* Effect.forEach(ALL_AGENT_LAUNCH_TARGETS, launchTarget =>
     Effect.map(targetRows(launchTarget, [projectId]), rows => rows.map(row => movingSession(launchTarget, row))),
   )).flat();
-  const groups = yield* Effect.forEach(
-    [...Map.groupBy(members, member => member.from)].toSorted(([left], [right]) => left.localeCompare(right)),
-    ([from, sessions]) => {
-      const to = rerootedCwd(from, fromCwd, cwd) ?? from;
-      return Effect.map(
-        usableFolder(to),
-        usable => ({ from, sessions, to: usable ? to : undefined }) satisfies CwdGroup,
-      );
-    },
-  );
-  return { cwd, fromCwd, groups, project } satisfies RelocationPreview;
+  return { cwd, fromCwd, sessions: members, project } satisfies RelocationPreview;
 });
 
-/** Saves a relocation; `replacements` (by current folder) answers each missing one. */
+const reopenRelocatedSession = Effect.fnUntraced(function* (
+  registry: AtomRegistry.AtomRegistry,
+  target: SessionTarget,
+) {
+  const snapshot = registry.get(backendHarnessSnapshotAtom(target.launchTarget));
+  if (snapshot.sessions[target.sessionId]?.status !== 'active') return true;
+  if (!snapshot.agentCapabilities.sessionLoad || !honorsReopenCwd(target.launchTarget)) return false;
+  const result = yield* deactivateSession(registry, { ...target, keepSelection: true }).pipe(
+    Effect.andThen(reopenSession(registry, { ...target, keepSelection: true }, { forceLoad: true })),
+    Effect.exit,
+  );
+  return result._tag === 'Success' && result.value._tag === 'Activated';
+});
+
+/** Save the target paths even when a session's destination subfolder is missing. */
 export const saveRelocation = Effect.fn('saveRelocation')(function* (
   registry: AtomRegistry.AtomRegistry,
   preview: RelocationPreview,
-  replacements: Readonly<Record<string, string>>,
 ) {
   yield* requireUsableFolder(preview.cwd);
-  const sessions = yield* Effect.forEach(preview.groups, group =>
-    Effect.gen(function* () {
-      const to = replacements[group.from] ?? group.to;
-      if (to === undefined) return yield* new MoveDestinationMissing();
-      yield* requireUsableFolder(to);
-      return group.sessions.map(({ launchTarget, revision, sessionId }) => ({
-        launchTarget,
-        reopenCwd: to,
-        revision,
-        sessionId,
-      }));
-    }),
-  );
+  const sessions = preview.sessions.map(({ from, launchTarget, revision, sessionId }) => ({
+    launchTarget,
+    reopenCwd: rerootedCwd(from, preview.fromCwd, preview.cwd) ?? from,
+    revision,
+    sessionId,
+  }));
   yield* hubStore.relocateProject({
     cwd: preview.cwd,
     fromCwd: preview.fromCwd,
     id: preview.project.id,
-    sessions: sessions.flat(),
+    sessions,
   });
   yield* reloadAfterSave(registry);
-  return sessions.flat().length;
+
+  let failed = 0;
+  for (const [launchTarget, members] of Map.groupBy(sessions, session => session.launchTarget)) {
+    const snapshot = registry.get(backendHarnessSnapshotAtom(launchTarget));
+    const active = members.filter(({ sessionId }) => snapshot.sessions[sessionId]?.status === 'active');
+    if (active.length > 0) {
+      const synced = yield* syncExternalTrackedSessions(registry, launchTarget, { dropRow: dropTrackedRow(registry) });
+      for (const target of active) {
+        if (!(synced && (yield* reopenRelocatedSession(registry, target)))) failed += 1;
+      }
+    }
+  }
+  return { count: sessions.length, failed };
 });
 
 /** What moving `targets` to `destination` would do, and the Projects that qualify to take them. */

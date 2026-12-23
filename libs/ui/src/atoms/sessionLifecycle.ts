@@ -134,6 +134,7 @@ export type ReopenCommit = {
 };
 
 export type ReopenOptions = {
+  readonly forceLoad?: true;
   /** Used only when the Session has no History row (Import before its commit). */
   readonly candidate?: NormalizedSessionInfo;
   /**
@@ -167,7 +168,7 @@ export const reopenSession = Effect.fnUntraced(function* (
 
   const existingSession = arg.sessionId in snapshot.sessions ? snapshot.sessions[arg.sessionId] : undefined;
   const hasHistory = existingSession !== undefined && existingSession.transcript.items.length > 0;
-  const useResume = snapshot.agentCapabilities.sessionResume && hasHistory;
+  const useResume = options.forceLoad !== true && snapshot.agentCapabilities.sessionResume && hasHistory;
   if (
     !(existingSession !== undefined && isSessionActiveOrActivating(existingSession.status)) &&
     !useResume &&
@@ -425,7 +426,7 @@ export const activateSession = Effect.fn('activateSession')(function* (
  * it was this Session. Skipped while the backend is not usable.
  */
 export const deactivateSession = Effect.fn('deactivateSession')(
-  function* (registry: Registry, arg: SessionTarget) {
+  function* (registry: Registry, arg: SessionTarget & { readonly keepSelection?: true }) {
     yield* sessionSpan(arg);
     const snapshot = yield* usableHarnessOrSkip(registry, arg.launchTarget, 'deactivateSession');
     if (snapshot === undefined) {
@@ -444,7 +445,7 @@ export const deactivateSession = Effect.fn('deactivateSession')(
     yield* closeOnAgent(snapshot.agentCapabilities, arg.launchTarget, arg.sessionId);
 
     updateHarnessSnapshot(registry, arg.launchTarget, current => markSessionInactive(current, arg.sessionId));
-    yield* clearSelectionOf(registry, arg.sessionId);
+    if (arg.keepSelection !== true) yield* clearSelectionOf(registry, arg.sessionId);
   },
   (effect, _registry, arg) => effect.pipe(logSessionFailure('deactivateSession', arg)),
 );

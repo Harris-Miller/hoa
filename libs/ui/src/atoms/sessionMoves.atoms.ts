@@ -5,9 +5,28 @@ import { Atom } from 'effect/reactivity';
 import { projectRelocated, sessionCwdRestored, sessionsMoved } from '../analytics/catalog.ts';
 import { captureEvent, trackEvent } from '../analytics/trackEvent.ts';
 import type { HostRuntimeBag } from '../createHostRuntime.ts';
+import { MOUNTED_AGENT_LAUNCH_TARGETS } from '../host/agentLaunchTarget.ts';
 import type { SessionTarget } from '../host/projectSessions.ts';
+import { sessionDirectoriesBusyReason } from '../host/sessionDirectoriesLive.ts';
+import { backendHarnessSnapshotAtom } from './backendState.atoms.ts';
 import { previewMove, previewRelocation, restoreSessionCwd, saveMove, saveRelocation } from './sessionMoves.ts';
 import type { MoveDestination, MovePreview, RelocationPreview } from './sessionMoves.ts';
+
+export const projectRelocationInterruptsWorkAtom = Atom.family((projectId: string) =>
+  Atom.make(get =>
+    MOUNTED_AGENT_LAUNCH_TARGETS.some(launchTarget => {
+      const snapshot = get(backendHarnessSnapshotAtom(launchTarget));
+      return snapshot.sessionHistory.some(row => {
+        const session = snapshot.sessions[row.sessionId];
+        return (
+          row.projectId === projectId &&
+          session !== undefined &&
+          sessionDirectoriesBusyReason(snapshot, session) !== undefined
+        );
+      });
+    }),
+  ),
+);
 
 export const createSessionMoveAtoms = ({ atomRuntime }: Pick<HostRuntimeBag, 'atomRuntime'>) => {
   const previewRelocationAtomFn = atomRuntime
@@ -19,15 +38,11 @@ export const createSessionMoveAtoms = ({ atomRuntime }: Pick<HostRuntimeBag, 'at
     .pipe(Atom.keepAlive);
 
   const relocateProjectAtomFn = atomRuntime
-    .fn(
-      (
-        arg: { readonly preview: RelocationPreview; readonly replacements: Readonly<Record<string, string>> },
-        get: Atom.FnContext,
-      ) =>
-        saveRelocation(get.registry, arg.preview, arg.replacements).pipe(
-          Effect.tap(count => captureEvent(projectRelocated(count))),
-          Effect.withSpan('relocateProjectAtomFn', { root: true }),
-        ),
+    .fn((arg: { readonly preview: RelocationPreview }, get: Atom.FnContext) =>
+      saveRelocation(get.registry, arg.preview).pipe(
+        Effect.tap(({ count }) => captureEvent(projectRelocated(count))),
+        Effect.withSpan('relocateProjectAtomFn', { root: true }),
+      ),
     )
     .pipe(Atom.keepAlive);
 

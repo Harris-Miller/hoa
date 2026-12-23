@@ -1,4 +1,4 @@
-import { useAtomSet } from '@effect/atom-react';
+import { useAtomSet, useAtomValue } from '@effect/atom-react';
 import { defaultProjectName } from '@lib/hoa-home';
 import {
   agentLaunchTargetLabel,
@@ -6,6 +6,7 @@ import {
   previewMoveAtomFn,
   previewRelocationAtomFn,
   projectLabel,
+  projectRelocationInterruptsWorkAtom,
   relocateProjectAtomFn,
 } from '@lib/ui';
 import type { MovePreview, MovingSession, Project, RelocationPreview, UnifiedHistoryEntry } from '@lib/ui';
@@ -40,6 +41,7 @@ const SessionList: FC<{ readonly sessions: readonly MovingSession[] }> = ({ sess
 
 const PreviewDialog: FC<{
   readonly busy: boolean;
+  readonly description?: string;
   readonly canSave: boolean;
   readonly children: ReactNode;
   readonly error: string | undefined;
@@ -49,7 +51,7 @@ const PreviewDialog: FC<{
   readonly picker: ReactNode;
   readonly saveLabel: string;
   readonly title: string;
-}> = ({ busy, canSave, children, error, onClose, onSave, picker, saveLabel, title }) => (
+}> = ({ busy, canSave, children, description = SAVE_NOTE, error, onClose, onSave, picker, saveLabel, title }) => (
   <Dialog
     onOpenChange={open => {
       if (!open) onClose();
@@ -59,7 +61,7 @@ const PreviewDialog: FC<{
     <DialogContent showCloseButton={false}>
       <DialogHeader>
         <DialogTitle>{title}</DialogTitle>
-        <DialogDescription>{SAVE_NOTE}</DialogDescription>
+        <DialogDescription>{description}</DialogDescription>
       </DialogHeader>
       <div className="flex max-h-[50vh] flex-col gap-3 overflow-auto text-sm break-all">{children}</div>
       {error === undefined ? null : (
@@ -92,25 +94,23 @@ const FolderPicker: FC<{ readonly onClose: () => void; readonly onSelect: (path:
   />
 );
 
-/** Relocate Project: pick the folder's new location, resolve anything missing there, then save the whole Project. */
+/** Relocate Project: pick the folder's new location, then save the whole Project. */
 export const RelocateProjectDialog: FC<{ readonly onClose: () => void; readonly project: Project }> = ({
   onClose,
   project,
 }) => {
   const previewRelocation = useAtomSet(previewRelocationAtomFn, { mode: 'promise' });
   const relocate = useAtomSet(relocateProjectAtomFn, { mode: 'promise' });
+  const interruptsWork = useAtomValue(projectRelocationInterruptsWorkAtom(project.id));
   const [preview, setPreview] = useState<RelocationPreview | undefined>();
-  const [replacements, setReplacements] = useState<Readonly<Record<string, string>>>({});
-  /** The folder being picked for: the Project's new one (`null`), or a missing folder's replacement. */
-  const [picking, setPicking] = useState<string | null | undefined>(null);
+  const [picking, setPicking] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | undefined>();
 
   const choose = (path: string) => {
-    if (typeof picking === 'string') {
-      setReplacements(current => ({ ...current, [picking]: path }));
-      return;
-    }
+    setPicking(false);
+    setError(undefined);
     setBusy(true);
     previewRelocation({ destination: path, projectId: project.id })
       .then(setPreview)
@@ -125,41 +125,52 @@ export const RelocateProjectDialog: FC<{ readonly onClose: () => void; readonly 
   return (
     <PreviewDialog
       busy={busy}
-      canSave={
-        preview !== undefined &&
-        preview.cwd !== preview.fromCwd &&
-        preview.groups.every(group => (replacements[group.from] ?? group.to) !== undefined)
-      }
+      canSave={saved || preview !== undefined}
+      description="Open sessions in this window will reopen using the new Project folder."
       error={error}
       onClose={onClose}
       onSave={() => {
+        if (saved) {
+          onClose();
+          return;
+        }
         if (preview === undefined) return;
         setBusy(true);
         setError(undefined);
-        relocate({ preview, replacements })
-          .then(onClose)
+        relocate({ preview })
+          .then(({ failed }) => {
+            if (failed === 0) {
+              onClose();
+            } else {
+              setSaved(true);
+              setError(
+                `Project relocated. ${failed} open session(s) could not reopen. Check Session History for details.`,
+              );
+              setBusy(false);
+            }
+          })
           .catch((cause: unknown) => {
             setError(messageOf(cause));
             setBusy(false);
           });
       }}
       picker={
-        picking === undefined ? null : (
+        picking ? (
           <FolderPicker
             onClose={() => {
-              setPicking(undefined);
+              setPicking(false);
             }}
             onSelect={choose}
           />
-        )
+        ) : null
       }
-      saveLabel="Relocate"
+      saveLabel={saved ? 'Done' : 'Relocate'}
       title={`Relocate ${projectLabel(project)}`}
     >
       {preview === undefined ? (
         <Button
           onClick={() => {
-            setPicking(null);
+            setPicking(true);
           }}
           variant="outline"
         >
@@ -170,29 +181,7 @@ export const RelocateProjectDialog: FC<{ readonly onClose: () => void; readonly 
           <p>
             Project folder: {preview.fromCwd} → {preview.cwd}
           </p>
-          {preview.groups.length === 0 ? <p>No sessions to relocate.</p> : null}
-          {preview.groups.map(group => {
-            const to = replacements[group.from] ?? group.to;
-            return (
-              <section key={group.from}>
-                <p>
-                  {group.from} → {to ?? <span className="text-destructive">Missing: choose a folder</span>}
-                </p>
-                {group.to === undefined ? (
-                  <Button
-                    onClick={() => {
-                      setPicking(group.from);
-                    }}
-                    size="sm"
-                    variant="outline"
-                  >
-                    Choose replacement…
-                  </Button>
-                ) : null}
-                <SessionList sessions={group.sessions} />
-              </section>
-            );
-          })}
+          {interruptsWork ? <p role="alert">Relocating will stop in-flight prompts and subagent activity.</p> : null}
         </>
       )}
     </PreviewDialog>
