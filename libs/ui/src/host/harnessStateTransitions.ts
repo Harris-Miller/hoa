@@ -506,6 +506,7 @@ export const beginActivation = (
   mode: 'load' | 'resume',
   directories?: SessionDirectories,
   provisional = false,
+  cwdFromMove = false,
 ): BackendHarnessSnapshot =>
   resetSubagentsOfRoot(
     {
@@ -514,6 +515,7 @@ export const beginActivation = (
         ...(directories === undefined ? session : omitSessionDirectories(session)),
         ...normalizeSessionDirectories(directories),
         cwd,
+        cwdFromMove: cwdFromMove ? true : undefined,
         defects: undefined,
         configRestoreNotices: undefined,
         status: 'activating',

@@ -1,6 +1,6 @@
 # Inside the Hub
 
-Status: describes `libs/hub` on `develop` as of 2026-12-22 (Hub protocol version 7). For how the Hub fits next to the Harness and the Provider runtimes, see [Sessions and Provider runtimes today](./sessions-and-provider-runtimes.md).
+Status: describes `libs/hub` on `develop` as of 2026-12-22 (Hub protocol version 8). For how the Hub fits next to the Harness and the Provider runtimes, see [Sessions and Provider runtimes today](./sessions-and-provider-runtimes.md).
 
 ## Summary
 
@@ -103,6 +103,7 @@ Points worth knowing:
 - **The idle timer starts before anyone connects**, so a Hub whose starter never shows up still exits.
 - **The database opens after the bind.** Only the Hub that holds the port ever runs migrations.
 - **Version skew is never resolved by takeover.** A mismatched Hub exits after its own clients leave, and the reconnect loop then starts a matching one.
+- **Protocol 8 requires a coordinated desktop and VS Code upgrade.** Version 7 clients cannot interpret the saved Reopen cwd and could activate a moved session in its original folder. The existing version check prevents mixed clients from sharing a Hub.
 - **Cross-home import.** A Hub can add the other home's history to its own database (`importFromPeer`, `legacyBranchImportStatus`, `retryLegacyBranchImports`). It reads a snapshot, from the other Hub's `POST /snapshot` or a read-only copy of the closed file, and merges in one transaction, only adding. A development Hub also imports the retired per-branch databases in `~/.hoa` in the background.
 
 ## The `/clients` connection
@@ -115,7 +116,7 @@ Every Harness client holds one WebSocket to the Hub. It carries both the store a
 flowchart TD
   U["GET /clients?secret&protocolVersion&clientKind&appSessionId"] --> S{"secret matches?"}
   S -- no --> E401["401"]
-  S -- yes --> PV{"protocolVersion == 7?"}
+  S -- yes --> PV{"protocolVersion == 8?"}
   PV -- no --> E426["426"]
   PV -- yes --> R{"database ready?"}
   R -- no --> E503["503"]
@@ -160,8 +161,8 @@ flowchart LR
 ```
 
 - **Operations** (`StoreOps` in `storeProtocol.ts`):
-  - Projects: create, ensure, list, rename, archive and unarchive, pin and unpin, directories, workspace file
-  - Tracked sessions: create, list, update, delete, pin and unpin, record activity, mark viewed
+  - Projects: create, ensure, list, rename, archive and unarchive, pin and unpin, directories, workspace file, relocate
+  - Tracked sessions: create, list, update, delete, pin and unpin, record activity, mark viewed, bulk move (sets each row's Reopen cwd and Project)
   - Session links: list, record
   - Workstreams: create, delete, list, rename, archive and unarchive, set defaults, adopt and orphan sessions
   - Cross-home import: `importFromPeer`, `legacyBranchImportStatus`, `retryLegacyBranchImports`

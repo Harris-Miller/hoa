@@ -40,7 +40,7 @@ export const omitSessionDirectories = <T extends Readonly<Record<string, unknown
 };
 
 /**
- * Activate resolve, like `resolveSessionCwd`: each field from the snapshot Session, else from its History entry. A History
+ * Activate resolve: each field from the snapshot Session, else from its History entry. A History
  * entry the user edited wins as a whole (an empty edited list stays empty).
  */
 export const resolveSessionDirectories = (

@@ -46,6 +46,31 @@ export const ChatTranscript: FC<{
 
   const agentTitle = selectedLaunchTarget === undefined ? 'Agent' : agentLaunchTargetLabel(selectedLaunchTarget);
 
+  // Shown under a retained transcript too, not only in the empty state.
+  const activationFailure: ReactNode =
+    !isVirtual &&
+    selectedLaunchTarget !== undefined &&
+    backendPhase !== undefined &&
+    isUsablePhase(backendPhase) &&
+    selectedSession?.status === 'inactive' &&
+    selectedSession.defects !== undefined &&
+    selectedSession.defects.length > 0 ? (
+      <Alert className="flex items-center justify-between gap-2" variant="destructive">
+        <span>Activation failed — {selectedSession.defects.map(describeError).join('; ')}</span>
+        <Button
+          onClick={() => {
+            activateSession({ launchTarget: selectedLaunchTarget, sessionId: selectedSession.sessionId }).catch(
+              onClientError,
+            );
+          }}
+          size="sm"
+          variant="outline"
+        >
+          Retry
+        </Button>
+      </Alert>
+    ) : null;
+
   const emptyStateSecondary: ReactNode = (() => {
     if (isVirtual) {
       return <Alert variant="info">New session — choose an agent and project, then send a prompt to create it.</Alert>;
@@ -63,25 +88,7 @@ export const ChatTranscript: FC<{
       return <Alert variant="info">Activating session…</Alert>;
     }
     if (selectedSession.status === 'inactive') {
-      if (selectedSession.defects !== undefined && selectedSession.defects.length > 0) {
-        return (
-          <Alert className="flex items-center justify-between gap-2" variant="destructive">
-            <span>Activation failed — {selectedSession.defects.map(describeError).join('; ')}</span>
-            <Button
-              onClick={() => {
-                activateSession({ launchTarget: selectedLaunchTarget, sessionId: selectedSession.sessionId }).catch(
-                  onClientError,
-                );
-              }}
-              size="sm"
-              variant="outline"
-            >
-              Retry
-            </Button>
-          </Alert>
-        );
-      }
-      return <Alert variant="info">Session is inactive — select it again to activate.</Alert>;
+      return activationFailure ?? <Alert variant="info">Session is inactive — select it again to activate.</Alert>;
     }
     return <Alert variant="info">{agentLaunchTargetLabel(selectedLaunchTarget)} is connected — send a prompt</Alert>;
   })();
@@ -104,7 +111,7 @@ export const ChatTranscript: FC<{
     ref: chatScrollRef,
     repin,
   } = useTranscriptScroll(
-    [chatItems, selectedSession?.pendingElicitation, selectedSession?.pendingPermission],
+    [chatItems, selectedSession?.pendingElicitation, selectedSession?.pendingPermission, selectedSession?.defects],
     showVirtualEmptyState,
   );
 
@@ -163,6 +170,7 @@ export const ChatTranscript: FC<{
             ),
           )
         )}
+        {isChatEmpty || activationFailure === null ? null : <li className="px-4 py-2 text-sm">{activationFailure}</li>}
         {lastMarkerId === undefined && lineageSession !== undefined ? (
           <HandoffContinuedInBlock onClientError={onClientError} {...lineageSession} />
         ) : null}

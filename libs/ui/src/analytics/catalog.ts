@@ -114,6 +114,13 @@ export const trackedConflictRetried = () => makeAnalyticsEvent('tracked_conflict
 export const trackedConflictDismissed = () => makeAnalyticsEvent('tracked_conflict_dismissed');
 export const projectRepicked = () => makeAnalyticsEvent('project_repicked');
 
+/** A directory Project was relocated. How many sessions it took along, never a path. */
+export const projectRelocated = (sessionCount: number) =>
+  makeAnalyticsEvent('project_relocated', { session_count: sessionCount });
+/** Sessions were moved in bulk. How many, and whether the save also created the Project (a closed union). */
+export const sessionsMoved = (sessionCount: number, destination: 'create' | 'project') =>
+  makeAnalyticsEvent('sessions_moved', { destination, session_count: sessionCount });
+
 /** How many default Additional directories the Project now has (0 = cleared), never their paths. */
 export const projectDirectoriesChanged = (directoryCount: number) =>
   makeAnalyticsEvent('project_directories_changed', { directory_count: directoryCount });

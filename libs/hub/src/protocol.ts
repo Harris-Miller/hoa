@@ -10,7 +10,7 @@ export * from './storeProtocol.ts';
 
 export const HUB_APP_ID = 'hoa-hub';
 /** Bumped on any incompatible change to `/clients` messages or tool schemas; a mismatch is refused, never half-working. */
-export const PROTOCOL_VERSION = 7;
+export const PROTOCOL_VERSION = 8;
 /**
  * Cap on one `/clients` frame, in bytes: a Hub store read returns a whole entity kind per request. `/mcp` request bodies stay
  * at 1 MiB. Per-entity paging with cursors is the fix if a payload ever outgrows this (root ADR 0006).

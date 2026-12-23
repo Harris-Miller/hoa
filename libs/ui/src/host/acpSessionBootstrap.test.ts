@@ -1,3 +1,5 @@
+import { resolve } from 'node:path';
+
 import { assert, describe, it } from '@effect/vitest';
 import { Cause } from 'effect';
 
@@ -16,9 +18,8 @@ import {
   normalizeSessionHistory,
   normalizeSessionInfo,
   normalizeSessionInfoFromNew,
-  recentSessionsForCwd,
+  recentSessions,
   resolveSessionCwd,
-  sessionsForCwd,
   touchHistoryUpdatedAt,
 } from './acpSessionBootstrap.ts';
 import type { UnifiedHistoryEntry } from './acpSessionBootstrap.ts';
@@ -199,49 +200,18 @@ describe('normalizeSessionInfoFromNew', () => {
   });
 });
 
-describe('sessionsForCwd', () => {
-  it('returns the entries for cwd newest first, missing updatedAt last; empty when none', () => {
-    const history: readonly UnifiedHistoryEntry[] = [
-      { cwd: '/old', launchTarget: 'antigravity-acp', sessionId: 'a', updatedAt: '2024-01-01T00:00:00.000Z' },
-      { cwd: '/new', launchTarget: 'codex-acp', sessionId: 'b', updatedAt: '2024-06-01T00:00:00.000Z' },
-      { cwd: '/new', launchTarget: 'claude-agent-acp', sessionId: 'c', updatedAt: '2024-03-01T00:00:00.000Z' },
-      { cwd: '/new', launchTarget: 'antigravity-acp', sessionId: 'd' },
-    ];
-
-    assert.deepStrictEqual(
-      sessionsForCwd(history, '/new').map(entry => entry.sessionId),
-      ['b', 'c', 'd'],
-    );
-    assert.deepStrictEqual(sessionsForCwd(history, '/missing'), []);
-    assert.deepStrictEqual(sessionsForCwd(history, undefined), []);
-  });
-
-  it('tie-breaks equal updatedAt by sessionId', () => {
-    const history: readonly UnifiedHistoryEntry[] = [
-      { cwd: '/x', launchTarget: 'codex-acp', sessionId: 'z', updatedAt: '2024-01-01T00:00:00.000Z' },
-      { cwd: '/x', launchTarget: 'codex-acp', sessionId: 'a', updatedAt: '2024-01-01T00:00:00.000Z' },
-    ];
-
-    assert.deepStrictEqual(
-      sessionsForCwd(history, '/x').map(entry => entry.sessionId),
-      ['a', 'z'],
-    );
-  });
-});
-
-describe('recentSessionsForCwd', () => {
-  it('lists the newest unarchived entries for cwd, never archived ones', () => {
+describe('recentSessions', () => {
+  it('lists the newest unarchived entries, never archived ones', () => {
     const archived = { archived: true as const };
     const history: readonly UnifiedHistoryEntry[] = [
       { ...archived, cwd: '/x', launchTarget: 'codex-acp', sessionId: 'archived', updatedAt: '2024-09-01T00:00:00Z' },
-      { cwd: '/x', launchTarget: 'codex-acp', sessionId: 'a', updatedAt: '2024-03-01T00:00:00Z' },
-      { cwd: '/x', launchTarget: 'codex-acp', sessionId: 'b', updatedAt: '2024-02-01T00:00:00Z' },
       { cwd: '/x', launchTarget: 'codex-acp', sessionId: 'c', updatedAt: '2024-01-01T00:00:00Z' },
-      { cwd: '/y', launchTarget: 'codex-acp', sessionId: 'other', updatedAt: '2024-05-01T00:00:00Z' },
+      { cwd: resolve('/moved-from'), launchTarget: 'codex-acp', sessionId: 'a', updatedAt: '2024-03-01T00:00:00Z' },
+      { cwd: '/x', launchTarget: 'codex-acp', sessionId: 'b', updatedAt: '2024-02-01T00:00:00Z' },
     ];
 
     assert.deepStrictEqual(
-      recentSessionsForCwd(history, '/x', 2).map(entry => entry.sessionId),
+      recentSessions(history, 2).map(entry => entry.sessionId),
       ['a', 'b'],
     );
   });

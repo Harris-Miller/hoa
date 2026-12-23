@@ -40,6 +40,8 @@ export type SessionSnapshot = SessionDirectories & {
   readonly availableCommands?: readonly AvailableCommand[];
   /** Session cwd when known (create, handoff, or activate resolve). Absent until stamped. */
   readonly cwd?: string;
+  /** `cwd` was stamped from a **Reopen cwd**, so it is stale once the History row no longer has one. */
+  readonly cwdFromMove?: true;
   /** Die defects from a failed `session/load` or `session/resume` Exit cause. Cleared on re-activate. */
   readonly defects?: readonly unknown[];
   /** Outstanding client→agent RPC kind; absent/undefined when none. */
@@ -87,13 +89,11 @@ const nonEmptyCwd = (cwd: string | undefined): string | undefined => {
 };
 
 /**
- * ADR 0005 activate resolve: prefer snapshot cwd, else history cwd.
+ * ADR 0005 cwd resolve: the preferred cwd, else the fallback. Which source is which is the caller's choice.
  * Absent entry / empty / whitespace count as missing.
  */
-export const resolveSessionCwd = (
-  snapshotCwd: string | undefined,
-  historyCwd: string | undefined,
-): string | undefined => nonEmptyCwd(snapshotCwd) ?? nonEmptyCwd(historyCwd);
+export const resolveSessionCwd = (preferred: string | undefined, fallback: string | undefined): string | undefined =>
+  nonEmptyCwd(preferred) ?? nonEmptyCwd(fallback);
 
 /** Collects `cause.reasons[].defect` values from Die reasons. */
 export const defectsFromCause = <E>(cause: Cause.Cause<E>): readonly unknown[] =>
@@ -375,22 +375,12 @@ export const compareHistoryEntries = (left: NormalizedSessionInfo, right: Normal
   Number(left.archived === true) - Number(right.archived === true) ||
   compareHistoryEntriesByLastPromptDesc(left, right);
 
-/** History entries for `cwd` in Session History order (empty when `cwd` is undefined). */
-export const sessionsForCwd = <T extends NormalizedSessionInfo>(
-  history: readonly T[],
-  cwd: string | undefined,
-): readonly T[] => (cwd === undefined ? [] : history.filter(entry => entry.cwd === cwd).sort(compareHistoryEntries));
-
-/** VS Code Recent sessions: the newest `limit` unarchived entries for `cwd`, whatever Show archived says. */
-export const recentSessionsForCwd = <T extends NormalizedSessionInfo>(
-  history: readonly T[],
-  cwd: string | undefined,
-  limit: number,
-): readonly T[] =>
-  sessionsForCwd(
-    history.filter(entry => entry.archived !== true),
-    cwd,
-  ).slice(0, limit);
+/** VS Code Recent sessions: the newest `limit` unarchived entries, whatever Show archived says. */
+export const recentSessions = <T extends NormalizedSessionInfo>(history: readonly T[], limit: number): readonly T[] =>
+  history
+    .filter(entry => entry.archived !== true)
+    .sort(compareHistoryEntries)
+    .slice(0, limit);
 
 const parseModelOptions = (value: unknown): readonly NormalizedModel[] => {
   if (!Array.isArray(value)) {

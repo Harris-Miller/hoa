@@ -21,12 +21,23 @@ const rowsInScope = (get: <A>(atom: Atom.Atom<A>) => A, rows: readonly UnifiedHi
   return rows.filter(row => rowInSessionListScope(scope, projects, states, row, windowProjectId));
 };
 
-/** Eligible Session History rows (archived included), minus sessions a Workstream owns (while on). */
-export const listedSessionHistoryAtom = Atom.make(get =>
-  withoutWorkstreamOwned(rowsInScope(get, get(unifiedSessionHistoryAtom)), get(workstreamOwnedKeysAtom)),
-).pipe(Atom.keepAlive);
+/**
+ * `rows` in scope, minus sessions a Workstream owns. Only desktop leaves those out: VS Code has no Workstreams Page to list
+ * them on, so its window Project's History keeps them.
+ */
+const listedRows = (get: <A>(atom: Atom.Atom<A>) => A, rows: readonly UnifiedHistoryEntry[]) => {
+  const inScope = rowsInScope(get, rows);
+  return get(sessionListScopeAtom)._tag === 'Projects'
+    ? withoutWorkstreamOwned(inScope, get(workstreamOwnedKeysAtom))
+    : inScope;
+};
+
+/** Eligible Session History rows (archived included). */
+export const listedSessionHistoryAtom = Atom.make(get => listedRows(get, get(unifiedSessionHistoryAtom))).pipe(
+  Atom.keepAlive,
+);
 
 /** Like `listedSessionHistoryAtom`, with archived rows hidden unless Show archived is on. */
-export const visibleListedSessionHistoryAtom = Atom.make(get =>
-  withoutWorkstreamOwned(rowsInScope(get, get(visibleSessionHistoryAtom)), get(workstreamOwnedKeysAtom)),
-).pipe(Atom.keepAlive);
+export const visibleListedSessionHistoryAtom = Atom.make(get => listedRows(get, get(visibleSessionHistoryAtom))).pipe(
+  Atom.keepAlive,
+);

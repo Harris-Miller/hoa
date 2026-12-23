@@ -1,3 +1,4 @@
+import type { SessionStatus } from './acpSessionBootstrap.ts';
 import { resolveSessionDirectories, sameDirectories } from './sessionDirectories.ts';
 import type { SessionDirectories } from './sessionDirectories.ts';
 
@@ -13,19 +14,18 @@ export type HandoffSourceLocation = {
 };
 
 /**
- * Resolve the Handoff source. Only the Session directories precedence is Activate's ({@link resolveSessionDirectories}:
- * an edited History record wins as a whole, an empty list and the Workspace file included). The cwd is Handoff's own:
- * the History row's first, else the live snapshot's (Activate reads the live cwd first). With no History row the live
- * Session alone is the source.
+ * Resolve the Handoff source. An edited History record supplies the directories as a whole. An active source supplies
+ * its running cwd, so a saved move takes effect for Handoff only after the source reopens.
  */
 export const resolveHandoffSource = (
-  snapshotSession: (SessionDirectories & { readonly cwd?: string }) | undefined,
+  snapshotSession: (SessionDirectories & { readonly cwd?: string; readonly status?: SessionStatus }) | undefined,
   historyEntry: (SessionDirectories & { readonly cwd: string; readonly projectId?: string | undefined }) | undefined,
 ): HandoffSourceLocation => {
   const directories = resolveSessionDirectories(snapshotSession, historyEntry);
+  const liveCwd = snapshotSession?.status === 'active' ? snapshotSession.cwd : undefined;
   return {
     additionalDirectories: directories.additionalDirectories ?? [],
-    cwd: historyEntry?.cwd ?? snapshotSession?.cwd ?? '',
+    cwd: liveCwd ?? historyEntry?.cwd ?? snapshotSession?.cwd ?? '',
     ...(historyEntry?.projectId === undefined ? {} : { projectId: historyEntry.projectId }),
     ...(directories.directoriesEdited === true ? { directoriesEdited: true as const } : {}),
     ...(directories.workspaceFile === undefined ? {} : { workspaceFile: directories.workspaceFile }),

@@ -4,6 +4,7 @@ import {
   ConfirmSessionDeleteDialog,
   createWorkstreamAtomFn,
   cwdCaption,
+  effectiveCwdOf,
   handoffRowsOf,
   nestHandoffTargetsAtom,
   PanelHeader,
@@ -99,7 +100,7 @@ export const WorkstreamsLeftPanel: FC<{
               <div className="pl-4">
                 {rows.map(({ caption, depth, entry }) => (
                   <SessionHistoryRow
-                    caption={[cwdCaption(entry.cwd), caption]
+                    caption={[cwdCaption(effectiveCwdOf(entry)), caption]
                       .filter(part => part !== undefined && part !== '')
                       .join(' · ')}
                     depth={depth}

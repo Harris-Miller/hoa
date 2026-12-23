@@ -149,10 +149,11 @@ export const registerPendingCreate = (
   cacheOf(launchTarget).pending.set(sessionId, create);
 };
 
-/** A hub row as a Session History row: its stored record decoded, plus the Project the hub says it belongs to. */
+/** A hub row as a Session History row: its stored record decoded, plus the Project and Reopen cwd the hub holds. */
 export const historyEntryOf = (row: StoreTrackedSession): HistoryEntry => ({
   ...decodeHistoryEntry(row.payload),
   ...(row.projectId === null ? {} : { projectId: row.projectId }),
+  ...(typeof row.reopenCwd === 'string' ? { reopenCwd: row.reopenCwd } : {}),
 });
 
 /** Whether a hub row is listed on this host: its Project is listed (desktop: unarchived and ready; VS Code: the window's), or a Workstream owns it. */

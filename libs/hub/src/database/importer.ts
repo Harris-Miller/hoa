@@ -31,7 +31,7 @@ import type { HubProfile, LegacyBranchImportEntry } from '../protocol.ts';
 import type { ImportOps, StoreChangeSink } from '../store/hubStore.ts';
 import { IMPORT_CODE } from '../telemetryKeys.ts';
 import type { HubSql } from './hubSql.ts';
-import { LATEST_SCHEMA_VERSION } from './migrations.ts';
+import { LATEST_SCHEMA_VERSION, RELOCATED_PROJECT_KEY_PREFIX } from './migrations.ts';
 import { COMPLETION_KEY } from './open.ts';
 import { sqlitePrimaryCode } from './startupFailure.ts';
 
@@ -183,6 +183,8 @@ type SessionRow = {
   readonly pinned_at: number | null;
   readonly project_id: string | null;
   readonly project_membership: string;
+  /** Absent in a snapshot older than the column. */
+  readonly reopen_cwd?: string | null;
   readonly session_id: string;
   readonly workstream_id: string | null;
   readonly workstream_ordinal: number | null;
@@ -235,6 +237,7 @@ const readSnapshot = (snapshotPath: string) =>
           directories: all('SELECT * FROM project_directories ORDER BY project_id, ordinal') as readonly DirectoryRow[],
           links: all('SELECT * FROM session_links ORDER BY id') as readonly LinkRow[],
           projects: all('SELECT * FROM projects ORDER BY ordinal') as readonly ProjectRow[],
+          metaKeys: new Set((all('SELECT key FROM meta') as readonly { readonly key: string }[]).map(row => row.key)),
           sessions: all('SELECT * FROM sessions ORDER BY launch_target, pin_ordinal, ordinal') as readonly SessionRow[],
           workstreams: all('SELECT * FROM workstreams ORDER BY ordinal') as readonly WorkstreamRow[],
         };
@@ -289,6 +292,11 @@ export const applySnapshotToDestination = Effect.fnUntraced(function* (
           yield* sql`
             INSERT INTO project_directories (project_id, ordinal, path)
             VALUES (${id}, ${directory.ordinal}, ${directory.path})
+          `;
+        }
+        if (source.metaKeys.has(RELOCATED_PROJECT_KEY_PREFIX + project.id)) {
+          yield* sql`
+            INSERT OR REPLACE INTO meta (key, value) VALUES (${RELOCATED_PROJECT_KEY_PREFIX + id}, ${project.cwd})
           `;
         }
         projectIds.set(project.id, id);
@@ -361,14 +369,14 @@ export const applySnapshotToDestination = Effect.fnUntraced(function* (
         yield* sql`
           INSERT INTO sessions (
             launch_target, session_id, cwd, revision, project_id, workstream_id, ordinal, pin_ordinal, workstream_ordinal,
-            project_membership, pinned_at, origin, last_activity_at, last_viewed_at, payload
+            project_membership, pinned_at, origin, last_activity_at, last_viewed_at, payload, reopen_cwd
           ) VALUES (
             ${launchTarget}, ${sessionId}, ${session.cwd}, ${randomUUID()}, ${projectId}, ${workstreamId},
             (SELECT count(*) FROM sessions WHERE launch_target = ${launchTarget} AND cwd = ${session.cwd}),
             CASE WHEN ${session.pinned_at} IS NULL THEN NULL
               ELSE (SELECT coalesce(max(pin_ordinal), 0) + 1 FROM sessions WHERE launch_target = ${launchTarget}) END,
             ${workstreamOrdinal}, ${membership}, ${session.pinned_at}, ${session.origin}, ${session.last_activity_at},
-            ${session.last_viewed_at}, ${session.payload}
+            ${session.last_viewed_at}, ${session.payload}, ${session.reopen_cwd ?? null}
           )
         `;
         sessionsAdded += 1;

@@ -10,6 +10,7 @@ import { Migrator, SqlClient } from 'effect/sql';
 import { TestClock } from 'effect/testing';
 
 import type { StartupCode } from '../protocol.ts';
+import { makeHubStore } from '../store/hubStore.ts';
 import { BACKUPS_DIRNAME, RECOVERY_BACKUP_FILENAME, RECOVERY_BACKUP_INTERVAL_MS } from './backups.ts';
 import { stageAndPublish } from './firstStart.ts';
 import { migrateDatabase, openDatabase } from './open.ts';
@@ -200,11 +201,54 @@ describe('hub database first start', () => {
   );
 });
 
+describe('a moved session', () => {
+  it.effect('keeps its Reopen cwd and original cwd across a restart', () =>
+    Effect.gen(function* () {
+      const home = yield* makeHome;
+      const first = yield* startInScope(home);
+      assert.isTrue(Exit.isSuccess(first.result));
+      if (Exit.isSuccess(first.result)) {
+        const store = makeHubStore(first.result.value.sql, () => Effect.void);
+        const project = yield* store.ensureProject({ cwd: home }).pipe(Effect.orDie);
+        const { session } = yield* store
+          .createTrackedSession({
+            launchTarget: 'codex-acp',
+            membership: { _tag: 'project', projectId: project.id },
+            origin: 'created',
+            record: { cwd: home, sessionId: 's1' },
+          })
+          .pipe(Effect.orDie);
+        yield* store
+          .moveSessions({
+            cwd: join(home, 'moved'),
+            destination: { _tag: 'project', projectCwd: home, projectId: project.id },
+            sessions: [
+              { launchTarget: 'codex-acp', projectId: project.id, revision: session.revision, sessionId: 's1' },
+            ],
+          })
+          .pipe(Effect.orDie);
+      }
+      yield* Scope.close(first.scope, Exit.void);
+
+      const second = yield* startInScope(home);
+      assert.isTrue(Exit.isSuccess(second.result));
+      if (Exit.isSuccess(second.result)) {
+        const [row] = yield* makeHubStore(second.result.value.sql, () => Effect.void)
+          .listTrackedSessions({ launchTarget: 'codex-acp' })
+          .pipe(Effect.orDie);
+        assert.deepStrictEqual([row?.cwd, row?.reopenCwd], [home, join(home, 'moved')]);
+      }
+      yield* Scope.close(second.scope, Exit.void);
+    }).pipe(Effect.scoped, Effect.provide(services)),
+  );
+});
+
 describe('hub database migrations', () => {
   const second = Migrator.fromRecord({
     '0001_initial': Effect.void,
     '0002_import_tracking': Effect.void,
-    '0003_extra': Effect.gen(function* () {
+    '0003_reopen_cwd': Effect.void,
+    '0004_extra': Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       yield* sql`CREATE TABLE extra (id INTEGER PRIMARY KEY)`;
     }),
@@ -212,7 +256,8 @@ describe('hub database migrations', () => {
   const failing = Migrator.fromRecord({
     '0001_initial': Effect.void,
     '0002_import_tracking': Effect.void,
-    '0003_extra': Effect.fail('boom'),
+    '0003_reopen_cwd': Effect.void,
+    '0004_extra': Effect.fail('boom'),
   });
 
   const openExisting = (file: string) => openDatabase(file, { staging: false });
@@ -244,13 +289,13 @@ describe('hub database migrations', () => {
       const sql = yield* openExisting(join(home, PRODUCTION_DATABASE_FILE));
       yield* migrateDatabase(sql, {
         backupsDirectory: Option.some(backups),
-        migrations: { latestVersion: 3, loader: second },
+        migrations: { latestVersion: 4, loader: second },
       });
       const tables = yield* sql<{ readonly name: string }>`SELECT name FROM sqlite_master WHERE name = 'extra'`.pipe(
         Effect.orDie,
       );
       assert.lengthOf(tables, 1);
-      assert.notInclude(entries(backups), 'pre-migration-v2.sqlite');
+      assert.notInclude(entries(backups), 'pre-migration-v3.sqlite');
     }).pipe(Effect.scoped, Effect.provide(services)),
   );
 
@@ -265,12 +310,12 @@ describe('hub database migrations', () => {
       const exit = yield* Effect.exit(
         migrateDatabase(sql, {
           backupsDirectory: Option.some(backups),
-          migrations: { latestVersion: 3, loader: failing },
+          migrations: { latestVersion: 4, loader: failing },
         }),
       );
       assert.strictEqual(failureCode(exit as Exit.Exit<unknown, { readonly code: StartupCode }>), 'migration-failed');
 
-      const copy = join(backups, 'pre-migration-v2.sqlite');
+      const copy = join(backups, 'pre-migration-v3.sqlite');
       const context = yield* Layer.build(SqliteClient.layer({ filename: copy }));
       const copied = Context.get(context, SqliteClient.SqliteClient);
       const rows = yield* copied<{ readonly value: string }>`SELECT value FROM meta WHERE key = 'completion'`.pipe(
@@ -294,7 +339,7 @@ describe('hub database migrations', () => {
       const other = yield* openExisting(join(home, 'hoa-feature-0a1b2c3d.sqlite'));
       yield* migrateDatabase(other, {
         backupsDirectory: Option.none(),
-        migrations: { latestVersion: 3, loader: second },
+        migrations: { latestVersion: 4, loader: second },
       });
       const otherTables = yield* other<{
         readonly name: string;

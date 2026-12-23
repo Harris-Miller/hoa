@@ -25,6 +25,8 @@ export const BulkActionBarView: FC<{
   readonly onArchive: () => void;
   readonly onClear: () => void;
   readonly onDelete: () => void;
+  /** Present on a host that can move sessions (desktop). */
+  readonly onMove?: (() => void) | undefined;
   readonly onSelectAll: () => void;
   readonly onUnarchive: () => void;
   readonly selectedCount: number;
@@ -34,6 +36,7 @@ export const BulkActionBarView: FC<{
   onArchive,
   onClear,
   onDelete,
+  onMove,
   onSelectAll,
   onUnarchive,
   selectedCount,
@@ -57,6 +60,11 @@ export const BulkActionBarView: FC<{
         Unarchive ({unarchivableCount})
       </Button>
     ) : null}
+    {selectedCount > 0 && onMove !== undefined ? (
+      <Button onClick={onMove} size="sm" variant="outline">
+        Move sessions…
+      </Button>
+    ) : null}
     {selectedCount > 0 ? (
       <Button onClick={onDelete} size="sm" variant="destructive">
         Delete ({selectedCount})
@@ -68,8 +76,10 @@ export const BulkActionBarView: FC<{
 /** Shown while Bulk select is active: runs the Bulk actions, each of which then leaves Bulk select. */
 export const BulkActionBar: FC<{
   readonly onClientError?: (error: unknown) => void;
+  /** Adds Move sessions; the caller owns the preview and leaving Bulk select. */
+  readonly onMove?: (entries: readonly UnifiedHistoryEntry[]) => void;
   readonly selection: BulkSessionSelection;
-}> = ({ onClientError = noopClientError, selection }) => {
+}> = ({ onClientError = noopClientError, onMove, selection }) => {
   const archiveSessions = useAtomSet(archiveSessionsAtomFn, { mode: 'promise' });
   const unarchiveSessions = useAtomSet(unarchiveSessionsAtomFn, { mode: 'promise' });
   const deleteSession = useAtomSet(deleteSessionAtomFn, { mode: 'promise' });
@@ -104,6 +114,13 @@ export const BulkActionBar: FC<{
           if (confirmSessionDelete) setConfirmingDelete(all);
           else runDelete(all);
         }}
+        onMove={
+          onMove === undefined
+            ? undefined
+            : () => {
+                onMove(all);
+              }
+        }
         onSelectAll={selection.selectAll}
         onUnarchive={() => {
           unarchiveSessions(unarchivable.map(targetOf)).catch(onClientError);

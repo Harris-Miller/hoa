@@ -4,6 +4,7 @@ import {
   adoptSessionAtomFn,
   cwdCaption,
   deleteWorkstreamAtomFn,
+  effectiveCwdOf,
   pickerProjectsAtom,
   projectLabelWithCaption,
   sessionEntryKey,
@@ -146,7 +147,7 @@ export const WorkstreamMenu: FC<{
                 >
                   <div className="flex flex-col">
                     <span>{entry.title ?? 'New Session'}</span>
-                    <span className="text-xs text-muted-foreground">{cwdCaption(entry.cwd)}</span>
+                    <span className="text-xs text-muted-foreground">{cwdCaption(effectiveCwdOf(entry))}</span>
                   </div>
                 </DropdownMenuItem>
               ))}
