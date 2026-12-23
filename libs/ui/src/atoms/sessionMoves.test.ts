@@ -32,6 +32,7 @@ const GONE = join(OLD, 'gone');
 const WORKTREE = resolve('/work', 'old-wt');
 
 const FILE = resolve('/work', 'notes.txt');
+const LATER = resolve('/work', 'later');
 
 const present = new Set([NEW, join(NEW, 'web'), WORKTREE, FILE]);
 /** Every path is a directory but {@link FILE}. */
@@ -39,10 +40,15 @@ const files = layerNoop({
   stat: path =>
     path === FILE ? Effect.succeed({ type: 'File' } as File.Info) : Effect.succeed({ type: 'Directory' } as File.Info),
 });
+/** Lets a test act while a folder is being checked. */
+let onStateOf: (path: string) => Effect.Effect<void> = () => Effect.void;
 const host = Layer.mergeAll(
   files,
   Layer.succeed(PathState, {
-    stateOf: path => Effect.succeed(present.has(path) ? ('present' as const) : ('absent' as const)),
+    stateOf: path =>
+      Effect.suspend(() => onStateOf(path)).pipe(
+        Effect.map(() => (present.has(path) ? ('present' as const) : ('absent' as const))),
+      ),
   }),
   fakeGit({}),
 );
@@ -184,6 +190,70 @@ describe('Relocate Project', () => {
       assert.deepStrictEqual(calls, []);
       assert.strictEqual(registry.get(backendHarnessSnapshotAtom(CODEX)).sessions.root.pendingClientRequest, 'prompt');
       assert.strictEqual((yield* rows).root.reopenCwd, NEW);
+    }).pipe(Effect.scoped, Effect.provide(Layer.provideMerge(host, mockHostLayer))),
+  );
+
+  /** Relocates one active session in {@link SUB}, moving the Project again to `to` when `when` says. */
+  const relocateAndMoveAgain = Effect.fnUntraced(function* (when: 'beforeClose' | 'duringClose', to: string) {
+    const { project, registry, rows } = yield* setup({ one: SUB });
+    const moveAgain = Effect.gen(function* () {
+      const row = (yield* rows).one;
+      yield* hubStore.relocateProject({
+        cwd: to,
+        fromCwd: NEW,
+        id: project.id,
+        sessions: [
+          { launchTarget: CODEX, reopenCwd: join(to, 'web'), revision: row.revision, sessionId: row.sessionId },
+        ],
+      });
+    }).pipe(Effect.orDie);
+    const calls: string[] = [];
+    const requests: SessionRequest[] = [];
+    yield* installFakeAgent(
+      calls,
+      {
+        requests,
+        ...(when === 'duringClose'
+          ? { duringClose: moveAgain.pipe(Effect.andThen(syncExternalTracked(registry, CODEX))) }
+          : {}),
+      },
+      CODEX,
+    );
+    advertise(registry, CODEX, { agentCapabilities: { loadSession: true, sessionCapabilities: { close: {} } } });
+    yield* hydrateTrackedSessions(registry, CODEX);
+    updateHarnessSnapshot(registry, CODEX, current => ({
+      ...current,
+      sessions: { one: { ...initialSessionSnapshot('one', 'active'), cwd: SUB } },
+    }));
+    const preview = yield* previewRelocation(registry, project.id, NEW);
+    if (when === 'beforeClose') {
+      onStateOf = path => {
+        if (path !== join(NEW, 'web')) return Effect.void;
+        onStateOf = () => Effect.void;
+        return moveAgain;
+      };
+    }
+    const result = yield* saveRelocation(registry, preview);
+    const session = () => registry.get(backendHarnessSnapshotAtom(CODEX)).sessions.one;
+    return { calls, registry, requests, result, session };
+  });
+
+  it.effect('leaves a session running when the Project moved again before it was closed', () =>
+    Effect.gen(function* () {
+      const { calls, result, session } = yield* relocateAndMoveAgain('beforeClose', LATER);
+      assert.deepStrictEqual(calls, []);
+      assert.deepStrictEqual(result, { failed: 1 });
+      assert.strictEqual(session()?.status, 'active');
+    }).pipe(Effect.scoped, Effect.provide(Layer.provideMerge(host, mockHostLayer))),
+  );
+
+  it.effect.each([LATER, OLD])('loads nothing when the Project moves to %s while the session closes', to =>
+    Effect.gen(function* () {
+      const { calls, result, session } = yield* relocateAndMoveAgain('duringClose', to);
+      assert.deepStrictEqual(calls, ['close:one']);
+      assert.deepStrictEqual(result, { failed: 1 });
+      assert.strictEqual(session()?.status, 'inactive');
+      assert.include(JSON.stringify(session()?.defects), 'moved again');
     }).pipe(Effect.scoped, Effect.provide(Layer.provideMerge(host, mockHostLayer))),
   );
 

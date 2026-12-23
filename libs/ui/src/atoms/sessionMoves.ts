@@ -164,14 +164,22 @@ const reopenRelocatedSession = Effect.fnUntraced(function* (
 ) {
   // Checked before closing: a session with nowhere to go keeps running.
   const usable = yield* usableFolder(destination);
+  // Another window may have moved it again since the save: read that last, with no yield before the close.
+  const synced = yield* syncExternalTrackedSessions(registry, target.launchTarget, {
+    dropRow: dropTrackedRow(registry),
+  });
   const snapshot = registry.get(backendHarnessSnapshotAtom(target.launchTarget));
   const session = snapshot.sessions[target.sessionId];
   if (session?.status !== 'active' || !needsReopen(session, { cwd: destination })) return true;
-  if (!usable || !canReopenElsewhere(snapshot, target.launchTarget)) return false;
+  if (!synced || !usable || !canReopenElsewhere(snapshot, target.launchTarget)) return false;
+  const entry = snapshot.sessionHistory.find(row => row.sessionId === target.sessionId);
+  if (entry === undefined || effectiveCwdOf(entry) !== destination) return false;
   // In-flight work may have started since the last preview the user saw.
   if (!allowInterruptions && sessionDirectoriesBusyReason(snapshot, session) !== undefined) return false;
   const result = yield* deactivateSession(registry, { ...target, keepSelection: true }).pipe(
-    Effect.andThen(reopenSession(registry, { ...target, keepSelection: true }, { forceLoad: true })),
+    Effect.andThen(
+      reopenSession(registry, { ...target, keepSelection: true }, { expectedCwd: destination, forceLoad: true }),
+    ),
     Effect.exit,
   );
   return result._tag === 'Success' && result.value._tag === 'Activated';
@@ -199,21 +207,14 @@ export const saveRelocation = Effect.fn('saveRelocation')(function* (
   yield* reloadAfterSave(registry);
 
   let failed = 0;
-  for (const [launchTarget, members] of Map.groupBy(sessions, session => session.launchTarget)) {
-    const snapshot = registry.get(backendHarnessSnapshotAtom(launchTarget));
+  for (const target of sessions) {
     // A session already in its destination (an external worktree) is left alone.
-    const stale = members.filter(({ reopenCwd, sessionId }) =>
-      needsReopen(snapshot.sessions[sessionId], { cwd: reopenCwd }),
-    );
-    if (stale.length > 0) {
-      const synced = yield* syncExternalTrackedSessions(registry, launchTarget, { dropRow: dropTrackedRow(registry) });
-      for (const target of stale) {
-        if (!(
-          synced && (yield* reopenRelocatedSession(registry, target, target.reopenCwd, allowInterruptions === true))
-        )) {
-          failed += 1;
-        }
-      }
+    const session = registry.get(backendHarnessSnapshotAtom(target.launchTarget)).sessions[target.sessionId];
+    if (
+      needsReopen(session, { cwd: target.reopenCwd }) &&
+      !(yield* reopenRelocatedSession(registry, target, target.reopenCwd, allowInterruptions === true))
+    ) {
+      failed += 1;
     }
   }
   return { failed };

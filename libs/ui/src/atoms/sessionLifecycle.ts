@@ -42,6 +42,7 @@ import {
 } from '../host/harnessStateTransitions.ts';
 import { fallbackFailureMessage, reopenFailureMessage, resolveLoadCwd, resolveReopenCwd } from '../host/loadCwd.ts';
 import type { SessionTarget } from '../host/projectSessions.ts';
+import { effectiveCwdOf } from '../host/reopenCwd.ts';
 import { normalizeSessionDirectories, resolveSessionDirectories, sameDirectories } from '../host/sessionDirectories.ts';
 import type { SessionDirectories } from '../host/sessionDirectories.ts';
 import { historyEntryFromNew } from '../host/sessionMaterialize.ts';
@@ -137,6 +138,10 @@ export type ReopenOptions = {
   readonly forceLoad?: true;
   /** Reopen an open session where it is running, leaving a saved move for its next activation (desktop ADR 0027). */
   readonly liveCwd?: string;
+  /**
+   * The folder a caller checked before closing the session: load exactly it, or nothing when a move has since replaced it.
+   */
+  readonly expectedCwd?: string;
   /** Used only when the Session has no History row (Import before its commit). */
   readonly candidate?: NormalizedSessionInfo;
   /**
@@ -185,9 +190,11 @@ export const reopenSession = Effect.fnUntraced(function* (
   const historyEntry = snapshot.sessionHistory.find(entry => entry.sessionId === arg.sessionId) ?? options.candidate;
   // A move's destination wins. Otherwise the cached snapshot's cwd does, unless a move since undone stamped it.
   const reopenCwd = options.liveCwd === undefined ? historyEntry?.reopenCwd : undefined;
+  // Never swapped for another folder: a move's destination, or the one the caller expects.
+  const pinnedCwd = options.expectedCwd ?? reopenCwd ?? undefined;
   const cwd =
     options.liveCwd ??
-    reopenCwd ??
+    pinnedCwd ??
     (existingSession?.cwdFromMove === true
       ? resolveSessionCwd(historyEntry?.cwd, existingSession.cwd)
       : resolveSessionCwd(existingSession?.cwd, historyEntry?.cwd));
@@ -238,13 +245,13 @@ export const reopenSession = Effect.fnUntraced(function* (
   const loadCwd =
     options.liveCwd !== undefined
       ? ({ _tag: 'Stored' } as const)
-      : reopenCwd === undefined
+      : pinnedCwd === undefined
         ? yield* resolveLoadCwd(
             cwd,
             registry.get(projectsAtom).find(project => project.id === historyEntry?.projectId),
             registry.get(workspaceFilesAtom),
           )
-        : yield* resolveReopenCwd(arg.launchTarget, reopenCwd);
+        : yield* resolveReopenCwd(arg.launchTarget, pinnedCwd);
   // The Workspace file's current folders (minus the stored cwd) replace the stored list; the cwd itself never changes.
   const directories = yield* currentWorkspaceDirectories(storedDirectories, cwd);
   // The cwd and directories lookups yield: a reconnect meanwhile means this connection's session must not start on the new one.
@@ -264,6 +271,21 @@ export const reopenSession = Effect.fnUntraced(function* (
   const latestEntry = registry
     .get(backendHarnessSnapshotAtom(arg.launchTarget))
     .sessionHistory.find(entry => entry.sessionId === arg.sessionId);
+  if (
+    options.expectedCwd !== undefined &&
+    latestEntry !== undefined &&
+    effectiveCwdOf(latestEntry) !== options.expectedCwd
+  ) {
+    yield* Effect.logWarning('Session activation rejected; it was moved again').pipe(
+      annotateSessionLogs(arg.launchTarget, arg.sessionId),
+    );
+    const message =
+      'The session was moved again while it was closing, so it was not reopened. Retry to use its latest folder.';
+    updateHarnessSnapshot(registry, arg.launchTarget, current =>
+      failActivation(current, arg.sessionId, [{ message }], undefined),
+    );
+    return { _tag: 'Rejected' } as const satisfies ReopenResult;
+  }
   // A move or restore during those yields also outdates the folder checked above.
   if (
     historyEntry !== undefined &&
@@ -294,7 +316,7 @@ export const reopenSession = Effect.fnUntraced(function* (
       useResume ? 'resume' : 'load',
       directories,
       options.candidate !== undefined && !current.sessionHistory.some(entry => entry.sessionId === arg.sessionId),
-      reopenCwd !== undefined || (options.liveCwd !== undefined && existingSession?.cwdFromMove === true),
+      pinnedCwd !== undefined || (options.liveCwd !== undefined && existingSession?.cwdFromMove === true),
     ),
   );
 
@@ -316,9 +338,9 @@ export const reopenSession = Effect.fnUntraced(function* (
         arg.sessionId,
         loadCwd._tag === 'Fallback'
           ? [{ message: fallbackFailureMessage(loadCwd) }, ...defects]
-          : reopenCwd === undefined
+          : pinnedCwd === undefined
             ? defects
-            : [{ message: reopenFailureMessage(reopenCwd) }, ...defects],
+            : [{ message: reopenFailureMessage(pinnedCwd) }, ...defects],
         previousTranscript,
       ),
     );
