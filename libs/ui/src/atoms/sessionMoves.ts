@@ -243,24 +243,3 @@ export const saveMove = Effect.fn('saveMove')(function* (
   });
   yield* reloadAfterSave(registry);
 });
-
-/** Puts a moved session's reopen back on its original Session cwd; it stays in the Project it was moved to. */
-export const restoreSessionCwd = Effect.fn('restoreSessionCwd')(function* (target: SessionTarget) {
-  const row = (yield* targetRows(target.launchTarget)).find(candidate => candidate.sessionId === target.sessionId);
-  const project = (yield* hubStore.listProjects({})).find(candidate => candidate.id === row?.projectId);
-  // Nothing to restore writes nothing.
-  if (typeof row?.reopenCwd !== 'string' || project?.cwd == null) return false;
-  yield* hubStore.moveSessions({
-    cwd: row.cwd,
-    destination: { _tag: 'project', projectCwd: project.cwd, projectId: project.id },
-    sessions: [
-      {
-        launchTarget: target.launchTarget,
-        projectId: row.projectId,
-        revision: row.revision,
-        sessionId: row.sessionId,
-      },
-    ],
-  });
-  return true;
-});

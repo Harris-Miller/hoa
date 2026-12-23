@@ -86,6 +86,12 @@ describe('MoveSessionsDialog', () => {
       fireEvent.click(screen.getByText('Pick folder'));
       yield* enabled('Move');
       assert.isNotNull(screen.queryByText(/Fix the build/u));
+      assert.isNotNull(screen.queryByText(OLD));
+      assert.isNotNull(screen.queryByText(NEW));
+      assert.deepStrictEqual(
+        screen.getAllByRole('button').map(button => button.textContent),
+        ['Cancel', 'Reselect Folder', 'Move'],
+      );
       assert.strictEqual(screen.getByLabelText<HTMLInputElement>('New Project name').value, 'new');
 
       click('Move');

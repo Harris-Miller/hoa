@@ -21,14 +21,7 @@ import { mockHostLayer } from './mockHostLayer.testing.ts';
 import { windowProjectIdAtom } from './projectsState.atoms.ts';
 import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
 import { projectRelocationInterruptsWorkAtom } from './sessionMoves.atoms.ts';
-import {
-  previewMove,
-  previewRelocation,
-  rerootedCwd,
-  restoreSessionCwd,
-  saveMove,
-  saveRelocation,
-} from './sessionMoves.ts';
+import { previewMove, previewRelocation, rerootedCwd, saveMove, saveRelocation } from './sessionMoves.ts';
 import { syncExternalTracked } from './syncExternalTracked.testing.ts';
 import { hydrateTrackedSessions } from './trackedSessions/index.ts';
 
@@ -188,7 +181,7 @@ describe('Relocate Project', () => {
 describe('Move sessions', () => {
   const target = (sessionId: string) => ({ launchTarget: CODEX, sessionId });
 
-  it.effect('offers to create a Project when none is at the folder, then restores the original cwd', () =>
+  it.effect('offers to create a Project when none is at the folder', () =>
     Effect.gen(function* () {
       const { registry, rows } = yield* setup({ one: OLD, two: OLD });
 
@@ -203,10 +196,6 @@ describe('Move sessions', () => {
       const moved = (yield* rows).one;
       assert.strictEqual(moved.reopenCwd, NEW);
       assert.strictEqual((yield* hubStore.listProjects({})).find(project => project.id === moved.projectId)?.cwd, NEW);
-
-      yield* restoreSessionCwd(target('one'));
-      const restored = (yield* rows).one;
-      assert.deepStrictEqual([restored.reopenCwd, restored.projectId], [null, moved.projectId]);
     }).pipe(Effect.scoped, Effect.provide(Layer.provideMerge(host, mockHostLayer))),
   );
 
@@ -325,15 +314,6 @@ describe('destination validation', () => {
       Object.assign(hub.store, { listProjects: () => Effect.die('offline') });
       yield* saveMove(registry, preview, { _tag: 'create', name: 'new' });
       assert.strictEqual((yield* rows).one?.reopenCwd, NEW);
-    }).pipe(Effect.scoped, Effect.provide(Layer.provideMerge(host, mockHostLayer))),
-  );
-
-  it.effect('restoring a session that was not moved writes nothing', () =>
-    Effect.gen(function* () {
-      const { rows } = yield* setup({ one: OLD });
-      const before = (yield* rows).one?.revision;
-      assert.isFalse(yield* restoreSessionCwd(target('one')));
-      assert.strictEqual((yield* rows).one?.revision, before);
     }).pipe(Effect.scoped, Effect.provide(Layer.provideMerge(host, mockHostLayer))),
   );
 });

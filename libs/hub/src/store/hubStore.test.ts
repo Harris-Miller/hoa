@@ -936,7 +936,7 @@ describe('Project relocation and bulk session moves', () => {
     }).pipe(Effect.scoped),
   );
 
-  it.effect('moves selected sessions to a confirmed Project, and restores the original cwd by moving back', () =>
+  it.effect('moves selected sessions to a confirmed Project, and clears the Reopen cwd when moved back', () =>
     Effect.gen(function* () {
       const { store } = yield* makeTestHubStore();
       const source = yield* directory(store, ROOT);
@@ -994,7 +994,7 @@ describe('Project relocation and bulk session moves', () => {
     }).pipe(Effect.scoped),
   );
 
-  it.effect('takes no move into an archived Project, except restoring its own sessions', () =>
+  it.effect('takes no move into an archived Project', () =>
     Effect.gen(function* () {
       const { store } = yield* makeTestHubStore();
       const source = yield* directory(store, ROOT);
@@ -1013,13 +1013,6 @@ describe('Project relocation and bulk session moves', () => {
         store.moveSessions({ cwd: MOVED, destination: to, sessions: [selected(yield* sessionNamed(store, 'two'))] }),
       );
       assert.strictEqual(stale?._tag, 'StaleMove');
-
-      yield* store.moveSessions({
-        cwd: ROOT,
-        destination: to,
-        sessions: [selected(yield* sessionNamed(store, 'one'))],
-      });
-      assert.isNull((yield* sessionNamed(store, 'one')).reopenCwd);
     }).pipe(Effect.scoped),
   );
 

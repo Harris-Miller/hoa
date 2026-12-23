@@ -25,18 +25,27 @@ const SAVE_NOTE =
   'Saving records where each session reopens. It does not change what the agent has stored; open sessions keep their current folder until reopened.';
 
 const SessionList: FC<{ readonly sessions: readonly MovingSession[] }> = ({ sessions }) => (
-  <ul className="pl-3 text-xs">
+  <ul className="font-medium">
     {sessions.map(session => (
       <li key={`${session.launchTarget}:${session.sessionId}`}>
         {session.title ?? 'New Session'} ({agentLaunchTargetLabel(session.launchTarget)})
         {session.honorsReopenCwd ? null : (
-          <span className="block text-destructive">
-            This agent is not verified to reopen in a different folder, so it may not reopen until restored.
+          <span className="block text-xs font-normal text-destructive">
+            This agent is not verified to reopen in a different folder, so it may not reopen until moved back.
           </span>
         )}
       </li>
     ))}
   </ul>
+);
+
+const FromTo: FC<{ readonly from: string; readonly to: string }> = ({ from, to }) => (
+  <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1">
+    <dt className="text-muted-foreground">From</dt>
+    <dd>{from}</dd>
+    <dt className="text-muted-foreground">To</dt>
+    <dd>{to}</dd>
+  </dl>
 );
 
 const PreviewDialog: FC<{
@@ -45,13 +54,27 @@ const PreviewDialog: FC<{
   readonly canSave: boolean;
   readonly children: ReactNode;
   readonly error: string | undefined;
+  /** A button between Cancel and Save. */
+  readonly extraAction?: ReactNode;
   readonly onClose: () => void;
   readonly onSave: () => void;
   /** The folder picker, nested so that using it is not a press outside this dialog. */
   readonly picker: ReactNode;
   readonly saveLabel: string;
   readonly title: string;
-}> = ({ busy, canSave, children, description = SAVE_NOTE, error, onClose, onSave, picker, saveLabel, title }) => (
+}> = ({
+  busy,
+  canSave,
+  children,
+  description = SAVE_NOTE,
+  error,
+  extraAction,
+  onClose,
+  onSave,
+  picker,
+  saveLabel,
+  title,
+}) => (
   <Dialog
     onOpenChange={open => {
       if (!open) onClose();
@@ -73,6 +96,7 @@ const PreviewDialog: FC<{
         <Button onClick={onClose} variant="outline">
           Cancel
         </Button>
+        {extraAction}
         <Button disabled={busy || !canSave} onClick={onSave}>
           {saveLabel}
         </Button>
@@ -178,12 +202,7 @@ export const RelocateProjectDialog: FC<{ readonly onClose: () => void; readonly 
         </Button>
       ) : (
         <>
-          <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1">
-            <dt>From</dt>
-            <dd>{preview.fromCwd}</dd>
-            <dt>To</dt>
-            <dd>{preview.cwd}</dd>
-          </dl>
+          <FromTo from={preview.fromCwd} to={preview.cwd} />
           {interruptsWork && !saved ? (
             <p role="alert">Relocating will stop in-flight prompts and subagent activity.</p>
           ) : null}
@@ -239,6 +258,17 @@ export const MoveSessionsDialog: FC<{
         (creating ? name.trim() !== '' : projectId !== undefined)
       }
       error={error}
+      extraAction={
+        <Button
+          disabled={busy}
+          onClick={() => {
+            setPicking(true);
+          }}
+          variant="outline"
+        >
+          {preview === undefined ? 'Choose Folder' : 'Reselect Folder'}
+        </Button>
+      }
       onClose={onClose}
       onSave={() => {
         if (preview === undefined) return;
@@ -270,17 +300,14 @@ export const MoveSessionsDialog: FC<{
       saveLabel="Move"
       title="Move sessions"
     >
-      <Button
-        onClick={() => {
-          setPicking(true);
-        }}
-        variant="outline"
-      >
-        Choose folder…
-      </Button>
       {preview === undefined ? null : (
         <>
-          <p>New folder: {preview.cwd}</p>
+          {[...Map.groupBy(preview.sessions, session => session.from)].map(([from, sessions]) => (
+            <section className="flex flex-col gap-1" key={from}>
+              <SessionList sessions={sessions} />
+              <FromTo from={from} to={preview.cwd} />
+            </section>
+          ))}
           {creating ? (
             <div className="flex flex-col gap-1">
               <p>No Project is at {preview.root}. Saving creates one.</p>
@@ -293,9 +320,13 @@ export const MoveSessionsDialog: FC<{
                 value={name}
               />
             </div>
+          ) : preview.candidates.length === 1 ? (
+            <p>
+              <span className="text-muted-foreground">Project</span> {projectLabel(preview.candidates[0])}
+            </p>
           ) : (
             <fieldset className="flex flex-col gap-1">
-              <legend>Destination Project at {preview.root}</legend>
+              <legend>Several Projects use {preview.root}. Choose one:</legend>
               {preview.candidates.map(candidate => (
                 <Label htmlFor={`move-to-${candidate.id}`} key={candidate.id}>
                   <input
@@ -317,14 +348,6 @@ export const MoveSessionsDialog: FC<{
               ))}
             </fieldset>
           )}
-          {[...Map.groupBy(preview.sessions, session => session.from)].map(([from, sessions]) => (
-            <section key={from}>
-              <p>
-                {from} → {preview.cwd}
-              </p>
-              <SessionList sessions={sessions} />
-            </section>
-          ))}
         </>
       )}
     </PreviewDialog>

@@ -182,7 +182,7 @@ export const reopenSession = Effect.fnUntraced(function* (
   }
   const historyEntry = snapshot.sessionHistory.find(entry => entry.sessionId === arg.sessionId) ?? options.candidate;
   // The History row says where to reopen (a move's destination, else the Session cwd); a cached inactive snapshot only
-  // says where the session last ran, which may be a folder it was since restored from.
+  // says where the session last ran, which may be a folder it was since moved from.
   const reopenCwd = historyEntry?.reopenCwd;
   const cwd = reopenCwd ?? resolveSessionCwd(historyEntry?.cwd, existingSession?.cwd);
   const storedDirectories = resolveSessionDirectories(existingSession, historyEntry);

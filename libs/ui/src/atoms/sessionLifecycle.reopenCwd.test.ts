@@ -66,13 +66,13 @@ const setup = Effect.fnUntraced(function* (options: {
       sessions: { s1: { ...current.sessions.s1, ...patch } },
     }));
   };
-  const restore = () => {
+  const moveBack = () => {
     updateHarnessSnapshot(registry, launchTarget, current => ({
       ...current,
       sessionHistory: [{ cwd: ORIGINAL, projectId: projects[0].id, sessionId: 's1' }],
     }));
   };
-  return { patchSession, requests, restore, run, snapshot };
+  return { moveBack, patchSession, requests, run, snapshot };
 });
 
 describe('Activate a moved session', () => {
@@ -117,7 +117,7 @@ describe('Activate a moved session', () => {
       const s = yield* setup({ launchTarget: 'antigravity-acp' });
       yield* s.run;
       assert.lengthOf(s.requests, 0);
-      assert.include(JSON.stringify(s.snapshot().sessions.s1.defects), 'Restore original folder');
+      assert.include(JSON.stringify(s.snapshot().sessions.s1.defects), 'not verified');
     }).pipe(Effect.scoped),
   );
 
@@ -134,12 +134,12 @@ describe('Activate a moved session', () => {
     }).pipe(Effect.scoped),
   );
 
-  it.effect('a restore after reopening there and snoozing asks for the original cwd, not the cached one', () =>
+  it.effect('a move back after reopening there and snoozing asks for the original cwd, not the cached one', () =>
     Effect.gen(function* () {
       const s = yield* setup({});
       yield* s.run;
       s.patchSession({ status: 'inactive' });
-      s.restore();
+      s.moveBack();
       yield* s.run;
       assert.deepStrictEqual(
         s.requests.map(request => request.params.cwd),
@@ -148,11 +148,11 @@ describe('Activate a moved session', () => {
     }).pipe(Effect.scoped),
   );
 
-  it.effect('a restore after a refused reopen asks for the original cwd', () =>
+  it.effect('a move back after a refused reopen asks for the original cwd', () =>
     Effect.gen(function* () {
       const s = yield* setup({ failLoad: true });
       yield* s.run;
-      s.restore();
+      s.moveBack();
       yield* s.run;
       assert.deepStrictEqual(
         s.requests.map(request => request.params.cwd),
@@ -161,7 +161,7 @@ describe('Activate a moved session', () => {
     }).pipe(Effect.scoped),
   );
 
-  it.effect('a restore arriving during the folder checks stops the outdated reopen', () =>
+  it.effect('a move back arriving during the folder checks stops the outdated reopen', () =>
     Effect.gen(function* () {
       const during: (() => void)[] = [];
       const s = yield* setup({
@@ -171,7 +171,7 @@ describe('Activate a moved session', () => {
           });
         },
       });
-      during.push(s.restore);
+      during.push(s.moveBack);
       yield* s.run;
       assert.lengthOf(s.requests, 0);
       assert.strictEqual(s.snapshot().sessions.s1.status, 'inactive');

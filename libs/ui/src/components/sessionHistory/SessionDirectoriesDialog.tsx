@@ -4,12 +4,13 @@ import type { FC } from 'react';
 import { backendHarnessSnapshotAtom } from '../../atoms/backendState.atoms.ts';
 import { applySessionDirectoriesAtomFn } from '../../atoms/boundHarnessAtoms.ts';
 import type { UnifiedHistoryEntry } from '../../host/acpSessionBootstrap.ts';
+import { effectiveCwdOf } from '../../host/reopenCwd.ts';
 import { resolveSessionDirectories } from '../../host/sessionDirectories.ts';
 import { canApplySessionDirectoriesLive } from '../../host/sessionDirectoriesLive.ts';
 import { AdditionalDirectoriesDialog } from '../AdditionalDirectoriesDialog.tsx';
 
 /**
- * A session's directories: its Session cwd and Workspace file (read-only: the cwd is the session's identity) and its
+ * A session's directories: its cwd (where a moved session now belongs) and Workspace file, both read-only, and its
  * Additional directories, editable. The edit changes the Tracked session. An open session whose Agent takes directories
  * on resume reloads with them on Save (desktop ADR 0027); any other applies the next time it is activated.
  */
@@ -36,8 +37,7 @@ export const SessionDirectoriesDialog: FC<{
           : 'Changes apply the next time this session is activated.'
       }${followsFile ? ' Once changed, the list no longer follows the workspace file.' : ''}`}
       facts={[
-        { label: 'Session cwd', value: entry.cwd },
-        ...(entry.reopenCwd === undefined ? [] : [{ label: 'Reopen cwd', value: entry.reopenCwd }]),
+        { label: 'Session cwd', value: effectiveCwdOf(entry) },
         ...(entry.workspaceFile === undefined ? [] : [{ label: 'Workspace file', value: entry.workspaceFile }]),
       ]}
       initial={current.additionalDirectories ?? []}

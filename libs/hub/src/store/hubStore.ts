@@ -699,20 +699,8 @@ export const makeHubStore = (
         let projectId: string;
         if (destination._tag === 'project') {
           const project = yield* loadProject(destination.projectId);
-          if (project.kind !== 'directory' || project.cwd !== destination.projectCwd) {
+          if (project.kind !== 'directory' || project.cwd !== destination.projectCwd || project.archivedAt !== null) {
             return yield* new StaleMove({});
-          }
-          // An archived Project takes no new folder; only restoring its own members' original folder is allowed.
-          if (project.archivedAt !== null) {
-            for (const preview of input.sessions) {
-              const session = yield* previewedSession(preview);
-              if (
-                session.projectId !== project.id ||
-                normalizeProjectPath(session.cwd) !== normalizeProjectPath(input.cwd)
-              ) {
-                return yield* new StaleMove({});
-              }
-            }
           }
           projectId = project.id;
         } else {

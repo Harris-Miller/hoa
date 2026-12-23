@@ -171,13 +171,8 @@ export const {
   unpinProjectAtomFn,
 } = createProjectsAtoms(hostBag);
 
-export const {
-  moveSessionsAtomFn,
-  previewMoveAtomFn,
-  previewRelocationAtomFn,
-  relocateProjectAtomFn,
-  restoreSessionCwdAtomFn,
-} = createSessionMoveAtoms(hostBag);
+export const { moveSessionsAtomFn, previewMoveAtomFn, previewRelocationAtomFn, relocateProjectAtomFn } =
+  createSessionMoveAtoms(hostBag);
 
 export const {
   adoptSessionAtomFn,

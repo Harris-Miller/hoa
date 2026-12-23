@@ -19,7 +19,7 @@ export const honorsReopenCwd = (launchTarget: AgentLaunchTarget): boolean => HON
 /** The folder the session belongs in now: its Reopen cwd, else its Session cwd. */
 export const effectiveCwdOf = (session: Cwds): string => session.reopenCwd ?? session.cwd;
 
-/** An open session still running in the folder it had before a move (or before a restore). */
+/** An open session still running in the folder it had before a move. */
 export const needsReopen = (
   session: { readonly cwd?: string; readonly status: SessionStatus } | undefined,
   entry: Cwds,

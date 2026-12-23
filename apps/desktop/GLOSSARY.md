@@ -112,7 +112,7 @@ The absolute directory that is a session's primary filesystem context (ACP `cwd`
 _Avoid_: Host cwd, working folder, project root (when you mean the ACP session parameter)
 
 **Reopen cwd**:
-The folder a moved or relocated **Tracked session** is next reopened in, saved by HOA beside its original **Session cwd**, which is unchanged. It wins over an inactive **Session snapshot**'s cwd; an open session keeps running where it is until reopened. Reopening can still fail (the provider is not verified to honor a different folder, the folder is missing, or the agent refuses), and the History entry and saved folder stay. **Restore original folder** clears it, keeping the session in its Project.
+The folder a moved or relocated **Tracked session** is next reopened in, saved by HOA beside its original **Session cwd**, which is unchanged. It wins over an inactive **Session snapshot**'s cwd; an open session keeps running where it is until reopened. Reopening can still fail (the provider is not verified to honor a different folder, the folder is missing, or the agent refuses), and the History entry and saved folder stay. Moving the session back to its original folder clears it.
 _Avoid_: new cwd, relocated cwd, moved session cwd
 
 **Relocate Project**:

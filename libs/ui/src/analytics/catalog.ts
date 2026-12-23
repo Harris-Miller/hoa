@@ -120,8 +120,6 @@ export const projectRelocated = (sessionCount: number) =>
 /** Sessions were moved in bulk. How many, and whether the save also created the Project (a closed union). */
 export const sessionsMoved = (sessionCount: number, destination: 'create' | 'project') =>
   makeAnalyticsEvent('sessions_moved', { destination, session_count: sessionCount });
-/** A moved session was put back on its original folder. No properties. */
-export const sessionCwdRestored = () => makeAnalyticsEvent('session_cwd_restored');
 
 /** How many default Additional directories the Project now has (0 = cleared), never their paths. */
 export const projectDirectoriesChanged = (directoryCount: number) =>
