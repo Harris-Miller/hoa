@@ -1,5 +1,6 @@
 /** Bootstrap phase model and normalizers for ACP session startup. */
 
+import { Predicate } from 'effect';
 import type { Cause } from 'effect';
 
 import { isRecord } from '../isRecord.ts';
@@ -163,17 +164,6 @@ export type BackendHarnessSnapshot = {
   readonly sessions: Readonly<Record<string, SessionSnapshot>>;
   /** Subagent child sessions keyed by child id; never top-level sessions (no history, activation, prompts, usage). */
   readonly subagents: SubagentRecord;
-};
-
-export type NormalizedModel = {
-  readonly description?: string;
-  readonly id: string;
-  readonly name: string;
-};
-
-export type NormalizedModels = {
-  readonly currentId?: string;
-  readonly options: readonly NormalizedModel[];
 };
 
 export type NormalizedCapability = {
@@ -382,60 +372,6 @@ export const recentSessions = <T extends NormalizedSessionInfo>(history: readonl
     .sort(compareHistoryEntries)
     .slice(0, limit);
 
-const parseModelOptions = (value: unknown): readonly NormalizedModel[] => {
-  if (!Array.isArray(value)) {
-    return [];
-  }
-
-  return value.flatMap(entry => {
-    if (!isRecord(entry)) {
-      return [];
-    }
-
-    const modelId =
-      typeof entry.modelId === 'string' ? entry.modelId : typeof entry.value === 'string' ? entry.value : undefined;
-    const name = typeof entry.name === 'string' ? entry.name : modelId;
-    if (modelId === undefined || name === undefined) {
-      return [];
-    }
-
-    return [
-      {
-        description: typeof entry.description === 'string' ? entry.description : undefined,
-        id: modelId,
-        name,
-      },
-    ];
-  });
-};
-
-const findConfigOption = (response: unknown, id: string): Record<string, unknown> | undefined => {
-  if (!isRecord(response) || !Array.isArray(response.configOptions)) {
-    return undefined;
-  }
-
-  return response.configOptions.find(
-    (option): option is Record<string, unknown> => isRecord(option) && option.id === id,
-  );
-};
-
-/** Reads model selection from session config options. */
-export const normalizeModels = (sessionNew: unknown): NormalizedModels => {
-  if (!isRecord(sessionNew)) {
-    return { options: [] };
-  }
-
-  const modelOption = findConfigOption(sessionNew, 'model');
-  if (modelOption === undefined) {
-    return { options: [] };
-  }
-
-  return {
-    currentId: typeof modelOption.currentValue === 'string' ? modelOption.currentValue : undefined,
-    options: parseModelOptions(modelOption.options),
-  };
-};
-
 const flattenCapabilities = (value: unknown, prefix = ''): readonly NormalizedCapability[] => {
   if (!isRecord(value)) {
     return [];
@@ -520,7 +456,13 @@ const parseConfigChoices = (value: unknown): readonly NormalizedConfigChoice[] =
       return [];
     }
 
-    const id = typeof entry.value === 'string' ? entry.value : typeof entry.id === 'string' ? entry.id : undefined;
+    // ACP grouped select options flatten into one list.
+    if (Array.isArray(entry.options)) {
+      return parseConfigChoices(entry.options);
+    }
+
+    // `value` is the ACP field; `modelId` and `id` are also accepted.
+    const id = [entry.value, entry.modelId, entry.id].find(Predicate.isString);
     const name = typeof entry.name === 'string' ? entry.name : id;
     if (id === undefined || name === undefined) {
       return [];

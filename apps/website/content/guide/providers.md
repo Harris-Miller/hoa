@@ -30,4 +30,4 @@ In **Settings › Providers**, check for the latest version, download it, and se
 
 ## Antigravity
 
-Antigravity runs the `agy` command-line tool, so HOA downloads nothing for it. Install the Antigravity CLI (version 1.5.0 or newer, which includes `agy acp`), then sign in with `agy acp --login` in a terminal and choose **Recheck** in Settings › Providers. If HOA reports that `agy` is too old, run `agy update`, then choose **Recheck**.
+Antigravity runs the `agy` command-line tool, so HOA downloads nothing for it. Install the Antigravity CLI (version 1.5.0 or newer, which includes `agy acp`), then sign in with `agy acp --login` in a terminal and choose **Recheck** in Settings › Providers. If HOA reports that `agy` is too old, run `agy update`, then choose **Recheck**. If HOA reports that `agy` has no models for your account, run `agy -p hi` in a terminal to see why (for example, your Google account or project lacks access), fix that, then choose **Recheck**.

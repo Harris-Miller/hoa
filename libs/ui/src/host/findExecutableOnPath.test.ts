@@ -15,6 +15,7 @@ import { TestClock } from 'effect/testing';
 import { makeAcpLaunchCommand } from './acpLaunchCommand.ts';
 import { runBackendHarness } from './backendHarness.ts';
 import { classifyBootstrapFailure } from './bootstrapFailure.ts';
+import { ConfigProbeError } from './configProbe.ts';
 import { findExecutableOnPath, requireExecutableOnPath } from './findExecutableOnPath.ts';
 import type { HarnessFailure } from './harnessFailure.ts';
 
@@ -642,6 +643,15 @@ describe('auth messages through bootstrap publication', () => {
     assert.deepStrictEqual(classifyBootstrapFailure('antigravity-acp', Cause.die('boom')), {
       _tag: 'Failed',
       message: '"boom"',
+    });
+    const noModels = Cause.fail(new ConfigProbeError({ message: 'The agent reported no models' }));
+    assert.deepStrictEqual(classifyBootstrapFailure('antigravity-acp', noModels), {
+      _tag: 'Failed',
+      message: '`agy` reported no models for your account. Run `agy -p hi` in a terminal to see why, then Recheck',
+    });
+    assert.deepStrictEqual(classifyBootstrapFailure('claude-agent-acp', noModels), {
+      _tag: 'Failed',
+      message: 'The agent reported no models',
     });
   });
 });

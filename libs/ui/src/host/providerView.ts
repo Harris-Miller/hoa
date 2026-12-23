@@ -234,7 +234,8 @@ export const statusHeadline = (p: ProviderView): string => {
     case 'cli-missing':
       return `Unavailable · ${PROVIDER_META[p.id].cliName ?? 'CLI'} not found`;
     case 'error':
-      return p.harnessError ?? STATUS_META.error.label;
+      // The full message is in the help alert only.
+      return 'Could not start';
     case 'checking':
     case 'disabled':
     case 'download-failed':

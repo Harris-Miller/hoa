@@ -211,4 +211,13 @@ describe('ProvidersSettingsPane', () => {
     assert.isAbove(screen.queryAllByRole('button', { name: 'Recheck' }).length, 0);
     assertNoRuntimeControls();
   });
+
+  it('a harness error shows its message once, in the detail pane, not in the provider rail', () => {
+    const message = '`agy` reported no models for your account';
+    mount([view({ auth: 'Unknown', harnessError: message, id: 'antigravity-acp' })]);
+    assert.strictEqual(screen.getAllByText(message).length, 1);
+    const row = screen.getByRole('button', { name: /Antigravity/ });
+    assert.include(row.textContent, 'Could not start');
+    assert.notInclude(row.textContent, message);
+  });
 });

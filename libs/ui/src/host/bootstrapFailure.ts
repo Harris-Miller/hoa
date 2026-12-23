@@ -2,7 +2,7 @@
  * Classify a failed Backend bootstrap `Cause` for the provider views.
  */
 import { acpErrorMessage, isAuthRequiredError } from '@lib/effect-acp';
-import { Cause, Option } from 'effect';
+import { Cause, Option, Predicate } from 'effect';
 
 import { isRecord } from '../isRecord.ts';
 import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
@@ -25,7 +25,8 @@ const formatError = (error: unknown): string => {
 };
 
 /**
- * Antigravity reports a signed-out CLI as the typed ACP `auth_required` error, so wording is never consulted.
+ * Antigravity reports a signed-out CLI as the typed ACP `auth_required` error. When it has no models to offer, `agy`
+ * drops the `model` option without saying why, which surfaces as a Config probe failure. Wording is never consulted.
  * Other providers are classified by their error text.
  */
 export const classifyBootstrapFailure = (
@@ -35,6 +36,12 @@ export const classifyBootstrapFailure = (
   if (launchTarget === 'antigravity-acp') {
     const typed = Cause.findErrorOption(cause);
     if (Option.isSome(typed)) {
+      if (Predicate.isTagged(typed.value, 'ConfigProbeError')) {
+        return {
+          _tag: 'Failed',
+          message: '`agy` reported no models for your account. Run `agy -p hi` in a terminal to see why, then Recheck',
+        };
+      }
       return isAcpError(typed.value) && isAuthRequiredError(typed.value)
         ? { _tag: 'NotSignedIn', message: notAuthenticatedMessage('antigravity-acp') }
         : { _tag: 'Failed', message: formatError(typed.value) };
