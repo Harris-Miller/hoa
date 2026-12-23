@@ -313,11 +313,6 @@ export const StoreOps = {
     }),
     StoreProject,
   ),
-  /**
-   * Clears a session's Reopen cwd, leaving its Project and Workstream. No folder is checked. `StaleMove` when the session
-   * is gone or its `revision` changed.
-   */
-  restoreSessionCwd: op(Schema.Struct(PreviewedSession), StoreTrackedSession),
   renameProject: op(Schema.Struct({ id: Schema.String, name: Schema.String }), StoreProject),
   setProjectDirectories: op(
     Schema.Struct({ additionalDirectories: Schema.Array(Schema.String), id: Schema.String }),

@@ -274,14 +274,3 @@ export const saveMove = Effect.fn('saveMove')(function* (
   });
   yield* reloadAfterSave(registry);
 });
-
-/** Drops a session's Reopen cwd, keeping its Project. The original folder is not checked: it may not be back yet. */
-export const restoreSessionCwd = Effect.fn('restoreSessionCwd')(function* (
-  registry: AtomRegistry.AtomRegistry,
-  { launchTarget, sessionId }: SessionTarget,
-) {
-  const row = (yield* targetRows(launchTarget)).find(candidate => candidate.sessionId === sessionId);
-  if (row === undefined) return yield* new StaleMove({});
-  yield* hubStore.restoreSessionCwd({ launchTarget, revision: row.revision, sessionId });
-  yield* syncExternalTrackedSessions(registry, launchTarget, { dropRow: dropTrackedRow(registry) });
-});

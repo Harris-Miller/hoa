@@ -2,7 +2,7 @@
 import { Effect } from 'effect';
 import { Atom } from 'effect/reactivity';
 
-import { projectRelocated, sessionCwdRestored, sessionsMoved } from '../analytics/catalog.ts';
+import { projectRelocated, sessionsMoved } from '../analytics/catalog.ts';
 import { trackEvent } from '../analytics/trackEvent.ts';
 import type { HostRuntimeBag } from '../createHostRuntime.ts';
 import { MOUNTED_AGENT_LAUNCH_TARGETS } from '../host/agentLaunchTarget.ts';
@@ -10,14 +10,7 @@ import type { SessionTarget } from '../host/projectSessions.ts';
 import { needsReopen } from '../host/reopenCwd.ts';
 import { sessionDirectoriesBusyReason } from '../host/sessionDirectoriesLive.ts';
 import { backendHarnessSnapshotAtom } from './backendState.atoms.ts';
-import {
-  canReopenElsewhere,
-  previewMove,
-  previewRelocation,
-  restoreSessionCwd,
-  saveMove,
-  saveRelocation,
-} from './sessionMoves.ts';
+import { canReopenElsewhere, previewMove, previewRelocation, saveMove, saveRelocation } from './sessionMoves.ts';
 import type { MoveDestination, MovePreview, RelocationPreview } from './sessionMoves.ts';
 
 /** Whether saving `preview` would close a busy session: one `saveRelocation` reopens. */
@@ -73,20 +66,10 @@ export const createSessionMoveAtoms = ({ atomRuntime }: Pick<HostRuntimeBag, 'at
     )
     .pipe(Atom.keepAlive);
 
-  const restoreSessionCwdAtomFn = atomRuntime
-    .fn((arg: SessionTarget, get: Atom.FnContext) =>
-      restoreSessionCwd(get.registry, arg).pipe(
-        trackEvent(sessionCwdRestored()),
-        Effect.withSpan('restoreSessionCwdAtomFn', { root: true }),
-      ),
-    )
-    .pipe(Atom.keepAlive);
-
   return {
     moveSessionsAtomFn,
     previewMoveAtomFn,
     previewRelocationAtomFn,
     relocateProjectAtomFn,
-    restoreSessionCwdAtomFn,
   };
 };

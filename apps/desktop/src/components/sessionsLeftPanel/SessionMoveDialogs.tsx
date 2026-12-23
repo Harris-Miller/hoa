@@ -32,8 +32,7 @@ const SessionList: FC<{ readonly sessions: readonly MovingSession[] }> = ({ sess
         {session.title ?? 'New Session'} ({agentLaunchTargetLabel(session.launchTarget)})
         {session.honorsReopenCwd ? null : (
           <span className="block text-xs font-normal text-destructive">
-            This agent is not verified to reopen in a different folder, so it may not reopen until its original folder
-            is restored.
+            This agent is not verified to reopen in a different folder, so it may not reopen until moved back.
           </span>
         )}
       </li>
