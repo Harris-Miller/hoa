@@ -44,12 +44,10 @@ describe('submit_handoff arguments', () => {
 });
 
 describe('databaseIdentity', () => {
-  it('is stable, 16 hex digits, and tells database file names apart without containing them', () => {
+  it('is stable, 16 hex digits, and tells the two profiles apart although both hold hoa.sqlite', () => {
     const production = databaseIdentity('hoa.sqlite');
     assert.match(production, /^[0-9a-f]{16}$/);
-    assert.strictEqual(databaseIdentity('hoa.sqlite'), production);
-    const branch = databaseIdentity('hoa-feature-login-1a2b3c4d.sqlite');
-    assert.notStrictEqual(branch, production);
-    assert.notInclude(branch, 'feature');
+    assert.strictEqual(databaseIdentity('hoa.sqlite', 'prod'), production);
+    assert.notStrictEqual(databaseIdentity('hoa.sqlite', 'dev'), production);
   });
 });

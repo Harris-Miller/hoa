@@ -10,7 +10,7 @@ export * from './storeProtocol.ts';
 
 export const HUB_APP_ID = 'hoa-hub';
 /** Bumped on any incompatible change to `/clients` messages or tool schemas; a mismatch is refused, never half-working. */
-export const PROTOCOL_VERSION = 6;
+export const PROTOCOL_VERSION = 7;
 /**
  * Cap on one `/clients` frame, in bytes: a Hub store read returns a whole entity kind per request. `/mcp` request bodies stay
  * at 1 MiB. Per-entity paging with cursors is the fix if a payload ever outgrows this (root ADR 0006).
@@ -24,20 +24,19 @@ export const MCP_SERVER_NAME = 'hoa-hub';
 /** Discovery file under the HOA home (`~/.hoa`), written by the hub after it binds, readable only by the owner. */
 export const DISCOVERY_FILENAME = 'hub.json';
 export const DEV_DISCOVERY_FILENAME = 'hub-dev.json';
-export const BranchDatabaseFile = Schema.String.check(
-  Schema.isPattern(/^hoa-[a-z0-9]+(?:-[a-z0-9]+)*-[a-f0-9]{8}\.sqlite$/u),
-);
-/** The production database's file name in the HOA home; every branch database is named from {@link branchDatabase}. */
-export const PRODUCTION_DATABASE_FILE = 'hoa.sqlite';
+/** Which build a hub serves: each has its own HOA home, port and discovery file (root ADR 0008). */
+export const HubProfile = Schema.Literals(['prod', 'dev']);
+export type HubProfile = typeof HubProfile.Type;
 
-export const discoveryFilename = (target: 'dev' | 'prod', databaseFile = PRODUCTION_DATABASE_FILE) => {
-  const branchHash = /^hoa-.*-([a-f0-9]{8})\.sqlite$/u.exec(databaseFile)?.[1];
-  return branchHash === undefined
-    ? target === 'dev'
-      ? DEV_DISCOVERY_FILENAME
-      : DISCOVERY_FILENAME
-    : `hub-dev-${branchHash}.json`;
-};
+/** The database's file name in either HOA home. */
+export const PRODUCTION_DATABASE_FILE = 'hoa.sqlite';
+/** A per-branch database an earlier HOA left in `~/.hoa`. Never created any more; HOA Dev imports them. */
+export const LegacyBranchDatabaseFile = Schema.String.check(
+  Schema.isPattern(/^hoa-[a-z0-9]+(?:-[a-z0-9]+)*\.sqlite$/u),
+);
+
+export const discoveryFilename = (target: HubProfile) =>
+  target === 'dev' ? DEV_DISCOVERY_FILENAME : DISCOVERY_FILENAME;
 
 /**
  * Why a hub that bound its port could not open its database: a closed enum, never a path or message, because `/health`
@@ -57,30 +56,17 @@ export const StartupCode = Schema.Literals([
 export type StartupCode = typeof StartupCode.Type;
 
 /**
- * A non-secret, path-free identifier for a database file, from its file name only (`hoa.sqlite`,
- * `hoa-<slug>-<hash>.sqlite`): a 64-bit polynomial hash as 16 hex digits. Lets a client tell which database a hub on a
- * port owns (branch-port collisions) without the hub ever sending a path or a branch name. Pure TypeScript so the hub
- * and the WebViews compute the same value.
+ * A non-secret, path-free identifier for a profile's database, from the profile and file name only: a 64-bit polynomial
+ * hash as 16 hex digits. Both homes hold `hoa.sqlite`, so the profile is what lets a client tell which hub answers on a
+ * port without the hub ever sending a path. Pure TypeScript so the hub and the WebViews compute the same value.
  */
-export const databaseIdentity = (databaseFileName: string): string => {
+export const databaseIdentity = (databaseFileName: string, profile: HubProfile = 'prod'): string => {
   const modulus = 2n ** 64n;
   let hash = 14_695_981_039_346_656_037n;
-  for (const byte of new TextEncoder().encode(databaseFileName)) {
+  for (const byte of new TextEncoder().encode(`${profile}:${databaseFileName}`)) {
     hash = (hash * 1_099_511_628_211n + BigInt(byte) + 1n) % modulus;
   }
   return hash.toString(16).padStart(16, '0');
-};
-
-export const branchDatabase = (branch: string) => {
-  const hash = databaseIdentity(branch).slice(-8);
-  const slug =
-    branch
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/gu, '-')
-      .replace(/^-+|-+$/gu, '')
-      .slice(0, 48)
-      .replace(/-+$/u, '') || 'branch';
-  return { file: `hoa-${slug}-${hash}.sqlite`, port: DEFAULT_DEV_HUB_PORT + (Number.parseInt(hash, 16) % 1000) };
 };
 
 export const HealthPayload = Schema.Struct({

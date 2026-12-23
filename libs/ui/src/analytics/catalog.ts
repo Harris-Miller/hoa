@@ -45,6 +45,21 @@ export const sessionUnarchived = onLaunchTarget('session_unarchived');
 export const sessionRenamed = onLaunchTarget('session_renamed');
 export const sessionDeleted = onLaunchTarget('session_deleted');
 
+/** The user pulled HOA Dev's history into this app. How much was added only. */
+export const devHistoryImported = (counts: {
+  readonly projectsAdded: number;
+  readonly sessionsAdded: number;
+  readonly workstreamsAdded: number;
+}) =>
+  makeAnalyticsEvent('dev_history_imported', {
+    projects_added: counts.projectsAdded,
+    sessions_added: counts.sessionsAdded,
+    workstreams_added: counts.workstreamsAdded,
+  });
+
+/** The user retried HOA Dev's failed legacy branch imports. No properties: file names hold branch names. */
+export const legacyImportsRetried = () => makeAnalyticsEvent('legacy_imports_retried');
+
 export type CommandVisibilityScope = 'all' | 'provider';
 
 /** Commands were hidden, shown or set back to inherit in Settings > Providers. Scope, resulting state and how many (never names). */

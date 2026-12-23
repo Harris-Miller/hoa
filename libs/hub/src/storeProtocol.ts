@@ -115,6 +115,53 @@ export const StoreMembershipInput = Schema.Union([
 export type StoreMembershipInput = typeof StoreMembershipInput.Type;
 
 // ---------------------------------------------------------------------------------------------------------------------
+// Cross-home import (root ADR 0008). Closed codes and counts only: never a path.
+
+export const ImportFailureCode = Schema.Literals([
+  'no-peer-home',
+  'source-not-found',
+  'source-busy',
+  'schema-too-new',
+  'database-damaged',
+  'database-incomplete',
+  'incompatible-hub',
+  'snapshot-failed',
+]);
+export type ImportFailureCode = typeof ImportFailureCode.Type;
+
+const ImportSource = Schema.Literals(['prod', 'dev']);
+
+export const PeerImportResult = Schema.Union([
+  Schema.TaggedStruct('imported', {
+    linksAdded: Schema.Number,
+    projectsAdded: Schema.Number,
+    sessionsAdded: Schema.Number,
+    sessionsSkippedExisting: Schema.Number,
+    sessionsSkippedRemoved: Schema.Number,
+    source: ImportSource,
+    sourceState: Schema.Literals(['running', 'stopped']),
+    workstreamsAdded: Schema.Number,
+  }),
+  Schema.TaggedStruct('unavailable', { code: ImportFailureCode, source: ImportSource }),
+]);
+export type PeerImportResult = typeof PeerImportResult.Type;
+
+export const LegacyBranchImportEntry = Schema.Struct({
+  code: Schema.NullOr(ImportFailureCode),
+  filename: Schema.String,
+  linksAdded: Schema.Number,
+  projectsAdded: Schema.Number,
+  sessionsAdded: Schema.Number,
+  status: Schema.Literals(['imported', 'failed']),
+  updatedAt: Schema.Number,
+  workstreamsAdded: Schema.Number,
+});
+export type LegacyBranchImportEntry = typeof LegacyBranchImportEntry.Type;
+
+export const LegacyBranchImportReport = Schema.Struct({ entries: Schema.Array(LegacyBranchImportEntry) });
+export type LegacyBranchImportReport = typeof LegacyBranchImportReport.Type;
+
+// ---------------------------------------------------------------------------------------------------------------------
 // Typed errors
 // ---------------------------------------------------------------------------------------------------------------------
 
@@ -201,6 +248,13 @@ const MaybeSession = Schema.NullOr(StoreTrackedSession);
 
 /** Every request: its input and output schemas. */
 export const StoreOps = {
+  // Cross-home import (root ADR 0008), implemented by `database/importer.ts`.
+  /** Pulls the other profile's Projects, Workstreams, Tracked sessions and links; only ever adds. */
+  importFromPeer: op(NoInput, PeerImportResult),
+  legacyBranchImportStatus: op(NoInput, LegacyBranchImportReport),
+  /** Imports every legacy branch database not yet imported (HOA Dev only; elsewhere answers with the status). */
+  retryLegacyBranchImports: op(NoInput, LegacyBranchImportReport),
+
   // Projects. Archive replaces Stop tracking; no request deletes one (only the hub's temporary worktree consolidation merges Projects, #645), and a client drops an id that disappears from the list.
   archiveProject: op(ProjectId, StoreProject),
   createProject: op(
@@ -228,7 +282,7 @@ export const StoreOps = {
   unarchiveProject: op(ProjectId, StoreProject),
   unpinProject: op(ProjectId, StoreProject),
 
-  /** Whether the latest recovery backup failed (the hub's one copy of `~/.hoa/sql-backups`; branch databases never do). A boolean only: the failure message can name a path. */
+  /** Whether the latest recovery backup failed (its one copy in `<HOA home>/sql-backups`). A boolean only: the failure message can name a path. */
   recoveryBackupStatus: op(NoInput, Schema.Struct({ failing: Schema.Boolean })),
 
   // Tracked sessions.
@@ -340,7 +394,7 @@ export type StoreApi = {
 /** What changed, by entity kind: `ids` are Project / Workstream ids, or session ids with the `launchTargets` they are under. */
 export const StoreChange = Schema.Struct({
   ids: Schema.Array(Schema.String),
-  kind: Schema.Literals(['backup', 'projects', 'sessions', 'workstreams']),
+  kind: Schema.Literals(['backup', 'legacyImports', 'projects', 'sessions', 'workstreams']),
   launchTargets: Schema.optionalKey(Schema.Array(Schema.String)),
 });
 export type StoreChange = typeof StoreChange.Type;

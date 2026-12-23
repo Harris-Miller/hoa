@@ -8,7 +8,7 @@ import { recoveryBackupFailingAtom } from '../atoms/recoveryBackup.atoms.ts';
 const TOAST_ID = 'recovery-backup';
 
 /**
- * The hub could not refresh its recovery backup (`~/.hoa/sql-backups/hoa.backup.sqlite`): the last good copy is kept but it
+ * The hub could not refresh its recovery backup (`sql-backups/hoa.backup.sqlite` in the HOA home): the last good copy is kept but it
  * is out of date. It clears by itself when a later copy succeeds, so it has no dismiss action (nothing to track).
  */
 export const RecoveryBackupWarning: FC = () => {

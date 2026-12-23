@@ -12,7 +12,7 @@ These documents describe how HOA is built today. Keep them current: a change tha
 
 New features normally work **inside** the areas below. Changing an area itself needs approval first (see [Approval](#approval)).
 
-1. **Process ownership.** The Harness launches and owns Provider runtimes through Host services. The Hub is one detached process per machine, started through its launcher and owned by no client. Do not change who owns a process, a connection or session state, and do not add a long-lived process. ([Root ADR 0003](../adr/0003-shared-mcp-hub-detached-from-clients.md), [VS Code ADR 0003](../../apps/vscode/docs/adr/0003-webview-lifetime-process-tracker.md))
+1. **Process ownership.** The Harness launches and owns Provider runtimes through Host services. The Hub is one detached process per HOA home, started through its launcher and owned by no client. Do not change who owns a process, a connection or session state, and do not add a long-lived process. ([Root ADR 0003](../adr/0003-shared-mcp-hub-detached-from-clients.md), [VS Code ADR 0003](../../apps/vscode/docs/adr/0003-webview-lifetime-process-tracker.md))
 2. **The Hub is the state authority.** Only the Hub opens the SQLite database. Clients reach it only through the Hub store over the `/clients` WebSocket, which is the one client transport. Clients require an exact protocol version match, and a healthy Hub is never taken over. The Hub listens on loopback only, with secret and bearer token auth. ([Root ADR 0005](../adr/0005-hub-owned-state-database.md), [0006](../adr/0006-hub-store-over-clients.md))
 3. **The agent integration boundary.** Agents are reached through ACP only, using `@lib/effect-acp`'s own schema. Vendor LLM SDKs are not embedded. Hub tools follow ADR 0003's split: the Hub owns the schemas, the Harness owns the logic. ([Desktop ADR 0001](../../apps/desktop/docs/adr/0001-acp-agents-over-llm-sdks.md))
 4. **The Host services seam.** `@lib/ui` is the same code in every Host. Host capabilities go through `@lib/context-services` tags, each Host supplies their Live Layer, and webview code has no `node:*` imports. ([Desktop ADR 0002](../../apps/desktop/docs/adr/0002-no-node-imports-in-desktop-src.md), [0009](../../apps/desktop/docs/adr/0009-host-services-in-atom-and-host-runtimes.md), [UI ADR 0001](../../libs/ui/docs/adr/0001-host-runtime-bind-slot.md))
@@ -23,8 +23,8 @@ New features normally work **inside** the areas below. Changing an area itself n
    - `BackendLifecycle` is the only owner of process lifetime; atoms never own processes.
    - Pending interactions are settled in one place, at most once.
 6. **What is stored where.**
-   - The Hub store holds Projects, Tracked sessions, Pins, Workstreams and session links.
-   - HOA home (`~/.hoa`) holds User settings, Provider runtimes and per-provider caches. It also holds the Hub's own files: its databases, their backups (`sql-backups/`), logs and discovery files.
+   - The Hub store holds Projects, Tracked sessions, Pins, Workstreams and session links. It also records local session removals and legacy branch import outcomes, for cross-home import.
+   - HOA home (`~/.hoa`; `~/.hoa-dev` for HOA Dev, root ADR 0008) holds User settings, Provider runtimes and per-provider caches. It also holds the Hub's own files: its databases, their backups (`sql-backups/`), logs and discovery files.
    - The webview's `localStorage` holds UI-only state that is safe to lose: panel layouts, collapsed sections, whether the Developer panel is open, and the theme paint cache. The desktop window's size and position are kept by the Tauri window-state plugin.
    - The agents own transcripts; HOA does not store them.
    - Do not add a new place to store data, and do not write a **destructive** Hub schema migration: one that drops or renames a table or column, or deletes or rewrites existing rows. Additive migrations are ordinary work.

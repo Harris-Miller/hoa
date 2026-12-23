@@ -123,13 +123,24 @@ const linkOf = (row: LinkRow): StoreSessionLink => ({
   toolCallId: row.tool_call_id,
 });
 
+export type ImportOps = Pick<StoreApi, 'importFromPeer' | 'legacyBranchImportStatus' | 'retryLegacyBranchImports'>;
+
+/** A store with no other home to read from (tests, in-memory fakes). */
+const noImports: ImportOps = {
+  importFromPeer: () => Effect.succeed({ _tag: 'unavailable', code: 'no-peer-home', source: 'prod' }),
+  legacyBranchImportStatus: () => Effect.succeed({ entries: [] }),
+  retryLegacyBranchImports: () => Effect.succeed({ entries: [] }),
+};
+
 const invalid = (message: string) => new InvalidStoreRequest({ message });
 
 export const makeHubStore = (
   sql: HubSql,
   notify: StoreChangeSink,
-  /** Whether the recovery backup is failing; databases that are never backed up (branch databases) are not. */
+  /** Whether the recovery backup is failing; databases that are never backed up are not. */
   backupFailing: Effect.Effect<boolean> = Effect.succeed(false),
+  /** The cross-home import requests, which need the homes the hub knows (`database/importer.ts`). */
+  imports: ImportOps = noImports,
 ): StoreApi => {
   const internal = (error: SqlError) =>
     Effect.logError('Hub store query failed').pipe(
@@ -474,6 +485,8 @@ export const makeHubStore = (
               ${position?.next ?? 0}, ${member?.next ?? null}, ${membership}, ${input.origin}, ${encodePayload(record)}
             )
           `;
+        // Tracking it again lifts an earlier removal, so later imports may bring it in again.
+        yield* sql`DELETE FROM removed_sessions WHERE launch_target = ${launchTarget} AND session_id = ${record.sessionId}`;
         return { created: true, session: Option.getOrThrow(yield* selectSession(launchTarget, record.sessionId)) };
       }),
     ).pipe(
@@ -512,11 +525,24 @@ export const makeHubStore = (
   });
 
   const deleteTrackedSession = request<'deleteTrackedSession', Record<string, never>>(input =>
-    sql<{ readonly session_id: string; readonly workstream_id: string | null }>`
-      DELETE FROM sessions
-      WHERE launch_target = ${input.launchTarget} AND session_id = ${input.sessionId} AND revision = ${input.revision}
-      RETURNING session_id, workstream_id
-    `.pipe(
+    transact(
+      Effect.gen(function* () {
+        const rows = yield* sql<{ readonly session_id: string; readonly workstream_id: string | null }>`
+          DELETE FROM sessions
+          WHERE launch_target = ${input.launchTarget} AND session_id = ${input.sessionId} AND revision = ${input.revision}
+          RETURNING session_id, workstream_id
+        `;
+        if (rows.length > 0) {
+          // Remembered so a cross-home import does not bring it back.
+          const now = yield* Clock.currentTimeMillis;
+          yield* sql`
+            INSERT OR REPLACE INTO removed_sessions (launch_target, session_id, removed_at)
+            VALUES (${input.launchTarget}, ${input.sessionId}, ${now})
+          `;
+        }
+        return rows;
+      }),
+    ).pipe(
       Effect.flatMap(rows =>
         rows.length === 0
           ? staleRevision(input.launchTarget, input.sessionId)
@@ -835,6 +861,7 @@ export const makeHubStore = (
     deleteTrackedSession,
     deleteWorkstream,
     ensureProject,
+    ...imports,
     listProjects,
     listSessionLinks,
     listTrackedSessions,

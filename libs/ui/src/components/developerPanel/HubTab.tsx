@@ -1,4 +1,5 @@
 import { useAtomValue } from '@effect/atom-react';
+import { buildTarget } from '@lib/context-services';
 import { Predicate } from 'effect';
 import type { FC } from 'react';
 
@@ -10,6 +11,7 @@ import type { HubAvailability } from '../../host/hubConnection.ts';
 import { clearHubWire } from '../../host/hubWireLog.ts';
 import type { HubWireEntry } from '../../host/hubWireLog.ts';
 import { DiagnosticEntry, DiagnosticPre } from './DiagnosticEntry.tsx';
+import { ImportFromDevSection, LegacyImportsSection } from './ImportSections.tsx';
 import { Section } from './SessionStateView.tsx';
 
 const availabilityClass = (availability: HubAvailability): string =>
@@ -31,7 +33,11 @@ const entryTitle = (entry: HubWireEntry): string => {
 };
 
 /** Developer panel: hub connection, per-session hub status, and the `/clients` frames sent and received. */
-export const HubTab: FC = () => {
+export const HubTab: FC<{
+  /** The Host says whether this app may pull HOA Dev's history (a production desktop build). */
+  readonly canImportFromDev?: boolean;
+  readonly showLegacyImports?: boolean;
+}> = ({ canImportFromDev = false, showLegacyImports = buildTarget === 'dev' }) => {
   const availability = useAtomValue(hubAvailabilityAtom);
   const statuses = useAtomValue(sessionHubStatusesAtom);
   const wire = useAtomValue(hubWireEntriesAtom);
@@ -46,6 +52,8 @@ export const HubTab: FC = () => {
           {availability._tag === 'unavailable' ? <span className="text-sm">{availability.reason}</span> : null}
         </div>
       </Section>
+      {canImportFromDev ? <ImportFromDevSection available={availability._tag === 'available'} /> : null}
+      {showLegacyImports ? <LegacyImportsSection available={availability._tag === 'available'} /> : null}
       <Section title={`Sessions (${statuses.size})`}>
         {statuses.size === 0 ? (
           <p className="text-sm text-muted-foreground">No sessions yet.</p>

@@ -2,12 +2,12 @@
  * The hub's database startup, run after it has bound its port: open or stage the database, migrate, and set up the
  * recovery backup. Fails with a {@link StartupFailure} whose closed code `/health` reports.
  */
-import { Effect, Option, Schema } from 'effect';
+import { Effect, Option } from 'effect';
 import type { Scope } from 'effect';
 import { FileSystem } from 'effect/FileSystem';
 import { Path } from 'effect/Path';
 
-import { BranchDatabaseFile, databaseIdentity, PRODUCTION_DATABASE_FILE } from '../protocol.ts';
+import { PRODUCTION_DATABASE_FILE } from '../protocol.ts';
 import type { StoreChangeSink } from '../store/hubStore.ts';
 import { gitPrimaryRootOf, makeConsolidationBackup, runWorktreeConsolidation } from '../worktreeConsolidation.ts';
 import { BACKUPS_DIRNAME, makeRecoveryBackups } from './backups.ts';
@@ -17,7 +17,7 @@ import type { HubSql } from './hubSql.ts';
 import { migrateDatabase, openDatabase, readCompletion, readSchemaVersion } from './open.ts';
 import { StartupFailure } from './startupFailure.ts';
 
-/** The production and packaged-dev database, and the only one that is backed up. Branch databases are not. */
+/** The database of both profiles, each in its own home, and the only one that is backed up. */
 export { PRODUCTION_DATABASE_FILE };
 
 export type DatabaseOptions = {
@@ -27,9 +27,7 @@ export type DatabaseOptions = {
 };
 
 export type Database = {
-  /** Non-secret and path-free: what `/health` and the discovery file carry to name this database. */
-  readonly identity: string;
-  /** Absent for a database that is never backed up (branch databases). */
+  /** Absent for a database that is never backed up (test databases). */
   readonly recovery: Option.Option<RecoveryBackups>;
   readonly sql: HubSql;
   /**
@@ -60,12 +58,6 @@ export const startDatabase = Effect.fnUntraced(function* (
     const exists = yield* fs.exists(databasePath).pipe(Effect.mapError(unwritable));
     if (exists) {
       break;
-    }
-    if (Option.isSome(Schema.decodeUnknownOption(BranchDatabaseFile)(options.databaseFile))) {
-      return yield* new StartupFailure({
-        code: 'database-incomplete',
-        detail: 'the branch database has not been bootstrapped',
-      });
     }
     if (production) {
       yield* assertNoRecoveryBackup(backupsDirectory);
@@ -103,5 +95,5 @@ export const startDatabase = Effect.fnUntraced(function* (
       primaryRootOf: gitPrimaryRootOf,
       sql,
     }).pipe(Effect.asVoid);
-  return { identity: databaseIdentity(options.databaseFile), recovery, sql, worktreeConsolidation };
+  return { recovery, sql, worktreeConsolidation };
 });

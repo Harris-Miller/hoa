@@ -1,5 +1,10 @@
 /** User settings write-through Atom backed by `@lib/hoa-home`. */
-import { normalizeAlwaysHiddenGlobs, readUserSettings, writeUserSettings } from '@lib/hoa-home';
+import {
+  normalizeAlwaysHiddenGlobs,
+  readUserSettings,
+  seedDevUserSettingsIfNeeded,
+  writeUserSettings,
+} from '@lib/hoa-home';
 import type { UserSettings } from '@lib/hoa-home';
 import { Effect, Exit, Semaphore } from 'effect';
 import { AsyncResult, Atom } from 'effect/reactivity';
@@ -80,7 +85,9 @@ export const notifyOnlyWhenUnfocusedEnabled = (settings: UserSettings): boolean 
   settings.notifyOnlyWhenUnfocused !== false;
 
 export const createUserSettingsAtoms = (runtime: AtomRuntime) => {
-  const loadUserSettingsAtom = runtime.atom(() => readUserSettings()).pipe(Atom.keepAlive);
+  const loadUserSettingsAtom = runtime
+    .atom(() => seedDevUserSettingsIfNeeded().pipe(Effect.andThen(readUserSettings())))
+    .pipe(Atom.keepAlive);
 
   /** Serializes disk writes: a superseded write never interrupts one already writing, so the newest always lands last. */
   const persistLock = Semaphore.makeUnsafe(1);

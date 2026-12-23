@@ -29,7 +29,7 @@
   "type": "module",
   "main": "./dist/extension.cjs",
   "scripts": {
-    "vscode:prepublish": "node scripts/prepublish.mjs",
+    "vscode:prepublish": "pnpm run build",
     "build": "pnpm run build:main && pnpm run build:renderer",
     "build:dev": "pnpm run build:main && pnpm run build:renderer:dev",
     "build:main": "tsdown",

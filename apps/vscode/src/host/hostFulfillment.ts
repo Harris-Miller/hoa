@@ -16,7 +16,7 @@ import * as vscode from 'vscode';
 
 import { fileWorkspaceFilePath, fileWorkspaceFolderPaths } from './fileWorkspaceFolderPaths';
 import type { ProcessTracker } from './processTracker';
-import { isProviderCurrentJsonPath } from './providerStatePath';
+import { extensionHoaHome, isProviderCurrentJsonPath } from './providerStatePath';
 
 export { fileWorkspaceFolderPaths };
 
@@ -71,6 +71,8 @@ export const makeHostIpcFulfillment = (deps: {
   readonly asAbsolutePath: (relativePath: string) => string;
   /** Extension Development mode: warns when the webview's env has no OTLP endpoint (export would silently stay off). */
   readonly isExtensionDevelopment: boolean;
+  /** Provider state lives under `~/.hoa-dev` rather than `~/.hoa`. */
+  readonly isDevProfile: boolean;
   /** Webview port, for Spawn's stdout/stderr/exit pushes. */
   readonly port: IpcPort;
   readonly tracker: ProcessTracker;
@@ -80,7 +82,16 @@ export const makeHostIpcFulfillment = (deps: {
   /** Read per WorkspaceFolders request: the saved workspace's file, `undefined` when untitled or none. */
   readonly workspaceFile: () => undefined | vscode.Uri;
 }): HostIpcFulfillment => {
-  const { asAbsolutePath, isExtensionDevelopment, port, tracker, webviewId, workspaceFile, workspaceFolders } = deps;
+  const {
+    asAbsolutePath,
+    isDevProfile,
+    isExtensionDevelopment,
+    port,
+    tracker,
+    webviewId,
+    workspaceFile,
+    workspaceFolders,
+  } = deps;
   return {
     AppExit: async () => {
       await vscode.commands.executeCommand('workbench.action.closeSidebar');
@@ -110,7 +121,12 @@ export const makeHostIpcFulfillment = (deps: {
       return { paths: uris === undefined ? [] : uris.map(uri => uri.fsPath) };
     },
     FsAtomicReplaceFileString: async message => {
-      if (!isProviderCurrentJsonPath(osHomedir(), message.path)) {
+      // An Extension Development Host accepts both homes: its webview may be a development or a production build.
+      const profiles = isExtensionDevelopment ? [true, false] : [isDevProfile];
+      const allowed = profiles.some(dev =>
+        isProviderCurrentJsonPath(extensionHoaHome(osHomedir(), process.env.HOA_HOME, dev), message.path),
+      );
+      if (!allowed) {
         throw new Error('Atomic replace refused for path outside provider state');
       }
       const temp = `${message.path}.${String(process.pid)}.${Date.now().toString(36)}.tmp`;

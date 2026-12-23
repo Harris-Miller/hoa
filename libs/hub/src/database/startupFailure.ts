@@ -18,17 +18,15 @@ const DAMAGED_ERROR_CODES = new Set([11, 26]);
 /** SQLITE_PERM, SQLITE_READONLY, SQLITE_IOERR, SQLITE_FULL, SQLITE_CANTOPEN: the file is fine, the home is not writable. */
 const UNWRITABLE_ERROR_CODES = new Set([3, 8, 10, 13, 14]);
 
-const errorCodeOf = (error: SqlError): number | undefined => {
-  const cause: unknown = error.reason.cause;
-  if (typeof cause === 'object' && cause !== null && 'errcode' in cause && typeof cause.errcode === 'number') {
-    return cause.errcode % 256;
-  }
-  return undefined;
-};
+/** The primary SQLite result code of a `node:sqlite` error: the low byte of its (possibly extended) `errcode`. */
+export const sqlitePrimaryCode = (cause: unknown): number | undefined =>
+  typeof cause === 'object' && cause !== null && 'errcode' in cause && typeof cause.errcode === 'number'
+    ? cause.errcode % 256
+    : undefined;
 
 /** Maps a driver failure while opening or reading an existing database to the code that explains it. */
 export const classifyOpenFailure = (error: SqlError): StartupFailure => {
-  const code = errorCodeOf(error);
+  const code = sqlitePrimaryCode(error.reason.cause);
   const detail = `${error.reason._tag}: ${error.reason.message ?? error.message}`;
   if (error.reason._tag === 'LockTimeoutError') {
     return new StartupFailure({ code: 'database-in-use', detail });

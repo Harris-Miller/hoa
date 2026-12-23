@@ -1,12 +1,16 @@
 # hoa-home
 
-Product filesystem home for Harness Orchestrating Agents (`~/.hoa`): the home for settings, provider runtimes and the Hub database.
+Product filesystem home for Harness Orchestrating Agents (`~/.hoa`, or `~/.hoa-dev` for HOA Dev): the home for settings, provider runtimes and the Hub database.
 
 ## Language
 
 **HOA home**:
-The product directory `~/.hoa` under the OS user home — a scaling root for durable prefs and session artifacts, not the OS home itself.
+The product directory under the OS user home, `~/.hoa` for HOA and `~/.hoa-dev` for HOA Dev — a scaling root for durable prefs and session artifacts, not the OS home itself.
 _Avoid_: home directory, OS home, `$HOME` (when meaning this product dir)
+
+**HOA Dev**:
+The development build of HOA, a separate application with its own HOA home (root ADR 0008).
+_Avoid_: dev mode, debug app
 
 **User settings**:
 The user-mutable preferences file `settings.json` inside the HOA home.

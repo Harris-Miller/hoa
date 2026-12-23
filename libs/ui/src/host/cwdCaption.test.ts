@@ -12,5 +12,6 @@ describe('cwdCaption', () => {
 
   it('recognises a Windows (backslash) contextless path', () => {
     assert.strictEqual(cwdCaption('C:\\Users\\me\\.hoa\\contextless\\abc'), 'contextless');
+    assert.strictEqual(cwdCaption(join(resolve('home', 'me'), '.hoa-dev', 'contextless', 'abc')), 'contextless');
   });
 });

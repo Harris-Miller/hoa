@@ -119,6 +119,10 @@ const syncChange = (registry: AtomRegistry.AtomRegistry, change: StoreChange, cl
     case 'backup': {
       return syncRecoveryBackupStatus(registry);
     }
+    // Only the Developer panel reads legacy import rows; it subscribes itself.
+    case 'legacyImports': {
+      return Effect.void;
+    }
     case 'sessions': {
       const targets = (change.launchTargets ?? [])
         .map(knownLaunchTarget)

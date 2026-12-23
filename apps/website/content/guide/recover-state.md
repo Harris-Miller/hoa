@@ -8,7 +8,7 @@ Versions that stored state in JSON files are not imported. If you roll back to o
 
 ## Check that the Hub has exited
 
-The Hub is a background `node` process running `hub.mjs`. It exits by itself about 30 seconds after the last HOA window closes. Its default port is 47821 (the `hubPort` setting in `~/.hoa/settings.json`; development builds use `devHubPort`, 47822 by default). While it runs, its process id is in `~/.hoa/hub.json`; the Hub removes that file when it exits.
+The Hub is a background `node` process running `hub.mjs`. It exits by itself about 30 seconds after the last HOA window closes. Its default port is 47821 (the `hubPort` setting in `~/.hoa/settings.json`; development builds use `devHubPort` in `~/.hoa-dev/settings.json`, 47822 by default). While it runs, its process id is in `~/.hoa/hub.json` (`~/.hoa-dev/hub-dev.json` for development builds); the Hub removes that file when it exits.
 
 On macOS, in Terminal. No output from either command means the Hub has exited:
 
@@ -68,3 +68,11 @@ To use a pre-migration copy instead, replace the source file with `pre-migration
 On macOS, the HOA home is `~/.hoa`. In Finder, use **Go › Go to Folder** and enter `~/.hoa` to move and copy the files. On Windows, the HOA home is `.hoa` under your user profile, usually `C:\Users\<your-name>\.hoa`. In File Explorer, enter `%USERPROFILE%\.hoa` in the address bar. If Windows reports that a file is in use, close the remaining HOA clients and check again that the Hub has exited before retrying.
 
 Keep the original database and backup if recovery fails.
+
+## HOA Dev and older development builds
+
+HOA Dev (`pnpm run tauri:build:dev`) installs beside HOA and keeps its own state in `~/.hoa-dev`. All development builds share one database there, so a build from an older branch can refuse it as written by a newer HOA; move `~/.hoa-dev/hoa.sqlite` and its sidecars aside to start over. It adds HOA's history on launch and never changes `~/.hoa`'s database.
+
+Development builds made before HOA Dev had the same identifier as HOA, so installing one replaced it. Reinstall the latest release to get HOA back; your data in `~/.hoa` is unchanged. Per-branch databases (`hoa-<branch>-<hash>.sqlite`) left in `~/.hoa` are imported into HOA Dev once. The Developer panel's Hub tab lists any that failed and can retry them.
+
+A packaged HOA Dev starts the MCP bridge, which can drive the app, only when launched with `--mcp-bridge` or `HOA_MCP_BRIDGE=1`, and it listens on loopback only.

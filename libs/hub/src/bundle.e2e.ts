@@ -277,6 +277,7 @@ describe('hub bundles', () => {
   it.live('runs production and development hubs concurrently with separate discovery records', () =>
     Effect.gen(function* () {
       const home = mkdtempSync(join(tmpdir(), 'hoa-hub-concurrent-'));
+      const devHome = mkdtempSync(join(tmpdir(), 'hoa-hub-concurrent-dev-'));
       const hubScope = yield* Effect.scope;
       const [prod, dev] = yield* Effect.scoped(
         Effect.gen(function* () {
@@ -284,9 +285,9 @@ describe('hub bundles', () => {
           yield* launch(home, ['--build-target', 'prod']).pipe(Scope.provide(hubScope));
           const prodHub = yield* readDiscovery(home);
           yield* connectClient(prodHub);
-          // Its own database file: two hubs on one file is a startup failure, which is not what this test is about.
-          yield* launch(home, ['--build-target', 'dev', '--db', 'hoa-dev.sqlite']).pipe(Scope.provide(hubScope));
-          const devHub = yield* readDiscovery(home, DEV_DISCOVERY_FILENAME);
+          // Each profile has its own home, so the two `hoa.sqlite` files never contend.
+          yield* launch(devHome, ['--build-target', 'dev']).pipe(Scope.provide(hubScope));
+          const devHub = yield* readDiscovery(devHome, DEV_DISCOVERY_FILENAME);
           yield* connectClient(devHub);
           assert.notStrictEqual(prodHub.pid, devHub.pid);
           assert.notStrictEqual(prodHub.port, devHub.port);

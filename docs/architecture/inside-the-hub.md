@@ -1,10 +1,10 @@
 # Inside the Hub
 
-Status: describes `libs/hub` on `develop` as of 2026-12-22 (Hub protocol version 6). For how the Hub fits next to the Harness and the Provider runtimes, see [Sessions and Provider runtimes today](./sessions-and-provider-runtimes.md).
+Status: describes `libs/hub` on `develop` as of 2026-12-22 (Hub protocol version 7). For how the Hub fits next to the Harness and the Provider runtimes, see [Sessions and Provider runtimes today](./sessions-and-provider-runtimes.md).
 
 ## Summary
 
-The Hub (`hoa-hub`) is a detached Node process, one per machine (one per Git branch in live development). It has three jobs:
+The Hub (`hoa-hub`) is a detached Node process, one per HOA home (HOA uses `~/.hoa`, HOA Dev `~/.hoa-dev`; [root ADR 0008](../adr/0008-side-by-side-dev-home-and-hub-import.md)). It has three jobs:
 
 1. **Own the state database.** Projects, Tracked sessions, Pins, Workstreams and session links live in one SQLite database that only the Hub opens. Clients read and write it through typed Hub store requests.
 2. **Serve Harness tools to agents over MCP.** Agents call `submit_handoff` and the subagent tools on `/mcp`.
@@ -28,13 +28,13 @@ flowchart LR
     direction TB
     HEALTH["GET /health<br/>unauthenticated, CORS *"]
     SHUT["POST /shutdown<br/>secret; refused while ready"]
-    BOOT["POST /bootstrap<br/>secret; copy prod DB for a branch"]
+    SNAP["POST /snapshot<br/>secret; copy of this database"]
     CL["GET /clients (WebSocket)<br/>secret + protocol version"]
     MCP["/mcp (MCP over Streamable HTTP)<br/>bearer token per session"]
     STATE["Hub state (memory)<br/>clients, credentials, calls in flight"]
     STORE["Hub store<br/>typed ops, change notifications"]
     TOOLS["Hub toolkit<br/>schemas only, handlers forward"]
-    DB[("SQLite<br/>~/.hoa/hoa.sqlite")]
+    DB[("SQLite<br/>~/.hoa[-dev]/hoa.sqlite")]
     BK[("Recovery backup<br/>~/.hoa/sql-backups/")]
     OTEL["Observability<br/>dev-only OTLP"]
   end
@@ -70,7 +70,7 @@ A client never spawns the Hub directly. Both Hosts kill the children they track 
 ```mermaid
 flowchart TD
   C["Client starts (after User settings load)"] --> P{"GET /health on<br/>the configured port"}
-  P -- "no answer" --> L["Spawn node hub-launcher.mjs hub.mjs<br/>--port --db --build-target --service-version"]
+  P -- "no answer" --> L["Spawn node hub-launcher.mjs hub.mjs<br/>--port --build-target --service-version"]
   L --> DET["Launcher starts hub.mjs detached,<br/>stdout/stderr to ~/.hoa/logs/hub.log,<br/>then exits"]
   DET --> BIND{"Hub binds 127.0.0.1:port"}
   BIND -- "EADDRINUSE<br/>(another Hub won the race)" --> X1["Exit"]
@@ -91,20 +91,19 @@ flowchart TD
 
 Points worth knowing:
 
-- **The bind is the single-instance lock.** The port is fixed for each kind of build, with no fallback, because agents' MCP URLs contain it. `~/.hoa/settings.json` can override it:
+- **The bind is the single-instance lock.** The port is fixed for each kind of build, with no fallback, because agents' MCP URLs contain it. User settings can override it:
 
-  | Hub                     | Default port                               | Override                                 |
-  | ----------------------- | ------------------------------------------ | ---------------------------------------- |
-  | Production              | `47821`                                    | `hubPort`                                |
-  | Packaged dev build      | `47822`                                    | `devHubPort`                             |
-  | Live development branch | `47822` + (hash of the branch name % 1000) | `devBranchHubPorts`, keyed by the branch |
+  | Hub     | Default port | Override     |
+  | ------- | ------------ | ------------ |
+  | HOA     | `47821`      | `hubPort`    |
+  | HOA Dev | `47822`      | `devHubPort` |
 
-  A client refuses to start when its dev or branch port collides with another of these.
+  Each override is read from that build's own `settings.json`. If the two are set to the same port, the client that finds the other build's Hub there sees a different `databaseIdentity` and refuses it.
 
 - **The idle timer starts before anyone connects**, so a Hub whose starter never shows up still exits.
 - **The database opens after the bind.** Only the Hub that holds the port ever runs migrations.
 - **Version skew is never resolved by takeover.** A mismatched Hub exits after its own clients leave, and the reconnect loop then starts a matching one.
-- **Branch databases.** In live development each branch has its own database file. When it does not exist yet, the client asks a Hub that has the production database open to copy one with `POST /bootstrap` (an online backup, never overwriting an existing file). That is the packaged dev Hub if one is running and ready, else the production Hub, which the client starts if needed.
+- **Cross-home import.** A Hub can add the other home's history to its own database (`importFromPeer`, `legacyBranchImportStatus`, `retryLegacyBranchImports`). It reads a snapshot, from the other Hub's `POST /snapshot` or a read-only copy of the closed file, and merges in one transaction, only adding. A development Hub also imports the retired per-branch databases in `~/.hoa` in the background.
 
 ## The `/clients` connection
 
@@ -116,7 +115,7 @@ Every Harness client holds one WebSocket to the Hub. It carries both the store a
 flowchart TD
   U["GET /clients?secret&protocolVersion&clientKind&appSessionId"] --> S{"secret matches?"}
   S -- no --> E401["401"]
-  S -- yes --> PV{"protocolVersion == 6?"}
+  S -- yes --> PV{"protocolVersion == 7?"}
   PV -- no --> E426["426"]
   PV -- yes --> R{"database ready?"}
   R -- no --> E503["503"]
@@ -165,9 +164,10 @@ flowchart LR
   - Tracked sessions: create, list, update, delete, pin and unpin, record activity, mark viewed
   - Session links: list, record
   - Workstreams: create, delete, list, rename, archive and unarchive, set defaults, adopt and orphan sessions
+  - Cross-home import: `importFromPeer`, `legacyBranchImportStatus`, `retryLegacyBranchImports`
   - `recoveryBackupStatus`
 - **Ordering.** The response always goes out before the change notification, so the writer applies its own result before it sees the broadcast about it.
-- **Change notifications** carry the entity kind (`projects`, `sessions`, `workstreams`, `backup`), the ids, and optionally the launch targets. Clients refetch and resynchronize, and they also refetch after a reconnect. Tracked sessions carry a `revision` that detects concurrent edits.
+- **Change notifications** carry the entity kind (`projects`, `sessions`, `workstreams`, `backup`, `legacyImports`), the ids, and optionally the launch targets. Clients refetch and resynchronize, and they also refetch after a reconnect. Tracked sessions carry a `revision` that detects concurrent edits.
 - **The store is not traced.** SQL spans would record statement text, so the tracer is disabled around store work (root ADR 0002).
 
 ### Database startup and backups
@@ -175,17 +175,16 @@ flowchart LR
 ```mermaid
 flowchart TD
   S["After bind"] --> EX{"Database file exists?"}
-  EX -- "no, branch database" --> INC["Fail: database-incomplete<br/>(client bootstraps it from prod)"]
-  EX -- "no, production" --> AB{"Recovery backup exists?"}
-  AB -- yes --> REF["Fail: refuse to start empty<br/>over an existing backup"]
+  EX -- no --> AB{"Recovery backup exists?"}
+  AB -- yes --> REF["Fail: database-missing-backup-exists"]
   AB -- no --> NEW["Stage an empty database,<br/>publish atomically"]
   EX -- yes --> OPEN
   NEW --> OPEN["Open with an exclusive lock"]
   OPEN --> VER{"Schema version vs this build"}
   VER -- "newer" --> TOO["Fail: schema-too-new<br/>(never downgraded)"]
-  VER -- "older" --> PRE["Pre-migration copy (production only),<br/>then run bundled migrations"]
+  VER -- "older" --> PRE["Pre-migration copy,<br/>then run bundled migrations"]
   VER -- "same" --> RB
-  PRE --> RB["Production only: recovery backup now,<br/>then at most one per 30 s after changes,<br/>and one on clean shutdown"]
+  PRE --> RB["Recovery backup now,<br/>then at most one per 30 s after changes,<br/>and one on clean shutdown"]
   RB --> READY["ready"]
 ```
 
@@ -253,8 +252,8 @@ Only the client that was asked can answer a call. A `toolResult` from any other 
 ## Security
 
 - **Network.** The Hub listens on loopback only.
-- **`/health`** is the only unauthenticated route. It reveals the app id, pid, protocol version, `ready`, a closed startup code, and a hash of the database file name. Never a path or message.
-- **The secret.** `/clients`, `/shutdown` and `/bootstrap` require it. It is 32 random bytes per Hub process, published only in the mode-0600 discovery file (`hub.json`, `hub-dev.json` for a packaged dev build, `hub-dev-<hash>.json` for a live development branch). On Windows the file relies on the user profile's owner-only ACL.
+- **`/health`** is the only unauthenticated route. It reveals the app id, pid, protocol version, `ready`, a closed startup code, and a hash of the build profile and database file name. Never a path or message.
+- **The secret.** `/clients`, `/shutdown` and `/snapshot` require it. It is 32 random bytes per Hub process, published only in the mode-0600 discovery file (`~/.hoa/hub.json`, or `~/.hoa-dev/hub-dev.json` for HOA Dev). On Windows the file relies on the user profile's owner-only ACL.
 - **`/mcp`** requires a registered bearer token and refuses any request carrying an `Origin` header.
 - **Credentials and payloads stay out of telemetry.** Tokens live in memory only, and no arguments, results or tokens appear in telemetry.
 - **No rate limiting.** Every caller is a local process holding a credential.
