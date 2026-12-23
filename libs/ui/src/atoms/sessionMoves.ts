@@ -16,7 +16,7 @@ import { projectFolderOf } from '../host/gitRepoRoot.ts';
 import { hubStore } from '../host/hubStore.ts';
 import type { Project } from '../host/projectResolution.ts';
 import type { SessionTarget } from '../host/projectSessions.ts';
-import { effectiveCwdOf, honorsReopenCwd } from '../host/reopenCwd.ts';
+import { effectiveCwdOf, honorsReopenCwd, needsReopen } from '../host/reopenCwd.ts';
 import { backendHarnessSnapshotAtom } from './backendState.atoms.ts';
 import { dropTrackedRow } from './harnessHydration.ts';
 import { refreshProjects } from './projects.atoms.ts';
@@ -126,7 +126,7 @@ export const previewRelocation = Effect.fn('previewRelocation')(function* (
   destination: string,
 ) {
   const project = (yield* refreshProjects(registry)).find(candidate => candidate.id === projectId);
-  if (project?.cwd == null) return yield* new MoveDestinationMissing();
+  if (project?.cwd == null) return yield* new StaleMove({});
   const fromCwd = project.cwd;
   // Exactly the picked folder, never its repo root: that is where the user says the Project now is.
   const cwd = normalizeProjectPath(destination);
@@ -140,10 +140,13 @@ export const previewRelocation = Effect.fn('previewRelocation')(function* (
 const reopenRelocatedSession = Effect.fnUntraced(function* (
   registry: AtomRegistry.AtomRegistry,
   target: SessionTarget,
+  destination: string,
 ) {
   const snapshot = registry.get(backendHarnessSnapshotAtom(target.launchTarget));
   if (snapshot.sessions[target.sessionId]?.status !== 'active') return true;
   if (!snapshot.agentCapabilities.sessionLoad || !honorsReopenCwd(target.launchTarget)) return false;
+  // Checked before closing: a session with nowhere to go keeps running.
+  if (!(yield* usableFolder(destination))) return false;
   const result = yield* deactivateSession(registry, { ...target, keepSelection: true }).pipe(
     Effect.andThen(reopenSession(registry, { ...target, keepSelection: true }, { forceLoad: true })),
     Effect.exit,
@@ -174,15 +177,18 @@ export const saveRelocation = Effect.fn('saveRelocation')(function* (
   let failed = 0;
   for (const [launchTarget, members] of Map.groupBy(sessions, session => session.launchTarget)) {
     const snapshot = registry.get(backendHarnessSnapshotAtom(launchTarget));
-    const active = members.filter(({ sessionId }) => snapshot.sessions[sessionId]?.status === 'active');
-    if (active.length > 0) {
+    // A session already in its destination (an external worktree) is left alone.
+    const stale = members.filter(({ reopenCwd, sessionId }) =>
+      needsReopen(snapshot.sessions[sessionId], { cwd: reopenCwd }),
+    );
+    if (stale.length > 0) {
       const synced = yield* syncExternalTrackedSessions(registry, launchTarget, { dropRow: dropTrackedRow(registry) });
-      for (const target of active) {
-        if (!(synced && (yield* reopenRelocatedSession(registry, target)))) failed += 1;
+      for (const target of stale) {
+        if (!(synced && (yield* reopenRelocatedSession(registry, target, target.reopenCwd)))) failed += 1;
       }
     }
   }
-  return { count: sessions.length, failed };
+  return { failed };
 });
 
 /** What moving `targets` to `destination` would do, and the Projects that qualify to take them. */
@@ -220,7 +226,7 @@ export const saveMove = Effect.fn('saveMove')(function* (
     destination._tag === 'project'
       ? preview.candidates.find(project => project.id === destination.projectId)
       : undefined;
-  if (destination._tag === 'project' && chosen === undefined) return yield* new MoveDestinationMissing();
+  if (destination._tag === 'project' && chosen === undefined) return yield* new StaleMove({});
   yield* requireUsableFolder(preview.cwd);
   yield* hubStore.moveSessions({
     cwd: preview.cwd,
@@ -236,7 +242,6 @@ export const saveMove = Effect.fn('saveMove')(function* (
     })),
   });
   yield* reloadAfterSave(registry);
-  return preview.sessions.length;
 });
 
 /** Puts a moved session's reopen back on its original Session cwd; it stays in the Project it was moved to. */

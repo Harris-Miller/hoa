@@ -87,13 +87,11 @@ const nonEmptyCwd = (cwd: string | undefined): string | undefined => {
 };
 
 /**
- * ADR 0005 activate resolve: prefer snapshot cwd, else history cwd.
+ * ADR 0005 cwd resolve: the preferred cwd, else the fallback. Which source is which is the caller's choice.
  * Absent entry / empty / whitespace count as missing.
  */
-export const resolveSessionCwd = (
-  snapshotCwd: string | undefined,
-  historyCwd: string | undefined,
-): string | undefined => nonEmptyCwd(snapshotCwd) ?? nonEmptyCwd(historyCwd);
+export const resolveSessionCwd = (preferred: string | undefined, fallback: string | undefined): string | undefined =>
+  nonEmptyCwd(preferred) ?? nonEmptyCwd(fallback);
 
 /** Collects `cause.reasons[].defect` values from Die reasons. */
 export const defectsFromCause = <E>(cause: Cause.Cause<E>): readonly unknown[] =>

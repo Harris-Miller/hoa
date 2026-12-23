@@ -252,9 +252,8 @@ export const sourceSessionRecords = (
 };
 
 /**
- * The selected Session's Handoff source location: its History row's cwd and edited record win over the live snapshot
- * (Handoff is History-first for cwd; only the Session directories precedence is shared with Activate, which reads the live
- * cwd first). `undefined` with no Session selected. Compared by value, so transcript updates do not notify subscribers.
+ * The selected Session's Handoff source location: an active Session's live cwd, else its History row's; an edited record
+ * wins over the live directories (that precedence is shared with Activate). `undefined` with no Session selected. Compared by value, so transcript updates do not notify subscribers.
  */
 export const selectedHandoffSourceAtom = Atom.make(get => {
   const sessionId = get(selectedSessionIdAtom);

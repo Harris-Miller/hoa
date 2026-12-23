@@ -3,6 +3,7 @@
  * original Session cwd, so saving it says nothing about what the agent has stored.
  */
 import { isSessionActiveOrActivating } from './acpSessionBootstrap.ts';
+import type { SessionStatus } from './acpSessionBootstrap.ts';
 import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
 
 type Cwds = { readonly cwd: string; readonly reopenCwd?: string | null | undefined };
@@ -20,7 +21,7 @@ export const effectiveCwdOf = (session: Cwds): string => session.reopenCwd ?? se
 
 /** An open session still running in the folder it had before a move (or before a restore). */
 export const needsReopen = (
-  session: { readonly cwd?: string; readonly status: 'activating' | 'active' | 'inactive' } | undefined,
+  session: { readonly cwd?: string; readonly status: SessionStatus } | undefined,
   entry: Cwds,
 ): boolean =>
   session !== undefined &&

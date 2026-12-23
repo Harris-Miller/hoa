@@ -229,7 +229,6 @@ export const reopenSession = Effect.fnUntraced(function* (
   );
 
   // A deleted worktree: load from the owning Project's folder this once; the stored cwd (the Session's own) is untouched.
-  const refused = reopenCwd === undefined ? undefined : yield* resolveReopenCwd(arg.launchTarget, reopenCwd);
   const loadCwd =
     reopenCwd === undefined
       ? yield* resolveLoadCwd(
@@ -237,9 +236,7 @@ export const reopenSession = Effect.fnUntraced(function* (
           registry.get(projectsAtom).find(project => project.id === historyEntry?.projectId),
           registry.get(workspaceFilesAtom),
         )
-      : refused === undefined
-        ? ({ _tag: 'Stored' } as const)
-        : ({ _tag: 'Unavailable', message: refused } as const);
+      : yield* resolveReopenCwd(arg.launchTarget, reopenCwd);
   // The Workspace file's current folders (minus the stored cwd) replace the stored list; the cwd itself never changes.
   const directories = yield* currentWorkspaceDirectories(storedDirectories, cwd);
   // The cwd and directories lookups yield: a reconnect meanwhile means this connection's session must not start on the new one.

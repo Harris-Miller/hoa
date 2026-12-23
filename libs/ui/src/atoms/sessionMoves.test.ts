@@ -20,6 +20,7 @@ import { listedSessionHistoryAtom } from './listedCwds.atoms.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';
 import { windowProjectIdAtom } from './projectsState.atoms.ts';
 import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
+import { projectRelocationInterruptsWorkAtom } from './sessionMoves.atoms.ts';
 import {
   previewMove,
   previewRelocation,
@@ -90,7 +91,7 @@ describe('Relocate Project', () => {
         },
       }));
       const preview = yield* previewRelocation(registry, project.id, NEW);
-      assert.deepStrictEqual(yield* saveRelocation(registry, preview), { count: 3, failed: 0 });
+      assert.deepStrictEqual(yield* saveRelocation(registry, preview), { failed: 0 });
       assert.deepStrictEqual(calls.filter(call => call.startsWith('close:')).sort(), ['close:root', 'close:sub']);
       assert.deepStrictEqual(
         requests.map(({ rpc, params }) => [rpc, params.cwd]).sort(),
@@ -99,6 +100,70 @@ describe('Relocate Project', () => {
           ['load', join(NEW, 'web')],
         ].sort(),
       );
+    }).pipe(Effect.scoped, Effect.provide(Layer.provideMerge(host, mockHostLayer))),
+  );
+
+  const relocateActive = Effect.fnUntraced(function* (cwd: string, failLoad?: boolean) {
+    const { project, registry, rows } = yield* setup({ one: cwd });
+    const calls: string[] = [];
+    yield* installFakeAgent(calls, { failLoad }, CODEX);
+    advertise(registry, CODEX, { agentCapabilities: { loadSession: true, sessionCapabilities: { close: {} } } });
+    yield* hydrateTrackedSessions(registry, CODEX);
+    updateHarnessSnapshot(registry, CODEX, current => ({
+      ...current,
+      sessions: { one: { ...initialSessionSnapshot('one', 'active'), cwd } },
+    }));
+    const result = yield* saveRelocation(registry, yield* previewRelocation(registry, project.id, NEW));
+    const status = registry.get(backendHarnessSnapshotAtom(CODEX)).sessions.one?.status;
+    return { calls, result, rows: yield* rows, status };
+  });
+
+  it.effect('leaves an active session whose folder does not change alone', () =>
+    Effect.gen(function* () {
+      const { calls, result } = yield* relocateActive(WORKTREE);
+      assert.deepStrictEqual(calls, []);
+      assert.deepStrictEqual(result, { failed: 0 });
+    }).pipe(Effect.scoped, Effect.provide(Layer.provideMerge(host, mockHostLayer))),
+  );
+
+  it.effect('keeps a session running when its destination subfolder is missing, and saves the path', () =>
+    Effect.gen(function* () {
+      const { calls, result, rows, status } = yield* relocateActive(GONE);
+      assert.deepStrictEqual(calls, []);
+      assert.deepStrictEqual(result, { failed: 1 });
+      assert.strictEqual(status, 'active');
+      assert.strictEqual(rows.one?.reopenCwd, join(NEW, 'gone'));
+    }).pipe(Effect.scoped, Effect.provide(Layer.provideMerge(host, mockHostLayer))),
+  );
+
+  it.effect('counts a load the agent refuses as failed', () =>
+    Effect.gen(function* () {
+      const { calls, result } = yield* relocateActive(OLD, true);
+      assert.include(calls, 'load:one');
+      assert.deepStrictEqual(result, { failed: 1 });
+    }).pipe(Effect.scoped, Effect.provide(Layer.provideMerge(host, mockHostLayer))),
+  );
+
+  it.effect('warns only for a busy session that relocation would close', () =>
+    Effect.gen(function* () {
+      const { project, registry } = yield* setup({ sub: SUB, tree: WORKTREE });
+      advertise(registry, CODEX, { agentCapabilities: { loadSession: true } });
+      yield* hydrateTrackedSessions(registry, CODEX);
+      const warns = (sessionId: string, cwd: string) => {
+        updateHarnessSnapshot(registry, CODEX, current => ({
+          ...current,
+          sessions: {
+            [sessionId]: {
+              ...initialSessionSnapshot(sessionId, 'active'),
+              cwd,
+              pendingClientRequest: 'prompt' as const,
+            },
+          },
+        }));
+        return registry.get(projectRelocationInterruptsWorkAtom(project.id));
+      };
+      assert.isTrue(warns('sub', SUB));
+      assert.isFalse(warns('tree', WORKTREE));
     }).pipe(Effect.scoped, Effect.provide(Layer.provideMerge(host, mockHostLayer))),
   );
 
@@ -258,7 +323,7 @@ describe('destination validation', () => {
       const { hub, registry, rows } = yield* setup({ one: OLD });
       const preview = yield* previewMove(registry, [target('one')], NEW);
       Object.assign(hub.store, { listProjects: () => Effect.die('offline') });
-      assert.strictEqual(yield* saveMove(registry, preview, { _tag: 'create', name: 'new' }), 1);
+      yield* saveMove(registry, preview, { _tag: 'create', name: 'new' });
       assert.strictEqual((yield* rows).one?.reopenCwd, NEW);
     }).pipe(Effect.scoped, Effect.provide(Layer.provideMerge(host, mockHostLayer))),
   );

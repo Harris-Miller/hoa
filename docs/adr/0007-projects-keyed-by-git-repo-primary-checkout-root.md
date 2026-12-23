@@ -4,7 +4,7 @@ A folder inside a git repo (a linked worktree, a subfolder of it or of the prima
 
 ## Exception: relocated Projects
 
-**Relocate Project** puts a Project at exactly the folder the user picked, even a subfolder or linked worktree of a repo, and keeps its id and name. The Hub marks it (`meta` key `relocated-project:<id>`), and Worktree consolidation never moves or merges it away. Lookups by path are unchanged: a new path-made Project still maps to the repo root.
+**Relocate Project** puts a Project at exactly the folder the user picked, even a subfolder or linked worktree of a repo, and keeps its id and name. The Hub marks it (`meta` key `relocated-project:<id>`), and Worktree consolidation never moves or merges it away. A new path-made Project still maps to the repo root. The VS Code window lookup prefers a Project at the exact Workspace cwd before the repo root ([VS Code ADR 0006](../../apps/vscode/docs/adr/0006-select-project-by-exact-identity.md)).
 
 ## Consequences
 

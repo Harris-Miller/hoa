@@ -126,7 +126,7 @@ export const RelocateProjectDialog: FC<{ readonly onClose: () => void; readonly 
     <PreviewDialog
       busy={busy}
       canSave={saved || preview !== undefined}
-      description="Open sessions in this window will reopen using the new Project folder."
+      description="Open sessions in this window will reopen in the new folder if their agent supports it."
       error={error}
       onClose={onClose}
       onSave={() => {
@@ -144,7 +144,7 @@ export const RelocateProjectDialog: FC<{ readonly onClose: () => void; readonly 
             } else {
               setSaved(true);
               setError(
-                `Project relocated. ${failed} open session(s) could not reopen. Check Session History for details.`,
+                `Project relocated. ${failed} open session(s) could not move to the new folder. Check Session History for details.`,
               );
               setBusy(false);
             }
@@ -184,7 +184,9 @@ export const RelocateProjectDialog: FC<{ readonly onClose: () => void; readonly 
             <dt>To</dt>
             <dd>{preview.cwd}</dd>
           </dl>
-          {interruptsWork ? <p role="alert">Relocating will stop in-flight prompts and subagent activity.</p> : null}
+          {interruptsWork && !saved ? (
+            <p role="alert">Relocating will stop in-flight prompts and subagent activity.</p>
+          ) : null}
         </>
       )}
     </PreviewDialog>

@@ -26,6 +26,7 @@ const setup = Effect.fnUntraced(function* (options: {
   readonly launchTarget?: AgentLaunchTarget;
   /** Runs during each folder check: the moment the History row can change under a pending activation. */
   readonly onStateOf?: () => void;
+  readonly resume?: boolean;
 }) {
   const launchTarget = options.launchTarget ?? CODEX;
   const requests: SessionRequest[] = [];
@@ -51,7 +52,12 @@ const setup = Effect.fnUntraced(function* (options: {
     // A cached inactive snapshot still says where it last ran.
     sessions: { s1: { ...initialSessionSnapshot('s1', 'inactive'), cwd: ORIGINAL } },
   }));
-  advertise(registry, launchTarget, { agentCapabilities: { loadSession: true } });
+  advertise(registry, launchTarget, {
+    agentCapabilities: {
+      loadSession: true,
+      ...(options.resume === true ? { sessionCapabilities: { resume: {} } } : {}),
+    },
+  });
   const run = runAtomFn(registry, atoms.activateSessionAtomFn, { launchTarget, sessionId: 's1' });
   const snapshot = () => registry.get(backendHarnessSnapshotAtom(launchTarget));
   const patchSession = (patch: object) => {
@@ -80,6 +86,18 @@ describe('Activate a moved session', () => {
       );
       assert.strictEqual(s.snapshot().sessions.s1.cwd, MOVED);
       assert.strictEqual(s.snapshot().sessionHistory[0]?.cwd, ORIGINAL);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('resumes a local transcript at the Reopen cwd', () =>
+    Effect.gen(function* () {
+      const s = yield* setup({ resume: true });
+      s.patchSession({ transcript: { ...s.snapshot().sessions.s1.transcript, items: [{ id: 'kept' }] } });
+      yield* s.run;
+      assert.deepStrictEqual(
+        s.requests.map(request => [request.rpc, request.params.cwd]),
+        [['resume', MOVED]],
+      );
     }).pipe(Effect.scoped),
   );
 

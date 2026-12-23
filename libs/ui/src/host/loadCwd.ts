@@ -41,20 +41,25 @@ export const resolveLoadCwd = Effect.fn('resolveLoadCwd')(function* (
 });
 
 /**
- * A moved session's **Reopen cwd** is never swapped for another folder: what stops it (the provider or a
- * missing folder), or `undefined`. The saved move stays either way, for the user to change or undo.
+ * A moved session's **Reopen cwd** is never swapped for another folder: `Unavailable` when the provider or a
+ * missing folder stops it. The saved move stays either way, for the user to change or undo.
  */
 export const resolveReopenCwd = Effect.fn('resolveReopenCwd')(function* (
   launchTarget: AgentLaunchTarget,
   reopenCwd: string,
 ) {
   if (!honorsReopenCwd(launchTarget)) {
-    return `This agent is not verified to reopen a session in a different folder, so ${reopenCwd} was not requested. Use "Restore original folder" in the session's actions to reopen it where it was.`;
+    return {
+      _tag: 'Unavailable',
+      message: `This agent is not verified to reopen a session in a different folder, so ${reopenCwd} was not requested. Use "Restore original folder" in the session's actions to reopen it where it was.`,
+    } as const satisfies LoadCwd;
   }
   const pathState = yield* PathState;
-  return (yield* pathState.stateOf(reopenCwd)) === 'absent'
-    ? `The destination folder ${reopenCwd} does not exist. Create it, move the session again, or use "Restore original folder" in the session's actions.`
-    : undefined;
+  if ((yield* pathState.stateOf(reopenCwd)) !== 'absent') return { _tag: 'Stored' } as const satisfies LoadCwd;
+  return {
+    _tag: 'Unavailable',
+    message: `The destination folder ${reopenCwd} does not exist. Create it, move the session again, or use "Restore original folder" in the session's actions.`,
+  } as const satisfies LoadCwd;
 });
 
 /** What a user reads when the agent refused the Reopen cwd. */

@@ -43,10 +43,10 @@ If you use HOA in both desktop and VS Code, update them together. Close windows 
 
 Move or rename the folder on disk first, then tell HOA (desktop app):
 
-- **Relocate Project…** (in a Project's menu) points the whole Project at its new folder. Subfolders keep their relative paths, including missing subfolders, and external worktrees keep their paths. Active sessions in the desktop window reopen after relocation. HOA warns before stopping in-flight work.
+- **Relocate Project…** (in a Project's menu) points the whole Project at its new folder. Subfolders keep their relative paths, including missing subfolders, and external worktrees keep their paths. Open sessions in the desktop window reopen in the new folder if their agent supports it. One whose subfolder is missing at the new location keeps running where it is. HOA warns before stopping in-flight work.
 - **Move sessions…** (in bulk select) moves just the checked sessions to one folder.
 
-Both show what will change before saving. Saving records where each session reopens; it does not edit what the agent has stored, and bulk-moved sessions and sessions open in another window switch folders the next time they reopen. Claude and Codex can reopen a session in a different folder. Antigravity and Cursor are not verified to, so HOA will not ask them; use **Restore original folder** in the session's menu to go back.
+Before saving, Relocate Project shows the old and new Project folder, and Move sessions lists the sessions it will move. Saving records where each session reopens; it does not edit what the agent has stored, and bulk-moved sessions and sessions open in another window switch folders the next time they reopen. Claude and Codex can reopen a session in a different folder. Antigravity and Cursor are not verified to, so HOA will not ask them; use **Restore original folder** in the session's menu to go back.
 
 ## A session's folder
 
