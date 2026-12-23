@@ -1,5 +1,9 @@
 # The webview's Provider runtimes and session state
 
+> [Hub-owned agent sessions](../adr/0009-hub-owned-agent-sessions.md)
+>
+> Records the target architecture. This page describes the implementation before [#726](https://github.com/Harris-Miller/hoa/issues/726).
+
 Status: describes `libs/ui` on `develop` as of 2026-12-22. For the system-level picture see [Sessions and Provider runtimes today](./sessions-and-provider-runtimes.md); for the Hub see [Inside the Hub](./inside-the-hub.md).
 
 This document covers what runs **inside one webview** (the desktop WebView or a VS Code webview):

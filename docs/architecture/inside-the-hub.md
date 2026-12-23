@@ -1,5 +1,9 @@
 # Inside the Hub
 
+> [Hub-owned agent sessions](../adr/0009-hub-owned-agent-sessions.md)
+>
+> Records the target architecture. This page describes the implementation before [#726](https://github.com/Harris-Miller/hoa/issues/726).
+
 Status: describes `libs/hub` on `develop` as of 2026-12-22 (Hub protocol version 8). For how the Hub fits next to the Harness and the Provider runtimes, see [Sessions and Provider runtimes today](./sessions-and-provider-runtimes.md).
 
 ## Summary

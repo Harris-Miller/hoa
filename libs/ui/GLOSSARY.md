@@ -392,3 +392,13 @@ _Avoid_: component source, vendor folder
 **Vendored component**:
 A component copied from the shadcn.io registry. HOA can edit, lint, and format it.
 _Avoid_: forked component
+
+## Hub-owned sessions
+
+Terms for the target architecture in [Hub-owned agent sessions](../../docs/adr/0009-hub-owned-agent-sessions.md).
+
+**Hub-owned Session**:
+A live Session whose Provider connection, Prompt turns, transcript snapshot, and Pending interactions belong to the Hub. Desktop and VS Code webviews subscribe to the same Session.
+
+**Virtual ACP agent**:
+A direct Provider runtime behind the Hub’s ACP-shaped session boundary. It supplies the session operations, capability declarations, updates, and interaction requests consumed by the Agent Harness.
