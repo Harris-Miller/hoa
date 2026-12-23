@@ -5,13 +5,14 @@ import type { FC } from 'react';
 import { Button } from '#ui/button';
 import { Input } from '#ui/input';
 
+import { listboxOptions } from './listboxOptions.ts';
 import { searchModelRows, splitModelRows } from './modelPickerList.ts';
 import type { ModelRow } from './modelPickerList.ts';
 import { PickerListbox, PickerOption } from './PickerListbox.tsx';
 
-/** Focus the first option of the `PickerListbox` that contains or follows `from` (the search box ArrowDown path). */
+/** Focus the first option of `list` (the search box ArrowDown path). */
 const focusFirstOption = (list: HTMLElement | null) => {
-  list?.querySelector<HTMLElement>('[role="option"]')?.focus();
+  if (list !== null) listboxOptions(list)[0]?.focus();
 };
 
 /** Left pane: search box, models by name only, Hidden models behind "Show more". */

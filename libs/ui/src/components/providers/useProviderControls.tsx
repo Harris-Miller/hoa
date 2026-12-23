@@ -37,7 +37,7 @@ const ACTION_LABEL: Readonly<Record<ProviderAction['kind'], string>> = {
 type Pending = { readonly action: ProviderAction; readonly launchTarget: AgentLaunchTarget; readonly sessions: number };
 
 /**
- * Wires provider actions to atoms. Disable, Remove, Install, Recheck and Sign in close this instance's live sessions
+ * Wires provider actions to atoms. Disable, Remove, Install and Recheck close this instance's live sessions
  * for that provider, so they ask first (Cancel / Continue) when there are any. Download and Check for latest never do.
  * Render `dialog` once next to the controls. `confirming` is true while it is open (it is a separate portal, so a
  * parent modal must not enforce focus meanwhile).
