@@ -133,7 +133,7 @@ flowchart LR
     ST["status: inactive / activating / active"]
     TR["transcript (Chat items)"]
     CFG["configuration, availableCommands, usage"]
-    PEND["pendingClientRequest: prompt / config<br/>promptCancelRequested"]
+    PEND["pendingClientRequest: prompt / config / rewind<br/>promptCancelRequested"]
     PI["pendingPermission + waitingPermissions[]<br/>pendingElicitation + waitingElicitations[]"]
     DIR["cwd, additionalDirectories, systemPrompt"]
   end
@@ -246,6 +246,8 @@ flowchart TD
   RULE -- "Queue" --> Q["Queued message<br/>(one, sent when the turn ends)"]
   CANCEL["Prompt turn cancel"] --> UNQ["Un-queue the Queued message<br/>back into the draft"] --> SC["session/cancel<br/>a later failure counts as cancelled"]
 ```
+
+**Edit from here** (`editFromHere.ts`) holds the `rewind` Pending client request from confirmation until the Rewind settles and the draft is written. While it is held, nothing is sent to the Session, the Composer is not editable and images still being attached wait. It is not a turn: Prompt turn cancel is not offered.
 
 The steering and queueing rules are in [desktop ADR 0018](../../apps/desktop/docs/adr/0018-steer-in-flight-turn-never-queue.md) and [0020](../../apps/desktop/docs/adr/0020-queue-one-message-while-steering-supported.md).
 

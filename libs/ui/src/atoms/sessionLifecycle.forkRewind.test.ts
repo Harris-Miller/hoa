@@ -1,3 +1,5 @@
+import { posix } from 'node:path';
+
 import { assert, describe, it } from '@effect/vitest';
 import { Effect, Fiber, Layer } from 'effect';
 import { layerNoop } from 'effect/FileSystem';
@@ -11,25 +13,39 @@ import { AgentCapabilityMissing } from '../host/agentCapabilities.ts';
 import { ImageAttachmentRejected } from '../host/composerImageAttachment.ts';
 import { reduceSessionUpdate } from '../host/sessionUpdateReducer.ts';
 import type { UserMessageImageRef } from '../host/sessionUpdateReducer.ts';
+import { initialSubagentSnapshot } from '../host/subagent.ts';
 import { backendHarnessSnapshotAtom, selectedAtom } from './backendState.atoms.ts';
 import { composerAtom, composerFocusEndAtom, createComposerAtoms } from './composer.atoms.ts';
 import { editFromHere } from './editFromHere.ts';
+import type { EditFromHereArg } from './editFromHere.ts';
 import { advertise, CODEX, freshRegistry, gated, installFakeAgent } from './fakeAgent.testing.ts';
 import type { FakeAgentOpts } from './fakeAgent.testing.ts';
+import { makeHarnessEventFold } from './harnessEventFold.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';
 import { runAtomFn } from './runAtomFn.testing.ts';
 import { createSessionLifecycleAtoms } from './sessionLifecycle.atoms.ts';
-import { SessionRewindCursorUnavailable, SessionRewindRefused, SessionRewindRunningTurn } from './sessionLifecycle.ts';
+import {
+  activateSession,
+  SessionRewindCursorUnavailable,
+  SessionRewindRefused,
+  SessionRewindRunningTurn,
+  SessionRewindUnavailable,
+} from './sessionLifecycle.ts';
 
 const target = { launchTarget: CODEX, sessionId: 's1' } as const;
 const edit = (itemId: 'one' | 'two') => ({ ...target, cursorId: `before:${itemId}`, itemId });
 const PNG = 'aGVsbG8=';
-/** Only `/proj/disk.png` is still on disk. */
+// The mock Host's Path is POSIX on every platform.
+const CWD = posix.resolve('/proj');
+const DISK = posix.join(CWD, 'disk.png');
+const fileUri = (name: string) => `file://${posix.join(CWD, name)}`;
+/** Only `disk.png` is still readable; `a.ts` is a text file and `src` a directory. */
 const disk = layerNoop({
   exists: () => Effect.succeed(true),
+  stat: path => Effect.succeed({ size: 3n, type: path.endsWith('src') ? 'Directory' : 'File' } as never),
   readFile: path =>
-    path === '/proj/disk.png'
+    path === DISK || path === posix.join(CWD, 'a.ts')
       ? Effect.succeed(new Uint8Array([1, 2, 3]))
       : Effect.fail(systemError({ _tag: 'NotFound', method: 'readFile', module: 'FileSystem' })),
 });
@@ -53,7 +69,9 @@ const setup = Effect.fnUntraced(function* (
   const registry = yield* freshRegistry;
   yield* installFakeAgent(calls, { ...options, rewind: true });
   const recording = makeRecordingAnalytics();
-  const atoms = createSessionLifecycleAtoms(createHostRuntime(Layer.mergeAll(mockHostLayer, disk, recording.layer)));
+  const host = Layer.mergeAll(mockHostLayer, disk, recording.layer);
+  const runtime = createHostRuntime(host);
+  const atoms = createSessionLifecycleAtoms(runtime);
   let { transcript } = initialSessionSnapshot('s1', 'active');
   for (const id of ['one', 'two']) {
     transcript = reduceSessionUpdate(transcript, {
@@ -74,7 +92,7 @@ const setup = Effect.fnUntraced(function* (
     sessions: {
       s1: {
         ...initialSessionSnapshot('s1', 'active'),
-        cwd: '/proj',
+        cwd: CWD,
         transcript,
         ...(running ? { pendingClientRequest: 'prompt' as const } : {}),
       },
@@ -85,13 +103,14 @@ const setup = Effect.fnUntraced(function* (
     _meta: { jetbrains: { air: { capabilities: advertised ? ['sessionRewind'] : [], version: 1 } } },
   });
   registry.set(selectedAtom, { _tag: 'Session', sessionId: 's1' });
-  const runtime = createHostRuntime(Layer.mergeAll(mockHostLayer, disk, recording.layer));
   const composer = createComposerAtoms(runtime);
   return {
     atoms,
     attachments: () => registry.get(composerAtom).attachments,
     calls,
     composer,
+    host,
+    run: (arg: EditFromHereArg) => editFromHere(registry, arg).pipe(Effect.provide(host)),
     draft: () => registry.get(composerAtom).draft,
     type: (draft: string) => runAtomFn(registry, composer.editComposerAtomFn, { draft }),
     events: recording.events,
@@ -212,14 +231,14 @@ describe('fork and rewind', () => {
         mimeType: 'image/png',
         name: 'kept.png',
         previewDataUrl: `data:image/png;base64,${PNG}`,
-        uri: 'file:///proj/kept.png',
+        uri: fileUri('kept.png'),
       };
       yield* runAtomFn(s.registry, s.composer.editComposerAtomFn, { attachments: [kept] });
       setMessage(s.registry, {
         images: [
           { mimeType: 'image/png', name: 'kept.png', previewDataUrl: kept.previewDataUrl, uri: kept.uri },
           { mimeType: 'image/png', name: 'inline.png', previewDataUrl: kept.previewDataUrl },
-          { mimeType: 'image/png', name: 'disk.png', uri: 'file:///proj/disk.png' },
+          { mimeType: 'image/png', name: 'disk.png', uri: fileUri('disk.png') },
         ],
         text: '',
       });
@@ -228,17 +247,32 @@ describe('fork and rewind', () => {
       assert.deepStrictEqual(
         s.attachments().map(a => [a.name, a.byteLength, a.uri]),
         [
-          ['kept.png', 5, 'file:///proj/kept.png'],
-          ['inline.png', 5, undefined],
-          ['disk.png', 3, 'file:///proj/disk.png'],
+          ['kept.png', 5, fileUri('kept.png')],
+          ['image-2.png', 5, undefined],
+          ['disk.png', 3, fileUri('disk.png')],
         ],
       );
     }).pipe(Effect.scoped),
   );
 
   for (const [name, images] of [
-    ['an unavailable image', [{ mimeType: 'image/png', name: 'gone.png', uri: 'file:///proj/gone.png' }]],
+    ['an unavailable image', [{ mimeType: 'image/png', name: 'gone.png', uri: fileUri('gone.png') }]],
     ['an image with no recoverable source', [{ mimeType: 'image/png', name: 'gone.png' }]],
+    ['a malformed file URI', [{ mimeType: 'image/png', name: 'private words', uri: 'file://[' }]],
+    [
+      'an unsupported inline type',
+      [{ mimeType: 'image/png', name: 'private words', previewDataUrl: `data:private/words;base64,${PNG}` }],
+    ],
+    [
+      'an oversized labelled image',
+      [
+        {
+          mimeType: 'image/png',
+          name: 'private words',
+          previewDataUrl: `data:image/png;base64,${'AAAA'.repeat(1_800_000)}`,
+        },
+      ],
+    ],
     [
       'too many images',
       Array.from({ length: 11 }, () => ({ mimeType: 'image/png', previewDataUrl: `data:image/png;base64,${PNG}` })),
@@ -251,6 +285,7 @@ describe('fork and rewind', () => {
         setMessage(s.registry, { images });
         const error = yield* Effect.flip(runAtomFn(s.registry, s.atoms.editFromHereAtomFn, edit('two')));
         assert.instanceOf(error, ImageAttachmentRejected);
+        assert.notInclude(error.message, 'private');
         assert.deepStrictEqual(s.calls, []);
         assert.deepStrictEqual(s.events, []);
         assert.strictEqual(s.draft(), 'mine');
@@ -269,15 +304,16 @@ describe('fork and rewind', () => {
         ...current,
         sessions: { ...current.sessions, s2: initialSessionSnapshot('s2', 'active') },
       }));
-      const first = yield* Effect.forkChild(editFromHere(s.registry, edit('two')).pipe(Effect.provide(mockHostLayer)));
+      const first = yield* Effect.forkChild(s.run(edit('two')));
       yield* gate.started;
       yield* s.type('typed');
       const pending = s.registry.get(composerAtom);
       assert.isFalse(pending.canEdit);
       assert.deepStrictEqual(pending.action, { _tag: 'Unavailable', reason: 'PendingClientRequest' });
       yield* runAtomFn(s.registry, s.composer.submitComposerAtomFn, undefined);
-      const duplicate = yield* Effect.flip(editFromHere(s.registry, edit('two')).pipe(Effect.provide(mockHostLayer)));
-      assert.instanceOf(duplicate, SessionRewindRunningTurn);
+      const duplicate = yield* Effect.flip(s.run(edit('two')));
+      assert.instanceOf(duplicate, SessionRewindUnavailable);
+      assert.strictEqual(duplicate.reason, 'rewind');
       s.registry.set(selectedAtom, { _tag: 'Session', sessionId: 's2' });
       assert.isTrue(s.registry.get(composerAtom).canEdit);
       yield* gate.release;
@@ -306,7 +342,7 @@ describe('fork and rewind', () => {
         ...current,
         sessions: { s1: { ...current.sessions.s1, pendingClientRequest: undefined } },
       }));
-      yield* editFromHere(s.registry, edit('two')).pipe(Effect.provide(mockHostLayer));
+      yield* s.run(edit('two'));
       yield* Fiber.join(queued);
       assert.strictEqual(s.draft(), 'queued\n\ntwo');
       assert.deepStrictEqual(s.calls, ['rewind:s1:before:two']);
@@ -317,7 +353,7 @@ describe('fork and rewind', () => {
     Effect.gen(function* () {
       const gate = yield* gated;
       const s = yield* setup();
-      setMessage(s.registry, { images: [{ mimeType: 'image/png', uri: 'file:///proj/disk.png' }] });
+      setMessage(s.registry, { images: [{ mimeType: 'image/png', uri: fileUri('disk.png') }] });
       const slowDisk = layerNoop({ readFile: () => Effect.as(gate.during, new Uint8Array([1])) });
       const running = yield* Effect.forkChild(
         editFromHere(s.registry, edit('two')).pipe(Effect.provide(Layer.merge(mockHostLayer, slowDisk)), Effect.flip),
@@ -331,6 +367,127 @@ describe('fork and rewind', () => {
       assert.instanceOf(yield* Fiber.join(running), SessionRewindCursorUnavailable);
       assert.deepStrictEqual(s.calls, []);
       assert.strictEqual(s.draft(), '');
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('refuses while a subagent works in the background', () =>
+    Effect.gen(function* () {
+      const s = yield* setup();
+      updateHarnessSnapshot(s.registry, CODEX, current => ({
+        ...current,
+        subagents: { c1: { ...initialSubagentSnapshot('c1', 's1'), state: { state: 'running' } } },
+      }));
+      assert.instanceOf(yield* Effect.flip(s.run(edit('two'))), SessionRewindRunningTurn);
+      assert.deepStrictEqual(s.calls, []);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('leaves the draft and the Queued message alone when the image preflight fails', () =>
+    Effect.gen(function* () {
+      const s = yield* setup({}, { running: true });
+      updateHarnessSnapshot(s.registry, CODEX, current => ({
+        ...current,
+        agentCapabilities: { ...current.agentCapabilities, steeringSupported: true },
+      }));
+      setMessage(s.registry, { images: [{ mimeType: 'image/png' }] });
+      yield* s.type('queued');
+      yield* Effect.forkChild(runAtomFn(s.registry, s.composer.submitComposerAtomFn, 'queue'), {
+        startImmediately: true,
+      });
+      yield* Effect.yieldNow;
+      updateHarnessSnapshot(s.registry, CODEX, current => ({
+        ...current,
+        sessions: { s1: { ...current.sessions.s1, pendingClientRequest: undefined } },
+      }));
+      assert.instanceOf(yield* Effect.flip(s.run(edit('two'))), ImageAttachmentRejected);
+      assert.strictEqual(s.draft(), '');
+      assert.notInclude(s.calls, 'rewind:s1:before:two');
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('holds an image attached during the edit until it ends, then applies the cap', () =>
+    Effect.gen(function* () {
+      const gate = yield* gated;
+      const s = yield* setup({ duringRewind: gate.during });
+      setMessage(s.registry, {
+        images: Array.from({ length: 10 }, () => ({
+          mimeType: 'image/png',
+          previewDataUrl: `data:image/png;base64,${PNG}`,
+        })),
+      });
+      const running = yield* Effect.forkChild(s.run(edit('two')));
+      yield* gate.started;
+      const attach = yield* Effect.forkChild(
+        Effect.flip(
+          runAtomFn(s.registry, s.composer.attachComposerImagesAtomFn, { _tag: 'Paths' as const, paths: [DISK] }),
+        ),
+        { startImmediately: true },
+      );
+      yield* Effect.yieldNow;
+      assert.lengthOf(s.attachments(), 0);
+      yield* gate.release;
+      assert.isTrue(yield* Fiber.join(running));
+      assert.instanceOf(yield* Fiber.join(attach), ImageAttachmentRejected);
+      assert.lengthOf(s.attachments(), 10);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('recalls a prompt sent from this webview exactly as typed', () =>
+    Effect.gen(function* () {
+      const s = yield* setup();
+      const text = '    indented <context>mine</context>\n';
+      updateHarnessSnapshot(s.registry, CODEX, current => {
+        const session = current.sessions.s1;
+        const items = session.transcript.items.map(item =>
+          item.id === 'two' ? { ...item, startedAt: 1, text } : item,
+        );
+        return { ...current, sessions: { s1: { ...session, transcript: { ...session.transcript, items } } } };
+      });
+      yield* s.run(edit('two'));
+      assert.strictEqual(s.draft(), text);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('recalls Filesystem Mentions replayed as the structured blocks that were sent', () =>
+    Effect.gen(function* () {
+      const promptBlocks: NonNullable<FakeAgentOpts['promptBlocks']> = [];
+      let replay = Effect.void;
+      const s = yield* setup({ duringLoad: Effect.suspend(() => replay), promptBlocks });
+      updateHarnessSnapshot(s.registry, CODEX, current => ({
+        ...current,
+        agentCapabilities: { ...current.agentCapabilities, promptEmbeddedContext: true },
+      }));
+      const sent = `see [@a.ts](${fileUri('a.ts')}) and [@src](${fileUri('src')})`;
+      yield* s.type(sent);
+      yield* runAtomFn(s.registry, s.composer.submitComposerAtomFn, undefined);
+      assert.deepStrictEqual(
+        promptBlocks[0].map(block => block.type),
+        ['text', 'resource', 'text', 'resource_link'],
+      );
+      const fold = makeHarnessEventFold({
+        launchTarget: CODEX,
+        registry: s.registry,
+        runFork: () => undefined,
+        setModelPickerPrefs: () => undefined,
+      });
+      replay = Effect.sync(() => {
+        for (const content of promptBlocks[0]) {
+          fold.onSessionUpdate('s1', { sessionUpdate: 'user_message_chunk', messageId: 'two', content });
+        }
+        fold.onSessionUpdate('s1', {
+          sessionUpdate: 'cursor_update',
+          cursorId: 'before:two',
+          capabilities: { rewind: {} },
+          anchor: { type: 'user_message', messageId: 'two', position: 'before' },
+        });
+      });
+      updateHarnessSnapshot(s.registry, CODEX, current => ({
+        ...current,
+        sessions: { s1: { ...initialSessionSnapshot('s1', 'inactive'), cwd: CWD } },
+      }));
+      yield* activateSession(s.registry, target).pipe(Effect.provide(s.host));
+      yield* s.run(edit('two'));
+      assert.strictEqual(s.draft(), sent);
     }).pipe(Effect.scoped),
   );
 });

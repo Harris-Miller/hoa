@@ -2,6 +2,7 @@ import { assert, describe, it } from '@effect/vitest';
 
 import {
   prepareChatMarkdownText,
+  recallPromptText,
   stripEmbeddedContextBlocks,
   stripIdeSelectionBlocks,
   stripSystemReminderBlocks,
@@ -135,5 +136,13 @@ describe('prepareChatMarkdownText', () => {
       '<subagent-report id="64908851" status="completed">\nsubagent: Timed hello reply\ntask: Wait\n\nHello, World!\n</subagent-report>';
 
     assert.strictEqual(prepareChatMarkdownText(input), '');
+  });
+});
+
+describe('recallPromptText', () => {
+  it('strips generated blocks but keeps tags quoted in Markdown code, and indentation', () => {
+    const quoted =
+      '    <context>a</context>\n```xml\n<system-reminder>b</system-reminder>\n```\n`<context>c</context>`';
+    assert.strictEqual(recallPromptText(`${quoted}\n<context ref="file:///x">body</context>`), quoted);
   });
 });

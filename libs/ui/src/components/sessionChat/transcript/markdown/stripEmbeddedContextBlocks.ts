@@ -39,11 +39,17 @@ export const stripSubagentReportBlocks = (text: string): string =>
 export const prepareChatMarkdownText = (text: string): string =>
   stripSubagentReportBlocks(stripIdeSelectionBlocks(stripSystemReminderBlocks(stripEmbeddedContextBlocks(text))));
 
+/** Fenced blocks (closed or running to the end), indented code lines and inline code spans. */
+const MARKDOWN_CODE_RE =
+  /^ {0,3}(`{3,}|~{3,})[\s\S]*?(?:\n {0,3}\1[`~]*[ \t]*$|(?![\s\S]))|^(?: {4}|\t).*$|`[^`\n]+`/gm;
+
 /**
- * A sent prompt as editable Composer text: the hidden blocks above removed, everything else (indentation, repeated
- * spaces, chips' raw syntax) left as typed.
+ * A replayed prompt as editable Composer text: the generated blocks above removed, except where the user quoted the
+ * tags in Markdown code; everything else (indentation, repeated spaces, chips' raw syntax) left as typed.
  */
 export const recallPromptText = (text: string): string => {
+  // NUL hides a quoted `<` from the block patterns.
+  const masked = text.replace(MARKDOWN_CODE_RE, code => code.replaceAll('<', '\0'));
   const recalled = [
     EMBEDDED_CONTEXT_BLOCK_RE,
     SYSTEM_REMINDER_BLOCK_RE,
@@ -51,7 +57,13 @@ export const recallPromptText = (text: string): string => {
     SUBAGENT_REPORT_BLOCK_RE,
   ].reduce(
     (current, block) => current.replace(block, match => (match.startsWith('\n') || match.endsWith('\n') ? '\n' : '')),
-    text,
+    masked,
   );
-  return recalled === text ? text : recalled.trim();
+  if (recalled === masked) {
+    return text;
+  }
+  return recalled
+    .replaceAll('\0', '<')
+    .replace(/^(?:[ \t]*\n)+/, '')
+    .trimEnd();
 };

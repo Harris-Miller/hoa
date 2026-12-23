@@ -260,6 +260,15 @@ const currentAttachments = (registry: Registry, target: ComposerTarget): readonl
   return virtual !== null && virtual.id === target.blobId ? virtual.attachments : [];
 };
 
+/** Resolves once no Edit from here is pending on `target`'s Session (at once when none is). */
+const awaitEditFromHere = (registry: Registry, target: ComposerTarget) =>
+  target._tag === 'Session' && target.launchTarget !== undefined
+    ? AtomRegistry.toStream(registry, backendHarnessSnapshotAtom(target.launchTarget)).pipe(
+        Stream.filter(({ sessions }) => sessions[target.sessionId]?.pendingClientRequest !== 'rewind'),
+        Stream.runHead,
+      )
+    : Effect.void;
+
 /** Pre-checks (count, MIME, size) then reads pasted / dropped files. */
 const readFiles = (registry: Registry, target: ComposerTarget, files: readonly File[]) =>
   Effect.gen(function* () {
@@ -313,15 +322,20 @@ const restoreSessionDraft = (registry: Registry, sessionId: string, taken: Draft
   setSessionDraft(registry, sessionId, merged);
 };
 
-/** A Session's image attachments as they are now. */
-export const sessionDraftAttachments = (registry: Registry, sessionId: string): readonly ComposerImageAttachment[] =>
-  registry.get(sessionAttachmentsAtom(sessionId));
+/** A Session's image attachments as they are now, the Queued message's first. */
+export const pendingSessionAttachments = (
+  registry: Registry,
+  sessionId: string,
+): readonly ComposerImageAttachment[] => [
+  ...(registry.get(sessionQueuedAtom(sessionId))?.attachments ?? []),
+  ...registry.get(sessionAttachmentsAtom(sessionId)),
+];
 
 /** Add a recalled prompt after the Session's draft: a blank line between texts, images de-duplicated. */
 export const appendSessionDraft = (registry: Registry, sessionId: string, recalled: Draft): void => {
   const draft = registry.get(sessionDraftAtom(sessionId));
   setSessionDraft(registry, sessionId, {
-    attachments: appendUniqueComposerAttachments(sessionDraftAttachments(registry, sessionId), recalled.attachments),
+    attachments: appendUniqueComposerAttachments(registry.get(sessionAttachmentsAtom(sessionId)), recalled.attachments),
     draft: draft.length === 0 || recalled.draft.length === 0 ? draft + recalled.draft : `${draft}\n\n${recalled.draft}`,
   });
 };
@@ -426,6 +440,8 @@ export const createComposerAtoms = (runtime: HostRuntimeBag) => {
           }
           picked = yield* Effect.forEach(paths, composerImageAttachmentFromPath, { concurrency: 'unbounded' });
         }
+        // The edit checked the caps against the list as it was, so this lands after it.
+        yield* awaitEditFromHere(registry, target);
         let rejected: ImageAttachmentRejected | undefined;
         updateDraft(registry, target, current => {
           const merged = appendUniqueComposerAttachments(current.attachments, picked);

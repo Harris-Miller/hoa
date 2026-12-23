@@ -199,6 +199,50 @@ const resourceLinkToImageRef = (block: unknown): undefined | UserMessageImageRef
   return { mimeType, name, uri };
 };
 
+const safeDecode = (value: string): string => {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+};
+
+/**
+ * A replayed Filesystem Mention sent as a structured block, as the Markdown link it was typed as. Only the uri is
+ * kept: embedded file content is never copied into the transcript. Image links are lifted to image refs instead.
+ */
+const mentionLinkOf = (block: unknown): string | undefined => {
+  if (!isRecord(block)) {
+    return undefined;
+  }
+  let uri: unknown;
+  let name: unknown;
+  if (block.type === 'resource' && isRecord(block.resource)) {
+    ({ uri } = block.resource);
+  } else if (block.type === 'resource_link' && !isImageLikeResourceLink(block)) {
+    ({ name, uri } = block);
+  }
+  if (typeof uri !== 'string' || !uri.startsWith('file://')) {
+    return undefined;
+  }
+  const basename = uri.replace(/\/+$/, '').split('/').pop() ?? uri;
+  const label = typeof name === 'string' && name.length > 0 ? name : safeDecode(basename);
+  const href = uri.replaceAll('(', '%28').replaceAll(')', '%29');
+  return `[@${label.replaceAll('[', '(').replaceAll(']', ')')}](${href})`;
+};
+
+const userTextFromContent = (content: unknown): string | undefined => {
+  if (Array.isArray(content)) {
+    return extractTextFromContent(
+      content.map((block: unknown) => {
+        const mention = mentionLinkOf(block);
+        return mention === undefined ? block : { text: mention, type: 'text' };
+      }),
+    );
+  }
+  return mentionLinkOf(content) ?? extractTextFromContent(content);
+};
+
 /** ACP `type: "image"` ContentBlock → transcript ref with inline preview. */
 const imageContentToImageRef = (block: unknown): undefined | UserMessageImageRef => {
   if (!isRecord(block) || block.type !== 'image') {
@@ -263,9 +307,12 @@ const liftImageMarkdownLinks = (
     return { images: [], text };
   }
 
+  // Only the space around a removed link is closed up: the rest is the prompt as typed (indentation, code blocks).
   let nextText = text;
   for (const link of [...imageLinks].reverse()) {
-    nextText = `${nextText.slice(0, link.start)}${nextText.slice(link.end)}`;
+    const before = nextText.slice(0, link.start);
+    const after = nextText.slice(link.end);
+    nextText = before + (before === '' || /\s$/.test(before) ? after.replace(/^[ \t]+/, '') : after);
   }
 
   const images = imageLinks.map(link => {
@@ -281,10 +328,7 @@ const liftImageMarkdownLinks = (
 
   return {
     images,
-    text: nextText
-      .replace(/[^\S\n]+/g, ' ')
-      .replace(/\n{3,}/g, '\n\n')
-      .trim(),
+    text: nextText.replace(/^(?:[ \t]*\n)+/, '').trimEnd(),
   };
 };
 
@@ -700,6 +744,15 @@ export const rewindCursorForUserMessage = (transcript: SessionTranscript, itemIn
   return best;
 };
 
+/** The user message `itemId` and its Rewind cursor, when it has one. */
+export const rewindCursorForItem = (transcript: SessionTranscript, itemId: string) => {
+  const index = transcript.messageIndices.get(itemId) ?? transcript.items.findIndex(item => item.id === itemId);
+  const item = transcript.items[index];
+  if (item?.kind !== 'user_message') return undefined;
+  const cursorId = rewindCursorForUserMessage(transcript, index);
+  return cursorId === undefined ? undefined : { cursorId, item };
+};
+
 /**
  * The wire messageId a "Fork from here" on this agent item must target: consecutive agent chunks with different ids
  * merge into one item, and the fork must include all of its text, so the LAST id recorded for the item wins.
@@ -962,7 +1015,7 @@ export const reduceSessionUpdate = (transcript: SessionTranscript, update: unkno
     }
 
     case 'user_message_chunk': {
-      const rawText = extractTextFromContent(update.content);
+      const rawText = userTextFromContent(update.content);
       const blockImages = extractImageRefsFromContent(update.content);
       const messageId = typeof update.messageId === 'string' ? update.messageId : undefined;
       const existingIndex = messageId === undefined ? undefined : transcript.messageIndices.get(messageId);

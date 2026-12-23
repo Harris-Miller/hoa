@@ -228,7 +228,7 @@ describe('user_message_chunk image resource_link', () => {
     assert.deepStrictEqual(item.images, [{ mimeType: 'image/png', name: 'a.png', uri: 'file:///tmp/a.png' }]);
   });
 
-  it('ignores non-image resource_link', () => {
+  it('keeps a Filesystem Mention in an array of user content blocks', () => {
     const next = reduceSessionUpdate(emptySessionTranscript(), {
       content: [
         { text: 'hi', type: 'text' },
@@ -239,7 +239,7 @@ describe('user_message_chunk image resource_link', () => {
 
     assert.strictEqual(next.items.length, 1);
     const item = expectUserMessage(next.items[0]);
-    assert.strictEqual(item.text, 'hi');
+    assert.strictEqual(item.text, 'hi\n[@a.txt](file:///tmp/a.txt)');
     assert.strictEqual(item.images, undefined);
   });
 

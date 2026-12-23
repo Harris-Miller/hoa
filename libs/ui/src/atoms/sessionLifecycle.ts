@@ -58,7 +58,7 @@ import {
 import { normalizeSystemPrompt } from '../host/sessionSystemPrompt.ts';
 import { annotateLaunchTargetLogs, annotateSessionLogs } from '../host/sessionTelemetry.ts';
 import { rewindablePosition, trimTranscriptToCursor } from '../host/sessionUpdateReducer.ts';
-import { sessionHasLiveWork } from '../host/subagent.ts';
+import { hasWorkingSubagent, sessionHasLiveWork } from '../host/subagent.ts';
 import { backendHarnessSnapshotAtom, configOptionIndexAtom, requireLaunchTargetUsable } from './backendState.atoms.ts';
 import { cancelPrompt } from './chat.atoms.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
@@ -556,6 +556,11 @@ export class SessionRewindRunningTurn extends Schema.TaggedError<SessionRewindRu
   'SessionRewindRunningTurn',
   {},
 ) {}
+/** The Session cannot take an edit right now, though no Turn is running. */
+export class SessionRewindUnavailable extends Schema.TaggedError<SessionRewindUnavailable>()(
+  'SessionRewindUnavailable',
+  { reason: Schema.Literals(['config', 'inactive', 'rewind']) },
+) {}
 export class SessionRewindCursorUnavailable extends Schema.TaggedError<SessionRewindCursorUnavailable>()(
   'SessionRewindCursorUnavailable',
   { cursorId: Schema.String },
@@ -570,7 +575,10 @@ export const rewindSession = Effect.fn('rewindSession')(
     const snapshot = yield* usableHarnessOrSkip(registry, arg.launchTarget, 'rewindSession');
     if (snapshot === undefined) return false;
     yield* requireAgentCapability(snapshot.agentCapabilities, arg.launchTarget, 'sessionRewind');
-    if (snapshot.sessions[arg.sessionId]?.pendingClientRequest === 'prompt') {
+    if (
+      snapshot.sessions[arg.sessionId]?.pendingClientRequest === 'prompt' ||
+      hasWorkingSubagent(snapshot.subagents, arg.sessionId)
+    ) {
       return yield* new SessionRewindRunningTurn({});
     }
     // Never call the agent for a cursor the transcript cannot resolve: the trim would silently do nothing.

@@ -4,6 +4,7 @@ import {
   SessionRewindCursorUnavailable,
   SessionRewindRefused,
   SessionRewindRunningTurn,
+  SessionRewindUnavailable,
 } from '../../../atoms/sessionLifecycle.ts';
 import { ImageAttachmentRejected } from '../../../host/composerImageAttachment.ts';
 
@@ -18,9 +19,16 @@ const REFUSED: Record<RewindRefusalReason, string> = {
   providerRefused: CANNOT_REWIND_HERE,
 };
 
+const UNAVAILABLE: Record<SessionRewindUnavailable['reason'], string> = {
+  config: 'Wait for the configuration change to finish',
+  inactive: 'This session is not active',
+  rewind: 'An edit from here is already in progress',
+};
+
 /** Plain, user-facing message for a failed Edit from here (image preflight) or its Rewind. */
 export const rewindErrorMessage = (error: unknown): string => {
   if (error instanceof ImageAttachmentRejected) return error.message;
+  if (error instanceof SessionRewindUnavailable) return UNAVAILABLE[error.reason];
   if (error instanceof SessionRewindRunningTurn) return WAIT_FOR_TURN;
   if (error instanceof SessionRewindCursorUnavailable) return 'This point can no longer be rewound to';
   if (error instanceof SessionRewindRefused) return REFUSED[error.reason];

@@ -1,9 +1,10 @@
 import { Atom } from 'effect/reactivity';
 
 import { forksAtMessage } from '../host/agentCapabilities.ts';
-import { rewindCursorForUserMessage } from '../host/sessionUpdateReducer.ts';
+import { rewindCursorForItem } from '../host/sessionUpdateReducer.ts';
 import {
   selectedAtom,
+  selectedBackendHarnessBackgroundActiveAtom,
   selectedBackendHarnessCanForkAtom,
   selectedBackendHarnessCanRewindAtom,
   selectedSessionAtom,
@@ -46,9 +47,7 @@ export const rewindCursorForItemAtom = Atom.family((itemId: string) =>
     if (!get(selectedBackendHarnessCanRewindAtom)) return undefined;
     const session = get(selectedSessionAtom);
     if (session?.status !== 'active' || session.pendingClientRequest !== undefined) return undefined;
-    const { transcript } = session;
-    const index = transcript.messageIndices.get(itemId) ?? transcript.items.findIndex(item => item.id === itemId);
-    if (transcript.items[index]?.kind !== 'user_message') return undefined;
-    return rewindCursorForUserMessage(transcript, index);
+    if (get(selectedBackendHarnessBackgroundActiveAtom)) return undefined;
+    return rewindCursorForItem(session.transcript, itemId)?.cursorId;
   }),
 );
