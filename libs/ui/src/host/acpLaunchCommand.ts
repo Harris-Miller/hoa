@@ -5,13 +5,14 @@ import { MAX_SUBAGENT_WAIT_MS } from '@lib/hub/protocol';
  * or native Vendor CLI (`cursor-agent acp`, `agy acp`).
  */
 import { ACP_ADAPTER_VERSION, CODE_NAMESPACE } from '@lib/hub/telemetryKeys';
-import { Effect, Redacted } from 'effect';
+import { Effect, Option, Redacted } from 'effect';
 import { Path } from 'effect/Path';
 import { ChildProcess } from 'effect/process';
 
 import type { AcpAdapterLaunchTarget, AgentLaunchTarget } from './agentLaunchTarget.ts';
 import { MissingLaunchPrerequisite, requireExecutableOnPath } from './findExecutableOnPath.ts';
 import { npmAdapterEntryRelativePath, resolveActiveRuntime } from './providerRuntime.ts';
+import { runCapturedProcess } from './runCapturedProcess.ts';
 import { annotateLaunchTargetLogs } from './sessionTelemetry.ts';
 import { requireVendorCliAuthenticated } from './vendorCliAuth.ts';
 
@@ -87,12 +88,41 @@ const makeCursorNativeCommand = Effect.fn('makeCursorNativeCommand')(function* (
   return ChildProcess.make('cursor-agent', [...cursorAcpArgs(os.env())], pipedSpawnOptions);
 });
 
+/** Bound the version probe so a hung CLI cannot block bootstrap. */
+const AGY_VERSION_TIMEOUT = '3 seconds' as const;
+
+/**
+ * `agy acp` first shipped in 1.5.0. Only a version read as older blocks the launch: a failed, slow or unrecognised
+ * `agy --version` continues, so a change in its output cannot break a working install.
+ */
+const requireAgyWithAcp = Effect.fn('requireAgyWithAcp')(function* () {
+  const result = yield* runCapturedProcess('agy', ['--version']).pipe(
+    Effect.timeoutOption(AGY_VERSION_TIMEOUT),
+    Effect.orElseSucceed(() => Option.none()),
+  );
+  if (Option.isNone(result) || result.value.exitCode !== 0) {
+    return;
+  }
+  const match = /^v?((\d+)\.(\d+)\.\d+)/.exec(result.value.stdout.trim());
+  if (match === null) {
+    return;
+  }
+  const [, version, major, minor] = match;
+  if (Number(major) < 1 || (Number(major) === 1 && Number(minor) < 5)) {
+    return yield* new MissingLaunchPrerequisite({
+      executable: 'agy',
+      message: `\`agy\` ${version} is too old (need 1.5.0 or later). Run \`agy update\` in a terminal, then Recheck`,
+    });
+  }
+});
+
 /**
  * The vendor CLI on PATH, spawned as exactly `agy acp` (Antigravity CLI 1.5.0+). Sign-in is the CLI's own
  * (`agy acp --login`), so there is no auth probe: a signed-out CLI answers `auth_required` over ACP.
  */
 const makeAntigravityNativeCommand = Effect.fn('makeAntigravityNativeCommand')(function* () {
   yield* requireExecutableOnPath('agy');
+  yield* requireAgyWithAcp();
   return ChildProcess.make('agy', ['acp'], pipedSpawnOptions);
 });
 

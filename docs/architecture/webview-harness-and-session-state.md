@@ -82,7 +82,7 @@ flowchart TD
 ```mermaid
 flowchart TD
   A["runBackendHarness"] --> B["bootstrapOnce (root span)<br/>phase: connecting"]
-  B --> CMD["makeAcpLaunchCommand<br/>runtime from ~/.hoa/providers/&lt;id&gt;/current.json,<br/>CLI on PATH, vendor CLI auth probe<br/>(none for Antigravity)"]
+  B --> CMD["makeAcpLaunchCommand<br/>runtime from ~/.hoa/providers/&lt;id&gt;/current.json,<br/>CLI on PATH, vendor CLI auth probe<br/>(Antigravity: version check instead)"]
   CMD -- "MissingLaunchPrerequisite /<br/>VendorNotAuthenticated" --> TERM["phase: error<br/>(terminal until Restart)"]
   CMD --> CONN["connectAcpAgent(command, client handlers)<br/>spawn + stdio + wire tap"]
   CONN --> REG["registerBackendConnection<br/>(lives for this attempt's scope)"]

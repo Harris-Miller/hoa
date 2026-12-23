@@ -41,9 +41,9 @@ describe('Tauri shell scope', () => {
     assert.deepStrictEqual(entry.args, hold.args);
   });
 
-  it('spawns the Antigravity CLI only as `agy acp`', () => {
+  it('spawns the Antigravity CLI only as `agy acp` or `agy --version`', () => {
     const entries = spawnScope().filter(candidate => candidate.cmd === 'agy');
-    assert.deepStrictEqual(entries, [{ args: ['acp'], cmd: 'agy', name: 'agy' }]);
+    assert.deepStrictEqual(entries, [{ args: [{ validator: '^(acp|--version)$' }], cmd: 'agy', name: 'agy' }]);
   });
 
   it('checks the Windows agy install dir with a real Tauri base-directory token', () => {

@@ -76,7 +76,7 @@
         { "args": true, "cmd": "claude", "name": "claude" },
         { "args": true, "cmd": "codex", "name": "codex" },
         { "args": true, "cmd": "cursor-agent", "name": "cursor-agent" },
-        { "args": ["acp"], "cmd": "agy", "name": "agy" },
+        { "args": [{ "validator": "^(acp|--version)$" }], "cmd": "agy", "name": "agy" },
         { "args": true, "cmd": "fd", "name": "fd" },
         { "args": true, "cmd": "fdfind", "name": "fdfind" },
         { "args": true, "cmd": "git", "name": "git" },

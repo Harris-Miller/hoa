@@ -130,6 +130,34 @@ const authFailSpawnerLayer = Layer.succeed(
   ),
 );
 
+const agyVersionSpawnerLayer = (output: string, exitCode = 0) =>
+  Layer.succeed(
+    ChildProcessSpawner.ChildProcessSpawner,
+    ChildProcessSpawner.make(command => {
+      assert.deepStrictEqual(command._tag === 'StandardCommand' && [command.command, ...command.args], [
+        'agy',
+        '--version',
+      ]);
+      const stdout = new TextEncoder().encode(output);
+      return Effect.succeed(
+        ChildProcessSpawner.makeHandle({
+          all: Stream.make(stdout),
+          exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(exitCode)),
+          exitStatus: Effect.succeed({ _tag: 'Exited' as const, code: ChildProcessSpawner.ExitCode(exitCode) }),
+          getInputFd: () => Sink.drain,
+          getOutputFd: () => Stream.empty,
+          isRunning: Effect.succeed(false),
+          kill: () => Effect.void,
+          pid: ChildProcessSpawner.ProcessId(1),
+          stderr: Stream.empty,
+          stdin: Sink.drain,
+          stdout: Stream.make(stdout),
+          unref: Effect.succeed(Effect.void),
+        }),
+      );
+    }),
+  );
+
 const pathServices = (
   env: Readonly<Record<string, string>>,
   existing: ReadonlySet<string>,
@@ -284,6 +312,58 @@ describe('makeAcpLaunchCommand', () => {
       ),
     );
   });
+
+  const agyServices = (spawner: Layer.Layer<ChildProcessSpawner.ChildProcessSpawner>) =>
+    adapterServices({ PATH: '/usr/bin' }, new Set([posix.join('/usr/bin', 'agy')]), spawner);
+
+  it.effect.each(['1.4.9\n', 'v0.9.0\n'])('refuses an `agy` without ACP support: %j', output =>
+    Effect.gen(function* () {
+      const error = yield* makeAcpLaunchCommand('antigravity-acp').pipe(Effect.flip);
+      assert.strictEqual(error._tag, 'MissingLaunchPrerequisite');
+      assert.strictEqual(
+        error.message,
+        `\`agy\` ${output.trim().replace('v', '')} is too old (need 1.5.0 or later). Run \`agy update\` in a terminal, then Recheck`,
+      );
+    }).pipe(Effect.provide(agyServices(agyVersionSpawnerLayer(output)))),
+  );
+
+  it.effect.each([
+    ['1.5.0\n', 0],
+    ['1.10.0\n', 0],
+    ['2.0.0\n', 0],
+    ['unrecognised\n', 0],
+    ['1.4.9\n', 1],
+  ] as const)('launches `agy` when its version is supported or unreadable: %j (exit %i)', ([output, exitCode]) =>
+    Effect.gen(function* () {
+      const command = yield* makeAcpLaunchCommand('antigravity-acp');
+      assert.deepStrictEqual(command.args, ['acp']);
+    }).pipe(Effect.provide(agyServices(agyVersionSpawnerLayer(output, exitCode)))),
+  );
+
+  it.effect('launches `agy` when the version probe cannot spawn', () =>
+    Effect.gen(function* () {
+      const command = yield* makeAcpLaunchCommand('antigravity-acp');
+      assert.deepStrictEqual(command.args, ['acp']);
+    }).pipe(
+      Effect.provide(
+        agyServices(
+          Layer.succeed(
+            ChildProcessSpawner.ChildProcessSpawner,
+            ChildProcessSpawner.make(() =>
+              Effect.fail(
+                PlatformError.systemError({
+                  _tag: 'PermissionDenied',
+                  description: 'refused',
+                  method: 'spawn',
+                  module: 'ChildProcess',
+                }),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
 
   it.effect('finds the official Windows install location `agy.exe` on PATH', () => {
     const agyDir = win32.join('C:\\', 'Users', 'op', 'AppData', 'Local', 'agy', 'bin');
