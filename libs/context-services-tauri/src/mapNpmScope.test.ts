@@ -20,6 +20,10 @@ describe('npmScopeNameFor', () => {
       'provider-npm-view',
     );
     assert.strictEqual(npmScopeNameFor(install()), 'provider-npm-install');
+    assert.strictEqual(
+      npmScopeNameFor(install({ prefix: PREFIX.replace('/.hoa/', '/.hoa-dev/') })),
+      'provider-npm-install',
+    );
   });
 
   it('refuses other packages, versions, flags, extra arguments, and a prefix that disagrees with the package', () => {

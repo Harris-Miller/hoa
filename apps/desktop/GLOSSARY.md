@@ -4,6 +4,19 @@ Tauri + React desktop application that hosts the **Agent Harness** — an ACP Cl
 
 ## Application
 
+**HOA Dev**:
+The development build, installed beside HOA with its own identifier, home, Hub and Bundled VS Code extension (`hoa-vscode-dev`); its updater is off. There are two Hubs, one per home.
+
+**Cross-home import**:
+The Hub adding the other home's Projects, Workstreams, Tracked sessions and Session links to its own database. Additive; the source is never written to.
+_Avoid_: sync, migration
+
+**Local removal exclusion**:
+The record that a session was removed on this side, so a Cross-home import does not bring it back.
+
+**Legacy branch database**:
+A retired per-Git-branch development database left in `~/.hoa`. HOA Dev imports it once and leaves the file.
+
 **Agent Harness**:
 The desktop app's core responsibility: spawn ACP Agent subprocesses, negotiate capabilities, run sessions, and fulfill Client-side ACP requests (filesystem, terminal, permissions) on behalf of the user.
 _Avoid_: Orchestrator (product/repo name only today — never a Harness domain synonym; expect this word to be redefined when Orchestrator becomes a Harness feature), client app, IDE

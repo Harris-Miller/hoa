@@ -56,6 +56,8 @@ export const EXECUTABLE_PATH = 'executable.path';
 export const PROCESS_EXIT_CODE = 'process.exit_code';
 /** The stderr of a finished process (private: always `Redacted`). */
 export const PROCESS_STDERR = 'process.stderr';
+/** Why a cross-home import could not read its source: a closed code. */
+export const IMPORT_CODE = 'hub.import.code';
 /** The port the hub listens on. */
 export const HUB_PORT = 'hub.port';
 /** Which config probe step a log is about. */

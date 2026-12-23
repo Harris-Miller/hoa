@@ -19,7 +19,14 @@ export {
   type ConfigOptionIndexDocument,
 } from './ConfigOptionIndexDocument.ts';
 export {
+  HOA_DEV_HOME_DIRNAME,
   HOA_HOME_DIRNAME,
+  HOA_HOME_DIRNAMES,
+  homeDirnameFor,
+  homeDisplayPath,
+  resolveDefaultHome,
+  SEEDABLE_USER_SETTING_KEYS,
+  seedDevUserSettingsIfNeeded,
   ensureHome,
   readUserSettings,
   readUserSettingsStrict,

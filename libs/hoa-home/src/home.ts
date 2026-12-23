@@ -1,27 +1,43 @@
-import { OS } from '@lib/context-services';
-import { Effect, Schema } from 'effect';
+import { buildTarget, OS } from '@lib/context-services';
+import type { BuildTarget } from '@lib/context-services';
+import { Effect, Redacted, Schema } from 'effect';
 import { FileSystem } from 'effect/FileSystem';
 import { Path } from 'effect/Path';
 
 import { defaultSettings, UserSettingsJsonString } from './UserSettings.ts';
 import type { UserSettings } from './UserSettings.ts';
 
-/** Directory name under the user home for Harness Orchestrating Agents state. */
+/** Directory name under the user home for Harness Orchestrating Agents state (production). */
 export const HOA_HOME_DIRNAME = '.hoa' as const;
+/** The development build's own home, so HOA Dev runs beside an installed HOA. */
+export const HOA_DEV_HOME_DIRNAME = '.hoa-dev' as const;
+export const HOA_HOME_DIRNAMES = [HOA_HOME_DIRNAME, HOA_DEV_HOME_DIRNAME] as const;
+
+export const homeDirnameFor = (target: BuildTarget = buildTarget): (typeof HOA_HOME_DIRNAMES)[number] =>
+  target === 'dev' ? HOA_DEV_HOME_DIRNAME : HOA_HOME_DIRNAME;
+
+/** `~/.hoa` or `~/.hoa-dev`, for user-facing text. */
+export const homeDisplayPath = (target: BuildTarget = buildTarget): string => `~/${homeDirnameFor(target)}`;
+
+/** The profile's home under the OS home, ignoring `HOA_HOME`. */
+export const resolveDefaultHome = Effect.fn('resolveDefaultHome')(function* (target: BuildTarget) {
+  const os = yield* OS;
+  const path = yield* Path;
+  return path.join(os.homedir(), homeDirnameFor(target));
+});
 
 /**
- * The HOA home. `HOA_HOME` (host process env) replaces the whole `~/.hoa` directory, matching the Hub process's
+ * The HOA home. `HOA_HOME` (host process env) replaces the whole directory, matching the Hub process's
  * `hubHome()`: how a test build isolates app state, Hub discovery and the database from the real home. Unset or empty
  * in every normal build.
  */
-export const resolveHome = Effect.fn('resolveHome')(function* () {
+export const resolveHome = Effect.fn('resolveHome')(function* (target: BuildTarget = buildTarget) {
   const os = yield* OS;
-  const path = yield* Path;
   const override = os.env().HOA_HOME;
   if (override !== undefined && override !== '') {
     return override;
   }
-  return path.join(os.homedir(), HOA_HOME_DIRNAME);
+  return yield* resolveDefaultHome(target);
 });
 
 export const ensureHome = Effect.fn('ensureHome')(function* () {
@@ -31,15 +47,15 @@ export const ensureHome = Effect.fn('ensureHome')(function* () {
   return home;
 });
 
-export const settingsPath = Effect.fn('settingsPath')(function* () {
+export const settingsPath = Effect.fn('settingsPath')(function* (target: BuildTarget = buildTarget) {
   const path = yield* Path;
-  const home = yield* resolveHome();
+  const home = yield* resolveHome(target);
   return path.join(home, 'settings.json');
 });
 
-export const readUserSettings = Effect.fn('readUserSettings')(function* () {
+export const readUserSettings = Effect.fn('readUserSettings')(function* (target: BuildTarget = buildTarget) {
   const fs = yield* FileSystem;
-  const filePath = yield* settingsPath();
+  const filePath = yield* settingsPath(target);
   const present = yield* fs.exists(filePath);
   if (!present) {
     return defaultSettings;
@@ -80,3 +96,76 @@ export const writeUserSettings = Effect.fn('writeUserSettings')(function* (userS
   const withNewline = encoded.endsWith('\n') ? encoded : `${encoded}\n`;
   yield* fs.writeFileString(filePath, withNewline);
 });
+
+/**
+ * The ordinary preferences a new development home copies from production. An allowlist: ports, the skipped extension
+ * version, first-run state, the legacy `theme` and unknown keys never cross over.
+ */
+export const SEEDABLE_USER_SETTING_KEYS = [
+  'alwaysHiddenGlobs',
+  'appOrchestratedAgentsEnabled',
+  'chatMarkdownRenderer',
+  'chatWidth',
+  'commandOverrides',
+  'confirmSessionDelete',
+  'darkTheme',
+  'developerModeEnabled',
+  'handoffModes',
+  'hiddenCommands',
+  'hiddenModels',
+  'keepAwakeEnabled',
+  'lightTheme',
+  'matchVscodeTheme',
+  'midTurnSend',
+  'modelOrder',
+  'nestHandoffTargets',
+  'notificationSoundEnabled',
+  'notificationsEnabled',
+  'notifyOnlyWhenUnfocused',
+  'paintedSlot',
+  'providerEnabled',
+  'showArchived',
+  'workstreamsEnabled',
+] as const satisfies readonly (keyof UserSettings)[];
+
+/**
+ * Once, on a development home with neither `settings.json` nor a database, copies production's ordinary preferences.
+ * Writes the file even when there is nothing to copy, so it never runs again. Never fails: seeding cannot block startup.
+ * Returns whether it wrote. `prodHome` overrides the production home (tests).
+ */
+export const seedDevUserSettingsIfNeeded = (
+  options: { readonly target?: BuildTarget; readonly prodHome?: string } = {},
+) =>
+  Effect.gen(function* () {
+    const os = yield* OS;
+    const override = os.env().HOA_HOME;
+    // An isolated run never reads the real production home.
+    const isolated = override !== undefined && override !== '' && options.prodHome === undefined;
+    if ((options.target ?? buildTarget) !== 'dev' || isolated) {
+      return false;
+    }
+    const fs = yield* FileSystem;
+    const path = yield* Path;
+    const devHome = yield* resolveHome('dev');
+    const settingsFile = path.join(devHome, 'settings.json');
+    if ((yield* fs.exists(settingsFile)) || (yield* fs.exists(path.join(devHome, 'hoa.sqlite')))) {
+      return false;
+    }
+    const prodHome = options.prodHome ?? (yield* resolveDefaultHome('prod'));
+    const source: UserSettings = yield* fs.readFileString(path.join(prodHome, 'settings.json')).pipe(
+      Effect.flatMap(Schema.decodeEffect(UserSettingsJsonString)),
+      Effect.orElseSucceed(() => defaultSettings),
+    );
+    const seeded = Object.fromEntries(
+      SEEDABLE_USER_SETTING_KEYS.flatMap(key => (source[key] === undefined ? [] : [[key, source[key]]])),
+    );
+    const encoded = yield* Schema.encodeEffect(UserSettingsJsonString)(seeded);
+    yield* fs.makeDirectory(devHome, { recursive: true });
+    yield* fs.writeFileString(settingsFile, `${encoded.trimEnd()}\n`);
+    return true;
+  }).pipe(
+    Effect.catch(error =>
+      Effect.logWarning('Could not seed the development settings', Redacted.make(error)).pipe(Effect.as(false)),
+    ),
+    Effect.withSpan('seedDevUserSettingsIfNeeded'),
+  );

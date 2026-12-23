@@ -24,7 +24,7 @@ New features normally work **inside** the areas below. Changing an area itself n
    - Pending interactions are settled in one place, at most once.
 6. **What is stored where.**
    - The Hub store holds Projects, Tracked sessions, Pins, Workstreams and session links.
-   - HOA home (`~/.hoa`) holds User settings, Provider runtimes and per-provider caches. It also holds the Hub's own files: its databases, their backups (`sql-backups/`), logs and discovery files.
+   - HOA home (`~/.hoa`; `~/.hoa-dev` for HOA Dev, root ADR 0008) holds User settings, Provider runtimes and per-provider caches. It also holds the Hub's own files: its databases, their backups (`sql-backups/`), logs and discovery files.
    - The webview's `localStorage` holds UI-only state that is safe to lose: panel layouts, collapsed sections, whether the Developer panel is open, and the theme paint cache. The desktop window's size and position are kept by the Tauri window-state plugin.
    - The agents own transcripts; HOA does not store them.
    - Do not add a new place to store data, and do not write a **destructive** Hub schema migration: one that drops or renames a table or column, or deletes or rewrites existing rows. Additive migrations are ordinary work.

@@ -4,6 +4,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import type { FC } from 'react';
 
 import { AppUpdateCheckMount } from '../components/AppUpdateCheckMount.tsx';
+import { DevProductionImportMount } from '../components/DevProductionImportMount.tsx';
 
 const RootComponent: FC = () => {
   return (
@@ -17,6 +18,7 @@ const RootComponent: FC = () => {
     >
       <HarnessMounts>
         <AppUpdateCheckMount />
+        <DevProductionImportMount />
         <VscodeExtensionUpdateDialog />
         <Outlet />
       </HarnessMounts>

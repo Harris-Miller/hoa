@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { link, unlink } from 'node:fs/promises';
+import { mkdir, readFile, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 
@@ -24,32 +24,31 @@ import {
   Ref,
   Schema,
   Scope,
+  Semaphore,
   Tracer,
 } from 'effect';
 import { McpProtocol, McpServer } from 'effect/ai';
 import { HttpMiddleware, HttpRouter, HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http';
 import { Socket } from 'effect/socket';
 
+import { makeImportOps } from './database/importer.ts';
 import type { Database } from './database/startup.ts';
 import type { StartupFailure } from './database/startupFailure.ts';
 import {
   AppSessionId,
-  BranchDatabaseFile,
   ClientKind,
   ClientMessage,
-  databaseIdentity,
   HUB_APP_ID,
   HUB_HOST,
   InvalidStoreRequest,
   MAX_CLIENT_FRAME_BYTES,
-  PRODUCTION_DATABASE_FILE,
   PROTOCOL_VERSION,
   StoreError,
   StoreInternalError,
   StoreNotReady,
   StoreOps,
 } from './protocol.ts';
-import type { HealthPayload, StartupCode, StoreChange, StoreRequestFrame } from './protocol.ts';
+import type { HealthPayload, HubProfile, StartupCode, StoreChange, StoreRequestFrame } from './protocol.ts';
 import { makeHubState, notConnected } from './state.ts';
 import { makeHubStore } from './store/hubStore.ts';
 import { APP_SESSION_ID, HUB_CLIENT_KIND } from './telemetryKeys.ts';
@@ -68,6 +67,10 @@ export type HubOptions = {
   /** The non-secret, path-free name of the database `database` opens; `/health` reports it from the first request. */
   readonly databaseIdentity: string;
   readonly home?: string;
+  /** Which build this hub serves; `prod` when absent. */
+  readonly profile?: HubProfile;
+  /** The other profile's HOA home, imported from; absent for an isolated run. */
+  readonly peerHome?: string;
   /** Grace once no client is connected (also from start), before `awaitIdle` completes. */
   readonly idleGrace: Duration.Input;
   /** `0` binds an ephemeral port (tests). */
@@ -111,6 +114,19 @@ export const startHub = Effect.fnUntraced(function* (
   const status = yield* Ref.make<HubStatus>({ _tag: 'starting' });
   const database = yield* Ref.make<Option.Option<Database>>(Option.none());
   const startup = yield* Deferred.make<Database, StartupFailure>();
+  /** One import at a time: overlapping pulls and retries run in order. */
+  const importLock = Semaphore.makeUnsafe(1);
+  const hubScope = yield* Scope.Scope;
+  const profile = options.profile ?? 'prod';
+  const importOps = (current: Database, notify: (change: StoreChange) => Effect.Effect<void>) =>
+    makeImportOps({
+      home: options.home,
+      lock: importLock,
+      notify,
+      peerHome: options.peerHome,
+      profile,
+      sql: current.sql,
+    });
   const shutdownRequested = yield* Deferred.make<undefined>();
 
   const armIdle = Effect.gen(function* () {
@@ -180,13 +196,15 @@ export const startHub = Effect.fnUntraced(function* (
         return yield* respondStoreError(send, frame.requestId, new StoreNotReady({}));
       }
       const committed: StoreChange[] = [];
+      const notify = (change: StoreChange) =>
+        Effect.sync(() => {
+          committed.push(change);
+        });
       const store = makeHubStore(
         current.value.sql,
-        change =>
-          Effect.sync(() => {
-            committed.push(change);
-          }),
+        notify,
         Option.match(current.value.recovery, { onNone: () => Effect.succeed(false), onSome: r => r.failing }),
+        importOps(current.value, notify),
       );
       const publish = Effect.suspend(() =>
         committed.length === 0
@@ -269,7 +287,10 @@ export const startHub = Effect.fnUntraced(function* (
         return state.resolve(clientId, message.requestId, { isError: message.isError, result: message.result });
       }
       case 'store': {
-        return handleStoreRequest(send, message);
+        // An import reads another home and can take seconds: it must not stall this client's other frames.
+        return message.op === 'importFromPeer' || message.op === 'retryLegacyBranchImports'
+          ? handleStoreRequest(send, message).pipe(Effect.forkIn(hubScope), Effect.asVoid)
+          : handleStoreRequest(send, message);
       }
     }
   };
@@ -383,46 +404,37 @@ export const startHub = Effect.fnUntraced(function* (
     }),
   );
 
-  const bootstrapRoute = HttpRouter.add(
+  // The other profile's hub asks for a consistent copy of this database (the owner holds it exclusively, so nothing else
+  // can read it). Same secret as `/clients`; the hub picks the path, never the caller.
+  const snapshotRoute = HttpRouter.add(
     'POST',
-    '/bootstrap',
+    '/snapshot',
     Effect.gen(function* () {
       const request = yield* HttpServerRequest.HttpServerRequest;
       const query = new URL(request.url, 'http://hub.local').searchParams;
-      if (query.get('secret') !== options.secret) return HttpServerResponse.text('Bad secret', { status: 401 });
-      const name = Schema.decodeUnknownOption(BranchDatabaseFile)(query.get('database'));
-      if (Option.isNone(name)) {
-        return HttpServerResponse.text('Invalid database name', { status: 400 });
+      if (query.get('secret') !== options.secret) {
+        return HttpServerResponse.text('Bad secret', { status: 401 });
       }
       const current = yield* Ref.get(database);
-      if (
-        Option.isNone(current) ||
-        options.home === undefined ||
-        current.value.identity !== databaseIdentity(PRODUCTION_DATABASE_FILE)
-      ) {
-        return HttpServerResponse.text('Production database unavailable', { status: 503 });
+      if (Option.isNone(current) || options.home === undefined) {
+        return HttpServerResponse.text('Database unavailable', { status: 503 });
       }
-      const destination = join(options.home, name.value);
-      const staging = `${destination}.${randomUUID()}.tmp`;
-      const copied = yield* current.value.sql
-        .backup(staging)
-        .pipe(
-          Effect.andThen(
-            Effect.tryPromise(() => link(staging, destination)).pipe(
-              Effect.catch(error =>
-                error.cause instanceof Error && 'code' in error.cause && error.cause.code === 'EEXIST'
-                  ? Effect.void
-                  : Effect.fail(error),
-              ),
-            ),
+      const directory = join(options.home, 'tmp-snapshots');
+      const staging = join(directory, `snapshot-${randomUUID()}.sqlite`);
+      const bytes = yield* Effect.tryPromise(() => mkdir(directory, { recursive: true })).pipe(
+        Effect.andThen(current.value.sql.backup(staging)),
+        Effect.andThen(Effect.tryPromise(() => readFile(staging))),
+        Effect.ensuring(
+          Effect.promise(() =>
+            Promise.all(['', '-wal', '-shm', '-journal'].map(suffix => rm(`${staging}${suffix}`, { force: true }))),
           ),
-          Effect.ensuring(Effect.promise(() => unlink(staging).catch(() => undefined))),
-          Effect.option,
-        );
-      return Option.isSome(copied)
-        ? HttpServerResponse.text('Ready')
-        : HttpServerResponse.text('Backup failed', { status: 500 });
-    }).pipe(Effect.map(response => HttpServerResponse.setHeader(response, 'access-control-allow-origin', '*'))),
+        ),
+        Effect.option,
+      );
+      return Option.isSome(bytes)
+        ? HttpServerResponse.uint8Array(bytes.value, { contentType: 'application/octet-stream' })
+        : HttpServerResponse.text('Snapshot failed', { status: 500 });
+    }),
   );
 
   // `allowedOrigins` left undefined: `layerHttp` refuses any request carrying an `Origin` header (DNS rebinding).
@@ -437,7 +449,7 @@ export const startHub = Effect.fnUntraced(function* (
     version: '0.1.0',
   }).pipe(Layer.provide(BearerAuth.layer));
 
-  const app = Layer.mergeAll(mcpLayer, clientsRoute, healthRoute, shutdownRoute, bootstrapRoute);
+  const app = Layer.mergeAll(mcpLayer, clientsRoute, healthRoute, shutdownRoute, snapshotRoute);
   const serverLayer = NodeHttpServer.layer(createServer, {
     gracefulShutdownTimeout: '3 seconds',
     host: HUB_HOST,
@@ -489,6 +501,23 @@ export const startHub = Effect.fnUntraced(function* (
                   ),
                   Effect.forkIn(scope),
                 ),
+        ),
+        // HOA Dev brings in the branch databases earlier builds left in `~/.hoa`, once, in the background.
+        Effect.andThen(
+          profile === 'dev' && options.peerHome !== undefined
+            ? importOps(opened, change => state.broadcast({ change, type: 'storeChanged' }))
+                .retryLegacyBranchImports({})
+                .pipe(
+                  Effect.andThen(
+                    Option.match(opened.recovery, {
+                      onNone: () => Effect.void,
+                      onSome: recovery => recovery.markDirty,
+                    }),
+                  ),
+                  Effect.ignoreCause({ log: true }),
+                  Effect.forkIn(scope),
+                )
+            : Effect.void,
         ),
         // A recovery backup that starts or stops failing is announced, so clients show or clear their warning at once.
         Effect.andThen(

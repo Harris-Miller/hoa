@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -20,15 +19,8 @@ const appVersion =
 const host = process.env.TAURI_DEV_HOST;
 
 // https://vite.dev/config/
-export default defineConfig(({ command, mode }) => {
+export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, rootDir, '');
-  const branch =
-    command === 'serve'
-      ? execFileSync('git', ['branch', '--show-current'], { cwd: rootDir, encoding: 'utf8' }).trim()
-      : '';
-  if (command === 'serve' && branch === '') {
-    throw new Error('Live development requires a Git branch; detached HEAD is not supported.');
-  }
   return {
     // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`
     //
@@ -42,7 +34,6 @@ export default defineConfig(({ command, mode }) => {
       // Test-only mock ACP launch target: on only in `--mode e2e` (`tauri:build:e2e`), never from a shell variable, so
       // no release or dev build can pick it up by accident.
       'process.env.HOA_MOCK_ACP': JSON.stringify(mode === 'e2e' ? 'true' : ''),
-      'process.env.HOA_DEV_BRANCH': JSON.stringify(branch),
       'process.env.POSTHOG_PROJECT_TOKEN': JSON.stringify(
         mode === 'development' ? env.POSTHOG_PROJECT_TOKEN || '' : '',
       ),

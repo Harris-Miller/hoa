@@ -9,7 +9,6 @@ import { FileSystem } from 'effect/FileSystem';
 import { Migrator, SqlClient } from 'effect/sql';
 import { TestClock } from 'effect/testing';
 
-import { databaseIdentity } from '../protocol.ts';
 import type { StartupCode } from '../protocol.ts';
 import { BACKUPS_DIRNAME, RECOVERY_BACKUP_FILENAME, RECOVERY_BACKUP_INTERVAL_MS } from './backups.ts';
 import { stageAndPublish } from './firstStart.ts';
@@ -70,7 +69,6 @@ describe('hub database first start', () => {
       const database = yield* start(home);
 
       assert.isDefined(yield* metaValue(database, 'completion'));
-      assert.strictEqual(database.identity, databaseIdentity(PRODUCTION_DATABASE_FILE));
       assert.deepStrictEqual(entries(home), [PRODUCTION_DATABASE_FILE, BACKUPS_DIRNAME]);
     }).pipe(Effect.scoped, Effect.provide(services)),
   );
@@ -82,19 +80,6 @@ describe('hub database first start', () => {
       const database = yield* start(home);
 
       assert.isDefined(yield* metaValue(database, 'completion'));
-    }).pipe(Effect.scoped, Effect.provide(services)),
-  );
-
-  it.effect('a branch database is bootstrapped empty and never creates sql-backups', () =>
-    Effect.gen(function* () {
-      const home = yield* makeHome;
-      const file = 'hoa-feature-0a1b2c3d.sqlite';
-      yield* stageAndPublish({ databaseFile: file, home });
-      const database = yield* start(home, file);
-
-      assert.isDefined(yield* metaValue(database, 'completion'));
-      assert.isTrue(Option.isNone(database.recovery));
-      assert.deepStrictEqual(entries(home), [file]);
     }).pipe(Effect.scoped, Effect.provide(services)),
   );
 
@@ -218,14 +203,16 @@ describe('hub database first start', () => {
 describe('hub database migrations', () => {
   const second = Migrator.fromRecord({
     '0001_initial': Effect.void,
-    '0002_extra': Effect.gen(function* () {
+    '0002_import_tracking': Effect.void,
+    '0003_extra': Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       yield* sql`CREATE TABLE extra (id INTEGER PRIMARY KEY)`;
     }),
   });
   const failing = Migrator.fromRecord({
     '0001_initial': Effect.void,
-    '0002_extra': Effect.fail('boom'),
+    '0002_import_tracking': Effect.void,
+    '0003_extra': Effect.fail('boom'),
   });
 
   const openExisting = (file: string) => openDatabase(file, { staging: false });
@@ -257,13 +244,13 @@ describe('hub database migrations', () => {
       const sql = yield* openExisting(join(home, PRODUCTION_DATABASE_FILE));
       yield* migrateDatabase(sql, {
         backupsDirectory: Option.some(backups),
-        migrations: { latestVersion: 2, loader: second },
+        migrations: { latestVersion: 3, loader: second },
       });
       const tables = yield* sql<{ readonly name: string }>`SELECT name FROM sqlite_master WHERE name = 'extra'`.pipe(
         Effect.orDie,
       );
       assert.lengthOf(tables, 1);
-      assert.notInclude(entries(backups), 'pre-migration-v1.sqlite');
+      assert.notInclude(entries(backups), 'pre-migration-v2.sqlite');
     }).pipe(Effect.scoped, Effect.provide(services)),
   );
 
@@ -278,12 +265,12 @@ describe('hub database migrations', () => {
       const exit = yield* Effect.exit(
         migrateDatabase(sql, {
           backupsDirectory: Option.some(backups),
-          migrations: { latestVersion: 2, loader: failing },
+          migrations: { latestVersion: 3, loader: failing },
         }),
       );
       assert.strictEqual(failureCode(exit as Exit.Exit<unknown, { readonly code: StartupCode }>), 'migration-failed');
 
-      const copy = join(backups, 'pre-migration-v1.sqlite');
+      const copy = join(backups, 'pre-migration-v2.sqlite');
       const context = yield* Layer.build(SqliteClient.layer({ filename: copy }));
       const copied = Context.get(context, SqliteClient.SqliteClient);
       const rows = yield* copied<{ readonly value: string }>`SELECT value FROM meta WHERE key = 'completion'`.pipe(
@@ -293,7 +280,7 @@ describe('hub database migrations', () => {
     }).pipe(Effect.scoped, Effect.provide(services)),
   );
 
-  it.effect('a database that is not backed up (a branch database) migrates without a pre-migration copy', () =>
+  it.effect('a database that is not backed up (a test database) migrates without a pre-migration copy', () =>
     Effect.gen(function* () {
       const home = yield* makeHome;
       yield* stageAndPublish({
@@ -304,18 +291,18 @@ describe('hub database migrations', () => {
       assert.isTrue(Exit.isSuccess(first.result));
       yield* Scope.close(first.scope, Exit.void);
       const production = yield* start(home);
-      const branch = yield* openExisting(join(home, 'hoa-feature-0a1b2c3d.sqlite'));
-      yield* migrateDatabase(branch, {
+      const other = yield* openExisting(join(home, 'hoa-feature-0a1b2c3d.sqlite'));
+      yield* migrateDatabase(other, {
         backupsDirectory: Option.none(),
-        migrations: { latestVersion: 2, loader: second },
+        migrations: { latestVersion: 3, loader: second },
       });
-      const branchTables = yield* branch<{
+      const otherTables = yield* other<{
         readonly name: string;
       }>`SELECT name FROM sqlite_master WHERE name = 'extra'`.pipe(Effect.orDie);
       const productionTables = yield* production.sql<{
         readonly name: string;
       }>`SELECT name FROM sqlite_master WHERE name = 'extra'`.pipe(Effect.orDie);
-      assert.lengthOf(branchTables, 1);
+      assert.lengthOf(otherTables, 1);
       assert.lengthOf(productionTables, 0);
       assert.deepStrictEqual(entries(join(home, BACKUPS_DIRNAME)), [RECOVERY_BACKUP_FILENAME]);
     }).pipe(Effect.scoped, Effect.provide(services)),

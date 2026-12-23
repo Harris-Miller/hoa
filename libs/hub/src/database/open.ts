@@ -82,7 +82,7 @@ export type MigrationSet = { readonly latestVersion: number; readonly loader: Mi
 export const bundledMigrations: MigrationSet = { latestVersion: LATEST_SCHEMA_VERSION, loader: migrationLoader };
 
 export type MigrateOptions = {
-  /** Where the pre-migration copy goes; absent for databases that are never backed up (branch databases). */
+  /** Where the pre-migration copy goes; absent for databases that are never backed up. */
   readonly backupsDirectory: Option.Option<string>;
   readonly migrations?: MigrationSet;
 };

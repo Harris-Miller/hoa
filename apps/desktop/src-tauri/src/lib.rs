@@ -1,21 +1,52 @@
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
+use std::ffi::{OsStr, OsString};
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 use std::sync::Mutex;
 use tauri::webview::PageLoadEvent;
 use tauri::{Manager, State};
 
-/// HOA home directory name under the OS home. Must equal `HOA_HOME_DIRNAME` in `@lib/hoa-home` and the `.hoa` in the
-/// `capabilities/*.json` shell scopes (guarded by `tauriShellScope.test.ts`).
+/// HOA home directory names under the OS home. Must equal `HOA_HOME_DIRNAME` / `HOA_DEV_HOME_DIRNAME` in
+/// `@lib/hoa-home` and the `.hoa(?:-dev)?` in the `capabilities/*.json` shell scopes (guarded by `tauriShellScope.test.ts`).
 const HOA_HOME_DIRNAME: &str = ".hoa";
+const HOA_DEV_HOME_DIRNAME: &str = ".hoa-dev";
 
-/// The HOA home: `HOA_HOME` when set (the same override `@lib/hoa-home` and the Hub honour), else `<home>/.hoa`.
-fn hoa_home_dir(home: &Path) -> PathBuf {
-    match std::env::var_os("HOA_HOME") {
+/// HOA Dev's bundle identifier (`tauri.dev.bundle.conf.json`).
+const DEV_APP_IDENTIFIER: &str = "com.hoa.dev";
+/// The live-app test build's identifier (`scripts/tauri-build-e2e.mjs`).
+const E2E_APP_IDENTIFIER: &str = "com.hoa.e2e";
+
+fn is_dev_app_identifier(identifier: &str) -> bool {
+    identifier == DEV_APP_IDENTIFIER
+}
+
+/// Whether this app uses the development home: HOA Dev, or any debug build but the e2e one (`tauri dev`).
+fn is_dev_profile(identifier: &str) -> bool {
+    is_dev_app_identifier(identifier) || (cfg!(debug_assertions) && identifier != E2E_APP_IDENTIFIER)
+}
+
+/// The HOA home: `HOA_HOME` when set (the same override `@lib/hoa-home` and the Hub honour), else the profile's
+/// directory under `<home>`.
+fn hoa_home_dir_for(home: &Path, is_dev: bool, env_override: Option<&OsStr>) -> PathBuf {
+    match env_override {
         Some(over) if !over.is_empty() => PathBuf::from(over),
-        _ => home.join(HOA_HOME_DIRNAME),
+        _ => home.join(if is_dev { HOA_DEV_HOME_DIRNAME } else { HOA_HOME_DIRNAME }),
     }
+}
+
+/// The MCP bridge drives the webview, so an installed HOA Dev only starts it on request. Debug builds only.
+#[cfg(any(debug_assertions, test))]
+fn should_enable_mcp_bridge(
+    is_tauri_dev: bool,
+    identifier: &str,
+    env_value: Option<&OsStr>,
+    args: impl IntoIterator<Item = OsString>,
+) -> bool {
+    is_tauri_dev
+        || identifier == E2E_APP_IDENTIFIER
+        || args.into_iter().any(|arg| arg == "--mcp-bridge")
+        || env_value.is_some_and(|value| value == "1" || value.eq_ignore_ascii_case("true"))
 }
 
 #[derive(Serialize)]
@@ -103,7 +134,12 @@ fn atomic_replace_provider_state(
 ) -> Result<(), String> {
     let home = app.path().home_dir().map_err(|error| error.to_string())?;
     let target = PathBuf::from(&path);
-    if !is_provider_current_json(&hoa_home_dir(&home), &target) {
+    let hoa_home = hoa_home_dir_for(
+        &home,
+        is_dev_profile(&app.config().identifier),
+        std::env::var_os("HOA_HOME").as_deref(),
+    );
+    if !is_provider_current_json(&hoa_home, &target) {
         return Err(format!("atomic replace refused for path outside provider state: {path}"));
     }
     let dir = target.parent().ok_or("missing parent directory")?;
@@ -158,8 +194,19 @@ fn path_state(path: String) -> PathState {
 // machine. So detect / list / install are constrained commands: the webview supplies no executable path or
 // arguments, and install only ever passes the `.vsix` bundled with this app.
 
-const VSCODE_EXTENSION_ID: &str = "harris-miller.hoa-vscode";
-const BUNDLED_VSIX_NAME: &str = "hoa-vscode.vsix";
+const PROD_VSCODE_EXTENSION_ID: &str = "harris-miller.hoa-vscode";
+const PROD_BUNDLED_VSIX_NAME: &str = "hoa-vscode.vsix";
+const DEV_VSCODE_EXTENSION_ID: &str = "harris-miller.hoa-vscode-dev";
+const DEV_BUNDLED_VSIX_NAME: &str = "hoa-vscode-dev.vsix";
+
+/// The extension id and bundled `.vsix` name this app ships: HOA Dev installs its own, beside production's.
+fn vscode_extension_spec(identifier: &str) -> (&'static str, &'static str) {
+    if is_dev_app_identifier(identifier) {
+        (DEV_VSCODE_EXTENSION_ID, DEV_BUNDLED_VSIX_NAME)
+    } else {
+        (PROD_VSCODE_EXTENSION_ID, PROD_BUNDLED_VSIX_NAME)
+    }
+}
 
 #[derive(Debug, PartialEq, Serialize)]
 #[serde(tag = "_tag")]
@@ -223,11 +270,11 @@ fn detect_vscode_cli() -> VscodeDetection {
     resolve_vscode(std::env::var_os("PATH").as_deref(), &clis, &apps, Path::is_file, Path::is_dir)
 }
 
-/// Version of `VSCODE_EXTENSION_ID` in `code --list-extensions --show-versions` output (`publisher.name@1.2.3`).
-fn parse_installed_extension_version(output: &str) -> Option<String> {
+/// Version of `extension_id` in `code --list-extensions --show-versions` output (`publisher.name@1.2.3`).
+fn parse_installed_extension_version(output: &str, extension_id: &str) -> Option<String> {
     output.lines().find_map(|line| {
         let (id, version) = line.trim().split_once('@')?;
-        id.eq_ignore_ascii_case(VSCODE_EXTENSION_ID).then(|| version.to_string())
+        id.eq_ignore_ascii_case(extension_id).then(|| version.to_string())
     })
 }
 
@@ -242,7 +289,8 @@ fn require_vscode_cli() -> Result<PathBuf, String> {
 /// the build did not bundle it (`tauri dev`).
 #[tauri::command]
 fn bundled_vscode_extension(app: tauri::AppHandle) -> Option<BundledVscodeExtension> {
-    let path = app.path().resolve(BUNDLED_VSIX_NAME, tauri::path::BaseDirectory::Resource).ok()?;
+    let (_, vsix) = vscode_extension_spec(&app.config().identifier);
+    let path = app.path().resolve(vsix, tauri::path::BaseDirectory::Resource).ok()?;
     path.is_file().then(|| BundledVscodeExtension {
         path: path.to_string_lossy().into_owned(),
         version: app.package_info().version.to_string(),
@@ -255,7 +303,8 @@ fn detect_vscode() -> VscodeDetection {
 }
 
 #[tauri::command(async)]
-fn vscode_installed_extension_version() -> Result<Option<String>, String> {
+fn vscode_installed_extension_version(app: tauri::AppHandle) -> Result<Option<String>, String> {
+    let (extension_id, _) = vscode_extension_spec(&app.config().identifier);
     let output = Command::new(require_vscode_cli()?)
         .args(["--list-extensions", "--show-versions"])
         .output()
@@ -263,7 +312,7 @@ fn vscode_installed_extension_version() -> Result<Option<String>, String> {
     if !output.status.success() {
         return Err(String::from_utf8_lossy(&output.stderr).trim().to_string());
     }
-    Ok(parse_installed_extension_version(&String::from_utf8_lossy(&output.stdout)))
+    Ok(parse_installed_extension_version(&String::from_utf8_lossy(&output.stdout), extension_id))
 }
 
 /// `code --install-extension <bundled vsix> --force`. Returns the CLI's stderr on failure.
@@ -321,11 +370,15 @@ pub fn run() {
     let _ = fix_path_env::fix();
 
 
+    // `tauri dev` only: an installed HOA Dev (or e2e build) must not depend on the checkout it was built from.
     #[cfg(debug_assertions)]
-    {
+    if tauri::is_dev() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.env.development");
         let _ = dotenvy::from_path(path);
     }
+
+    // Read before the builder: the identifier decides which plugins this app gets.
+    let context = tauri::generate_context!();
 
     let mut builder = tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -356,8 +409,13 @@ pub fn run() {
         });
 
     #[cfg(debug_assertions)]
-    {
-        builder = builder.plugin(tauri_plugin_mcp_bridge::init());
+    if should_enable_mcp_bridge(
+        tauri::is_dev(),
+        &context.config().identifier,
+        std::env::var_os("HOA_MCP_BRIDGE").as_deref(),
+        std::env::args_os(),
+    ) {
+        builder = builder.plugin(tauri_plugin_mcp_bridge::Builder::new().bind_address("127.0.0.1").build());
     }
 
     builder
@@ -384,7 +442,7 @@ pub fn run() {
             untrack_child_process,
             vscode_installed_extension_version
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while building tauri application")
         .run(|app_handle, event| {
             if let tauri::RunEvent::Exit = event {
@@ -546,8 +604,48 @@ mod tests {
     #[test]
     fn parses_the_installed_extension_version() {
         let output = "ms-python.python@2024.1.0\nHarris-Miller.hoa-vscode@0.1.0\nother.ext@1.0.0\n";
-        assert_eq!(parse_installed_extension_version(output), Some("0.1.0".to_string()));
-        assert_eq!(parse_installed_extension_version("harris-miller.hoa-vscode-fork@1.0.0\n"), None);
-        assert_eq!(parse_installed_extension_version(""), None);
+        let prod = |output| parse_installed_extension_version(output, PROD_VSCODE_EXTENSION_ID);
+        assert_eq!(prod(output), Some("0.1.0".to_string()));
+        assert_eq!(prod("harris-miller.hoa-vscode-fork@1.0.0\n"), None);
+        assert_eq!(prod(""), None);
+
+        // Both extensions installed side by side: each app finds its own.
+        let both = "harris-miller.hoa-vscode-dev@2.0.0-local.1\nharris-miller.hoa-vscode@1.0.0\n";
+        assert_eq!(prod(both), Some("1.0.0".to_string()));
+        assert_eq!(
+            parse_installed_extension_version(both, DEV_VSCODE_EXTENSION_ID),
+            Some("2.0.0-local.1".to_string())
+        );
+    }
+
+    #[test]
+    fn dev_identity_selects_the_dev_home_and_extension() {
+        assert!(is_dev_profile("com.hoa.dev"));
+        assert!(!is_dev_profile("com.hoa.e2e"));
+        // `tauri dev` runs as `com.hoa` in the debug profile.
+        assert_eq!(is_dev_profile("com.hoa"), cfg!(debug_assertions));
+
+        let home = Path::new("/home/operator");
+        assert_eq!(hoa_home_dir_for(home, false, None), home.join(".hoa"));
+        assert_eq!(hoa_home_dir_for(home, true, None), home.join(".hoa-dev"));
+        assert_eq!(hoa_home_dir_for(home, true, Some(OsStr::new(""))), home.join(".hoa-dev"));
+        assert_eq!(hoa_home_dir_for(home, true, Some(OsStr::new("/runs/a"))), PathBuf::from("/runs/a"));
+
+        assert_eq!(vscode_extension_spec("com.hoa"), (PROD_VSCODE_EXTENSION_ID, PROD_BUNDLED_VSIX_NAME));
+        assert_eq!(vscode_extension_spec("com.hoa.dev"), (DEV_VSCODE_EXTENSION_ID, DEV_BUNDLED_VSIX_NAME));
+    }
+
+    #[test]
+    fn mcp_bridge_is_off_for_an_installed_app_unless_asked_for() {
+        let enabled = |tauri_dev, identifier, env: Option<&str>, args: &[&str]| {
+            should_enable_mcp_bridge(tauri_dev, identifier, env.map(OsStr::new), args.iter().map(OsString::from))
+        };
+        assert!(!enabled(false, "com.hoa.dev", None, &["hoa-dev"]));
+        assert!(!enabled(false, "com.hoa.dev", Some("0"), &[]));
+        assert!(enabled(false, "com.hoa.dev", None, &["hoa-dev", "--mcp-bridge"]));
+        assert!(enabled(false, "com.hoa.dev", Some("1"), &[]));
+        assert!(enabled(false, "com.hoa.dev", Some("TRUE"), &[]));
+        assert!(enabled(true, "com.hoa", None, &[]));
+        assert!(enabled(false, "com.hoa.e2e", None, &[]));
     }
 }

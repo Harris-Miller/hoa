@@ -25,7 +25,7 @@
             "install",
             "--prefix",
             {
-              "validator": "^[^\\n]*[/\\\\]\\.hoa[/\\\\]providers[/\\\\](claude-agent-acp|codex-acp)[/\\\\]runtime[/\\\\][0-9A-Za-z][0-9A-Za-z._+-]*$"
+              "validator": "^[^\\n]*[/\\\\]\\.hoa(?:-dev)?[/\\\\]providers[/\\\\](claude-agent-acp|codex-acp)[/\\\\]runtime[/\\\\][0-9A-Za-z][0-9A-Za-z._+-]*$"
             },
             "--omit=optional",
             "--ignore-scripts",

@@ -161,3 +161,5 @@ export * from './components/sessionChat/composer/SessionDirectoriesButton.tsx';
 export * from './components/sessionChat/composer/VirtualDirectoriesButton.tsx';
 
 export const DEVELOPER_PANEL_HEIGHT = 320;
+
+export { devAutoPull } from './host/peerImport.ts';

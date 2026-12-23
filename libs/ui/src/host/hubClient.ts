@@ -5,8 +5,8 @@
  * re-registering every credential it owns, so a hub crash only fails the calls in flight.
  */
 import { appSessionId } from '@lib/context-services';
-import type { HostServices, OS } from '@lib/context-services';
-import { resolveHome } from '@lib/hoa-home';
+import type { BuildTarget, HostServices, OS } from '@lib/context-services';
+import { homeDisplayPath, resolveHome } from '@lib/hoa-home';
 import {
   clientsQuery,
   databaseIdentity,
@@ -60,21 +60,11 @@ class HubConnectionLost extends Schema.TaggedError<HubConnectionLost>()('HubConn
 
 export type HubClientOptions<R> = HubToolContext & {
   readonly clientKind: ClientKind;
-  readonly buildTarget?: 'dev' | 'prod';
+  readonly buildTarget?: BuildTarget;
   readonly port: number;
   /** Start a hub when none answers (the launcher); fails with why it cannot (Node missing, bundle missing…). */
   readonly startHub: Effect.Effect<void, HubUnavailable, R>;
-} & (
-    | { readonly databaseFile?: string; readonly production?: never }
-    | {
-        readonly databaseFile: string;
-        readonly production: {
-          readonly port: number;
-          readonly packagedDevPort: number;
-          readonly startHub: Effect.Effect<void, HubUnavailable, R>;
-        };
-      }
-  );
+};
 
 /** How long a started hub gets to answer `/health` and publish its discovery file. */
 const START_TIMEOUT = Duration.seconds(8);
@@ -90,6 +80,8 @@ export interface RestartCycle {
 const REGISTER_TIMEOUT = Duration.seconds(2);
 /** How long a Hub store request waits for its response before it is reported as an internal error. */
 const STORE_TIMEOUT = Duration.seconds(30);
+/** A cross-home import snapshots and merges a whole database, possibly behind another import. */
+const IMPORT_TIMEOUT = Duration.minutes(2);
 
 /** A refused restore after a reconnect is retried this often, this many times in all (about 2 s). */
 const RESTORE_RETRY_DELAY = Duration.millis(200);
@@ -147,16 +139,18 @@ const probe = (port: number): Effect.Effect<Probe> =>
   );
 
 /** The reasons shown on the blocking screen that more than one place reports. */
-const differentDatabase = (port: number): string =>
-  `A different HOA database is using port ${port}. Set a free port in "devBranchHubPorts" in ~/.hoa/settings.json.`;
-const HUB_DID_NOT_START = 'The HOA hub did not start. Its log is at ~/.hoa/logs/hub.log.';
-const BRANCH_COPY_FAILED = 'Could not copy the production database for this branch.';
+const portSetting = (target: BuildTarget): string =>
+  `"${target === 'dev' ? 'devHubPort' : 'hubPort'}" in ${homeDisplayPath(target)}/settings.json`;
+const differentDatabase = (port: number, target: BuildTarget): string =>
+  `Another HOA hub (the other build, or a different database) is using port ${port}. Set a free port in ${portSetting(target)}.`;
+const hubDidNotStart = (target: BuildTarget): string =>
+  `The HOA hub did not start. Its log is at ${homeDisplayPath(target)}/logs/hub.log.`;
 
-const readDiscovery = (target: 'dev' | 'prod', databaseFile = PRODUCTION_DATABASE_FILE) =>
+const readDiscovery = (target: BuildTarget) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem;
     const path = yield* Path;
-    const raw = yield* fs.readFileString(path.join(yield* resolveHome(), discoveryFilename(target, databaseFile)));
+    const raw = yield* fs.readFileString(path.join(yield* resolveHome(target), discoveryFilename(target)));
     return yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Discovery))(raw);
   });
 
@@ -180,40 +174,41 @@ const awaitSettledHealth = (port: number) =>
  */
 const settledHub = Effect.fnUntraced(function* <R>(options: HubClientOptions<R>, cycle: RestartCycle, first: HubProbe) {
   let hub: HubProbe = first;
+  const target = options.buildTarget ?? 'prod';
+  const expected = databaseIdentity(PRODUCTION_DATABASE_FILE, target);
+  const log = `${homeDisplayPath(target)}/logs/hub.log`;
   while (!hub.ready) {
-    if (hub.databaseIdentity !== databaseIdentity(options.databaseFile ?? PRODUCTION_DATABASE_FILE)) {
-      return yield* new HubUnavailable({
-        reason: differentDatabase(options.port),
-      });
+    if (hub.databaseIdentity !== expected) {
+      return yield* new HubUnavailable({ reason: differentDatabase(options.port, target) });
     }
     if (hub.code === undefined) {
       const next = yield* awaitSettledHealth(options.port);
       if (next._tag === 'None') {
         return yield* new HubUnavailable({
-          reason: 'The HOA hub is taking too long to open its database. Its log is at ~/.hoa/logs/hub.log.',
+          reason: `The HOA hub is taking too long to open its database. Its log is at ${log}.`,
         });
       }
       if (next.value._tag !== 'hub') {
         return yield* new HubUnavailable({
-          reason: 'The HOA hub stopped while opening its database. Its log is at ~/.hoa/logs/hub.log.',
+          reason: `The HOA hub stopped while opening its database. Its log is at ${log}.`,
         });
       }
       hub = next.value;
     } else {
       const { code, pid } = hub;
       if (cycle.attempts >= MAX_STARTUP_RESTARTS) {
-        return yield* new HubUnavailable({ reason: startupMessage(code, options.databaseFile) });
+        return yield* new HubUnavailable({ reason: startupMessage(code, target) });
       }
       cycle.attempts += 1;
       yield* Effect.logWarning('Hub failed its startup; restarting it', code);
       const expectedIdentity = hub.databaseIdentity;
-      const discovery = yield* readDiscovery(options.buildTarget ?? 'prod', options.databaseFile).pipe(
+      const discovery = yield* readDiscovery(target).pipe(
         Effect.filterOrFail(
           candidate => candidate.pid === pid && candidate.databaseIdentity === expectedIdentity,
-          () => new HubUnavailable({ reason: startupMessage(code, options.databaseFile) }),
+          () => new HubUnavailable({ reason: startupMessage(code, target) }),
         ),
         Effect.retry({ schedule: Schedule.spaced('200 millis'), times: 10 }),
-        Effect.mapError(() => new HubUnavailable({ reason: startupMessage(code, options.databaseFile) })),
+        Effect.mapError(() => new HubUnavailable({ reason: startupMessage(code, target) })),
       );
       yield* Effect.tryPromise(() =>
         fetch(`http://${HUB_HOST}:${options.port}/shutdown?secret=${encodeURIComponent(discovery.secret)}`, {
@@ -226,7 +221,7 @@ const settledHub = Effect.fnUntraced(function* <R>(options: HubClientOptions<R>,
         Effect.timeoutOption(Duration.seconds(8)),
       );
       if (gone._tag === 'None') {
-        return yield* new HubUnavailable({ reason: startupMessage(code, options.databaseFile) });
+        return yield* new HubUnavailable({ reason: startupMessage(code, target) });
       }
       yield* Effect.sleep(Duration.millis(300 * cycle.attempts));
       yield* options.startHub;
@@ -235,7 +230,7 @@ const settledHub = Effect.fnUntraced(function* <R>(options: HubClientOptions<R>,
         Effect.timeoutOption(START_TIMEOUT),
       );
       if (started._tag === 'None' || started.value._tag !== 'hub') {
-        return yield* new HubUnavailable({ reason: HUB_DID_NOT_START });
+        return yield* new HubUnavailable({ reason: hubDidNotStart(target) });
       }
       hub = started.value;
     }
@@ -248,48 +243,8 @@ const ensureHub = Effect.fnUntraced(function* <R>(
   options: HubClientOptions<R>,
   cycle: RestartCycle,
 ): Effect.fn.Return<Discovery, HubUnavailable, R | FileSystem | Path | OS> {
-  if (options.production !== undefined && options.databaseFile !== undefined) {
-    const fs = yield* FileSystem;
-    const path = yield* Path;
-    const exists = yield* fs
-      .exists(path.join(yield* resolveHome(), options.databaseFile))
-      .pipe(Effect.mapError(() => new HubUnavailable({ reason: 'Could not check the branch database.' })));
-    if (!exists) {
-      const packaged = yield* probe(options.production.packagedDevPort);
-      const usePackaged =
-        packaged._tag === 'hub' &&
-        packaged.ready &&
-        packaged.version === PROTOCOL_VERSION &&
-        packaged.databaseIdentity === databaseIdentity(PRODUCTION_DATABASE_FILE);
-      const productionPort = usePackaged ? options.production.packagedDevPort : options.production.port;
-      const production = yield* ensureHub(
-        {
-          clientKind: options.clientKind,
-          registry: options.registry,
-          port: productionPort,
-          startHub: usePackaged
-            ? Effect.fail(
-                new HubUnavailable({
-                  reason: 'The packaged development hub stopped. Retrying the branch database copy.',
-                }),
-              )
-            : options.production.startHub,
-          buildTarget: usePackaged ? 'dev' : 'prod',
-          databaseFile: PRODUCTION_DATABASE_FILE,
-        },
-        cycle,
-      );
-      const response = yield* Effect.tryPromise(() =>
-        fetch(
-          `http://${HUB_HOST}:${productionPort}/bootstrap?secret=${encodeURIComponent(production.secret)}&database=${encodeURIComponent(options.databaseFile ?? '')}`,
-          { method: 'POST' },
-        ),
-      ).pipe(Effect.mapError(() => new HubUnavailable({ reason: BRANCH_COPY_FAILED })));
-      if (!response.ok) {
-        return yield* new HubUnavailable({ reason: BRANCH_COPY_FAILED });
-      }
-    }
-  }
+  const target = options.buildTarget ?? 'prod';
+  const expected = databaseIdentity(PRODUCTION_DATABASE_FILE, target);
   let found = yield* probe(options.port);
   if (found._tag === 'absent') {
     yield* Effect.logInfo('No hub answering; starting one', options.port);
@@ -303,11 +258,11 @@ const ensureHub = Effect.fnUntraced(function* <R>(
   }
   switch (found._tag) {
     case 'absent': {
-      return yield* new HubUnavailable({ reason: HUB_DID_NOT_START });
+      return yield* new HubUnavailable({ reason: hubDidNotStart(target) });
     }
     case 'foreign': {
       return yield* new HubUnavailable({
-        reason: `Another program is using port ${options.port}, which the HOA hub needs. Quit that program, or set "${options.production !== undefined ? 'devBranchHubPorts' : options.buildTarget === 'dev' ? 'devHubPort' : 'hubPort'}" in ~/.hoa/settings.json to a free port and reopen every HOA window.`,
+        reason: `Another program is using port ${options.port}, which the HOA hub needs. Quit that program, or set ${portSetting(target)} to a free port and reopen every HOA window.`,
       });
     }
     case 'hub': {
@@ -323,33 +278,26 @@ const ensureHub = Effect.fnUntraced(function* <R>(
           reason: `A newer HOA window is running the HOA hub (protocol ${found.version}; this window speaks ${PROTOCOL_VERSION}). Update this app, or close the newer windows.`,
         });
       }
-      if (found.databaseIdentity !== databaseIdentity(options.databaseFile ?? PRODUCTION_DATABASE_FILE)) {
-        return yield* new HubUnavailable({
-          reason: differentDatabase(options.port),
-        });
+      if (found.databaseIdentity !== expected) {
+        return yield* new HubUnavailable({ reason: differentDatabase(options.port, target) });
       }
     }
   }
   // The hub binds before it opens its database: wait for it to be ready, restarting it when it failed its startup.
   if (found._tag !== 'hub') {
-    return yield* new HubUnavailable({ reason: HUB_DID_NOT_START });
+    return yield* new HubUnavailable({ reason: hubDidNotStart(target) });
   }
   const hub = yield* settledHub(options, cycle, found);
-  if (hub.databaseIdentity !== databaseIdentity(options.databaseFile ?? PRODUCTION_DATABASE_FILE)) {
-    return yield* new HubUnavailable({
-      reason: differentDatabase(options.port),
-    });
+  if (hub.databaseIdentity !== expected) {
+    return yield* new HubUnavailable({ reason: differentDatabase(options.port, target) });
   }
   cycle.attempts = 0;
   // The hub binds before it writes its discovery file, and a crashed hub leaves its file behind: wait for this
   // hub's own file rather than connect with a dead hub's secret.
   const { pid } = hub;
-  return yield* readDiscovery(options.buildTarget ?? 'prod', options.databaseFile).pipe(
+  return yield* readDiscovery(target).pipe(
     Effect.filterOrFail(
-      discovery =>
-        discovery.pid === pid &&
-        discovery.port === options.port &&
-        discovery.databaseIdentity === databaseIdentity(options.databaseFile ?? PRODUCTION_DATABASE_FILE),
+      discovery => discovery.pid === pid && discovery.port === options.port && discovery.databaseIdentity === expected,
       () => new HubUnavailable({ reason: 'The HOA hub did not publish its connection details. Retrying.' }),
     ),
     Effect.retry({ schedule: Schedule.spaced('200 millis'), times: 25 }),
@@ -357,7 +305,7 @@ const ensureHub = Effect.fnUntraced(function* <R>(
       error._tag === 'HubUnavailable'
         ? error
         : new HubUnavailable({
-            reason: `Could not read the HOA hub connection details (~/.hoa/${discoveryFilename(options.buildTarget ?? 'prod', options.databaseFile)}). Retrying.`,
+            reason: `Could not read the HOA hub connection details (${homeDisplayPath(target)}/${discoveryFilename(target)}). Retrying.`,
           }),
     ),
   );
@@ -427,7 +375,9 @@ const connectOnce = Effect.fnUntraced(function* <R>(options: HubClientOptions<R>
       storePending.set(requestId, answer);
       yield* send({ input, op: name, requestId, type: 'store' });
       const response = yield* Deferred.await(answer).pipe(
-        Effect.timeoutOption(STORE_TIMEOUT),
+        Effect.timeoutOption(
+          name === 'importFromPeer' || name === 'retryLegacyBranchImports' ? IMPORT_TIMEOUT : STORE_TIMEOUT,
+        ),
         Effect.ensuring(Effect.sync(() => storePending.delete(requestId))),
       );
       if (response._tag === 'None') {

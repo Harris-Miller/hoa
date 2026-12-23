@@ -1,4 +1,5 @@
-/** App update (desktop build via the Tauri updater): state atom plus check / download / install actions. Prod only. */
+/** App update (desktop build via the Tauri updater): state atom plus check / download / install actions. Production builds only. */
+import { buildTarget } from '@lib/context-services';
 import { isBusyPhase } from '@lib/ui';
 import type { AppUpdateView } from '@lib/ui';
 import { relaunch } from '@tauri-apps/plugin-process';
@@ -24,8 +25,13 @@ const isBusy = (state: AppUpdateView): boolean => state._tag === 'Checking' || i
 
 /** Offline / no release yet: errors are swallowed and the state stays as it was. */
 export const checkAppUpdate = async (registry: AtomRegistry.AtomRegistry): Promise<void> => {
-  // The mock-ACP test build (`vite --mode e2e`) is isolated: it never contacts GitHub releases.
-  if (!import.meta.env.PROD || process.env.HOA_MOCK_ACP === 'true' || isBusy(registry.get(appUpdateAtom))) {
+  // HOA Dev never updates itself, and the mock-ACP test build (`vite --mode e2e`) never contacts GitHub releases.
+  if (
+    !import.meta.env.PROD ||
+    buildTarget !== 'prod' ||
+    process.env.HOA_MOCK_ACP === 'true' ||
+    isBusy(registry.get(appUpdateAtom))
+  ) {
     return;
   }
   const idle = registry.get(appUpdateAtom)._tag === 'Idle';
