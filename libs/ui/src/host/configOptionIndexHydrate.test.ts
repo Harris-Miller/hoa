@@ -42,12 +42,21 @@ describe('mergeConfigOptionIndex', () => {
     assert.deepStrictEqual(rowIds(next, 'sonnet'), ['model']);
   });
 
-  it('session/new without a model currentValue leaves the index unchanged', () => {
+  it('session/new without a model currentValue defaults to the first listed model and sets it on its row', () => {
+    const { currentValue: _omitted, ...model } = modelSelectOption('', ['sonnet', 'opus']);
+    const index = mergeConfigOptionIndex(undefined, { _tag: 'SessionNew', response: { configOptions: [model] } });
+    assert.strictEqual(index?.defaultModelId, 'sonnet');
+    assert.strictEqual(index?.byModel.sonnet?.[0]?.currentValue, 'sonnet');
+  });
+
+  it('session/new with no models leaves the index unchanged', () => {
     const prev = mergeConfigOptionIndex(undefined, {
       _tag: 'SessionNew',
       response: { configOptions: [modelSelectOption('sonnet', ['sonnet'])] },
     });
     assert.strictEqual(mergeConfigOptionIndex(prev, { _tag: 'SessionNew', response: { configOptions: [] } }), prev);
+    const empty = { configOptions: [{ id: 'model', name: 'Model', options: [], type: 'select' }] };
+    assert.strictEqual(mergeConfigOptionIndex(prev, { _tag: 'SessionNew', response: empty }), prev);
   });
 
   it('model pick stores that model row and clears unavailable; failed pick marks it unavailable and drops its row', () => {

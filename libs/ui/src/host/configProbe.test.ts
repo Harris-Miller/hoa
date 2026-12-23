@@ -8,6 +8,7 @@ import type { NormalizedBooleanConfigOption, NormalizedSelectConfigOption } from
 import { effortOption, modelSelectOption, rowIds } from './configOptionIndexFixtures.ts';
 import {
   configOptionIndexIsNonempty,
+  ConfigProbeError,
   configValuesFromOptions,
   preserveConfigValuesOnModelChange,
   runAuthProbe,
@@ -151,12 +152,13 @@ describe('runConfigProbe', () => {
     }).pipe(Effect.provide(probeServices)),
   );
 
-  it.effect('fails when session/new has no model currentValue; still cleans up', () =>
+  it.effect('fails when session/new reports only a mode option (no models); still cleans up', () =>
     Effect.gen(function* () {
       const calls: string[] = [];
       const agent = makeAgent(calls, { configOptions: [{ id: 'mode', name: 'Mode', type: 'select' }] });
-      const exit = yield* Effect.exit(runConfigProbe(agent));
-      assert.isTrue(Exit.isFailure(exit));
+      const error = yield* Effect.flip(runConfigProbe(agent));
+      assert.instanceOf(error, ConfigProbeError);
+      assert.strictEqual(error.message, 'The agent reported no models');
       assert.deepStrictEqual(calls, ['new', 'close', 'delete']);
     }).pipe(Effect.provide(probeServices)),
   );

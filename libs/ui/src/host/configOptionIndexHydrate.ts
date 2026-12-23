@@ -1,6 +1,6 @@
 /** Lazy hydrate: fold live ACP responses into the Config option index. */
 import { normalizeConfigOptions, normalizeModels } from './acpSessionBootstrap.ts';
-import { isModelOption } from './configOptionIndexUi.ts';
+import { isModelOption, optionsWithValues } from './configOptionIndexUi.ts';
 import type { ConfigOptionIndex } from './configProbe.ts';
 
 /** Live ACP response that updates the Config option index (Lazy hydrate). */
@@ -50,7 +50,7 @@ const mergeModelPicked = (
 
 /**
  * Lazy hydrate: fold one live response into the index. `SessionNew` replaces the default row and model list
- * (dropping rows for models no longer advertised); model events need an existing index and are ignored without one.
+ * (the default is the model's `currentValue`, else the first listed model; dropping rows for models no longer advertised); model events need an existing index and are ignored without one.
  */
 export const mergeConfigOptionIndex = (
   previous: ConfigOptionIndex | undefined,
@@ -61,15 +61,20 @@ export const mergeConfigOptionIndex = (
   }
   if (event._tag === 'SessionNew') {
     const models = normalizeModels(event.response);
-    if (models.currentId === undefined) {
+    const defaultModelId = models.currentId ?? models.options[0]?.id;
+    if (defaultModelId === undefined) {
       return previous;
     }
     const advertised = new Set(models.options.map(entry => entry.id));
-    advertised.add(models.currentId);
+    advertised.add(defaultModelId);
+    const row = normalizeConfigOptions(event.response);
     const kept = Object.entries(previous?.byModel ?? {}).filter(([modelId]) => advertised.has(modelId));
     return {
-      byModel: { ...Object.fromEntries(kept), [models.currentId]: normalizeConfigOptions(event.response) },
-      defaultModelId: models.currentId,
+      byModel: {
+        ...Object.fromEntries(kept),
+        [defaultModelId]: models.currentId === undefined ? optionsWithValues(row, { model: defaultModelId }) : row,
+      },
+      defaultModelId,
       unavailableModelIds: (previous?.unavailableModelIds ?? []).filter(modelId => advertised.has(modelId)),
     };
   }

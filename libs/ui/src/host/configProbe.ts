@@ -142,7 +142,7 @@ const withProbeSession = Effect.fnUntraced(function* <A, E, E2, R>(
 const defaultRow = Effect.fnUntraced(function* (sessionNew: unknown) {
   const index = mergeConfigOptionIndex(undefined, { _tag: 'SessionNew', response: sessionNew });
   if (index === undefined) {
-    return yield* new ConfigProbeError({ message: 'Config probe: session/new has no model currentValue' });
+    return yield* new ConfigProbeError({ message: 'The agent reported no models' });
   }
   return index;
 });
