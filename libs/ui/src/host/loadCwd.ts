@@ -10,8 +10,10 @@
 import { PathState } from '@lib/context-services';
 import { Effect } from 'effect';
 
+import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
 import { resolveProject } from './projectResolution.ts';
 import type { Project, WorkspaceFileStates } from './projectResolution.ts';
+import { honorsReopenCwd } from './reopenCwd.ts';
 
 export type LoadCwd =
   | { readonly _tag: 'Stored' }
@@ -37,6 +39,27 @@ export const resolveLoadCwd = Effect.fn('resolveLoadCwd')(function* (
   }
   return { _tag: 'Fallback', cwd: resolved.cwd, storedCwd } as const satisfies LoadCwd;
 });
+
+/**
+ * A moved session's **Reopen cwd** is never swapped for another folder: what stops it (the provider or a
+ * missing folder), or `undefined`. The saved move stays either way, for the user to change or undo.
+ */
+export const resolveReopenCwd = Effect.fn('resolveReopenCwd')(function* (
+  launchTarget: AgentLaunchTarget,
+  reopenCwd: string,
+) {
+  if (!honorsReopenCwd(launchTarget)) {
+    return `This agent is not verified to reopen a session in a different folder, so ${reopenCwd} was not requested. Use "Restore original folder" in the session's actions to reopen it where it was.`;
+  }
+  const pathState = yield* PathState;
+  return (yield* pathState.stateOf(reopenCwd)) === 'absent'
+    ? `The destination folder ${reopenCwd} does not exist. Create it, move the session again, or use "Restore original folder" in the session's actions.`
+    : undefined;
+});
+
+/** What a user reads when the agent refused the Reopen cwd. */
+export const reopenFailureMessage = (reopenCwd: string): string =>
+  `The destination ${reopenCwd} is saved in HOA, but reopening the session there failed. Move the session again, or use "Restore original folder" in the session's actions.`;
 
 /** What a user reads when the agent refused the fallback cwd. */
 export const fallbackFailureMessage = (used: Extract<LoadCwd, { readonly _tag: 'Fallback' }>): string =>

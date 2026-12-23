@@ -18,6 +18,7 @@ import {
   InvalidStoreRequest,
   ProjectCollision,
   RevisionConflict,
+  StaleMove,
   StoreInternalError,
   StoreNotFound,
   TrackedSessionPayload,
@@ -64,6 +65,7 @@ type SessionRow = {
   readonly pinned_at: number | null;
   readonly project_id: string | null;
   readonly project_membership: ProjectMembership;
+  readonly reopen_cwd: string | null;
   readonly revision: string;
   readonly session_id: string;
   readonly workstream_id: string | null;
@@ -108,6 +110,7 @@ const sessionOf = (row: SessionRow): StoreTrackedSession => ({
   pinOrdinal: row.pin_ordinal,
   projectId: row.project_id,
   projectMembership: row.project_membership,
+  reopenCwd: row.reopen_cwd,
   revision: row.revision,
   sessionId: row.session_id,
   workstreamId: row.workstream_id,
@@ -607,6 +610,125 @@ export const makeHubStore = (
   const markViewed = request<'markViewed', Record<string, never>>(stampSession('last_viewed_at'));
 
   // -------------------------------------------------------------------------------------------------------------------
+  // Relocation and bulk move
+  // -------------------------------------------------------------------------------------------------------------------
+
+  type Previewed = { readonly launchTarget: string; readonly revision: string; readonly sessionId: string };
+
+  /** The row as the preview saw it, or `StaleMove` (rolling the whole save back). */
+  const previewedSession = Effect.fnUntraced(function* (preview: Previewed) {
+    const found = yield* selectSession(preview.launchTarget, preview.sessionId);
+    return Option.isSome(found) && found.value.revision === preview.revision ? found.value : yield* new StaleMove({});
+  });
+
+  /** Joins `projectId` with `destination` as the Reopen cwd (none when it is the original Session cwd). */
+  const saveMoved = (session: StoreTrackedSession, projectId: string, destination: string) => {
+    const normalized = normalizeProjectPath(destination);
+    const reopenCwd = normalized === normalizeProjectPath(session.cwd) ? null : normalized;
+    return isAbsoluteProjectPath(destination)
+      ? sql`
+          UPDATE sessions SET project_id = ${projectId}, project_membership = 'project', reopen_cwd = ${reopenCwd},
+            revision = ${crypto.randomUUID()}
+          WHERE launch_target = ${session.launchTarget} AND session_id = ${session.sessionId}
+        `
+      : Effect.fail(invalid('A session needs an absolute folder to move to.'));
+  };
+
+  const movedSessionsChanged = (sessions: readonly Previewed[]) =>
+    Effect.forEach(
+      [...Map.groupBy(sessions, session => session.launchTarget)],
+      ([launchTarget, members]) =>
+        sessionsChanged(
+          launchTarget,
+          members.map(member => member.sessionId),
+        ),
+      { discard: true },
+    );
+
+  const relocateProject = request<'relocateProject', StoreProject>(input =>
+    transact(
+      Effect.gen(function* () {
+        const project = yield* loadProject(input.id);
+        if (project.kind !== 'directory') {
+          return yield* invalid('Only a directory Project can be relocated.');
+        }
+        if (!isAbsoluteProjectPath(input.cwd)) {
+          return yield* invalid('A Project needs an absolute folder.');
+        }
+        const members = yield* sql<{ readonly session_id: string }>`
+          SELECT session_id FROM sessions WHERE project_id = ${project.id}
+        `;
+        if (project.cwd !== input.fromCwd || members.length !== input.sessions.length) {
+          return yield* new StaleMove({});
+        }
+        const cwd = normalizeProjectPath(input.cwd);
+        const dirsKey = projectDirectoriesKey(project.additionalDirectories);
+        const existing = yield* findCollision({ cwd, dirsKey }, project.id);
+        if (existing !== undefined) {
+          return yield* collision(existing);
+        }
+        for (const preview of input.sessions) {
+          const session = yield* previewedSession(preview);
+          if (session.projectId !== project.id) {
+            return yield* new StaleMove({});
+          }
+          yield* saveMoved(session, project.id, preview.reopenCwd);
+        }
+        // A name that was just the old folder's follows the folder; a chosen one stays.
+        const name =
+          project.name === defaultProjectName(input.fromCwd, 'directory')
+            ? defaultProjectName(cwd, 'directory')
+            : project.name;
+        yield* sql`UPDATE projects SET cwd = ${cwd}, name = ${name} WHERE id = ${project.id}`;
+        return project.id;
+      }),
+    ).pipe(
+      Effect.tap(id => projectsChanged([id])),
+      Effect.tap(() => movedSessionsChanged(input.sessions)),
+      Effect.flatMap(loadProject),
+    ),
+  );
+
+  const moveSessions = request<'moveSessions', StoreProject>(input =>
+    transact(
+      Effect.gen(function* () {
+        const { destination } = input;
+        let projectId: string;
+        if (destination._tag === 'project') {
+          const project = yield* loadProject(destination.projectId);
+          if (project.kind !== 'directory' || project.cwd !== destination.projectCwd) {
+            return yield* new StaleMove({});
+          }
+          projectId = project.id;
+        } else {
+          const name = destination.name.trim();
+          if (name === '' || !isAbsoluteProjectPath(destination.cwd)) {
+            return yield* invalid('A Project needs a name and an absolute folder.');
+          }
+          const cwd = normalizeProjectPath(destination.cwd);
+          const existing = yield* findCollision({ cwd, dirsKey: '' });
+          if (existing !== undefined) {
+            return yield* collision(existing);
+          }
+          projectId = yield* insertDirectoryProject(name, cwd, []);
+        }
+        for (const preview of input.sessions) {
+          const session = yield* previewedSession(preview);
+          if (session.projectId !== preview.projectId) {
+            return yield* new StaleMove({});
+          }
+          yield* saveMoved(session, projectId, input.cwd);
+        }
+        return projectId;
+      }),
+    ).pipe(
+      Effect.tap(id => (input.destination._tag === 'create' ? projectsChanged([id]) : Effect.void)),
+      Effect.tap(() => movedSessionsChanged(input.sessions)),
+      Effect.flatMap(loadProject),
+    ),
+  );
+
+  // -------------------------------------------------------------------------------------------------------------------
   // Session links
   // -------------------------------------------------------------------------------------------------------------------
 
@@ -867,12 +989,14 @@ export const makeHubStore = (
     listTrackedSessions,
     listWorkstreams,
     markViewed,
+    moveSessions,
     orphanSession,
     pinProject,
     pinSession,
     recordActivity,
     recordSessionLink,
     recoveryBackupStatus,
+    relocateProject,
     renameProject,
     renameWorkstream,
     setProjectDirectories,

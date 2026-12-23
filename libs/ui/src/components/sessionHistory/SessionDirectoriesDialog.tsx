@@ -37,6 +37,7 @@ export const SessionDirectoriesDialog: FC<{
       }${followsFile ? ' Once changed, the list no longer follows the workspace file.' : ''}`}
       facts={[
         { label: 'Session cwd', value: entry.cwd },
+        ...(entry.reopenCwd === undefined ? [] : [{ label: 'Reopen cwd', value: entry.reopenCwd }]),
         ...(entry.workspaceFile === undefined ? [] : [{ label: 'Workspace file', value: entry.workspaceFile }]),
       ]}
       initial={current.additionalDirectories ?? []}

@@ -19,6 +19,7 @@ import { createProvidersAtoms } from './providers.atoms.ts';
 import { createSessionDirectoriesAtoms } from './sessionDirectories.atoms.ts';
 import { createSessionFsListingAtoms } from './sessionFsListing.atoms.ts';
 import { createSessionLifecycleAtoms } from './sessionLifecycle.atoms.ts';
+import { createSessionMoveAtoms } from './sessionMoves.atoms.ts';
 import { createThemeAtoms } from './theme.atoms.ts';
 import { createUserSettingsAtoms } from './userSettings/userSettings.atoms.ts';
 import { createVirtualSessionAtoms } from './virtualSession.atoms.ts';
@@ -169,6 +170,14 @@ export const {
   unarchiveProjectAtomFn,
   unpinProjectAtomFn,
 } = createProjectsAtoms(hostBag);
+
+export const {
+  moveSessionsAtomFn,
+  previewMoveAtomFn,
+  previewRelocationAtomFn,
+  relocateProjectAtomFn,
+  restoreSessionCwdAtomFn,
+} = createSessionMoveAtoms(hostBag);
 
 export const {
   adoptSessionAtomFn,

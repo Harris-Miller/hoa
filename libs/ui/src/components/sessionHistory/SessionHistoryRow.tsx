@@ -10,6 +10,7 @@ import { Spinner } from '#ui/spinner';
 import { backendHarnessSnapshotAtom } from '../../atoms/backendState.atoms.ts';
 import { activateSessionAtomFn } from '../../atoms/boundHarnessAtoms.ts';
 import type { UnifiedHistoryEntry } from '../../host/acpSessionBootstrap.ts';
+import { needsReopen } from '../../host/reopenCwd.ts';
 import { sessionDirectoriesBadge } from '../../host/sessionDirectories.ts';
 import { hasBackgroundActivity } from '../../host/subagent.ts';
 import { AgentLaunchTargetIcon } from '../AgentLaunchTargetIcon.tsx';
@@ -162,6 +163,9 @@ export const SessionHistoryRow: FC<{
           </span>
         </SessionTitleInlineRename>
         {caption === undefined ? null : <span className="truncate text-xs text-muted-foreground">{caption}</span>}
+        {needsReopen(session, entry) ? (
+          <span className="text-xs text-muted-foreground">Snooze and reopen to use its new folder</span>
+        ) : null}
       </div>
       <div className="flex-1" />
     </SessionRow>

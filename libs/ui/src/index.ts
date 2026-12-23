@@ -4,6 +4,8 @@ export * from './atoms/handoffLineage.atoms.ts';
 export * from './atoms/listedCwds.atoms.ts';
 export * from './atoms/pinnedSessions.atoms.ts';
 export * from './atoms/boundHarnessAtoms.ts';
+export type { CwdGroup, MovePreview, MovingSession, RelocationPreview } from './atoms/sessionMoves.ts';
+export { effectiveCwdOf } from './host/reopenCwd.ts';
 export { composerAtom } from './atoms/composer.atoms.ts';
 export * from './atoms/cwdStrip.atoms.ts';
 export * from './atoms/sessionDirectories.atoms.ts';

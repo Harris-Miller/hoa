@@ -37,6 +37,15 @@ Enter **bulk select** from the Session History header to check several rows — 
 
 When the agent supports it, use **Fork** above the composer to create a new session from the current session. The original session remains available. If the agent supports Additional directories, Fork opens a dialog where you can change the new session's directories first.
 
+## Moved or renamed folders
+
+Move or rename the folder on disk first, then tell HOA (desktop app):
+
+- **Relocate Project…** (in a Project's menu) points the whole Project at its new folder. Subfolders keep their relative path, existing external worktrees stay where they are, and you choose a replacement for anything missing.
+- **Move sessions…** (in bulk select) moves just the checked sessions to one folder.
+
+Both show what will change before saving. Saving records where each session reopens; it does not edit what the agent has stored, and open sessions keep their current folder until you Snooze and reopen them. Claude and Codex can reopen a session in a different folder. Antigravity and Cursor are not verified to, so HOA will not ask them; use **Restore original folder** in the session's menu to go back.
+
 ## A session's folder
 
 Every session has a working folder. It can also have **Additional directories** that a supported agent can access. A directory Project can set defaults for new sessions; changing those defaults does not change existing sessions. To change a tracked session's directories, choose **Directories…** in its menu, or use the directories button on the composer strip (available after the first prompt too). If the session is open and idle and its agent supports Additional directories, it reloads with the new list when you save. The composer button is disabled while a prompt, approval, question or subagent is running. Any other session picks up the change the next time it is activated.

@@ -132,7 +132,17 @@ const importTracking = Effect.gen(function* () {
   `;
 });
 
-const MIGRATIONS = { '0001_initial': initial, '0002_import_tracking': importTracking } as const;
+/** The folder a moved or relocated session is next reopened in; `cwd` stays the original Session cwd. */
+const reopenCwd = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`ALTER TABLE sessions ADD COLUMN reopen_cwd TEXT`;
+});
+
+const MIGRATIONS = {
+  '0001_initial': initial,
+  '0002_import_tracking': importTracking,
+  '0003_reopen_cwd': reopenCwd,
+} as const;
 
 export const migrationLoader = Migrator.fromRecord(MIGRATIONS);
 

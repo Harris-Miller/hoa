@@ -225,7 +225,7 @@ flowchart TD
   R & L --> ACTIVE["status: active<br/>(result ignored if the connection<br/>changed meanwhile)"]
 ```
 
-- **Directories.** The cwd comes from the snapshot, else from the History row ([desktop ADR 0005](../../apps/desktop/docs/adr/0005-user-selected-session-cwd.md)). If that folder is gone, the owning Project's folder is sent for that one call, and the stored cwd does not change. Additional directories are re-sent as stored, except for a session made from a Workspace file: the file's current folders replace the stored list, unless the user edited that list or the file cannot be read. The original system prompt is re-sent as stored.
+- **Directories.** A moved session's **Reopen cwd** (saved on its Hub store row) comes first and is never swapped for another folder; providers not verified to honor it are not asked. Otherwise the cwd comes from the snapshot, else from the History row ([desktop ADR 0005](../../apps/desktop/docs/adr/0005-user-selected-session-cwd.md)). If that folder is gone, the owning Project's folder is sent for that one call, and the stored cwd does not change. Additional directories are re-sent as stored, except for a session made from a Workspace file: the file's current folders replace the stored list, unless the user edited that list or the file cannot be read. The original system prompt is re-sent as stored.
 - **Load or resume** follows [desktop ADR 0004](../../apps/desktop/docs/adr/0004-activate-load-vs-resume-heuristic.md) and [0026](../../apps/desktop/docs/adr/0026-refuse-unsupported-session-reopening.md).
 
 ### Prompt turn

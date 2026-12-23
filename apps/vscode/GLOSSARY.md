@@ -32,7 +32,7 @@ The `.code-workspace` file of a saved multi-root or single-folder VS Code worksp
 _Avoid_: VS Code workspace (when you mean this file)
 
 **Session History**:
-The sidebar presentation of Session History (see desktop glossary), filtered to Tracked sessions for the current Workspace cwd whether or not that cwd is a Project (stopping tracking it on desktop does not hide them here), archived ones only when Show archived is on while browsing. An Import button in its header (hidden without a Workspace cwd) opens **Import** for the Workspace cwd. Session History search includes archived entries regardless of that toggle. On the vscode TanStack router this is the `/` shell when Selected is unset (Settings redirects from `/settings` to `/settings/general` and uses the shared responsive SettingsShell). Pinned entries for the Workspace cwd render once in a Pinned section above the rest (see desktop glossary). Create (+) ensures a Virtual session with Workspace cwd. With no Workspace cwd, History stays empty and no Virtual is created.
+The sidebar presentation of Session History (see desktop glossary), filtered to the Tracked sessions of the **window Project** by its id, whatever their Session cwd (a session moved on desktop follows its Project; an archived window Project still lists), archived ones only when Show archived is on while browsing. An Import button in its header (hidden without a Workspace cwd) opens **Import** for the Workspace cwd. Session History search includes archived entries regardless of that toggle. On the vscode TanStack router this is the `/` shell when Selected is unset (Settings redirects from `/settings` to `/settings/general` and uses the shared responsive SettingsShell). Pinned entries of the window Project render once in a Pinned section above the rest (see desktop glossary). Create (+) ensures a Virtual session with Workspace cwd. With no Workspace cwd, History stays empty and no Virtual is created.
 _Avoid_: Roster, Session roster, nav rail, chats list
 
 **Chat**:
@@ -40,7 +40,7 @@ The sidebar view that shows Virtual or Selected Session transcript/composer (sam
 _Avoid_: Main chat, AgentChatMain, conversation pane
 
 **Recent sessions**:
-The up-to-5 newest unarchived Session History entries for the Workspace cwd, listed in an empty Virtual Chat; never archived ones, whatever Show archived says. None → blank Chat body.
+The up-to-5 newest unarchived Session History entries of the window Project, listed in an empty Virtual Chat; never archived ones, whatever Show archived says. None → blank Chat body.
 _Avoid_: Session History (when you mean this short list), recents
 
 For Host / Host services / Host IPC vocabulary, see [`../../libs/context-services/GLOSSARY.md`](../../libs/context-services/GLOSSARY.md) and [`../../libs/context-services-vscode-webview/GLOSSARY.md`](../../libs/context-services-vscode-webview/GLOSSARY.md). For Session cwd / Session History / Virtual session / Selected / Active session / Session header / Session actions, see [`../desktop/GLOSSARY.md`](../desktop/GLOSSARY.md).

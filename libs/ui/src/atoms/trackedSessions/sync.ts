@@ -103,7 +103,9 @@ export type ExternalChanges = {
 /**
  * Pure reconcile of the hub's rows with Session History. A hub row equal to `lastWritten` is no
  * external change (protects a pending local edit from a stale read); a memory row known to `lastWritten` but absent from
- * the hub was Deleted elsewhere; unknown memory rows are pending local creates and stay.
+ * the hub was Deleted elsewhere; unknown memory rows are pending local creates and stay. A row's Project and Reopen cwd
+ * are not part of its record, so a move elsewhere is compared apart from it, and applied to a row in memory even when the
+ * row no longer belongs on this host (the views scope by Project; an open session keeps running).
  */
 export const reconcileExternalTracked = (
   fileRows: readonly HistoryEntry[],
@@ -114,15 +116,28 @@ export const reconcileExternalTracked = (
   const inMemory = new Map(memory.map(row => [row.sessionId, row]));
   const upserts: HistoryEntry[] = [];
   const synced: HistoryEntry[] = [];
-  for (const row of fileRows.filter(isEligible)) {
+  const movedSince = (row: HistoryEntry) => {
+    const existing = inMemory.get(row.sessionId);
+    return existing !== undefined && (existing.projectId !== row.projectId || existing.reopenCwd !== row.reopenCwd);
+  };
+  for (const row of fileRows.filter(candidate => movedSince(candidate) || isEligible(candidate))) {
+    const existing = inMemory.get(row.sessionId);
+    const moved = movedSince(row);
     const json = fingerprint(row);
     const known = lastWritten.get(row.sessionId);
-    const existing = inMemory.get(row.sessionId);
-    if (known === json) {
+    if (moved && existing !== undefined && known === json) {
+      // Only the move is news: keep any edit of the record still waiting to be written.
+      const { projectId: _projectId, reopenCwd: _reopenCwd, ...kept } = existing;
+      upserts.push({
+        ...kept,
+        ...(row.projectId === undefined ? {} : { projectId: row.projectId }),
+        ...(row.reopenCwd === undefined ? {} : { reopenCwd: row.reopenCwd }),
+      });
+    } else if (known === json) {
       // Equal to what we know is in the file: no external change.
     } else if (existing === undefined) {
       if (known === undefined) upserts.push(row);
-    } else if (fingerprint(existing) !== json) {
+    } else if (moved || fingerprint(existing) !== json) {
       upserts.push(row);
     } else {
       synced.push(row);

@@ -1,0 +1,152 @@
+import { join, resolve } from 'node:path';
+
+/** Relocate Project and Move sessions: what the preview proposes, and what saving it leaves in the Hub store. */
+import { assert, describe, it } from '@effect/vitest';
+import { PathState } from '@lib/context-services';
+import { Effect, Layer } from 'effect';
+
+import { initialSessionSnapshot } from '../host/acpSessionBootstrap.ts';
+import { fakeGit } from '../host/fakeGit.testing.ts';
+import { hubStore } from '../host/hubStore.ts';
+import { needsReopen } from '../host/reopenCwd.ts';
+import { backendHarnessSnapshotAtom } from './backendState.atoms.ts';
+import { CODEX, freshRegistry } from './fakeAgent.testing.ts';
+import { updateHarnessSnapshot } from './harnessSnapshot.ts';
+import { seedHub } from './hubProjects.testing.ts';
+import { listedSessionHistoryAtom } from './listedCwds.atoms.ts';
+import { mockHostLayer } from './mockHostLayer.testing.ts';
+import { windowProjectIdAtom } from './projectsState.atoms.ts';
+import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
+import { previewMove, previewRelocation, restoreSessionCwd, saveMove, saveRelocation } from './sessionMoves.ts';
+import { syncExternalTracked } from './syncExternalTracked.testing.ts';
+import { hydrateTrackedSessions } from './trackedSessions/index.ts';
+
+const OLD = resolve('/work', 'old');
+const NEW = resolve('/work', 'new');
+const SUB = join(OLD, 'web');
+const GONE = join(OLD, 'gone');
+const WORKTREE = resolve('/work', 'old-wt');
+const REPLACEMENT = join(NEW, 'api');
+
+const present = new Set([NEW, join(NEW, 'web'), WORKTREE]);
+const host = Layer.mergeAll(
+  Layer.succeed(PathState, {
+    stateOf: path => Effect.succeed(present.has(path) ? ('present' as const) : ('absent' as const)),
+  }),
+  fakeGit({}),
+);
+
+const setup = Effect.fnUntraced(function* (cwds: Readonly<Record<string, string>>) {
+  const registry = yield* freshRegistry;
+  const { projects } = yield* seedHub(registry, [OLD]);
+  for (const [sessionId, cwd] of Object.entries(cwds)) {
+    yield* hubStore.createTrackedSession({
+      launchTarget: CODEX,
+      membership: { _tag: 'project', projectId: projects[0].id },
+      origin: 'created',
+      record: { cwd, sessionId, title: sessionId },
+    });
+  }
+  const rows = hubStore
+    .listTrackedSessions({ launchTarget: CODEX })
+    .pipe(Effect.map(all => Object.fromEntries(all.map(row => [row.sessionId, row]))));
+  return { project: projects[0], registry, rows };
+});
+
+describe('Relocate Project', () => {
+  it.effect('maps the root and subfolders, keeps an available worktree, and asks for each missing folder', () =>
+    Effect.gen(function* () {
+      const { project, registry, rows } = yield* setup({ gone: GONE, root: OLD, sub: SUB, tree: WORKTREE });
+
+      const preview = yield* previewRelocation(registry, project.id, NEW);
+
+      assert.deepStrictEqual(
+        preview.groups.map(group => [group.from, group.to]),
+        [
+          [OLD, NEW],
+          [SUB, join(NEW, 'web')],
+          [WORKTREE, WORKTREE],
+          [GONE, undefined],
+        ].toSorted(([left], [right]) => left!.localeCompare(right!)),
+      );
+      // A missing folder must be resolved before saving.
+      const unresolved = yield* Effect.flip(saveRelocation(registry, preview, {}));
+      assert.strictEqual(unresolved._tag, 'MoveDestinationMissing');
+
+      yield* saveRelocation(registry, preview, { [GONE]: REPLACEMENT }).pipe(
+        Effect.provide(Layer.succeed(PathState, { stateOf: () => Effect.succeed('present' as const) })),
+      );
+
+      const after = yield* rows;
+      assert.deepStrictEqual(
+        [after.root?.reopenCwd, after.sub?.reopenCwd, after.tree?.reopenCwd, after.gone?.reopenCwd],
+        [NEW, join(NEW, 'web'), null, REPLACEMENT],
+      );
+      assert.strictEqual((yield* hubStore.listProjects({}))[0]?.cwd, NEW);
+    }).pipe(Effect.scoped, Effect.provide(host)),
+  );
+});
+
+describe('Move sessions', () => {
+  const target = (sessionId: string) => ({ launchTarget: CODEX, sessionId });
+
+  it.effect('offers to create a Project when none is at the folder, then restores the original cwd', () =>
+    Effect.gen(function* () {
+      const { registry, rows } = yield* setup({ one: OLD, two: OLD });
+
+      const preview = yield* previewMove(registry, [target('one')], NEW);
+      assert.deepStrictEqual(preview.candidates, []);
+      assert.deepStrictEqual(
+        preview.sessions.map(session => [session.sessionId, session.from, session.honorsReopenCwd]),
+        [['one', OLD, true]],
+      );
+
+      yield* saveMove(registry, preview, { _tag: 'create', name: 'new' });
+      const moved = (yield* rows).one;
+      assert.strictEqual(moved.reopenCwd, NEW);
+      assert.strictEqual((yield* hubStore.listProjects({})).find(project => project.id === moved.projectId)?.cwd, NEW);
+
+      yield* restoreSessionCwd(target('one'));
+      const restored = (yield* rows).one;
+      assert.deepStrictEqual([restored.reopenCwd, restored.projectId], [null, moved.projectId]);
+    }).pipe(Effect.scoped, Effect.provide(host)),
+  );
+
+  it.effect('a move from another window updates a live session without moving it, and out of the VS Code window', () =>
+    Effect.gen(function* () {
+      const { project, registry } = yield* setup({ one: OLD });
+      registry.set(sessionListScopeAtom, { _tag: 'Cwd', cwd: OLD });
+      registry.set(windowProjectIdAtom, project.id);
+      yield* hydrateTrackedSessions(registry, CODEX);
+      yield* syncExternalTracked(registry, CODEX);
+      updateHarnessSnapshot(registry, CODEX, current => ({
+        ...current,
+        sessions: { one: { ...initialSessionSnapshot('one', 'active'), cwd: OLD } },
+      }));
+      assert.lengthOf(registry.get(listedSessionHistoryAtom), 1);
+
+      yield* saveMove(registry, yield* previewMove(registry, [target('one')], NEW), { _tag: 'create', name: 'new' });
+      yield* syncExternalTracked(registry, CODEX);
+
+      const snapshot = registry.get(backendHarnessSnapshotAtom(CODEX));
+      assert.strictEqual(snapshot.sessions.one?.status, 'active');
+      assert.strictEqual(snapshot.sessions.one?.cwd, OLD);
+      assert.isTrue(needsReopen(snapshot.sessions.one, snapshot.sessionHistory[0]));
+      assert.lengthOf(registry.get(listedSessionHistoryAtom), 0);
+    }).pipe(Effect.scoped, Effect.provide(Layer.merge(mockHostLayer, host))),
+  );
+
+  it.effect('lists every Project at the folder for the user to choose from', () =>
+    Effect.gen(function* () {
+      const { registry } = yield* setup({ one: OLD });
+      yield* hubStore.createProject({ _tag: 'directory', additionalDirectories: [], cwd: NEW, name: 'plain' });
+      yield* hubStore.createProject({ _tag: 'directory', additionalDirectories: [SUB], cwd: NEW, name: 'extra' });
+      const preview = yield* previewMove(registry, [target('one')], NEW);
+
+      assert.deepStrictEqual(
+        preview.candidates.map(project => project.name),
+        ['plain', 'extra'],
+      );
+    }).pipe(Effect.scoped, Effect.provide(host)),
+  );
+});

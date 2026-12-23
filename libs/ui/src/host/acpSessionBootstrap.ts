@@ -375,22 +375,12 @@ export const compareHistoryEntries = (left: NormalizedSessionInfo, right: Normal
   Number(left.archived === true) - Number(right.archived === true) ||
   compareHistoryEntriesByLastPromptDesc(left, right);
 
-/** History entries for `cwd` in Session History order (empty when `cwd` is undefined). */
-export const sessionsForCwd = <T extends NormalizedSessionInfo>(
-  history: readonly T[],
-  cwd: string | undefined,
-): readonly T[] => (cwd === undefined ? [] : history.filter(entry => entry.cwd === cwd).sort(compareHistoryEntries));
-
-/** VS Code Recent sessions: the newest `limit` unarchived entries for `cwd`, whatever Show archived says. */
-export const recentSessionsForCwd = <T extends NormalizedSessionInfo>(
-  history: readonly T[],
-  cwd: string | undefined,
-  limit: number,
-): readonly T[] =>
-  sessionsForCwd(
-    history.filter(entry => entry.archived !== true),
-    cwd,
-  ).slice(0, limit);
+/** VS Code Recent sessions: the newest `limit` unarchived entries, whatever Show archived says. */
+export const recentSessions = <T extends NormalizedSessionInfo>(history: readonly T[], limit: number): readonly T[] =>
+  history
+    .filter(entry => entry.archived !== true)
+    .sort(compareHistoryEntries)
+    .slice(0, limit);
 
 const parseModelOptions = (value: unknown): readonly NormalizedModel[] => {
   if (!Array.isArray(value)) {

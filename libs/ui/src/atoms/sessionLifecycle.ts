@@ -40,7 +40,7 @@ import {
   setSessionArchived,
   upsertIntoSnapshot,
 } from '../host/harnessStateTransitions.ts';
-import { fallbackFailureMessage, resolveLoadCwd } from '../host/loadCwd.ts';
+import { fallbackFailureMessage, reopenFailureMessage, resolveLoadCwd, resolveReopenCwd } from '../host/loadCwd.ts';
 import type { SessionTarget } from '../host/projectSessions.ts';
 import { normalizeSessionDirectories, resolveSessionDirectories, sameDirectories } from '../host/sessionDirectories.ts';
 import type { SessionDirectories } from '../host/sessionDirectories.ts';
@@ -180,7 +180,9 @@ export const reopenSession = Effect.fnUntraced(function* (
     });
   }
   const historyEntry = snapshot.sessionHistory.find(entry => entry.sessionId === arg.sessionId) ?? options.candidate;
-  const cwd = resolveSessionCwd(existingSession?.cwd, historyEntry?.cwd);
+  // A move's destination wins over the cached inactive snapshot, which still says where the session last ran.
+  const reopenCwd = historyEntry?.reopenCwd;
+  const cwd = reopenCwd ?? resolveSessionCwd(existingSession?.cwd, historyEntry?.cwd);
   const storedDirectories = resolveSessionDirectories(existingSession, historyEntry);
   // The snapshot the session was created with, re-sent as is: never a later edit of any saved prompt. None: no key.
   const reopenPrompt = normalizeSystemPrompt(existingSession?.systemPrompt ?? historyEntry?.systemPrompt);
@@ -225,11 +227,17 @@ export const reopenSession = Effect.fnUntraced(function* (
   );
 
   // A deleted worktree: load from the owning Project's folder this once; the stored cwd (the Session's own) is untouched.
-  const loadCwd = yield* resolveLoadCwd(
-    cwd,
-    registry.get(projectsAtom).find(project => project.id === historyEntry?.projectId),
-    registry.get(workspaceFilesAtom),
-  );
+  const refused = reopenCwd === undefined ? undefined : yield* resolveReopenCwd(arg.launchTarget, reopenCwd);
+  const loadCwd =
+    reopenCwd === undefined
+      ? yield* resolveLoadCwd(
+          cwd,
+          registry.get(projectsAtom).find(project => project.id === historyEntry?.projectId),
+          registry.get(workspaceFilesAtom),
+        )
+      : refused === undefined
+        ? ({ _tag: 'Stored' } as const)
+        : ({ _tag: 'Unavailable', message: refused } as const);
   // The Workspace file's current folders (minus the stored cwd) replace the stored list; the cwd itself never changes.
   const directories = yield* currentWorkspaceDirectories(storedDirectories, cwd);
   // The cwd and directories lookups yield: a reconnect meanwhile means this connection's session must not start on the new one.
@@ -259,7 +267,7 @@ export const reopenSession = Effect.fnUntraced(function* (
     return { _tag: 'Rejected' } as const satisfies ReopenResult;
   }
   if (loadCwd._tag === 'Unavailable') {
-    yield* Effect.logError('Session activation failed; session cwd and Project cwd unavailable').pipe(
+    yield* Effect.logError('Session activation failed; no folder to reopen it in').pipe(
       annotateSessionLogs(arg.launchTarget, arg.sessionId),
     );
     updateHarnessSnapshot(registry, arg.launchTarget, current =>
@@ -296,7 +304,11 @@ export const reopenSession = Effect.fnUntraced(function* (
       failActivation(
         current,
         arg.sessionId,
-        loadCwd._tag === 'Fallback' ? [{ message: fallbackFailureMessage(loadCwd) }, ...defects] : defects,
+        loadCwd._tag === 'Fallback'
+          ? [{ message: fallbackFailureMessage(loadCwd) }, ...defects]
+          : reopenCwd === undefined
+            ? defects
+            : [{ message: reopenFailureMessage(reopenCwd) }, ...defects],
         previousTranscript,
       ),
     );

@@ -1,3 +1,4 @@
+import { effectiveCwdOf } from './reopenCwd.ts';
 import { resolveSessionDirectories, sameDirectories } from './sessionDirectories.ts';
 import type { SessionDirectories } from './sessionDirectories.ts';
 
@@ -15,17 +16,23 @@ export type HandoffSourceLocation = {
 /**
  * Resolve the Handoff source. Only the Session directories precedence is Activate's ({@link resolveSessionDirectories}:
  * an edited History record wins as a whole, an empty list and the Workspace file included). The cwd is Handoff's own:
- * the History row's first, else the live snapshot's (Activate reads the live cwd first). With no History row the live
+ * the History row's first (its Reopen cwd when moved), else the live snapshot's (Activate reads the live cwd first). With no History row the live
  * Session alone is the source.
  */
 export const resolveHandoffSource = (
   snapshotSession: (SessionDirectories & { readonly cwd?: string }) | undefined,
-  historyEntry: (SessionDirectories & { readonly cwd: string; readonly projectId?: string | undefined }) | undefined,
+  historyEntry:
+    | (SessionDirectories & {
+        readonly cwd: string;
+        readonly projectId?: string | undefined;
+        readonly reopenCwd?: string | undefined;
+      })
+    | undefined,
 ): HandoffSourceLocation => {
   const directories = resolveSessionDirectories(snapshotSession, historyEntry);
   return {
     additionalDirectories: directories.additionalDirectories ?? [],
-    cwd: historyEntry?.cwd ?? snapshotSession?.cwd ?? '',
+    cwd: historyEntry === undefined ? (snapshotSession?.cwd ?? '') : effectiveCwdOf(historyEntry),
     ...(historyEntry?.projectId === undefined ? {} : { projectId: historyEntry.projectId }),
     ...(directories.directoriesEdited === true ? { directoriesEdited: true as const } : {}),
     ...(directories.workspaceFile === undefined ? {} : { workspaceFile: directories.workspaceFile }),

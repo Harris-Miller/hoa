@@ -111,6 +111,18 @@ _Avoid_: Connection, provider instance, worker
 The absolute directory that is a session's primary filesystem context (ACP `cwd`). Chosen by the user when creating a session; carried on the History entry; required on `session/new`, `session/load`, and `session/resume`. Distinct from the Tauri host process cwd.
 _Avoid_: Host cwd, working folder, project root (when you mean the ACP session parameter)
 
+**Reopen cwd**:
+The folder a moved or relocated **Tracked session** is next reopened in, saved by HOA beside its original **Session cwd**, which is unchanged. It wins over an inactive **Session snapshot**'s cwd; an open session keeps running where it is until reopened. Saving it asks nothing of the agent: reopening can still fail (the provider is not verified to honor a different folder, the folder is missing, or the agent refuses), and the History entry and saved folder stay. **Restore original folder** clears it, keeping the session in its Project.
+_Avoid_: new cwd, relocated cwd, moved session cwd
+
+**Relocate Project**:
+Point a directory **Project** at the folder's new location after it was moved or renamed, keeping its id and sessions. Its root and subfolders keep their relative path, external worktrees that still exist stay put, and the user picks a replacement for each missing folder; every member gets its **Reopen cwd** in one save. A **Workspace project** uses Re-pick instead.
+_Avoid_: rename Project, repick
+
+**Move sessions**:
+The **Bulk action** that gives the selected sessions one **Reopen cwd** and puts them in the directory **Project** at that folder's repo root (chosen by the user when several qualify, created in the same save when none does).
+_Avoid_: relocate (which moves a whole Project)
+
 **Additional directories**:
 Absolute directories the Agent may see beyond the **Session cwd**. The Harness keeps the list on the session and its **Tracked session** even when the Agent cannot take it, and hands it to the Agent only when the Agent can. Part of what identifies a **Bind**; inherited by a fork, a **Handoff** target and a spawned subagent. A directory **Project** may hold a default list that every new session in it starts with (the user can override it for that session); changing the default never changes existing sessions. The user can edit a **Tracked session**'s list ("Directories…" in its row menu): the edit wins over its **Workspace file**. An open, idle session (no prompt, approval, question or subagent running) whose Agent takes the list reloads with it on Save (`session/close`, then `session/resume` or `load`); any other session picks it up the next time it is activated. A fork and a **Handoff** let the user change the new session's list.
 _Avoid_: extra folders, extra roots, workspace folders (the VS Code concept)

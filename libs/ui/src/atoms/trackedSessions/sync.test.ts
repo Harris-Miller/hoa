@@ -44,6 +44,18 @@ describe('reconcileExternalTracked', () => {
     const result = reconcileExternalTracked([incoming], [existing], new Map([['s1', JSON.stringify(existing)]]), scope);
     assert.deepStrictEqual(result.upserts, [incoming]);
   });
+  it('applies a move elsewhere to a row in memory, even one now out of scope, keeping its pending edit', () => {
+    const known = row('s1', { projectId: 'p1', title: 'old' });
+    const moved = row('s1', { cwd: '/a', projectId: 'p2', reopenCwd: '/b', title: 'old' });
+    const out = reconcileExternalTracked(
+      [moved],
+      [{ ...known, title: 'local' }],
+      new Map([['s1', json(known)]]),
+      entry => entry.projectId === 'p1',
+    );
+    assert.deepStrictEqual(out.upserts, [{ ...moved, title: 'local' }]);
+    assert.deepStrictEqual(out.removals, []);
+  });
   it('adds a record unknown to memory and lastWritten', () => {
     const out = reconcileExternalTracked([row('s1')], [], new Map(), scope);
     assert.deepStrictEqual(

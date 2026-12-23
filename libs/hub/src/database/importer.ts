@@ -183,6 +183,8 @@ type SessionRow = {
   readonly pinned_at: number | null;
   readonly project_id: string | null;
   readonly project_membership: string;
+  /** Absent in a snapshot older than the column. */
+  readonly reopen_cwd?: string | null;
   readonly session_id: string;
   readonly workstream_id: string | null;
   readonly workstream_ordinal: number | null;
@@ -361,14 +363,14 @@ export const applySnapshotToDestination = Effect.fnUntraced(function* (
         yield* sql`
           INSERT INTO sessions (
             launch_target, session_id, cwd, revision, project_id, workstream_id, ordinal, pin_ordinal, workstream_ordinal,
-            project_membership, pinned_at, origin, last_activity_at, last_viewed_at, payload
+            project_membership, pinned_at, origin, last_activity_at, last_viewed_at, payload, reopen_cwd
           ) VALUES (
             ${launchTarget}, ${sessionId}, ${session.cwd}, ${randomUUID()}, ${projectId}, ${workstreamId},
             (SELECT count(*) FROM sessions WHERE launch_target = ${launchTarget} AND cwd = ${session.cwd}),
             CASE WHEN ${session.pinned_at} IS NULL THEN NULL
               ELSE (SELECT coalesce(max(pin_ordinal), 0) + 1 FROM sessions WHERE launch_target = ${launchTarget}) END,
             ${workstreamOrdinal}, ${membership}, ${session.pinned_at}, ${session.origin}, ${session.last_activity_at},
-            ${session.last_viewed_at}, ${session.payload}
+            ${session.last_viewed_at}, ${session.payload}, ${session.reopen_cwd ?? null}
           )
         `;
         sessionsAdded += 1;
