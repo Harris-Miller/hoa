@@ -128,21 +128,21 @@ export const SEEDABLE_USER_SETTING_KEYS = [
   'workstreamsEnabled',
 ] as const satisfies readonly (keyof UserSettings)[];
 
-type SeedOptions = { readonly target?: BuildTarget; readonly prodHome?: string };
+type SeedOptions = { readonly target?: BuildTarget };
 
 const seedLock = Semaphore.makeUnsafe(1);
 
 /**
  * Once, on a development home with neither `settings.json` nor a database, copies production's ordinary preferences.
  * Writes the file even when there is nothing to copy, so it never runs again. Never fails: seeding cannot block startup.
- * Returns whether it wrote. `prodHome` overrides the production home (tests).
+ * Returns whether it wrote.
  */
 export const seedDevUserSettingsIfNeeded = Effect.fn('seedDevUserSettingsIfNeeded')(
   function* (options: SeedOptions = {}) {
     const os = yield* OS;
     const override = os.env().HOA_HOME;
     // An isolated run never reads the real production home.
-    const isolated = override !== undefined && override !== '' && options.prodHome === undefined;
+    const isolated = override !== undefined && override !== '';
     if ((options.target ?? buildTarget) !== 'dev' || isolated) {
       return false;
     }
@@ -153,7 +153,7 @@ export const seedDevUserSettingsIfNeeded = Effect.fn('seedDevUserSettingsIfNeede
     if ((yield* fs.exists(settingsFile)) || (yield* fs.exists(path.join(devHome, 'hoa.sqlite')))) {
       return false;
     }
-    const prodHome = options.prodHome ?? (yield* resolveDefaultHome('prod'));
+    const prodHome = yield* resolveDefaultHome('prod');
     const source: UserSettings = yield* fs.readFileString(path.join(prodHome, 'settings.json')).pipe(
       Effect.flatMap(Schema.decodeEffect(UserSettingsJsonString)),
       Effect.orElseSucceed(() => defaultSettings),

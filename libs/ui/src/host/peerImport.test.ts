@@ -4,7 +4,7 @@ import { Effect, Fiber } from 'effect';
 
 import { makeRecordingAnalytics, summarize } from '../analytics/recordingAnalytics.testing.ts';
 import { installHubStore } from './hubStore.ts';
-import { importFromDev, makeDevAutoPull } from './peerImport.ts';
+import { importFromDev, makeDevAutoPull, retryLegacyBranchImports } from './peerImport.ts';
 
 const imported: PeerImportResult = {
   _tag: 'imported',
@@ -48,6 +48,19 @@ describe('cross-home import', () => {
       yield* installHubStore(fakeStore({ _tag: 'unavailable', code: 'source-busy', source: 'dev' }).api);
       yield* importFromDev;
       assert.lengthOf(recording.events, 0);
+    }).pipe(Effect.scoped, Effect.provide(recording.layer));
+  });
+
+  it.effect('a retry of the legacy imports is captured without properties', () => {
+    const recording = makeRecordingAnalytics();
+    return Effect.gen(function* () {
+      const api = { retryLegacyBranchImports: () => Effect.succeed({ entries: [] }) };
+      yield* installHubStore(api as unknown as StoreApi);
+      yield* retryLegacyBranchImports;
+      assert.deepStrictEqual(
+        recording.events.map(event => event.name),
+        ['legacy_imports_retried'],
+      );
     }).pipe(Effect.scoped, Effect.provide(recording.layer));
   });
 

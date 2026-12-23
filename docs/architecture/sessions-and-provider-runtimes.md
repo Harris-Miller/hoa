@@ -9,7 +9,7 @@ This document covers who launches the agent processes (Provider runtimes), who o
 - Every UI instance (the desktop app, and each VS Code window) runs its own **Agent Harness** in its webview. The Harness is the ACP Client.
 - Each Harness launches its **own** Provider runtime per launch target (`claude-agent-acp`, `codex-acp`, `antigravity-acp`, `cursor-acp`) and talks ACP to it over stdio.
 - Session state (transcript, Pending interactions, Prompt turns, config) lives in Effect Atoms inside that webview. Nothing else sees it.
-- The **Hub** (`libs/hub`) is a detached, machine-wide Node process. It owns the SQLite state database (Projects, Tracked sessions, Pins, Workstreams) and serves Harness tools to agents over MCP. It does **not** own sessions or agent processes.
+- The **Hub** (`libs/hub`) is a detached Node process, one per HOA home. It owns the SQLite state database (Projects, Tracked sessions, Pins, Workstreams) and serves Harness tools to agents over MCP. It does **not** own sessions or agent processes.
 - Two UI instances that open the same `sessionId` get two independent agent connections. They do not share live updates.
 
 ## System context

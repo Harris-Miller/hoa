@@ -70,7 +70,7 @@ A client never spawns the Hub directly. Both Hosts kill the children they track 
 ```mermaid
 flowchart TD
   C["Client starts (after User settings load)"] --> P{"GET /health on<br/>the configured port"}
-  P -- "no answer" --> L["Spawn node hub-launcher.mjs hub.mjs<br/>--port --db --build-target --service-version"]
+  P -- "no answer" --> L["Spawn node hub-launcher.mjs hub.mjs<br/>--port --build-target --service-version"]
   L --> DET["Launcher starts hub.mjs detached,<br/>stdout/stderr to ~/.hoa/logs/hub.log,<br/>then exits"]
   DET --> BIND{"Hub binds 127.0.0.1:port"}
   BIND -- "EADDRINUSE<br/>(another Hub won the race)" --> X1["Exit"]
@@ -91,14 +91,14 @@ flowchart TD
 
 Points worth knowing:
 
-- **The bind is the single-instance lock.** The port is fixed for each kind of build, with no fallback, because agents' MCP URLs contain it. `~/.hoa/settings.json` can override it:
+- **The bind is the single-instance lock.** The port is fixed for each kind of build, with no fallback, because agents' MCP URLs contain it. User settings can override it:
 
   | Hub     | Default port | Override     |
   | ------- | ------------ | ------------ |
   | HOA     | `47821`      | `hubPort`    |
   | HOA Dev | `47822`      | `devHubPort` |
 
-  Each override is read from that build's own `settings.json`. A client refuses to start when the two ports collide.
+  Each override is read from that build's own `settings.json`. If the two are set to the same port, the client that finds the other build's Hub there sees a different `databaseIdentity` and refuses it.
 
 - **The idle timer starts before anyone connects**, so a Hub whose starter never shows up still exits.
 - **The database opens after the bind.** Only the Hub that holds the port ever runs migrations.
@@ -164,6 +164,7 @@ flowchart LR
   - Tracked sessions: create, list, update, delete, pin and unpin, record activity, mark viewed
   - Session links: list, record
   - Workstreams: create, delete, list, rename, archive and unarchive, set defaults, adopt and orphan sessions
+  - Cross-home import: `importFromPeer`, `legacyBranchImportStatus`, `retryLegacyBranchImports`
   - `recoveryBackupStatus`
 - **Ordering.** The response always goes out before the change notification, so the writer applies its own result before it sees the broadcast about it.
 - **Change notifications** carry the entity kind (`projects`, `sessions`, `workstreams`, `backup`, `legacyImports`), the ids, and optionally the launch targets. Clients refetch and resynchronize, and they also refetch after a reconnect. Tracked sessions carry a `revision` that detects concurrent edits.
@@ -251,7 +252,7 @@ Only the client that was asked can answer a call. A `toolResult` from any other 
 ## Security
 
 - **Network.** The Hub listens on loopback only.
-- **`/health`** is the only unauthenticated route. It reveals the app id, pid, protocol version, `ready`, a closed startup code, and a hash of the database file name. Never a path or message.
+- **`/health`** is the only unauthenticated route. It reveals the app id, pid, protocol version, `ready`, a closed startup code, and a hash of the build profile and database file name. Never a path or message.
 - **The secret.** `/clients`, `/shutdown` and `/snapshot` require it. It is 32 random bytes per Hub process, published only in the mode-0600 discovery file (`~/.hoa/hub.json`, or `~/.hoa-dev/hub-dev.json` for HOA Dev). On Windows the file relies on the user profile's owner-only ACL.
 - **`/mcp`** requires a registered bearer token and refuses any request carrying an `Origin` header.
 - **Credentials and payloads stay out of telemetry.** Tokens live in memory only, and no arguments, results or tokens appear in telemetry.

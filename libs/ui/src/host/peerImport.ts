@@ -5,8 +5,8 @@ import { homeDisplayPath } from '@lib/hoa-home';
 import type { ImportFailureCode } from '@lib/hub/protocol';
 import { Effect, Redacted } from 'effect';
 
-import { devHistoryImported } from '../analytics/catalog.ts';
-import { captureEvent } from '../analytics/trackEvent.ts';
+import { devHistoryImported, legacyImportsRetried } from '../analytics/catalog.ts';
+import { captureEvent, trackEvent } from '../analytics/trackEvent.ts';
 import { hubStore, hubStoreConnected, onHubStoreEvent } from './hubStore.ts';
 
 /** What the user is told; the hub sends only the closed code, never a path. */
@@ -44,13 +44,13 @@ export const peerImportFailureMessage = (code: ImportFailureCode, source: BuildT
 /** The user's "Import from HOA Dev". */
 export const importFromDev = hubStore.importFromPeer({}).pipe(
   Effect.tap(result => (result._tag === 'imported' ? captureEvent(devHistoryImported(result)) : Effect.void)),
-  Effect.withSpan('peerImport.importFromDev'),
+  Effect.withSpan('peerImport.importFromDev', { root: true }),
 );
 
 /** The user's "Retry failed imports". */
 export const retryLegacyBranchImports = hubStore
   .retryLegacyBranchImports({})
-  .pipe(Effect.withSpan('peerImport.retryLegacyBranchImports'));
+  .pipe(trackEvent(legacyImportsRetried()), Effect.withSpan('peerImport.retryLegacyBranchImports', { root: true }));
 
 const storeConnected = Effect.callback<undefined>(resume => {
   if (hubStoreConnected()) {

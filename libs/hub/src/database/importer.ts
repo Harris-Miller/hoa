@@ -33,6 +33,7 @@ import { IMPORT_CODE } from '../telemetryKeys.ts';
 import type { HubSql } from './hubSql.ts';
 import { LATEST_SCHEMA_VERSION } from './migrations.ts';
 import { COMPLETION_KEY } from './open.ts';
+import { sqlitePrimaryCode } from './startupFailure.ts';
 
 export class ImportFailed extends Schema.TaggedError<ImportFailed>()('ImportFailed', { code: ImportFailureCode }) {}
 
@@ -42,12 +43,11 @@ const BUSY_TIMEOUT_MS = 500;
 
 const failed = (code: ImportFailureCode) => new ImportFailed({ code });
 
-/** `node:sqlite` errors carry the SQLite result code; its low byte is the primary code. */
 const sqliteFailure = (error: unknown): ImportFailed => {
   if (error instanceof ImportFailed) {
     return error;
   }
-  const code = typeof error === 'object' && error !== null && 'errcode' in error ? Number(error.errcode) % 256 : 0;
+  const code = sqlitePrimaryCode(error);
   // 5 SQLITE_BUSY, 6 SQLITE_LOCKED, 11 SQLITE_CORRUPT, 26 SQLITE_NOTADB
   return failed(
     code === 5 || code === 6 ? 'source-busy' : code === 11 || code === 26 ? 'database-damaged' : 'snapshot-failed',
@@ -185,6 +185,7 @@ type SessionRow = {
   readonly project_membership: string;
   readonly session_id: string;
   readonly workstream_id: string | null;
+  readonly workstream_ordinal: number | null;
 };
 type LinkRow = {
   readonly created_at: number | null;
@@ -318,6 +319,12 @@ export const applySnapshotToDestination = Effect.fnUntraced(function* (
     const knownWorkstreams = new Set(
       (yield* sql<{ readonly id: string }>`SELECT id FROM workstreams`).map(row => row.id),
     );
+    // Imported members follow the ones already here, in the source's member order (rows arrive in list order).
+    const lastMember = new Map(
+      (yield* sql<{ readonly id: string; readonly last: number | null }>`
+        SELECT workstream_id AS id, max(workstream_ordinal) AS last FROM sessions
+        WHERE workstream_id IS NOT NULL GROUP BY workstream_id`).map(row => [row.id, row.last ?? 0]),
+    );
     const changedSessions = new Map<string, Set<string>>();
     const touch = (launchTarget: string, sessionId: string) => {
       changedSessions.set(launchTarget, (changedSessions.get(launchTarget) ?? new Set()).add(sessionId));
@@ -349,6 +356,8 @@ export const applySnapshotToDestination = Effect.fnUntraced(function* (
               : session.project_membership;
         const workstreamId =
           session.workstream_id !== null && knownWorkstreams.has(session.workstream_id) ? session.workstream_id : null;
+        const workstreamOrdinal =
+          workstreamId === null ? null : (lastMember.get(workstreamId) ?? 0) + (session.workstream_ordinal ?? 1);
         yield* sql`
           INSERT INTO sessions (
             launch_target, session_id, cwd, revision, project_id, workstream_id, ordinal, pin_ordinal, workstream_ordinal,
@@ -358,9 +367,7 @@ export const applySnapshotToDestination = Effect.fnUntraced(function* (
             (SELECT count(*) FROM sessions WHERE launch_target = ${launchTarget} AND cwd = ${session.cwd}),
             CASE WHEN ${session.pinned_at} IS NULL THEN NULL
               ELSE (SELECT coalesce(max(pin_ordinal), 0) + 1 FROM sessions WHERE launch_target = ${launchTarget}) END,
-            CASE WHEN ${workstreamId} IS NULL THEN NULL
-              ELSE (SELECT coalesce(max(workstream_ordinal), 0) + 1 FROM sessions WHERE workstream_id = ${workstreamId}) END,
-            ${membership}, ${session.pinned_at}, ${session.origin}, ${session.last_activity_at},
+            ${workstreamOrdinal}, ${membership}, ${session.pinned_at}, ${session.origin}, ${session.last_activity_at},
             ${session.last_viewed_at}, ${session.payload}
           )
         `;
@@ -434,6 +441,13 @@ type LegacyRow = {
 const NodeServices = Layer.mergeAll(NodeFileSystem.layer, NodePath.layer);
 const isLegacyFile = Schema.is(LegacyBranchDatabaseFile);
 
+/** Production has nothing to give, and waiting will not change that, so the legacy databases go ahead without it. */
+const NOTHING_TO_WAIT_FOR: ReadonlySet<ImportFailureCode> = new Set([
+  'source-not-found',
+  'database-damaged',
+  'database-incomplete',
+]);
+
 export type ImportOptions = {
   readonly sql: HubSql;
   /** This hub's home, where snapshots are staged. */
@@ -492,6 +506,12 @@ export const makeImportOps = (options: ImportOptions): ImportOps => {
       ),
     );
 
+  const pullFromPeer = Effect.fnUntraced(function* (from: string) {
+    const { snapshotPath, sourceState } = yield* snapshotPeerDatabase(from, source, yield* staging);
+    const counts = yield* applySnapshotToDestination(sql, snapshotPath, notify);
+    return { _tag: 'imported' as const, ...counts, source, sourceState };
+  }, Effect.scoped);
+
   const importLegacy = (directory: string, filename: string) =>
     Effect.gen(function* () {
       const path = yield* Path;
@@ -513,7 +533,9 @@ export const makeImportOps = (options: ImportOptions): ImportOps => {
     );
 
   /**
-   * Every legacy database not yet imported, in name order. Forgets failures whose file is gone, and announces any row
+   * Every legacy database not yet imported, in name order. They began as copies of production and what is here first
+   * wins, so production is pulled before them; while it cannot be read for now, they fail with its reason and wait for a
+   * retry. Forgets failures whose file is gone, and announces any row
    * change (also when the run fails part way).
    */
   const importLegacyDatabases = Effect.gen(function* () {
@@ -538,8 +560,15 @@ export const makeImportOps = (options: ImportOptions): ImportOps => {
       for (const { filename } of stale) {
         yield* sql`DELETE FROM legacy_branch_imports WHERE filename = ${filename} AND status = 'failed'`;
       }
+      if (pending.length === 0) {
+        return;
+      }
+      const blocked = yield* pullFromPeer(peerHome).pipe(
+        Effect.as(undefined),
+        Effect.catchTag('ImportFailed', ({ code }) => Effect.succeed(NOTHING_TO_WAIT_FOR.has(code) ? undefined : code)),
+      );
       for (const filename of pending) {
-        yield* importLegacy(peerHome, filename);
+        yield* blocked === undefined ? importLegacy(peerHome, filename) : record(filename, blocked);
       }
     }).pipe(Effect.ensuring(notify({ ids: [], kind: 'legacyImports' })));
   });
@@ -551,12 +580,7 @@ export const makeImportOps = (options: ImportOptions): ImportOps => {
         return Effect.succeed(unavailable('no-peer-home'));
       }
       return lock.withPermits(1)(
-        Effect.gen(function* () {
-          const { snapshotPath, sourceState } = yield* snapshotPeerDatabase(peerHome, source, yield* staging);
-          const counts = yield* applySnapshotToDestination(sql, snapshotPath, notify);
-          return { _tag: 'imported' as const, ...counts, source, sourceState };
-        }).pipe(
-          Effect.scoped,
+        pullFromPeer(peerHome).pipe(
           Effect.catchTags({
             ImportFailed: error =>
               Effect.logWarning('Cross-home import unavailable').pipe(

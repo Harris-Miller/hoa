@@ -294,9 +294,6 @@ How a Tracked session was created: created, imported, handoff, fork, or unknown 
 **Session link**:
 A durable relationship between sessions recording a Handoff, fork, or spawned subagent.
 
-**Branch database**:
-The persistent database a live development build uses for one Git branch (`hoa-<branch>-<hash>.sqlite`, with its own Hub port and discovery file). It is copied once from the production database through the production **Hub**'s online backup and then evolves on its own. Never backed up or deleted automatically. Packaged builds use the production `hoa.sqlite` instead.
-
 **Recovery backup**:
 The consistent online copy of the production database the **Hub** keeps at `~/.hoa/sql-backups/hoa.backup.sqlite`, plus a `pre-migration-v<N>.sqlite` copy kept until a migration succeeds. It can lag behind recent changes. Recovery is an offline manual copy, never an interactive restore (see the Recover HOA state guide).
 

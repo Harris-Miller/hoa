@@ -26,6 +26,6 @@ A Hub can add another database's Projects, Workstreams, Tracked sessions and Ses
 - The merge is one transaction and only adds. An existing row keeps its own metadata.
 - A session removed on this side is recorded in `removed_sessions` and is not brought back.
 - HOA Dev pulls from HOA once per desktop launch. HOA pulls from HOA Dev only when the user asks (Developer panel).
-- HOA Dev also imports the retired per-branch databases left in `~/.hoa`, once each, and records the outcome in `legacy_branch_imports`. The files are left in place.
+- HOA Dev also imports the retired per-branch databases left in `~/.hoa`, once each, and records the outcome in `legacy_branch_imports`. The files are left in place. They began as copies of production and existing rows win, so the Hub pulls production first; if production cannot be read for now (busy, incompatible or newer), they wait as failed imports until a retry or the next Hub start.
 
 The import store ops and `POST /snapshot` are Hub protocol version 7.

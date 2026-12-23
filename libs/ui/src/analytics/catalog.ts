@@ -57,6 +57,9 @@ export const devHistoryImported = (counts: {
     workstreams_added: counts.workstreamsAdded,
   });
 
+/** The user retried HOA Dev's failed legacy branch imports. No properties: file names hold branch names. */
+export const legacyImportsRetried = () => makeAnalyticsEvent('legacy_imports_retried');
+
 export type CommandVisibilityScope = 'all' | 'provider';
 
 /** Commands were hidden, shown or set back to inherit in Settings > Providers. Scope, resulting state and how many (never names). */

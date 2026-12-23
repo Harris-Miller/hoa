@@ -53,6 +53,7 @@ const startHubAt = Effect.fnUntraced(function* (profile: HubProfile, home: strin
     legacyStatus: call('legacyBranchImportStatus').pipe(Effect.map(Schema.decodeUnknownSync(LegacyBranchImportReport))),
     port: hub.port,
     retryLegacy: call('retryLegacyBranchImports').pipe(Effect.map(Schema.decodeUnknownSync(LegacyBranchImportReport))),
+    sql: database.sql,
     store: storeOf(database),
     watch,
   };
@@ -138,6 +139,68 @@ describe('cross-home import', () => {
     }).pipe(Effect.scoped, Effect.provide(services)),
   );
 
+  it.live('production pulls from a running HOA Dev', () =>
+    Effect.gen(function* () {
+      const [prodHome, devHome] = [newHome(), newHome()];
+      const prod = yield* startHubAt('prod', prodHome, devHome);
+      const dev = yield* startHubAt('dev', devHome, prodHome);
+      yield* seed(dev.store);
+      const result = yield* prod.importFromPeer;
+      assert.strictEqual(result._tag === 'imported' && result.sourceState, 'running');
+      assert.deepStrictEqual(added(result), [1, 1, 2, 1]);
+      assert.lengthOf(yield* sessionsOf(prod.store), 2);
+    }).pipe(Effect.scoped, Effect.provide(services)),
+  );
+
+  it.live('keeps the member order of a Workstream, after the members already here', () =>
+    Effect.gen(function* () {
+      const [prodHome, devHome] = [newHome(), newHome()];
+      const adopt = (store: StoreApi, sessionId: string, workstreamId: string) =>
+        store.adoptSession({ launchTarget: 'claude-agent-acp', sessionId, workstreamId });
+      const membersOf = (store: StoreApi) =>
+        store.listWorkstreams({}).pipe(Effect.map(([first]) => first?.sessions.map(s => s.sessionId)));
+      const prod = yield* startHubAt('prod', prodHome, devHome);
+      const dev = yield* startHubAt('dev', devHome, prodHome);
+      const { id } = yield* prod.store.createWorkstream({ name: 'Ordered' });
+      yield* track(prod.store, '/work/app', 'z');
+      yield* adopt(prod.store, 'z', id);
+      yield* dev.importFromPeer;
+      for (const sessionId of ['a', 'b', 'c']) {
+        yield* track(prod.store, '/work/app', sessionId);
+      }
+      for (const sessionId of ['c', 'a', 'b']) {
+        yield* adopt(prod.store, sessionId, id);
+      }
+      yield* dev.importFromPeer;
+      assert.deepStrictEqual(yield* membersOf(dev.store), ['z', 'c', 'a', 'b']);
+    }).pipe(Effect.scoped, Effect.provide(services)),
+  );
+
+  it.live('a merge that fails part way changes nothing', () =>
+    Effect.gen(function* () {
+      const [prodHome, devHome] = [newHome(), newHome()];
+      yield* withClosedDatabase(prodHome, seed);
+      const dev = yield* startHubAt('dev', devHome, prodHome);
+      yield* track(dev.store, '/work/mine', 'mine');
+      const contents = Effect.gen(function* () {
+        return {
+          projects: yield* dev.store.listProjects({}),
+          sessions: yield* sessionsOf(dev.store),
+          workstreams: yield* dev.store.listWorkstreams({}),
+        };
+      });
+      const before = yield* contents;
+      // Links are inserted last, after the Projects, Workstreams and sessions.
+      yield* dev.sql`
+        CREATE TRIGGER fail_links BEFORE INSERT ON session_links BEGIN SELECT RAISE(ABORT, 'injected'); END`;
+      assert.isTrue(Exit.isFailure(yield* Effect.exit(dev.importFromPeer)));
+      assert.deepStrictEqual(yield* contents, before);
+
+      yield* dev.sql`DROP TRIGGER fail_links`;
+      assert.deepStrictEqual(added(yield* dev.importFromPeer), [1, 1, 2, 1]);
+    }).pipe(Effect.scoped, Effect.provide(services)),
+  );
+
   it.live('pulls from a stopped source, reuses equivalent Projects and keeps what exists here', () =>
     Effect.gen(function* () {
       const [prodHome, devHome] = [newHome(), newHome()];
@@ -200,6 +263,8 @@ describe('cross-home import', () => {
       yield* track(dev.store, '/work/app', 's1');
       const after = yield* dev.importFromPeer;
       assert.strictEqual(after._tag === 'imported' && after.sessionsSkippedExisting, 1);
+      // An existing session is skipped before its exclusion is read, so check the exclusion itself is gone.
+      assert.lengthOf(yield* dev.sql`SELECT 1 FROM removed_sessions`, 0);
     }).pipe(Effect.scoped, Effect.provide(services)),
   );
 
@@ -313,6 +378,53 @@ describe('cross-home import', () => {
       yield* changed('projects');
       yield* changed('sessions');
       assert.lengthOf(yield* sessionsOf(dev.store), 2);
+    }).pipe(Effect.scoped, Effect.provide(services)),
+  );
+
+  it.live('production wins over an older copy of it in a legacy branch database', () =>
+    Effect.gen(function* () {
+      const [prodHome, devHome] = [newHome(), newHome()];
+      const legacy = 'hoa-feature-a-0a1b2c3d.sqlite';
+      yield* withClosedDatabase(prodHome, store => track(store, '/work/app', 's1', 'Old title'), legacy);
+      yield* withClosedDatabase(prodHome, store => track(store, '/work/app', 's1', 'New title'));
+      const dev = yield* startHubAt('dev', devHome, prodHome);
+      const report = yield* dev.retryLegacy;
+      assert.deepStrictEqual(
+        report.entries.map(e => [e.status, e.sessionsAdded]),
+        [['imported', 0]],
+      );
+      const sessions = yield* sessionsOf(dev.store);
+      assert.deepStrictEqual(
+        sessions.map(s => s.payload.title),
+        ['New title'],
+      );
+    }).pipe(Effect.scoped, Effect.provide(services)),
+  );
+
+  it.live('legacy branch databases wait while production is busy', () =>
+    Effect.gen(function* () {
+      const [prodHome, devHome] = [newHome(), newHome()];
+      const legacy = 'hoa-feature-a-0a1b2c3d.sqlite';
+      yield* withClosedDatabase(prodHome, store => track(store, '/work/app', 's1', 'Old title'), legacy);
+      yield* withClosedDatabase(prodHome, store => track(store, '/work/app', 's1', 'New title'));
+      const owner = yield* Scope.make();
+      yield* startDatabase({ databaseFile: PRODUCTION_DATABASE_FILE, home: prodHome }).pipe(Scope.provide(owner));
+      const dev = yield* startHubAt('dev', devHome, prodHome);
+      const waiting = yield* dev.retryLegacy;
+      assert.deepStrictEqual(
+        waiting.entries.map(e => [e.status, e.code]),
+        [['failed', 'source-busy']],
+      );
+      assert.lengthOf(yield* sessionsOf(dev.store), 0);
+
+      yield* Scope.close(owner, Exit.void);
+      const retried = yield* dev.retryLegacy;
+      assert.deepStrictEqual(
+        retried.entries.map(e => e.status),
+        ['imported'],
+      );
+      const sessions = yield* sessionsOf(dev.store);
+      assert.strictEqual(sessions[0]?.payload.title, 'New title');
     }).pipe(Effect.scoped, Effect.provide(services)),
   );
 });

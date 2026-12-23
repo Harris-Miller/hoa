@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { RegistryContext } from '@effect/atom-react';
 import { assert, describe, it } from '@effect/vitest';
+import { mapFsTestServices } from '@lib/hoa-home/testing';
 import type { LegacyBranchImportReport, PeerImportResult, StoreApi } from '@lib/hub/protocol';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Effect, Layer } from 'effect';
@@ -8,7 +9,11 @@ import { AtomRegistry } from 'effect/reactivity';
 import { afterEach } from 'vitest';
 
 import { makeRecordingAnalytics } from '../../analytics/recordingAnalytics.testing.ts';
+import { freshRegistry } from '../../atoms/fakeAgent.testing.ts';
+import { hydrateHarnessCaches, settleHarnessSync } from '../../atoms/harnessHydration.ts';
+import { seedHub } from '../../atoms/hubProjects.testing.ts';
 import { mockHostLayer } from '../../atoms/mockHostLayer.testing.ts';
+import { projectsAtom } from '../../atoms/projectsState.atoms.ts';
 import { createHostRuntime } from '../../createHostRuntime.ts';
 import { setHubAvailability } from '../../host/hubConnection.ts';
 import { emitHubStoreChange, installHubStore } from '../../host/hubStore.ts';
@@ -102,6 +107,52 @@ describe('HubTab import from HOA Dev', () => {
         });
       });
       yield* Effect.promise(() => screen.findByText('2 sessions, 1 Projects, 0 Workstreams, 0 links added.'));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('an open window shows the imported Projects once the hub commits', () =>
+    Effect.gen(function* () {
+      const windowRegistry = yield* freshRegistry;
+      const { hub } = yield* seedHub(windowRegistry);
+      yield* install({
+        ...hub.store,
+        importFromPeer: () =>
+          hub.store
+            .createProject({ _tag: 'directory', additionalDirectories: [], cwd: '/work/app', name: 'From HOA Dev' })
+            .pipe(
+              Effect.orDie,
+              Effect.tap(project =>
+                Effect.sync(() => {
+                  emitHubStoreChange({ ids: [project.id], kind: 'projects' });
+                }),
+              ),
+              Effect.as({
+                _tag: 'imported' as const,
+                linksAdded: 0,
+                projectsAdded: 1,
+                sessionsAdded: 0,
+                sessionsSkippedExisting: 0,
+                sessionsSkippedRemoved: 0,
+                source: 'dev' as const,
+                sourceState: 'stopped' as const,
+                workstreamsAdded: 0,
+              }),
+            ),
+      });
+      const stop = yield* hydrateHarnessCaches(windowRegistry).pipe(
+        Effect.provide(Layer.mergeAll(mockHostLayer, mapFsTestServices(new Map()))),
+      );
+      yield* Effect.addFinalizer(() => Effect.sync(stop));
+      yield* Effect.promise(settleHarnessSync);
+      assert.lengthOf(windowRegistry.get(projectsAtom), 0);
+      mount({ canImportFromDev: true });
+      fireEvent.click(importButton());
+      yield* Effect.promise(() => screen.findByText('0 sessions, 1 Projects, 0 Workstreams, 0 links added.'));
+      yield* Effect.promise(settleHarnessSync);
+      assert.deepStrictEqual(
+        windowRegistry.get(projectsAtom).map(project => project.name),
+        ['From HOA Dev'],
+      );
     }).pipe(Effect.scoped),
   );
 
