@@ -1,5 +1,9 @@
 # Sessions and Provider runtimes today
 
+> [Hub-owned agent sessions](../adr/0009-hub-owned-agent-sessions.md)
+>
+> Records the target architecture. This page describes the implementation before [#726](https://github.com/Harris-Miller/hoa/issues/726).
+
 Status: describes the architecture on `develop` as of 2026-12-22, before the Hub-owned sessions work (epic #647, issues #725 and #726).
 
 This document covers who launches the agent processes (Provider runtimes), who owns session state, and how the Hub fits in. It does not cover the Hub store schema, theming, or the Settings UI.

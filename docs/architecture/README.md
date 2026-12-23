@@ -1,5 +1,9 @@
 # Architecture
 
+> [Hub-owned agent sessions](../adr/0009-hub-owned-agent-sessions.md)
+>
+> Records the target architecture. This page describes the implementation before [#726](https://github.com/Harris-Miller/hoa/issues/726).
+
 These documents describe how HOA is built today. Keep them current: a change that alters what they describe updates them in the same PR.
 
 | Document                                                                                    | Covers                                                                                  |
@@ -58,7 +62,7 @@ It does if it:
 - **ADRs:** the existing ADR rules still apply. Approval does not replace them.
 - **Pre-approved:** epic [#647](https://github.com/Harris-Miller/hoa/issues/647) (Hub-owned sessions with switchable ACP or direct Claude and Codex runtimes), including [#725](https://github.com/Harris-Miller/hoa/issues/725) and [#726](https://github.com/Harris-Miller/hoa/issues/726). The changes the epic and those issues describe touch every protected area:
   - process ownership: the Hub launches Provider runtimes and owns sessions;
-  - the Hub as state authority: the sync protocol chosen in #725 and the transport it needs;
+  - the Hub as state authority: session sync over the existing authenticated `/clients` WebSocket;
   - the agent integration boundary: direct Claude and Codex runtimes next to ACP;
   - the Host services seam and Harness state discipline: webviews become subscribers to Hub-owned sessions;
   - what is stored where: session state and transcript replay in the Hub, for clients that attach late or reconnect.

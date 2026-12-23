@@ -1,5 +1,9 @@
 # One shared MCP hub per machine; clients never own its process
 
+> [Hub-owned agent sessions](./0009-hub-owned-agent-sessions.md)
+>
+> Moves the Agent Harness and its session tool handlers into the detached Hub in the target architecture.
+
 > **Update:** There is one Hub per HOA home, not per machine: HOA uses `~/.hoa` and every development build shares `~/.hoa-dev` ([ADR 0008](./0008-side-by-side-dev-home-and-hub-import.md)). Read "one hub per machine" below as one per home. The Hub is now required for application state, and clients block when it is unavailable. This ADR's earlier descriptions of degraded operation, state ownership, and frame limits are superseded by the Hub store implementation; see [ADR 0005](./0005-hub-owned-state-database.md) and [ADR 0006](./0006-hub-store-over-clients.md).
 
 Agents reach Harness tools (first: `submit_handoff`) through MCP, injected into every session as an HTTP server. A WebView cannot listen on a socket, so a Node **hub** listens and routes each tool call, by per-session bearer credential, over a WebSocket to the Harness client that owns the session. Tool logic stays in the Harness; the hub also owns the state database, credentials, connected clients and calls in flight.
