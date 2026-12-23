@@ -1,6 +1,6 @@
 # desktop
 
-Tauri + React desktop application that hosts the **Agent Harness** — an ACP Client for driving external coding agents (Codex, Claude, and optionally Antigravity / Cursor when beta flags are on) without embedding vendor LLM SDKs.
+Tauri + React desktop application that hosts the **Agent Harness** — an ACP Client for driving external coding agents (Codex, Claude, Antigravity, and optionally Cursor when its beta flag is on) without embedding vendor LLM SDKs.
 
 ## Application
 
@@ -81,7 +81,7 @@ One field of a form-mode Elicitation, shown by the Pending elicitation card: its
 _Avoid_: tab, prompt
 
 **Bootstrap phase**:
-Harness-reported lifecycle while bringing a backend harness online: `connecting` → `initialized` → `usable` → `ready`, or `error`. Describes Client-side setup only — not an ACP Session or Turn. `usable`: initialize is done and a Config option index exists (cached, or seeded by the Config probe), so session RPCs work. `ready`: `session/list` has also published.
+Harness-reported lifecycle while bringing a backend harness online: `connecting` → `initialized` → `usable` → `ready`, or `error`. Describes Client-side setup only — not an ACP Session or Turn. `usable`: initialize is done and a Config option index exists (cached, or seeded by the Config probe; a warm Antigravity bootstrap first checks sign-in), so session RPCs work. `ready`: reported right after `usable`; bootstrap never lists sessions (only Import does).
 _Avoid_: Status, connection state
 
 **Sign in**:
@@ -89,7 +89,7 @@ Done in the Vendor CLI in a terminal (`agy acp --login` for Antigravity); HOA sh
 _Avoid_: authenticate (wire-only), OAuth elicitation, in-app sign-in
 
 **Backend harness**:
-A long-running Harness worker for one agent launch target: spawns the ACP Agent subprocess, runs `initialize`, Config probe, and buffered `session/list`, and retries on failure. One per mounted target; runs in parallel with siblings. Does not own the session transcript.
+A long-running Harness worker for one agent launch target: spawns the ACP Agent subprocess, runs `initialize`, the Config probe on a cold cache (or Antigravity's warm sign-in check), and retries on failure. It never lists sessions; only Import does. One per mounted target; runs in parallel with siblings. Does not own the session transcript.
 _Avoid_: Connection, provider instance, worker
 
 ## Sessions
@@ -356,7 +356,7 @@ _Avoid_: End session, Close (use Snooze in the UI, Deactivate in code/docs)
 ## Agent backends
 
 **Agent provider**:
-An external coding-agent backend the Harness can connect to: **Codex**, **Claude**, and (when compile-time beta flags enable them) **Antigravity** and **Cursor**. Each provider is reached as an ACP Agent subprocess, not via an in-process LLM SDK.
+An external coding-agent backend the Harness can connect to: **Codex**, **Claude**, **Antigravity** (beta), and, when its compile-time beta flag enables it, **Cursor**. Each provider is reached as an ACP Agent subprocess, not via an in-process LLM SDK.
 _Avoid_: Model, LLM, vendor, integration
 
 **Agent launch target**:

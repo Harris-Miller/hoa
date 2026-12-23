@@ -17,7 +17,7 @@ Run and orchestrate coding agents from VS Code. Harness Orchestrating Agents (HO
 ## Requirements
 
 - VS Code 1.140 or newer
-- Node.js 22.16 or newer and npm
+- Node.js 22.16 or newer (plus npm to download Claude and Codex runtimes)
 
 ## Feedback
 

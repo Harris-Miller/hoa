@@ -1,3 +1,5 @@
+import { join } from 'node:path';
+
 import { assert, describe, it } from '@effect/vitest';
 import {
   beginRuntimeAttempt,
@@ -243,6 +245,28 @@ describe('provider runtime download (npm)', () => {
       );
       assert.include(download.message, 'npm not found');
       assert.isFalse(store.has(`${CLAUDE}/current.json`));
+    }),
+  );
+
+  it.effect('an unreadable npm check keeps install guidance but never repeats the host error text', () =>
+    Effect.gen(function* () {
+      const store = new Map<string, MapFsEntry>();
+      const secretPath = join('Users', 'operator', 'private', 'npm');
+      const unreadable = (call: Spawned): Effect.Effect<SpawnResult, PlatformError.PlatformError> =>
+        call.command === 'npm'
+          ? Effect.fail(
+              PlatformError.systemError({
+                _tag: 'PermissionDenied',
+                description: `refused ${secretPath}`,
+                method: 'spawn',
+                module: 'ChildProcess',
+              }),
+            )
+          : Effect.succeed({ exitCode: 0 });
+      const check = yield* run(resolveLatestRuntime('claude-agent-acp'), store, unreadable).pipe(Effect.flip);
+      assert.include(check.message, 'npm could not be checked');
+      assert.include(check.message, 'https://nodejs.org/en/download');
+      assert.notInclude(check.message, secretPath);
     }),
   );
 

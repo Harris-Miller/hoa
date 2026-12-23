@@ -10,6 +10,7 @@ import {
   configOptionIndexIsNonempty,
   configValuesFromOptions,
   preserveConfigValuesOnModelChange,
+  runAuthProbe,
   runConfigProbe,
   runFullConfigProbe,
 } from './configProbe.ts';
@@ -116,6 +117,14 @@ describe('runConfigProbe', () => {
       assert.deepStrictEqual(Object.keys(index.byModel), ['sonnet']);
       assert.deepStrictEqual(rowIds(index, 'sonnet'), ['model', 'effort']);
       assert.deepStrictEqual(index.unavailableModelIds, []);
+      assert.deepStrictEqual(calls, ['new', 'close', 'delete']);
+    }).pipe(Effect.provide(probeServices)),
+  );
+
+  it.effect('the auth-only probe succeeds on a session/new with no model row and cleans up', () =>
+    Effect.gen(function* () {
+      const calls: string[] = [];
+      yield* runAuthProbe(makeAgent(calls, {}));
       assert.deepStrictEqual(calls, ['new', 'close', 'delete']);
     }).pipe(Effect.provide(probeServices)),
   );

@@ -5,7 +5,7 @@ import { MAX_SUBAGENT_WAIT_MS } from '@lib/hub/protocol';
  * or native Vendor CLI (`cursor-agent acp`, `agy acp`).
  */
 import { ACP_ADAPTER_VERSION, CODE_NAMESPACE } from '@lib/hub/telemetryKeys';
-import { Effect, Option, Redacted } from 'effect';
+import { Effect, Option, Redacted, Schema } from 'effect';
 import { Path } from 'effect/Path';
 import { ChildProcess } from 'effect/process';
 
@@ -91,6 +91,19 @@ const makeCursorNativeCommand = Effect.fn('makeCursorNativeCommand')(function* (
 /** Bound the version probe so a hung CLI cannot block bootstrap. */
 const AGY_VERSION_TIMEOUT = '3 seconds' as const;
 
+/** `agy --version` output: optional `v`, `major.minor.patch`, then any suffix (prerelease, build or extra text). */
+const decodeAgyVersion = Schema.decodeUnknownOption(
+  Schema.TemplateLiteralParser([
+    Schema.Literals(['v', '']),
+    Schema.Int,
+    '.',
+    Schema.Int,
+    '.',
+    Schema.Int,
+    Schema.String,
+  ]),
+);
+
 /**
  * `agy acp` first shipped in 1.5.0. Only a version read as older blocks the launch: a failed, slow or unrecognised
  * `agy --version` continues, so a change in its output cannot break a working install.
@@ -103,15 +116,18 @@ const requireAgyWithAcp = Effect.fn('requireAgyWithAcp')(function* () {
   if (Option.isNone(result) || result.value.exitCode !== 0) {
     return;
   }
-  const match = /^v?((\d+)\.(\d+)\.\d+)/.exec(result.value.stdout.trim());
-  if (match === null) {
+  const parsed = decodeAgyVersion(result.value.stdout.trim());
+  if (Option.isNone(parsed)) {
     return;
   }
-  const [, version, major, minor] = match;
-  if (Number(major) < 1 || (Number(major) === 1 && Number(minor) < 5)) {
+  const [, major, , minor, , patch, suffix] = parsed.value;
+  // A prerelease of the minimum (1.5.0-rc.1) sorts before 1.5.0 itself, so it is too old.
+  const prerelease = /^-[\w.-]*/.exec(suffix)?.[0] ?? '';
+  const tooOld = major < 1 || (major === 1 && (minor < 5 || (minor === 5 && patch === 0 && prerelease !== '')));
+  if (tooOld) {
     return yield* new MissingLaunchPrerequisite({
       executable: 'agy',
-      message: `\`agy\` ${version} is too old (need 1.5.0 or later). Run \`agy update\` in a terminal, then Recheck`,
+      message: `\`agy\` ${String(major)}.${String(minor)}.${String(patch)}${prerelease} is too old (need 1.5.0 or later). Run \`agy update\` in a terminal, then Recheck`,
     });
   }
 });

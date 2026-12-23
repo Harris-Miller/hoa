@@ -24,7 +24,7 @@ import type {
   ProviderRuntimeEntry,
   ProviderRuntimeTransitionError,
 } from '@lib/hoa-home';
-import { Effect, Result, Schema } from 'effect';
+import { Effect, Redacted, Result, Schema } from 'effect';
 import { FileSystem } from 'effect/FileSystem';
 import { Path } from 'effect/Path';
 
@@ -127,9 +127,15 @@ const updateDocument = Effect.fnUntraced(function* (
 const requireNpm = Effect.fnUntraced(function* (launchTarget: ManagedProviderLaunchTarget) {
   const status = yield* checkNpmPrerequisite();
   if (status._tag !== 'Ok') {
+    // `CheckFailed` carries the raw host error (it can hold paths), so it never reaches the traced error text.
+    const state =
+      status._tag === 'CheckFailed'
+        ? (yield* Effect.logWarning('npm check failed', { error: Redacted.make(status.message) }),
+          'npm could not be checked')
+        : describeToolStatus('npm', status);
     return yield* fail(
       launchTarget,
-      `${describeToolStatus('npm', status)}. Install Node.js (it includes npm) from https://nodejs.org/en/download, then try again`,
+      `${state}. Install Node.js (it includes npm) from https://nodejs.org/en/download, then try again`,
     );
   }
 });

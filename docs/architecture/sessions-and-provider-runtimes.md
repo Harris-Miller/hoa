@@ -59,7 +59,7 @@ The rules behind this layout:
 
 ## Inside one Harness
 
-Each webview holds one **Backend harness** per launch target. Bootstrap spawns the adapter, connects, sends `initialize` (protocol 1), runs any sign-in and the config probe, then reports `ready` (`backendHarness.ts`). The connection is registered with `registerBackendConnection` (`sessionRpc.ts`), and every session RPC goes through it.
+Each webview holds one **Backend harness** per launch target. Bootstrap spawns the adapter or vendor CLI, connects, sends `initialize` (protocol 1), runs the config probe on a cold cache (a warm Antigravity bootstrap verifies sign-in instead), then reports `ready` (`backendHarness.ts`). The connection is registered with `registerBackendConnection` (`sessionRpc.ts`), and every session RPC goes through it.
 
 ```mermaid
 flowchart LR

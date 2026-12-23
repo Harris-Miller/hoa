@@ -17,6 +17,8 @@ const control = vi.hoisted(() => ({
   probe: undefined as unknown,
   newRequests: [] as unknown[],
   probeCalls: 0,
+  authProbe: undefined as unknown,
+  authProbeCalls: 0,
   fullProbe: undefined as unknown,
   spawns: 0,
   closed: 0,
@@ -58,6 +60,10 @@ vi.mock('./configProbe.ts', async importOriginal => ({
   runConfigProbe: () => {
     control.probeCalls += 1;
     return control.probe;
+  },
+  runAuthProbe: () => {
+    control.authProbeCalls += 1;
+    return control.authProbe;
   },
   runFullConfigProbe: () => control.fullProbe,
 }));
@@ -239,6 +245,42 @@ describe('runBackendHarness', () => {
       }),
     );
 
+    it.effect('cold cache: a typed auth_required from the Config probe surfaces NotSignedIn, never usable', () =>
+      Effect.gen(function* () {
+        const events: string[] = [];
+        const failures: HarnessFailure[] = [];
+        control.initializeResult = {};
+        control.listGate = Effect.never;
+        control.probe = Effect.fail(makeAcpError(-32000, 'Authentication required'));
+        control.probeCalls = 0;
+
+        const fiber = yield* Effect.forkChild(
+          Effect.scoped(
+            runBackendHarness(AGY, {
+              ...makeHandlers(events, false),
+              onPhase: (phase: AcpBootstrapPhase, failure?: HarnessFailure) => {
+                events.push(phase);
+                if (failure !== undefined) {
+                  failures.push(failure);
+                }
+              },
+            }),
+          ) as Effect.Effect<void>,
+        );
+        yield* TestClock.adjust('1 second');
+        yield* TestClock.adjust('1 second');
+        yield* Fiber.await(fiber);
+        assert.notInclude(events, 'usable');
+        assert.notInclude(events, 'ready');
+        assert.strictEqual(control.probeCalls, 3);
+        assert.isTrue(failures.length > 0);
+        for (const failure of failures) {
+          assert.strictEqual(failure._tag, 'NotSignedIn');
+          assert.include(failure.message, 'agy acp --login');
+        }
+      }),
+    );
+
     it.effect('signed in: one read-only list, no probe session, cached index kept, ready', () =>
       Effect.gen(function* () {
         const events: string[] = [];
@@ -262,19 +304,22 @@ describe('runBackendHarness', () => {
       }),
     );
 
-    it.effect('without an advertised session/list the warm check falls back to a discarded probe', () =>
+    it.effect('without an advertised session/list the warm check falls back to a discarded auth-only probe', () =>
       Effect.gen(function* () {
         const events: string[] = [];
         control.initializeResult = {};
         control.listGate = Effect.never;
-        control.probe = Effect.succeed({ byModel: {}, defaultModelId: 'a', unavailableModelIds: [] });
+        // The auth probe needs no model row, so a probe response without one still reports ready.
+        control.authProbe = Effect.void;
         control.probeCalls = 0;
+        control.authProbeCalls = 0;
 
         const fiber = yield* runAgy(events, []);
         yield* Effect.yieldNow;
         yield* Effect.yieldNow;
         assert.include(events, 'ready');
-        assert.strictEqual(control.probeCalls, 1);
+        assert.strictEqual(control.authProbeCalls, 1);
+        assert.strictEqual(control.probeCalls, 0);
         assert.notInclude(events, 'index');
         yield* Fiber.interrupt(fiber);
       }),

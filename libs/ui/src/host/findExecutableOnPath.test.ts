@@ -4,12 +4,13 @@ import { assert, describe, it } from '@effect/vitest';
 import { BundledResource, OpenUrl, OS } from '@lib/context-services';
 import { PathLive } from '@lib/context-services-tauri';
 import { makeAcpError } from '@lib/effect-acp';
-import { Cause, Effect, Layer, Option, Sink, Stream } from 'effect';
+import { Cause, Effect, Fiber, Layer, Option, Sink, Stream } from 'effect';
 import { layerNoop } from 'effect/FileSystem';
 import { FetchHttpClient } from 'effect/http';
 import { layer as posixPathLayer } from 'effect/Path';
 import * as PlatformError from 'effect/PlatformError';
 import { ChildProcessSpawner } from 'effect/process';
+import { TestClock } from 'effect/testing';
 
 import { makeAcpLaunchCommand } from './acpLaunchCommand.ts';
 import { runBackendHarness } from './backendHarness.ts';
@@ -308,15 +309,20 @@ describe('makeAcpLaunchCommand', () => {
     }).pipe(
       // A failing auth spawner proves no `status` probe runs: a signed-out CLI answers over ACP instead.
       Effect.provide(
-        adapterServices({ PATH: `${binDir}:/usr/bin` }, new Set([posix.join(binDir, 'agy')]), authFailSpawnerLayer),
+        adapterServices(
+          { PATH: [binDir, posix.join('/usr', 'bin')].join(':') },
+          new Set([posix.join(binDir, 'agy')]),
+          authFailSpawnerLayer,
+        ),
       ),
     );
   });
 
+  const AGY_BIN_DIR = posix.join('/usr', 'bin');
   const agyServices = (spawner: Layer.Layer<ChildProcessSpawner.ChildProcessSpawner>) =>
-    adapterServices({ PATH: '/usr/bin' }, new Set([posix.join('/usr/bin', 'agy')]), spawner);
+    adapterServices({ PATH: AGY_BIN_DIR }, new Set([posix.join(AGY_BIN_DIR, 'agy')]), spawner);
 
-  it.effect.each(['1.4.9\n', 'v0.9.0\n'])('refuses an `agy` without ACP support: %j', output =>
+  it.effect.each(['1.4.9\n', 'v0.9.0\n', '1.5.0-rc.1\n'])('refuses an `agy` without ACP support: %j', output =>
     Effect.gen(function* () {
       const error = yield* makeAcpLaunchCommand('antigravity-acp').pipe(Effect.flip);
       assert.strictEqual(error._tag, 'MissingLaunchPrerequisite');
@@ -331,6 +337,9 @@ describe('makeAcpLaunchCommand', () => {
     ['1.5.0\n', 0],
     ['1.10.0\n', 0],
     ['2.0.0\n', 0],
+    ['1.5.1-rc.1\n', 0],
+    ['1.5.0 (build 7)\n', 0],
+    ['1.5.0-rc.1\n', 1],
     ['unrecognised\n', 0],
     ['1.4.9\n', 1],
   ] as const)('launches `agy` when its version is supported or unreadable: %j (exit %i)', ([output, exitCode]) =>
@@ -356,6 +365,41 @@ describe('makeAcpLaunchCommand', () => {
                   description: 'refused',
                   method: 'spawn',
                   module: 'ChildProcess',
+                }),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+
+  it.effect('launches `agy` when the version probe hangs past its timeout', () =>
+    Effect.gen(function* () {
+      const fiber = yield* makeAcpLaunchCommand('antigravity-acp').pipe(Effect.forkChild);
+      yield* TestClock.adjust('3 seconds');
+      const command = yield* Fiber.join(fiber);
+      assert.deepStrictEqual(command.args, ['acp']);
+    }).pipe(
+      Effect.provide(
+        agyServices(
+          Layer.succeed(
+            ChildProcessSpawner.ChildProcessSpawner,
+            ChildProcessSpawner.make(() =>
+              Effect.succeed(
+                ChildProcessSpawner.makeHandle({
+                  all: Stream.never,
+                  exitCode: Effect.never,
+                  exitStatus: Effect.never,
+                  getInputFd: () => Sink.drain,
+                  getOutputFd: () => Stream.empty,
+                  isRunning: Effect.succeed(true),
+                  kill: () => Effect.void,
+                  pid: ChildProcessSpawner.ProcessId(1),
+                  stderr: Stream.empty,
+                  stdin: Sink.drain,
+                  stdout: Stream.never,
+                  unref: Effect.succeed(Effect.void),
                 }),
               ),
             ),

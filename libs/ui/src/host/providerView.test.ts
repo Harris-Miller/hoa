@@ -1,3 +1,5 @@
+import { join } from 'node:path';
+
 import { assert, describe, it } from '@effect/vitest';
 
 import {
@@ -37,7 +39,7 @@ const view = (overrides: Partial<ProviderView> = {}): ProviderView => ({
 describe('Antigravity as a native CLI provider', () => {
   const antigravity = (overrides: Partial<ProviderView> = {}) =>
     view({
-      cli: { _tag: 'Found', path: '/home/op/.local/bin/agy' },
+      cli: { _tag: 'Found', path: join('home', 'op', '.local', 'bin', 'agy') },
       id: 'antigravity-acp',
       runtime: undefined,
       ...overrides,

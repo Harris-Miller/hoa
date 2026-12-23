@@ -27,7 +27,7 @@ import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
 import { classifyBootstrapFailure } from './bootstrapFailure.ts';
 import { makeClientHandlers } from './clientHandlers.ts';
 import type { ConfigOptionIndex } from './configProbe.ts';
-import { runConfigProbe, runFullConfigProbe } from './configProbe.ts';
+import { runAuthProbe, runConfigProbe, runFullConfigProbe } from './configProbe.ts';
 import type { MissingLaunchPrerequisite } from './findExecutableOnPath.ts';
 import type { HarnessFailure } from './harnessFailure.ts';
 import type { BackendConnectionReports } from './sessionRpc.ts';
@@ -152,8 +152,8 @@ const bootstrapOnce = Effect.fn('bootstrapOnce', { root: true })(
       }
     } else if (launchTarget === 'antigravity-acp') {
       // `agy` initializes unsigned; only session methods answer `auth_required`. A warm cache must not hide that.
-      // Prefer one read-only `session/list`; fall back to a probe session (discarded, cache untouched) without it.
-      yield* capabilities.sessionList ? agent['session/list']({}) : runConfigProbe(agent);
+      // Prefer one read-only `session/list`; fall back to a discarded probe session (auth only, cache untouched) without it.
+      yield* capabilities.sessionList ? agent['session/list']({}) : runAuthProbe(agent);
     }
 
     handlers.onPhase('usable');

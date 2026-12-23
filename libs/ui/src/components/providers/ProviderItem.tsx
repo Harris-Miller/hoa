@@ -2,6 +2,7 @@ import { cn } from 'cn';
 /** Rail item: icon, name + active version, status headline. Pure presentation. */
 import type { FC } from 'react';
 
+import { agentLaunchTargetLabel } from '../../host/agentLaunchTarget.ts';
 import {
   activeVersionLabel,
   overallStatus,
@@ -23,7 +24,9 @@ export const ProviderItem: FC<{ readonly provider: ProviderView }> = ({ provider
       </div>
       <div className="min-w-0">
         <div className="flex items-baseline gap-2">
-          <span className="truncate text-sm font-semibold">{PROVIDER_META[provider.id].label}</span>
+          <span className="truncate text-sm font-semibold">
+            {provider.id === 'antigravity-acp' ? agentLaunchTargetLabel(provider.id) : PROVIDER_META[provider.id].label}
+          </span>
           {version === undefined ? null : <Mono>{version}</Mono>}
         </div>
         <div

@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { join } from 'node:path';
+
 import { RegistryContext } from '@effect/atom-react';
 import { assert, describe, it } from '@effect/vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -157,8 +159,36 @@ describe('ProvidersSettingsPane', () => {
     assertNoRuntimeControls();
   });
 
+  it('a default-disabled Antigravity without the CLI still shows install guidance and stays disabled', () => {
+    mount([view({ cli: { _tag: 'Missing' }, enabled: false, id: 'antigravity-acp' })]);
+    fireEvent.click(screen.getByRole('button', { name: /Antigravity/ }));
+    assert.isNotNull(screen.queryByText(/was not found on your PATH/));
+    assert.isNotNull(screen.queryByText('curl -fsSL https://antigravity.google/cli/install.sh | bash'));
+    assert.isNotNull(screen.queryByText('irm https://antigravity.google/cli/install.ps1 | iex'));
+    assert.strictEqual(
+      screen.getByRole('switch', { name: 'Enable Antigravity' }).getAttribute('aria-checked'),
+      'false',
+    );
+    assert.deepStrictEqual(calls.list, []);
+    assertNoRuntimeControls();
+  });
+
+  it('a disabled provider with its CLI found shows no install guidance', () => {
+    mount([view({ enabled: false })]);
+    assert.isNull(screen.queryByText(/was not found on your PATH/));
+  });
+
+  it('the Antigravity row keeps its Beta label; Claude and Codex rows do not gain one', () => {
+    mount([view(), view({ id: 'codex-acp' }), view({ id: 'antigravity-acp' })]);
+    assert.isNotNull(screen.queryByText('Antigravity (beta)'));
+    assert.isNull(screen.queryByText('Claude (beta)'));
+    assert.isNull(screen.queryByText('Codex (beta)'));
+  });
+
   it('a signed-out Antigravity shows `agy acp --login` guidance, Recheck and no runtime controls', () => {
-    mount([view({ auth: 'NotSignedIn', cli: { _tag: 'Found', path: '/usr/bin/agy' }, id: 'antigravity-acp' })]);
+    mount([
+      view({ auth: 'NotSignedIn', cli: { _tag: 'Found', path: join('usr', 'bin', 'agy') }, id: 'antigravity-acp' }),
+    ]);
     assert.isNotNull(screen.queryByText(/Run agy acp --login in a terminal\. Then Recheck\./));
     assert.isNotNull(screen.queryByText('agy acp --login'));
     assert.isAbove(screen.queryAllByRole('button', { name: 'Recheck' }).length, 0);
