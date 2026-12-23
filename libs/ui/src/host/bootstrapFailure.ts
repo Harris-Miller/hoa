@@ -25,8 +25,8 @@ const formatError = (error: unknown): string => {
 };
 
 /**
- * Antigravity reports a signed-out CLI as the typed ACP `auth_required` error, and a model list Google denied as a
- * Config probe failure (`agy` drops the `model` option without saying why), so wording is never consulted.
+ * Antigravity reports a signed-out CLI as the typed ACP `auth_required` error. When it has no models to offer, `agy`
+ * drops the `model` option without saying why, which surfaces as a Config probe failure. Wording is never consulted.
  * Other providers are classified by their error text.
  */
 export const classifyBootstrapFailure = (

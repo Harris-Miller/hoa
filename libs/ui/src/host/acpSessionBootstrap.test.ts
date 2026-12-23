@@ -12,7 +12,6 @@ import {
   defectsFromWireCause,
   isConfigProbeCwd,
   normalizeConfigOptions,
-  normalizeModels,
   normalizeSessionHistory,
   normalizeSessionInfo,
   normalizeSessionInfoFromNew,
@@ -38,23 +37,34 @@ const fixtureSessionValue = (fixture: unknown): unknown => {
 const claudeSession = fixtureSessionValue(claudeSessionNewFixture);
 const codexSession = fixtureSessionValue(codexSessionNewFixture);
 
-describe('normalizeModels', () => {
-  it('reads model from configOptions (Claude fixture)', () => {
-    const models = normalizeModels(claudeSession);
-    assert.strictEqual(models.currentId, 'sonnet');
-    assert.isTrue(models.options.some(option => option.id === 'sonnet'));
+const modelOption = (response: unknown) => normalizeConfigOptions(response).find(option => option.id === 'model');
+
+describe('normalizeConfigOptions model select', () => {
+  it.each([
+    ['Claude', claudeSession, 'sonnet'],
+    ['Codex', codexSession, 'gpt-5.6-terra'],
+  ])('reads the current model and its choices (%s fixture)', (_name, session, expected) => {
+    const model = modelOption(session);
+    assert.strictEqual(model?.currentValue, expected);
+    assert.isTrue(model?.type === 'select' && model.choices.some(choice => choice.id === expected));
   });
 
-  it('reads model from configOptions (Codex fixture)', () => {
-    const models = normalizeModels(codexSession);
-    assert.strictEqual(models.currentId, 'gpt-5.6-terra');
-    assert.isTrue(models.options.some(option => option.id === 'gpt-5.6-terra'));
-  });
-
-  it('returns empty options when configOptions model is absent', () => {
-    const models = normalizeModels({});
-    assert.strictEqual(models.currentId, undefined);
-    assert.strictEqual(models.options.length, 0);
+  it('reads `value`, `modelId` and `id` choices, flattening grouped ones', () => {
+    const model = modelOption({
+      configOptions: [
+        {
+          id: 'model',
+          name: 'Model',
+          options: [
+            { group: 'g', name: 'Group', options: [{ name: 'A', value: 'a' }] },
+            { modelId: 'b', name: 'B' },
+            { id: 'c', name: 'C' },
+          ],
+          type: 'select',
+        },
+      ],
+    });
+    assert.deepStrictEqual(model?.type === 'select' ? model.choices.map(choice => choice.id) : [], ['a', 'b', 'c']);
   });
 });
 

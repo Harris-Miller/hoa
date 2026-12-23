@@ -193,7 +193,7 @@ A global Node >= 22.16, checked at startup. The blocking Node modal (detected ve
 The compact provider matrix shown on every launch while "Show Providers on startup" is on, after the Node prerequisite and settings load. Closing it never unmounts providers.
 
 **Config option index**:
-Per-launch-target index of default model, per-model selectable option rows, and Unavailable models. Hydrated from hoa-home cache before Backend Harnesses mount, seeded by Config probe when the cache is missing, then kept current and persisted by Lazy hydrate. Rows may be missing for models not yet selected.
+Per-launch-target index of default model (the agent's current one, or inferred as the first listed on a cold start), per-model selectable option rows, and Unavailable models. Hydrated from hoa-home cache before Backend Harnesses mount, seeded by Config probe when the cache is missing, then kept current and persisted by Lazy hydrate. Rows may be missing for models not yet selected.
 _Avoid_: Provider catalog, harness defaults, config catalog
 
 **Session configuration**:
@@ -227,7 +227,7 @@ A model id advertised on `session/new` whose `session/set_config_option(model)` 
 _Avoid_: Missing model, failed model, disabled model (when you mean this outcome)
 
 **Hidden model**:
-A model the user turned off for one launch target in Settings > Providers, so model selects (Composer, Handoff target) omit it, except while it is the select's current value. Never chosen as a Starting model while another model is shown. When every usable (non-Unavailable) advertised model is hidden, hiding is ignored: selects list all of them and the Starting model is the agent's default. User settings only; never changes the Config option index, Session configuration, or what the agent reports. Not an Unavailable model. The Composer's model picker does not drop Hidden models but tucks them behind "Show more (N)" / "Hide more" at the bottom of the list, and its search matches Hidden and unhidden models alike, unhidden first.
+A model the user turned off for one launch target in Settings > Providers, so model selects (Composer, Handoff target) omit it, except while it is the select's current value. Never chosen as a Starting model while another model is shown. When every usable (non-Unavailable) advertised model is hidden, hiding is ignored: selects list all of them and the Starting model is the default in the Config option index. User settings only; never changes the Config option index, Session configuration, or what the agent reports. Not an Unavailable model. The Composer's model picker does not drop Hidden models but tucks them behind "Show more (N)" / "Hide more" at the bottom of the list, and its search matches Hidden and unhidden models alike, unhidden first.
 _Avoid_: Disabled model, filtered model, blocked model
 
 **Options section**:
@@ -239,8 +239,8 @@ A Config option the Composer treats specially, identified by launch target and o
 _Avoid_: special option, custom option
 
 **Starting model**:
-The model a new Virtual draft or Handoff target begins on when nothing the user chose applies (no last-create default for that launch target, or that default names a Hidden or Unavailable model): the agent's Recommended value for model if it is shown and usable, else the agent's default model if shown, else the first shown model in Model order. Unavailable models are never picked. A model the user already chose (a Session's current model, a Virtual draft's value, a Handoff form's value) is applied as-is even if it is later hidden: hiding changes what is offered, never what a Session already has.
-_Avoid_: Default model (that is the agent's own, in the Config option index), fallback model
+The model a new Virtual draft or Handoff target begins on when nothing the user chose applies (no last-create default for that launch target, or that default names a Hidden or Unavailable model): the agent's Recommended value for model if it is shown and usable, else the default model in the Config option index if shown, else the first shown model in Model order. Unavailable models are never picked. A model the user already chose (a Session's current model, a Virtual draft's value, a Handoff form's value) is applied as-is even if it is later hidden: hiding changes what is offered, never what a Session already has.
+_Avoid_: Default model (that is the default in the Config option index), fallback model
 
 **Recommended value**:
 The choice an agent suggests for a select Config option (model, reasoning effort), independent of that option's current value. A new Session starts on it for model and effort; an agent that suggests none starts on its own current values. Not the agent's default.

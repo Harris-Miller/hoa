@@ -69,6 +69,11 @@ describe('mergeConfigOptionIndex', () => {
     assert.strictEqual(mergeConfigOptionIndex(prev, { _tag: 'SessionNew', response: { configOptions: [] } }), prev);
     const empty = { configOptions: [{ id: 'model', name: 'Model', options: [], type: 'select' }] };
     assert.strictEqual(mergeConfigOptionIndex(prev, { _tag: 'SessionNew', response: empty }), prev);
+    for (const options of [[], undefined]) {
+      const stale = { configOptions: [{ ...modelSelectOption('sonnet', []), options }] };
+      assert.strictEqual(mergeConfigOptionIndex(prev, { _tag: 'SessionNew', response: stale }), prev);
+      assert.isUndefined(mergeConfigOptionIndex(undefined, { _tag: 'SessionNew', response: stale }));
+    }
   });
 
   it('model pick stores that model row and clears unavailable; failed pick marks it unavailable and drops its row', () => {

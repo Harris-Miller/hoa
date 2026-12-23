@@ -201,6 +201,20 @@ describe('runFullConfigProbe', () => {
     }).pipe(Effect.provide(probeServices)),
   );
 
+  it.effect('fails without picking when session/new names no current model', () =>
+    Effect.gen(function* () {
+      const calls: string[] = [];
+      const { currentValue: _omitted, ...model } = modelSelectOption('', MODELS);
+      const agent = {
+        ...makeFullAgent(calls, () => Effect.void),
+        'session/new': () => Effect.succeed({ configOptions: [model], sessionId: 'probe-1' }),
+      };
+      const error = yield* Effect.flip(runFullConfigProbe(agent));
+      assert.instanceOf(error, ConfigProbeError);
+      assert.deepStrictEqual(calls, ['close', 'delete']);
+    }).pipe(Effect.provide(probeServices)),
+  );
+
   it.effect('a transport failure fails the whole probe and still cleans up', () =>
     Effect.gen(function* () {
       const calls: string[] = [];
