@@ -22,6 +22,7 @@ const REFUSED: Record<RewindRefusalReason, string> = {
 const UNAVAILABLE: Record<SessionRewindUnavailable['reason'], string> = {
   config: 'Wait for the configuration change to finish',
   inactive: 'This session is not active',
+  interaction: 'Answer the pending request first',
   rewind: 'An edit from here is already in progress',
 };
 

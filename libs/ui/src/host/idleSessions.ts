@@ -9,11 +9,13 @@ export const IDLE_SWEEP_INTERVAL_MS = 60_000;
 export const IDLE_THRESHOLD_MS = 10 * 60_000;
 
 /**
- * Live work for the sweep: a Prompt turn, Background follow-up, or a running Spawned subagent mirror. Closing the parent
+ * Live work for the sweep: any Pending client request (Prompt turn, Config change, Rewind), Background follow-up, or a running Spawned subagent mirror. Closing the parent
  * ends spawned children (`endSpawnedChildren`), so they count here; `stateUnconfirmed` subagents (no state) never do.
  */
 export const sessionIsBusy = (snapshot: BackendHarnessSnapshot, session: SessionSnapshot): boolean =>
-  sessionHasLiveWork(snapshot, session) || hasWorkingSubagent(snapshot.subagents, session.sessionId, 'spawned');
+  session.pendingClientRequest !== undefined ||
+  sessionHasLiveWork(snapshot, session) ||
+  hasWorkingSubagent(snapshot.subagents, session.sessionId, 'spawned');
 
 export type IdleCandidate = {
   readonly handoffInProgress: boolean;

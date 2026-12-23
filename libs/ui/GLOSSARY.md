@@ -345,7 +345,7 @@ The Harness's OS idle-sleep hold, kept while any Prompt turn or Background follo
 _Avoid_: sleep inhibitor, caffeinate, wake lock, keep-alive
 
 **Idle session sweep**:
-The Harness's periodic pass that closes every active Session on a launch target that advertises Session close, has no Prompt turn or Background follow-up (a Spawned subagent's included), is not Selected, and has been idle longer than the Idle threshold; skipped while a Handoff runs. A closed Session is re-activated by Selecting it, as after a manual close.
+The Harness's periodic pass that closes active Sessions on launch targets that advertise Session close. A Session is eligible when it has no Pending client request or working Subagent, is outside the Selected view, and has been idle longer than the Idle threshold. The sweep pauses during Handoff. Selecting a closed Session re-activates it.
 _Avoid_: auto-archive, timeout, expire, reaper
 
 **Idle threshold**:

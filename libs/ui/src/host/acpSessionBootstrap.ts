@@ -47,6 +47,10 @@ export type SessionSnapshot = SessionDirectories & {
   readonly defects?: readonly unknown[];
   /** Outstanding client→agent RPC kind; absent/undefined when none. */
   readonly pendingClientRequest?: PendingClientRequestKind | undefined;
+  /** Which Edit from here holds the `rewind` request: only that one may release or act on it. */
+  readonly rewindOwner?: string | undefined;
+  /** Number of Deactivate or Delete actions in flight. Blocks starting or dispatching Rewind. */
+  readonly pendingCloses?: number | undefined;
   readonly pendingElicitation?: PendingElicitation;
   readonly pendingPermission?: PendingPermission;
   /** Pending elicitations raised after the shown one, oldest first (absent when none). */
@@ -79,6 +83,9 @@ export type SessionSnapshot = SessionDirectories & {
   readonly transcript: SessionTranscript;
   readonly usage?: SessionUsage;
 };
+
+export const isRewindPending = (session: SessionSnapshot | undefined): boolean =>
+  session?.pendingClientRequest === 'rewind';
 
 /** Non-empty trimmed cwd, else undefined. */
 const nonEmptyCwd = (cwd: string | undefined): string | undefined => {

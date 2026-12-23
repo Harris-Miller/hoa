@@ -8,6 +8,7 @@ import { Button } from '#ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '#ui/dialog';
 
 import { editFromHereAtomFn } from '../../../atoms/boundHarnessAtoms.ts';
+import type { EditFromHereArg } from '../../../atoms/editFromHere.ts';
 import { rewindCursorForItemAtom } from '../../../atoms/messageActions.atoms.ts';
 import { selectedActiveSessionAtom } from '../../../atoms/selectedActiveSession.atoms.ts';
 import { FocusableTooltipButton } from '../../FocusableTooltipButton.tsx';
@@ -19,28 +20,36 @@ export const EditFromHereButton: FC<{ readonly itemId: string }> = ({ itemId }) 
   const cursorId = useAtomValue(rewindCursorForItemAtom(itemId));
   const active = useAtomValue(selectedActiveSessionAtom);
   const editFromHere = useAtomSet(editFromHereAtomFn, { mode: 'promise' });
-  const [confirming, setConfirming] = useState(false);
-  if (cursorId === undefined || active === undefined) return null;
-  const { launchTarget, sessionId } = active;
+  // What the dialog asks about, captured when it opens: the live Session or cursor may be replaced while it is open,
+  // and `editFromHere` must then refuse rather than rewind to something the user never confirmed.
+  const [confirming, setConfirming] = useState<EditFromHereArg>();
+  const target =
+    cursorId === undefined || active === undefined
+      ? undefined
+      : { cursorId, itemId, launchTarget: active.launchTarget, sessionId: active.sessionId };
+  // The dialog outlives the trigger, so a confirmation that went stale is refused out loud.
+  if (target === undefined && confirming === undefined) return null;
   return (
     <>
-      <FocusableTooltipButton
-        aria-label="Edit from here"
-        className={MESSAGE_ACTION_REVEAL_CLASS}
-        onClick={() => {
-          setConfirming(true);
-        }}
-        size="icon-xs"
-        tooltip="Edit from here"
-        variant="ghost"
-      >
-        <Pencil aria-hidden />
-      </FocusableTooltipButton>
+      {target === undefined ? null : (
+        <FocusableTooltipButton
+          aria-label="Edit from here"
+          className={MESSAGE_ACTION_REVEAL_CLASS}
+          onClick={() => {
+            setConfirming(target);
+          }}
+          size="icon-xs"
+          tooltip="Edit from here"
+          variant="ghost"
+        >
+          <Pencil aria-hidden />
+        </FocusableTooltipButton>
+      )}
       <Dialog
         onOpenChange={next => {
-          if (!next) setConfirming(false);
+          if (!next) setConfirming(undefined);
         }}
-        open={confirming}
+        open={confirming !== undefined}
       >
         <DialogContent showCloseButton={false}>
           <DialogHeader>
@@ -53,7 +62,7 @@ export const EditFromHereButton: FC<{ readonly itemId: string }> = ({ itemId }) 
           <DialogFooter>
             <Button
               onClick={() => {
-                setConfirming(false);
+                setConfirming(undefined);
               }}
               variant="outline"
             >
@@ -61,8 +70,9 @@ export const EditFromHereButton: FC<{ readonly itemId: string }> = ({ itemId }) 
             </Button>
             <Button
               onClick={() => {
-                setConfirming(false);
-                editFromHere({ cursorId, itemId, launchTarget, sessionId }).catch((error: unknown) => {
+                setConfirming(undefined);
+                if (confirming === undefined) return;
+                editFromHere(confirming).catch((error: unknown) => {
                   toast.error(rewindErrorMessage(error));
                 });
               }}

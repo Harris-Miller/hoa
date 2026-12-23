@@ -1,6 +1,7 @@
 import { Atom } from 'effect/reactivity';
 
 import { forksAtMessage } from '../host/agentCapabilities.ts';
+import { hasPendingInteraction } from '../host/pendingInteractions.ts';
 import { rewindCursorForItem } from '../host/sessionUpdateReducer.ts';
 import {
   selectedAtom,
@@ -47,6 +48,7 @@ export const rewindCursorForItemAtom = Atom.family((itemId: string) =>
     if (!get(selectedBackendHarnessCanRewindAtom)) return undefined;
     const session = get(selectedSessionAtom);
     if (session?.status !== 'active' || session.pendingClientRequest !== undefined) return undefined;
+    if (session.pendingCloses !== undefined || hasPendingInteraction(session)) return undefined;
     if (get(selectedBackendHarnessBackgroundActiveAtom)) return undefined;
     return rewindCursorForItem(session.transcript, itemId)?.cursorId;
   }),

@@ -12,7 +12,7 @@ import { backendHarnessSnapshotAtom, selectedAtom } from './backendState.atoms.t
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { syncWindowProject, windowProjectFolderAtom, windowProjectIdAtom } from './projectsState.atoms.ts';
 import { sessionHistorySearchAtom } from './sessionHistorySearch.atoms.ts';
-import { deactivateSession } from './sessionLifecycle.ts';
+import { deactivateSession, SessionCloseBlocked } from './sessionLifecycle.ts';
 import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
 import { isChild } from './spawnedSubagent/index.ts';
 import { hydrateTrackedSessions } from './trackedSessions/index.ts';
@@ -136,14 +136,22 @@ export const handleWorkspaceFoldersChanged = Effect.fn('handleWorkspaceFoldersCh
   const matches = sessionsMatchingSessionCwd(getSnapshot, previousSessionCwd, (launchTarget, sessionId) =>
     isChild(registry, { launchTarget, sessionId }),
   );
+  const blocked = new Set<(typeof matches)[number]>();
   for (const match of matches) {
     yield* deactivateSession(registry, { launchTarget: match.launchTarget, sessionId: match.sessionId }).pipe(
+      Effect.tapError(error =>
+        Effect.sync(() => {
+          if (error instanceof SessionCloseBlocked) blocked.add(match);
+        }),
+      ),
       Effect.ignore,
     );
   }
 
-  stripPendingOnMatched(registry, matches);
-  clearSelectedIfMatched(registry, matches);
+  // A blocked close left the Session as it was: its pending Rewind and selection stay.
+  const closed = matches.filter(match => !blocked.has(match));
+  stripPendingOnMatched(registry, closed);
+  clearSelectedIfMatched(registry, closed);
   yield* repointVirtual(registry, nextSessionCwd);
   if (nextSessionCwd !== undefined) {
     yield* Effect.forEach(

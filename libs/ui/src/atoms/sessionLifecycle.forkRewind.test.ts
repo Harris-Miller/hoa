@@ -5,16 +5,19 @@ import { Effect, Fiber, Layer } from 'effect';
 import { layerNoop } from 'effect/FileSystem';
 import { systemError } from 'effect/PlatformError';
 import type { AtomRegistry } from 'effect/reactivity';
+import { TestClock } from 'effect/testing';
 
 import { makeRecordingAnalytics, summarize } from '../analytics/recordingAnalytics.testing.ts';
 import { createHostRuntime } from '../createHostRuntime.ts';
 import { initialSessionSnapshot } from '../host/acpSessionBootstrap.ts';
 import { AgentCapabilityMissing } from '../host/agentCapabilities.ts';
 import { ImageAttachmentRejected } from '../host/composerImageAttachment.ts';
+import { markSessionInactive } from '../host/harnessStateTransitions.ts';
 import { reduceSessionUpdate } from '../host/sessionUpdateReducer.ts';
 import type { UserMessageImageRef } from '../host/sessionUpdateReducer.ts';
 import { initialSubagentSnapshot } from '../host/subagent.ts';
 import { backendHarnessSnapshotAtom, selectedAtom } from './backendState.atoms.ts';
+import { cancelPrompt } from './chat.atoms.ts';
 import { composerAtom, composerFocusEndAtom, createComposerAtoms } from './composer.atoms.ts';
 import { editFromHere } from './editFromHere.ts';
 import type { EditFromHereArg } from './editFromHere.ts';
@@ -27,11 +30,14 @@ import { runAtomFn } from './runAtomFn.testing.ts';
 import { createSessionLifecycleAtoms } from './sessionLifecycle.atoms.ts';
 import {
   activateSession,
+  deactivateSession,
+  SessionCloseBlocked,
   SessionRewindCursorUnavailable,
   SessionRewindRefused,
   SessionRewindRunningTurn,
   SessionRewindUnavailable,
 } from './sessionLifecycle.ts';
+import { deleteSession } from './sessionTeardown.ts';
 
 const target = { launchTarget: CODEX, sessionId: 's1' } as const;
 const edit = (itemId: 'one' | 'two') => ({ ...target, cursorId: `before:${itemId}`, itemId });
@@ -321,7 +327,8 @@ describe('fork and rewind', () => {
       assert.strictEqual(s.draft(), '');
       assert.isUndefined(s.registry.get(composerFocusEndAtom));
       s.registry.set(selectedAtom, { _tag: 'Session', sessionId: 's1' });
-      assert.strictEqual(s.draft(), 'typed\n\ntwo');
+      // The mid-Rewind write was dropped.
+      assert.strictEqual(s.draft(), 'two');
       assert.deepStrictEqual(s.calls, ['rewind:s1:before:two']);
     }).pipe(Effect.scoped),
   );
@@ -488,6 +495,238 @@ describe('fork and rewind', () => {
       yield* activateSession(s.registry, target).pipe(Effect.provide(s.host));
       yield* s.run(edit('two'));
       assert.strictEqual(s.draft(), sent);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('refuses while a permission is pending', () =>
+    Effect.gen(function* () {
+      const s = yield* setup();
+      updateHarnessSnapshot(s.registry, CODEX, current => ({
+        ...current,
+        sessions: { s1: { ...current.sessions.s1, pendingPermission: {} as never } },
+      }));
+      const error = yield* Effect.flip(runAtomFn(s.registry, s.atoms.editFromHereAtomFn, edit('two')));
+      assert.instanceOf(error, SessionRewindUnavailable);
+      assert.strictEqual(error.reason, 'interaction');
+      assert.deepStrictEqual(s.calls, []);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('refuses before dispatch when a permission arrives while an image is read', () =>
+    Effect.gen(function* () {
+      const gate = yield* gated;
+      const s = yield* setup();
+      setMessage(s.registry, { images: [{ mimeType: 'image/png', uri: fileUri('disk.png') }] });
+      const slowDisk = layerNoop({ readFile: () => Effect.as(gate.during, new Uint8Array([1])) });
+      const running = yield* Effect.forkChild(
+        editFromHere(s.registry, edit('two')).pipe(Effect.provide(Layer.merge(mockHostLayer, slowDisk)), Effect.flip),
+      );
+      yield* gate.started;
+      updateHarnessSnapshot(s.registry, CODEX, current => ({
+        ...current,
+        sessions: { s1: { ...current.sessions.s1, pendingPermission: {} as never } },
+      }));
+      yield* gate.release;
+      assert.instanceOf(yield* Fiber.join(running), SessionRewindUnavailable);
+      assert.deepStrictEqual(s.calls, []);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('checks the merged caps for a text-only recall', () =>
+    Effect.gen(function* () {
+      const s = yield* setup();
+      const attachments = Array.from({ length: 11 }, (_, i) => ({
+        byteLength: 5,
+        id: String(i),
+        mimeType: 'image/png',
+        name: 'a.png',
+        previewDataUrl: `data:image/png;base64,${PNG}`,
+      }));
+      yield* runAtomFn(s.registry, s.composer.editComposerAtomFn, { attachments });
+      assert.instanceOf(yield* Effect.flip(s.run(edit('two'))), ImageAttachmentRejected);
+      assert.deepStrictEqual(s.calls, []);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('closes only after a pending Rewind ends, and starts no new one meanwhile', () =>
+    Effect.gen(function* () {
+      const gate = yield* gated;
+      const s = yield* setup({ duringRewind: gate.during });
+      const rewinding = yield* Effect.forkChild(s.run(edit('two')));
+      yield* gate.started;
+      const closing = yield* Effect.forkChild(deactivateSession(s.registry, target).pipe(Effect.provide(s.host)), {
+        startImmediately: true,
+      });
+      yield* Effect.yieldNow;
+      assert.strictEqual(s.snapshot().sessions.s1.status, 'active');
+      assert.strictEqual(s.snapshot().sessions.s1.pendingClientRequest, 'rewind');
+      yield* gate.release;
+      assert.isTrue(yield* Fiber.join(rewinding));
+      yield* Fiber.join(closing);
+      assert.strictEqual(s.snapshot().sessions.s1.status, 'inactive');
+      assert.isUndefined(s.snapshot().sessions.s1.pendingCloses);
+      assert.strictEqual(s.draft(), '');
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('releases only its own request', () =>
+    Effect.gen(function* () {
+      const gate = yield* gated;
+      const s = yield* setup({ duringRewind: gate.during });
+      const running = yield* Effect.forkChild(s.run(edit('two')));
+      yield* gate.started;
+      updateHarnessSnapshot(s.registry, CODEX, current => ({
+        ...current,
+        sessions: { s1: { ...current.sessions.s1, rewindOwner: 'newer' } },
+      }));
+      yield* gate.release;
+      yield* Fiber.join(running);
+      assert.strictEqual(s.snapshot().sessions.s1.pendingClientRequest, 'rewind');
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('refuses a replayed prompt whose SVG image cannot be restored', () =>
+    Effect.gen(function* () {
+      const s = yield* setup();
+      updateHarnessSnapshot(s.registry, CODEX, current => {
+        const session = current.sessions.s1;
+        let { transcript } = initialSessionSnapshot('s1', 'active');
+        for (const content of [
+          { type: 'text', text: 'look' },
+          { type: 'image', mimeType: 'image/svg+xml', data: PNG },
+        ]) {
+          transcript = reduceSessionUpdate(transcript, {
+            sessionUpdate: 'user_message_chunk',
+            messageId: 'two',
+            content,
+          });
+        }
+        transcript = reduceSessionUpdate(transcript, {
+          sessionUpdate: 'cursor_update',
+          cursorId: 'before:two',
+          capabilities: { rewind: {} },
+          anchor: { type: 'user_message', messageId: 'two', position: 'before' },
+        });
+        return { ...current, sessions: { s1: { ...session, transcript } } };
+      });
+      assert.instanceOf(yield* Effect.flip(s.run(edit('two'))), ImageAttachmentRejected);
+      assert.deepStrictEqual(s.calls, []);
+      assert.strictEqual(s.draft(), '');
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('fails the close without session/close while the Rewind stays pending', () =>
+    Effect.gen(function* () {
+      const gate = yield* gated;
+      const s = yield* setup({ duringRewind: gate.during });
+      const rewinding = yield* Effect.forkChild(s.run(edit('two')));
+      yield* gate.started;
+      const closing = yield* Effect.forkChild(
+        deactivateSession(s.registry, target).pipe(Effect.provide(s.host), Effect.flip),
+        { startImmediately: true },
+      );
+      yield* TestClock.adjust('30 seconds');
+      assert.instanceOf(yield* Fiber.join(closing), SessionCloseBlocked);
+      assert.deepStrictEqual(s.calls, ['rewind:s1:before:two']);
+      assert.strictEqual(s.snapshot().sessions.s1.status, 'active');
+      assert.strictEqual(s.snapshot().sessions.s1.pendingClientRequest, 'rewind');
+      assert.isUndefined(s.snapshot().sessions.s1.pendingCloses);
+      yield* gate.release;
+      assert.isTrue(yield* Fiber.join(rewinding));
+      assert.isUndefined(s.snapshot().sessions.s1.rewindOwner);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('does not trim the Session that replaced the one it was rewinding', () =>
+    Effect.gen(function* () {
+      const gate = yield* gated;
+      const s = yield* setup({ duringRewind: gate.during });
+      const running = yield* Effect.forkChild(s.run(edit('two')));
+      yield* gate.started;
+      updateHarnessSnapshot(s.registry, CODEX, current => markSessionInactive(current, 's1'));
+      assert.isUndefined(s.snapshot().sessions.s1.rewindOwner);
+      yield* gate.release;
+      yield* Fiber.join(running);
+      assert.lengthOf(s.snapshot().sessions.s1.transcript.items, 2);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('leaves the Queued message in place when the turn is cancelled during a Rewind', () =>
+    Effect.gen(function* () {
+      const gate = yield* gated;
+      const s = yield* setup({ duringRewind: gate.during }, { running: true });
+      updateHarnessSnapshot(s.registry, CODEX, current => ({
+        ...current,
+        agentCapabilities: { ...current.agentCapabilities, steeringSupported: true },
+      }));
+      yield* s.type('queued');
+      const queued = yield* Effect.forkChild(runAtomFn(s.registry, s.composer.submitComposerAtomFn, 'queue'), {
+        startImmediately: true,
+      });
+      yield* Effect.yieldNow;
+      updateHarnessSnapshot(s.registry, CODEX, current => ({
+        ...current,
+        sessions: { s1: { ...current.sessions.s1, pendingClientRequest: undefined } },
+      }));
+      const running = yield* Effect.forkChild(s.run(edit('two')), { startImmediately: true });
+      yield* gate.started;
+      const before = s.registry.get(composerAtom);
+      yield* cancelPrompt(s.registry, target).pipe(Effect.provide(s.host));
+      assert.strictEqual(s.draft(), before.draft);
+      assert.strictEqual(s.registry.get(composerAtom).queued, before.queued);
+      yield* gate.release;
+      yield* Fiber.join(running);
+      yield* Fiber.join(queued);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('lists an image once when the Queued message and the draft both hold it', () =>
+    Effect.gen(function* () {
+      const s = yield* setup({}, { running: true });
+      updateHarnessSnapshot(s.registry, CODEX, current => ({
+        ...current,
+        agentCapabilities: { ...current.agentCapabilities, steeringSupported: true },
+      }));
+      const shared = {
+        byteLength: 5,
+        id: 'shared',
+        mimeType: 'image/png',
+        name: 'shared.png',
+        previewDataUrl: `data:image/png;base64,${PNG}`,
+        uri: fileUri('shared.png'),
+      };
+      yield* runAtomFn(s.registry, s.composer.editComposerAtomFn, { attachments: [shared] });
+      const queued = yield* Effect.forkChild(runAtomFn(s.registry, s.composer.submitComposerAtomFn, 'queue'), {
+        startImmediately: true,
+      });
+      yield* Effect.yieldNow;
+      yield* runAtomFn(s.registry, s.composer.editComposerAtomFn, { attachments: [shared] });
+      updateHarnessSnapshot(s.registry, CODEX, current => ({
+        ...current,
+        sessions: { s1: { ...current.sessions.s1, pendingClientRequest: undefined } },
+      }));
+      yield* s.run(edit('two'));
+      yield* Fiber.join(queued);
+      assert.deepStrictEqual(
+        s.attachments().map(a => a.id),
+        ['shared'],
+      );
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('refuses Delete before any teardown while the Rewind is pending', () =>
+    Effect.gen(function* () {
+      const gate = yield* gated;
+      const s = yield* setup({ duringRewind: gate.during });
+      const rewinding = yield* Effect.forkChild(s.run(edit('two')));
+      yield* gate.started;
+      const error = yield* Effect.flip(deleteSession(s.registry, target).pipe(Effect.provide(s.host)));
+      assert.instanceOf(error, SessionCloseBlocked);
+      assert.deepStrictEqual(s.calls, ['rewind:s1:before:two']);
+      assert.lengthOf(s.snapshot().sessionHistory, 1);
+      yield* gate.release;
+      assert.isTrue(yield* Fiber.join(rewinding));
+      assert.strictEqual(s.draft(), 'two');
     }).pipe(Effect.scoped),
   );
 });

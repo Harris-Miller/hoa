@@ -14,7 +14,7 @@ import {
   mimeTypeForDataImageHref,
   mimeTypeForImagePath,
 } from './composerImageAttachment.ts';
-import { findMarkdownLinks } from './draftToContentBlocks.ts';
+import { filesystemMentionMarkdown, findMarkdownLinks } from './draftToContentBlocks.ts';
 import { handoffDocumentOf, isHandoffAccepted, isHubSubmitHandoffTitle } from './handoffToolCall.ts';
 import { WINDOWS_DRIVE } from './openChatLink.ts';
 import type { SessionUsage } from './sessionUsage.ts';
@@ -228,39 +228,36 @@ const mentionLinkOf = (block: unknown): string | undefined => {
   const basename = uri.replace(/\/+$/, '').split('/').pop() ?? uri;
   const label = typeof name === 'string' && name.length > 0 ? name : safeDecode(basename);
   const href = uri.replaceAll('(', '%28').replaceAll(')', '%29');
-  return `[@${label.replaceAll('[', '(').replaceAll(']', ')')}](${href})`;
+  return filesystemMentionMarkdown(label.replaceAll('[', '(').replaceAll(']', ')'), href);
 };
 
 const userTextFromContent = (content: unknown): string | undefined => {
-  if (Array.isArray(content)) {
-    return extractTextFromContent(
-      content.map((block: unknown) => {
-        const mention = mentionLinkOf(block);
-        return mention === undefined ? block : { text: mention, type: 'text' };
-      }),
-    );
-  }
-  return mentionLinkOf(content) ?? extractTextFromContent(content);
+  // Blocks of one prompt join like replayed chunks do: nothing is inserted between them.
+  const parts = (Array.isArray(content) ? (content as unknown[]) : [content]).flatMap(
+    block => mentionLinkOf(block) ?? extractTextFromContent([block]) ?? [],
+  );
+  return parts.length > 0 ? parts.join('') : undefined;
 };
 
-/** ACP `type: "image"` ContentBlock → transcript ref with inline preview. */
+/**
+ * ACP `type: "image"` ContentBlock → transcript ref with inline preview. An unsupported or data-less image keeps a ref
+ * without one, so Edit from here refuses (or re-reads its file) rather than rewinding the image away.
+ */
 const imageContentToImageRef = (block: unknown): undefined | UserMessageImageRef => {
   if (!isRecord(block) || block.type !== 'image') {
     return undefined;
   }
-  if (typeof block.data !== 'string' || typeof block.mimeType !== 'string') {
-    return undefined;
-  }
-  if (!isAllowedImageMimeType(block.mimeType)) {
-    return undefined;
-  }
+  const mimeType = typeof block.mimeType === 'string' ? block.mimeType : 'application/octet-stream';
   const uri = typeof block.uri === 'string' ? block.uri : undefined;
   const basename = uri?.split(/[/\\]/).pop()?.split('?')[0];
   const name = basename !== undefined && basename.length > 0 ? basename : undefined;
-  const previewDataUrl = `data:${block.mimeType};base64,${block.data}`;
+  const previewDataUrl =
+    typeof block.data === 'string' && block.data.length > 0 && isAllowedImageMimeType(mimeType)
+      ? `data:${mimeType};base64,${block.data}`
+      : undefined;
   return {
-    mimeType: block.mimeType,
-    previewDataUrl,
+    mimeType,
+    ...(previewDataUrl !== undefined ? { previewDataUrl } : {}),
     ...(name !== undefined ? { name } : {}),
     ...(uri !== undefined ? { uri } : {}),
   };
