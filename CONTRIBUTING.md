@@ -167,7 +167,7 @@ If your change alters one of them, agree on the approach before you build it: in
 ```sh
 pnpm run lint       # Oxlint with --fix
 pnpm run fmt        # Oxfmt, whole repository
-pnpm run local-ci   # fmt:check + typecheck + lint:check + test — must pass
+pnpm run local-ci   # lint:check + fmt:check + typecheck + test — must pass
 ```
 
 CI runs `local-ci` and builds the website on every PR. If you changed `package.json` dependencies, run `pnpm install` and commit the updated `pnpm-lock.yaml`; never edit the lockfile by hand.

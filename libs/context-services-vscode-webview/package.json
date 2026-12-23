@@ -9,8 +9,6 @@
     "./testing": "./src/protocol/fakePeer.testing.ts"
   },
   "scripts": {
-    "lint": "pnpm run lint:check --fix",
-    "lint:check": "oxlint --type-aware --deny-warnings --report-unused-disable-directives",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },
@@ -22,7 +20,6 @@
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",
-    "@tooling/oxlint": "workspace:^",
     "@tooling/tsconfig": "workspace:^",
     "@tooling/vitest": "workspace:^",
     "@types/node": "catalog:",

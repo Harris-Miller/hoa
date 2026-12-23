@@ -26,8 +26,6 @@
     "./ui/*": "./src/ui/*.tsx"
   },
   "scripts": {
-    "lint": "pnpm run lint:check --fix",
-    "lint:check": "oxlint --type-aware --deny-warnings --report-unused-disable-directives",
     "test": "vitest run",
     "test:e2e": "vitest run --config vitest.config.e2e.ts",
     "typecheck": "tsc --noEmit"
@@ -65,7 +63,6 @@
     "@effect/vitest": "catalog:",
     "@lib/context-services-tauri": "workspace:^",
     "@testing-library/react": "catalog:",
-    "@tooling/oxlint": "workspace:^",
     "@tooling/tsconfig": "workspace:^",
     "@tooling/vitest": "workspace:^",
     "@types/react": "catalog:",

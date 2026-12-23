@@ -16,10 +16,6 @@
       "outputs": ["dist/**"],
       "passThroughEnv": ["HOA_LOCAL_VERSION"]
     },
-    "lint": {
-      "cache": false
-    },
-    "lint:check": {},
     "package": {
       "cache": false,
       "outputs": ["hoa-vscode.vsix"]
