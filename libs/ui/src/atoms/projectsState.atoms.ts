@@ -49,24 +49,18 @@ export const findProject = (registry: AtomRegistry.AtomRegistry, projectId: stri
   projectId === undefined ? undefined : registry.get(projectsAtom).find(project => project.id === projectId);
 
 /**
- * VS Code: points the window Project at the directory Project at the Workspace cwd's repo root (`windowProjectFolderAtom`,
- * else the cwd) that has no Additional directories (none when there is no such Project yet; it is created when the first
- * session is tracked). Other Projects at the same folder, with Additional directories of their own, are never the window's. A no-op outside VS Code's Cwd scope.
+ * VS Code: prefers a directory Project at the exact Workspace cwd, including one explicitly relocated there, then
+ * checks the repo root. Both lookups require an empty set of default Additional directories.
  */
 export const syncWindowProject = (
   registry: AtomRegistry.AtomRegistry,
   scope: { readonly _tag: string; readonly cwd?: string },
 ): void => {
   if (scope._tag !== 'Cwd') return;
-  registry.set(
-    windowProjectIdAtom,
-    registry
-      .get(projectsAtom)
-      .find(
-        project =>
-          project.kind === 'directory' &&
-          project.cwd === (registry.get(windowProjectFolderAtom) ?? scope.cwd) &&
-          project.additionalDirectories.length === 0,
-      )?.id,
-  );
+  const eligible = registry
+    .get(projectsAtom)
+    .filter(project => project.kind === 'directory' && project.additionalDirectories.length === 0);
+  const folder = registry.get(windowProjectFolderAtom);
+  const match = eligible.find(project => project.cwd === scope.cwd) ?? eligible.find(project => project.cwd === folder);
+  registry.set(windowProjectIdAtom, match?.id);
 };
