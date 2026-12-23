@@ -5,7 +5,8 @@
  */
 import { appendFileSync, writeFileSync } from 'node:fs';
 
-import semanticRelease, { type Options } from 'semantic-release';
+import semanticRelease from 'semantic-release';
+import type { Options } from 'semantic-release';
 
 /** No `v*` tag yet: the first release is 0.1.0, not semantic-release's default 1.0.0. */
 const FIRST_VERSION = '0.1.0';
@@ -35,7 +36,7 @@ const config: Options = {
   ],
 };
 
-const notesFile = process.argv[2];
+const [, , notesFile] = process.argv;
 if (notesFile === undefined) {
   console.error('Usage: node scripts/release-version.ts <notes-file>');
   process.exit(1);
@@ -43,8 +44,9 @@ if (notesFile === undefined) {
 
 const output = (values: Record<string, string>) => {
   const lines = Object.entries(values).map(([key, value]) => `${key}=${value}\n`);
-  if (process.env.GITHUB_OUTPUT) {
-    appendFileSync(process.env.GITHUB_OUTPUT, lines.join(''));
+  const outputFile = process.env.GITHUB_OUTPUT;
+  if (outputFile !== undefined && outputFile !== '') {
+    appendFileSync(outputFile, lines.join(''));
   }
   process.stdout.write(lines.join(''));
 };

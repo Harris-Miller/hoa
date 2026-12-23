@@ -21,7 +21,6 @@ export const playChime: Effect.Effect<void, NotifyFailed> = Effect.tryPromise({
   catch: failed,
   try: async () => {
     if (sharedContext === undefined || sharedContext.state === 'closed') {
-      // oxlint-disable-next-line no-undef -- Web Audio global, typed via the dom lib reference above
       sharedContext = new AudioContext();
     }
     const context = sharedContext;

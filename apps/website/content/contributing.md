@@ -30,7 +30,7 @@ Before you open it:
 ```sh
 pnpm run lint       # Oxlint with --fix
 pnpm run fmt        # Oxfmt, whole repository
-pnpm run local-ci   # fmt:check + typecheck + lint:check + test — must pass
+pnpm run local-ci   # lint:check + fmt:check + typecheck + test — must pass
 ```
 
 CI runs `local-ci`, builds this website, and checks the title on every pull request.

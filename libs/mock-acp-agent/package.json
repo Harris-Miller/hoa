@@ -9,8 +9,6 @@
     ".": "./src/scenario.ts"
   },
   "scripts": {
-    "lint": "pnpm run lint:check --fix",
-    "lint:check": "oxlint --type-aware --deny-warnings --report-unused-disable-directives",
     "start": "node src/main.ts",
     "test": "vitest run",
     "test:e2e": "vitest run --config vitest.config.e2e.ts",
@@ -24,7 +22,6 @@
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
     "@lib/effect-acp": "workspace:^",
-    "@tooling/oxlint": "workspace:^",
     "@tooling/tsconfig": "workspace:^",
     "@tooling/vitest": "workspace:^",
     "@types/node": "catalog:",

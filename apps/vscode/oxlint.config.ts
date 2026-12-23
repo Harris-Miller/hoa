@@ -1,22 +1,14 @@
-import { base, node, react, vitest } from '@tooling/oxlint';
 import { defineConfig } from 'oxlint';
 
+import { categories, ignorePatterns, overrides } from '../../oxlint.config.ts';
+
 export default defineConfig({
-  categories: { correctness: 'off' },
-  ignorePatterns: ['.repos/**', 'dist/**', 'graphify-out/**', '.agents/**', 'coverage/**', 'src/**/__tests__/**'],
+  categories,
+  ignorePatterns: [...ignorePatterns, 'src/**/__tests__/**'],
   overrides: [
-    ...base(),
-    react(),
-    node(),
-    vitest(),
-    {
-      files: ['*.ts', 'scripts/**/*.js', 'src/**/*.ts', '!src/webview/**/*.{ts,tsx}'],
-      env: { node: true },
-      rules: { 'eslint/no-console': 'off' },
-    },
+    ...overrides,
     {
       files: ['src/webview/**/*.{ts,tsx}'],
-      env: { browser: true },
       globals: { acquireVsCodeApi: 'readonly' },
       rules: {
         'eslint/no-restricted-imports': [
