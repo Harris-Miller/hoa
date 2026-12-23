@@ -49,8 +49,10 @@ const mergeModelPicked = (
 };
 
 /**
- * Lazy hydrate: fold one live response into the index. `SessionNew` replaces the default row and model list
- * (the default is the model's `currentValue`, else the first listed model; dropping rows for models no longer advertised); model events need an existing index and are ignored without one.
+ * Lazy hydrate: fold one live response into the index. `SessionNew` replaces the default row and model list, and
+ * drops rows for models no longer advertised. The default is the model's `currentValue`. Without one, the first
+ * listed model is used only when there is no index yet; an existing index is left unchanged.
+ * Model events need an existing index and are ignored without one.
  */
 export const mergeConfigOptionIndex = (
   previous: ConfigOptionIndex | undefined,
@@ -61,7 +63,7 @@ export const mergeConfigOptionIndex = (
   }
   if (event._tag === 'SessionNew') {
     const models = normalizeModels(event.response);
-    const defaultModelId = models.currentId ?? models.options[0]?.id;
+    const defaultModelId = models.currentId ?? (previous === undefined ? models.options[0]?.id : undefined);
     if (defaultModelId === undefined) {
       return previous;
     }

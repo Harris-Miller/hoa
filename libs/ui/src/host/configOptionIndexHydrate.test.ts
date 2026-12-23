@@ -49,6 +49,18 @@ describe('mergeConfigOptionIndex', () => {
     assert.strictEqual(index?.byModel.sonnet?.[0]?.currentValue, 'sonnet');
   });
 
+  it('session/new without a model currentValue leaves an existing index unchanged', () => {
+    const prev = mergeConfigOptionIndex(undefined, {
+      _tag: 'SessionNew',
+      response: { configOptions: [modelSelectOption('opus', ['sonnet', 'opus'])] },
+    });
+    const { currentValue: _omitted, ...model } = modelSelectOption('', ['sonnet', 'opus']);
+    assert.strictEqual(
+      mergeConfigOptionIndex(prev, { _tag: 'SessionNew', response: { configOptions: [model] } }),
+      prev,
+    );
+  });
+
   it('session/new with no models leaves the index unchanged', () => {
     const prev = mergeConfigOptionIndex(undefined, {
       _tag: 'SessionNew',
