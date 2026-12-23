@@ -45,7 +45,6 @@ export default defineConfig(({ command, mode }) => {
       sourcemap: true,
     },
     define: {
-      'process.env.HOA_ANTIGRAVITY_BETA': JSON.stringify(env.HOA_ANTIGRAVITY_BETA || ''),
       'process.env.HOA_APP_VERSION': JSON.stringify(appVersion ?? 'unknown'),
       'process.env.HOA_BUILD_TARGET': JSON.stringify(mode === 'development' ? 'dev' : 'prod'),
       'process.env.HOA_CURSOR_BETA': JSON.stringify(env.HOA_CURSOR_BETA || ''),

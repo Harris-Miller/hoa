@@ -129,7 +129,7 @@ One Storybook (`tooling/storybook`) renders every `*.stories.tsx` under a packag
 
 ### Environment and beta flags
 
-Each app's committed `.env.development` sets dev defaults, including the beta-agent flags `HOA_ANTIGRAVITY_BETA` and `HOA_CURSOR_BETA`. Put personal overrides and secrets in a gitignored `.env` next to it (for example `POSTHOG_PROJECT_TOKEN`). Never commit a `.env`.
+Each app's committed `.env.development` sets dev defaults, including the beta-agent flag `HOA_CURSOR_BETA`. Put personal overrides and secrets in a gitignored `.env` next to it (for example `POSTHOG_PROJECT_TOKEN`). Never commit a `.env`.
 
 ### Observability (optional)
 
