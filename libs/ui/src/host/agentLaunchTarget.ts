@@ -26,13 +26,12 @@ export const knownLaunchTarget = (value: string): AgentLaunchTarget | undefined 
   ALL_AGENT_LAUNCH_TARGETS.find(candidate => candidate === value);
 
 /**
- * True when launch target is not beta-gated, or its compile-time `AO_*_BETA` is `'true'`.
+ * True when launch target is not build-gated, or its compile-time flag (`HOA_CURSOR_BETA`, `HOA_MOCK_ACP`) is `'true'`.
  * Uses static `process.env.NAME` so Vite `define` can bake the values.
  */
 export const isLaunchTargetEnabled = (launchTarget: AgentLaunchTarget): boolean => {
   switch (launchTarget) {
     case 'antigravity-acp':
-      return process.env.HOA_ANTIGRAVITY_BETA === 'true';
     case 'claude-agent-acp':
     case 'codex-acp':
       return true;

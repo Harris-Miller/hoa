@@ -19,7 +19,6 @@ import {
   refreshProviderAtomFn,
   removeAtomFn,
   setProviderEnabledAtomFn,
-  signInAntigravityAtomFn,
 } from '../../atoms/boundHarnessAtoms.ts';
 import type { AgentLaunchTarget } from '../../host/agentLaunchTarget.ts';
 import { overallStatus, PROVIDER_META, statusHeadline } from '../../host/providerView.ts';
@@ -39,9 +38,9 @@ export const openExternal = (url: string): void => {
 
 export type ProviderAction =
   | { readonly kind: 'checkLatest' | 'download' | 'enable' }
-  | { readonly kind: 'disable' | 'install' | 'recheck' | 'remove' | 'signIn' };
+  | { readonly kind: 'disable' | 'install' | 'recheck' | 'remove' };
 
-const DISRUPTIVE: ReadonlySet<ProviderAction['kind']> = new Set(['disable', 'install', 'recheck', 'remove', 'signIn']);
+const DISRUPTIVE: ReadonlySet<ProviderAction['kind']> = new Set(['disable', 'install', 'recheck', 'remove']);
 
 const ACTION_LABEL: Readonly<Record<ProviderAction['kind'], string>> = {
   checkLatest: 'Check for latest',
@@ -51,7 +50,6 @@ const ACTION_LABEL: Readonly<Record<ProviderAction['kind'], string>> = {
   install: 'Install',
   recheck: 'Recheck',
   remove: 'Remove',
-  signIn: 'Sign in',
 };
 
 type Pending = { readonly action: ProviderAction; readonly launchTarget: AgentLaunchTarget; readonly sessions: number };
@@ -67,7 +65,6 @@ export const useProviderControls = () => {
   const [pending, setPending] = useState<Pending | undefined>(undefined);
   const refresh = useAtomSet(refreshProviderAtomFn, { mode: 'promise' });
   const registry = useContext(RegistryContext);
-  const signIn = useAtomSet(signInAntigravityAtomFn, { mode: 'promise' });
 
   useEffect(() => {
     refresh(undefined).catch(() => undefined);
@@ -97,12 +94,9 @@ export const useProviderControls = () => {
           return;
         case 'remove':
           registry.set(removeAtomFn(launchTarget), launchTarget);
-          return;
-        case 'signIn':
-          signIn(undefined).catch(() => undefined);
       }
     },
-    [registry, signIn],
+    [registry],
   );
 
   const request = useCallback(
@@ -184,8 +178,7 @@ export const ProviderPrimaryAction: FC<{
   readonly request: ProviderRequest;
   readonly size?: 'default' | 'sm';
 }> = ({ provider, request, size = 'sm' }) => {
-  const meta = PROVIDER_META[provider.id];
-  const act = (kind: 'download' | 'recheck' | 'signIn') => () => {
+  const act = (kind: 'download' | 'recheck') => () => {
     request({ kind }, provider.id);
   };
   switch (overallStatus(provider)) {
@@ -202,15 +195,6 @@ export const ProviderPrimaryAction: FC<{
         </Button>
       );
     case 'not-signed-in':
-      return meta.signIn._tag === 'InApp' ? (
-        <Button onClick={act('signIn')} size={size}>
-          Sign in
-        </Button>
-      ) : (
-        <Button onClick={act('recheck')} size={size} variant="outline">
-          Recheck
-        </Button>
-      );
     case 'cli-missing':
     case 'error':
       return (
@@ -221,7 +205,6 @@ export const ProviderPrimaryAction: FC<{
     case 'downloading':
     case 'switching':
     case 'checking':
-    case 'signing-in':
       return <Spinner aria-label={statusHeadline(provider)} />;
     case 'disabled':
     case 'ready':

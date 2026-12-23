@@ -127,7 +127,7 @@ The one consumer of what a Backend harness reports for its launch target (sessio
 _Avoid_: harness callbacks, onSessionUpdate glue, event handler, reducer
 
 **Backend harness**:
-A long-running Harness worker for one agent launch target: spawns the ACP Agent subprocess, runs initialize, seeds the Config option index (Config probe, cold cache only), then reports `ready` (it never lists sessions: `session/list` runs only from Import), and retries on failure. Each attempt holds at most one ACP Connection and ends it with Connection lost. One per mounted target; runs in parallel with siblings. Does not own the session transcript or the Backend harness snapshot: it reports to the Harness event fold.
+A long-running Harness worker for one agent launch target: spawns the ACP Agent subprocess, runs initialize, seeds the Config option index on a cold cache, verifies Antigravity sign-in on a warm cache, then reports `ready` and retries on failure. Each attempt holds at most one ACP Connection and ends it with Connection lost. One per mounted target; runs in parallel with siblings. Does not own the session transcript or the Backend harness snapshot: it reports to the Harness event fold.
 _Avoid_: Connection, provider instance, worker, ACP client runtime (when you mean this host-owned program)
 
 **Connection lost**:
@@ -143,12 +143,12 @@ What the Harness may ask of a launch target's ACP Agent on the current Backend c
 _Avoid_: initialize result (the raw response), ACP `agentCapabilities` (the wire field: only part of what is read, and not narrowed), capability helpers, advertised capabilities (when a Provider narrows them)
 
 **Bootstrap phase**:
-Harness-reported lifecycle while bringing a backend harness online: connecting → initialized → (signing-in for Antigravity Sign in) → usable → ready, or error. `usable`: initialize (and Sign in) done, and a Config option index exists (cached, or seeded by Config probe), so session RPCs (Bind, Materialize, resume) work and the launch target is selectable. `ready`: the backend is fully online; it does NOT wait for per-Project session lists (those run after `usable`, see Project list completeness). The retry counter resets here. Client-side setup only — not an ACP Session or Turn.
+Harness-reported lifecycle while bringing a backend harness online: connecting → initialized → usable → ready, or error. `usable`: initialize done, and a Config option index exists (cached, or seeded by Config probe), so session RPCs (Bind, Materialize, resume) work and the launch target is selectable. `ready`: the backend is fully online; it does NOT wait for per-Project session lists (those run after `usable`, see Project list completeness). The retry counter resets here. Client-side setup only — not an ACP Session or Turn.
 _Avoid_: Status, connection state, phase atoms
 
 **Sign in**:
-User-gated Antigravity Google account flow (`oauth-personal` / ACP `authenticate`) from Providers or the session composer. Product verb; not Vendor CLI `login`. Classified from the ACP `auth_required` error (or our own sign-in timeout), never from message text.
-_Avoid_: authenticate (wire), login, OAuth elicitation
+Done outside HOA, in the Vendor CLI (`claude`, `codex login`, `cursor-agent login`, `agy acp --login`); HOA shows the instruction, then Recheck / Restart. An Antigravity signed-out state is classified from the ACP `auth_required` error, never from message text.
+_Avoid_: authenticate (wire), OAuth elicitation, in-app sign-in
 
 **Plan file**:
 The file a Claude `ExitPlanMode` tool call names (`rawInput.planFilePath`), surfaced as a link above the Composer (plain text where the host cannot open files). Codex plans arrive as markdown with no file.
@@ -171,8 +171,8 @@ The button beside the Settings gear. Its badge counts pending Provider and App u
 _Avoid_: update toast, snackbar
 
 **Managed provider**:
-A Provider that has a Provider runtime (Claude, Codex, Antigravity). Cursor is not managed: it runs the Vendor CLI directly. Download, Install, Remove, and Check for latest apply only to managed providers.
-_Avoid_: Managed ACP Agent (a spawn kind, Antigravity only), bundled provider
+A Provider that has a Provider runtime (Claude, Codex). Antigravity and Cursor are not managed: they run the Vendor CLI directly. Download, Install, Remove, and Check for latest apply only to managed providers.
+_Avoid_: Managed ACP Agent (removed), bundled provider
 
 **Disabled**:
 The user switched a Provider off: no running backend, hidden from pickers, runtime files kept.
@@ -187,14 +187,10 @@ An enabled Provider that cannot launch (CLI not on PATH, no Active runtime, fail
 _Avoid_: disabled, error (bootstrap phase)
 
 **Node prerequisite**:
-A global Node >= 22.16 and npm, checked at startup. The blocking Node modal (detected versions, Download Node.js, Retry) cannot be dismissed and ignores "Don't show me again".
+A global Node >= 22.16, checked at startup. The blocking Node modal (detected version, Download Node.js, Retry) cannot be dismissed and ignores "Don't show me again". Managed runtime checks and downloads require npm.
 
 **Startup Providers modal**:
 The compact provider matrix shown on every launch while "Show Providers on startup" is on, after the Node prerequisite and settings load. Closing it never unmounts providers.
-
-**Antigravity auth URL**:
-OAuth URL from the capture-only `BROWSER` helper during Sign in — copyable in UI; Host OpenUrl opens it.
-_Avoid_: elicitation URL
 
 **Config option index**:
 Per-launch-target index of default model, per-model selectable option rows, and Unavailable models. Hydrated from hoa-home cache before Backend Harnesses mount, seeded by Config probe when the cache is missing, then kept current and persisted by Lazy hydrate. Rows may be missing for models not yet selected.
@@ -374,7 +370,7 @@ _Avoid_: layout width, content width
 A search by Session title within the host’s Session History scope (Tracked sessions only) that includes archived and unarchived entries regardless of Show archived. Results list all unarchived matches before archived matches, with text relevance ordering within each group.
 
 **Import**:
-The in-panel mode of Session History (not a route), opened from a Project's `⋯` menu on desktop or the Session History header in VS Code, scoped to one cwd. The only place `session/list` runs: one merged list of the cwd's untracked sessions across usable launch targets, newest Last prompt time first. Confirming a selected row loads it; only on success does it become a Tracked session and get Selected.
+The in-panel mode of Session History (not a route), opened from a Project's `⋯` menu on desktop or the Session History header in VS Code, scoped to one cwd. It uses `session/list` to show one merged list of the cwd's untracked sessions across usable launch targets, newest Last prompt time first. Confirming a selected row loads it; only on success does it become a Tracked session and get Selected.
 _Avoid_: sync, reload sessions, refresh
 
 **Workstream-owned session**:

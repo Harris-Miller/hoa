@@ -8,7 +8,7 @@ See [`GLOSSARY.md`](./GLOSSARY.md) for the domain glossary and [`docs/adr/`](./d
 
 ## Prerequisites
 
-A global **Node >= 22.16** and **npm** (checked at startup; a blocking modal explains what is missing). Provider runtimes (`claude-agent-acp`, `codex-acp`, Antigravity) are downloaded from Settings > Providers into `~/.hoa/providers/<id>/`; nothing is bundled.
+A global **Node >= 22.16** (checked at startup; a blocking modal explains what is missing) and, to download Claude/Codex runtimes, **npm** (checked when you Check or Download; Antigravity and Cursor do not need it). Provider runtimes (`claude-agent-acp`, `codex-acp`) are downloaded from Settings > Providers into `~/.hoa/providers/<id>/`; nothing is bundled. Antigravity needs the `agy` CLI (1.5.0 or newer, which has `agy acp`) on your PATH, and Cursor needs `cursor-agent`.
 
 ## Scripts
 

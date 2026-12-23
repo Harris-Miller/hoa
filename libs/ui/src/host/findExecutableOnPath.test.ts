@@ -1,17 +1,20 @@
+import { posix, win32 } from 'node:path';
+
 import { assert, describe, it } from '@effect/vitest';
 import { BundledResource, OpenUrl, OS } from '@lib/context-services';
 import { PathLive } from '@lib/context-services-tauri';
 import { makeAcpError } from '@lib/effect-acp';
-import { Cause, Effect, Layer, Option, Sink, Stream } from 'effect';
+import { Cause, Effect, Fiber, Layer, Option, Sink, Stream } from 'effect';
 import { layerNoop } from 'effect/FileSystem';
 import { FetchHttpClient } from 'effect/http';
 import { layer as posixPathLayer } from 'effect/Path';
 import * as PlatformError from 'effect/PlatformError';
 import { ChildProcessSpawner } from 'effect/process';
+import { TestClock } from 'effect/testing';
 
 import { makeAcpLaunchCommand } from './acpLaunchCommand.ts';
-import { AntigravitySignInTimedOut, classifyBootstrapFailure } from './antigravityAuth.ts';
 import { runBackendHarness } from './backendHarness.ts';
+import { classifyBootstrapFailure } from './bootstrapFailure.ts';
 import { findExecutableOnPath, requireExecutableOnPath } from './findExecutableOnPath.ts';
 import type { HarnessFailure } from './harnessFailure.ts';
 
@@ -47,7 +50,7 @@ const PROVIDERS = '/home/operator/.hoa/providers';
 
 /** `current.json` + required files for an active, completed runtime. */
 const activeRuntime = (
-  launchTarget: 'antigravity-acp' | 'claude-agent-acp' | 'codex-acp',
+  launchTarget: 'claude-agent-acp' | 'codex-acp',
   distribution: Record<string, unknown>,
   requiredFiles: readonly string[],
 ): Record<string, string> => {
@@ -67,21 +70,6 @@ const npmRuntime = (launchTarget: 'claude-agent-acp' | 'codex-acp') =>
   activeRuntime(launchTarget, { _tag: 'npm', package: `@agentclientprotocol/${launchTarget}`, version: '1.0.0' }, [
     `node_modules/@agentclientprotocol/${launchTarget}/dist/index.js`,
   ]);
-
-const antigravityRuntime = () =>
-  activeRuntime(
-    'antigravity-acp',
-    {
-      _tag: 'binary',
-      archive: 'https://dl.google.com/agy-extensions/a.zip',
-      args: ['--uid='],
-      cmd: 'agy_acp_server.par',
-      platform: 'linux-x86_64',
-      sha256: 'a'.repeat(64),
-      version: '1.4.5',
-    },
-    ['agy_acp_server.par', 'localharness_external'],
-  );
 
 const bundledResourceLayer = Layer.succeed(BundledResource, {
   resolve: (resourcePath: string) => Effect.succeed(`/resources/${resourcePath}`),
@@ -142,6 +130,34 @@ const authFailSpawnerLayer = Layer.succeed(
     ),
   ),
 );
+
+const agyVersionSpawnerLayer = (output: string, exitCode = 0) =>
+  Layer.succeed(
+    ChildProcessSpawner.ChildProcessSpawner,
+    ChildProcessSpawner.make(command => {
+      assert.deepStrictEqual(command._tag === 'StandardCommand' && [command.command, ...command.args], [
+        'agy',
+        '--version',
+      ]);
+      const stdout = new TextEncoder().encode(output);
+      return Effect.succeed(
+        ChildProcessSpawner.makeHandle({
+          all: Stream.make(stdout),
+          exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(exitCode)),
+          exitStatus: Effect.succeed({ _tag: 'Exited' as const, code: ChildProcessSpawner.ExitCode(exitCode) }),
+          getInputFd: () => Sink.drain,
+          getOutputFd: () => Stream.empty,
+          isRunning: Effect.succeed(false),
+          kill: () => Effect.void,
+          pid: ChildProcessSpawner.ProcessId(1),
+          stderr: Stream.empty,
+          stdin: Sink.drain,
+          stdout: Stream.make(stdout),
+          unref: Effect.succeed(Effect.void),
+        }),
+      );
+    }),
+  );
 
 const pathServices = (
   env: Readonly<Record<string, string>>,
@@ -281,24 +297,145 @@ describe('makeAcpLaunchCommand', () => {
     ),
   );
 
-  it.effect('builds agy_acp_server from the recorded command and arguments, offline', () =>
-    Effect.gen(function* () {
+  it.effect('builds `agy acp` from the CLI on PATH with no managed runtime and no auth probe', () => {
+    const binDir = posix.join('/home', 'operator', '.local', 'bin');
+    return Effect.gen(function* () {
       const command = yield* makeAcpLaunchCommand('antigravity-acp');
       assert.strictEqual(command._tag, 'StandardCommand');
-      assert.strictEqual(command.command, 'agy_acp_server');
-      assert.deepStrictEqual(command.args, ['--uid=']);
-      assert.strictEqual(command.options.extendEnv, false);
-      assert.strictEqual(command.options.env?.GEMINI_HOME, `${PROVIDERS}/antigravity-acp/home`);
-      assert.strictEqual(command.options.env?.AGY_ACP_FORCE_FILE_STORAGE, '1');
-      assert.strictEqual(command.options.env?.BROWSER, `${PROVIDERS}/antigravity-acp/browser-helper`);
+      assert.strictEqual(command.command, 'agy');
+      assert.deepStrictEqual(command.args, ['acp']);
+      assert.strictEqual(command.options.extendEnv, true);
+      assert.isUndefined(command.options.env);
+    }).pipe(
+      // A failing auth spawner proves no `status` probe runs: a signed-out CLI answers over ACP instead.
+      Effect.provide(
+        adapterServices(
+          { PATH: [binDir, posix.join('/usr', 'bin')].join(':') },
+          new Set([posix.join(binDir, 'agy')]),
+          authFailSpawnerLayer,
+        ),
+      ),
+    );
+  });
+
+  const AGY_BIN_DIR = posix.join('/usr', 'bin');
+  const agyServices = (spawner: Layer.Layer<ChildProcessSpawner.ChildProcessSpawner>) =>
+    adapterServices({ PATH: AGY_BIN_DIR }, new Set([posix.join(AGY_BIN_DIR, 'agy')]), spawner);
+
+  it.effect.each(['1.4.9\n', 'v0.9.0\n', '1.5.0-rc.1\n'])('refuses an `agy` without ACP support: %j', output =>
+    Effect.gen(function* () {
+      const error = yield* makeAcpLaunchCommand('antigravity-acp').pipe(Effect.flip);
+      assert.strictEqual(error._tag, 'MissingLaunchPrerequisite');
       assert.strictEqual(
-        command.options.env?.ANTIGRAVITY_HARNESS_PATH,
-        `${PROVIDERS}/antigravity-acp/runtime/1.4.5/localharness_external`,
+        error.message,
+        `\`agy\` ${output.trim().replace('v', '')} is too old (need 1.5.0 or later). Run \`agy update\` in a terminal, then Recheck`,
       );
-      assert.strictEqual(command.options.stderr, 'pipe');
+    }).pipe(Effect.provide(agyServices(agyVersionSpawnerLayer(output)))),
+  );
+
+  it.effect.each([
+    ['1.5.0\n', 0],
+    ['1.10.0\n', 0],
+    ['2.0.0\n', 0],
+    ['1.5.1-rc.1\n', 0],
+    ['1.5.0 (build 7)\n', 0],
+    ['1.5.0-rc.1\n', 1],
+    ['unrecognised\n', 0],
+    ['1.4.9\n', 1],
+  ] as const)('launches `agy` when its version is supported or unreadable: %j (exit %i)', ([output, exitCode]) =>
+    Effect.gen(function* () {
+      const command = yield* makeAcpLaunchCommand('antigravity-acp');
+      assert.deepStrictEqual(command.args, ['acp']);
+    }).pipe(Effect.provide(agyServices(agyVersionSpawnerLayer(output, exitCode)))),
+  );
+
+  it.effect('launches `agy` when the version probe cannot spawn', () =>
+    Effect.gen(function* () {
+      const command = yield* makeAcpLaunchCommand('antigravity-acp');
+      assert.deepStrictEqual(command.args, ['acp']);
     }).pipe(
       Effect.provide(
-        adapterServices({ PATH: '/usr/bin' }, new Set(), authOkSpawnerLayer, 'linux', antigravityRuntime()),
+        agyServices(
+          Layer.succeed(
+            ChildProcessSpawner.ChildProcessSpawner,
+            ChildProcessSpawner.make(() =>
+              Effect.fail(
+                PlatformError.systemError({
+                  _tag: 'PermissionDenied',
+                  description: 'refused',
+                  method: 'spawn',
+                  module: 'ChildProcess',
+                }),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+
+  it.effect('launches `agy` when the version probe hangs past its timeout', () =>
+    Effect.gen(function* () {
+      const fiber = yield* makeAcpLaunchCommand('antigravity-acp').pipe(Effect.forkChild);
+      yield* TestClock.adjust('3 seconds');
+      const command = yield* Fiber.join(fiber);
+      assert.deepStrictEqual(command.args, ['acp']);
+    }).pipe(
+      Effect.provide(
+        agyServices(
+          Layer.succeed(
+            ChildProcessSpawner.ChildProcessSpawner,
+            ChildProcessSpawner.make(() =>
+              Effect.succeed(
+                ChildProcessSpawner.makeHandle({
+                  all: Stream.never,
+                  exitCode: Effect.never,
+                  exitStatus: Effect.never,
+                  getInputFd: () => Sink.drain,
+                  getOutputFd: () => Stream.empty,
+                  isRunning: Effect.succeed(true),
+                  kill: () => Effect.void,
+                  pid: ChildProcessSpawner.ProcessId(1),
+                  stderr: Stream.empty,
+                  stdin: Sink.drain,
+                  stdout: Stream.never,
+                  unref: Effect.succeed(Effect.void),
+                }),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+
+  it.effect('finds the official Windows install location `agy.exe` on PATH', () => {
+    const agyDir = win32.join('C:\\', 'Users', 'op', 'AppData', 'Local', 'agy', 'bin');
+    return Effect.gen(function* () {
+      const command = yield* makeAcpLaunchCommand('antigravity-acp');
+      assert.strictEqual(command.command, 'agy');
+      assert.deepStrictEqual(command.args, ['acp']);
+    }).pipe(
+      Effect.provide(
+        adapterServices(
+          { PATH: `${agyDir};${win32.join('C:\\', 'Windows')}` },
+          new Set([win32.join(agyDir, 'agy.exe')]),
+          authOkSpawnerLayer,
+          'win32',
+        ),
+      ),
+    );
+  });
+
+  it.effect('fails with the missing CLI when `agy` is not on PATH', () =>
+    Effect.gen(function* () {
+      const error = yield* makeAcpLaunchCommand('antigravity-acp').pipe(Effect.flip);
+      assert.strictEqual(error._tag, 'MissingLaunchPrerequisite');
+      assert.strictEqual(error.executable, 'agy');
+      assert.strictEqual(error.message, '`agy` not found on PATH');
+    }).pipe(
+      Effect.provide(
+        adapterServices({ PATH: posix.join('/', 'usr', 'bin') }, new Set([posix.join('/', 'usr', 'bin', 'node')])),
       ),
     ),
   );
@@ -397,7 +534,11 @@ describe('makeAcpLaunchCommand', () => {
       const error = yield* makeAcpLaunchCommand('cursor-acp').pipe(Effect.flip);
       assert.strictEqual(error._tag, 'MissingLaunchPrerequisite');
       assert.strictEqual(error.executable, 'cursor-agent');
-    }).pipe(Effect.provide(adapterServices({ PATH: '/usr/bin' }, new Set(['/usr/bin/node'])))),
+    }).pipe(
+      Effect.provide(
+        adapterServices({ PATH: posix.join('/', 'usr', 'bin') }, new Set([posix.join('/', 'usr', 'bin', 'node')])),
+      ),
+    ),
   );
 });
 
@@ -485,7 +626,7 @@ describe('auth messages through bootstrap publication', () => {
       _tag: 'NotSignedIn',
       message: '`codex` is not authenticated — run `codex login`',
     });
-    // Wording never decides: only the ACP `auth_required` code or our own timeout do.
+    // Wording never decides: only the ACP `auth_required` code does, and it carries the CLI sign-in instruction.
     assert.deepStrictEqual(classifyBootstrapFailure('antigravity-acp', Cause.fail(new Error('please sign in'))), {
       _tag: 'Failed',
       message: 'please sign in',
@@ -496,15 +637,7 @@ describe('auth messages through bootstrap publication', () => {
     );
     assert.deepStrictEqual(
       classifyBootstrapFailure('antigravity-acp', Cause.fail(makeAcpError(-32000, 'Session unavailable'))),
-      { _tag: 'NotSignedIn', message: 'Session unavailable' },
-    );
-    // The sign-in timeout stays NotSignedIn (Sign in button shows) but keeps its own wording.
-    assert.deepStrictEqual(
-      classifyBootstrapFailure(
-        'antigravity-acp',
-        Cause.fail(new AntigravitySignInTimedOut({ message: 'Gave up waiting for the browser' })),
-      ),
-      { _tag: 'NotSignedIn', message: 'Gave up waiting for the browser' },
+      { _tag: 'NotSignedIn', message: '`agy` is not authenticated — run `agy acp --login`' },
     );
     assert.deepStrictEqual(classifyBootstrapFailure('antigravity-acp', Cause.die('boom')), {
       _tag: 'Failed',

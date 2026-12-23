@@ -1,3 +1,5 @@
+import { join } from 'node:path';
+
 import { assert, describe, it } from '@effect/vitest';
 import {
   beginRuntimeAttempt,
@@ -10,7 +12,6 @@ import type { ProviderDistribution } from '@lib/hoa-home';
 import { mapFsTestServices } from '@lib/hoa-home/testing';
 import type { MapFsEntry } from '@lib/hoa-home/testing';
 import { Effect, Layer, Sink, Stream } from 'effect';
-import { HttpClient, HttpClientResponse } from 'effect/http';
 import * as PlatformError from 'effect/PlatformError';
 import { ChildProcessSpawner } from 'effect/process';
 import { expectTypeOf } from 'vitest';
@@ -79,6 +80,9 @@ const npmInstalls =
   (store: Map<string, MapFsEntry>, options: { readonly exitCode?: number; readonly writeEntry?: boolean } = {}) =>
   (call: Spawned): Effect.Effect<SpawnResult, PlatformError.PlatformError> =>
     Effect.sync(() => {
+      if (call.command === 'npm' && call.args[0] === '--version') {
+        return { exitCode: 0, stdout: '10.8.1\n' };
+      }
       if (call.command === 'npm' && call.args[0] === 'view') {
         return { exitCode: 0, stdout: '2.0.0\n' };
       }
@@ -97,11 +101,6 @@ const npmInstalls =
 
 const target = LaunchTargetSchema.make('claude-agent-acp');
 
-const noHttp = Layer.succeed(
-  HttpClient.HttpClient,
-  HttpClient.make(request => Effect.succeed(HttpClientResponse.fromWeb(request, new Response('', { status: 500 })))),
-);
-
 const run = <A, E, R>(
   effect: Effect.Effect<A, E, R>,
   store: Map<string, MapFsEntry>,
@@ -110,9 +109,7 @@ const run = <A, E, R>(
 ) =>
   effect.pipe(
     Effect.provide(
-      Layer.mergeAll(mapFsTestServices(store), spawnerLayer(respond, calls), noHttp).pipe(
-        Layer.provideMerge(Layer.empty),
-      ),
+      Layer.mergeAll(mapFsTestServices(store), spawnerLayer(respond, calls)).pipe(Layer.provideMerge(Layer.empty)),
     ),
   );
 
@@ -217,13 +214,59 @@ describe('provider runtime download (npm)', () => {
                 ),
               ),
             ),
-            noHttp,
           ),
         ),
         Effect.flip,
       );
-      assert.include(error.message, 'spawn');
+      assert.include(error.message, 'npm not found');
       assert.isFalse([...store.keys()].some(key => key.startsWith(`${CLAUDE}/runtime/`)));
+    }),
+  );
+
+  it.effect('without npm, Check and Download fail with install guidance and catalog nothing', () =>
+    Effect.gen(function* () {
+      const store = new Map<string, MapFsEntry>();
+      const noNpm = (call: Spawned): Effect.Effect<SpawnResult, PlatformError.PlatformError> =>
+        call.command === 'npm'
+          ? Effect.fail(
+              PlatformError.systemError({
+                _tag: 'NotFound',
+                description: 'npm: not found',
+                method: 'spawn',
+                module: 'ChildProcess',
+              }),
+            )
+          : Effect.succeed({ exitCode: 0 });
+      const check = yield* run(resolveLatestRuntime('claude-agent-acp'), store, noNpm).pipe(Effect.flip);
+      assert.include(check.message, 'npm not found');
+      assert.include(check.message, 'https://nodejs.org/en/download');
+      const download = yield* run(downloadProviderRuntime('claude-agent-acp', npm('1.0.0')), store, noNpm).pipe(
+        Effect.flip,
+      );
+      assert.include(download.message, 'npm not found');
+      assert.isFalse(store.has(`${CLAUDE}/current.json`));
+    }),
+  );
+
+  it.effect('an unreadable npm check keeps install guidance but never repeats the host error text', () =>
+    Effect.gen(function* () {
+      const store = new Map<string, MapFsEntry>();
+      const secretPath = join('Users', 'operator', 'private', 'npm');
+      const unreadable = (call: Spawned): Effect.Effect<SpawnResult, PlatformError.PlatformError> =>
+        call.command === 'npm'
+          ? Effect.fail(
+              PlatformError.systemError({
+                _tag: 'PermissionDenied',
+                description: `refused ${secretPath}`,
+                method: 'spawn',
+                module: 'ChildProcess',
+              }),
+            )
+          : Effect.succeed({ exitCode: 0 });
+      const check = yield* run(resolveLatestRuntime('claude-agent-acp'), store, unreadable).pipe(Effect.flip);
+      assert.include(check.message, 'npm could not be checked');
+      assert.include(check.message, 'https://nodejs.org/en/download');
+      assert.notInclude(check.message, secretPath);
     }),
   );
 
@@ -238,18 +281,21 @@ describe('provider runtime download (npm)', () => {
         calls,
       ).pipe(Effect.flip);
       assert.include(error.message, 'Refusing');
-      assert.strictEqual(calls.length, 0);
+      assert.deepStrictEqual(
+        calls.filter(call => call.args[0] !== '--version'),
+        [],
+      );
     }),
   );
 });
 
 describe('managed providers', () => {
-  it('are the launch targets with a runtime; Cursor runs its CLI directly', () => {
-    assert.isTrue(isManagedProvider('antigravity-acp'));
+  it('are the launch targets with a runtime; Antigravity and Cursor run their CLIs directly', () => {
+    assert.isFalse(isManagedProvider('antigravity-acp'));
     assert.isTrue(isManagedProvider('claude-agent-acp'));
     assert.isTrue(isManagedProvider('codex-acp'));
     assert.isFalse(isManagedProvider('cursor-acp'));
-    expectTypeOf<ManagedProviderLaunchTarget>().toEqualTypeOf<'antigravity-acp' | 'claude-agent-acp' | 'codex-acp'>();
+    expectTypeOf<ManagedProviderLaunchTarget>().toEqualTypeOf<'claude-agent-acp' | 'codex-acp'>();
   });
 });
 
@@ -260,7 +306,7 @@ describe('provider runtime resolve, cleanup and launch', () => {
       const calls: Spawned[] = [];
       const latest = yield* run(resolveLatestRuntime('claude-agent-acp'), store, npmInstalls(store), calls);
       assert.deepStrictEqual(latest, npm('2.0.0'));
-      assert.deepStrictEqual(calls[0], {
+      assert.deepStrictEqual(calls[1], {
         args: ['view', '@agentclientprotocol/claude-agent-acp@latest', 'version'],
         command: 'npm',
       });
@@ -270,8 +316,8 @@ describe('provider runtime resolve, cleanup and launch', () => {
   it.effect('resolveLatestRuntime rejects non-semver output', () =>
     Effect.gen(function* () {
       const store = new Map<string, MapFsEntry>();
-      const error = yield* run(resolveLatestRuntime('claude-agent-acp'), store, () =>
-        Effect.succeed({ exitCode: 0, stdout: 'not-a-version; rm -rf /' }),
+      const error = yield* run(resolveLatestRuntime('claude-agent-acp'), store, call =>
+        Effect.succeed({ exitCode: 0, stdout: call.args[0] === '--version' ? '10.8.1' : 'not-a-version; rm -rf /' }),
       ).pipe(Effect.flip);
       assert.include(error.message, 'invalid version');
     }),
@@ -321,6 +367,47 @@ describe('provider runtime resolve, cleanup and launch', () => {
     }),
   );
 
+  const legacyBinaryCatalog = (store: Map<string, MapFsEntry>) => {
+    const file = store.get(`${CLAUDE}/current.json`);
+    assert.strictEqual(file?.kind, 'file');
+    const document = JSON.parse((file as { content: string }).content) as {
+      catalog: { distribution: unknown }[];
+    };
+    for (const entry of document.catalog) {
+      entry.distribution = {
+        _tag: 'binary',
+        archive: 'a.tgz',
+        args: [],
+        cmd: 'x',
+        platform: 'darwin-arm64',
+        sha256: '0',
+        version: '1.0.0',
+      };
+    }
+    store.set(`${CLAUDE}/current.json`, { content: JSON.stringify(document), kind: 'file' });
+  };
+
+  it.effect('a legacy binary descriptor is rejected at launch and reuse, never passes as complete', () =>
+    Effect.gen(function* () {
+      const store = new Map<string, MapFsEntry>();
+      yield* run(downloadProviderRuntime('claude-agent-acp', npm('1.0.0')), store, npmInstalls(store));
+      legacyBinaryCatalog(store);
+      // The entry file is still on disk: a vacuous required-file check would accept it.
+      assert.isTrue(store.has(ENTRY('1.0.0')));
+
+      const launch = yield* run(resolveActiveRuntime('claude-agent-acp'), store, npmInstalls(store)).pipe(Effect.flip);
+      assert.strictEqual(launch._tag, 'MissingLaunchPrerequisite');
+      assert.include(launch.message, 'not a claude-agent-acp npm runtime');
+
+      const reuse = yield* run(
+        downloadProviderRuntime('claude-agent-acp', npm('1.0.0')),
+        store,
+        npmInstalls(store),
+      ).pipe(Effect.flip);
+      assert.include(reuse.message, 'does not match this provider');
+    }),
+  );
+
   it.effect('malformed current.json is an error, never treated as missing', () =>
     Effect.gen(function* () {
       const store = new Map<string, MapFsEntry>();
@@ -336,90 +423,6 @@ describe('provider runtime resolve, cleanup and launch', () => {
   );
 });
 
-describe('provider runtime download (antigravity)', () => {
-  const ANTI = `${ROOT}/antigravity-acp`;
-  const archiveBytes = new TextEncoder().encode('zip-bytes');
-  const sha256 = async (bytes: Uint8Array<ArrayBuffer>) =>
-    [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))]
-      .map(b => b.toString(16).padStart(2, '0'))
-      .join('');
-  const distribution = async (overrides: { readonly sha256?: string } = {}): Promise<ProviderDistribution> => ({
-    _tag: 'binary',
-    archive: 'https://dl.google.com/agy-extensions/releases/linux/a.zip',
-    args: ['--uid='],
-    cmd: 'agy_acp_server.par',
-    platform: 'linux-x86_64',
-    sha256: overrides.sha256 ?? (await sha256(archiveBytes)),
-    version: '1.4.5',
-  });
-  const zipHttp = Layer.succeed(
-    HttpClient.HttpClient,
-    HttpClient.make(request => Effect.succeed(HttpClientResponse.fromWeb(request, new Response(archiveBytes)))),
-  );
-  const unzips =
-    (store: Map<string, MapFsEntry>, members: readonly string[]) =>
-    (call: Spawned): Effect.Effect<SpawnResult, PlatformError.PlatformError> =>
-      Effect.sync(() => {
-        if (call.command === 'unzip') {
-          for (const member of members) {
-            store.set(`${call.args[3]}/${member}`, { content: member, kind: 'file' });
-          }
-        }
-        return { exitCode: 0 };
-      });
-  const runAnti = <A, E, R>(
-    effect: Effect.Effect<A, E, R>,
-    store: Map<string, MapFsEntry>,
-    respond: ReturnType<typeof unzips>,
-  ) => effect.pipe(Effect.provide(Layer.mergeAll(mapFsTestServices(store), spawnerLayer(respond, []), zipHttp)));
-
-  it.effect('verifies SHA-256, extracts, requires both binaries, and records command/arguments', () =>
-    Effect.gen(function* () {
-      const store = new Map<string, MapFsEntry>();
-      const dist = yield* Effect.promise(() => distribution());
-      const outcome = yield* runAnti(
-        downloadProviderRuntime('antigravity-acp', dist),
-        store,
-        unzips(store, ['agy_acp_server.par', 'localharness_external']),
-      );
-      assert.deepStrictEqual(outcome, { activated: true, version: '1.4.5' });
-      assert.isTrue(store.has(`${ANTI}/runtime/1.4.5/agy_acp_server.par`));
-      assert.isTrue(store.has(`${ANTI}/runtime/1.4.5/localharness_external`));
-      const active = yield* runAnti(resolveActiveRuntime('antigravity-acp'), store, unzips(store, []));
-      assert.strictEqual(active.distribution._tag === 'binary' && active.distribution.args[0], '--uid=');
-      assert.isFalse([...store.keys()].some(key => key.startsWith('/tmp/hoa-antigravity-')));
-    }),
-  );
-
-  it.effect('fails a SHA-256 mismatch and a missing harness binary, leaving nothing installable', () =>
-    Effect.gen(function* () {
-      const store = new Map<string, MapFsEntry>();
-      const bad = yield* Effect.promise(() => distribution({ sha256: 'f'.repeat(64) }));
-      const shaError = yield* runAnti(
-        downloadProviderRuntime('antigravity-acp', bad),
-        store,
-        unzips(store, ['agy_acp_server.par', 'localharness_external']),
-      ).pipe(Effect.flip);
-      assert.include(shaError.message, 'SHA-256');
-
-      const good = yield* Effect.promise(() => distribution());
-      const missing = yield* runAnti(
-        downloadProviderRuntime('antigravity-acp', good),
-        store,
-        unzips(store, ['agy_acp_server.par']),
-      ).pipe(Effect.flip);
-      assert.include(missing.message, 'localharness_external');
-      assert.isFalse([...store.keys()].some(key => key.startsWith(`${ANTI}/runtime/`)));
-      const state = yield* runAnti(
-        readProviderRuntimeState(LaunchTargetSchema.make('antigravity-acp')),
-        store,
-        unzips(store, []),
-      );
-      assert.deepStrictEqual(state._tag === 'Present' && state.document.catalog, []);
-    }),
-  );
-});
-
 describe('provider runtime cleanup failure reporting', () => {
   it.effect('reports both errors, keeps a failed entry, and startup cleanup retries the deletion', () =>
     Effect.gen(function* () {
@@ -428,7 +431,6 @@ describe('provider runtime cleanup failure reporting', () => {
       const stuck = Layer.mergeAll(
         mapFsTestServices(store, { failRemoveUnder: [`${CLAUDE}/runtime/1.0.0`] }),
         spawnerLayer(npmInstalls(store, { exitCode: 1 }), []),
-        noHttp,
       );
       const error = yield* downloadProviderRuntime('claude-agent-acp', npm('1.0.0')).pipe(
         Effect.provide(stuck),
@@ -517,7 +519,6 @@ describe('provider runtime install and remove', () => {
       const stuck = Layer.mergeAll(
         mapFsTestServices(store, { failRemoveUnder: [`${CLAUDE}/runtime/1.0.0`] }),
         spawnerLayer(npmInstalls(store), []),
-        noHttp,
       );
       const failures = yield* purgeSupersededRuntimes('claude-agent-acp').pipe(Effect.provide(stuck));
       assert.deepStrictEqual(

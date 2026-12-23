@@ -6,13 +6,13 @@ Using a coding agent? It reads [`AGENTS.md`](./AGENTS.md) (`CLAUDE.md` is a syml
 
 ## Prerequisites
 
-| Requirement                                                                                   | Notes                                                                                        |
-| --------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| **Node.js 26.14+** and **npm**                                                                | CI uses Node 26. The apps need Node.js 22.16+ and npm at runtime to download and run agents. |
-| **pnpm**, at the version in `package.json` → `devEngines.packageManager`                      | Install pnpm before running the setup commands.                                              |
-| **Rust** and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your OS | Only for the desktop app. Not needed for the VS Code extension, the website or tests.        |
-| **VS Code 1.140+**                                                                            | Only for the VS Code extension.                                                              |
-| An account with at least one agent provider (Codex or Claude)                                 | To actually run agents.                                                                      |
+| Requirement                                                                                   | Notes                                                                                                                                  |
+| --------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| **Node.js 26.14+** and **npm**                                                                | CI uses Node 26. The apps need Node.js 22.16+ at runtime. npm is required to check for and download managed Claude and Codex runtimes. |
+| **pnpm**, at the version in `package.json` → `devEngines.packageManager`                      | Install pnpm before running the setup commands.                                                                                        |
+| **Rust** and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your OS | Only for the desktop app. Not needed for the VS Code extension, the website or tests.                                                  |
+| **VS Code 1.140+**                                                                            | Only for the VS Code extension.                                                                                                        |
+| An account with at least one agent provider (Codex or Claude)                                 | To actually run agents.                                                                                                                |
 
 ## Setup
 
@@ -129,7 +129,7 @@ One Storybook (`tooling/storybook`) renders every `*.stories.tsx` under a packag
 
 ### Environment and beta flags
 
-Each app's committed `.env.development` sets dev defaults, including the beta-agent flags `HOA_ANTIGRAVITY_BETA` and `HOA_CURSOR_BETA`. Put personal overrides and secrets in a gitignored `.env` next to it (for example `POSTHOG_PROJECT_TOKEN`). Never commit a `.env`.
+Each app's committed `.env.development` sets dev defaults, including the beta-agent flag `HOA_CURSOR_BETA`. Put personal overrides and secrets in a gitignored `.env` next to it (for example `POSTHOG_PROJECT_TOKEN`). Never commit a `.env`.
 
 ### Observability (optional)
 

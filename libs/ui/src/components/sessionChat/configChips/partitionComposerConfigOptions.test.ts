@@ -19,9 +19,10 @@ const booleanOption = (id: string, currentValue: boolean): NormalizedBooleanConf
 });
 
 describe('isEffortConfigOptionId', () => {
-  it('matches effort and reasoning_effort only', () => {
+  it('matches effort, reasoning_effort and thought_level only', () => {
     assert.isTrue(isEffortConfigOptionId('effort'));
     assert.isTrue(isEffortConfigOptionId('reasoning_effort'));
+    assert.isTrue(isEffortConfigOptionId('thought_level'));
     assert.isFalse(isEffortConfigOptionId('model'));
     assert.isFalse(isEffortConfigOptionId('mode'));
   });
@@ -41,9 +42,9 @@ describe('partitionComposerConfigOptions', () => {
     assert.deepStrictEqual(partitioned.leftovers, []);
   });
 
-  it('groups model + reasoning_effort', () => {
+  it.each(['reasoning_effort', 'thought_level'])('groups model + %s as effort', id => {
     const model = selectOption('model', 'gpt', ['gpt']);
-    const effort = selectOption('reasoning_effort', 'medium', ['low', 'medium']);
+    const effort = selectOption(id, 'medium', ['low', 'medium']);
     const partitioned = partitionComposerConfigOptions([model, effort]);
 
     assert.isUndefined(partitioned.mode);

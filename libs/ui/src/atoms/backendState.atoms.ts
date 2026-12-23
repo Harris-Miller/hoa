@@ -294,11 +294,6 @@ export const selectedBackendHarnessFailureAtom = Atom.make(
   get => get(selectedBackendHarnessSnapshotAtom)?.failure,
 ).pipe(Atom.keepAlive);
 
-/** Narrows the selected Backend harness snapshot to its Antigravity auth URL. */
-export const selectedBackendHarnessAntigravityAuthUrlAtom = Atom.make(
-  get => get(selectedBackendHarnessSnapshotAtom)?.antigravityAuthUrl,
-).pipe(Atom.keepAlive);
-
 /** Narrows the selected Backend harness snapshot to whether its agent can fork sessions. */
 export const selectedBackendHarnessCanForkAtom = Atom.make(
   get => get(selectedBackendHarnessSnapshotAtom)?.agentCapabilities.sessionFork === true,
@@ -477,7 +472,6 @@ export const allInitializeResultsAtom = Atom.make(get =>
 
 export const allLaunchTargetPhasesAtom = Atom.make(get =>
   MOUNTED_AGENT_LAUNCH_TARGETS.map(launchTarget => ({
-    antigravityAuthUrl: get(backendHarnessSnapshotAtom(launchTarget)).antigravityAuthUrl,
     failure: get(backendHarnessSnapshotAtom(launchTarget)).failure,
     label: agentLaunchTargetLabel(launchTarget),
     launchTarget,

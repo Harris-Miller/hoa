@@ -1,10 +1,13 @@
 import { assert, describe, it } from '@effect/vitest';
+import { makeAcpError } from '@lib/effect-acp';
 import { Deferred, Effect, Fiber } from 'effect';
 import { TestClock } from 'effect/testing';
 import { vi } from 'vitest';
 
 import type { AcpBootstrapPhase } from './acpSessionBootstrap.ts';
+import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
 import type { BackendHarnessCallbacks } from './backendHarness.ts';
+import type { HarnessFailure } from './harnessFailure.ts';
 import { listSessionsPayload } from './sessionListScope.ts';
 import { BackendNotConnected, createSession, listSessionsPage } from './sessionRpc.ts';
 
@@ -14,6 +17,8 @@ const control = vi.hoisted(() => ({
   probe: undefined as unknown,
   newRequests: [] as unknown[],
   probeCalls: 0,
+  authProbe: undefined as unknown,
+  authProbeCalls: 0,
   fullProbe: undefined as unknown,
   spawns: 0,
   closed: 0,
@@ -55,6 +60,10 @@ vi.mock('./configProbe.ts', async importOriginal => ({
   runConfigProbe: () => {
     control.probeCalls += 1;
     return control.probe;
+  },
+  runAuthProbe: () => {
+    control.authProbeCalls += 1;
+    return control.authProbe;
   },
   runFullConfigProbe: () => control.fullProbe,
 }));
@@ -187,6 +196,115 @@ describe('runBackendHarness', () => {
       assert.instanceOf(error, BackendNotConnected);
     }),
   );
+
+  describe('Antigravity warm cache', () => {
+    const AGY = 'antigravity-acp' as const satisfies AgentLaunchTarget;
+    const runAgy = (events: string[], failures: HarnessFailure[], hasConfigIndex = true) =>
+      Effect.forkChild(
+        Effect.scoped(
+          runBackendHarness(AGY, {
+            ...makeHandlers(events, hasConfigIndex),
+            onPhase: (phase: AcpBootstrapPhase, failure?: HarnessFailure) => {
+              events.push(phase);
+              if (failure !== undefined) {
+                failures.push(failure);
+              }
+            },
+          }),
+        ) as Effect.Effect<void>,
+      );
+
+    it.effect('signed out: initialize succeeds but the warm auth check surfaces NotSignedIn, never ready', () =>
+      Effect.gen(function* () {
+        const events: string[] = [];
+        const failures: HarnessFailure[] = [];
+        let lists = 0;
+        control.initializeResult = { agentCapabilities: { sessionCapabilities: { list: {} } } };
+        control.listGate = Effect.suspend(() => {
+          lists += 1;
+          return Effect.fail(makeAcpError(-32000, 'Authentication required'));
+        });
+        control.probeCalls = 0;
+        control.newRequests = [];
+
+        const fiber = yield* runAgy(events, failures);
+        yield* Fiber.await(fiber);
+        control.initializeResult = {};
+        assert.notInclude(events, 'ready');
+        assert.notInclude(events, 'usable');
+        assert.strictEqual(lists, 1);
+        assert.strictEqual(control.probeCalls, 0);
+        assert.deepStrictEqual(control.newRequests, []);
+        assert.strictEqual(failures.length, 1);
+        assert.strictEqual(failures[0]._tag, 'NotSignedIn');
+        assert.include(failures[0].message, 'agy acp --login');
+      }),
+    );
+
+    it.effect('cold cache: a typed auth_required from the Config probe surfaces NotSignedIn, never usable', () =>
+      Effect.gen(function* () {
+        const events: string[] = [];
+        const failures: HarnessFailure[] = [];
+        control.initializeResult = {};
+        control.listGate = Effect.never;
+        control.probe = Effect.fail(makeAcpError(-32000, 'Authentication required'));
+        control.probeCalls = 0;
+
+        const fiber = yield* runAgy(events, failures, false);
+        yield* Fiber.await(fiber);
+        assert.notInclude(events, 'usable');
+        assert.notInclude(events, 'ready');
+        assert.strictEqual(control.probeCalls, 1);
+        assert.strictEqual(failures.length, 1);
+        assert.strictEqual(failures[0]._tag, 'NotSignedIn');
+        assert.include(failures[0].message, 'agy acp --login');
+      }),
+    );
+
+    it.effect('signed in: one read-only list, no probe session, cached index kept, ready', () =>
+      Effect.gen(function* () {
+        const events: string[] = [];
+        let lists = 0;
+        control.initializeResult = { agentCapabilities: { sessionCapabilities: { list: {} } } };
+        control.listGate = Effect.suspend(() => {
+          lists += 1;
+          return Effect.succeed({ sessions: [] });
+        });
+        control.probeCalls = 0;
+
+        const fiber = yield* runAgy(events, []);
+        yield* Effect.yieldNow;
+        yield* Effect.yieldNow;
+        control.initializeResult = {};
+        assert.include(events, 'ready');
+        assert.strictEqual(lists, 1);
+        assert.strictEqual(control.probeCalls, 0);
+        assert.notInclude(events, 'index');
+        yield* Fiber.interrupt(fiber);
+      }),
+    );
+
+    it.effect('without an advertised session/list the warm check falls back to a discarded auth-only probe', () =>
+      Effect.gen(function* () {
+        const events: string[] = [];
+        control.initializeResult = {};
+        control.listGate = Effect.never;
+        // The auth probe needs no model row, so a probe response without one still reports ready.
+        control.authProbe = Effect.void;
+        control.probeCalls = 0;
+        control.authProbeCalls = 0;
+
+        const fiber = yield* runAgy(events, []);
+        yield* Effect.yieldNow;
+        yield* Effect.yieldNow;
+        assert.include(events, 'ready');
+        assert.strictEqual(control.authProbeCalls, 1);
+        assert.strictEqual(control.probeCalls, 0);
+        assert.notInclude(events, 'index');
+        yield* Fiber.interrupt(fiber);
+      }),
+    );
+  });
 
   const newRequestAfterInitialize = (initializeResult: unknown) =>
     Effect.gen(function* () {

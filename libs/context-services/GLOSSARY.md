@@ -49,7 +49,7 @@ The OS toast a Notifier raises for an Attention event. Title is the session's ch
 The sound that accompanies an Attention event, independent of Notifications. With Notifications on it is the system sound attached to the Notification (`sound: true`; a silent Notification is `sound: false`); with Notifications off it is a chime the app plays itself.
 
 **OpenUrl** (service):
-The host capability to open an absolute http(s) URL in the system default browser / handler (`open`). Used for Antigravity Sign in, chat Markdown links, and similar external auth flows — not ACP elicitation URL mode.
+The host capability to open an absolute http(s) URL in the system default browser / handler (`open`). Used for chat Markdown links and similar external flows — not ACP elicitation URL mode.
 _Avoid_: BROWSER helper, window.open, openExternal (when you mean the portable Seam)
 
 **OpenFile** (service):

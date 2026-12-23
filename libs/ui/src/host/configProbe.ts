@@ -156,6 +156,14 @@ export const runConfigProbe = Effect.fn('runConfigProbe')(function* <E>(agent: P
 });
 
 /**
+ * Auth-only probe: the same disposable `session/new` as the Config probe, discarded unread. It fails with the agent's
+ * own error (for example `auth_required`) when sign-in is missing, without needing a model row in the response.
+ */
+export const runAuthProbe = Effect.fn('runAuthProbe')(function* <E>(agent: ProbeAgent<E>) {
+  yield* withProbeSession(agent, () => Effect.void);
+});
+
+/**
  * Full probe (Rescan models): the cold probe, then every other advertised model is picked in turn on the same probe
  * session so its row (and effort levels) is indexed too. An agent-refused pick marks the model Unavailable (as Lazy
  * hydrate does); a transport failure fails the whole probe so the caller keeps its previous index.

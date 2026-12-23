@@ -1,24 +1,18 @@
 import { OS } from '@lib/context-services';
-import {
-  ANTIGRAVITY_ACP_SPAWN_NAME,
-  ensureAntigravityProviderBrowserHelper,
-  ensureAntigravityProviderHome,
-} from '@lib/hoa-home';
 import { MAX_SUBAGENT_WAIT_MS } from '@lib/hub/protocol';
 /**
  * Provider ACP launch command: adapter resource entry (`node` + shim),
- * native Vendor CLI (`cursor-agent acp`), or managed Antigravity binary.
+ * or native Vendor CLI (`cursor-agent acp`, `agy acp`).
  */
 import { ACP_ADAPTER_VERSION, CODE_NAMESPACE } from '@lib/hub/telemetryKeys';
-import { Effect, Redacted } from 'effect';
+import { Effect, Option, Redacted, Schema } from 'effect';
 import { Path } from 'effect/Path';
 import { ChildProcess } from 'effect/process';
 
 import type { AcpAdapterLaunchTarget, AgentLaunchTarget } from './agentLaunchTarget.ts';
-import { buildAntigravitySpawnEnv } from './antigravityEnv.ts';
-import { mapAntigravityFs } from './antigravityShell.ts';
 import { MissingLaunchPrerequisite, requireExecutableOnPath } from './findExecutableOnPath.ts';
-import { ANTIGRAVITY_HARNESS_MEMBER, npmAdapterEntryRelativePath, resolveActiveRuntime } from './providerRuntime.ts';
+import { npmAdapterEntryRelativePath, resolveActiveRuntime } from './providerRuntime.ts';
+import { runCapturedProcess } from './runCapturedProcess.ts';
 import { annotateLaunchTargetLogs } from './sessionTelemetry.ts';
 import { requireVendorCliAuthenticated } from './vendorCliAuth.ts';
 
@@ -32,11 +26,6 @@ const pipedSpawnOptions = {
   stderr: 'inherit' as const,
   stdin: 'pipe' as const,
   stdout: 'pipe' as const,
-};
-
-const antigravitySpawnOptions = {
-  ...pipedSpawnOptions,
-  stderr: 'pipe' as const,
 };
 
 /** Root CLI auth flags before `acp` — docs: `agent --api-key "$CURSOR_API_KEY" acp`. */
@@ -99,38 +88,58 @@ const makeCursorNativeCommand = Effect.fn('makeCursorNativeCommand')(function* (
   return ChildProcess.make('cursor-agent', [...cursorAcpArgs(os.env())], pipedSpawnOptions);
 });
 
-const makeAntigravityCommand = Effect.fn('makeAntigravityCommand')(function* () {
-  // No install at launch: the active runtime (command + arguments) was pinned at Download time, so launch is offline.
-  const active = yield* resolveActiveRuntime('antigravity-acp');
-  if (active.distribution._tag !== 'binary') {
+/** Bound the version probe so a hung CLI cannot block bootstrap. */
+const AGY_VERSION_TIMEOUT = '3 seconds' as const;
+
+/** `agy --version` output: optional `v`, `major.minor.patch`, then any suffix (prerelease, build or extra text). */
+const decodeAgyVersion = Schema.decodeUnknownOption(
+  Schema.TemplateLiteralParser([
+    Schema.Literals(['v', '']),
+    Schema.Int,
+    '.',
+    Schema.Int,
+    '.',
+    Schema.Int,
+    Schema.String,
+  ]),
+);
+
+/**
+ * `agy acp` first shipped in 1.5.0. Only a version read as older blocks the launch: a failed, slow or unrecognised
+ * `agy --version` continues, so a change in its output cannot break a working install.
+ */
+const requireAgyWithAcp = Effect.fn('requireAgyWithAcp')(function* () {
+  const result = yield* runCapturedProcess('agy', ['--version']).pipe(
+    Effect.timeoutOption(AGY_VERSION_TIMEOUT),
+    Effect.orElseSucceed(() => Option.none()),
+  );
+  if (Option.isNone(result) || result.value.exitCode !== 0) {
+    return;
+  }
+  const parsed = decodeAgyVersion(result.value.stdout.trim());
+  if (Option.isNone(parsed)) {
+    return;
+  }
+  const [, major, , minor, , patch, suffix] = parsed.value;
+  // A prerelease of the minimum (1.5.0-rc.1) sorts before 1.5.0 itself, so it is too old.
+  const prerelease = /^-[\w.-]*/.exec(suffix)?.[0] ?? '';
+  const tooOld = major < 1 || (major === 1 && (minor < 5 || (minor === 5 && patch === 0 && prerelease !== '')));
+  if (tooOld) {
     return yield* new MissingLaunchPrerequisite({
-      executable: ANTIGRAVITY_ACP_SPAWN_NAME,
-      message: 'Active Antigravity runtime has no recorded command. Download it in Settings > Providers',
+      executable: 'agy',
+      message: `\`agy\` ${String(major)}.${String(minor)}.${String(patch)}${prerelease} is too old (need 1.5.0 or later). Run \`agy update\` in a terminal, then Recheck`,
     });
   }
-  const path = yield* Path;
-  const browserHelperPath = yield* mapAntigravityFs(
-    ensureAntigravityProviderBrowserHelper(),
-    'Antigravity BROWSER helper ensure failed',
-  );
-  const antigravityAcpHome = yield* mapAntigravityFs(
-    ensureAntigravityProviderHome(),
-    'Antigravity home directory ensure failed',
-  );
-  const os = yield* OS;
-  const env = buildAntigravitySpawnEnv({
-    antigravityAcpHome,
-    baseEnv: os.env(),
-    browserHelperPath,
-    harnessPath: path.join(active.runtimeDir, ANTIGRAVITY_HARNESS_MEMBER),
-    platform: os.platform(),
-  });
-  // Hosts resolve this name to the active runtime's recorded command from `current.json`; never an arbitrary path.
-  return ChildProcess.make(ANTIGRAVITY_ACP_SPAWN_NAME, [...active.distribution.args], {
-    ...antigravitySpawnOptions,
-    env,
-    extendEnv: false,
-  });
+});
+
+/**
+ * The vendor CLI on PATH, spawned as exactly `agy acp` (Antigravity CLI 1.5.0+). Sign-in is the CLI's own
+ * (`agy acp --login`), so there is no auth probe: a signed-out CLI answers `auth_required` over ACP.
+ */
+const makeAntigravityNativeCommand = Effect.fn('makeAntigravityNativeCommand')(function* () {
+  yield* requireExecutableOnPath('agy');
+  yield* requireAgyWithAcp();
+  return ChildProcess.make('agy', ['acp'], pipedSpawnOptions);
 });
 
 /** Env var naming the scripted mock agent entry (`libs/mock-acp-agent/src/main.ts`), set by the live-app test launcher. */
@@ -162,7 +171,7 @@ export const makeAcpLaunchCommand = Effect.fn('makeAcpLaunchCommand')(
     }
 
     if (launchTarget === 'antigravity-acp') {
-      return yield* makeAntigravityCommand();
+      return yield* makeAntigravityNativeCommand();
     }
 
     if (launchTarget === 'mock-acp') {

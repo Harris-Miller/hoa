@@ -8,7 +8,7 @@ import type { HostRuntimeBag } from '../createHostRuntime.ts';
 import { isUsablePhase } from '../host/acpSessionBootstrap.ts';
 import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
 import { ALL_AGENT_LAUNCH_TARGETS } from '../host/agentLaunchTarget.ts';
-import { requestAntigravitySignIn, runBackendHarness } from '../host/backendHarness.ts';
+import { runBackendHarness } from '../host/backendHarness.ts';
 import { makeBackendLifecycle } from '../host/backendLifecycle.ts';
 import { reconcileConnectionLost } from '../host/harnessStateTransitions.ts';
 /** ACP backend harness lifecycle Atoms (mount + restart). */
@@ -190,19 +190,6 @@ export const createHarnessAtoms = (
     )
     .pipe(Atom.keepAlive);
 
-  const signInAntigravityAtomFn = atomRuntime
-    .fn(
-      Effect.fn('signInAntigravityAtomFn', { root: true })(function* (_arg: undefined, get: Atom.FnContext) {
-        const launchTarget = 'antigravity-acp' as const;
-        yield* Effect.annotateCurrentSpan({ [ACP_LAUNCH_TARGET]: launchTarget });
-        yield* Effect.logWarning('Antigravity Sign in requested');
-        yield* stopAndReconcile(launchTarget, get);
-        yield* requestAntigravitySignIn();
-        startBackend(launchTarget, get);
-      }),
-    )
-    .pipe(Atom.keepAlive);
-
   /** Start a stopped (enabled) provider once; no-op when already running. */
   const startBackendAtomFn = atomRuntime
     .fn(
@@ -217,7 +204,6 @@ export const createHarnessAtoms = (
     backendHarnessAtom,
     restartBackendAtomFn,
     restartBackendAwaitingUsable,
-    signInAntigravityAtomFn,
     startBackend,
     startBackendAtomFn,
     stopAndReconcile,

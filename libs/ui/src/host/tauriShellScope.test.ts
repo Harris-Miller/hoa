@@ -41,6 +41,23 @@ describe('Tauri shell scope', () => {
     assert.deepStrictEqual(entry.args, hold.args);
   });
 
+  it('spawns the Antigravity CLI only as `agy acp` or `agy --version`', () => {
+    const entries = spawnScope().filter(candidate => candidate.cmd === 'agy');
+    assert.deepStrictEqual(entries, [{ args: [{ validator: '^(acp|--version)$' }], cmd: 'agy', name: 'agy' }]);
+  });
+
+  it('checks the Windows agy install dir with a real Tauri base-directory token', () => {
+    const permissions: readonly unknown[] = capabilities.permissions;
+    const exists = permissions.find(
+      (entry): entry is { allow: readonly { path: string }[]; identifier: string } =>
+        typeof entry === 'object' && entry !== null && 'identifier' in entry && entry.identifier === 'fs:allow-exists',
+    );
+    assert.isDefined(exists);
+    const paths: readonly string[] = exists.allow.map(entry => entry.path);
+    assert.include(paths, '$LOCALDATA/agy/bin/**');
+    assert.isFalse(paths.some(path => path.includes('$LOCALAPPDATA')));
+  });
+
   it.each([
     ['unix', npmUnix, 'npm'],
     ['windows', npmWindows, 'npm.cmd'],

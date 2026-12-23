@@ -1,13 +1,17 @@
 import { assert, describe, it } from '@effect/vitest';
 
-import { ALL_AGENT_LAUNCH_TARGETS, isLaunchTargetEnabled } from './agentLaunchTarget.ts';
+import {
+  agentLaunchTargetLabel,
+  ALL_AGENT_LAUNCH_TARGETS,
+  isLaunchTargetEnabled,
+  MOUNTED_AGENT_LAUNCH_TARGETS,
+} from './agentLaunchTarget.ts';
 
-const MOUNTED_AGENT_LAUNCH_TARGETS = () => ALL_AGENT_LAUNCH_TARGETS.filter(isLaunchTargetEnabled);
+const mountedTargets = () => ALL_AGENT_LAUNCH_TARGETS.filter(isLaunchTargetEnabled);
 
 declare const process: {
   env: {
     [key: string]: string | undefined;
-    HOA_ANTIGRAVITY_BETA?: string;
     HOA_CURSOR_BETA?: string;
     HOA_MOCK_ACP?: string;
   };
@@ -19,22 +23,10 @@ describe('isLaunchTargetEnabled', () => {
     assert.isTrue(isLaunchTargetEnabled('claude-agent-acp'));
   });
 
-  it('enables antigravity-acp only when HOA_ANTIGRAVITY_BETA is true', () => {
-    const prev = process.env.HOA_ANTIGRAVITY_BETA;
-    try {
-      process.env.HOA_ANTIGRAVITY_BETA = 'true';
-      assert.isTrue(isLaunchTargetEnabled('antigravity-acp'));
-      process.env.HOA_ANTIGRAVITY_BETA = 'false';
-      assert.isFalse(isLaunchTargetEnabled('antigravity-acp'));
-      delete process.env.HOA_ANTIGRAVITY_BETA;
-      assert.isFalse(isLaunchTargetEnabled('antigravity-acp'));
-    } finally {
-      if (prev === undefined) {
-        delete process.env.HOA_ANTIGRAVITY_BETA;
-      } else {
-        process.env.HOA_ANTIGRAVITY_BETA = prev;
-      }
-    }
+  it('always enables antigravity-acp with no build flag and keeps its beta label', () => {
+    assert.isTrue(isLaunchTargetEnabled('antigravity-acp'));
+    assert.include(MOUNTED_AGENT_LAUNCH_TARGETS, 'antigravity-acp');
+    assert.strictEqual(agentLaunchTargetLabel('antigravity-acp'), 'Antigravity (beta)');
   });
 
   it('enables cursor-acp only when HOA_CURSOR_BETA is true', () => {
@@ -60,10 +52,10 @@ describe('isLaunchTargetEnabled', () => {
     try {
       process.env.HOA_MOCK_ACP = 'true';
       assert.isTrue(isLaunchTargetEnabled('mock-acp'));
-      assert.include(MOUNTED_AGENT_LAUNCH_TARGETS(), 'mock-acp');
+      assert.include(mountedTargets(), 'mock-acp');
       process.env.HOA_MOCK_ACP = '';
       assert.isFalse(isLaunchTargetEnabled('mock-acp'));
-      assert.notInclude(MOUNTED_AGENT_LAUNCH_TARGETS(), 'mock-acp');
+      assert.notInclude(mountedTargets(), 'mock-acp');
       delete process.env.HOA_MOCK_ACP;
       assert.isFalse(isLaunchTargetEnabled('mock-acp'));
     } finally {

@@ -41,14 +41,14 @@ C4Context
 
 ## Where the code runs
 
-| Piece                      | Runs in                                                                  | Code                                                                                                                                                       |
-| -------------------------- | ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Agent Harness (ACP Client) | The webview (desktop WebView or VS Code webview). No `node:*` imports.   | `libs/ui/src/host`, `libs/ui/src/atoms`                                                                                                                    |
-| ACP wire                   | The webview                                                              | `libs/effect-acp` (`connectAcpAgent`)                                                                                                                      |
-| Process spawn, desktop     | Tauri shell plugin, called from the webview                              | `libs/context-services-tauri/src/ChildProcessSpawnerLive.ts`                                                                                               |
-| Process spawn, VS Code     | Extension host (`node:child_process`), requested by the webview over IPC | `apps/vscode/src/host/hostFulfillment.ts`                                                                                                                  |
-| Provider runtimes          | Child processes of the desktop app or of the VS Code extension host      | Claude, Codex and Antigravity: user-installed under `~/.hoa/providers/<id>/runtime/<version>/` (ADR 0017). Cursor: `cursor-agent acp` from PATH (ADR 0013) |
-| Hub                        | Detached Node process, one per machine (one per branch in live dev)      | `libs/hub`                                                                                                                                                 |
+| Piece                      | Runs in                                                                  | Code                                                                                                                                                                                     |
+| -------------------------- | ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Agent Harness (ACP Client) | The webview (desktop WebView or VS Code webview). No `node:*` imports.   | `libs/ui/src/host`, `libs/ui/src/atoms`                                                                                                                                                  |
+| ACP wire                   | The webview                                                              | `libs/effect-acp` (`connectAcpAgent`)                                                                                                                                                    |
+| Process spawn, desktop     | Tauri shell plugin, called from the webview                              | `libs/context-services-tauri/src/ChildProcessSpawnerLive.ts`                                                                                                                             |
+| Process spawn, VS Code     | Extension host (`node:child_process`), requested by the webview over IPC | `apps/vscode/src/host/hostFulfillment.ts`                                                                                                                                                |
+| Provider runtimes          | Child processes of the desktop app or of the VS Code extension host      | Claude and Codex: user-installed under `~/.hoa/providers/<id>/runtime/<version>/` (ADR 0017). Antigravity and Cursor: the vendor CLI from PATH (`agy acp`, `cursor-agent acp`; ADR 0013) |
+| Hub                        | Detached Node process, one per machine (one per branch in live dev)      | `libs/hub`                                                                                                                                                                               |
 
 The rules behind this layout:
 
@@ -59,7 +59,7 @@ The rules behind this layout:
 
 ## Inside one Harness
 
-Each webview holds one **Backend harness** per launch target. Bootstrap spawns the adapter, connects, sends `initialize` (protocol 1), runs any sign-in and the config probe, then reports `ready` (`backendHarness.ts`). The connection is registered with `registerBackendConnection` (`sessionRpc.ts`), and every session RPC goes through it.
+Each webview holds one **Backend harness** per launch target. Bootstrap spawns the adapter or vendor CLI, connects, sends `initialize` (protocol 1), runs the config probe on a cold cache (a warm Antigravity bootstrap verifies sign-in instead), then reports `ready` (`backendHarness.ts`). The connection is registered with `registerBackendConnection` (`sessionRpc.ts`), and every session RPC goes through it.
 
 ```mermaid
 flowchart LR

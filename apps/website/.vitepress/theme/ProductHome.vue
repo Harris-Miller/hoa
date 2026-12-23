@@ -65,7 +65,7 @@ const providers = [
   { name: 'Codex', via: 'codex-acp adapter', beta: false },
   { name: 'Claude', via: 'claude-agent-acp adapter', beta: false },
   // { name: 'Cursor', via: 'cursor-agent acp', beta: true },
-  // { name: 'Antigravity', via: 'managed ACP binary', beta: true },
+  { name: 'Antigravity', via: 'agy CLI', beta: true },
 ];
 </script>
 
@@ -189,7 +189,10 @@ const providers = [
     <!-- CTA -->
     <section class="cta">
       <h2>Try it today</h2>
-      <p>Download the macOS or Windows installer. HOA needs Node ≥ 22.16, npm, and fd to run.</p>
+      <p>
+        Download the macOS or Windows installer. HOA needs Node ≥ 22.16 and fd to run, plus npm to download Claude and
+        Codex runtimes.
+      </p>
       <div class="ctas">
         <a class="btn primary" :href="`${REPO}/releases`" target="_blank" rel="noreferrer">Download</a>
         <a class="btn" :href="withBase('/guide/getting-started')">Getting-started guide</a>

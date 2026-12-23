@@ -6,12 +6,7 @@ import type { DragEvent, FC, ReactNode, SubmitEvent } from 'react';
 
 import { Button } from '#ui/button';
 
-import {
-  selectedBackendHarnessAntigravityAuthUrlAtom,
-  selectedBackendHarnessFailureAtom,
-  selectedBackendHarnessPhaseAtom,
-  selectedHandoffSourceAtom,
-} from '../../../atoms/backendState.atoms.ts';
+import { selectedBackendHarnessFailureAtom, selectedHandoffSourceAtom } from '../../../atoms/backendState.atoms.ts';
 import {
   handoffSessionAtomFn,
   refreshSessionFsListingAtomFn,
@@ -22,9 +17,7 @@ import type { MidTurnSend } from '../../../atoms/userSettings/userSettings.atoms
 import { useSelectedSessionFsListing } from '../../../atoms/useSelectedSessionFsListing.ts';
 import { ImageAttachmentRejected } from '../../../host/composerImageAttachment.ts';
 import { classifyFileDrop, filesFromDataTransfer } from '../../../host/composerImageTransfer.ts';
-import { isNotSignedIn } from '../../../host/harnessFailure.ts';
 import type { ConfigValueDiff } from '../../../host/sessionConfiguration.ts';
-import { AntigravitySignInControls } from '../../AntigravitySignInControls.tsx';
 import { ConfigChipRow } from '../configChips/ConfigChipRow.tsx';
 import { useElicitationReply } from '../pendingInteractions/useElicitationReply.ts';
 import { UsagePopover } from '../usage/UsagePopover.tsx';
@@ -85,9 +78,7 @@ export const Composer: FC<{
     [edit],
   );
   const planFilePath = useMemo(() => latestPlanFilePath(chatItems), [chatItems]);
-  const harnessPhase = useAtomValue(selectedBackendHarnessPhaseAtom);
   const harnessFailure = useAtomValue(selectedBackendHarnessFailureAtom);
-  const antigravityAuthUrl = useAtomValue(selectedBackendHarnessAntigravityAuthUrlAtom);
   const { fsListing, selectedSessionId: activeSessionId, sessionCwd } = useSelectedSessionFsListing();
   const setConfigOption = useAtomSet(setConfigOptionAtomFn, { mode: 'promise' });
   const handoffSession = useAtomSet(handoffSessionAtomFn, { mode: 'promise' });
@@ -255,15 +246,6 @@ export const Composer: FC<{
       ))}
       {harnessFailure !== undefined ? (
         <p className="mt-0 mb-2 text-sm text-destructive">{harnessFailure.message}</p>
-      ) : null}
-      {selectedLaunchTarget === 'antigravity-acp' && harnessPhase !== undefined ? (
-        <div className="mb-2">
-          <AntigravitySignInControls
-            antigravityAuthUrl={antigravityAuthUrl}
-            notSignedIn={isNotSignedIn(harnessFailure)}
-            phase={harnessPhase}
-          />
-        </div>
       ) : null}
       <form className="flex flex-col" onSubmit={onSubmit}>
         <div className="-mb-2.5 mx-3 rounded-t-[14px] bg-muted px-3 pt-2 pb-3.5 text-xs text-muted-foreground">

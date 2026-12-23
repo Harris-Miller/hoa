@@ -414,22 +414,15 @@ describe('Harness event fold: pending interactions', () => {
 });
 
 describe('Harness event fold: bootstrap reports', () => {
-  it.effect('usable and error clear the Sign in URL; error records the failure', () =>
+  it.effect('usable is recorded; error records the failure', () =>
     Effect.gen(function* () {
       const h = yield* setup();
-      h.fold.onPhase('signing-in');
-      h.fold.onAntigravityAuthUrl?.('https://auth.example');
-      assert.strictEqual(h.snapshot().antigravityAuthUrl, 'https://auth.example');
-
       h.fold.onPhase('usable');
       assert.strictEqual(h.snapshot().phase, 'usable');
-      assert.isUndefined(h.snapshot().antigravityAuthUrl);
 
-      h.fold.onAntigravityAuthUrl?.('https://auth.example');
       h.fold.onPhase('error', { _tag: 'NotSignedIn', message: 'Sign in' });
       assert.strictEqual(h.snapshot().phase, 'error');
       assert.deepStrictEqual(h.snapshot().failure, { _tag: 'NotSignedIn', message: 'Sign in' });
-      assert.isUndefined(h.snapshot().antigravityAuthUrl);
       yield* h.drain;
     }),
   );

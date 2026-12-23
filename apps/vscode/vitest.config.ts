@@ -8,7 +8,6 @@ export default mergeConfig(
     test: {
       include: ['src/**/*.test.{ts,tsx}'],
       env: {
-        HOA_ANTIGRAVITY_BETA: 'true',
         HOA_CURSOR_BETA: 'true',
       },
     },

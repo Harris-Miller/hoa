@@ -1,6 +1,6 @@
 /**
  * Import state, pure: per-launch-target paging cursors of one open Import and the rows merged from their pages.
- * `session/list` runs only from here; each launch target has its own cursor, rows from all of them are merged by
+ * Import owns Session History listing (UI ADR 0014); each launch target has its own cursor, rows from all of them are merged by
  * `(launchTarget, sessionId)` and shown newest Last prompt time first.
  */
 import type { ListSessionsResponse } from '@lib/effect-acp';

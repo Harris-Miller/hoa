@@ -19,7 +19,7 @@ describe('harnessUnavailableReason', () => {
   });
 
   it('is Starting… before usable, whatever the Config option index holds', () => {
-    for (const phase of ['connecting', 'initialized', 'signing-in'] as const) {
+    for (const phase of ['connecting', 'initialized'] as const) {
       assert.strictEqual(harnessUnavailableReason({ ...base, hasConfigIndex: false, phase }), 'Starting…');
     }
   });

@@ -1,4 +1,3 @@
-import { OS } from '@lib/context-services';
 import {
   beginRuntimeAttempt,
   cleanupTargets,
@@ -25,14 +24,13 @@ import type {
   ProviderRuntimeEntry,
   ProviderRuntimeTransitionError,
 } from '@lib/hoa-home';
-import { Effect, Result, Schema } from 'effect';
+import { Effect, Redacted, Result, Schema } from 'effect';
 import { FileSystem } from 'effect/FileSystem';
-import { HttpClient, HttpClientResponse } from 'effect/http';
 import { Path } from 'effect/Path';
 
 import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
-import { fetchAntigravityDistribution } from './antigravityRegistry.ts';
 import { MissingLaunchPrerequisite } from './findExecutableOnPath.ts';
+import { checkNpmPrerequisite, describeToolStatus } from './nodePrerequisite.ts';
 import { PROVIDER_META } from './providerView.ts';
 import { runCapturedProcess } from './runCapturedProcess.ts';
 /**
@@ -46,9 +44,6 @@ export type ManagedProviderLaunchTarget = {
   [K in AgentLaunchTarget]: (typeof PROVIDER_META)[K]['runtime'] extends undefined ? never : K;
 }[AgentLaunchTarget];
 
-/** Second required Antigravity member beside the registry command. */
-export const ANTIGRAVITY_HARNESS_MEMBER = 'localharness_external';
-
 export const isManagedProvider = (launchTarget: AgentLaunchTarget): launchTarget is ManagedProviderLaunchTarget =>
   PROVIDER_META[launchTarget].runtime !== undefined;
 
@@ -61,8 +56,6 @@ const isRuntimeVersion = Schema.is(ReleaseVersionSchema);
 
 const asTarget = (launchTarget: ManagedProviderLaunchTarget): LaunchTarget => launchTarget as LaunchTarget;
 
-const errorMessage = (error: unknown): string => (error instanceof Error ? error.message : String(error));
-
 const fail = (launchTarget: ManagedProviderLaunchTarget, message: string) =>
   new ProviderRuntimeError({ launchTarget, message });
 
@@ -70,11 +63,19 @@ const fail = (launchTarget: ManagedProviderLaunchTarget, message: string) =>
 export const npmAdapterEntryRelativePath = (launchTarget: NpmProviderId): string =>
   `node_modules/${PROVIDER_NPM_PACKAGES[launchTarget]}/dist/index.js`;
 
+/** The npm descriptor this provider may run, or undefined: legacy `binary` or foreign package descriptors decode but never launch. */
+const ownNpmDistribution = (
+  launchTarget: ManagedProviderLaunchTarget,
+  distribution: ProviderDistribution,
+): Extract<ProviderDistribution, { readonly _tag: 'npm' }> | undefined =>
+  distribution._tag === 'npm' && distribution.package === PROVIDER_NPM_PACKAGES[launchTarget]
+    ? distribution
+    : undefined;
+
 /** Files that must exist before a runtime may be marked completed. */
-export const requiredRuntimeFiles = (launchTarget: ManagedProviderLaunchTarget, distribution: ProviderDistribution) =>
-  distribution._tag === 'npm'
-    ? [npmAdapterEntryRelativePath(launchTarget as NpmProviderId)]
-    : [distribution.cmd, ANTIGRAVITY_HARNESS_MEMBER];
+export const requiredRuntimeFiles = (launchTarget: ManagedProviderLaunchTarget) => [
+  npmAdapterEntryRelativePath(launchTarget),
+];
 
 const mapProviderError = <A, E extends { readonly message: string }, R>(
   launchTarget: ManagedProviderLaunchTarget,
@@ -119,8 +120,34 @@ const updateDocument = Effect.fnUntraced(function* (
 // Resolve latest
 // ---------------------------------------------------------------------------------------------
 
-/** `npm view <pkg>@latest version` → exact validated package/version descriptor. */
-const resolveNpmDistribution = Effect.fn('resolveNpmDistribution')(function* (launchTarget: NpmProviderId) {
+/**
+ * Managed runtimes are npm packages, so Check and Download need npm. Enforced here rather than at startup so
+ * native-CLI providers (Antigravity, Cursor) work without it.
+ */
+const requireNpm = Effect.fnUntraced(function* (launchTarget: ManagedProviderLaunchTarget) {
+  const status = yield* checkNpmPrerequisite();
+  if (status._tag !== 'Ok') {
+    // `CheckFailed` carries the raw host error (it can hold paths), so it never reaches the traced error text.
+    const state =
+      status._tag === 'CheckFailed'
+        ? (yield* Effect.logWarning('npm check failed', { error: Redacted.make(status.message) }),
+          'npm could not be checked')
+        : describeToolStatus('npm', status);
+    return yield* fail(
+      launchTarget,
+      `${state}. Install Node.js (it includes npm) from https://nodejs.org/en/download, then try again`,
+    );
+  }
+});
+
+/**
+ * Manual "Check for latest": `npm view <pkg>@latest version` → exact validated package/version descriptor.
+ * Pure network/metadata; never touches the active runtime or sessions.
+ */
+export const resolveLatestRuntime = Effect.fn('resolveLatestRuntime')(function* (
+  launchTarget: ManagedProviderLaunchTarget,
+) {
+  yield* requireNpm(launchTarget);
   const pkg = PROVIDER_NPM_PACKAGES[launchTarget];
   const result = yield* runCapturedProcess('npm', ['view', `${pkg}@latest`, 'version']).pipe(
     Effect.mapError(error => fail(launchTarget, `npm view failed to start: ${error.message}`)),
@@ -135,21 +162,6 @@ const resolveNpmDistribution = Effect.fn('resolveNpmDistribution')(function* (la
   return { _tag: 'npm', package: pkg, version } satisfies ProviderDistribution;
 });
 
-/** Manual "Check for latest". Pure network/metadata; never touches the active runtime or sessions. */
-export const resolveLatestRuntime = Effect.fn('resolveLatestRuntime')(function* (
-  launchTarget: ManagedProviderLaunchTarget,
-) {
-  if (launchTarget === 'antigravity-acp') {
-    const os = yield* OS;
-    return yield* mapProviderError(
-      launchTarget,
-      fetchAntigravityDistribution(os.platform(), os.arch()),
-      'Antigravity registry',
-    );
-  }
-  return yield* resolveNpmDistribution(launchTarget);
-});
-
 // ---------------------------------------------------------------------------------------------
 // Validate / remove directories
 // ---------------------------------------------------------------------------------------------
@@ -161,8 +173,11 @@ const missingRequiredFiles = Effect.fnUntraced(function* (
 ) {
   const fs = yield* FileSystem;
   const path = yield* Path;
+  if (ownNpmDistribution(launchTarget, distribution) === undefined) {
+    return yield* fail(launchTarget, 'Cataloged runtime does not match this provider');
+  }
   const missing: string[] = [];
-  for (const relative of requiredRuntimeFiles(launchTarget, distribution)) {
+  for (const relative of requiredRuntimeFiles(launchTarget)) {
     const present = yield* fs.exists(path.join(runtimeDir, relative)).pipe(Effect.orElseSucceed(() => false));
     if (!present) {
       missing.push(relative);
@@ -229,12 +244,6 @@ export const cleanupProviderRuntimes = Effect.fn('cleanupProviderRuntimes')(func
 // Download
 // ---------------------------------------------------------------------------------------------
 
-const sha256Hex = (bytes: ArrayBuffer): Effect.Effect<string> =>
-  Effect.promise(async () => {
-    const digest = await crypto.subtle.digest('SHA-256', bytes);
-    return [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('');
-  });
-
 /** Every non-zero exit, spawn failure or missing executable is a failure. */
 const runChecked = Effect.fnUntraced(function* (
   launchTarget: ManagedProviderLaunchTarget,
@@ -274,57 +283,6 @@ const installNpm = Effect.fnUntraced(function* (
   );
 });
 
-const installAntigravity = Effect.fnUntraced(function* (
-  distribution: Extract<ProviderDistribution, { readonly _tag: 'binary' }>,
-  runtimeDir: string,
-) {
-  const launchTarget = 'antigravity-acp' as const;
-  const fs = yield* FileSystem;
-  const path = yield* Path;
-  const http = yield* HttpClient.HttpClient;
-
-  const body = yield* http.get(distribution.archive).pipe(
-    Effect.flatMap(HttpClientResponse.filterStatusOk),
-    Effect.flatMap(response => response.arrayBuffer),
-    Effect.mapError(error => fail(launchTarget, `Antigravity download failed: ${errorMessage(error)}`)),
-  );
-  if ((yield* sha256Hex(body)) !== distribution.sha256) {
-    return yield* fail(launchTarget, 'Antigravity download failed its SHA-256 check');
-  }
-
-  const staging = yield* mapProviderError(
-    launchTarget,
-    fs.makeTempDirectory({ prefix: 'hoa-antigravity-' }),
-    'Antigravity staging directory failed',
-  );
-  yield* Effect.gen(function* () {
-    const archivePath = path.join(staging, 'download.zip');
-    const extractDir = path.join(staging, 'extract');
-    yield* mapProviderError(launchTarget, fs.makeDirectory(extractDir, { recursive: true }), 'Extract directory');
-    yield* mapProviderError(launchTarget, fs.writeFile(archivePath, new Uint8Array(body)), 'Archive write');
-    yield* runChecked(
-      launchTarget,
-      'unzip',
-      ['-o', archivePath, '-d', extractDir],
-      'Antigravity archive extract failed',
-    );
-    const members = [distribution.cmd, ANTIGRAVITY_HARNESS_MEMBER];
-    for (const member of members) {
-      const source = path.join(extractDir, member);
-      if (!(yield* mapProviderError(launchTarget, fs.exists(source), `Check ${member}`))) {
-        return yield* fail(launchTarget, `Antigravity archive did not contain ${member}`);
-      }
-      yield* mapProviderError(launchTarget, fs.copyFile(source, path.join(runtimeDir, member)), `Copy ${member}`);
-    }
-    yield* runChecked(
-      launchTarget,
-      'chmod',
-      ['+x', ...members.map(member => path.join(runtimeDir, member))],
-      'Antigravity chmod failed',
-    );
-  }).pipe(Effect.ensuring(fs.remove(staging, { force: true, recursive: true }).pipe(Effect.ignore)));
-});
-
 export type DownloadOutcome = {
   /** True when this was the first runtime and it became active. */
   readonly activated: boolean;
@@ -340,7 +298,7 @@ export const downloadProviderRuntime = Effect.fn('downloadProviderRuntime')(func
   launchTarget: ManagedProviderLaunchTarget,
   distribution: ProviderDistribution,
 ) {
-  if ((distribution._tag === 'npm') !== (launchTarget !== 'antigravity-acp')) {
+  if (distribution._tag !== 'npm') {
     return yield* fail(launchTarget, 'Distribution does not match provider');
   }
   const fs = yield* FileSystem;
@@ -359,6 +317,8 @@ export const downloadProviderRuntime = Effect.fn('downloadProviderRuntime')(func
     return yield* fail(launchTarget, `Runtime ${version} is cataloged but its files are incomplete`);
   }
 
+  yield* requireNpm(launchTarget);
+
   // Record the attempt before its directory exists.
   yield* updateDocument(launchTarget, document => beginRuntimeAttempt(document, distribution));
 
@@ -370,11 +330,7 @@ export const downloadProviderRuntime = Effect.fn('downloadProviderRuntime')(func
       fs.makeDirectory(runtimeDir, { recursive: true }),
       'Create runtime directory',
     );
-    if (distribution._tag === 'npm') {
-      yield* installNpm(launchTarget as NpmProviderId, distribution, runtimeDir);
-    } else {
-      yield* installAntigravity(distribution, runtimeDir);
-    }
+    yield* installNpm(launchTarget, distribution, runtimeDir);
     const missing = yield* missingRequiredFiles(launchTarget, runtimeDir, distribution);
     if (missing.length > 0) {
       return yield* fail(launchTarget, `Runtime ${version} is missing ${missing.join(', ')}`);
@@ -454,7 +410,13 @@ export const resolveActiveRuntime = Effect.fn('resolveActiveRuntime')(function* 
     return yield* missing(`Active ${launchTarget} runtime is not cataloged. ${downloadInstructions(launchTarget)}`);
   }
   const runtimeDir = yield* providerRuntimeDir(asTarget(launchTarget), active.version);
-  const absent = yield* missingRequiredFiles(launchTarget, runtimeDir, entry.distribution);
+  const absent = yield* missingRequiredFiles(launchTarget, runtimeDir, entry.distribution).pipe(
+    Effect.mapError(() =>
+      missing(
+        `Active ${launchTarget} runtime ${active.version} is not a ${launchTarget} npm runtime. ${downloadInstructions(launchTarget)}`,
+      ),
+    ),
+  );
   if (absent.length > 0) {
     return yield* missing(
       `Active ${launchTarget} runtime ${active.version} is incomplete (${absent.join(', ')}). Remove it in Settings > Providers, then Download again`,

@@ -1,6 +1,6 @@
 import type { NormalizedConfigOption, NormalizedSelectConfigOption } from '../../../host/acpSessionBootstrap.ts';
 
-const EFFORT_OPTION_IDS = new Set(['effort', 'reasoning_effort']);
+const EFFORT_OPTION_IDS = new Set(['effort', 'reasoning_effort', 'thought_level']);
 
 export const isEffortConfigOptionId = (id: string): boolean => EFFORT_OPTION_IDS.has(id);
 

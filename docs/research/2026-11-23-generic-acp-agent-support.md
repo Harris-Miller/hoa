@@ -58,7 +58,7 @@ Related: [`2026-11-18-acp-jetbrains-air-capabilities.md`](./2026-11-18-acp-jetbr
 ### Identity: a closed union of four launch targets
 
 - `AgentLaunchTarget = 'antigravity-acp' | 'claude-agent-acp' | 'codex-acp' | 'cursor-acp'` (`libs/ui/src/host/agentLaunchTarget.ts:9`). The glossary defines a launch target as "the spawn identity for a selectable harness connection": an adapter from a Provider runtime, a native Vendor CLI ACP process, or a Managed ACP Agent (`apps/desktop/GLOSSARY.md:298`).
-- Beta gating is by compile-time env: `HOA_CURSOR_BETA` and `HOA_ANTIGRAVITY_BETA` (`agentLaunchTarget.ts:31-41`). Labels are a `switch` (`:46-57`).
+- Beta gating is by compile-time env: `HOA_CURSOR_BETA` and `HOA_ANTIGRAVITY_BETA` (`agentLaunchTarget.ts:31-41`; historical: the Antigravity flag was later removed, Antigravity is now always included). Labels are a `switch` (`:46-57`).
 - Persisted state is already string-keyed, so it is not the blocker:
   - `providerEnabled: Record<string, boolean>` (`libs/hoa-home/src/UserSettings.ts:24`).
   - `LaunchTarget` in hoa-home is a branded kebab-case string (`agentLaunchTarget.ts:59-61`).

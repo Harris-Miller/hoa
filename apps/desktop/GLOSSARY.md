@@ -1,6 +1,6 @@
 # desktop
 
-Tauri + React desktop application that hosts the **Agent Harness** — an ACP Client for driving external coding agents (Codex, Claude, and optionally Antigravity / Cursor when beta flags are on) without embedding vendor LLM SDKs.
+Tauri + React desktop application that hosts the **Agent Harness** — an ACP Client for driving external coding agents (Codex, Claude, Antigravity, and optionally Cursor when its beta flag is on) without embedding vendor LLM SDKs.
 
 ## Application
 
@@ -81,19 +81,15 @@ One field of a form-mode Elicitation, shown by the Pending elicitation card: its
 _Avoid_: tab, prompt
 
 **Bootstrap phase**:
-Harness-reported lifecycle while bringing a backend harness online: `connecting` → `initialized` → (`signing-in` when Antigravity Sign in is in flight) → `usable` → `ready`, or `error`. Describes Client-side setup only — not an ACP Session or Turn. `usable`: initialize (and Sign in) is done and a Config option index exists (cached, or seeded by the Config probe), so session RPCs work. `ready`: `session/list` has also published.
+Harness-reported lifecycle while bringing a backend harness online: `connecting` → `initialized` → `usable` → `ready`, or `error`. Describes Client-side setup only — not an ACP Session or Turn. `usable`: initialize is done and a Config option index exists (cached, or seeded by the Config probe; a warm Antigravity bootstrap first checks sign-in), so session RPCs work. `ready`: reported right after `usable`; bootstrap never lists sessions (only Import does).
 _Avoid_: Status, connection state
 
 **Sign in**:
-User action that starts Antigravity ACP Google `oauth-personal` (`authenticate` on the wire) from Providers or the session composer when bootstrap reports a `NotSignedIn` Harness failure (from the ACP `auth_required` error or the Sign in timeout, never from message text) Distinct from Vendor CLI `login` and from ACP permission / elicitation URL mode.
-_Avoid_: authenticate (wire-only), login, OAuth elicitation
-
-**Antigravity auth URL**:
-Google OAuth URL captured from the controlled Antigravity `BROWSER` helper stderr marker during Sign in; shown in the UI (copyable) and opened via Host OpenUrl.
-_Avoid_: elicitation URL, redirect URI (when you mean this captured sign-in link)
+Done in the Vendor CLI in a terminal (`agy acp --login` for Antigravity); HOA shows the instruction when bootstrap reports a `NotSignedIn` Harness failure (for Antigravity from the ACP `auth_required` error, never from message text), then Recheck. Distinct from ACP permission / elicitation URL mode.
+_Avoid_: authenticate (wire-only), OAuth elicitation, in-app sign-in
 
 **Backend harness**:
-A long-running Harness worker for one agent launch target: spawns the ACP Agent subprocess, runs `initialize`, Config probe, and buffered `session/list`, and retries on failure. One per mounted target; runs in parallel with siblings. Does not own the session transcript.
+A long-running Harness worker for one agent launch target: spawns the ACP Agent subprocess, runs `initialize`, the Config probe on a cold cache (or Antigravity's warm sign-in check), and retries on failure. It never lists sessions; only Import does. One per mounted target; runs in parallel with siblings. Does not own the session transcript.
 _Avoid_: Connection, provider instance, worker
 
 ## Sessions
@@ -360,11 +356,11 @@ _Avoid_: End session, Close (use Snooze in the UI, Deactivate in code/docs)
 ## Agent backends
 
 **Agent provider**:
-An external coding-agent backend the Harness can connect to: **Codex**, **Claude**, and (when compile-time beta flags enable them) **Antigravity** and **Cursor**. Each provider is reached as an ACP Agent subprocess, not via an in-process LLM SDK.
+An external coding-agent backend the Harness can connect to: **Codex**, **Claude**, **Antigravity** (beta), and, when its compile-time beta flag enables it, **Cursor**. Each provider is reached as an ACP Agent subprocess, not via an in-process LLM SDK.
 _Avoid_: Model, LLM, vendor, integration
 
 **Agent launch target**:
-The spawn identity for a selectable harness connection — an ACP adapter from a Provider runtime (`codex-acp`, `claude-agent-acp`), a native Vendor CLI ACP process (`cursor-acp` → `cursor-agent acp`), or a Managed ACP Agent (`antigravity-acp` → `agy_acp_server`). Distinct from the agent provider name (Codex, Claude, Antigravity, Cursor).
+The spawn identity for a selectable harness connection — an ACP adapter from a Provider runtime (`codex-acp`, `claude-agent-acp`), or a native Vendor CLI ACP process (`cursor-acp` → `cursor-agent acp`, `antigravity-acp` → `agy acp`). Distinct from the agent provider name (Codex, Claude, Antigravity, Cursor).
 _Avoid_: Backend (ambiguous with Tauri host), provider id
 
 **ACP adapter**:
@@ -372,27 +368,23 @@ A stdio process the Harness spawns that speaks ACP on stdin/stdout. Wraps a vend
 _Avoid_: Bridge, wrapper, proxy, shim
 
 **Provider runtime**:
-The user-downloaded program that backs a launch target (an npm install of `claude-agent-acp` / `codex-acp`, or the extracted Antigravity binaries), stored under `~/.hoa/providers/<id>/runtime/<version>/`. Replaces the former bundled adapter resource tree.
+The user-downloaded program that backs a launch target (an npm install of `claude-agent-acp` / `codex-acp`), stored under `~/.hoa/providers/<id>/runtime/<version>/`. Replaces the former bundled adapter resource tree.
 _Avoid_: Adapter resource tree, bundled adapters, node_modules
 
 **Vendor CLI**:
-User-installed agent CLI on PATH (`codex`, `claude`, `cursor-agent`) that an ACP adapter or native ACP agent requires. The Harness detects it and does not install it.
+User-installed agent CLI on PATH (`codex`, `claude`, `cursor-agent`, `agy`) that an ACP adapter or native ACP agent requires. The Harness detects it and does not install it.
 _Avoid_: Agent binary, provider CLI, global install
 
 **Vendor CLI ACP**:
-A Vendor CLI that implements ACP directly on PATH. Cursor CLI (`cursor-agent acp`) is the harness example — native spawn, no adapter resource entry.
-_Avoid_: Managed ACP Agent (Harness-downloaded binary)
-
-**Managed ACP Agent**:
-Harness-downloaded ACP binary under HOA home (Antigravity `agy_acp_server` pin), not a Vendor CLI on PATH and not an adapter resource tree entry. Distinct from Vendor CLI ACP.
-_Avoid_: sidecar, PATH install, gemini-acp
+A Vendor CLI that implements ACP directly on PATH: Cursor (`cursor-agent acp`) and Antigravity (`agy acp`, CLI 1.5.0+) — native spawn, no adapter resource entry.
+_Avoid_: Managed ACP Agent (retired Harness-downloaded binary)
 
 **Native ACP agent**:
-An ACP-speaking process the Harness spawns without a Node adapter in front — Vendor CLI ACP (Cursor) or Managed ACP Agent (Antigravity).
+An ACP-speaking process the Harness spawns without a Node adapter in front — Vendor CLI ACP (Cursor, Antigravity).
 _Avoid_: Built-in agent, direct agent, first-party server
 
 **Provider launch**:
-How the Harness starts a provider subprocess: executable, arguments, working directory, and environment — from the adapter resource tree for Node shims, by spawning a Vendor CLI ACP mode (`cursor-agent acp`), or by spawning a Managed ACP Agent (`agy_acp_server`) — yielding a stdio ACP Agent the Harness connects to via `@lib/effect-acp`.
+How the Harness starts a provider subprocess: executable, arguments, working directory, and environment — from the adapter resource tree for Node shims, or by spawning a Vendor CLI ACP mode (`cursor-agent acp`, `agy acp`) — yielding a stdio ACP Agent the Harness connects to via `@lib/effect-acp`.
 _Avoid_: Spawn config, agent command, connection string
 
 ## Desktop host

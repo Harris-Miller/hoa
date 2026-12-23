@@ -19,13 +19,6 @@ export {
   type ConfigOptionIndexDocument,
 } from './ConfigOptionIndexDocument.ts';
 export {
-  ANTIGRAVITY_ACP_SPAWN_NAME,
-  ANTIGRAVITY_AUTH_URL_MARKER_PREFIX,
-  antigravityBrowserHelperScript,
-  ensureAntigravityProviderBrowserHelper,
-  ensureAntigravityProviderHome,
-} from './antigravity.ts';
-export {
   HOA_HOME_DIRNAME,
   ensureHome,
   readUserSettings,
@@ -47,8 +40,6 @@ export {
   HANDOFF_MODES,
 } from './UserSettings.ts';
 export {
-  ANTIGRAVITY_PROVIDER_ID,
-  antigravityProviderBrowserHelperPath,
   type NpmProviderId,
   PROVIDER_CURRENT_FILENAME,
   PROVIDER_NPM_PACKAGES,
@@ -56,7 +47,6 @@ export {
   PROVIDERS_DIRNAME,
   providerDisplayPath,
   ReleaseVersionSchema,
-  antigravityProviderHomeDir,
   providerCurrentJsonPath,
   providerDir,
   providerRuntimeDir,

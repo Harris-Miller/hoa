@@ -12,16 +12,8 @@ import {
   unknownBytesToUint8Array,
 } from '@lib/context-services-vscode-webview/protocol';
 import type { HostIpcFulfillment, IpcPort, StdioMode } from '@lib/context-services-vscode-webview/protocol';
-import {
-  ANTIGRAVITY_ACP_SPAWN_NAME,
-  ANTIGRAVITY_PROVIDER_ID,
-  HOA_HOME_DIRNAME,
-  PROVIDER_CURRENT_FILENAME,
-  PROVIDERS_DIRNAME,
-} from '@lib/hoa-home';
 import * as vscode from 'vscode';
 
-import { resolveAntigravitySpawn } from './antigravitySpawn';
 import { fileWorkspaceFilePath, fileWorkspaceFolderPaths } from './fileWorkspaceFolderPaths';
 import type { ProcessTracker } from './processTracker';
 import { isProviderCurrentJsonPath } from './providerStatePath';
@@ -270,29 +262,11 @@ export const makeHostIpcFulfillment = (deps: {
         platform: process.platform,
       });
     },
-    Spawn: async message => {
+    Spawn: message => {
       const handleId = tracker.allocateHandleId();
       const opts = message.options ?? {};
       const env = { ...(opts.extendEnv === false ? {} : stringEnv()), ...opts.env };
-      // The logical Antigravity name maps to the active runtime's recorded command + args from current.json
-      // (re-read on every spawn); the webview never supplies an executable path for it.
-      const resolved =
-        message.command === ANTIGRAVITY_ACP_SPAWN_NAME
-          ? resolveAntigravitySpawn(
-              osHomedir(),
-              await readFile(
-                join(
-                  osHomedir(),
-                  HOA_HOME_DIRNAME,
-                  PROVIDERS_DIRNAME,
-                  ANTIGRAVITY_PROVIDER_ID,
-                  PROVIDER_CURRENT_FILENAME,
-                ),
-                'utf8',
-              ),
-            )
-          : { args: message.args, command: message.command };
-      const child = spawn(resolved.command, [...resolved.args], {
+      const child = spawn(message.command, [...message.args], {
         cwd: opts.cwd,
         env,
         stdio: [toNodeStdio(opts.stdin), toNodeStdio(opts.stdout), toNodeStdio(opts.stderr)],
@@ -324,7 +298,7 @@ export const makeHostIpcFulfillment = (deps: {
           handleId,
         });
       });
-      return { handleId, pid: child.pid ?? -1 };
+      return Promise.resolve({ handleId, pid: child.pid ?? -1 });
     },
     StdinChunk: message => {
       tracker

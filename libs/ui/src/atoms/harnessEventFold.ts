@@ -22,7 +22,6 @@ import {
   raiseElicitation,
   raisePermission,
   reconcileConnectionLost,
-  setAntigravityAuthUrl,
 } from '../host/harnessStateTransitions.ts';
 import { withNewModelsFirst } from '../host/modelPickerPrefs.ts';
 import type { ModelPickerPrefs } from '../host/modelPickerPrefs.ts';
@@ -145,9 +144,6 @@ export const makeHarnessEventFold = ({
 
   return {
     hasConfigOptionIndex: () => configOptionIndexIsNonempty(registry.get(configOptionIndexAtom(launchTarget))),
-    onAntigravityAuthUrl: url => {
-      update(current => setAntigravityAuthUrl(current, url));
-    },
     onConfigIndexEvent: event => {
       const previous = registry.get(configOptionIndexAtom(launchTarget));
       const next = mergeConfigOptionIndex(previous, event);

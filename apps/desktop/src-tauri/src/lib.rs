@@ -1,10 +1,8 @@
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
-use std::io::{Read, Write};
-use std::process::{ChildStdin, Command, Stdio};
+use std::process::Command;
 use std::sync::Mutex;
-use tauri::ipc::Channel;
 use tauri::webview::PageLoadEvent;
 use tauri::{Manager, State};
 
@@ -75,167 +73,6 @@ fn kill_tracked_process_tree(pid: u32, state: State<'_, TrackedChildPids>) -> Re
     Ok(())
 }
 
-
-// ---------------------------------------------------------------------------------------------
-// Antigravity provider spawn boundary
-// ---------------------------------------------------------------------------------------------
-// The shell plugin only spawns commands named in static capability scopes, and the active Antigravity
-// runtime is selected by `current.json` (no symlink). So the spawn is a constrained command that reads
-// that document itself: it never accepts an executable path or arguments from the webview.
-
-#[derive(Deserialize)]
-struct RuntimeRef {
-    version: String,
-}
-
-#[derive(Deserialize)]
-struct RuntimeState {
-    #[serde(rename = "_tag")]
-    tag: String,
-}
-
-#[derive(Deserialize)]
-struct RuntimeDistribution {
-    #[serde(rename = "_tag")]
-    tag: String,
-    #[serde(default)]
-    cmd: String,
-    #[serde(default)]
-    args: Vec<String>,
-}
-
-#[derive(Deserialize)]
-struct RuntimeEntry {
-    version: String,
-    distribution: RuntimeDistribution,
-    state: RuntimeState,
-}
-
-#[derive(Deserialize)]
-struct RuntimeDocument {
-    active: Option<RuntimeRef>,
-    catalog: Vec<RuntimeEntry>,
-}
-
-struct AntigravitySpawn {
-    command: PathBuf,
-    args: Vec<String>,
-}
-
-fn is_safe_segment(segment: &str) -> bool {
-    let mut chars = segment.chars();
-    matches!(chars.next(), Some(c) if c.is_ascii_alphanumeric())
-        && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | '+'))
-}
-
-/// Resolve the active runtime's recorded command + args. Pure, so it is unit-testable.
-fn resolve_antigravity_spawn(hoa_home: &Path, document: &str) -> Result<AntigravitySpawn, String> {
-    let document: RuntimeDocument = serde_json::from_str(document).map_err(|error| error.to_string())?;
-    let active = document.active.ok_or("No Antigravity runtime installed")?;
-    let entry = document
-        .catalog
-        .iter()
-        .find(|entry| entry.version == active.version)
-        .ok_or("Active Antigravity runtime is not cataloged")?;
-    if entry.state.tag != "completed" || entry.distribution.tag != "binary" {
-        return Err("Active Antigravity runtime is not a completed binary runtime".into());
-    }
-    let cmd = entry.distribution.cmd.strip_prefix("./").unwrap_or(&entry.distribution.cmd);
-    if !is_safe_segment(&entry.version) || !is_safe_segment(cmd) {
-        return Err("Antigravity runtime version or command is unsafe".into());
-    }
-    let command = hoa_home
-        .join("providers")
-        .join("antigravity-acp")
-        .join("runtime")
-        .join(&entry.version)
-        .join(cmd);
-    Ok(AntigravitySpawn { command, args: entry.distribution.args.clone() })
-}
-
-#[derive(Clone, Serialize)]
-#[serde(tag = "event", content = "data", rename_all = "camelCase")]
-enum ProviderEvent {
-    Stdout(Vec<u8>),
-    Stderr(Vec<u8>),
-    Exit { code: i32 },
-}
-
-/// Stdin handles for provider processes spawned through `spawn_antigravity_provider`, keyed by pid.
-#[derive(Default)]
-struct ProviderStdins(Mutex<HashMap<u32, ChildStdin>>);
-
-fn pump<R: Read + Send + 'static>(mut reader: R, channel: Channel<ProviderEvent>, wrap: fn(Vec<u8>) -> ProviderEvent) {
-    std::thread::spawn(move || {
-        let mut buffer = [0u8; 8192];
-        while let Ok(read) = reader.read(&mut buffer) {
-            if read == 0 || channel.send(wrap(buffer[..read].to_vec())).is_err() {
-                break;
-            }
-        }
-    });
-}
-
-/// Spawn the active Antigravity runtime with piped stdio. `env` is the complete environment (no inheritance).
-/// The pid is tracked like shell-plugin children so reload / exit reaps it; kill goes through
-/// `kill_tracked_process_tree`.
-#[tauri::command]
-fn spawn_antigravity_provider(
-    app: tauri::AppHandle,
-    env: HashMap<String, String>,
-    on_event: Channel<ProviderEvent>,
-    tracked: State<'_, TrackedChildPids>,
-    stdins: State<'_, ProviderStdins>,
-) -> Result<u32, String> {
-    let home = app.path().home_dir().map_err(|error| error.to_string())?;
-    let hoa_home = hoa_home_dir(&home);
-    let document = std::fs::read_to_string(hoa_home.join("providers/antigravity-acp/current.json"))
-        .map_err(|error| error.to_string())?;
-    let spawn = resolve_antigravity_spawn(&hoa_home, &document)?;
-    let mut child = Command::new(&spawn.command)
-        .args(&spawn.args)
-        .env_clear()
-        .envs(&env)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|error| error.to_string())?;
-    let pid = child.id();
-    if let Some(stdin) = child.stdin.take() {
-        if let Ok(mut map) = stdins.0.lock() {
-            map.insert(pid, stdin);
-        }
-    }
-    if let Ok(mut pids) = tracked.0.lock() {
-        pids.insert(pid);
-    }
-    if let Some(stdout) = child.stdout.take() {
-        pump(stdout, on_event.clone(), ProviderEvent::Stdout);
-    }
-    if let Some(stderr) = child.stderr.take() {
-        pump(stderr, on_event.clone(), ProviderEvent::Stderr);
-    }
-    let app_handle = app.clone();
-    std::thread::spawn(move || {
-        let code = child.wait().ok().and_then(|status| status.code()).unwrap_or(1);
-        if let Ok(mut pids) = app_handle.state::<TrackedChildPids>().0.lock() {
-            pids.remove(&pid);
-        }
-        if let Ok(mut map) = app_handle.state::<ProviderStdins>().0.lock() {
-            map.remove(&pid);
-        }
-        let _ = on_event.send(ProviderEvent::Exit { code });
-    });
-    Ok(pid)
-}
-
-#[tauri::command]
-fn write_provider_stdin(pid: u32, data: Vec<u8>, stdins: State<'_, ProviderStdins>) -> Result<(), String> {
-    let mut map = stdins.0.lock().map_err(|error| error.to_string())?;
-    let stdin = map.get_mut(&pid).ok_or("unknown provider process")?;
-    stdin.write_all(&data).and_then(|_| stdin.flush()).map_err(|error| error.to_string())
-}
 
 /// True only for `<hoa home>/providers/<launch-target>/current.json` with no traversal.
 fn is_provider_current_json(hoa_home: &Path, path: &Path) -> bool {
@@ -512,7 +349,6 @@ pub fn run() {
                 .build(),
         )
         .manage(TrackedChildPids::default())
-        .manage(ProviderStdins::default())
         .on_page_load(|webview, payload| {
             if matches!(payload.event(), PageLoadEvent::Started) {
                 reap_tracked_children(&webview.state::<TrackedChildPids>());
@@ -543,8 +379,6 @@ pub fn run() {
             install_bundled_vscode_extension,
             kill_tracked_process_tree,
             path_state,
-            spawn_antigravity_provider,
-            write_provider_stdin,
             host_process_info,
             track_child_process,
             untrack_child_process,
@@ -628,19 +462,6 @@ mod tests {
         let a = Path::new("/runs/a/.hoa");
         assert_eq!(webview_profile_id(a), webview_profile_id(a));
         assert_ne!(webview_profile_id(a), webview_profile_id(Path::new("/runs/b/.hoa")));
-    }
-
-    #[test]
-    fn resolves_the_recorded_antigravity_command() {
-        let home = Path::new("/home/operator/.hoa");
-        let document = r#"{"schemaVersion":1,"active":{"version":"1.4.5","dir":"runtime/1.4.5"},"catalog":[{"version":"1.4.5","dir":"runtime/1.4.5","distribution":{"_tag":"binary","version":"1.4.5","platform":"linux-x86_64","archive":"https://dl.google.com/agy-extensions/a.zip","sha256":"aa","cmd":"agy_acp_server.par","args":["--uid="]},"state":{"_tag":"completed"}}]}"#;
-        let spawn = resolve_antigravity_spawn(home, document).unwrap();
-        assert_eq!(spawn.command, Path::new("/home/operator/.hoa/providers/antigravity-acp/runtime/1.4.5/agy_acp_server.par"));
-        assert_eq!(spawn.args, vec!["--uid=".to_string()]);
-        assert!(resolve_antigravity_spawn(home, &document.replace("agy_acp_server.par", "../../bin/sh")).is_err());
-        assert!(resolve_antigravity_spawn(home, &document.replace("\"completed\"", "\"downloading\"")).is_err());
-        assert!(resolve_antigravity_spawn(home, r#"{"active":null,"catalog":[]}"#).is_err());
-        assert!(resolve_antigravity_spawn(home, "{nope").is_err());
     }
 
     #[test]

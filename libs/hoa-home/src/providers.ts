@@ -11,9 +11,6 @@ import type { LaunchTarget } from './LaunchTarget.ts';
 export const PROVIDERS_DIRNAME = 'providers' as const;
 export const PROVIDER_RUNTIME_DIRNAME = 'runtime' as const;
 export const PROVIDER_CURRENT_FILENAME = 'current.json' as const;
-export const ANTIGRAVITY_PROVIDER_ID = 'antigravity-acp' as const;
-export const PROVIDER_BROWSER_HELPER_FILENAME = 'browser-helper' as const;
-export const PROVIDER_HOME_DIRNAME = 'home' as const;
 
 /** npm package behind each npm-installed provider runtime. */
 export const PROVIDER_NPM_PACKAGES = {
@@ -61,18 +58,4 @@ export const providerFilePath = Effect.fn('providerFilePath')(function* (launchT
 export const providerCurrentJsonPath = Effect.fn('providerCurrentJsonPath')(function* (launchTarget: LaunchTarget) {
   const path = yield* Path;
   return path.join(yield* providerDir(launchTarget), PROVIDER_CURRENT_FILENAME);
-});
-
-/** Antigravity credential / profile home (`GEMINI_HOME`). */
-export const antigravityProviderHomeDir = Effect.fn('antigravityProviderHomeDir')(function* () {
-  const path = yield* Path;
-  const root = yield* providersRootDir();
-  return path.join(root, ANTIGRAVITY_PROVIDER_ID, PROVIDER_HOME_DIRNAME);
-});
-
-/** Capture-only `BROWSER` helper, beside `runtime/` and `current.json`. */
-export const antigravityProviderBrowserHelperPath = Effect.fn('antigravityProviderBrowserHelperPath')(function* () {
-  const path = yield* Path;
-  const root = yield* providersRootDir();
-  return path.join(root, ANTIGRAVITY_PROVIDER_ID, PROVIDER_BROWSER_HELPER_FILENAME);
 });
