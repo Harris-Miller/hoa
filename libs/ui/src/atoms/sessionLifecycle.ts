@@ -134,14 +134,13 @@ export type ReopenCommit = {
   readonly continuation?: Effect.Effect<void, never, HostServices>;
 };
 
-export type ReopenOptions = {
+/** Use the running folder for an in-place edit, or require the folder confirmed for a relocation. */
+type ReopenFolder =
+  | { readonly liveCwd?: string; readonly expectedCwd?: never }
+  | { readonly liveCwd?: never; readonly expectedCwd: string };
+
+export type ReopenOptions = ReopenFolder & {
   readonly forceLoad?: true;
-  /** Reopen an open session where it is running, leaving a saved move for its next activation (desktop ADR 0027). */
-  readonly liveCwd?: string;
-  /**
-   * The folder a caller checked before closing the session: load exactly it, or nothing when a move has since replaced it.
-   */
-  readonly expectedCwd?: string;
   /** Used only when the Session has no History row (Import before its commit). */
   readonly candidate?: NormalizedSessionInfo;
   /**
@@ -273,17 +272,18 @@ export const reopenSession = Effect.fnUntraced(function* (
     .sessionHistory.find(entry => entry.sessionId === arg.sessionId);
   if (
     options.expectedCwd !== undefined &&
-    latestEntry !== undefined &&
-    effectiveCwdOf(latestEntry) !== options.expectedCwd
+    (latestEntry === undefined || effectiveCwdOf(latestEntry) !== options.expectedCwd)
   ) {
     yield* Effect.logWarning('Session activation rejected; it was moved again').pipe(
       annotateSessionLogs(arg.launchTarget, arg.sessionId),
     );
     const message =
       'The session was moved again while it was closing, so it was not reopened. Retry to use its latest folder.';
-    updateHarnessSnapshot(registry, arg.launchTarget, current =>
-      failActivation(current, arg.sessionId, [{ message }], undefined),
-    );
+    if (latestEntry !== undefined) {
+      updateHarnessSnapshot(registry, arg.launchTarget, current =>
+        failActivation(current, arg.sessionId, [{ message }], undefined),
+      );
+    }
     return { _tag: 'Rejected' } as const satisfies ReopenResult;
   }
   // A move or restore during those yields also outdates the folder checked above.
@@ -454,7 +454,10 @@ export const activateSession = Effect.fn('activateSession')(function* (
  * it was this Session. Skipped while the backend is not usable.
  */
 export const deactivateSession = Effect.fn('deactivateSession')(
-  function* (registry: Registry, arg: SessionTarget & { readonly keepSelection?: true }) {
+  function* <E = never, R = never>(
+    registry: Registry,
+    arg: SessionTarget & { readonly keepSelection?: true; readonly beforeClose?: Effect.Effect<void, E, R> },
+  ) {
     yield* sessionSpan(arg);
     const snapshot = yield* usableHarnessOrSkip(registry, arg.launchTarget, 'deactivateSession');
     if (snapshot === undefined) {
@@ -470,6 +473,7 @@ export const deactivateSession = Effect.fn('deactivateSession')(
     yield* endSpawnedChildren(registry, arg);
 
     yield* Effect.logInfo('Deactivating session').pipe(annotateSessionLogs(arg.launchTarget, arg.sessionId));
+    yield* arg.beforeClose ?? Effect.void;
     yield* closeOnAgent(snapshot.agentCapabilities, arg.launchTarget, arg.sessionId);
 
     updateHarnessSnapshot(registry, arg.launchTarget, current => markSessionInactive(current, arg.sessionId));

@@ -2,25 +2,26 @@
  * Relocate Project and Move sessions (desktop glossary): a preview read from the Hub store, then one transactional save of
  * it. Project relocation also reopens active sessions in this Harness.
  */
-import { PathState } from '@lib/context-services';
 import { normalizeProjectPath } from '@lib/hoa-home/projectPaths';
 import { StaleMove } from '@lib/hub/protocol';
 import type { StoreTrackedSession } from '@lib/hub/protocol';
-import { Effect, Option, Schema } from 'effect';
-import { FileSystem } from 'effect/FileSystem';
+import { Effect, Schema } from 'effect';
 import type { AtomRegistry } from 'effect/reactivity';
 
 import type { BackendHarnessSnapshot } from '../host/acpSessionBootstrap.ts';
 import { ALL_AGENT_LAUNCH_TARGETS } from '../host/agentLaunchTarget.ts';
 import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
 import { projectFolderOf } from '../host/gitRepoRoot.ts';
+import { failActivation } from '../host/harnessStateTransitions.ts';
 import { hubStore } from '../host/hubStore.ts';
+import { usableFolder } from '../host/loadCwd.ts';
 import type { Project } from '../host/projectResolution.ts';
 import type { SessionTarget } from '../host/projectSessions.ts';
 import { effectiveCwdOf, honorsReopenCwd, needsReopen } from '../host/reopenCwd.ts';
 import { sessionDirectoriesBusyReason } from '../host/sessionDirectoriesLive.ts';
 import { backendHarnessSnapshotAtom } from './backendState.atoms.ts';
 import { dropTrackedRow } from './harnessHydration.ts';
+import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { refreshProjects } from './projects.atoms.ts';
 import { deactivateSession, reopenSession } from './sessionLifecycle.ts';
 import { syncExternalTrackedSessions } from './trackedSessions/index.ts';
@@ -102,17 +103,6 @@ export const rerootedCwd = (cwd: string, from: string, to: string): string | und
   return [to.replace(isWindowsPath(to) ? /[\\/]+$/u : /\/+$/u, ''), ...rest].join(separator);
 };
 
-/**
- * Whether sessions can be sent to `path`: a directory, or a path the host cannot check (`inaccessible`, or a refused
- * stat), which is never read as missing.
- */
-const usableFolder = Effect.fnUntraced(function* (path: string) {
-  const state = yield* (yield* PathState).stateOf(path);
-  if (state !== 'present') return state === 'inaccessible';
-  const info = yield* Effect.option((yield* FileSystem).stat(path));
-  return Option.isNone(info) || info.value.type === 'Directory';
-});
-
 const requireUsableFolder = Effect.fnUntraced(function* (path: string) {
   if (!(yield* usableFolder(path))) return yield* new MoveDestinationMissing();
 });
@@ -159,30 +149,55 @@ export const canReopenElsewhere = (snapshot: BackendHarnessSnapshot, launchTarge
 const reopenRelocatedSession = Effect.fnUntraced(function* (
   registry: AtomRegistry.AtomRegistry,
   target: SessionTarget,
+  projectId: string,
   destination: string,
   allowInterruptions: boolean,
 ) {
-  // Checked before closing: a session with nowhere to go keeps running.
-  const usable = yield* usableFolder(destination);
-  // Another window may have moved it again since the save: read that last, with no yield before the close.
-  const synced = yield* syncExternalTrackedSessions(registry, target.launchTarget, {
+  const sync = syncExternalTrackedSessions(registry, target.launchTarget, {
     dropRow: dropTrackedRow(registry),
+  });
+  const checkDestination = Effect.gen(function* () {
+    if (!(yield* usableFolder(destination))) return yield* new MoveDestinationMissing();
+    const rows = yield* targetRows(target.launchTarget, [projectId]);
+    const row = rows.find(candidate => candidate.sessionId === target.sessionId);
+    if (row === undefined || effectiveCwdOf(row) !== destination) return yield* new StaleMove({});
+    // The folder check must also hold after the Hub read.
+    if (!(yield* usableFolder(destination))) return yield* new MoveDestinationMissing();
   });
   const snapshot = registry.get(backendHarnessSnapshotAtom(target.launchTarget));
   const session = snapshot.sessions[target.sessionId];
   if (session?.status !== 'active' || !needsReopen(session, { cwd: destination })) return true;
-  if (!synced || !usable || !canReopenElsewhere(snapshot, target.launchTarget)) return false;
-  const entry = snapshot.sessionHistory.find(row => row.sessionId === target.sessionId);
-  if (entry === undefined || effectiveCwdOf(entry) !== destination) return false;
-  // In-flight work may have started since the last preview the user saw.
-  if (!allowInterruptions && sessionDirectoriesBusyReason(snapshot, session) !== undefined) return false;
-  const result = yield* deactivateSession(registry, { ...target, keepSelection: true }).pipe(
-    Effect.andThen(
-      reopenSession(registry, { ...target, keepSelection: true }, { expectedCwd: destination, forceLoad: true }),
-    ),
-    Effect.exit,
+  if (!canReopenElsewhere(snapshot, target.launchTarget)) return false;
+  const result = yield* Effect.exit(
+    Effect.gen(function* () {
+      yield* checkDestination;
+      const latest = registry.get(backendHarnessSnapshotAtom(target.launchTarget));
+      const open = latest.sessions[target.sessionId];
+      if (open?.status !== 'active' || !needsReopen(open, { cwd: destination })) return true;
+      // In-flight work may have started since the last preview the user saw.
+      if (!allowInterruptions && sessionDirectoriesBusyReason(latest, open) !== undefined) return false;
+      // Cancel and child teardown can yield, so check again just before requesting close.
+      yield* deactivateSession(registry, { ...target, beforeClose: checkDestination, keepSelection: true });
+      if (!(yield* sync)) {
+        updateHarnessSnapshot(registry, target.launchTarget, current =>
+          failActivation(
+            current,
+            target.sessionId,
+            [{ message: 'Could not verify the saved folder after closing the session. Retry to reopen it.' }],
+            undefined,
+          ),
+        );
+        return false;
+      }
+      const reopened = yield* reopenSession(
+        registry,
+        { ...target, keepSelection: true },
+        { expectedCwd: destination, forceLoad: true },
+      );
+      return reopened._tag === 'Activated';
+    }),
   );
-  return result._tag === 'Success' && result.value._tag === 'Activated';
+  return result._tag === 'Success' && result.value;
 });
 
 /** Save the target paths even when a session's destination subfolder is missing. */
@@ -212,7 +227,13 @@ export const saveRelocation = Effect.fn('saveRelocation')(function* (
     const session = registry.get(backendHarnessSnapshotAtom(target.launchTarget)).sessions[target.sessionId];
     if (
       needsReopen(session, { cwd: target.reopenCwd }) &&
-      !(yield* reopenRelocatedSession(registry, target, target.reopenCwd, allowInterruptions === true))
+      !(yield* reopenRelocatedSession(
+        registry,
+        target,
+        preview.project.id,
+        target.reopenCwd,
+        allowInterruptions === true,
+      ))
     ) {
       failed += 1;
     }

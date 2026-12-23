@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { resolve } from 'node:path';
+
 import { assert, it } from '@effect/vitest';
 import { cleanup, screen } from '@testing-library/react';
 import { Effect } from 'effect';
@@ -17,13 +19,14 @@ afterEach(cleanup);
 
 it.effect('a failed reopen shows its reason and Retry under the retained transcript', () =>
   Effect.gen(function* () {
+    const message = `The destination folder ${resolve('/work', 'new')} does not exist.`;
     const { registry } = yield* renderInSessionChatSurface(
       <SessionChatSurfaceProvider onClientError={() => undefined}>
         <ChatTranscript />
       </SessionChatSurfaceProvider>,
       {
         session: {
-          defects: [{ message: 'The destination folder /work/new does not exist.' }],
+          defects: [{ message }],
           status: 'inactive',
           transcript: {
             cursors: new Map(),
@@ -40,7 +43,7 @@ it.effect('a failed reopen shows its reason and Retry under the retained transcr
       }),
     );
     assert.isNotNull(screen.getByText('kept message'));
-    assert.lengthOf(screen.getAllByText(/Activation failed.*\/work\/new does not exist/u), 1);
+    assert.lengthOf(screen.getAllByText(`Activation failed — ${message}`), 1);
     assert.isNotNull(screen.getByRole('button', { name: 'Retry' }));
   }).pipe(Effect.scoped),
 );

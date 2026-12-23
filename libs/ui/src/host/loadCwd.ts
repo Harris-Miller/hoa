@@ -8,7 +8,8 @@
  * {@link fallbackFailureMessage}.
  */
 import { PathState } from '@lib/context-services';
-import { Effect } from 'effect';
+import { Effect, Option } from 'effect';
+import { FileSystem } from 'effect/FileSystem';
 
 import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
 import { resolveProject } from './projectResolution.ts';
@@ -19,6 +20,14 @@ export type LoadCwd =
   | { readonly _tag: 'Stored' }
   | { readonly _tag: 'Fallback'; readonly cwd: string; readonly storedCwd: string }
   | { readonly _tag: 'Unavailable'; readonly message: string };
+
+/** A directory, or a folder the host cannot verify because access is restricted. */
+export const usableFolder = Effect.fnUntraced(function* (path: string) {
+  const state = yield* (yield* PathState).stateOf(path);
+  if (state !== 'present') return state === 'inaccessible';
+  const info = yield* Effect.option((yield* FileSystem).stat(path));
+  return Option.isNone(info) || info.value.type === 'Directory';
+});
 
 /** `project` is the Project the session is stored under (`undefined`: none, or it was deleted). */
 export const resolveLoadCwd = Effect.fn('resolveLoadCwd')(function* (
@@ -54,11 +63,10 @@ export const resolveReopenCwd = Effect.fn('resolveReopenCwd')(function* (
       message: `This agent is not verified to reopen a session in a different folder, so ${reopenCwd} was not requested. To reopen it where it was, use "Move sessions" in the desktop app to move it back to its original folder.`,
     } as const satisfies LoadCwd;
   }
-  const pathState = yield* PathState;
-  if ((yield* pathState.stateOf(reopenCwd)) !== 'absent') return { _tag: 'Stored' } as const satisfies LoadCwd;
+  if (yield* usableFolder(reopenCwd)) return { _tag: 'Stored' } as const satisfies LoadCwd;
   return {
     _tag: 'Unavailable',
-    message: `The destination folder ${reopenCwd} does not exist. Create it, or move the session to another folder.`,
+    message: `The destination folder ${reopenCwd} does not exist or is not a directory. Create it, or move the session to another folder.`,
   } as const satisfies LoadCwd;
 });
 

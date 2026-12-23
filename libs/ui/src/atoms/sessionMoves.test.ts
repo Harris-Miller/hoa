@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path';
 import { assert, describe, it } from '@effect/vitest';
 import { PathState } from '@lib/context-services';
 import { Effect, Layer } from 'effect';
-import { layerNoop } from 'effect/FileSystem';
+import { FileSystem, layerNoop } from 'effect/FileSystem';
 import type { File } from 'effect/FileSystem';
 
 import { initialSessionSnapshot } from '../host/acpSessionBootstrap.ts';
@@ -40,15 +40,11 @@ const files = layerNoop({
   stat: path =>
     path === FILE ? Effect.succeed({ type: 'File' } as File.Info) : Effect.succeed({ type: 'Directory' } as File.Info),
 });
-/** Lets a test act while a folder is being checked. */
-let onStateOf: (path: string) => Effect.Effect<void> = () => Effect.void;
+const pathState = (path: string) => (present.has(path) ? ('present' as const) : ('absent' as const));
 const host = Layer.mergeAll(
   files,
   Layer.succeed(PathState, {
-    stateOf: path =>
-      Effect.suspend(() => onStateOf(path)).pipe(
-        Effect.map(() => (present.has(path) ? ('present' as const) : ('absent' as const))),
-      ),
+    stateOf: path => Effect.succeed(pathState(path)),
   }),
   fakeGit({}),
 );
@@ -208,17 +204,7 @@ describe('Relocate Project', () => {
       });
     }).pipe(Effect.orDie);
     const calls: string[] = [];
-    const requests: SessionRequest[] = [];
-    yield* installFakeAgent(
-      calls,
-      {
-        requests,
-        ...(when === 'duringClose'
-          ? { duringClose: moveAgain.pipe(Effect.andThen(syncExternalTracked(registry, CODEX))) }
-          : {}),
-      },
-      CODEX,
-    );
+    yield* installFakeAgent(calls, when === 'duringClose' ? { duringClose: moveAgain } : {}, CODEX);
     advertise(registry, CODEX, { agentCapabilities: { loadSession: true, sessionCapabilities: { close: {} } } });
     yield* hydrateTrackedSessions(registry, CODEX);
     updateHarnessSnapshot(registry, CODEX, current => ({
@@ -226,16 +212,21 @@ describe('Relocate Project', () => {
       sessions: { one: { ...initialSessionSnapshot('one', 'active'), cwd: SUB } },
     }));
     const preview = yield* previewRelocation(registry, project.id, NEW);
-    if (when === 'beforeClose') {
-      onStateOf = path => {
-        if (path !== join(NEW, 'web')) return Effect.void;
-        onStateOf = () => Effect.void;
-        return moveAgain;
-      };
-    }
-    const result = yield* saveRelocation(registry, preview);
+    let moveOnProbe = when === 'beforeClose';
+    const result = yield* saveRelocation(registry, preview).pipe(
+      Effect.provideService(PathState, {
+        stateOf: path =>
+          Effect.gen(function* () {
+            if (moveOnProbe && path === join(NEW, 'web')) {
+              moveOnProbe = false;
+              yield* moveAgain;
+            }
+            return pathState(path);
+          }),
+      }),
+    );
     const session = () => registry.get(backendHarnessSnapshotAtom(CODEX)).sessions.one;
-    return { calls, registry, requests, result, session };
+    return { calls, result, session };
   });
 
   it.effect('leaves a session running when the Project moved again before it was closed', () =>
@@ -254,6 +245,42 @@ describe('Relocate Project', () => {
       assert.deepStrictEqual(result, { failed: 1 });
       assert.strictEqual(session()?.status, 'inactive');
       assert.include(JSON.stringify(session()?.defects), 'moved again');
+    }).pipe(Effect.scoped, Effect.provide(Layer.provideMerge(host, mockHostLayer))),
+  );
+
+  it.effect('keeps the saved destination without loading when it becomes a file during close', () =>
+    Effect.gen(function* () {
+      const { project, registry, rows } = yield* setup({ one: OLD });
+      const calls: string[] = [];
+      let replaced = false;
+      yield* installFakeAgent(
+        calls,
+        {
+          duringClose: Effect.sync(() => {
+            replaced = true;
+          }),
+        },
+        CODEX,
+      );
+      advertise(registry, CODEX, { agentCapabilities: { loadSession: true, sessionCapabilities: { close: {} } } });
+      yield* hydrateTrackedSessions(registry, CODEX);
+      updateHarnessSnapshot(registry, CODEX, current => ({
+        ...current,
+        sessions: { one: { ...initialSessionSnapshot('one', 'active'), cwd: OLD } },
+      }));
+      const preview = yield* previewRelocation(registry, project.id, NEW);
+      const filesystem = yield* FileSystem;
+      const result = yield* saveRelocation(registry, preview).pipe(
+        Effect.provideService(FileSystem, {
+          ...filesystem,
+          stat: path => (replaced && path === NEW ? filesystem.stat(FILE) : filesystem.stat(path)),
+        }),
+      );
+      assert.deepStrictEqual(calls, ['close:one']);
+      assert.deepStrictEqual(result, { failed: 1 });
+      assert.strictEqual((yield* rows).one.reopenCwd, NEW);
+      const session = registry.get(backendHarnessSnapshotAtom(CODEX)).sessions.one;
+      assert.include(JSON.stringify(session?.defects), 'not a directory');
     }).pipe(Effect.scoped, Effect.provide(Layer.provideMerge(host, mockHostLayer))),
   );
 
