@@ -250,6 +250,15 @@ describe('ConfigChipRow', () => {
       assert.deepStrictEqual(changes, [{ configId: 'reasoning_effort', type: 'select', value: 'ultra' }]);
     });
 
+    it('lists Antigravity thought_level as Reasoning and sends the original wire id', () => {
+      const { changes } = mount({
+        configOptions: [select('model', 'gemini', ['gemini']), select('thought_level', 'low', ['low', 'high'])],
+      });
+      fireEvent.click(chip(1));
+      fireEvent.click(screen.getByRole('option', { name: 'high' }));
+      assert.deepStrictEqual(changes, [{ configId: 'thought_level', type: 'select', value: 'high' }]);
+    });
+
     it('shows a disabled Ultracode row for Claude without an ultracode option', () => {
       mount({ agent: { value: 'claude-agent-acp' }, configOptions: [select('model', 'opus', ['opus'])] });
       fireEvent.click(chip(1));

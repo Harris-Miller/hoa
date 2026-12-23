@@ -19,9 +19,10 @@ const booleanOption = (id: string, currentValue: boolean): NormalizedBooleanConf
 });
 
 describe('isEffortConfigOptionId', () => {
-  it('matches effort and reasoning_effort only', () => {
+  it('matches effort, reasoning_effort and thought_level only', () => {
     assert.isTrue(isEffortConfigOptionId('effort'));
     assert.isTrue(isEffortConfigOptionId('reasoning_effort'));
+    assert.isTrue(isEffortConfigOptionId('thought_level'));
     assert.isFalse(isEffortConfigOptionId('model'));
     assert.isFalse(isEffortConfigOptionId('mode'));
   });
@@ -48,6 +49,16 @@ describe('partitionComposerConfigOptions', () => {
 
     assert.isUndefined(partitioned.mode);
     assert.deepStrictEqual(partitioned.modelEffort, { effort, model, options: [] });
+    assert.deepStrictEqual(partitioned.leftovers, []);
+  });
+
+  it('groups model + thought_level (Antigravity) as effort, keeping the wire id', () => {
+    const model = selectOption('model', 'gemini', ['gemini']);
+    const effort = selectOption('thought_level', 'high', ['low', 'high']);
+    const partitioned = partitionComposerConfigOptions([model, effort]);
+
+    assert.deepStrictEqual(partitioned.modelEffort, { effort, model, options: [] });
+    assert.strictEqual(partitioned.modelEffort?.effort?.id, 'thought_level');
     assert.deepStrictEqual(partitioned.leftovers, []);
   });
 
