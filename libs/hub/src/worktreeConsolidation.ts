@@ -40,6 +40,17 @@ export type PrimaryRootOf = (path: string) => Effect.Effect<Option.Option<string
 
 const GIT_TIMEOUT_MS = 5000;
 
+/** Git takes these over `cwd`, so one repo would answer for every Project and the run would merge them all into it. */
+const GIT_REPO_OVERRIDES = ['GIT_COMMON_DIR', 'GIT_DIR', 'GIT_WORK_TREE'];
+
+const discoveryEnv = (): NodeJS.ProcessEnv =>
+  Object.fromEntries(
+    Object.entries(process.env).filter(([key]) => {
+      const name = process.platform === 'win32' ? key.toUpperCase() : key;
+      return !GIT_REPO_OVERRIDES.includes(name);
+    }),
+  );
+
 /** Runs `git rev-parse` (common dir, top level, prefix) in `path` (the hub inherits the client's PATH). */
 export const gitPrimaryRootOf: PrimaryRootOf = path =>
   Effect.promise(
@@ -49,7 +60,7 @@ export const gitPrimaryRootOf: PrimaryRootOf = path =>
         execFile(
           'git',
           ['rev-parse', '--path-format=absolute', '--git-common-dir', '--show-toplevel', '--show-prefix'],
-          { cwd: path, timeout: GIT_TIMEOUT_MS, windowsHide: true },
+          { cwd: path, env: discoveryEnv(), timeout: GIT_TIMEOUT_MS, windowsHide: true },
           (error, stdout) => {
             // The same rule the clients use (shared): only `<root>/.git` has a primary checkout.
             const checkout = error === null ? parseGitCheckout(stdout) : undefined;
