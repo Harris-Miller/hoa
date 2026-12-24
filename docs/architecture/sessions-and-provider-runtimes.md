@@ -61,6 +61,17 @@ The rules behind this layout:
 - [VS Code ADR 0003](../../apps/vscode/docs/adr/0003-webview-lifetime-process-tracker.md) and issue #65: webview lifetime equals session lifetime. Disposing the webview kills its agent processes.
 - [Root ADR 0003](../adr/0003-shared-mcp-hub-detached-from-clients.md), [0005](../adr/0005-hub-owned-state-database.md), [0006](../adr/0006-hub-store-over-clients.md): the Hub is shared, detached, owns the database and speaks to clients over one WebSocket.
 
+## Agent environment
+
+Agent processes inherit the environment of the app that spawns them.
+
+- **Desktop** imports the exports of the user's interactive login shell (`$SHELL`) once at startup on macOS and Linux (`apps/desktop/src-tauri/src/shell_env.rs`), because Finder and Dock launches get a minimal environment. On Windows it only refreshes `PATH`.
+  - Values the app was launched with win, except `PATH`, where the shell's export wins, even when empty.
+  - These are never taken from the shell, so a startup file cannot move the app off its profile or change the host's lifecycle: `HOA_HOME`, `HOA_PEER_HOME`, `HOA_HOST`, `HOA_VSCODE_REMOTE_NAME`, `HOA_REMOVE_WEBVIEW_PROFILE`, `HOA_MCP_BRIDGE`. Set by a launcher, they are kept.
+  - Also not taken: the shell's `_`, `PWD`, `OLDPWD` and `SHLVL`, the capture's own `DISABLE_AUTO_UPDATE=true`, and entries that are not UTF-8.
+  - A failed capture changes nothing. There is no timeout: a startup file that never returns blocks launch.
+- **VS Code** processes inherit the extension host's environment.
+
 ## Inside one Harness
 
 Each webview holds one **Backend harness** per launch target. Bootstrap spawns the adapter or vendor CLI, connects, sends `initialize` (protocol 1), runs the config probe on a cold cache (a warm Antigravity bootstrap verifies sign-in instead), then reports `ready` (`backendHarness.ts`). The connection is registered with `registerBackendConnection` (`sessionRpc.ts`), and every session RPC goes through it.
