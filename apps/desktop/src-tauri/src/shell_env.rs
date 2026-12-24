@@ -5,6 +5,8 @@ use std::collections::HashMap;
 use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::Command;
+#[cfg(target_os = "macos")]
+use std::process::Stdio;
 
 /// Brackets the `env -0` records, so whatever the shell's startup and logout files print is ignored.
 const RECORD_MARKER: &str = "_HOA_SHELL_ENV_";
@@ -25,9 +27,39 @@ const HOST_CONTROL: [&str; 6] = [
     "HOA_VSCODE_REMOTE_NAME",
 ];
 
+const ENV_DUMP: &str = "/usr/bin/env -0";
+
+/// macOS 12.2 and older have no `env -0`. Their system Perl writes the same records. `-T` ignores `PERL5OPT`.
+#[cfg(target_os = "macos")]
+const PERL_ENV_DUMP: &str = r#"/usr/bin/perl -T -e 'binmode STDOUT; print map {"$_=$ENV{$_}\0"} keys %ENV'"#;
+
+#[cfg(target_os = "macos")]
+fn environment_dump(env: &Path) -> &'static str {
+    if Command::new(env)
+        .arg("-0")
+        .env_clear()
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success())
+    {
+        ENV_DUMP
+    } else {
+        PERL_ENV_DUMP
+    }
+}
+
 /// The exports of `shell` run as an interactive login shell, or `None` if the capture failed.
 /// `overrides` is added to the shell's environment (tests isolate `HOME` with it).
 fn capture(shell: &Path, overrides: &[(&str, &Path)]) -> Option<HashMap<String, String>> {
+    #[cfg(target_os = "macos")]
+    let dump = environment_dump(Path::new("/usr/bin/env"));
+    #[cfg(not(target_os = "macos"))]
+    let dump = ENV_DUMP;
+    capture_with(dump, shell, overrides)
+}
+
+fn capture_with(dump: &str, shell: &Path, overrides: &[(&str, &Path)]) -> Option<HashMap<String, String>> {
     let mut command = Command::new(shell);
     // csh and tcsh accept `-l` only as the sole flag, so they get the login convention instead: a `-` before argv[0].
     match shell.file_name().and_then(|name| name.to_str()) {
@@ -37,7 +69,7 @@ fn capture(shell: &Path, overrides: &[(&str, &Path)]) -> Option<HashMap<String, 
     command
         // Absolute paths: the shell's `PATH` may be empty or unset.
         .arg(format!(
-            "/usr/bin/printf '\\0{RECORD_MARKER}\\0' && /usr/bin/env -0 && /usr/bin/printf '{RECORD_MARKER}\\0'"
+            "/usr/bin/printf '\\0{RECORD_MARKER}\\0' && {dump} && /usr/bin/printf '{RECORD_MARKER}\\0'"
         ))
         // Stops Oh My Zsh's update prompt from blocking startup.
         .env(PROBE_VAR, "true")
@@ -175,6 +207,45 @@ mod tests {
                 );
             }
         }
+        std::fs::remove_dir_all(home).unwrap();
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn an_env_without_dash_zero_still_captures_losslessly_with_no_path() {
+        // Apple's older `env`: a usage error on stderr, nothing on stdout.
+        let old_env = fake_shell("old-env", "echo 'env: illegal option -- 0' >&2\nexit 1");
+        let home = std::env::temp_dir().join(format!("hoa-shell-old-env-home-{}", std::process::id()));
+        std::fs::create_dir_all(&home).unwrap();
+        for file in [".zshrc", ".profile"] {
+            std::fs::write(
+                home.join(file),
+                "HOA_T_MULTI='one\ntwo=é'; export HOA_T_MULTI\nunset PATH\n",
+            )
+            .unwrap();
+        }
+        std::fs::write(home.join(".cshrc"), "unsetenv PATH\n").unwrap();
+        for shell in ["zsh", "bash", "sh", "dash", "ksh", "tcsh", "csh"].map(|name| Path::new("/bin").join(name)) {
+            if !shell.exists() {
+                continue;
+            }
+            let captured = capture_with(
+                environment_dump(&old_env),
+                &shell,
+                &[("HOME", &home), ("ZDOTDIR", &home)],
+            )
+            .unwrap_or_else(|| panic!("no capture from {}", shell.display()));
+            assert!(!captured.contains_key("PATH"), "{}", shell.display());
+            if !shell.ends_with("csh") && !shell.ends_with("tcsh") {
+                assert_eq!(
+                    captured.get("HOA_T_MULTI").map(String::as_str),
+                    Some("one\ntwo=é"),
+                    "{}",
+                    shell.display()
+                );
+            }
+        }
+        std::fs::remove_file(old_env).unwrap();
         std::fs::remove_dir_all(home).unwrap();
     }
 

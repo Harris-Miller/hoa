@@ -71,6 +71,7 @@ Agent processes inherit the environment of the app that spawns them.
   - Also not taken: the shell's `_`, `PWD`, `OLDPWD` and `SHLVL`, the capture's own `DISABLE_AUTO_UPDATE=true`, and entries that are not UTF-8.
   - A failed capture changes nothing. There is no timeout: a startup file that never returns blocks launch.
 - **VS Code** processes inherit the extension host's environment.
+- **Hub startup** inherits the starting Host's environment with `NODE_DEBUG` cleared to keep subprocess environment dumps out of `hub.log`. The Hub's worktree consolidation finds repositories relative to each Project folder, ignoring Git's repository-selection environment overrides.
 
 ## Inside one Harness
 

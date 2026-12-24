@@ -60,7 +60,7 @@ The rules behind this layout:
 - [Desktop ADR 0002](../../../apps/desktop/docs/adr/0002-no-node-imports-in-desktop-src.md): webview code has no `node:*` imports.
 - [VS Code ADR 0003](../../../apps/vscode/docs/adr/0003-webview-lifetime-process-tracker.md): the process tracker covers only processes the webview itself starts, never Provider runtimes.
 
-**Agent environment.** Agents inherit the Hub's environment, which the Host that starts the Hub supplies; a running Hub keeps the environment it started with. Desktop imports the login-shell exports at startup, with inherited values winning except `PATH`. Per-window environments, such as a VS Code window opened from a customized terminal, do not reach the agents.
+**Agent environment.** Agents inherit the Hub's environment. The Host that starts the Hub supplies it with `NODE_DEBUG` cleared to keep subprocess environment dumps out of the Hub log. A running Hub keeps its startup environment. Desktop applies the [login-shell import rules](../sessions-and-provider-runtimes.md#agent-environment) before launching the Hub. Per-window environments, such as a VS Code window opened from a customized terminal, do not reach the agents.
 
 ## One session, end to end
 

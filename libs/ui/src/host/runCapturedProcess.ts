@@ -33,13 +33,13 @@ const decodeChunks = (chunks: readonly Uint8Array[]): string => {
 export const runCapturedProcess = Effect.fn('runCapturedProcess')(function* (
   command: string,
   args: readonly string[],
-  options?: { readonly cwd?: string },
+  options?: { readonly cwd?: string; readonly env?: Record<string, string> },
 ) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   return yield* Effect.scoped(
     Effect.gen(function* () {
       const handle = yield* spawner.spawn(
-        ChildProcess.make(command, [...args], { cwd: options?.cwd, extendEnv: true }),
+        ChildProcess.make(command, [...args], { cwd: options?.cwd, env: options?.env, extendEnv: true }),
       );
       const stdoutRef = yield* Ref.make<readonly Uint8Array[]>([]);
       const stderrRef = yield* Ref.make<readonly Uint8Array[]>([]);

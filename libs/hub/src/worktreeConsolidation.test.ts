@@ -2,12 +2,13 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, realpathSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 
 import { assert, describe, it } from '@effect/vitest';
 import { defaultProjectName } from '@lib/hoa-home/projectPaths';
 import { Effect, Option } from 'effect';
 import { TestClock } from 'effect/testing';
+import { vi } from 'vitest';
 
 import { BackupFailed } from './database/backups.ts';
 import { makeTestHubStore } from './databaseTesting.ts';
@@ -319,6 +320,33 @@ describe.skipIf(!hasGit)('worktree consolidation with a real git repo', () => {
         (yield* hub.store.listProjects({})).map(found => found.id),
         [root.id],
       );
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('ignores inherited repo-selection variables, so unrelated Projects are not merged', () =>
+    Effect.gen(function* () {
+      const base = realpathSync(mkdtempSync(join(tmpdir(), 'hoa-consolidation-')));
+      const repos = [join(base, 'one'), join(base, 'two')];
+      for (const repo of repos) {
+        mkdirSync(repo);
+        execFileSync('git', ['init', '-q'], { cwd: repo, stdio: 'ignore' });
+      }
+
+      const hub = yield* makeTestHubStore();
+      for (const repo of repos) yield* project(hub.store, repo, basename(repo));
+      vi.stubEnv('GIT_DIR', join(base, 'one', '.git'));
+      vi.stubEnv('GIT_COMMON_DIR', join(base, 'one', '.git'));
+      vi.stubEnv('GIT_WORK_TREE', join(base, 'one'));
+      yield* Effect.addFinalizer(() => Effect.sync(() => vi.unstubAllEnvs()));
+      const summary = yield* runWorktreeConsolidation({
+        backup: Effect.void,
+        exists: () => Effect.succeed(true),
+        notify: () => Effect.void,
+        primaryRootOf: gitPrimaryRootOf,
+        sql: hub.sql,
+      });
+      assert.deepStrictEqual([summary.moved, summary.merged, summary.skipped], [0, 0, 0]);
+      assert.lengthOf(yield* hub.store.listProjects({}), 2);
     }).pipe(Effect.scoped),
   );
 
