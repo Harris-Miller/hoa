@@ -46,16 +46,13 @@ export const launchHub = Effect.fnUntraced(function* (port: number, target: Buil
     new HubUnavailable({ reason: 'This build does not include the HOA hub. Reinstall or rebuild the app.' });
   const launcher = yield* resources.resolve(HUB_LAUNCHER_RESOURCE).pipe(Effect.mapError(missing));
   const hub = yield* resources.resolve(HUB_RESOURCE).pipe(Effect.mapError(missing));
-  const result = yield* runCapturedProcess('node', [
-    launcher,
-    hub,
-    '--port',
-    String(port),
-    '--build-target',
-    target,
-    '--service-version',
-    appVersion,
-  ]).pipe(Effect.mapError(() => cannotStart(target)));
+  const result = yield* runCapturedProcess(
+    'node',
+    [launcher, hub, '--port', String(port), '--build-target', target, '--service-version', appVersion],
+    // Node's `child_process` debug log prints each subprocess's whole environment to stderr, which is `hub.log`
+    // (root ADR 0002). Empty turns it off for the launcher and for the Hub, which inherits it.
+    { env: { NODE_DEBUG: '' } },
+  ).pipe(Effect.mapError(() => cannotStart(target)));
   if (result.exitCode !== 0) {
     yield* Effect.logWarning('Hub launcher failed').pipe(
       Effect.annotateLogs({ [PROCESS_EXIT_CODE]: result.exitCode, [PROCESS_STDERR]: Redacted.make(result.stderr) }),

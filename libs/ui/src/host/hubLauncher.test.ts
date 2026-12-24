@@ -1,27 +1,28 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { platform, tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 /** Which port and client kind a Host's hub client uses, and when it must run degraded from the start. */
 import { NodeFileSystem, NodePath } from '@effect/platform-node';
 import { assert, describe, it } from '@effect/vitest';
-import { OS } from '@lib/context-services';
+import { BundledResource, OS } from '@lib/context-services';
 import { DEFAULT_DEV_HUB_PORT, DEFAULT_HUB_PORT } from '@lib/hub/protocol';
-import { Effect, Layer } from 'effect';
+import { Effect, Layer, Sink, Stream } from 'effect';
+import { ChildProcessSpawner } from 'effect/process';
 import { AtomRegistry } from 'effect/reactivity';
 
-import { hostHubClientOptions } from './hubLauncher.ts';
+import { hostHubClientOptions, launchHub } from './hubLauncher.ts';
 
 /** A temp OS home whose `~/.hoa` and `~/.hoa-dev` hold the given `settings.json` (none when undefined). */
 const hostLayer = (settings: string | undefined, env: Record<string, string> = {}, devSettings?: string) => {
   const home = mkdtempSync(join(tmpdir(), 'hoa-hub-options-'));
-  for (const [dirname, content] of [
+  for (const [dir, content] of [
     ['.hoa', settings],
     ['.hoa-dev', devSettings],
   ] as const) {
     if (content !== undefined) {
-      mkdirSync(join(home, dirname));
-      writeFileSync(join(home, dirname, 'settings.json'), content);
+      mkdirSync(join(home, dir));
+      writeFileSync(join(home, dir, 'settings.json'), content);
     }
   }
   return Layer.mergeAll(
@@ -77,4 +78,43 @@ describe('hostHubClientOptions', () => {
       assert.include(error.reason, 'ssh-remote');
     }).pipe(Effect.provide(hostLayer(undefined, { HOA_HOST: 'vscode', HOA_VSCODE_REMOTE_NAME: 'ssh-remote' }))),
   );
+});
+
+describe('launchHub', () => {
+  it.effect("turns off Node's subprocess debug log, which would write environments to hub.log", () => {
+    const spawned: { readonly env: unknown; readonly extendEnv: unknown }[] = [];
+    const spawner = ChildProcessSpawner.make(command =>
+      Effect.sync(() => {
+        if (command._tag === 'StandardCommand' && command.args.includes('--port')) {
+          spawned.push({ env: command.options.env, extendEnv: command.options.extendEnv });
+        }
+        return ChildProcessSpawner.makeHandle({
+          all: Stream.empty,
+          exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
+          exitStatus: Effect.succeed({ _tag: 'Exited' as const, code: ChildProcessSpawner.ExitCode(0) }),
+          getInputFd: () => Sink.drain,
+          getOutputFd: () => Stream.empty,
+          isRunning: Effect.succeed(false),
+          kill: () => Effect.void,
+          pid: ChildProcessSpawner.ProcessId(1),
+          stderr: Stream.empty,
+          stdin: Sink.drain,
+          stdout: Stream.empty,
+          unref: Effect.succeed(Effect.void),
+        });
+      }),
+    );
+    return Effect.gen(function* () {
+      yield* launchHub(50123, 'prod');
+      assert.deepStrictEqual(spawned, [{ env: { NODE_DEBUG: '' }, extendEnv: true }]);
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          hostLayer(undefined, { PATH: dirname(process.execPath) }),
+          Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawner),
+          Layer.succeed(BundledResource, { resolve: (path: string) => Effect.succeed(path) }),
+        ),
+      ),
+    );
+  });
 });
