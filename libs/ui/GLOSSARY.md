@@ -404,5 +404,8 @@ Terms for the target architecture in [Hub-owned agent sessions](../../docs/adr/0
 **Hub-owned Session**:
 A live Session whose Provider connection, Prompt turns, transcript snapshot, and Pending interactions belong to the Hub. Desktop and VS Code webviews subscribe to the same Session.
 
+**Attached**:
+A window is Attached to a **Hub-owned Session** when it holds that Session open, even while another chat is selected. An attachment can outlast a brief disconnection.
+
 **Virtual ACP agent**:
 A direct Provider runtime behind the Hub’s ACP-shaped session boundary. It supplies the session operations, capability declarations, updates, and interaction requests consumed by the Agent Harness.
