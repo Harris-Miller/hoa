@@ -65,7 +65,7 @@ flowchart LR
 | `hubProcess.ts`                        | Generates the secret, starts the Hub, writes and removes the discovery file                                        |
 | `hub.ts`                               | HTTP server and routes, `/clients` message loop, store request handling, idle timer, database startup              |
 | `harness/*`                            | The Agent Harness, plus the state types and selectors shared with `@lib/ui`                                        |
-| `sync/*`                               | Connected windows, attachments, roster and session feeds, paging, command dispatch                                 |
+| `sync/*`                               | Connected windows, attachments, summary and Session feeds, paging, command dispatch                                |
 | `settings/*`                           | Reads, patches and broadcasts User settings                                                                        |
 | `protocol.ts`, `storeProtocol.ts`      | Wire schemas shared with clients: handshake, commands, feeds, tool schemas, store ops and change frames            |
 | `tools.ts`, `toolCall.ts`              | The MCP toolkit and per-call telemetry                                                                             |
@@ -80,7 +80,7 @@ A client never spawns the Hub directly. Both Hosts kill the children they track 
 
 ```mermaid
 flowchart TD
-  C["Client starts (after reading settings.json<br/>for the port and theme)"] --> P{"GET /health on<br/>the configured port"}
+  C["Client starts (after reading settings.json<br/>for the port)"] --> P{"GET /health on<br/>the configured port"}
   P -- "no answer" --> L["Spawn node hub-launcher.mjs hub.mjs<br/>--port --build-target --service-version"]
   L --> DET["Launcher starts hub.mjs detached,<br/>stdout/stderr to ~/.hoa/logs/hub.log,<br/>then exits"]
   DET --> BIND{"Hub binds 127.0.0.1:port"}
@@ -139,7 +139,7 @@ flowchart TD
   K -- yes --> W{"windowId known, and<br/>gone for under 5 seconds?"}
   W -- yes --> BACK["Restore its attachments<br/>and Selection"]
   W -- no --> NEW["No attachments.<br/>A known window still gets<br/>its last Selection"]
-  BACK & NEW --> OK["Upgrade, disarm idle timer,<br/>send the roster and settings, read frames"]
+  BACK & NEW --> OK["Upgrade, disarm idle timer,<br/>send summaries and settings, read frames"]
 ```
 
 - **The secret is in the query string** because browser WebSockets cannot set headers. HTTP request logging and request spans are disabled for this reason.
@@ -154,7 +154,7 @@ flowchart TD
 | Client → Hub | `selection {selected}`                                | Report what the window is showing. Selecting a Session attaches the window |
 | Client → Hub | `store {requestId, op, input}`                        | A Hub store request                                                        |
 | Hub → Client | `commandResult {commandId, ...}`                      | Typed command outcome, including prompt acceptance before the turn ends    |
-| Hub → Client | `roster {revision, …}`                                | Roster snapshot, then ordered changes                                      |
+| Hub → Client | `sessionProviderSummary {revision, …}`                | Session and Provider summaries, then ordered changes                       |
 | Hub → Client | `sessionSnapshot {revision, page, …}`                 | A Session at one revision, in pages when large                             |
 | Hub → Client | `sessionChanges {revision, changes}`                  | Ordered changes that follow the snapshot                                   |
 | Hub → Client | `attention {event}`                                   | An Attention event, sent to one window                                     |
@@ -162,17 +162,19 @@ flowchart TD
 | Hub → Client | `storeResponse {requestId, ok, value \| error}`       | One typed answer per store request                                         |
 | Hub → Client | `storeChanged {change}`                               | Broadcast to every client after a commit                                   |
 
-Frames are capped at 16 MiB. Large logical payloads span frames on this socket. This preserves the Composer's 15 MiB decoded image limit for Send and Queue and carries the same content in live change and replay feeds. A frame that does not decode but carries a `commandId` or store `requestId` still gets a typed error.
+Each WebSocket message is capped at 16 MiB. Large logical payloads use a series of Schema-validated JSON messages on the same socket. Inline images use the existing base64 representation, and path-backed images travel as absolute file references. Short messages such as Cancel and permission responses can pass between chunks. The same chunking carries large Session changes and snapshot pages to subscribed windows. A frame that does not decode but carries a `commandId` or store `requestId` still gets a typed error.
 
-The Hub assembles large commands in bounded memory and admits them only once the full request arrives. A disconnect discards partial requests without changing Session state. The surviving window keeps the original draft for an explicit retry when the request did not reach admission. If admission is uncertain, the window checks the fresh Session snapshot for the Send's command ID. A subscriber that loses part of a large update requests a fresh snapshot.
+The Hub assembles large commands in bounded memory and admits them only once the full request arrives. A disconnect discards partial requests without changing Session state. The surviving window keeps the attempted content for an explicit retry when the request did not reach admission. If Send admission is uncertain, the window checks the fresh Session snapshot for acceptance. A subscriber that loses part of a large update requests a fresh snapshot.
+
+Each window can have one incomplete Composer upload at a time, including a draft edit, Send or Queue. If the window starts another upload before the first finishes, the Hub refuses it and the window keeps the attempted content. Other commands can still reach the Hub during an upload.
 
 ## Session sync
 
 ### Feeds
 
-- **The roster feed** goes to every client. It holds session status, provider state, config and attention, without transcripts. Each window filters it to its own Projects or workspace.
-- **A session feed** goes only to windows subscribed to that Session. It holds the transcript, current turn, Pending interactions, Queued message and Subagent mirrors.
-- **The RPC wire log** is sent only while a window has its Developer panel open.
+- **The Session and Provider summary feed** goes to every client. It holds Session status and History rows, Provider state and configuration, and attention indicators. Each window filters it to its own Projects or workspace.
+- **A Session feed** goes only to windows subscribed to that Session. It holds the transcript, Composer draft, current turn, Pending interactions, Queued message and Subagent mirrors. Live transcript updates and replay carry references and image metadata for path-backed attachments. Inline images carry their data. A window previews a path-backed transcript image from the current file or shows an unavailable preview.
+- **The RPC wire log** is sent only while a window has its Developer panel open. The Hub keeps path-backed image references and metadata in the log it sends and omits their encoded bytes.
 
 ```mermaid
 sequenceDiagram
@@ -193,7 +195,10 @@ sequenceDiagram
 ```
 
 - **Changes come from the single writer** in `harnessSnapshot.ts`, which sees the value before and after each transition. Streamed text is sent as appends, not as the whole message again.
+- **Each feed has its own revision sequence.** The Session and Provider summary feed and each Session feed advance independently when the data they publish changes.
 - **Every page of a snapshot is from the same revision.** Changes made meanwhile follow it.
+- **Slow subscribers recover one feed at a time.** Bound each feed's backlog in bytes. If a feed exceeds its budget, discard its backlog and send a fresh snapshot when the socket can drain. If the whole connection stays blocked, disconnect it so the window can reconnect.
+- **A recovering Session still shows its last complete transcript.** The window shows that it is updating and pauses Send and Queue edits until it installs the fresh snapshot. The Hub can still accept Cancel and responses to Pending interactions after checking its current state.
 - **Callbacks never cross the wire.** A Pending interaction is sent with an ID and its options.
 
 ### Attachments
@@ -211,6 +216,7 @@ The Hub serializes command admission and state transitions through the Harness. 
 | Group        | Commands                                                                                                                           |
 | ------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
 | Sessions     | bind and release a draft's Bound session, activate, deactivate (Snooze), rename, archive, delete, fork, Rewind, set config, import |
+| Composer     | replace a Session's Composer draft                                                                                                 |
 | Turns        | first Send (Materialize and prompt together), Send, Steer, queue, edit the Queued message, cancel                                  |
 | Interactions | answer a permission, answer an elicitation                                                                                         |
 | Handoff      | start, retry                                                                                                                       |
@@ -218,24 +224,35 @@ The Hub serializes command admission and state transitions through the Harness. 
 | Settings     | patch User settings                                                                                                                |
 
 - **A command is refused, not reinterpreted,** when state has moved on. A Send that arrives after another window started a turn does not become a Steer.
-- **The accepted user message carries the Send's `commandId`.** The Harness writes it when it begins the turn, and acknowledges acceptance separately from the turn ending. After a lost acknowledgement, a matching ID in the fresh same-Hub Session snapshot confirms acceptance. A missing ID leaves the outcome unknown. That includes a first Send whose materialized Session the window cannot identify and a reconnect after a Hub restart.
-- **Pending drafts live in window memory.** A socket drop keeps the text and attachments available. A confirmed rejection restores the draft. If the outcome is unknown, the window offers the draft with a "may already have been sent" notice. A page reload can recover Hub-accepted Session state.
+- **The accepted user message records the Send's `commandId` and any shared draft idempotency key.** The Harness writes them when it begins the turn, and acknowledges acceptance separately from the turn ending. After a lost acknowledgement, a matching ID or key in the fresh same-Hub snapshot confirms acceptance. An unmatched Send has an unknown outcome. That includes a first Send whose materialized Session the window cannot identify and a reconnect after a Hub restart.
+- **A surviving window can offer content from an unconfirmed request.** If Send acceptance is unknown, the window offers the original text and attachments with a "may already have been sent" notice. They remain available for the user to retry explicitly. A page reload can recover Hub-accepted Session state.
 - **Nothing is resent automatically.**
+
+### Composer drafts
+
+- The Hub owns one unsent Composer draft per materialized Session. A draft edit replaces its text and attachments together. When ordinary edits compete, the last one committed by the Hub wins. The Session feed publishes the result to windows showing that Session.
+- A whole-draft edit carries the text and ordered attachment IDs. A window uploads bytes for a new inline image once. Later edits reuse its ID, and the Hub supplies the image to subscribers when they need it. A path-backed attachment carries an absolute file reference over `/clients`. Each window reads that file through its own Host services and shows an unavailable preview if the read fails. The shared attachment still refers to the file.
+- Queue Edit, Cancel that unqueues a message, and Rewind update the same shared draft through the Harness. The Hub applies the resulting changes to the draft and Queued message together. A delayed edit from before an action that consumed or restored draft content is refused. Its originating window retains the attempted content for recovery.
+- Each published draft version has an idempotency key. Send, Queue and Steer take the version the window submitted. A stale submission leaves the current draft intact. When Send accepts a version, the Hub consumes it and records acceptance in the same transition. A later Send for the same accepted key receives an already accepted result. The window that started the turn remains its origin for Attention events and analytics.
+- Queue validates the resulting Queued message after appending, within the 15 MiB decoded inline image limit. Queue Edit and Cancel preserve all inline images when they restore queued content to the draft. A resulting draft above that limit stays available for editing. Send and Queue wait until the user removes enough images to fit. Cancel can still stop the turn.
+- The draft remains in Hub memory through Snooze, Provider restart, and last-attachment expiry. The Hub clears it on Session deletion or Hub exit.
+- The window owns the Virtual draft before Materialize, along with its caret, selection, and editor history.
 
 ## User settings
 
 ```mermaid
 flowchart LR
   W["Window changes a setting"] -- "patch: changed fields only" --> H["Hub"]
-  H --> RD["Read settings.json"] --> MG["Merge the patch,<br/>keep unknown keys"] --> WR["Write atomically"]
-  WR --> BC["settingsChanged to every window"]
-  WR --> HN["Harness uses the new values"]
+  H --> RD["Read settings.json"] --> MG["Merge the patch,<br/>keep hand edits and unknown keys"] --> WR["Write atomically"]
+  WR --> LIVE["Apply the app patch to live settings"]
+  LIVE --> BC["settingsChanged to every window"]
+  LIVE --> HN["Harness uses the new values"]
 ```
 
 - Patches are applied one at a time, so two windows changing different settings never overwrite each other.
 - All settings are shared by every window, including theme, chat width and notifications.
-- A window still reads the file itself at startup, for the theme and the Hub port. It never writes it.
-- A hand edit made while the Hub runs is kept, and takes effect the next time the Hub starts.
+- The launcher reads the configured port at startup. A window can paint its cached theme before it receives live settings from the Hub.
+- Hand edits stay on disk and take effect the next time the Hub starts. A successful app save applies only the submitted patch to live settings. Windows connecting to the running Hub receive those live settings. Automatic reload is follow-up work.
 
 ## The Hub store
 
@@ -262,7 +279,7 @@ flowchart LR
   - Cross-home import: `importFromPeer`, `legacyBranchImportStatus`, `retryLegacyBranchImports`
   - `recoveryBackupStatus`
 - **Ordering.** The response always goes out before the change notification, so the writer applies its own result before it sees the broadcast about it.
-- **Change notifications** carry the entity kind (`projects`, `sessions`, `workstreams`, `backup`, `legacyImports`), the ids, and optionally the launch targets. Clients refetch and resynchronize, and they also refetch after a reconnect. Tracked sessions reach windows through the roster feed instead. The Harness writes them in the same process, and their `revision` still detects a concurrent edit made by a store request.
+- **Change notifications** carry the entity kind (`projects`, `sessions`, `workstreams`, `backup`, `legacyImports`), the ids, and optionally the launch targets. Clients refetch and resynchronize, and they also refetch after a reconnect. Tracked sessions reach windows through the Session and Provider summary feed. The Harness writes them in the same process, and their `revision` still detects a concurrent edit made by a store request.
 - **The store is not traced.** SQL spans would record statement text, so the tracer is disabled around store work (root ADR 0002).
 
 ### Database startup and backups
@@ -350,5 +367,5 @@ flowchart TD
 ## What the Hub does not do
 
 - It does not store transcripts. The agents own them.
-- It does not hold unsent drafts, and it knows a window's Selection only so it can manage attachments, the idle sweep, Provider restarts and notifications.
+- It uses a window's Selection to manage attachments, the idle sweep, Provider restarts and notifications. Each window keeps its own Virtual draft.
 - It does not show notifications, open files or use the clipboard. Windows do that through their Host services.

@@ -15,9 +15,9 @@ This document covers the Agent Harness, which runs **inside the Hub**, and the s
 
 - There is one Harness per Hub, so one per HOA home. It runs on its own `AtomRegistry` with Node versions of the Host services it needs.
 - There is **one Backend harness per launch target** (`claude-agent-acp`, `codex-acp`, `antigravity-acp`, `cursor-acp`, plus `mock-acp` in tests). Each is a fiber that spawns the adapter, connects over stdio, bootstraps, and then holds the connection open.
-- All state for a launch target lives in one **Backend harness snapshot** atom. That covers bootstrap phase, Session History rows, live sessions with their transcripts, and Subagent mirrors. It has a single writer, and every change is a pure transition with a revision.
+- All state for a launch target lives in one **Backend harness snapshot** atom. That covers bootstrap phase, Session History rows, live Sessions and their transcripts, Composer drafts by Session, and Subagent mirrors. It has a single writer, and every change is a pure transition with a revision.
 - ACP traffic flows one way into that snapshot, through the **Harness event fold**. Commands from windows flow the other way, through lifecycle verbs and the Prompt turn, into `sessionRpc`, which owns the live connection.
-- Each window holds a copy of the parts it subscribes to, plus its own Selection and drafts. Its components read that copy through the same selector atoms.
+- Each window holds a copy of the parts it subscribes to, plus its own Selection, Virtual draft, and editor state. Its components read the Hub's state through the same selector atoms.
 - Session History rows persist in the Hub store. Transcripts are not persisted; they live in the Hub's memory and are rebuilt by `session/load` replay.
 
 ## Layers
@@ -29,8 +29,8 @@ flowchart TB
     HOST["Host services<br/>Tauri, or VS Code over IPC"]
     REACT["React components"]
     FNS["AtomFns (React edge)<br/>root span + analytics per action"]
-    LOCAL["Window state<br/>Selection, drafts, Virtual draft"]
-    CLIENT["Sync client<br/>copy of roster and session state"]
+    LOCAL["Window state<br/>Selection, Virtual draft, editor state"]
+    CLIENT["Sync client<br/>summaries and Session state"]
   end
 
   subgraph Hub["Hub: @lib/hub"]
@@ -67,19 +67,19 @@ flowchart TB
 
 - **Host runtime slot.** In a window, `createHostRuntime(hostLayer)` builds an `Atom.runtime` and a `ManagedRuntime` from the Host's Layer, and `bindHostRuntime` installs them once ([UI ADR 0001](../../../libs/ui/docs/adr/0001-host-runtime-bind-slot.md), [desktop ADR 0009](../../../apps/desktop/docs/adr/0009-host-services-in-atom-and-host-runtimes.md)). The Hub gives the Harness its own Layer.
 - **AtomFns vs verbs.** AtomFns are only the React edge: each sends a command, inside the action's root span ([desktop ADR 0008](../../../apps/desktop/docs/adr/0008-action-rooted-traces.md)) and with its Analytics event. Verbs run in the Hub. They are plain `(registry, input) => Effect` functions, so commands, the idle sweep, Import and tool handlers can compose them.
-- **Verbs never read a window's state.** Selection, drafts and the window's workspace arrive as command inputs.
+- **Verbs never read a window's state.** Selection, the Virtual draft and the window's workspace arrive as command inputs. Verbs update a materialized Session's Composer draft in the Harness.
 
 ## What stays in the window
 
-| In the window                                               | Why                                                                                             |
-| ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| Selection                                                   | Each window shows its own chat. It is reported to the Hub, which uses it but does not decide it |
-| Unsent drafts and attachments                               | Not a command until the user sends them                                                         |
-| The Virtual draft and when to Bind                          | An unsent draft is window state. The Bound session itself lives in the Hub                      |
-| Workspace or Project scope of the session list              | It depends on what the window has open. The Hub sends the full roster                           |
-| File listing for mentions, opening files, clipboard, images | Host capabilities of that window                                                                |
-| Showing notifications and playing sounds                    | The Hub picks the window; the window applies the notification settings and its focus            |
-| Theme and layout                                            | Rendering only                                                                                  |
+| In the window                                                       | Why                                                                                             |
+| ------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| Selection                                                           | Each window shows its own chat. It is reported to the Hub, which uses it but does not decide it |
+| Composer caret, selection, and undo history                         | Each window operates its own editor for the shared text and attachments                         |
+| The Virtual draft and when to Bind                                  | The window owns the new-chat draft. The Bound session itself lives in the Hub                   |
+| Workspace or Project scope of the session list                      | Each window filters the Session and Provider summary feed                                       |
+| File listing for mentions, opening files, clipboard, image previews | Host capabilities of that window                                                                |
+| Showing notifications and playing sounds                            | The Hub picks the window; the window applies the notification settings and its focus            |
+| Theme and layout                                                    | Rendering only                                                                                  |
 
 ## Provider runtime lifecycle
 
@@ -152,6 +152,7 @@ flowchart LR
     PH["phase, failure,<br/>initializeResult, agentCapabilities"]
     HIST["sessionHistory[]<br/>(Session History rows)"]
     SESS["sessions{sessionId: SessionSnapshot}"]
+    DRAFT["Composer drafts by Session ID"]
     SUB["subagents{childId}<br/>(Subagent mirrors)"]
   end
   subgraph Session["SessionSnapshot"]
@@ -174,8 +175,7 @@ flowchart LR
   subgraph Window["Per window (not in the Hub)"]
     SEL["selectedAtom: Session | Virtual"]
     VIRT["Virtual session<br/>(draft before the first Send)"]
-    DRAFT["Session drafts"]
-    COPY["Copy of the roster and<br/>subscribed Sessions"]
+    COPY["Copy of the summaries and<br/>subscribed Sessions"]
   end
 ```
 
@@ -280,9 +280,10 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-  SEND["Send command<br/>(with its ID)"] --> RULE{"Composer action rule,<br/>checked again in the Hub"}
-  RULE -- "state moved on" --> REF["Refused: text returns to<br/>the sending window's draft"]
-  RULE -- "Send" --> START["One write: set pendingClientRequest = prompt,<br/>append user message (startedAt, commandId)"]
+  SEND["Send command<br/>(with its ID and any draft key)"] --> RULE{"Composer action rule,<br/>checked again in the Hub"}
+  RULE -- "already accepted" --> DUP["Return existing acceptance"]
+  RULE -- "state moved on" --> REF["Refuse the Send"]
+  RULE -- "Send" --> START["One write: accept the draft version,<br/>set the pending prompt and append the user message"]
   START --> ACK["Acknowledge prompt acceptance"]
   START --> PR["session/prompt"]
   PR --> END["One write: clear pending request,<br/>stamp endedAt, append any Request error"]
@@ -291,14 +292,20 @@ flowchart TD
   RULE -- "Steer (turn in flight,<br/>agent supports steering)" --> STEER["Steer into the in-flight turn"]
   STEER -- "promptRequired" --> WAITQ["Wait for the turn to end, then Send"]
   RULE -- "Queue" --> Q["Queued message<br/>(one, sent when the turn ends)"]
-  CANCEL["Prompt turn cancel"] --> UNQ["Un-queue the Queued message into<br/>the cancelling window's draft"] --> SC["session/cancel<br/>a later failure counts as cancelled"]
+  CANCEL["Prompt turn cancel"] --> UNQ["Unqueue into the shared Composer draft"] --> SC["session/cancel<br/>a later failure counts as cancelled"]
 ```
 
-The Composer uses the same rule to show its button. A Queued message can start after the current turn ends when a connected window is attached. If the last attachment expires first, the Hub discards the Queued message.
+The Composer uses the same rule to show its button. Queue moves the submitted draft into the Session's Queued message, appending to any content already queued. Queue Edit and Cancel that unqueues a message restore it ahead of the current shared Composer draft. A Queued message can start after the current turn ends when a connected window is attached. If the last attachment expires first, the Hub discards the Queued message.
 
-**Edit from here** (`editFromHere.ts`) uses the Harness request gate at confirmation and again before dispatch. It holds the `rewind` Pending client request through image preflight, Rewind, and draft restoration. Send, Steering, Config changes and draft edits are blocked while it is held. Images still being attached wait. The restored text goes to the window that started the edit. Prompt turn cancel is unavailable during Rewind.
+**Edit from here** (`editFromHere.ts`) uses the Harness request gate at confirmation and again before dispatch. It holds the `rewind` Pending client request through image preflight, Rewind, and draft restoration. Send, Steering, Config changes and draft edits are blocked while it is held. Images still being attached wait. The Hub restores the recalled content to the shared Composer draft and publishes the updated Session state. Prompt turn cancel is unavailable during Rewind.
 
 The steering and queueing rules are in [desktop ADR 0018](../../../apps/desktop/docs/adr/0018-steer-in-flight-turn-never-queue.md) and [0020](../../../apps/desktop/docs/adr/0020-queue-one-message-while-steering-supported.md).
+
+#### Images sent to a Provider
+
+- The Hub prepares any path-backed images from the current file when it dispatches the prompt, including when a Queued message starts. It uses the Provider's existing ACP capability rules for embedded images and resource links.
+- When the Provider receives embedded images, the prompt can contain up to 10 images, 5 MiB decoded per image, and 15 MiB decoded total. The Hub validates the actual bytes from both inline and path-backed attachments. A file reference over `/clients` consumes no inline image budget on that connection.
+- The Hub prepares and validates image data outside the state transition, then checks that the submitted draft or Queued message is still current before consuming it. If an image needed for dispatch is unreadable or the embedded data exceeds a limit, Send reports the error and leaves the draft available. A Queued prompt that fails this preflight returns its content to the shared draft with an error.
 
 ### Handoff
 
@@ -308,14 +315,14 @@ The steering and queueing rules are in [desktop ADR 0018](../../../apps/desktop/
 
 ### Closing and removing sessions
 
-| Verb                             | Effect                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Deactivate (Snooze)              | Wait up to 30 seconds for a pending Rewind, then close on the agent and mark the session `inactive`. It applies to every attached window: each one showing the session clears its Selection. Selecting it again reopens it.                                                                                                                                                                                                |
-| Orphan cleanup                   | At last attachment expiry, cancel any turn, settle Pending interactions as cancelled, discard the Queued message, and close the Session and its subagents. Revoke MCP credentials, make one time-bounded close attempt when the Provider advertises support, and release live state. Reopening the same Session waits for the attempt to settle or time out. Keep the Provider up while another attached Session needs it. |
-| Idle session sweep               | Every 60 s, Deactivates any active session idle for 10 minutes that is not Selected in any connected window and has no live work or pending Rewind. Only for agents that advertise `session/close`. The whole sweep pauses while any Handoff is in progress.                                                                                                                                                               |
-| Archive / Rename / Fork / Rewind | Agent RPC where the capability is advertised; snapshot and History row updated for every window.                                                                                                                                                                                                                                                                                                                           |
-| Delete                           | Available once Rewind has settled. Removes the spawned children, snapshot row, Tracked record, Handoff source, pin and Workstream link, and clears the Selection of any window showing it. Then best-effort close and `session/delete`.                                                                                                                                                                                    |
-| Reactivation                     | After a Provider restart (`sessionReactivation.ts`). Rescan models re-Activates every session that was active, except Spawned subagent sessions. Restart, Install and Recheck reopen the sessions Selected in any connected window, if they were active; the others stay `inactive` until selected. A failure shows an "Activation failed" banner with Retry.                                                              |
+| Verb                             | Effect                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Deactivate (Snooze)              | Wait up to 30 seconds for a pending Rewind, then close on the agent and mark the session `inactive`. It applies to every attached window: each one showing the session clears its Selection. Selecting it again reopens it.                                                                                                                                                                                                                                 |
+| Orphan cleanup                   | At last attachment expiry, cancel any turn, settle Pending interactions as cancelled, discard the Queued message, and close the Session and its subagents. Revoke MCP credentials, make one time-bounded close attempt when the Provider advertises support, and release active state. Keep the Composer draft. Reopening the same Session waits for the close attempt to settle or time out. Keep the Provider up while another attached Session needs it. |
+| Idle session sweep               | Every 60 s, Deactivates any active session idle for 10 minutes that is not Selected in any connected window and has no live work or pending Rewind. Only for agents that advertise `session/close`. The whole sweep pauses while any Handoff is in progress.                                                                                                                                                                                                |
+| Archive / Rename / Fork / Rewind | Agent RPC where the capability is advertised; snapshot and History row updated for every window.                                                                                                                                                                                                                                                                                                                                                            |
+| Delete                           | Available once Rewind has settled. Removes the spawned children, snapshot row, Tracked record, Handoff source, pin and Workstream link, and clears the Selection of any window showing it. Then best-effort close and `session/delete`.                                                                                                                                                                                                                     |
+| Reactivation                     | After a Provider restart (`sessionReactivation.ts`). Rescan models re-Activates every session that was active, except Spawned subagent sessions. Restart, Install and Recheck reopen the sessions Selected in any connected window, if they were active; the others stay `inactive` until selected. A failure shows an "Activation failed" banner with Retry.                                                                                               |
 
 ## Persistence
 
@@ -330,7 +337,7 @@ flowchart LR
 - **What persists.** Session History rows (Tracked sessions), Projects, Workstreams and Pins live in the Hub store.
 - **There is one persister.** Windows no longer write rows for the sessions they run, so they cannot conflict with each other. Writes and reconciles still run on a per-launch-target queue, because a store request can change a row too.
 - **Archived Projects.** Archiving a Project from any window Deactivates its active sessions once, in the Hub (`archivedProjectCleanup.ts`).
-- **Not persisted:** transcripts, Pending interactions, Prompt turns, Queued messages, attachments and live session status. These exist only in the Hub's memory.
+- **In Hub memory:** transcripts, Composer drafts, Pending interactions, Prompt turns, Queued messages, attachments and live Session status.
 - **Per-provider caches** live under HOA home, written only by the Hub ([desktop ADR 0016](../../../apps/desktop/docs/adr/0016-cache-harness-history-and-config-option-index.md)).
 
 ## Hub tool calls and MCP credentials
@@ -342,12 +349,13 @@ Tool calls are handled by `HUB_TOOL_HANDLERS` inside the `hub.toolCall` span, in
 ## Telemetry
 
 - **Spans.** Every user action has a root span, opened by the AtomFn in the window. Its trace context goes with the command, and the Hub's work continues that trace. Prompt turns open a prompt span, and client handler work (`session/update`, permission, elicitation) is correlated to it (`withTurnCorrelatedSpan`). Logs carry the launch target and session ids, with private values wrapped in `Redacted`.
-- **Analytics.** Events are captured in the window that sent the command, when the Hub reports success ([root ADR 0004](../../adr/0004-analytics-events-separate-from-otlp.md)). `prompt_sent` uses prompt acceptance as its success milestone. A command's result carries any data its event needs, such as counts. An event is lost if its window closes before the result arrives.
-- **RPC wire log.** The RPC wire tap feeds the Developer panel's RPC log, with `mcpServers` headers and env redacted before it leaves the Hub. It is sent only while a panel is open, and is cleared on Stop.
+- **Analytics.** Events are captured in the window that sent the command, when the Hub reports success ([root ADR 0004](../../adr/0004-analytics-events-separate-from-otlp.md)). `prompt_sent` uses the Hub's first acceptance as its success milestone. An already accepted result confirms the existing turn. A command's result carries any data its event needs, such as counts. An event is lost if its window closes before the result arrives.
+- **RPC wire log.** The RPC wire tap feeds the Developer panel's RPC log. The Hub redacts `mcpServers` headers and env and keeps only the path and metadata for path-backed images before sending the log to the panel. It is sent only while a panel is open, and is cleared on Stop.
 
 ## Lifetime
 
 - **An attachment survives 5 seconds after a window disconnects.** When the last attachment expires, the Hub cancels any turn and closes the Session and its subagents.
 - **An inactive session's transcript** stays in the Hub's memory until the Hub exits, so selecting it again can use `session/resume`.
+- **A Composer draft can outlive its active Session.** It survives Snooze, Provider restart, and last-attachment expiry in the same Hub. Session deletion and Hub exit clear the draft.
 - **The Harness lives as long as the Hub.** The Hub starts its 10-second idle timer when its last client disconnects.
 - **What survives** is the Hub store, User settings, the per-provider caches and the agent's own on-disk session history. Reopening a session afterwards goes through `session/load`.

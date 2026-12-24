@@ -404,8 +404,21 @@ Terms for the target architecture in [Hub-owned agent sessions](../../docs/adr/0
 **Hub-owned Session**:
 A live Session whose Provider connection, Prompt turns, transcript snapshot, and Pending interactions belong to the Hub. Desktop and VS Code webviews subscribe to the same Session.
 
+**Session and Provider summary feed**:
+The shared view of Session status, **Session History** entries, and Provider state and configuration that each window uses to build its own views.
+_Avoid_: Roster, Session roster
+
+**Composer draft**:
+The unsent text and **Composer Image Attachments** in a **Composer**. Windows showing the same **Hub-owned Session** share its draft, and a Virtual session's draft belongs to its window.
+
+**Path-backed image attachment**:
+A **Composer Image Attachment** that refers to a local image by its absolute file path. Each window uses the current file for previews in the **Composer** and Chat.
+
+**Inline image attachment**:
+A **Composer Image Attachment** that contains the image data itself, such as a pasted image with no local file path.
+
 **Attached**:
-A window is Attached to a **Hub-owned Session** when it holds that Session open, even while another chat is selected. An attachment can outlast a brief disconnection.
+A window is Attached to a **Hub-owned Session** when it holds that Session open. A window can be Attached to several Sessions while showing one chat, and several windows can be Attached to the same Session. An attachment can outlast a brief disconnection.
 
 **Virtual ACP agent**:
 A direct Provider runtime behind the Hub’s ACP-shaped session boundary. It supplies the session operations, capability declarations, updates, and interaction requests consumed by the Agent Harness.

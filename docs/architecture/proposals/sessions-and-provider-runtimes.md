@@ -8,7 +8,7 @@ This document covers who launches the agent processes (Provider runtimes), who o
 
 - The **Hub** (`libs/hub`) is a detached Node process, one per HOA home. It runs the **Agent Harness**, which is the ACP Client.
 - The Harness launches **one** Provider runtime per launch target (`claude-agent-acp`, `codex-acp`, `antigravity-acp`, `cursor-acp`) for the whole HOA home, and talks ACP to it over stdio.
-- The Hub owns one live Session per `(launchTarget, sessionId)`: its transcript, Prompt turns, Pending interactions, Queued message and config.
+- The Hub owns one live Session per `(launchTarget, sessionId)`, including its transcript, Composer draft, Prompt turns, Pending interactions, Queued message and config.
 - Each window (the desktop app, or a VS Code webview) subscribes to that state over the `/clients` WebSocket and sends commands. Windows showing the same session see the same thing.
 - An **Attached** window keeps a Session live through a brief disconnect. When the last attachment expires after five seconds, the Hub cancels any turn and closes the Session.
 - The Hub also owns the SQLite state database and is the only writer of User settings.
@@ -21,10 +21,10 @@ C4Context
   UpdateLayoutConfig($c4ShapeInRow="3", $c4BoundaryInRow="2")
   Person(user, "User")
   System_Boundary(desk, "apps/desktop") {
-    System(dwv, "Desktop webview", "Selection, drafts, copy of session state")
+    System(dwv, "Desktop webview", "Selection, Virtual draft, copy of Session state")
   }
   System_Boundary(vsc, "apps/vscode window") {
-    System(vwv, "VS Code webview", "Selection, drafts, copy of session state")
+    System(vwv, "VS Code webview", "Selection, Virtual draft, copy of Session state")
   }
   System(hub, "hoa-hub (Node)", "Agent Harness, live Sessions, SQLite store, User settings, MCP tools")
   System_Ext(claude, "claude-agent-acp")
@@ -48,7 +48,7 @@ C4Context
 | ACP wire                                                             | The Hub                                                    | `libs/effect-acp` (`connectAcpAgent`)                                                                                                                                                    |
 | Provider process spawn                                               | The Hub, with Effect's Node `ChildProcessSpawner`          | `libs/hub`                                                                                                                                                                               |
 | Provider runtimes                                                    | Child processes of the Hub                                 | Claude and Codex: user-installed under `~/.hoa/providers/<id>/runtime/<version>/` (ADR 0017). Antigravity and Cursor: the vendor CLI from PATH (`agy acp`, `cursor-agent acp`; ADR 0013) |
-| Sync client, Selection, drafts, components                           | The webview                                                | `libs/ui`                                                                                                                                                                                |
+| Sync client, Selection, Virtual draft, components                    | The webview                                                | `libs/ui`                                                                                                                                                                                |
 | Window-local processes (the Hub launcher, file listing for mentions) | Tauri shell plugin, or the VS Code extension host over IPC | `libs/context-services-tauri`, `apps/vscode/src/host`                                                                                                                                    |
 | Hub                                                                  | Detached Node process, one per HOA home (HOA and HOA Dev)  | `libs/hub`                                                                                                                                                                               |
 
@@ -69,19 +69,19 @@ flowchart LR
   subgraph W1["Desktop webview"]
     U1["Components"]
     S1["Sync client<br/>copy of session state"]
-    L1["Selection, drafts"]
+    L1["Selection, Virtual draft"]
   end
   subgraph W2["VS Code webview"]
     U2["Components"]
     S2["Sync client<br/>copy of session state"]
-    L2["Selection, drafts"]
+    L2["Selection, Virtual draft"]
   end
   subgraph Hub["hoa-hub"]
     CMD["Session commands<br/>serialized admission"]
     ATT["Attachments<br/>which windows hold which Sessions"]
     HARN["Agent Harness<br/>lifecycle, turns, Pending interactions"]
     SNAP["Backend harness snapshots<br/>single writer, revisions"]
-    FEED["Roster feed + session feeds"]
+    FEED["Session and Provider summaries,<br/>individual Session feeds"]
   end
   AG["Provider runtime<br/>one per launch target"]
 
@@ -122,25 +122,27 @@ flowchart TD
   E -- no --> H["Cancel any turn and settle interactions.<br/>Close the Session and its subagents."]
 ```
 
-- **Attachments belong to individual Sessions.** Suppose desktop has Session A open and VS Code windows have Sessions B and C open. When desktop disconnects, A's attachment expires after 5 seconds. The windows attached to B and C have no effect on A's deadline.
+- **Each window can hold several Sessions open.** Suppose desktop opens A and B, and VS Code opens B and C. Both windows share the Hub's one instance of B. If desktop stays disconnected for five seconds, A closes. B and C stay open through VS Code's attachments.
 - **A parent and its subagents are one unit.** Attaching to any member attaches to the whole tree, and the tree closes together.
 - **Quitting and reloading get the same five-second reconnect window.** A Pending interaction can wait indefinitely while a connected window remains attached to the Session. When the last attachment expires, the Hub cancels both progressing and blocked turns, settles Pending interactions as cancelled, and closes the Session.
-- **The Hub revokes the orphan's MCP credentials and reclaims its live state.** The Hub makes one time-bounded close attempt if the Provider advertises support. A Session can remain loaded in the agent until the Provider stops. An attached Session or retained work keeps the Provider up.
+- **The Hub revokes the orphan's MCP credentials and reclaims its active state.** The Composer draft stays in Hub memory. The Hub makes one time-bounded close attempt if the Provider advertises support. A Session can remain loaded in the agent until the Provider stops. An attached Session or retained work keeps the Provider up.
 
 ## Two windows, one session
 
-| Situation                           | What happens                                                                                                                                |
-| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| A turn streams                      | Both windows show it live                                                                                                                   |
-| A permission or elicitation appears | Both show it. The first valid answer settles it in both                                                                                     |
-| Both Send at the same moment        | The first starts the turn. The second is refused, and its text returns to that window's draft with a notice                                 |
-| Both choose Queue                   | The messages merge into one Queued message, shown in both. Edit moves it to the draft of the window that clicked                            |
-| One window Snoozes                  | The session is deactivated for both. Each window showing it clears its Selection, so no stale transcript stays up                           |
-| One window deletes the session      | It disappears from both                                                                                                                     |
-| One window starts a Handoff         | Send is locked on the source session in both, and on every session in the starting window. Only the starting window navigates to the target |
-| A turn ends or needs attention      | One attached window notifies: the one that started the turn if it is connected, otherwise the most recently active                          |
+| Situation                            | What happens                                                                                                                                |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| A turn streams                       | Both windows show it live                                                                                                                   |
+| A permission or elicitation appears  | Both show it. The first valid answer settles it in both                                                                                     |
+| Both edit the Composer draft         | The Hub publishes the last committed whole draft to both windows                                                                            |
+| Both Send the same draft version     | The first starts the turn. The second gets the existing acceptance                                                                          |
+| One window chooses Queue Edit        | The Hub moves the Queued message into the shared Composer draft. Both windows see the result                                                |
+| One window rewinds to edit a message | The Hub restores the recalled content into the shared Composer draft. Both windows see the result                                           |
+| One window Snoozes                   | The session is deactivated for both. Each window showing it clears its Selection, so no stale transcript stays up                           |
+| One window deletes the session       | It disappears from both                                                                                                                     |
+| One window starts a Handoff          | Send is locked on the source session in both, and on every session in the starting window. Only the starting window navigates to the target |
+| A turn ends or needs attention       | One attached window notifies: the one that started the turn if it is connected, otherwise the most recently active                          |
 
-Selection, unsent drafts, the Virtual draft and scroll position are never shared.
+Each window keeps its own Selection, Virtual draft, caret and scroll position.
 
 ## Reloading, reconnecting and restarting
 
@@ -151,8 +153,8 @@ Selection, unsent drafts, the Virtual draft and scroll position are never shared
 | Back after the Hub exited                       | The window starts a new Hub and opens with no chat selected                                                                                       |
 | Hub crash                                       | In-flight turns are interrupted. Windows start a new Hub and reopen their Selected session from the agent's history                               |
 
-- **Unsent drafts** are lost on a reload and kept through a dropped socket or a Hub crash.
-- **A fresh chat snapshot can confirm a Send.** After a socket drop, the surviving window looks for its command ID on a user message in the same Hub's Session snapshot. A match confirms acceptance. If the outcome stays unknown, the window offers the pending draft and attachments with a "may already have been sent" notice. The user decides whether to retry. After a page reload, the window can recover Hub-accepted Session state. Its pending draft lived in page memory.
+- **The shared Composer draft** comes back with the Session snapshot when a window reconnects or reopens the Session in the same Hub, including after Snooze, Provider restart, or last-attachment expiry. A Hub restart loses its in-memory drafts. A surviving window can still offer content it held for an unconfirmed request.
+- **A fresh chat snapshot can confirm a Send.** After a socket drop, the surviving window looks for its command ID or shared draft idempotency key on a user message in the same Hub's Session snapshot. A match confirms acceptance. If the outcome stays unknown, the window offers the pending content and attachments with a "may already have been sent" notice. The user decides whether to retry.
 
 ## Reopening a session
 

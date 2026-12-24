@@ -4,13 +4,17 @@
 
 ## Decisions from the #726 plan review
 
+- Use HOA's existing Effect stack for the Hub and window session sync. Extend `/clients` with Effect `Schema` and `Socket`, keep the Hub Harness in its own `AtomRegistry`, and feed the existing selector atoms from the window's copy of Hub state.
 - The Hub serializes admission and state transitions. Admitted work runs in the Hub independently of the originating socket. Prompt acceptance is acknowledged before completion so interaction responses and Cancel can be handled during the turn.
+- The Hub owns one Composer draft per materialized Session. Ordinary whole-draft edits use Hub commit order. Send, Queue and Steer consume the submitted version, and delayed edits cannot overwrite the result of a Composer action that consumed or restored content. Each draft version has an idempotency key so two windows submitting it start one turn. PR 3 adds drafts to the Session feed, PR 4 adds the commands, and PR 6 switches the Composer to Hub state and amends ADR 0009.
 - The five-second reconnect window preserves attachments. A Pending interaction can wait indefinitely while a connected window is attached to its Session. When the last attachment expires, cancel any turn, settle Pending interactions as cancelled and close the Session and its subagents. The Hub's ten-second idle timer runs from the last client disconnect. The cutover amends ADR 0009 to record this lifetime rule.
 - A Queued message can start when an attached window is connected. Discard a message that is still queued when the last attachment expires.
-- When an orphaned Session is eligible for cleanup, revoke its MCP credentials and release its live state. Attempt agent-side close once, with a timeout, if the Provider advertises support. An attached Session or retained work can keep the shared Provider up even if the agent could not close the orphan.
-- Protocol 9 keeps the 16 MiB frame cap and preserves the Composer's 15 MiB decoded image limit. Large payloads span frames for Send, Queue, live delivery and replay. Admit a Send or Queue only after the Hub has assembled the request. Discard partial transfers on disconnect and let the surviving window keep the draft for an explicit retry.
-- Pending Send text and attachments live in window memory. The accepted user message carries the Send's command ID, so a fresh same-Hub chat snapshot can confirm acceptance after a socket drop. If acceptance remains unknown, the surviving window offers the draft with a warning and leaves retry to the user. A full reload can recover Hub-accepted state.
+- When an orphaned Session is eligible for cleanup, revoke its MCP credentials and release its active state. Attempt agent-side close once, with a timeout, if the Provider advertises support. An attached Session or retained work can keep the shared Provider up even if the agent could not close the orphan. Keep the Composer draft through Session close and Provider restart. Release it on Session deletion or Hub exit.
+- Protocol 9 keeps the 16 MiB message cap. Inline image bytes are uploaded once and then referenced by attachment ID. Path-backed images travel as absolute file references and each window loads its own preview. Large payloads span messages, and the Hub discards partial transfers on disconnect. Restoring queued content preserves inline images even if the combined draft exceeds the 15 MiB decoded limit for Send and Queue.
+- The Hub reads the current contents of path-backed images when a prompt goes to the Provider. Embedded ACP images are still limited to 10 images, 5 MiB each, and 15 MiB total. Path-backed images stay as references in the transcript feed, replay, and the Developer RPC log.
+- The accepted user message carries the Send's command ID and, for a shared draft, its idempotency key. A fresh same-Hub snapshot can confirm acceptance after a socket drop. If acceptance remains unknown, the surviving window offers the submitted content with a warning and leaves retry to the user.
 - The Hub resolves its launch profile and HOA home once and supplies them to settings, Provider and cache code. PR 3 verifies that a packaged Dev Hub leaves production state untouched.
+- App settings changes apply immediately. Hand edits to `settings.json` are applied at the next Hub startup, even if the app saves an unrelated field first. Automatic reload is follow-up work.
 
 These documents describe how HOA is built today. Keep them current: a change that alters what they describe updates them in the same PR.
 
@@ -19,6 +23,14 @@ These documents describe how HOA is built today. Keep them current: a change tha
 | [Sessions and Provider runtimes](./sessions-and-provider-runtimes.md) | System context: which process owns agents, session state, settings and the database, and how windows share a session |
 | [Inside the Hub](./inside-the-hub.md)                                 | The Hub process: lifecycle, `/clients`, session sync, attachments, the Hub store, MCP tool calls, security           |
 | [The Agent Harness and session state](./harness-and-session-state.md) | The Harness inside the Hub: Provider runtimes, state model, session flow. Also what stays in each window             |
+
+## Additional cutover verification
+
+- Two subscribed windows see the same draft. The last ordinary edit committed by the Hub wins. Two Sends of the same version start one turn, and a delayed pre-Rewind edit leaves the restored draft intact.
+- Reopening a Session in the same Hub restores its draft after Snooze, Provider restart, or last-attachment expiry. Queue Edit and Cancel preserve over-limit inline content so the user can trim it.
+- Text edits reuse uploaded inline images. Path-backed images reach windows as references in live delivery, replay, and the Developer RPC log. Desktop and VS Code load their own previews, including an unavailable preview for a missing file.
+- A Queued prompt reads a changed file at dispatch, and an unreadable or over-limit embedded image leaves its text and attachments available in the Composer. The Hub enforces the embedded image caps across inline and path-backed sources.
+- A hand edit survives an unrelated app settings save. The live snapshot applies the app patch and uses the hand edit after Hub restart.
 
 ## Protected areas
 
@@ -39,8 +51,8 @@ New features normally work **inside** the areas below. Changing an area itself n
 7. **What is stored where.**
    - The Hub store holds Projects, Tracked sessions, Pins, Workstreams and session links. It also records local session removals and legacy branch import outcomes, for cross-home import.
    - HOA home (`~/.hoa`; `~/.hoa-dev` for HOA Dev, root ADR 0008) holds User settings, Provider runtimes and per-provider caches. The Hub is the only writer of User settings and of the caches. HOA home also holds the Hub's own files: its databases, their backups (`sql-backups/`), logs and discovery files.
-   - The Hub's memory holds live Session state: transcripts, Prompt turns, Pending interactions, Queued messages and attachments. It is lost when the Hub exits.
-   - Each window's memory holds its Selection, unsent drafts and Virtual draft. Its window ID survives a reload: in `sessionStorage` on desktop, and in an equivalent still to be confirmed for VS Code.
+   - The Hub's memory holds live Session state, including transcripts, Composer drafts, Prompt turns, Pending interactions, Queued messages and attachments. It is lost when the Hub exits.
+   - Each window's memory holds its Selection, Virtual draft, editor state, and any content it is holding for an unconfirmed request. Its window ID survives a reload: in `sessionStorage` on desktop, and in an equivalent still to be confirmed for VS Code.
    - The webview's `localStorage` holds UI-only state that is safe to lose: panel layouts, collapsed sections, whether the Developer panel is open, and the theme paint cache. The desktop window's size and position are kept by the Tauri window-state plugin.
    - The agents own transcripts; HOA does not store them.
    - Do not add a new place to store data, and do not write a **destructive** Hub schema migration: one that drops or renames a table or column, or deletes or rewrites existing rows. Additive migrations are ordinary work.
