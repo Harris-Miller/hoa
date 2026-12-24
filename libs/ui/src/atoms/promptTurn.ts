@@ -4,7 +4,7 @@
  */
 import type { Analytics } from '@lib/context-services';
 import { makePromptTurns } from '@lib/hub/harness/promptTurn';
-import type { PromptTurnInput } from '@lib/hub/harness/promptTurn';
+import type { PromptTurnMeta } from '@lib/hub/harness/promptTurn';
 import { Effect } from 'effect';
 
 import { promptSent } from '../analytics/catalog.ts';
@@ -27,10 +27,8 @@ export {
 export type { PromptTurnInput, PromptTurnResult } from '@lib/hub/harness/promptTurn';
 
 /** Captured once the Harness accepted the content. Never the text. */
-const trackPromptSent = (input: PromptTurnInput) =>
-  input.trackAnalytics === true
-    ? captureEvent(promptSent({ attachmentCount: input.attachments?.length ?? 0, launchTarget: input.launchTarget }))
-    : Effect.void;
+const trackPromptSent = ({ attachmentCount, launchTarget, trackAnalytics }: PromptTurnMeta) =>
+  trackAnalytics === true ? captureEvent(promptSent({ attachmentCount, launchTarget })) : Effect.void;
 
 export const { sendPromptTurn, steerPromptTurn } = makePromptTurns<
   Analytics | Effect.Services<ReturnType<typeof notifySessionAttention>>

@@ -74,6 +74,26 @@ describe('reopenSelectionAfterRestart', () => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect('re-reads Selection once usable: a Session selected while waiting reopens instead', () =>
+    Effect.gen(function* () {
+      const s = yield* setup();
+      s.registry.set(selectedAtom, { _tag: 'Session', sessionId: 'a' });
+      const saved = captureStateBeforeRestart(s.registry, CLAUDE);
+      s.stop();
+      const usable = yield* Deferred.make<undefined>();
+      const reopen = yield* reopenSelectionAfterRestart(s.registry, CLAUDE, saved, Deferred.await(usable)).pipe(
+        Effect.provide(mockHostLayer),
+        Effect.forkChild({ startImmediately: true }),
+      );
+      s.registry.set(selectedAtom, { _tag: 'Session', sessionId: 'b' });
+      yield* Deferred.succeed(usable, undefined);
+      yield* Fiber.join(reopen);
+      assert.strictEqual(s.statusOf('b'), 'active');
+      assert.strictEqual(s.statusOf('a'), 'inactive');
+      assert.deepStrictEqual(s.registry.get(selectedAtom), { _tag: 'Session', sessionId: 'b' });
+    }).pipe(Effect.scoped),
+  );
+
   it.effect('does not override a selection that changed during the restart', () =>
     Effect.gen(function* () {
       const s = yield* setup();

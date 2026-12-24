@@ -22,14 +22,14 @@ This document covers what runs **inside one webview** (the desktop WebView or a 
 
 ## Where the code lives
 
-The portable Harness is source in `libs/hub/src/harness/`, imported as `@lib/hub/harness/<module>`. It still **runs in the webview**, on the webview's atom registry and Host services; the Hub does not import it yet (#726, PR 3).
+The portable Harness is source in `libs/hub/src/harness/`, imported as `@lib/hub/harness` or `@lib/hub/harness/<module>`. It still **runs in the webview**, on the webview's atom registry and Host services; the Hub does not import it yet (#726, PR 3).
 
 | Lives in `@lib/hub/harness`                                                                   | Stays in `@lib/ui`                                                                                                                                   |
 | --------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
 | State model, reducer, transitions, snapshot writer, atom families, chunk buffer, RPC wire log | Selection and UI selectors (`backendState.atoms.ts`)                                                                                                 |
 | ACP connection, session RPCs, Backend harness and Provider lifecycle                          | Restart Selection policy and the lifecycle AtomFns (`harness.atoms.ts`, `sessionReactivation.ts`)                                                    |
 | Harness event fold, Prompt turn (Send, Steer, Cancel), Config changes                         | What the fold and the turn do to the window: Virtual Bind, Tracked sessions, Attention, analytics (`harnessEventFold.ts`, `promptTurn.ts` bind them) |
-| Rewind, Unarchive and Rename                                                                  | Activate, Deactivate, Fork, Archive, Materialize, Composer drafts, Queued message, Spawned subagents                                                 |
+| Activate, Deactivate, Fork, Archive, Unarchive, Rewind and Rename (window effects via hooks)  | Those hooks' window side (`sessionLifecycle.ts`), Materialize, Composer drafts, Queued message, Spawned subagents                                    |
 | `McpSessions`, the credential operations a connection needs                                   | The Hub client that implements it (`hubSessions.ts`)                                                                                                 |
 
 The harness imports no `node:*`, SQLite or `@lib/ui` code.

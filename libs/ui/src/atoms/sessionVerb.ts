@@ -1,7 +1,7 @@
-/** Helpers shared by the Session verbs (`sessionLifecycle.ts`, `sessionTeardown.ts`, `sessionReactivation.ts`). */
 import type { BackendHarnessSnapshot } from '@lib/hub/harness/acpSessionBootstrap';
 import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
 import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
+/** Helpers shared by the Session verbs (`sessionLifecycle.ts`, `sessionTeardown.ts`, `sessionReactivation.ts`). */
 import type { Registry } from '@lib/hub/harness/sessionVerb';
 import { Effect } from 'effect';
 

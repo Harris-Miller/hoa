@@ -60,7 +60,7 @@ export type HarnessEventFoldHooks = {
     kind: 'elicitation' | 'permission',
   ) => Effect.Effect<unknown, never, HostServices>;
   /** The Backend harness became usable. */
-  readonly onUsable: () => Effect.Effect<void, unknown, HostServices>;
+  readonly onUsable: () => Effect.Effect<void, never, HostServices>;
 };
 
 export const makeHarnessEventFold = ({
@@ -171,15 +171,7 @@ export const makeHarnessEventFold = ({
     onPhase: (phase, failure) => {
       update(current => applyBootstrapPhase(current, phase, failure));
       if (phase === 'usable') {
-        runFork(
-          hooks
-            .onUsable()
-            .pipe(
-              Effect.catchCause(cause =>
-                Effect.logWarning('bindVirtualOnUsable failed', cause).pipe(annotateLaunchTargetLogs(launchTarget)),
-              ),
-            ),
-        );
+        runFork(hooks.onUsable());
       }
     },
     onRpcMessage: (direction, message) => {

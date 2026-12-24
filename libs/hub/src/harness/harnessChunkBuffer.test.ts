@@ -1,15 +1,36 @@
 import { assert, it } from '@effect/vitest';
-import { initialSessionSnapshot } from '@lib/hub/harness/acpSessionBootstrap';
-import type { BackendHarnessSnapshot } from '@lib/hub/harness/acpSessionBootstrap';
-import { settleBufferedChunks, STREAM_FLUSH_WINDOW_MS } from '@lib/hub/harness/harnessChunkBuffer';
-import { backendHarnessSnapshotAtom, updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
-import { applyLiveSessionUpdate } from '@lib/hub/harness/harnessStateTransitions';
 import { Effect } from 'effect';
 import { AtomRegistry } from 'effect/reactivity';
 import { vi } from 'vitest';
 
-import { CODEX } from './fakeAgent.testing.ts';
+import { initialSessionSnapshot } from './acpSessionBootstrap.ts';
+import type { BackendHarnessSnapshot } from './acpSessionBootstrap.ts';
+import { settleBufferedChunks, STREAM_FLUSH_WINDOW_MS } from './harnessChunkBuffer.ts';
 import { makeHarnessEventFold } from './harnessEventFold.ts';
+import { backendHarnessSnapshotAtom, updateHarnessSnapshot } from './harnessSnapshot.ts';
+import { applyLiveSessionUpdate } from './harnessStateTransitions.ts';
+
+const CODEX = 'codex-acp' as const;
+
+/** A fold whose window-owned effects do nothing: only the transcript matters here. */
+const makeFold = (registry: AtomRegistry.AtomRegistry) =>
+  makeHarnessEventFold({
+    launchTarget: CODEX,
+    registry,
+    runFork: () => undefined,
+    hooks: {
+      mcp: {
+        begin: () => Effect.die('unused'),
+        revokeLaunchTarget: () => Effect.void,
+        revokeSession: () => Effect.void,
+      },
+      onConfigOptionIndexPublished: () => undefined,
+      onConnectionLost: () => undefined,
+      onModelsAdded: () => undefined,
+      onPending: () => Effect.void,
+      onUsable: () => Effect.void,
+    },
+  });
 
 /** Fake timers for the test's scope, restored when the scope closes. */
 const useFakeTimers = Effect.acquireRelease(
@@ -97,12 +118,7 @@ it.effect('coalescing never changes the transcript: random streams equal applyin
         }),
       );
       seeded(registry);
-      const fold = makeHarnessEventFold({
-        launchTarget: CODEX,
-        registry,
-        runFork: () => undefined,
-        setModelPickerPrefs: () => undefined,
-      });
+      const fold = makeFold(registry);
       let reference = registry.get(backendHarnessSnapshotAtom(CODEX));
       for (let step = 0; step < 120; step += 1) {
         const sessionId = SESSIONS[random() < 0.7 ? 0 : 1];
@@ -138,12 +154,7 @@ it.effect('settling when a mount ends publishes held text, and drops it quietly 
     const open = () => {
       const registry = AtomRegistry.make();
       seeded(registry);
-      const fold = makeHarnessEventFold({
-        launchTarget: CODEX,
-        registry,
-        runFork: () => undefined,
-        setModelPickerPrefs: () => undefined,
-      });
+      const fold = makeFold(registry);
       fold.onSessionUpdate('s1', chunk);
       return registry;
     };

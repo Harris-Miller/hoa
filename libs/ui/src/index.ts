@@ -102,6 +102,9 @@ export * from '@lib/hub/harness/acpSessionBootstrap';
 export * from '@lib/hub/harness/agentLaunchTarget';
 export * from './host/sessionEntryKey.ts';
 export * from '@lib/hub/harness/backendHarness';
+// These take precedence over the `export *`s of the same names.
+export { registerBackendConnection, runBackendHarness } from './host/harnessCompat.ts';
+export type { BackendConnectionReports, BackendHarnessCallbacks } from './host/harnessCompat.ts';
 export * from '@lib/hub/harness/clientHandlers';
 export * from '@lib/hub/harness/configOptionIndexUi';
 export * from '@lib/hub/harness/configProbe';
