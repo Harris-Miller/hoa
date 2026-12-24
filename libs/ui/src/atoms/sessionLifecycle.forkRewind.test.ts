@@ -1,6 +1,7 @@
 import { posix } from 'node:path';
 
 import { assert, describe, it } from '@effect/vitest';
+import { makeAcpError } from '@lib/effect-acp';
 import { Effect, Fiber, Layer } from 'effect';
 import { layerNoop } from 'effect/FileSystem';
 import { systemError } from 'effect/PlatformError';
@@ -13,7 +14,7 @@ import { initialSessionSnapshot } from '../host/acpSessionBootstrap.ts';
 import { AgentCapabilityMissing } from '../host/agentCapabilities.ts';
 import { ImageAttachmentRejected } from '../host/composerImageAttachment.ts';
 import { markSessionInactive } from '../host/harnessStateTransitions.ts';
-import { reduceSessionUpdate } from '../host/sessionUpdateReducer.ts';
+import { reduceSessionUpdate, rewindCursorForItem } from '../host/sessionUpdateReducer.ts';
 import type { UserMessageImageRef } from '../host/sessionUpdateReducer.ts';
 import { initialSubagentSnapshot } from '../host/subagent.ts';
 import { backendHarnessSnapshotAtom, selectedAtom } from './backendState.atoms.ts';
@@ -183,11 +184,11 @@ describe('fork and rewind', () => {
   it.effect('invalidates only the exact cursor rejected as absent from current rewind history', () =>
     Effect.gen(function* () {
       const s = yield* setup({
-        rewindError: {
-          code: -32602,
-          data: { cursorId: 'before:two' },
-          message: 'Invalid params: Cursor before:two is not a rewind position of session s1',
-        },
+        rewindResponse: makeAcpError(
+          -32602,
+          'Invalid params: Cursor before:two is not a rewind position of session s1',
+          { cursorId: 'before:two' },
+        ),
       });
       yield* s.type('keep this draft');
       const beforeItems = s.snapshot().sessions.s1.transcript.items;
@@ -200,6 +201,20 @@ describe('fork and rewind', () => {
       const retry = yield* Effect.flip(runAtomFn(s.registry, s.atoms.editFromHereAtomFn, edit('two')));
       assert.instanceOf(retry, SessionRewindCursorUnavailable);
       assert.deepStrictEqual(s.calls, ['rewind:s1:before:two']);
+      updateHarnessSnapshot(s.registry, CODEX, current => {
+        const session = current.sessions.s1;
+        const transcript = reduceSessionUpdate(session.transcript, {
+          sessionUpdate: 'cursor_update',
+          cursorId: 'fresh:two',
+          capabilities: { rewind: {} },
+          anchor: { type: 'user_message', messageId: 'two', position: 'before' },
+        });
+        return { ...current, sessions: { s1: { ...session, transcript } } };
+      });
+      assert.strictEqual(rewindCursorForItem(s.snapshot().sessions.s1.transcript, 'two')?.cursorId, 'fresh:two');
+      const staleConfirmation = yield* Effect.flip(runAtomFn(s.registry, s.atoms.editFromHereAtomFn, edit('two')));
+      assert.instanceOf(staleConfirmation, SessionRewindCursorUnavailable);
+      assert.deepStrictEqual(s.calls, ['rewind:s1:before:two']);
     }).pipe(Effect.scoped),
   );
   it.effect('keeps a cursor that was reannounced while its Rewind was in flight', () =>
@@ -207,20 +222,23 @@ describe('fork and rewind', () => {
       const gate = yield* gated;
       const s = yield* setup({
         duringRewind: gate.during,
-        rewindError: {
-          code: -32602,
-          data: { cursorId: 'before:two' },
-          message: 'Invalid params: Cursor before:two is not a rewind position of session s1',
-        },
+        rewindResponse: makeAcpError(
+          -32602,
+          'Invalid params: Cursor before:two is not a rewind position of session s1',
+          { cursorId: 'before:two' },
+        ),
       });
       const rewinding = yield* Effect.forkChild(s.run(edit('two')));
       yield* gate.started;
       updateHarnessSnapshot(s.registry, CODEX, current => {
         const session = current.sessions.s1;
-        const cursors = new Map(session.transcript.cursors);
-        const cursor = cursors.get('before:two');
-        if (cursor !== undefined) cursors.set('before:two', { ...cursor });
-        return { ...current, sessions: { s1: { ...session, transcript: { ...session.transcript, cursors } } } };
+        const transcript = reduceSessionUpdate(session.transcript, {
+          sessionUpdate: 'cursor_update',
+          cursorId: 'before:two',
+          capabilities: { rewind: {} },
+          anchor: { type: 'user_message', messageId: 'two', position: 'before' },
+        });
+        return { ...current, sessions: { s1: { ...session, transcript } } };
       });
       yield* gate.release;
       yield* Fiber.join(rewinding);
@@ -229,7 +247,7 @@ describe('fork and rewind', () => {
   );
   it.effect('does not invalidate a cursor for an unrelated Invalid params response', () =>
     Effect.gen(function* () {
-      const s = yield* setup({ rewindError: { code: -32602, message: 'Invalid params' } });
+      const s = yield* setup({ rewindResponse: makeAcpError(-32602, 'Invalid params') });
       assert.isFalse(yield* runAtomFn(s.registry, s.atoms.editFromHereAtomFn, edit('two')));
       assert.isTrue(s.snapshot().sessions.s1.transcript.cursors.has('before:two'));
       assert.strictEqual(s.draft(), '');

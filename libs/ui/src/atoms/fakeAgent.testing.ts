@@ -3,7 +3,7 @@
  * `registerBackendConnection`, released with the test's scope), a disposable registry, and a phase flip.
  */
 import { makeAcpError } from '@lib/effect-acp';
-import type { RewindSessionResponse, SessionSteeringResponse, StopReason } from '@lib/effect-acp';
+import type { AcpError, RewindSessionResponse, SessionSteeringResponse, StopReason } from '@lib/effect-acp';
 import { Deferred, Effect } from 'effect';
 import type { Scope } from 'effect';
 import { AsyncResult, AtomRegistry } from 'effect/reactivity';
@@ -82,9 +82,7 @@ export type FakeAgentOpts = FakeSetConfig & {
   /** Runs inside `_session/rewind` before it resolves. */
   readonly duringRewind?: Effect.Effect<void>;
   /** What `_session/rewind` answers (default: `{ rewound: true }`). */
-  readonly rewindResponse?: RewindSessionResponse;
-  /** JSON-RPC error returned by `_session/rewind`, after `duringRewind`. */
-  readonly rewindError?: { readonly code: number; readonly data?: unknown; readonly message: string };
+  readonly rewindResponse?: RewindSessionResponse | AcpError;
   /** Collects each session RPC's request params (minus the hub `mcpServers`), to see exactly what went on the wire. */
   readonly requests?: SessionRequest[];
   readonly failArchive?: boolean;
@@ -282,13 +280,9 @@ export const installFakeAgent = (
       },
       sessionRewind: ({ sessionId, cursorId }: { sessionId: string; cursorId: string }) => {
         calls.push(`rewind:${sessionId}:${cursorId}`);
-        if (opts.rewindError !== undefined) {
-          return Effect.andThen(
-            opts.duringRewind ?? Effect.void,
-            Effect.fail(makeAcpError(opts.rewindError.code, opts.rewindError.message, opts.rewindError.data)),
-          );
-        }
-        return Effect.as(opts.duringRewind ?? Effect.void, opts.rewindResponse ?? { rewound: true as const });
+        const response = opts.rewindResponse ?? { rewound: true as const };
+        const result = 'code' in response ? Effect.fail(response) : Effect.succeed(response);
+        return Effect.andThen(opts.duringRewind ?? Effect.void, result);
       },
       sessionRename: ({ sessionId }: { sessionId: string }) => {
         calls.push(`rename:${sessionId}`);

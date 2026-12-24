@@ -61,6 +61,7 @@ import {
   rewindSession as rewindOnAgent,
   unarchiveSession as unarchiveOnAgent,
 } from '../host/sessionRpc.ts';
+import { patchSession } from '../host/sessionSnapshot.ts';
 import { normalizeSystemPrompt } from '../host/sessionSystemPrompt.ts';
 import { annotateLaunchTargetLogs, annotateSessionLogs } from '../host/sessionTelemetry.ts';
 import { rewindablePosition, trimTranscriptToCursor } from '../host/sessionUpdateReducer.ts';
@@ -654,13 +655,10 @@ export const rewindSession = Effect.fn('rewindSession')(
             }
             return {
               ...current,
-              sessions: {
-                ...current.sessions,
-                [arg.sessionId]: {
-                  ...session,
-                  transcript: removeRejectedCursor(session.transcript, arg.cursorId),
-                },
-              },
+              sessions: patchSession(current.sessions, arg.sessionId, existing => ({
+                ...existing,
+                transcript: removeRejectedCursor(existing.transcript, arg.cursorId),
+              })),
             };
           });
         }),
@@ -672,16 +670,12 @@ export const rewindSession = Effect.fn('rewindSession')(
     updateHarnessSnapshot(registry, arg.launchTarget, current => {
       // A run that lost its request (connection loss, inactivation) must not trim what replaced it.
       if (!holdsRewind(current, arg.sessionId, arg.owner)) return current;
-      const session = current.sessions[arg.sessionId];
       return {
         ...current,
-        sessions: {
-          ...current.sessions,
-          [arg.sessionId]: {
-            ...session,
-            transcript: trimTranscriptToCursor(session.transcript, arg.cursorId),
-          },
-        },
+        sessions: patchSession(current.sessions, arg.sessionId, session => ({
+          ...session,
+          transcript: trimTranscriptToCursor(session.transcript, arg.cursorId),
+        })),
       };
     });
     return true;
