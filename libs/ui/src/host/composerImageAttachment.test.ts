@@ -1,3 +1,5 @@
+import { posix } from 'node:path';
+
 import { assert, describe, it } from '@effect/vitest';
 import { Effect, Layer } from 'effect';
 import { layerNoop } from 'effect/FileSystem';
@@ -34,9 +36,10 @@ describe('composerImageAttachmentFromPath with a declared type', () => {
 
   it.effect('reads an extensionless file declared as an allowed image', () =>
     Effect.gen(function* () {
-      const attachment = yield* composerImageAttachmentFromPath('/tmp/shot', 'image/png');
+      const path = posix.join('/tmp', 'shot');
+      const attachment = yield* composerImageAttachmentFromPath(path, 'image/png');
       assert.strictEqual(attachment.mimeType, 'image/png');
-      const rejected = yield* Effect.flip(composerImageAttachmentFromPath('/tmp/shot', 'image/svg+xml'));
+      const rejected = yield* Effect.flip(composerImageAttachmentFromPath(path, 'image/svg+xml'));
       assert.strictEqual(rejected.message, 'Unsupported image file: shot');
     }).pipe(Effect.provide(layers)),
   );

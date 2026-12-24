@@ -3,6 +3,7 @@
 import type { CursorUpdate, SessionFailure, SessionFailureAction, SessionFailureSeverity } from '@lib/effect-acp';
 import { isSessionFailureAction, isSessionFailureSeverity } from '@lib/effect-acp';
 
+import { generatedBlockRanges } from '../components/sessionChat/transcript/markdown/stripEmbeddedContextBlocks.ts';
 import { isRecord } from '../isRecord.ts';
 import { optString, withoutUndefined } from '../optionalFields.ts';
 import { knownLaunchTarget } from './agentLaunchTarget.ts';
@@ -289,16 +290,21 @@ export const extractImageRefsFromContent = (content: unknown): readonly UserMess
  */
 const liftImageMarkdownLinks = (
   text: string,
+  replayPrefix?: string,
 ): { readonly images: readonly UserMessageImageRef[]; readonly text: string } => {
   const links = findMarkdownLinks(text);
   if (links.length === 0) {
     return { images: [], text };
   }
 
+  // A generated wrapper may span several replay chunks. Leave its links in the text for recall to strip.
+  const generated = replayPrefix === undefined ? [] : generatedBlockRanges(replayPrefix + text, true);
+  const offset = replayPrefix?.length ?? 0;
   const imageLinks = links.filter(
     link =>
-      (link.href.startsWith('file://') && IMAGE_EXT_RE.test(link.href)) ||
-      mimeTypeForDataImageHref(link.href) !== undefined,
+      ((link.href.startsWith('file://') && IMAGE_EXT_RE.test(link.href)) ||
+        mimeTypeForDataImageHref(link.href) !== undefined) &&
+      !generated.some(([start, end]) => offset + link.start >= start && offset + link.start < end),
   );
   if (imageLinks.length === 0) {
     return { images: [], text };
@@ -805,8 +811,8 @@ export const stampUserMessageTiming = (
 });
 
 /** A Harness-sent Subagent report's text is verbatim: lifting would strip image links from its echoed task or body. */
-const liftUserText = (text: string, verbatim: boolean) =>
-  verbatim ? { images: [] as const, text } : liftImageMarkdownLinks(text);
+const liftUserText = (text: string, verbatim: boolean, replayPrefix?: string) =>
+  verbatim ? { images: [] as const, text } : liftImageMarkdownLinks(text, replayPrefix);
 
 export const appendUserChatMessage = (
   transcript: SessionTranscript,
@@ -1021,7 +1027,10 @@ export const reduceSessionUpdate = (transcript: SessionTranscript, update: unkno
       const verbatim =
         rawText !== undefined &&
         (opensSubagentReport(rawText) || (existing?.kind === 'user_message' && opensSubagentReport(existing.text)));
-      const lifted = rawText === undefined ? { images: [] as const, text: undefined } : liftUserText(rawText, verbatim);
+      const lifted =
+        rawText === undefined
+          ? { images: [] as const, text: undefined }
+          : liftUserText(rawText, verbatim, existing?.kind === 'user_message' ? existing.text : '');
       return appendUserMessageChunk(transcript, messageId, lifted.text, [...blockImages, ...lifted.images]);
     }
 

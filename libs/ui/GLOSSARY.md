@@ -41,7 +41,7 @@ A per-user-message action that rolls a Session back to just before that message,
 _Avoid_: undo, revert, rollback
 
 **Edit from here**:
-The user action on a user message: **Rewind** to that message, then append it (text, Filesystem Mention links and images) to its Session's Composer, after whatever the draft holds. Images are recovered and checked against the Composer's caps before the Rewind; the Composer is not editable and nothing can be sent in that Session until it ends. Never sends by itself.
+The user action that **Rewinds** to a user message and appends its text, Filesystem Mention links and images to the Session's existing Composer draft. The Composer recovers images and checks its attachment limits before Rewind. Editing and Send pause in that Session until the action finishes. The user can then edit the draft and choose when to Send.
 _Avoid_: Rewind to here
 
 **Rewind cursor**:
@@ -345,7 +345,7 @@ The Harness's OS idle-sleep hold, kept while any Prompt turn or Background follo
 _Avoid_: sleep inhibitor, caffeinate, wake lock, keep-alive
 
 **Idle session sweep**:
-The Harness's periodic pass that closes active Sessions on launch targets that advertise Session close. A Session is eligible when it has no Pending client request or working Subagent, is outside the Selected view, and has been idle longer than the Idle threshold. The sweep pauses during Handoff. Selecting a closed Session re-activates it.
+The Harness's periodic pass that closes active Sessions on launch targets that advertise Session close. A Session is eligible when it has no Prompt turn, pending Rewind, Background follow-up or running Spawned subagent, is outside the Selected view, and has been idle longer than the Idle threshold. The sweep pauses during Handoff. Selecting a closed Session re-activates it.
 _Avoid_: auto-archive, timeout, expire, reaper
 
 **Idle threshold**:

@@ -1,4 +1,4 @@
-/** Display-only sanitizers for chat markdown (session/load echoes). */
+/** Generated context handling for chat Markdown and prompt recall (session/load echoes). */
 import remarkParse from 'remark-parse';
 import { unified } from 'unified';
 
@@ -41,7 +41,10 @@ export const stripSubagentReportBlocks = (text: string): string =>
 export const prepareChatMarkdownText = (text: string): string =>
   stripSubagentReportBlocks(stripIdeSelectionBlocks(stripSystemReminderBlocks(stripEmbeddedContextBlocks(text))));
 
-const GENERATED_BLOCK_RE = /\n*<(context|system-reminder|ide_selection|subagent-report)\b[^>]*>[\s\S]*?<\/\1>\n*/gi;
+const GENERATED_BLOCK_START = /\n*<(context|system-reminder|ide_selection|subagent-report)\b[^>]*>[\s\S]*?/;
+const GENERATED_BLOCK_END = '</\\1>\\n*';
+const GENERATED_BLOCK_RE = new RegExp(GENERATED_BLOCK_START.source + GENERATED_BLOCK_END, 'gi');
+const STREAMING_GENERATED_BLOCK_RE = new RegExp(`${GENERATED_BLOCK_START.source}(?:${GENERATED_BLOCK_END}|$)`, 'gi');
 
 type MarkdownNode = {
   readonly children?: readonly MarkdownNode[];
@@ -70,28 +73,46 @@ const codeRanges = (text: string): (readonly [number, number])[] => {
  * Adapters append `<context ref="uri">` on its own line, after a `](uri)` link to the same file. Ending the prompt
  * that way, it is theirs even inside code: the user's unclosed fence swallowed it. A closing fence would follow it.
  */
-const isAppendedContext = (text: string, match: RegExpExecArray): boolean => {
+const isAppendedContext = (text: string, match: RegExpExecArray, blocks: RegExp): boolean => {
   const ref = /^\n+<context ref="([^"]+)"/.exec(match[0])?.[1];
   return (
     ref !== undefined &&
     text.slice(0, match.index).includes(`](${ref})`) &&
-    text.slice(match.index).replace(GENERATED_BLOCK_RE, '').trim() === ''
+    text.slice(match.index).replace(new RegExp(blocks), '').trim() === ''
   );
 };
 
 /** The first generated block: appended by an adapter, or its opening tag not quoted in Markdown code. */
-const findGeneratedBlock = (text: string): RegExpExecArray | undefined => {
-  const pattern = new RegExp(GENERATED_BLOCK_RE);
+const findGeneratedBlock = (text: string, blocks: RegExp): RegExpExecArray | undefined => {
+  const pattern = new RegExp(blocks);
   let ranges: ReturnType<typeof codeRanges> | undefined;
   for (let match = pattern.exec(text); match !== null; match = pattern.exec(text)) {
     const opening = text.indexOf('<', match.index);
     ranges ??= codeRanges(text);
-    if (isAppendedContext(text, match) || !ranges.some(([start, end]) => opening >= start && opening < end)) {
+    if (isAppendedContext(text, match, blocks) || !ranges.some(([start, end]) => opening >= start && opening < end)) {
       return match;
     }
     pattern.lastIndex = opening + 1;
   }
   return undefined;
+};
+
+/** Source ranges of generated blocks. A replay chunk can end before its closing tag arrives. */
+export const generatedBlockRanges = (text: string, includeUnclosed = false): (readonly [number, number])[] => {
+  const blocks = includeUnclosed ? STREAMING_GENERATED_BLOCK_RE : GENERATED_BLOCK_RE;
+  const ranges: (readonly [number, number])[] = [];
+  let offset = 0;
+  // Re-parsed after each block: an unclosed fence inside one must not count for what follows it.
+  for (
+    let match = findGeneratedBlock(text, blocks);
+    match !== undefined;
+    match = findGeneratedBlock(text.slice(offset), blocks)
+  ) {
+    const start = offset + match.index;
+    offset = start + match[0].length;
+    ranges.push([start, offset]);
+  }
+  return ranges;
 };
 
 /**
@@ -100,16 +121,16 @@ const findGeneratedBlock = (text: string): RegExpExecArray | undefined => {
  */
 export const recallPromptText = (text: string): string => {
   let recalled = '';
-  let rest = text;
-  // Re-parsed after each removal: an unclosed fence inside a removed block must not count for what follows it.
-  for (let match = findGeneratedBlock(rest); match !== undefined; match = findGeneratedBlock(rest)) {
-    const [block] = match;
-    recalled += rest.slice(0, match.index) + (block.startsWith('\n') || block.endsWith('\n') ? '\n' : '');
-    rest = rest.slice(match.index + block.length);
+  let end = 0;
+  for (const [start, stop] of generatedBlockRanges(text)) {
+    const block = text.slice(start, stop);
+    recalled += text.slice(end, start) + (block.startsWith('\n') || block.endsWith('\n') ? '\n' : '');
+    end = stop;
   }
-  if (rest === text) {
+  if (end === 0) {
     return text;
   }
+  const rest = text.slice(end);
   // At the end, only the newlines a removed block left behind go: trailing spaces are the prompt as typed.
   const joined = rest === '' ? recalled.replace(/\n+$/, '') : recalled + rest;
   return joined.replace(/^(?:[ \t]*\n)+/, '');

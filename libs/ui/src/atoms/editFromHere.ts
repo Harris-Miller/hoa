@@ -137,9 +137,9 @@ export const editFromHere = Effect.fn('editFromHere')(function* (registry: Regis
     yield* validateImageAttachments(
       mergeRecalledAttachments(pendingSessionAttachments(registry, sessionId), recalled.attachments),
     );
-    // Preparing may have waited: the Session, message and cursor must still be the confirmed ones.
+    // Preparing may have waited: the Session, cursor and message content (items are replaced on change) must be unchanged.
     const latest = registry.get(backendHarnessSnapshotAtom(launchTarget));
-    if (!holdsRewind(latest, sessionId, owner) || messageToEdit(registry, arg) === undefined) {
+    if (!holdsRewind(latest, sessionId, owner) || messageToEdit(registry, arg) !== message) {
       return yield* new SessionRewindCursorUnavailable({ cursorId: arg.cursorId });
     }
     const unavailable = rewindRefusal(endClientRequest(latest, sessionId), sessionId);

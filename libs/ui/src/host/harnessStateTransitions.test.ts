@@ -197,6 +197,16 @@ describe('applyConfigResult', () => {
   });
 });
 
+describe('stale Prompt turn and Config change ends', () => {
+  it('leave a replacement Rewind in place', () => {
+    const snapshot = readySnapshot({
+      s1: activeSession('s1', { pendingClientRequest: 'rewind', rewindOwner: 'owner' }),
+    });
+    assert.strictEqual(endConfigChange(snapshot, 's1'), snapshot);
+    assert.strictEqual(endPromptTurn(snapshot, 's1', 'turn', 9), snapshot);
+  });
+});
+
 describe('endClientRequest', () => {
   it('clears pendingClientRequest and promptCancelRequested', () => {
     const snapshot = readySnapshot({

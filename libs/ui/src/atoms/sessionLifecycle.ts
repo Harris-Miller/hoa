@@ -69,7 +69,7 @@ import type { SessionTranscript } from '../host/sessionUpdateReducer.ts';
 import { hasWorkingSubagent, sessionHasLiveWork } from '../host/subagent.ts';
 import { backendHarnessSnapshotAtom, configOptionIndexAtom, requireLaunchTargetUsable } from './backendState.atoms.ts';
 import { cancelPrompt } from './chat.atoms.ts';
-import { updateHarnessSnapshot } from './harnessSnapshot.ts';
+import { modifyHarnessSnapshot, updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { projectsAtom, workspaceFilesAtom } from './projectsState.atoms.ts';
 import { reportRequestError } from './reportRequestError.ts';
 import { rpcWireLogAtom } from './rpcWireLog.ts';
@@ -628,6 +628,9 @@ export const rewindSession = Effect.fn('rewindSession')(
     yield* sessionSpan(arg);
     const snapshot = yield* usableHarnessOrSkip(registry, arg.launchTarget, 'rewindSession');
     if (snapshot === undefined) return false;
+    if (!holdsRewind(snapshot, arg.sessionId, arg.owner)) {
+      return yield* new SessionRewindCursorUnavailable({ cursorId: arg.cursorId });
+    }
     yield* requireAgentCapability(snapshot.agentCapabilities, arg.launchTarget, 'sessionRewind');
     if (
       snapshot.sessions[arg.sessionId]?.pendingClientRequest === 'prompt' ||
@@ -641,6 +644,7 @@ export const rewindSession = Effect.fn('rewindSession')(
       return yield* new SessionRewindCursorUnavailable({ cursorId: arg.cursorId });
     }
     const cursor = transcript.cursors.get(arg.cursorId);
+    if (cursor === undefined) return yield* new SessionRewindCursorUnavailable({ cursorId: arg.cursorId });
     const result = yield* rewindOnAgent(arg.launchTarget, arg.sessionId, arg.cursorId).pipe(
       Effect.tapError(error =>
         Effect.sync(() => {
@@ -667,18 +671,23 @@ export const rewindSession = Effect.fn('rewindSession')(
     );
     if (result === undefined) return false;
     if (!result.rewound) return yield* new SessionRewindRefused({ reason: result.reason });
-    updateHarnessSnapshot(registry, arg.launchTarget, current => {
+    // `false` when the trim was not applied: the caller must not restore the prompt then.
+    return modifyHarnessSnapshot<boolean>(registry, arg.launchTarget, current => {
       // A run that lost its request (connection loss, inactivation) must not trim what replaced it.
-      if (!holdsRewind(current, arg.sessionId, arg.owner)) return current;
-      return {
-        ...current,
-        sessions: patchSession(current.sessions, arg.sessionId, session => ({
-          ...session,
-          transcript: trimTranscriptToCursor(session.transcript, arg.cursorId),
-        })),
-      };
+      if (!holdsRewind(current, arg.sessionId, arg.owner)) return [false, current];
+      const session = current.sessions[arg.sessionId];
+      // The dispatched cursor: the Agent may retract it before it answers.
+      const cursors = new Map(session.transcript.cursors).set(arg.cursorId, cursor);
+      const trimmed = trimTranscriptToCursor({ ...session.transcript, cursors }, arg.cursorId);
+      if (trimmed.items.length === session.transcript.items.length) return [false, current];
+      return [
+        true,
+        {
+          ...current,
+          sessions: patchSession(current.sessions, arg.sessionId, existing => ({ ...existing, transcript: trimmed })),
+        },
+      ];
     });
-    return true;
   },
   (effect, _registry, arg) => effect.pipe(logSessionFailure('rewindSession', arg)),
 );

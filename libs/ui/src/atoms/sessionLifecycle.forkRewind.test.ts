@@ -95,7 +95,7 @@ const setup = Effect.fnUntraced(function* (
   }
   updateHarnessSnapshot(registry, CODEX, current => ({
     ...current,
-    sessionHistory: [{ cwd: '/proj', sessionId: 's1', title: 'Old' }],
+    sessionHistory: [{ cwd: CWD, sessionId: 's1', title: 'Old' }],
     sessions: {
       s1: {
         ...initialSessionSnapshot('s1', 'active'),
@@ -132,7 +132,7 @@ describe('fork and rewind', () => {
       const s = yield* setup({ mcp: { received } });
       yield* runAtomFn(s.registry, s.atoms.forkSessionAtMessageAtomFn, {
         ...target,
-        cwd: '/proj',
+        cwd: CWD,
         atMessage: { messageId: 'two' },
       });
       assert.includeMembers(s.calls, ['fork:s1', 'load:fork-1']);
@@ -147,7 +147,7 @@ describe('fork and rewind', () => {
     Effect.gen(function* () {
       const received: NonNullable<FakeAgentOpts['mcp']>['received'] = [];
       const s = yield* setup({ mcp: { received } });
-      yield* runAtomFn(s.registry, s.atoms.forkSessionAtomFn, { ...target, cwd: '/proj' });
+      yield* runAtomFn(s.registry, s.atoms.forkSessionAtomFn, { ...target, cwd: CWD });
       assert.includeMembers(s.calls, ['fork:s1', 'load:fork-1']);
       assert.strictEqual(s.snapshot().sessions['fork-1'].status, 'active');
       assert.isUndefined(received[0].meta);
@@ -281,9 +281,9 @@ describe('fork and rewind', () => {
     Effect.gen(function* () {
       const s = yield* setup();
       yield* s.type('my draft');
-      setMessage(s.registry, { text: '**bold**  two\n    code [@a.ts](file:///proj/a.ts) /review' });
+      setMessage(s.registry, { text: `**bold**  two\n    code [@a.ts](${fileUri('a.ts')}) /review` });
       yield* runAtomFn(s.registry, s.atoms.editFromHereAtomFn, edit('two'));
-      assert.strictEqual(s.draft(), 'my draft\n\n**bold**  two\n    code [@a.ts](file:///proj/a.ts) /review');
+      assert.strictEqual(s.draft(), `my draft\n\n**bold**  two\n    code [@a.ts](${fileUri('a.ts')}) /review`);
     }).pipe(Effect.scoped),
   );
 
@@ -448,6 +448,88 @@ describe('fork and rewind', () => {
       assert.instanceOf(yield* Fiber.join(running), SessionRewindCursorUnavailable);
       assert.deepStrictEqual(s.calls, []);
       assert.strictEqual(s.draft(), '');
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('dispatches nothing when a chunk extends the message while an image is read', () =>
+    Effect.gen(function* () {
+      const gate = yield* gated;
+      const s = yield* setup();
+      setMessage(s.registry, { images: [{ mimeType: 'image/png', uri: fileUri('disk.png') }] });
+      const slowDisk = layerNoop({ readFile: () => Effect.as(gate.during, new Uint8Array([1])) });
+      const running = yield* Effect.forkChild(
+        editFromHere(s.registry, edit('two')).pipe(Effect.provide(Layer.merge(mockHostLayer, slowDisk)), Effect.flip),
+      );
+      yield* gate.started;
+      updateHarnessSnapshot(s.registry, CODEX, current => ({
+        ...current,
+        sessions: {
+          s1: {
+            ...current.sessions.s1,
+            transcript: reduceSessionUpdate(current.sessions.s1.transcript, {
+              sessionUpdate: 'user_message_chunk',
+              messageId: 'two',
+              content: { type: 'text', text: ' more' },
+            }),
+          },
+        },
+      }));
+      yield* gate.release;
+      assert.instanceOf(yield* Fiber.join(running), SessionRewindCursorUnavailable);
+      assert.deepStrictEqual(s.calls, []);
+      assert.strictEqual(s.draft(), '');
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('does not attach image links from generated context', () =>
+    Effect.gen(function* () {
+      const s = yield* setup();
+      const link = `[shot](${fileUri('missing.png')})`;
+      for (const text of [`\n<context ref="file:///a"> ${link} </context>\n<context>`, link, '</context>']) {
+        updateHarnessSnapshot(s.registry, CODEX, current => ({
+          ...current,
+          sessions: {
+            s1: {
+              ...current.sessions.s1,
+              transcript: reduceSessionUpdate(current.sessions.s1.transcript, {
+                sessionUpdate: 'user_message_chunk',
+                messageId: 'two',
+                content: { type: 'text', text },
+              }),
+            },
+          },
+        }));
+      }
+      assert.isTrue(yield* s.run(edit('two')));
+      assert.strictEqual(s.draft(), 'two');
+      assert.deepStrictEqual(s.attachments(), []);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('trims even when the Agent retracts the cursor before answering', () =>
+    Effect.gen(function* () {
+      const gate = yield* gated;
+      const s = yield* setup({ duringRewind: gate.during });
+      const running = yield* Effect.forkChild(s.run(edit('two')));
+      yield* gate.started;
+      updateHarnessSnapshot(s.registry, CODEX, current => ({
+        ...current,
+        sessions: {
+          s1: {
+            ...current.sessions.s1,
+            transcript: reduceSessionUpdate(current.sessions.s1.transcript, {
+              sessionUpdate: 'cursor_update',
+              cursorId: 'before:two',
+              capabilities: null,
+              anchor: { type: 'user_message', messageId: 'two', position: 'before' },
+            }),
+          },
+        },
+      }));
+      yield* gate.release;
+      assert.isTrue(yield* Fiber.join(running));
+      assert.lengthOf(s.snapshot().sessions.s1.transcript.items, 1);
+      assert.strictEqual(s.draft(), 'two');
     }).pipe(Effect.scoped),
   );
 
@@ -715,13 +797,17 @@ describe('fork and rewind', () => {
     Effect.gen(function* () {
       const gate = yield* gated;
       const s = yield* setup({ duringRewind: gate.during });
-      const running = yield* Effect.forkChild(s.run(edit('two')));
+      yield* s.type('keep');
+      const running = yield* Effect.forkChild(runAtomFn(s.registry, s.atoms.editFromHereAtomFn, edit('two')));
       yield* gate.started;
       updateHarnessSnapshot(s.registry, CODEX, current => markSessionInactive(current, 's1'));
       assert.isUndefined(s.snapshot().sessions.s1.rewindOwner);
       yield* gate.release;
-      yield* Fiber.join(running);
+      assert.isFalse(yield* Fiber.join(running));
       assert.lengthOf(s.snapshot().sessions.s1.transcript.items, 2);
+      assert.strictEqual(s.draft(), 'keep');
+      assert.isUndefined(s.registry.get(composerFocusEndAtom));
+      assert.deepStrictEqual(s.events, []);
     }).pipe(Effect.scoped),
   );
 

@@ -1,4 +1,5 @@
 /** Idle session sweep (glossary): which active Sessions of one launch target are idle enough to close. Pure. */
+import { isRewindPending } from './acpSessionBootstrap.ts';
 import type { BackendHarnessSnapshot, SessionSnapshot } from './acpSessionBootstrap.ts';
 import { hasWorkingSubagent, sessionHasLiveWork } from './subagent.ts';
 
@@ -9,11 +10,11 @@ export const IDLE_SWEEP_INTERVAL_MS = 60_000;
 export const IDLE_THRESHOLD_MS = 10 * 60_000;
 
 /**
- * Live work for the sweep: any Pending client request (Prompt turn, Config change, Rewind), Background follow-up, or a running Spawned subagent mirror. Closing the parent
+ * Live work for the sweep: a Prompt turn, pending Rewind, Background follow-up, or a running Spawned subagent mirror. Closing the parent
  * ends spawned children (`endSpawnedChildren`), so they count here; `stateUnconfirmed` subagents (no state) never do.
  */
 export const sessionIsBusy = (snapshot: BackendHarnessSnapshot, session: SessionSnapshot): boolean =>
-  session.pendingClientRequest !== undefined ||
+  isRewindPending(session) ||
   sessionHasLiveWork(snapshot, session) ||
   hasWorkingSubagent(snapshot.subagents, session.sessionId, 'spawned');
 

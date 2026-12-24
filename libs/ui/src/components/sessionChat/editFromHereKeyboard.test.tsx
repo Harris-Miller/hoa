@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { posix } from 'node:path';
+
 import { assert, it } from '@effect/vitest';
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { Effect } from 'effect';
@@ -51,7 +53,10 @@ const setup = Effect.gen(function* () {
       <EditFromHereButton itemId="user" />
       <Composer />
     </SessionChatSurfaceProvider>,
-    { capabilities: { sessionRewind: true }, session: { cwd: '/proj', transcript: transcript('cursor') } },
+    {
+      capabilities: { sessionRewind: true },
+      session: { cwd: posix.resolve('/proj'), transcript: transcript('cursor') },
+    },
   );
   yield* Effect.addFinalizer(() =>
     Effect.sync(() => {

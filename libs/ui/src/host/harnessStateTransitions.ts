@@ -238,6 +238,10 @@ export const endClientRequest = (snapshot: BackendHarnessSnapshot, sessionId: st
       }
     : snapshot;
 
+/** A Prompt turn or Config change that outlived its Session must not release the Rewind that replaced it. */
+const endOwnRequest = (snapshot: BackendHarnessSnapshot, sessionId: string): BackendHarnessSnapshot =>
+  isRewindPending(snapshot.sessions[sessionId]) ? snapshot : endClientRequest(snapshot, sessionId);
+
 export type RewindRefusal = 'config' | 'inactive' | 'interaction' | 'rewind' | 'running';
 
 /** Why `sessionId` cannot start (or, its own request aside, dispatch) a Rewind; `undefined` when it can. */
@@ -381,7 +385,7 @@ export const endConfigChange = (
   sessionId: string,
   revert?: { readonly change: ConfigValueDiff; readonly previous: boolean | string | undefined },
 ): BackendHarnessSnapshot => {
-  const ended = endClientRequest(snapshot, sessionId);
+  const ended = endOwnRequest(snapshot, sessionId);
   if (ended === snapshot || revert === undefined) {
     return ended;
   }
@@ -451,7 +455,7 @@ export const endPromptTurn = (
   turnId: string,
   endedAt: number,
 ): BackendHarnessSnapshot => {
-  const ended = endClientRequest(snapshot, sessionId);
+  const ended = endOwnRequest(snapshot, sessionId);
   if (ended === snapshot) {
     return snapshot;
   }
