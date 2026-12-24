@@ -3,6 +3,7 @@ import { AtomRegistry } from 'effect/reactivity';
 
 import { initialBackendHarnessSnapshot, initialSessionSnapshot } from '../host/acpSessionBootstrap.ts';
 import { emptySessionTranscript } from '../host/sessionUpdateReducer.ts';
+import { initialSubagentSnapshot } from '../host/subagent.ts';
 import { selectedAtom } from './backendState.atoms.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { messageForkModeAtom, rewindCursorForItemAtom } from './messageActions.atoms.ts';
@@ -110,6 +111,21 @@ describe('message action availability', () => {
       sessions: { s1: { ...s.sessions.s1, pendingClientRequest: 'prompt' } },
     }));
     assert.isUndefined(registry.get(rewindCursorForItemAtom('user')));
+    for (const patch of [
+      { pendingClientRequest: 'config' as const },
+      { pendingClientRequest: 'rewind' as const },
+      { pendingClientRequest: undefined, status: 'inactive' as const },
+    ]) {
+      updateHarnessSnapshot(registry, 'claude-agent-acp', s => ({
+        ...s,
+        sessions: { s1: { ...s.sessions.s1, ...patch } },
+      }));
+      assert.isUndefined(registry.get(rewindCursorForItemAtom('user')));
+    }
+    updateHarnessSnapshot(registry, 'claude-agent-acp', s => ({
+      ...s,
+      sessions: { s1: { ...s.sessions.s1, status: 'active' } },
+    }));
     updateHarnessSnapshot(registry, 'claude-agent-acp', s => ({
       ...s,
       agentCapabilities: { ...s.agentCapabilities, sessionRewind: false },
@@ -125,5 +141,16 @@ describe('message action availability', () => {
     assert.strictEqual(registry.get(rewindCursorForItemAtom('user')), 'cursor');
     registry.set(selectedAtom, { _tag: 'Virtual' });
     assert.isUndefined(registry.get(rewindCursorForItemAtom('user')));
+  });
+
+  it('hides Edit from here while a subagent works in the background', () => {
+    const registry = setup();
+    const rewind = rewindCursorForItemAtom('user');
+    assert.strictEqual(registry.get(rewind), 'cursor');
+    updateHarnessSnapshot(registry, 'claude-agent-acp', s => ({
+      ...s,
+      subagents: { c1: { ...initialSubagentSnapshot('c1', 's1'), state: { state: 'running' as const } } },
+    }));
+    assert.isUndefined(registry.get(rewind));
   });
 });

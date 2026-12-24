@@ -34,6 +34,8 @@
  * - A failed Steering puts the message back into the steered Session's draft, ahead of anything typed since, unless
  *   its fallback Send had begun (the message is in the transcript then).
  * - A refused Send puts the draft back the same way (nothing was appended). A Send that started does not.
+ * - Edit from here appends the recalled prompt after the draft only once the Rewind succeeded
+ *   ({@link appendSessionDraft}); while it is pending the Composer is not editable and edit / unqueue do nothing.
  * - Queue moves the draft into the Session's one Queued message slot (a second Queue merges into it, newline-joined).
  *   The submit that fills an empty slot waits for the turn to be over, then takes the slot and Sends it through
  *   {@link sendPromptTurn}; a refusal puts it back into the draft. An empty slot at that point (unqueued) does nothing.
@@ -45,6 +47,7 @@ import { Cause, Effect, Option, Stream } from 'effect';
 import { Atom, AtomRegistry } from 'effect/reactivity';
 
 import type { HostRuntimeBag } from '../createHostRuntime.ts';
+import { isRewindPending } from '../host/acpSessionBootstrap.ts';
 import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
 import { composerGates } from '../host/composerAction.ts';
 import type { ComposerGates } from '../host/composerAction.ts';
@@ -216,6 +219,12 @@ export const composerAtom = Atom.make((get): Composer => {
   };
 }).pipe(Atom.keepAlive);
 
+/** The Session whose Composer should take focus with the caret at the end of its draft; the Composer clears it. */
+export const composerFocusEndAtom = Atom.make<string | undefined>(undefined).pipe(
+  Atom.withLabel('composerFocusEnd'),
+  Atom.keepAlive,
+);
+
 const setSessionDraft = (registry: Registry, sessionId: string, edit: ComposerEdit): void => {
   if (edit.draft !== undefined) {
     registry.set(sessionDraftAtom(sessionId), edit.draft);
@@ -251,6 +260,21 @@ const currentAttachments = (registry: Registry, target: ComposerTarget): readonl
   const virtual = registry.get(virtualSessionAtom);
   return virtual !== null && virtual.id === target.blobId ? virtual.attachments : [];
 };
+
+/** Whether an Edit from here holds `target`'s draft: user writes are dropped until it ends. */
+const editLocked = (registry: Registry, target: ComposerTarget): boolean =>
+  target._tag === 'Session' &&
+  target.launchTarget !== undefined &&
+  isRewindPending(registry.get(backendHarnessSnapshotAtom(target.launchTarget)).sessions[target.sessionId]);
+
+/** Resolves once no Edit from here is pending on `target`'s Session (at once when none is). */
+const awaitEditFromHere = (registry: Registry, target: ComposerTarget) =>
+  target._tag === 'Session' && target.launchTarget !== undefined
+    ? AtomRegistry.toStream(registry, backendHarnessSnapshotAtom(target.launchTarget)).pipe(
+        Stream.filter(({ sessions }) => !isRewindPending(sessions[target.sessionId])),
+        Stream.runHead,
+      )
+    : Effect.void;
 
 /** Pre-checks (count, MIME, size) then reads pasted / dropped files. */
 const readFiles = (registry: Registry, target: ComposerTarget, files: readonly File[]) =>
@@ -303,6 +327,30 @@ const restoreSessionDraft = (registry: Registry, sessionId: string, taken: Draft
     draft: registry.get(sessionDraftAtom(sessionId)),
   });
   setSessionDraft(registry, sessionId, merged);
+};
+
+/** A Session's image attachments as they are now, the Queued message's first. */
+export const pendingSessionAttachments = (
+  registry: Registry,
+  sessionId: string,
+): readonly ComposerImageAttachment[] => [
+  ...(registry.get(sessionQueuedAtom(sessionId))?.attachments ?? []),
+  ...registry.get(sessionAttachmentsAtom(sessionId)),
+];
+
+/** The one list a recall leaves in the draft, so the caps are checked against exactly what gets written. */
+export const mergeRecalledAttachments = (
+  current: readonly ComposerImageAttachment[],
+  recalled: readonly ComposerImageAttachment[],
+): readonly ComposerImageAttachment[] => appendUniqueComposerAttachments([], [...current, ...recalled]);
+
+/** Add a recalled prompt after the Session's draft: a blank line between texts, images de-duplicated. */
+export const appendSessionDraft = (registry: Registry, sessionId: string, recalled: Draft): void => {
+  const draft = registry.get(sessionDraftAtom(sessionId));
+  setSessionDraft(registry, sessionId, {
+    attachments: mergeRecalledAttachments(registry.get(sessionAttachmentsAtom(sessionId)), recalled.attachments),
+    draft: draft.length === 0 || recalled.draft.length === 0 ? draft + recalled.draft : `${draft}\n\n${recalled.draft}`,
+  });
 };
 
 /** Add `taken` to the Session's Queued message; `'Started'` when the slot was empty (the caller then owns sending it). */
@@ -362,7 +410,7 @@ export const createComposerAtoms = (runtime: HostRuntimeBag) => {
     .fn((edit: ComposerEdit, get: Atom.FnContext) =>
       Effect.sync(() => {
         const { target } = get.registry.get(composerAtom);
-        if (target !== undefined) {
+        if (target !== undefined && !editLocked(get.registry, target)) {
           updateDraft(get.registry, target, () => edit);
         }
       }),
@@ -403,8 +451,12 @@ export const createComposerAtoms = (runtime: HostRuntimeBag) => {
           if (countRejected !== undefined) {
             return yield* countRejected;
           }
-          picked = yield* Effect.forEach(paths, composerImageAttachmentFromPath, { concurrency: 'unbounded' });
+          picked = yield* Effect.forEach(paths, path => composerImageAttachmentFromPath(path), {
+            concurrency: 'unbounded',
+          });
         }
+        // The edit checked the caps against the list as it was, so this lands after it.
+        yield* awaitEditFromHere(registry, target);
         let rejected: ImageAttachmentRejected | undefined;
         updateDraft(registry, target, current => {
           const merged = appendUniqueComposerAttachments(current.attachments, picked);
@@ -500,7 +552,7 @@ export const createComposerAtoms = (runtime: HostRuntimeBag) => {
     .fn((_arg: undefined, get: Atom.FnContext) =>
       Effect.sync(() => {
         const { target } = get.registry.get(composerAtom);
-        if (target?._tag !== 'Session') {
+        if (target?._tag !== 'Session' || editLocked(get.registry, target)) {
           return;
         }
         unqueueSessionDraft(get.registry, target.sessionId);

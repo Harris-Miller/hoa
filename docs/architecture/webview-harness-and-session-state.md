@@ -137,7 +137,7 @@ flowchart LR
     ST["status: inactive / activating / active"]
     TR["transcript (Chat items)"]
     CFG["configuration, availableCommands, usage"]
-    PEND["pendingClientRequest: prompt / config<br/>promptCancelRequested"]
+    PEND["pendingClientRequest: prompt / config / rewind<br/>promptCancelRequested"]
     PI["pendingPermission + waitingPermissions[]<br/>pendingElicitation + waitingElicitations[]"]
     DIR["cwd, additionalDirectories, systemPrompt"]
   end
@@ -251,16 +251,18 @@ flowchart TD
   CANCEL["Prompt turn cancel"] --> UNQ["Un-queue the Queued message<br/>back into the draft"] --> SC["session/cancel<br/>a later failure counts as cancelled"]
 ```
 
+**Edit from here** (`editFromHere.ts`) uses the Harness request gate at confirmation and again before dispatch. It holds the `rewind` Pending client request through image preflight, Rewind, and draft restoration. Send, Steering, Config changes and draft edits are blocked while it is held. Images still being attached wait. Prompt turn cancel is unavailable during Rewind.
+
 The steering and queueing rules are in [desktop ADR 0018](../../apps/desktop/docs/adr/0018-steer-in-flight-turn-never-queue.md) and [0020](../../apps/desktop/docs/adr/0020-queue-one-message-while-steering-supported.md).
 
 ### Closing and removing sessions
 
 | Verb                             | Effect                                                                                                                                                                                                                                                                                                                                 |
 | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Deactivate                       | Close on the agent, keep the transcript locally (`inactive`). Re-selecting reopens it.                                                                                                                                                                                                                                                 |
-| Idle session sweep               | Every 60 s, Deactivates any active session idle for 10 minutes that is not Selected and has no live work. Only for agents that advertise `session/close`, and the whole sweep pauses while any Handoff is in progress.                                                                                                                 |
+| Deactivate                       | Wait up to 30 seconds for a pending Rewind. Close on the agent once it settles and keep the transcript locally (`inactive`). Re-selecting reopens it.                                                                                                                                                                                  |
+| Idle session sweep               | Every 60 s, Deactivates any active session idle for 10 minutes that is not Selected and has no live work or pending Rewind. Only for agents that advertise `session/close`, and the whole sweep pauses while any Handoff is in progress.                                                                                               |
 | Archive / Rename / Fork / Rewind | Agent RPC where the capability is advertised; local snapshot and History row updated.                                                                                                                                                                                                                                                  |
-| Delete                           | Always untracks locally (`tearDownSessionLocally`: spawned children, snapshot row, Selection, Tracked record, Handoff source, pin, Workstream), then best-effort close and `session/delete`.                                                                                                                                           |
+| Delete                           | Available once Rewind has settled. Untracks locally (`tearDownSessionLocally`: spawned children, snapshot row, Selection, Tracked record, Handoff source, pin, Workstream), then best-effort close and `session/delete`.                                                                                                               |
 | Reactivation                     | After a Provider restart (`sessionReactivation.ts`). Rescan models re-Activates every session that was active, except Spawned subagent sessions. Restart, Install and Recheck reopen only the Selected session, if it was active; the others stay `inactive` until selected. A failure shows an "Activation failed" banner with Retry. |
 
 ## Persistence and the Hub

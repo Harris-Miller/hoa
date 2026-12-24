@@ -1,5 +1,5 @@
 import type { HostServices } from '@lib/context-services';
-import { RewindRefusalReason } from '@lib/effect-acp';
+import { acpErrorData, acpErrorMessage, RewindRefusalReason } from '@lib/effect-acp';
 import { normalizeProjectDirectories } from '@lib/hoa-home';
 import { ACP_FORK_SOURCE_SESSION_ID, ACP_FORKED_SESSION_ID, ACP_SESSION_LOAD_MODE } from '@lib/hub/telemetryKeys';
 /**
@@ -8,11 +8,13 @@ import { ACP_FORK_SOURCE_SESSION_ID, ACP_FORKED_SESSION_ID, ACP_SESSION_LOAD_MOD
  * React edge, the Idle session sweep, Workspace folders, Import) composes them with ordinary Effect concurrency: one
  * verb's run never interrupts another's.
  */
-import { Effect, Exit, Redacted, Schema } from 'effect';
+import { Effect, Exit, Option, Redacted, Schema, Stream } from 'effect';
+import { AtomRegistry } from 'effect/reactivity';
 
 import {
   applySessionInfoTitle,
   defectsFromActivationFailure,
+  isRewindPending,
   isSessionActiveOrActivating,
   normalizeConfigOptions,
   resolveSessionCwd,
@@ -31,8 +33,11 @@ import type { ForkPoint } from '../host/forkPoint.ts';
 import {
   applyLoadedConfiguration,
   beginActivation,
+  beginSessionClose,
+  endSessionClose,
   failActivation,
   finishActivation,
+  holdsRewind,
   markActivationCwdMissing,
   markSessionInactive,
   replaceSessionHistory,
@@ -43,6 +48,7 @@ import {
 import { fallbackFailureMessage, reopenFailureMessage, resolveLoadCwd, resolveReopenCwd } from '../host/loadCwd.ts';
 import type { SessionTarget } from '../host/projectSessions.ts';
 import { effectiveCwdOf } from '../host/reopenCwd.ts';
+import { isAcpError } from '../host/requestError.ts';
 import { normalizeSessionDirectories, resolveSessionDirectories, sameDirectories } from '../host/sessionDirectories.ts';
 import type { SessionDirectories } from '../host/sessionDirectories.ts';
 import { historyEntryFromNew } from '../host/sessionMaterialize.ts';
@@ -55,13 +61,15 @@ import {
   rewindSession as rewindOnAgent,
   unarchiveSession as unarchiveOnAgent,
 } from '../host/sessionRpc.ts';
+import { patchSession } from '../host/sessionSnapshot.ts';
 import { normalizeSystemPrompt } from '../host/sessionSystemPrompt.ts';
 import { annotateLaunchTargetLogs, annotateSessionLogs } from '../host/sessionTelemetry.ts';
 import { rewindablePosition, trimTranscriptToCursor } from '../host/sessionUpdateReducer.ts';
-import { sessionHasLiveWork } from '../host/subagent.ts';
+import type { SessionTranscript } from '../host/sessionUpdateReducer.ts';
+import { hasWorkingSubagent, sessionHasLiveWork } from '../host/subagent.ts';
 import { backendHarnessSnapshotAtom, configOptionIndexAtom, requireLaunchTargetUsable } from './backendState.atoms.ts';
 import { cancelPrompt } from './chat.atoms.ts';
-import { updateHarnessSnapshot } from './harnessSnapshot.ts';
+import { modifyHarnessSnapshot, updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { projectsAtom, workspaceFilesAtom } from './projectsState.atoms.ts';
 import { reportRequestError } from './reportRequestError.ts';
 import { rpcWireLogAtom } from './rpcWireLog.ts';
@@ -447,8 +455,14 @@ export const activateSession = Effect.fn('activateSession')(function* (
   yield* reopenSession(registry, arg);
 });
 
+/** A Rewind was still pending when the close gave up waiting: nothing was closed. */
+export class SessionCloseBlocked extends Schema.TaggedError<SessionCloseBlocked>()('SessionCloseBlocked', {
+  message: Schema.String,
+}) {}
+
 /**
- * Deactivate (desktop glossary): Prompt turn cancel when the Session has live work (a failed cancel never blocks the
+ * Deactivate (desktop glossary): a pending Rewind finishes first and no new one starts
+ * (still pending after 30 seconds: {@link SessionCloseBlocked}, nothing is closed); then Prompt turn cancel when the Session has live work (a failed cancel never blocks the
  * close), end the Spawned subagent children it started, `session/close` on the agent (fail-closed when advertised: the
  * Session then stays active and the error is raised; best-effort otherwise), mark it `inactive`, and clear Selected when
  * it was this Session. Skipped while the backend is not usable.
@@ -464,20 +478,43 @@ export const deactivateSession = Effect.fn('deactivateSession')(
       return;
     }
 
-    const closing = snapshot.sessions[arg.sessionId];
-    if (closing !== undefined && sessionHasLiveWork(snapshot, closing)) {
-      yield* cancelPrompt(registry, arg).pipe(Effect.ignore);
-    }
+    // Marked before the first wait, so no Rewind can start or dispatch underneath the close.
+    updateHarnessSnapshot(registry, arg.launchTarget, current => beginSessionClose(current, arg.sessionId));
+    yield* Effect.gen(function* () {
+      // The Rewind request has no timeout of its own, and `session/close` must never overlap it.
+      const settled = yield* AtomRegistry.toStream(registry, backendHarnessSnapshotAtom(arg.launchTarget)).pipe(
+        Stream.filter(({ sessions }) => !isRewindPending(sessions[arg.sessionId])),
+        Stream.runHead,
+        Effect.timeoutOption('30 seconds'),
+      );
+      if (Option.isNone(settled)) {
+        return yield* new SessionCloseBlocked({
+          message: 'Edit from here is still in progress, so the session was not closed. Try again.',
+        });
+      }
 
-    // Children the Harness started for this session end with it (a Prompt turn cancel alone spares background ones).
-    yield* endSpawnedChildren(registry, arg);
+      const latest = registry.get(backendHarnessSnapshotAtom(arg.launchTarget));
+      const closing = latest.sessions[arg.sessionId];
+      if (closing !== undefined && sessionHasLiveWork(latest, closing)) {
+        yield* cancelPrompt(registry, arg).pipe(Effect.ignore);
+      }
 
-    yield* Effect.logInfo('Deactivating session').pipe(annotateSessionLogs(arg.launchTarget, arg.sessionId));
-    yield* arg.beforeClose ?? Effect.void;
-    yield* closeOnAgent(snapshot.agentCapabilities, arg.launchTarget, arg.sessionId);
+      // Children the Harness started for this session end with it (a Prompt turn cancel alone spares background ones).
+      yield* endSpawnedChildren(registry, arg);
 
-    updateHarnessSnapshot(registry, arg.launchTarget, current => markSessionInactive(current, arg.sessionId));
-    if (arg.keepSelection !== true) yield* clearSelectionOf(registry, arg.sessionId);
+      yield* Effect.logInfo('Deactivating session').pipe(annotateSessionLogs(arg.launchTarget, arg.sessionId));
+      yield* arg.beforeClose ?? Effect.void;
+      yield* closeOnAgent(snapshot.agentCapabilities, arg.launchTarget, arg.sessionId);
+
+      updateHarnessSnapshot(registry, arg.launchTarget, current => markSessionInactive(current, arg.sessionId));
+      if (arg.keepSelection !== true) yield* clearSelectionOf(registry, arg.sessionId);
+    }).pipe(
+      Effect.ensuring(
+        Effect.sync(() => {
+          updateHarnessSnapshot(registry, arg.launchTarget, current => endSessionClose(current, arg.sessionId));
+        }),
+      ),
+    );
   },
   (effect, _registry, arg) => effect.pipe(logSessionFailure('deactivateSession', arg)),
 );
@@ -556,6 +593,11 @@ export class SessionRewindRunningTurn extends Schema.TaggedError<SessionRewindRu
   'SessionRewindRunningTurn',
   {},
 ) {}
+/** The Session cannot take an edit right now, though no Turn is running. */
+export class SessionRewindUnavailable extends Schema.TaggedError<SessionRewindUnavailable>()(
+  'SessionRewindUnavailable',
+  { reason: Schema.Literals(['config', 'inactive', 'interaction', 'rewind']) },
+) {}
 export class SessionRewindCursorUnavailable extends Schema.TaggedError<SessionRewindCursorUnavailable>()(
   'SessionRewindCursorUnavailable',
   { cursorId: Schema.String },
@@ -564,13 +606,36 @@ export class SessionRewindRefused extends Schema.TaggedError<SessionRewindRefuse
   reason: RewindRefusalReason,
 }) {}
 
+const rejectedCursorId = Schema.decodeUnknownOption(Schema.Struct({ cursorId: Schema.String }));
+
+const isInvalidRewindCursor = (error: unknown, sessionId: string, cursorId: string): boolean => {
+  if (!isAcpError(error) || error.code !== -32602) return false;
+  const data = Option.getOrUndefined(rejectedCursorId(acpErrorData(error)));
+  return (
+    data?.cursorId === cursorId &&
+    acpErrorMessage(error).endsWith(`Cursor ${cursorId} is not a rewind position of session ${sessionId}`)
+  );
+};
+
+const removeRejectedCursor = (transcript: SessionTranscript, cursorId: string): SessionTranscript => {
+  const cursors = new Map(transcript.cursors);
+  cursors.delete(cursorId);
+  return { ...transcript, cursors };
+};
+
 export const rewindSession = Effect.fn('rewindSession')(
-  function* (registry: Registry, arg: SessionTarget & { readonly cursorId: string }) {
+  function* (registry: Registry, arg: SessionTarget & { readonly cursorId: string; readonly owner: string }) {
     yield* sessionSpan(arg);
     const snapshot = yield* usableHarnessOrSkip(registry, arg.launchTarget, 'rewindSession');
     if (snapshot === undefined) return false;
+    if (!holdsRewind(snapshot, arg.sessionId, arg.owner)) {
+      return yield* new SessionRewindCursorUnavailable({ cursorId: arg.cursorId });
+    }
     yield* requireAgentCapability(snapshot.agentCapabilities, arg.launchTarget, 'sessionRewind');
-    if (snapshot.sessions[arg.sessionId]?.pendingClientRequest === 'prompt') {
+    if (
+      snapshot.sessions[arg.sessionId]?.pendingClientRequest === 'prompt' ||
+      hasWorkingSubagent(snapshot.subagents, arg.sessionId)
+    ) {
       return yield* new SessionRewindRunningTurn({});
     }
     // Never call the agent for a cursor the transcript cannot resolve: the trim would silently do nothing.
@@ -578,26 +643,51 @@ export const rewindSession = Effect.fn('rewindSession')(
     if (transcript === undefined || rewindablePosition(transcript, arg.cursorId) === undefined) {
       return yield* new SessionRewindCursorUnavailable({ cursorId: arg.cursorId });
     }
+    const cursor = transcript.cursors.get(arg.cursorId);
+    if (cursor === undefined) return yield* new SessionRewindCursorUnavailable({ cursorId: arg.cursorId });
     const result = yield* rewindOnAgent(arg.launchTarget, arg.sessionId, arg.cursorId).pipe(
+      Effect.tapError(error =>
+        Effect.sync(() => {
+          if (!isInvalidRewindCursor(error, arg.sessionId, arg.cursorId)) return;
+          updateHarnessSnapshot(registry, arg.launchTarget, current => {
+            const session = current.sessions[arg.sessionId];
+            if (
+              !holdsRewind(current, arg.sessionId, arg.owner) ||
+              session?.transcript.cursors.get(arg.cursorId) !== cursor
+            ) {
+              return current;
+            }
+            return {
+              ...current,
+              sessions: patchSession(current.sessions, arg.sessionId, existing => ({
+                ...existing,
+                transcript: removeRejectedCursor(existing.transcript, arg.cursorId),
+              })),
+            };
+          });
+        }),
+      ),
       reportRequestError(registry, arg, '_session/rewind'),
     );
     if (result === undefined) return false;
     if (!result.rewound) return yield* new SessionRewindRefused({ reason: result.reason });
-    updateHarnessSnapshot(registry, arg.launchTarget, current => {
+    // `false` when the trim was not applied: the caller must not restore the prompt then.
+    return modifyHarnessSnapshot<boolean>(registry, arg.launchTarget, current => {
+      // A run that lost its request (connection loss, inactivation) must not trim what replaced it.
+      if (!holdsRewind(current, arg.sessionId, arg.owner)) return [false, current];
       const session = current.sessions[arg.sessionId];
-      if (session === undefined) return current;
-      return {
-        ...current,
-        sessions: {
-          ...current.sessions,
-          [arg.sessionId]: {
-            ...session,
-            transcript: trimTranscriptToCursor(session.transcript, arg.cursorId),
-          },
+      // The dispatched cursor: the Agent may retract it before it answers.
+      const cursors = new Map(session.transcript.cursors).set(arg.cursorId, cursor);
+      const trimmed = trimTranscriptToCursor({ ...session.transcript, cursors }, arg.cursorId);
+      if (trimmed.items.length === session.transcript.items.length) return [false, current];
+      return [
+        true,
+        {
+          ...current,
+          sessions: patchSession(current.sessions, arg.sessionId, existing => ({ ...existing, transcript: trimmed })),
         },
-      };
+      ];
     });
-    return true;
   },
   (effect, _registry, arg) => effect.pipe(logSessionFailure('rewindSession', arg)),
 );

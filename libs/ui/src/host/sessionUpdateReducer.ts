@@ -3,6 +3,7 @@
 import type { CursorUpdate, SessionFailure, SessionFailureAction, SessionFailureSeverity } from '@lib/effect-acp';
 import { isSessionFailureAction, isSessionFailureSeverity } from '@lib/effect-acp';
 
+import { generatedBlockRanges } from '../components/sessionChat/transcript/markdown/stripEmbeddedContextBlocks.ts';
 import { isRecord } from '../isRecord.ts';
 import { optString, withoutUndefined } from '../optionalFields.ts';
 import { knownLaunchTarget } from './agentLaunchTarget.ts';
@@ -14,7 +15,7 @@ import {
   mimeTypeForDataImageHref,
   mimeTypeForImagePath,
 } from './composerImageAttachment.ts';
-import { findMarkdownLinks } from './draftToContentBlocks.ts';
+import { filesystemMentionMarkdown, findMarkdownLinks } from './draftToContentBlocks.ts';
 import { handoffDocumentOf, isHandoffAccepted, isHubSubmitHandoffTitle } from './handoffToolCall.ts';
 import { WINDOWS_DRIVE } from './openChatLink.ts';
 import type { SessionUsage } from './sessionUsage.ts';
@@ -199,24 +200,65 @@ const resourceLinkToImageRef = (block: unknown): undefined | UserMessageImageRef
   return { mimeType, name, uri };
 };
 
-/** ACP `type: "image"` ContentBlock → transcript ref with inline preview. */
+const safeDecode = (value: string): string => {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+};
+
+/**
+ * A replayed Filesystem Mention sent as a structured block, as the Markdown link it was typed as. Only the uri is
+ * kept: embedded file content is never copied into the transcript. Image links are lifted to image refs instead.
+ */
+const mentionLinkOf = (block: unknown): string | undefined => {
+  if (!isRecord(block)) {
+    return undefined;
+  }
+  let uri: unknown;
+  let name: unknown;
+  if (block.type === 'resource' && isRecord(block.resource)) {
+    ({ uri } = block.resource);
+  } else if (block.type === 'resource_link' && !isImageLikeResourceLink(block)) {
+    ({ name, uri } = block);
+  }
+  if (typeof uri !== 'string' || !uri.startsWith('file://')) {
+    return undefined;
+  }
+  const basename = uri.replace(/\/+$/, '').split('/').pop() ?? uri;
+  const label = typeof name === 'string' && name.length > 0 ? name : safeDecode(basename);
+  const href = uri.replaceAll('(', '%28').replaceAll(')', '%29');
+  return filesystemMentionMarkdown(label.replaceAll('[', '(').replaceAll(']', ')'), href);
+};
+
+const userTextFromContent = (content: unknown): string | undefined => {
+  // Blocks of one prompt join like replayed chunks do: nothing is inserted between them.
+  const parts = (Array.isArray(content) ? (content as unknown[]) : [content]).flatMap(
+    block => mentionLinkOf(block) ?? extractTextFromContent([block]) ?? [],
+  );
+  return parts.length > 0 ? parts.join('') : undefined;
+};
+
+/**
+ * ACP `type: "image"` ContentBlock → transcript ref with inline preview. An unsupported or data-less image keeps a ref
+ * without one, so Edit from here refuses (or re-reads its file) rather than rewinding the image away.
+ */
 const imageContentToImageRef = (block: unknown): undefined | UserMessageImageRef => {
   if (!isRecord(block) || block.type !== 'image') {
     return undefined;
   }
-  if (typeof block.data !== 'string' || typeof block.mimeType !== 'string') {
-    return undefined;
-  }
-  if (!isAllowedImageMimeType(block.mimeType)) {
-    return undefined;
-  }
+  const mimeType = typeof block.mimeType === 'string' ? block.mimeType : 'application/octet-stream';
   const uri = typeof block.uri === 'string' ? block.uri : undefined;
   const basename = uri?.split(/[/\\]/).pop()?.split('?')[0];
   const name = basename !== undefined && basename.length > 0 ? basename : undefined;
-  const previewDataUrl = `data:${block.mimeType};base64,${block.data}`;
+  const previewDataUrl =
+    typeof block.data === 'string' && block.data.length > 0 && isAllowedImageMimeType(mimeType)
+      ? `data:${mimeType};base64,${block.data}`
+      : undefined;
   return {
-    mimeType: block.mimeType,
-    previewDataUrl,
+    mimeType,
+    ...(previewDataUrl !== undefined ? { previewDataUrl } : {}),
     ...(name !== undefined ? { name } : {}),
     ...(uri !== undefined ? { uri } : {}),
   };
@@ -248,24 +290,32 @@ export const extractImageRefsFromContent = (content: unknown): readonly UserMess
  */
 const liftImageMarkdownLinks = (
   text: string,
+  replayPrefix?: string,
 ): { readonly images: readonly UserMessageImageRef[]; readonly text: string } => {
   const links = findMarkdownLinks(text);
   if (links.length === 0) {
     return { images: [], text };
   }
 
+  // A generated wrapper may span several replay chunks. Leave its links in the text for recall to strip.
+  const generated = replayPrefix === undefined ? [] : generatedBlockRanges(replayPrefix + text, true);
+  const offset = replayPrefix?.length ?? 0;
   const imageLinks = links.filter(
     link =>
-      (link.href.startsWith('file://') && IMAGE_EXT_RE.test(link.href)) ||
-      mimeTypeForDataImageHref(link.href) !== undefined,
+      ((link.href.startsWith('file://') && IMAGE_EXT_RE.test(link.href)) ||
+        mimeTypeForDataImageHref(link.href) !== undefined) &&
+      !generated.some(([start, end]) => offset + link.start >= start && offset + link.start < end),
   );
   if (imageLinks.length === 0) {
     return { images: [], text };
   }
 
+  // Only the space around a removed link is closed up: the rest is the prompt as typed (indentation, code blocks).
   let nextText = text;
   for (const link of [...imageLinks].reverse()) {
-    nextText = `${nextText.slice(0, link.start)}${nextText.slice(link.end)}`;
+    const before = nextText.slice(0, link.start);
+    const after = nextText.slice(link.end);
+    nextText = before + (before === '' || /\s$/.test(before) ? after.replace(/^[ \t]+/, '') : after);
   }
 
   const images = imageLinks.map(link => {
@@ -281,10 +331,7 @@ const liftImageMarkdownLinks = (
 
   return {
     images,
-    text: nextText
-      .replace(/[^\S\n]+/g, ' ')
-      .replace(/\n{3,}/g, '\n\n')
-      .trim(),
+    text: nextText.replace(/^(?:[ \t]*\n)+/, '').trimEnd(),
   };
 };
 
@@ -700,6 +747,15 @@ export const rewindCursorForUserMessage = (transcript: SessionTranscript, itemIn
   return best;
 };
 
+/** The user message `itemId` and its Rewind cursor, when it has one. */
+export const rewindCursorForItem = (transcript: SessionTranscript, itemId: string) => {
+  const index = transcript.messageIndices.get(itemId) ?? transcript.items.findIndex(item => item.id === itemId);
+  const item = transcript.items[index];
+  if (item?.kind !== 'user_message') return undefined;
+  const cursorId = rewindCursorForUserMessage(transcript, index);
+  return cursorId === undefined ? undefined : { cursorId, item };
+};
+
 /**
  * The wire messageId a "Fork from here" on this agent item must target: consecutive agent chunks with different ids
  * merge into one item, and the fork must include all of its text, so the LAST id recorded for the item wins.
@@ -755,8 +811,8 @@ export const stampUserMessageTiming = (
 });
 
 /** A Harness-sent Subagent report's text is verbatim: lifting would strip image links from its echoed task or body. */
-const liftUserText = (text: string, verbatim: boolean) =>
-  verbatim ? { images: [] as const, text } : liftImageMarkdownLinks(text);
+const liftUserText = (text: string, verbatim: boolean, replayPrefix?: string) =>
+  verbatim ? { images: [] as const, text } : liftImageMarkdownLinks(text, replayPrefix);
 
 export const appendUserChatMessage = (
   transcript: SessionTranscript,
@@ -962,7 +1018,7 @@ export const reduceSessionUpdate = (transcript: SessionTranscript, update: unkno
     }
 
     case 'user_message_chunk': {
-      const rawText = extractTextFromContent(update.content);
+      const rawText = userTextFromContent(update.content);
       const blockImages = extractImageRefsFromContent(update.content);
       const messageId = typeof update.messageId === 'string' ? update.messageId : undefined;
       const existingIndex = messageId === undefined ? undefined : transcript.messageIndices.get(messageId);
@@ -971,7 +1027,10 @@ export const reduceSessionUpdate = (transcript: SessionTranscript, update: unkno
       const verbatim =
         rawText !== undefined &&
         (opensSubagentReport(rawText) || (existing?.kind === 'user_message' && opensSubagentReport(existing.text)));
-      const lifted = rawText === undefined ? { images: [] as const, text: undefined } : liftUserText(rawText, verbatim);
+      const lifted =
+        rawText === undefined
+          ? { images: [] as const, text: undefined }
+          : liftUserText(rawText, verbatim, existing?.kind === 'user_message' ? existing.text : '');
       return appendUserMessageChunk(transcript, messageId, lifted.text, [...blockImages, ...lifted.images]);
     }
 

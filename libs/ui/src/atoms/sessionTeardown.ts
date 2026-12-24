@@ -1,8 +1,8 @@
 import { Effect, Exit } from 'effect';
 
-import { isUsablePhase } from '../host/acpSessionBootstrap.ts';
+import { isRewindPending, isUsablePhase } from '../host/acpSessionBootstrap.ts';
 import { closeOnAgent } from '../host/closeOnAgent.ts';
-import { dropSession } from '../host/harnessStateTransitions.ts';
+import { beginSessionClose, dropSession, endSessionClose } from '../host/harnessStateTransitions.ts';
 import { HoaStateUnavailable } from '../host/hoaStateUnavailable.ts';
 import { hubStore } from '../host/hubStore.ts';
 import type { SessionTarget } from '../host/projectSessions.ts';
@@ -10,10 +10,11 @@ import { deleteSession as deleteOnAgent } from '../host/sessionRpc.ts';
 import { annotateLaunchTargetLogs, annotateSessionLogs } from '../host/sessionTelemetry.ts';
 import { backendHarnessSnapshotAtom, selectedAtom } from './backendState.atoms.ts';
 import { clearHandoffSource, clearHandoffSourcesOfProject } from './handoffState.atoms.ts';
+import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { removePins } from './pinnedSessions.atoms.ts';
 import { dropProjectRows, projectMembershipAtom, refreshProjects } from './projects.atoms.ts';
 import { projectsLoadedAtom } from './projectsState.atoms.ts';
-import { deactivateSession } from './sessionLifecycle.ts';
+import { deactivateSession, SessionCloseBlocked } from './sessionLifecycle.ts';
 import { logSessionFailure, sessionSpan, updateAndClearSelection } from './sessionVerb.ts';
 import type { Registry } from './sessionVerb.ts';
 import { endSpawnedChildren } from './spawnedSubagent/index.ts';
@@ -42,7 +43,8 @@ export const tearDownSessionLocally = Effect.fnUntraced(function* (registry: Reg
 /**
  * Delete: always untracks (the row, its Tracked session record and its pin go whatever the agent-side calls do), ends
  * its Spawned subagent children, closes an open Session on the agent best-effort, then `session/delete` where
- * advertised (its failure is raised after the untrack). Without a usable backend it only untracks.
+ * advertised (its failure is raised after the untrack). Without a usable backend it only untracks. Refused with
+ * {@link SessionCloseBlocked}, before any of that, while a Rewind is pending.
  */
 export const deleteSession = Effect.fn('deleteSession')(
   function* (registry: Registry, arg: SessionTarget) {
@@ -52,7 +54,20 @@ export const deleteSession = Effect.fn('deleteSession')(
 
     const session = arg.sessionId in snapshot.sessions ? snapshot.sessions[arg.sessionId] : undefined;
     const needsClose = session !== undefined && session.status !== 'inactive';
-    yield* tearDownSessionLocally(registry, arg);
+    if (isRewindPending(session)) {
+      return yield* new SessionCloseBlocked({
+        message: 'Edit from here is still in progress, so the session was not deleted. Try again.',
+      });
+    }
+    // Marked in the same synchronous step as the check, so no Rewind starts while the teardown waits.
+    updateHarnessSnapshot(registry, arg.launchTarget, current => beginSessionClose(current, arg.sessionId));
+    yield* tearDownSessionLocally(registry, arg).pipe(
+      Effect.ensuring(
+        Effect.sync(() => {
+          updateHarnessSnapshot(registry, arg.launchTarget, current => endSessionClose(current, arg.sessionId));
+        }),
+      ),
+    );
 
     if (!usable) {
       yield* Effect.logWarning('deleteSession untracked only; backend not usable').pipe(

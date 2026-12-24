@@ -20,6 +20,7 @@ import {
   clearHistoryActivityState,
   initialBackendHarnessSnapshot,
   initialSessionSnapshot,
+  isRewindPending,
   isUsablePhase,
   normalizeConfigOptions,
   touchHistoryLastPromptTime,
@@ -36,6 +37,7 @@ import type { HarnessFailure } from './harnessFailure.ts';
 import { withArchived } from './historyEntry.ts';
 import type { PendingElicitation, PendingPermission } from './pendingInteractions.ts';
 import {
+  hasPendingInteraction,
   permissionsOf,
   queueElicitation,
   queuePermission,
@@ -69,6 +71,7 @@ import {
   decodeSubagentUpdate,
   getSubagent,
   hasBackgroundActivity,
+  hasWorkingSubagent,
   initialSpawnedSubagentSnapshot,
   initialSubagentSnapshot,
   isSubagentTerminal,
@@ -104,7 +107,10 @@ export const stripSessionPendings = (
     sessions: Object.fromEntries(
       Object.entries(snapshot.sessions).map(([sessionId, session]) =>
         idSet.has(sessionId)
-          ? [sessionId, { ...withoutAllPendingInteractions(session), pendingClientRequest: undefined }]
+          ? [
+              sessionId,
+              { ...withoutAllPendingInteractions(session), pendingClientRequest: undefined, rewindOwner: undefined },
+            ]
           : [sessionId, session],
       ),
     ),
@@ -121,6 +127,7 @@ export const markSessionInactive = (snapshot: BackendHarnessSnapshot, sessionId:
   sessions: patchSession(snapshot.sessions, sessionId, session => ({
     ...withoutAllPendingInteractions(session),
     pendingClientRequest: undefined,
+    rewindOwner: undefined,
     status: 'inactive',
   })),
 });
@@ -226,9 +233,82 @@ export const endClientRequest = (snapshot: BackendHarnessSnapshot, sessionId: st
           ...entry,
           pendingClientRequest: undefined,
           promptCancelRequested: undefined,
+          rewindOwner: undefined,
         })),
       }
     : snapshot;
+
+/** A Prompt turn or Config change that outlived its Session must not release the Rewind that replaced it. */
+const endOwnRequest = (snapshot: BackendHarnessSnapshot, sessionId: string): BackendHarnessSnapshot =>
+  isRewindPending(snapshot.sessions[sessionId]) ? snapshot : endClientRequest(snapshot, sessionId);
+
+export type RewindRefusal = 'config' | 'inactive' | 'interaction' | 'rewind' | 'running';
+
+/** Why `sessionId` cannot start (or, its own request aside, dispatch) a Rewind; `undefined` when it can. */
+export const rewindRefusal = (snapshot: BackendHarnessSnapshot, sessionId: string): RewindRefusal | undefined => {
+  const session = sessionId in snapshot.sessions ? snapshot.sessions[sessionId] : undefined;
+  if (session?.status !== 'active' || session.pendingCloses !== undefined) {
+    return 'inactive';
+  }
+  if (session.pendingClientRequest === 'prompt' || hasWorkingSubagent(snapshot.subagents, sessionId)) {
+    return 'running';
+  }
+  if (session.pendingClientRequest !== undefined) {
+    return session.pendingClientRequest;
+  }
+  if (startAction(snapshot, sessionId, true)._tag === 'Send') {
+    return undefined;
+  }
+  return hasPendingInteraction(session) ? 'interaction' : 'inactive';
+};
+
+/** Rewind begin, in one step: the Pending client request `rewind`, held by `owner`. */
+export const beginRewind = (
+  snapshot: BackendHarnessSnapshot,
+  sessionId: string,
+  owner: string,
+): [refusal: RewindRefusal | undefined, next: BackendHarnessSnapshot] => {
+  const refusal = rewindRefusal(snapshot, sessionId);
+  return refusal === undefined
+    ? [
+        undefined,
+        {
+          ...snapshot,
+          sessions: patchSession(snapshot.sessions, sessionId, session => ({
+            ...session,
+            pendingClientRequest: 'rewind',
+            rewindOwner: owner,
+          })),
+        },
+      ]
+    : [refusal, snapshot];
+};
+
+export const holdsRewind = (snapshot: BackendHarnessSnapshot, sessionId: string, owner: string): boolean =>
+  sessionId in snapshot.sessions &&
+  isRewindPending(snapshot.sessions[sessionId]) &&
+  snapshot.sessions[sessionId].rewindOwner === owner;
+
+/** Rewind end: a no-op unless `owner` still holds the request. */
+export const endRewind = (snapshot: BackendHarnessSnapshot, sessionId: string, owner: string): BackendHarnessSnapshot =>
+  holdsRewind(snapshot, sessionId, owner) ? endClientRequest(snapshot, sessionId) : snapshot;
+
+const addClosing = (snapshot: BackendHarnessSnapshot, sessionId: string, by: 1 | -1): BackendHarnessSnapshot =>
+  sessionId in snapshot.sessions
+    ? {
+        ...snapshot,
+        sessions: patchSession(snapshot.sessions, sessionId, session => {
+          const pendingCloses = (session.pendingCloses ?? 0) + by;
+          return { ...session, pendingCloses: pendingCloses > 0 ? pendingCloses : undefined };
+        }),
+      }
+    : snapshot;
+
+export const beginSessionClose = (snapshot: BackendHarnessSnapshot, sessionId: string): BackendHarnessSnapshot =>
+  addClosing(snapshot, sessionId, 1);
+
+export const endSessionClose = (snapshot: BackendHarnessSnapshot, sessionId: string): BackendHarnessSnapshot =>
+  addClosing(snapshot, sessionId, -1);
 
 export type ConfigChangeBegin =
   | {
@@ -305,7 +385,7 @@ export const endConfigChange = (
   sessionId: string,
   revert?: { readonly change: ConfigValueDiff; readonly previous: boolean | string | undefined },
 ): BackendHarnessSnapshot => {
-  const ended = endClientRequest(snapshot, sessionId);
+  const ended = endOwnRequest(snapshot, sessionId);
   if (ended === snapshot || revert === undefined) {
     return ended;
   }
@@ -375,7 +455,7 @@ export const endPromptTurn = (
   turnId: string,
   endedAt: number,
 ): BackendHarnessSnapshot => {
-  const ended = endClientRequest(snapshot, sessionId);
+  const ended = endOwnRequest(snapshot, sessionId);
   if (ended === snapshot) {
     return snapshot;
   }

@@ -38,6 +38,10 @@ export type MarkdownLinkMatch = {
   readonly start: number;
 };
 
+/** The editable Markdown for a Filesystem Mention. */
+export const filesystemMentionMarkdown = (name: string, href: string): string =>
+  `[${name.startsWith('@') ? name : `@${name}`}](${href})`;
+
 export const findMarkdownLinks = (text: string): readonly MarkdownLinkMatch[] => {
   const matches: MarkdownLinkMatch[] = [];
   for (const match of text.matchAll(MARKDOWN_LINK_RE)) {

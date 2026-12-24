@@ -228,18 +228,20 @@ describe('user_message_chunk image resource_link', () => {
     assert.deepStrictEqual(item.images, [{ mimeType: 'image/png', name: 'a.png', uri: 'file:///tmp/a.png' }]);
   });
 
-  it('ignores non-image resource_link', () => {
+  it('keeps a Filesystem Mention in an array of user content blocks', () => {
     const next = reduceSessionUpdate(emptySessionTranscript(), {
       content: [
         { text: 'hi', type: 'text' },
         { name: 'a.txt', type: 'resource_link', uri: 'file:///tmp/a.txt' },
+        { text: ' and ', type: 'text' },
+        { name: '@b.txt', type: 'resource_link', uri: 'file:///tmp/b.txt' },
       ],
       sessionUpdate: 'user_message_chunk',
     });
 
     assert.strictEqual(next.items.length, 1);
     const item = expectUserMessage(next.items[0]);
-    assert.strictEqual(item.text, 'hi');
+    assert.strictEqual(item.text, 'hi[@a.txt](file:///tmp/a.txt) and [@b.txt](file:///tmp/b.txt)');
     assert.strictEqual(item.images, undefined);
   });
 
@@ -983,5 +985,37 @@ describe('rewind cursors', () => {
     assert.lengthOf(t.items, 1);
     assert.strictEqual(forkMessageIdForItem(t, 'm1'), 'm2');
     assert.isUndefined(forkMessageIdForItem(t, 'missing'));
+  });
+});
+
+describe('replayed user content that Edit from here must not lose', () => {
+  const userMessage = (content: unknown) => {
+    const { items } = reduceSessionUpdate(emptySessionTranscript(), {
+      content,
+      messageId: 'u1',
+      sessionUpdate: 'user_message_chunk',
+    });
+    const [item] = items;
+    assert.ok(item?.kind === 'user_message');
+    return item;
+  };
+
+  it('keeps a preview-less ref for an unsupported or data-less image', () => {
+    assert.deepStrictEqual(userMessage({ data: 'PHN2Zy8+', mimeType: 'image/svg+xml', type: 'image' }).images, [
+      { mimeType: 'image/svg+xml' },
+    ]);
+    assert.deepStrictEqual(userMessage({ type: 'image' }).images, [{ mimeType: 'application/octet-stream' }]);
+    assert.deepStrictEqual(userMessage({ data: '', mimeType: 'image/png', type: 'image' }).images, [
+      { mimeType: 'image/png' },
+    ]);
+  });
+
+  it('inserts nothing between the blocks of one prompt', () => {
+    const item = userMessage([
+      { text: 'see ', type: 'text' },
+      { name: 'a.ts', type: 'resource_link', uri: 'file:///tmp/a.ts' },
+      { text: ' please', type: 'text' },
+    ]);
+    assert.strictEqual(item.text, 'see [@a.ts](file:///tmp/a.ts) please');
   });
 });

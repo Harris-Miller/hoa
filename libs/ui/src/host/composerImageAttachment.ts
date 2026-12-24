@@ -148,14 +148,20 @@ const basenameForName = (pathApi: Path, absolutePath: string): string => {
   return base.length > 0 ? base : trimmed;
 };
 
-/** Read one absolute image path into a composer attachment (preview data URL). */
+/**
+ * Read one absolute image path into a composer attachment (preview data URL). The type comes from the extension, else
+ * from `declaredMimeType` when allowed (an extensionless file a replayed link declared as an image).
+ */
 export const composerImageAttachmentFromPath = Effect.fn('composerImageAttachmentFromPath')(function* (
   absolutePath: string,
+  declaredMimeType?: string,
 ) {
   const pathApi = yield* Path;
   const fs = yield* FileSystem;
 
-  const mimeType = mimeTypeForImagePath(absolutePath);
+  const mimeType =
+    mimeTypeForImagePath(absolutePath) ??
+    (declaredMimeType !== undefined && isAllowedImageMimeType(declaredMimeType) ? declaredMimeType : undefined);
   if (mimeType === undefined) {
     return yield* new ImageAttachmentRejected({
       message: `Unsupported image file: ${basenameForName(pathApi, absolutePath)}`,

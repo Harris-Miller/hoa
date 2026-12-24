@@ -19,7 +19,7 @@ The reactive Harness state shared across host webviews — backend harness phase
 _Avoid_: App atoms, store, desktop atoms, Redux
 
 **Composer**:
-The draft editor for the Selected target: text and Composer Image Attachments, kept per Session or on the Virtual session, plus the one Composer action it offers. Stays editable during a prompt turn (Draft during turn); not editable while its Session is not active, while a Handoff runs, or while a Virtual Send is pending. An edit that finishes later (images from the Host FileDialog, an image Filesystem Mention, or an image path resolved from the draft) lands on the Composer it started on, never on the one Selected when it finishes, and is added to that Composer's attachments as they are when it finishes; if it started on the Virtual session and that session is being Materialized or no longer exists by then, the images are dropped.
+The draft editor for the Selected target: text and Composer Image Attachments, kept per Session or on the Virtual session, plus the one Composer action it offers. Stays editable during a prompt turn (Draft during turn); not editable while its Session is not active, while a Handoff runs, while **Edit from here** is pending, or while a Virtual Send is pending. An edit that finishes later (images from the Host FileDialog, an image Filesystem Mention, or an image path resolved from the draft) lands on the Composer it started on, never on the one Selected when it finishes, and is added to that Composer's attachments as they are when it finishes; if it started on the Virtual session and that session is being Materialized or no longer exists by then, the images are dropped.
 _Avoid_: chat input, prompt box, input bar
 
 **Composer action**:
@@ -39,6 +39,10 @@ The whole-session Fork button in the footer of the last agent message (providers
 **Rewind**:
 A per-user-message action that rolls a Session back to just before that message, dropping it and everything after it from the transcript, in place (no new Session). Offered only when the Agent advertises rewind and has announced a **Rewind cursor** for the message; refused while a Turn or background work is running.
 _Avoid_: undo, revert, rollback
+
+**Edit from here**:
+The user action that **Rewinds** to a user message and appends its text, Filesystem Mention links and images to the Session's existing Composer draft. The Composer recovers images and checks its attachment limits before Rewind. Editing and Send pause in that Session until the action finishes. The user can then edit the draft and choose when to Send.
+_Avoid_: Rewind to here
 
 **Rewind cursor**:
 An agent-announced point in a Session's history, tied to a user message, that **Rewind** (and the agent's own fork) can target. The Harness never invents one: a message without a cursor cannot be rewound.
@@ -341,7 +345,7 @@ The Harness's OS idle-sleep hold, kept while any Prompt turn or Background follo
 _Avoid_: sleep inhibitor, caffeinate, wake lock, keep-alive
 
 **Idle session sweep**:
-The Harness's periodic pass that closes every active Session on a launch target that advertises Session close, has no Prompt turn or Background follow-up (a Spawned subagent's included), is not Selected, and has been idle longer than the Idle threshold; skipped while a Handoff runs. A closed Session is re-activated by Selecting it, as after a manual close.
+The Harness's periodic pass that closes active Sessions on launch targets that advertise Session close. A Session is eligible when it has no Prompt turn, pending Rewind, Background follow-up or running Spawned subagent, is outside the Selected view, and has been idle longer than the Idle threshold. The sweep pauses during Handoff. Selecting a closed Session re-activates it.
 _Avoid_: auto-archive, timeout, expire, reaper
 
 **Idle threshold**:
