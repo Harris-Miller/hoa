@@ -249,6 +249,7 @@ const RpcWireLogBody: FC<{
 };
 
 type BuiltInTabProps = {
+  readonly canImportFromDev: boolean;
   readonly onCopyError: (error: unknown) => void;
   readonly session?: SessionSnapshot;
 };
@@ -284,7 +285,13 @@ const BUILT_IN_TABS: readonly BuiltInTab[] = [
     padded: true,
     render: ({ session }) => <SessionStateView session={session} />,
   },
-  { id: 'hub', label: 'Hub', ownScroll: false, padded: true, render: () => <HubTab /> },
+  {
+    id: 'hub',
+    label: 'Hub',
+    ownScroll: false,
+    padded: true,
+    render: ({ canImportFromDev }) => <HubTab canImportFromDev={canImportFromDev} />,
+  },
   {
     id: 'atoms',
     label: 'Atoms',
@@ -310,11 +317,13 @@ const BUILT_IN_TABS: readonly BuiltInTab[] = [
 ];
 
 export const DeveloperPanelShell: FC<{
+  /** Offers "Import from HOA Dev" in the Hub tab. */
+  readonly canImportFromDev?: boolean;
   readonly extraTabs?: readonly DeveloperPanelExtraTab[];
   readonly onClose: () => void;
   readonly onCopyError: (error: unknown) => void;
   readonly session?: SessionSnapshot;
-}> = ({ extraTabs = [], onClose, onCopyError, session }) => {
+}> = ({ canImportFromDev = false, extraTabs = [], onClose, onCopyError, session }) => {
   const [activeTab, setActiveTab] = useState<DeveloperPanelTab>(BUILT_IN_TABS[0]?.id ?? '');
   const builtIn = BUILT_IN_TABS.find(tab => tab.id === activeTab);
   const containsOwnScroll = builtIn?.ownScroll ?? false;
@@ -356,7 +365,11 @@ export const DeveloperPanelShell: FC<{
             key={tab.id}
             value={tab.id}
           >
-            {tab.id !== activeTab ? null : 'render' in tab ? tab.render({ onCopyError, session }) : tab.content}
+            {tab.id !== activeTab
+              ? null
+              : 'render' in tab
+                ? tab.render({ canImportFromDev, onCopyError, session })
+                : tab.content}
           </TabsContent>
         ))}
       </Tabs>

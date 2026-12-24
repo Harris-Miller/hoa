@@ -1,4 +1,6 @@
-/** App update (desktop build via the Tauri updater): state atom plus check / download / install actions. Prod only. */
+/** App update (desktop build via the Tauri updater): state atom plus check / download / install actions. Production builds only. */
+import { buildTarget } from '@lib/context-services';
+import type { BuildTarget } from '@lib/context-services';
 import { isBusyPhase } from '@lib/ui';
 import type { AppUpdateView } from '@lib/ui';
 import { relaunch } from '@tauri-apps/plugin-process';
@@ -22,10 +24,21 @@ const messageOf = (error: unknown): string => (error instanceof Error ? error.me
 
 const isBusy = (state: AppUpdateView): boolean => state._tag === 'Checking' || isBusyPhase(state._tag.toLowerCase());
 
+/** HOA Dev never updates itself, and the mock-ACP test build (`vite --mode e2e`) never contacts GitHub releases. */
+export const updatesEnabled = (build: {
+  readonly mockAcp: boolean;
+  readonly prod: boolean;
+  readonly target: BuildTarget;
+}): boolean => build.prod && build.target === 'prod' && !build.mockAcp;
+
 /** Offline / no release yet: errors are swallowed and the state stays as it was. */
 export const checkAppUpdate = async (registry: AtomRegistry.AtomRegistry): Promise<void> => {
-  // The mock-ACP test build (`vite --mode e2e`) is isolated: it never contacts GitHub releases.
-  if (!import.meta.env.PROD || process.env.HOA_MOCK_ACP === 'true' || isBusy(registry.get(appUpdateAtom))) {
+  const enabled = updatesEnabled({
+    mockAcp: process.env.HOA_MOCK_ACP === 'true',
+    prod: import.meta.env.PROD,
+    target: buildTarget,
+  });
+  if (!enabled || isBusy(registry.get(appUpdateAtom))) {
     return;
   }
   const idle = registry.get(appUpdateAtom)._tag === 'Idle';

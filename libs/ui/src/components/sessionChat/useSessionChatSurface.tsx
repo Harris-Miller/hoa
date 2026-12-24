@@ -4,7 +4,6 @@
  */
 import { useAtomSet, useAtomValue } from '@effect/atom-react';
 import { createContext, useCallback, useContext, useMemo } from 'react';
-import type { FC, ReactNode } from 'react';
 
 import {
   configOptionIndexByLaunchTargetAtom,
@@ -17,6 +16,7 @@ import {
   attachComposerImagesAtomFn,
   cancelPromptAtomFn,
   editComposerAtomFn,
+  forkSessionAtMessageAtomFn,
   forkSessionAtomFn,
   launchTargetAvailabilityAtom,
   setVirtualLaunchTargetAtomFn,
@@ -33,6 +33,7 @@ import type { SessionConfiguration } from '../../host/acpSessionBootstrap.ts';
 import type { AgentLaunchTarget } from '../../host/agentLaunchTarget.ts';
 import { effectiveVirtualValues, optionsWithValues, rowForModel } from '../../host/configOptionIndexUi.ts';
 import type { ConfigOptionValues } from '../../host/configProbe.ts';
+import type { ForkPoint } from '../../host/forkPoint.ts';
 import { hubUnavailableReason } from '../../host/hubSessions.ts';
 
 /** Stable empty configuration, so memoized consumers do not re-run before the agent reports one. */
@@ -40,7 +41,8 @@ const EMPTY_CONFIGURATION: SessionConfiguration = [];
 /** Stable empty Virtual blob values. */
 const EMPTY_VALUES: ConfigOptionValues = {};
 
-const useSessionChatSurfaceValue = (onClientError: (error: unknown) => void) => {
+/** Computes the surface; only `SessionChatSurfaceProvider` calls it, everything else reads the context. */
+export const useSessionChatSurfaceValue = (onClientError: (error: unknown) => void) => {
   const composer = useAtomValue(composerAtom);
   const isVirtual = useAtomValue(selectedAtom)?._tag === 'Virtual';
   const virtualSession = useAtomValue(virtualSessionAtom);
@@ -63,6 +65,7 @@ const useSessionChatSurfaceValue = (onClientError: (error: unknown) => void) => 
   const cancelPrompt = useAtomSet(cancelPromptAtomFn, { mode: 'promise' });
   const setVirtualLaunchTarget = useAtomSet(setVirtualLaunchTargetAtomFn, { mode: 'promise' });
   const forkSession = useAtomSet(forkSessionAtomFn, { mode: 'promise' });
+  const forkSessionAtMessage = useAtomSet(forkSessionAtMessageAtomFn, { mode: 'promise' });
 
   const getConfigOptionIndex = useCallback(
     (launchTarget: AgentLaunchTarget) => configOptionIndexes[launchTarget],
@@ -144,7 +147,7 @@ const useSessionChatSurfaceValue = (onClientError: (error: unknown) => void) => 
       (hasTranscriptMessage ? 'Session has no working directory' : 'Needs a message in the chat'));
 
   const requestFork = useCallback(
-    (directories?: readonly string[]): Promise<unknown> | undefined => {
+    (directories?: readonly string[], atMessage?: ForkPoint): Promise<unknown> | undefined => {
       if (
         selectedLaunchTarget === undefined ||
         selectedSessionId === undefined ||
@@ -153,14 +156,15 @@ const useSessionChatSurfaceValue = (onClientError: (error: unknown) => void) => 
       ) {
         return undefined;
       }
-      return forkSession({
+      const base = {
         cwd: sessionCwd,
         ...(directories === undefined ? {} : { directories }),
         launchTarget: selectedLaunchTarget,
         sessionId: selectedSessionId,
-      });
+      };
+      return atMessage === undefined ? forkSession(base) : forkSessionAtMessage({ ...base, atMessage });
     },
-    [canForkBase, forkSession, selectedLaunchTarget, selectedSessionId, sessionCwd],
+    [canForkBase, forkSession, forkSessionAtMessage, selectedLaunchTarget, selectedSessionId, sessionCwd],
   );
 
   return {
@@ -193,17 +197,22 @@ const useSessionChatSurfaceValue = (onClientError: (error: unknown) => void) => 
 
 type SessionChatSurface = ReturnType<typeof useSessionChatSurfaceValue>;
 
-const SessionChatSurfaceContext = createContext<SessionChatSurface | null>(null);
+export const SessionChatSurfaceContext = createContext<SessionChatSurface | null>(null);
 
-/** Computes the chat surface once per render; consumers read it via `useSessionChatSurface`. */
-export const SessionChatSurfaceProvider: FC<{
-  readonly children: ReactNode;
-  readonly onClientError: (error: unknown) => void;
-}> = ({ children, onClientError }) => {
-  const value = useSessionChatSurfaceValue(onClientError);
-  // oxlint-disable-next-line react-hooks/exhaustive-deps, react/use-memo -- memoized over every field of `value`
-  const memo = useMemo(() => value, Object.values(value));
-  return <SessionChatSurfaceContext.Provider value={memo}>{children}</SessionChatSurfaceContext.Provider>;
+/** Fork gate and action only: unlike the full surface it does not change per streamed chunk (no `chatItems`). */
+type ForkSurface = Pick<
+  SessionChatSurface,
+  'canForkBase' | 'forkUnavailableReason' | 'onClientError' | 'requestFork' | 'selectedLaunchTarget'
+>;
+
+export const ForkSurfaceContext = createContext<ForkSurface | null>(null);
+
+export const useForkSurface = (): ForkSurface => {
+  const value = useContext(ForkSurfaceContext);
+  if (value === null) {
+    throw new Error('useForkSurface must be used within a SessionChatSurfaceProvider');
+  }
+  return value;
 };
 
 export const useSessionChatSurface = (): SessionChatSurface => {

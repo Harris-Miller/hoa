@@ -70,6 +70,8 @@ export const StoreTrackedSession = Schema.Struct({
   pinOrdinal: Schema.NullOr(Schema.Number),
   projectId: Schema.NullOr(Schema.String),
   projectMembership: ProjectMembership,
+  /** The **Reopen cwd**: the folder the next reopen asks for instead of `cwd` (the original Session cwd); null: `cwd`. */
+  reopenCwd: Schema.optionalKey(Schema.NullOr(Schema.String)),
   /** Opaque and never reused across row incarnations; changes on every payload update. Updates and deletes must send the last one read. */
   revision: Schema.String,
   ordinal: Schema.Number,
@@ -115,6 +117,53 @@ export const StoreMembershipInput = Schema.Union([
 export type StoreMembershipInput = typeof StoreMembershipInput.Type;
 
 // ---------------------------------------------------------------------------------------------------------------------
+// Cross-home import (root ADR 0008). Closed codes and counts only: never a path.
+
+export const ImportFailureCode = Schema.Literals([
+  'no-peer-home',
+  'source-not-found',
+  'source-busy',
+  'schema-too-new',
+  'database-damaged',
+  'database-incomplete',
+  'incompatible-hub',
+  'snapshot-failed',
+]);
+export type ImportFailureCode = typeof ImportFailureCode.Type;
+
+const ImportSource = Schema.Literals(['prod', 'dev']);
+
+export const PeerImportResult = Schema.Union([
+  Schema.TaggedStruct('imported', {
+    linksAdded: Schema.Number,
+    projectsAdded: Schema.Number,
+    sessionsAdded: Schema.Number,
+    sessionsSkippedExisting: Schema.Number,
+    sessionsSkippedRemoved: Schema.Number,
+    source: ImportSource,
+    sourceState: Schema.Literals(['running', 'stopped']),
+    workstreamsAdded: Schema.Number,
+  }),
+  Schema.TaggedStruct('unavailable', { code: ImportFailureCode, source: ImportSource }),
+]);
+export type PeerImportResult = typeof PeerImportResult.Type;
+
+export const LegacyBranchImportEntry = Schema.Struct({
+  code: Schema.NullOr(ImportFailureCode),
+  filename: Schema.String,
+  linksAdded: Schema.Number,
+  projectsAdded: Schema.Number,
+  sessionsAdded: Schema.Number,
+  status: Schema.Literals(['imported', 'failed']),
+  updatedAt: Schema.Number,
+  workstreamsAdded: Schema.Number,
+});
+export type LegacyBranchImportEntry = typeof LegacyBranchImportEntry.Type;
+
+export const LegacyBranchImportReport = Schema.Struct({ entries: Schema.Array(LegacyBranchImportEntry) });
+export type LegacyBranchImportReport = typeof LegacyBranchImportReport.Type;
+
+// ---------------------------------------------------------------------------------------------------------------------
 // Typed errors
 // ---------------------------------------------------------------------------------------------------------------------
 
@@ -148,6 +197,13 @@ export class RevisionConflict extends Schema.TaggedError<RevisionConflict>()('Re
   }
 }
 
+/** A Project relocation or session move was previewed against rows that have changed since; nothing was saved. */
+export class StaleMove extends Schema.TaggedError<StaleMove>()('StaleMove', {}) {
+  override get message(): string {
+    return 'Sessions or Projects changed since this preview. Close it and review the move again.';
+  }
+}
+
 /** The request did not decode, or broke a rule no client should send. `message` never carries stored data. */
 export class InvalidStoreRequest extends Schema.TaggedError<InvalidStoreRequest>()('InvalidStoreRequest', {
   message: Schema.String,
@@ -178,6 +234,7 @@ export const StoreError = Schema.Union([
   ProjectCollision,
   StoreNotFound,
   RevisionConflict,
+  StaleMove,
   InvalidStoreRequest,
   StoreNotReady,
   StoreSchemaTooNew,
@@ -199,8 +256,18 @@ const Ack = Schema.Struct({});
 const ProjectId = Schema.Struct({ id: Schema.String });
 const MaybeSession = Schema.NullOr(StoreTrackedSession);
 
+/** A Tracked session as a move's preview saw it: a changed `revision` makes the preview stale. */
+const PreviewedSession = { launchTarget: Schema.String, revision: Schema.String, sessionId: Schema.String };
+
 /** Every request: its input and output schemas. */
 export const StoreOps = {
+  // Cross-home import (root ADR 0008), implemented by `database/importer.ts`.
+  /** Pulls the other profile's Projects, Workstreams, Tracked sessions and links; only ever adds. */
+  importFromPeer: op(NoInput, PeerImportResult),
+  legacyBranchImportStatus: op(NoInput, LegacyBranchImportReport),
+  /** Imports every legacy branch database not yet imported (HOA Dev only; elsewhere answers with the status). */
+  retryLegacyBranchImports: op(NoInput, LegacyBranchImportReport),
+
   // Projects. Archive replaces Stop tracking; no request deletes one (only the hub's temporary worktree consolidation merges Projects, #645), and a client drops an id that disappears from the list.
   archiveProject: op(ProjectId, StoreProject),
   createProject: op(
@@ -218,6 +285,34 @@ export const StoreOps = {
   ensureProject: op(Schema.Struct({ cwd: Schema.String }), StoreProject),
   listProjects: op(NoInput, Schema.Array(StoreProject)),
   pinProject: op(ProjectId, StoreProject),
+  /**
+   * Saves a bulk move in one transaction: each session joins the destination Project (created here when asked) with `cwd`
+   * as its Reopen cwd. `StaleMove` when a session or the destination differs from the preview.
+   */
+  moveSessions: op(
+    Schema.Struct({
+      cwd: Schema.String,
+      destination: Schema.Union([
+        Schema.TaggedStruct('project', { projectCwd: Schema.String, projectId: Schema.String }),
+        Schema.TaggedStruct('create', { cwd: Schema.String, name: Schema.String }),
+      ]),
+      sessions: Schema.Array(Schema.Struct({ ...PreviewedSession, projectId: Schema.NullOr(Schema.String) })),
+    }),
+    StoreProject,
+  ),
+  /**
+   * Re-roots a directory Project (same id) and saves each member's Reopen cwd, in one transaction. `sessions` must be
+   * exactly its members as previewed, else `StaleMove`.
+   */
+  relocateProject: op(
+    Schema.Struct({
+      cwd: Schema.String,
+      fromCwd: Schema.String,
+      id: Schema.String,
+      sessions: Schema.Array(Schema.Struct({ ...PreviewedSession, reopenCwd: Schema.String })),
+    }),
+    StoreProject,
+  ),
   renameProject: op(Schema.Struct({ id: Schema.String, name: Schema.String }), StoreProject),
   setProjectDirectories: op(
     Schema.Struct({ additionalDirectories: Schema.Array(Schema.String), id: Schema.String }),
@@ -228,7 +323,7 @@ export const StoreOps = {
   unarchiveProject: op(ProjectId, StoreProject),
   unpinProject: op(ProjectId, StoreProject),
 
-  /** Whether the latest recovery backup failed (the hub's one copy of `~/.hoa/sql-backups`; branch databases never do). A boolean only: the failure message can name a path. */
+  /** Whether the latest recovery backup failed (its one copy in `<HOA home>/sql-backups`). A boolean only: the failure message can name a path. */
   recoveryBackupStatus: op(NoInput, Schema.Struct({ failing: Schema.Boolean })),
 
   // Tracked sessions.
@@ -340,7 +435,7 @@ export type StoreApi = {
 /** What changed, by entity kind: `ids` are Project / Workstream ids, or session ids with the `launchTargets` they are under. */
 export const StoreChange = Schema.Struct({
   ids: Schema.Array(Schema.String),
-  kind: Schema.Literals(['backup', 'projects', 'sessions', 'workstreams']),
+  kind: Schema.Literals(['backup', 'legacyImports', 'projects', 'sessions', 'workstreams']),
   launchTargets: Schema.optionalKey(Schema.Array(Schema.String)),
 });
 export type StoreChange = typeof StoreChange.Type;

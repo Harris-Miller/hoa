@@ -12,7 +12,8 @@ import { bindHostRuntime } from '../../../hostRuntime.ts';
 import { renderInSessionChatSurface } from '../sessionChatSurface.testing.tsx';
 
 bindHostRuntime(createHostRuntime(mockHostLayer));
-const { SessionChatSurfaceProvider, useSessionChatSurface } = await import('../useSessionChatSurface.tsx');
+const { SessionChatSurfaceProvider } = await import('../SessionChatSurfaceProvider.tsx');
+const { useSessionChatSurface } = await import('../useSessionChatSurface.tsx');
 const { SendButton } = await import('./SendButton.tsx');
 
 afterEach(cleanup);

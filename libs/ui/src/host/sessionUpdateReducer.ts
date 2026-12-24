@@ -1,8 +1,9 @@
 /** Pure reducer turning ACP `session/update` payloads into ordered chat items. */
 
-import type { SessionFailure, SessionFailureAction, SessionFailureSeverity } from '@lib/effect-acp';
+import type { CursorUpdate, SessionFailure, SessionFailureAction, SessionFailureSeverity } from '@lib/effect-acp';
 import { isSessionFailureAction, isSessionFailureSeverity } from '@lib/effect-acp';
 
+import { generatedBlockRanges } from '../components/sessionChat/transcript/markdown/stripEmbeddedContextBlocks.ts';
 import { isRecord } from '../isRecord.ts';
 import { optString, withoutUndefined } from '../optionalFields.ts';
 import { knownLaunchTarget } from './agentLaunchTarget.ts';
@@ -14,7 +15,7 @@ import {
   mimeTypeForDataImageHref,
   mimeTypeForImagePath,
 } from './composerImageAttachment.ts';
-import { findMarkdownLinks } from './draftToContentBlocks.ts';
+import { filesystemMentionMarkdown, findMarkdownLinks } from './draftToContentBlocks.ts';
 import { handoffDocumentOf, isHandoffAccepted, isHubSubmitHandoffTitle } from './handoffToolCall.ts';
 import { WINDOWS_DRIVE } from './openChatLink.ts';
 import type { SessionUsage } from './sessionUsage.ts';
@@ -89,7 +90,7 @@ export type ChatItem =
       readonly steering?: true;
       readonly text: string;
     })
-  | { readonly id: string; readonly kind: 'agent_message'; readonly text: string }
+  | { readonly id: string; readonly kind: 'agent_message'; readonly text: string; readonly fromWire?: true }
   | { readonly id: string; readonly kind: 'agent_thought'; readonly text: string }
   | (ElicitationSummary & { readonly id: string; readonly kind: 'elicitation_summary' })
   /** Row for a spawned child; live fields come from `BackendHarnessSnapshot.subagents[subagentSessionId]`. */
@@ -148,6 +149,7 @@ export type ElicitationSummary = {
 
 export type SessionTranscript = {
   readonly items: readonly ChatItem[];
+  readonly cursors: ReadonlyMap<string, { readonly anchor: CursorUpdate['anchor']; readonly rewindable: boolean }>;
   readonly messageIndices: ReadonlyMap<string, number>;
   readonly toolCallIndices: ReadonlyMap<string, number>;
 };
@@ -198,24 +200,65 @@ const resourceLinkToImageRef = (block: unknown): undefined | UserMessageImageRef
   return { mimeType, name, uri };
 };
 
-/** ACP `type: "image"` ContentBlock → transcript ref with inline preview. */
+const safeDecode = (value: string): string => {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+};
+
+/**
+ * A replayed Filesystem Mention sent as a structured block, as the Markdown link it was typed as. Only the uri is
+ * kept: embedded file content is never copied into the transcript. Image links are lifted to image refs instead.
+ */
+const mentionLinkOf = (block: unknown): string | undefined => {
+  if (!isRecord(block)) {
+    return undefined;
+  }
+  let uri: unknown;
+  let name: unknown;
+  if (block.type === 'resource' && isRecord(block.resource)) {
+    ({ uri } = block.resource);
+  } else if (block.type === 'resource_link' && !isImageLikeResourceLink(block)) {
+    ({ name, uri } = block);
+  }
+  if (typeof uri !== 'string' || !uri.startsWith('file://')) {
+    return undefined;
+  }
+  const basename = uri.replace(/\/+$/, '').split('/').pop() ?? uri;
+  const label = typeof name === 'string' && name.length > 0 ? name : safeDecode(basename);
+  const href = uri.replaceAll('(', '%28').replaceAll(')', '%29');
+  return filesystemMentionMarkdown(label.replaceAll('[', '(').replaceAll(']', ')'), href);
+};
+
+const userTextFromContent = (content: unknown): string | undefined => {
+  // Blocks of one prompt join like replayed chunks do: nothing is inserted between them.
+  const parts = (Array.isArray(content) ? (content as unknown[]) : [content]).flatMap(
+    block => mentionLinkOf(block) ?? extractTextFromContent([block]) ?? [],
+  );
+  return parts.length > 0 ? parts.join('') : undefined;
+};
+
+/**
+ * ACP `type: "image"` ContentBlock → transcript ref with inline preview. An unsupported or data-less image keeps a ref
+ * without one, so Edit from here refuses (or re-reads its file) rather than rewinding the image away.
+ */
 const imageContentToImageRef = (block: unknown): undefined | UserMessageImageRef => {
   if (!isRecord(block) || block.type !== 'image') {
     return undefined;
   }
-  if (typeof block.data !== 'string' || typeof block.mimeType !== 'string') {
-    return undefined;
-  }
-  if (!isAllowedImageMimeType(block.mimeType)) {
-    return undefined;
-  }
+  const mimeType = typeof block.mimeType === 'string' ? block.mimeType : 'application/octet-stream';
   const uri = typeof block.uri === 'string' ? block.uri : undefined;
   const basename = uri?.split(/[/\\]/).pop()?.split('?')[0];
   const name = basename !== undefined && basename.length > 0 ? basename : undefined;
-  const previewDataUrl = `data:${block.mimeType};base64,${block.data}`;
+  const previewDataUrl =
+    typeof block.data === 'string' && block.data.length > 0 && isAllowedImageMimeType(mimeType)
+      ? `data:${mimeType};base64,${block.data}`
+      : undefined;
   return {
-    mimeType: block.mimeType,
-    previewDataUrl,
+    mimeType,
+    ...(previewDataUrl !== undefined ? { previewDataUrl } : {}),
     ...(name !== undefined ? { name } : {}),
     ...(uri !== undefined ? { uri } : {}),
   };
@@ -247,24 +290,32 @@ export const extractImageRefsFromContent = (content: unknown): readonly UserMess
  */
 const liftImageMarkdownLinks = (
   text: string,
+  replayPrefix?: string,
 ): { readonly images: readonly UserMessageImageRef[]; readonly text: string } => {
   const links = findMarkdownLinks(text);
   if (links.length === 0) {
     return { images: [], text };
   }
 
+  // A generated wrapper may span several replay chunks. Leave its links in the text for recall to strip.
+  const generated = replayPrefix === undefined ? [] : generatedBlockRanges(replayPrefix + text, true);
+  const offset = replayPrefix?.length ?? 0;
   const imageLinks = links.filter(
     link =>
-      (link.href.startsWith('file://') && IMAGE_EXT_RE.test(link.href)) ||
-      mimeTypeForDataImageHref(link.href) !== undefined,
+      ((link.href.startsWith('file://') && IMAGE_EXT_RE.test(link.href)) ||
+        mimeTypeForDataImageHref(link.href) !== undefined) &&
+      !generated.some(([start, end]) => offset + link.start >= start && offset + link.start < end),
   );
   if (imageLinks.length === 0) {
     return { images: [], text };
   }
 
+  // Only the space around a removed link is closed up: the rest is the prompt as typed (indentation, code blocks).
   let nextText = text;
   for (const link of [...imageLinks].reverse()) {
-    nextText = `${nextText.slice(0, link.start)}${nextText.slice(link.end)}`;
+    const before = nextText.slice(0, link.start);
+    const after = nextText.slice(link.end);
+    nextText = before + (before === '' || /\s$/.test(before) ? after.replace(/^[ \t]+/, '') : after);
   }
 
   const images = imageLinks.map(link => {
@@ -280,10 +331,7 @@ const liftImageMarkdownLinks = (
 
   return {
     images,
-    text: nextText
-      .replace(/[^\S\n]+/g, ' ')
-      .replace(/\n{3,}/g, '\n\n')
-      .trim(),
+    text: nextText.replace(/^(?:[ \t]*\n)+/, '').trimEnd(),
   };
 };
 
@@ -405,12 +453,19 @@ const appendMessageChunk = (
     if (last?.kind === kind) {
       const items = [...transcript.items];
       items[items.length - 1] = { ...last, text: `${last.text}${text}` };
-      return { ...transcript, items };
+      const messageIndices =
+        messageId !== undefined && !transcript.messageIndices.has(messageId)
+          ? new Map(transcript.messageIndices).set(messageId, items.length - 1)
+          : transcript.messageIndices;
+      return { ...transcript, items, messageIndices };
     }
   }
 
   const id = messageId ?? crypto.randomUUID();
-  const items = [...transcript.items, { id, kind, text }];
+  const items = [
+    ...transcript.items,
+    { id, kind, text, ...(messageId !== undefined && kind !== 'agent_thought' ? { fromWire: true as const } : {}) },
+  ];
   const messageIndices =
     messageId === undefined
       ? transcript.messageIndices
@@ -638,9 +693,99 @@ export const parseAvailableCommands = (value: unknown): readonly AvailableComman
 
 export const emptySessionTranscript = (): SessionTranscript => ({
   items: [],
+  cursors: new Map(),
   messageIndices: new Map(),
   toolCallIndices: new Map(),
 });
+
+export const resolveCursorPosition = (transcript: SessionTranscript, cursorId: string): number | undefined => {
+  const anchor = transcript.cursors.get(cursorId)?.anchor;
+  if (!anchor) return undefined;
+  const index =
+    anchor.type === 'tool_call'
+      ? transcript.toolCallIndices.get(anchor.toolCallId)
+      : anchor.type === 'user_message' || anchor.type === 'agent_message' || anchor.type === 'agent_thought'
+        ? transcript.messageIndices.get(anchor.messageId)
+        : undefined;
+  return index === undefined ? undefined : index + (anchor.position === 'after' ? 1 : 0);
+};
+
+/** Position of a cursor the agent marked rewindable and the transcript can resolve; else undefined. */
+export const rewindablePosition = (transcript: SessionTranscript, cursorId: string): number | undefined =>
+  transcript.cursors.get(cursorId)?.rewindable === true ? resolveCursorPosition(transcript, cursorId) : undefined;
+
+/** Item kinds a cursor can anchor to; removing one of these is a visible loss beyond the rewound message itself. */
+const isCursorEntity = (item: ChatItem | undefined): boolean =>
+  item?.kind === 'user_message' ||
+  item?.kind === 'agent_message' ||
+  item?.kind === 'agent_thought' ||
+  item?.kind === 'tool_call';
+
+/**
+ * The rewindable cursor whose position is this user message's own boundary: at its index, or earlier only across rows
+ * no cursor can anchor to (the live prompt's cursor sits `after` the previous entity). A cursor further back would
+ * also remove the earlier entities between it and the message, so it is never returned.
+ */
+export const rewindCursorForUserMessage = (transcript: SessionTranscript, itemIndex: number): string | undefined => {
+  if (transcript.items[itemIndex]?.kind !== 'user_message') return undefined;
+  let floor = -1;
+  for (let i = itemIndex - 1; i >= 0; i -= 1) {
+    if (isCursorEntity(transcript.items[i])) {
+      floor = i;
+      break;
+    }
+  }
+  let best: string | undefined;
+  let bestPosition = -1;
+  for (const id of transcript.cursors.keys()) {
+    const position = rewindablePosition(transcript, id);
+    if (position !== undefined && position <= itemIndex && position > floor && position > bestPosition) {
+      best = id;
+      bestPosition = position;
+    }
+  }
+  return best;
+};
+
+/** The user message `itemId` and its Rewind cursor, when it has one. */
+export const rewindCursorForItem = (transcript: SessionTranscript, itemId: string) => {
+  const index = transcript.messageIndices.get(itemId) ?? transcript.items.findIndex(item => item.id === itemId);
+  const item = transcript.items[index];
+  if (item?.kind !== 'user_message') return undefined;
+  const cursorId = rewindCursorForUserMessage(transcript, index);
+  return cursorId === undefined ? undefined : { cursorId, item };
+};
+
+/**
+ * The wire messageId a "Fork from here" on this agent item must target: consecutive agent chunks with different ids
+ * merge into one item, and the fork must include all of its text, so the LAST id recorded for the item wins.
+ */
+export const forkMessageIdForItem = (transcript: SessionTranscript, itemId: string): string | undefined => {
+  const index = transcript.messageIndices.get(itemId);
+  if (index === undefined) return undefined;
+  let last: string | undefined;
+  for (const [messageId, i] of transcript.messageIndices) if (i === index) last = messageId;
+  return last;
+};
+
+/** How many wire message ids merged into the item at `index` (more than one: its text is no single id's text). */
+export const wireMessageIdCount = (transcript: SessionTranscript, index: number): number => {
+  let count = 0;
+  for (const i of transcript.messageIndices.values()) if (i === index) count += 1;
+  return count;
+};
+
+export const trimTranscriptToCursor = (transcript: SessionTranscript, cursorId: string): SessionTranscript => {
+  const index = rewindablePosition(transcript, cursorId);
+  if (index === undefined) return transcript;
+  const items = transcript.items.slice(0, index);
+  const messageIndices = new Map([...transcript.messageIndices].filter(([, i]) => i < index));
+  const toolCallIndices = new Map([...transcript.toolCallIndices].filter(([, i]) => i < index));
+  const trimmed = { ...transcript, items, messageIndices, toolCallIndices };
+  // Keep a cursor whose anchor survives (a sibling `after` the last kept entity is still a valid boundary).
+  const cursors = new Map([...transcript.cursors].filter(([id]) => resolveCursorPosition(trimmed, id) !== undefined));
+  return { ...transcript, items, messageIndices, toolCallIndices, cursors };
+};
 
 const FINISHED_TOOL_STATUSES = new Set(['cancelled', 'completed', 'failed']);
 
@@ -666,8 +811,8 @@ export const stampUserMessageTiming = (
 });
 
 /** A Harness-sent Subagent report's text is verbatim: lifting would strip image links from its echoed task or body. */
-const liftUserText = (text: string, verbatim: boolean) =>
-  verbatim ? { images: [] as const, text } : liftImageMarkdownLinks(text);
+const liftUserText = (text: string, verbatim: boolean, replayPrefix?: string) =>
+  verbatim ? { images: [] as const, text } : liftImageMarkdownLinks(text, replayPrefix);
 
 export const appendUserChatMessage = (
   transcript: SessionTranscript,
@@ -752,6 +897,26 @@ export const reduceSessionUpdate = (transcript: SessionTranscript, update: unkno
     case 'config_option_update':
     case 'usage_update':
       return transcript;
+
+    case 'cursor_update': {
+      if (
+        !isRecord(update.anchor) ||
+        typeof update.anchor.type !== 'string' ||
+        (update.anchor.position !== 'before' && update.anchor.position !== 'after') ||
+        typeof update.cursorId !== 'string'
+      ) {
+        return transcript;
+      }
+      const cursors = new Map(transcript.cursors);
+      if (update.capabilities == null) cursors.delete(update.cursorId);
+      else if (isRecord(update.capabilities)) {
+        cursors.set(update.cursorId, {
+          anchor: update.anchor as CursorUpdate['anchor'],
+          rewindable: update.capabilities.rewind != null,
+        });
+      }
+      return { ...transcript, cursors };
+    }
 
     case 'session_info_update': {
       const failure = sessionFailureOf(update._meta);
@@ -853,7 +1018,7 @@ export const reduceSessionUpdate = (transcript: SessionTranscript, update: unkno
     }
 
     case 'user_message_chunk': {
-      const rawText = extractTextFromContent(update.content);
+      const rawText = userTextFromContent(update.content);
       const blockImages = extractImageRefsFromContent(update.content);
       const messageId = typeof update.messageId === 'string' ? update.messageId : undefined;
       const existingIndex = messageId === undefined ? undefined : transcript.messageIndices.get(messageId);
@@ -862,7 +1027,10 @@ export const reduceSessionUpdate = (transcript: SessionTranscript, update: unkno
       const verbatim =
         rawText !== undefined &&
         (opensSubagentReport(rawText) || (existing?.kind === 'user_message' && opensSubagentReport(existing.text)));
-      const lifted = rawText === undefined ? { images: [] as const, text: undefined } : liftUserText(rawText, verbatim);
+      const lifted =
+        rawText === undefined
+          ? { images: [] as const, text: undefined }
+          : liftUserText(rawText, verbatim, existing?.kind === 'user_message' ? existing.text : '');
       return appendUserMessageChunk(transcript, messageId, lifted.text, [...blockImages, ...lifted.images]);
     }
 

@@ -20,6 +20,40 @@ const writableHarnessSnapshotAtom = Atom.family((launchTarget: AgentLaunchTarget
 export const backendHarnessSnapshotAtom: (launchTarget: AgentLaunchTarget) => Atom.Atom<BackendHarnessSnapshot> =
   writableHarnessSnapshotAtom;
 
+/**
+ * Work a launch target holds back from its snapshot (buffered stream text), published by `drain` before any write so the
+ * write sees every update that arrived earlier. A drain removes itself first, so its own write does not drain again.
+ */
+const pendingDrains = new WeakMap<AtomRegistry.AtomRegistry, Map<AgentLaunchTarget, () => void>>();
+
+export const setPendingDrain = (
+  registry: AtomRegistry.AtomRegistry,
+  launchTarget: AgentLaunchTarget,
+  drain: (() => void) | undefined,
+): void => {
+  const drains = pendingDrains.get(registry) ?? new Map<AgentLaunchTarget, () => void>();
+  pendingDrains.set(registry, drains);
+  if (drain === undefined) {
+    drains.delete(launchTarget);
+  } else {
+    drains.set(launchTarget, drain);
+  }
+};
+
+/**
+ * The snapshot with every update that already arrived published: the read for code that decides from the transcript
+ * without writing first (a Session verb, a subagent's last message). A plain `registry.get` can miss text still held
+ * for its streaming window. Audited: every other reader of the snapshot looks at phase, capabilities, configuration or
+ * transcript items a non-chunk update created (which drained first), so only text-dependent decisions need this.
+ */
+export const committedHarnessSnapshot = (
+  registry: AtomRegistry.AtomRegistry,
+  launchTarget: AgentLaunchTarget,
+): BackendHarnessSnapshot => {
+  pendingDrains.get(registry)?.get(launchTarget)?.();
+  return registry.get(backendHarnessSnapshotAtom(launchTarget));
+};
+
 const holdersOf = (snapshot: BackendHarnessSnapshot) => [
   ...Object.values(snapshot.sessions),
   ...Object.values(snapshot.subagents),
@@ -31,6 +65,7 @@ export const modifyHarnessSnapshot = <A>(
   launchTarget: AgentLaunchTarget,
   f: (current: BackendHarnessSnapshot) => [result: A, next: BackendHarnessSnapshot],
 ): A => {
+  pendingDrains.get(registry)?.get(launchTarget)?.();
   const [result, before, after] = registry.modify(writableHarnessSnapshotAtom(launchTarget), current => {
     const [value, next] = f(current);
     return [[value, current, next] as const, next];

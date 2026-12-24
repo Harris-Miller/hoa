@@ -8,15 +8,26 @@
  * {@link fallbackFailureMessage}.
  */
 import { PathState } from '@lib/context-services';
-import { Effect } from 'effect';
+import { Effect, Option } from 'effect';
+import { FileSystem } from 'effect/FileSystem';
 
+import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
 import { resolveProject } from './projectResolution.ts';
 import type { Project, WorkspaceFileStates } from './projectResolution.ts';
+import { honorsReopenCwd } from './reopenCwd.ts';
 
 export type LoadCwd =
   | { readonly _tag: 'Stored' }
   | { readonly _tag: 'Fallback'; readonly cwd: string; readonly storedCwd: string }
   | { readonly _tag: 'Unavailable'; readonly message: string };
+
+/** A directory, or a folder the host cannot verify because access is restricted. */
+export const usableFolder = Effect.fnUntraced(function* (path: string) {
+  const state = yield* (yield* PathState).stateOf(path);
+  if (state !== 'present') return state === 'inaccessible';
+  const info = yield* Effect.option((yield* FileSystem).stat(path));
+  return Option.isNone(info) || info.value.type === 'Directory';
+});
 
 /** `project` is the Project the session is stored under (`undefined`: none, or it was deleted). */
 export const resolveLoadCwd = Effect.fn('resolveLoadCwd')(function* (
@@ -37,6 +48,31 @@ export const resolveLoadCwd = Effect.fn('resolveLoadCwd')(function* (
   }
   return { _tag: 'Fallback', cwd: resolved.cwd, storedCwd } as const satisfies LoadCwd;
 });
+
+/**
+ * A moved session's **Reopen cwd** is never swapped for another folder: `Unavailable` when the provider or a
+ * missing folder stops it. The saved move stays either way, for the user to change or undo.
+ */
+export const resolveReopenCwd = Effect.fn('resolveReopenCwd')(function* (
+  launchTarget: AgentLaunchTarget,
+  reopenCwd: string,
+) {
+  if (!honorsReopenCwd(launchTarget)) {
+    return {
+      _tag: 'Unavailable',
+      message: `This agent is not verified to reopen a session in a different folder, so ${reopenCwd} was not requested. To reopen it where it was, use "Move sessions" in the desktop app to move it back to its original folder.`,
+    } as const satisfies LoadCwd;
+  }
+  if (yield* usableFolder(reopenCwd)) return { _tag: 'Stored' } as const satisfies LoadCwd;
+  return {
+    _tag: 'Unavailable',
+    message: `The destination folder ${reopenCwd} does not exist or is not a directory. Create it, or move the session to another folder.`,
+  } as const satisfies LoadCwd;
+});
+
+/** What a user reads when the agent refused the Reopen cwd. */
+export const reopenFailureMessage = (reopenCwd: string): string =>
+  `The destination ${reopenCwd} is saved in HOA, but reopening the session there failed. Try again, or move the session to another folder.`;
 
 /** What a user reads when the agent refused the fallback cwd. */
 export const fallbackFailureMessage = (used: Extract<LoadCwd, { readonly _tag: 'Fallback' }>): string =>

@@ -1,7 +1,7 @@
 /** Pure helpers for composer `@` mention markdown insertion. */
+import { filesystemMentionMarkdown } from '../../../../host/draftToContentBlocks.ts';
 import type { FdListingEntry } from '../../../../host/fdListing.ts';
 import { listingBasename } from '../../../../host/fdListing.ts';
-import { markdownLinkText } from '../../chips/chipSegments.ts';
 
 /** Absolute FS path → `file://` href (matches ACP session/load replay). */
 export const absolutePathToFileUrlHref = (absolutePath: string): string => {
@@ -19,10 +19,8 @@ export const absolutePathToFileUrlHref = (absolutePath: string): string => {
 };
 
 /** `[@"basename"](file:///abs)` — same shape Codex/Claude echo on session/load. */
-export const fsMentionMarkdownLink = (basename: string, absolutePath: string): string => {
-  const label = basename.startsWith('@') ? basename : `@${basename}`;
-  return markdownLinkText(label, absolutePathToFileUrlHref(absolutePath));
-};
+export const fsMentionMarkdownLink = (basename: string, absolutePath: string): string =>
+  filesystemMentionMarkdown(basename, absolutePathToFileUrlHref(absolutePath));
 
 /** Absolute path for a listing hit under session cwd (dirs keep trailing `/`). */
 export const absolutePathForMentionEntry = (cwd: string, entry: FdListingEntry): string => {

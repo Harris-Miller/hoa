@@ -1,12 +1,16 @@
 # hoa-home
 
-Product filesystem home for Harness Orchestrating Agents (`~/.hoa`): the home for settings, provider runtimes and the Hub database.
+Product filesystem home for Harness Orchestrating Agents (`~/.hoa`, or `~/.hoa-dev` for HOA Dev): the home for settings, provider runtimes and the Hub database.
 
 ## Language
 
 **HOA home**:
-The product directory `~/.hoa` under the OS user home — a scaling root for durable prefs and session artifacts, not the OS home itself.
+The product directory under the OS user home, `~/.hoa` for HOA and `~/.hoa-dev` for HOA Dev — a scaling root for durable prefs and session artifacts, not the OS home itself.
 _Avoid_: home directory, OS home, `$HOME` (when meaning this product dir)
+
+**HOA Dev**:
+The development build of HOA, a separate application with its own HOA home (root ADR 0008).
+_Avoid_: dev mode, debug app
 
 **User settings**:
 The user-mutable preferences file `settings.json` inside the HOA home.
@@ -42,13 +46,9 @@ The completed runtime `current.json` selects for launch. Re-read before every sp
 **Downloaded runtime**:
 A completed catalog entry that is not active — an update waiting to be Installed. Superseded ones are deleted on Install; a failed deletion stays cataloged (`pending-delete`) and is retried at startup.
 
-**Antigravity ACP home**:
-Credential / profile directory `providers/antigravity-acp/home/` — value of `GEMINI_HOME` for managed Antigravity ACP. Distinct from the runtime binary tree. Credentials here are **not** shared with PATH `agy` / Gemini CLI logins.
-_Avoid_: runtime dir, Gemini CLI home, `agy` login store
-
-**Antigravity BROWSER helper**:
-Capture-only script at `providers/antigravity-acp/browser-helper` — written and chmod'd here; set as controlled `BROWSER` for managed Antigravity ACP; prints an auth URL marker to stderr; does not open a browser (Host OpenUrl does).
-_Avoid_: system browser, Host OpenUrl (when you mean the helper path)
+**Legacy Antigravity files**:
+`providers/antigravity-acp/` (`current.json`, `runtime/`, `home/`, `browser-helper`) from the retired managed Antigravity runtime. HOA no longer reads, migrates or deletes them; Antigravity now runs the PATH `agy` CLI with its own credentials.
+_Avoid_: Antigravity ACP home, BROWSER helper
 
 ## Package law
 

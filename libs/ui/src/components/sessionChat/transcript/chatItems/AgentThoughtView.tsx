@@ -1,6 +1,6 @@
 import { useAtomSet } from '@effect/atom-react';
 import { Brain } from 'lucide-react';
-import { createContext, useContext, useState } from 'react';
+import { useContext, useState } from 'react';
 import type { FC } from 'react';
 
 import {
@@ -15,8 +15,7 @@ import {
 import { toggleAgentThoughtAtomFn } from '../../../../atoms/boundHarnessAtoms.ts';
 import { ChatMarkdown } from '../markdown/ChatMarkdown.tsx';
 import { thoughtPreviewText } from '../workRegion/groupChatItems.ts';
-
-export const ThoughtAnalyticsEnabledContext = createContext(true);
+import { ThoughtAnalyticsEnabledContext } from './thoughtAnalyticsContext.ts';
 
 /**
  * Agent thinking as one Trace line. Collapsed, its title is the thought's own first line (truncated); expanded, the

@@ -1,5 +1,9 @@
 # ADR 0003: Webview lifetime equals session lifetime for tracked processes
 
+> [Hub-owned agent sessions](../../../../docs/adr/0009-hub-owned-agent-sessions.md)
+>
+> Amends the lifetime rule. Disposing the webview will detach it from Hub-owned sessions. The process tracker still governs children spawned by the webview Host.
+
 ## Status
 
 Accepted

@@ -833,3 +833,204 @@ describe('change notifications', () => {
     }).pipe(Effect.scoped),
   );
 });
+
+describe('Project relocation and bulk session moves', () => {
+  const ROOT = resolve('work', 'app');
+  const MOVED = resolve('work', 'renamed');
+  const SUB = resolve(ROOT, 'packages', 'web');
+  const WORKTREE = resolve('work', 'app-worktree');
+
+  const sessionsOf = (store: StoreApi) => store.listTrackedSessions({ launchTarget: TARGET });
+  const sessionNamed = (store: StoreApi, sessionId: string) =>
+    Effect.map(sessionsOf(store), rows => rows.find(row => row.sessionId === sessionId)!);
+  const member = (session: StoreTrackedSession, reopenCwd: string) => ({
+    launchTarget: session.launchTarget,
+    reopenCwd,
+    revision: session.revision,
+    sessionId: session.sessionId,
+  });
+  const selected = (session: StoreTrackedSession) => ({
+    launchTarget: session.launchTarget,
+    projectId: session.projectId,
+    revision: session.revision,
+    sessionId: session.sessionId,
+  });
+
+  it.effect('relocates a Project keeping its id, members, pins, Workstream and original Session cwds', () =>
+    Effect.gen(function* () {
+      const { changes, store } = yield* makeTestHubStore();
+      const project = yield* directory(store, ROOT, [LIB]);
+      yield* track(store, project, 'root', ROOT);
+      yield* track(store, project, 'sub', SUB);
+      yield* track(store, project, 'tree', WORKTREE);
+      const workstream = yield* store.createWorkstream({ name: 'W' });
+      yield* store.adoptSession({ launchTarget: TARGET, sessionId: 'sub', workstreamId: workstream.id });
+      yield* store.pinSession({ launchTarget: TARGET, sessionId: 'sub' });
+      const before = yield* sessionsOf(store);
+      changes.length = 0;
+
+      const relocated = yield* store.relocateProject({
+        cwd: MOVED,
+        fromCwd: ROOT,
+        id: project.id,
+        sessions: before.map(session =>
+          member(session, { root: MOVED, sub: resolve(MOVED, 'packages', 'web'), tree: WORKTREE }[session.sessionId]!),
+        ),
+      });
+
+      assert.strictEqual(relocated.id, project.id);
+      assert.strictEqual(relocated.cwd, MOVED);
+      assert.deepStrictEqual(relocated.additionalDirectories, [LIB]);
+      const after = yield* sessionsOf(store);
+      assert.deepStrictEqual(
+        after.map(row => [row.sessionId, row.cwd, row.reopenCwd, row.projectId, row.ordinal]),
+        [
+          ['root', ROOT, MOVED, project.id, 0],
+          ['sub', SUB, resolve(MOVED, 'packages', 'web'), project.id, 0],
+          // Unchanged destination: nothing to reopen differently.
+          ['tree', WORKTREE, null, project.id, 0],
+        ],
+      );
+      const [, sub] = after;
+      assert.strictEqual(sub.pinOrdinal, 1);
+      assert.strictEqual(sub.workstreamId, workstream.id);
+      assert.isTrue(after.every((row, index) => row.revision !== before[index].revision));
+      assert.deepStrictEqual(
+        changes.map(change => change.kind),
+        ['projects', 'sessions'],
+      );
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('refuses a stale relocation preview or a colliding destination, changing nothing', () =>
+    Effect.gen(function* () {
+      const { changes, store } = yield* makeTestHubStore();
+      const project = yield* directory(store, ROOT);
+      yield* track(store, project, 'one', ROOT);
+      const preview = (yield* sessionsOf(store)).map(session => member(session, MOVED));
+      const relocate = (input: Partial<Parameters<StoreApi['relocateProject']>[0]>) =>
+        store.relocateProject({ cwd: MOVED, fromCwd: ROOT, id: project.id, sessions: preview, ...input });
+
+      // Changed membership: a session joined after the preview.
+      yield* track(store, project, 'two', ROOT);
+      changes.length = 0;
+      assert.strictEqual((yield* failureOf(relocate({})))?._tag, 'StaleMove');
+      // A changed row.
+      const now = (yield* sessionsOf(store)).map(session => member(session, MOVED));
+      assert.strictEqual(
+        (yield* failureOf(relocate({ sessions: [now[0], { ...now[1], revision: 'old' }] })))?._tag,
+        'StaleMove',
+      );
+      // The Project moved meanwhile.
+      assert.strictEqual((yield* failureOf(relocate({ fromCwd: LIB, sessions: now })))?._tag, 'StaleMove');
+      yield* directory(store, MOVED);
+      changes.length = 0;
+      assert.strictEqual((yield* failureOf(relocate({ sessions: now })))?._tag, 'ProjectCollision');
+
+      assert.deepStrictEqual(
+        (yield* sessionsOf(store)).map(row => [row.reopenCwd, row.revision]),
+        now.map(row => [null, row.revision]),
+      );
+      assert.strictEqual((yield* store.listProjects({}))[0]?.cwd, ROOT);
+      assert.deepStrictEqual(changes, []);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('moves selected sessions to a confirmed Project, and clears the Reopen cwd when moved back', () =>
+    Effect.gen(function* () {
+      const { store } = yield* makeTestHubStore();
+      const source = yield* directory(store, ROOT);
+      const destination = yield* directory(store, MOVED);
+      yield* track(store, source, 'one', ROOT);
+      yield* track(store, source, 'two', ROOT);
+      const to = { _tag: 'project', projectCwd: MOVED, projectId: destination.id } as const;
+
+      yield* store.moveSessions({
+        cwd: MOVED,
+        destination: to,
+        sessions: [selected(yield* sessionNamed(store, 'one'))],
+      });
+
+      const moved = yield* sessionNamed(store, 'one');
+      assert.deepStrictEqual([moved.cwd, moved.reopenCwd, moved.projectId], [ROOT, MOVED, destination.id]);
+      assert.strictEqual((yield* sessionNamed(store, 'two')).projectId, source.id);
+
+      yield* store.moveSessions({ cwd: ROOT, destination: to, sessions: [selected(moved)] });
+      const restored = yield* sessionNamed(store, 'one');
+      assert.deepStrictEqual([restored.reopenCwd, restored.projectId], [null, destination.id]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('creates the destination Project in the same save, and saves nothing when the preview is stale', () =>
+    Effect.gen(function* () {
+      const { store } = yield* makeTestHubStore();
+      const source = yield* directory(store, ROOT);
+      yield* track(store, source, 'one', ROOT);
+      yield* track(store, source, 'two', ROOT);
+      const [one, two] = yield* sessionsOf(store);
+      const destination = { _tag: 'create', cwd: MOVED, name: 'renamed' } as const;
+
+      const stale = yield* failureOf(
+        store.moveSessions({
+          cwd: MOVED,
+          destination,
+          sessions: [selected(one), { ...selected(two), projectId: 'elsewhere' }],
+        }),
+      );
+      assert.strictEqual(stale?._tag, 'StaleMove');
+      assert.strictEqual((yield* store.listProjects({})).length, 1);
+      assert.isNull((yield* sessionNamed(store, 'one')).reopenCwd);
+
+      const created = yield* store.moveSessions({
+        cwd: MOVED,
+        destination,
+        sessions: [selected(one), selected(two)],
+      });
+      assert.strictEqual(created.cwd, MOVED);
+      assert.deepStrictEqual(
+        (yield* sessionsOf(store)).map(row => row.projectId),
+        [created.id, created.id],
+      );
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('takes no move into an archived Project', () =>
+    Effect.gen(function* () {
+      const { store } = yield* makeTestHubStore();
+      const source = yield* directory(store, ROOT);
+      const archived = yield* directory(store, MOVED);
+      yield* track(store, source, 'one', ROOT);
+      yield* track(store, source, 'two', ROOT);
+      const to = { _tag: 'project', projectCwd: MOVED, projectId: archived.id } as const;
+      yield* store.moveSessions({
+        cwd: MOVED,
+        destination: to,
+        sessions: [selected(yield* sessionNamed(store, 'one'))],
+      });
+      yield* store.archiveProject({ id: archived.id });
+
+      const stale = yield* failureOf(
+        store.moveSessions({ cwd: MOVED, destination: to, sessions: [selected(yield* sessionNamed(store, 'two'))] }),
+      );
+      assert.strictEqual(stale?._tag, 'StaleMove');
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('refuses an empty move, and a create once any active Project is at the folder', () =>
+    Effect.gen(function* () {
+      const { store } = yield* makeTestHubStore();
+      const source = yield* directory(store, ROOT);
+      yield* track(store, source, 'one', ROOT);
+      const destination = { _tag: 'create', cwd: MOVED, name: 'renamed' } as const;
+
+      const empty = yield* failureOf(store.moveSessions({ cwd: MOVED, destination, sessions: [] }));
+      assert.strictEqual(empty?._tag, 'InvalidStoreRequest');
+      yield* directory(store, MOVED, [LIB]);
+      const stale = yield* failureOf(
+        store.moveSessions({ cwd: MOVED, destination, sessions: [selected(yield* sessionNamed(store, 'one'))] }),
+      );
+      assert.strictEqual(stale?._tag, 'StaleMove');
+      assert.lengthOf(yield* store.listProjects({}), 2);
+    }).pipe(Effect.scoped),
+  );
+});

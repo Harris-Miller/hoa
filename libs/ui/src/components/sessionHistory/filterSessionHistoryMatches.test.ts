@@ -1,6 +1,5 @@
 import { assert, describe, it } from '@effect/vitest';
 
-import { sessionsForCwd } from '../../host/acpSessionBootstrap.ts';
 import { withArchived } from '../../host/historyEntry.ts';
 import { filterSessionHistoryMatches } from './filterSessionHistoryMatches.ts';
 
@@ -48,13 +47,9 @@ describe('Session History search', () => {
   });
 
   it('searches each scoped history entry once, including archived entries', () => {
-    const rows = [
-      entry('pinned', 'Project'),
-      withArchived(entry('archived', 'Project'), true),
-      { ...entry('elsewhere', 'Project'), cwd: '/other' },
-    ];
+    const rows = [entry('pinned', 'Project'), withArchived(entry('archived', 'Project'), true)];
     assert.deepStrictEqual(
-      filterSessionHistoryMatches(sessionsForCwd(rows, '/project'), 'project').map(result => result.entry.sessionId),
+      filterSessionHistoryMatches(rows, 'project').map(result => result.entry.sessionId),
       ['pinned', 'archived'],
     );
   });

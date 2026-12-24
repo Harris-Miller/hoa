@@ -1,3 +1,5 @@
+import { resolve } from 'node:path';
+
 import { assert, describe, it } from '@effect/vitest';
 import { Cause } from 'effect';
 
@@ -12,13 +14,11 @@ import {
   defectsFromWireCause,
   isConfigProbeCwd,
   normalizeConfigOptions,
-  normalizeModels,
   normalizeSessionHistory,
   normalizeSessionInfo,
   normalizeSessionInfoFromNew,
-  recentSessionsForCwd,
+  recentSessions,
   resolveSessionCwd,
-  sessionsForCwd,
   touchHistoryUpdatedAt,
 } from './acpSessionBootstrap.ts';
 import type { UnifiedHistoryEntry } from './acpSessionBootstrap.ts';
@@ -38,23 +38,34 @@ const fixtureSessionValue = (fixture: unknown): unknown => {
 const claudeSession = fixtureSessionValue(claudeSessionNewFixture);
 const codexSession = fixtureSessionValue(codexSessionNewFixture);
 
-describe('normalizeModels', () => {
-  it('reads model from configOptions (Claude fixture)', () => {
-    const models = normalizeModels(claudeSession);
-    assert.strictEqual(models.currentId, 'sonnet');
-    assert.isTrue(models.options.some(option => option.id === 'sonnet'));
+const modelOption = (response: unknown) => normalizeConfigOptions(response).find(option => option.id === 'model');
+
+describe('normalizeConfigOptions model select', () => {
+  it.each([
+    ['Claude', claudeSession, 'sonnet'],
+    ['Codex', codexSession, 'gpt-5.6-terra'],
+  ])('reads the current model and its choices (%s fixture)', (_name, session, expected) => {
+    const model = modelOption(session);
+    assert.strictEqual(model?.currentValue, expected);
+    assert.isTrue(model?.type === 'select' && model.choices.some(choice => choice.id === expected));
   });
 
-  it('reads model from configOptions (Codex fixture)', () => {
-    const models = normalizeModels(codexSession);
-    assert.strictEqual(models.currentId, 'gpt-5.6-terra');
-    assert.isTrue(models.options.some(option => option.id === 'gpt-5.6-terra'));
-  });
-
-  it('returns empty options when configOptions model is absent', () => {
-    const models = normalizeModels({});
-    assert.strictEqual(models.currentId, undefined);
-    assert.strictEqual(models.options.length, 0);
+  it('reads `value`, `modelId` and `id` choices, flattening grouped ones', () => {
+    const model = modelOption({
+      configOptions: [
+        {
+          id: 'model',
+          name: 'Model',
+          options: [
+            { group: 'g', name: 'Group', options: [{ name: 'A', value: 'a' }] },
+            { modelId: 'b', name: 'B' },
+            { id: 'c', name: 'C' },
+          ],
+          type: 'select',
+        },
+      ],
+    });
+    assert.deepStrictEqual(model?.type === 'select' ? model.choices.map(choice => choice.id) : [], ['a', 'b', 'c']);
   });
 });
 
@@ -199,49 +210,18 @@ describe('normalizeSessionInfoFromNew', () => {
   });
 });
 
-describe('sessionsForCwd', () => {
-  it('returns the entries for cwd newest first, missing updatedAt last; empty when none', () => {
-    const history: readonly UnifiedHistoryEntry[] = [
-      { cwd: '/old', launchTarget: 'antigravity-acp', sessionId: 'a', updatedAt: '2024-01-01T00:00:00.000Z' },
-      { cwd: '/new', launchTarget: 'codex-acp', sessionId: 'b', updatedAt: '2024-06-01T00:00:00.000Z' },
-      { cwd: '/new', launchTarget: 'claude-agent-acp', sessionId: 'c', updatedAt: '2024-03-01T00:00:00.000Z' },
-      { cwd: '/new', launchTarget: 'antigravity-acp', sessionId: 'd' },
-    ];
-
-    assert.deepStrictEqual(
-      sessionsForCwd(history, '/new').map(entry => entry.sessionId),
-      ['b', 'c', 'd'],
-    );
-    assert.deepStrictEqual(sessionsForCwd(history, '/missing'), []);
-    assert.deepStrictEqual(sessionsForCwd(history, undefined), []);
-  });
-
-  it('tie-breaks equal updatedAt by sessionId', () => {
-    const history: readonly UnifiedHistoryEntry[] = [
-      { cwd: '/x', launchTarget: 'codex-acp', sessionId: 'z', updatedAt: '2024-01-01T00:00:00.000Z' },
-      { cwd: '/x', launchTarget: 'codex-acp', sessionId: 'a', updatedAt: '2024-01-01T00:00:00.000Z' },
-    ];
-
-    assert.deepStrictEqual(
-      sessionsForCwd(history, '/x').map(entry => entry.sessionId),
-      ['a', 'z'],
-    );
-  });
-});
-
-describe('recentSessionsForCwd', () => {
-  it('lists the newest unarchived entries for cwd, never archived ones', () => {
+describe('recentSessions', () => {
+  it('lists the newest unarchived entries, never archived ones', () => {
     const archived = { archived: true as const };
     const history: readonly UnifiedHistoryEntry[] = [
       { ...archived, cwd: '/x', launchTarget: 'codex-acp', sessionId: 'archived', updatedAt: '2024-09-01T00:00:00Z' },
-      { cwd: '/x', launchTarget: 'codex-acp', sessionId: 'a', updatedAt: '2024-03-01T00:00:00Z' },
-      { cwd: '/x', launchTarget: 'codex-acp', sessionId: 'b', updatedAt: '2024-02-01T00:00:00Z' },
       { cwd: '/x', launchTarget: 'codex-acp', sessionId: 'c', updatedAt: '2024-01-01T00:00:00Z' },
-      { cwd: '/y', launchTarget: 'codex-acp', sessionId: 'other', updatedAt: '2024-05-01T00:00:00Z' },
+      { cwd: resolve('/moved-from'), launchTarget: 'codex-acp', sessionId: 'a', updatedAt: '2024-03-01T00:00:00Z' },
+      { cwd: '/x', launchTarget: 'codex-acp', sessionId: 'b', updatedAt: '2024-02-01T00:00:00Z' },
     ];
 
     assert.deepStrictEqual(
-      recentSessionsForCwd(history, '/x', 2).map(entry => entry.sessionId),
+      recentSessions(history, 2).map(entry => entry.sessionId),
       ['a', 'b'],
     );
   });

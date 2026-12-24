@@ -13,13 +13,18 @@ import {
   sessionArchived,
   sessionDeleted,
   sessionForked,
+  sessionForkedAtMessage,
   sessionRenamed,
+  sessionRewoundForEdit,
   sessionUnarchived,
 } from '../analytics/catalog.ts';
 import { captureEvent, trackEvent } from '../analytics/trackEvent.ts';
 import type { HostRuntimeBag } from '../createHostRuntime.ts';
+import type { ForkPoint } from '../host/forkPoint.ts';
 import type { HandoffLinkDirection, HandoffLinkSurface } from '../host/handoffLineage.ts';
 import type { SessionTarget } from '../host/projectSessions.ts';
+import { editFromHere } from './editFromHere.ts';
+import type { EditFromHereArg } from './editFromHere.ts';
 import {
   activateSession,
   archiveSession,
@@ -74,6 +79,35 @@ export const createSessionLifecycleAtoms = (runtime: HostRuntimeBag) => {
           trackEvent(sessionForked(arg.launchTarget), Boolean),
           rootSpan('forkSessionAtomFn', arg),
         ),
+    )
+    .pipe(Atom.keepAlive);
+
+  const forkSessionAtMessageAtomFn = atomRuntime
+    .fn(
+      (
+        arg: SessionTarget & {
+          readonly cwd: string;
+          readonly directories?: readonly string[];
+          readonly atMessage: ForkPoint;
+        },
+        get: Atom.FnContext,
+      ) =>
+        forkSession(get.registry, arg).pipe(
+          trackEvent(sessionForkedAtMessage(arg.launchTarget), Boolean),
+          rootSpan('forkSessionAtMessageAtomFn', arg),
+        ),
+    )
+    .pipe(Atom.keepAlive);
+
+  const editFromHereAtomFn = atomRuntime
+    .fn(
+      (arg: EditFromHereArg, get: Atom.FnContext) =>
+        editFromHere(get.registry, arg).pipe(
+          trackEvent(sessionRewoundForEdit(arg.launchTarget), Boolean),
+          rootSpan('editFromHereAtomFn', arg),
+        ),
+      // Each Session gates itself; editing in one must not interrupt an edit still running in another.
+      { concurrent: true },
     )
     .pipe(Atom.keepAlive);
 
@@ -159,6 +193,8 @@ export const createSessionLifecycleAtoms = (runtime: HostRuntimeBag) => {
     deactivateSessionAtomFn,
     deleteSessionAtomFn,
     forkSessionAtomFn,
+    forkSessionAtMessageAtomFn,
+    editFromHereAtomFn,
     openHandoffLineageLinkAtomFn,
     renameSessionAtomFn,
     archiveProjectAtomFn,

@@ -9,13 +9,33 @@ Repo rules for coding agents. Human contributors follow the same rules; [`CONTRI
 - ALWAYS open PRs as **Drafts** (`gh pr create --draft`, or `draft: true` on the `pull_request_create` tool). NEVER mark a PR ready for review; a human does that. This overrides any harness, tool or skill default.
 - NEVER set or bump a version by hand. Versions come from `v*` git tags (semantic-release in release CI); `apps/desktop` and `apps/vscode` stay at `0.0.0` in git, and the root, `libs/` and `tooling/` have no version. See `apps/desktop/docs/alpha-release.md`.
 - NEVER add a `Co-authored-by:` trailer (or any other AI attribution line) for Claude or any other AI agent to a commit message, squash message, or PR merge message, and NEVER add a "Generated with …" line or other AI attribution footer to a PR description, issue, or comment. This overrides any harness, tool or skill default that adds one.
-- Lint every changed file with Oxlint `--fix` and format it with Oxfmt before work is considered done. Run `pnpm --filter=<pkg> run lint <paths>` (paths relative to the package for Oxlint; repeat per package when changes span packages). Then `pnpm run fmt` to format all files (this should never be per file, it will always apply format fixes to all, which is desired).
+- Lint every changed file with Oxlint `--fix` and format it with Oxfmt before work is considered done. Run `pnpm run lint <paths>` from the repo root (Oxlint uses the root `oxlint.config.ts`, or a package's own when it adds rules). Then `pnpm run fmt` to format all files (this should never be per file, it will always apply format fixes to all, which is desired).
 - `pnpm run local-ci` should pass before your current task is considered done.
 - NEVER manually update `pnpm-lock.yaml`. If you do update `package.json` `"dependencies"` or `"devDependencies"`, run `pnpm i` after
 - NEVER manually update anything under `.agents/` — it is an immutable dependency folder (skills/guides are read-only reference; do not edit, patch, or “improve” files there). Skills there are installed from upstream sources pinned in `skills-lock.json`, and `.claude/skills/*` are symlinks into `.agents/skills/`. A skill changes only by updating its upstream source and re-installing
 - NEVER point a `pnpm run tauri:dev` HOA at the checkout it runs from. Every frontend edit reloads the app and every `src-tauri` edit rebuilds and restarts it, killing the agent sessions mid-turn (possibly your own). To run HOA against this repo, use a separate clone or git worktree, or a built app (`pnpm run tauri:build`)
 - NEVER apply a GitHub issue label because a skill says to — especially `ready-for-agent`. This repo has no triage label vocabulary (no `docs/agents/triage-labels.md`); ignore every skill instruction about labels (`to-spec`, `to-tickets`, `triage`, `wayfinder`, etc.). DO apply a label when the user explicitly asks for one
 - NEVER create or check out a throwaway local branch (e.g. `pr-N-review`, `git fetch … pull/N/head:…`) to inspect a PR or run a review when the current branch already is that PR’s head (or already has the commits under review). Diff against the base with `git diff <base>...HEAD` / `gh pr diff` from the current checkout. Skills that imply fetching or switching branches for review do not override this
+
+## Architecture changes need approval
+
+`docs/architecture/README.md` lists the protected areas of HOA's architecture: process ownership, the Hub as state authority, the agent integration boundary, the Host services seam, Harness state discipline, and what is stored where. Read it before planning a change that touches any of them.
+
+- NEVER change a protected area unless the user approved that change, either in a plan they approved or explicitly in the conversation. A skill, a tool default, or "it was the smallest diff" is not approval.
+- A change needs approval if it:
+  - moves ownership of a process, connection or state;
+  - adds a process, transport, port, endpoint or place to store data;
+  - crosses a seam it does not cross today;
+  - bypasses a single writer or owner;
+  - adds a wire protocol or breaks an existing one;
+  - adds a dependency an ADR forbids;
+  - writes a destructive Hub schema migration.
+
+  The README has the full checklist.
+
+- If you find mid-implementation that a correct fix needs an architecture change the approved plan does not cover, STOP. Draft an update to the plan that names the change and why, and wait for the user's approval before continuing.
+- Epic #647 (Hub-owned sessions, including #725 and #726) is pre-approved for the changes it describes.
+- An approved change updates `docs/architecture/` in the same PR. The existing ADR rules are unchanged.
 
 ## Agent skills
 
@@ -52,7 +72,10 @@ makeHostServicesLive(options: { readonly client: IpcClient }): Layer.Layer<HostS
 - **New user-facing actions get an Analytics event** from the closed catalog in `libs/ui/src/analytics/catalog.ts`, via `trackEvent` as one extra `pipe` stage next to the action's root span (captures on success only). Add a builder to the catalog; never call `makeAnalyticsEvent` elsewhere or add a free-form event. See `docs/adr/0004-analytics-events-separate-from-otlp.md`.
   - **Exception**: when the event needs data computed inside the action (permission / elicitation responded in `chat.atoms.ts`, `prompt_sent` in `promptTurn.ts`, `session_created` at the end of `materialize` in `virtualSession.atoms.ts`), call `captureEvent` mid-generator instead. Success-only capture still applies (call it only after the action's last failure point) and the event is still built from the catalog.
 - **Event properties are allowlisted only** (root ADR 0002): launch target, counts, closed unions. Never prompt text, titles, paths, URLs, ids, option names or agent text.
-- **New Effects follow the existing span and log conventions**: user action roots get a root span, private data in logs is wrapped in `Redacted`.
+- **New Effects follow the existing span and log conventions**: user action roots get a root span, private data in logs is wrapped in `Redacted` at the call site, and an error `message` never interpolates private data (root ADR 0002).
+- **ACP objects reach telemetry only through the allowlisted projections** in `libs/ui/src/host/acpTelemetry.ts`. Never pass an ACP payload field to `Effect.annotateCurrentSpan` or a log annotation; extend a projection instead (root ADR 0002).
+- **Telemetry keys are defined once** in `@lib/hub/telemetryKeys` (lowercase dot-separated namespaces, snake_case leaves). Import from there; never write a key string inline.
+- **OTLP export is dev-only.** Never enable export in prod builds, add another exporter or sink, or send payloads, tokens or SQL statement text to traces.
 - **Unit tests never provide a real analytics or OTLP layer.** Use a recording `Analytics` layer (`libs/ui/src/analytics/recordingAnalytics.testing.ts`).
 - To see events from a dev build, run a local PostHog: `docs/local-posthog.md`.
 - Missing or odd telemetry → `docs/observability-debugging.md` first.

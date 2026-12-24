@@ -12,7 +12,8 @@ export type CliCommand =
 
 export const usageText =
   'usage: node src/main.ts --scenario=<name> [--param=key=value ...] [--session-count=<n>] | --list-scenarios\n' +
-  '  scenario defaults to $HOA_MOCK_ACP_SCENARIO, session count to $HOA_MOCK_ACP_SESSION_COUNT';
+  '  scenario defaults to $HOA_MOCK_ACP_SCENARIO, session count to $HOA_MOCK_ACP_SESSION_COUNT,\n' +
+  '  params to $HOA_MOCK_ACP_PARAMS (comma-separated key=value, overridden per key by --param)';
 
 export const parseCli = (argv: readonly string[], env: Readonly<Record<string, string | undefined>>): CliCommand => {
   let values;
@@ -41,7 +42,8 @@ export const parseCli = (argv: readonly string[], env: Readonly<Record<string, s
   }
 
   const params: Record<string, string> = {};
-  for (const entry of values.param ?? []) {
+  const fromEnv = (env.HOA_MOCK_ACP_PARAMS ?? '').split(',').filter(entry => entry !== '');
+  for (const entry of [...fromEnv, ...(values.param ?? [])]) {
     const eq = entry.indexOf('=');
     if (eq <= 0) {
       return { _tag: 'usage', message: `invalid --param "${entry}": expected key=value` };

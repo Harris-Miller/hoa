@@ -8,7 +8,6 @@ import { applyLiveSessionUpdate } from '../host/harnessStateTransitions.ts';
 import { initialSubagentSnapshot } from '../host/subagent.ts';
 import {
   selectedAtom,
-  selectedBackendHarnessAntigravityAuthUrlAtom,
   selectedBackendHarnessCanForkAtom,
   selectedBackendHarnessFailureAtom,
   selectedBackendHarnessPhaseAtom,
@@ -26,7 +25,6 @@ const setup = () => {
   updateHarnessSnapshot(registry, 'claude-agent-acp', () => ({
     ...initialBackendHarnessSnapshot(),
     agentCapabilities: { ...initialBackendHarnessSnapshot().agentCapabilities, sessionFork: true },
-    antigravityAuthUrl: 'https://auth.example',
     phase: 'usable',
     sessionHistory: [{ cwd: '/work', sessionId: 's1', title: 'T' }],
     subagents: {
@@ -48,11 +46,10 @@ const countChanges = (registry: AtomRegistry.AtomRegistry, atom: Atom.Atom<unkno
 };
 
 describe('narrow selected-snapshot atoms', () => {
-  it('derive phase, failure, auth url, fork capability and child values', () => {
+  it('derive phase, failure, fork capability and child values', () => {
     const registry = setup();
     assert.strictEqual(registry.get(selectedBackendHarnessPhaseAtom), 'usable');
     assert.isUndefined(registry.get(selectedBackendHarnessFailureAtom));
-    assert.strictEqual(registry.get(selectedBackendHarnessAntigravityAuthUrlAtom), 'https://auth.example');
     assert.isTrue(registry.get(selectedBackendHarnessCanForkAtom));
     assert.strictEqual(registry.get(selectedSubagentNameAtom('a')), 'Alpha');
     assert.strictEqual(registry.get(selectedSubagentAtom('b'))?.sessionId, 'b');
@@ -73,7 +70,6 @@ describe('narrow selected-snapshot atoms', () => {
     const registry = setup();
     const phase = countChanges(registry, selectedBackendHarnessPhaseAtom);
     const failure = countChanges(registry, selectedBackendHarnessFailureAtom);
-    const authUrl = countChanges(registry, selectedBackendHarnessAntigravityAuthUrlAtom);
     const canFork = countChanges(registry, selectedBackendHarnessCanForkAtom);
     const childA = countChanges(registry, selectedSubagentAtom('a'));
     const childB = countChanges(registry, selectedSubagentAtom('b'));
@@ -89,11 +85,11 @@ describe('narrow selected-snapshot atoms', () => {
     }));
 
     assert.deepStrictEqual(
-      [phase.count, failure.count, authUrl.count, canFork.count, childA.count, rootB.count, nameA.count],
-      [0, 0, 0, 0, 0, 0, 0],
+      [phase.count, failure.count, canFork.count, childA.count, rootB.count, nameA.count],
+      [0, 0, 0, 0, 0, 0],
     );
     assert.strictEqual(childB.count, 1);
-    for (const counter of [phase, failure, authUrl, canFork, childA, childB, rootB, nameA]) {
+    for (const counter of [phase, failure, canFork, childA, childB, rootB, nameA]) {
       counter.stop();
     }
   });

@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { platform, tmpdir } from 'node:os';
@@ -14,7 +14,7 @@ import { NodeFileSystem, NodePath } from '@effect/platform-node';
 import { assert, describe, it } from '@effect/vitest';
 import { OS } from '@lib/context-services';
 import { runHubProcess, startHub as startHubServer } from '@lib/hub';
-import { branchDatabase, databaseIdentity, PROTOCOL_VERSION } from '@lib/hub/protocol';
+import { databaseIdentity, PROTOCOL_VERSION } from '@lib/hub/protocol';
 import { ACP_PARENT_SESSION_ID, ACP_SESSION_ID } from '@lib/hub/telemetryKeys';
 import { mcpCallTool, mcpInitialize, testHubDatabase } from '@lib/hub/testing';
 import { Deferred, Effect, Exit, Layer, Option, Scope, Tracer } from 'effect';
@@ -69,7 +69,7 @@ const homeLayer = (home: string) =>
     }),
   );
 
-const TEST_DATABASE_FILE = 'hoa-test.sqlite';
+const TEST_DATABASE_FILE = 'hoa.sqlite';
 
 /** Run a hub process (discovery file included) in its own scope; close the scope to stop it. */
 const startHubIn = (home: string, port: number) =>
@@ -141,47 +141,7 @@ const reset = Effect.sync(() => {
 const registry = AtomRegistry.make();
 
 describe('hub client + hub', () => {
-  it.effect('bootstraps the branch through the production hub before starting the branch hub', () => {
-    const home = mkdtempSync(join(tmpdir(), 'hoa-e2e-'));
-    return Effect.gen(function* () {
-      yield* Effect.addFinalizer(() => reset);
-      const productionPort = yield* freePort;
-      const port = yield* freePort;
-      const databaseFile = branchDatabase('feature/test').file;
-      const scope = yield* Effect.scope;
-      const start = (file: string, hubPort: number, target: 'dev' | 'prod') =>
-        runHubProcess({
-          databaseFile: file,
-          home: join(home, '.hoa'),
-          idleGrace: '10 seconds',
-          port: hubPort,
-          buildTarget: target,
-        }).pipe(
-          Scope.provide(scope),
-          Effect.asVoid,
-          Effect.mapError(() => new HubUnavailable({ reason: 'start failed' })),
-        );
-      yield* Effect.forkScoped(
-        runHubClient({
-          clientKind: 'test',
-          databaseFile,
-          port,
-          registry,
-          buildTarget: 'dev',
-          startHub: start(databaseFile, port, 'dev'),
-          production: {
-            port: productionPort,
-            packagedDevPort: 1,
-            startHub: start('hoa.sqlite', productionPort, 'prod'),
-          },
-        }),
-      );
-      yield* waitFor(isAvailable);
-      assert.isTrue(existsSync(join(home, '.hoa', databaseFile)));
-    }).pipe(Effect.scoped, Effect.provide(homeLayer(home)), TestClock.withLive);
-  });
-
-  it.effect('refuses a different database on the same port', () => {
+  it.effect('a dev client refuses the production hub on its port, naming the setting to change', () => {
     const home = mkdtempSync(join(tmpdir(), 'hoa-e2e-'));
     return Effect.gen(function* () {
       yield* Effect.addFinalizer(() => reset);
@@ -189,66 +149,18 @@ describe('hub client + hub', () => {
       yield* Effect.addFinalizer(() => Scope.close(hub, Exit.void));
       yield* Effect.forkScoped(
         runHubClient({
+          buildTarget: 'dev',
           clientKind: 'test',
-          databaseFile: 'hoa.sqlite',
           port,
           registry,
           startHub: Effect.fail(new HubUnavailable({ reason: 'must not start' })),
         }),
       );
       const result = yield* waitFor(value => value._tag === 'unavailable');
-      assert.include(result._tag === 'unavailable' ? result.reason : '', 'different HOA database');
+      assert.include(result._tag === 'unavailable' ? result.reason : '', '"devHubPort" in ~/.hoa-dev/settings.json');
     }).pipe(Effect.scoped, Effect.provide(homeLayer(home)), TestClock.withLive);
   });
 
-  it.effect('bootstraps from the packaged development hub when it owns production', () => {
-    const home = mkdtempSync(join(tmpdir(), 'hoa-e2e-'));
-    return Effect.gen(function* () {
-      yield* Effect.addFinalizer(() => reset);
-      const productionPort = yield* freePort;
-      const branchPort = yield* freePort;
-      const scope = yield* Effect.scope;
-      const start = (databaseFile: string, port: number) =>
-        runHubProcess({
-          databaseFile,
-          home: join(home, '.hoa'),
-          idleGrace: '10 seconds',
-          port,
-          buildTarget: 'dev',
-        }).pipe(
-          Scope.provide(scope),
-          Effect.asVoid,
-          Effect.mapError(() => new HubUnavailable({ reason: 'start failed' })),
-        );
-      const packaged = yield* runHubProcess({
-        databaseFile: 'hoa.sqlite',
-        home: join(home, '.hoa'),
-        idleGrace: '10 seconds',
-        port: 0,
-        buildTarget: 'dev',
-      }).pipe(Scope.provide(scope));
-      yield* packaged.awaitStartup;
-      const packagedPort = packaged.port;
-      const databaseFile = branchDatabase('feature/packaged').file;
-      yield* Effect.forkScoped(
-        runHubClient({
-          clientKind: 'test',
-          buildTarget: 'dev',
-          databaseFile,
-          port: branchPort,
-          registry,
-          startHub: start(databaseFile, branchPort),
-          production: {
-            port: productionPort,
-            packagedDevPort: packagedPort,
-            startHub: Effect.fail(new HubUnavailable({ reason: 'production must not start' })),
-          },
-        }),
-      );
-      yield* waitFor(isAvailable);
-      assert.isTrue(existsSync(join(home, '.hoa', databaseFile)));
-    }).pipe(Effect.scoped, Effect.provide(homeLayer(home)), TestClock.withLive);
-  });
   it.live('starts a hub when none answers, then routes an agent tool call to the owning session', () => {
     const home = mkdtempSync(join(tmpdir(), 'hoa-e2e-'));
     return Effect.gen(function* () {
@@ -261,9 +173,7 @@ describe('hub client + hub', () => {
         hub = yield* startHubIn(home, port);
       }).pipe(Effect.mapError(() => new HubUnavailable({ reason: 'start failed' })));
 
-      yield* Effect.forkScoped(
-        runHubClient({ clientKind: 'test', databaseFile: TEST_DATABASE_FILE, port, registry, startHub }),
-      );
+      yield* Effect.forkScoped(runHubClient({ clientKind: 'test', port, registry, startHub }));
       yield* waitFor(isAvailable);
 
       const { sessionId, token, url } = yield* sessionWithCredential();
@@ -287,9 +197,7 @@ describe('hub client + hub', () => {
         const startHub = Effect.gen(function* () {
           hub = yield* startHubIn(home, port);
         }).pipe(Effect.mapError(() => new HubUnavailable({ reason: 'start failed' })));
-        yield* Effect.forkScoped(
-          runHubClient({ clientKind: 'test', databaseFile: TEST_DATABASE_FILE, port, registry, startHub }),
-        );
+        yield* Effect.forkScoped(runHubClient({ clientKind: 'test', port, registry, startHub }));
         yield* waitFor(isAvailable);
 
         const { token, url } = yield* sessionWithCredential();
@@ -329,9 +237,7 @@ describe('hub client + hub', () => {
       const startHub = Effect.gen(function* () {
         hub = yield* startHubIn(home, port);
       }).pipe(Effect.mapError(() => new HubUnavailable({ reason: 'start failed' })));
-      yield* Effect.forkScoped(
-        runHubClient({ clientKind: 'test', databaseFile: TEST_DATABASE_FILE, port, registry, startHub }),
-      );
+      yield* Effect.forkScoped(runHubClient({ clientKind: 'test', port, registry, startHub }));
       yield* waitFor(isAvailable);
 
       const spy = vi.spyOn(HUB_TOOL_HANDLERS, 'list_subagent_targets').mockImplementation(() => Effect.die('boom'));
@@ -362,7 +268,7 @@ describe('hub client + hub', () => {
         const running = yield* runHubProcess({
           buildTarget: 'dev',
           databaseFile: TEST_DATABASE_FILE,
-          home: join(home, '.hoa'),
+          home: join(home, '.hoa-dev'),
           idleGrace: '10 seconds',
           port,
         }).pipe(Scope.provide(hub));
@@ -372,7 +278,6 @@ describe('hub client + hub', () => {
         runHubClient({
           buildTarget: 'dev',
           clientKind: 'test',
-          databaseFile: TEST_DATABASE_FILE,
           port,
           registry,
           startHub,
@@ -406,9 +311,7 @@ describe('hub client + hub', () => {
       const { port, scope: hub } = yield* startHubOnEphemeralPort(home);
       yield* Effect.addFinalizer(() => Scope.close(hub, Exit.void));
       const startHub = Effect.fail(new HubUnavailable({ reason: 'already running' }));
-      yield* Effect.forkScoped(
-        runHubClient({ clientKind: 'test', databaseFile: TEST_DATABASE_FILE, port, registry, startHub }),
-      );
+      yield* Effect.forkScoped(runHubClient({ clientKind: 'test', port, registry, startHub }));
       yield* waitFor(isAvailable);
       const { sessionId, token, url } = yield* sessionWithCredential();
       yield* agentSubmitsHandoff(url, token, sessionId, 'traced');
@@ -446,9 +349,7 @@ describe('hub client + hub', () => {
         hub = yield* startHubIn(home, port);
       }).pipe(Effect.mapError(() => new HubUnavailable({ reason: 'start failed' })));
 
-      yield* Effect.forkScoped(
-        runHubClient({ clientKind: 'test', databaseFile: TEST_DATABASE_FILE, port, registry, startHub }),
-      );
+      yield* Effect.forkScoped(runHubClient({ clientKind: 'test', port, registry, startHub }));
       yield* waitFor(isAvailable);
       const { sessionId, token, url } = yield* sessionWithCredential('parent-1');
 
@@ -494,7 +395,12 @@ describe('hub client + hub', () => {
       // A detached hub answers /health as soon as it binds, a moment before it publishes its own discovery file.
       const testScope = yield* Effect.scope;
       const startHub = Effect.gen(function* () {
-        const running = yield* startHubServer({ ...testHubDatabase(), idleGrace: '10 seconds', port, secret: 'live' });
+        const running = yield* startHubServer({
+          ...testHubDatabase(undefined, TEST_DATABASE_FILE),
+          idleGrace: '10 seconds',
+          port,
+          secret: 'live',
+        });
         yield* running.awaitStartup;
         yield* Effect.forkIn(
           Effect.andThen(
@@ -524,9 +430,7 @@ describe('hub client + hub', () => {
         unsubscribe => Effect.sync(unsubscribe),
       );
 
-      yield* Effect.forkScoped(
-        runHubClient({ clientKind: 'test', databaseFile: TEST_DATABASE_FILE, port, registry, startHub }),
-      );
+      yield* Effect.forkScoped(runHubClient({ clientKind: 'test', port, registry, startHub }));
       yield* waitFor(isAvailable);
       assert.notInclude(seen, 'unavailable');
     }).pipe(Effect.scoped, Effect.provide(homeLayer(home)));
@@ -559,9 +463,7 @@ describe('hub client + hub', () => {
       );
       const startHub = Effect.fail(new HubUnavailable({ reason: 'must not be started' }));
 
-      yield* Effect.forkScoped(
-        runHubClient({ clientKind: 'test', databaseFile: TEST_DATABASE_FILE, port, registry, startHub }),
-      );
+      yield* Effect.forkScoped(runHubClient({ clientKind: 'test', port, registry, startHub }));
       const degraded = yield* waitFor(availability => availability._tag === 'unavailable');
       assert.include(degraded._tag === 'unavailable' ? degraded.reason : '', `port ${port}`);
     }).pipe(Effect.scoped, Effect.provide(homeLayer(mkdtempSync(join(tmpdir(), 'hoa-e2e-'))))),
@@ -573,9 +475,7 @@ describe('hub client + hub', () => {
       const port = yield* freePort;
       const startHub = Effect.fail(new HubUnavailable({ reason: 'Node.js was not found on PATH.' }));
 
-      yield* Effect.forkScoped(
-        runHubClient({ clientKind: 'test', databaseFile: TEST_DATABASE_FILE, port, registry, startHub }),
-      );
+      yield* Effect.forkScoped(runHubClient({ clientKind: 'test', port, registry, startHub }));
       const degraded = yield* waitFor(availability => availability._tag === 'unavailable');
       assert.deepStrictEqual(degraded, { _tag: 'unavailable', reason: 'Node.js was not found on PATH.' });
     }).pipe(Effect.scoped, Effect.provide(homeLayer(mkdtempSync(join(tmpdir(), 'hoa-e2e-'))))),

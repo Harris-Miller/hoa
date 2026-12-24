@@ -5,15 +5,12 @@
 import { Effect, Schema } from 'effect';
 import { Path } from 'effect/Path';
 
-import { HOA_HOME_DIRNAME, resolveHome } from './home.ts';
+import { homeDirnameFor, resolveHome } from './home.ts';
 import type { LaunchTarget } from './LaunchTarget.ts';
 
 export const PROVIDERS_DIRNAME = 'providers' as const;
 export const PROVIDER_RUNTIME_DIRNAME = 'runtime' as const;
 export const PROVIDER_CURRENT_FILENAME = 'current.json' as const;
-export const ANTIGRAVITY_PROVIDER_ID = 'antigravity-acp' as const;
-export const PROVIDER_BROWSER_HELPER_FILENAME = 'browser-helper' as const;
-export const PROVIDER_HOME_DIRNAME = 'home' as const;
 
 /** npm package behind each npm-installed provider runtime. */
 export const PROVIDER_NPM_PACKAGES = {
@@ -26,9 +23,9 @@ export type NpmProviderId = keyof typeof PROVIDER_NPM_PACKAGES;
 /** Exact published version (`1.2.3` or `1.2.3-pre.1`): what `npm view` must return and `npm install` may pin. */
 export const ReleaseVersionSchema = Schema.String.check(Schema.isPattern(/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/));
 
-/** `~/.hoa/providers/<id>/<...rest>` for display; host paths use `providerDir` and friends. */
+/** `~/.hoa[-dev]/providers/<id>/<...rest>` for display; host paths use `providerDir` and friends. */
 export const providerDisplayPath = (launchTarget: string, ...rest: readonly string[]): string =>
-  ['~', HOA_HOME_DIRNAME, PROVIDERS_DIRNAME, launchTarget, ...rest].join('/');
+  ['~', homeDirnameFor(), PROVIDERS_DIRNAME, launchTarget, ...rest].join('/');
 
 /** Provider-relative runtime directory, as recorded in `current.json`. */
 export const providerRuntimeRelativeDir = (version: string): string => `${PROVIDER_RUNTIME_DIRNAME}/${version}`;
@@ -61,18 +58,4 @@ export const providerFilePath = Effect.fn('providerFilePath')(function* (launchT
 export const providerCurrentJsonPath = Effect.fn('providerCurrentJsonPath')(function* (launchTarget: LaunchTarget) {
   const path = yield* Path;
   return path.join(yield* providerDir(launchTarget), PROVIDER_CURRENT_FILENAME);
-});
-
-/** Antigravity credential / profile home (`GEMINI_HOME`). */
-export const antigravityProviderHomeDir = Effect.fn('antigravityProviderHomeDir')(function* () {
-  const path = yield* Path;
-  const root = yield* providersRootDir();
-  return path.join(root, ANTIGRAVITY_PROVIDER_ID, PROVIDER_HOME_DIRNAME);
-});
-
-/** Capture-only `BROWSER` helper, beside `runtime/` and `current.json`. */
-export const antigravityProviderBrowserHelperPath = Effect.fn('antigravityProviderBrowserHelperPath')(function* () {
-  const path = yield* Path;
-  const root = yield* providersRootDir();
-  return path.join(root, ANTIGRAVITY_PROVIDER_ID, PROVIDER_BROWSER_HELPER_FILENAME);
 });

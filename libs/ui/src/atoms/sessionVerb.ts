@@ -8,8 +8,8 @@ import type { BackendHarnessSnapshot } from '../host/acpSessionBootstrap.ts';
 import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
 import type { SessionTarget } from '../host/projectSessions.ts';
 import { annotateLaunchTargetLogs, annotateSessionLogs } from '../host/sessionTelemetry.ts';
-import { backendHarnessSnapshotAtom, selectedAtom } from './backendState.atoms.ts';
-import { updateHarnessSnapshot } from './harnessSnapshot.ts';
+import { selectedAtom } from './backendState.atoms.ts';
+import { committedHarnessSnapshot, updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { select } from './virtualSession.atoms.ts';
 
 export type Registry = AtomRegistry.AtomRegistry;
@@ -26,7 +26,7 @@ export const sessionSpan = (target: SessionTarget) =>
   Effect.annotateCurrentSpan(sessionAttributes(target.launchTarget, target.sessionId));
 
 export const usableHarness = (registry: Registry, launchTarget: AgentLaunchTarget) => {
-  const snapshot = registry.get(backendHarnessSnapshotAtom(launchTarget));
+  const snapshot = committedHarnessSnapshot(registry, launchTarget);
   return isUsablePhase(snapshot.phase) ? snapshot : undefined;
 };
 

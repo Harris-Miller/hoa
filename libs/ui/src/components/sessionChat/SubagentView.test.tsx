@@ -36,6 +36,7 @@ const mount = (patch: Partial<NativeSubagentSnapshot>, extraItems: SubagentSnaps
     name: 'Reply alpha',
     transcript: {
       items: [...extraItems, { id: 'm1', kind: 'agent_message', text: 'alpha' }],
+      cursors: new Map(),
       messageIndices: new Map(),
       toolCallIndices: new Map(),
     },

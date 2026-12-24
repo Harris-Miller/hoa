@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { RegistryContext } from '@effect/atom-react';
 import { assert, describe, it } from '@effect/vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { AsyncResult, AtomRegistry } from 'effect/reactivity';
 import { afterEach } from 'vitest';
 
@@ -250,6 +250,17 @@ describe('ConfigChipRow', () => {
       assert.deepStrictEqual(changes, [{ configId: 'reasoning_effort', type: 'select', value: 'ultra' }]);
     });
 
+    it('lists Antigravity thought_level as Reasoning and sends the original wire id', () => {
+      const { changes } = mount({
+        agent: { value: 'antigravity-acp' },
+        configOptions: [select('model', 'gemini', ['gemini']), select('thought_level', 'low', ['low', 'high'])],
+      });
+      fireEvent.click(chip(1));
+      const reasoning = within(screen.getByRole('listbox', { name: 'Reasoning' }));
+      fireEvent.click(reasoning.getByRole('option', { name: 'high' }));
+      assert.deepStrictEqual(changes, [{ configId: 'thought_level', type: 'select', value: 'high' }]);
+    });
+
     it('shows a disabled Ultracode row for Claude without an ultracode option', () => {
       mount({ agent: { value: 'claude-agent-acp' }, configOptions: [select('model', 'opus', ['opus'])] });
       fireEvent.click(chip(1));
@@ -261,6 +272,38 @@ describe('ConfigChipRow', () => {
       fireEvent.click(chip(1));
       assert.isTrue(screen.getByRole('switch', { name: 'Plan' }).hasAttribute('data-disabled'));
       assert.isTrue(screen.getByRole('switch', { name: 'Fast mode' }).hasAttribute('data-disabled'));
+    });
+
+    it('toggles Codex Speed using its select values', () => {
+      const { changes } = mount({
+        agent: { value: 'codex-acp' },
+        configOptions: [
+          select('model', 'gpt', ['gpt']),
+          { ...select('fast-mode', 'off', ['off', 'fast']), name: 'Speed' },
+        ],
+      });
+      fireEvent.click(chip(1));
+      fireEvent.click(screen.getByRole('switch', { name: 'Fast mode' }));
+      assert.deepStrictEqual(changes, [{ configId: 'fast-mode', type: 'select', value: 'fast' }]);
+    });
+
+    for (const choices of [[], ['fast']]) {
+      it(`disables Fast mode with ${choices.length} choices`, () => {
+        mount({ configOptions: [select('model', 'gpt', ['gpt']), select('fast-mode', 'fast', choices)] });
+        fireEvent.click(chip(1));
+        assert.isTrue(screen.getByRole('switch', { name: 'Fast mode' }).hasAttribute('data-disabled'));
+      });
+    }
+
+    it('uses a select for expanded Speed choices', () => {
+      mount({
+        configOptions: [
+          select('model', 'gpt', ['gpt']),
+          { ...select('fast-mode', 'off', ['off', 'fast', 'faster']), name: 'Speed' },
+        ],
+      });
+      fireEvent.click(chip(1));
+      assert.isNotNull(screen.getByRole('combobox', { name: 'Speed' }));
     });
 
     it('falls back to a dropdown when collaboration_mode has more than default|plan', () => {

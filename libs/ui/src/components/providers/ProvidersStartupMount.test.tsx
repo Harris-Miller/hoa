@@ -12,6 +12,8 @@ vi.mock('@effect/atom-react', () => ({ useAtom: () => [state.show, state.setShow
 vi.mock('./providerUi.tsx', () => ({
   ProviderEnabledSwitch: () => null,
   ProviderPrimaryAction: () => null,
+}));
+vi.mock('./useProviderControls.tsx', () => ({
   useProviderControls: () => ({ confirming: false, dialog: null, providers: [], request: vi.fn() }),
 }));
 vi.mock('./VscodeExtensionRow.tsx', () => ({ VscodeExtensionRow: () => null }));

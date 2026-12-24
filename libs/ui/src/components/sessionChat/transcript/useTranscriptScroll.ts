@@ -17,12 +17,21 @@ export const useTranscriptScroll = (
 } => {
   const ref = useRef<HTMLDivElement>(null);
   const pinnedRef = useRef(true);
+  /** Where the container last was, to tell the user scrolling up from content growing below an unmoved position. */
+  const lastTopRef = useRef(0);
   const repin = useCallback(() => {
     pinnedRef.current = true;
   }, []);
   const onScroll = useCallback((event: UIEvent<HTMLElement>) => {
     const target = event.currentTarget;
-    pinnedRef.current = target.scrollHeight - target.scrollTop - target.clientHeight <= CHAT_SCROLL_BOTTOM_THRESHOLD_PX;
+    const scrolledUp = target.scrollTop < lastTopRef.current;
+    lastTopRef.current = target.scrollTop;
+    if (target.scrollHeight - target.scrollTop - target.clientHeight <= CHAT_SCROLL_BOTTOM_THRESHOLD_PX) {
+      pinnedRef.current = true;
+    } else if (scrolledUp) {
+      pinnedRef.current = false;
+    }
+    // Far from the bottom without scrolling up: content grew (a batch of streamed text) under an unmoved position.
   }, []);
 
   useLayoutEffect(() => {
@@ -30,10 +39,12 @@ export const useTranscriptScroll = (
     if (element === null) return;
     if (resetToTop) {
       element.scrollTop = 0;
+      lastTopRef.current = 0;
       return;
     }
     if (!pinnedRef.current) return;
     element.scrollTop = element.scrollHeight;
+    lastTopRef.current = element.scrollTop;
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- caller supplies the content dependencies
   }, [...deps, resetToTop]);
 

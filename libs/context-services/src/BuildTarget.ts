@@ -9,4 +9,3 @@ export type BuildTarget = 'dev' | 'prod';
  * Vite `define` must map only development mode to `dev`.
  */
 export const buildTarget: BuildTarget = process.env.HOA_BUILD_TARGET === 'dev' ? 'dev' : 'prod';
-export const devBranch: string | undefined = process.env.HOA_DEV_BRANCH === '' ? undefined : process.env.HOA_DEV_BRANCH;

@@ -6,7 +6,7 @@
  * own session and exits at once. The hub is then nobody's tracked child. If a hub is already running, the new one fails
  * to bind and exits; that race is harmless.
  *
- * The hub's stdout / stderr go to `<HOA home>/logs/hub.log` (appended; moved to `hub.log.1` once over 1 MiB), so a hub
+ * The hub's stdout / stderr go to `<HOA home of the build target>/logs/hub.log` (appended; moved to `hub.log.1` once over 1 MiB), so a hub
  * that fails to start leaves a trace.
  */
 import { spawn } from 'node:child_process';
@@ -23,7 +23,10 @@ if (hubPath === undefined) {
   process.exit(2);
 }
 
-const logDir = join(hubHome(), 'logs');
+const flagIndex = hubArgs.indexOf('--build-target');
+const buildTarget =
+  (flagIndex >= 0 && hubArgs[flagIndex + 1] === 'dev') || hubArgs.includes('--build-target=dev') ? 'dev' : 'prod';
+const logDir = join(hubHome(buildTarget), 'logs');
 const logPath = join(logDir, 'hub.log');
 mkdirSync(logDir, { recursive: true });
 try {

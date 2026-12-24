@@ -3,8 +3,33 @@ import type { AgentLaunchTarget } from '../../../host/agentLaunchTarget.ts';
 import type { ConfigValueDiff } from '../../../host/sessionConfiguration.ts';
 import { providerCapabilities } from './providerCapabilities.ts';
 
-export const isFastOption = (launchTarget: AgentLaunchTarget | undefined, option: NormalizedConfigOption): boolean =>
-  option.type === 'boolean' && providerCapabilities(launchTarget)?.fastOptionIds.includes(option.id) === true;
+export const isFastOption = (launchTarget: AgentLaunchTarget | undefined, option: NormalizedConfigOption): boolean => {
+  const capabilities = providerCapabilities(launchTarget);
+  return option.type === 'boolean'
+    ? capabilities?.fastOptionIds.includes(option.id) === true
+    : capabilities?.fastSelectOptionIds.includes(option.id) === true;
+};
+
+const FAST_OFF = 'off';
+const FAST_ON = 'fast';
+
+/** A Fast select rendered as a switch: off|fast, or fewer than 2 choices (disabled). */
+export const isFastSwitch = (launchTarget: AgentLaunchTarget | undefined, option: NormalizedConfigOption): boolean =>
+  isFastOption(launchTarget, option) &&
+  option.type === 'select' &&
+  (option.choices.length < 2 ||
+    (option.choices.length === 2 &&
+      option.choices.some(choice => choice.id === FAST_OFF) &&
+      option.choices.some(choice => choice.id === FAST_ON)));
+
+export const isFastOn = (launchTarget: AgentLaunchTarget | undefined, option: NormalizedConfigOption): boolean =>
+  option.type === 'boolean'
+    ? option.currentValue === true
+    : isFastSwitch(launchTarget, option)
+      ? option.currentValue === FAST_ON
+      : option.currentValue !== undefined && option.currentValue !== FAST_OFF;
+
+export const fastSwitchValue = (on: boolean): string => (on ? FAST_ON : FAST_OFF);
 
 /** Codex `collaboration_mode`. */
 export const isPlanOption = (launchTarget: AgentLaunchTarget | undefined, option: NormalizedConfigOption): boolean => {
@@ -37,7 +62,7 @@ export const toggleSuffixParts = (
   launchTarget: AgentLaunchTarget | undefined,
   options: readonly NormalizedConfigOption[],
 ): readonly string[] => [
-  ...(options.some(option => isFastOption(launchTarget, option) && option.currentValue === true) ? ['Fast'] : []),
+  ...(options.some(option => isFastOption(launchTarget, option) && isFastOn(launchTarget, option)) ? ['Fast'] : []),
   ...(options.some(option => isPlanOption(launchTarget, option) && isPlanOn(option)) ? ['Plan'] : []),
 ];
 

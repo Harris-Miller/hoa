@@ -19,6 +19,7 @@ import { createProvidersAtoms } from './providers.atoms.ts';
 import { createSessionDirectoriesAtoms } from './sessionDirectories.atoms.ts';
 import { createSessionFsListingAtoms } from './sessionFsListing.atoms.ts';
 import { createSessionLifecycleAtoms } from './sessionLifecycle.atoms.ts';
+import { createSessionMoveAtoms } from './sessionMoves.atoms.ts';
 import { createThemeAtoms } from './theme.atoms.ts';
 import { createUserSettingsAtoms } from './userSettings/userSettings.atoms.ts';
 import { createVirtualSessionAtoms } from './virtualSession.atoms.ts';
@@ -44,6 +45,7 @@ export const {
   workstreamsSettingAtom,
   nestHandoffTargetsSettingAtom,
   chatWidthAtom,
+  setChatMarkdownRendererAtomFn,
   confirmSessionDeleteAtom,
   darkThemeAtom,
   developerModeAtom,
@@ -96,13 +98,7 @@ export const { refreshSessionFsListingAtomFn } = createSessionFsListingAtoms(hos
 
 const harnessAtoms = createHarnessAtoms(hostBag, { setModelPickerPrefsAtom });
 
-export const {
-  backendHarnessAtom,
-  restartBackendAtomFn,
-  signInAntigravityAtomFn,
-  startBackendAtomFn,
-  stopBackendAtomFn,
-} = harnessAtoms;
+export const { backendHarnessAtom, restartBackendAtomFn, startBackendAtomFn, stopBackendAtomFn } = harnessAtoms;
 
 export const {
   checkLatestAtomFn,
@@ -127,6 +123,8 @@ export const {
   deactivateSessionAtomFn,
   deleteSessionAtomFn,
   forkSessionAtomFn,
+  forkSessionAtMessageAtomFn,
+  editFromHereAtomFn,
   openHandoffLineageLinkAtomFn,
   renameSessionAtomFn,
   archiveProjectAtomFn,
@@ -172,6 +170,9 @@ export const {
   unarchiveProjectAtomFn,
   unpinProjectAtomFn,
 } = createProjectsAtoms(hostBag);
+
+export const { moveSessionsAtomFn, previewMoveAtomFn, previewRelocationAtomFn, relocateProjectAtomFn } =
+  createSessionMoveAtoms(hostBag);
 
 export const {
   adoptSessionAtomFn,

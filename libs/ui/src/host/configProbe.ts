@@ -5,7 +5,7 @@ import { Cause, Effect, Exit, Option, Predicate, Schema } from 'effect';
 import { FileSystem } from 'effect/FileSystem';
 
 import type { NormalizedConfigOption } from './acpSessionBootstrap.ts';
-import { CONFIG_PROBE_CWD_PREFIX } from './acpSessionBootstrap.ts';
+import { CONFIG_PROBE_CWD_PREFIX, normalizeConfigOptions } from './acpSessionBootstrap.ts';
 import { mergeConfigOptionIndex } from './configOptionIndexHydrate.ts';
 import { isModelOption } from './configOptionIndexUi.ts';
 
@@ -14,6 +14,7 @@ export type ConfigOptionIndex = ConfigOptionIndexDocument;
 
 export type ConfigOptionValues = Readonly<Record<string, boolean | string>>;
 
+/** `session/new` listed no models, or (Full probe only) named no current one. */
 export class ConfigProbeError extends Schema.TaggedError<ConfigProbeError>()('ConfigProbeError', {
   message: Schema.String,
 }) {}
@@ -142,7 +143,7 @@ const withProbeSession = Effect.fnUntraced(function* <A, E, E2, R>(
 const defaultRow = Effect.fnUntraced(function* (sessionNew: unknown) {
   const index = mergeConfigOptionIndex(undefined, { _tag: 'SessionNew', response: sessionNew });
   if (index === undefined) {
-    return yield* new ConfigProbeError({ message: 'Config probe: session/new has no model currentValue' });
+    return yield* new ConfigProbeError({ message: 'The agent reported no models' });
   }
   return index;
 });
@@ -156,6 +157,14 @@ export const runConfigProbe = Effect.fn('runConfigProbe')(function* <E>(agent: P
 });
 
 /**
+ * Auth-only probe: the same disposable `session/new` as the Config probe, discarded unread. It fails with the agent's
+ * own error (for example `auth_required`) when sign-in is missing, without needing a model row in the response.
+ */
+export const runAuthProbe = Effect.fn('runAuthProbe')(function* <E>(agent: ProbeAgent<E>) {
+  yield* withProbeSession(agent, () => Effect.void);
+});
+
+/**
  * Full probe (Rescan models): the cold probe, then every other advertised model is picked in turn on the same probe
  * session so its row (and effort levels) is indexed too. An agent-refused pick marks the model Unavailable (as Lazy
  * hydrate does); a transport failure fails the whole probe so the caller keeps its previous index.
@@ -164,6 +173,10 @@ export const runFullConfigProbe = Effect.fn('runFullConfigProbe')(function* <E>(
   return yield* withProbeSession(agent, sessionNew =>
     Effect.gen(function* () {
       let index: ConfigOptionIndex = yield* defaultRow(sessionNew);
+      // The default row is read without a pick, so only a model the agent reports as selected may own it.
+      if (normalizeConfigOptions(sessionNew).find(isModelOption)?.currentValue === undefined) {
+        return yield* new ConfigProbeError({ message: 'The agent reported no current model' });
+      }
       const advertised = (index.byModel[index.defaultModelId] ?? []).find(isModelOption);
       const modelIds = advertised?.type === 'select' ? advertised.choices.map(choice => choice.id) : [];
       for (const modelId of modelIds.filter(id => id !== index.defaultModelId)) {

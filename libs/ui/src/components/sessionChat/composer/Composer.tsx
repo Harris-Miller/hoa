@@ -1,30 +1,24 @@
-import { useAtomSet, useAtomValue } from '@effect/atom-react';
+import { useAtom, useAtomSet, useAtomValue } from '@effect/atom-react';
 import { cn } from 'cn';
 import { Paperclip } from 'lucide-react';
-import { lazy, memo, Suspense, useCallback, useMemo, useRef, useState } from 'react';
+import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { DragEvent, FC, ReactNode, SubmitEvent } from 'react';
 
 import { Button } from '#ui/button';
 
-import {
-  selectedBackendHarnessAntigravityAuthUrlAtom,
-  selectedBackendHarnessFailureAtom,
-  selectedBackendHarnessPhaseAtom,
-  selectedHandoffSourceAtom,
-} from '../../../atoms/backendState.atoms.ts';
+import { selectedBackendHarnessFailureAtom, selectedHandoffSourceAtom } from '../../../atoms/backendState.atoms.ts';
 import {
   handoffSessionAtomFn,
   refreshSessionFsListingAtomFn,
   setConfigOptionAtomFn,
 } from '../../../atoms/boundHarnessAtoms.ts';
+import { composerFocusEndAtom } from '../../../atoms/composer.atoms.ts';
 import { handoffSourceAtom, handoffSourceKey } from '../../../atoms/handoffState.atoms.ts';
 import type { MidTurnSend } from '../../../atoms/userSettings/userSettings.atoms.ts';
 import { useSelectedSessionFsListing } from '../../../atoms/useSelectedSessionFsListing.ts';
 import { ImageAttachmentRejected } from '../../../host/composerImageAttachment.ts';
 import { classifyFileDrop, filesFromDataTransfer } from '../../../host/composerImageTransfer.ts';
-import { isNotSignedIn } from '../../../host/harnessFailure.ts';
 import type { ConfigValueDiff } from '../../../host/sessionConfiguration.ts';
-import { AntigravitySignInControls } from '../../AntigravitySignInControls.tsx';
 import { ConfigChipRow } from '../configChips/ConfigChipRow.tsx';
 import { useElicitationReply } from '../pendingInteractions/useElicitationReply.ts';
 import { UsagePopover } from '../usage/UsagePopover.tsx';
@@ -85,9 +79,7 @@ export const Composer: FC<{
     [edit],
   );
   const planFilePath = useMemo(() => latestPlanFilePath(chatItems), [chatItems]);
-  const harnessPhase = useAtomValue(selectedBackendHarnessPhaseAtom);
   const harnessFailure = useAtomValue(selectedBackendHarnessFailureAtom);
-  const antigravityAuthUrl = useAtomValue(selectedBackendHarnessAntigravityAuthUrlAtom);
   const { fsListing, selectedSessionId: activeSessionId, sessionCwd } = useSelectedSessionFsListing();
   const setConfigOption = useAtomSet(setConfigOptionAtomFn, { mode: 'promise' });
   const handoffSession = useAtomSet(handoffSessionAtomFn, { mode: 'promise' });
@@ -130,6 +122,23 @@ export const Composer: FC<{
     targetId: composer.target?._tag === 'Virtual' ? composer.target.blobId : composer.target?.sessionId,
   });
   const focusComposerEndRef = useRef<(() => void) | null>(null);
+
+  const [focusEndSessionId, setFocusEndSessionId] = useAtom(composerFocusEndAtom);
+  useEffect(() => {
+    if (focusEndSessionId === undefined || !canEdit) {
+      return undefined;
+    }
+    // A frame later: the editor turns editable and takes the new draft after this commit.
+    const frame = requestAnimationFrame(() => {
+      if (focusEndSessionId === selectedSessionId) {
+        focusComposerEndRef.current?.();
+      }
+      setFocusEndSessionId(undefined);
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+    };
+  }, [canEdit, focusEndSessionId, selectedSessionId, setFocusEndSessionId]);
 
   const onAttachImages = () => {
     if (!canEdit) {
@@ -255,15 +264,6 @@ export const Composer: FC<{
       ))}
       {harnessFailure !== undefined ? (
         <p className="mt-0 mb-2 text-sm text-destructive">{harnessFailure.message}</p>
-      ) : null}
-      {selectedLaunchTarget === 'antigravity-acp' && harnessPhase !== undefined ? (
-        <div className="mb-2">
-          <AntigravitySignInControls
-            antigravityAuthUrl={antigravityAuthUrl}
-            notSignedIn={isNotSignedIn(harnessFailure)}
-            phase={harnessPhase}
-          />
-        </div>
       ) : null}
       <form className="flex flex-col" onSubmit={onSubmit}>
         <div className="-mb-2.5 mx-3 rounded-t-[14px] bg-muted px-3 pt-2 pb-3.5 text-xs text-muted-foreground">

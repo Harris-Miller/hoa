@@ -40,7 +40,6 @@ import {
   replaceSessionHistory,
   requestPromptCancel,
   restoreSubagentFromResult,
-  setAntigravityAuthUrl,
   setSessionWorkspaceFile,
   stripSessionPendings,
   upsertIntoSnapshot,
@@ -195,6 +194,16 @@ describe('applyConfigResult', () => {
       configOptions: [{ id: 'model', type: 'select' }],
     });
     assert.deepStrictEqual(next.sessions.s1.configuration, modelOption('o1'));
+  });
+});
+
+describe('stale Prompt turn and Config change ends', () => {
+  it('leave a replacement Rewind in place', () => {
+    const snapshot = readySnapshot({
+      s1: activeSession('s1', { pendingClientRequest: 'rewind', rewindOwner: 'owner' }),
+    });
+    assert.strictEqual(endConfigChange(snapshot, 's1'), snapshot);
+    assert.strictEqual(endPromptTurn(snapshot, 's1', 'turn', 9), snapshot);
   });
 });
 
@@ -531,21 +540,18 @@ describe('reconcileConnectionLost', () => {
     assert.deepStrictEqual(reconciled.sessions.s1.transcript, snapshot.sessions.s1.transcript);
     assert.deepStrictEqual(reconciled.sessionHistory, [{ cwd: '/a', sessionId: 's1', unavailable: true }]);
     assert.strictEqual(reconciled.phase, 'connecting');
-    assert.isUndefined(reconciled.antigravityAuthUrl);
     assert.isUndefined(reconciled.failure);
   });
 
   it('clears a stale error and is idempotent', () => {
     const snapshot: BackendHarnessSnapshot = {
       ...readySnapshot({ s1: activeSession('s1') }),
-      antigravityAuthUrl: 'https://auth.example',
       failure: { _tag: 'Failed', message: 'boom' },
       phase: 'error',
     };
     const once = reconcileConnectionLost(snapshot);
     assert.strictEqual(once.phase, 'connecting');
     assert.isUndefined(once.failure);
-    assert.isUndefined(once.antigravityAuthUrl);
     assert.strictEqual(once.sessions.s1.status, 'inactive');
     assert.deepStrictEqual(reconcileConnectionLost(once), once);
   });
@@ -599,15 +605,7 @@ const pendingElicitation = (id: string, sessionId: string) => ({
 });
 
 describe('bootstrap and wire folds', () => {
-  it('applyBootstrapPhase carries the failure and drops the Sign in URL once past signing in', () => {
-    const withUrl = setAntigravityAuthUrl(readySnapshot(), 'https://auth');
-    assert.strictEqual(withUrl.antigravityAuthUrl, 'https://auth');
-    for (const phase of ['usable', 'ready', 'error', 'connecting'] as const) {
-      assert.strictEqual(applyBootstrapPhase(withUrl, phase, undefined).antigravityAuthUrl, undefined, phase);
-    }
-    for (const phase of ['initialized', 'signing-in'] as const) {
-      assert.strictEqual(applyBootstrapPhase(withUrl, phase, undefined).antigravityAuthUrl, 'https://auth', phase);
-    }
+  it('applyBootstrapPhase carries the failure', () => {
     const failure = { message: 'boom' } as never;
     const failed = applyBootstrapPhase(readySnapshot(), 'error', failure);
     assert.strictEqual(failed.phase, 'error');

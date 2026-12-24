@@ -25,12 +25,9 @@ export const NodeRequiredDialogView: FC<{
     }
     title="Node.js required"
   >
-    <p>
-      This application requires Node &gt;= {MIN_NODE_VERSION_LABEL} and npm to be installed. Install them, then retry.
-    </p>
+    <p>This application requires Node &gt;= {MIN_NODE_VERSION_LABEL} to be installed. Install it, then retry.</p>
     <ul className="list-disc ps-5">
       <li>{describeToolStatus('node', result.node)}</li>
-      <li>{describeToolStatus('npm', result.npm)}</li>
     </ul>
     {openError === undefined ? null : <Alert variant="destructive">{openError}</Alert>}
   </BlockingDialog>

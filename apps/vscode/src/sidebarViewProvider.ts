@@ -36,15 +36,20 @@ const shellStyles = `
     `;
 
 export class SidebarViewProvider implements vscode.WebviewViewProvider {
-  public static readonly viewType = 'hoa.sidebar';
-
   private readonly context: vscode.ExtensionContext;
   private nextWebviewId = 0;
   private readonly tracker: ProcessTracker;
 
   private readonly remote: boolean;
+  private readonly isDevProfile: boolean;
 
-  public constructor(context: vscode.ExtensionContext, tracker: ProcessTracker, remoteName: string | undefined) {
+  public constructor(
+    context: vscode.ExtensionContext,
+    tracker: ProcessTracker,
+    remoteName: string | undefined,
+    isDevProfile = false,
+  ) {
+    this.isDevProfile = isDevProfile;
     this.context = context;
     this.tracker = tracker;
     this.remote = isRemoteWindow(remoteName);
@@ -72,6 +77,7 @@ export class SidebarViewProvider implements vscode.WebviewViewProvider {
       port,
       makeHostIpcFulfillment({
         asAbsolutePath: relativePath => this.context.asAbsolutePath(relativePath),
+        isDevProfile: this.isDevProfile,
         isExtensionDevelopment: this.context.extensionMode === vscode.ExtensionMode.Development,
         port,
         tracker: this.tracker,

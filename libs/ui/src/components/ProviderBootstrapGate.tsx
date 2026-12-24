@@ -14,7 +14,8 @@ import { MOUNTED_AGENT_LAUNCH_TARGETS } from '../host/agentLaunchTarget.ts';
 import { seedProviderEnabledIfAbsent } from '../host/providerBootstrap.ts';
 import { runStartupRuntimeCleanup } from '../host/providerRuntime.ts';
 import { hostRuntime } from '../hostRuntime.ts';
-import { GateProgress, GateRetry, useStartupTask } from './startupGateParts.tsx';
+import { GateProgress, GateRetry } from './startupGateParts.tsx';
+import { useStartupTask } from './useStartupTask.ts';
 
 type SeedPhase =
   | { readonly _tag: 'error'; readonly message: string }

@@ -3,6 +3,9 @@ import { Schema } from 'effect';
 /** Chat width options, narrowest to widest. */
 export const CHAT_WIDTHS = ['comfortable', 'wide', 'full'] as const;
 
+/** Chat Markdown Renderers, default first. A union, not a Boolean, so a third renderer needs no schema change. */
+export const CHAT_MARKDOWN_RENDERERS = ['default', 'tanstack'] as const;
+
 /** Handoff modes (glossary: Handoff mode), in picker order. */
 export const HANDOFF_MODES = ['continue', 'implement_plan', 'second_opinion', 'fresh_start'] as const;
 
@@ -19,6 +22,8 @@ export const UserSettingsSchema = Schema.StructWithRest(
   Schema.Struct({
     alwaysHiddenGlobs: Schema.optionalKey(Schema.Array(Schema.String)),
     appOrchestratedAgentsEnabled: Schema.optionalKey(Schema.Boolean),
+    /** Chat Markdown Renderer for the transcript; `default` (react-markdown) when unset. */
+    chatMarkdownRenderer: Schema.optionalKey(Schema.Literals(CHAT_MARKDOWN_RENDERERS)),
     chatWidth: Schema.optionalKey(Schema.Literals(CHAT_WIDTHS)),
     /** Per launch target: bare command name -> explicit `hide` / `show` (glossary: Provider override). */
     commandOverrides: Schema.optionalKey(

@@ -1,4 +1,4 @@
-/** Import: the only place `session/list` runs. Pages every usable launch target of one cwd and confirms a row into a Tracked session. */
+/** Import: owns Session History listing (the only other `session/list` is the warm Antigravity sign-in check). Pages every usable launch target of one cwd and confirms a row into a Tracked session. */
 import { Effect, Exit, Schema } from 'effect';
 import { Atom } from 'effect/reactivity';
 import type { AtomRegistry } from 'effect/reactivity';

@@ -51,6 +51,8 @@ const setup = Effect.fnUntraced(function* (
     readonly git?: Map<string, string>;
     readonly gone?: readonly string[];
     readonly backupFails?: boolean;
+    /** Runs during the backup: after the run listed its candidates, before it writes. */
+    readonly duringBackup?: (store: StoreApi) => Effect.Effect<unknown, unknown>;
   } = {},
 ) {
   const hub = yield* makeTestHubStore();
@@ -67,7 +69,10 @@ const setup = Effect.fnUntraced(function* (
       backup:
         options.backupFails === true
           ? Effect.fail(new BackupFailed({ message: 'no space' }))
-          : Effect.sync(() => backups.push('copy')).pipe(Effect.asVoid),
+          : Effect.sync(() => backups.push('copy')).pipe(
+              Effect.andThen(options.duringBackup?.(hub.store) ?? Effect.void),
+              Effect.orDie,
+            ),
       exists: path => Effect.succeed(!(options.gone ?? []).includes(path)),
       notify: change =>
         Effect.sync(() => {
@@ -83,6 +88,49 @@ const setup = Effect.fnUntraced(function* (
 });
 
 describe('worktree consolidation', () => {
+  it.effect('leaves a relocated Project at the folder the user picked, keeping its name', () =>
+    Effect.gen(function* () {
+      const { projects, run, store } = yield* setup();
+      yield* project(store, MAIN);
+      const moved = yield* project(store, resolve('/elsewhere'), 'mine');
+      yield* store.relocateProject({ cwd: WT, fromCwd: resolve('/elsewhere'), id: moved.id, sessions: [] });
+
+      yield* run();
+
+      assert.deepStrictEqual(
+        (yield* projects()).map(entry => [entry.cwd, entry.name]),
+        [
+          [MAIN, 'main'],
+          [WT, 'mine'],
+        ],
+      );
+    }),
+  );
+
+  it.effect('neither moves nor merges a Project relocated to its own folder after the run listed it', () =>
+    Effect.gen(function* () {
+      const relocate: string[] = [];
+      const s = yield* setup({
+        duringBackup: store =>
+          Effect.forEach(relocate, id => store.relocateProject({ cwd: WT, fromCwd: WT, id, sessions: [] })),
+      });
+      const wt = yield* project(s.store, WT, 'wt');
+      relocate.push(wt.id);
+      const moving = yield* s.run();
+      assert.deepStrictEqual([moving.moved, (yield* s.projects())[0]?.cwd], [0, WT]);
+
+      // With a root Project the same candidate would be merged away.
+      const t = yield* setup({
+        duringBackup: store =>
+          Effect.forEach(relocate, id => store.relocateProject({ cwd: WT, fromCwd: WT, id, sessions: [] })),
+      });
+      yield* project(t.store, MAIN, 'main');
+      relocate.splice(0, 1, (yield* project(t.store, WT, 'wt')).id);
+      const merging = yield* t.run();
+      assert.deepStrictEqual([merging.merged, (yield* t.projects()).length], [0, 2]);
+    }).pipe(Effect.scoped),
+  );
+
   it.effect('merges a worktree, a worktree subfolder and a primary subfolder Project into the root Project', () =>
     Effect.gen(function* () {
       const s = yield* setup();

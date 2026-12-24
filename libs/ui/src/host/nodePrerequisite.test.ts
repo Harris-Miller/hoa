@@ -4,7 +4,7 @@ import * as PlatformError from 'effect/PlatformError';
 import { ChildProcessSpawner } from 'effect/process';
 import { TestClock } from 'effect/testing';
 
-import { checkNodePrerequisite, isNodePrerequisiteMet } from './nodePrerequisite.ts';
+import { checkNodePrerequisite, checkNpmPrerequisite, isNodePrerequisiteMet } from './nodePrerequisite.ts';
 
 type Probe = { readonly exitCode: number; readonly stdout: string } | 'missing' | 'spawn-error' | 'hang';
 
@@ -49,25 +49,20 @@ const spawner = (probes: Record<string, Probe>) =>
   );
 
 const check = (probes: Record<string, Probe>) => checkNodePrerequisite().pipe(Effect.provide(spawner(probes)));
+const checkNpm = (probes: Record<string, Probe>) => checkNpmPrerequisite().pipe(Effect.provide(spawner(probes)));
 
 describe('checkNodePrerequisite', () => {
-  it.effect('passes with node >= 22.16 and npm present, retaining both versions', () =>
+  it.effect('passes with node >= 22.16 without npm: only Node gates startup', () =>
     Effect.gen(function* () {
-      const result = yield* check({
-        node: { exitCode: 0, stdout: 'v22.16.0\n' },
-        npm: { exitCode: 0, stdout: '10.8.1\n' },
-      });
+      const result = yield* check({ node: { exitCode: 0, stdout: 'v22.16.0\n' } });
       assert.isTrue(isNodePrerequisiteMet(result));
       assert.deepStrictEqual(result.node, { _tag: 'Ok', version: '22.16.0' });
-      assert.deepStrictEqual(result.npm, { _tag: 'Ok', version: '10.8.1' });
     }),
   );
 
   it.effect('needs node:sqlite backup(): 22.16+, 23.10+ or 24+; 22.15, 23.7 and 20 are too old', () =>
     Effect.gen(function* () {
-      const npm = { exitCode: 0, stdout: '10.0.0' };
-      const status = (stdout: string) =>
-        check({ node: { exitCode: 0, stdout }, npm }).pipe(Effect.map(result => result));
+      const status = (stdout: string) => check({ node: { exitCode: 0, stdout } });
 
       for (const tooOld of ['v22.15.9', 'v23.0.0', 'v23.7.0', 'v23.9.9', 'v21.7.3']) {
         const result = yield* status(tooOld);
@@ -80,28 +75,37 @@ describe('checkNodePrerequisite', () => {
     }),
   );
 
-  it.effect('distinguishes too-old node, missing npm, invalid output, non-zero exit and spawn failure', () =>
+  it.effect('distinguishes too-old node, invalid output, missing node and spawn failure', () =>
     Effect.gen(function* () {
-      const old = yield* check({ node: { exitCode: 0, stdout: 'v20.11.0' }, npm: { exitCode: 0, stdout: '10.0.0' } });
+      const old = yield* check({ node: { exitCode: 0, stdout: 'v20.11.0' } });
       assert.isFalse(isNodePrerequisiteMet(old));
       assert.deepStrictEqual(old.node, { _tag: 'TooOld', version: '20.11.0' });
 
-      const noNpm = yield* check({ node: { exitCode: 0, stdout: 'v22.16.0' } });
-      assert.isFalse(isNodePrerequisiteMet(noNpm));
-      assert.deepStrictEqual(noNpm.npm, { _tag: 'Missing' });
-
-      const garbage = yield* check({ node: { exitCode: 0, stdout: 'hello' }, npm: { exitCode: 3, stdout: '' } });
+      const garbage = yield* check({ node: { exitCode: 0, stdout: 'hello' } });
       assert.deepStrictEqual(garbage.node, { _tag: 'InvalidOutput', output: 'hello' });
-      assert.deepStrictEqual(garbage.npm, { _tag: 'NonZeroExit', exitCode: 3 });
 
-      const broken = yield* check({ node: 'spawn-error', npm: { exitCode: 0, stdout: '10.0.0' } });
-      assert.strictEqual(broken.node._tag, 'CheckFailed');
+      assert.deepStrictEqual((yield* check({})).node, { _tag: 'Missing' });
+      assert.strictEqual((yield* check({ node: 'spawn-error' })).node._tag, 'CheckFailed');
+    }),
+  );
+
+  it.effect('checkNpmPrerequisite reports the npm statuses managed runtimes need', () =>
+    Effect.gen(function* () {
+      assert.deepStrictEqual(yield* checkNpm({ npm: { exitCode: 0, stdout: '10.8.1\n' } }), {
+        _tag: 'Ok',
+        version: '10.8.1',
+      });
+      assert.deepStrictEqual(yield* checkNpm({}), { _tag: 'Missing' });
+      assert.deepStrictEqual(yield* checkNpm({ npm: { exitCode: 3, stdout: '' } }), {
+        _tag: 'NonZeroExit',
+        exitCode: 3,
+      });
     }),
   );
 
   it.effect('a hung probe times out instead of blocking bootstrap', () =>
     Effect.gen(function* () {
-      const fiber = yield* Effect.forkChild(check({ node: 'hang', npm: { exitCode: 0, stdout: '10.0.0' } }));
+      const fiber = yield* Effect.forkChild(check({ node: 'hang' }));
       yield* TestClock.adjust('11 seconds');
       const result = yield* Fiber.join(fiber);
       assert.deepStrictEqual(result.node, { _tag: 'TimedOut' });

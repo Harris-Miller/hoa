@@ -35,11 +35,8 @@ describe('startupMessage', () => {
     assert.include(startupMessage('database-unavailable'), 'not known to be damaged');
   });
 
-  it('identifies the damaged branch database without suggesting a production restore', () => {
-    const message = startupMessage('database-damaged', 'hoa-feature-12345678.sqlite');
-    assert.include(message, '~/.hoa/hoa-feature-12345678.sqlite');
-    assert.include(message, 'not automatically backed up');
-    assert.notInclude(message, 'hoa.backup.sqlite');
-    assert.notInclude(message, '~/.hoa/hoa.sqlite');
+  it('names the files in the home of the build that failed', () => {
+    assert.include(startupMessage('database-damaged', 'dev'), '~/.hoa-dev/hoa.sqlite');
+    assert.include(startupMessage('database-damaged', 'prod'), '~/.hoa/hoa.sqlite');
   });
 });

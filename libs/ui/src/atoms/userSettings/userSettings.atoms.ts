@@ -1,10 +1,16 @@
 /** User settings write-through Atom backed by `@lib/hoa-home`. */
-import { normalizeAlwaysHiddenGlobs, readUserSettings, writeUserSettings } from '@lib/hoa-home';
+import {
+  normalizeAlwaysHiddenGlobs,
+  readUserSettings,
+  seedDevUserSettingsIfNeeded,
+  writeUserSettings,
+} from '@lib/hoa-home';
 import type { UserSettings } from '@lib/hoa-home';
 import { Effect, Exit, Semaphore } from 'effect';
 import { AsyncResult, Atom } from 'effect/reactivity';
 
 import {
+  chatMarkdownRendererChanged,
   commandVisibilityChanged,
   commandVisibilityReset,
   handoffModeEdited,
@@ -44,10 +50,10 @@ import {
   workstreamsEnabled,
   workstreamsEnabledAtom,
 } from './userSettingsDocument.atoms.ts';
-import type { ChatWidth, MidTurnSend } from './userSettingsDocument.atoms.ts';
+import type { ChatMarkdownRenderer, ChatWidth, MidTurnSend } from './userSettingsDocument.atoms.ts';
 
 export { appOrchestratedAgentsEnabled, showArchivedEnabled, unwrapUserSettings, workstreamsEnabled };
-export type { ChatWidth, MidTurnSend };
+export type { ChatMarkdownRenderer, ChatWidth, MidTurnSend };
 
 type AtomRuntime = HostRuntimeBag['atomRuntime'];
 
@@ -79,7 +85,9 @@ export const notifyOnlyWhenUnfocusedEnabled = (settings: UserSettings): boolean 
   settings.notifyOnlyWhenUnfocused !== false;
 
 export const createUserSettingsAtoms = (runtime: AtomRuntime) => {
-  const loadUserSettingsAtom = runtime.atom(() => readUserSettings()).pipe(Atom.keepAlive);
+  const loadUserSettingsAtom = runtime
+    .atom(() => seedDevUserSettingsIfNeeded().pipe(Effect.andThen(readUserSettings())))
+    .pipe(Atom.keepAlive);
 
   /** Serializes disk writes: a superseded write never interrupts one already writing, so the newest always lands last. */
   const persistLock = Semaphore.makeUnsafe(1);
@@ -345,6 +353,23 @@ export const createUserSettingsAtoms = (runtime: AtomRuntime) => {
     )
     .pipe(Atom.keepAlive);
 
+  /**
+   * Choose the Chat Markdown Renderer: persist through `persistUserSettingsAtomFn` and record the change only once
+   * that write succeeded. The document updates first, so the visible transcript switches immediately.
+   */
+  const setChatMarkdownRendererAtomFn = runtime
+    .fn((renderer: ChatMarkdownRenderer, get: Atom.FnContext) =>
+      Effect.gen(function* () {
+        const next = { ...unwrapUserSettings(get.registry.get(userSettingsAtom)), chatMarkdownRenderer: renderer };
+        get.registry.set(userSettingsDocumentAtom, AsyncResult.success(next));
+        yield* get.setResult(persistUserSettingsAtomFn, next);
+      }).pipe(
+        trackEvent(chatMarkdownRendererChanged(renderer)),
+        Effect.withSpan('setChatMarkdownRendererAtomFn', { root: true }),
+      ),
+    )
+    .pipe(Atom.keepAlive);
+
   /** Resolved light palette / dark palette / Painted slot setting: paint cache until settings load, then User settings. */
   const themeSettingsAtom = Atom.make((get): ThemeSettings => {
     const settings = get(userSettingsAtom);
@@ -404,6 +429,7 @@ export const createUserSettingsAtoms = (runtime: AtomRuntime) => {
     nestHandoffTargetsSettingAtom,
     setNestHandoffTargetsAtomFn,
     chatWidthAtom,
+    setChatMarkdownRendererAtomFn,
     confirmSessionDeleteAtom,
     darkThemeAtom,
     developerModeAtom,

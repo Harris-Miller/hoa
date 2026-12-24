@@ -4,8 +4,6 @@
   "license": "ISC",
   "type": "module",
   "scripts": {
-    "lint": "pnpm run lint:check --fix",
-    "lint:check": "oxlint --type-aware --deny-warnings --report-unused-disable-directives",
     "storybook": "storybook dev --port 6006",
     "typecheck": "tsc --noEmit"
   },
@@ -21,7 +19,6 @@
   },
   "devDependencies": {
     "@storybook/addon-mcp": "catalog:",
-    "@tooling/oxlint": "workspace:^",
     "@tooling/tsconfig": "workspace:^",
     "@types/node": "catalog:",
     "@types/react": "catalog:",

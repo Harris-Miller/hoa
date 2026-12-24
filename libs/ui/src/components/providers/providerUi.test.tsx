@@ -60,14 +60,21 @@ describe('ProviderPrimaryAction', () => {
     assert.deepStrictEqual(click(view({ cli: { _tag: 'Missing' } }), 'Recheck'), [['recheck', 'claude-agent-acp']]);
   });
 
-  it('an in-app sign-in provider that is not signed in offers Sign in', () => {
-    assert.deepStrictEqual(click(view({ auth: 'NotSignedIn', id: 'antigravity-acp' }), 'Sign in'), [
-      ['signIn', 'antigravity-acp'],
+  it('a not-signed-in provider offers Recheck, never an in-app sign-in', () => {
+    assert.deepStrictEqual(click(view({ auth: 'NotSignedIn', id: 'antigravity-acp' }), 'Recheck'), [
+      ['recheck', 'antigravity-acp'],
     ]);
+    render(
+      <ProviderPrimaryAction
+        provider={view({ auth: 'NotSignedIn', id: 'antigravity-acp' })}
+        request={() => undefined}
+      />,
+    );
+    assert.isNull(screen.queryByRole('button', { name: 'Sign in' }));
   });
 
   it('a busy provider shows a spinner named after its status', () => {
-    render(<ProviderPrimaryAction provider={view({ auth: 'SigningIn' })} request={() => undefined} />);
-    assert.isNotNull(screen.queryByRole('status', { name: 'Signing in…' }));
+    render(<ProviderPrimaryAction provider={view({ auth: 'Checking' })} request={() => undefined} />);
+    assert.isNotNull(screen.queryByRole('status', { name: 'Checking sign-in…' }));
   });
 });

@@ -2,6 +2,7 @@ import { assert, describe, it } from '@effect/vitest';
 
 import {
   prepareChatMarkdownText,
+  recallPromptText,
   stripEmbeddedContextBlocks,
   stripIdeSelectionBlocks,
   stripSystemReminderBlocks,
@@ -135,5 +136,57 @@ describe('prepareChatMarkdownText', () => {
       '<subagent-report id="64908851" status="completed">\nsubagent: Timed hello reply\ntask: Wait\n\nHello, World!\n</subagent-report>';
 
     assert.strictEqual(prepareChatMarkdownText(input), '');
+  });
+});
+
+describe('recallPromptText', () => {
+  it('strips generated blocks but keeps tags quoted in Markdown code, and indentation', () => {
+    const quoted =
+      '    <context>a</context>\n```xml\n<system-reminder>b</system-reminder>\n```\n`<context>c</context>`';
+    assert.strictEqual(recallPromptText(`${quoted}\n<context ref="file:///x">body</context>`), quoted);
+  });
+});
+
+describe('recallPromptText with the Markdown parser', () => {
+  it('keeps tags in a blockquoted or list-nested fence', () => {
+    for (const quoted of [
+      'actual prompt\n> ```xml\n> <context>literal code</context>\n> ```',
+      '- item\n\n  ```xml\n  <system-reminder>literal</system-reminder>\n  ```',
+    ]) {
+      assert.strictEqual(recallPromptText(quoted), quoted);
+      assert.strictEqual(recallPromptText(`${quoted}\n<context ref="file:///x">body</context>`), quoted);
+    }
+  });
+
+  it('strips a generated block containing a fence, closed or not', () => {
+    for (const body of ['```ts\ncode\n```', '```ts\nunclosed', '\n\n```\n<context>inner']) {
+      assert.strictEqual(recallPromptText(`ask\n<context ref="file:///x">\n${body}\n</context>`), 'ask');
+    }
+    assert.strictEqual(
+      recallPromptText('<context>\n\n```\nunclosed\n</context>\nask\n<context>b</context>\nmore'),
+      'ask\nmore',
+    );
+  });
+
+  it('strips a real block that follows a quoted opening tag', () => {
+    assert.strictEqual(recallPromptText('what is `<context>`?\n<context>body</context>'), 'what is `<context>`?');
+  });
+
+  it('keeps tags in a multiline inline code span, and trailing spaces, beside a real block', () => {
+    const prompt = 'keep `a\n<context>literal</context>\nb` as is  ';
+    assert.strictEqual(recallPromptText(`${prompt}\n<context ref="file:///x">body</context>`), prompt);
+  });
+
+  it('strips context an adapter appended into an unclosed fence, and nothing less certain', () => {
+    const prompt = 'see [@x](file:///x) [@y](file:///y)\n```\nfoo';
+    const block = (ref: string) => `\n<context ref="${ref}">\nSECRET\n</context>`;
+    assert.strictEqual(recallPromptText(`${prompt}\n${block('file:///x')}${block('file:///y')}`), prompt);
+    for (const kept of [
+      `look:\n\`\`\`\nfoo\n${block('file:///x')}`,
+      `${prompt}${block('file:///x')}\n\`\`\``,
+      `[@x](file:///x)\n> \`\`\`\n> <context ref="file:///x">mine</context>`,
+    ]) {
+      assert.strictEqual(recallPromptText(kept), kept);
+    }
   });
 });

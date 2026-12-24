@@ -106,7 +106,46 @@ const initial = Effect.gen(function* () {
   `;
 });
 
-const MIGRATIONS = { '0001_initial': initial } as const;
+/** What cross-home import needs: sessions the user removed here stay removed, and each legacy database imports once. */
+const importTracking = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+
+  yield* sql`
+    CREATE TABLE removed_sessions (
+      launch_target TEXT NOT NULL,
+      session_id    TEXT NOT NULL,
+      removed_at    INTEGER NOT NULL,
+      PRIMARY KEY (launch_target, session_id)
+    )
+  `;
+  yield* sql`
+    CREATE TABLE legacy_branch_imports (
+      filename          TEXT PRIMARY KEY NOT NULL,
+      status            TEXT NOT NULL CHECK (status IN ('imported', 'failed')),
+      code              TEXT,
+      sessions_added    INTEGER NOT NULL DEFAULT 0,
+      projects_added    INTEGER NOT NULL DEFAULT 0,
+      workstreams_added INTEGER NOT NULL DEFAULT 0,
+      links_added       INTEGER NOT NULL DEFAULT 0,
+      updated_at        INTEGER NOT NULL
+    )
+  `;
+});
+
+/** The folder a moved or relocated session is next reopened in; `cwd` stays the original Session cwd. */
+const reopenCwd = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`ALTER TABLE sessions ADD COLUMN reopen_cwd TEXT`;
+});
+
+/** `meta` key (plus the Project id) marking a user-relocated Project, which worktree consolidation leaves alone. */
+export const RELOCATED_PROJECT_KEY_PREFIX = 'relocated-project:';
+
+const MIGRATIONS = {
+  '0001_initial': initial,
+  '0002_import_tracking': importTracking,
+  '0003_reopen_cwd': reopenCwd,
+} as const;
 
 export const migrationLoader = Migrator.fromRecord(MIGRATIONS);
 

@@ -1,8 +1,21 @@
 # desktop
 
-Tauri + React desktop application that hosts the **Agent Harness** — an ACP Client for driving external coding agents (Codex, Claude, and optionally Antigravity / Cursor when beta flags are on) without embedding vendor LLM SDKs.
+Tauri + React desktop application that hosts the **Agent Harness** — an ACP Client for driving external coding agents (Codex, Claude, Antigravity, and optionally Cursor when its beta flag is on) without embedding vendor LLM SDKs.
 
 ## Application
+
+**HOA Dev**:
+The development build, installed beside HOA with its own identifier, home, Hub and Bundled VS Code extension (`hoa-vscode-dev`); its updater is off. There are two Hubs, one per home.
+
+**Cross-home import**:
+The Hub adding the other home's Projects, Workstreams, Tracked sessions and Session links to its own database. Additive; the source is never written to.
+_Avoid_: sync, migration
+
+**Local removal exclusion**:
+The record that a session was removed on this side, so a Cross-home import does not bring it back.
+
+**Legacy branch database**:
+A retired per-Git-branch development database left in `~/.hoa`. HOA Dev imports it once and leaves the file.
 
 **Agent Harness**:
 The desktop app's core responsibility: spawn ACP Agent subprocesses, negotiate capabilities, run sessions, and fulfill Client-side ACP requests (filesystem, terminal, permissions) on behalf of the user.
@@ -81,19 +94,15 @@ One field of a form-mode Elicitation, shown by the Pending elicitation card: its
 _Avoid_: tab, prompt
 
 **Bootstrap phase**:
-Harness-reported lifecycle while bringing a backend harness online: `connecting` → `initialized` → (`signing-in` when Antigravity Sign in is in flight) → `usable` → `ready`, or `error`. Describes Client-side setup only — not an ACP Session or Turn. `usable`: initialize (and Sign in) is done and a Config option index exists (cached, or seeded by the Config probe), so session RPCs work. `ready`: `session/list` has also published.
+Harness-reported lifecycle while bringing a backend harness online: `connecting` → `initialized` → `usable` → `ready`, or `error`. Describes Client-side setup only — not an ACP Session or Turn. `usable`: initialize is done and a Config option index exists (cached, or seeded by the Config probe; a warm Antigravity bootstrap first checks sign-in), so session RPCs work. `ready`: reported right after `usable`; bootstrap never lists sessions (only Import does).
 _Avoid_: Status, connection state
 
 **Sign in**:
-User action that starts Antigravity ACP Google `oauth-personal` (`authenticate` on the wire) from Providers or the session composer when bootstrap reports a `NotSignedIn` Harness failure (from the ACP `auth_required` error or the Sign in timeout, never from message text) Distinct from Vendor CLI `login` and from ACP permission / elicitation URL mode.
-_Avoid_: authenticate (wire-only), login, OAuth elicitation
-
-**Antigravity auth URL**:
-Google OAuth URL captured from the controlled Antigravity `BROWSER` helper stderr marker during Sign in; shown in the UI (copyable) and opened via Host OpenUrl.
-_Avoid_: elicitation URL, redirect URI (when you mean this captured sign-in link)
+Done in the Vendor CLI in a terminal (`agy acp --login` for Antigravity); HOA shows the instruction when bootstrap reports a `NotSignedIn` Harness failure (for Antigravity from the ACP `auth_required` error, never from message text), then Recheck. Distinct from ACP permission / elicitation URL mode.
+_Avoid_: authenticate (wire-only), OAuth elicitation, in-app sign-in
 
 **Backend harness**:
-A long-running Harness worker for one agent launch target: spawns the ACP Agent subprocess, runs `initialize`, Config probe, and buffered `session/list`, and retries on failure. One per mounted target; runs in parallel with siblings. Does not own the session transcript.
+A long-running Harness worker for one agent launch target: spawns the ACP Agent subprocess, runs `initialize`, the Config probe on a cold cache (or Antigravity's warm sign-in check), and retries on failure. It never lists sessions; only Import does. One per mounted target; runs in parallel with siblings. Does not own the session transcript.
 _Avoid_: Connection, provider instance, worker
 
 ## Sessions
@@ -101,6 +110,18 @@ _Avoid_: Connection, provider instance, worker
 **Session cwd**:
 The absolute directory that is a session's primary filesystem context (ACP `cwd`). Chosen by the user when creating a session; carried on the History entry; required on `session/new`, `session/load`, and `session/resume`. Distinct from the Tauri host process cwd.
 _Avoid_: Host cwd, working folder, project root (when you mean the ACP session parameter)
+
+**Reopen cwd**:
+The folder a moved or relocated **Tracked session** is next reopened in, saved by HOA beside its original **Session cwd**, which is unchanged. It wins over an inactive **Session snapshot**'s cwd; an open session keeps running where it is until reopened. Reopening can still fail (the provider is not verified to honor a different folder, the folder is missing, or the agent refuses), and the History entry and saved folder stay. Moving the session back to its original folder clears it. Editing an open session's **Additional directories** reloads it where it is running and leaves the saved folder for its next activation.
+_Avoid_: new cwd, relocated cwd, moved session cwd
+
+**Relocate Project**:
+Point a directory **Project** at the folder's new location after it was moved or renamed, keeping its id, name and sessions. The Project takes exactly the picked folder (never its repo root, root ADR 0007). Its root and subfolders keep their relative paths even when a destination subfolder is missing. External worktrees keep their paths. HOA saves the **Reopen cwd** for all members, then closes and loads the supported Active sessions in the current Harness whose folder changes. One whose destination folder is missing is left running. A **Workspace project** uses Re-pick instead.
+_Avoid_: rename Project, repick
+
+**Move sessions**:
+The **Bulk action** that gives the selected sessions one **Reopen cwd** and puts them in the directory **Project** at that folder's repo root (chosen by the user when several qualify, created in the same save when none does).
+_Avoid_: relocate (which moves a whole Project)
 
 **Additional directories**:
 Absolute directories the Agent may see beyond the **Session cwd**. The Harness keeps the list on the session and its **Tracked session** even when the Agent cannot take it, and hands it to the Agent only when the Agent can. Part of what identifies a **Bind**; inherited by a fork, a **Handoff** target and a spawned subagent. A directory **Project** may hold a default list that every new session in it starts with (the user can override it for that session); changing the default never changes existing sessions. The user can edit a **Tracked session**'s list ("Directories…" in its row menu): the edit wins over its **Workspace file**. An open, idle session (no prompt, approval, question or subagent running) whose Agent takes the list reloads with it on Save (`session/close`, then `session/resume` or `load`); any other session picks it up the next time it is activated. A fork and a **Handoff** let the user change the new session's list.
@@ -139,11 +160,11 @@ A named, stable identity for a directory and its default **Additional directorie
 _Avoid_: tracked cwd, remembered folder, saved cwd, workspace (say **Workspace project** only for a Project that is a Workspace file)
 
 **Worktree ownership**:
-A folder inside a git repo (a linked worktree, a subfolder of the primary checkout or of a worktree, the primary checkout itself) belongs to the **Project** at the repo's **primary checkout root**; the session keeps the folder it was given as its cwd. The root comes from git's common dir, never from comparing paths. It applies on both hosts to every path a Project is made from or looked up by (new sessions, the VS Code window Project, Add Project, Handoff, Unlink and Delete Workstream for a session with no Project). A Project is matched on (root, the same set of Additional directories); Additional directories are never mapped. Folders outside git, ones git cannot answer for, bare repos, submodules and Workspace projects are never mapped. The stored `projectId` is never re-derived, so ownership survives deleting a worktree; when a session's stored cwd is gone, `session/load` and `session/resume` use the owning Project's cwd for that call only (see ADR 0007).
+A folder inside a git repo (a linked worktree, a subfolder of the primary checkout or of a worktree, the primary checkout itself) belongs to the **Project** at the repo's **primary checkout root**; the session keeps the folder it was given as its cwd. The root comes from git's common dir, never from comparing paths. It applies on both hosts to every path a Project is made from or looked up by (new sessions, the VS Code window Project, Add Project, Handoff, Unlink and Delete Workstream for a session with no Project), except that the VS Code window lookup first takes a Project at the exact Workspace cwd. A Project is matched on (root, the same set of Additional directories); Additional directories are never mapped. Folders outside git, ones git cannot answer for, bare repos, submodules and Workspace projects are never mapped. The stored `projectId` is never re-derived, so ownership survives deleting a worktree; when a session's stored cwd is gone, `session/load` and `session/resume` use the owning Project's cwd for that call only (see ADR 0007), except for a session with a **Reopen cwd**, which is never swapped for another folder.
 _Avoid_: worktree Project, worktree session group, fold
 
 **Worktree consolidation**:
-Temporary (removed before the first beta, #645). On every hub start, the Hub moves or merges the Projects that earlier versions made at a linked worktree or a repo subfolder into the Project at the repo's primary checkout root (**Worktree ownership**): with no root Project the oldest candidate moves to the root (renamed only when its name was still the default for its old folder) and the others merge into it; otherwise they merge into the root Project, whose archive state, pin and name win. Merging re-parents the sessions (cwd, ordinal, pins and Workstream membership unchanged) and deletes the merged Project: irreversible, so a one-time backup `sql-backups/pre-worktree-consolidation.sqlite` is written first. Projects with Additional directories, Workspace projects, folders that no longer exist and folders git cannot answer for are skipped and retried next start. Sessions with no Project are never touched.
+Temporary (removed before the first beta, #645). On every hub start, the Hub moves or merges the Projects that earlier versions made at a linked worktree or a repo subfolder into the Project at the repo's primary checkout root (**Worktree ownership**): with no root Project the oldest candidate moves to the root (renamed only when its name was still the default for its old folder) and the others merge into it; otherwise they merge into the root Project, whose archive state, pin and name win. Merging re-parents the sessions (cwd, ordinal, pins and Workstream membership unchanged) and deletes the merged Project: irreversible, so a one-time backup `sql-backups/pre-worktree-consolidation.sqlite` is written first. Projects with Additional directories, Workspace projects, folders that no longer exist and folders git cannot answer for are skipped and retried next start. Sessions with no Project are never touched, and a relocated Project (**Relocate Project**) is never moved or merged away.
 _Avoid_: fold, migration (say consolidation)
 
 **Workspace project**:
@@ -239,15 +260,15 @@ Harness step on first Send that promotes a Bound Virtual session into a History 
 _Avoid_: Provision, hydrate, commit activation, apply session activation, Bind
 
 **Config option index**:
-Per-launch-target index of `defaultModelId` plus Config options keyed by model id (select and boolean, with probe `currentValue`s). Hydrated from hoa-home cache, seeded by Config probe when the cache is missing, then kept current by Lazy hydrate; consumed by Handoff. Not Session configuration or User settings.
+Per-launch-target index of `defaultModelId` plus Config options keyed by model id (select and boolean, with `currentValue`s as the agent reported them, except a default model inferred on a cold start). Hydrated from hoa-home cache, seeded by Config probe when the cache is missing, then kept current by Lazy hydrate; consumed by Handoff. Not Session configuration or User settings.
 _Avoid_: Provider config catalog, harness defaults, session configuration
 
 **Config probe**:
-Connection-setup work that runs only when no cached Config option index exists, before Bootstrap `usable`: one throwaway session in a disposable directory yields the model list and the default model's row, which are published as the Config option index; the throwaway session is then closed and deleted best-effort so soft-close adapters do not keep it in Session History. Other models' rows are not probed; see **Lazy hydrate**. Not an Active session; never Materialize; never a durable History entry the user should see.
+Connection-setup work that runs only when no cached Config option index exists, before Bootstrap `usable`: one throwaway session in a disposable directory yields the model list and the default model's row, which are published as the Config option index; the throwaway session is then closed and deleted best-effort so soft-close adapters do not keep it in Session History. If the agent lists models but names no current one, the first listed model becomes the default and is set as current on its row. An agent that reports no models fails the probe. **Rescan models** also fails when the agent names no current model. Other models' rows are not probed; see **Lazy hydrate**. Not an Active session; never Materialize; never a durable History entry the user should see.
 _Avoid_: Session create, materialize, activate
 
 **Lazy hydrate**:
-Updating the Config option index from a live agent response instead of probing. Creating a session replaces the default model's row and the advertised model list (rows for models no longer advertised are dropped). Picking a model replaces that model's row and clears it from Unavailable models, and its response also replaces the advertised list (models no longer advertised lose their rows and Unavailable marks; the default moves to the picked model if it was dropped); if the agent refuses the pick the model becomes Unavailable (a transport failure does not). A Virtual draft with a Bound session picks an uncached model on that session to learn its row, and the Bound session's Session configuration then shows that pick. Rows keep the values the agent returned.
+Updating the Config option index from a live agent response instead of probing. Creating a session replaces the default model's row and the advertised model list (rows for models no longer advertised are dropped); a session that names no current model leaves an existing index unchanged. Picking a model replaces that model's row and clears it from Unavailable models, and its response also replaces the advertised list (models no longer advertised lose their rows and Unavailable marks; the default moves to the picked model if it was dropped); if the agent refuses the pick the model becomes Unavailable (a transport failure does not). A Virtual draft with a Bound session picks an uncached model on that session to learn its row, and the Bound session's Session configuration then shows that pick. Rows updated from live responses keep the values the agent returned.
 _Avoid_: refresh, re-probe
 
 **Usage**:
@@ -255,7 +276,7 @@ Agent-reported context-window fill and cumulative session cost on a session snap
 _Avoid_: Usage readout, token usage, telemetry, context meter
 
 **Handoff**:
-Harness action that asks the source active session to call the hub's `submit_handoff` tool with a handoff document, then creates a new session on a chosen agent launch target, applies chosen config options, and seeds it with a `session/prompt` containing that document. The target is created in the source's **Project** and **Additional directories** by default, read with the same directories precedence as Activate (a user-edited **Tracked session** record wins whole, an emptied list and its **Workspace file** included, over the live session; unlike Activate, the cwd is the History record's first), the same in the modal's preview and in the delivery, and the target inherits the edited marker; the user may instead pick another or a new **Project**, or edit the target's directories (target session only; sent only when the target Agent is capable) and may choose **Run in background**, which never selects the target (otherwise it is selected as its first prompt is sent, if the user is still viewing the source). The source turn is the hard gate: it fails the Handoff, with no target, when it ends without a valid `submit_handoff` call or is cancelled, refused or times out, even if the document arrived first. After a successful source turn, a failure creating, configuring or seeding the target is a **Handoff retry** failure: the document and every choice are kept in memory per source session, a notice in the source offers Retry (a new target; any partial one stays) and a confirmed Dismiss, and starting another Handoff on that source asks to discard it. Kept across navigation, not across restart; dropped when the source is deleted or its Project untracked. The modal's **Handoff mode** (Continue, Implement plan, Second opinion, Fresh start) picks the source guidance and the **Seed text**, the closing instruction of the target's first prompt: a one-time edit applies to that Handoff only, and per-mode overrides of both live in the User settings document (`handoffModes`, reset restores the built-in default). Customizing never removes the fixed redaction and `submit_handoff` instructions. Implement plan never prompts the source: the target is sent the Seed text and the chosen plan file (prefilled from the latest plan file). The mode, Seed text and plan file are kept for a **Handoff retry**, and the mode is on the `handoff_completed` Analytics event. One Handoff or retry runs at a time. It is complete when the target's first turn ends without error or cancellation (a limit stop counts), after which the source offers to be archived. The source turn of an accepted `submit_handoff` call collapses into an expandable "Handed off" marker. Unavailable while the source session has no hub credential. Not an ACP protocol concept; the Handoff itself is not a durable record, but it leaves a **Handoff lineage**. Gated by the User setting Experimental: Handoff (`appOrchestratedAgentsEnabled`, off when unset): while off, the Session actions strip has no Handoff button and the Handoff modes settings are disabled. It prevents new Handoffs and unsolicited `submit_handoff` calls; a Handoff already requested can finish. The Hub client and Spawned subagent sessions work either way, and toggling it restarts nothing.
+Harness action that asks the source active session to call the hub's `submit_handoff` tool with a handoff document, then creates a new session on a chosen agent launch target, applies chosen config options, and seeds it with a `session/prompt` containing that document. The target is created in the source's **Project** and **Additional directories** by default, read with the same directories precedence as Activate (a user-edited **Tracked session** record wins whole, an emptied list and its **Workspace file** included, over the live session; the cwd is an active source's live one, else the History record's original **Session cwd**), the same in the modal's preview and in the delivery, and the target inherits the edited marker; the user may instead pick another or a new **Project**, or edit the target's directories (target session only; sent only when the target Agent is capable) and may choose **Run in background**, which never selects the target (otherwise it is selected as its first prompt is sent, if the user is still viewing the source). The source turn is the hard gate: it fails the Handoff, with no target, when it ends without a valid `submit_handoff` call or is cancelled, refused or times out, even if the document arrived first. After a successful source turn, a failure creating, configuring or seeding the target is a **Handoff retry** failure: the document and every choice are kept in memory per source session, a notice in the source offers Retry (a new target; any partial one stays) and a confirmed Dismiss, and starting another Handoff on that source asks to discard it. Kept across navigation, not across restart; dropped when the source is deleted or its Project untracked. The modal's **Handoff mode** (Continue, Implement plan, Second opinion, Fresh start) picks the source guidance and the **Seed text**, the closing instruction of the target's first prompt: a one-time edit applies to that Handoff only, and per-mode overrides of both live in the User settings document (`handoffModes`, reset restores the built-in default). Customizing never removes the fixed redaction and `submit_handoff` instructions. Implement plan never prompts the source: the target is sent the Seed text and the chosen plan file (prefilled from the latest plan file). The mode, Seed text and plan file are kept for a **Handoff retry**, and the mode is on the `handoff_completed` Analytics event. One Handoff or retry runs at a time. It is complete when the target's first turn ends without error or cancellation (a limit stop counts), after which the source offers to be archived. The source turn of an accepted `submit_handoff` call collapses into an expandable "Handed off" marker. Unavailable while the source session has no hub credential. Not an ACP protocol concept; the Handoff itself is not a durable record, but it leaves a **Handoff lineage**. Gated by the User setting Experimental: Handoff (`appOrchestratedAgentsEnabled`, off when unset): while off, the Session actions strip has no Handoff button and the Handoff modes settings are disabled. It prevents new Handoffs and unsolicited `submit_handoff` calls; a Handoff already requested can finish. The Hub client and Spawned subagent sessions work either way, and toggling it restarts nothing.
 _Avoid_: Transfer, migrate session, export chat
 
 **Handoff lineage**:
@@ -285,9 +306,6 @@ How a Tracked session was created: created, imported, handoff, fork, or unknown 
 **Session link**:
 A durable relationship between sessions recording a Handoff, fork, or spawned subagent.
 
-**Branch database**:
-The persistent database a live development build uses for one Git branch (`hoa-<branch>-<hash>.sqlite`, with its own Hub port and discovery file). It is copied once from the production database through the production **Hub**'s online backup and then evolves on its own. Never backed up or deleted automatically. Packaged builds use the production `hoa.sqlite` instead.
-
 **Recovery backup**:
 The consistent online copy of the production database the **Hub** keeps at `~/.hoa/sql-backups/hoa.backup.sqlite`, plus a `pre-migration-v<N>.sqlite` copy kept until a migration succeeds. It can lag behind recent changes. Recovery is an offline manual copy, never an interactive restore (see the Recover HOA state guide).
 
@@ -306,7 +324,7 @@ What **Rescan models** does when it finds changes: every active session is Deact
 _Avoid_: Reload sessions (the Project list refresh)
 
 **Pending client request**:
-Harness flag on a session snapshot while a client→agent RPC is outstanding for that session, discriminated as a prompt turn or a config-option change. Blocks overlapping outbound RPCs until the response arrives. Prompt-kind pending enables Prompt turn cancel in the Harness UI; config-kind pending does not. Harness UX policy — stricter than ACP minimum, which allows mode changes during generation. Distinct from a pending interaction (Agent→Client).
+Harness flag on a session snapshot for a prompt turn, a config-option change or a rewind. It blocks overlapping outbound RPCs while the request is pending. **Edit from here** holds the rewind flag and pauses Composer editing from image preflight through draft restoration. Only prompt-kind pending enables Prompt turn cancel in the Harness UI. This Harness policy is stricter than ACP, which allows mode changes during generation. A pending interaction tracks an Agent→Client request.
 _Avoid_: In flight, loading, busy flag
 
 **Prompt turn cancel**:
@@ -360,11 +378,11 @@ _Avoid_: End session, Close (use Snooze in the UI, Deactivate in code/docs)
 ## Agent backends
 
 **Agent provider**:
-An external coding-agent backend the Harness can connect to: **Codex**, **Claude**, and (when compile-time beta flags enable them) **Antigravity** and **Cursor**. Each provider is reached as an ACP Agent subprocess, not via an in-process LLM SDK.
+An external coding-agent backend the Harness can connect to: **Codex**, **Claude**, **Antigravity** (beta), and, when its compile-time beta flag enables it, **Cursor**. Each provider is reached as an ACP Agent subprocess, not via an in-process LLM SDK.
 _Avoid_: Model, LLM, vendor, integration
 
 **Agent launch target**:
-The spawn identity for a selectable harness connection — an ACP adapter from a Provider runtime (`codex-acp`, `claude-agent-acp`), a native Vendor CLI ACP process (`cursor-acp` → `cursor-agent acp`), or a Managed ACP Agent (`antigravity-acp` → `agy_acp_server`). Distinct from the agent provider name (Codex, Claude, Antigravity, Cursor).
+The spawn identity for a selectable harness connection — an ACP adapter from a Provider runtime (`codex-acp`, `claude-agent-acp`), or a native Vendor CLI ACP process (`cursor-acp` → `cursor-agent acp`, `antigravity-acp` → `agy acp`). Distinct from the agent provider name (Codex, Claude, Antigravity, Cursor).
 _Avoid_: Backend (ambiguous with Tauri host), provider id
 
 **ACP adapter**:
@@ -372,27 +390,23 @@ A stdio process the Harness spawns that speaks ACP on stdin/stdout. Wraps a vend
 _Avoid_: Bridge, wrapper, proxy, shim
 
 **Provider runtime**:
-The user-downloaded program that backs a launch target (an npm install of `claude-agent-acp` / `codex-acp`, or the extracted Antigravity binaries), stored under `~/.hoa/providers/<id>/runtime/<version>/`. Replaces the former bundled adapter resource tree.
+The user-downloaded program that backs a launch target (an npm install of `claude-agent-acp` / `codex-acp`), stored under `~/.hoa/providers/<id>/runtime/<version>/`. Replaces the former bundled adapter resource tree.
 _Avoid_: Adapter resource tree, bundled adapters, node_modules
 
 **Vendor CLI**:
-User-installed agent CLI on PATH (`codex`, `claude`, `cursor-agent`) that an ACP adapter or native ACP agent requires. The Harness detects it and does not install it.
+User-installed agent CLI on PATH (`codex`, `claude`, `cursor-agent`, `agy`) that an ACP adapter or native ACP agent requires. The Harness detects it and does not install it.
 _Avoid_: Agent binary, provider CLI, global install
 
 **Vendor CLI ACP**:
-A Vendor CLI that implements ACP directly on PATH. Cursor CLI (`cursor-agent acp`) is the harness example — native spawn, no adapter resource entry.
-_Avoid_: Managed ACP Agent (Harness-downloaded binary)
-
-**Managed ACP Agent**:
-Harness-downloaded ACP binary under HOA home (Antigravity `agy_acp_server` pin), not a Vendor CLI on PATH and not an adapter resource tree entry. Distinct from Vendor CLI ACP.
-_Avoid_: sidecar, PATH install, gemini-acp
+A Vendor CLI that implements ACP directly on PATH: Cursor (`cursor-agent acp`) and Antigravity (`agy acp`, CLI 1.5.0+) — native spawn, no adapter resource entry.
+_Avoid_: Managed ACP Agent (retired Harness-downloaded binary)
 
 **Native ACP agent**:
-An ACP-speaking process the Harness spawns without a Node adapter in front — Vendor CLI ACP (Cursor) or Managed ACP Agent (Antigravity).
+An ACP-speaking process the Harness spawns without a Node adapter in front — Vendor CLI ACP (Cursor, Antigravity).
 _Avoid_: Built-in agent, direct agent, first-party server
 
 **Provider launch**:
-How the Harness starts a provider subprocess: executable, arguments, working directory, and environment — from the adapter resource tree for Node shims, by spawning a Vendor CLI ACP mode (`cursor-agent acp`), or by spawning a Managed ACP Agent (`agy_acp_server`) — yielding a stdio ACP Agent the Harness connects to via `@lib/effect-acp`.
+How the Harness starts a provider subprocess: executable, arguments, working directory, and environment — from the adapter resource tree for Node shims, or by spawning a Vendor CLI ACP mode (`cursor-agent acp`, `agy acp`) — yielding a stdio ACP Agent the Harness connects to via `@lib/effect-acp`.
 _Avoid_: Spawn config, agent command, connection string
 
 ## Desktop host

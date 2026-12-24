@@ -1,9 +1,12 @@
+export { projectRelocationInterruptsWorkAtom } from './atoms/sessionMoves.atoms.ts';
 export * from './atoms/backendState.atoms.ts';
 export * from './atoms/importSessions.atoms.ts';
 export * from './atoms/handoffLineage.atoms.ts';
 export * from './atoms/listedCwds.atoms.ts';
 export * from './atoms/pinnedSessions.atoms.ts';
 export * from './atoms/boundHarnessAtoms.ts';
+export type { MovePreview, MovingSession, RelocationPreview } from './atoms/sessionMoves.ts';
+export { effectiveCwdOf } from './host/reopenCwd.ts';
 export { composerAtom } from './atoms/composer.atoms.ts';
 export * from './atoms/cwdStrip.atoms.ts';
 export * from './atoms/sessionDirectories.atoms.ts';
@@ -161,3 +164,5 @@ export * from './components/sessionChat/composer/SessionDirectoriesButton.tsx';
 export * from './components/sessionChat/composer/VirtualDirectoriesButton.tsx';
 
 export const DEVELOPER_PANEL_HEIGHT = 320;
+
+export { devAutoPull } from './host/peerImport.ts';

@@ -60,6 +60,7 @@ describe('selectIdleSessions', () => {
 
   it('keeps a session with an in-flight Prompt turn, also while blocked on a pending permission', () => {
     assert.deepStrictEqual(select(withRow(harness([session('a', { pendingClientRequest: 'prompt' })]))), []);
+    assert.deepStrictEqual(select(withRow(harness([session('a', { pendingClientRequest: 'rewind' })]))), []);
     assert.deepStrictEqual(
       select(withRow(harness([session('a', { pendingClientRequest: 'prompt', pendingPermission: permission('a') })]))),
       [],

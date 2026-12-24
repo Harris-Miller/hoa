@@ -4,7 +4,8 @@
  * Worktree consolidation: a Project is keyed by the git repo's primary checkout root, so the Projects that earlier versions
  * made at a linked worktree or a subfolder of the repo move to (or merge into) the Project at the root. Run by the hub on
  * every start, in the background. A Project with Additional directories, a Workspace project, a folder that is gone and a
- * folder git cannot answer for are left alone (retried next start). Sessions keep their cwd, ordinal, pins and Workstream.
+ * folder git cannot answer for are left alone (retried next start). Sessions keep their cwd, ordinal, pins and Workstream. A user-relocated
+ * Project is never moved or merged away.
  * A merge deletes the merged Project: it is irreversible, so a one-time backup is made before the first change.
  */
 import { execFile } from 'node:child_process';
@@ -21,6 +22,7 @@ import { Path } from 'effect/Path';
 
 import { BackupFailed, publishCopy } from './database/backups.ts';
 import type { HubSql } from './database/hubSql.ts';
+import { RELOCATED_PROJECT_KEY_PREFIX } from './database/migrations.ts';
 import type { StoreChangeSink } from './store/hubStore.ts';
 import {
   CONSOLIDATION_PROJECTS_CHECKED,
@@ -119,12 +121,16 @@ export const runWorktreeConsolidation = (options: ConsolidationOptions): Effect.
       Effect.map(([row]) => (row?.kind === 'directory' && row.dirs_key === '' && row.cwd !== null ? row : undefined)),
     );
 
+  /** Read inside each write transaction: a relocation may land (cwd unchanged) after the run listed its candidates. */
+  const isRelocated = (id: string) =>
+    sql`SELECT 1 FROM meta WHERE key = ${RELOCATED_PROJECT_KEY_PREFIX + id}`.pipe(Effect.map(rows => rows.length > 0));
+
   /** One transaction: the candidate becomes the Project at `root`, unless it changed or a Project is there now. */
   const move = (candidate: Row, root: string) =>
     sql.withTransaction(
       Effect.gen(function* () {
         const row = yield* readCandidate(candidate.id);
-        if (row?.cwd !== candidate.cwd) return false;
+        if (row?.cwd !== candidate.cwd || (yield* isRelocated(row.id))) return false;
         const there = yield* sql`SELECT 1 FROM projects WHERE kind = 'directory' AND cwd = ${root} AND dirs_key = ''`;
         if (there.length > 0) return false;
         const name =
@@ -135,11 +141,12 @@ export const runWorktreeConsolidation = (options: ConsolidationOptions): Effect.
     );
 
   /** One transaction: the candidate's sessions go to the target and the candidate is deleted (`project_directories` cascades). */
-  const merge = (candidate: Row, targetId: string) =>
+  const merge = (candidate: Row, targetId: string, root: string) =>
     sql.withTransaction(
       Effect.gen(function* () {
         const [from, target] = [yield* readCandidate(candidate.id), yield* readCandidate(targetId)];
-        if (from?.cwd !== candidate.cwd || target === undefined) return undefined;
+        // The target may have been relocated away from the root meanwhile.
+        if (from?.cwd !== candidate.cwd || target?.cwd !== root || (yield* isRelocated(from.id))) return undefined;
         const sessions = yield* sql<{ readonly launch_target: string; readonly session_id: string }>`
           SELECT launch_target, session_id FROM sessions WHERE project_id = ${from.id}
         `;
@@ -149,9 +156,9 @@ export const runWorktreeConsolidation = (options: ConsolidationOptions): Effect.
       }),
     );
 
-  const mergeInto = (candidate: Row, targetId: string) =>
+  const mergeInto = (candidate: Row, targetId: string, root: string) =>
     Effect.gen(function* () {
-      const sessions = yield* merge(candidate, targetId);
+      const sessions = yield* merge(candidate, targetId, root);
       if (sessions === undefined) {
         skipped += 1;
         return;
@@ -183,9 +190,13 @@ export const runWorktreeConsolidation = (options: ConsolidationOptions): Effect.
       }
       const target = existing ?? movable;
       if (target === undefined) return;
-      yield* Effect.forEach(movable === undefined ? ordered : others, candidate => mergeInto(candidate, target.id), {
-        discard: true,
-      });
+      yield* Effect.forEach(
+        movable === undefined ? ordered : others,
+        candidate => mergeInto(candidate, target.id, root),
+        {
+          discard: true,
+        },
+      );
     });
 
   const consolidate = Effect.gen(function* () {
@@ -193,8 +204,10 @@ export const runWorktreeConsolidation = (options: ConsolidationOptions): Effect.
       SELECT id, name, cwd, created_at FROM projects WHERE kind = 'directory' AND dirs_key = '' AND cwd IS NOT NULL
     `;
     checked = rows.length;
+    const relocated = new Set((yield* sql<{ readonly key: string }>`SELECT key FROM meta`).map(row => row.key));
     const groups = new Map<string, Row[]>();
-    for (const row of rows) {
+    // A relocated Project stays exactly where the user put it.
+    for (const row of rows.filter(candidate => !relocated.has(RELOCATED_PROJECT_KEY_PREFIX + candidate.id))) {
       // Git only runs for a Project that could be consolidated, and only for a folder that still exists.
       const root = (yield* exists(row.cwd))
         ? Option.map(yield* primaryRootOf(row.cwd), normalizeProjectPath)

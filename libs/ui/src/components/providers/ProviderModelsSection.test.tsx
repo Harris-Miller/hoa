@@ -11,7 +11,8 @@ import { updateHarnessSnapshot } from '../../atoms/harnessSnapshot.ts';
 import { userSettingsDocumentAtom } from '../../atoms/userSettings/userSettingsDocument.atoms.ts';
 import { initialSessionSnapshot } from '../../host/acpSessionBootstrap.ts';
 import { configOptionIndexFromProbeResponses, modelSelectOption } from '../../host/configOptionIndexFixtures.ts';
-import { orderAfterDrop, ProviderModelsSection } from './ProviderModelsSection.tsx';
+import { orderAfterDrop } from '../../host/modelPickerPrefs.ts';
+import { ProviderModelsSection } from './ProviderModelsSection.tsx';
 
 const rescan = vi.hoisted(() => ({
   args: [] as unknown[],

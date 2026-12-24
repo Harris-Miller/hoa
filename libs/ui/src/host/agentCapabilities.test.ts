@@ -1,6 +1,11 @@
 import { assert, describe, it } from '@effect/vitest';
 
-import { agentCapabilitiesFrom, clientCapabilitiesFor, NO_AGENT_CAPABILITIES } from './agentCapabilities.ts';
+import {
+  agentCapabilitiesFrom,
+  clientCapabilitiesFor,
+  forksAtMessage,
+  NO_AGENT_CAPABILITIES,
+} from './agentCapabilities.ts';
 import type { AgentCapabilities } from './agentCapabilities.ts';
 import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
 
@@ -16,6 +21,7 @@ const ALL: AgentCapabilities = {
   sessionList: true,
   sessionRename: true,
   sessionResume: true,
+  sessionRewind: false,
   // Neither fixture advertises `systemPrompt`.
   sessionSystemPrompt: false,
   steeringSupported: true,
@@ -80,6 +86,14 @@ describe('agentCapabilitiesFrom sessionSystemPrompt', () => {
 });
 
 describe('agentCapabilitiesFrom', () => {
+  it('reads the AIR rewind capability', () => {
+    assert.isTrue(
+      agentCapabilitiesFrom('claude-agent-acp', {
+        _meta: { jetbrains: { air: { capabilities: ['sessionRewind'] } } },
+      }).sessionRewind,
+    );
+    assert.isFalse(NO_AGENT_CAPABILITIES.sessionRewind);
+  });
   const table: readonly (readonly [string, AgentLaunchTarget, unknown, AgentCapabilities])[] = [
     ['Claude with AIR advertises everything', 'claude-agent-acp', claudeWithAir, ALL],
     [
@@ -155,10 +169,11 @@ describe('clientCapabilitiesFor', () => {
     session: { configOptions: { boolean: {} } },
     subagents: {},
   };
+  const withCursors = { ...base, session: { configOptions: { boolean: {} }, cursors: {} } };
 
   it('offers AIR sessionIndex, sessionFailure, loadReplayEnd, recommendedValue and backgroundSubagents to Claude', () => {
     assert.deepStrictEqual(clientCapabilitiesFor('claude-agent-acp'), {
-      ...base,
+      ...withCursors,
       _meta: {
         jetbrains: {
           air: {
@@ -168,6 +183,7 @@ describe('clientCapabilitiesFor', () => {
               'loadReplayEnd',
               'recommendedValue',
               'backgroundSubagents',
+              'sessionRewind',
             ],
             version: 1,
           },
@@ -178,13 +194,30 @@ describe('clientCapabilitiesFor', () => {
 
   it('offers AIR sessionIndex, sessionFailure and recommendedValue to Codex', () => {
     assert.deepStrictEqual(clientCapabilitiesFor('codex-acp'), {
-      ...base,
+      ...withCursors,
       _meta: {
-        jetbrains: { air: { capabilities: ['sessionIndex', 'sessionFailure', 'recommendedValue'], version: 1 } },
+        jetbrains: {
+          air: { capabilities: ['sessionIndex', 'sessionFailure', 'recommendedValue', 'sessionRewind'], version: 1 },
+        },
       },
     });
     assert.notInclude(JSON.stringify(clientCapabilitiesFor('codex-acp')), 'loadReplayEnd');
     assert.notInclude(JSON.stringify(clientCapabilitiesFor('codex-acp')), 'backgroundSubagents');
+  });
+
+  it('offers session.cursors and sessionRewind only to Claude and Codex', () => {
+    for (const launchTarget of ['antigravity-acp', 'cursor-acp', 'mock-acp'] as const) {
+      const capabilities = clientCapabilitiesFor(launchTarget);
+      assert.notInclude(JSON.stringify(capabilities), 'cursors');
+      assert.notInclude(JSON.stringify(capabilities), 'sessionRewind');
+    }
+  });
+
+  it('flags fork-at-message for Claude only', () => {
+    assert.isTrue(forksAtMessage('claude-agent-acp'));
+    for (const launchTarget of ['antigravity-acp', 'codex-acp', 'cursor-acp', 'mock-acp'] as const) {
+      assert.isFalse(forksAtMessage(launchTarget));
+    }
   });
 
   it('offers no AIR _meta to Antigravity and Cursor', () => {

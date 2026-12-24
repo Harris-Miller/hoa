@@ -1,8 +1,12 @@
 import type { ScenarioDefinition } from '../scenario.ts';
 
 export const loadHistory: ScenarioDefinition = {
-  description: 'A pre-existing session whose history `session/load` replays, then one follow-up turn',
-  make: () => ({
+  description:
+    'A pre-existing session whose history `session/load` replays, then one follow-up turn. Params: `rewind=true` enables AIR rewind, `refuse=<reason>` makes it refuse',
+  make: params => ({
+    ...(params.rewind === 'true' || params.refuse !== undefined
+      ? { rewind: params.refuse === undefined ? {} : { refuse: params.refuse } }
+      : {}),
     sessions: {
       'history-session-1': {
         history: [

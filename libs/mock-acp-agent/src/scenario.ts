@@ -1,3 +1,4 @@
+import { RewindRefusalReason } from '@lib/effect-acp';
 import { Effect, Schema } from 'effect';
 
 /**
@@ -125,6 +126,12 @@ const defaultConfigOptions: readonly ConfigOption[] = [
 ];
 
 export const Scenario = Schema.Struct({
+  /** When set, rewind requests are refused with this reason. */
+  rewind: Schema.optionalKey(
+    Schema.Struct({
+      refuse: Schema.optionalKey(RewindRefusalReason),
+    }),
+  ),
   /** Merged over `{ loadSession }` in the `initialize` response. */
   agentCapabilities: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
   configOptions: Schema.Array(ConfigOption).pipe(Schema.withDecodingDefaultKey(Effect.succeed(defaultConfigOptions))),

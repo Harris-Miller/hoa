@@ -4,15 +4,13 @@ import type { FC, ReactNode, Ref } from 'react';
 
 import { Tooltip, TooltipContent, TooltipTrigger } from '#ui/tooltip';
 
+import { composerMenuOptionId } from './composerMenuOptionId.ts';
+
 type RowRefRegistry = {
   readonly register: (index: number, node: HTMLElement | null) => void;
 };
 
 const ComposerMenuRowRefContext = createContext<null | RowRefRegistry>(null);
-
-/** DOM id of option `index` in the menu `listboxId`; the editor's `aria-activedescendant` points at it. */
-export const composerMenuOptionId = (listboxId: string, index: number): string =>
-  `${listboxId}-option-${String(index)}`;
 
 const SHELL_CLASS = 'max-h-80 overflow-auto rounded-lg border bg-popover text-popover-foreground shadow-md';
 

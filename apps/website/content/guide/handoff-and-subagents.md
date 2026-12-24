@@ -25,7 +25,7 @@ An agent can ask HOA to start a subagent on any available agent, including the s
 The Hub is a background process shared by the desktop app and VS Code. It stores shared state and handles Handoff and subagent requests. HOA needs it to access Projects and sessions. Common startup problems include:
 
 - **Node isn't installed** — see [Getting started](./getting-started#install-hoa).
-- **Another program uses its port** — set `hubPort` (or `devHubPort` for development builds) to a free port number in `~/.hoa/settings.json` and restart HOA.
+- **Another program uses its port** — set `hubPort` in `~/.hoa/settings.json` (development builds: `devHubPort` in `~/.hoa-dev/settings.json`) to a free port number and restart HOA.
 - **A remote VS Code window** (SSH, containers) — HOA only runs in local windows.
 - **Different HOA versions open at once** — HOA tells you which windows to close.
 

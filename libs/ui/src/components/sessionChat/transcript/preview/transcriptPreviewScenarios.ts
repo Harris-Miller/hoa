@@ -7,6 +7,7 @@ import { AsyncResult, AtomRegistry } from 'effect/reactivity';
 import { providerBootstrapDoneAtom, selectedAtom } from '../../../../atoms/backendState.atoms.ts';
 import { updateHarnessSnapshot } from '../../../../atoms/harnessSnapshot.ts';
 import { userSettingsDocumentAtom } from '../../../../atoms/userSettings/userSettingsDocument.atoms.ts';
+import type { ChatMarkdownRenderer } from '../../../../atoms/userSettings/userSettingsDocument.atoms.ts';
 import type {
   AcpBootstrapPhase,
   BackendHarnessSnapshot,
@@ -58,8 +59,9 @@ export type PreviewScenario = {
 
 export type EmptyPreviewState = PreviewState & { readonly label: string };
 
-const transcriptOf = (items: readonly ChatItem[]) => ({
+export const transcriptOf = (items: readonly ChatItem[]) => ({
   items,
+  cursors: new Map(),
   messageIndices: new Map<string, number>(),
   toolCallIndices: new Map<string, number>(),
 });
@@ -171,9 +173,12 @@ const historyOf = (scenario: PreviewState): BackendHarnessSnapshot['sessionHisto
     : [];
 
 /** A registry of its own, with the preview session Selected. Dispose it when the preview unmounts. */
-export const makePreviewRegistry = (): AtomRegistry.AtomRegistry => {
+export const makePreviewRegistry = (renderer: ChatMarkdownRenderer = 'default'): AtomRegistry.AtomRegistry => {
   const registry = AtomRegistry.make();
-  registry.set(userSettingsDocumentAtom, AsyncResult.success({ providerEnabled: { [PREVIEW_LAUNCH_TARGET]: true } }));
+  registry.set(
+    userSettingsDocumentAtom,
+    AsyncResult.success({ chatMarkdownRenderer: renderer, providerEnabled: { [PREVIEW_LAUNCH_TARGET]: true } }),
+  );
   registry.set(providerBootstrapDoneAtom, true);
   registry.set(selectedAtom, { _tag: 'Session', sessionId: PREVIEW_SESSION_ID });
   return registry;

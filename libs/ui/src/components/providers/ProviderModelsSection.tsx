@@ -19,9 +19,9 @@ import { modelPickerPrefsAtom, rescanModelsAtomFn, setModelPickerPrefsAtom } fro
 import type { AgentLaunchTarget } from '../../host/agentLaunchTarget.ts';
 import { advertisedModelChoices } from '../../host/configOptionIndexUi.ts';
 import {
+  orderAfterDrop,
   orderedModelIds,
   pruneHidden,
-  reorderModels,
   setAllModelsHidden,
   setModelHidden,
 } from '../../host/modelPickerPrefs.ts';
@@ -98,18 +98,6 @@ const SortableModelRow: FC<SortableModelRowProps> = ({ disabled, id, index, ...r
   return (
     <ModelRow {...row} dragging={isDragging} handleRef={handleRef} off={false} reorderable={!disabled} rowRef={ref} />
   );
-};
-
-/** The order to write after `fromId` was dropped on the shown row at `toIndex`; undefined when nothing moved. */
-export const orderAfterDrop = (
-  advertisedIds: readonly string[],
-  order: readonly string[],
-  shownIds: readonly string[],
-  fromId: string,
-  toIndex: number,
-): readonly string[] | undefined => {
-  const toId = shownIds[toIndex];
-  return toId === undefined || toId === fromId ? undefined : reorderModels(advertisedIds, order, fromId, toId);
 };
 
 /**

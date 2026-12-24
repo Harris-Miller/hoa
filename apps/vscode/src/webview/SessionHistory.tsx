@@ -2,20 +2,20 @@ import { useAtomValue } from '@effect/atom-react';
 import {
   BulkActionBar,
   BulkSelectToggle,
+  compareHistoryEntries,
   enabledLaunchTargetPhasesAtom,
   IconTooltipButton,
   isUsablePhase,
+  listedSessionHistoryAtom,
   pinnedEntriesAtom,
   selectedSessionIdAtom,
   sessionCwdAtom,
   sessionListScopeAtom,
-  sessionsForCwd,
   ShowArchivedToggle,
   ToggleDeveloperPanelButton,
-  unifiedSessionHistoryAtom,
   useBulkSessionSelection,
   useSessionHistorySearch,
-  visibleSessionHistoryAtom,
+  visibleListedSessionHistoryAtom,
   withoutPinned,
 } from '@lib/ui';
 import { Button } from '@lib/ui/ui/button';
@@ -34,9 +34,10 @@ const ImportSessionsPanel = lazy(() =>
 );
 
 export const SessionHistory: FC = () => {
-  const history = useAtomValue(visibleSessionHistoryAtom);
-  const unifiedHistory = useAtomValue(unifiedSessionHistoryAtom);
-  const pinnedAll = useAtomValue(pinnedEntriesAtom);
+  // Both are scoped to the window's Project, so a session moved out of it (or into it) follows its membership.
+  const history = useAtomValue(visibleListedSessionHistoryAtom);
+  const listedHistory = useAtomValue(listedSessionHistoryAtom);
+  const pinnedSessions = useAtomValue(pinnedEntriesAtom);
   const selectedSessionId = useAtomValue(selectedSessionIdAtom);
   const backendPhases = useAtomValue(enabledLaunchTargetPhasesAtom);
   const sessionCwd = useAtomValue(sessionCwdAtom);
@@ -47,16 +48,14 @@ export const SessionHistory: FC = () => {
 
   const noFolder = sessionCwd === undefined || listScope._tag === 'Skip';
   const search = useSessionHistorySearch({
-    entries: sessionsForCwd(unifiedHistory, sessionCwd),
+    entries: listedHistory,
     scope: sessionCwd,
     disabled: noFolder,
     onClientError,
     selectedSessionId,
   });
   const anyUsable = backendPhases.some(entry => isUsablePhase(entry.phase));
-  // Providers may ignore sessions/list cwd; group/sort like desktop, show only this workspace.
-  const workspaceSessions = sessionsForCwd(history, sessionCwd);
-  const pinnedSessions = sessionsForCwd(pinnedAll, sessionCwd);
+  const workspaceSessions = history.toSorted(compareHistoryEntries);
   const sessions = withoutPinned(workspaceSessions, pinnedSessions);
   const bulk = useBulkSessionSelection(workspaceSessions, search.active);
 

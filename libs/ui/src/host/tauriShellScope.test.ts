@@ -5,7 +5,13 @@
 import { readFileSync } from 'node:fs';
 
 import { assert, describe, it } from '@effect/vitest';
-import { HOA_HOME_DIRNAME, PROVIDER_RUNTIME_DIRNAME, PROVIDERS_DIRNAME } from '@lib/hoa-home';
+import {
+  HOA_DEV_HOME_DIRNAME,
+  HOA_HOME_DIRNAME,
+  HOA_HOME_DIRNAMES,
+  PROVIDER_RUNTIME_DIRNAME,
+  PROVIDERS_DIRNAME,
+} from '@lib/hoa-home';
 
 import capabilities from '../../../../apps/desktop/src-tauri/capabilities/default.json' with { type: 'json' };
 import npmUnix from '../../../../apps/desktop/src-tauri/capabilities/npm-unix.json' with { type: 'json' };
@@ -41,6 +47,23 @@ describe('Tauri shell scope', () => {
     assert.deepStrictEqual(entry.args, hold.args);
   });
 
+  it('spawns the Antigravity CLI only as `agy acp` or `agy --version`', () => {
+    const entries = spawnScope().filter(candidate => candidate.cmd === 'agy');
+    assert.deepStrictEqual(entries, [{ args: [{ validator: '^(acp|--version)$' }], cmd: 'agy', name: 'agy' }]);
+  });
+
+  it('checks the Windows agy install dir with a real Tauri base-directory token', () => {
+    const permissions: readonly unknown[] = capabilities.permissions;
+    const exists = permissions.find(
+      (entry): entry is { allow: readonly { path: string }[]; identifier: string } =>
+        typeof entry === 'object' && entry !== null && 'identifier' in entry && entry.identifier === 'fs:allow-exists',
+    );
+    assert.isDefined(exists);
+    const paths: readonly string[] = exists.allow.map(entry => entry.path);
+    assert.include(paths, '$LOCALDATA/agy/bin/**');
+    assert.isFalse(paths.some(path => path.includes('$LOCALAPPDATA')));
+  });
+
   it.each([
     ['unix', npmUnix, 'npm'],
     ['windows', npmWindows, 'npm.cmd'],
@@ -69,11 +92,13 @@ describe('Tauri shell scope', () => {
     );
     assert.isDefined(prefixValidator);
     const prefix = new RegExp(prefixValidator.validator);
-    const runtimeDir = (home: string, id: string) =>
-      [home, HOA_HOME_DIRNAME, PROVIDERS_DIRNAME, id, PROVIDER_RUNTIME_DIRNAME, '1.2.3'].join(sep);
+    const runtimeDir = (home: string, id: string, dirname: string = HOA_HOME_DIRNAME) =>
+      [home, dirname, PROVIDERS_DIRNAME, id, PROVIDER_RUNTIME_DIRNAME, '1.2.3'].join(sep);
     const home = sep === '\\' ? 'C:\\Users\\me' : '/Users/me';
-    assert.isTrue(prefix.test(runtimeDir(home, 'claude-agent-acp')));
-    assert.isTrue(prefix.test(runtimeDir(home, 'codex-acp')));
+    for (const dirname of HOA_HOME_DIRNAMES) {
+      assert.isTrue(prefix.test(runtimeDir(home, 'claude-agent-acp', dirname)));
+      assert.isTrue(prefix.test(runtimeDir(home, 'codex-acp', dirname)));
+    }
     assert.isFalse(prefix.test(runtimeDir(home, 'other-acp')));
     assert.isFalse(prefix.test(['', 'Users', 'me', '.ao', 'providers', 'codex-acp', 'runtime', '1.2.3'].join(sep)));
   });
@@ -83,5 +108,6 @@ describe('Rust host', () => {
   it('names the HOA home directory like TypeScript', () => {
     const libRs = readFileSync(new URL('../../../../apps/desktop/src-tauri/src/lib.rs', import.meta.url), 'utf8');
     assert.include(libRs, `const HOA_HOME_DIRNAME: &str = "${HOA_HOME_DIRNAME}";`);
+    assert.include(libRs, `const HOA_DEV_HOME_DIRNAME: &str = "${HOA_DEV_HOME_DIRNAME}";`);
   });
 });

@@ -41,6 +41,8 @@ export type HistoryEntryFields = {
    * of the stored record and never trusted from an agent's row: only the hub's row sets it.
    */
   readonly projectId?: string;
+  /** **Reopen cwd**: set when the session was moved and is next reopened elsewhere. Only the hub's row sets it. */
+  readonly reopenCwd?: string;
   /** **System prompt snapshot** the session was created with; absent for a Provider-default or pre-existing session. */
   readonly systemPrompt?: SessionSystemPrompt;
 };
@@ -96,6 +98,7 @@ export const decodeHistoryEntry = <T extends Row>(row: T): T & HistoryEntryField
     handoffTo,
     lastPromptTime: _lastPromptTime,
     projectId: _projectId,
+    reopenCwd: _reopenCwd,
     systemPrompt,
     ...untrusted
   } = row;
@@ -116,7 +119,7 @@ export const decodeHistoryEntry = <T extends Row>(row: T): T & HistoryEntryField
 
 /** A decoded row encoded for the Tracked sessions store: the typed fields back into AIR meta. */
 export const encodeHistoryEntry = <T extends Row & HistoryEntryFields>(row: T): T => {
-  const { archived, lastPromptTime, projectId: _projectId, ...unfielded } = row;
+  const { archived, lastPromptTime, projectId: _projectId, reopenCwd: _reopenCwd, ...unfielded } = row;
   // Both fields are optional, so the row without them is still a `T`.
   const rest = unfielded as T;
   if (archived === undefined && lastPromptTime === undefined) {

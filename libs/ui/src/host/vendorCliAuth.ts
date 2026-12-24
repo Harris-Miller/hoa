@@ -21,7 +21,8 @@ export class VendorNotAuthenticated extends Schema.TaggedError<VendorNotAuthenti
   message: Schema.String,
 }) {}
 
-type AuthProbeLaunchTarget = VendorAuthLaunchTarget;
+/** Antigravity has no probe: its CLI reports a signed-out state over ACP (`auth_required`). */
+type AuthProbeLaunchTarget = Exclude<VendorAuthLaunchTarget, 'antigravity-acp'>;
 
 const executableName = (launchTarget: AuthProbeLaunchTarget): string => {
   switch (launchTarget) {

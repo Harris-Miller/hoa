@@ -23,4 +23,4 @@ Then run **View: Toggle Secondary Side Bar Visibility** if the HOA view isn't sh
 
 ## Requirements
 
-VS Code 1.146 or later, Node.js 22.16 or later, npm, and fd (or `fdfind`) on your `PATH`. Provider runtimes are not bundled in the `.vsix`; download them from Settings › Providers.
+VS Code 1.146 or later, Node.js 22.16 or later and fd (or `fdfind`) on your `PATH`, plus npm to download Claude and Codex runtimes. Provider runtimes are not bundled in the `.vsix`; download them from Settings › Providers.

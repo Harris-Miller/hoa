@@ -72,7 +72,7 @@ bindHostRuntime(createHostRuntime(mockHostLayer));
 const { selectedAtom } = await import('../../../../atoms/backendState.atoms.ts');
 const { SubagentItemView } = await import('./SubagentItemView.tsx');
 const { SubagentRow } = await import('./SubagentRow.tsx');
-const { SessionChatSurfaceProvider } = await import('../../useSessionChatSurface.tsx');
+const { SessionChatSurfaceProvider } = await import('../../SessionChatSurfaceProvider.tsx');
 
 afterEach(() => {
   cleanup();

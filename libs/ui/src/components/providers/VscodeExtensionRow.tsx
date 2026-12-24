@@ -10,13 +10,9 @@ import { Button } from '#ui/button';
 import { Spinner } from '#ui/spinner';
 
 import type { VscodeExtensionAvailability } from '../../host/vscodeExtension.ts';
+import { ManualInstallSteps } from './ManualInstallSteps.tsx';
 import { Notice } from './providerPresentation.tsx';
-import {
-  ManualInstallSteps,
-  RELOAD_WINDOW_NOTE,
-  useInstallVscodeExtension,
-  useVscodeExtensionAvailability,
-} from './vscodeExtensionShared.tsx';
+import { RELOAD_WINDOW_NOTE, useInstallVscodeExtension, useVscodeExtensionAvailability } from './useVscodeExtension.ts';
 
 const describeAvailability = (status: Exclude<VscodeExtensionAvailability, { readonly _tag: 'Hidden' }>): string => {
   const { version } = status.bundled;

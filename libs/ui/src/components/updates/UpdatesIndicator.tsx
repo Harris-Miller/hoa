@@ -4,9 +4,9 @@ import type { FC } from 'react';
 import { PROVIDER_META } from '../../host/providerView.ts';
 import { isBusyPhase, updateRows, updatesSummary } from '../../host/updatesView.ts';
 import type { AppUpdateView, UpdateRow } from '../../host/updatesView.ts';
-import { useProviderControls } from '../providers/providerUi.tsx';
-import type { ProviderRequest } from '../providers/providerUi.tsx';
 import { useCheckProviderUpdates } from '../providers/useCheckProviderUpdates.ts';
+import { useProviderControls } from '../providers/useProviderControls.tsx';
+import type { ProviderRequest } from '../providers/useProviderControls.tsx';
 import { UpdatesIndicatorView } from './UpdatesIndicatorView.tsx';
 import type { UpdateRowView } from './UpdatesIndicatorView.tsx';
 

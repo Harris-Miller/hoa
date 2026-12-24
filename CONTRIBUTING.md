@@ -6,13 +6,13 @@ Using a coding agent? It reads [`AGENTS.md`](./AGENTS.md) (`CLAUDE.md` is a syml
 
 ## Prerequisites
 
-| Requirement                                                                                   | Notes                                                                                        |
-| --------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| **Node.js 26.14+** and **npm**                                                                | CI uses Node 26. The apps need Node.js 22.16+ and npm at runtime to download and run agents. |
-| **pnpm**, at the version in `package.json` → `devEngines.packageManager`                      | Install pnpm before running the setup commands.                                              |
-| **Rust** and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your OS | Only for the desktop app. Not needed for the VS Code extension, the website or tests.        |
-| **VS Code 1.140+**                                                                            | Only for the VS Code extension.                                                              |
-| An account with at least one agent provider (Codex or Claude)                                 | To actually run agents.                                                                      |
+| Requirement                                                                                   | Notes                                                                                                                                  |
+| --------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| **Node.js 26.14+** and **npm**                                                                | CI uses Node 26. The apps need Node.js 22.16+ at runtime. npm is required to check for and download managed Claude and Codex runtimes. |
+| **pnpm**, at the version in `package.json` → `devEngines.packageManager`                      | Install pnpm before running the setup commands.                                                                                        |
+| **Rust** and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your OS | Only for the desktop app. Not needed for the VS Code extension, the website or tests.                                                  |
+| **VS Code 1.140+**                                                                            | Only for the VS Code extension.                                                                                                        |
+| An account with at least one agent provider (Codex or Claude)                                 | To actually run agents.                                                                                                                |
 
 ## Setup
 
@@ -63,17 +63,15 @@ Frontend changes (`apps/desktop/src`, `libs/*`) hot-reload; Rust changes (`apps/
 > [!WARNING]
 > **Don't use a `tauri:dev` HOA to have agents edit this same checkout.** Every edit an agent makes triggers a reload or a Rust rebuild, which restarts the app and kills the agent sessions mid-turn. To work on HOA with HOA, run the dev app from a separate clone or git worktree, or use a built app (`pnpm run tauri:build`, or an installed release).
 
-`pnpm run tauri:build` produces an installable bundle (it also packages the VS Code extension, which the desktop app ships with). `pnpm run tauri:build:dev` does the same as a development build (frontend and extension webview built in development mode), stamped `X.Y.Z-local.<unix seconds>` (`X.Y.Z` is the latest `v*` release tag; fetch tags first) instead of `0.0.0`, so it sorts above that release and the app offers to update a VS Code extension installed from an earlier local build.
+`pnpm run tauri:build` produces an installable bundle (it also packages the VS Code extension, which the desktop app ships with). `pnpm run tauri:build:dev` builds **HOA Dev**, a separate application that installs beside HOA (identifier `com.hoa.dev`, extension `harris-miller.hoa-vscode-dev`, home `~/.hoa-dev`, no updater): a development build (frontend and extension webview built in development mode, debug Rust in `src-tauri/target-dev`), stamped `X.Y.Z-local.<unix seconds>` (`X.Y.Z` is the latest `v*` release tag; fetch tags first) instead of `0.0.0`, so it sorts above that release and the app offers to update a VS Code extension installed from an earlier local build.
 
-### Live development databases
+### HOA Dev and its database
 
-Live desktop and VS Code development use a separate SQLite database for each Git branch. The dev server reads the branch name at startup; restart it after switching branches. A detached HEAD is not supported.
+Every development build (live `tauri:dev` / `vscode:dev`, and packaged `tauri:build:dev`) is **HOA Dev**: its home is `~/.hoa-dev`, separate from an installed HOA's `~/.hoa`, and all branches share `~/.hoa-dev/hoa.sqlite` ([ADR 0008](./docs/adr/0008-side-by-side-dev-home-and-hub-import.md)). On launch the desktop app adds production's Projects and sessions to it; production is never written to. The Developer panel's Hub tab shows what was imported from the per-branch databases earlier builds left in `~/.hoa`.
 
-On first use, the Hub that owns the production database copies it into the branch database. If no Hub owns it, the production Hub starts first. Later starts reuse the copy and apply pending migrations. Changes persist across commits, restarts, and worktrees on the same branch. Packaged development builds use the production `hoa.sqlite` database instead.
+Because the database is shared, a branch without a migration that another branch already applied refuses it as too new. Switch back, or close all HOA Dev windows, wait for the Hub to exit and move `~/.hoa-dev/hoa.sqlite` and its `-wal` and `-shm` files aside.
 
-Each branch has a stable Hub port and discovery file. If its port collides with another Hub, set a per-branch override in `~/.hoa/settings.json`, for example `"devBranchHubPorts": { "feature/example": 49000 }`, then restart the dev server. The port must differ from both `hubPort` and `devHubPort`.
-
-Branch databases are not backed up or deleted automatically. To remove one, close all apps using the branch and wait for its Hub to exit. Then remove its `hoa-<branch>-<hash>.sqlite` file and any matching `-wal` and `-shm` files together. Keep `hoa.sqlite` and its sidecars.
+The development Hub listens on 47822; override it with `devHubPort` in `~/.hoa-dev/settings.json`.
 
 ### Live-app testing with the mock ACP agent
 
@@ -81,10 +79,10 @@ Drive the real desktop app against the [scripted mock ACP agent](./libs/mock-acp
 
 ```sh
 pnpm run tauri:build:e2e                      # once per change: debug build, no bundle (needs Rust)
-pnpm run tauri:e2e                            # launch an isolated run (add -- --scenario=<name>, --keep)
+pnpm run tauri:e2e                            # launch an isolated run (add -- --scenario=<name>, --param=key=value, --keep)
 ```
 
-`tauri:build:e2e` builds the frontend with `vite --mode e2e`, which bakes in the test-only `mock-acp` launch target (`HOA_MOCK_ACP`), and builds Rust in the debug profile, which compiles in the MCP bridge (`.mcp.json` drives it; it binds the first free port from 9223, so parallel runs and a `tauri:dev` app each get their own). Neither is in a release build: `vite build` drops the mock launch code, and release Cargo builds omit the bridge. The binary is `apps/desktop/src-tauri/target/debug/desktop` and uses its own identifier `com.hoa.e2e`. Its window is created at startup (`create_isolated_windows` in `src-tauri/src/lib.rs`) with a WebView profile derived from `HOA_HOME`, so each run gets fresh `localStorage`/IndexedDB (macOS 14+: profile id; Windows/Linux: `HOA_HOME/webview`).
+`tauri:build:e2e` builds the frontend with `vite --mode e2e`, which bakes in the test-only `mock-acp` launch target (`HOA_MOCK_ACP`), and builds Rust in the debug profile, which compiles in the MCP bridge (`.mcp.json` drives it; it binds the first free port from 9223, so parallel runs and a `tauri:dev` app each get their own). The bridge listens on loopback only; a packaged HOA Dev starts it only with `--mcp-bridge` or `HOA_MCP_BRIDGE=1`. Neither is in a release build: `vite build` drops the mock launch code, and release Cargo builds omit the bridge. The binary is `apps/desktop/src-tauri/target/debug/desktop` and uses its own identifier `com.hoa.e2e`. Its window is created at startup (`create_isolated_windows` in `src-tauri/src/lib.rs`) with a WebView profile derived from `HOA_HOME`, so each run gets fresh `localStorage`/IndexedDB (macOS 14+: profile id; Windows/Linux: `HOA_HOME/webview`).
 
 Each `tauri:e2e` run is isolated under `~/.hoa-test/run-<id>/` (inside your home because the app's file scope is `$HOME`):
 
@@ -95,7 +93,7 @@ Each `tauri:e2e` run is isolated under `~/.hoa-test/run-<id>/` (inside your home
 
 Quit the app (or Ctrl+C the launcher) to clean up: the launcher waits up to 40 seconds for the Hub to exit on idle, checks its ports are closed and deletes `run-<id>`. It prints `Cleanup verified` on success; `--keep` leaves the run. If cleanup fails or the launcher crashes, the run remains and the next `tauri:e2e` retries after the Hub port closes.
 
-Known gaps: the launcher refuses to run on macOS before 14, which has no WebView profile support (storage would be shared); the MCP bridge listens on all interfaces (R6 in the research note); `HOA_HOME` redirects the Rust-side provider paths too, but not the provider-runtime shell scopes in `capabilities/*.json`, so only the mock provider works under an isolated home; the mock agent starts with the `node` on `PATH`; the port reservation is narrowed and detected, not eliminated. **Windows is untested**: the per-run WebView data directory, `taskkill /T /F` app cleanup and normal-exit cleanup have not been run on Windows, only the command construction is unit-tested; the app does not kill its child process tree there (`kill_process_tree` is Unix-only), so a mock agent child may outlive a normal exit.
+Known gaps: the launcher refuses to run on macOS before 14, which has no WebView profile support (storage would be shared); `HOA_HOME` redirects the Rust-side provider paths too, but not the provider-runtime shell scopes in `capabilities/*.json`, so only the mock provider works under an isolated home; the mock agent starts with the `node` on `PATH`; the port reservation is narrowed and detected, not eliminated. **Windows is untested**: the per-run WebView data directory, `taskkill /T /F` app cleanup and normal-exit cleanup have not been run on Windows, only the command construction is unit-tested; the app does not kill its child process tree there (`kill_process_tree` is Unix-only), so a mock agent child may outlive a normal exit.
 
 ### VS Code extension
 
@@ -129,7 +127,7 @@ One Storybook (`tooling/storybook`) renders every `*.stories.tsx` under a packag
 
 ### Environment and beta flags
 
-Each app's committed `.env.development` sets dev defaults, including the beta-agent flags `HOA_ANTIGRAVITY_BETA` and `HOA_CURSOR_BETA`. Put personal overrides and secrets in a gitignored `.env` next to it (for example `POSTHOG_PROJECT_TOKEN`). Never commit a `.env`.
+Each app's committed `.env.development` sets dev defaults, including the beta-agent flag `HOA_CURSOR_BETA`. Put personal overrides and secrets in a gitignored `.env` next to it (for example `POSTHOG_PROJECT_TOKEN`). Never commit a `.env`.
 
 ### Observability (optional)
 
@@ -158,12 +156,18 @@ Name your branch after what it does, with the issue number if there is one (for 
 
 Bugs and features are tracked in [GitHub Issues](https://github.com/Harris-Miller/hoa/issues). For anything bigger than a small fix, open or comment on an issue first so we can agree on the approach.
 
+### Architecture changes
+
+[`docs/architecture/README.md`](./docs/architecture/README.md) lists the protected areas of HOA's architecture and a checklist for spotting a change to one: who owns processes and state, the Hub as state authority, ACP as the agent boundary, the Host services seam, Harness state discipline, and what is stored where. Most features work inside these areas and need nothing extra.
+
+If your change alters one of them, agree on the approach before you build it: in the issue for a human contributor, or in the approved plan for a coding agent. If you discover partway through that you need such a change, pause and get the plan updated first. Update `docs/architecture/` in the same PR. Work under epic #647 (Hub-owned sessions) is already approved for the changes it describes.
+
 ### Before you open a pull request
 
 ```sh
 pnpm run lint       # Oxlint with --fix
 pnpm run fmt        # Oxfmt, whole repository
-pnpm run local-ci   # fmt:check + typecheck + lint:check + test — must pass
+pnpm run local-ci   # lint:check + fmt:check + typecheck + test — must pass
 ```
 
 CI runs `local-ci` and builds the website on every PR. If you changed `package.json` dependencies, run `pnpm install` and commit the updated `pnpm-lock.yaml`; never edit the lockfile by hand.

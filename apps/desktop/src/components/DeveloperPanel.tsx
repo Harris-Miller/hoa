@@ -1,3 +1,4 @@
+import { buildTarget } from '@lib/context-services';
 import type { SessionSnapshot } from '@lib/ui';
 import { DeveloperPanelShell } from '@lib/ui/developer-panel';
 import { TanStackRouterDevtoolsPanel } from '@tanstack/react-router-devtools';
@@ -9,6 +10,7 @@ const DeveloperPanel: FC<{
   readonly session?: SessionSnapshot;
 }> = ({ onClose, onCopyError, session }) => (
   <DeveloperPanelShell
+    canImportFromDev={buildTarget === 'prod'}
     extraTabs={[
       {
         content: (

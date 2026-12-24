@@ -2,6 +2,7 @@
 import { posix } from 'node:path';
 
 import { assert, describe, it } from '@effect/vitest';
+import { PathState } from '@lib/context-services';
 import { mapFsTestServices } from '@lib/hoa-home/testing';
 import type { MapFsEntry } from '@lib/hoa-home/testing';
 import { Effect, Layer } from 'effect';
@@ -30,6 +31,7 @@ const setup = Effect.fnUntraced(function* (
     readonly capable?: boolean;
     readonly failClose?: boolean;
     readonly failLoad?: boolean;
+    readonly missingOriginalFolder?: boolean;
     readonly session?: Partial<SessionSnapshot>;
   } = {},
 ) {
@@ -38,7 +40,14 @@ const setup = Effect.fnUntraced(function* (
     [A, { kind: 'dir' }],
   ]);
   const analytics = makeRecordingAnalytics();
-  const layer = Layer.mergeAll(mockHostLayer, mapFsTestServices(store), analytics.layer);
+  const layer = Layer.mergeAll(
+    mockHostLayer,
+    mapFsTestServices(store),
+    analytics.layer,
+    Layer.succeed(PathState, {
+      stateOf: path => Effect.succeed(path === A && options.missingOriginalFolder === true ? 'absent' : 'present'),
+    }),
+  );
   const calls: string[] = [];
   const requests: SessionRequest[] = [];
   const registry = yield* freshRegistry;
@@ -176,6 +185,44 @@ describe('saving on an open session', () => {
       assert.deepStrictEqual(s.requests[1].params.additionalDirectories, [B, C]);
       assert.deepStrictEqual(s.history().additionalDirectories, [B, C]);
       assert.isUndefined(s.history().directoriesEdited);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('a session moved while open reloads where it runs, on success and on rollback', () =>
+    Effect.gen(function* () {
+      for (const failLoad of [false, true]) {
+        const s = yield* setup({ active: true, failLoad });
+        updateHarnessSnapshot(s.registry, CODEX, current => ({
+          ...current,
+          sessionHistory: current.sessionHistory.map(row => ({ ...row, reopenCwd: D })),
+        }));
+        yield* Effect.exit(
+          runAtomFn(s.registry, s.directories.applySessionDirectoriesAtomFn, { ...target, directories: [B] }),
+        );
+        assert.deepStrictEqual(
+          s.requests.map(request => request.params.cwd),
+          failLoad ? [A, A] : [A],
+        );
+        assert.strictEqual(s.history().reopenCwd, D);
+      }
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('keeps a moved session open when its running folder is gone', () =>
+    Effect.gen(function* () {
+      const s = yield* setup({ active: true, missingOriginalFolder: true });
+      updateHarnessSnapshot(s.registry, CODEX, current => ({
+        ...current,
+        sessionHistory: current.sessionHistory.map(row => ({ ...row, reopenCwd: D })),
+      }));
+      const error = yield* Effect.flip(
+        runAtomFn(s.registry, s.directories.applySessionDirectoriesAtomFn, { ...target, directories: [B] }),
+      );
+      assert.match(error instanceof Error ? error.message : '', /current session folder is missing/u);
+      assert.deepStrictEqual(s.calls, []);
+      assert.strictEqual(s.registry.get(backendHarnessSnapshotAtom(CODEX)).sessions.s1.status, 'active');
+      assert.strictEqual(s.history().reopenCwd, D);
+      assert.deepStrictEqual(s.history().additionalDirectories, [B, C]);
     }).pipe(Effect.scoped),
   );
 

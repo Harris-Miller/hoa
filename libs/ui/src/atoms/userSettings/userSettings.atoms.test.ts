@@ -356,6 +356,54 @@ describe('Handoff mode analytics', () => {
     return awaitSettled(registry, atoms.setNestHandoffTargetsAtomFn);
   };
 
+  const setRenderer = (atoms: ReturnType<typeof createUserSettingsAtoms>, registry: AtomRegistry.AtomRegistry) => {
+    registry.mount(atoms.setChatMarkdownRendererAtomFn);
+    registry.set(atoms.setChatMarkdownRendererAtomFn, 'tanstack');
+    return awaitSettled(registry, atoms.setChatMarkdownRendererAtomFn);
+  };
+
+  it.effect('choosing the TanStack renderer persists it, switches the live atom, and records the event', () =>
+    Effect.gen(function* () {
+      const { events, result, store } = yield* run(setRenderer);
+      assert.ok(AsyncResult.isSuccess(result));
+      assert.deepStrictEqual(events, [
+        { name: 'chat_markdown_renderer_changed', properties: { renderer: 'tanstack' } },
+      ]);
+      const saved = store.get(SETTINGS);
+      assert.strictEqual(saved?.kind, 'file');
+      assert.strictEqual(
+        saved?.kind === 'file' ? (JSON.parse(saved.content) as UserSettings).chatMarkdownRenderer : undefined,
+        'tanstack',
+      );
+    }),
+  );
+
+  it.effect('choosing the TanStack renderer records nothing when persistence fails', () =>
+    Effect.gen(function* () {
+      const { events, result } = yield* run(setRenderer, failWrite);
+      assert.ok(AsyncResult.isFailure(result));
+      assert.deepStrictEqual(events, []);
+    }),
+  );
+
+  it.effect('restoring the default renderer persists it and records the event', () =>
+    Effect.gen(function* () {
+      const { events, result, store } = yield* run((atoms, registry) => {
+        registry.set(userSettingsDocumentAtom, AsyncResult.success({ chatMarkdownRenderer: 'tanstack' }));
+        registry.mount(atoms.setChatMarkdownRendererAtomFn);
+        registry.set(atoms.setChatMarkdownRendererAtomFn, 'default');
+        return awaitSettled(registry, atoms.setChatMarkdownRendererAtomFn);
+      });
+      assert.ok(AsyncResult.isSuccess(result));
+      assert.deepStrictEqual(events, [{ name: 'chat_markdown_renderer_changed', properties: { renderer: 'default' } }]);
+      const saved = store.get(SETTINGS);
+      assert.strictEqual(
+        saved?.kind === 'file' ? (JSON.parse(saved.content) as UserSettings).chatMarkdownRenderer : 'missing',
+        'default',
+      );
+    }),
+  );
+
   const hideCommands = (atoms: ReturnType<typeof createUserSettingsAtoms>, registry: AtomRegistry.AtomRegistry) => {
     registry.mount(atoms.setCommandVisibilityPrefsAtomFn);
     registry.set(atoms.setCommandVisibilityPrefsAtomFn, {

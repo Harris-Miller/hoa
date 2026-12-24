@@ -19,7 +19,7 @@ The reactive Harness state shared across host webviews — backend harness phase
 _Avoid_: App atoms, store, desktop atoms, Redux
 
 **Composer**:
-The draft editor for the Selected target: text and Composer Image Attachments, kept per Session or on the Virtual session, plus the one Composer action it offers. Stays editable during a prompt turn (Draft during turn); not editable while its Session is not active, while a Handoff runs, or while a Virtual Send is pending. An edit that finishes later (images from the Host FileDialog, an image Filesystem Mention, or an image path resolved from the draft) lands on the Composer it started on, never on the one Selected when it finishes, and is added to that Composer's attachments as they are when it finishes; if it started on the Virtual session and that session is being Materialized or no longer exists by then, the images are dropped.
+The draft editor for the Selected target: text and Composer Image Attachments, kept per Session or on the Virtual session, plus the one Composer action it offers. Stays editable during a prompt turn (Draft during turn); not editable while its Session is not active, while a Handoff runs, while **Edit from here** is pending, or while a Virtual Send is pending. An edit that finishes later (images from the Host FileDialog, an image Filesystem Mention, or an image path resolved from the draft) lands on the Composer it started on, never on the one Selected when it finishes, and is added to that Composer's attachments as they are when it finishes; if it started on the Virtual session and that session is being Materialized or no longer exists by then, the images are dropped.
 _Avoid_: chat input, prompt box, input bar
 
 **Composer action**:
@@ -30,12 +30,30 @@ _Avoid_: primary button state, canSend, canSteer
 Composer text and attachments the user keeps editing while a prompt turn is in flight. Never auto-sent: with Steering supported it can be sent as Steering or Queued (a Queued message); otherwise it stays in the Composer and is sent as a normal prompt after the turn ends. If Steering fails, the message goes back into that Session's Composer, ahead of anything typed since.
 _Avoid_: Queued prompt, pending message, outbox
 
+**Fork from here**:
+A fork action in the footer of an agent message, on a provider that forks at a message (Claude). It forks the Session into a new one holding the conversation up to and including that message, offered when the message id came from the agent and the launch target advertises fork. Providers without fork-at-message, and a last message with no agent id, get **Fork session** instead.
+
+**Fork session**:
+The whole-session Fork button in the footer of the last agent message (providers without fork-at-message, or a last message with no agent id). Same availability, disabled reasons and Additional directories dialog the **Session actions strip** Fork used to have. Shown even when the message has no text to copy.
+
+**Rewind**:
+A per-user-message action that rolls a Session back to just before that message, dropping it and everything after it from the transcript, in place (no new Session). Offered only when the Agent advertises rewind and has announced a **Rewind cursor** for the message; refused while a Turn or background work is running.
+_Avoid_: undo, revert, rollback
+
+**Edit from here**:
+The user action that **Rewinds** to a user message and appends its text, Filesystem Mention links and images to the Session's existing Composer draft. The Composer recovers images and checks its attachment limits before Rewind. Editing and Send pause in that Session until the action finishes. The user can then edit the draft and choose when to Send.
+_Avoid_: Rewind to here
+
+**Rewind cursor**:
+An agent-announced point in a Session's history, tied to a user message, that **Rewind** (and the agent's own fork) can target. The Harness never invents one: a message without a cursor cannot be rewound.
+_Avoid_: checkpoint, restore point
+
 **Mid-turn send**:
 What the Send button and Enter do while Steering is offered: Steering or Queue, by the `midTurnSend` User setting (Steering when unset). A small outlined button beside Send, labelled with the other one, sends that message the other way (shown only while Steering is offered). Not offered when Steering is not supported.
 _Avoid_: Send mode, queue mode
 
 **Session actions strip**:
-The strip above the Composer: the host's cwd control (or a read-only cwd label) on the left, Fork and Handoff icon buttons on the right. Always shown; Fork and Handoff are disabled with a tooltip reason when unavailable, and hidden for a Virtual session. Handoff is also hidden while the User setting Experimental: Handoff (`appOrchestratedAgentsEnabled`) is off.
+The strip above the Composer: the host's cwd control (or a read-only cwd label) on the left, a Handoff icon button on the right (Fork lives in the agent message footer, see **Fork session** and **Fork from here**). Always shown; Handoff is disabled with a tooltip reason when unavailable, and hidden for a Virtual session. Handoff is hidden while the User setting Experimental: Handoff (`appOrchestratedAgentsEnabled`) is off.
 _Avoid_: Send options menu, toolbar
 
 **Queued message**:
@@ -109,11 +127,11 @@ Pure fold that turns one Backend harness snapshot (and transition args) into the
 _Avoid_: reducer (when you mean this module), patchSession (map helper only), session update apply
 
 **Harness event fold**:
-The one consumer of what a Backend harness reports for its launch target (session updates, permission requests, elicitations, Bootstrap phases, Config option index publishes, Connection lost): folds each into the Backend harness snapshot (every ACP message also goes to the RPC wire log) and carries out its consequences — a Subagent session's parent recorded for turn-correlated tracing, Attention events for new Pending interactions, the `usable` Bind, the Connection lost unbind.
+The one consumer of what a Backend harness reports for its launch target (session updates, permission requests, elicitations, Bootstrap phases, Config option index publishes, Connection lost): folds each into the Backend harness snapshot (every ACP message also goes to the RPC wire log; streamed agent text is held for a short window and published as one chunk, always before any later update, so order is never changed) and carries out its consequences — a Subagent session's parent recorded for turn-correlated tracing, Attention events for new Pending interactions, the `usable` Bind, the Connection lost unbind.
 _Avoid_: harness callbacks, onSessionUpdate glue, event handler, reducer
 
 **Backend harness**:
-A long-running Harness worker for one agent launch target: spawns the ACP Agent subprocess, runs initialize, seeds the Config option index (Config probe, cold cache only), then reports `ready` (it never lists sessions: `session/list` runs only from Import), and retries on failure. Each attempt holds at most one ACP Connection and ends it with Connection lost. One per mounted target; runs in parallel with siblings. Does not own the session transcript or the Backend harness snapshot: it reports to the Harness event fold.
+A long-running Harness worker for one agent launch target: spawns the ACP Agent subprocess, runs initialize, seeds the Config option index on a cold cache, verifies Antigravity sign-in on a warm cache, then reports `ready` and retries on failure. Each attempt holds at most one ACP Connection and ends it with Connection lost. One per mounted target; runs in parallel with siblings. Does not own the session transcript or the Backend harness snapshot: it reports to the Harness event fold.
 _Avoid_: Connection, provider instance, worker, ACP client runtime (when you mean this host-owned program)
 
 **Connection lost**:
@@ -125,16 +143,16 @@ A Backend harness's live ACP Connection together with what lives exactly as long
 _Avoid_: connected agent, Connection (unqualified)
 
 **Agent capabilities**:
-What the Harness may ask of a launch target's ACP Agent on the current Backend connection: Steering, image and embedded-context prompts, and Session close, fork, list, load, resume, archive and rename. Read once from the initialize result and narrowed per Provider where the advertisement is not yet trusted; none until initialize, and gone with Connection lost. What the Harness refuses or does best-effort without them is recorded in desktop ADR 0013.
+What the Harness may ask of a launch target's ACP Agent on the current Backend connection: Steering, image and embedded-context prompts, and Session close, fork, rewind, list, load, resume, archive and rename. Read once from the initialize result and narrowed per Provider where the advertisement is not yet trusted; none until initialize, and gone with Connection lost. What the Harness refuses or does best-effort without them is recorded in desktop ADR 0013.
 _Avoid_: initialize result (the raw response), ACP `agentCapabilities` (the wire field: only part of what is read, and not narrowed), capability helpers, advertised capabilities (when a Provider narrows them)
 
 **Bootstrap phase**:
-Harness-reported lifecycle while bringing a backend harness online: connecting → initialized → (signing-in for Antigravity Sign in) → usable → ready, or error. `usable`: initialize (and Sign in) done, and a Config option index exists (cached, or seeded by Config probe), so session RPCs (Bind, Materialize, resume) work and the launch target is selectable. `ready`: the backend is fully online; it does NOT wait for per-Project session lists (those run after `usable`, see Project list completeness). The retry counter resets here. Client-side setup only — not an ACP Session or Turn.
+Harness-reported lifecycle while bringing a backend harness online: connecting → initialized → usable → ready, or error. `usable`: initialize done, and a Config option index exists (cached, or seeded by Config probe), so session RPCs (Bind, Materialize, resume) work and the launch target is selectable. `ready`: the backend is fully online; it does NOT wait for per-Project session lists (those run after `usable`, see Project list completeness). The retry counter resets here. Client-side setup only — not an ACP Session or Turn.
 _Avoid_: Status, connection state, phase atoms
 
 **Sign in**:
-User-gated Antigravity Google account flow (`oauth-personal` / ACP `authenticate`) from Providers or the session composer. Product verb; not Vendor CLI `login`. Classified from the ACP `auth_required` error (or our own sign-in timeout), never from message text.
-_Avoid_: authenticate (wire), login, OAuth elicitation
+Done outside HOA, in the Vendor CLI (`claude`, `codex login`, `cursor-agent login`, `agy acp --login`); HOA shows the instruction, then Recheck / Restart. An Antigravity signed-out state is classified from the ACP `auth_required` error, never from message text.
+_Avoid_: authenticate (wire), OAuth elicitation, in-app sign-in
 
 **Plan file**:
 The file a Claude `ExitPlanMode` tool call names (`rawInput.planFilePath`), surfaced as a link above the Composer (plain text where the host cannot open files). Codex plans arrive as markdown with no file.
@@ -157,8 +175,8 @@ The button beside the Settings gear. Its badge counts pending Provider and App u
 _Avoid_: update toast, snackbar
 
 **Managed provider**:
-A Provider that has a Provider runtime (Claude, Codex, Antigravity). Cursor is not managed: it runs the Vendor CLI directly. Download, Install, Remove, and Check for latest apply only to managed providers.
-_Avoid_: Managed ACP Agent (a spawn kind, Antigravity only), bundled provider
+A Provider that has a Provider runtime (Claude, Codex). Antigravity and Cursor are not managed: they run the Vendor CLI directly. Download, Install, Remove, and Check for latest apply only to managed providers.
+_Avoid_: Managed ACP Agent (removed), bundled provider
 
 **Disabled**:
 The user switched a Provider off: no running backend, hidden from pickers, runtime files kept.
@@ -173,17 +191,13 @@ An enabled Provider that cannot launch (CLI not on PATH, no Active runtime, fail
 _Avoid_: disabled, error (bootstrap phase)
 
 **Node prerequisite**:
-A global Node >= 22.16 and npm, checked at startup. The blocking Node modal (detected versions, Download Node.js, Retry) cannot be dismissed and ignores "Don't show me again".
+A global Node >= 22.16, checked at startup. The blocking Node modal (detected version, Download Node.js, Retry) cannot be dismissed and ignores "Don't show me again". Managed runtime checks and downloads require npm.
 
 **Startup Providers modal**:
 The compact provider matrix shown on every launch while "Show Providers on startup" is on, after the Node prerequisite and settings load. Closing it never unmounts providers.
 
-**Antigravity auth URL**:
-OAuth URL from the capture-only `BROWSER` helper during Sign in — copyable in UI; Host OpenUrl opens it.
-_Avoid_: elicitation URL
-
 **Config option index**:
-Per-launch-target index of default model, per-model selectable option rows, and Unavailable models. Hydrated from hoa-home cache before Backend Harnesses mount, seeded by Config probe when the cache is missing, then kept current and persisted by Lazy hydrate. Rows may be missing for models not yet selected.
+Per-launch-target index of default model (the agent's current one, or inferred as the first listed on a cold start), per-model selectable option rows, and Unavailable models. Hydrated from hoa-home cache before Backend Harnesses mount, seeded by Config probe when the cache is missing, then kept current and persisted by Lazy hydrate. Rows may be missing for models not yet selected.
 _Avoid_: Provider catalog, harness defaults, config catalog
 
 **Session configuration**:
@@ -217,7 +231,7 @@ A model id advertised on `session/new` whose `session/set_config_option(model)` 
 _Avoid_: Missing model, failed model, disabled model (when you mean this outcome)
 
 **Hidden model**:
-A model the user turned off for one launch target in Settings > Providers, so model selects (Composer, Handoff target) omit it, except while it is the select's current value. Never chosen as a Starting model while another model is shown. When every usable (non-Unavailable) advertised model is hidden, hiding is ignored: selects list all of them and the Starting model is the agent's default. User settings only; never changes the Config option index, Session configuration, or what the agent reports. Not an Unavailable model. The Composer's model picker does not drop Hidden models but tucks them behind "Show more (N)" / "Hide more" at the bottom of the list, and its search matches Hidden and unhidden models alike, unhidden first.
+A model the user turned off for one launch target in Settings > Providers, so model selects (Composer, Handoff target) omit it, except while it is the select's current value. Never chosen as a Starting model while another model is shown. When every usable (non-Unavailable) advertised model is hidden, hiding is ignored: selects list all of them and the Starting model is the default in the Config option index. User settings only; never changes the Config option index, Session configuration, or what the agent reports. Not an Unavailable model. The Composer's model picker does not drop Hidden models but tucks them behind "Show more (N)" / "Hide more" at the bottom of the list, and its search matches Hidden and unhidden models alike, unhidden first.
 _Avoid_: Disabled model, filtered model, blocked model
 
 **Options section**:
@@ -225,12 +239,12 @@ The always-visible part of the Composer's model picker listing every Config opti
 _Avoid_: Advanced, more options
 
 **Well-known Config option**:
-A Config option the Composer treats specially, identified by launch target and option id. Codex `collaboration_mode` renders as a "Plan" switch while its choices are just `default` and `plan` (a dropdown if it ever has more); Claude `fast` and Codex `fast-mode` / `fast_mode` render as boolean switches and add "Fast" to the model chip when on. These are always shown for their provider, disabled with "Not available for this model" while the session's Config options omit them (for example after a model or reasoning change). Every other option gets the generic control for its type (select or boolean).
+A Config option the Composer treats specially, identified by launch target and option id. Codex `collaboration_mode` renders as a "Plan" switch while its choices are just `default` and `plan` (a dropdown if it ever has more); Claude `fast` and Codex `fast-mode` / `fast_mode` render as boolean switches and add "Fast" to the model chip when on. Codex `fast-mode` may instead arrive as a select named "Speed": off|fast is shown as a Fast mode switch, fewer choices as a disabled switch, and other choices as a select. "Fast" is added to the chip whenever its value is not `off`. These are always shown for their provider, disabled with "Not available for this model" while the session's Config options omit them (for example after a model or reasoning change). Every other option gets the generic control for its type (select or boolean).
 _Avoid_: special option, custom option
 
 **Starting model**:
-The model a new Virtual draft or Handoff target begins on when nothing the user chose applies (no last-create default for that launch target, or that default names a Hidden or Unavailable model): the agent's Recommended value for model if it is shown and usable, else the agent's default model if shown, else the first shown model in Model order. Unavailable models are never picked. A model the user already chose (a Session's current model, a Virtual draft's value, a Handoff form's value) is applied as-is even if it is later hidden: hiding changes what is offered, never what a Session already has.
-_Avoid_: Default model (that is the agent's own, in the Config option index), fallback model
+The model a new Virtual draft or Handoff target begins on when nothing the user chose applies (no last-create default for that launch target, or that default names a Hidden or Unavailable model): the agent's Recommended value for model if it is shown and usable, else the default model in the Config option index if shown, else the first shown model in Model order. Unavailable models are never picked. A model the user already chose (a Session's current model, a Virtual draft's value, a Handoff form's value) is applied as-is even if it is later hidden: hiding changes what is offered, never what a Session already has.
+_Avoid_: Default model (that is the default in the Config option index), fallback model
 
 **Recommended value**:
 The choice an agent suggests for a select Config option (model, reasoning effort), independent of that option's current value. A new Session starts on it for model and effort; an agent that suggests none starts on its own current values. Not the agent's default.
@@ -302,6 +316,10 @@ _Avoid_: Command Chip, mention chip, hyperlink (when you mean this pill)
 **Chat Markdown Link**:
 Inline link in rendered chat markdown from agent text, thoughts, or tool results. Only `http(s)` and Host-supported `file://` or workspace-path links are clickable; clicks never navigate the webview. Transcript Markdown Link Chips (user `resource` / `resource_link` prompts) follow the same rules. Scheme-less workspace paths resolve against the session cwd.
 
+**Chat Markdown Renderer**:
+The Markdown implementation that draws the Chat transcript, chosen in Settings > Appearance and stored as `chatMarkdownRenderer` in User settings: `default` (react-markdown + remark-gfm, the unset value) or `tanstack` (`@tanstack/markdown`). It switches every open transcript live. Both share context stripping, Chat Markdown Link click rules and prose styling. Only the `default` renderer shows user messages as chips; `tanstack` renders them as plain standard Markdown. Known differences: `libs/ui/docs/chat-markdown-renderers.md`.
+_Avoid_: markdown engine, markdown parser (when you mean this setting)
+
 **Wait tool call**:
 An agent tool call with ACP kind `other` and title exactly `wait`. Never shown in chat; it stays in the transcript. Any other `other` call, or a `wait` of another kind, is shown normally.
 _Avoid_: waiting call, sleep call
@@ -327,7 +345,7 @@ The Harness's OS idle-sleep hold, kept while any Prompt turn or Background follo
 _Avoid_: sleep inhibitor, caffeinate, wake lock, keep-alive
 
 **Idle session sweep**:
-The Harness's periodic pass that closes every active Session on a launch target that advertises Session close, has no Prompt turn or Background follow-up (a Spawned subagent's included), is not Selected, and has been idle longer than the Idle threshold; skipped while a Handoff runs. A closed Session is re-activated by Selecting it, as after a manual close.
+The Harness's periodic pass that closes active Sessions on launch targets that advertise Session close. A Session is eligible when it has no Prompt turn, pending Rewind, Background follow-up or running Spawned subagent, is outside the Selected view, and has been idle longer than the Idle threshold. The sweep pauses during Handoff. Selecting a closed Session re-activates it.
 _Avoid_: auto-archive, timeout, expire, reaper
 
 **Idle threshold**:
@@ -356,7 +374,7 @@ _Avoid_: layout width, content width
 A search by Session title within the host’s Session History scope (Tracked sessions only) that includes archived and unarchived entries regardless of Show archived. Results list all unarchived matches before archived matches, with text relevance ordering within each group.
 
 **Import**:
-The in-panel mode of Session History (not a route), opened from a Project's `⋯` menu on desktop or the Session History header in VS Code, scoped to one cwd. The only place `session/list` runs: one merged list of the cwd's untracked sessions across usable launch targets, newest Last prompt time first. Confirming a selected row loads it; only on success does it become a Tracked session and get Selected.
+The in-panel mode of Session History (not a route), opened from a Project's `⋯` menu on desktop or the Session History header in VS Code, scoped to one cwd. It uses `session/list` to show one merged list of the cwd's untracked sessions across usable launch targets, newest Last prompt time first. Confirming a selected row loads it; only on success does it become a Tracked session and get Selected.
 _Avoid_: sync, reload sessions, refresh
 
 **Workstream-owned session**:
@@ -378,3 +396,13 @@ _Avoid_: component source, vendor folder
 **Vendored component**:
 A component copied from the shadcn.io registry. HOA can edit, lint, and format it.
 _Avoid_: forked component
+
+## Hub-owned sessions
+
+Terms for the target architecture in [Hub-owned agent sessions](../../docs/adr/0009-hub-owned-agent-sessions.md).
+
+**Hub-owned Session**:
+A live Session whose Provider connection, Prompt turns, transcript snapshot, and Pending interactions belong to the Hub. Desktop and VS Code webviews subscribe to the same Session.
+
+**Virtual ACP agent**:
+A direct Provider runtime behind the Hub’s ACP-shaped session boundary. It supplies the session operations, capability declarations, updates, and interaction requests consumed by the Agent Harness.

@@ -12,12 +12,17 @@ import { AtomRegistry } from 'effect/reactivity';
 
 import { hostHubClientOptions } from './hubLauncher.ts';
 
-/** A temp OS home whose `~/.hoa/settings.json` holds `settings` (none when undefined). */
-const hostLayer = (settings: string | undefined, env: Record<string, string> = {}) => {
+/** A temp OS home whose `~/.hoa` and `~/.hoa-dev` hold the given `settings.json` (none when undefined). */
+const hostLayer = (settings: string | undefined, env: Record<string, string> = {}, devSettings?: string) => {
   const home = mkdtempSync(join(tmpdir(), 'hoa-hub-options-'));
-  if (settings !== undefined) {
-    mkdirSync(join(home, '.hoa'));
-    writeFileSync(join(home, '.hoa', 'settings.json'), settings);
+  for (const [dirname, content] of [
+    ['.hoa', settings],
+    ['.hoa-dev', devSettings],
+  ] as const) {
+    if (content !== undefined) {
+      mkdirSync(join(home, dirname));
+      writeFileSync(join(home, dirname, 'settings.json'), content);
+    }
   }
   return Layer.mergeAll(
     NodeFileSystem.layer,
@@ -29,29 +34,6 @@ const hostLayer = (settings: string | undefined, env: Record<string, string> = {
 const registry = AtomRegistry.make();
 
 describe('hostHubClientOptions', () => {
-  it.effect('isolates live development branches from packaged development', () =>
-    Effect.gen(function* () {
-      const branch = yield* hostHubClientOptions(registry, 'dev', 'feature/login');
-      const other = yield* hostHubClientOptions(registry, 'dev', 'feature/logout');
-      const packaged = yield* hostHubClientOptions(registry, 'dev');
-      assert.notStrictEqual(branch.port, other.port);
-      assert.notStrictEqual(branch.databaseFile, other.databaseFile);
-      assert.match(branch.databaseFile, /^hoa-feature-login-[a-f0-9]{8}\.sqlite$/u);
-      assert.strictEqual(packaged.databaseFile, 'hoa.sqlite');
-    }).pipe(Effect.provide(hostLayer(undefined))),
-  );
-
-  it.effect('accepts a branch port override and rejects ports used by packaged hubs', () =>
-    Effect.gen(function* () {
-      assert.strictEqual((yield* hostHubClientOptions(registry, 'dev', 'feature/login')).port, 50124);
-      const conflict = yield* Effect.flip(hostHubClientOptions(registry, 'dev', 'feature/other'));
-      assert.include(conflict.reason, 'devBranchHubPorts');
-    }).pipe(
-      Effect.provide(
-        hostLayer('{ "hubPort": 50123, "devBranchHubPorts": { "feature/login": 50124, "feature/other": 50123 } }'),
-      ),
-    ),
-  );
   it.effect('uses the default port when the user has not set one', () =>
     Effect.gen(function* () {
       const options = yield* hostHubClientOptions(registry);
@@ -72,28 +54,21 @@ describe('hostHubClientOptions', () => {
     }).pipe(Effect.provide(hostLayer('{ "hubPort": "near the window" }'))),
   );
 
-  it.effect('keeps development defaults and overrides separate from production', () =>
+  it.effect('each profile reads its own port from its own home', () =>
     Effect.gen(function* () {
       const dev = yield* hostHubClientOptions(registry, 'dev');
       const prod = yield* hostHubClientOptions(registry, 'prod');
-      assert.strictEqual(dev.port, DEFAULT_DEV_HUB_PORT);
+      assert.strictEqual(dev.port, 50124);
       assert.strictEqual(dev.buildTarget, 'dev');
       assert.strictEqual(prod.port, 50123);
-    }).pipe(Effect.provide(hostLayer('{ "hubPort": 50123 }'))),
+    }).pipe(Effect.provide(hostLayer('{ "hubPort": 50123, "devHubPort": 1 }', {}, '{ "devHubPort": 50124 }'))),
   );
 
-  it.effect('uses the development override and rejects a collision', () =>
+  it.effect('development defaults to its own port, ignoring production settings', () =>
     Effect.gen(function* () {
-      const error = yield* Effect.flip(hostHubClientOptions(registry, 'dev'));
-      assert.include(error.reason, 'devHubPort');
-      assert.strictEqual((yield* hostHubClientOptions(registry, 'prod')).port, 50123);
-    }).pipe(Effect.provide(hostLayer('{ "hubPort": 50123, "devHubPort": 50123 }'))),
-  );
-
-  it.effect('uses a distinct development override', () =>
-    Effect.gen(function* () {
-      assert.strictEqual((yield* hostHubClientOptions(registry, 'dev')).port, 50124);
-    }).pipe(Effect.provide(hostLayer('{ "devHubPort": 50124 }'))),
+      // A dev database already exists, so nothing is seeded and production's `devHubPort` is never read.
+      assert.strictEqual((yield* hostHubClientOptions(registry, 'dev')).port, DEFAULT_DEV_HUB_PORT);
+    }).pipe(Effect.provide(hostLayer('{ "devHubPort": 50124 }', {}, '{}'))),
   );
 
   it.effect('a remote VS Code window runs degraded', () =>

@@ -1,4 +1,5 @@
 import type { HostServices } from '@lib/context-services';
+import { acpErrorData, acpErrorMessage, RewindRefusalReason } from '@lib/effect-acp';
 import { normalizeProjectDirectories } from '@lib/hoa-home';
 import { ACP_FORK_SOURCE_SESSION_ID, ACP_FORKED_SESSION_ID, ACP_SESSION_LOAD_MODE } from '@lib/hub/telemetryKeys';
 /**
@@ -7,11 +8,13 @@ import { ACP_FORK_SOURCE_SESSION_ID, ACP_FORKED_SESSION_ID, ACP_SESSION_LOAD_MOD
  * React edge, the Idle session sweep, Workspace folders, Import) composes them with ordinary Effect concurrency: one
  * verb's run never interrupts another's.
  */
-import { Effect, Exit, Redacted } from 'effect';
+import { Effect, Exit, Option, Redacted, Schema, Stream } from 'effect';
+import { AtomRegistry } from 'effect/reactivity';
 
 import {
   applySessionInfoTitle,
   defectsFromActivationFailure,
+  isRewindPending,
   isSessionActiveOrActivating,
   normalizeConfigOptions,
   resolveSessionCwd,
@@ -26,11 +29,15 @@ import {
   unavailableModelReset,
 } from '../host/configOptionIndexUi.ts';
 import { configValuesFromOptions } from '../host/configProbe.ts';
+import type { ForkPoint } from '../host/forkPoint.ts';
 import {
   applyLoadedConfiguration,
   beginActivation,
+  beginSessionClose,
+  endSessionClose,
   failActivation,
   finishActivation,
+  holdsRewind,
   markActivationCwdMissing,
   markSessionInactive,
   replaceSessionHistory,
@@ -38,8 +45,10 @@ import {
   setSessionArchived,
   upsertIntoSnapshot,
 } from '../host/harnessStateTransitions.ts';
-import { fallbackFailureMessage, resolveLoadCwd } from '../host/loadCwd.ts';
+import { fallbackFailureMessage, reopenFailureMessage, resolveLoadCwd, resolveReopenCwd } from '../host/loadCwd.ts';
 import type { SessionTarget } from '../host/projectSessions.ts';
+import { effectiveCwdOf } from '../host/reopenCwd.ts';
+import { isAcpError } from '../host/requestError.ts';
 import { normalizeSessionDirectories, resolveSessionDirectories, sameDirectories } from '../host/sessionDirectories.ts';
 import type { SessionDirectories } from '../host/sessionDirectories.ts';
 import { historyEntryFromNew } from '../host/sessionMaterialize.ts';
@@ -49,14 +58,18 @@ import {
   loadSession,
   renameSession as renameOnAgent,
   resumeSession,
+  rewindSession as rewindOnAgent,
   unarchiveSession as unarchiveOnAgent,
 } from '../host/sessionRpc.ts';
+import { patchSession } from '../host/sessionSnapshot.ts';
 import { normalizeSystemPrompt } from '../host/sessionSystemPrompt.ts';
 import { annotateLaunchTargetLogs, annotateSessionLogs } from '../host/sessionTelemetry.ts';
-import { sessionHasLiveWork } from '../host/subagent.ts';
+import { rewindablePosition, trimTranscriptToCursor } from '../host/sessionUpdateReducer.ts';
+import type { SessionTranscript } from '../host/sessionUpdateReducer.ts';
+import { hasWorkingSubagent, sessionHasLiveWork } from '../host/subagent.ts';
 import { backendHarnessSnapshotAtom, configOptionIndexAtom, requireLaunchTargetUsable } from './backendState.atoms.ts';
 import { cancelPrompt } from './chat.atoms.ts';
-import { updateHarnessSnapshot } from './harnessSnapshot.ts';
+import { modifyHarnessSnapshot, updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { projectsAtom, workspaceFilesAtom } from './projectsState.atoms.ts';
 import { reportRequestError } from './reportRequestError.ts';
 import { rpcWireLogAtom } from './rpcWireLog.ts';
@@ -129,7 +142,13 @@ export type ReopenCommit = {
   readonly continuation?: Effect.Effect<void, never, HostServices>;
 };
 
-export type ReopenOptions = {
+/** Use the running folder for an in-place edit, or require the folder confirmed for a relocation. */
+type ReopenFolder =
+  | { readonly liveCwd?: string; readonly expectedCwd?: never }
+  | { readonly liveCwd?: never; readonly expectedCwd: string };
+
+export type ReopenOptions = ReopenFolder & {
+  readonly forceLoad?: true;
   /** Used only when the Session has no History row (Import before its commit). */
   readonly candidate?: NormalizedSessionInfo;
   /**
@@ -163,7 +182,7 @@ export const reopenSession = Effect.fnUntraced(function* (
 
   const existingSession = arg.sessionId in snapshot.sessions ? snapshot.sessions[arg.sessionId] : undefined;
   const hasHistory = existingSession !== undefined && existingSession.transcript.items.length > 0;
-  const useResume = snapshot.agentCapabilities.sessionResume && hasHistory;
+  const useResume = options.forceLoad !== true && snapshot.agentCapabilities.sessionResume && hasHistory;
   if (
     !(existingSession !== undefined && isSessionActiveOrActivating(existingSession.status)) &&
     !useResume &&
@@ -176,7 +195,16 @@ export const reopenSession = Effect.fnUntraced(function* (
     });
   }
   const historyEntry = snapshot.sessionHistory.find(entry => entry.sessionId === arg.sessionId) ?? options.candidate;
-  const cwd = resolveSessionCwd(existingSession?.cwd, historyEntry?.cwd);
+  // A move's destination wins. Otherwise the cached snapshot's cwd does, unless a move since undone stamped it.
+  const reopenCwd = options.liveCwd === undefined ? historyEntry?.reopenCwd : undefined;
+  // Never swapped for another folder: a move's destination, or the one the caller expects.
+  const pinnedCwd = options.expectedCwd ?? reopenCwd ?? undefined;
+  const cwd =
+    options.liveCwd ??
+    pinnedCwd ??
+    (existingSession?.cwdFromMove === true
+      ? resolveSessionCwd(historyEntry?.cwd, existingSession.cwd)
+      : resolveSessionCwd(existingSession?.cwd, historyEntry?.cwd));
   const storedDirectories = resolveSessionDirectories(existingSession, historyEntry);
   // The snapshot the session was created with, re-sent as is: never a later edit of any saved prompt. None: no key.
   const reopenPrompt = normalizeSystemPrompt(existingSession?.systemPrompt ?? historyEntry?.systemPrompt);
@@ -221,11 +249,16 @@ export const reopenSession = Effect.fnUntraced(function* (
   );
 
   // A deleted worktree: load from the owning Project's folder this once; the stored cwd (the Session's own) is untouched.
-  const loadCwd = yield* resolveLoadCwd(
-    cwd,
-    registry.get(projectsAtom).find(project => project.id === historyEntry?.projectId),
-    registry.get(workspaceFilesAtom),
-  );
+  const loadCwd =
+    options.liveCwd !== undefined
+      ? ({ _tag: 'Stored' } as const)
+      : pinnedCwd === undefined
+        ? yield* resolveLoadCwd(
+            cwd,
+            registry.get(projectsAtom).find(project => project.id === historyEntry?.projectId),
+            registry.get(workspaceFilesAtom),
+          )
+        : yield* resolveReopenCwd(arg.launchTarget, pinnedCwd);
   // The Workspace file's current folders (minus the stored cwd) replace the stored list; the cwd itself never changes.
   const directories = yield* currentWorkspaceDirectories(storedDirectories, cwd);
   // The cwd and directories lookups yield: a reconnect meanwhile means this connection's session must not start on the new one.
@@ -242,20 +275,38 @@ export const reopenSession = Effect.fnUntraced(function* (
   // The History row read above is how the Session is known to belong to its Project. An archive cleanup that ran during
   // the yields since (unarchive, Project cwd and directories lookups) dropped it, and a Session activated now would be Active with no owner
   // to find it by: never start it. (A candidate row is committed with the activation, so it is not subject to this.)
+  const latestEntry = registry
+    .get(backendHarnessSnapshotAtom(arg.launchTarget))
+    .sessionHistory.find(entry => entry.sessionId === arg.sessionId);
+  if (
+    options.expectedCwd !== undefined &&
+    (latestEntry === undefined || effectiveCwdOf(latestEntry) !== options.expectedCwd)
+  ) {
+    yield* Effect.logWarning('Session activation rejected; it was moved again').pipe(
+      annotateSessionLogs(arg.launchTarget, arg.sessionId),
+    );
+    const message =
+      'The session was moved again while it was closing, so it was not reopened. Retry to use its latest folder.';
+    if (latestEntry !== undefined) {
+      updateHarnessSnapshot(registry, arg.launchTarget, current =>
+        failActivation(current, arg.sessionId, [{ message }], undefined),
+      );
+    }
+    return { _tag: 'Rejected' } as const satisfies ReopenResult;
+  }
+  // A move or restore during those yields also outdates the folder checked above.
   if (
     historyEntry !== undefined &&
     historyEntry !== options.candidate &&
-    !registry
-      .get(backendHarnessSnapshotAtom(arg.launchTarget))
-      .sessionHistory.some(entry => entry.sessionId === arg.sessionId)
+    (latestEntry === undefined || latestEntry.reopenCwd !== historyEntry.reopenCwd)
   ) {
-    yield* Effect.logWarning('Session activation rejected; its History row left meanwhile').pipe(
+    yield* Effect.logWarning('Session activation rejected; its History row left or moved meanwhile').pipe(
       annotateSessionLogs(arg.launchTarget, arg.sessionId),
     );
     return { _tag: 'Rejected' } as const satisfies ReopenResult;
   }
   if (loadCwd._tag === 'Unavailable') {
-    yield* Effect.logError('Session activation failed; session cwd and Project cwd unavailable').pipe(
+    yield* Effect.logError('Session activation failed; no folder to reopen it in').pipe(
       annotateSessionLogs(arg.launchTarget, arg.sessionId),
     );
     updateHarnessSnapshot(registry, arg.launchTarget, current =>
@@ -273,6 +324,7 @@ export const reopenSession = Effect.fnUntraced(function* (
       useResume ? 'resume' : 'load',
       directories,
       options.candidate !== undefined && !current.sessionHistory.some(entry => entry.sessionId === arg.sessionId),
+      pinnedCwd !== undefined || (options.liveCwd !== undefined && existingSession?.cwdFromMove === true),
     ),
   );
 
@@ -292,7 +344,11 @@ export const reopenSession = Effect.fnUntraced(function* (
       failActivation(
         current,
         arg.sessionId,
-        loadCwd._tag === 'Fallback' ? [{ message: fallbackFailureMessage(loadCwd) }, ...defects] : defects,
+        loadCwd._tag === 'Fallback'
+          ? [{ message: fallbackFailureMessage(loadCwd) }, ...defects]
+          : pinnedCwd === undefined
+            ? defects
+            : [{ message: reopenFailureMessage(pinnedCwd) }, ...defects],
         previousTranscript,
       ),
     );
@@ -399,33 +455,66 @@ export const activateSession = Effect.fn('activateSession')(function* (
   yield* reopenSession(registry, arg);
 });
 
+/** A Rewind was still pending when the close gave up waiting: nothing was closed. */
+export class SessionCloseBlocked extends Schema.TaggedError<SessionCloseBlocked>()('SessionCloseBlocked', {
+  message: Schema.String,
+}) {}
+
 /**
- * Deactivate (desktop glossary): Prompt turn cancel when the Session has live work (a failed cancel never blocks the
+ * Deactivate (desktop glossary): a pending Rewind finishes first and no new one starts
+ * (still pending after 30 seconds: {@link SessionCloseBlocked}, nothing is closed); then Prompt turn cancel when the Session has live work (a failed cancel never blocks the
  * close), end the Spawned subagent children it started, `session/close` on the agent (fail-closed when advertised: the
  * Session then stays active and the error is raised; best-effort otherwise), mark it `inactive`, and clear Selected when
  * it was this Session. Skipped while the backend is not usable.
  */
 export const deactivateSession = Effect.fn('deactivateSession')(
-  function* (registry: Registry, arg: SessionTarget) {
+  function* <E = never, R = never>(
+    registry: Registry,
+    arg: SessionTarget & { readonly keepSelection?: true; readonly beforeClose?: Effect.Effect<void, E, R> },
+  ) {
     yield* sessionSpan(arg);
     const snapshot = yield* usableHarnessOrSkip(registry, arg.launchTarget, 'deactivateSession');
     if (snapshot === undefined) {
       return;
     }
 
-    const closing = snapshot.sessions[arg.sessionId];
-    if (closing !== undefined && sessionHasLiveWork(snapshot, closing)) {
-      yield* cancelPrompt(registry, arg).pipe(Effect.ignore);
-    }
+    // Marked before the first wait, so no Rewind can start or dispatch underneath the close.
+    updateHarnessSnapshot(registry, arg.launchTarget, current => beginSessionClose(current, arg.sessionId));
+    yield* Effect.gen(function* () {
+      // The Rewind request has no timeout of its own, and `session/close` must never overlap it.
+      const settled = yield* AtomRegistry.toStream(registry, backendHarnessSnapshotAtom(arg.launchTarget)).pipe(
+        Stream.filter(({ sessions }) => !isRewindPending(sessions[arg.sessionId])),
+        Stream.runHead,
+        Effect.timeoutOption('30 seconds'),
+      );
+      if (Option.isNone(settled)) {
+        return yield* new SessionCloseBlocked({
+          message: 'Edit from here is still in progress, so the session was not closed. Try again.',
+        });
+      }
 
-    // Children the Harness started for this session end with it (a Prompt turn cancel alone spares background ones).
-    yield* endSpawnedChildren(registry, arg);
+      const latest = registry.get(backendHarnessSnapshotAtom(arg.launchTarget));
+      const closing = latest.sessions[arg.sessionId];
+      if (closing !== undefined && sessionHasLiveWork(latest, closing)) {
+        yield* cancelPrompt(registry, arg).pipe(Effect.ignore);
+      }
 
-    yield* Effect.logInfo('Deactivating session').pipe(annotateSessionLogs(arg.launchTarget, arg.sessionId));
-    yield* closeOnAgent(snapshot.agentCapabilities, arg.launchTarget, arg.sessionId);
+      // Children the Harness started for this session end with it (a Prompt turn cancel alone spares background ones).
+      yield* endSpawnedChildren(registry, arg);
 
-    updateHarnessSnapshot(registry, arg.launchTarget, current => markSessionInactive(current, arg.sessionId));
-    yield* clearSelectionOf(registry, arg.sessionId);
+      yield* Effect.logInfo('Deactivating session').pipe(annotateSessionLogs(arg.launchTarget, arg.sessionId));
+      yield* arg.beforeClose ?? Effect.void;
+      yield* closeOnAgent(snapshot.agentCapabilities, arg.launchTarget, arg.sessionId);
+
+      updateHarnessSnapshot(registry, arg.launchTarget, current => markSessionInactive(current, arg.sessionId));
+      if (arg.keepSelection !== true) yield* clearSelectionOf(registry, arg.sessionId);
+    }).pipe(
+      Effect.ensuring(
+        Effect.sync(() => {
+          updateHarnessSnapshot(registry, arg.launchTarget, current => endSessionClose(current, arg.sessionId));
+        }),
+      ),
+    );
   },
   (effect, _registry, arg) => effect.pipe(logSessionFailure('deactivateSession', arg)),
 );
@@ -438,7 +527,11 @@ export const deactivateSession = Effect.fn('deactivateSession')(
 export const forkSession = Effect.fn('forkSession')(
   function* (
     registry: Registry,
-    arg: SessionTarget & { readonly cwd: string; readonly directories?: readonly string[] },
+    arg: SessionTarget & {
+      readonly cwd: string;
+      readonly directories?: readonly string[];
+      readonly atMessage?: ForkPoint;
+    },
   ) {
     yield* sessionSpan(arg);
     const snapshot = yield* usableHarnessOrSkip(registry, arg.launchTarget, 'forkSession');
@@ -461,9 +554,11 @@ export const forkSession = Effect.fn('forkSession')(
             ...(inherited.workspaceFile === undefined ? {} : { workspaceFile: inherited.workspaceFile }),
           });
 
-    const result = yield* forkOnAgent(arg.launchTarget, arg.sessionId, arg.cwd, directories).pipe(
-      reportRequestError(registry, arg, 'session/fork'),
-    );
+    const forkRequest =
+      arg.atMessage === undefined
+        ? forkOnAgent(arg.launchTarget, arg.sessionId, arg.cwd, directories)
+        : forkOnAgent(arg.launchTarget, arg.sessionId, arg.cwd, { ...directories, atMessage: arg.atMessage });
+    const result = yield* forkRequest.pipe(reportRequestError(registry, arg, 'session/fork'));
     if (result === undefined) {
       return false;
     }
@@ -492,6 +587,109 @@ export const forkSession = Effect.fn('forkSession')(
     return true;
   },
   (effect, _registry, arg) => effect.pipe(logSessionFailure('forkSession', arg)),
+);
+
+export class SessionRewindRunningTurn extends Schema.TaggedError<SessionRewindRunningTurn>()(
+  'SessionRewindRunningTurn',
+  {},
+) {}
+/** The Session cannot take an edit right now, though no Turn is running. */
+export class SessionRewindUnavailable extends Schema.TaggedError<SessionRewindUnavailable>()(
+  'SessionRewindUnavailable',
+  { reason: Schema.Literals(['config', 'inactive', 'interaction', 'rewind']) },
+) {}
+export class SessionRewindCursorUnavailable extends Schema.TaggedError<SessionRewindCursorUnavailable>()(
+  'SessionRewindCursorUnavailable',
+  { cursorId: Schema.String },
+) {}
+export class SessionRewindRefused extends Schema.TaggedError<SessionRewindRefused>()('SessionRewindRefused', {
+  reason: RewindRefusalReason,
+}) {}
+
+const rejectedCursorId = Schema.decodeUnknownOption(Schema.Struct({ cursorId: Schema.String }));
+
+const isInvalidRewindCursor = (error: unknown, sessionId: string, cursorId: string): boolean => {
+  if (!isAcpError(error) || error.code !== -32602) return false;
+  const data = Option.getOrUndefined(rejectedCursorId(acpErrorData(error)));
+  return (
+    data?.cursorId === cursorId &&
+    acpErrorMessage(error).endsWith(`Cursor ${cursorId} is not a rewind position of session ${sessionId}`)
+  );
+};
+
+const removeRejectedCursor = (transcript: SessionTranscript, cursorId: string): SessionTranscript => {
+  const cursors = new Map(transcript.cursors);
+  cursors.delete(cursorId);
+  return { ...transcript, cursors };
+};
+
+export const rewindSession = Effect.fn('rewindSession')(
+  function* (registry: Registry, arg: SessionTarget & { readonly cursorId: string; readonly owner: string }) {
+    yield* sessionSpan(arg);
+    const snapshot = yield* usableHarnessOrSkip(registry, arg.launchTarget, 'rewindSession');
+    if (snapshot === undefined) return false;
+    if (!holdsRewind(snapshot, arg.sessionId, arg.owner)) {
+      return yield* new SessionRewindCursorUnavailable({ cursorId: arg.cursorId });
+    }
+    yield* requireAgentCapability(snapshot.agentCapabilities, arg.launchTarget, 'sessionRewind');
+    if (
+      snapshot.sessions[arg.sessionId]?.pendingClientRequest === 'prompt' ||
+      hasWorkingSubagent(snapshot.subagents, arg.sessionId)
+    ) {
+      return yield* new SessionRewindRunningTurn({});
+    }
+    // Never call the agent for a cursor the transcript cannot resolve: the trim would silently do nothing.
+    const transcript = snapshot.sessions[arg.sessionId]?.transcript;
+    if (transcript === undefined || rewindablePosition(transcript, arg.cursorId) === undefined) {
+      return yield* new SessionRewindCursorUnavailable({ cursorId: arg.cursorId });
+    }
+    const cursor = transcript.cursors.get(arg.cursorId);
+    if (cursor === undefined) return yield* new SessionRewindCursorUnavailable({ cursorId: arg.cursorId });
+    const result = yield* rewindOnAgent(arg.launchTarget, arg.sessionId, arg.cursorId).pipe(
+      Effect.tapError(error =>
+        Effect.sync(() => {
+          if (!isInvalidRewindCursor(error, arg.sessionId, arg.cursorId)) return;
+          updateHarnessSnapshot(registry, arg.launchTarget, current => {
+            const session = current.sessions[arg.sessionId];
+            if (
+              !holdsRewind(current, arg.sessionId, arg.owner) ||
+              session?.transcript.cursors.get(arg.cursorId) !== cursor
+            ) {
+              return current;
+            }
+            return {
+              ...current,
+              sessions: patchSession(current.sessions, arg.sessionId, existing => ({
+                ...existing,
+                transcript: removeRejectedCursor(existing.transcript, arg.cursorId),
+              })),
+            };
+          });
+        }),
+      ),
+      reportRequestError(registry, arg, '_session/rewind'),
+    );
+    if (result === undefined) return false;
+    if (!result.rewound) return yield* new SessionRewindRefused({ reason: result.reason });
+    // `false` when the trim was not applied: the caller must not restore the prompt then.
+    return modifyHarnessSnapshot<boolean>(registry, arg.launchTarget, current => {
+      // A run that lost its request (connection loss, inactivation) must not trim what replaced it.
+      if (!holdsRewind(current, arg.sessionId, arg.owner)) return [false, current];
+      const session = current.sessions[arg.sessionId];
+      // The dispatched cursor: the Agent may retract it before it answers.
+      const cursors = new Map(session.transcript.cursors).set(arg.cursorId, cursor);
+      const trimmed = trimTranscriptToCursor({ ...session.transcript, cursors }, arg.cursorId);
+      if (trimmed.items.length === session.transcript.items.length) return [false, current];
+      return [
+        true,
+        {
+          ...current,
+          sessions: patchSession(current.sessions, arg.sessionId, existing => ({ ...existing, transcript: trimmed })),
+        },
+      ];
+    });
+  },
+  (effect, _registry, arg) => effect.pipe(logSessionFailure('rewindSession', arg)),
 );
 
 /**

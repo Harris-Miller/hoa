@@ -16,7 +16,7 @@ import { bindHostRuntime } from '../../hostRuntime.ts';
 import { renderInSessionChatSurface } from './sessionChatSurface.testing.tsx';
 
 bindHostRuntime(createHostRuntime(mockHostLayer));
-const { SessionChatSurfaceProvider } = await import('./useSessionChatSurface.tsx');
+const { SessionChatSurfaceProvider } = await import('./SessionChatSurfaceProvider.tsx');
 const { Composer } = await import('./composer/Composer.tsx');
 const { SubagentItemView } = await import('./transcript/chatItems/SubagentItemView.tsx');
 
@@ -56,6 +56,7 @@ it.effect('subagent child chunks do not re-render the Composer; no row re-render
         session: {
           transcript: {
             items: [{ id: 'u1', kind: 'user_message', text: 'go' }, ...items],
+            cursors: new Map(),
             messageIndices: new Map(),
             toolCallIndices: new Map(),
           },

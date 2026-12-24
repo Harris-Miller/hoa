@@ -26,8 +26,6 @@
     "./ui/*": "./src/ui/*.tsx"
   },
   "scripts": {
-    "lint": "pnpm run lint:check --fix",
-    "lint:check": "oxlint --type-aware --deny-warnings --report-unused-disable-directives",
     "test": "vitest run",
     "test:e2e": "vitest run --config vitest.config.e2e.ts",
     "typecheck": "tsc --noEmit"
@@ -43,6 +41,7 @@
     "@lib/hoa-home": "workspace:^",
     "@lib/hub": "workspace:^",
     "@shadcn/react": "catalog:",
+    "@tanstack/markdown": "catalog:",
     "@tanstack/react-virtual": "catalog:",
     "cn": "catalog:",
     "effect": "catalog:",
@@ -52,17 +51,18 @@
     "react": "catalog:",
     "react-markdown": "catalog:",
     "remark-gfm": "catalog:",
+    "remark-parse": "catalog:",
     "sonner": "catalog:",
     "tailwind-variants": "catalog:",
     "tailwindcss": "catalog:",
-    "tw-animate-css": "catalog:"
+    "tw-animate-css": "catalog:",
+    "unified": "catalog:"
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
     "@lib/context-services-tauri": "workspace:^",
     "@testing-library/react": "catalog:",
-    "@tooling/oxlint": "workspace:^",
     "@tooling/tsconfig": "workspace:^",
     "@tooling/vitest": "workspace:^",
     "@types/react": "catalog:",

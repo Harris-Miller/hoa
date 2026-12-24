@@ -9,6 +9,7 @@
  *   than {@link turnAction}, never laxer.
  */
 import type { AcpBootstrapPhase, SessionSnapshot } from './acpSessionBootstrap.ts';
+import { isRewindPending } from './acpSessionBootstrap.ts';
 import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
 import { hasPendingInteraction } from './pendingInteractions.ts';
 
@@ -119,7 +120,7 @@ export const composerGates = (subject: ComposerSubject): ComposerGates => {
   return {
     // Steering and Prompt turn cancel stay available during a Handoff; only a new Send is locked out.
     action: action._tag === 'Send' && locked ? unavailable('Locked') : action,
-    canEdit: session?.status === 'active' && !locked,
+    canEdit: session?.status === 'active' && !isRewindPending(session) && !locked,
     controlsEnabled:
       !locked && turnAction(session, { backgroundActive, hasContent: true, steeringSupported })._tag === 'Send',
     locked,

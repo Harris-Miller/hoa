@@ -1,11 +1,10 @@
 import { AtomicFile, OS } from '@lib/context-services';
-import { ByteSize, Effect, Layer, Option, Sink, Stream } from 'effect';
+import { ByteSize, Effect, Layer, Option } from 'effect';
 import { layerNoop } from 'effect/FileSystem';
 import type { File, FileSystem } from 'effect/FileSystem';
 import type { Path } from 'effect/Path';
 import { layer as posixPathLayer } from 'effect/Path';
 import * as PlatformError from 'effect/PlatformError';
-import { ChildProcessSpawner } from 'effect/process';
 
 export type MapFsEntry = { readonly content: string; readonly kind: 'file' } | { readonly kind: 'dir' };
 
@@ -135,31 +134,6 @@ const mapFsLayer = (store: Map<string, MapFsEntry>, fsOptions: MapFsOptions = {}
   });
 };
 
-/** Always-ok spawner for HOA home chmod during materialize / BROWSER helper tests. */
-const chmodOkSpawnerLayer = Layer.succeed(
-  ChildProcessSpawner.ChildProcessSpawner,
-  ChildProcessSpawner.make(() =>
-    Effect.succeed(
-      ChildProcessSpawner.makeHandle({
-        all: Stream.empty,
-        exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
-        exitStatus: Effect.succeed(ChildProcessSpawner.ExitCode(0)).pipe(
-          Effect.map(code => ({ _tag: 'Exited' as const, code })),
-        ),
-        getInputFd: () => Sink.drain,
-        getOutputFd: () => Stream.empty,
-        isRunning: Effect.succeed(false),
-        kill: () => Effect.void,
-        pid: ChildProcessSpawner.ProcessId(1),
-        stderr: Stream.empty,
-        stdin: Sink.drain,
-        stdout: Stream.empty,
-        unref: Effect.succeed(Effect.void),
-      }),
-    ),
-  ),
-);
-
 /** Map-backed atomic replace: a single store write, so readers never see a partial document. */
 const mapAtomicFileLayer = (store: Map<string, MapFsEntry>) =>
   Layer.succeed(AtomicFile, {
@@ -169,11 +143,11 @@ const mapAtomicFileLayer = (store: Map<string, MapFsEntry>) =>
       }),
   });
 
-/** In-memory FileSystem + Path + OS + AtomicFile (+ chmod-ok spawner) for hoa-home tests. */
+/** In-memory FileSystem + Path + OS + AtomicFile for hoa-home tests. */
 export const mapFsTestServices = (
   store: Map<string, MapFsEntry>,
   options: MapFsOptions = {},
-): Layer.Layer<AtomicFile | ChildProcessSpawner.ChildProcessSpawner | FileSystem | OS | Path> => {
+): Layer.Layer<AtomicFile | FileSystem | OS | Path> => {
   const osLayer = Layer.succeed(OS, {
     arch: () => 'arm64',
     cwd: () => DEFAULT_HOMEDIR,
@@ -181,10 +155,7 @@ export const mapFsTestServices = (
     homedir: () => DEFAULT_HOMEDIR,
     platform: () => 'linux',
   });
-  return Layer.mergeAll(
-    posixPathLayer,
-    mapFsLayer(store, options),
-    mapAtomicFileLayer(store),
-    chmodOkSpawnerLayer,
-  ).pipe(Layer.provideMerge(osLayer));
+  return Layer.mergeAll(posixPathLayer, mapFsLayer(store, options), mapAtomicFileLayer(store)).pipe(
+    Layer.provideMerge(osLayer),
+  );
 };

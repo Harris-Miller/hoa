@@ -26,6 +26,7 @@ const AGENT_CAPABILITY_KEYS = [
   'sessionList',
   'sessionRename',
   'sessionResume',
+  'sessionRewind',
   'sessionSystemPrompt',
   'steeringSupported',
 ] as const;
@@ -54,6 +55,7 @@ export const NO_AGENT_CAPABILITIES: AgentCapabilities = {
   sessionList: false,
   sessionRename: false,
   sessionResume: false,
+  sessionRewind: false,
   sessionSystemPrompt: false,
   steeringSupported: false,
 };
@@ -65,6 +67,13 @@ type ProviderQuirks = {
    */
   readonly airClientCapabilities: readonly AirCapability[];
   /**
+   * Fork from here (`session/fork` at a message id) works: the adapter honours `_meta.jetbrains.air.fork`, but
+   * advertises no marker for it, so it is flagged per launch target.
+   */
+  readonly forksAtMessage: boolean;
+  /** Offer `session.cursors`: the adapter then announces `cursor_update` rows. */
+  readonly announcesCursors: boolean;
+  /**
    * The adapter takes Claude Agent SDK options in `_meta.claudeCode.options`, whose `allowedTools` run without a
    * permission prompt: how injected MCP tools are pre-approved.
    */
@@ -74,7 +83,13 @@ type ProviderQuirks = {
 };
 
 const PROVIDER_QUIRKS: Readonly<Record<AgentLaunchTarget, ProviderQuirks>> = {
-  'antigravity-acp': { airClientCapabilities: [], claudeCodeOptions: false, neverResume: false },
+  'antigravity-acp': {
+    airClientCapabilities: [],
+    announcesCursors: false,
+    claudeCodeOptions: false,
+    forksAtMessage: false,
+    neverResume: false,
+  },
   'claude-agent-acp': {
     airClientCapabilities: [
       airCapability.sessionIndex,
@@ -82,22 +97,48 @@ const PROVIDER_QUIRKS: Readonly<Record<AgentLaunchTarget, ProviderQuirks>> = {
       airCapability.loadReplayEnd,
       airCapability.recommendedValue,
       airCapability.backgroundSubagents,
+      airCapability.sessionRewind,
     ],
+    announcesCursors: true,
     claudeCodeOptions: true,
+    forksAtMessage: true,
     neverResume: false,
   },
   'codex-acp': {
-    airClientCapabilities: [airCapability.sessionIndex, airCapability.sessionFailure, airCapability.recommendedValue],
+    airClientCapabilities: [
+      airCapability.sessionIndex,
+      airCapability.sessionFailure,
+      airCapability.recommendedValue,
+      airCapability.sessionRewind,
+    ],
+    announcesCursors: true,
     claudeCodeOptions: false,
+    forksAtMessage: false,
     neverResume: false,
   },
-  'cursor-acp': { airClientCapabilities: [], claudeCodeOptions: false, neverResume: true },
-  'mock-acp': { airClientCapabilities: [], claudeCodeOptions: false, neverResume: false },
+  'cursor-acp': {
+    airClientCapabilities: [],
+    announcesCursors: false,
+    claudeCodeOptions: false,
+    forksAtMessage: false,
+    neverResume: true,
+  },
+  'mock-acp': {
+    airClientCapabilities: [],
+    announcesCursors: false,
+    claudeCodeOptions: false,
+    forksAtMessage: false,
+    neverResume: false,
+  },
 };
 
 /** True when the client offers AIR `sessionIndex` to this launch target (its `session/list` honours the AIR list meta). */
 export const declaresSessionIndex = (launchTarget: AgentLaunchTarget): boolean =>
   PROVIDER_QUIRKS[launchTarget].airClientCapabilities.includes(airCapability.sessionIndex);
+
+/** True when this launch target's adapter can fork at a message id ("Fork from here"). */
+export const forksAtMessage = (launchTarget: AgentLaunchTarget): boolean =>
+  PROVIDER_QUIRKS[launchTarget].forksAtMessage;
 
 /** Value at `path`, or undefined when any step is not an object. */
 const at = (value: unknown, path: readonly string[]): unknown =>
@@ -132,6 +173,7 @@ export const agentCapabilitiesFrom = (
     sessionList: session('list'),
     sessionRename: air.includes(airCapability.sessionRename),
     sessionResume: !PROVIDER_QUIRKS[launchTarget].neverResume && session('resume'),
+    sessionRewind: air.includes(airCapability.sessionRewind),
     sessionSystemPrompt: session('systemPrompt'),
     steeringSupported: at(initializeResult, ['_meta', 'steering', 'supported']) === true,
   };
@@ -165,7 +207,11 @@ export const clientCapabilitiesFor = (launchTarget: AgentLaunchTarget): Initiali
     ? { _meta: airMeta({ capabilities: PROVIDER_QUIRKS[launchTarget].airClientCapabilities }) }
     : {}),
   elicitation: { form: {}, url: {} },
-  session: { configOptions: { boolean: {} } },
+  // `cursors` makes Claude and Codex announce `cursor_update` rows (what Fork from here and Rewind target).
+  session: {
+    configOptions: { boolean: {} },
+    ...(PROVIDER_QUIRKS[launchTarget].announcesCursors ? { cursors: {} } : {}),
+  },
   subagents: {},
 });
 

@@ -6,6 +6,7 @@ import {
   BulkSelectToggle,
   collapsedNavSectionsAtom,
   ConfirmSessionDeleteDialog,
+  effectiveCwdOf,
   ensureVirtualSessionAtomFn,
   groupAndSortSessionsForNav,
   IconTooltipButton,
@@ -42,6 +43,7 @@ import { AppTitle } from './AppTitle.tsx';
 import { NewProjectDialog } from './NewProjectDialog.tsx';
 import { PageTitle } from './PageTitle.tsx';
 import { ProjectGroup } from './ProjectGroup.tsx';
+import { MoveSessionsDialog } from './SessionMoveDialogs.tsx';
 
 const ImportSessionsPanel = lazy(() =>
   import('@lib/ui/import-sessions').then(module => ({ default: module.ImportSessionsPanel })),
@@ -64,7 +66,7 @@ const pinnedCaption =
   (projects: readonly Project[]) =>
   (entry: UnifiedHistoryEntry): string => {
     const project = projects.find(candidate => candidate.id === entry.projectId);
-    return project === undefined ? entry.cwd : projectLabelWithCaption(project, projects);
+    return project === undefined ? effectiveCwdOf(entry) : projectLabelWithCaption(project, projects);
   };
 
 export const SessionsLeftPanel: FC<{
@@ -83,6 +85,8 @@ export const SessionsLeftPanel: FC<{
   const workstreamsEnabled = useAtomValue(workstreamsAvailableAtom);
   const ensureVirtualSession = useAtomSet(ensureVirtualSessionAtomFn, { mode: 'promise' });
   const [addingProject, setAddingProject] = useState(false);
+  /** The Bulk select sessions being moved; undefined while the Move sessions dialog is closed. */
+  const [moving, setMoving] = useState<readonly UnifiedHistoryEntry[] | undefined>();
   /** The Project whose Import replaces the left panel body; undefined while Session History shows. */
   const [importing, setImporting] = useState<{ readonly projectId: string } | undefined>();
   const { clearDeleteTarget, deleteTarget, requestDelete } = useSessionDeleteRequest(onClientError);
@@ -175,7 +179,7 @@ export const SessionsLeftPanel: FC<{
       {importing === undefined ? (
         <>
           {workstreamsEnabled ? <PageTitle>Sessions</PageTitle> : null}
-          <BulkActionBar onClientError={onClientError} selection={bulk} />
+          <BulkActionBar onClientError={onClientError} onMove={setMoving} selection={bulk} />
           <div className="flex shrink-0 flex-col px-2 pt-2">
             <Button
               className="justify-start"
@@ -283,6 +287,18 @@ export const SessionsLeftPanel: FC<{
         </>
       )}
 
+      {moving === undefined ? null : (
+        <MoveSessionsDialog
+          entries={moving}
+          onClose={() => {
+            setMoving(undefined);
+          }}
+          onMoved={() => {
+            setMoving(undefined);
+            bulk.toggleMode();
+          }}
+        />
+      )}
       {addingProject ? (
         <NewProjectDialog
           onClientError={onClientError}

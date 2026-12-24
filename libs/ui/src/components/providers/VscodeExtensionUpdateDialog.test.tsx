@@ -19,10 +19,10 @@ vi.mock('../../atoms/boundHarnessAtoms.ts', () => ({
   skippedExtensionVersionAtom: 'skipped',
 }));
 
-vi.mock('./vscodeExtensionShared.tsx', () => ({
+vi.mock('./ManualInstallSteps.tsx', () => ({ ManualInstallSteps: () => null }));
+vi.mock('./useVscodeExtension.ts', () => ({
   useVscodeExtensionAvailability: () => state.availability,
   failureMessage: String,
-  ManualInstallSteps: () => null,
   RELOAD_WINDOW_NOTE: 'Reload window',
 }));
 

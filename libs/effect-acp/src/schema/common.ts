@@ -180,6 +180,38 @@ export const McpServer = Schema.Union([
 ]);
 export type McpServer = typeof McpServer.Type;
 
+export const CursorUpdate = Schema.Struct({
+  sessionUpdate: Schema.Literal('cursor_update'),
+  cursorId: Schema.String,
+  capabilities: optional(
+    Schema.NullOr(
+      Schema.Struct({
+        fork: optional(Schema.Struct({})),
+        /** The Agent can drop the Session's history from this Cursor onward (`_session/rewind`). */
+        rewind: optional(Schema.Struct({})),
+      }),
+    ),
+  ),
+  anchor: Schema.Union([
+    Schema.Struct({
+      type: Schema.Literals(['user_message', 'agent_message', 'agent_thought']),
+      messageId: Schema.String,
+      position: Schema.Literals(['before', 'after']),
+    }),
+    Schema.Struct({
+      type: Schema.Literal('tool_call'),
+      toolCallId: Schema.String,
+      position: Schema.Literals(['before', 'after']),
+    }),
+    Schema.Struct({
+      type: Schema.Literal('compaction'),
+      compactionId: Schema.String,
+      position: Schema.Literals(['before', 'after']),
+    }),
+  ]),
+});
+export type CursorUpdate = typeof CursorUpdate.Type;
+
 /** Opaque placeholders for large nested unions (expand later). */
 export class SessionUpdate extends Schema.Opaque<SessionUpdate>()(Schema.Unknown) {}
 export class AgentCapabilities extends Schema.Opaque<AgentCapabilities>()(Schema.Unknown) {}

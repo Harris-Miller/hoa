@@ -1,4 +1,8 @@
-/** Global Node (>= 22.16, see below) and npm prerequisite for provider runtimes. Pre-alpha: we rely on the user's own install. */
+/**
+ * Global Node (>= 22.16, see below) prerequisite for the hub and adapter launches, and npm for managed provider runtime
+ * downloads. Pre-alpha: we rely on the user's own install. Only Node gates startup; npm is enforced where a managed
+ * runtime is resolved or installed (`providerRuntime.ts`), so native-CLI providers such as Antigravity work without it.
+ */
 import { Effect, Option, Schema } from 'effect';
 import type { PlatformError } from 'effect/PlatformError';
 import type { ChildProcessSpawner } from 'effect/process';
@@ -31,11 +35,9 @@ export type ToolStatus =
 
 export type NodePrerequisite = {
   readonly node: ToolStatus;
-  readonly npm: ToolStatus;
 };
 
-export const isNodePrerequisiteMet = ({ node, npm }: NodePrerequisite): boolean =>
-  node._tag === 'Ok' && npm._tag === 'Ok';
+export const isNodePrerequisiteMet = ({ node }: NodePrerequisite): boolean => node._tag === 'Ok';
 
 /** `node --version` / `npm --version` output: optional `v`, then `major.minor.patch…`. */
 const decodeToolVersion = Schema.decodeUnknownOption(
@@ -77,10 +79,14 @@ const probe = (
     ),
   );
 
-/** Probe `node --version` and `npm --version`. Never fails: every outcome is a typed status. */
+/** Probe `node --version`. Never fails: every outcome is a typed status. */
 export const checkNodePrerequisite = Effect.fn('checkNodePrerequisite')(function* () {
-  const [node, npm] = yield* Effect.all([probe('node', true), probe('npm', false)], { concurrency: 2 });
-  return { node, npm } satisfies NodePrerequisite;
+  return { node: yield* probe('node', true) } satisfies NodePrerequisite;
+});
+
+/** Probe `npm --version`, for managed provider runtime downloads. Never fails: every outcome is a typed status. */
+export const checkNpmPrerequisite = Effect.fn('checkNpmPrerequisite')(function* () {
+  return yield* probe('npm', false);
 });
 
 /** Human text for one tool, for the blocking modal. */

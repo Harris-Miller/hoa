@@ -31,8 +31,9 @@ import { ProviderItem } from './ProviderItem.tsx';
 import { ProviderModelsSection } from './ProviderModelsSection.tsx';
 import { Mono, Notice, ProviderHelp, StatusDot } from './providerPresentation.tsx';
 import { ProviderSkillsSection } from './ProviderSkillsSection.tsx';
-import { ProviderEnabledSwitch, ProviderPrimaryAction, useProviderControls } from './providerUi.tsx';
-import type { ProviderRequest } from './providerUi.tsx';
+import { ProviderEnabledSwitch, ProviderPrimaryAction } from './providerUi.tsx';
+import { useProviderControls } from './useProviderControls.tsx';
+import type { ProviderRequest } from './useProviderControls.tsx';
 
 const Progress: FC<{ readonly label: string }> = ({ label }) => (
   <div className="flex items-center gap-2 text-sm">

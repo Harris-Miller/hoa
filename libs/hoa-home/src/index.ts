@@ -19,14 +19,14 @@ export {
   type ConfigOptionIndexDocument,
 } from './ConfigOptionIndexDocument.ts';
 export {
-  ANTIGRAVITY_ACP_SPAWN_NAME,
-  ANTIGRAVITY_AUTH_URL_MARKER_PREFIX,
-  antigravityBrowserHelperScript,
-  ensureAntigravityProviderBrowserHelper,
-  ensureAntigravityProviderHome,
-} from './antigravity.ts';
-export {
+  HOA_DEV_HOME_DIRNAME,
   HOA_HOME_DIRNAME,
+  HOA_HOME_DIRNAMES,
+  homeDirnameFor,
+  homeDisplayPath,
+  resolveDefaultHome,
+  SEEDABLE_USER_SETTING_KEYS,
+  seedDevUserSettingsIfNeeded,
   ensureHome,
   readUserSettings,
   readUserSettingsStrict,
@@ -37,6 +37,7 @@ export {
 } from './home.ts';
 export { type LaunchTarget, LaunchTargetSchema } from './LaunchTarget.ts';
 export {
+  CHAT_MARKDOWN_RENDERERS,
   CHAT_WIDTHS,
   defaultSettings,
   normalizeAlwaysHiddenGlobs,
@@ -46,8 +47,6 @@ export {
   HANDOFF_MODES,
 } from './UserSettings.ts';
 export {
-  ANTIGRAVITY_PROVIDER_ID,
-  antigravityProviderBrowserHelperPath,
   type NpmProviderId,
   PROVIDER_CURRENT_FILENAME,
   PROVIDER_NPM_PACKAGES,
@@ -55,7 +54,6 @@ export {
   PROVIDERS_DIRNAME,
   providerDisplayPath,
   ReleaseVersionSchema,
-  antigravityProviderHomeDir,
   providerCurrentJsonPath,
   providerDir,
   providerRuntimeDir,

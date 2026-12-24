@@ -11,11 +11,9 @@
   },
   "scripts": {
     "build": "tsdown",
-    "lint": "pnpm run lint:check --fix",
-    "lint:check": "oxlint --type-aware --deny-warnings --report-unused-disable-directives",
     "start": "node src/main.ts",
     "test": "vitest run",
-    "test:e2e": "pnpm run build && vitest run --config vitest.config.e2e.ts",
+    "test:e2e": "vitest run --config vitest.config.e2e.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
@@ -26,7 +24,6 @@
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",
-    "@tooling/oxlint": "workspace:^",
     "@tooling/tsconfig": "workspace:^",
     "@tooling/vitest": "workspace:^",
     "@types/node": "catalog:",

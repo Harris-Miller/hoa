@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { config as loadDotenv } from 'dotenv';
 import * as vscode from 'vscode';
 
+import { resolveExtensionManifest } from './extensionManifest';
 import { captureStartupOtelEnv } from './host/hostFulfillment';
 import { ProcessTracker } from './host/processTracker';
 import { isRemoteWindow } from './remoteWindow';
@@ -24,13 +25,16 @@ export const activate = function (context: vscode.ExtensionContext): void {
     captureStartupOtelEnv();
   }
 
-  const provider = new SidebarViewProvider(context, processTracker, vscode.env.remoteName);
+  const { focusCommand, isDevProfile, viewId } = resolveExtensionManifest(
+    context.extension.packageJSON as Parameters<typeof resolveExtensionManifest>[0],
+  );
+  const provider = new SidebarViewProvider(context, processTracker, vscode.env.remoteName, isDevProfile);
 
   context.subscriptions.push(
-    vscode.window.registerWebviewViewProvider(SidebarViewProvider.viewType, provider, {
+    vscode.window.registerWebviewViewProvider(viewId, provider, {
       webviewOptions: { retainContextWhenHidden: true },
     }),
-    vscode.commands.registerCommand('hoa.focus', () => vscode.commands.executeCommand('hoa.sidebar.focus')),
+    vscode.commands.registerCommand(focusCommand, () => vscode.commands.executeCommand(`${viewId}.focus`)),
   );
 };
 

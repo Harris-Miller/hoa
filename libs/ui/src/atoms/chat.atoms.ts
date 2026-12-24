@@ -14,6 +14,7 @@ import {
 } from '../analytics/catalog.ts';
 import { captureEvent, trackEvent } from '../analytics/trackEvent.ts';
 import type { HostRuntimeBag } from '../createHostRuntime.ts';
+import { isRewindPending } from '../host/acpSessionBootstrap.ts';
 import type { AgentLaunchTarget, SessionRef } from '../host/agentLaunchTarget.ts';
 import { answerElicitation, answerPermission } from '../host/harnessStateTransitions.ts';
 import type { ConfigValueDiff } from '../host/sessionConfiguration.ts';
@@ -36,11 +37,15 @@ export type ElicitationReply =
 
 /**
  * Prompt turn cancel (see the Prompt turn module), un-queuing the Session's Queued message first: a Queued message must
- * not auto-send once the turn is cancelled, so it goes back into the draft.
+ * not auto-send once the turn is cancelled, so it goes back into the draft. A pending Edit from here holds the draft,
+ * and moves the Queued message back itself.
  */
 export const cancelPrompt = (registry: AtomRegistry.AtomRegistry, arg: SessionRef) =>
   Effect.suspend(() => {
-    unqueueSessionDraft(registry, arg.sessionId);
+    const session = registry.get(backendHarnessSnapshotAtom(arg.launchTarget)).sessions[arg.sessionId];
+    if (!isRewindPending(session)) {
+      unqueueSessionDraft(registry, arg.sessionId);
+    }
     return cancelPromptTurn(registry, arg);
   });
 

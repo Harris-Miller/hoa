@@ -3,8 +3,8 @@ import { fileURLToPath } from 'node:url';
 
 import { NodeServices } from '@effect/platform-node';
 import { assert, layer, it as liveIt } from '@effect/vitest';
-import { ClientRpcs, connectAcpAgent } from '@lib/effect-acp';
-import { Effect, Exit, Fiber, Queue, Schedule, Scope, Stream } from 'effect';
+import { ClientRpcs, connectAcpAgent, CursorUpdate } from '@lib/effect-acp';
+import { Effect, Exit, Fiber, Queue, Schedule, Schema, Scope, Stream } from 'effect';
 import { ChildProcess } from 'effect/process';
 
 import { RELEASE_GATE_METHOD } from './agent.ts';
@@ -25,7 +25,11 @@ type Update = { readonly sessionId: string; readonly update: Record<string, unkn
 /** Spawns the mock as a real child process behind the production client wire code. */
 const connect = Effect.fn('connect')(function* (
   scenario: string,
-  options?: { readonly permissionOutcome?: 'cancelled' | 'selected' | 'rejected'; readonly args?: readonly string[] },
+  options?: {
+    readonly clientCapabilities?: Record<string, unknown>;
+    readonly permissionOutcome?: 'cancelled' | 'selected' | 'rejected';
+    readonly args?: readonly string[];
+  },
 ) {
   const updates = yield* Queue.unbounded<Update>();
   const handlers = ClientRpcs.toLayer(
@@ -57,7 +61,10 @@ const connect = Effect.fn('connect')(function* (
     }),
   );
   const connection = yield* connectAcpAgent(spawnCommand(`--scenario=${scenario}`, ...(options?.args ?? [])), handlers);
-  const initialize = yield* connection.agent.initialize({ clientCapabilities: {}, protocolVersion: 1 });
+  const initialize = yield* connection.agent.initialize({
+    clientCapabilities: options?.clientCapabilities ?? {},
+    protocolVersion: 1,
+  });
   const take = (count: number) => Effect.forEach(Array.from({ length: count }), () => Queue.take(updates));
   return { connection, initialize, take, updates };
 });
@@ -133,6 +140,123 @@ layer(NodeServices.layer)('mock-acp-agent over stdio', it => {
         sessionId: 'nope',
       }).pipe(Effect.flip);
       assert.strictEqual(field(failure, 'code'), -32602);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('forks and rewinds session history', () =>
+    Effect.gen(function* () {
+      const { connection, take } = yield* connect('load-history');
+      yield* connection.agent['session/load']({ cwd: MOCK_CWD, mcpServers: [], sessionId: 'history-session-1' });
+      yield* take(2);
+      const fork = yield* connection.sessionFork({
+        cwd: MOCK_CWD,
+        mcpServers: [],
+        sessionId: 'history-session-1',
+        _meta: { jetbrains: { air: { fork: { version: 1, messageId: 'hist-agent-1' } } } },
+      });
+      yield* connection.agent['session/load']({ cwd: MOCK_CWD, mcpServers: [], sessionId: fork.sessionId });
+      assert.deepStrictEqual((yield* take(2)).map(messageText), ['What is 2+2?', 'Four.']);
+      const userMessage = yield* connection
+        .sessionFork({
+          cwd: MOCK_CWD,
+          mcpServers: [],
+          sessionId: 'history-session-1',
+          _meta: { jetbrains: { air: { fork: { version: 1, messageId: 'hist-user-1' } } } },
+        })
+        .pipe(Effect.flip);
+      assert.strictEqual(field(userMessage, 'code'), -32602);
+      const unknownMessage = yield* connection
+        .sessionFork({
+          cwd: MOCK_CWD,
+          mcpServers: [],
+          sessionId: 'history-session-1',
+          _meta: { jetbrains: { air: { fork: { version: 1, messageId: 'missing' } } } },
+        })
+        .pipe(Effect.flip);
+      assert.strictEqual(field(unknownMessage, 'code'), -32602);
+      yield* connection.sessionRewind({ sessionId: 'history-session-1', cursorId: 'before:hist-user-1' });
+      const unknownCursor = yield* connection
+        .sessionRewind({ sessionId: 'history-session-1', cursorId: 'before:hist-user-1' })
+        .pipe(Effect.flip);
+      assert.strictEqual(field(unknownCursor, 'code'), -32602);
+    }).pipe(Effect.scoped),
+  );
+
+  const AIR = { _meta: { jetbrains: { air: { version: 1, capabilities: ['sessionRewind'] } } } };
+  const HIST = { cwd: MOCK_CWD, mcpServers: [], sessionId: 'history-session-1' };
+  const airCapabilities = (rewindCursors: boolean) => ({
+    ...(rewindCursors ? AIR : {}),
+    session: { cursors: {} },
+  });
+
+  for (const reason of ['busy', 'backgroundWork', 'providerRefused', 'persistFailed', 'beforeCompaction'] as const) {
+    it.effect(`rewind refusal "${reason}" leaves history untouched`, () =>
+      Effect.gen(function* () {
+        const { connection, take } = yield* connect('load-history', {
+          args: [`--param=refuse=${reason}`],
+          clientCapabilities: airCapabilities(true),
+        });
+        yield* connection.agent['session/load'](HIST);
+        yield* take(3);
+        const result = yield* connection.sessionRewind({
+          sessionId: 'history-session-1',
+          cursorId: 'before:hist-user-1',
+        });
+        assert.deepStrictEqual(result, { rewound: false, reason });
+        yield* connection.agent['session/load'](HIST);
+        assert.deepStrictEqual(
+          (yield* take(3)).map(value => field(value.update, 'sessionUpdate')),
+          ['user_message_chunk', 'agent_message_chunk', 'cursor_update'],
+        );
+      }).pipe(Effect.scoped),
+    );
+  }
+
+  it.effect('advertises sessionRewind only when declared by the client and enabled by the scenario', () =>
+    Effect.gen(function* () {
+      const air = (value: { readonly initialize: unknown }) =>
+        field(field(field(field(value.initialize, '_meta'), 'jetbrains'), 'air'), 'capabilities');
+      const enabled = yield* connect('load-history', { args: ['--param=rewind=true'], clientCapabilities: AIR });
+      assert.deepStrictEqual(air(enabled), ['sessionRewind']);
+      const undeclared = yield* connect('load-history', { args: ['--param=rewind=true'] });
+      assert.isUndefined(field(undeclared.initialize, '_meta'));
+      const disabled = yield* connect('load-history', { clientCapabilities: AIR });
+      assert.isUndefined(field(disabled.initialize, '_meta'));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('announces decodable cursors after load and fork only when the client declared them', () =>
+    Effect.gen(function* () {
+      const declared = yield* connect('load-history', {
+        args: ['--param=rewind=true'],
+        clientCapabilities: airCapabilities(true),
+      });
+      yield* declared.connection.agent['session/load'](HIST);
+      const loaded = yield* declared.take(3);
+      const cursor = loaded[2]?.update;
+      const decoded = Schema.decodeUnknownSync(CursorUpdate)(cursor);
+      assert.deepStrictEqual(decoded.capabilities, { fork: {}, rewind: {} });
+      assert.deepStrictEqual(decoded.anchor, { messageId: 'hist-user-1', position: 'before', type: 'user_message' });
+      assert.strictEqual(decoded.cursorId, 'before:hist-user-1');
+      yield* declared.connection.sessionFork({ cwd: MOCK_CWD, mcpServers: [], sessionId: 'history-session-1' });
+      const forked = yield* declared.take(1);
+      assert.strictEqual(field(forked[0]?.update, 'sessionUpdate'), 'cursor_update');
+
+      const plain = yield* connect('load-history', { args: ['--param=rewind=true'], clientCapabilities: AIR });
+      yield* plain.connection.agent['session/load'](HIST);
+      assert.deepStrictEqual(
+        (yield* plain.take(2)).map(value => field(value.update, 'sessionUpdate')),
+        ['user_message_chunk', 'agent_message_chunk'],
+      );
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('cursors advertise fork only when rewind is not offered', () =>
+    Effect.gen(function* () {
+      const { connection, take } = yield* connect('load-history', { clientCapabilities: airCapabilities(true) });
+      yield* connection.agent['session/load'](HIST);
+      const cursor = (yield* take(3))[2]?.update;
+      assert.deepStrictEqual(Schema.decodeUnknownSync(CursorUpdate)(cursor).capabilities, { fork: {} });
     }).pipe(Effect.scoped),
   );
 

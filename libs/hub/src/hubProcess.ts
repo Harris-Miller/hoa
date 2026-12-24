@@ -16,11 +16,13 @@ import { databaseIdentity, Discovery, discoveryFilename, PROTOCOL_VERSION } from
 import { HUB_PORT } from './telemetryKeys.ts';
 
 export type HubProcessOptions = {
-  /** The database file name (no directory) inside `home`: `hoa.sqlite`, or a branch database's name. */
+  /** The database file name (no directory) inside `home`. */
   readonly databaseFile: string;
   /** HOA home directory (`~/.hoa`) the discovery file and the database go in. */
   readonly home: string;
   readonly buildTarget?: 'dev' | 'prod';
+  /** The other profile's home, imported from; absent for an isolated run. */
+  readonly peerHome?: string | undefined;
   readonly idleGrace: Duration.Input;
   readonly port: number;
 };
@@ -29,7 +31,8 @@ export const runHubProcess = Effect.fn('runHubProcess')(function* (options: HubP
   const fs = yield* FileSystem;
   const path = yield* Path;
   const secret = randomBytes(32).toString('base64url');
-  const identity = databaseIdentity(options.databaseFile);
+  const profile = options.buildTarget ?? 'prod';
+  const identity = databaseIdentity(options.databaseFile, profile);
   const services = yield* Effect.context<FileSystem | Path>();
   const hub = yield* startHub({
     database: startDatabase({ databaseFile: options.databaseFile, home: options.home }).pipe(
@@ -38,11 +41,13 @@ export const runHubProcess = Effect.fn('runHubProcess')(function* (options: HubP
     databaseIdentity: identity,
     home: options.home,
     idleGrace: options.idleGrace,
+    ...(options.peerHome === undefined ? {} : { peerHome: options.peerHome }),
     port: options.port,
+    profile,
     secret,
   });
 
-  const discoveryPath = path.join(options.home, discoveryFilename(options.buildTarget ?? 'prod', options.databaseFile));
+  const discoveryPath = path.join(options.home, discoveryFilename(profile));
   const discovery: Discovery = {
     databaseIdentity: identity,
     pid: process.pid,

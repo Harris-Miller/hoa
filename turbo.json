@@ -16,21 +16,19 @@
       "outputs": ["dist/**"],
       "passThroughEnv": ["HOA_LOCAL_VERSION"]
     },
-    "lint": {
-      "cache": false
-    },
-    "lint:check": {},
     "package": {
       "cache": false,
       "outputs": ["hoa-vscode.vsix"]
     },
     "package:dev": {
       "cache": false,
-      "outputs": ["hoa-vscode.vsix"],
+      "outputs": ["hoa-vscode-dev.vsix"],
       "passThroughEnv": ["HOA_LOCAL_VERSION"]
     },
     "test": {},
-    "test:e2e": {},
+    "test:e2e": {
+      "cache": false
+    },
     "typecheck": {
       "outputs": ["*.tsbuildinfo"]
     },

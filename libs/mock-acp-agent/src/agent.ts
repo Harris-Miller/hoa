@@ -20,6 +20,7 @@ type MutableConfigOption = { -readonly [K in keyof ConfigOption]: ConfigOption[K
 type SessionState = {
   abort: AbortController | undefined;
   configOptions: MutableConfigOption[];
+  history: Scenario['sessions'][string]['history'];
   turnsRun: number;
 };
 
@@ -68,11 +69,15 @@ export const makeMockAgent = (scenario: Scenario): AgentApp => {
   const gates = makeGates();
   const sessions = new Map<string, SessionState>();
   let nextSessionIndex = 0;
+  /** What the Client declared at `initialize`: `session.cursors`, and AIR `sessionRewind` (with the scenario enabling it). */
+  let clientCursors = false;
+  let rewindOffered = false;
 
   const openSession = (sessionId: string): SessionState => {
     const state: SessionState = {
       abort: undefined,
       configOptions: scenario.configOptions.map(option => ({ ...option })),
+      history: [...(scenario.sessions[sessionId]?.history ?? [])],
       turnsRun: 0,
     };
     sessions.set(sessionId, state);
@@ -89,6 +94,20 @@ export const makeMockAgent = (scenario: Scenario): AgentApp => {
 
   const update = (client: AgentContext, sessionId: string, body: Record<string, unknown>) =>
     client.notify(methods.client.session.update, { sessionId, update: body } as SessionNotification);
+
+  /** Announces a `before:<messageId>` cursor for each user message (only when the Client declared `session.cursors`). */
+  const announceCursors = async (client: AgentContext, sessionId: string, history: SessionState['history']) => {
+    if (!clientCursors) return;
+    for (const item of history.filter(entry => entry.role === 'user')) {
+      // oxlint-disable-next-line no-await-in-loop -- announcement order is part of the contract
+      await update(client, sessionId, {
+        anchor: { messageId: item.messageId, position: 'before', type: 'user_message' },
+        capabilities: rewindOffered ? { fork: {}, rewind: {} } : { fork: {} },
+        cursorId: `before:${item.messageId}`,
+        sessionUpdate: 'cursor_update',
+      });
+    }
+  };
 
   const runStep = async (
     client: AgentContext,
@@ -168,38 +187,100 @@ export const makeMockAgent = (scenario: Scenario): AgentApp => {
     }
   };
 
+  const allocateSession = () => {
+    const sessionId = scenario.sessionIds[nextSessionIndex];
+    if (sessionId === undefined) {
+      throw RequestError.invalidParams(
+        { configured: scenario.sessionIds.length },
+        `scenario configures ${scenario.sessionIds.length} session id(s); all handed out`,
+      );
+    }
+    if (sessions.has(sessionId)) {
+      throw RequestError.invalidParams({ sessionId }, `session "${sessionId}" already open`);
+    }
+    nextSessionIndex += 1;
+    return { sessionId, state: openSession(sessionId) };
+  };
+
   return (
     agent({ name: 'mock-acp-agent' })
-      .onRequest(methods.agent.initialize, () => ({
-        agentCapabilities: {
-          loadSession: Object.keys(scenario.sessions).length > 0,
-          ...scenario.agentCapabilities,
+      .onRequest(
+        methods.agent.initialize,
+        // Raw params: the SDK's own schema strips the unstable `session.cursors` client capability.
+        (raw: unknown) =>
+          raw as {
+            clientCapabilities?: { _meta?: unknown; session?: { cursors?: unknown } };
+          },
+        ({ params }) => {
+          const air = (
+            params.clientCapabilities?._meta as
+              | { jetbrains?: { air?: { version?: number; capabilities?: string[] } } }
+              | undefined
+          )?.jetbrains?.air;
+          clientCursors = params.clientCapabilities?.session?.cursors !== undefined;
+          rewindOffered =
+            scenario.rewind !== undefined &&
+            (air?.version ?? 0) >= 1 &&
+            air?.capabilities?.includes('sessionRewind') === true;
+          return {
+            ...(rewindOffered
+              ? { _meta: { jetbrains: { air: { version: 1, capabilities: ['sessionRewind'] } } } }
+              : {}),
+            agentCapabilities: {
+              loadSession: Object.keys(scenario.sessions).length > 0,
+              ...scenario.agentCapabilities,
+            },
+            agentInfo: { name: 'mock-acp-agent', version: '0.0.0' },
+            protocolVersion: PROTOCOL_VERSION,
+          };
         },
-        agentInfo: { name: 'mock-acp-agent', version: '0.0.0' },
-        protocolVersion: PROTOCOL_VERSION,
-      }))
+      )
       .onRequest(methods.agent.session.new, () => {
-        const sessionId = scenario.sessionIds[nextSessionIndex];
-        if (sessionId === undefined) {
-          throw RequestError.invalidParams(
-            { configured: scenario.sessionIds.length },
-            `scenario configures ${scenario.sessionIds.length} session id(s); all handed out`,
-          );
-        }
-        if (sessions.has(sessionId)) {
-          throw RequestError.invalidParams({ sessionId }, `session "${sessionId}" already open`);
-        }
-        nextSessionIndex += 1;
-        const state = openSession(sessionId);
+        const { sessionId, state } = allocateSession();
         return { configOptions: state.configOptions.map(toWire), sessionId };
       })
+      .onRequest(
+        'session/fork',
+        (raw: unknown) =>
+          raw as { sessionId: string; _meta?: { jetbrains?: { air?: { fork?: { messageId?: string } } } } },
+        async ({ client, params }) => {
+          const source = requireSession(params.sessionId);
+          const messageId = params._meta?.jetbrains?.air?.fork?.messageId;
+          // Like the real adapter, only an agent message is a fork point (forks up to and including it).
+          const index =
+            messageId === undefined
+              ? source.history.length - 1
+              : source.history.findIndex(item => item.role === 'agent' && item.messageId === messageId);
+          if (messageId !== undefined && index < 0) {
+            throw RequestError.invalidParams({ messageId }, `Fork point message ${messageId} was not found`);
+          }
+          const { sessionId, state } = allocateSession();
+          state.history = source.history.slice(0, index + 1);
+          await announceCursors(client, sessionId, state.history);
+          return { sessionId, configOptions: state.configOptions.map(toWire) };
+        },
+      )
+      .onRequest(
+        '_session/rewind',
+        (raw: unknown) => raw as { sessionId: string; cursorId: string },
+        ({ params }) => {
+          const state = requireSession(params.sessionId);
+          const index = state.history.findIndex(
+            item => item.role === 'user' && `before:${item.messageId}` === params.cursorId,
+          );
+          if (index < 0) throw RequestError.invalidParams({ cursorId: params.cursorId }, 'unknown cursor');
+          if (scenario.rewind?.refuse) return { rewound: false as const, reason: scenario.rewind.refuse };
+          state.history = state.history.slice(0, index);
+          return { rewound: true as const };
+        },
+      )
       .onRequest(methods.agent.session.load, async ({ client, params }) => {
-        const known = scenario.sessions[params.sessionId];
-        if (known === undefined) {
+        const existing = sessions.get(params.sessionId);
+        if (existing === undefined && scenario.sessions[params.sessionId] === undefined) {
           throw RequestError.invalidParams({ sessionId: params.sessionId }, `unknown session "${params.sessionId}"`);
         }
-        const state = openSession(params.sessionId);
-        for (const item of known.history) {
+        const state = existing ?? openSession(params.sessionId);
+        for (const item of state.history) {
           // oxlint-disable-next-line no-await-in-loop -- replay order is part of the contract
           await update(client, params.sessionId, {
             content: textContent(item.text),
@@ -207,6 +288,7 @@ export const makeMockAgent = (scenario: Scenario): AgentApp => {
             sessionUpdate: item.role === 'user' ? 'user_message_chunk' : 'agent_message_chunk',
           });
         }
+        await announceCursors(client, params.sessionId, state.history);
         return { configOptions: state.configOptions.map(toWire) };
       })
       .onRequest(methods.agent.session.setConfigOption, ({ params }) => {

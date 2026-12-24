@@ -12,13 +12,15 @@
 import { RegistryContext } from '@effect/atom-react';
 import type { AtomRegistry } from 'effect/reactivity';
 import { useEffect, useMemo, useState } from 'react';
-import type { FC, SyntheticEvent } from 'react';
+import type { FC } from 'react';
 
 import { Button } from '#ui/button';
 
-import { SessionChatSurfaceProvider } from '../../useSessionChatSurface.tsx';
-import { ThoughtAnalyticsEnabledContext } from '../chatItems/AgentThoughtView.tsx';
+import type { ChatMarkdownRenderer } from '../../../../atoms/userSettings/userSettingsDocument.atoms.ts';
+import { SessionChatSurfaceProvider } from '../../SessionChatSurfaceProvider.tsx';
+import { ThoughtAnalyticsEnabledContext } from '../chatItems/thoughtAnalyticsContext.ts';
 import { ChatTranscript } from '../ChatTranscript.tsx';
+import { blockHostActions } from './blockHostActions.ts';
 import {
   applyPreviewScenario,
   EMPTY_PREVIEW_STATES,
@@ -40,61 +42,21 @@ const ignoreClientError = (): void => undefined;
 const READ_ONLY_NOTE =
   'Read-only preview: only expand / collapse works. Retry, resend, sign-in, permission and cancel actions, links, images and subagents are disabled.';
 
-const INTERACTIVE =
-  'a, button, input, select, textarea, summary, [role="button"], [role="link"], [role="menuitem"], [role="checkbox"], [role="switch"], [role="tab"], [role="option"], [tabindex]:not([tabindex="-1"])';
-
-/** A plain disclosure: a button that only toggles `aria-expanded`, not a menu / popup trigger or a link. */
-const isDisclosureToggle = (control: Element): boolean =>
-  control.hasAttribute('aria-expanded') &&
-  !control.hasAttribute('aria-haspopup') &&
-  !control.hasAttribute('href') &&
-  control.matches('button, [role="button"], summary');
-
-/**
- * Capture-phase guard. Allows a click only when the whole path from the target up to the wrapper contains exactly one
- * interactive element and it is a plain disclosure toggle. An action control nested inside a toggle (or around it) puts a
- * second interactive element on the path, so it is blocked even though an ancestor is a toggle.
- */
-export const blockHostActions = (event: SyntheticEvent): void => {
-  const { currentTarget, target } = event;
-  // Keyboard activation (Enter / Space) is judged like a click; every other key (Tab, arrows, typing) is left alone.
-  if (event.type === 'keydown' && !('key' in event && (event.key === 'Enter' || event.key === ' '))) {
-    return;
-  }
-  if (!(target instanceof Element) || !(currentTarget instanceof Element)) {
-    return;
-  }
-  const toolbar = target.closest('[role="toolbar"]');
-  if (toolbar !== null && currentTarget.contains(toolbar)) {
-    return;
-  }
-  let interactive = 0;
-  let allDisclosure = true;
-  for (let node: Element | null = target; node !== null && node !== currentTarget; node = node.parentElement) {
-    if (node.matches(INTERACTIVE)) {
-      interactive += 1;
-      allDisclosure &&= isDisclosureToggle(node);
-    }
-  }
-  if (interactive === 0 || (interactive === 1 && allDisclosure)) {
-    return;
-  }
-  event.preventDefault();
-  event.stopPropagation();
-};
-
 /** One production `ChatTranscript` on a registry of its own, kept in step with `state`. */
-const PreviewTranscript: FC<{ readonly state: PreviewState }> = ({ state }) => {
+const PreviewTranscript: FC<{ readonly state: PreviewState; readonly renderer?: ChatMarkdownRenderer }> = ({
+  state,
+  renderer,
+}) => {
   const [registry, setRegistry] = useState<AtomRegistry.AtomRegistry | undefined>(undefined);
 
   useEffect(() => {
-    const next = makePreviewRegistry();
+    const next = makePreviewRegistry(renderer);
     // oxlint-disable-next-line react-hooks/set-state-in-effect, react/set-state-in-effect -- the registry is an external resource: created on mount, disposed on unmount (StrictMode-safe)
     setRegistry(next);
     return () => {
       next.dispose();
     };
-  }, []);
+  }, [renderer]);
 
   useEffect(() => {
     if (registry !== undefined) {
@@ -114,7 +76,10 @@ const PreviewTranscript: FC<{ readonly state: PreviewState }> = ({ state }) => {
 };
 
 /** One scenario, revealed one Chat item at a time through the Start / Previous / Next / End controls. */
-export const TranscriptPreview: FC<{ readonly scenario: PreviewScenario }> = ({ scenario }) => {
+export const TranscriptPreview: FC<{
+  readonly scenario: PreviewScenario;
+  readonly renderer?: ChatMarkdownRenderer;
+}> = ({ scenario, renderer }) => {
   // Built once per mount so a timestamp (a turn in flight) is fresh when the story opens.
   const items = useMemo(() => scenario.items(), [scenario]);
   const total = items.length;
@@ -158,7 +123,7 @@ export const TranscriptPreview: FC<{ readonly scenario: PreviewScenario }> = ({ 
           {READ_ONLY_NOTE}
         </p>
       </div>
-      <PreviewTranscript state={state} />
+      <PreviewTranscript state={state} renderer={renderer} />
     </div>
   );
 };

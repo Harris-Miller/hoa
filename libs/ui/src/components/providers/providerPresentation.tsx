@@ -9,7 +9,7 @@ import { Button } from '#ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '#ui/tooltip';
 
 import { overallStatus, PROVIDER_META, STATUS_META } from '../../host/providerView.ts';
-import type { ProviderView, StatusTone } from '../../host/providerView.ts';
+import type { ProviderMeta, ProviderView, StatusTone } from '../../host/providerView.ts';
 import { writeTextToClipboard } from '../../host/writeTextToClipboard.ts';
 import { hostRunPromise } from '../../hostRuntime.ts';
 
@@ -37,22 +37,6 @@ export const Notice: FC<{
       {action === undefined ? null : <AlertAction>{action}</AlertAction>}
     </Alert>
   );
-};
-
-/** Tone to text color via the theme tokens (success, warning, info and destructive). */
-export const toneTextClass = (tone: StatusTone): string => {
-  switch (tone) {
-    case 'error':
-      return 'text-destructive';
-    case 'info':
-      return 'text-info-foreground';
-    case 'neutral':
-      return 'text-muted-foreground';
-    case 'success':
-      return 'text-success-foreground';
-    case 'warning':
-      return 'text-warning-foreground';
-  }
 };
 
 const toneDotClass = (tone: StatusTone): string => {
@@ -102,6 +86,17 @@ export const CommandSnippet: FC<{ readonly command: string; readonly label?: str
   </div>
 );
 
+const MissingCliHelp: FC<{ readonly gap: string; readonly meta: ProviderMeta }> = ({ gap, meta }) => (
+  <div className={cn('flex flex-col', gap)}>
+    <p className="text-sm text-muted-foreground">
+      <code className="font-mono">{meta.cliName}</code> was not found on your PATH. Install it, then Recheck.
+    </p>
+    {meta.cliInstall.map(hint => (
+      <CommandSnippet command={hint.command} key={hint.label} label={hint.label} />
+    ))}
+  </div>
+);
+
 /** "How to fix" body for whatever currently blocks the provider. Empty when ready. */
 export const ProviderHelp = ({
   dense,
@@ -116,16 +111,7 @@ export const ProviderHelp = ({
 
   switch (status) {
     case 'cli-missing':
-      return (
-        <div className={cn('flex flex-col', gap)}>
-          <p className="text-sm text-muted-foreground">
-            <code className="font-mono">{meta.cliName}</code> was not found on your PATH. Install it, then Recheck.
-          </p>
-          {meta.cliInstall.map(hint => (
-            <CommandSnippet command={hint.command} key={hint.label} label={hint.label} />
-          ))}
-        </div>
-      );
+      return <MissingCliHelp gap={gap} meta={meta} />;
     case 'download-failed': {
       if (provider.runtime?.job._tag !== 'Failed') {
         return null;
@@ -155,15 +141,8 @@ export const ProviderHelp = ({
     case 'error':
       return <Notice severity="error">{provider.harnessError}</Notice>;
     case 'not-signed-in':
-    case 'signing-in':
-      if (meta.signIn._tag === 'InApp') {
-        return (
-          <p className="text-sm text-muted-foreground">
-            {status === 'signing-in'
-              ? 'Waiting for Google sign-in. A browser window should have opened.'
-              : meta.signIn.hint}
-          </p>
-        );
+      if (meta.signIn._tag === 'None') {
+        return <p className="text-sm text-muted-foreground">{meta.signIn.hint}</p>;
       }
       return (
         <div className={cn('flex flex-col', gap)}>
@@ -174,13 +153,17 @@ export const ProviderHelp = ({
     case 'needs-runtime':
       return (
         <p className="text-sm text-muted-foreground">
-          {meta.runtime?._tag === 'npm'
-            ? `Downloads ${meta.runtime.package} (latest) with npm into ${providerDisplayPath(provider.id, PROVIDER_RUNTIME_DIRNAME)}/.`
-            : `Downloads agy_acp_server (latest from the ACP registry, sha256-verified) into ${providerDisplayPath(provider.id, PROVIDER_RUNTIME_DIRNAME)}/.`}
+          {meta.runtime === undefined
+            ? null
+            : `Downloads ${meta.runtime.package} (latest) with npm into ${providerDisplayPath(provider.id, PROVIDER_RUNTIME_DIRNAME)}/.`}
         </p>
       );
-    case 'checking':
     case 'disabled':
+      // A disabled provider is still unusable without its CLI: keep the install guidance visible.
+      return provider.cli._tag === 'Missing' && meta.cliName !== undefined ? (
+        <MissingCliHelp gap={gap} meta={meta} />
+      ) : null;
+    case 'checking':
     case 'downloading':
     case 'ready':
     case 'switching':

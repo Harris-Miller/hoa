@@ -1,5 +1,6 @@
 /** Bootstrap phase model and normalizers for ACP session startup. */
 
+import { Predicate } from 'effect';
 import type { Cause } from 'effect';
 
 import { isRecord } from '../isRecord.ts';
@@ -21,9 +22,9 @@ import { emptySessionTranscript } from './sessionUpdateReducer.ts';
 import type { SessionUsage } from './sessionUsage.ts';
 import type { SubagentRecord } from './subagent.ts';
 
-export type AcpBootstrapPhase = 'connecting' | 'error' | 'initialized' | 'ready' | 'signing-in' | 'usable';
+export type AcpBootstrapPhase = 'connecting' | 'error' | 'initialized' | 'ready' | 'usable';
 
-/** `usable`: initialize (and Sign in) done and a Config option index exists (cached or probe-seeded), so session RPCs work. `ready`: session list published too. */
+/** `usable`: initialize done and a Config option index exists (cached or probe-seeded), so session RPCs work; a warm Antigravity start has also verified sign-in. `ready`: the backend is fully online. */
 export const isUsablePhase = (phase: AcpBootstrapPhase): boolean => phase === 'usable' || phase === 'ready';
 
 export type SessionStatus = 'activating' | 'active' | 'inactive';
@@ -32,7 +33,7 @@ export type SessionStatus = 'activating' | 'active' | 'inactive';
 export const isSessionActiveOrActivating = (status: SessionStatus): boolean =>
   status === 'active' || status === 'activating';
 
-export type PendingClientRequestKind = 'config' | 'prompt';
+export type PendingClientRequestKind = 'config' | 'prompt' | 'rewind';
 
 export type SessionSnapshot = SessionDirectories & {
   /** System prompt snapshot applied at creation (private: never logged or sent to analytics). Absent: Provider default. */
@@ -40,10 +41,16 @@ export type SessionSnapshot = SessionDirectories & {
   readonly availableCommands?: readonly AvailableCommand[];
   /** Session cwd when known (create, handoff, or activate resolve). Absent until stamped. */
   readonly cwd?: string;
+  /** `cwd` was stamped from a **Reopen cwd**, so it is stale once the History row no longer has one. */
+  readonly cwdFromMove?: true;
   /** Die defects from a failed `session/load` or `session/resume` Exit cause. Cleared on re-activate. */
   readonly defects?: readonly unknown[];
   /** Outstanding client→agent RPC kind; absent/undefined when none. */
   readonly pendingClientRequest?: PendingClientRequestKind | undefined;
+  /** Which Edit from here holds the `rewind` request: only that one may release or act on it. */
+  readonly rewindOwner?: string | undefined;
+  /** Number of Deactivate or Delete actions in flight. Blocks starting or dispatching Rewind. */
+  readonly pendingCloses?: number | undefined;
   readonly pendingElicitation?: PendingElicitation;
   readonly pendingPermission?: PendingPermission;
   /** Pending elicitations raised after the shown one, oldest first (absent when none). */
@@ -77,6 +84,9 @@ export type SessionSnapshot = SessionDirectories & {
   readonly usage?: SessionUsage;
 };
 
+export const isRewindPending = (session: SessionSnapshot | undefined): boolean =>
+  session?.pendingClientRequest === 'rewind';
+
 /** Non-empty trimmed cwd, else undefined. */
 const nonEmptyCwd = (cwd: string | undefined): string | undefined => {
   if (cwd === undefined) {
@@ -87,13 +97,11 @@ const nonEmptyCwd = (cwd: string | undefined): string | undefined => {
 };
 
 /**
- * ADR 0005 activate resolve: prefer snapshot cwd, else history cwd.
+ * ADR 0005 cwd resolve: the preferred cwd, else the fallback. Which source is which is the caller's choice.
  * Absent entry / empty / whitespace count as missing.
  */
-export const resolveSessionCwd = (
-  snapshotCwd: string | undefined,
-  historyCwd: string | undefined,
-): string | undefined => nonEmptyCwd(snapshotCwd) ?? nonEmptyCwd(historyCwd);
+export const resolveSessionCwd = (preferred: string | undefined, fallback: string | undefined): string | undefined =>
+  nonEmptyCwd(preferred) ?? nonEmptyCwd(fallback);
 
 /** Collects `cause.reasons[].defect` values from Die reasons. */
 export const defectsFromCause = <E>(cause: Cause.Cause<E>): readonly unknown[] =>
@@ -155,8 +163,6 @@ export type UnifiedHistoryEntry = {
 export type BackendHarnessSnapshot = {
   /** What the Harness may use on this Backend connection; read once from the initialize result. */
   readonly agentCapabilities: AgentCapabilities;
-  /** Google OAuth URL captured from Antigravity BROWSER helper during Sign in. */
-  readonly antigravityAuthUrl?: string;
   readonly failure?: HarnessFailure;
   /** Raw initialize response, Developer panel only; Harness decisions read `agentCapabilities`. */
   readonly initializeResult?: unknown;
@@ -165,17 +171,6 @@ export type BackendHarnessSnapshot = {
   readonly sessions: Readonly<Record<string, SessionSnapshot>>;
   /** Subagent child sessions keyed by child id; never top-level sessions (no history, activation, prompts, usage). */
   readonly subagents: SubagentRecord;
-};
-
-export type NormalizedModel = {
-  readonly description?: string;
-  readonly id: string;
-  readonly name: string;
-};
-
-export type NormalizedModels = {
-  readonly currentId?: string;
-  readonly options: readonly NormalizedModel[];
 };
 
 export type NormalizedCapability = {
@@ -377,76 +372,12 @@ export const compareHistoryEntries = (left: NormalizedSessionInfo, right: Normal
   Number(left.archived === true) - Number(right.archived === true) ||
   compareHistoryEntriesByLastPromptDesc(left, right);
 
-/** History entries for `cwd` in Session History order (empty when `cwd` is undefined). */
-export const sessionsForCwd = <T extends NormalizedSessionInfo>(
-  history: readonly T[],
-  cwd: string | undefined,
-): readonly T[] => (cwd === undefined ? [] : history.filter(entry => entry.cwd === cwd).sort(compareHistoryEntries));
-
-/** VS Code Recent sessions: the newest `limit` unarchived entries for `cwd`, whatever Show archived says. */
-export const recentSessionsForCwd = <T extends NormalizedSessionInfo>(
-  history: readonly T[],
-  cwd: string | undefined,
-  limit: number,
-): readonly T[] =>
-  sessionsForCwd(
-    history.filter(entry => entry.archived !== true),
-    cwd,
-  ).slice(0, limit);
-
-const parseModelOptions = (value: unknown): readonly NormalizedModel[] => {
-  if (!Array.isArray(value)) {
-    return [];
-  }
-
-  return value.flatMap(entry => {
-    if (!isRecord(entry)) {
-      return [];
-    }
-
-    const modelId =
-      typeof entry.modelId === 'string' ? entry.modelId : typeof entry.value === 'string' ? entry.value : undefined;
-    const name = typeof entry.name === 'string' ? entry.name : modelId;
-    if (modelId === undefined || name === undefined) {
-      return [];
-    }
-
-    return [
-      {
-        description: typeof entry.description === 'string' ? entry.description : undefined,
-        id: modelId,
-        name,
-      },
-    ];
-  });
-};
-
-const findConfigOption = (response: unknown, id: string): Record<string, unknown> | undefined => {
-  if (!isRecord(response) || !Array.isArray(response.configOptions)) {
-    return undefined;
-  }
-
-  return response.configOptions.find(
-    (option): option is Record<string, unknown> => isRecord(option) && option.id === id,
-  );
-};
-
-/** Reads model selection from session config options. */
-export const normalizeModels = (sessionNew: unknown): NormalizedModels => {
-  if (!isRecord(sessionNew)) {
-    return { options: [] };
-  }
-
-  const modelOption = findConfigOption(sessionNew, 'model');
-  if (modelOption === undefined) {
-    return { options: [] };
-  }
-
-  return {
-    currentId: typeof modelOption.currentValue === 'string' ? modelOption.currentValue : undefined,
-    options: parseModelOptions(modelOption.options),
-  };
-};
+/** VS Code Recent sessions: the newest `limit` unarchived entries, whatever Show archived says. */
+export const recentSessions = <T extends NormalizedSessionInfo>(history: readonly T[], limit: number): readonly T[] =>
+  history
+    .filter(entry => entry.archived !== true)
+    .sort(compareHistoryEntries)
+    .slice(0, limit);
 
 const flattenCapabilities = (value: unknown, prefix = ''): readonly NormalizedCapability[] => {
   if (!isRecord(value)) {
@@ -532,7 +463,13 @@ const parseConfigChoices = (value: unknown): readonly NormalizedConfigChoice[] =
       return [];
     }
 
-    const id = typeof entry.value === 'string' ? entry.value : typeof entry.id === 'string' ? entry.id : undefined;
+    // ACP grouped select options flatten into one list.
+    if (Array.isArray(entry.options)) {
+      return parseConfigChoices(entry.options);
+    }
+
+    // `value` is the ACP field; `modelId` and `id` are also accepted.
+    const id = [entry.value, entry.modelId, entry.id].find(Predicate.isString);
     const name = typeof entry.name === 'string' ? entry.name : id;
     if (id === undefined || name === undefined) {
       return [];

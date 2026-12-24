@@ -1,5 +1,6 @@
 import 'allotment/dist/style.css';
 import { useAtomValue } from '@effect/atom-react';
+import { buildTarget } from '@lib/context-services';
 import {
   DEVELOPER_PANEL_HEIGHT,
   developerModeAtom,
@@ -19,7 +20,7 @@ import { OnClientErrorContext } from './onClientError.tsx';
 
 const DeveloperPanel = lazy(() => import('./DeveloperPanel.tsx').then(module => ({ default: module.DeveloperPanel })));
 
-const LAYOUT_KEY = 'hoa-vscode-app-layout';
+const LAYOUT_KEY = buildTarget === 'dev' ? 'hoa-vscode-dev-app-layout' : 'hoa-vscode-app-layout';
 const DEVELOPER_PANE_MIN = 120;
 
 type AppLayoutState = {

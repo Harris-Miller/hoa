@@ -36,6 +36,7 @@ import {
   FolderOpen,
   FolderPlus,
   FolderSearch,
+  FolderSync,
   Pencil,
   Pin,
   PinOff,
@@ -45,6 +46,8 @@ import {
 } from 'lucide-react';
 import { useRef, useState } from 'react';
 import type { FC } from 'react';
+
+import { RelocateProjectDialog } from './SessionMoveDialogs.tsx';
 
 /** Rows a Project cwd group shows before its Show more box. */
 const CWD_GROUP_ROW_LIMIT = 10;
@@ -104,6 +107,7 @@ export const ProjectGroup: FC<{
     returnFocus.current = false;
   };
   const [confirmingArchive, setConfirmingArchive] = useState(false);
+  const [relocating, setRelocating] = useState(false);
   const rows = useHandoffRows(group.sessions);
   const overflowCount = rows.length - CWD_GROUP_ROW_LIMIT;
 
@@ -188,6 +192,16 @@ export const ProjectGroup: FC<{
                   {pinned ? <PinOff aria-hidden /> : <Pin aria-hidden />}
                   {pinned ? 'Unpin' : 'Pin'}
                 </DropdownMenuItem>
+                {project.kind === 'workspace' ? null : (
+                  <DropdownMenuItem
+                    onClick={closeThen(() => {
+                      setRelocating(true);
+                    })}
+                  >
+                    <FolderSync aria-hidden />
+                    Relocate Project…
+                  </DropdownMenuItem>
+                )}
                 {project.kind === 'workspace' ? null : (
                   <DropdownMenuItem
                     onClick={closeThen(() => {
@@ -298,6 +312,14 @@ export const ProjectGroup: FC<{
           </div>
         ) : null}
       </NavSection>
+      {relocating ? (
+        <RelocateProjectDialog
+          onClose={() => {
+            setRelocating(false);
+          }}
+          project={project}
+        />
+      ) : null}
       {editingDirectories ? (
         <AdditionalDirectoriesDialog
           description={`New sessions in ${label} start with these directories as well. Sessions that already exist keep theirs.`}

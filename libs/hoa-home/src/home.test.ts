@@ -8,10 +8,12 @@ import * as PlatformError from 'effect/PlatformError';
 import {
   defaultSettings,
   ensureHome,
+  homeDisplayPath,
   normalizeAlwaysHiddenGlobs,
   readUserSettings,
   readUserSettingsStrict,
   resolveHome,
+  seedDevUserSettingsIfNeeded,
   settingsPath,
   writeUserSettings,
 } from './index.ts';
@@ -279,4 +281,83 @@ describe('hoa-home', () => {
       assert.strictEqual(error._tag, 'PlatformError');
     }),
   );
+
+  it.effect('resolveHome picks the home of the build profile', () =>
+    Effect.gen(function* () {
+      assert.strictEqual(yield* resolveHome('prod'), HOME);
+      assert.strictEqual(yield* resolveHome('dev'), `${HOMEDIR}/.hoa-dev`);
+      assert.strictEqual(homeDisplayPath('dev'), '~/.hoa-dev');
+      assert.strictEqual(homeDisplayPath('prod'), '~/.hoa');
+    }).pipe(Effect.provide(services(new Map()))),
+  );
+
+  const DEV_SETTINGS = `${HOMEDIR}/.hoa-dev/settings.json`;
+  const writtenSettings = (store: Map<string, FsEntry>): unknown => {
+    const entry = store.get(DEV_SETTINGS);
+    return entry?.kind === 'file' ? JSON.parse(entry.content) : undefined;
+  };
+
+  it.effect('seeds ordinary settings into a new dev home once, leaving out ports and unknown keys', () => {
+    const store = new Map<string, FsEntry>([
+      [
+        SETTINGS,
+        {
+          content: JSON.stringify({
+            chatWidth: 'wide',
+            devBranchHubPorts: {},
+            devHubPort: 2,
+            hubPort: 1,
+            showProvidersOnStartup: false,
+            skippedExtensionVersion: '1.0.0',
+            theme: 'dark',
+            unknownKey: true,
+            workstreamsEnabled: true,
+          }),
+          kind: 'file',
+        },
+      ],
+    ]);
+    return Effect.gen(function* () {
+      assert.isTrue(yield* seedDevUserSettingsIfNeeded({ target: 'dev' }));
+      assert.deepStrictEqual(writtenSettings(store), { chatWidth: 'wide', workstreamsEnabled: true });
+      store.set(SETTINGS, { content: '{"chatWidth":"full"}', kind: 'file' });
+      assert.isFalse(yield* seedDevUserSettingsIfNeeded({ target: 'dev' }));
+      assert.deepStrictEqual(writtenSettings(store), { chatWidth: 'wide', workstreamsEnabled: true });
+    }).pipe(Effect.provide(services(store)));
+  });
+
+  it.effect.each([
+    ['missing', undefined],
+    ['malformed', '{not-json'],
+  ] as const)('writes an empty marker when production settings are %s', ([, content]) => {
+    const store = new Map<string, FsEntry>(content === undefined ? [] : [[SETTINGS, { content, kind: 'file' }]]);
+    return Effect.gen(function* () {
+      assert.isTrue(yield* seedDevUserSettingsIfNeeded({ target: 'dev' }));
+      assert.deepStrictEqual(writtenSettings(store), {});
+    }).pipe(Effect.provide(services(store)));
+  });
+
+  it.effect('does not seed once the dev database exists, or in production', () => {
+    const store = new Map<string, FsEntry>([[`${HOMEDIR}/.hoa-dev/hoa.sqlite`, { content: '', kind: 'file' }]]);
+    return Effect.gen(function* () {
+      assert.isFalse(yield* seedDevUserSettingsIfNeeded({ target: 'dev' }));
+      store.clear();
+      assert.isFalse(yield* seedDevUserSettingsIfNeeded({ target: 'prod' }));
+      assert.strictEqual(store.size, 0);
+    }).pipe(Effect.provide(services(store)));
+  });
+
+  it.effect('never seeds an isolated HOA_HOME run', () => {
+    const store = new Map<string, FsEntry>();
+    return Effect.gen(function* () {
+      assert.isFalse(yield* seedDevUserSettingsIfNeeded({ target: 'dev' }));
+      assert.strictEqual(store.size, 0);
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(posixPathLayer, mapFsLayer(store)).pipe(
+          Layer.provideMerge(makeOsLayer({ HOA_HOME: '/runs/run-1/.hoa' })),
+        ),
+      ),
+    );
+  });
 });

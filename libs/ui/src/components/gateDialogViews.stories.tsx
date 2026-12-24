@@ -10,7 +10,7 @@ export const NodeMissing = () => (
     onDownload={noop}
     onRetry={noop}
     openError={undefined}
-    result={{ node: { _tag: 'TooOld', version: 'v20.1.0' }, npm: { _tag: 'Missing' } }}
+    result={{ node: { _tag: 'TooOld', version: 'v20.1.0' } }}
   />
 );
 
@@ -19,7 +19,7 @@ export const NodeOpenLinkFailed = () => (
     onDownload={noop}
     onRetry={noop}
     openError="Could not open the download page."
-    result={{ node: { _tag: 'TooOld', version: 'v20.1.0' }, npm: { _tag: 'Missing' } }}
+    result={{ node: { _tag: 'TooOld', version: 'v20.1.0' } }}
   />
 );
 
