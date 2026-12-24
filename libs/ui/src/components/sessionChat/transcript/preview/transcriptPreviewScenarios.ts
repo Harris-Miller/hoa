@@ -1,9 +1,13 @@
-import type { AcpBootstrapPhase, BackendHarnessSnapshot, SessionSnapshot } from '@lib/hub/harness/acpSessionBootstrap';
-import { initialSessionSnapshot } from '@lib/hub/harness/acpSessionBootstrap';
-import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
-import type { HandoffRef } from '@lib/hub/harness/historyEntry';
-import type { ChatItem } from '@lib/hub/harness/sessionUpdateReducer';
-import type { SubagentRecord } from '@lib/hub/harness/subagent';
+import type {
+  AcpBootstrapPhase,
+  BackendHarnessSnapshot,
+  SessionSnapshot,
+} from '@lib/orchestration/harness/acpSessionBootstrap';
+import { initialSessionSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
+import type { HandoffRef } from '@lib/orchestration/harness/historyEntry';
+import type { ChatItem } from '@lib/orchestration/harness/sessionUpdateReducer';
+import type { SubagentRecord } from '@lib/orchestration/harness/subagent';
 /**
  * Scenarios for the Storybook transcript preview (story-only, never imported by the app), and the isolated registry they are applied to. The registry is
  * a fresh one: nothing here touches the app's own harness snapshot, selection, settings or sessions.

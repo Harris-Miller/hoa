@@ -1,5 +1,5 @@
 import type { ElicitationContent, RequestPermissionRequest } from '@lib/effect-acp';
-import type { ElicitationSummary } from '@lib/hub/harness/sessionUpdateReducer';
+import type { ElicitationSummary } from '@lib/orchestration/harness/sessionUpdateReducer';
 import { useState } from 'react';
 import type { FC } from 'react';
 

@@ -1,4 +1,4 @@
-import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
 /** Test helper: `syncExternalTrackedSessions` with the production `dropRow` (drop the session from Session History and the selection). */
 import type { AtomRegistry } from 'effect/reactivity';
 

@@ -1,14 +1,14 @@
-import { normalizeSessionDirectories } from '@lib/hub/harness/sessionDirectories';
-import type { SessionDirectories } from '@lib/hub/harness/sessionDirectories';
+import { normalizeSessionDirectories } from '@lib/orchestration/harness/sessionDirectories';
+import type { SessionDirectories } from '@lib/orchestration/harness/sessionDirectories';
 /**
- * Session lifecycle verbs: Activate, Deactivate, Fork, Archive / Unarchive and Rename, as `@lib/hub/harness/sessionLifecycle`
+ * Session lifecycle verbs: Activate, Deactivate, Fork, Archive / Unarchive and Rename, as `@lib/orchestration/harness/sessionLifecycle`
  * bound to this window's availability, Selection, Project lookups and Tracked sessions. Delete and Archive a Project are
  * in `sessionTeardown.ts`; reactivation and rescan are in `sessionReactivation.ts`. Plain `(registry, input) => Effect`
  * functions, so any caller (the AtomFns at the React edge, the Idle session sweep, Workspace folders, Import) composes
  * them with ordinary Effect concurrency: one verb's run never interrupts another's.
  */
-import { makeSessionLifecycle } from '@lib/hub/harness/sessionLifecycle';
-import type { LoadFolder } from '@lib/hub/harness/sessionLifecycle';
+import { makeSessionLifecycle } from '@lib/orchestration/harness/sessionLifecycle';
+import type { LoadFolder } from '@lib/orchestration/harness/sessionLifecycle';
 import {
   renameSession,
   rewindSession,
@@ -17,7 +17,7 @@ import {
   SessionRewindRunningTurn,
   SessionRewindUnavailable,
   unarchiveSession,
-} from '@lib/hub/harness/sessionVerbs';
+} from '@lib/orchestration/harness/sessionVerbs';
 import { Effect, Exit } from 'effect';
 
 import { fallbackFailureMessage, reopenFailureMessage, resolveLoadCwd, resolveReopenCwd } from '../host/loadCwd.ts';
@@ -33,8 +33,8 @@ import { modelPickerPrefsAtom } from './userSettings/userSettingsDocument.atoms.
 import { select } from './virtualSession.atoms.ts';
 import { readWorkspaceFileState } from './workspaceFiles.atoms.ts';
 
-export { SessionCloseBlocked } from '@lib/hub/harness/sessionLifecycle';
-export type { ReopenCommit, ReopenOptions, ReopenResult } from '@lib/hub/harness/sessionLifecycle';
+export { SessionCloseBlocked } from '@lib/orchestration/harness/sessionLifecycle';
+export type { ReopenCommit, ReopenOptions, ReopenResult } from '@lib/orchestration/harness/sessionLifecycle';
 export {
   renameSession,
   rewindSession,

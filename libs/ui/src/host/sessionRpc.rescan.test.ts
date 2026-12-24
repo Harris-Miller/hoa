@@ -1,14 +1,14 @@
 import { assert, describe, it } from '@effect/vitest';
-import type { ConfigIndexEvent } from '@lib/hub/harness/configOptionIndexHydrate';
-import { mergeConfigOptionIndex } from '@lib/hub/harness/configOptionIndexHydrate';
-import type { ConfigOptionIndex } from '@lib/hub/harness/configProbe';
+import type { ConfigIndexEvent } from '@lib/orchestration/harness/configOptionIndexHydrate';
+import { mergeConfigOptionIndex } from '@lib/orchestration/harness/configOptionIndexHydrate';
+import type { ConfigOptionIndex } from '@lib/orchestration/harness/configProbe';
 import {
   BackendNotConnected,
   probeConfigOptionIndex,
   publishRescannedIndex,
   registerBackendConnection,
   setConfigOption,
-} from '@lib/hub/harness/sessionRpc';
+} from '@lib/orchestration/harness/sessionRpc';
 import { Deferred, Effect, Exit, Fiber, Scope } from 'effect';
 
 import { effortOption, modelSelectOption } from './configOptionIndexFixtures.ts';

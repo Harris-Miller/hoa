@@ -1,5 +1,5 @@
 import { useAtomValue } from '@effect/atom-react';
-import type { UnifiedHistoryEntry } from '@lib/hub/harness/acpSessionBootstrap';
+import type { UnifiedHistoryEntry } from '@lib/orchestration/harness/acpSessionBootstrap';
 import { useState } from 'react';
 
 import { enabledLaunchTargetPhasesAtom } from '../../atoms/backendState.atoms.ts';

@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
 import { RegistryContext } from '@effect/atom-react';
 import { assert, it } from '@effect/vitest';
-import type { ChatItem, ToolKind } from '@lib/hub/harness/sessionUpdateReducer';
-import type { SubagentStatus } from '@lib/hub/harness/subagent';
-import { subagentStatus } from '@lib/hub/harness/subagent';
+import type { ChatItem, ToolKind } from '@lib/orchestration/harness/sessionUpdateReducer';
+import type { SubagentStatus } from '@lib/orchestration/harness/subagent';
+import { subagentStatus } from '@lib/orchestration/harness/subagent';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { Effect } from 'effect';
 import { AtomRegistry } from 'effect/reactivity';

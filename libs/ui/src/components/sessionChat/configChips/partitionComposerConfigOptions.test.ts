@@ -1,5 +1,8 @@
 import { assert, describe, it } from '@effect/vitest';
-import type { NormalizedBooleanConfigOption, NormalizedSelectConfigOption } from '@lib/hub/harness/acpSessionBootstrap';
+import type {
+  NormalizedBooleanConfigOption,
+  NormalizedSelectConfigOption,
+} from '@lib/orchestration/harness/acpSessionBootstrap';
 
 import { isEffortConfigOptionId, partitionComposerConfigOptions } from './partitionComposerConfigOptions.ts';
 

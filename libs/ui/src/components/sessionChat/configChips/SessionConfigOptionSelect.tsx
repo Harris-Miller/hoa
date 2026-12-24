@@ -1,4 +1,4 @@
-import type { NormalizedSelectConfigOption } from '@lib/hub/harness/acpSessionBootstrap';
+import type { NormalizedSelectConfigOption } from '@lib/orchestration/harness/acpSessionBootstrap';
 import type { FC } from 'react';
 
 import {

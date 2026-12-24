@@ -3,8 +3,8 @@
  * match lists, focus clamping and choose/close semantics, and hands back what the editor and the two menus consume.
  */
 import { useAtomValue } from '@effect/atom-react';
-import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
-import type { AvailableCommand } from '@lib/hub/harness/sessionUpdateReducer';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import type { AvailableCommand } from '@lib/orchestration/harness/sessionUpdateReducer';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 

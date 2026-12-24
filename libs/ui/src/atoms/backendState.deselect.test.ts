@@ -1,8 +1,8 @@
 import { assert, describe, it } from '@effect/vitest';
-import { initialBackendHarnessSnapshot, initialSessionSnapshot } from '@lib/hub/harness/acpSessionBootstrap';
-import type { BackendHarnessSnapshot } from '@lib/hub/harness/acpSessionBootstrap';
-import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
-import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
+import { initialBackendHarnessSnapshot, initialSessionSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { BackendHarnessSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
 import { AsyncResult, AtomRegistry } from 'effect/reactivity';
 
 import { findLaunchTargetForSessionId, visibleSessionHistoryAtom } from './backendState.atoms.ts';

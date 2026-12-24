@@ -1,5 +1,5 @@
 import { useAtomSet, useAtomValue } from '@effect/atom-react';
-import { directoriesButtonLabel } from '@lib/hub/harness/sessionDirectories';
+import { directoriesButtonLabel } from '@lib/orchestration/harness/sessionDirectories';
 import { useState } from 'react';
 import type { FC } from 'react';
 

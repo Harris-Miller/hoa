@@ -1,7 +1,7 @@
 /** First-run provider defaults: which providers start enabled. Seeded once, never reapplied. */
 import { readUserSettingsStrict, writeUserSettings } from '@lib/hoa-home';
 import type { UserSettings } from '@lib/hoa-home';
-import { findExecutableOnPath } from '@lib/hub/harness/findExecutableOnPath';
+import { findExecutableOnPath } from '@lib/orchestration/harness/findExecutableOnPath';
 import { Effect, Option } from 'effect';
 
 /** Claude/Codex start on only when their CLIs are on PATH. Antigravity/Cursor start off. */

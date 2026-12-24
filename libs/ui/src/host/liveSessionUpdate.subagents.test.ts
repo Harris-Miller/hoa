@@ -1,9 +1,9 @@
 import { assert, describe, it } from '@effect/vitest';
-import { initialBackendHarnessSnapshot, initialSessionSnapshot } from '@lib/hub/harness/acpSessionBootstrap';
-import { applyLiveSessionUpdate, reconcileConnectionLost } from '@lib/hub/harness/harnessStateTransitions';
-import type { PendingPermission } from '@lib/hub/harness/pendingInteractions';
-import { rootAncestorId } from '@lib/hub/harness/subagent';
-import { resetSubagentsOfRoot } from '@lib/hub/harness/subagentRouting';
+import { initialBackendHarnessSnapshot, initialSessionSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
+import { applyLiveSessionUpdate, reconcileConnectionLost } from '@lib/orchestration/harness/harnessStateTransitions';
+import type { PendingPermission } from '@lib/orchestration/harness/pendingInteractions';
+import { rootAncestorId } from '@lib/orchestration/harness/subagent';
+import { resetSubagentsOfRoot } from '@lib/orchestration/harness/subagentRouting';
 
 import fixture from '../../fixtures/claude_subagent_session_updates.json' with { type: 'json' };
 

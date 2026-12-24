@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest';
-import { initialBackendHarnessSnapshot, initialSessionSnapshot } from '@lib/hub/harness/acpSessionBootstrap';
+import { initialBackendHarnessSnapshot, initialSessionSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
 
 import { projectMembership } from './projectSessions.ts';
 

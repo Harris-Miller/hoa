@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest';
-import { initialBackendHarnessSnapshot } from '@lib/hub/harness/acpSessionBootstrap';
-import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
-import { initialSubagentSnapshot } from '@lib/hub/harness/subagent';
+import { initialBackendHarnessSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
+import { initialSubagentSnapshot } from '@lib/orchestration/harness/subagent';
 import { AtomRegistry } from 'effect/reactivity';
 
 import { selectedAtom, viewedSubagentAtom } from './backendState.atoms.ts';

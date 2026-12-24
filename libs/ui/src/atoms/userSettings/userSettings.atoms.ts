@@ -6,10 +6,10 @@ import {
   writeUserSettings,
 } from '@lib/hoa-home';
 import type { UserSettings } from '@lib/hoa-home';
-import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
-import { withHandoffModeOverride } from '@lib/hub/harness/handoffMode';
-import type { HandoffMode } from '@lib/hub/harness/handoffMode';
-import type { ModelPickerPrefs } from '@lib/hub/harness/modelPickerPrefs';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import { withHandoffModeOverride } from '@lib/orchestration/harness/handoffMode';
+import type { HandoffMode } from '@lib/orchestration/harness/handoffMode';
+import type { ModelPickerPrefs } from '@lib/orchestration/harness/modelPickerPrefs';
 import { Effect, Exit, Semaphore } from 'effect';
 import { AsyncResult, Atom } from 'effect/reactivity';
 

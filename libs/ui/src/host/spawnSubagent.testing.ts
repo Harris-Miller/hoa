@@ -1,6 +1,6 @@
-import { initialSessionSnapshot } from '@lib/hub/harness/acpSessionBootstrap';
-import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
-import { createSession } from '@lib/hub/harness/sessionRpc';
+import { initialSessionSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
+import { createSession } from '@lib/orchestration/harness/sessionRpc';
 import { Effect } from 'effect';
 
 import { configOptionIndexAtom } from '../atoms/backendState.atoms.ts';

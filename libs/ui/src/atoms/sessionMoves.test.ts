@@ -3,8 +3,8 @@ import { join, resolve } from 'node:path';
 /** Relocate Project and Move sessions: what the preview proposes, and what saving it leaves in the Hub store. */
 import { assert, describe, it } from '@effect/vitest';
 import { PathState } from '@lib/context-services';
-import { initialSessionSnapshot } from '@lib/hub/harness/acpSessionBootstrap';
-import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
+import { initialSessionSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
 import { Effect, Layer } from 'effect';
 import { FileSystem, layerNoop } from 'effect/FileSystem';
 import type { File } from 'effect/FileSystem';

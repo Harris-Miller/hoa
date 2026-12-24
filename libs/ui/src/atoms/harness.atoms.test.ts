@@ -1,6 +1,6 @@
 /** Provider restart wait: usable again, stopped by the user, or timed out (TestClock). */
 import { assert, describe, it } from '@effect/vitest';
-import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
 import { Duration, Effect, Exit, Fiber } from 'effect';
 import { TestClock } from 'effect/testing';
 

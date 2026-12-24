@@ -5,12 +5,12 @@
  * Harness at turn end.
  */
 import type { HostServices } from '@lib/context-services';
-import { resolveSessionCwd } from '@lib/hub/harness/acpSessionBootstrap';
-import type { AgentLaunchTarget, SessionRef } from '@lib/hub/harness/agentLaunchTarget';
-import { agentLaunchTargetLabel } from '@lib/hub/harness/agentLaunchTarget';
-import { closeOnAgent } from '@lib/hub/harness/closeOnAgent';
-import type { ConfigOptionValues } from '@lib/hub/harness/configProbe';
-import { committedHarnessSnapshot, updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
+import { resolveSessionCwd } from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { AgentLaunchTarget, SessionRef } from '@lib/orchestration/harness/agentLaunchTarget';
+import { agentLaunchTargetLabel } from '@lib/orchestration/harness/agentLaunchTarget';
+import { closeOnAgent } from '@lib/orchestration/harness/closeOnAgent';
+import type { ConfigOptionValues } from '@lib/orchestration/harness/configProbe';
+import { committedHarnessSnapshot, updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
 import {
   addChildMirror,
   addChildRowToRootEntry,
@@ -20,14 +20,19 @@ import {
   markSessionInactive,
   projectChildOnto,
   setMirrorWorkState,
-} from '@lib/hub/harness/harnessStateTransitions';
-import { describeError, isAcpError, RequestErrorDetail, requestErrorDetail } from '@lib/hub/harness/requestError';
-import { applySessionConfigValues } from '@lib/hub/harness/sessionConfigChange';
-import { normalizeSessionDirectories } from '@lib/hub/harness/sessionDirectories';
-import { createSession } from '@lib/hub/harness/sessionRpc';
-import { lastAgentMessage } from '@lib/hub/harness/sessionUpdateReducer';
-import { MAX_SUBAGENT_TEXT_CHARS } from '@lib/hub/protocol';
-import { ACP_CHILD_SESSION_ID, ACP_PARENT_SESSION_ID, sessionAttributes } from '@lib/hub/telemetryKeys';
+} from '@lib/orchestration/harness/harnessStateTransitions';
+import {
+  describeError,
+  isAcpError,
+  RequestErrorDetail,
+  requestErrorDetail,
+} from '@lib/orchestration/harness/requestError';
+import { applySessionConfigValues } from '@lib/orchestration/harness/sessionConfigChange';
+import { normalizeSessionDirectories } from '@lib/orchestration/harness/sessionDirectories';
+import { createSession } from '@lib/orchestration/harness/sessionRpc';
+import { lastAgentMessage } from '@lib/orchestration/harness/sessionUpdateReducer';
+import { MAX_SUBAGENT_TEXT_CHARS } from '@lib/orchestration/protocol';
+import { ACP_CHILD_SESSION_ID, ACP_PARENT_SESSION_ID, sessionAttributes } from '@lib/orchestration/telemetryKeys';
 import { Deferred, Effect, Exit, Schema, Stream } from 'effect';
 import { AtomRegistry } from 'effect/reactivity';
 

@@ -5,8 +5,8 @@ import { assert, describe, it } from '@effect/vitest';
 import type { HostServices } from '@lib/context-services';
 import { mapFsTestServices } from '@lib/hoa-home/testing';
 import type { MapFsEntry } from '@lib/hoa-home/testing';
-import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
-import { StoreNotReady } from '@lib/hub/protocol';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
+import { StoreNotReady } from '@lib/orchestration/protocol';
 import { Deferred, Effect, Fiber, Layer } from 'effect';
 
 import { createHostRuntime } from '../createHostRuntime.ts';

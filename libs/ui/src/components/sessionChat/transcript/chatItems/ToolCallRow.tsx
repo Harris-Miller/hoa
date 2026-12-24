@@ -1,4 +1,4 @@
-import type { ToolKind } from '@lib/hub/harness/sessionUpdateReducer';
+import type { ToolKind } from '@lib/orchestration/harness/sessionUpdateReducer';
 import {
   ArrowLeftRight,
   Brain,

@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest';
-import { MAX_LIST_PAGES } from '@lib/hub/harness/listSessionPages';
+import { MAX_LIST_PAGES } from '@lib/orchestration/harness/listSessionPages';
 import { Effect } from 'effect';
 
 import {

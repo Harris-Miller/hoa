@@ -5,9 +5,9 @@
 import { resolve } from 'node:path';
 
 import { assert, describe, it } from '@effect/vitest';
-import { initialSessionSnapshot } from '@lib/hub/harness/acpSessionBootstrap';
-import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
-import { sameDirectories } from '@lib/hub/harness/sessionDirectories';
+import { initialSessionSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
+import { sameDirectories } from '@lib/orchestration/harness/sessionDirectories';
 import { Effect, Exit, Layer } from 'effect';
 
 import { makeRecordingAnalytics, summarize } from '../analytics/recordingAnalytics.testing.ts';

@@ -1,6 +1,6 @@
 import { catalogCommandKey } from '@lib/hoa-home';
-import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
-import type { AvailableCommand } from '@lib/hub/harness/sessionUpdateReducer';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import type { AvailableCommand } from '@lib/orchestration/harness/sessionUpdateReducer';
 import { Fzf } from 'fzf';
 
 import { isCommandHidden } from '../../../../host/commandVisibilityPrefs.ts';

@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 import { assert, it } from '@effect/vitest';
-import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
-import { harness, subagent } from '@lib/hub/harness/harnessSnapshot.testing';
-import { applyLiveSessionUpdate } from '@lib/hub/harness/harnessStateTransitions';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
+import { harness, subagent } from '@lib/orchestration/harness/harnessSnapshot.testing';
+import { applyLiveSessionUpdate } from '@lib/orchestration/harness/harnessStateTransitions';
 import { act, cleanup } from '@testing-library/react';
 import { Effect } from 'effect';
 import { Profiler } from 'react';

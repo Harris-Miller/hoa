@@ -1,6 +1,6 @@
-import { forksAtMessage } from '@lib/hub/harness/agentCapabilities';
-import { hasPendingInteraction } from '@lib/hub/harness/pendingInteractions';
-import { rewindCursorForItem } from '@lib/hub/harness/sessionUpdateReducer';
+import { forksAtMessage } from '@lib/orchestration/harness/agentCapabilities';
+import { hasPendingInteraction } from '@lib/orchestration/harness/pendingInteractions';
+import { rewindCursorForItem } from '@lib/orchestration/harness/sessionUpdateReducer';
 import { Atom } from 'effect/reactivity';
 
 import {

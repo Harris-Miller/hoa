@@ -1,4 +1,4 @@
-import type { AvailableCommand, ChatItem } from '@lib/hub/harness/sessionUpdateReducer';
+import type { AvailableCommand, ChatItem } from '@lib/orchestration/harness/sessionUpdateReducer';
 import { Brain } from 'lucide-react';
 import { memo, useEffect, useState } from 'react';
 import type { FC } from 'react';

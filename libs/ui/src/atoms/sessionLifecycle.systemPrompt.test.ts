@@ -6,11 +6,11 @@ import {
   initialSessionSnapshot,
   normalizeSessionInfo,
   normalizeSessionInfoFromNew,
-} from '@lib/hub/harness/acpSessionBootstrap';
-import type { HistoryEntry, SessionSnapshot } from '@lib/hub/harness/acpSessionBootstrap';
-import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
-import { decodeHistoryEntry } from '@lib/hub/harness/historyEntry';
-import { appendUserChatMessage } from '@lib/hub/harness/sessionUpdateReducer';
+} from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { HistoryEntry, SessionSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
+import { decodeHistoryEntry } from '@lib/orchestration/harness/historyEntry';
+import { appendUserChatMessage } from '@lib/orchestration/harness/sessionUpdateReducer';
 import { Effect } from 'effect';
 
 import { createHostRuntime } from '../createHostRuntime.ts';

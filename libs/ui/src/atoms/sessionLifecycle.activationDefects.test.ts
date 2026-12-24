@@ -1,8 +1,8 @@
 /** A failed activation records the defects of the latest inbound failure in the RPC wire log. */
 import { assert, describe, it } from '@effect/vitest';
-import { initialSessionSnapshot } from '@lib/hub/harness/acpSessionBootstrap';
-import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
-import { appendRpcWireEntry } from '@lib/hub/harness/rpcWireLog';
+import { initialSessionSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
+import { appendRpcWireEntry } from '@lib/orchestration/harness/rpcWireLog';
 import { Effect } from 'effect';
 
 import { createHostRuntime } from '../createHostRuntime.ts';

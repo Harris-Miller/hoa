@@ -1,4 +1,4 @@
-import type { NormalizedSelectConfigOption } from '@lib/hub/harness/acpSessionBootstrap';
+import type { NormalizedSelectConfigOption } from '@lib/orchestration/harness/acpSessionBootstrap';
 
 /** Presentation row for a select MenuItem (label/disabled already resolved). */
 export type SelectChoiceView = {

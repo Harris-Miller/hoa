@@ -1,6 +1,6 @@
 import { useAtomValue } from '@effect/atom-react';
-import type { AvailableCommand, UserMessageImageRef } from '@lib/hub/harness/sessionUpdateReducer';
-import { prepareChatMarkdownText } from '@lib/hub/harness/stripEmbeddedContextBlocks';
+import type { AvailableCommand, UserMessageImageRef } from '@lib/orchestration/harness/sessionUpdateReducer';
+import { prepareChatMarkdownText } from '@lib/orchestration/harness/stripEmbeddedContextBlocks';
 import { cn } from 'cn';
 import { ImageOff } from 'lucide-react';
 import { useEffect, useState } from 'react';

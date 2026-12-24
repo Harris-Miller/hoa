@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { RegistryContext } from '@effect/atom-react';
 import { assert, describe, it } from '@effect/vitest';
-import { DEFAULT_SEED_TEXT } from '@lib/hub/harness/handoffDocument';
+import { DEFAULT_SEED_TEXT } from '@lib/orchestration/harness/handoffDocument';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { Effect, Layer } from 'effect';
 import { layerNoop } from 'effect/FileSystem';

@@ -1,5 +1,5 @@
-import { checkNodePrerequisite, isNodePrerequisiteMet } from '@lib/hub/harness/nodePrerequisite';
-import type { NodePrerequisite } from '@lib/hub/harness/nodePrerequisite';
+import { checkNodePrerequisite, isNodePrerequisiteMet } from '@lib/orchestration/harness/nodePrerequisite';
+import type { NodePrerequisite } from '@lib/orchestration/harness/nodePrerequisite';
 /** Blocking bootstrap gate: require a global Node >= 22.16 (npm is checked where managed runtimes are downloaded). Cannot be dismissed; Retry re-runs the check. */
 import { useCallback, useState } from 'react';
 import type { FC, ReactNode } from 'react';

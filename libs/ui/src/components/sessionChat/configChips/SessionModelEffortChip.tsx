@@ -1,7 +1,10 @@
-import type { NormalizedConfigOption, NormalizedSelectConfigOption } from '@lib/hub/harness/acpSessionBootstrap';
-import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
-import type { ModelPickerPrefs } from '@lib/hub/harness/modelPickerPrefs';
-import type { ConfigValueDiff } from '@lib/hub/harness/sessionConfiguration';
+import type {
+  NormalizedConfigOption,
+  NormalizedSelectConfigOption,
+} from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import type { ModelPickerPrefs } from '@lib/orchestration/harness/modelPickerPrefs';
+import type { ConfigValueDiff } from '@lib/orchestration/harness/sessionConfiguration';
 import { useState } from 'react';
 import type { FC } from 'react';
 

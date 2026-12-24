@@ -3,7 +3,7 @@
  * the Node prerequisite and settings barriers. Closing it never unmounts providers.
  */
 import { useAtom } from '@effect/atom-react';
-import { overallStatus, STATUS_META } from '@lib/hub/harness/providerView';
+import { overallStatus, STATUS_META } from '@lib/orchestration/harness/providerView';
 import { useState } from 'react';
 import type { FC } from 'react';
 

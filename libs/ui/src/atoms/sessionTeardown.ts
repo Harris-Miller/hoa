@@ -1,9 +1,9 @@
-import { isRewindPending, isUsablePhase } from '@lib/hub/harness/acpSessionBootstrap';
-import { closeOnAgent } from '@lib/hub/harness/closeOnAgent';
-import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
-import { beginSessionClose, dropSession, endSessionClose } from '@lib/hub/harness/harnessStateTransitions';
-import { deleteSession as deleteOnAgent } from '@lib/hub/harness/sessionRpc';
-import { annotateLaunchTargetLogs, annotateSessionLogs } from '@lib/hub/harness/sessionTelemetry';
+import { isRewindPending, isUsablePhase } from '@lib/orchestration/harness/acpSessionBootstrap';
+import { closeOnAgent } from '@lib/orchestration/harness/closeOnAgent';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
+import { beginSessionClose, dropSession, endSessionClose } from '@lib/orchestration/harness/harnessStateTransitions';
+import { deleteSession as deleteOnAgent } from '@lib/orchestration/harness/sessionRpc';
+import { annotateLaunchTargetLogs, annotateSessionLogs } from '@lib/orchestration/harness/sessionTelemetry';
 import { Effect, Exit } from 'effect';
 
 import { HoaStateUnavailable } from '../host/hoaStateUnavailable.ts';

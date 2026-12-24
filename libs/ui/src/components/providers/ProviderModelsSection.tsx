@@ -2,15 +2,15 @@
 import { DragDropProvider } from '@dnd-kit/react';
 import { isSortable, useSortable } from '@dnd-kit/react/sortable';
 import { useAtom, useAtomSet, useAtomValue } from '@effect/atom-react';
-import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
-import { advertisedModelChoices } from '@lib/hub/harness/configOptionIndexUi';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import { advertisedModelChoices } from '@lib/orchestration/harness/configOptionIndexUi';
 import {
   orderAfterDrop,
   orderedModelIds,
   pruneHidden,
   setAllModelsHidden,
   setModelHidden,
-} from '@lib/hub/harness/modelPickerPrefs';
+} from '@lib/orchestration/harness/modelPickerPrefs';
 import { cn } from 'cn';
 import { Cause } from 'effect';
 import { AsyncResult } from 'effect/reactivity';

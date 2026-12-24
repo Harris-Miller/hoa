@@ -1,6 +1,6 @@
-import type { NormalizedConfigOption } from '@lib/hub/harness/acpSessionBootstrap';
-import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
-import type { ConfigValueDiff } from '@lib/hub/harness/sessionConfiguration';
+import type { NormalizedConfigOption } from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import type { ConfigValueDiff } from '@lib/orchestration/harness/sessionConfiguration';
 import { useId } from 'react';
 import type { FC, ReactNode } from 'react';
 

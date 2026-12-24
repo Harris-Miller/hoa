@@ -4,7 +4,7 @@
  */
 import { OS } from '@lib/context-services';
 import { readWorkspaceFolders } from '@lib/hoa-home';
-import { MOUNTED_AGENT_LAUNCH_TARGETS } from '@lib/hub/harness/agentLaunchTarget';
+import { MOUNTED_AGENT_LAUNCH_TARGETS } from '@lib/orchestration/harness/agentLaunchTarget';
 import { Effect, Redacted, Schema } from 'effect';
 import type { FileSystem } from 'effect/FileSystem';
 import { Path } from 'effect/Path';

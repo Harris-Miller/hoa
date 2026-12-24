@@ -3,12 +3,12 @@
  * backend harness (Bootstrap phase, Config option index) and the Provider (CLI, runtime, download) — and the Provider's
  * reason outranks the harness's. Pickers render every enabled target; unusable ones are disabled and show the reason.
  */
-import { isUsablePhase } from '@lib/hub/harness/acpSessionBootstrap';
-import type { AcpBootstrapPhase } from '@lib/hub/harness/acpSessionBootstrap';
-import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
-import type { HarnessFailure } from '@lib/hub/harness/harnessFailure';
-import { unavailableReason } from '@lib/hub/harness/providerView';
-import type { ProviderView } from '@lib/hub/harness/providerView';
+import { isUsablePhase } from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { AcpBootstrapPhase } from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import type { HarnessFailure } from '@lib/orchestration/harness/harnessFailure';
+import { unavailableReason } from '@lib/orchestration/harness/providerView';
+import type { ProviderView } from '@lib/orchestration/harness/providerView';
 
 export type UnavailableReasons = Readonly<Partial<Record<AgentLaunchTarget, string>>>;
 

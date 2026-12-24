@@ -9,10 +9,10 @@ import {
   sanitizeConfigValuesForIndex,
   startingModelId,
   unavailableModelReset,
-} from '@lib/hub/harness/configOptionIndexUi';
-import { recommendedConfigValues } from '@lib/hub/harness/configProbe';
-import type { ConfigOptionIndex } from '@lib/hub/harness/configProbe';
-import { EMPTY_MODEL_PICKER_PREFS } from '@lib/hub/harness/modelPickerPrefs';
+} from '@lib/orchestration/harness/configOptionIndexUi';
+import { recommendedConfigValues } from '@lib/orchestration/harness/configProbe';
+import type { ConfigOptionIndex } from '@lib/orchestration/harness/configProbe';
+import { EMPTY_MODEL_PICKER_PREFS } from '@lib/orchestration/harness/modelPickerPrefs';
 
 import { configOptionIndexFromProbeResponses, effortOption, modelSelectOption } from './configOptionIndexFixtures.ts';
 

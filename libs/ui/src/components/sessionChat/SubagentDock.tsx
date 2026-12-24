@@ -1,5 +1,5 @@
-import type { NormalizedConfigOption } from '@lib/hub/harness/acpSessionBootstrap';
-import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
+import type { NormalizedConfigOption } from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
 import type { FC } from 'react';
 
 import { Alert } from '#ui/alert';

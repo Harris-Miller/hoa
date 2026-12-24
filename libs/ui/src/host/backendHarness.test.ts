@@ -1,10 +1,10 @@
 import { assert, describe, it } from '@effect/vitest';
 import { makeAcpError } from '@lib/effect-acp';
-import type { AcpBootstrapPhase } from '@lib/hub/harness/acpSessionBootstrap';
-import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
-import type { BackendHarnessCallbacks } from '@lib/hub/harness/backendHarness';
-import type { HarnessFailure } from '@lib/hub/harness/harnessFailure';
-import { BackendNotConnected, createSession, listSessionsPage } from '@lib/hub/harness/sessionRpc';
+import type { AcpBootstrapPhase } from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import type { BackendHarnessCallbacks } from '@lib/orchestration/harness/backendHarness';
+import type { HarnessFailure } from '@lib/orchestration/harness/harnessFailure';
+import { BackendNotConnected, createSession, listSessionsPage } from '@lib/orchestration/harness/sessionRpc';
 import { Deferred, Effect, Fiber } from 'effect';
 import { TestClock } from 'effect/testing';
 import { vi } from 'vitest';
@@ -55,8 +55,8 @@ vi.mock('@lib/effect-acp', async importOriginal => ({
         }),
     ),
 }));
-vi.mock('@lib/hub/harness/acpLaunchCommand', () => ({ makeAcpLaunchCommand: () => Effect.succeed({}) }));
-vi.mock('@lib/hub/harness/configProbe', async importOriginal => ({
+vi.mock('@lib/orchestration/harness/acpLaunchCommand', () => ({ makeAcpLaunchCommand: () => Effect.succeed({}) }));
+vi.mock('@lib/orchestration/harness/configProbe', async importOriginal => ({
   ...(await importOriginal<object>()),
   runConfigProbe: () => {
     control.probeCalls += 1;
@@ -69,7 +69,7 @@ vi.mock('@lib/hub/harness/configProbe', async importOriginal => ({
   runFullConfigProbe: () => control.fullProbe,
 }));
 
-const { probeFreshConfigOptionIndex, runBackendHarness } = await import('@lib/hub/harness/backendHarness');
+const { probeFreshConfigOptionIndex, runBackendHarness } = await import('@lib/orchestration/harness/backendHarness');
 
 const makeHandlers = (events: string[], cached: boolean): BackendHarnessCallbacks => ({
   hasConfigOptionIndex: () => cached,

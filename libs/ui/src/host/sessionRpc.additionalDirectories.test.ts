@@ -1,7 +1,7 @@
 /** Additional directories on the wire: sent by `session/new|load|resume|fork` only when the Agent is capable and the list is non-empty. */
 import { assert, describe, it } from '@effect/vitest';
-import { listSessionPage } from '@lib/hub/harness/listSessionPages';
-import { createSession, forkSession, loadSession, resumeSession } from '@lib/hub/harness/sessionRpc';
+import { listSessionPage } from '@lib/orchestration/harness/listSessionPages';
+import { createSession, forkSession, loadSession, resumeSession } from '@lib/orchestration/harness/sessionRpc';
 import { Effect } from 'effect';
 
 import { CODEX, installFakeAgent } from '../atoms/fakeAgent.testing.ts';

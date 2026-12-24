@@ -4,7 +4,7 @@ import { LexicalExtensionComposer } from '@lexical/react/LexicalExtensionCompose
 import { HistoryPlugin } from '@lexical/react/LexicalHistoryPlugin';
 import { OnChangePlugin } from '@lexical/react/LexicalOnChangePlugin';
 import { PlainTextPlugin } from '@lexical/react/LexicalPlainTextPlugin';
-import type { AvailableCommand } from '@lib/hub/harness/sessionUpdateReducer';
+import type { AvailableCommand } from '@lib/orchestration/harness/sessionUpdateReducer';
 import { cn } from 'cn';
 import { $getRoot, defineExtension } from 'lexical';
 import type { EditorThemeClasses } from 'lexical';

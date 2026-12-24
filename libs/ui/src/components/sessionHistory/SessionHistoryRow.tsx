@@ -1,7 +1,7 @@
 import { useAtomSet, useAtomValue } from '@effect/atom-react';
-import type { UnifiedHistoryEntry } from '@lib/hub/harness/acpSessionBootstrap';
-import { sessionDirectoriesBadge } from '@lib/hub/harness/sessionDirectories';
-import { hasBackgroundActivity } from '@lib/hub/harness/subagent';
+import type { UnifiedHistoryEntry } from '@lib/orchestration/harness/acpSessionBootstrap';
+import { sessionDirectoriesBadge } from '@lib/orchestration/harness/sessionDirectories';
+import { hasBackgroundActivity } from '@lib/orchestration/harness/subagent';
 import { cn } from 'cn';
 import { Archive, FolderTree } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';

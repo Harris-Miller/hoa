@@ -1,12 +1,12 @@
 /** The lifecycle atom fns obey the Agent capabilities the fake Agent advertises in its initialize result. */
 import { assert, describe, it } from '@effect/vitest';
-import { initialSessionSnapshot } from '@lib/hub/harness/acpSessionBootstrap';
-import type { SessionSnapshot, SessionStatus } from '@lib/hub/harness/acpSessionBootstrap';
-import { AgentCapabilityMissing } from '@lib/hub/harness/agentCapabilities';
-import type { AgentCapability } from '@lib/hub/harness/agentCapabilities';
-import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
-import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
-import { appendUserChatMessage, reduceSessionUpdate } from '@lib/hub/harness/sessionUpdateReducer';
+import { initialSessionSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { SessionSnapshot, SessionStatus } from '@lib/orchestration/harness/acpSessionBootstrap';
+import { AgentCapabilityMissing } from '@lib/orchestration/harness/agentCapabilities';
+import type { AgentCapability } from '@lib/orchestration/harness/agentCapabilities';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
+import { appendUserChatMessage, reduceSessionUpdate } from '@lib/orchestration/harness/sessionUpdateReducer';
 import { Effect, Exit } from 'effect';
 
 import { createHostRuntime } from '../createHostRuntime.ts';

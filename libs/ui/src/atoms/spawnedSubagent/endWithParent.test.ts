@@ -1,8 +1,8 @@
 /** A Spawned subagent session's life ends with its parent's: close, delete, Prompt turn cancel, Connection lost. */
 import { assert, describe, it } from '@effect/vitest';
-import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
-import { getSubagent } from '@lib/hub/harness/subagent';
-import { parseSubagentResults } from '@lib/hub/harness/subagentResult';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
+import { getSubagent } from '@lib/orchestration/harness/subagent';
+import { parseSubagentResults } from '@lib/orchestration/harness/subagentResult';
 import { Deferred, Effect, Fiber } from 'effect';
 import { TestClock } from 'effect/testing';
 

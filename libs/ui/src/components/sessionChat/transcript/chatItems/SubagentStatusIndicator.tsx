@@ -1,4 +1,4 @@
-import type { SubagentStatus } from '@lib/hub/harness/subagent';
+import type { SubagentStatus } from '@lib/orchestration/harness/subagent';
 import { CircleCheck, CircleHelp, CircleX, TriangleAlert } from 'lucide-react';
 import type { FC, ReactNode } from 'react';
 import { memo } from 'react';

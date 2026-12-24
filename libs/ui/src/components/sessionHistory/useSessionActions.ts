@@ -1,6 +1,6 @@
 import { useAtomSet, useAtomValue } from '@effect/atom-react';
-import { isUsablePhase } from '@lib/hub/harness/acpSessionBootstrap';
-import type { UnifiedHistoryEntry } from '@lib/hub/harness/acpSessionBootstrap';
+import { isUsablePhase } from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { UnifiedHistoryEntry } from '@lib/orchestration/harness/acpSessionBootstrap';
 
 import { backendHarnessSnapshotAtom } from '../../atoms/backendState.atoms.ts';
 import {

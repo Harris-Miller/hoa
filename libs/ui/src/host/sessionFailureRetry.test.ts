@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest';
-import type { ChatItem } from '@lib/hub/harness/sessionUpdateReducer';
+import type { ChatItem } from '@lib/orchestration/harness/sessionUpdateReducer';
 import { Option } from 'effect';
 
 import { canContinueFailure, isLimitFailure, retryableUserMessage } from './sessionFailureRetry.ts';

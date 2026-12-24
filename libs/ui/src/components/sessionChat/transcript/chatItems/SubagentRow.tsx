@@ -1,5 +1,5 @@
 import { useAtomSet, useAtomValue } from '@effect/atom-react';
-import { SUBAGENT_FALLBACK_NAME } from '@lib/hub/harness/subagent';
+import { SUBAGENT_FALLBACK_NAME } from '@lib/orchestration/harness/subagent';
 import type { FC, ReactNode } from 'react';
 import { memo } from 'react';
 

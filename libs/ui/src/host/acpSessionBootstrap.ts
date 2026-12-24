@@ -1,1 +1,1 @@
-export * from '@lib/hub/harness/acpSessionBootstrap';
+export * from '@lib/orchestration/harness/acpSessionBootstrap';

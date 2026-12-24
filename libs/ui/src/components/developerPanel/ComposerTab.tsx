@@ -1,8 +1,8 @@
 /** Live preview of ContentBlock[] the composer draft would send on session/prompt. */
 import { useAtomValue } from '@effect/atom-react';
 import type { ContentBlock } from '@lib/effect-acp';
-import { NO_AGENT_CAPABILITIES } from '@lib/hub/harness/agentCapabilities';
-import { promptBlocksFromComposerDraft } from '@lib/hub/harness/draftToContentBlocks';
+import { NO_AGENT_CAPABILITIES } from '@lib/orchestration/harness/agentCapabilities';
+import { promptBlocksFromComposerDraft } from '@lib/orchestration/harness/draftToContentBlocks';
 import { useEffect, useState } from 'react';
 import type { FC } from 'react';
 

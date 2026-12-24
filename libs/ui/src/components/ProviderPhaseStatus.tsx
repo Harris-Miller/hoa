@@ -1,7 +1,7 @@
 import { useAtomSet } from '@effect/atom-react';
-import type { AcpBootstrapPhase } from '@lib/hub/harness/acpSessionBootstrap';
-import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
-import type { HarnessFailure } from '@lib/hub/harness/harnessFailure';
+import type { AcpBootstrapPhase } from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import type { HarnessFailure } from '@lib/orchestration/harness/harnessFailure';
 import { cn } from 'cn';
 import type { FC } from 'react';
 

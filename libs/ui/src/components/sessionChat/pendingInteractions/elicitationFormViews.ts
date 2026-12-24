@@ -6,7 +6,7 @@ import {
   ElicitationStringProperty,
 } from '@lib/effect-acp';
 import type { CreateElicitationFormRequest, ElicitationContent, ElicitationPropertySchema } from '@lib/effect-acp';
-import type { ElicitationSummaryRow } from '@lib/hub/harness/sessionUpdateReducer';
+import type { ElicitationSummaryRow } from '@lib/orchestration/harness/sessionUpdateReducer';
 import { Schema } from 'effect';
 
 export type ElicitationChoice = { readonly label: string; readonly value: string };

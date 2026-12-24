@@ -1,7 +1,10 @@
 import { join, sep } from 'node:path';
 
 import { assert, describe, it } from '@effect/vitest';
-import type { NormalizedBooleanConfigOption, NormalizedSelectConfigOption } from '@lib/hub/harness/acpSessionBootstrap';
+import type {
+  NormalizedBooleanConfigOption,
+  NormalizedSelectConfigOption,
+} from '@lib/orchestration/harness/acpSessionBootstrap';
 import {
   configOptionIndexIsNonempty,
   ConfigProbeError,
@@ -10,7 +13,7 @@ import {
   runAuthProbe,
   runConfigProbe,
   runFullConfigProbe,
-} from '@lib/hub/harness/configProbe';
+} from '@lib/orchestration/harness/configProbe';
 import { Effect, Exit } from 'effect';
 import { layerNoop } from 'effect/FileSystem';
 

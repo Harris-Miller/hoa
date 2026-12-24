@@ -1,4 +1,4 @@
-import type { ComposerImageAttachment } from '@lib/hub/harness/composerImageAttachment';
+import type { ComposerImageAttachment } from '@lib/orchestration/harness/composerImageAttachment';
 /** Horizontal thumbnail strip for composer image attachments (click opens in the Host editor, or a lightbox when unsupported; hover-X removes). */
 import { useState } from 'react';
 import type { FC } from 'react';

@@ -1,4 +1,4 @@
-import type { ChatItem, SessionFailureItem } from '@lib/hub/harness/sessionUpdateReducer';
+import type { ChatItem, SessionFailureItem } from '@lib/orchestration/harness/sessionUpdateReducer';
 import { Option } from 'effect';
 
 type UserMessageItem = Extract<ChatItem, { kind: 'user_message' }>;

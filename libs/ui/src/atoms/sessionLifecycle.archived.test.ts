@@ -1,7 +1,7 @@
 /** Archived History entries: activating one unarchives it first; Archive flips the app-owned flag locally, agent-side calls are best-effort. */
 import { assert, describe, it } from '@effect/vitest';
-import { initialSessionSnapshot } from '@lib/hub/harness/acpSessionBootstrap';
-import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
+import { initialSessionSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
 import { Effect, Exit, Fiber } from 'effect';
 
 import { createHostRuntime } from '../createHostRuntime.ts';

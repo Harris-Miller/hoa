@@ -2,7 +2,7 @@
 import { join, resolve } from 'node:path';
 
 import { assert, describe, it } from '@effect/vitest';
-import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
 import { Effect } from 'effect';
 
 import { hubStore } from '../host/hubStore.ts';

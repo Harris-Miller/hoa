@@ -1,11 +1,11 @@
-/** The Harness event fold (`@lib/hub/harness/harnessEventFold`) with this window's consequences. */
+/** The Harness event fold (`@lib/orchestration/harness/harnessEventFold`) with this window's consequences. */
 import type { HostServices } from '@lib/context-services';
-import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
-import { makeHarnessEventFold as makePortableEventFold } from '@lib/hub/harness/harnessEventFold';
-import type { HarnessEventFold } from '@lib/hub/harness/harnessEventFold';
-import { withNewModelsFirst } from '@lib/hub/harness/modelPickerPrefs';
-import type { ModelPickerPrefs } from '@lib/hub/harness/modelPickerPrefs';
-import { annotateLaunchTargetLogs } from '@lib/hub/harness/sessionTelemetry';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import { makeHarnessEventFold as makePortableEventFold } from '@lib/orchestration/harness/harnessEventFold';
+import type { HarnessEventFold } from '@lib/orchestration/harness/harnessEventFold';
+import { withNewModelsFirst } from '@lib/orchestration/harness/modelPickerPrefs';
+import type { ModelPickerPrefs } from '@lib/orchestration/harness/modelPickerPrefs';
+import { annotateLaunchTargetLogs } from '@lib/orchestration/harness/sessionTelemetry';
 import { Effect, Redacted } from 'effect';
 import type { AtomRegistry } from 'effect/reactivity';
 

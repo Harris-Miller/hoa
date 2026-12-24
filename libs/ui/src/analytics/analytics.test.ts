@@ -1,9 +1,9 @@
 import { join, resolve } from 'node:path';
 
 import { assert, describe, it } from '@effect/vitest';
-import { initialSessionSnapshot } from '@lib/hub/harness/acpSessionBootstrap';
-import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
-import type { PendingElicitation, PendingPermission } from '@lib/hub/harness/pendingInteractions';
+import { initialSessionSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
+import type { PendingElicitation, PendingPermission } from '@lib/orchestration/harness/pendingInteractions';
 import { Effect, Layer } from 'effect';
 
 import { createChatAtoms } from '../atoms/chat.atoms.ts';

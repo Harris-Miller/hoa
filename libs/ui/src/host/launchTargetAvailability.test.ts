@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest';
-import type { HarnessFailure } from '@lib/hub/harness/harnessFailure';
-import type { ProviderView } from '@lib/hub/harness/providerView';
+import type { HarnessFailure } from '@lib/orchestration/harness/harnessFailure';
+import type { ProviderView } from '@lib/orchestration/harness/providerView';
 
 import { harnessUnavailableReason, withProviderReasons } from './launchTargetAvailability.ts';
 

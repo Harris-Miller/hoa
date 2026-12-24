@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest';
-import { agentLaunchTargetLabel } from '@lib/hub/harness/agentLaunchTarget';
+import { agentLaunchTargetLabel } from '@lib/orchestration/harness/agentLaunchTarget';
 
 import { composerPlaceholder } from './composerPlaceholder.ts';
 

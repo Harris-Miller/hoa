@@ -1,8 +1,8 @@
 import { useAtomSet, useAtomValue } from '@effect/atom-react';
-import { isUsablePhase } from '@lib/hub/harness/acpSessionBootstrap';
-import { agentLaunchTargetLabel } from '@lib/hub/harness/agentLaunchTarget';
-import { hasPendingInteraction } from '@lib/hub/harness/pendingInteractions';
-import { describeError } from '@lib/hub/harness/requestError';
+import { isUsablePhase } from '@lib/orchestration/harness/acpSessionBootstrap';
+import { agentLaunchTargetLabel } from '@lib/orchestration/harness/agentLaunchTarget';
+import { hasPendingInteraction } from '@lib/orchestration/harness/pendingInteractions';
+import { describeError } from '@lib/orchestration/harness/requestError';
 import { Fragment, useEffect, useMemo } from 'react';
 import type { FC, ReactNode } from 'react';
 

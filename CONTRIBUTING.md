@@ -37,7 +37,8 @@ A [Turborepo](https://turborepo.com/) + pnpm workspaces monorepo.
 | `libs/effect-acp`                                   | Effect library for the [Agent Client Protocol](https://agentclientprotocol.com/)            |
 | `libs/mock-acp-agent`                               | Scripted mock ACP agent for deterministic tests ([README](./libs/mock-acp-agent/README.md)) |
 | `libs/hoa-home`                                     | HOA's on-disk home (`~/.hoa`): settings, Projects, provider runtimes                        |
-| `libs/hub`                                          | Machine-wide MCP hub process shared by every HOA client                                     |
+| `apps/hub`                                          | Standalone Node application for the machine-wide Hub                                        |
+| `libs/orchestration`                                | Portable Agent Harness, Hub protocol schemas and telemetry keys                             |
 | `libs/context-services`                             | Portable host abstractions (Effect services)                                                |
 | `libs/context-services-{node,tauri,vscode-webview}` | Live implementations of those services per host                                             |
 | `libs/analytics-posthog`                            | PostHog implementation of product Analytics                                                 |

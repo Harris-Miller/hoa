@@ -1,11 +1,16 @@
-import { supportsMcpHttp } from '@lib/hub/harness/agentCapabilities';
+import { supportsMcpHttp } from '@lib/orchestration/harness/agentCapabilities';
 import {
   agentLaunchTargetLabel,
   knownLaunchTarget,
   MOUNTED_AGENT_LAUNCH_TARGETS,
-} from '@lib/hub/harness/agentLaunchTarget';
+} from '@lib/orchestration/harness/agentLaunchTarget';
 /** The Hub adapter for the subagent tools: lists targets; spawn, wait and cancel decode args and call the Spawned subagent module. */
-import { CancelSubagentArgs, ListSubagentTargetsArgs, SpawnSubagentArgs, WaitSubagentArgs } from '@lib/hub/protocol';
+import {
+  CancelSubagentArgs,
+  ListSubagentTargetsArgs,
+  SpawnSubagentArgs,
+  WaitSubagentArgs,
+} from '@lib/orchestration/protocol';
 import { Effect } from 'effect';
 import { Path } from 'effect/Path';
 

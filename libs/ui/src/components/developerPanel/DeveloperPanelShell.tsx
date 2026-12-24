@@ -1,8 +1,8 @@
 import { useAtomValue } from '@effect/atom-react';
-import type { SessionSnapshot } from '@lib/hub/harness/acpSessionBootstrap';
-import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
-import { agentLaunchTargetLabel, MOUNTED_AGENT_LAUNCH_TARGETS } from '@lib/hub/harness/agentLaunchTarget';
-import type { RpcWireEntry } from '@lib/hub/harness/backendHarness';
+import type { SessionSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import { agentLaunchTargetLabel, MOUNTED_AGENT_LAUNCH_TARGETS } from '@lib/orchestration/harness/agentLaunchTarget';
+import type { RpcWireEntry } from '@lib/orchestration/harness/backendHarness';
 import { cn } from 'cn';
 import { X } from 'lucide-react';
 import { useMemo, useState } from 'react';

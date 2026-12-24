@@ -4,11 +4,11 @@
  * the foreground wait and its bound, promotion to a background Subagent report, and cancel when the caller's turn ends.
  */
 import type { HostServices } from '@lib/context-services';
-import type { AgentLaunchTarget, SessionRef } from '@lib/hub/harness/agentLaunchTarget';
-import type { ConfigOptionValues } from '@lib/hub/harness/configProbe';
-import { describeError } from '@lib/hub/harness/requestError';
-import { getPromptSpan } from '@lib/hub/harness/sessionRpc';
-import { MAX_SUBAGENT_WAIT_MS } from '@lib/hub/protocol';
+import type { AgentLaunchTarget, SessionRef } from '@lib/orchestration/harness/agentLaunchTarget';
+import type { ConfigOptionValues } from '@lib/orchestration/harness/configProbe';
+import { describeError } from '@lib/orchestration/harness/requestError';
+import { getPromptSpan } from '@lib/orchestration/harness/sessionRpc';
+import { MAX_SUBAGENT_WAIT_MS } from '@lib/orchestration/protocol';
 import { Deferred, Duration, Effect, Stream } from 'effect';
 import { AtomRegistry } from 'effect/reactivity';
 

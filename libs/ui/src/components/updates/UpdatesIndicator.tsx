@@ -1,4 +1,4 @@
-import { PROVIDER_META } from '@lib/hub/harness/providerView';
+import { PROVIDER_META } from '@lib/orchestration/harness/providerView';
 /** Updates indicator: icon button beside the Settings gear; popover lists pending Provider/App updates with actions. */
 import type { FC } from 'react';
 

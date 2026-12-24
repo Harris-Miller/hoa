@@ -1,11 +1,11 @@
-import { isSessionActiveOrActivating } from '@lib/hub/harness/acpSessionBootstrap';
-import { MOUNTED_AGENT_LAUNCH_TARGETS } from '@lib/hub/harness/agentLaunchTarget';
-import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
-import type { ConfigOptionIndex } from '@lib/hub/harness/configProbe';
-import { committedHarnessSnapshot, updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
-import { failActivation } from '@lib/hub/harness/harnessStateTransitions';
-import { probeConfigOptionIndex, publishRescannedIndex } from '@lib/hub/harness/sessionRpc';
-import { annotateLaunchTargetLogs } from '@lib/hub/harness/sessionTelemetry';
+import { isSessionActiveOrActivating } from '@lib/orchestration/harness/acpSessionBootstrap';
+import { MOUNTED_AGENT_LAUNCH_TARGETS } from '@lib/orchestration/harness/agentLaunchTarget';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import type { ConfigOptionIndex } from '@lib/orchestration/harness/configProbe';
+import { committedHarnessSnapshot, updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
+import { failActivation } from '@lib/orchestration/harness/harnessStateTransitions';
+import { probeConfigOptionIndex, publishRescannedIndex } from '@lib/orchestration/harness/sessionRpc';
+import { annotateLaunchTargetLogs } from '@lib/orchestration/harness/sessionTelemetry';
 import { Duration, Effect, Schema, Semaphore } from 'effect';
 
 import { awaitHubSettled } from '../host/hubConnection.ts';

@@ -3,9 +3,9 @@
  * Trigger becomes on each change, where keyboard focus goes, and what choosing an item does to the draft. Pure; the
  * view holds one {@link ComposerMenuState} and renders.
  */
-import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
-import { mimeTypeForImagePath } from '@lib/hub/harness/composerImageAttachment';
-import type { AvailableCommand } from '@lib/hub/harness/sessionUpdateReducer';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import { mimeTypeForImagePath } from '@lib/orchestration/harness/composerImageAttachment';
+import type { AvailableCommand } from '@lib/orchestration/harness/sessionUpdateReducer';
 
 import type { FdListingEntry } from '../../../../host/fdListing.ts';
 import { commandInvocation } from '../../chips/chipSegments.ts';

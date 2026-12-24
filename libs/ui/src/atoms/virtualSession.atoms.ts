@@ -26,11 +26,11 @@
 import type { HostServices } from '@lib/context-services';
 import { acpErrorMessage } from '@lib/effect-acp';
 import { normalizeProjectDirectories } from '@lib/hoa-home';
-import { isUsablePhase } from '@lib/hub/harness/acpSessionBootstrap';
-import type { BackendHarnessSnapshot } from '@lib/hub/harness/acpSessionBootstrap';
-import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
-import { closeOnAgent } from '@lib/hub/harness/closeOnAgent';
-import type { ComposerImageAttachment } from '@lib/hub/harness/composerImageAttachment';
+import { isUsablePhase } from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { BackendHarnessSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import { closeOnAgent } from '@lib/orchestration/harness/closeOnAgent';
+import type { ComposerImageAttachment } from '@lib/orchestration/harness/composerImageAttachment';
 import {
   effectiveVirtualValues,
   hardResetForAgent,
@@ -38,27 +38,27 @@ import {
   resetUnsupportedConfigValues,
   rowForModel,
   sanitizeConfigValuesForIndex,
-} from '@lib/hub/harness/configOptionIndexUi';
-import { preserveConfigValuesOnModelChange } from '@lib/hub/harness/configProbe';
-import type { ConfigOptionIndex, ConfigOptionValues } from '@lib/hub/harness/configProbe';
-import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
+} from '@lib/orchestration/harness/configOptionIndexUi';
+import { preserveConfigValuesOnModelChange } from '@lib/orchestration/harness/configProbe';
+import type { ConfigOptionIndex, ConfigOptionValues } from '@lib/orchestration/harness/configProbe';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
 import {
   bindSession,
   dropSession,
   dropSessionIfPresent,
   setSessionWorkspaceFile,
-} from '@lib/hub/harness/harnessStateTransitions';
-import { acpErrorOfCause, requestErrorDetails } from '@lib/hub/harness/requestError';
-import { applySessionConfigValue, configureNewSession } from '@lib/hub/harness/sessionConfigChange';
-import { normalizeSessionDirectories, sameDirectories } from '@lib/hub/harness/sessionDirectories';
-import type { SessionDirectories } from '@lib/hub/harness/sessionDirectories';
-import { historyEntryFromNew } from '@lib/hub/harness/sessionMaterialize';
-import { createSession, deleteSession } from '@lib/hub/harness/sessionRpc';
-import { normalizeSystemPrompt, SystemPromptRefused } from '@lib/hub/harness/sessionSystemPrompt';
-import type { SessionSystemPrompt } from '@lib/hub/harness/sessionSystemPrompt';
-import { annotateLaunchTargetLogs, annotateSessionLogs } from '@lib/hub/harness/sessionTelemetry';
-import type { RequestErrorItem } from '@lib/hub/harness/sessionUpdateReducer';
-import { ACP_LAUNCH_TARGET, ACP_SESSION_ID } from '@lib/hub/telemetryKeys';
+} from '@lib/orchestration/harness/harnessStateTransitions';
+import { acpErrorOfCause, requestErrorDetails } from '@lib/orchestration/harness/requestError';
+import { applySessionConfigValue, configureNewSession } from '@lib/orchestration/harness/sessionConfigChange';
+import { normalizeSessionDirectories, sameDirectories } from '@lib/orchestration/harness/sessionDirectories';
+import type { SessionDirectories } from '@lib/orchestration/harness/sessionDirectories';
+import { historyEntryFromNew } from '@lib/orchestration/harness/sessionMaterialize';
+import { createSession, deleteSession } from '@lib/orchestration/harness/sessionRpc';
+import { normalizeSystemPrompt, SystemPromptRefused } from '@lib/orchestration/harness/sessionSystemPrompt';
+import type { SessionSystemPrompt } from '@lib/orchestration/harness/sessionSystemPrompt';
+import { annotateLaunchTargetLogs, annotateSessionLogs } from '@lib/orchestration/harness/sessionTelemetry';
+import type { RequestErrorItem } from '@lib/orchestration/harness/sessionUpdateReducer';
+import { ACP_LAUNCH_TARGET, ACP_SESSION_ID } from '@lib/orchestration/telemetryKeys';
 import { Cause, Deferred, Effect, Exit, Redacted } from 'effect';
 import { Atom } from 'effect/reactivity';
 import type { AtomRegistry } from 'effect/reactivity';

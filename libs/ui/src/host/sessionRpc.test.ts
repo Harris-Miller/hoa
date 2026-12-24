@@ -1,6 +1,10 @@
 import { assert, describe, it } from '@effect/vitest';
-import type { BackendConnectionReports } from '@lib/hub/harness/sessionRpc';
-import { BackendNotConnected, listSessionsPage, registerBackendConnection } from '@lib/hub/harness/sessionRpc';
+import type { BackendConnectionReports } from '@lib/orchestration/harness/sessionRpc';
+import {
+  BackendNotConnected,
+  listSessionsPage,
+  registerBackendConnection,
+} from '@lib/orchestration/harness/sessionRpc';
 import { Effect, Exit, Scope } from 'effect';
 
 import { hubMcpSessions } from './hubSessions.ts';

@@ -1,4 +1,4 @@
-import type { AvailableCommand } from '@lib/hub/harness/sessionUpdateReducer';
+import type { AvailableCommand } from '@lib/orchestration/harness/sessionUpdateReducer';
 /**
  * The draft <-> Lexical mapping (ADR-0009, partially superseded by #591).
  *

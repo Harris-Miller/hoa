@@ -4,7 +4,7 @@
 >
 > Records the target architecture. This page describes the implementation before [#726](https://github.com/Harris-Miller/hoa/issues/726).
 
-Status: describes `libs/ui` and `libs/hub/src/harness` as of 2026-12-24. For the system-level picture see [Sessions and Provider runtimes today](./sessions-and-provider-runtimes.md); for the Hub see [Inside the Hub](./inside-the-hub.md).
+Status: describes `libs/ui` and `libs/orchestration/src/harness` as of 2026-12-24. For the system-level picture see [Sessions and Provider runtimes today](./sessions-and-provider-runtimes.md); for the Hub see [Inside the Hub](./inside-the-hub.md).
 
 This document covers what runs **inside one webview** (the desktop WebView or a VS Code webview):
 
@@ -22,9 +22,9 @@ This document covers what runs **inside one webview** (the desktop WebView or a 
 
 ## Where the code lives
 
-The portable Harness is source in `libs/hub/src/harness/`, imported as `@lib/hub/harness` or `@lib/hub/harness/<module>`. It still **runs in the webview**, on the webview's atom registry and Host services; the Hub does not import it yet (#726, PR 3).
+The portable Harness is source in `libs/orchestration/src/harness/`, imported as `@lib/orchestration/harness` or `@lib/orchestration/harness/<module>`. It still **runs in the webview**, on the webview's atom registry and Host services; the Hub does not import it yet (#726, PR 3).
 
-| Lives in `@lib/hub/harness`                                                                   | Stays in `@lib/ui`                                                                                                                                   |
+| Lives in `@lib/orchestration/harness`                                                         | Stays in `@lib/ui`                                                                                                                                   |
 | --------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
 | State model, reducer, transitions, snapshot writer, atom families, chunk buffer, RPC wire log | Selection and UI selectors (`backendState.atoms.ts`)                                                                                                 |
 | ACP connection, session RPCs, Backend harness and Provider lifecycle                          | Restart Selection policy and the lifecycle AtomFns (`harness.atoms.ts`, `sessionReactivation.ts`)                                                    |

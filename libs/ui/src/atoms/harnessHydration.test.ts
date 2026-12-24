@@ -4,17 +4,17 @@ import { assert, describe, it } from '@effect/vitest';
 import { writeCommandCatalogCache } from '@lib/hoa-home';
 import { mapFsTestServices } from '@lib/hoa-home/testing';
 import type { MapFsEntry } from '@lib/hoa-home/testing';
-import { initialSessionSnapshot, normalizeConfigOptions } from '@lib/hub/harness/acpSessionBootstrap';
-import { toLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
-import { configValuesFromOptions } from '@lib/hub/harness/configProbe';
-import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
+import { initialSessionSnapshot, normalizeConfigOptions } from '@lib/orchestration/harness/acpSessionBootstrap';
+import { toLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import { configValuesFromOptions } from '@lib/orchestration/harness/configProbe';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
 import {
   beginConfigChange,
   beginPromptTurn,
   endConfigChange,
   endPromptTurn,
   markSessionInactive,
-} from '@lib/hub/harness/harnessStateTransitions';
+} from '@lib/orchestration/harness/harnessStateTransitions';
 import { Effect, Layer } from 'effect';
 
 import { makeRecordingAnalytics } from '../analytics/recordingAnalytics.testing.ts';

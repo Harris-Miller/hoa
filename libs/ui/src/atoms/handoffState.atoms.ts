@@ -1,6 +1,6 @@
-import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
-import type { ConfigOptionValues } from '@lib/hub/harness/configProbe';
-import type { HandoffModeChoice } from '@lib/hub/harness/handoffMode';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import type { ConfigOptionValues } from '@lib/orchestration/harness/configProbe';
+import type { HandoffModeChoice } from '@lib/orchestration/harness/handoffMode';
 import type { Redacted } from 'effect';
 /**
  * Handoff state kept in memory per source session (glossary: Handoff, Handoff retry): the saved retry after a late

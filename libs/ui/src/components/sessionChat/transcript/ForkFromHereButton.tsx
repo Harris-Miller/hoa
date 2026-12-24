@@ -1,6 +1,6 @@
 import { RegistryContext, useAtomSet, useAtomValue } from '@effect/atom-react';
-import { forkPointForItem } from '@lib/hub/harness/forkPoint';
-import type { ForkPoint } from '@lib/hub/harness/forkPoint';
+import { forkPointForItem } from '@lib/orchestration/harness/forkPoint';
+import type { ForkPoint } from '@lib/orchestration/harness/forkPoint';
 import { Atom } from 'effect/reactivity';
 import { GitFork } from 'lucide-react';
 import { useContext, useEffect } from 'react';

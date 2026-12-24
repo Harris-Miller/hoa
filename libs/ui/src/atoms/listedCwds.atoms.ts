@@ -1,4 +1,4 @@
-import type { UnifiedHistoryEntry } from '@lib/hub/harness/acpSessionBootstrap';
+import type { UnifiedHistoryEntry } from '@lib/orchestration/harness/acpSessionBootstrap';
 /** The rows Session History lists on this host: those eligible for its scope. */
 import { Atom } from 'effect/reactivity';
 

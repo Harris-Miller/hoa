@@ -1,6 +1,6 @@
-import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
-import type { RpcWireEntry } from '@lib/hub/harness/backendHarness';
-import { isRecord } from '@lib/hub/harness/isRecord';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import type { RpcWireEntry } from '@lib/orchestration/harness/backendHarness';
+import { isRecord } from '@lib/orchestration/harness/isRecord';
 
 export const RPC_WIRE_FILTER_ALL = 'all';
 

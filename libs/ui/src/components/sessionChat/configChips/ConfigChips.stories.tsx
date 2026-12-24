@@ -1,5 +1,8 @@
-import type { NormalizedConfigOption, NormalizedSelectConfigOption } from '@lib/hub/harness/acpSessionBootstrap';
-import { EMPTY_MODEL_PICKER_PREFS } from '@lib/hub/harness/modelPickerPrefs';
+import type {
+  NormalizedConfigOption,
+  NormalizedSelectConfigOption,
+} from '@lib/orchestration/harness/acpSessionBootstrap';
+import { EMPTY_MODEL_PICKER_PREFS } from '@lib/orchestration/harness/modelPickerPrefs';
 
 import { SessionAccessChip } from './SessionAccessChip.tsx';
 import { SessionAgentChip } from './SessionAgentChip.tsx';

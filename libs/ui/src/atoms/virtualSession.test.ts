@@ -1,10 +1,10 @@
 import { assert, describe, it } from '@effect/vitest';
 import { defaultSettings } from '@lib/hoa-home';
-import { normalizeConfigOptions } from '@lib/hub/harness/acpSessionBootstrap';
-import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
-import type { ConfigOptionIndex } from '@lib/hub/harness/configProbe';
-import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
-import { configValue } from '@lib/hub/harness/sessionConfiguration';
+import { normalizeConfigOptions } from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import type { ConfigOptionIndex } from '@lib/orchestration/harness/configProbe';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
+import { configValue } from '@lib/orchestration/harness/sessionConfiguration';
 import { Deferred, Effect, Exit, Fiber } from 'effect';
 import { AsyncResult } from 'effect/reactivity';
 import type { AtomRegistry } from 'effect/reactivity';

@@ -1,15 +1,15 @@
 import type { HostServices } from '@lib/context-services';
-import { mcpToolPreapprovalMeta } from '@lib/hub/harness/agentCapabilities';
-import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
-import { agentLaunchTargetLabel } from '@lib/hub/harness/agentLaunchTarget';
-import type { McpInjection, McpSessions } from '@lib/hub/harness/mcpSessions';
+import { mcpToolPreapprovalMeta } from '@lib/orchestration/harness/agentCapabilities';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import { agentLaunchTargetLabel } from '@lib/orchestration/harness/agentLaunchTarget';
+import type { McpInjection, McpSessions } from '@lib/orchestration/harness/mcpSessions';
 /**
  * Per-session hub credentials. Each session the Harness creates or loads gets its own bearer token, injected as the
  * hub MCP server on that session RPC; a tool call routed back from the hub names its session by that token. Also
  * records, per session, whether it got a credential and why not, so the UI can disable MCP-backed actions with a reason.
  */
-import { HUB_TOOL_NAMES, MCP_SERVER_NAME } from '@lib/hub/protocol';
-import type { HubToolName } from '@lib/hub/protocol';
+import { HUB_TOOL_NAMES, MCP_SERVER_NAME } from '@lib/orchestration/protocol';
+import type { HubToolName } from '@lib/orchestration/protocol';
 import { Duration, Effect } from 'effect';
 
 import { awaitHub, currentHub, hubAvailability } from './hubConnection.ts';

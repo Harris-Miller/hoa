@@ -8,7 +8,7 @@ A folder inside a git repo (a linked worktree, a subfolder of it or of the prima
 
 ## Consequences
 
-- **The Hub runs a temporary consolidation** (**Worktree consolidation**, `libs/hub/src/worktreeConsolidation.ts`, removed before the first beta, #645) on every start, in the background. It moves or merges the Projects earlier versions made at a worktree or repo subfolder into the root Project, using `git` through `node:child_process` (the hub inherits the client's PATH). All writes are hub-internal; no store request was added for it. Clients drop a Project id that disappears from the list on `projectsChanged`.
+- **The Hub runs a temporary consolidation** (**Worktree consolidation**, `apps/hub/src/worktreeConsolidation.ts`, removed before the first beta, #645) on every start, in the background. It moves or merges the Projects earlier versions made at a worktree or repo subfolder into the root Project, using `git` through `node:child_process` (the hub inherits the client's PATH). All writes are hub-internal; no store request was added for it. Clients drop a Project id that disappears from the list on `projectsChanged`.
 - **Merging is irreversible**: it re-parents the sessions and deletes the merged Project. A one-time backup (`sql-backups/pre-worktree-consolidation.sqlite`) is written before the first change; if it fails, the run is skipped. A Project git cannot answer for, a missing folder and any Project with Additional directories are skipped and retried next start.
 - **`orphanSession` takes the Project a Project-less session returns under**, so Unlink and Delete Workstream no longer refuse such a session (it gets the Project at its folder's repo root, created when needed).
 

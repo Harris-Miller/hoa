@@ -1,6 +1,6 @@
 import { useAtomValue } from '@effect/atom-react';
-import type { NormalizedConfigOption } from '@lib/hub/harness/acpSessionBootstrap';
-import type { ConfigValueDiff } from '@lib/hub/harness/sessionConfiguration';
+import type { NormalizedConfigOption } from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { ConfigValueDiff } from '@lib/orchestration/harness/sessionConfiguration';
 import { useMemo } from 'react';
 import type { FC } from 'react';
 

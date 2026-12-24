@@ -3,13 +3,13 @@
  * it. Project relocation also reopens active sessions in this Harness.
  */
 import { normalizeProjectPath } from '@lib/hoa-home/projectPaths';
-import type { BackendHarnessSnapshot } from '@lib/hub/harness/acpSessionBootstrap';
-import { ALL_AGENT_LAUNCH_TARGETS } from '@lib/hub/harness/agentLaunchTarget';
-import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
-import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
-import { failActivation } from '@lib/hub/harness/harnessStateTransitions';
-import { StaleMove } from '@lib/hub/protocol';
-import type { StoreTrackedSession } from '@lib/hub/protocol';
+import type { BackendHarnessSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
+import { ALL_AGENT_LAUNCH_TARGETS } from '@lib/orchestration/harness/agentLaunchTarget';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
+import { failActivation } from '@lib/orchestration/harness/harnessStateTransitions';
+import { StaleMove } from '@lib/orchestration/protocol';
+import type { StoreTrackedSession } from '@lib/orchestration/protocol';
 import { Effect, Schema } from 'effect';
 import type { AtomRegistry } from 'effect/reactivity';
 

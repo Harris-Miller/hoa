@@ -7,16 +7,16 @@
     },
     "tauri:build": {
       "inputs": ["$TURBO_DEFAULT$", ".env", ".env.*"],
-      "dependsOn": ["hoa-vscode#package", "@lib/hub#build"]
+      "dependsOn": ["hoa-vscode#package", "@apps/hub#build"]
     },
     "tauri:build:dev": {
-      "dependsOn": ["hoa-vscode#package:dev", "@lib/hub#build"]
+      "dependsOn": ["hoa-vscode#package:dev", "@apps/hub#build"]
     },
     "tauri:build:e2e": {
-      "dependsOn": ["@lib/hub#build"]
+      "dependsOn": ["@apps/hub#build"]
     },
     "tauri:dev": {
-      "dependsOn": ["@lib/hub#build"]
+      "dependsOn": ["@apps/hub#build"]
     }
   }
 }

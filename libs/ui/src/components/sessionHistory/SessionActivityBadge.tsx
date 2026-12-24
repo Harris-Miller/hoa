@@ -1,4 +1,4 @@
-import type { AirActivityState } from '@lib/hub/harness/airMeta';
+import type { AirActivityState } from '@lib/orchestration/harness/airMeta';
 import { CircleAlert, MessageCircleQuestion } from 'lucide-react';
 import type { FC } from 'react';
 

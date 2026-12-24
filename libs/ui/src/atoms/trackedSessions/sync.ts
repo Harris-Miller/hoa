@@ -6,12 +6,12 @@
  * See `store.ts` for `lastWritten`. Implementation: import `./index.ts` from outside this directory.
  */
 import type { HostServices } from '@lib/context-services';
-import type { HistoryEntry } from '@lib/hub/harness/acpSessionBootstrap';
-import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
-import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
-import { replaceSessionHistory } from '@lib/hub/harness/harnessStateTransitions';
-import { annotateLaunchTargetLogs } from '@lib/hub/harness/sessionTelemetry';
-import type { StoreError, StoreTrackedSession } from '@lib/hub/protocol';
+import type { HistoryEntry } from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
+import { replaceSessionHistory } from '@lib/orchestration/harness/harnessStateTransitions';
+import { annotateLaunchTargetLogs } from '@lib/orchestration/harness/sessionTelemetry';
+import type { StoreError, StoreTrackedSession } from '@lib/orchestration/protocol';
 import { Effect, Exit, Redacted } from 'effect';
 import type { AtomRegistry } from 'effect/reactivity';
 

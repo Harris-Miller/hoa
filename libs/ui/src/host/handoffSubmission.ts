@@ -1,12 +1,12 @@
-import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
-import { renderHandoffDocument } from '@lib/hub/harness/handoffDocument';
-import { HANDOFF_RECEIVED_TEXT } from '@lib/hub/harness/handoffToolCall';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import { renderHandoffDocument } from '@lib/orchestration/harness/handoffDocument';
+import { HANDOFF_RECEIVED_TEXT } from '@lib/orchestration/harness/handoffToolCall';
 /**
  * How a Handoff receives its document: the source session's agent calls the hub's `submit_handoff` tool, which lands
  * here as a tool call from that session. Only a call made while the Handoff is waiting counts, so output from earlier
  * turns can never be picked up and nothing is parsed out of the transcript.
  */
-import { SubmitHandoffArgs } from '@lib/hub/protocol';
+import { SubmitHandoffArgs } from '@lib/orchestration/protocol';
 import { Deferred, Effect } from 'effect';
 import type { Scope } from 'effect';
 

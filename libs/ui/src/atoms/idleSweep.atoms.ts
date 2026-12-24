@@ -1,10 +1,10 @@
-import { MOUNTED_AGENT_LAUNCH_TARGETS } from '@lib/hub/harness/agentLaunchTarget';
-import type { SessionRef } from '@lib/hub/harness/agentLaunchTarget';
+import { MOUNTED_AGENT_LAUNCH_TARGETS } from '@lib/orchestration/harness/agentLaunchTarget';
+import type { SessionRef } from '@lib/orchestration/harness/agentLaunchTarget';
 /**
  * Idle session sweep (glossary): one app-wide periodic pass that closes idle Sessions. Lives in `@lib/ui` so desktop and
  * VS Code behave identically. Closing is the Deactivate verb; re-selecting a closed Session re-activates it.
  */
-import { annotateSessionLogs } from '@lib/hub/harness/sessionTelemetry';
+import { annotateSessionLogs } from '@lib/orchestration/harness/sessionTelemetry';
 import { Cause, Clock, Duration, Effect, Schedule } from 'effect';
 import type { AtomRegistry } from 'effect/reactivity';
 

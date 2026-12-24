@@ -1,10 +1,10 @@
 import { assert, describe, it } from '@effect/vitest';
-import { harness, session, subagent } from '@lib/hub/harness/harnessSnapshot.testing';
+import { harness, session, subagent } from '@lib/orchestration/harness/harnessSnapshot.testing';
 import {
   emptySessionTranscript,
   reduceSessionUpdate,
   upsertSubagentChatItem,
-} from '@lib/hub/harness/sessionUpdateReducer';
+} from '@lib/orchestration/harness/sessionUpdateReducer';
 import {
   applySubagentPatch,
   canCancelSubagent,
@@ -21,8 +21,8 @@ import {
   subagentLaunchTarget,
   subagentNeedsInput,
   subagentRollUp,
-} from '@lib/hub/harness/subagent';
-import type { SubagentSnapshot } from '@lib/hub/harness/subagent';
+} from '@lib/orchestration/harness/subagent';
+import type { SubagentSnapshot } from '@lib/orchestration/harness/subagent';
 import { Option } from 'effect';
 
 import fixture from '../../fixtures/claude_subagent_session_updates.json' with { type: 'json' };

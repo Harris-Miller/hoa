@@ -1,14 +1,14 @@
 import { assert, describe, it } from '@effect/vitest';
-import { initialSessionSnapshot, normalizeConfigOptions } from '@lib/hub/harness/acpSessionBootstrap';
-import type { ConfigOptionIndex } from '@lib/hub/harness/configProbe';
-import { backendHarnessSnapshotAtom, updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
+import { initialSessionSnapshot, normalizeConfigOptions } from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { ConfigOptionIndex } from '@lib/orchestration/harness/configProbe';
+import { backendHarnessSnapshotAtom, updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
 import {
   applySessionConfigValues,
   configureNewSession,
   SessionConfigUnavailable,
   setSessionConfigOption,
-} from '@lib/hub/harness/sessionConfigChange';
-import { configValue } from '@lib/hub/harness/sessionConfiguration';
+} from '@lib/orchestration/harness/sessionConfigChange';
+import { configValue } from '@lib/orchestration/harness/sessionConfiguration';
 import { Cause, Effect, Exit, Fiber } from 'effect';
 import type { AtomRegistry } from 'effect/reactivity';
 

@@ -1,10 +1,10 @@
 /** Editing a session's Additional directories (desktop ADRs 0024, 0027): the record changes; an open idle session reloads with it. */
 import { PathState } from '@lib/context-services';
 import { normalizeProjectDirectories } from '@lib/hoa-home';
-import { closeOnAgent } from '@lib/hub/harness/closeOnAgent';
-import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
-import { markSessionInactive, replaceSessionHistory } from '@lib/hub/harness/harnessStateTransitions';
-import { resolveSessionDirectories, sameDirectories } from '@lib/hub/harness/sessionDirectories';
+import { closeOnAgent } from '@lib/orchestration/harness/closeOnAgent';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
+import { markSessionInactive, replaceSessionHistory } from '@lib/orchestration/harness/harnessStateTransitions';
+import { resolveSessionDirectories, sameDirectories } from '@lib/orchestration/harness/sessionDirectories';
 import { Effect } from 'effect';
 import type { AtomRegistry } from 'effect/reactivity';
 import { Atom } from 'effect/reactivity';

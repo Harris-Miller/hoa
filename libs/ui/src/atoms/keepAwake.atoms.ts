@@ -1,6 +1,6 @@
-import type { BackendHarnessSnapshot } from '@lib/hub/harness/acpSessionBootstrap';
-import { MOUNTED_AGENT_LAUNCH_TARGETS } from '@lib/hub/harness/agentLaunchTarget';
-import { backendHarnessSnapshotAtom } from '@lib/hub/harness/harnessSnapshot';
+import type { BackendHarnessSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
+import { MOUNTED_AGENT_LAUNCH_TARGETS } from '@lib/orchestration/harness/agentLaunchTarget';
+import { backendHarnessSnapshotAtom } from '@lib/orchestration/harness/harnessSnapshot';
 /**
  * Keep-awake controller: holds the Keep-awake hold while any agent is working and the Keep awake User setting is on.
  * Lives in `@lib/ui` so desktop and VS Code behave identically; only the spawned command is per-OS.

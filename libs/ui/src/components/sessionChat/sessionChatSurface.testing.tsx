@@ -1,11 +1,11 @@
 import { RegistryContext } from '@effect/atom-react';
 import type { UserSettings } from '@lib/hoa-home';
-import type { SessionSnapshot } from '@lib/hub/harness/acpSessionBootstrap';
-import { initialSessionSnapshot } from '@lib/hub/harness/acpSessionBootstrap';
-import { NO_AGENT_CAPABILITIES } from '@lib/hub/harness/agentCapabilities';
-import type { AgentCapabilities } from '@lib/hub/harness/agentCapabilities';
-import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
-import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
+import type { SessionSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
+import { initialSessionSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
+import { NO_AGENT_CAPABILITIES } from '@lib/orchestration/harness/agentCapabilities';
+import type { AgentCapabilities } from '@lib/orchestration/harness/agentCapabilities';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
 import { render } from '@testing-library/react';
 import { Effect } from 'effect';
 import { AsyncResult, AtomRegistry } from 'effect/reactivity';

@@ -1,7 +1,7 @@
 /** The interface of the tracked-sessions module: writes behind `afterTrackedWrites`, and pins behind the same queue. */
 import { assert, describe, it } from '@effect/vitest';
-import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
-import { replaceSessionHistory } from '@lib/hub/harness/harnessStateTransitions';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
+import { replaceSessionHistory } from '@lib/orchestration/harness/harnessStateTransitions';
 import { Effect } from 'effect';
 
 import { CODEX, freshRegistry } from '../fakeAgent.testing.ts';

@@ -1,8 +1,8 @@
 import { assert, it } from '@effect/vitest';
-import type { NormalizedConfigOption } from '@lib/hub/harness/acpSessionBootstrap';
-import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
-import { harness, session, subagent } from '@lib/hub/harness/harnessSnapshot.testing';
-import type { SubagentSnapshot } from '@lib/hub/harness/subagent';
+import type { NormalizedConfigOption } from '@lib/orchestration/harness/acpSessionBootstrap';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
+import { harness, session, subagent } from '@lib/orchestration/harness/harnessSnapshot.testing';
+import type { SubagentSnapshot } from '@lib/orchestration/harness/subagent';
 import { AtomRegistry } from 'effect/reactivity';
 
 import { CLAUDE } from '../../../../atoms/fakeAgent.testing.ts';

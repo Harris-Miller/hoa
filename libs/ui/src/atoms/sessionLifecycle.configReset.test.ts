@@ -1,10 +1,10 @@
 /** Activation keeps a loaded Session's Config (the agent's load response wins); only an Unavailable model is reset (ADR-0016). */
 import { assert, describe, it } from '@effect/vitest';
-import { initialSessionSnapshot } from '@lib/hub/harness/acpSessionBootstrap';
-import type { ConfigOptionIndex, ConfigOptionValues } from '@lib/hub/harness/configProbe';
-import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
-import { configValue } from '@lib/hub/harness/sessionConfiguration';
-import { appendUserChatMessage } from '@lib/hub/harness/sessionUpdateReducer';
+import { initialSessionSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { ConfigOptionIndex, ConfigOptionValues } from '@lib/orchestration/harness/configProbe';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
+import { configValue } from '@lib/orchestration/harness/sessionConfiguration';
+import { appendUserChatMessage } from '@lib/orchestration/harness/sessionUpdateReducer';
 import { Effect } from 'effect';
 
 import { createHostRuntime } from '../createHostRuntime.ts';

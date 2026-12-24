@@ -4,13 +4,13 @@
  * Implementation: import `./index.ts` from outside this directory.
  */
 import type { HostServices } from '@lib/context-services';
-import type { HistoryEntry } from '@lib/hub/harness/acpSessionBootstrap';
-import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
-import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
-import { replaceSessionHistory } from '@lib/hub/harness/harnessStateTransitions';
-import { decodeHistoryEntry } from '@lib/hub/harness/historyEntry';
-import { annotateLaunchTargetLogs } from '@lib/hub/harness/sessionTelemetry';
-import type { StoreError, StoreTrackedSession } from '@lib/hub/protocol';
+import type { HistoryEntry } from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
+import { replaceSessionHistory } from '@lib/orchestration/harness/harnessStateTransitions';
+import { decodeHistoryEntry } from '@lib/orchestration/harness/historyEntry';
+import { annotateLaunchTargetLogs } from '@lib/orchestration/harness/sessionTelemetry';
+import type { StoreError, StoreTrackedSession } from '@lib/orchestration/protocol';
 import { Effect, Exit, Option, Redacted } from 'effect';
 import { ChildProcessSpawner } from 'effect/process';
 import type { AtomRegistry } from 'effect/reactivity';

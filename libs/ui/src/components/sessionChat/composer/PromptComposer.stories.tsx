@@ -1,9 +1,9 @@
 import { RegistryContext } from '@effect/atom-react';
-import { initialSessionSnapshot } from '@lib/hub/harness/acpSessionBootstrap';
-import { NO_AGENT_CAPABILITIES } from '@lib/hub/harness/agentCapabilities';
-import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
-import type { ConfigOptionIndex } from '@lib/hub/harness/configProbe';
-import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
+import { initialSessionSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
+import { NO_AGENT_CAPABILITIES } from '@lib/orchestration/harness/agentCapabilities';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import type { ConfigOptionIndex } from '@lib/orchestration/harness/configProbe';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
 import { Effect, Exit, Scope } from 'effect';
 import { AsyncResult, AtomRegistry } from 'effect/reactivity';
 import { useEffect, useMemo } from 'react';

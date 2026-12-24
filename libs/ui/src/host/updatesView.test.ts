@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest';
-import type { ProviderView, RuntimeView } from '@lib/hub/harness/providerView';
+import type { ProviderView, RuntimeView } from '@lib/orchestration/harness/providerView';
 
 import { isBusyPhase, updateRows, updatesSummary } from './updatesView.ts';
 

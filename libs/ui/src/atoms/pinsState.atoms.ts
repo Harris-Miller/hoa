@@ -1,4 +1,4 @@
-import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
 /** Session pins as the Hub store holds them (a column of the Tracked session row), per launch target. State only: the verbs are in `pinnedSessions.atoms.ts`. Why this is a separate file: `docs/adr/0017-read-side-state-files-keep-entity-verbs-acyclic.md`. */
 import { Atom } from 'effect/reactivity';
 

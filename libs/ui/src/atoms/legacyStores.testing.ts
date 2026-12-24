@@ -3,7 +3,7 @@
  * `pinSession`…), implemented on the in-memory Hub store. They let the many tests that seed or inspect "what is persisted"
  * keep reading naturally; each needs the fake hub installed (`seedHub` / `installTestHubStore`) first.
  */
-import type { StoreTrackedSession, TrackedSessionPayload } from '@lib/hub/protocol';
+import type { StoreTrackedSession, TrackedSessionPayload } from '@lib/orchestration/protocol';
 import { Effect, Option } from 'effect';
 
 import { hubStore } from '../host/hubStore.ts';

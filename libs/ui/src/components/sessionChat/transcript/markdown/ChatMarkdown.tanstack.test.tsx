@@ -31,7 +31,7 @@ bindHostRuntime(createHostRuntime(mockHostLayer));
 const { ChatMarkdown } = await import('./ChatMarkdown.tsx');
 const { tanstackOptions } = await import('./markdownOptions.ts');
 const { userSettingsDocumentAtom } = await import('../../../../atoms/userSettings/userSettingsDocument.atoms.ts');
-const { prepareChatMarkdownText } = await import('@lib/hub/harness/stripEmbeddedContextBlocks');
+const { prepareChatMarkdownText } = await import('@lib/orchestration/harness/stripEmbeddedContextBlocks');
 
 afterEach(() => {
   cleanup();

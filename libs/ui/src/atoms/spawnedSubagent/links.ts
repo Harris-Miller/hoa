@@ -1,4 +1,4 @@
-import type { AgentLaunchTarget, SessionRef } from '@lib/hub/harness/agentLaunchTarget';
+import type { AgentLaunchTarget, SessionRef } from '@lib/orchestration/harness/agentLaunchTarget';
 /**
  * Spawned subagent links (internal to the Spawned subagent module): which `(launch target, session)` is a child the
  * Harness started for a parent, plus the live-children cap that guards spawning. In memory only (like credentials; ADR 0011): while

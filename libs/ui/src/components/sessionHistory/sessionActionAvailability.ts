@@ -1,4 +1,4 @@
-import type { AgentCapabilities } from '@lib/hub/harness/agentCapabilities';
+import type { AgentCapabilities } from '@lib/orchestration/harness/agentCapabilities';
 
 export type SessionActionAvailabilityInput = {
   readonly archived: boolean;

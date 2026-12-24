@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest';
-import { initialBackendHarnessSnapshot } from '@lib/hub/harness/acpSessionBootstrap';
-import { NO_AGENT_CAPABILITIES } from '@lib/hub/harness/agentCapabilities';
-import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
+import { initialBackendHarnessSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
+import { NO_AGENT_CAPABILITIES } from '@lib/orchestration/harness/agentCapabilities';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
 import { Effect } from 'effect';
 import { AtomRegistry } from 'effect/reactivity';
 

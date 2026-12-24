@@ -1,7 +1,7 @@
 /** The Hub's subagent tools as the Harness answers them: called through `handleHubToolCall` with a real credential. */
 import { assert, describe, it } from '@effect/vitest';
-import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
-import { createSession } from '@lib/hub/harness/sessionRpc';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
+import { createSession } from '@lib/orchestration/harness/sessionRpc';
 import { Effect } from 'effect';
 
 import { configOptionIndexAtom } from '../atoms/backendState.atoms.ts';

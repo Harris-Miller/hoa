@@ -1,14 +1,19 @@
-import type { BackendHarnessSnapshot } from '@lib/hub/harness/acpSessionBootstrap';
-import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
-import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
+import type { BackendHarnessSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
 /** Helpers shared by the Session verbs (`sessionLifecycle.ts`, `sessionTeardown.ts`, `sessionReactivation.ts`). */
-import type { Registry } from '@lib/hub/harness/sessionVerb';
+import type { Registry } from '@lib/orchestration/harness/sessionVerb';
 import { Effect } from 'effect';
 
 import { selectedAtom } from './backendState.atoms.ts';
 import { select } from './virtualSession.atoms.ts';
 
-export { logSessionFailure, sessionSpan, usableHarness, usableHarnessOrSkip } from '@lib/hub/harness/sessionVerb';
+export {
+  logSessionFailure,
+  sessionSpan,
+  usableHarness,
+  usableHarnessOrSkip,
+} from '@lib/orchestration/harness/sessionVerb';
 export type { Registry };
 
 export const clearSelectionOf = Effect.fnUntraced(function* (registry: Registry, sessionId: string) {

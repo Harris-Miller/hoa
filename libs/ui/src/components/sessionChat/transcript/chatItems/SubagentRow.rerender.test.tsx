@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
 import { RegistryContext } from '@effect/atom-react';
 import { assert, it } from '@effect/vitest';
-import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
-import { harness, session, subagent } from '@lib/hub/harness/harnessSnapshot.testing';
-import { applyLiveSessionUpdate } from '@lib/hub/harness/harnessStateTransitions';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
+import { harness, session, subagent } from '@lib/orchestration/harness/harnessSnapshot.testing';
+import { applyLiveSessionUpdate } from '@lib/orchestration/harness/harnessStateTransitions';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { AtomRegistry } from 'effect/reactivity';
 import type { FC, ReactNode } from 'react';

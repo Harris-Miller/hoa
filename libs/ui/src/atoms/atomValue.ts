@@ -1,4 +1,4 @@
-import { isRecord } from '@lib/hub/harness/isRecord';
+import { isRecord } from '@lib/orchestration/harness/isRecord';
 /** What an Atom can hold, as the Developer panel and the Dev state bridge see it: a kind per runtime shape and a JSON-safe copy. */
 import { Cause, Option } from 'effect';
 import { AsyncResult } from 'effect/reactivity';

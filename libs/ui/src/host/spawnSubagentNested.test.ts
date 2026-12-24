@@ -1,7 +1,7 @@
 /** Nested Spawned subagent sessions (#277): a child spawns its own children; limits, mirror placement and routing. */
 import { assert, describe, it } from '@effect/vitest';
-import type { PendingPermission } from '@lib/hub/harness/pendingInteractions';
-import { getSubagent, hasBackgroundActivity } from '@lib/hub/harness/subagent';
+import type { PendingPermission } from '@lib/orchestration/harness/pendingInteractions';
+import { getSubagent, hasBackgroundActivity } from '@lib/orchestration/harness/subagent';
 import { Deferred, Effect, Fiber } from 'effect';
 
 import { backendHarnessSnapshotAtom } from '../atoms/backendState.atoms.ts';

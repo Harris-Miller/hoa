@@ -5,13 +5,13 @@
 import { assert, describe, it } from '@effect/vitest';
 import { Notifier } from '@lib/context-services';
 import type { HostServices } from '@lib/context-services';
-import { initialSessionSnapshot } from '@lib/hub/harness/acpSessionBootstrap';
-import { withTurnCorrelatedSpan } from '@lib/hub/harness/clientHandlers';
-import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
-import type { PendingPermission } from '@lib/hub/harness/pendingInteractions';
-import { getSubagent, subagentTranscriptItems } from '@lib/hub/harness/subagent';
-import { StoreNotReady } from '@lib/hub/protocol';
-import { ACP_CHILD_SESSION_ID, ACP_PARENT_SESSION_ID, ACP_SESSION_ID } from '@lib/hub/telemetryKeys';
+import { initialSessionSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
+import { withTurnCorrelatedSpan } from '@lib/orchestration/harness/clientHandlers';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
+import type { PendingPermission } from '@lib/orchestration/harness/pendingInteractions';
+import { getSubagent, subagentTranscriptItems } from '@lib/orchestration/harness/subagent';
+import { StoreNotReady } from '@lib/orchestration/protocol';
+import { ACP_CHILD_SESSION_ID, ACP_PARENT_SESSION_ID, ACP_SESSION_ID } from '@lib/orchestration/telemetryKeys';
 import { Deferred, Effect, Fiber, Layer, Logger, References, Tracer } from 'effect';
 import type { AtomRegistry } from 'effect/reactivity';
 

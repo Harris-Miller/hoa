@@ -1,5 +1,5 @@
-import { findMarkdownLinks } from '@lib/hub/harness/draftToContentBlocks';
-import type { AvailableCommand } from '@lib/hub/harness/sessionUpdateReducer';
+import { findMarkdownLinks } from '@lib/orchestration/harness/draftToContentBlocks';
+import type { AvailableCommand } from '@lib/orchestration/harness/sessionUpdateReducer';
 
 import { isWhitespace } from '../isWhitespace.ts';
 

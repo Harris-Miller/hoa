@@ -1,5 +1,5 @@
-import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
-import { agentLaunchTargetLabel } from '@lib/hub/harness/agentLaunchTarget';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import { agentLaunchTargetLabel } from '@lib/orchestration/harness/agentLaunchTarget';
 import type { CSSProperties, FC } from 'react';
 
 import { Tooltip, TooltipContent, TooltipTrigger } from '#ui/tooltip';
