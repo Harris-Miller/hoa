@@ -2,9 +2,9 @@
 
 > [Hub-owned agent sessions](../adr/0009-hub-owned-agent-sessions.md)
 >
-> Records the target architecture. This page describes the implementation before [#726](https://github.com/Harris-Miller/hoa/issues/726).
+> Records the target architecture. This page describes what runs today, before the cutover in [#726](https://github.com/Harris-Miller/hoa/issues/726).
 
-Status: describes the architecture on `develop` as of 2026-12-22, before the Hub-owned sessions work (epic #647, issues #725 and #726).
+Status: describes the architecture on `develop` as of 2026-12-24, during the Hub-owned sessions work (epic #647, issues #725 and #726): the Harness source has moved to `libs/hub`, and it still runs in each webview.
 
 This document covers who launches the agent processes (Provider runtimes), who owns session state, and how the Hub fits in. It does not cover the Hub store schema, theming, or the Settings UI.
 
@@ -45,14 +45,14 @@ C4Context
 
 ## Where the code runs
 
-| Piece                      | Runs in                                                                  | Code                                                                                                                                                                                     |
-| -------------------------- | ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Agent Harness (ACP Client) | The webview (desktop WebView or VS Code webview). No `node:*` imports.   | `libs/ui/src/host`, `libs/ui/src/atoms`                                                                                                                                                  |
-| ACP wire                   | The webview                                                              | `libs/effect-acp` (`connectAcpAgent`)                                                                                                                                                    |
-| Process spawn, desktop     | Tauri shell plugin, called from the webview                              | `libs/context-services-tauri/src/ChildProcessSpawnerLive.ts`                                                                                                                             |
-| Process spawn, VS Code     | Extension host (`node:child_process`), requested by the webview over IPC | `apps/vscode/src/host/hostFulfillment.ts`                                                                                                                                                |
-| Provider runtimes          | Child processes of the desktop app or of the VS Code extension host      | Claude and Codex: user-installed under `~/.hoa/providers/<id>/runtime/<version>/` (ADR 0017). Antigravity and Cursor: the vendor CLI from PATH (`agy acp`, `cursor-agent acp`; ADR 0013) |
-| Hub                        | Detached Node process, one per HOA home (HOA and HOA Dev)                | `libs/hub`                                                                                                                                                                               |
+| Piece                      | Runs in                                                                                     | Code                                                                                                                                                                                     |
+| -------------------------- | ------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Agent Harness (ACP Client) | The webview (desktop WebView or VS Code webview). No `node:*` imports.                      | `libs/hub/src/harness` (portable Harness), `libs/ui/src/atoms` and `libs/ui/src/host` (window side)                                                                                      |
+| ACP wire                   | The webview                                                                                 | `libs/effect-acp` (`connectAcpAgent`)                                                                                                                                                    |
+| Process spawn, desktop     | Tauri shell plugin, called from the webview                                                 | `libs/context-services-tauri/src/ChildProcessSpawnerLive.ts`                                                                                                                             |
+| Process spawn, VS Code     | Extension host (`node:child_process`), requested by the webview over IPC                    | `apps/vscode/src/host/hostFulfillment.ts`                                                                                                                                                |
+| Provider runtimes          | Child processes of the desktop app or of the VS Code extension host                         | Claude and Codex: user-installed under `~/.hoa/providers/<id>/runtime/<version>/` (ADR 0017). Antigravity and Cursor: the vendor CLI from PATH (`agy acp`, `cursor-agent acp`; ADR 0013) |
+| Hub                        | Detached Node process, one per HOA home (HOA and HOA Dev). It does not run the Harness yet. | `libs/hub` (excluding `src/harness`)                                                                                                                                                     |
 
 The rules behind this layout:
 

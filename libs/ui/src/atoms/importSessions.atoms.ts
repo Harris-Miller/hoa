@@ -3,6 +3,7 @@ import type { NormalizedSessionInfo, UnifiedHistoryEntry } from '@lib/hub/harnes
 import { MOUNTED_AGENT_LAUNCH_TARGETS } from '@lib/hub/harness/agentLaunchTarget';
 import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
 import { airRowMetaOf } from '@lib/hub/harness/airMeta';
+import { closeOnAgent } from '@lib/hub/harness/closeOnAgent';
 import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
 import { dropSessionEntry } from '@lib/hub/harness/harnessStateTransitions';
 import { withArchived } from '@lib/hub/harness/historyEntry';
@@ -14,7 +15,6 @@ import { Atom } from 'effect/reactivity';
 import type { AtomRegistry } from 'effect/reactivity';
 
 import type { HostRuntimeBag } from '../createHostRuntime.ts';
-import { closeOnAgent } from '../host/closeOnAgent.ts';
 import { recordSessionLinkBestEffort } from '../host/hubStore.ts';
 import {
   applyImportPage,

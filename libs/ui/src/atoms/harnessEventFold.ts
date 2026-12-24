@@ -5,7 +5,8 @@ import { makeHarnessEventFold as makePortableEventFold } from '@lib/hub/harness/
 import type { HarnessEventFold } from '@lib/hub/harness/harnessEventFold';
 import { withNewModelsFirst } from '@lib/hub/harness/modelPickerPrefs';
 import type { ModelPickerPrefs } from '@lib/hub/harness/modelPickerPrefs';
-import type { Effect } from 'effect';
+import { annotateLaunchTargetLogs } from '@lib/hub/harness/sessionTelemetry';
+import { Effect, Redacted } from 'effect';
 import type { AtomRegistry } from 'effect/reactivity';
 
 import { hubMcpSessions } from '../host/hubSessions.ts';
@@ -63,6 +64,13 @@ export const makeHarnessEventFold = ({
               { kind },
             );
       },
-      onUsable: () => bindVirtualOnUsable(registry, launchTarget),
+      onUsable: () =>
+        bindVirtualOnUsable(registry, launchTarget).pipe(
+          Effect.catchCause(cause =>
+            Effect.logWarning('bindVirtualOnUsable failed', Redacted.make(cause)).pipe(
+              annotateLaunchTargetLogs(launchTarget),
+            ),
+          ),
+        ),
     },
   });

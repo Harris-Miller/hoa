@@ -6,11 +6,11 @@
 
 These documents describe how HOA is built today. Keep them current: a change that alters what they describe updates them in the same PR.
 
-| Document                                                                                    | Covers                                                                                  |
-| ------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| [Sessions and Provider runtimes today](./sessions-and-provider-runtimes.md)                 | System context: which process owns agents, session state and the database               |
-| [Inside the Hub](./inside-the-hub.md)                                                       | `libs/hub`: lifecycle, `/clients`, the Hub store, MCP tool routing, security            |
-| [The webview's Provider runtimes and session state](./webview-harness-and-session-state.md) | `libs/ui`: Backend harness, state model, inbound and outbound session flow, persistence |
+| Document                                                                                    | Covers                                                                                |
+| ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| [Sessions and Provider runtimes today](./sessions-and-provider-runtimes.md)                 | System context: which process owns agents, session state and the database             |
+| [Inside the Hub](./inside-the-hub.md)                                                       | `libs/hub`: lifecycle, `/clients`, the Hub store, MCP tool routing, security          |
+| [The webview's Provider runtimes and session state](./webview-harness-and-session-state.md) | `libs/hub/src/harness` and `libs/ui`: Harness, state model, session flow, persistence |
 
 ## Protected areas
 

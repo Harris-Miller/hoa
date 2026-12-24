@@ -8,6 +8,7 @@ import type { HostServices } from '@lib/context-services';
 import { resolveSessionCwd } from '@lib/hub/harness/acpSessionBootstrap';
 import type { AgentLaunchTarget, SessionRef } from '@lib/hub/harness/agentLaunchTarget';
 import { agentLaunchTargetLabel } from '@lib/hub/harness/agentLaunchTarget';
+import { closeOnAgent } from '@lib/hub/harness/closeOnAgent';
 import type { ConfigOptionValues } from '@lib/hub/harness/configProbe';
 import { committedHarnessSnapshot, updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
 import {
@@ -30,7 +31,6 @@ import { ACP_CHILD_SESSION_ID, ACP_PARENT_SESSION_ID, sessionAttributes } from '
 import { Deferred, Effect, Exit, Schema, Stream } from 'effect';
 import { AtomRegistry } from 'effect/reactivity';
 
-import { closeOnAgent } from '../../host/closeOnAgent.ts';
 import { recordSessionLinkBestEffort } from '../../host/hubStore.ts';
 import { validateSubagentConfig } from '../../host/subagentTargets.ts';
 import { backendHarnessSnapshotAtom } from '../backendState.atoms.ts';

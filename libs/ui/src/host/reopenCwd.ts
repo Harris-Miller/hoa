@@ -5,6 +5,7 @@
 import { isSessionActiveOrActivating } from '@lib/hub/harness/acpSessionBootstrap';
 import type { SessionStatus } from '@lib/hub/harness/acpSessionBootstrap';
 import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
+import { effectiveCwdOf } from '@lib/hub/harness/sessionLifecycle';
 
 type Cwds = { readonly cwd: string; readonly reopenCwd?: string | null | undefined };
 
@@ -16,8 +17,7 @@ const HONORS_REOPEN_CWD: ReadonlySet<AgentLaunchTarget> = new Set(['claude-agent
 
 export const honorsReopenCwd = (launchTarget: AgentLaunchTarget): boolean => HONORS_REOPEN_CWD.has(launchTarget);
 
-/** The folder the session belongs in now: its Reopen cwd, else its Session cwd. */
-export const effectiveCwdOf = (session: Cwds): string => session.reopenCwd ?? session.cwd;
+export { effectiveCwdOf };
 
 /** An open session still running in the folder it had before a move. */
 export const needsReopen = (

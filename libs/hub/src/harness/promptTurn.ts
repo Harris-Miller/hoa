@@ -106,14 +106,29 @@ export type PromptTurnInput = {
   readonly trackAnalytics?: true;
 };
 
+/** What a hook may know about a turn: never the prompt's text or attachments. */
+export type PromptTurnMeta = {
+  readonly attachmentCount: number;
+  readonly launchTarget: AgentLaunchTarget;
+  readonly sessionId: string;
+  readonly trackAnalytics?: true;
+};
+
+const metaOf = ({ attachments, launchTarget, sessionId, trackAnalytics }: PromptTurnInput): PromptTurnMeta => ({
+  attachmentCount: attachments?.length ?? 0,
+  launchTarget,
+  sessionId,
+  ...(trackAnalytics === undefined ? {} : { trackAnalytics }),
+});
+
 /** Window-owned effects of a turn. Each runs where the turn reaches that point. */
 export type PromptTurnHooks<R> = {
   /** The Harness accepted the Send, before the Agent answers. */
-  readonly onAccepted: (registry: Registry, input: PromptTurnInput) => Effect.Effect<void, never, R>;
+  readonly onAccepted: (registry: Registry, turn: PromptTurnMeta) => Effect.Effect<void, never, R>;
   /** The turn ended, after the snapshot write. */
-  readonly onEnded: (registry: Registry, input: PromptTurnInput) => Effect.Effect<void, never, R>;
+  readonly onEnded: (registry: Registry, turn: PromptTurnMeta) => Effect.Effect<void, never, R>;
   /** A Steering message joined the in-flight turn. */
-  readonly onSteered: (registry: Registry, input: PromptTurnInput) => Effect.Effect<void, never, R>;
+  readonly onSteered: (registry: Registry, turn: PromptTurnMeta) => Effect.Effect<void, never, R>;
   /** The turn-end Attention event. */
   readonly onTurnEndAttention: (
     registry: Registry,
@@ -270,7 +285,7 @@ export const makePromptTurns = <R>(hooks: PromptTurnHooks<R>) => {
         if (begun._tag === 'Refused') {
           return yield* refusal('Sending', begun.action);
         }
-        yield* hooks.onAccepted(registry, input);
+        yield* hooks.onAccepted(registry, metaOf(input));
         if (input.onDispatched !== undefined) {
           yield* input.onDispatched;
         }
@@ -288,7 +303,7 @@ export const makePromptTurns = <R>(hooks: PromptTurnHooks<R>) => {
                   }
                   return result?.failure === undefined ? ended : applySessionFailure(ended, sessionId, result.failure);
                 });
-              }).pipe(Effect.andThen(hooks.onEnded(registry, input))),
+              }).pipe(Effect.andThen(hooks.onEnded(registry, metaOf(input)))),
             ),
           ),
         );
@@ -328,7 +343,7 @@ export const makePromptTurns = <R>(hooks: PromptTurnHooks<R>) => {
       // A steered message joins the in-flight turn: no turn timing, Pending client request untouched (ADR-0018).
       const images = slimImageRefsFromAttachments(attachments);
       updateHarnessSnapshot(registry, launchTarget, current => appendSteeredMessage(current, sessionId, text, images));
-      yield* hooks.onSteered(registry, input);
+      yield* hooks.onSteered(registry, metaOf(input));
       return;
     }
     yield* Effect.logDebug('_session/steering fell back to session/prompt').pipe(

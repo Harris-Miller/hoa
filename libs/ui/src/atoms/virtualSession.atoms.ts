@@ -29,6 +29,7 @@ import { normalizeProjectDirectories } from '@lib/hoa-home';
 import { isUsablePhase } from '@lib/hub/harness/acpSessionBootstrap';
 import type { BackendHarnessSnapshot } from '@lib/hub/harness/acpSessionBootstrap';
 import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
+import { closeOnAgent } from '@lib/hub/harness/closeOnAgent';
 import type { ComposerImageAttachment } from '@lib/hub/harness/composerImageAttachment';
 import {
   effectiveVirtualValues,
@@ -65,7 +66,6 @@ import type { AtomRegistry } from 'effect/reactivity';
 import { sessionCreated, sessionDirectoriesChanged } from '../analytics/catalog.ts';
 import { captureEvent, trackEvent } from '../analytics/trackEvent.ts';
 import type { HostRuntimeBag } from '../createHostRuntime.ts';
-import { closeOnAgent } from '../host/closeOnAgent.ts';
 import { inferProjectInRepo } from '../host/gitRepoRoot.ts';
 import { hubStore } from '../host/hubStore.ts';
 import {

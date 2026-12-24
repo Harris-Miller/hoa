@@ -1,6 +1,7 @@
 /** Editing a session's Additional directories (desktop ADRs 0024, 0027): the record changes; an open idle session reloads with it. */
 import { PathState } from '@lib/context-services';
 import { normalizeProjectDirectories } from '@lib/hoa-home';
+import { closeOnAgent } from '@lib/hub/harness/closeOnAgent';
 import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
 import { markSessionInactive, replaceSessionHistory } from '@lib/hub/harness/harnessStateTransitions';
 import { resolveSessionDirectories, sameDirectories } from '@lib/hub/harness/sessionDirectories';
@@ -11,7 +12,6 @@ import { Atom } from 'effect/reactivity';
 import { sessionDirectoriesChanged } from '../analytics/catalog.ts';
 import { captureEvent } from '../analytics/trackEvent.ts';
 import type { HostRuntimeBag } from '../createHostRuntime.ts';
-import { closeOnAgent } from '../host/closeOnAgent.ts';
 import type { SessionTarget } from '../host/projectSessions.ts';
 import { needsReopen } from '../host/reopenCwd.ts';
 import { canApplySessionDirectoriesLive, sessionDirectoriesBusyReason } from '../host/sessionDirectoriesLive.ts';

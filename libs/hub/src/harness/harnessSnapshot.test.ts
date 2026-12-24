@@ -1,19 +1,23 @@
 /** The single writer settles Pending interactions: answered at most once; one that leaves the snapshot unanswered (shown or waiting) is cancelled. */
 import { assert, describe, it } from '@effect/vitest';
-import { initialSessionSnapshot } from '@lib/hub/harness/acpSessionBootstrap';
-import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
-import {
-  markSessionInactive,
-  raisePermission,
-  reconcileConnectionLost,
-} from '@lib/hub/harness/harnessStateTransitions';
-import { pendingPermission } from '@lib/hub/harness/pendingInteractions';
-import type { PendingPermission } from '@lib/hub/harness/pendingInteractions';
-import { initialSpawnedSubagentSnapshot, initialSubagentSnapshot } from '@lib/hub/harness/subagent';
 import { Effect } from 'effect';
+import { AtomRegistry } from 'effect/reactivity';
 
-import { backendHarnessSnapshotAtom } from './backendState.atoms.ts';
-import { CLAUDE, CODEX, freshRegistry } from './fakeAgent.testing.ts';
+import { initialSessionSnapshot } from './acpSessionBootstrap.ts';
+import { backendHarnessSnapshotAtom, updateHarnessSnapshot } from './harnessSnapshot.ts';
+import { markSessionInactive, raisePermission, reconcileConnectionLost } from './harnessStateTransitions.ts';
+import { pendingPermission } from './pendingInteractions.ts';
+import type { PendingPermission } from './pendingInteractions.ts';
+import { initialSpawnedSubagentSnapshot, initialSubagentSnapshot } from './subagent.ts';
+
+const CLAUDE = 'claude-agent-acp' as const;
+const CODEX = 'codex-acp' as const;
+
+const freshRegistry = Effect.acquireRelease(Effect.sync(AtomRegistry.make), registry =>
+  Effect.sync(() => {
+    registry.dispose();
+  }),
+);
 
 const setup = Effect.fnUntraced(function* () {
   const registry = yield* freshRegistry;

@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./harness": "./src/harness/index.ts",
     "./harness/*": "./src/harness/*.ts",
     "./protocol": "./src/protocol.ts",
     "./telemetryKeys": "./src/telemetryKeys.ts",
