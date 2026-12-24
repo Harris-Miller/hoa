@@ -1,19 +1,19 @@
 import { RegistryContext } from '@effect/atom-react';
 import type { UserSettings } from '@lib/hoa-home';
+import type { SessionSnapshot } from '@lib/hub/harness/acpSessionBootstrap';
+import { initialSessionSnapshot } from '@lib/hub/harness/acpSessionBootstrap';
+import { NO_AGENT_CAPABILITIES } from '@lib/hub/harness/agentCapabilities';
+import type { AgentCapabilities } from '@lib/hub/harness/agentCapabilities';
+import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
+import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
 import { render } from '@testing-library/react';
 import { Effect } from 'effect';
 import { AsyncResult, AtomRegistry } from 'effect/reactivity';
 import type { ReactNode } from 'react';
 
 import { CODEX, enableProviders } from '../../atoms/fakeAgent.testing.ts';
-import { updateHarnessSnapshot } from '../../atoms/harnessSnapshot.ts';
 import { unwrapUserSettings, userSettingsDocumentAtom } from '../../atoms/userSettings/userSettingsDocument.atoms.ts';
 import { select } from '../../atoms/virtualSession.atoms.ts';
-import type { SessionSnapshot } from '../../host/acpSessionBootstrap.ts';
-import { initialSessionSnapshot } from '../../host/acpSessionBootstrap.ts';
-import { NO_AGENT_CAPABILITIES } from '../../host/agentCapabilities.ts';
-import type { AgentCapabilities } from '../../host/agentCapabilities.ts';
-import type { AgentLaunchTarget } from '../../host/agentLaunchTarget.ts';
 
 /**
  * Renders `ui` inside the themed registry with Codex `ready` and Session `s1` Selected, seeded from `session` and

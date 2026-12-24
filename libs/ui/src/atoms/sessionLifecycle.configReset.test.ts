@@ -1,16 +1,16 @@
 /** Activation keeps a loaded Session's Config (the agent's load response wins); only an Unavailable model is reset (ADR-0016). */
 import { assert, describe, it } from '@effect/vitest';
+import { initialSessionSnapshot } from '@lib/hub/harness/acpSessionBootstrap';
+import type { ConfigOptionIndex, ConfigOptionValues } from '@lib/hub/harness/configProbe';
+import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
+import { configValue } from '@lib/hub/harness/sessionConfiguration';
+import { appendUserChatMessage } from '@lib/hub/harness/sessionUpdateReducer';
 import { Effect } from 'effect';
 
 import { createHostRuntime } from '../createHostRuntime.ts';
-import { initialSessionSnapshot } from '../host/acpSessionBootstrap.ts';
-import type { ConfigOptionIndex, ConfigOptionValues } from '../host/configProbe.ts';
-import { configValue } from '../host/sessionConfiguration.ts';
-import { appendUserChatMessage } from '../host/sessionUpdateReducer.ts';
 import { backendHarnessSnapshotAtom, configOptionIndexAtom } from './backendState.atoms.ts';
 import type { FakeAgentOpts } from './fakeAgent.testing.ts';
 import { advertise, CODEX, freshRegistry, installFakeAgent } from './fakeAgent.testing.ts';
-import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';
 import { runAtomFn } from './runAtomFn.testing.ts';
 import { createSessionLifecycleAtoms } from './sessionLifecycle.atoms.ts';

@@ -1,18 +1,18 @@
 /** The idle session sweep against a fake Agent, with TestClock driving idle age and the tick schedule. */
 import { assert, describe, it } from '@effect/vitest';
+import { initialSessionSnapshot } from '@lib/hub/harness/acpSessionBootstrap';
+import type { SessionSnapshot } from '@lib/hub/harness/acpSessionBootstrap';
+import type { SessionRef } from '@lib/hub/harness/agentLaunchTarget';
+import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
+import { appendUserChatMessage } from '@lib/hub/harness/sessionUpdateReducer';
 import { Duration, Effect, Fiber } from 'effect';
 import { TestClock } from 'effect/testing';
 
 import { createHostRuntime } from '../createHostRuntime.ts';
-import { initialSessionSnapshot } from '../host/acpSessionBootstrap.ts';
-import type { SessionSnapshot } from '../host/acpSessionBootstrap.ts';
-import type { SessionRef } from '../host/agentLaunchTarget.ts';
 import { IDLE_SWEEP_INTERVAL_MS, IDLE_THRESHOLD_MS } from '../host/idleSessions.ts';
-import { appendUserChatMessage } from '../host/sessionUpdateReducer.ts';
 import { backendHarnessSnapshotAtom, selectedAtom } from './backendState.atoms.ts';
 import { advertise, CLAUDE, CODEX, enableProviders, freshRegistry, installFakeAgent } from './fakeAgent.testing.ts';
 import { handoffInProgressAtom } from './handoff.atoms.ts';
-import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { runIdleSweep, sweepIdleSessions } from './idleSweep.atoms.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';
 import { runAtomFn } from './runAtomFn.testing.ts';

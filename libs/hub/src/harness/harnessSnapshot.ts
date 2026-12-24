@@ -7,10 +7,10 @@
 import { Atom } from 'effect/reactivity';
 import type { AtomRegistry } from 'effect/reactivity';
 
-import { initialBackendHarnessSnapshot } from '../host/acpSessionBootstrap.ts';
-import type { BackendHarnessSnapshot } from '../host/acpSessionBootstrap.ts';
-import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
-import { cancelDroppedPendingInteractions } from '../host/pendingInteractions.ts';
+import { initialBackendHarnessSnapshot } from './acpSessionBootstrap.ts';
+import type { BackendHarnessSnapshot } from './acpSessionBootstrap.ts';
+import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
+import { cancelDroppedPendingInteractions } from './pendingInteractions.ts';
 
 const writableHarnessSnapshotAtom = Atom.family((launchTarget: AgentLaunchTarget) =>
   Atom.make(initialBackendHarnessSnapshot()).pipe(Atom.withLabel(`harnessSnapshot:${launchTarget}`), Atom.keepAlive),

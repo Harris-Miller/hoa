@@ -1,3 +1,9 @@
+import type { AcpBootstrapPhase, BackendHarnessSnapshot, SessionSnapshot } from '@lib/hub/harness/acpSessionBootstrap';
+import { initialSessionSnapshot } from '@lib/hub/harness/acpSessionBootstrap';
+import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
+import type { HandoffRef } from '@lib/hub/harness/historyEntry';
+import type { ChatItem } from '@lib/hub/harness/sessionUpdateReducer';
+import type { SubagentRecord } from '@lib/hub/harness/subagent';
 /**
  * Scenarios for the Storybook transcript preview (story-only, never imported by the app), and the isolated registry they are applied to. The registry is
  * a fresh one: nothing here touches the app's own harness snapshot, selection, settings or sessions.
@@ -5,18 +11,8 @@
 import { AsyncResult, AtomRegistry } from 'effect/reactivity';
 
 import { providerBootstrapDoneAtom, selectedAtom } from '../../../../atoms/backendState.atoms.ts';
-import { updateHarnessSnapshot } from '../../../../atoms/harnessSnapshot.ts';
 import { userSettingsDocumentAtom } from '../../../../atoms/userSettings/userSettingsDocument.atoms.ts';
 import type { ChatMarkdownRenderer } from '../../../../atoms/userSettings/userSettingsDocument.atoms.ts';
-import type {
-  AcpBootstrapPhase,
-  BackendHarnessSnapshot,
-  SessionSnapshot,
-} from '../../../../host/acpSessionBootstrap.ts';
-import { initialSessionSnapshot } from '../../../../host/acpSessionBootstrap.ts';
-import type { HandoffRef } from '../../../../host/historyEntry.ts';
-import type { ChatItem } from '../../../../host/sessionUpdateReducer.ts';
-import type { SubagentRecord } from '../../../../host/subagent.ts';
 import {
   inFlightItems,
   markdownItems,

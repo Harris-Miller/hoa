@@ -1,11 +1,11 @@
 import { assert, describe, it } from '@effect/vitest';
+import { initialBackendHarnessSnapshot, initialSessionSnapshot } from '@lib/hub/harness/acpSessionBootstrap';
+import { applyLiveSessionUpdate, reconcileConnectionLost } from '@lib/hub/harness/harnessStateTransitions';
+import type { PendingPermission } from '@lib/hub/harness/pendingInteractions';
+import { rootAncestorId } from '@lib/hub/harness/subagent';
+import { resetSubagentsOfRoot } from '@lib/hub/harness/subagentRouting';
 
 import fixture from '../../fixtures/claude_subagent_session_updates.json' with { type: 'json' };
-import { initialBackendHarnessSnapshot, initialSessionSnapshot } from './acpSessionBootstrap.ts';
-import { applyLiveSessionUpdate, reconcileConnectionLost } from './harnessStateTransitions.ts';
-import type { PendingPermission } from './pendingInteractions.ts';
-import { rootAncestorId } from './subagent.ts';
-import { resetSubagentsOfRoot } from './subagentRouting.ts';
 
 const CHILD = 'p1:replay-subagent:toolu_A';
 const [spawn, childMessage, done] = fixture;

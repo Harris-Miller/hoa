@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./harness/*": "./src/harness/*.ts",
     "./protocol": "./src/protocol.ts",
     "./telemetryKeys": "./src/telemetryKeys.ts",
     "./testing": "./src/testing.ts"
@@ -19,8 +20,12 @@
   "dependencies": {
     "@effect/platform-node": "catalog:",
     "@effect/sql-sqlite-node": "catalog:",
+    "@lib/context-services": "workspace:^",
+    "@lib/effect-acp": "workspace:^",
     "@lib/hoa-home": "workspace:^",
-    "effect": "catalog:"
+    "effect": "catalog:",
+    "remark-parse": "catalog:",
+    "unified": "catalog:"
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",

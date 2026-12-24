@@ -1,4 +1,5 @@
 import { useAtomSet } from '@effect/atom-react';
+import type { UnifiedHistoryEntry } from '@lib/hub/harness/acpSessionBootstrap';
 import { Archive, ArchiveRestore, Ellipsis, FolderTree, Moon, Pencil, Pin, PinOff, Trash2, Unlink } from 'lucide-react';
 import { useRef, useState } from 'react';
 import type { FC, SyntheticEvent } from 'react';
@@ -8,7 +9,6 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Tooltip, TooltipContent, TooltipTrigger } from '#ui/tooltip';
 
 import { orphanSessionAtomFn } from '../../atoms/boundHarnessAtoms.ts';
-import type { UnifiedHistoryEntry } from '../../host/acpSessionBootstrap.ts';
 import { noopClientError } from './noopClientError.ts';
 import { SessionDirectoriesDialog } from './SessionDirectoriesDialog.tsx';
 import { useSessionActions } from './useSessionActions.ts';

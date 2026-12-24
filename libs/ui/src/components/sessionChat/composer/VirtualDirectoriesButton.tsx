@@ -1,11 +1,11 @@
 import { useAtomSet, useAtomValue } from '@effect/atom-react';
+import { directoriesButtonLabel } from '@lib/hub/harness/sessionDirectories';
 import { useState } from 'react';
 import type { FC } from 'react';
 
 import { patchVirtualSessionAtomFn, resetVirtualDirectoriesAtomFn } from '../../../atoms/boundHarnessAtoms.ts';
 import { virtualDirectoryDefaultsAtom } from '../../../atoms/cwdStrip.atoms.ts';
 import { virtualMaterializingAtom, virtualSessionAtom } from '../../../atoms/virtualSession.atoms.ts';
-import { directoriesButtonLabel } from '../../../host/sessionDirectories.ts';
 import { AdditionalDirectoriesDialog } from '../../AdditionalDirectoriesDialog.tsx';
 import { useDirectoryPicker } from '../../DirectoryPickerContext.tsx';
 import { DirectoriesCountButton } from './DirectoriesCountButton.tsx';

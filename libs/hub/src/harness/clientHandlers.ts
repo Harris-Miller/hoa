@@ -9,9 +9,9 @@ import type {
   RequestPermissionRequest,
   RequestPermissionResponse,
 } from '@lib/effect-acp';
-import { ACP_PARENT_SESSION_ID, sessionAttributes } from '@lib/hub/telemetryKeys';
 import { Clock, Effect, Predicate } from 'effect';
 
+import { ACP_PARENT_SESSION_ID, sessionAttributes } from '../telemetryKeys.ts';
 import {
   elicitationTelemetry,
   permissionTelemetry,

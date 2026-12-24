@@ -1,35 +1,22 @@
 import type { HostServices } from '@lib/context-services';
-import { acpErrorData, acpErrorMessage, RewindRefusalReason } from '@lib/effect-acp';
 import { normalizeProjectDirectories } from '@lib/hoa-home';
-import { ACP_FORK_SOURCE_SESSION_ID, ACP_FORKED_SESSION_ID, ACP_SESSION_LOAD_MODE } from '@lib/hub/telemetryKeys';
-/**
- * Session lifecycle verbs: Activate, Deactivate, Fork, Archive / Unarchive and Rename. Delete and Archive a Project are in
- * `sessionTeardown.ts`; reactivation and rescan are in `sessionReactivation.ts`. Plain `(registry, input) => Effect` functions, so any caller (the AtomFns at the
- * React edge, the Idle session sweep, Workspace folders, Import) composes them with ordinary Effect concurrency: one
- * verb's run never interrupts another's.
- */
-import { Effect, Exit, Option, Redacted, Schema, Stream } from 'effect';
-import { AtomRegistry } from 'effect/reactivity';
-
 import {
-  applySessionInfoTitle,
   defectsFromActivationFailure,
   isRewindPending,
   isSessionActiveOrActivating,
   normalizeConfigOptions,
   resolveSessionCwd,
-} from '../host/acpSessionBootstrap.ts';
-import type { BackendHarnessSnapshot, NormalizedSessionInfo } from '../host/acpSessionBootstrap.ts';
-import { AgentCapabilityMissing, requireAgentCapability } from '../host/agentCapabilities.ts';
-import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
-import { closeOnAgent } from '../host/closeOnAgent.ts';
+} from '@lib/hub/harness/acpSessionBootstrap';
+import type { NormalizedSessionInfo } from '@lib/hub/harness/acpSessionBootstrap';
+import { AgentCapabilityMissing, requireAgentCapability } from '@lib/hub/harness/agentCapabilities';
 import {
   reachedConfigRestoreNotices,
   restoreConfigValues,
   unavailableModelReset,
-} from '../host/configOptionIndexUi.ts';
-import { configValuesFromOptions } from '../host/configProbe.ts';
-import type { ForkPoint } from '../host/forkPoint.ts';
+} from '@lib/hub/harness/configOptionIndexUi';
+import { configValuesFromOptions } from '@lib/hub/harness/configProbe';
+import type { ForkPoint } from '@lib/hub/harness/forkPoint';
+import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
 import {
   applyLoadedConfiguration,
   beginActivation,
@@ -37,49 +24,64 @@ import {
   endSessionClose,
   failActivation,
   finishActivation,
-  holdsRewind,
   markActivationCwdMissing,
   markSessionInactive,
-  replaceSessionHistory,
   setConfigRestoreNotices,
   setSessionArchived,
   upsertIntoSnapshot,
-} from '../host/harnessStateTransitions.ts';
-import { fallbackFailureMessage, reopenFailureMessage, resolveLoadCwd, resolveReopenCwd } from '../host/loadCwd.ts';
-import type { SessionTarget } from '../host/projectSessions.ts';
-import { effectiveCwdOf } from '../host/reopenCwd.ts';
-import { isAcpError } from '../host/requestError.ts';
-import { normalizeSessionDirectories, resolveSessionDirectories, sameDirectories } from '../host/sessionDirectories.ts';
-import type { SessionDirectories } from '../host/sessionDirectories.ts';
-import { historyEntryFromNew } from '../host/sessionMaterialize.ts';
+} from '@lib/hub/harness/harnessStateTransitions';
+import { reportRequestError } from '@lib/hub/harness/reportRequestError';
+import { rpcWireLogAtom } from '@lib/hub/harness/rpcWireLog';
+import { applySessionConfigValues } from '@lib/hub/harness/sessionConfigChange';
+import {
+  normalizeSessionDirectories,
+  resolveSessionDirectories,
+  sameDirectories,
+} from '@lib/hub/harness/sessionDirectories';
+import type { SessionDirectories } from '@lib/hub/harness/sessionDirectories';
+import { historyEntryFromNew } from '@lib/hub/harness/sessionMaterialize';
 import {
   archiveSession as archiveOnAgent,
   forkSession as forkOnAgent,
   loadSession,
-  renameSession as renameOnAgent,
   resumeSession,
-  rewindSession as rewindOnAgent,
   unarchiveSession as unarchiveOnAgent,
-} from '../host/sessionRpc.ts';
-import { patchSession } from '../host/sessionSnapshot.ts';
-import { normalizeSystemPrompt } from '../host/sessionSystemPrompt.ts';
-import { annotateLaunchTargetLogs, annotateSessionLogs } from '../host/sessionTelemetry.ts';
-import { rewindablePosition, trimTranscriptToCursor } from '../host/sessionUpdateReducer.ts';
-import type { SessionTranscript } from '../host/sessionUpdateReducer.ts';
-import { hasWorkingSubagent, sessionHasLiveWork } from '../host/subagent.ts';
+} from '@lib/hub/harness/sessionRpc';
+import { normalizeSystemPrompt } from '@lib/hub/harness/sessionSystemPrompt';
+import { annotateLaunchTargetLogs, annotateSessionLogs } from '@lib/hub/harness/sessionTelemetry';
+/**
+ * Session lifecycle verbs: Activate, Deactivate, Fork, Archive / Unarchive and Rename. Delete and Archive a Project are in
+ * `sessionTeardown.ts`; reactivation and rescan are in `sessionReactivation.ts`. Plain `(registry, input) => Effect` functions, so any caller (the AtomFns at the
+ * React edge, the Idle session sweep, Workspace folders, Import) composes them with ordinary Effect concurrency: one
+ * verb's run never interrupts another's.
+ */
+import {
+  canCallArchive,
+  renameSession,
+  rewindSession,
+  SessionRewindCursorUnavailable,
+  SessionRewindRefused,
+  SessionRewindRunningTurn,
+  SessionRewindUnavailable,
+  unarchiveSession,
+} from '@lib/hub/harness/sessionVerbs';
+import { sessionHasLiveWork } from '@lib/hub/harness/subagent';
+import { ACP_FORK_SOURCE_SESSION_ID, ACP_FORKED_SESSION_ID, ACP_SESSION_LOAD_MODE } from '@lib/hub/telemetryKeys';
+import { Effect, Exit, Option, Redacted, Schema, Stream } from 'effect';
+import { AtomRegistry } from 'effect/reactivity';
+
+import { closeOnAgent } from '../host/closeOnAgent.ts';
+import { fallbackFailureMessage, reopenFailureMessage, resolveLoadCwd, resolveReopenCwd } from '../host/loadCwd.ts';
+import type { SessionTarget } from '../host/projectSessions.ts';
+import { effectiveCwdOf } from '../host/reopenCwd.ts';
 import { backendHarnessSnapshotAtom, configOptionIndexAtom, requireLaunchTargetUsable } from './backendState.atoms.ts';
 import { cancelPrompt } from './chat.atoms.ts';
-import { modifyHarnessSnapshot, updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { projectsAtom, workspaceFilesAtom } from './projectsState.atoms.ts';
-import { reportRequestError } from './reportRequestError.ts';
-import { rpcWireLogAtom } from './rpcWireLog.ts';
-import { applySessionConfigValues } from './sessionConfigChange.ts';
 import {
   clearSelectionOf,
   logSessionFailure,
   sessionSpan,
   updateAndClearSelection,
-  usableHarness,
   usableHarnessOrSkip,
 } from './sessionVerb.ts';
 import type { Registry } from './sessionVerb.ts';
@@ -89,9 +91,15 @@ import { modelPickerPrefsAtom } from './userSettings/userSettingsDocument.atoms.
 import { select } from './virtualSession.atoms.ts';
 import { readWorkspaceFileState } from './workspaceFiles.atoms.ts';
 
-/** Whether the harness is usable and declares the AIR archive capability: the only case an archive RPC is sent. */
-const canCallArchive = (registry: Registry, launchTarget: AgentLaunchTarget): boolean =>
-  usableHarness(registry, launchTarget)?.agentCapabilities.sessionArchive === true;
+export {
+  renameSession,
+  rewindSession,
+  SessionRewindCursorUnavailable,
+  SessionRewindRefused,
+  SessionRewindRunningTurn,
+  SessionRewindUnavailable,
+  unarchiveSession,
+};
 
 /** Run `one` (which logs its own failure) for each target in order, continuing past failures; then fail with the first. */
 const forEachTargetContinuing = Effect.fnUntraced(function* <E, R>(
@@ -589,109 +597,6 @@ export const forkSession = Effect.fn('forkSession')(
   (effect, _registry, arg) => effect.pipe(logSessionFailure('forkSession', arg)),
 );
 
-export class SessionRewindRunningTurn extends Schema.TaggedError<SessionRewindRunningTurn>()(
-  'SessionRewindRunningTurn',
-  {},
-) {}
-/** The Session cannot take an edit right now, though no Turn is running. */
-export class SessionRewindUnavailable extends Schema.TaggedError<SessionRewindUnavailable>()(
-  'SessionRewindUnavailable',
-  { reason: Schema.Literals(['config', 'inactive', 'interaction', 'rewind']) },
-) {}
-export class SessionRewindCursorUnavailable extends Schema.TaggedError<SessionRewindCursorUnavailable>()(
-  'SessionRewindCursorUnavailable',
-  { cursorId: Schema.String },
-) {}
-export class SessionRewindRefused extends Schema.TaggedError<SessionRewindRefused>()('SessionRewindRefused', {
-  reason: RewindRefusalReason,
-}) {}
-
-const rejectedCursorId = Schema.decodeUnknownOption(Schema.Struct({ cursorId: Schema.String }));
-
-const isInvalidRewindCursor = (error: unknown, sessionId: string, cursorId: string): boolean => {
-  if (!isAcpError(error) || error.code !== -32602) return false;
-  const data = Option.getOrUndefined(rejectedCursorId(acpErrorData(error)));
-  return (
-    data?.cursorId === cursorId &&
-    acpErrorMessage(error).endsWith(`Cursor ${cursorId} is not a rewind position of session ${sessionId}`)
-  );
-};
-
-const removeRejectedCursor = (transcript: SessionTranscript, cursorId: string): SessionTranscript => {
-  const cursors = new Map(transcript.cursors);
-  cursors.delete(cursorId);
-  return { ...transcript, cursors };
-};
-
-export const rewindSession = Effect.fn('rewindSession')(
-  function* (registry: Registry, arg: SessionTarget & { readonly cursorId: string; readonly owner: string }) {
-    yield* sessionSpan(arg);
-    const snapshot = yield* usableHarnessOrSkip(registry, arg.launchTarget, 'rewindSession');
-    if (snapshot === undefined) return false;
-    if (!holdsRewind(snapshot, arg.sessionId, arg.owner)) {
-      return yield* new SessionRewindCursorUnavailable({ cursorId: arg.cursorId });
-    }
-    yield* requireAgentCapability(snapshot.agentCapabilities, arg.launchTarget, 'sessionRewind');
-    if (
-      snapshot.sessions[arg.sessionId]?.pendingClientRequest === 'prompt' ||
-      hasWorkingSubagent(snapshot.subagents, arg.sessionId)
-    ) {
-      return yield* new SessionRewindRunningTurn({});
-    }
-    // Never call the agent for a cursor the transcript cannot resolve: the trim would silently do nothing.
-    const transcript = snapshot.sessions[arg.sessionId]?.transcript;
-    if (transcript === undefined || rewindablePosition(transcript, arg.cursorId) === undefined) {
-      return yield* new SessionRewindCursorUnavailable({ cursorId: arg.cursorId });
-    }
-    const cursor = transcript.cursors.get(arg.cursorId);
-    if (cursor === undefined) return yield* new SessionRewindCursorUnavailable({ cursorId: arg.cursorId });
-    const result = yield* rewindOnAgent(arg.launchTarget, arg.sessionId, arg.cursorId).pipe(
-      Effect.tapError(error =>
-        Effect.sync(() => {
-          if (!isInvalidRewindCursor(error, arg.sessionId, arg.cursorId)) return;
-          updateHarnessSnapshot(registry, arg.launchTarget, current => {
-            const session = current.sessions[arg.sessionId];
-            if (
-              !holdsRewind(current, arg.sessionId, arg.owner) ||
-              session?.transcript.cursors.get(arg.cursorId) !== cursor
-            ) {
-              return current;
-            }
-            return {
-              ...current,
-              sessions: patchSession(current.sessions, arg.sessionId, existing => ({
-                ...existing,
-                transcript: removeRejectedCursor(existing.transcript, arg.cursorId),
-              })),
-            };
-          });
-        }),
-      ),
-      reportRequestError(registry, arg, '_session/rewind'),
-    );
-    if (result === undefined) return false;
-    if (!result.rewound) return yield* new SessionRewindRefused({ reason: result.reason });
-    // `false` when the trim was not applied: the caller must not restore the prompt then.
-    return modifyHarnessSnapshot<boolean>(registry, arg.launchTarget, current => {
-      // A run that lost its request (connection loss, inactivation) must not trim what replaced it.
-      if (!holdsRewind(current, arg.sessionId, arg.owner)) return [false, current];
-      const session = current.sessions[arg.sessionId];
-      // The dispatched cursor: the Agent may retract it before it answers.
-      const cursors = new Map(session.transcript.cursors).set(arg.cursorId, cursor);
-      const trimmed = trimTranscriptToCursor({ ...session.transcript, cursors }, arg.cursorId);
-      if (trimmed.items.length === session.transcript.items.length) return [false, current];
-      return [
-        true,
-        {
-          ...current,
-          sessions: patchSession(current.sessions, arg.sessionId, existing => ({ ...existing, transcript: trimmed })),
-        },
-      ];
-    });
-  },
-  (effect, _registry, arg) => effect.pipe(logSessionFailure('rewindSession', arg)),
-);
-
 /**
  * Archive: flips the app-owned archived flag (and drops the row from selection), then `session/archive` where declared:
  * a failed call is raised, but the flag stays flipped. Archiving never un-imports.
@@ -710,19 +615,6 @@ export const archiveSession = Effect.fn('archiveSession')(
   (effect, _registry, arg) => effect.pipe(logSessionFailure('archiveSession', arg)),
 );
 
-/** Unarchive: flips the flag back, then `session/unarchive` where declared (a failure is raised; the flag stays). Never opens or selects it. */
-export const unarchiveSession = Effect.fn('unarchiveSession')(
-  function* (registry: Registry, arg: SessionTarget) {
-    yield* sessionSpan(arg);
-    yield* Effect.logInfo('Unarchiving session').pipe(annotateSessionLogs(arg.launchTarget, arg.sessionId));
-    updateHarnessSnapshot(registry, arg.launchTarget, current => setSessionArchived(current, arg.sessionId, false));
-    if (canCallArchive(registry, arg.launchTarget)) {
-      yield* unarchiveOnAgent(arg.launchTarget, arg.sessionId);
-    }
-  },
-  (effect, _registry, arg) => effect.pipe(logSessionFailure('unarchiveSession', arg)),
-);
-
 /** Archive each target in order, continuing past failures; then fail with the first failure. */
 export const archiveSessions = (registry: Registry, targets: readonly SessionTarget[]) =>
   forEachTargetContinuing(targets, target => archiveSession(registry, target));
@@ -730,37 +622,3 @@ export const archiveSessions = (registry: Registry, targets: readonly SessionTar
 /** Unarchive each target in order, continuing past failures; then fail with the first failure. */
 export const unarchiveSessions = (registry: Registry, targets: readonly SessionTarget[]) =>
   forEachTargetContinuing(targets, target => unarchiveSession(registry, target));
-
-/** Rename: optimistic title patch; on RPC failure restore the previous title only if it is still the optimistic one. */
-export const renameSession = Effect.fn('renameSession')(
-  function* (registry: Registry, arg: SessionTarget & { readonly title: string }) {
-    yield* sessionSpan(arg);
-    const snapshot = yield* usableHarnessOrSkip(registry, arg.launchTarget, 'renameSession');
-    if (snapshot === undefined) {
-      return false;
-    }
-    yield* requireAgentCapability(snapshot.agentCapabilities, arg.launchTarget, 'sessionRename');
-
-    const entryFor = (current: BackendHarnessSnapshot) =>
-      current.sessionHistory.find(item => item.sessionId === arg.sessionId);
-    const previousTitle = entryFor(snapshot)?.title;
-    const setTitle = (title: string | undefined) => {
-      updateHarnessSnapshot(registry, arg.launchTarget, current =>
-        replaceSessionHistory(current, applySessionInfoTitle(current.sessionHistory, arg.sessionId, title)),
-      );
-    };
-
-    setTitle(arg.title);
-    yield* renameOnAgent(arg.launchTarget, arg.sessionId, arg.title).pipe(
-      Effect.tapError(() =>
-        Effect.sync(() => {
-          if (entryFor(registry.get(backendHarnessSnapshotAtom(arg.launchTarget)))?.title === arg.title) {
-            setTitle(previousTitle);
-          }
-        }),
-      ),
-    );
-    return true;
-  },
-  (effect, _registry, arg) => effect.pipe(logSessionFailure('renameSession', arg)),
-);

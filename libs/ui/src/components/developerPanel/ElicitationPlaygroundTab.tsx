@@ -1,11 +1,11 @@
 import type { ElicitationContent, RequestPermissionRequest } from '@lib/effect-acp';
+import type { ElicitationSummary } from '@lib/hub/harness/sessionUpdateReducer';
 import { useState } from 'react';
 import type { FC } from 'react';
 
 import { Button } from '#ui/button';
 import { Collapsible, CollapsibleContent, CollapsibleIndicator, CollapsibleTrigger } from '#ui/collapsible';
 
-import type { ElicitationSummary } from '../../host/sessionUpdateReducer.ts';
 import { PendingElicitationCard } from '../sessionChat/pendingInteractions/PendingElicitationCard.tsx';
 import {
   ELICITATION_SECTIONS,

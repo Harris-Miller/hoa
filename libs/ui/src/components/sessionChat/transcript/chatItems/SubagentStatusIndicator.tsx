@@ -1,11 +1,10 @@
+import type { SubagentStatus } from '@lib/hub/harness/subagent';
 import { CircleCheck, CircleHelp, CircleX, TriangleAlert } from 'lucide-react';
 import type { FC, ReactNode } from 'react';
 import { memo } from 'react';
 
 import { Spinner } from '#ui/spinner';
 import { Tooltip, TooltipContent, TooltipTrigger } from '#ui/tooltip';
-
-import type { SubagentStatus } from '../../../../host/subagent.ts';
 
 const TOOLTIPS: Record<SubagentStatus, string> = {
   cancelled: 'Cancelled',

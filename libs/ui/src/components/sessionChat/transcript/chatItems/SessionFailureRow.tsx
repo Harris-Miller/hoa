@@ -1,4 +1,5 @@
 import { useAtomSet, useAtomValue } from '@effect/atom-react';
+import { PROVIDER_META } from '@lib/hub/harness/providerView';
 import { Option } from 'effect';
 import type { FC } from 'react';
 
@@ -6,7 +7,6 @@ import { selectedSessionProjectIdAtom } from '../../../../atoms/backendState.ato
 import { ensureVirtualSessionAtomFn, resendPromptAtomFn } from '../../../../atoms/boundHarnessAtoms.ts';
 import { projectsAtom } from '../../../../atoms/projects.atoms.ts';
 import { projectOfRecord } from '../../../../host/projectResolution.ts';
-import { PROVIDER_META } from '../../../../host/providerView.ts';
 import {
   canContinueFailure,
   CONTINUE_PROMPT_TEXT,

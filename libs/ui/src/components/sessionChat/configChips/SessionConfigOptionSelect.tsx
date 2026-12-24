@@ -1,3 +1,4 @@
+import type { NormalizedSelectConfigOption } from '@lib/hub/harness/acpSessionBootstrap';
 import type { FC } from 'react';
 
 import {
@@ -8,7 +9,6 @@ import {
   DropdownMenuTrigger,
 } from '#ui/dropdown-menu';
 
-import type { NormalizedSelectConfigOption } from '../../../host/acpSessionBootstrap.ts';
 import { ChoiceItemText } from './ChoiceItemText.tsx';
 import { ComposerChromeChip } from './ComposerChromeChip.tsx';
 import { configOptionChoiceLabel, selectChoiceViews } from './sessionConfigOptionSelectViews.ts';

@@ -1,10 +1,10 @@
 /** The interface of the tracked-sessions module: writes behind `afterTrackedWrites`, and pins behind the same queue. */
 import { assert, describe, it } from '@effect/vitest';
+import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
+import { replaceSessionHistory } from '@lib/hub/harness/harnessStateTransitions';
 import { Effect } from 'effect';
 
-import { replaceSessionHistory } from '../../host/harnessStateTransitions.ts';
 import { CODEX, freshRegistry } from '../fakeAgent.testing.ts';
-import { updateHarnessSnapshot } from '../harnessSnapshot.ts';
 import { hubRows, seedHub } from '../hubProjects.testing.ts';
 import { mockHostLayer } from '../mockHostLayer.testing.ts';
 import { pinnedSessionsAtom, pinsLoadedAtom } from '../pinsState.atoms.ts';

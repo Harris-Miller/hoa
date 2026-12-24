@@ -1,13 +1,13 @@
+import { Option, Schema } from 'effect';
+
 /**
  * The Subagent result (glossary): the structured `SubagentRecord` the Hub's subagent tools hand back for a Spawned
  * subagent session, carried as JSON in the tool result text, which is the only durable trace of it in the parent's
  * transcript (ADR 0013). Read here, for replay: first the JSON, then the legacy `<subagent …>` element older
  * transcripts hold. A still-running legacy entry with no message is self-closing.
  */
-import { MCP_SERVER_NAME, SpawnSubagentFailure, SpawnSubagentSuccess, WaitSubagentSuccess } from '@lib/hub/protocol';
-import type { SubagentRecord } from '@lib/hub/protocol';
-import { Option, Schema } from 'effect';
-
+import { MCP_SERVER_NAME, SpawnSubagentFailure, SpawnSubagentSuccess, WaitSubagentSuccess } from '../protocol.ts';
+import type { SubagentRecord } from '../protocol.ts';
 import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
 import type { ConfigOptionValues } from './configProbe.ts';
 

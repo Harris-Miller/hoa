@@ -1,6 +1,6 @@
-import type { BackendHarnessSnapshot, SessionSnapshot } from './acpSessionBootstrap.ts';
-import { hasPendingInteraction } from './pendingInteractions.ts';
-import { hasWorkingSubagent } from './subagent.ts';
+import type { BackendHarnessSnapshot, SessionSnapshot } from '@lib/hub/harness/acpSessionBootstrap';
+import { hasPendingInteraction } from '@lib/hub/harness/pendingInteractions';
+import { hasWorkingSubagent } from '@lib/hub/harness/subagent';
 
 /** Why an open session's Additional directories cannot be applied right now. */
 export const SESSION_DIRECTORIES_BUSY_REASON = 'Unavailable while a prompt, approval, question or subagent is running';

@@ -1,3 +1,7 @@
+import type { NormalizedSessionInfo } from '@lib/hub/harness/acpSessionBootstrap';
+import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
+import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
+import { upsertIntoSnapshot } from '@lib/hub/harness/harnessStateTransitions';
 /**
  * Tracking a session: the row joins Session History (the persister writes its Tracked session row, with the Project and
  * origin recorded here) and, in VS Code, the window's Workspace cwd becomes a Project.
@@ -5,12 +9,8 @@
 import { Effect, Redacted } from 'effect';
 import type { AtomRegistry } from 'effect/reactivity';
 
-import type { NormalizedSessionInfo } from '../host/acpSessionBootstrap.ts';
-import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
 import { inferProjectInRepo } from '../host/gitRepoRoot.ts';
-import { upsertIntoSnapshot } from '../host/harnessStateTransitions.ts';
 import { backendHarnessSnapshotAtom } from './backendState.atoms.ts';
-import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { ensureProjectForPathTracked } from './projects.atoms.ts';
 import { projectsAtom } from './projectsState.atoms.ts';
 import { sessionListScopeAtom } from './sessionListScope.atoms.ts';

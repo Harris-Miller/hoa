@@ -4,6 +4,12 @@ import { assert, describe, it } from '@effect/vitest';
 import { BundledResource, OpenUrl, OS } from '@lib/context-services';
 import { PathLive } from '@lib/context-services-tauri';
 import { makeAcpError } from '@lib/effect-acp';
+import { makeAcpLaunchCommand } from '@lib/hub/harness/acpLaunchCommand';
+import { runBackendHarness } from '@lib/hub/harness/backendHarness';
+import { classifyBootstrapFailure } from '@lib/hub/harness/bootstrapFailure';
+import { ConfigProbeError } from '@lib/hub/harness/configProbe';
+import { findExecutableOnPath, requireExecutableOnPath } from '@lib/hub/harness/findExecutableOnPath';
+import type { HarnessFailure } from '@lib/hub/harness/harnessFailure';
 import { Cause, Effect, Fiber, Layer, Option, Sink, Stream } from 'effect';
 import { layerNoop } from 'effect/FileSystem';
 import { FetchHttpClient } from 'effect/http';
@@ -12,12 +18,7 @@ import * as PlatformError from 'effect/PlatformError';
 import { ChildProcessSpawner } from 'effect/process';
 import { TestClock } from 'effect/testing';
 
-import { makeAcpLaunchCommand } from './acpLaunchCommand.ts';
-import { runBackendHarness } from './backendHarness.ts';
-import { classifyBootstrapFailure } from './bootstrapFailure.ts';
-import { ConfigProbeError } from './configProbe.ts';
-import { findExecutableOnPath, requireExecutableOnPath } from './findExecutableOnPath.ts';
-import type { HarnessFailure } from './harnessFailure.ts';
+import { hubMcpSessions } from './hubSessions.ts';
 
 const osLayer = (env: Readonly<Record<string, string>>, platform = 'linux') =>
   Layer.succeed(OS, {
@@ -575,6 +576,7 @@ describe('auth messages through bootstrap publication', () => {
       const noop = () => undefined;
       yield* runBackendHarness('claude-agent-acp', {
         hasConfigOptionIndex: () => true,
+        mcp: hubMcpSessions,
         onConfigIndexEvent: noop,
         onConfigOptionIndexPublish: noop,
         onConnectionLost: noop,

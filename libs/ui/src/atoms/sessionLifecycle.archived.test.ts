@@ -1,13 +1,13 @@
 /** Archived History entries: activating one unarchives it first; Archive flips the app-owned flag locally, agent-side calls are best-effort. */
 import { assert, describe, it } from '@effect/vitest';
+import { initialSessionSnapshot } from '@lib/hub/harness/acpSessionBootstrap';
+import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
 import { Effect, Exit, Fiber } from 'effect';
 
 import { createHostRuntime } from '../createHostRuntime.ts';
-import { initialSessionSnapshot } from '../host/acpSessionBootstrap.ts';
 import { backendHarnessSnapshotAtom, selectedAtom, selectedSessionLaunchTargetAtom } from './backendState.atoms.ts';
 import type { FakeAgentOpts } from './fakeAgent.testing.ts';
 import { advertise, CODEX, connectFakeAgent, freshRegistry, gated, installFakeAgent } from './fakeAgent.testing.ts';
-import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';
 import { runAtomFn } from './runAtomFn.testing.ts';
 import { createSessionLifecycleAtoms } from './sessionLifecycle.atoms.ts';

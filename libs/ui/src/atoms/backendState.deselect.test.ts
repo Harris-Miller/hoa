@@ -1,11 +1,11 @@
 import { assert, describe, it } from '@effect/vitest';
+import { initialBackendHarnessSnapshot, initialSessionSnapshot } from '@lib/hub/harness/acpSessionBootstrap';
+import type { BackendHarnessSnapshot } from '@lib/hub/harness/acpSessionBootstrap';
+import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
+import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
 import { AsyncResult, AtomRegistry } from 'effect/reactivity';
 
-import { initialBackendHarnessSnapshot, initialSessionSnapshot } from '../host/acpSessionBootstrap.ts';
-import type { BackendHarnessSnapshot } from '../host/acpSessionBootstrap.ts';
-import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
 import { findLaunchTargetForSessionId, visibleSessionHistoryAtom } from './backendState.atoms.ts';
-import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { userSettingsDocumentAtom } from './userSettings/userSettingsDocument.atoms.ts';
 
 const snapshotWith = (archived: boolean, loaded: boolean): BackendHarnessSnapshot => ({

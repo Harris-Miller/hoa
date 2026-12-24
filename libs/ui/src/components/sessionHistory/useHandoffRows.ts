@@ -1,9 +1,9 @@
 import { useAtomValue } from '@effect/atom-react';
+import type { UnifiedHistoryEntry } from '@lib/hub/harness/acpSessionBootstrap';
 import { useMemo } from 'react';
 
 import { unifiedSessionHistoryAtom } from '../../atoms/backendState.atoms.ts';
 import { nestHandoffTargetsAtom } from '../../atoms/userSettings/userSettingsDocument.atoms.ts';
-import type { UnifiedHistoryEntry } from '../../host/acpSessionBootstrap.ts';
 import { handoffRowsOf } from '../../host/handoffLineage.ts';
 import type { NestedHistoryRow } from '../../host/handoffLineage.ts';
 

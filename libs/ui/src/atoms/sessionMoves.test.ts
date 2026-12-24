@@ -3,18 +3,18 @@ import { join, resolve } from 'node:path';
 /** Relocate Project and Move sessions: what the preview proposes, and what saving it leaves in the Hub store. */
 import { assert, describe, it } from '@effect/vitest';
 import { PathState } from '@lib/context-services';
+import { initialSessionSnapshot } from '@lib/hub/harness/acpSessionBootstrap';
+import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
 import { Effect, Layer } from 'effect';
 import { FileSystem, layerNoop } from 'effect/FileSystem';
 import type { File } from 'effect/FileSystem';
 
-import { initialSessionSnapshot } from '../host/acpSessionBootstrap.ts';
 import { fakeGit } from '../host/fakeGit.testing.ts';
 import { hubStore } from '../host/hubStore.ts';
 import { needsReopen } from '../host/reopenCwd.ts';
 import { backendHarnessSnapshotAtom, selectedAtom, selectedPendingReopenAtom } from './backendState.atoms.ts';
 import { advertise, CODEX, enableProviders, freshRegistry, installFakeAgent } from './fakeAgent.testing.ts';
 import type { SessionRequest } from './fakeAgent.testing.ts';
-import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { seedHub } from './hubProjects.testing.ts';
 import { listedSessionHistoryAtom } from './listedCwds.atoms.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';

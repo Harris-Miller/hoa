@@ -1,13 +1,13 @@
 /** Following a Handoff lineage link selects the other session and counts the click with allowlisted properties. */
 import { assert, it } from '@effect/vitest';
+import { initialSessionSnapshot } from '@lib/hub/harness/acpSessionBootstrap';
+import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
 import { Effect, Layer } from 'effect';
 
 import { makeRecordingAnalytics, summarize } from '../analytics/recordingAnalytics.testing.ts';
 import { createHostRuntime } from '../createHostRuntime.ts';
-import { initialSessionSnapshot } from '../host/acpSessionBootstrap.ts';
 import { selectedAtom } from './backendState.atoms.ts';
 import { advertise, CODEX, connectFakeAgent, freshRegistry } from './fakeAgent.testing.ts';
-import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';
 import { runAtomFn } from './runAtomFn.testing.ts';
 import { createSessionLifecycleAtoms } from './sessionLifecycle.atoms.ts';

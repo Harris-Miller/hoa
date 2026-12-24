@@ -1,6 +1,9 @@
 // @vitest-environment happy-dom
 import { RegistryContext } from '@effect/atom-react';
 import { assert, it } from '@effect/vitest';
+import type { ChatItem, ToolKind } from '@lib/hub/harness/sessionUpdateReducer';
+import type { SubagentStatus } from '@lib/hub/harness/subagent';
+import { subagentStatus } from '@lib/hub/harness/subagent';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { Effect } from 'effect';
 import { AtomRegistry } from 'effect/reactivity';
@@ -9,9 +12,6 @@ import { afterEach, vi } from 'vitest';
 import { backendHarnessSnapshotAtom, selectedAtom } from '../../../../atoms/backendState.atoms.ts';
 import { mockHostLayer } from '../../../../atoms/mockHostLayer.testing.ts';
 import { createHostRuntime } from '../../../../createHostRuntime.ts';
-import type { ChatItem, ToolKind } from '../../../../host/sessionUpdateReducer.ts';
-import type { SubagentStatus } from '../../../../host/subagent.ts';
-import { subagentStatus } from '../../../../host/subagent.ts';
 import { bindHostRuntime } from '../../../../hostRuntime.ts';
 import { showcaseItems, showcaseSubagents } from './transcriptPreviewFixtures.ts';
 

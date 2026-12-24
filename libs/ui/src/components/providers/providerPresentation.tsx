@@ -1,5 +1,7 @@
 /** Pure presentation for providers (no atoms): status dot, command snippet, help body, notices. */
 import { PROVIDER_RUNTIME_DIRNAME, providerDisplayPath } from '@lib/hoa-home';
+import { overallStatus, PROVIDER_META, STATUS_META } from '@lib/hub/harness/providerView';
+import type { ProviderMeta, ProviderView, StatusTone } from '@lib/hub/harness/providerView';
 import { cn } from 'cn';
 import { CircleAlert, Copy, TriangleAlert } from 'lucide-react';
 import type { FC, ReactElement, ReactNode } from 'react';
@@ -8,8 +10,6 @@ import { Alert, AlertAction, AlertDescription } from '#ui/alert';
 import { Button } from '#ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '#ui/tooltip';
 
-import { overallStatus, PROVIDER_META, STATUS_META } from '../../host/providerView.ts';
-import type { ProviderMeta, ProviderView, StatusTone } from '../../host/providerView.ts';
 import { writeTextToClipboard } from '../../host/writeTextToClipboard.ts';
 import { hostRunPromise } from '../../hostRuntime.ts';
 

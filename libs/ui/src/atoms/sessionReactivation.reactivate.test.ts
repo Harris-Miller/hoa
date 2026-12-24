@@ -1,14 +1,15 @@
 /** `reactivateActiveSessions` (Rescan models): `session/load` re-reads the hub state. */
 import { assert, describe, it } from '@effect/vitest';
+import { initialSessionSnapshot } from '@lib/hub/harness/acpSessionBootstrap';
+import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
+import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
+import { reconcileConnectionLost } from '@lib/hub/harness/harnessStateTransitions';
+import { createSession } from '@lib/hub/harness/sessionRpc';
+import { appendUserChatMessage } from '@lib/hub/harness/sessionUpdateReducer';
 import { Effect, Fiber } from 'effect';
 import type { AtomRegistry } from 'effect/reactivity';
 
-import { initialSessionSnapshot } from '../host/acpSessionBootstrap.ts';
-import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
-import { reconcileConnectionLost } from '../host/harnessStateTransitions.ts';
 import { setHubAvailability } from '../host/hubConnection.ts';
-import { createSession } from '../host/sessionRpc.ts';
-import { appendUserChatMessage } from '../host/sessionUpdateReducer.ts';
 import { backendDesiredStateAtom, backendHarnessSnapshotAtom, selectedAtom } from './backendState.atoms.ts';
 import {
   advertise,
@@ -21,7 +22,6 @@ import {
 } from './fakeAgent.testing.ts';
 import type { McpReceived } from './fakeAgent.testing.ts';
 import { BackendRestartFailed } from './harness.atoms.ts';
-import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';
 import { reactivateActiveSessions } from './sessionReactivation.ts';
 import { isChildIn, reserveSlot, subagentLinksAtom } from './spawnedSubagent/links.ts';

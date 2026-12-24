@@ -1,13 +1,13 @@
+import type { NormalizedConfigOption, NormalizedSelectConfigOption } from '@lib/hub/harness/acpSessionBootstrap';
+import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
+import type { ModelPickerPrefs } from '@lib/hub/harness/modelPickerPrefs';
+import type { ConfigValueDiff } from '@lib/hub/harness/sessionConfiguration';
 import { useState } from 'react';
 import type { FC } from 'react';
 
 import { Popover, PopoverContent, PopoverTrigger } from '#ui/popover';
 import { Separator } from '#ui/separator';
 
-import type { NormalizedConfigOption, NormalizedSelectConfigOption } from '../../../host/acpSessionBootstrap.ts';
-import type { AgentLaunchTarget } from '../../../host/agentLaunchTarget.ts';
-import type { ModelPickerPrefs } from '../../../host/modelPickerPrefs.ts';
-import type { ConfigValueDiff } from '../../../host/sessionConfiguration.ts';
 import { ComposerChromeChip } from './ComposerChromeChip.tsx';
 import { pickerViewModel } from './modelPickerList.ts';
 import type { ModelRow } from './modelPickerList.ts';

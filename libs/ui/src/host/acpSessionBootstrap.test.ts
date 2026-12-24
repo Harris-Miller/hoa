@@ -1,11 +1,6 @@
 import { resolve } from 'node:path';
 
 import { assert, describe, it } from '@effect/vitest';
-import { Cause } from 'effect';
-
-import claudeSessionNewFixture from '../../fixtures/claude_session_new_response.json';
-import codexSessionNewFixture from '../../fixtures/codex_session_new_response.json';
-import { isRecord } from '../isRecord.ts';
 import {
   applySessionInfoTitle,
   compareHistoryEntries,
@@ -20,9 +15,14 @@ import {
   recentSessions,
   resolveSessionCwd,
   touchHistoryUpdatedAt,
-} from './acpSessionBootstrap.ts';
-import type { UnifiedHistoryEntry } from './acpSessionBootstrap.ts';
-import type { RpcWireEntry } from './backendHarness.ts';
+} from '@lib/hub/harness/acpSessionBootstrap';
+import type { UnifiedHistoryEntry } from '@lib/hub/harness/acpSessionBootstrap';
+import type { RpcWireEntry } from '@lib/hub/harness/backendHarness';
+import { isRecord } from '@lib/hub/harness/isRecord';
+import { Cause } from 'effect';
+
+import claudeSessionNewFixture from '../../fixtures/claude_session_new_response.json';
+import codexSessionNewFixture from '../../fixtures/codex_session_new_response.json';
 
 const fixtureSessionValue = (fixture: unknown): unknown => {
   if (!isRecord(fixture) || !isRecord(fixture.message) || !isRecord(fixture.message.exit)) {

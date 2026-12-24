@@ -1,12 +1,12 @@
 // @vitest-environment happy-dom
 import { RegistryContext } from '@effect/atom-react';
+import { appendRpcWireEntry } from '@lib/hub/harness/rpcWireLog';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Effect, Layer } from 'effect';
 import { AtomRegistry } from 'effect/reactivity';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { mockHostLayer } from '../../atoms/mockHostLayer.testing.ts';
-import { appendRpcWireEntry } from '../../atoms/rpcWireLog.ts';
 import { createHostRuntime } from '../../createHostRuntime.ts';
 import { bindHostRuntime } from '../../hostRuntime.ts';
 

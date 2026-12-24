@@ -1,9 +1,9 @@
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext';
+import type { AvailableCommand } from '@lib/hub/harness/sessionUpdateReducer';
 import { $getRoot } from 'lexical';
 import { useEffect, useRef } from 'react';
 import type { FC, RefObject } from 'react';
 
-import type { AvailableCommand } from '../../../../../host/sessionUpdateReducer.ts';
 import { $setComposerContent, $setLogicalCursor } from '../editorDraft.ts';
 
 export const ExternalValuePlugin: FC<{

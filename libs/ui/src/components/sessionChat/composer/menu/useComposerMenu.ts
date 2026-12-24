@@ -3,14 +3,14 @@
  * match lists, focus clamping and choose/close semantics, and hands back what the editor and the two menus consume.
  */
 import { useAtomValue } from '@effect/atom-react';
+import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
+import type { AvailableCommand } from '@lib/hub/harness/sessionUpdateReducer';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 
 import type { ComposerImageSource } from '../../../../atoms/composer.atoms.ts';
 import type { SessionFsListingState } from '../../../../atoms/sessionFsListing.atoms.ts';
 import { commandVisibilityPrefsAtom } from '../../../../atoms/userSettings/userSettingsDocument.atoms.ts';
-import type { AgentLaunchTarget } from '../../../../host/agentLaunchTarget.ts';
-import type { AvailableCommand } from '../../../../host/sessionUpdateReducer.ts';
 import { hostRuntime } from '../../../../hostRuntime.ts';
 import type {
   ComposerCommandMenuKeyHandlers,

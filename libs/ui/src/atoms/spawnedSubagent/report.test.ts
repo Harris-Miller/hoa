@@ -1,9 +1,9 @@
 import { assert, describe, it } from '@effect/vitest';
+import type { SubagentResultStatus } from '@lib/hub/harness/subagentResult';
 import { Deferred, Duration, Effect, Fiber } from 'effect';
 import { AtomRegistry } from 'effect/reactivity';
 import { TestClock } from 'effect/testing';
 
-import type { SubagentResultStatus } from '../../host/subagentResult.ts';
 import { mockHostLayer } from '../mockHostLayer.testing.ts';
 import { attach, claimHandle, linkOf, reserveSlot } from './links.ts';
 import type { SpawnedHandleState, SubagentOutcome } from './links.ts';

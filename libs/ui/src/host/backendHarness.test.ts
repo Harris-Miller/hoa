@@ -1,15 +1,16 @@
 import { assert, describe, it } from '@effect/vitest';
 import { makeAcpError } from '@lib/effect-acp';
+import type { AcpBootstrapPhase } from '@lib/hub/harness/acpSessionBootstrap';
+import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
+import type { BackendHarnessCallbacks } from '@lib/hub/harness/backendHarness';
+import type { HarnessFailure } from '@lib/hub/harness/harnessFailure';
+import { BackendNotConnected, createSession, listSessionsPage } from '@lib/hub/harness/sessionRpc';
 import { Deferred, Effect, Fiber } from 'effect';
 import { TestClock } from 'effect/testing';
 import { vi } from 'vitest';
 
-import type { AcpBootstrapPhase } from './acpSessionBootstrap.ts';
-import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
-import type { BackendHarnessCallbacks } from './backendHarness.ts';
-import type { HarnessFailure } from './harnessFailure.ts';
+import { hubMcpSessions } from './hubSessions.ts';
 import { listSessionsPayload } from './sessionListScope.ts';
-import { BackendNotConnected, createSession, listSessionsPage } from './sessionRpc.ts';
 
 const control = vi.hoisted(() => ({
   initializeResult: {} as unknown,
@@ -54,8 +55,8 @@ vi.mock('@lib/effect-acp', async importOriginal => ({
         }),
     ),
 }));
-vi.mock('./acpLaunchCommand.ts', () => ({ makeAcpLaunchCommand: () => Effect.succeed({}) }));
-vi.mock('./configProbe.ts', async importOriginal => ({
+vi.mock('@lib/hub/harness/acpLaunchCommand', () => ({ makeAcpLaunchCommand: () => Effect.succeed({}) }));
+vi.mock('@lib/hub/harness/configProbe', async importOriginal => ({
   ...(await importOriginal<object>()),
   runConfigProbe: () => {
     control.probeCalls += 1;
@@ -68,10 +69,11 @@ vi.mock('./configProbe.ts', async importOriginal => ({
   runFullConfigProbe: () => control.fullProbe,
 }));
 
-const { probeFreshConfigOptionIndex, runBackendHarness } = await import('./backendHarness.ts');
+const { probeFreshConfigOptionIndex, runBackendHarness } = await import('@lib/hub/harness/backendHarness');
 
 const makeHandlers = (events: string[], cached: boolean): BackendHarnessCallbacks => ({
   hasConfigOptionIndex: () => cached,
+  mcp: hubMcpSessions,
   onConfigIndexEvent: () => undefined,
   onConfigOptionIndexPublish: () => {
     events.push('index');

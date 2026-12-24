@@ -1,4 +1,5 @@
-import type { UnifiedHistoryEntry } from '../../host/acpSessionBootstrap.ts';
+import type { UnifiedHistoryEntry } from '@lib/hub/harness/acpSessionBootstrap';
+
 import { sessionEntryKey } from '../../host/sessionEntryKey.ts';
 
 /** The selected keys that still name a visible entry (deleted or hidden entries drop out). */

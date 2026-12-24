@@ -1,6 +1,5 @@
+import { isRecord } from '@lib/hub/harness/isRecord';
 import { useCallback, useRef, useState } from 'react';
-
-import { isRecord } from '../isRecord.ts';
 
 export const isFiniteNumberArray = (value: unknown, length: number): value is number[] =>
   Array.isArray(value) &&

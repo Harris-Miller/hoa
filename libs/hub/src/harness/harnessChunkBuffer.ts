@@ -1,7 +1,7 @@
 import { Predicate } from 'effect';
 import type { AtomRegistry } from 'effect/reactivity';
 
-import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
+import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
 import { applyLiveSessionUpdates } from './harnessLiveUpdate.ts';
 import { setPendingDrain } from './harnessSnapshot.ts';
 

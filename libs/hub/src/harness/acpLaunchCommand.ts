@@ -1,14 +1,14 @@
 import { OS } from '@lib/context-services';
-import { MAX_SUBAGENT_WAIT_MS } from '@lib/hub/protocol';
-/**
- * Provider ACP launch command: adapter resource entry (`node` + shim),
- * or native Vendor CLI (`cursor-agent acp`, `agy acp`).
- */
-import { ACP_ADAPTER_VERSION, CODE_NAMESPACE } from '@lib/hub/telemetryKeys';
 import { Effect, Option, Redacted, Schema } from 'effect';
 import { Path } from 'effect/Path';
 import { ChildProcess } from 'effect/process';
 
+import { MAX_SUBAGENT_WAIT_MS } from '../protocol.ts';
+/**
+ * Provider ACP launch command: adapter resource entry (`node` + shim),
+ * or native Vendor CLI (`cursor-agent acp`, `agy acp`).
+ */
+import { ACP_ADAPTER_VERSION, CODE_NAMESPACE } from '../telemetryKeys.ts';
 import type { AcpAdapterLaunchTarget, AgentLaunchTarget } from './agentLaunchTarget.ts';
 import { MissingLaunchPrerequisite, requireExecutableOnPath } from './findExecutableOnPath.ts';
 import { npmAdapterEntryRelativePath, resolveActiveRuntime } from './providerRuntime.ts';

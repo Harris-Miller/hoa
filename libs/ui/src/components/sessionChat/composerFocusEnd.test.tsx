@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { assert, it } from '@effect/vitest';
+import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import { Effect } from 'effect';
 import { $getSelection, $isRangeSelection } from 'lexical';
@@ -8,7 +9,6 @@ import { afterEach } from 'vitest';
 
 import { appendSessionDraft, composerFocusEndAtom } from '../../atoms/composer.atoms.ts';
 import { CODEX } from '../../atoms/fakeAgent.testing.ts';
-import { updateHarnessSnapshot } from '../../atoms/harnessSnapshot.ts';
 import { mockHostLayer } from '../../atoms/mockHostLayer.testing.ts';
 import { createHostRuntime } from '../../createHostRuntime.ts';
 import { bindHostRuntime } from '../../hostRuntime.ts';

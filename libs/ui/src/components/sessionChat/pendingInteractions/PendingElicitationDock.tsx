@@ -1,6 +1,6 @@
+import { agentLaunchTargetLabel } from '@lib/hub/harness/agentLaunchTarget';
 import type { FC } from 'react';
 
-import { agentLaunchTargetLabel } from '../../../host/agentLaunchTarget.ts';
 import { useSessionChatSurface } from '../useSessionChatSurface.tsx';
 import { PendingElicitationCard } from './PendingElicitationCard.tsx';
 import { useElicitationReply } from './useElicitationReply.ts';

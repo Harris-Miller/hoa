@@ -1,9 +1,9 @@
+import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
+import { agentLaunchTargetLabel } from '@lib/hub/harness/agentLaunchTarget';
 import type { CSSProperties, FC } from 'react';
 
 import { Tooltip, TooltipContent, TooltipTrigger } from '#ui/tooltip';
 
-import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
-import { agentLaunchTargetLabel } from '../host/agentLaunchTarget.ts';
 import { svgToDataUrl } from './fileChipIcons/packs.ts';
 
 /** Inlined from apps/desktop/public/*_icon.svg — keep SVG sources there. Dark-slot glyphs; light-slot variants below. */

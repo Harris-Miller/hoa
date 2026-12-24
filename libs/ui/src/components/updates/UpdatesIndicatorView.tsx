@@ -1,3 +1,4 @@
+import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
 /** Dumb view of the Updates indicator: icon button beside the Settings gear, and the popover listing pending updates. */
 import { CircleArrowUp, CircleCheck, RefreshCw } from 'lucide-react';
 import { useState } from 'react';
@@ -9,7 +10,6 @@ import { Separator } from '#ui/separator';
 import { Spinner } from '#ui/spinner';
 import { Tooltip, TooltipContent, TooltipTrigger } from '#ui/tooltip';
 
-import type { AgentLaunchTarget } from '../../host/agentLaunchTarget.ts';
 import { AgentLaunchTargetIcon } from '../AgentLaunchTargetIcon.tsx';
 
 /** One pending update, already resolved to display text and the action it offers. */

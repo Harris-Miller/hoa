@@ -4,7 +4,7 @@
 >
 > Records the target architecture. This page describes the implementation before [#726](https://github.com/Harris-Miller/hoa/issues/726).
 
-Status: describes `libs/ui` on `develop` as of 2026-12-22. For the system-level picture see [Sessions and Provider runtimes today](./sessions-and-provider-runtimes.md); for the Hub see [Inside the Hub](./inside-the-hub.md).
+Status: describes `libs/ui` and `libs/hub/src/harness` as of 2026-12-24. For the system-level picture see [Sessions and Provider runtimes today](./sessions-and-provider-runtimes.md); for the Hub see [Inside the Hub](./inside-the-hub.md).
 
 This document covers what runs **inside one webview** (the desktop WebView or a VS Code webview):
 
@@ -19,6 +19,20 @@ This document covers what runs **inside one webview** (the desktop WebView or a 
 - All state for a launch target lives in one **Backend harness snapshot** atom. That covers bootstrap phase, Session History rows, live sessions with their transcripts, and Subagent mirrors. It has a single writer, and every change is a pure transition.
 - ACP traffic flows one way into that snapshot, through the **Harness event fold**. User actions flow the other way, through lifecycle verbs and the Prompt turn, into `sessionRpc`, which owns the live connection.
 - Session History rows persist in the Hub store. Transcripts are not persisted; they live in memory and are rebuilt by `session/load` replay.
+
+## Where the code lives
+
+The portable Harness is source in `libs/hub/src/harness/`, imported as `@lib/hub/harness/<module>`. It still **runs in the webview**, on the webview's atom registry and Host services; the Hub does not import it yet (#726, PR 3).
+
+| Lives in `@lib/hub/harness`                                                                   | Stays in `@lib/ui`                                                                                                                                   |
+| --------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State model, reducer, transitions, snapshot writer, atom families, chunk buffer, RPC wire log | Selection and UI selectors (`backendState.atoms.ts`)                                                                                                 |
+| ACP connection, session RPCs, Backend harness and Provider lifecycle                          | Restart Selection policy and the lifecycle AtomFns (`harness.atoms.ts`, `sessionReactivation.ts`)                                                    |
+| Harness event fold, Prompt turn (Send, Steer, Cancel), Config changes                         | What the fold and the turn do to the window: Virtual Bind, Tracked sessions, Attention, analytics (`harnessEventFold.ts`, `promptTurn.ts` bind them) |
+| Rewind, Unarchive and Rename                                                                  | Activate, Deactivate, Fork, Archive, Materialize, Composer drafts, Queued message, Spawned subagents                                                 |
+| `McpSessions`, the credential operations a connection needs                                   | The Hub client that implements it (`hubSessions.ts`)                                                                                                 |
+
+The harness imports no `node:*`, SQLite or `@lib/ui` code.
 
 ## Layers
 

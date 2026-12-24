@@ -1,13 +1,13 @@
+import { compareHistoryEntries } from '@lib/hub/harness/acpSessionBootstrap';
+import type { UnifiedHistoryEntry } from '@lib/hub/harness/acpSessionBootstrap';
+import { MOUNTED_AGENT_LAUNCH_TARGETS } from '@lib/hub/harness/agentLaunchTarget';
+import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
 /** Pinned sessions: a column of the Hub store's Tracked session rows, per launch target, kept current by `harnessHydration.ts`. */
 import { Effect } from 'effect';
 import { Atom } from 'effect/reactivity';
 import type { AtomRegistry } from 'effect/reactivity';
 
 import type { HostRuntimeBag } from '../createHostRuntime.ts';
-import { compareHistoryEntries } from '../host/acpSessionBootstrap.ts';
-import type { UnifiedHistoryEntry } from '../host/acpSessionBootstrap.ts';
-import { MOUNTED_AGENT_LAUNCH_TARGETS } from '../host/agentLaunchTarget.ts';
-import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
 import { visibleListedSessionHistoryAtom } from './listedCwds.atoms.ts';
 import { pinnedSessionsAtom } from './pinsState.atoms.ts';
 import { pinTracked, unpinTracked } from './trackedSessions/index.ts';

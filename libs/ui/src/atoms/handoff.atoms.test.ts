@@ -8,6 +8,13 @@ import { resolve } from 'node:path';
 import { assert, describe, it } from '@effect/vitest';
 import { Notifier } from '@lib/context-services';
 import type { OS } from '@lib/context-services';
+import { initialSessionSnapshot } from '@lib/hub/harness/acpSessionBootstrap';
+import type { HistoryEntry } from '@lib/hub/harness/acpSessionBootstrap';
+import { toLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
+import { DEFAULT_SEED_TEXT, HANDOFF_FIXED_SUFFIX } from '@lib/hub/harness/handoffDocument';
+import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
+import { configValue } from '@lib/hub/harness/sessionConfiguration';
+import { createSession } from '@lib/hub/harness/sessionRpc';
 import { StoreNotReady } from '@lib/hub/protocol';
 import { Effect, Exit, Fiber, Layer, Redacted } from 'effect';
 import type { FileSystem } from 'effect/FileSystem';
@@ -18,15 +25,9 @@ import { vi } from 'vitest';
 
 import { makeRecordingAnalytics, summarize } from '../analytics/recordingAnalytics.testing.ts';
 import { createHostRuntime } from '../createHostRuntime.ts';
-import { initialSessionSnapshot } from '../host/acpSessionBootstrap.ts';
-import type { HistoryEntry } from '../host/acpSessionBootstrap.ts';
-import { toLaunchTarget } from '../host/agentLaunchTarget.ts';
-import { DEFAULT_SEED_TEXT, HANDOFF_FIXED_SUFFIX } from '../host/handoffDocument.ts';
 import { handleHubToolCall } from '../host/hubSessions.ts';
 import type { HubWireResult } from '../host/hubSessions.ts';
 import { hubStore, installHubStore } from '../host/hubStore.ts';
-import { configValue } from '../host/sessionConfiguration.ts';
-import { createSession } from '../host/sessionRpc.ts';
 import { backendHarnessSnapshotAtom, selectedAtom, selectedHandoffSourceAtom } from './backendState.atoms.ts';
 import {
   advertise,
@@ -50,7 +51,6 @@ import {
 } from './handoffState.atoms.ts';
 import type { HandoffPending, HandoffSourceState } from './handoffState.atoms.ts';
 import { makeHarnessEventFold } from './harnessEventFold.ts';
-import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { hubRows, seedHub, seedSession } from './hubProjects.testing.ts';
 import { readTrackedSessions, trackedSessionRows } from './legacyStores.testing.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';

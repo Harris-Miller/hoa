@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest';
+import type { NormalizedConfigOption } from '@lib/hub/harness/acpSessionBootstrap';
 
-import type { NormalizedConfigOption } from '../../../host/acpSessionBootstrap.ts';
 import { ultracodeRow, ultracodeSuffixParts, ultracodeToggleDiffs, withoutUltracodeOption } from './ultracode.ts';
 
 const ultracode = (currentValue: boolean): NormalizedConfigOption => ({

@@ -1,9 +1,9 @@
+import type { SessionUsage } from '@lib/hub/harness/sessionUsage';
 import type { FC } from 'react';
 
 import { Button } from '#ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '#ui/popover';
 
-import type { SessionUsage } from '../../../host/sessionUsage.ts';
 import { UsageCard } from './UsageCard.tsx';
 import { usageLevel, usagePercent } from './usageMetrics.ts';
 import { USAGE_RING_CLASS } from './usageTone.ts';

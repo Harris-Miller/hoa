@@ -1,4 +1,6 @@
 import { useAtom, useAtomSet, useAtomValue } from '@effect/atom-react';
+import { ImageAttachmentRejected } from '@lib/hub/harness/composerImageAttachment';
+import type { ConfigValueDiff } from '@lib/hub/harness/sessionConfiguration';
 import { cn } from 'cn';
 import { Paperclip } from 'lucide-react';
 import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -16,9 +18,7 @@ import { composerFocusEndAtom } from '../../../atoms/composer.atoms.ts';
 import { handoffSourceAtom, handoffSourceKey } from '../../../atoms/handoffState.atoms.ts';
 import type { MidTurnSend } from '../../../atoms/userSettings/userSettings.atoms.ts';
 import { useSelectedSessionFsListing } from '../../../atoms/useSelectedSessionFsListing.ts';
-import { ImageAttachmentRejected } from '../../../host/composerImageAttachment.ts';
 import { classifyFileDrop, filesFromDataTransfer } from '../../../host/composerImageTransfer.ts';
-import type { ConfigValueDiff } from '../../../host/sessionConfiguration.ts';
 import { ConfigChipRow } from '../configChips/ConfigChipRow.tsx';
 import { useElicitationReply } from '../pendingInteractions/useElicitationReply.ts';
 import { UsagePopover } from '../usage/UsagePopover.tsx';

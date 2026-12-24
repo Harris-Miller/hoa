@@ -1,6 +1,7 @@
 import { assert, describe, it } from '@effect/vitest';
+import type { UnifiedHistoryEntry } from '@lib/hub/harness/acpSessionBootstrap';
+import type { HandoffRef } from '@lib/hub/harness/historyEntry';
 
-import type { UnifiedHistoryEntry } from './acpSessionBootstrap.ts';
 import {
   handoffChainOf,
   handoffLineageOf,
@@ -9,7 +10,6 @@ import {
   markerTargetsOf,
   nestHandoffTargets,
 } from './handoffLineage.ts';
-import type { HandoffRef } from './historyEntry.ts';
 
 const row = (
   sessionId: string,

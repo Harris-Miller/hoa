@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest';
+import { initialBackendHarnessSnapshot, initialSessionSnapshot } from '@lib/hub/harness/acpSessionBootstrap';
 
-import { initialBackendHarnessSnapshot, initialSessionSnapshot } from './acpSessionBootstrap.ts';
 import { projectMembership } from './projectSessions.ts';
 
 const target = 'codex-acp' as const;

@@ -1,4 +1,18 @@
 import { RegistryContext, useAtomSet, useAtomValue } from '@effect/atom-react';
+import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
+import {
+  effectiveVirtualValues,
+  hardResetForAgent,
+  optionsWithValues,
+  rowForModel,
+  startingModelId,
+} from '@lib/hub/harness/configOptionIndexUi';
+import { preserveConfigValuesOnModelChange } from '@lib/hub/harness/configProbe';
+import type { ConfigOptionIndex, ConfigOptionValues } from '@lib/hub/harness/configProbe';
+import { effectiveSeedText, HANDOFF_MODE_DEFINITIONS, VISIBLE_HANDOFF_MODES } from '@lib/hub/harness/handoffMode';
+import type { HandoffMode, HandoffModeChoice } from '@lib/hub/harness/handoffMode';
+import type { ConfigValueDiff } from '@lib/hub/harness/sessionConfiguration';
+import { directoriesButtonLabel } from '@lib/hub/harness/sessionDirectories';
 import { useContext, useState } from 'react';
 import type { FC } from 'react';
 
@@ -11,23 +25,9 @@ import {
   unwrapUserSettings,
   userSettingsDocumentAtom,
 } from '../../../atoms/userSettings/userSettingsDocument.atoms.ts';
-import type { AgentLaunchTarget } from '../../../host/agentLaunchTarget.ts';
-import {
-  effectiveVirtualValues,
-  hardResetForAgent,
-  optionsWithValues,
-  rowForModel,
-  startingModelId,
-} from '../../../host/configOptionIndexUi.ts';
-import { preserveConfigValuesOnModelChange } from '../../../host/configProbe.ts';
-import type { ConfigOptionIndex, ConfigOptionValues } from '../../../host/configProbe.ts';
 import type { HandoffSourceLocation } from '../../../host/handoffLocation.ts';
-import { effectiveSeedText, HANDOFF_MODE_DEFINITIONS, VISIBLE_HANDOFF_MODES } from '../../../host/handoffMode.ts';
-import type { HandoffMode, HandoffModeChoice } from '../../../host/handoffMode.ts';
 import { projectLabelWithCaption } from '../../../host/projectParentCaption.ts';
 import { projectOfRecord } from '../../../host/projectResolution.ts';
-import type { ConfigValueDiff } from '../../../host/sessionConfiguration.ts';
-import { directoriesButtonLabel } from '../../../host/sessionDirectories.ts';
 import { AdditionalDirectoriesDialog } from '../../AdditionalDirectoriesDialog.tsx';
 import { useDirectoryPicker } from '../../DirectoryPickerContext.tsx';
 import { ConfigChipRow } from '../configChips/ConfigChipRow.tsx';

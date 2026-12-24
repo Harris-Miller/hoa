@@ -1,4 +1,5 @@
 import { useAtomSet, useAtomValue } from '@effect/atom-react';
+import type { UnifiedHistoryEntry } from '@lib/hub/harness/acpSessionBootstrap';
 import type { FC } from 'react';
 
 import { Button } from '#ui/button';
@@ -6,7 +7,6 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 
 import { backendHarnessSnapshotAtom } from '../../atoms/backendState.atoms.ts';
 import { deleteSessionAtomFn } from '../../atoms/boundHarnessAtoms.ts';
-import type { UnifiedHistoryEntry } from '../../host/acpSessionBootstrap.ts';
 import { noopClientError } from './noopClientError.ts';
 import { truncateSessionId } from './truncateSessionId.ts';
 

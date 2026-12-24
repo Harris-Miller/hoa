@@ -1,5 +1,8 @@
 // @vitest-environment happy-dom
 import { assert, it } from '@effect/vitest';
+import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
+import { harness, subagent } from '@lib/hub/harness/harnessSnapshot.testing';
+import { applyLiveSessionUpdate } from '@lib/hub/harness/harnessStateTransitions';
 import { act, cleanup } from '@testing-library/react';
 import { Effect } from 'effect';
 import { Profiler } from 'react';
@@ -7,11 +10,8 @@ import type { ReactNode } from 'react';
 import { afterEach } from 'vitest';
 
 import { CODEX } from '../../atoms/fakeAgent.testing.ts';
-import { updateHarnessSnapshot } from '../../atoms/harnessSnapshot.ts';
 import { mockHostLayer } from '../../atoms/mockHostLayer.testing.ts';
 import { createHostRuntime } from '../../createHostRuntime.ts';
-import { harness, subagent } from '../../host/harnessSnapshot.testing.ts';
-import { applyLiveSessionUpdate } from '../../host/harnessStateTransitions.ts';
 import { bindHostRuntime } from '../../hostRuntime.ts';
 import { renderInSessionChatSurface } from './sessionChatSurface.testing.tsx';
 

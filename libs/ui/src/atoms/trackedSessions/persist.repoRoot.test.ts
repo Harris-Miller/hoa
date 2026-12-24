@@ -2,14 +2,14 @@
 import { join, resolve } from 'node:path';
 
 import { assert, describe, it } from '@effect/vitest';
+import type { HistoryEntry } from '@lib/hub/harness/acpSessionBootstrap';
+import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
+import { replaceSessionHistory } from '@lib/hub/harness/harnessStateTransitions';
 import { Effect, Layer } from 'effect';
 
-import type { HistoryEntry } from '../../host/acpSessionBootstrap.ts';
 import { fakeGit } from '../../host/fakeGit.testing.ts';
 import type { FakeGitAnswer } from '../../host/fakeGit.testing.ts';
-import { replaceSessionHistory } from '../../host/harnessStateTransitions.ts';
 import { CODEX, freshRegistry } from '../fakeAgent.testing.ts';
-import { updateHarnessSnapshot } from '../harnessSnapshot.ts';
 import { hubRows, seedHub } from '../hubProjects.testing.ts';
 import { mockHostLayer } from '../mockHostLayer.testing.ts';
 import { afterTrackedWrites, settleTrackedSessionWrites, startTrackedSessions } from './index.ts';

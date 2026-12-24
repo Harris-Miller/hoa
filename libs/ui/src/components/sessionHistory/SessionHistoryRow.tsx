@@ -1,4 +1,7 @@
 import { useAtomSet, useAtomValue } from '@effect/atom-react';
+import type { UnifiedHistoryEntry } from '@lib/hub/harness/acpSessionBootstrap';
+import { sessionDirectoriesBadge } from '@lib/hub/harness/sessionDirectories';
+import { hasBackgroundActivity } from '@lib/hub/harness/subagent';
 import { cn } from 'cn';
 import { Archive, FolderTree } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -9,10 +12,7 @@ import { Spinner } from '#ui/spinner';
 
 import { backendHarnessSnapshotAtom } from '../../atoms/backendState.atoms.ts';
 import { activateSessionAtomFn } from '../../atoms/boundHarnessAtoms.ts';
-import type { UnifiedHistoryEntry } from '../../host/acpSessionBootstrap.ts';
 import { needsReopen } from '../../host/reopenCwd.ts';
-import { sessionDirectoriesBadge } from '../../host/sessionDirectories.ts';
-import { hasBackgroundActivity } from '../../host/subagent.ts';
 import { AgentLaunchTargetIcon } from '../AgentLaunchTargetIcon.tsx';
 import { HighlightFzfChars } from '../HighlightFzfChars.tsx';
 import { isSessionHistoryEntryAvailable } from './isSessionHistoryEntryAvailable.ts';

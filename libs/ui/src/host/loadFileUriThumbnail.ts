@@ -1,12 +1,11 @@
+import { mimeTypeForImagePath } from '@lib/hub/harness/composerImageAttachment';
+import { imageBytesToDataUrl } from '@lib/hub/harness/imageDataUrl';
 /**
  * Host FileSystem read of a `file://` URI → base64 image data URL for `<img>`.
  */
 import { Effect, Option, Schema } from 'effect';
 import { FileSystem } from 'effect/FileSystem';
 import { Path } from 'effect/Path';
-
-import { mimeTypeForImagePath } from './composerImageAttachment.ts';
-import { imageBytesToDataUrl } from './imageDataUrl.ts';
 
 export class FileUriThumbnailFailed extends Schema.TaggedError<FileUriThumbnailFailed>()('FileUriThumbnailFailed', {
   cause: Schema.optional(Schema.Unknown),

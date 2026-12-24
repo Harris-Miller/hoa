@@ -1,10 +1,10 @@
+import { agentLaunchTargetLabel } from '@lib/hub/harness/agentLaunchTarget';
+import { activeVersionLabel, overallStatus, STATUS_META, statusHeadline } from '@lib/hub/harness/providerView';
+import type { ProviderView } from '@lib/hub/harness/providerView';
 import { cn } from 'cn';
 /** Rail item: icon, name + active version, status headline. Pure presentation. */
 import type { FC } from 'react';
 
-import { agentLaunchTargetLabel } from '../../host/agentLaunchTarget.ts';
-import { activeVersionLabel, overallStatus, STATUS_META, statusHeadline } from '../../host/providerView.ts';
-import type { ProviderView } from '../../host/providerView.ts';
 import { AgentLaunchTargetIcon } from '../AgentLaunchTargetIcon.tsx';
 import { Mono } from './providerPresentation.tsx';
 import { toneTextClass } from './toneTextClass.ts';

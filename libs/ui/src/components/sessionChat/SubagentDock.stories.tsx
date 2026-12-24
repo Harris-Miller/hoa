@@ -1,4 +1,5 @@
-import type { NormalizedConfigOption } from '../../host/acpSessionBootstrap.ts';
+import type { NormalizedConfigOption } from '@lib/hub/harness/acpSessionBootstrap';
+
 import { SubagentDock } from './SubagentDock.tsx';
 
 const meta = { title: 'Session Chat/Subagent dock' };

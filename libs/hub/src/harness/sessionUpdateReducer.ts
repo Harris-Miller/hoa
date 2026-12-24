@@ -3,9 +3,6 @@
 import type { CursorUpdate, SessionFailure, SessionFailureAction, SessionFailureSeverity } from '@lib/effect-acp';
 import { isSessionFailureAction, isSessionFailureSeverity } from '@lib/effect-acp';
 
-import { generatedBlockRanges } from '../components/sessionChat/transcript/markdown/stripEmbeddedContextBlocks.ts';
-import { isRecord } from '../isRecord.ts';
-import { optString, withoutUndefined } from '../optionalFields.ts';
 import { knownLaunchTarget } from './agentLaunchTarget.ts';
 import { isSkillCommand, sessionFailureOf } from './airMeta.ts';
 import {
@@ -17,10 +14,13 @@ import {
 } from './composerImageAttachment.ts';
 import { filesystemMentionMarkdown, findMarkdownLinks } from './draftToContentBlocks.ts';
 import { handoffDocumentOf, isHandoffAccepted, isHubSubmitHandoffTitle } from './handoffToolCall.ts';
-import { WINDOWS_DRIVE } from './openChatLink.ts';
+import { isRecord } from './isRecord.ts';
+import { optString, withoutUndefined } from './optionalFields.ts';
 import type { SessionUsage } from './sessionUsage.ts';
+import { generatedBlockRanges } from './stripEmbeddedContextBlocks.ts';
 import { isHubSubagentToolTitle, opensSubagentReport, parseSubagentResults } from './subagentResult.ts';
 import type { KnownSubagentResult } from './subagentResult.ts';
+import { WINDOWS_DRIVE } from './windowsDrive.ts';
 
 export type PlanEntry = {
   readonly content: string;

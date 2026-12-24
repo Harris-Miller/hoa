@@ -1,5 +1,6 @@
 /** Pure helpers for composer `@` mention markdown insertion. */
-import { filesystemMentionMarkdown } from '../../../../host/draftToContentBlocks.ts';
+import { filesystemMentionMarkdown } from '@lib/hub/harness/draftToContentBlocks';
+
 import type { FdListingEntry } from '../../../../host/fdListing.ts';
 import { listingBasename } from '../../../../host/fdListing.ts';
 

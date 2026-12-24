@@ -1,4 +1,13 @@
 import { useAtomSet, useAtomValue } from '@effect/atom-react';
+import { HANDOFF_FIXED_SUFFIX } from '@lib/hub/harness/handoffDocument';
+import {
+  effectiveSeedText,
+  effectiveSourceGuidance,
+  HANDOFF_MODE_DEFINITIONS,
+  VISIBLE_HANDOFF_MODES,
+  withHandoffModeOverride,
+} from '@lib/hub/harness/handoffMode';
+import type { HandoffMode } from '@lib/hub/harness/handoffMode';
 import { Fragment, useRef, useState } from 'react';
 import type { FC } from 'react';
 
@@ -7,15 +16,6 @@ import { Textarea } from '#ui/textarea';
 
 import { editHandoffModeAtomFn, resetHandoffModeAtomFn, userSettingsAtom } from '../atoms/boundHarnessAtoms.ts';
 import { unwrapUserSettings } from '../atoms/userSettings/userSettingsDocument.atoms.ts';
-import { HANDOFF_FIXED_SUFFIX } from '../host/handoffDocument.ts';
-import {
-  effectiveSeedText,
-  effectiveSourceGuidance,
-  HANDOFF_MODE_DEFINITIONS,
-  VISIBLE_HANDOFF_MODES,
-  withHandoffModeOverride,
-} from '../host/handoffMode.ts';
-import type { HandoffMode } from '../host/handoffMode.ts';
 import { SettingsRow } from './SettingsSection.tsx';
 
 /**

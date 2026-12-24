@@ -12,7 +12,7 @@ import { bindHostRuntime } from '../../../../hostRuntime.ts';
 bindHostRuntime(createHostRuntime(mockHostLayer));
 const { ChatMarkdown, MarkdownBlock } = await import('./ChatMarkdown.tsx');
 const { splitMarkdownBlocks } = await import('./streamingBlocks.ts');
-const { prepareChatMarkdownText } = await import('./stripEmbeddedContextBlocks.ts');
+const { prepareChatMarkdownText } = await import('@lib/hub/harness/stripEmbeddedContextBlocks');
 
 afterEach(cleanup);
 

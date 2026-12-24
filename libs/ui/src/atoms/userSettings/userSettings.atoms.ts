@@ -6,6 +6,10 @@ import {
   writeUserSettings,
 } from '@lib/hoa-home';
 import type { UserSettings } from '@lib/hoa-home';
+import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
+import { withHandoffModeOverride } from '@lib/hub/harness/handoffMode';
+import type { HandoffMode } from '@lib/hub/harness/handoffMode';
+import type { ModelPickerPrefs } from '@lib/hub/harness/modelPickerPrefs';
 import { Effect, Exit, Semaphore } from 'effect';
 import { AsyncResult, Atom } from 'effect/reactivity';
 
@@ -20,11 +24,7 @@ import {
 import type { CommandVisibilityScope } from '../../analytics/catalog.ts';
 import { trackEvent } from '../../analytics/trackEvent.ts';
 import type { HostRuntimeBag } from '../../createHostRuntime.ts';
-import type { AgentLaunchTarget } from '../../host/agentLaunchTarget.ts';
 import type { CommandVisibilityPrefs } from '../../host/commandVisibilityPrefs.ts';
-import { withHandoffModeOverride } from '../../host/handoffMode.ts';
-import type { HandoffMode } from '../../host/handoffMode.ts';
-import type { ModelPickerPrefs } from '../../host/modelPickerPrefs.ts';
 import type { PaintedSlotSetting } from '../../theme/themeId.ts';
 import {
   readPaintMatchVscodeTheme,

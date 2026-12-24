@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest';
+import type { ProviderView, RuntimeView } from '@lib/hub/harness/providerView';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, vi } from 'vitest';
 
-import type { ProviderView, RuntimeView } from '../../host/providerView.ts';
 import { ProviderPrimaryAction } from './providerUi.tsx';
 
 // The bound atoms need a Host runtime; this file only renders the pure action button.

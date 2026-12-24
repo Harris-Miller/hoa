@@ -6,10 +6,10 @@
  * A Provider process that dies after `ready` is not yet noticed: its registration stays until one of those.
  */
 import type { AcpAgentConnection, AirForkMeta, ContentBlock, StopReason } from '@lib/effect-acp';
-import { ACP_FORK_SOURCE_SESSION_ID, sessionAttributes } from '@lib/hub/telemetryKeys';
 import { Clock, Effect, Exit, Redacted, Schedule, Schema } from 'effect';
 import type { Scope, Tracer } from 'effect';
 
+import { ACP_FORK_SOURCE_SESSION_ID, sessionAttributes } from '../telemetryKeys.ts';
 import { promptResponseTelemetry } from './acpTelemetry.ts';
 import { AgentCapabilityMissing } from './agentCapabilities.ts';
 import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
@@ -19,8 +19,8 @@ import type { ConfigIndexEvent } from './configOptionIndexHydrate.ts';
 import { isTransportFailure } from './configProbe.ts';
 import type { ConfigOptionIndex } from './configProbe.ts';
 import type { ForkPoint } from './forkPoint.ts';
-import { beginMcp, revokeLaunchTargetMcp, revokeSessionMcp } from './hubSessions.ts';
 import { listSessionPage } from './listSessionPages.ts';
+import type { McpSessions } from './mcpSessions.ts';
 import type { PromptTurn } from './promptTurnTelemetry.ts';
 import {
   closeOrphanedToolCalls,
@@ -31,10 +31,12 @@ import {
 } from './promptTurnTelemetry.ts';
 import { normalizeSessionDirectories } from './sessionDirectories.ts';
 import type { SessionDirectories } from './sessionDirectories.ts';
-import type { ListSessionsPayload } from './sessionListScope.ts';
 import { normalizeSystemPrompt, systemPromptRefusal, systemPromptWire } from './sessionSystemPrompt.ts';
 import type { SessionSystemPrompt, SystemPromptRefused } from './sessionSystemPrompt.ts';
 import { annotateLaunchTargetLogs, annotateNewSessionLogs, annotateSessionLogs } from './sessionTelemetry.ts';
+
+/** The `session/list` params a launch target's listing sends (scope is decided by the caller). */
+type ListSessionsPayload = Parameters<AcpAgentConnection['agent']['session/list']>[0];
 
 /** What a Backend connection reports to its owner (the Harness event fold). */
 export type BackendConnectionReports = {
@@ -42,6 +44,8 @@ export type BackendConnectionReports = {
   readonly onConfigIndexEvent: (event: ConfigIndexEvent) => void;
   /** Runs once when the registration's scope closes, after the connection became unreachable. Must not throw. */
   readonly onConnectionLost: () => void;
+  /** MCP credentials of the sessions on this connection. */
+  readonly mcp: McpSessions;
 };
 
 type ConnectionHandles = Pick<
@@ -66,6 +70,7 @@ type BackendConnection = ConnectionHandles & {
   /** The Agent advertised `mcpCapabilities.http`, so the hub can be injected as an MCP server. */
   mcpHttp: boolean;
   readonly onConfigIndexEvent: BackendConnectionReports['onConfigIndexEvent'];
+  readonly mcp: McpSessions;
   /** In-flight Prompt turns by session id: their span parents turn-correlated Agent→Client work. */
   readonly promptTurns: Map<string, PromptTurn>;
   /** Bumped when a Rescan replaces the index: a Lazy hydrate response from an RPC begun earlier is stale and dropped. */
@@ -98,6 +103,7 @@ export const registerBackendConnection = (
       const record: BackendConnection = {
         additionalDirectories: false,
         agent: connection.agent,
+        mcp: reports.mcp,
         mcpHttp: false,
         notify: connection.notify,
         onConfigIndexEvent: reports.onConfigIndexEvent,
@@ -130,7 +136,7 @@ export const registerBackendConnection = (
         // Its sessions died with the agent process: their hub credentials must stop working too.
         return Effect.andThen(
           Effect.forEach(turns, turn => closeOrphanedToolCalls(turn, undefined), { discard: true }),
-          revokeLaunchTargetMcp(launchTarget),
+          record.mcp.revokeLaunchTarget(launchTarget),
         );
       }),
   ).pipe(Effect.asVoid);
@@ -266,7 +272,7 @@ const createSessionTraced = Effect.fn('createSession')(
     const directories = wireDirectories(additionalDirectories, options.additionalDirectories);
     const prompt = yield* wireSystemPrompt(launchTarget, systemPrompt, options.systemPrompt);
     yield* Effect.logInfo('Creating ACP session').pipe(Effect.annotateLogs({ cwd: Redacted.make(cwd) }));
-    const mcp = yield* beginMcp(launchTarget, mcpHttp, parentSessionId);
+    const mcp = yield* connection.mcp.begin(launchTarget, mcpHttp, parentSessionId);
     const result = yield* agent['session/new']({ cwd, ...directories.params, ...mcp.params, ...prompt }).pipe(
       Effect.onError(() => mcp.abandon),
     );
@@ -313,10 +319,15 @@ const forkSessionImpl = Effect.fn('forkSession')(
     cwd: string,
     options: SessionDirectoriesOptions & { readonly atMessage?: ForkPoint } = {},
   ) {
-    const { additionalDirectories: capable, mcpHttp, sessionFork } = yield* requireBackendConnection(launchTarget);
+    const {
+      additionalDirectories: capable,
+      mcp: mcpSessions,
+      mcpHttp,
+      sessionFork,
+    } = yield* requireBackendConnection(launchTarget);
     const directories = wireDirectories(capable, options.additionalDirectories);
     yield* Effect.logInfo('Forking ACP session').pipe(Effect.annotateLogs({ cwd: Redacted.make(cwd) }));
-    const mcp = yield* beginMcp(launchTarget, mcpHttp);
+    const mcp = yield* mcpSessions.begin(launchTarget, mcpHttp);
     const fork: AirForkMeta | undefined =
       options.atMessage === undefined
         ? undefined
@@ -387,13 +398,14 @@ export const loadSession = Effect.fn('loadSession')(
     const {
       additionalDirectories: capable,
       agent,
+      mcp: mcpSessions,
       mcpHttp,
       systemPrompt,
     } = yield* requireBackendConnection(launchTarget);
     const directories = wireDirectories(capable, options.additionalDirectories);
     const prompt = yield* wireSystemPrompt(launchTarget, systemPrompt, options.systemPrompt);
     yield* Effect.logInfo('Loading ACP session').pipe(Effect.annotateLogs({ cwd: Redacted.make(cwd) }));
-    const mcp = yield* beginMcp(launchTarget, mcpHttp);
+    const mcp = yield* mcpSessions.begin(launchTarget, mcpHttp);
     const result = yield* agent['session/load']({
       cwd,
       ...directories.params,
@@ -413,13 +425,14 @@ export const resumeSession = Effect.fn('resumeSession')(
     const {
       additionalDirectories: capable,
       agent,
+      mcp: mcpSessions,
       mcpHttp,
       systemPrompt,
     } = yield* requireBackendConnection(launchTarget);
     const directories = wireDirectories(capable, options.additionalDirectories);
     const prompt = yield* wireSystemPrompt(launchTarget, systemPrompt, options.systemPrompt);
     yield* Effect.logInfo('Resuming ACP session').pipe(Effect.annotateLogs({ cwd: Redacted.make(cwd) }));
-    const mcp = yield* beginMcp(launchTarget, mcpHttp);
+    const mcp = yield* mcpSessions.begin(launchTarget, mcpHttp);
     const result = yield* agent['session/resume']({
       cwd,
       ...directories.params,
@@ -436,9 +449,9 @@ export const resumeSession = Effect.fn('resumeSession')(
 
 export const closeSession = Effect.fn('closeSession')(
   function* (launchTarget: AgentLaunchTarget, sessionId: string) {
-    const { agent } = yield* requireBackendConnection(launchTarget);
+    const { agent, mcp } = yield* requireBackendConnection(launchTarget);
     yield* Effect.logInfo('Closing ACP session');
-    yield* revokeSessionMcp(launchTarget, sessionId);
+    yield* mcp.revokeSession(launchTarget, sessionId);
     yield* agent['session/close']({ sessionId });
   },
   (effect, launchTarget, sessionId) =>
@@ -477,9 +490,9 @@ export const renameSession = Effect.fn('renameSession')(
 
 export const deleteSession = Effect.fn('deleteSession')(
   function* (launchTarget: AgentLaunchTarget, sessionId: string) {
-    const { agent } = yield* requireBackendConnection(launchTarget);
+    const { agent, mcp } = yield* requireBackendConnection(launchTarget);
     yield* Effect.logInfo('Deleting ACP session');
-    yield* revokeSessionMcp(launchTarget, sessionId);
+    yield* mcp.revokeSession(launchTarget, sessionId);
     yield* agent['session/delete']({ sessionId });
   },
   (effect, launchTarget, sessionId) =>

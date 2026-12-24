@@ -1,9 +1,9 @@
+import { checkNodePrerequisite, isNodePrerequisiteMet } from '@lib/hub/harness/nodePrerequisite';
+import type { NodePrerequisite } from '@lib/hub/harness/nodePrerequisite';
 /** Blocking bootstrap gate: require a global Node >= 22.16 (npm is checked where managed runtimes are downloaded). Cannot be dismissed; Retry re-runs the check. */
 import { useCallback, useState } from 'react';
 import type { FC, ReactNode } from 'react';
 
-import { checkNodePrerequisite, isNodePrerequisiteMet } from '../host/nodePrerequisite.ts';
-import type { NodePrerequisite } from '../host/nodePrerequisite.ts';
 import { hostRuntime } from '../hostRuntime.ts';
 import { NodeRequiredDialogView } from './gateDialogViews.tsx';
 import { GateProgress } from './startupGateParts.tsx';

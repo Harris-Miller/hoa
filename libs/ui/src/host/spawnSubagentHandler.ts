@@ -1,3 +1,9 @@
+import { supportsMcpHttp } from '@lib/hub/harness/agentCapabilities';
+import {
+  agentLaunchTargetLabel,
+  knownLaunchTarget,
+  MOUNTED_AGENT_LAUNCH_TARGETS,
+} from '@lib/hub/harness/agentLaunchTarget';
 /** The Hub adapter for the subagent tools: lists targets; spawn, wait and cancel decode args and call the Spawned subagent module. */
 import { CancelSubagentArgs, ListSubagentTargetsArgs, SpawnSubagentArgs, WaitSubagentArgs } from '@lib/hub/protocol';
 import { Effect } from 'effect';
@@ -5,8 +11,6 @@ import { Path } from 'effect/Path';
 
 import { cancelSubagent, spawnSubagent, waitSubagents } from '../atoms/spawnedSubagent/index.ts';
 import { usableSubagentTarget } from '../atoms/subagentTargets.atoms.ts';
-import { supportsMcpHttp } from './agentCapabilities.ts';
-import { agentLaunchTargetLabel, knownLaunchTarget, MOUNTED_AGENT_LAUNCH_TARGETS } from './agentLaunchTarget.ts';
 import { hubToolHandler, toolFailure, toolSuccess } from './hubToolHandler.ts';
 import type { SubagentTargetInput } from './subagentTargets.ts';
 import { describeSubagentTargets } from './subagentTargets.ts';

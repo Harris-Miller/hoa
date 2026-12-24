@@ -1,9 +1,9 @@
 import type { ConfigOptionIndexDocument } from '@lib/hoa-home';
-/** Config probe: disposable-cwd session → Config option index (per-model config options). */
-import { CONFIG_PROBE_STEP } from '@lib/hub/telemetryKeys';
 import { Cause, Effect, Exit, Option, Predicate, Schema } from 'effect';
 import { FileSystem } from 'effect/FileSystem';
 
+/** Config probe: disposable-cwd session → Config option index (per-model config options). */
+import { CONFIG_PROBE_STEP } from '../telemetryKeys.ts';
 import type { NormalizedConfigOption } from './acpSessionBootstrap.ts';
 import { CONFIG_PROBE_CWD_PREFIX, normalizeConfigOptions } from './acpSessionBootstrap.ts';
 import { mergeConfigOptionIndex } from './configOptionIndexHydrate.ts';

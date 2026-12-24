@@ -2,9 +2,9 @@
  * The **Reopen cwd** (desktop glossary): where a moved or relocated session is next reopened. It is saved beside the
  * original Session cwd, so saving it says nothing about what the agent has stored.
  */
-import { isSessionActiveOrActivating } from './acpSessionBootstrap.ts';
-import type { SessionStatus } from './acpSessionBootstrap.ts';
-import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
+import { isSessionActiveOrActivating } from '@lib/hub/harness/acpSessionBootstrap';
+import type { SessionStatus } from '@lib/hub/harness/acpSessionBootstrap';
+import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
 
 type Cwds = { readonly cwd: string; readonly reopenCwd?: string | null | undefined };
 

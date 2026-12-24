@@ -3,16 +3,17 @@
  * it. Project relocation also reopens active sessions in this Harness.
  */
 import { normalizeProjectPath } from '@lib/hoa-home/projectPaths';
+import type { BackendHarnessSnapshot } from '@lib/hub/harness/acpSessionBootstrap';
+import { ALL_AGENT_LAUNCH_TARGETS } from '@lib/hub/harness/agentLaunchTarget';
+import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
+import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
+import { failActivation } from '@lib/hub/harness/harnessStateTransitions';
 import { StaleMove } from '@lib/hub/protocol';
 import type { StoreTrackedSession } from '@lib/hub/protocol';
 import { Effect, Schema } from 'effect';
 import type { AtomRegistry } from 'effect/reactivity';
 
-import type { BackendHarnessSnapshot } from '../host/acpSessionBootstrap.ts';
-import { ALL_AGENT_LAUNCH_TARGETS } from '../host/agentLaunchTarget.ts';
-import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
 import { projectFolderOf } from '../host/gitRepoRoot.ts';
-import { failActivation } from '../host/harnessStateTransitions.ts';
 import { hubStore } from '../host/hubStore.ts';
 import { usableFolder } from '../host/loadCwd.ts';
 import type { Project } from '../host/projectResolution.ts';
@@ -21,7 +22,6 @@ import { effectiveCwdOf, honorsReopenCwd, needsReopen } from '../host/reopenCwd.
 import { sessionDirectoriesBusyReason } from '../host/sessionDirectoriesLive.ts';
 import { backendHarnessSnapshotAtom } from './backendState.atoms.ts';
 import { dropTrackedRow } from './harnessHydration.ts';
-import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { refreshProjects } from './projects.atoms.ts';
 import { deactivateSession, reopenSession } from './sessionLifecycle.ts';
 import { syncExternalTrackedSessions } from './trackedSessions/index.ts';

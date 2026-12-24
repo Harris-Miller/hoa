@@ -4,25 +4,25 @@
  */
 import { makeAcpError } from '@lib/effect-acp';
 import type { AcpError, RewindSessionResponse, SessionSteeringResponse, StopReason } from '@lib/effect-acp';
-import { Deferred, Effect } from 'effect';
-import type { Scope } from 'effect';
-import { AsyncResult, AtomRegistry } from 'effect/reactivity';
-
-import type { AcpBootstrapPhase } from '../host/acpSessionBootstrap.ts';
-import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
-import { applyInitializeResult } from '../host/harnessStateTransitions.ts';
-import { installHub, setHubAvailability } from '../host/hubConnection.ts';
-import { forgetAllMcpTokens } from '../host/hubSessions.ts';
-import type { BackendConnectionReports } from '../host/sessionRpc.ts';
+import type { AcpBootstrapPhase } from '@lib/hub/harness/acpSessionBootstrap';
+import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
+import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
+import { applyInitializeResult } from '@lib/hub/harness/harnessStateTransitions';
+import type { BackendConnectionReports } from '@lib/hub/harness/sessionRpc';
 import {
   registerBackendConnection,
   setBackendAdditionalDirectories,
   setBackendMcpHttp,
   setBackendRewind,
   setBackendSystemPrompt,
-} from '../host/sessionRpc.ts';
+} from '@lib/hub/harness/sessionRpc';
+import { Deferred, Effect } from 'effect';
+import type { Scope } from 'effect';
+import { AsyncResult, AtomRegistry } from 'effect/reactivity';
+
+import { installHub, setHubAvailability } from '../host/hubConnection.ts';
+import { forgetAllMcpTokens, hubMcpSessions } from '../host/hubSessions.ts';
 import { providerBootstrapDoneAtom } from './backendState.atoms.ts';
-import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { userSettingsDocumentAtom } from './userSettings/userSettingsDocument.atoms.ts';
 
 type Registry = AtomRegistry.AtomRegistry;
@@ -148,6 +148,7 @@ export type McpReceived = {
 type FakeConnection = Parameters<typeof registerBackendConnection>[1];
 
 const noReports: BackendConnectionReports = {
+  mcp: hubMcpSessions,
   onConfigIndexEvent: () => undefined,
   onConnectionLost: () => undefined,
 };

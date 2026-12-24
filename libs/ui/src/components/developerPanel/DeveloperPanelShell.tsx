@@ -1,4 +1,8 @@
 import { useAtomValue } from '@effect/atom-react';
+import type { SessionSnapshot } from '@lib/hub/harness/acpSessionBootstrap';
+import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
+import { agentLaunchTargetLabel, MOUNTED_AGENT_LAUNCH_TARGETS } from '@lib/hub/harness/agentLaunchTarget';
+import type { RpcWireEntry } from '@lib/hub/harness/backendHarness';
 import { cn } from 'cn';
 import { X } from 'lucide-react';
 import { useMemo, useState } from 'react';
@@ -12,10 +16,6 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '#ui/tabs';
 
 import { exportedAtomName } from '../../atoms/atomNames.ts';
 import { allRpcWireCallsAtom, selectedSessionIdAtom } from '../../atoms/backendState.atoms.ts';
-import type { SessionSnapshot } from '../../host/acpSessionBootstrap.ts';
-import type { AgentLaunchTarget } from '../../host/agentLaunchTarget.ts';
-import { agentLaunchTargetLabel, MOUNTED_AGENT_LAUNCH_TARGETS } from '../../host/agentLaunchTarget.ts';
-import type { RpcWireEntry } from '../../host/backendHarness.ts';
 import { writeTextToClipboard } from '../../host/writeTextToClipboard.ts';
 import { hostRunPromise } from '../../hostRuntime.ts';
 import { AtomsTab } from './AtomsTab.tsx';

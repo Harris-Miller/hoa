@@ -1,3 +1,5 @@
+import { overallStatus, PROVIDER_META, statusHeadline } from '@lib/hub/harness/providerView';
+import type { ProviderView } from '@lib/hub/harness/providerView';
 /** Provider controls for Settings > Providers and the startup modal; actions come from `useProviderControls`. */
 import type { FC } from 'react';
 
@@ -5,8 +7,6 @@ import { Button } from '#ui/button';
 import { Spinner } from '#ui/spinner';
 import { Switch } from '#ui/switch';
 
-import { overallStatus, PROVIDER_META, statusHeadline } from '../../host/providerView.ts';
-import type { ProviderView } from '../../host/providerView.ts';
 import type { ProviderRequest } from './useProviderControls.tsx';
 
 export const ProviderEnabledSwitch: FC<{

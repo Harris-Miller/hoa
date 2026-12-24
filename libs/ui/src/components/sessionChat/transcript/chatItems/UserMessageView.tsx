@@ -1,4 +1,6 @@
 import { useAtomValue } from '@effect/atom-react';
+import type { AvailableCommand, UserMessageImageRef } from '@lib/hub/harness/sessionUpdateReducer';
+import { prepareChatMarkdownText } from '@lib/hub/harness/stripEmbeddedContextBlocks';
 import { cn } from 'cn';
 import { ImageOff } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -15,7 +17,6 @@ import {
   openChatImageData,
   openChatLink,
 } from '../../../../host/openChatLink.ts';
-import type { AvailableCommand, UserMessageImageRef } from '../../../../host/sessionUpdateReducer.ts';
 import { hostRunPromise, hostRuntime } from '../../../../hostRuntime.ts';
 import { ImageLightbox } from '../../../ImageLightbox.tsx';
 import { ChipContent } from '../../chips/ChipContent.tsx';
@@ -25,7 +26,6 @@ import { CopyMessageButton } from '../CopyMessageButton.tsx';
 import { EditFromHereButton } from '../EditFromHereButton.tsx';
 import { ChatMarkdown } from '../markdown/ChatMarkdown.tsx';
 import { escapeMarkdownBlockMarkers, hasInlineMarkdown } from '../markdown/escapeMarkdownBlockMarkers.ts';
-import { prepareChatMarkdownText } from '../markdown/stripEmbeddedContextBlocks.ts';
 import type { ChatItemOf } from './chatItemOf.ts';
 import { chipSegmentsMarkdown, clipboardTextFromSelectionInRoot } from './userMessageClipboard.ts';
 

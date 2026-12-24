@@ -1,9 +1,9 @@
 import type { AtomRegistry } from 'effect/reactivity';
 
-import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
-import { applyLiveSessionUpdate } from '../host/harnessStateTransitions.ts';
-import { setSubagentParent } from '../host/sessionRpc.ts';
+import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
 import { modifyHarnessSnapshot } from './harnessSnapshot.ts';
+import { applyLiveSessionUpdate } from './harnessStateTransitions.ts';
+import { setSubagentParent } from './sessionRpc.ts';
 
 /**
  * Apply live `session/update`s to a launch target's snapshot in order, as one write, then record the Subagent

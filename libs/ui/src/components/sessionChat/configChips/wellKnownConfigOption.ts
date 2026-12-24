@@ -1,6 +1,7 @@
-import type { NormalizedConfigOption } from '../../../host/acpSessionBootstrap.ts';
-import type { AgentLaunchTarget } from '../../../host/agentLaunchTarget.ts';
-import type { ConfigValueDiff } from '../../../host/sessionConfiguration.ts';
+import type { NormalizedConfigOption } from '@lib/hub/harness/acpSessionBootstrap';
+import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
+import type { ConfigValueDiff } from '@lib/hub/harness/sessionConfiguration';
+
 import { providerCapabilities } from './providerCapabilities.ts';
 
 export const isFastOption = (launchTarget: AgentLaunchTarget | undefined, option: NormalizedConfigOption): boolean => {

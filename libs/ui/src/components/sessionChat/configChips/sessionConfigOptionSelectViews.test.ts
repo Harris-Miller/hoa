@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest';
+import type { NormalizedSelectConfigOption } from '@lib/hub/harness/acpSessionBootstrap';
 
-import type { NormalizedSelectConfigOption } from '../../../host/acpSessionBootstrap.ts';
 import {
   isModelChoiceUnavailable,
   modelSelectChoiceLabel,

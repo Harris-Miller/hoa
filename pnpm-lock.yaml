@@ -1019,12 +1019,24 @@ importers:
       '@effect/sql-sqlite-node':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)
+      '@lib/context-services':
+        specifier: workspace:^
+        version: link:../context-services
+      '@lib/effect-acp':
+        specifier: workspace:^
+        version: link:../effect-acp
       '@lib/hoa-home':
         specifier: workspace:^
         version: link:../hoa-home
       effect:
         specifier: 'catalog:'
         version: 4.2.1
+      remark-parse:
+        specifier: 'catalog:'
+        version: 11.0.0(supports-color@7.2.0)
+      unified:
+        specifier: 'catalog:'
+        version: 11.0.5
     devDependencies:
       '@effect/vitest':
         specifier: 'catalog:'

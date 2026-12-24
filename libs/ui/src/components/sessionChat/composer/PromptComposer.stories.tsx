@@ -1,20 +1,20 @@
 import { RegistryContext } from '@effect/atom-react';
+import { initialSessionSnapshot } from '@lib/hub/harness/acpSessionBootstrap';
+import { NO_AGENT_CAPABILITIES } from '@lib/hub/harness/agentCapabilities';
+import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
+import type { ConfigOptionIndex } from '@lib/hub/harness/configProbe';
+import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
 import { Effect, Exit, Scope } from 'effect';
 import { AsyncResult, AtomRegistry } from 'effect/reactivity';
 import { useEffect, useMemo } from 'react';
 
 import { commandCatalogAtom, configOptionIndexAtom, selectedAtom } from '../../../atoms/backendState.atoms.ts';
 import { CLAUDE, CODEX, enableProviders, installFakeAgent, installFakeHub } from '../../../atoms/fakeAgent.testing.ts';
-import { updateHarnessSnapshot } from '../../../atoms/harnessSnapshot.ts';
 import {
   unwrapUserSettings,
   userSettingsDocumentAtom,
 } from '../../../atoms/userSettings/userSettingsDocument.atoms.ts';
 import { ensureVirtual } from '../../../atoms/virtualSession.atoms.ts';
-import { initialSessionSnapshot } from '../../../host/acpSessionBootstrap.ts';
-import { NO_AGENT_CAPABILITIES } from '../../../host/agentCapabilities.ts';
-import type { AgentLaunchTarget } from '../../../host/agentLaunchTarget.ts';
-import type { ConfigOptionIndex } from '../../../host/configProbe.ts';
 import { setHubAvailability } from '../../../host/hubConnection.ts';
 import { beginMcp } from '../../../host/hubSessions.ts';
 import { SessionChatSurfaceProvider } from '../SessionChatSurfaceProvider.tsx';

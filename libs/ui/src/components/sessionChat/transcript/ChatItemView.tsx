@@ -1,7 +1,7 @@
+import type { AvailableCommand, ChatItem } from '@lib/hub/harness/sessionUpdateReducer';
 import { memo } from 'react';
 import type { FC } from 'react';
 
-import type { AvailableCommand, ChatItem } from '../../../host/sessionUpdateReducer.ts';
 import { AgentMessageView } from './chatItems/AgentMessageView.tsx';
 import { AgentThoughtView } from './chatItems/AgentThoughtView.tsx';
 import { ElicitationSummaryView } from './chatItems/ElicitationSummaryView.tsx';

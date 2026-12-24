@@ -1,6 +1,6 @@
+import type { AvailableCommand } from '@lib/hub/harness/sessionUpdateReducer';
 import type { FC } from 'react';
 
-import type { AvailableCommand } from '../../../../host/sessionUpdateReducer.ts';
 import { HighlightFzfChars } from '../../../HighlightFzfChars.tsx';
 import { ComposerMenuRow, ComposerMenuShell } from './ComposerMenuShell.tsx';
 import { EMPTY_FZF_POSITIONS } from './filterAvailableCommands.ts';

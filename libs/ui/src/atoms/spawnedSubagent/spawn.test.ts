@@ -5,19 +5,20 @@
 import { assert, describe, it } from '@effect/vitest';
 import { Notifier } from '@lib/context-services';
 import type { HostServices } from '@lib/context-services';
+import { initialSessionSnapshot } from '@lib/hub/harness/acpSessionBootstrap';
+import { withTurnCorrelatedSpan } from '@lib/hub/harness/clientHandlers';
+import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
+import type { PendingPermission } from '@lib/hub/harness/pendingInteractions';
+import { getSubagent, subagentTranscriptItems } from '@lib/hub/harness/subagent';
 import { StoreNotReady } from '@lib/hub/protocol';
 import { ACP_CHILD_SESSION_ID, ACP_PARENT_SESSION_ID, ACP_SESSION_ID } from '@lib/hub/telemetryKeys';
 import { Deferred, Effect, Fiber, Layer, Logger, References, Tracer } from 'effect';
 import type { AtomRegistry } from 'effect/reactivity';
 
 import { createHostRuntime } from '../../createHostRuntime.ts';
-import { initialSessionSnapshot } from '../../host/acpSessionBootstrap.ts';
-import { withTurnCorrelatedSpan } from '../../host/clientHandlers.ts';
 import { configOptionIndexFromProbeResponses } from '../../host/configOptionIndexFixtures.ts';
 import { installTestHubStore } from '../../host/hubStore.testing.ts';
 import { installHubStore } from '../../host/hubStore.ts';
-import type { PendingPermission } from '../../host/pendingInteractions.ts';
-import { getSubagent, subagentTranscriptItems } from '../../host/subagent.ts';
 import { anyPromptTurnWorking } from '../../host/turnActivity.ts';
 import {
   backendHarnessSnapshotAtom,
@@ -29,7 +30,6 @@ import { createChatAtoms } from '../chat.atoms.ts';
 import { advertise, CLAUDE, CODEX, freshRegistry, installFakeAgent, installFakeHub } from '../fakeAgent.testing.ts';
 import type { FakeAgentOpts } from '../fakeAgent.testing.ts';
 import { makeHarnessEventFold } from '../harnessEventFold.ts';
-import { updateHarnessSnapshot } from '../harnessSnapshot.ts';
 import { mockHostLayer } from '../mockHostLayer.testing.ts';
 import { runAtomFn } from '../runAtomFn.testing.ts';
 import { endLink, startSpawnedSubagent } from './lifecycle.ts';

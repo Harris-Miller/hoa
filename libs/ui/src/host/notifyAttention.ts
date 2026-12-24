@@ -1,6 +1,9 @@
 import { Notifier } from '@lib/context-services';
 import type { StopReason } from '@lib/effect-acp';
 import type { UserSettings } from '@lib/hoa-home';
+import type { BackendHarnessSnapshot } from '@lib/hub/harness/acpSessionBootstrap';
+import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
+import { getSubagent, rootAncestorId, SUBAGENT_FALLBACK_NAME } from '@lib/hub/harness/subagent';
 import { Effect } from 'effect';
 
 import {
@@ -8,10 +11,7 @@ import {
   notificationSoundEnabled,
   notifyOnlyWhenUnfocusedEnabled,
 } from '../atoms/userSettings/userSettings.atoms.ts';
-import type { BackendHarnessSnapshot } from './acpSessionBootstrap.ts';
-import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
 import { sessionChatTitle } from './sessionChatTitle.ts';
-import { getSubagent, rootAncestorId, SUBAGENT_FALLBACK_NAME } from './subagent.ts';
 
 /** A moment the user should notice (see ui GLOSSARY Attention event). */
 export type AttentionEvent =

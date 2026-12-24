@@ -111,7 +111,8 @@ export const snapshotPeerDatabase = Effect.fnUntraced(function* (
       const response = await fetch(`http://${HUB_HOST}:${port}/health`, {
         signal: AbortSignal.timeout(HEALTH_TIMEOUT_MS),
       });
-      return await response.json();
+      const body: unknown = await response.json();
+      return body;
     }).pipe(Effect.flatMap(Schema.decodeUnknownEffect(HealthIdentity)), Effect.option);
     // A dead hub's discovery file, or something else on its old port, means the file is closed.
     if (Option.isSome(health) && health.value.pid === pid) {

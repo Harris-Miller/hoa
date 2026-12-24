@@ -1,5 +1,5 @@
-import { HANDOFF_FIELD_NAMES } from '@lib/hub/protocol';
-import type { SubmitHandoffArgs } from '@lib/hub/protocol';
+import { HANDOFF_FIELD_NAMES } from '../protocol.ts';
+import type { SubmitHandoffArgs } from '../protocol.ts';
 
 /** Handoff prompt text. The document itself arrives through the hub's `submit_handoff` tool, never by parsing replies. */
 

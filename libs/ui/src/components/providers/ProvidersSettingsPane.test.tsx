@@ -3,6 +3,7 @@ import { join } from 'node:path';
 
 import { RegistryContext } from '@effect/atom-react';
 import { assert, describe, it } from '@effect/vitest';
+import type { ProviderView } from '@lib/hub/harness/providerView';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Effect } from 'effect';
 import type { Atom } from 'effect/reactivity';
@@ -10,7 +11,6 @@ import { AtomRegistry } from 'effect/reactivity';
 import { afterEach, vi } from 'vitest';
 
 import { providerViewsAtom } from '../../atoms/boundHarnessAtoms.ts';
-import type { ProviderView } from '../../host/providerView.ts';
 import { ProvidersSettingsPane } from './ProvidersSettingsPane.tsx';
 
 const calls = vi.hoisted(() => ({ list: [] as string[] }));

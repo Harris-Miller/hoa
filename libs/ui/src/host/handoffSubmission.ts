@@ -1,3 +1,6 @@
+import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
+import { renderHandoffDocument } from '@lib/hub/harness/handoffDocument';
+import { HANDOFF_RECEIVED_TEXT } from '@lib/hub/harness/handoffToolCall';
 /**
  * How a Handoff receives its document: the source session's agent calls the hub's `submit_handoff` tool, which lands
  * here as a tool call from that session. Only a call made while the Handoff is waiting counts, so output from earlier
@@ -8,9 +11,6 @@ import { Deferred, Effect } from 'effect';
 import type { Scope } from 'effect';
 
 import { appOrchestratedAgentsEnabledAtom } from '../atoms/userSettings/userSettingsDocument.atoms.ts';
-import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
-import { renderHandoffDocument } from './handoffDocument.ts';
-import { HANDOFF_RECEIVED_TEXT } from './handoffToolCall.ts';
 import { hubToolHandler, toolFailure, toolSuccess } from './hubToolHandler.ts';
 
 const key = (launchTarget: AgentLaunchTarget, sessionId: string) => `${launchTarget}\u0000${sessionId}`;

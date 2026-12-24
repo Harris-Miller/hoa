@@ -1,4 +1,5 @@
-import type { AgentLaunchTarget } from '../../../../host/agentLaunchTarget.ts';
+import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
+
 import { isWhitespace } from '../../isWhitespace.ts';
 
 export type DetectComposerTriggerArgs = {

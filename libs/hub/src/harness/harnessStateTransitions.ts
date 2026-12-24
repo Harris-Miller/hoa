@@ -6,7 +6,6 @@ import { acpErrorMessage } from '@lib/effect-acp';
 import type { AcpError, SessionFailure } from '@lib/effect-acp';
 import { Option, Predicate } from 'effect';
 
-import { withoutUndefined } from '../optionalFields.ts';
 import type {
   AcpBootstrapPhase,
   BackendHarnessSnapshot,
@@ -35,6 +34,7 @@ import type { ComposerAction, TurnActionInput } from './composerAction.ts';
 import { configValuesFromOptions } from './configProbe.ts';
 import type { HarnessFailure } from './harnessFailure.ts';
 import { withArchived } from './historyEntry.ts';
+import { withoutUndefined } from './optionalFields.ts';
 import type { PendingElicitation, PendingPermission } from './pendingInteractions.ts';
 import {
   hasPendingInteraction,
