@@ -180,6 +180,62 @@ describe('fork and rewind', () => {
       assert.deepStrictEqual(s.events, []);
     }).pipe(Effect.scoped),
   );
+  it.effect('invalidates only the exact cursor rejected as absent from current rewind history', () =>
+    Effect.gen(function* () {
+      const s = yield* setup({
+        rewindError: {
+          code: -32602,
+          data: { cursorId: 'before:two' },
+          message: 'Invalid params: Cursor before:two is not a rewind position of session s1',
+        },
+      });
+      yield* s.type('keep this draft');
+      const beforeItems = s.snapshot().sessions.s1.transcript.items;
+      assert.isFalse(yield* runAtomFn(s.registry, s.atoms.editFromHereAtomFn, edit('two')));
+      assert.deepStrictEqual(s.calls, ['rewind:s1:before:two']);
+      assert.deepStrictEqual(s.snapshot().sessions.s1.transcript.items.slice(0, beforeItems.length), beforeItems);
+      assert.isFalse(s.snapshot().sessions.s1.transcript.cursors.has('before:two'));
+      assert.strictEqual(s.draft(), 'keep this draft');
+      assert.deepStrictEqual(s.events, []);
+      const retry = yield* Effect.flip(runAtomFn(s.registry, s.atoms.editFromHereAtomFn, edit('two')));
+      assert.instanceOf(retry, SessionRewindCursorUnavailable);
+      assert.deepStrictEqual(s.calls, ['rewind:s1:before:two']);
+    }).pipe(Effect.scoped),
+  );
+  it.effect('keeps a cursor that was reannounced while its Rewind was in flight', () =>
+    Effect.gen(function* () {
+      const gate = yield* gated;
+      const s = yield* setup({
+        duringRewind: gate.during,
+        rewindError: {
+          code: -32602,
+          data: { cursorId: 'before:two' },
+          message: 'Invalid params: Cursor before:two is not a rewind position of session s1',
+        },
+      });
+      const rewinding = yield* Effect.forkChild(s.run(edit('two')));
+      yield* gate.started;
+      updateHarnessSnapshot(s.registry, CODEX, current => {
+        const session = current.sessions.s1;
+        const cursors = new Map(session.transcript.cursors);
+        const cursor = cursors.get('before:two');
+        if (cursor !== undefined) cursors.set('before:two', { ...cursor });
+        return { ...current, sessions: { s1: { ...session, transcript: { ...session.transcript, cursors } } } };
+      });
+      yield* gate.release;
+      yield* Fiber.join(rewinding);
+      assert.isTrue(s.snapshot().sessions.s1.transcript.cursors.has('before:two'));
+    }).pipe(Effect.scoped),
+  );
+  it.effect('does not invalidate a cursor for an unrelated Invalid params response', () =>
+    Effect.gen(function* () {
+      const s = yield* setup({ rewindError: { code: -32602, message: 'Invalid params' } });
+      assert.isFalse(yield* runAtomFn(s.registry, s.atoms.editFromHereAtomFn, edit('two')));
+      assert.isTrue(s.snapshot().sessions.s1.transcript.cursors.has('before:two'));
+      assert.strictEqual(s.draft(), '');
+      assert.deepStrictEqual(s.events, []);
+    }).pipe(Effect.scoped),
+  );
   it.effect('refuses an unresolvable cursor before any RPC', () =>
     Effect.gen(function* () {
       const s = yield* setup();

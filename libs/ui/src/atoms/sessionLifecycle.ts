@@ -1,5 +1,5 @@
 import type { HostServices } from '@lib/context-services';
-import { RewindRefusalReason } from '@lib/effect-acp';
+import { acpErrorData, acpErrorMessage, RewindRefusalReason } from '@lib/effect-acp';
 import { normalizeProjectDirectories } from '@lib/hoa-home';
 import { ACP_FORK_SOURCE_SESSION_ID, ACP_FORKED_SESSION_ID, ACP_SESSION_LOAD_MODE } from '@lib/hub/telemetryKeys';
 /**
@@ -48,6 +48,7 @@ import {
 import { fallbackFailureMessage, reopenFailureMessage, resolveLoadCwd, resolveReopenCwd } from '../host/loadCwd.ts';
 import type { SessionTarget } from '../host/projectSessions.ts';
 import { effectiveCwdOf } from '../host/reopenCwd.ts';
+import { isAcpError } from '../host/requestError.ts';
 import { normalizeSessionDirectories, resolveSessionDirectories, sameDirectories } from '../host/sessionDirectories.ts';
 import type { SessionDirectories } from '../host/sessionDirectories.ts';
 import { historyEntryFromNew } from '../host/sessionMaterialize.ts';
@@ -63,6 +64,7 @@ import {
 import { normalizeSystemPrompt } from '../host/sessionSystemPrompt.ts';
 import { annotateLaunchTargetLogs, annotateSessionLogs } from '../host/sessionTelemetry.ts';
 import { rewindablePosition, trimTranscriptToCursor } from '../host/sessionUpdateReducer.ts';
+import type { SessionTranscript } from '../host/sessionUpdateReducer.ts';
 import { hasWorkingSubagent, sessionHasLiveWork } from '../host/subagent.ts';
 import { backendHarnessSnapshotAtom, configOptionIndexAtom, requireLaunchTargetUsable } from './backendState.atoms.ts';
 import { cancelPrompt } from './chat.atoms.ts';
@@ -603,6 +605,23 @@ export class SessionRewindRefused extends Schema.TaggedError<SessionRewindRefuse
   reason: RewindRefusalReason,
 }) {}
 
+const rejectedCursorId = Schema.decodeUnknownOption(Schema.Struct({ cursorId: Schema.String }));
+
+const isInvalidRewindCursor = (error: unknown, sessionId: string, cursorId: string): boolean => {
+  if (!isAcpError(error) || error.code !== -32602) return false;
+  const data = Option.getOrUndefined(rejectedCursorId(acpErrorData(error)));
+  return (
+    data?.cursorId === cursorId &&
+    acpErrorMessage(error).endsWith(`Cursor ${cursorId} is not a rewind position of session ${sessionId}`)
+  );
+};
+
+const removeRejectedCursor = (transcript: SessionTranscript, cursorId: string): SessionTranscript => {
+  const cursors = new Map(transcript.cursors);
+  cursors.delete(cursorId);
+  return { ...transcript, cursors };
+};
+
 export const rewindSession = Effect.fn('rewindSession')(
   function* (registry: Registry, arg: SessionTarget & { readonly cursorId: string; readonly owner: string }) {
     yield* sessionSpan(arg);
@@ -620,7 +639,32 @@ export const rewindSession = Effect.fn('rewindSession')(
     if (transcript === undefined || rewindablePosition(transcript, arg.cursorId) === undefined) {
       return yield* new SessionRewindCursorUnavailable({ cursorId: arg.cursorId });
     }
+    const cursor = transcript.cursors.get(arg.cursorId);
     const result = yield* rewindOnAgent(arg.launchTarget, arg.sessionId, arg.cursorId).pipe(
+      Effect.tapError(error =>
+        Effect.sync(() => {
+          if (!isInvalidRewindCursor(error, arg.sessionId, arg.cursorId)) return;
+          updateHarnessSnapshot(registry, arg.launchTarget, current => {
+            const session = current.sessions[arg.sessionId];
+            if (
+              !holdsRewind(current, arg.sessionId, arg.owner) ||
+              session?.transcript.cursors.get(arg.cursorId) !== cursor
+            ) {
+              return current;
+            }
+            return {
+              ...current,
+              sessions: {
+                ...current.sessions,
+                [arg.sessionId]: {
+                  ...session,
+                  transcript: removeRejectedCursor(session.transcript, arg.cursorId),
+                },
+              },
+            };
+          });
+        }),
+      ),
       reportRequestError(registry, arg, '_session/rewind'),
     );
     if (result === undefined) return false;

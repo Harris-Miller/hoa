@@ -83,6 +83,8 @@ export type FakeAgentOpts = FakeSetConfig & {
   readonly duringRewind?: Effect.Effect<void>;
   /** What `_session/rewind` answers (default: `{ rewound: true }`). */
   readonly rewindResponse?: RewindSessionResponse;
+  /** JSON-RPC error returned by `_session/rewind`, after `duringRewind`. */
+  readonly rewindError?: { readonly code: number; readonly data?: unknown; readonly message: string };
   /** Collects each session RPC's request params (minus the hub `mcpServers`), to see exactly what went on the wire. */
   readonly requests?: SessionRequest[];
   readonly failArchive?: boolean;
@@ -280,6 +282,12 @@ export const installFakeAgent = (
       },
       sessionRewind: ({ sessionId, cursorId }: { sessionId: string; cursorId: string }) => {
         calls.push(`rewind:${sessionId}:${cursorId}`);
+        if (opts.rewindError !== undefined) {
+          return Effect.andThen(
+            opts.duringRewind ?? Effect.void,
+            Effect.fail(makeAcpError(opts.rewindError.code, opts.rewindError.message, opts.rewindError.data)),
+          );
+        }
         return Effect.as(opts.duringRewind ?? Effect.void, opts.rewindResponse ?? { rewound: true as const });
       },
       sessionRename: ({ sessionId }: { sessionId: string }) => {
