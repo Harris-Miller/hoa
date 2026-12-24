@@ -1,4 +1,7 @@
 use serde::Serialize;
+#[cfg(unix)]
+mod shell_env;
+
 use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::path::{Component, Path, PathBuf};
@@ -366,7 +369,10 @@ fn reap_tracked_children(state: &TrackedChildPids) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    // GUI launches (Finder/Dock) get a minimal PATH; load the login shell's. No-op on Windows.
+    // GUI launches (Finder/Dock) get a minimal environment; import the login shell's. Windows only refreshes PATH.
+    #[cfg(unix)]
+    shell_env::import();
+    #[cfg(windows)]
     let _ = fix_path_env::fix();
 
 
