@@ -1,0 +1,354 @@
+# Inside the Hub
+
+> **Proposal, not yet in effect.** This is the version of [Inside the Hub](../inside-the-hub.md) for the cutover PR of [#726](https://github.com/Harris-Miller/hoa/issues/726). It incorporates the [plan review decisions](./README.md#decisions-from-the-726-plan-review). New file, frame and flag names are provisional.
+
+This document covers the Hub process and its interfaces (Hub protocol version 9). For the system picture see [Sessions and Provider runtimes](./sessions-and-provider-runtimes.md). For the Harness that runs inside the Hub see [The Agent Harness and session state](./harness-and-session-state.md).
+
+## Summary
+
+The Hub (`hoa-hub`) is a detached Node process, one per HOA home (HOA uses `~/.hoa`, HOA Dev `~/.hoa-dev`; [root ADR 0008](../../adr/0008-side-by-side-dev-home-and-hub-import.md)). It has five jobs:
+
+1. **Run the Agent Harness.** It launches the Provider runtimes and owns every live Session.
+2. **Sync sessions to windows.** Windows subscribe to session state and send commands. The Hub cancels work and closes Sessions after their last attachment expires.
+3. **Own the state database.** Projects, Tracked sessions, Pins, Workstreams and session links live in one SQLite database that only the Hub opens.
+4. **Own User settings.** It is the only writer of `settings.json`, and broadcasts every change.
+5. **Serve Harness tools to agents over MCP.** Agents call `submit_handoff` and the subagent tools on `/mcp`, and the Harness handles them in the same process.
+
+The database and settings are on disk. Everything else, including transcripts, is in memory and is lost when the Hub exits.
+
+Decisions behind it: [root ADR 0003](../../adr/0003-shared-mcp-hub-detached-from-clients.md), [0005](../../adr/0005-hub-owned-state-database.md), [0006](../../adr/0006-hub-store-over-clients.md), [0009](../../adr/0009-hub-owned-agent-sessions.md).
+
+## Components
+
+```mermaid
+flowchart LR
+  subgraph Clients["Windows (webviews)"]
+    D["Desktop"]
+    V["VS Code window(s)"]
+  end
+
+  subgraph Hub["hoa-hub process (127.0.0.1, fixed port)"]
+    direction TB
+    HEALTH["GET /health<br/>unauthenticated, CORS *"]
+    SHUT["POST /shutdown<br/>secret; refused while ready"]
+    SNAP["POST /snapshot<br/>secret; copy of this database"]
+    CL["GET /clients (WebSocket)<br/>secret + protocol version + window ID"]
+    SYNC["Session sync<br/>feeds, revisions, attachments"]
+    HARN["Agent Harness<br/>own AtomRegistry"]
+    SET["User settings<br/>single writer"]
+    MCP["/mcp (MCP over Streamable HTTP)<br/>bearer token per session"]
+    STORE["Hub store<br/>typed ops, change notifications"]
+    DB[("SQLite<br/>~/.hoa[-dev]/hoa.sqlite")]
+    BK[("Recovery backup<br/>~/.hoa/sql-backups/")]
+    FILE[("settings.json")]
+    OTEL["Observability<br/>dev-only OTLP"]
+  end
+  AG["Provider runtimes<br/>(children of the Hub)"]
+
+  D & V -- "probe" --> HEALTH
+  D & V <-- "commands, feeds,<br/>store, settings" --> CL
+  CL <--> SYNC <--> HARN
+  CL --> STORE --> DB
+  CL --> SET --> FILE
+  SET -- "live settings" --> HARN
+  HARN -- "Tracked sessions" --> STORE
+  DB -. "online backup" .-> BK
+  HARN <-- "ACP over stdio" --> AG
+  AG -- "tools/call" --> MCP --> HARN
+  MCP & HARN -.-> OTEL
+```
+
+| File                                   | Responsibility                                                                                                     |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `launcher.ts`                          | `hub-launcher.mjs`: starts `hub.mjs` detached, sends its output to `~/.hoa/logs/hub.log`, exits at once            |
+| `main.ts`                              | `hub.mjs` entry: parses flags, runs the process, exits when idle                                                   |
+| `hubProcess.ts`                        | Generates the secret, starts the Hub, writes and removes the discovery file                                        |
+| `hub.ts`                               | HTTP server and routes, `/clients` message loop, store request handling, idle timer, database startup              |
+| `harness/*`                            | The Agent Harness, plus the state types and selectors shared with `@lib/ui`                                        |
+| `sync/*`                               | Connected windows, attachments, roster and session feeds, paging, command dispatch                                 |
+| `settings/*`                           | Reads, patches and broadcasts User settings                                                                        |
+| `protocol.ts`, `storeProtocol.ts`      | Wire schemas shared with clients: handshake, commands, feeds, tool schemas, store ops and change frames            |
+| `tools.ts`, `toolCall.ts`              | The MCP toolkit and per-call telemetry                                                                             |
+| `store/hubStore.ts`                    | The store operations over SQL                                                                                      |
+| `database/*`                           | Open or create, migrate, refuse a newer schema, recovery and pre-migration backups, closed startup failure codes   |
+| `worktreeConsolidation.ts`             | Temporary (#645): moves Projects made at a worktree or subfolder to the repo's primary checkout root on each start |
+| `observability.ts`, `telemetryKeys.ts` | OTLP layer and the allowlisted telemetry keys                                                                      |
+
+## Process lifecycle
+
+A client never spawns the Hub directly. Both Hosts kill the children they track (Tauri on exit and reload, VS Code per webview), so a client spawns the launcher, which starts the Hub detached in its own session and exits. The Hub is then nobody's child and outlives whoever started it.
+
+```mermaid
+flowchart TD
+  C["Client starts (after reading settings.json<br/>for the port and theme)"] --> P{"GET /health on<br/>the configured port"}
+  P -- "no answer" --> L["Spawn node hub-launcher.mjs hub.mjs<br/>--port --build-target --service-version"]
+  L --> DET["Launcher starts hub.mjs detached,<br/>stdout/stderr to ~/.hoa/logs/hub.log,<br/>then exits"]
+  DET --> BIND{"Hub binds 127.0.0.1:port"}
+  BIND -- "EADDRINUSE<br/>(another Hub won the race)" --> X1["Exit"]
+  BIND -- "bound" --> DISC["Write discovery file (mode 0600)<br/>port, pid, secret, protocolVersion,<br/>databaseIdentity"]
+  DISC --> DBS["Open the database in the background<br/>/health: ready=false"]
+  DBS -- "ok" --> READY["Start the Harness, /health: ready=true<br/>start worktree consolidation (background)"]
+  DBS -- "failed" --> FAIL["/health: ready=false + closed code<br/>e.g. database-damaged, database-in-use"]
+  FAIL -- "client: POST /shutdown<br/>(up to 3 times in a row)" --> X2["Exit; client launches a new Hub"]
+  P -- "answers" --> V{"Protocol version<br/>matches?"}
+  V -- "no" --> REFUSE["Client refuses and tells the user to close<br/>older windows; it retries by itself"]
+  V -- "yes" --> CONN["Connect /clients"]
+  READY --> CONN
+  CONN --> IDLE{"Last client<br/>disconnected?"}
+  IDLE -- "yes" --> GRACE["Idle timer (10 s)"]
+  GRACE -- "a client connects" --> CONN
+  GRACE -- "expires" --> X3["Stop the Provider runtimes, close sockets,<br/>remove discovery file if still ours, exit"]
+```
+
+Points worth knowing:
+
+- **The bind is the single-instance lock.** The port is fixed for each kind of build, with no fallback, because agents' MCP URLs contain it. User settings can override it:
+
+  | Hub     | Default port | Override     |
+  | ------- | ------------ | ------------ |
+  | HOA     | `47821`      | `hubPort`    |
+  | HOA Dev | `47822`      | `devHubPort` |
+
+  Each override is read from that build's own `settings.json`. If the two are set to the same port, the client that finds the other build's Hub there sees a different `databaseIdentity` and refuses it.
+
+- **Two time limits.** Attachments survive a disconnect for 5 seconds. When the last one expires, the Hub starts cancelling work and closing the Session tree. The Hub starts its 10-second idle timer when its last client disconnects. An attachment can expire and trigger Session cleanup while other clients remain connected.
+- **The startup idle timer waits for startup to settle.** If no client has connected yet, the 10 seconds begin when startup succeeds or fails. A slow migration or backup can finish before the Hub exits.
+- **One profile and home.** The Hub resolves its profile from `--build-target` and its home from that profile and any `HOA_HOME` override. Settings, Provider runtime and cache paths use that same home. PR 3 tests a packaged Dev Hub against a separate production home and verifies that production state is untouched.
+- **Provider runtimes are the Hub's children.** They stop when the Hub exits. If the Hub crashes, an adapter is expected to exit when its stdin closes.
+- **The database opens after the bind.** Only the Hub that holds the port ever runs migrations.
+- **Version skew is never resolved by takeover.** A mismatched Hub exits after its own clients leave, and the reconnect loop then starts a matching one.
+- **Protocol 9 requires a coordinated desktop and VS Code upgrade.** Version 8 clients own their own sessions and expect the Hub to route tool calls to them. The version check prevents mixed clients from sharing a Hub.
+- **Cross-home import.** A Hub can add the other home's history to its own database (`importFromPeer`, `legacyBranchImportStatus`, `retryLegacyBranchImports`). It reads a snapshot, from the other Hub's `POST /snapshot` or a read-only copy of the closed file, and merges in one transaction, only adding. A development Hub also imports the retired per-branch databases in `~/.hoa` in the background.
+
+## The `/clients` connection
+
+Every window holds one WebSocket to the Hub. It carries commands, session sync, the store and settings (ADR 0006: one transport).
+
+### Handshake
+
+```mermaid
+flowchart TD
+  U["GET /clients?secret&protocolVersion&clientKind&appSessionId&windowId"] --> S{"secret matches?"}
+  S -- no --> E401["401"]
+  S -- yes --> PV{"protocolVersion == 9?"}
+  PV -- no --> E426["426"]
+  PV -- yes --> R{"database ready?"}
+  R -- no --> E503["503"]
+  R -- yes --> K{"clientKind in desktop / vscode / test,<br/>appSessionId and windowId well-formed?"}
+  K -- no --> E400["400"]
+  K -- yes --> W{"windowId known, and<br/>gone for under 5 seconds?"}
+  W -- yes --> BACK["Restore its attachments<br/>and Selection"]
+  W -- no --> NEW["No attachments.<br/>A known window still gets<br/>its last Selection"]
+  BACK & NEW --> OK["Upgrade, disarm idle timer,<br/>send the roster and settings, read frames"]
+```
+
+- **The secret is in the query string** because browser WebSockets cannot set headers. HTTP request logging and request spans are disabled for this reason.
+- **`windowId` survives a reload; `appSessionId` does not.** `appSessionId` identifies one page load, for telemetry. `windowId` identifies the window, for attachments.
+
+### Messages
+
+| Direction    | Message                                               | Purpose                                                                    |
+| ------------ | ----------------------------------------------------- | -------------------------------------------------------------------------- |
+| Client → Hub | `command {commandId, op, input, trace?}`              | A session, provider or settings command                                    |
+| Client → Hub | `subscribe` / `unsubscribe {launchTarget, sessionId}` | Start or stop one session feed                                             |
+| Client → Hub | `selection {selected}`                                | Report what the window is showing. Selecting a Session attaches the window |
+| Client → Hub | `store {requestId, op, input}`                        | A Hub store request                                                        |
+| Hub → Client | `commandResult {commandId, ...}`                      | Typed command outcome, including prompt acceptance before the turn ends    |
+| Hub → Client | `roster {revision, …}`                                | Roster snapshot, then ordered changes                                      |
+| Hub → Client | `sessionSnapshot {revision, page, …}`                 | A Session at one revision, in pages when large                             |
+| Hub → Client | `sessionChanges {revision, changes}`                  | Ordered changes that follow the snapshot                                   |
+| Hub → Client | `attention {event}`                                   | An Attention event, sent to one window                                     |
+| Hub → Client | `settingsChanged {settings}`                          | The User settings after a change                                           |
+| Hub → Client | `storeResponse {requestId, ok, value \| error}`       | One typed answer per store request                                         |
+| Hub → Client | `storeChanged {change}`                               | Broadcast to every client after a commit                                   |
+
+Frames are capped at 16 MiB. Large logical payloads span frames on this socket. This preserves the Composer's 15 MiB decoded image limit for Send and Queue and carries the same content in live change and replay feeds. A frame that does not decode but carries a `commandId` or store `requestId` still gets a typed error.
+
+The Hub assembles large commands in bounded memory and admits them only once the full request arrives. A disconnect discards partial requests without changing Session state. The surviving window keeps the original draft for an explicit retry when the request did not reach admission. If admission is uncertain, the window checks the fresh Session snapshot for the Send's command ID. A subscriber that loses part of a large update requests a fresh snapshot.
+
+## Session sync
+
+### Feeds
+
+- **The roster feed** goes to every client. It holds session status, provider state, config and attention, without transcripts. Each window filters it to its own Projects or workspace.
+- **A session feed** goes only to windows subscribed to that Session. It holds the transcript, current turn, Pending interactions, Queued message and Subagent mirrors.
+- **The RPC wire log** is sent only while a window has its Developer panel open.
+
+```mermaid
+sequenceDiagram
+  participant W as Window
+  participant S as Session sync
+  participant H as Harness snapshot writer
+  W->>S: subscribe (Session S)
+  S->>H: read S and start following, in one step
+  S-->>W: sessionSnapshot, revision 41, page 1 of 2
+  H->>S: change, revision 42
+  S-->>W: sessionSnapshot, revision 41, page 2 of 2
+  S-->>W: sessionChanges, revision 42
+  Note over W: Revision 43 is lost
+  S-->>W: sessionChanges, revision 44
+  Note over W: Gap found
+  W->>S: subscribe again
+  S-->>W: sessionSnapshot, revision 44
+```
+
+- **Changes come from the single writer** in `harnessSnapshot.ts`, which sees the value before and after each transition. Streamed text is sent as appends, not as the whole message again.
+- **Every page of a snapshot is from the same revision.** Changes made meanwhile follow it.
+- **Callbacks never cross the wire.** A Pending interaction is sent with an ID and its options.
+
+### Attachments
+
+The Hub records which windows are attached to which Sessions. The rules are in [Attachment: how long a session lives](./sessions-and-provider-runtimes.md#attachment-how-long-a-session-lives).
+
+- Attachment and subscription are separate. A window subscribes to what it is showing, and stays attached to Sessions it opened earlier.
+- A Bound session, made for a draft that has not been sent, is attached to the window that owns the draft.
+- When a window's 5 seconds run out, the Hub drops its attachments but remembers its last Selection until the Hub exits.
+
+### Commands
+
+The Hub serializes command admission and state transitions through the Harness. Once admitted, work runs in the Hub independently of the originating socket. The socket reader remains available for permission and elicitation responses, Cancel and other requests while an agent turn runs.
+
+| Group        | Commands                                                                                                                           |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
+| Sessions     | bind and release a draft's Bound session, activate, deactivate (Snooze), rename, archive, delete, fork, Rewind, set config, import |
+| Turns        | first Send (Materialize and prompt together), Send, Steer, queue, edit the Queued message, cancel                                  |
+| Interactions | answer a permission, answer an elicitation                                                                                         |
+| Handoff      | start, retry                                                                                                                       |
+| Providers    | install, remove, enable, disable, restart, recheck, Rescan models                                                                  |
+| Settings     | patch User settings                                                                                                                |
+
+- **A command is refused, not reinterpreted,** when state has moved on. A Send that arrives after another window started a turn does not become a Steer.
+- **The accepted user message carries the Send's `commandId`.** The Harness writes it when it begins the turn, and acknowledges acceptance separately from the turn ending. After a lost acknowledgement, a matching ID in the fresh same-Hub Session snapshot confirms acceptance. A missing ID leaves the outcome unknown. That includes a first Send whose materialized Session the window cannot identify and a reconnect after a Hub restart.
+- **Pending drafts live in window memory.** A socket drop keeps the text and attachments available. A confirmed rejection restores the draft. If the outcome is unknown, the window offers the draft with a "may already have been sent" notice. A page reload can recover Hub-accepted Session state.
+- **Nothing is resent automatically.**
+
+## User settings
+
+```mermaid
+flowchart LR
+  W["Window changes a setting"] -- "patch: changed fields only" --> H["Hub"]
+  H --> RD["Read settings.json"] --> MG["Merge the patch,<br/>keep unknown keys"] --> WR["Write atomically"]
+  WR --> BC["settingsChanged to every window"]
+  WR --> HN["Harness uses the new values"]
+```
+
+- Patches are applied one at a time, so two windows changing different settings never overwrite each other.
+- All settings are shared by every window, including theme, chat width and notifications.
+- A window still reads the file itself at startup, for the theme and the Hub port. It never writes it.
+- A hand edit made while the Hub runs is kept, and takes effect the next time the Hub starts.
+
+## The Hub store
+
+```mermaid
+flowchart LR
+  C["Client A"] -- "store {requestId, op, input}" --> H["Hub"]
+  H --> RDY{"database ready?"}
+  RDY -- no --> NR["storeResponse: StoreNotReady"]
+  RDY -- yes --> DEC{"input decodes<br/>for op?"}
+  DEC -- no --> INV["storeResponse: InvalidStoreRequest"]
+  DEC -- yes --> RUN["Run op in one transaction<br/>collect StoreChange records"]
+  RUN --> RESP["storeResponse to A<br/>(value or typed error)"]
+  RESP --> BC["storeChanged to every client<br/>(including A)"]
+  BC --> MD["Mark the recovery backup dirty"]
+  BC --> CA["Client A"]
+  BC --> CB["Client B ... refetch the entity kind"]
+```
+
+- **Operations** (`StoreOps` in `storeProtocol.ts`):
+  - Projects: create, ensure, list, rename, archive and unarchive, pin and unpin, directories, workspace file, relocate
+  - Tracked sessions: create, list, update, delete, pin and unpin, record activity, mark viewed, bulk move (sets each row's Reopen cwd and Project)
+  - Session links: list, record
+  - Workstreams: create, delete, list, rename, archive and unarchive, set defaults, adopt and orphan sessions
+  - Cross-home import: `importFromPeer`, `legacyBranchImportStatus`, `retryLegacyBranchImports`
+  - `recoveryBackupStatus`
+- **Ordering.** The response always goes out before the change notification, so the writer applies its own result before it sees the broadcast about it.
+- **Change notifications** carry the entity kind (`projects`, `sessions`, `workstreams`, `backup`, `legacyImports`), the ids, and optionally the launch targets. Clients refetch and resynchronize, and they also refetch after a reconnect. Tracked sessions reach windows through the roster feed instead. The Harness writes them in the same process, and their `revision` still detects a concurrent edit made by a store request.
+- **The store is not traced.** SQL spans would record statement text, so the tracer is disabled around store work (root ADR 0002).
+
+### Database startup and backups
+
+```mermaid
+flowchart TD
+  S["After bind"] --> EX{"Database file exists?"}
+  EX -- no --> AB{"Recovery backup exists?"}
+  AB -- yes --> REF["Fail: database-missing-backup-exists"]
+  AB -- no --> NEW["Stage an empty database,<br/>publish atomically"]
+  EX -- yes --> OPEN
+  NEW --> OPEN["Open with an exclusive lock"]
+  OPEN --> VER{"Schema version vs this build"}
+  VER -- "newer" --> TOO["Fail: schema-too-new<br/>(never downgraded)"]
+  VER -- "older" --> PRE["Pre-migration copy,<br/>then run bundled migrations"]
+  VER -- "same" --> RB
+  PRE --> RB["Recovery backup now,<br/>then at most one per 30 s after changes,<br/>and one on clean shutdown"]
+  RB --> READY["ready"]
+```
+
+Every backup is a `node:sqlite` online `backup()` into a temporary file, then an atomic rename, so a failed copy never replaces the last good one. The pre-migration copy is deleted once the migration succeeds. Worktree consolidation (#645) makes its own one-time copy, `pre-worktree-consolidation.sqlite`, before its first change. A recovery backup that starts or stops failing is broadcast (`storeChanged` with kind `backup`) so clients can show or clear a warning. Clients only ever see a boolean, never the failure message.
+
+## MCP tool calls
+
+When an agent advertises HTTP MCP, the Harness injects the Hub into `session/new`, `session/load`, `session/resume` and `session/fork` as an MCP server with a per-session bearer token. The Hub advertises five tools: `submit_handoff`, `list_subagent_targets`, `spawn_subagent`, `cancel_subagent`, `wait_subagent`. The toolkit owns their schemas and the Harness owns their logic, in the same process.
+
+### Credential lifecycle
+
+```mermaid
+flowchart LR
+  N["Harness creates a token<br/>before the session RPC"] --> PEND["Pending<br/>(no session id yet)"]
+  PEND -- "session/new returns" --> BOUND["Bound<br/>launchTarget, sessionId, parent?"]
+  PEND & BOUND -- "session closes, RPC fails,<br/>or Provider stops" --> GONE["Removed"]
+```
+
+Tokens never leave the Hub except to the agent they are for. A Hub restart ends the agents too, so no token outlives the Hub that made it.
+
+### Handling one call
+
+```mermaid
+flowchart TD
+  A["Agent: POST /mcp tools/call<br/>Authorization: Bearer token"] --> B{"Token known?"}
+  B -- no --> U401["401"]
+  B -- yes --> O{"Origin header present?"}
+  O -- yes --> RO["403 (DNS rebinding guard)"]
+  O -- no --> SZ{"Body within 1 MiB?"}
+  SZ -- no --> BIG["Refused, never handled"]
+  SZ -- yes --> SPAN["Open hub.toolCall root span"]
+  SPAN --> ARGS{"Arguments match<br/>the tool schema?"}
+  ARGS -- "no, submit_handoff" --> BADH["Tool error: invalid_arguments<br/>(outcome: error)"]
+  ARGS -- "no, any other tool" --> REJ["Invalid params<br/>(outcome: rejected)"]
+  ARGS -- yes --> RUN["Harness handler runs<br/>for the calling Session"]
+  RUN --> VAL{"Result matches the success<br/>(or failure) schema?"}
+  VAL -- no --> IE["MCP internal error<br/>(logged with tool + schema path only)"]
+  VAL -- yes --> OUT["Structured result + JSON text<br/>back to the agent"]
+  RUN -- "agent abandons the call,<br/>or the Session closes" --> INT["Cleaned up<br/>(outcome: interrupted)"]
+```
+
+`submit_handoff` advertises loose parameters and checks them itself, so the agent gets a readable error it can correct and retry.
+
+## Observability
+
+- **Dev builds only.** OTLP export happens only when the starting client passed `--build-target dev`. A dev Hub uses `OTEL_EXPORTER_OTLP_ENDPOINT`, or the local LGTM endpoint when that is unset.
+- **User actions are one trace.** The window opens the root span and sends its trace context with the command. The Harness work in the Hub continues that trace.
+- **One trace per tool call.** Each tool call is its own `hub.toolCall` root span, never nested under the process span. Its attributes are allowlisted only:
+  - tool and outcome (`ok`, `error`, `rejected`, `interrupted`)
+  - ACP session id, launch target and parent session id once the token is bound
+- **One log line per call** (`Hub tool call`). Calls also update the `hub.tool_calls` counter and the `hub.tool_call.duration` histogram.
+- **ACP payloads reach telemetry only through the allowlisted projections** in `acpTelemetry.ts`, which moves to the Hub with the Harness. Command inputs, feeds and settings values are never recorded.
+- **No HTTP request spans or request logs.** The `/clients` URL contains the secret, and the other routes' spans would record non-allowlisted fields. No database spans either.
+- **The Hub emits no analytics events** ([root ADR 0004](../../adr/0004-analytics-events-separate-from-otlp.md)). Windows capture them when a command succeeds.
+- **Resource attributes.** Every signal carries `service.version` from the starting client and a `service.instance.id` that is new for each Hub process.
+
+## Security
+
+- **Network.** The Hub listens on loopback only.
+- **`/health`** is the only unauthenticated route. It reveals the app id, pid, protocol version, `ready`, a closed startup code, and a hash of the build profile and database file name. Never a path or message.
+- **The secret.** `/clients`, `/shutdown` and `/snapshot` require it. It is 32 random bytes per Hub process, published only in the mode-0600 discovery file (`~/.hoa/hub.json`, or `~/.hoa-dev/hub-dev.json` for HOA Dev). On Windows the file relies on the user profile's owner-only ACL.
+- **The secret now guards more.** A client that holds it can read live transcripts, prompt agents and answer permissions. It remains limited to the user's own processes.
+- **A window ID is not a credential.** It only selects which attachments to restore, after the secret has been checked.
+- **`/mcp`** requires a known bearer token and refuses any request carrying an `Origin` header.
+- **Credentials and payloads stay out of telemetry.** Tokens live in memory only, and no transcripts, prompts, arguments, results or tokens appear in telemetry.
+- **No rate limiting.** Every caller is a local process holding a credential.
+
+## What the Hub does not do
+
+- It does not store transcripts. The agents own them.
+- It does not hold unsent drafts, and it knows a window's Selection only so it can manage attachments, the idle sweep, Provider restarts and notifications.
+- It does not show notifications, open files or use the clipboard. Windows do that through their Host services.
