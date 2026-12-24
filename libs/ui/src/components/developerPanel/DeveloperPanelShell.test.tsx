@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { RegistryContext } from '@effect/atom-react';
-import { appendRpcWireEntry } from '@lib/hub/harness/rpcWireLog';
+import { appendRpcWireEntry } from '@lib/orchestration/harness/rpcWireLog';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Effect, Layer } from 'effect';
 import { AtomRegistry } from 'effect/reactivity';

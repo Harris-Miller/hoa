@@ -1,4 +1,4 @@
-import { MOUNTED_AGENT_LAUNCH_TARGETS } from '@lib/hub/harness/agentLaunchTarget';
+import { MOUNTED_AGENT_LAUNCH_TARGETS } from '@lib/orchestration/harness/agentLaunchTarget';
 
 import { AgentLaunchTargetIcon } from './AgentLaunchTargetIcon.tsx';
 

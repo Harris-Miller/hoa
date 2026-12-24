@@ -1,7 +1,7 @@
-import { isSessionActiveOrActivating, resolveSessionCwd } from '@lib/hub/harness/acpSessionBootstrap';
-import type { BackendHarnessSnapshot } from '@lib/hub/harness/acpSessionBootstrap';
-import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
-import type { SessionTarget } from '@lib/hub/harness/sessionVerb';
+import { isSessionActiveOrActivating, resolveSessionCwd } from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { BackendHarnessSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import type { SessionTarget } from '@lib/orchestration/harness/sessionVerb';
 
 import type { Selected } from '../atoms/backendState.atoms.ts';
 import type { VirtualSession } from '../atoms/virtualSession.atoms.ts';

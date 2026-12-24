@@ -1,6 +1,6 @@
 import { useAtomValue } from '@effect/atom-react';
-import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
-import { HANDOFF_MODE_DEFINITIONS } from '@lib/hub/harness/handoffMode';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import { HANDOFF_MODE_DEFINITIONS } from '@lib/orchestration/harness/handoffMode';
 import type { FC, ReactNode } from 'react';
 
 import { Badge } from '#ui/badge';

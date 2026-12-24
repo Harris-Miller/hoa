@@ -1,4 +1,4 @@
-import type { SessionUsage } from '@lib/hub/harness/sessionUsage';
+import type { SessionUsage } from '@lib/orchestration/harness/sessionUsage';
 import type { FC } from 'react';
 
 import { Progress } from '#ui/progress';

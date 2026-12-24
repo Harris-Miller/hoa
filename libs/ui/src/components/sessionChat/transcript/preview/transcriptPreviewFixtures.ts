@@ -3,8 +3,8 @@
  * id, path and message here is invented.
  */
 import type { RequestPermissionRequest } from '@lib/effect-acp';
-import type { ChatItem, ToolKind } from '@lib/hub/harness/sessionUpdateReducer';
-import type { SubagentRecord } from '@lib/hub/harness/subagent';
+import type { ChatItem, ToolKind } from '@lib/orchestration/harness/sessionUpdateReducer';
+import type { SubagentRecord } from '@lib/orchestration/harness/subagent';
 
 export const PREVIEW_SESSION_ID = 'transcript-preview';
 const CHILD_RUNNING = 'preview-child-running';

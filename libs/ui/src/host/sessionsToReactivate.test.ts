@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest';
-import { initialSessionSnapshot } from '@lib/hub/harness/acpSessionBootstrap';
-import type { BackendHarnessSnapshot } from '@lib/hub/harness/acpSessionBootstrap';
+import { initialSessionSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { BackendHarnessSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
 
 import { CLAUDE, CODEX } from '../atoms/fakeAgent.testing.ts';
 import { sessionsToReactivate } from './sessionsToReactivate.ts';

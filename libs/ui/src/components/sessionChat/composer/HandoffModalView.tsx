@@ -1,5 +1,5 @@
-import { HANDOFF_MODE_DEFINITIONS, isHandoffMode, VISIBLE_HANDOFF_MODES } from '@lib/hub/harness/handoffMode';
-import type { HandoffMode } from '@lib/hub/harness/handoffMode';
+import { HANDOFF_MODE_DEFINITIONS, isHandoffMode, VISIBLE_HANDOFF_MODES } from '@lib/orchestration/harness/handoffMode';
+import type { HandoffMode } from '@lib/orchestration/harness/handoffMode';
 import type { FC, ReactNode } from 'react';
 
 import { Button } from '#ui/button';

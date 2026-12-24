@@ -1,6 +1,6 @@
 import { useAtomSet, useAtomValue } from '@effect/atom-react';
-import type { SessionConfiguration } from '@lib/hub/harness/acpSessionBootstrap';
-import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
+import type { SessionConfiguration } from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
 import {
   canCancelSubagent,
   getSubagent,
@@ -9,7 +9,7 @@ import {
   subagentLaunchTarget,
   subagentStatus,
   subagentTranscriptItems,
-} from '@lib/hub/harness/subagent';
+} from '@lib/orchestration/harness/subagent';
 import type { FC } from 'react';
 
 import { Button } from '#ui/button';

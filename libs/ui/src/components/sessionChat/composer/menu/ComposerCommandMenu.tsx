@@ -1,4 +1,4 @@
-import type { AvailableCommand } from '@lib/hub/harness/sessionUpdateReducer';
+import type { AvailableCommand } from '@lib/orchestration/harness/sessionUpdateReducer';
 import type { FC } from 'react';
 
 import { HighlightFzfChars } from '../../../HighlightFzfChars.tsx';

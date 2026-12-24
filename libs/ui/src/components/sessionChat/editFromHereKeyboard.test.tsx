@@ -2,8 +2,8 @@
 import { posix } from 'node:path';
 
 import { assert, it } from '@effect/vitest';
-import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
-import { emptySessionTranscript } from '@lib/hub/harness/sessionUpdateReducer';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
+import { emptySessionTranscript } from '@lib/orchestration/harness/sessionUpdateReducer';
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { Effect } from 'effect';
 import { $getSelection, $isRangeSelection } from 'lexical';

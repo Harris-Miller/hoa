@@ -1,7 +1,7 @@
 /** Workstream verbs (registry-taking, like `sessionLifecycle.ts`): each applies one change in the Hub store and rereads the Workstreams into state. */
 import { normalizeProjectDirectories } from '@lib/hoa-home/projectPaths';
-import { knownLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
-import type { StoreSessionRef } from '@lib/hub/protocol';
+import { knownLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import type { StoreSessionRef } from '@lib/orchestration/protocol';
 import { Effect } from 'effect';
 import type { AtomRegistry } from 'effect/reactivity';
 

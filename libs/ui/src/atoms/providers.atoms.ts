@@ -4,10 +4,10 @@
  * Install, Remove, Disable and Recheck stop it (the UI warns first when this instance has live sessions).
  */
 import type { ProviderDistribution } from '@lib/hoa-home';
-import { MOUNTED_AGENT_LAUNCH_TARGETS } from '@lib/hub/harness/agentLaunchTarget';
-import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
-import { probeFreshConfigOptionIndex } from '@lib/hub/harness/backendHarness';
-import { findExecutableOnPath } from '@lib/hub/harness/findExecutableOnPath';
+import { MOUNTED_AGENT_LAUNCH_TARGETS } from '@lib/orchestration/harness/agentLaunchTarget';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import { probeFreshConfigOptionIndex } from '@lib/orchestration/harness/backendHarness';
+import { findExecutableOnPath } from '@lib/orchestration/harness/findExecutableOnPath';
 import {
   activateDownloadedRuntime,
   deactivateRuntime,
@@ -17,10 +17,10 @@ import {
   purgeSupersededRuntimes,
   readRuntimeSnapshot,
   resolveLatestRuntime,
-} from '@lib/hub/harness/providerRuntime';
-import type { RuntimeSnapshot } from '@lib/hub/harness/providerRuntime';
-import { authFromHarness, PROVIDER_META } from '@lib/hub/harness/providerView';
-import type { CliState, LatestCheck, ProviderView, RuntimeJob } from '@lib/hub/harness/providerView';
+} from '@lib/orchestration/harness/providerRuntime';
+import type { RuntimeSnapshot } from '@lib/orchestration/harness/providerRuntime';
+import { authFromHarness, PROVIDER_META } from '@lib/orchestration/harness/providerView';
+import type { CliState, LatestCheck, ProviderView, RuntimeJob } from '@lib/orchestration/harness/providerView';
 import { Cause, Effect } from 'effect';
 import { Atom } from 'effect/reactivity';
 

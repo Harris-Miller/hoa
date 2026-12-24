@@ -1,10 +1,10 @@
 /**
- * This window's Prompt turns: `@lib/hub/harness/promptTurn` bound to Tracked sessions, activity, analytics and
+ * This window's Prompt turns: `@lib/orchestration/harness/promptTurn` bound to Tracked sessions, activity, analytics and
  * Attention events.
  */
 import type { Analytics } from '@lib/context-services';
-import { makePromptTurns } from '@lib/hub/harness/promptTurn';
-import type { PromptTurnMeta } from '@lib/hub/harness/promptTurn';
+import { makePromptTurns } from '@lib/orchestration/harness/promptTurn';
+import type { PromptTurnMeta } from '@lib/orchestration/harness/promptTurn';
 import { Effect } from 'effect';
 
 import { promptSent } from '../analytics/catalog.ts';
@@ -23,8 +23,8 @@ export {
   sessionIn,
   SteerFallbackTurnFailed,
   SteeringRejected,
-} from '@lib/hub/harness/promptTurn';
-export type { PromptTurnInput, PromptTurnResult } from '@lib/hub/harness/promptTurn';
+} from '@lib/orchestration/harness/promptTurn';
+export type { PromptTurnInput, PromptTurnResult } from '@lib/orchestration/harness/promptTurn';
 
 /** Captured once the Harness accepted the content. Never the text. */
 const trackPromptSent = ({ attachmentCount, launchTarget, trackAnalytics }: PromptTurnMeta) =>

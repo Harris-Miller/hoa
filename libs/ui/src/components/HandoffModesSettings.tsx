@@ -1,13 +1,13 @@
 import { useAtomSet, useAtomValue } from '@effect/atom-react';
-import { HANDOFF_FIXED_SUFFIX } from '@lib/hub/harness/handoffDocument';
+import { HANDOFF_FIXED_SUFFIX } from '@lib/orchestration/harness/handoffDocument';
 import {
   effectiveSeedText,
   effectiveSourceGuidance,
   HANDOFF_MODE_DEFINITIONS,
   VISIBLE_HANDOFF_MODES,
   withHandoffModeOverride,
-} from '@lib/hub/harness/handoffMode';
-import type { HandoffMode } from '@lib/hub/harness/handoffMode';
+} from '@lib/orchestration/harness/handoffMode';
+import type { HandoffMode } from '@lib/orchestration/harness/handoffMode';
 import { Fragment, useRef, useState } from 'react';
 import type { FC } from 'react';
 

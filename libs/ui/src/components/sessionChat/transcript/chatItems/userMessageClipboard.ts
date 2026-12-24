@@ -1,5 +1,5 @@
-import type { AvailableCommand } from '@lib/hub/harness/sessionUpdateReducer';
-import { prepareChatMarkdownText } from '@lib/hub/harness/stripEmbeddedContextBlocks';
+import type { AvailableCommand } from '@lib/orchestration/harness/sessionUpdateReducer';
+import { prepareChatMarkdownText } from '@lib/orchestration/harness/stripEmbeddedContextBlocks';
 
 import type { ChipSegment } from '../../chips/chipSegments.ts';
 import { segmentText, splitChipSegments } from '../../chips/chipSegments.ts';

@@ -4,8 +4,8 @@
  * Project's sessions.
  */
 
-import { compareHistoryEntries } from '@lib/hub/harness/acpSessionBootstrap';
-import type { NormalizedSessionInfo } from '@lib/hub/harness/acpSessionBootstrap';
+import { compareHistoryEntries } from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { NormalizedSessionInfo } from '@lib/orchestration/harness/acpSessionBootstrap';
 
 import type { Project } from './projectResolution.ts';
 

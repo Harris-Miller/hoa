@@ -1,7 +1,7 @@
 import { useAtomValue } from '@effect/atom-react';
-import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
-import type { ForkPoint } from '@lib/hub/harness/forkPoint';
-import { directoriesButtonLabel, resolveSessionDirectories } from '@lib/hub/harness/sessionDirectories';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import type { ForkPoint } from '@lib/orchestration/harness/forkPoint';
+import { directoriesButtonLabel, resolveSessionDirectories } from '@lib/orchestration/harness/sessionDirectories';
 import { useState } from 'react';
 import type { FC } from 'react';
 

@@ -1,10 +1,10 @@
 /** The idle session sweep against a fake Agent, with TestClock driving idle age and the tick schedule. */
 import { assert, describe, it } from '@effect/vitest';
-import { initialSessionSnapshot } from '@lib/hub/harness/acpSessionBootstrap';
-import type { SessionSnapshot } from '@lib/hub/harness/acpSessionBootstrap';
-import type { SessionRef } from '@lib/hub/harness/agentLaunchTarget';
-import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
-import { appendUserChatMessage } from '@lib/hub/harness/sessionUpdateReducer';
+import { initialSessionSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { SessionSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { SessionRef } from '@lib/orchestration/harness/agentLaunchTarget';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
+import { appendUserChatMessage } from '@lib/orchestration/harness/sessionUpdateReducer';
 import { Duration, Effect, Fiber } from 'effect';
 import { TestClock } from 'effect/testing';
 

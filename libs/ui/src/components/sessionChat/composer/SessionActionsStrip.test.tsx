@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest';
-import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { Effect } from 'effect';
 import { afterEach, vi } from 'vitest';

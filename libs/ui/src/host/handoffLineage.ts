@@ -3,10 +3,10 @@
  * `historyEntry.ts`) resolved against the sessions in History. A counterpart that is no longer in History resolves to a
  * ref without an `entry`: the UI shows it as unavailable, never throws.
  */
-import type { UnifiedHistoryEntry } from '@lib/hub/harness/acpSessionBootstrap';
-import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
-import { HANDOFF_MODE_DEFINITIONS } from '@lib/hub/harness/handoffMode';
-import type { HandoffRef } from '@lib/hub/harness/historyEntry';
+import type { UnifiedHistoryEntry } from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import { HANDOFF_MODE_DEFINITIONS } from '@lib/orchestration/harness/handoffMode';
+import type { HandoffRef } from '@lib/orchestration/harness/historyEntry';
 
 /** Which way a lineage link points: to the source (`from`) or to a Handoff target (`to`). */
 export type HandoffLinkDirection = 'from' | 'to';

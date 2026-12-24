@@ -1,8 +1,8 @@
 import { assert, describe, it } from '@effect/vitest';
-import { initialBackendHarnessSnapshot, initialSessionSnapshot } from '@lib/hub/harness/acpSessionBootstrap';
-import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
-import { applyLiveSessionUpdate } from '@lib/hub/harness/harnessStateTransitions';
-import { initialSubagentSnapshot } from '@lib/hub/harness/subagent';
+import { initialBackendHarnessSnapshot, initialSessionSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
+import { applyLiveSessionUpdate } from '@lib/orchestration/harness/harnessStateTransitions';
+import { initialSubagentSnapshot } from '@lib/orchestration/harness/subagent';
 import type { Atom } from 'effect/reactivity';
 import { AtomRegistry } from 'effect/reactivity';
 

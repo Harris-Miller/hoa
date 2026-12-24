@@ -1,10 +1,10 @@
 /** Whether a launch target can host a Spawned subagent session right now: one predicate for listing and for spawning. */
-import type { BackendHarnessSnapshot } from '@lib/hub/harness/acpSessionBootstrap';
-import { isUsablePhase } from '@lib/hub/harness/acpSessionBootstrap';
-import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
-import { agentLaunchTargetLabel } from '@lib/hub/harness/agentLaunchTarget';
-import type { ConfigOptionIndex } from '@lib/hub/harness/configProbe';
-import { configOptionIndexIsNonempty } from '@lib/hub/harness/configProbe';
+import type { BackendHarnessSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
+import { isUsablePhase } from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import { agentLaunchTargetLabel } from '@lib/orchestration/harness/agentLaunchTarget';
+import type { ConfigOptionIndex } from '@lib/orchestration/harness/configProbe';
+import { configOptionIndexIsNonempty } from '@lib/orchestration/harness/configProbe';
 import type { AtomRegistry } from 'effect/reactivity';
 
 import { backendHarnessSnapshotAtom, configOptionIndexAtom, requireLaunchTargetUsable } from './backendState.atoms.ts';

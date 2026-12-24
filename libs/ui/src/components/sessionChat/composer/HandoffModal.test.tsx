@@ -3,8 +3,8 @@ import { resolve } from 'node:path';
 // @vitest-environment happy-dom
 import { RegistryContext } from '@effect/atom-react';
 import { assert, describe, it } from '@effect/vitest';
-import type { ConfigOptionIndex } from '@lib/hub/harness/configProbe';
-import { DEFAULT_SEED_TEXT } from '@lib/hub/harness/handoffDocument';
+import type { ConfigOptionIndex } from '@lib/orchestration/harness/configProbe';
+import { DEFAULT_SEED_TEXT } from '@lib/orchestration/harness/handoffDocument';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { AsyncResult, AtomRegistry } from 'effect/reactivity';
 import type { ComponentProps } from 'react';

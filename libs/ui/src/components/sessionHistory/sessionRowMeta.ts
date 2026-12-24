@@ -1,4 +1,4 @@
-import type { AirActivityState, AirRowMeta } from '@lib/hub/harness/airMeta';
+import type { AirActivityState, AirRowMeta } from '@lib/orchestration/harness/airMeta';
 
 /** The badge a row shows for its **Activity state**; none while the row is unavailable (cached/stale) or a Pending client request spinner replaces it. */
 export const activityBadgeOf = (

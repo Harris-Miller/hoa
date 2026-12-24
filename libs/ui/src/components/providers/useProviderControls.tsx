@@ -1,6 +1,6 @@
 import { RegistryContext, useAtomSet, useAtomValue } from '@effect/atom-react';
-import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
-import { PROVIDER_META } from '@lib/hub/harness/providerView';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import { PROVIDER_META } from '@lib/orchestration/harness/providerView';
 import { useCallback, useContext, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 

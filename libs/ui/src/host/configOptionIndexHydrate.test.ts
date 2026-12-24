@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest';
-import { mergeConfigOptionIndex } from '@lib/hub/harness/configOptionIndexHydrate';
+import { mergeConfigOptionIndex } from '@lib/orchestration/harness/configOptionIndexHydrate';
 
 import { effortOption, modelSelectOption, rowIds } from './configOptionIndexFixtures.ts';
 

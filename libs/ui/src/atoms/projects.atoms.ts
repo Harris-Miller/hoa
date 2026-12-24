@@ -3,10 +3,10 @@
  * stable id and a name; sessions belong to it by `projectId`, never by cwd. Never grown from rows or probe cwds.
  */
 import { defaultProjectName, WORKSPACE_FILE_EXTENSION } from '@lib/hoa-home';
-import { MOUNTED_AGENT_LAUNCH_TARGETS } from '@lib/hub/harness/agentLaunchTarget';
-import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
-import { replaceSessionHistory } from '@lib/hub/harness/harnessStateTransitions';
-import type { StoreError } from '@lib/hub/protocol';
+import { MOUNTED_AGENT_LAUNCH_TARGETS } from '@lib/orchestration/harness/agentLaunchTarget';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
+import { replaceSessionHistory } from '@lib/orchestration/harness/harnessStateTransitions';
+import type { StoreError } from '@lib/orchestration/protocol';
 import { Effect } from 'effect';
 import { Atom } from 'effect/reactivity';
 import type { AtomRegistry } from 'effect/reactivity';

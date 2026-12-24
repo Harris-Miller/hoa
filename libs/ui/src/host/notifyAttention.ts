@@ -1,9 +1,9 @@
 import { Notifier } from '@lib/context-services';
 import type { StopReason } from '@lib/effect-acp';
 import type { UserSettings } from '@lib/hoa-home';
-import type { BackendHarnessSnapshot } from '@lib/hub/harness/acpSessionBootstrap';
-import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
-import { getSubagent, rootAncestorId, SUBAGENT_FALLBACK_NAME } from '@lib/hub/harness/subagent';
+import type { BackendHarnessSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import { getSubagent, rootAncestorId, SUBAGENT_FALLBACK_NAME } from '@lib/orchestration/harness/subagent';
 import { Effect } from 'effect';
 
 import {

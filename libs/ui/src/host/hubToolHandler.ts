@@ -1,7 +1,7 @@
 /** The shape of a Harness-side hub tool handler, kept apart so feature modules can define one without import cycles. */
 import type { HostServices } from '@lib/context-services';
-import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
-import type { HUB_TOOL_RESULTS, HubToolName } from '@lib/hub/protocol';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import type { HUB_TOOL_RESULTS, HubToolName } from '@lib/orchestration/protocol';
 import { Effect, Schema } from 'effect';
 import type { AtomRegistry } from 'effect/reactivity';
 

@@ -1,7 +1,7 @@
 /** `spawn_subagent` and `wait_subagent` as an agent calls them: through `handleHubToolCall` with the caller's credential. */
 import { assert, describe, it } from '@effect/vitest';
-import { getSubagent } from '@lib/hub/harness/subagent';
-import { parseSubagentResults } from '@lib/hub/harness/subagentResult';
+import { getSubagent } from '@lib/orchestration/harness/subagent';
+import { parseSubagentResults } from '@lib/orchestration/harness/subagentResult';
 import { Deferred, Effect, Exit, Fiber } from 'effect';
 import { TestClock } from 'effect/testing';
 

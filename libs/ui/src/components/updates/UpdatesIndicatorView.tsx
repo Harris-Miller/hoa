@@ -1,4 +1,4 @@
-import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
 /** Dumb view of the Updates indicator: icon button beside the Settings gear, and the popover listing pending updates. */
 import { CircleArrowUp, CircleCheck, RefreshCw } from 'lucide-react';
 import { useState } from 'react';

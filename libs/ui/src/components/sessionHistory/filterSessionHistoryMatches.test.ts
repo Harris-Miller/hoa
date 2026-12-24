@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest';
-import { withArchived } from '@lib/hub/harness/historyEntry';
+import { withArchived } from '@lib/orchestration/harness/historyEntry';
 
 import { filterSessionHistoryMatches } from './filterSessionHistoryMatches.ts';
 

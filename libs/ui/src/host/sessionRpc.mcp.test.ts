@@ -1,6 +1,6 @@
 /** Which session RPCs inject the hub as an MCP server, and the credential lifecycle behind it. */
 import { assert, describe, it } from '@effect/vitest';
-import { AgentCapabilityMissing } from '@lib/hub/harness/agentCapabilities';
+import { AgentCapabilityMissing } from '@lib/orchestration/harness/agentCapabilities';
 import {
   closeSession,
   createSession,
@@ -9,7 +9,7 @@ import {
   loadSession,
   resumeSession,
   rewindSession,
-} from '@lib/hub/harness/sessionRpc';
+} from '@lib/orchestration/harness/sessionRpc';
 import { Effect, Exit, Fiber, Scope } from 'effect';
 import { AtomRegistry } from 'effect/reactivity';
 import { TestClock } from 'effect/testing';

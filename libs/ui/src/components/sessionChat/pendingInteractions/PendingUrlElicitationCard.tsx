@@ -1,5 +1,5 @@
 import type { ElicitationContent } from '@lib/effect-acp';
-import type { ElicitationSummary } from '@lib/hub/harness/sessionUpdateReducer';
+import type { ElicitationSummary } from '@lib/orchestration/harness/sessionUpdateReducer';
 import { useEffect, useRef } from 'react';
 import type { FC, KeyboardEvent } from 'react';
 

@@ -1,5 +1,5 @@
-import type { UnifiedHistoryEntry } from '@lib/hub/harness/acpSessionBootstrap';
-import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
+import type { UnifiedHistoryEntry } from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
 /** Session header state: what the header shows for whatever is Selected (glossary: Session header, Session actions). */
 import { Atom } from 'effect/reactivity';
 

@@ -1,5 +1,5 @@
-import { mimeTypeForImagePath } from '@lib/hub/harness/composerImageAttachment';
-import { imageBytesToDataUrl } from '@lib/hub/harness/imageDataUrl';
+import { mimeTypeForImagePath } from '@lib/orchestration/harness/composerImageAttachment';
+import { imageBytesToDataUrl } from '@lib/orchestration/harness/imageDataUrl';
 /**
  * Host FileSystem read of a `file://` URI → base64 image data URL for `<img>`.
  */

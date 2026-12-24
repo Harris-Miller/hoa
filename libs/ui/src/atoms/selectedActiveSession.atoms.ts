@@ -1,4 +1,4 @@
-import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
 /** Active session for Selected Session arm or Bound Virtual (Triggers / FS; Config changes are Session arm only). */
 import { Atom } from 'effect/reactivity';
 

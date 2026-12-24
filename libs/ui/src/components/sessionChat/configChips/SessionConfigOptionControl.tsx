@@ -1,5 +1,5 @@
-import type { NormalizedConfigOption } from '@lib/hub/harness/acpSessionBootstrap';
-import type { ConfigValueDiff } from '@lib/hub/harness/sessionConfiguration';
+import type { NormalizedConfigOption } from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { ConfigValueDiff } from '@lib/orchestration/harness/sessionConfiguration';
 import type { FC } from 'react';
 
 import { Label } from '#ui/label';

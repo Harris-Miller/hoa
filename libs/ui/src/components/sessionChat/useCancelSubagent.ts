@@ -1,5 +1,5 @@
 import { useAtomSet } from '@effect/atom-react';
-import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
 import { useCallback, useState } from 'react';
 
 import { cancelSubagentAtomFn } from '../../atoms/boundHarnessAtoms.ts';

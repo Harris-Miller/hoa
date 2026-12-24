@@ -1,6 +1,6 @@
 import { normalizeProjectDirectories } from '@lib/hoa-home';
-import { normalizeSessionDirectories } from '@lib/hub/harness/sessionDirectories';
-import type { SessionDirectories } from '@lib/hub/harness/sessionDirectories';
+import { normalizeSessionDirectories } from '@lib/orchestration/harness/sessionDirectories';
+import type { SessionDirectories } from '@lib/orchestration/harness/sessionDirectories';
 import { Atom } from 'effect/reactivity';
 
 /** Absolute file-scheme Workspace folder paths (extension order). Empty = no folder. */

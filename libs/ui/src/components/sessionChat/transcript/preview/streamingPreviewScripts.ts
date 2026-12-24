@@ -2,7 +2,7 @@
  * Scripts for the Streaming Transcript Preview (story-only, never imported by the app): deterministic groups of agent
  * updates that the preview feeds through the Harness event fold, the path a live connection uses.
  */
-import type { ChatItem } from '@lib/hub/harness/sessionUpdateReducer';
+import type { ChatItem } from '@lib/orchestration/harness/sessionUpdateReducer';
 
 /** One thing the Agent or the Harness does inside a step. */
 export type StreamEvent =

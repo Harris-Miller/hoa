@@ -1,11 +1,11 @@
-import type { UnifiedHistoryEntry } from '@lib/hub/harness/acpSessionBootstrap';
-import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
+import type { UnifiedHistoryEntry } from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
 /**
  * Workstreams: the Hub store's Workstreams, spanning launch targets, kept current by `harnessHydration.ts`. A session that
  * belongs to a Workstream leaves the Sessions Page lists while Experimental: Workstreams is on; ownership persists
  * while it is off.
  */
-import type { StoreWorkstream as Workstream, StoreSessionRef as WorkstreamSession } from '@lib/hub/protocol';
+import type { StoreWorkstream as Workstream, StoreSessionRef as WorkstreamSession } from '@lib/orchestration/protocol';
 import { Effect } from 'effect';
 import { Atom } from 'effect/reactivity';
 import type { AtomRegistry } from 'effect/reactivity';

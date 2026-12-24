@@ -3,7 +3,7 @@ import { join } from 'node:path';
 
 import { RegistryContext } from '@effect/atom-react';
 import { assert, describe, it } from '@effect/vitest';
-import type { ProviderView } from '@lib/hub/harness/providerView';
+import type { ProviderView } from '@lib/orchestration/harness/providerView';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Effect } from 'effect';
 import type { Atom } from 'effect/reactivity';

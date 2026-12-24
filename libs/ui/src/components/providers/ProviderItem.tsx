@@ -1,6 +1,11 @@
-import { agentLaunchTargetLabel } from '@lib/hub/harness/agentLaunchTarget';
-import { activeVersionLabel, overallStatus, STATUS_META, statusHeadline } from '@lib/hub/harness/providerView';
-import type { ProviderView } from '@lib/hub/harness/providerView';
+import { agentLaunchTargetLabel } from '@lib/orchestration/harness/agentLaunchTarget';
+import {
+  activeVersionLabel,
+  overallStatus,
+  STATUS_META,
+  statusHeadline,
+} from '@lib/orchestration/harness/providerView';
+import type { ProviderView } from '@lib/orchestration/harness/providerView';
 import { cn } from 'cn';
 /** Rail item: icon, name + active version, status headline. Pure presentation. */
 import type { FC } from 'react';

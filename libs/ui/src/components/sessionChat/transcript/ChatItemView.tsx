@@ -1,4 +1,4 @@
-import type { AvailableCommand, ChatItem } from '@lib/hub/harness/sessionUpdateReducer';
+import type { AvailableCommand, ChatItem } from '@lib/orchestration/harness/sessionUpdateReducer';
 import { memo } from 'react';
 import type { FC } from 'react';
 

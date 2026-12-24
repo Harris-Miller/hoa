@@ -1,6 +1,6 @@
-import type { SessionRef } from '@lib/hub/harness/agentLaunchTarget';
-import { configValuesFromOptions } from '@lib/hub/harness/configProbe';
-import { sessionTurnAction } from '@lib/hub/harness/harnessStateTransitions';
+import type { SessionRef } from '@lib/orchestration/harness/agentLaunchTarget';
+import { configValuesFromOptions } from '@lib/orchestration/harness/configProbe';
+import { sessionTurnAction } from '@lib/orchestration/harness/harnessStateTransitions';
 /**
  * A Spawned subagent's outcome on its way to the parent's agent (glossary: Subagent outcome, Subagent report, Steering,
  * Prompt turn, Queued message): collected by one of the agent's own calls, or reported. Whichever hands it over first
@@ -10,10 +10,10 @@ import { sessionTurnAction } from '@lib/hub/harness/harnessStateTransitions';
  * flight, or a Prompt turn of its own once the parent is idle. Reports for one parent are serialized, each holding the
  * parent until its turn has begun; a report is dropped when its parent is gone.
  */
-import { annotateSessionLogs } from '@lib/hub/harness/sessionTelemetry';
-import { buildSubagentReportText } from '@lib/hub/harness/subagentResult';
-import type { SubagentResultStatus } from '@lib/hub/harness/subagentResult';
-import type { SubagentRecord } from '@lib/hub/protocol';
+import { annotateSessionLogs } from '@lib/orchestration/harness/sessionTelemetry';
+import { buildSubagentReportText } from '@lib/orchestration/harness/subagentResult';
+import type { SubagentResultStatus } from '@lib/orchestration/harness/subagentResult';
+import type { SubagentRecord } from '@lib/orchestration/protocol';
 import { Deferred, Duration, Effect, Exit, Fiber, Semaphore, Stream } from 'effect';
 import { Atom, AtomRegistry } from 'effect/reactivity';
 

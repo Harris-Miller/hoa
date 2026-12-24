@@ -1,10 +1,14 @@
 import { assert, describe, it } from '@effect/vitest';
-import type { BackendHarnessSnapshot } from '@lib/hub/harness/acpSessionBootstrap';
-import { initialBackendHarnessSnapshot, initialSessionSnapshot } from '@lib/hub/harness/acpSessionBootstrap';
-import { applyLiveSessionUpdate } from '@lib/hub/harness/harnessStateTransitions';
-import { initialSpawnedSubagentSnapshot } from '@lib/hub/harness/subagent';
-import { hasSubagentReport, opensSubagentReport, parseSubagentReports } from '@lib/hub/harness/subagentResult';
-import { buildLegacySubagentResult as buildSubagentResult } from '@lib/hub/harness/subagentResult.testing';
+import type { BackendHarnessSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
+import { initialBackendHarnessSnapshot, initialSessionSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
+import { applyLiveSessionUpdate } from '@lib/orchestration/harness/harnessStateTransitions';
+import { initialSpawnedSubagentSnapshot } from '@lib/orchestration/harness/subagent';
+import {
+  hasSubagentReport,
+  opensSubagentReport,
+  parseSubagentReports,
+} from '@lib/orchestration/harness/subagentResult';
+import { buildLegacySubagentResult as buildSubagentResult } from '@lib/orchestration/harness/subagentResult.testing';
 
 import { buildSubagentReport } from '../atoms/spawnedSubagent/report.ts';
 

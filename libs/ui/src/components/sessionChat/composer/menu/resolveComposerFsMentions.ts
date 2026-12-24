@@ -1,5 +1,5 @@
-import { mimeTypeForImagePath } from '@lib/hub/harness/composerImageAttachment';
-import { findMarkdownLinks, isFileSystemHref } from '@lib/hub/harness/draftToContentBlocks';
+import { mimeTypeForImagePath } from '@lib/orchestration/harness/composerImageAttachment';
+import { findMarkdownLinks, isFileSystemHref } from '@lib/orchestration/harness/draftToContentBlocks';
 /**
  * Resolve whitespace-committed `@path` tokens and FS markdown links against session cwd.
  * Non-image FS paths become `[@basename](file:///absolutePath)` (dirs with trailing `/`).

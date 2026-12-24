@@ -1,5 +1,8 @@
 import { assert, describe, it } from '@effect/vitest';
-import type { NormalizedConfigOption, NormalizedSelectConfigOption } from '@lib/hub/harness/acpSessionBootstrap';
+import type {
+  NormalizedConfigOption,
+  NormalizedSelectConfigOption,
+} from '@lib/orchestration/harness/acpSessionBootstrap';
 
 import { chipSuffixParts, modelRowsFor, pickerViewModel, searchModelRows, splitModelRows } from './modelPickerList.ts';
 

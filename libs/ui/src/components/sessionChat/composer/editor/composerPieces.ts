@@ -1,4 +1,4 @@
-import type { AvailableCommand } from '@lib/hub/harness/sessionUpdateReducer';
+import type { AvailableCommand } from '@lib/orchestration/harness/sessionUpdateReducer';
 
 import { segmentText, splitChipSegments } from '../../chips/chipSegments.ts';
 

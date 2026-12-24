@@ -4,9 +4,13 @@ import { assert, describe, it } from '@effect/vitest';
  * setting) against a recording ChildProcessSpawner. TestClock drives the grace period.
  */
 import { OS } from '@lib/context-services';
-import type { BackendHarnessSnapshot } from '@lib/hub/harness/acpSessionBootstrap';
-import { harness, permission, session } from '@lib/hub/harness/harnessSnapshot.testing';
-import { endClientRequest, endPromptTurn, reconcileConnectionLost } from '@lib/hub/harness/harnessStateTransitions';
+import type { BackendHarnessSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
+import { harness, permission, session } from '@lib/orchestration/harness/harnessSnapshot.testing';
+import {
+  endClientRequest,
+  endPromptTurn,
+  reconcileConnectionLost,
+} from '@lib/orchestration/harness/harnessStateTransitions';
 import type { Duration } from 'effect';
 import { Effect, Fiber, Layer, Queue, Sink, Stream } from 'effect';
 import { layerNoop } from 'effect/FileSystem';

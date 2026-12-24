@@ -2,11 +2,11 @@ import { resolve } from 'node:path';
 
 import { assert, describe, it } from '@effect/vitest';
 import { mapFsTestServices } from '@lib/hoa-home/testing';
-import type { HistoryEntry } from '@lib/hub/harness/acpSessionBootstrap';
-import { toLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
-import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
-import { setSessionArchived } from '@lib/hub/harness/harnessStateTransitions';
-import { StoreNotReady } from '@lib/hub/protocol';
+import type { HistoryEntry } from '@lib/orchestration/harness/acpSessionBootstrap';
+import { toLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
+import { setSessionArchived } from '@lib/orchestration/harness/harnessStateTransitions';
+import { StoreNotReady } from '@lib/orchestration/protocol';
 import { Effect, Layer } from 'effect';
 
 import type { TestHub } from '../../host/hubStore.testing.ts';

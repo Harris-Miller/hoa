@@ -1,4 +1,4 @@
-import type { UnifiedHistoryEntry } from '@lib/hub/harness/acpSessionBootstrap';
+import type { UnifiedHistoryEntry } from '@lib/orchestration/harness/acpSessionBootstrap';
 import { Archive, ArchiveRestore, Moon, Pencil, Trash2 } from 'lucide-react';
 import type { FC } from 'react';
 

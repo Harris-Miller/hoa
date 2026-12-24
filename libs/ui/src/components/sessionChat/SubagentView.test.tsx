@@ -1,11 +1,11 @@
 // @vitest-environment happy-dom
 import { RegistryContext } from '@effect/atom-react';
 import { assert, describe, it } from '@effect/vitest';
-import type { NormalizedConfigOption } from '@lib/hub/harness/acpSessionBootstrap';
-import { agentLaunchTargetLabel } from '@lib/hub/harness/agentLaunchTarget';
-import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
-import { harness, session, subagent } from '@lib/hub/harness/harnessSnapshot.testing';
-import type { NativeSubagentSnapshot, SubagentSnapshot } from '@lib/hub/harness/subagent';
+import type { NormalizedConfigOption } from '@lib/orchestration/harness/acpSessionBootstrap';
+import { agentLaunchTargetLabel } from '@lib/orchestration/harness/agentLaunchTarget';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
+import { harness, session, subagent } from '@lib/orchestration/harness/harnessSnapshot.testing';
+import type { NativeSubagentSnapshot, SubagentSnapshot } from '@lib/orchestration/harness/subagent';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { AtomRegistry } from 'effect/reactivity';
 import { afterEach } from 'vitest';

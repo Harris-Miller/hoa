@@ -1,6 +1,6 @@
 import { useAtom, useAtomSet, useAtomValue } from '@effect/atom-react';
-import { ImageAttachmentRejected } from '@lib/hub/harness/composerImageAttachment';
-import type { ConfigValueDiff } from '@lib/hub/harness/sessionConfiguration';
+import { ImageAttachmentRejected } from '@lib/orchestration/harness/composerImageAttachment';
+import type { ConfigValueDiff } from '@lib/orchestration/harness/sessionConfiguration';
 import { cn } from 'cn';
 import { Paperclip } from 'lucide-react';
 import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';

@@ -1,11 +1,11 @@
 /** `reactivateActiveSessions` (Rescan models): `session/load` re-reads the hub state. */
 import { assert, describe, it } from '@effect/vitest';
-import { initialSessionSnapshot } from '@lib/hub/harness/acpSessionBootstrap';
-import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
-import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
-import { reconcileConnectionLost } from '@lib/hub/harness/harnessStateTransitions';
-import { createSession } from '@lib/hub/harness/sessionRpc';
-import { appendUserChatMessage } from '@lib/hub/harness/sessionUpdateReducer';
+import { initialSessionSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
+import { reconcileConnectionLost } from '@lib/orchestration/harness/harnessStateTransitions';
+import { createSession } from '@lib/orchestration/harness/sessionRpc';
+import { appendUserChatMessage } from '@lib/orchestration/harness/sessionUpdateReducer';
 import { Effect, Fiber } from 'effect';
 import type { AtomRegistry } from 'effect/reactivity';
 

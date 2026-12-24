@@ -1,5 +1,5 @@
 import { useAtomSet } from '@effect/atom-react';
-import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
 
 import { openHandoffLineageLinkAtomFn } from '../../../atoms/boundHarnessAtoms.ts';
 import type { HandoffLinkDirection, HandoffLinkSurface } from '../../../host/handoffLineage.ts';

@@ -1,18 +1,22 @@
 import { RegistryContext, useAtomSet, useAtomValue } from '@effect/atom-react';
-import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
 import {
   effectiveVirtualValues,
   hardResetForAgent,
   optionsWithValues,
   rowForModel,
   startingModelId,
-} from '@lib/hub/harness/configOptionIndexUi';
-import { preserveConfigValuesOnModelChange } from '@lib/hub/harness/configProbe';
-import type { ConfigOptionIndex, ConfigOptionValues } from '@lib/hub/harness/configProbe';
-import { effectiveSeedText, HANDOFF_MODE_DEFINITIONS, VISIBLE_HANDOFF_MODES } from '@lib/hub/harness/handoffMode';
-import type { HandoffMode, HandoffModeChoice } from '@lib/hub/harness/handoffMode';
-import type { ConfigValueDiff } from '@lib/hub/harness/sessionConfiguration';
-import { directoriesButtonLabel } from '@lib/hub/harness/sessionDirectories';
+} from '@lib/orchestration/harness/configOptionIndexUi';
+import { preserveConfigValuesOnModelChange } from '@lib/orchestration/harness/configProbe';
+import type { ConfigOptionIndex, ConfigOptionValues } from '@lib/orchestration/harness/configProbe';
+import {
+  effectiveSeedText,
+  HANDOFF_MODE_DEFINITIONS,
+  VISIBLE_HANDOFF_MODES,
+} from '@lib/orchestration/harness/handoffMode';
+import type { HandoffMode, HandoffModeChoice } from '@lib/orchestration/harness/handoffMode';
+import type { ConfigValueDiff } from '@lib/orchestration/harness/sessionConfiguration';
+import { directoriesButtonLabel } from '@lib/orchestration/harness/sessionDirectories';
 import { useContext, useState } from 'react';
 import type { FC } from 'react';
 

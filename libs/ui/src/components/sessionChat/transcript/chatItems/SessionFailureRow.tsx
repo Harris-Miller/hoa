@@ -1,5 +1,5 @@
 import { useAtomSet, useAtomValue } from '@effect/atom-react';
-import { PROVIDER_META } from '@lib/hub/harness/providerView';
+import { PROVIDER_META } from '@lib/orchestration/harness/providerView';
 import { Option } from 'effect';
 import type { FC } from 'react';
 

@@ -1,5 +1,5 @@
 import type { RequestPermissionRequest } from '@lib/effect-acp';
-import { isRecord } from '@lib/hub/harness/isRecord';
+import { isRecord } from '@lib/orchestration/harness/isRecord';
 import type { FC } from 'react';
 
 import { Button } from '#ui/button';

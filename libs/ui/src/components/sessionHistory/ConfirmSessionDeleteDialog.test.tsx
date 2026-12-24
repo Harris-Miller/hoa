@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 import { RegistryContext } from '@effect/atom-react';
 import { assert, describe, it } from '@effect/vitest';
-import { NO_AGENT_CAPABILITIES } from '@lib/hub/harness/agentCapabilities';
-import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
+import { NO_AGENT_CAPABILITIES } from '@lib/orchestration/harness/agentCapabilities';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Effect } from 'effect';
 import { AtomRegistry } from 'effect/reactivity';

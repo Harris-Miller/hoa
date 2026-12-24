@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest';
-import { initialBackendHarnessSnapshot } from '@lib/hub/harness/acpSessionBootstrap';
-import type { AcpBootstrapPhase } from '@lib/hub/harness/acpSessionBootstrap';
-import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
+import { initialBackendHarnessSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { AcpBootstrapPhase } from '@lib/orchestration/harness/acpSessionBootstrap';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
 import { AtomRegistry } from 'effect/reactivity';
 
 import { configOptionIndexFromProbeResponses } from '../host/configOptionIndexFixtures.ts';

@@ -2,9 +2,9 @@ import { resolve } from 'node:path';
 
 /** System prompt on the wire: `session/new|load|resume` carry the standard `append` field only when asked and advertised. */
 import { assert, describe, it } from '@effect/vitest';
-import { createSession, forkSession, loadSession, resumeSession } from '@lib/hub/harness/sessionRpc';
-import { SystemPromptRefused } from '@lib/hub/harness/sessionSystemPrompt';
-import type { SessionSystemPrompt } from '@lib/hub/harness/sessionSystemPrompt';
+import { createSession, forkSession, loadSession, resumeSession } from '@lib/orchestration/harness/sessionRpc';
+import { SystemPromptRefused } from '@lib/orchestration/harness/sessionSystemPrompt';
+import type { SessionSystemPrompt } from '@lib/orchestration/harness/sessionSystemPrompt';
 import { Effect, Exit } from 'effect';
 
 import { CODEX, installFakeAgent } from '../atoms/fakeAgent.testing.ts';

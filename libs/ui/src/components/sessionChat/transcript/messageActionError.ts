@@ -1,5 +1,5 @@
 import type { RewindRefusalReason } from '@lib/effect-acp';
-import { ImageAttachmentRejected } from '@lib/hub/harness/composerImageAttachment';
+import { ImageAttachmentRejected } from '@lib/orchestration/harness/composerImageAttachment';
 
 import {
   SessionRewindCursorUnavailable,

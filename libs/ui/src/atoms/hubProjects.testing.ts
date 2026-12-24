@@ -1,5 +1,5 @@
 /** Test setup: the in-memory Hub store installed for the current Scope, seeded with Projects, and mirrored into atoms. */
-import type { StoreTrackedSession } from '@lib/hub/protocol';
+import type { StoreTrackedSession } from '@lib/orchestration/protocol';
 import { Effect } from 'effect';
 import type { Scope } from 'effect';
 import type { AtomRegistry } from 'effect/reactivity';

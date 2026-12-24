@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { NodeFileSystem, NodePath } from '@effect/platform-node';
 import { assert, describe, it } from '@effect/vitest';
 import { BundledResource, OS } from '@lib/context-services';
-import { DEFAULT_DEV_HUB_PORT, DEFAULT_HUB_PORT } from '@lib/hub/protocol';
+import { DEFAULT_DEV_HUB_PORT, DEFAULT_HUB_PORT } from '@lib/orchestration/protocol';
 import { Effect, Layer, Sink, Stream } from 'effect';
 import { ChildProcessSpawner } from 'effect/process';
 import { AtomRegistry } from 'effect/reactivity';

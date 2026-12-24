@@ -1,16 +1,16 @@
 // @vitest-environment happy-dom
 import { assert, it } from '@effect/vitest';
 import { makeAcpError } from '@lib/effect-acp';
-import { initialSessionSnapshot } from '@lib/hub/harness/acpSessionBootstrap';
-import { discardBufferedChunks } from '@lib/hub/harness/harnessChunkBuffer';
-import { backendHarnessSnapshotAtom, updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
+import { initialSessionSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
+import { discardBufferedChunks } from '@lib/orchestration/harness/harnessChunkBuffer';
+import { backendHarnessSnapshotAtom, updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
 import {
   appendRequestError,
   appendSteeredMessage,
   endPromptTurn,
   requestPromptCancel,
-} from '@lib/hub/harness/harnessStateTransitions';
-import type { ChatItem } from '@lib/hub/harness/sessionUpdateReducer';
+} from '@lib/orchestration/harness/harnessStateTransitions';
+import type { ChatItem } from '@lib/orchestration/harness/sessionUpdateReducer';
 import { act, cleanup, fireEvent } from '@testing-library/react';
 import { Effect } from 'effect';
 import { Profiler } from 'react';

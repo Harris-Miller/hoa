@@ -1,5 +1,11 @@
 import { assert, describe, it } from '@effect/vitest';
-import { elicitation, harness, permission, session, subagent } from '@lib/hub/harness/harnessSnapshot.testing';
+import {
+  elicitation,
+  harness,
+  permission,
+  session,
+  subagent,
+} from '@lib/orchestration/harness/harnessSnapshot.testing';
 
 import { anyPromptTurnWorking } from './turnActivity.ts';
 

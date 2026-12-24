@@ -1,9 +1,9 @@
 import { join, resolve } from 'node:path/posix';
 
 import { assert, describe, it } from '@effect/vitest';
-import { toLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
-import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
-import { emptySessionTranscript } from '@lib/hub/harness/sessionUpdateReducer';
+import { toLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
+import { emptySessionTranscript } from '@lib/orchestration/harness/sessionUpdateReducer';
 import { Effect } from 'effect';
 import { AtomRegistry } from 'effect/reactivity';
 

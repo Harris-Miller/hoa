@@ -1,5 +1,5 @@
-import { isUsablePhase } from '@lib/hub/harness/acpSessionBootstrap';
-import type { BackendHarnessSnapshot, UnifiedHistoryEntry } from '@lib/hub/harness/acpSessionBootstrap';
+import { isUsablePhase } from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { BackendHarnessSnapshot, UnifiedHistoryEntry } from '@lib/orchestration/harness/acpSessionBootstrap';
 
 export const isSessionHistoryEntryAvailable = (
   entry: UnifiedHistoryEntry,

@@ -6,7 +6,7 @@ This document covers who launches the agent processes (Provider runtimes), who o
 
 ## Summary
 
-- The **Hub** (`libs/hub`) is a detached Node process, one per HOA home. It runs the **Agent Harness**, which is the ACP Client.
+- The **Hub** (`apps/hub`) is a detached Node process, one per HOA home. It runs the **Agent Harness**, which is the ACP Client.
 - The Harness launches **one** Provider runtime per launch target (`claude-agent-acp`, `codex-acp`, `antigravity-acp`, `cursor-acp`) for the whole HOA home, and talks ACP to it over stdio.
 - The Hub owns one live Session per `(launchTarget, sessionId)`, including its transcript, Composer draft, Prompt turns, Pending interactions, Queued message and config.
 - Each window (the desktop app, or a VS Code webview) subscribes to that state over the `/clients` WebSocket and sends commands. Windows showing the same session see the same thing.
@@ -43,14 +43,14 @@ C4Context
 
 | Piece                                                                | Runs in                                                    | Code                                                                                                                                                                                     |
 | -------------------------------------------------------------------- | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Agent Harness (ACP Client)                                           | The Hub                                                    | `libs/hub/src/harness`                                                                                                                                                                   |
-| Shared state types and pure selectors                                | The Hub and the webviews. No `node:*` imports.             | `libs/hub/src/harness`, exported to `@lib/ui` by subpath                                                                                                                                 |
+| Agent Harness (ACP Client)                                           | The Hub                                                    | `libs/orchestration/src/harness`                                                                                                                                                         |
+| Shared state types and pure selectors                                | The Hub and the webviews. No `node:*` imports.             | `libs/orchestration/src/harness`, exported to `@lib/ui` by subpath                                                                                                                       |
 | ACP wire                                                             | The Hub                                                    | `libs/effect-acp` (`connectAcpAgent`)                                                                                                                                                    |
-| Provider process spawn                                               | The Hub, with Effect's Node `ChildProcessSpawner`          | `libs/hub`                                                                                                                                                                               |
+| Provider process spawn                                               | The Hub, with Effect's Node `ChildProcessSpawner`          | `apps/hub`                                                                                                                                                                               |
 | Provider runtimes                                                    | Child processes of the Hub                                 | Claude and Codex: user-installed under `~/.hoa/providers/<id>/runtime/<version>/` (ADR 0017). Antigravity and Cursor: the vendor CLI from PATH (`agy acp`, `cursor-agent acp`; ADR 0013) |
 | Sync client, Selection, Virtual draft, components                    | The webview                                                | `libs/ui`                                                                                                                                                                                |
 | Window-local processes (the Hub launcher, file listing for mentions) | Tauri shell plugin, or the VS Code extension host over IPC | `libs/context-services-tauri`, `apps/vscode/src/host`                                                                                                                                    |
-| Hub                                                                  | Detached Node process, one per HOA home (HOA and HOA Dev)  | `libs/hub`                                                                                                                                                                               |
+| Hub                                                                  | Detached Node process, one per HOA home (HOA and HOA Dev)  | `apps/hub`                                                                                                                                                                               |
 
 The rules behind this layout:
 

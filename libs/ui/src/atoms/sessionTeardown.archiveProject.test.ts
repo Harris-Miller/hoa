@@ -1,7 +1,7 @@
 /** Archiving a Project Deactivates every one of its Active sessions locally; every connected instance does the same cleanup. */
 import { assert, describe, it } from '@effect/vitest';
-import { initialSessionSnapshot } from '@lib/hub/harness/acpSessionBootstrap';
-import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
+import { initialSessionSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
 import { Deferred, Effect, Fiber, Layer } from 'effect';
 import { layerNoop } from 'effect/FileSystem';
 import { TestClock } from 'effect/testing';

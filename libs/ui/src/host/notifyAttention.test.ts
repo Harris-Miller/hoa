@@ -1,8 +1,8 @@
 import { assert, describe, it } from '@effect/vitest';
 import { Notifier, NotifyFailed } from '@lib/context-services';
 import type { UserSettings } from '@lib/hoa-home';
-import { initialBackendHarnessSnapshot } from '@lib/hub/harness/acpSessionBootstrap';
-import { initialSpawnedSubagentSnapshot } from '@lib/hub/harness/subagent';
+import { initialBackendHarnessSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
+import { initialSpawnedSubagentSnapshot } from '@lib/orchestration/harness/subagent';
 import { Effect, Layer } from 'effect';
 
 import { attentionBody, isAttentionStopReason, notifyAttention, notifySessionAttention } from './notifyAttention.ts';

@@ -1,4 +1,4 @@
-import { describeError } from '@lib/hub/harness/requestError';
+import { describeError } from '@lib/orchestration/harness/requestError';
 import { toast } from 'sonner';
 
 export const TOAST_DURATION_MS = 6000;

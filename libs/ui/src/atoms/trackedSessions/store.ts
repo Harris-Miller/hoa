@@ -1,12 +1,12 @@
-import type { HistoryEntry } from '@lib/hub/harness/acpSessionBootstrap';
-import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
-import { decodeHistoryEntry, encodeHistoryEntry } from '@lib/hub/harness/historyEntry';
-import { annotateLaunchTargetLogs } from '@lib/hub/harness/sessionTelemetry';
+import type { HistoryEntry } from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import { decodeHistoryEntry, encodeHistoryEntry } from '@lib/orchestration/harness/historyEntry';
+import { annotateLaunchTargetLogs } from '@lib/orchestration/harness/sessionTelemetry';
 /**
  * What the tracked-sessions module knows per launch target (write queue, `lastWritten`, the hub's revision and payload per
  * row, pending creates) and the pure helpers over it. Implementation: import `./index.ts` from outside this directory.
  */
-import type { StoreTrackedSession, TrackedSessionPayload } from '@lib/hub/protocol';
+import type { StoreTrackedSession, TrackedSessionPayload } from '@lib/orchestration/protocol';
 import { Effect, Redacted } from 'effect';
 import type { AtomRegistry } from 'effect/reactivity';
 

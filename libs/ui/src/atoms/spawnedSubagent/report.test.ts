@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest';
-import type { SubagentResultStatus } from '@lib/hub/harness/subagentResult';
+import type { SubagentResultStatus } from '@lib/orchestration/harness/subagentResult';
 import { Deferred, Duration, Effect, Fiber } from 'effect';
 import { AtomRegistry } from 'effect/reactivity';
 import { TestClock } from 'effect/testing';

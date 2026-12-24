@@ -1,4 +1,4 @@
-import type { NormalizedConfigOption } from '@lib/hub/harness/acpSessionBootstrap';
+import type { NormalizedConfigOption } from '@lib/orchestration/harness/acpSessionBootstrap';
 
 import { SubagentDock } from './SubagentDock.tsx';
 

@@ -1,9 +1,9 @@
-import { isUsablePhase } from '@lib/hub/harness/acpSessionBootstrap';
-import type { BackendHarnessSnapshot } from '@lib/hub/harness/acpSessionBootstrap';
-import { MOUNTED_AGENT_LAUNCH_TARGETS } from '@lib/hub/harness/agentLaunchTarget';
-import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
-import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
-import { stripSessionPendings } from '@lib/hub/harness/harnessStateTransitions';
+import { isUsablePhase } from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { BackendHarnessSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
+import { MOUNTED_AGENT_LAUNCH_TARGETS } from '@lib/orchestration/harness/agentLaunchTarget';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
+import { stripSessionPendings } from '@lib/orchestration/harness/harnessStateTransitions';
 import { Effect } from 'effect';
 import type { AtomRegistry } from 'effect/reactivity';
 

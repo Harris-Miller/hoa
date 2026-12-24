@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest';
-import type { RpcWireEntry } from '@lib/hub/harness/backendHarness';
+import type { RpcWireEntry } from '@lib/orchestration/harness/backendHarness';
 
 import {
   cascadedTags,

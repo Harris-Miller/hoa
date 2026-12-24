@@ -1,4 +1,4 @@
-import type { StoreSessionRef as WorkstreamSession } from '@lib/hub/protocol';
+import type { StoreSessionRef as WorkstreamSession } from '@lib/orchestration/protocol';
 import { Effect } from 'effect';
 import { Atom } from 'effect/reactivity';
 

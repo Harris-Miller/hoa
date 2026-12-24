@@ -1,4 +1,4 @@
-import { MOUNTED_AGENT_LAUNCH_TARGETS } from '@lib/hub/harness/agentLaunchTarget';
+import { MOUNTED_AGENT_LAUNCH_TARGETS } from '@lib/orchestration/harness/agentLaunchTarget';
 /** The AtomFns of `sessionMoves.ts`: each under its root span, with its success-only Analytics event. */
 import { Effect } from 'effect';
 import { Atom } from 'effect/reactivity';

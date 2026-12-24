@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest';
-import * as telemetryKeys from '@lib/hub/telemetryKeys';
-import { HUB_OUTCOME, HUB_TOOL, sessionAttributes } from '@lib/hub/telemetryKeys';
+import * as telemetryKeys from '@lib/orchestration/telemetryKeys';
+import { HUB_OUTCOME, HUB_TOOL, sessionAttributes } from '@lib/orchestration/telemetryKeys';
 
 describe('telemetry keys', () => {
   it('every exported key follows one convention: dot-separated lowercase namespaces, snake_case leaves', () => {

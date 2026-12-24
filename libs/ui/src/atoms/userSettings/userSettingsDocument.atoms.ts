@@ -4,9 +4,9 @@
  */
 import { defaultSettings } from '@lib/hoa-home';
 import type { readUserSettings, UserSettings } from '@lib/hoa-home';
-import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
-import { EMPTY_MODEL_PICKER_PREFS } from '@lib/hub/harness/modelPickerPrefs';
-import type { ModelPickerPrefs } from '@lib/hub/harness/modelPickerPrefs';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import { EMPTY_MODEL_PICKER_PREFS } from '@lib/orchestration/harness/modelPickerPrefs';
+import type { ModelPickerPrefs } from '@lib/orchestration/harness/modelPickerPrefs';
 import type { Effect } from 'effect';
 import { AsyncResult, Atom } from 'effect/reactivity';
 import type { AtomRegistry } from 'effect/reactivity';

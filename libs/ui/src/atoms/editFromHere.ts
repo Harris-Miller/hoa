@@ -3,22 +3,22 @@ import {
   ImageAttachmentRejected,
   isAllowedImageMimeType,
   validateImageAttachments,
-} from '@lib/hub/harness/composerImageAttachment';
-import type { ComposerImageAttachment } from '@lib/hub/harness/composerImageAttachment';
-import { modifyHarnessSnapshot, updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
+} from '@lib/orchestration/harness/composerImageAttachment';
+import type { ComposerImageAttachment } from '@lib/orchestration/harness/composerImageAttachment';
+import { modifyHarnessSnapshot, updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
 import {
   beginRewind,
   endClientRequest,
   endRewind,
   holdsRewind,
   rewindRefusal,
-} from '@lib/hub/harness/harnessStateTransitions';
-import type { RewindRefusal } from '@lib/hub/harness/harnessStateTransitions';
-import { parseDataUrlBase64 } from '@lib/hub/harness/imageDataUrl';
-import { rewindCursorForItem } from '@lib/hub/harness/sessionUpdateReducer';
-import type { UserMessageImageRef } from '@lib/hub/harness/sessionUpdateReducer';
-import { recallPromptText } from '@lib/hub/harness/stripEmbeddedContextBlocks';
-import { opensSubagentReport } from '@lib/hub/harness/subagentResult';
+} from '@lib/orchestration/harness/harnessStateTransitions';
+import type { RewindRefusal } from '@lib/orchestration/harness/harnessStateTransitions';
+import { parseDataUrlBase64 } from '@lib/orchestration/harness/imageDataUrl';
+import { rewindCursorForItem } from '@lib/orchestration/harness/sessionUpdateReducer';
+import type { UserMessageImageRef } from '@lib/orchestration/harness/sessionUpdateReducer';
+import { recallPromptText } from '@lib/orchestration/harness/stripEmbeddedContextBlocks';
+import { opensSubagentReport } from '@lib/orchestration/harness/subagentResult';
 /**
  * Edit from here (glossary): Rewind to a user message and put that message back into its Session's Composer.
  *

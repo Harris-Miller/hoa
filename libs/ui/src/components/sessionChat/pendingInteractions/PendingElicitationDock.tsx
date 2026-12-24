@@ -1,4 +1,4 @@
-import { agentLaunchTargetLabel } from '@lib/hub/harness/agentLaunchTarget';
+import { agentLaunchTargetLabel } from '@lib/orchestration/harness/agentLaunchTarget';
 import type { FC } from 'react';
 
 import { useSessionChatSurface } from '../useSessionChatSurface.tsx';

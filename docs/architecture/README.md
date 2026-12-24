@@ -6,11 +6,13 @@
 
 These documents describe how HOA is built today. Keep them current: a change that alters what they describe updates them in the same PR.
 
-| Document                                                                                    | Covers                                                                                |
-| ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| [Sessions and Provider runtimes today](./sessions-and-provider-runtimes.md)                 | System context: which process owns agents, session state and the database             |
-| [Inside the Hub](./inside-the-hub.md)                                                       | `libs/hub`: lifecycle, `/clients`, the Hub store, MCP tool routing, security          |
-| [The webview's Provider runtimes and session state](./webview-harness-and-session-state.md) | `libs/hub/src/harness` and `libs/ui`: Harness, state model, session flow, persistence |
+The standalone Node application lives in `apps/hub` (`@apps/hub`). The Hub application and webviews share portable code from `libs/orchestration` (`@lib/orchestration`), which contains the Agent Harness, protocol schemas and telemetry keys. Webview integration tests use the Hub application’s test-only entry point for the real server and SQLite test fixtures.
+
+| Document                                                                                    | Covers                                                                                          |
+| ------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| [Sessions and Provider runtimes today](./sessions-and-provider-runtimes.md)                 | System context: which process owns agents, session state and the database                       |
+| [Inside the Hub](./inside-the-hub.md)                                                       | `apps/hub`: lifecycle, `/clients`, the Hub store, MCP tool routing, security                    |
+| [The webview's Provider runtimes and session state](./webview-harness-and-session-state.md) | `libs/orchestration/src/harness` and `libs/ui`: Harness, state model, session flow, persistence |
 
 ## Protected areas
 

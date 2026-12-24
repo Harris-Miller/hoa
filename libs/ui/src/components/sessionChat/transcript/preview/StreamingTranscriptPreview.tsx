@@ -5,11 +5,15 @@
  * Nothing in the app imports this file.
  */
 import { RegistryContext } from '@effect/atom-react';
-import { discardBufferedChunks } from '@lib/hub/harness/harnessChunkBuffer';
-import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
-import { answerPermission, endClientRequest, requestPromptCancel } from '@lib/hub/harness/harnessStateTransitions';
-import { permissionsOf } from '@lib/hub/harness/pendingInteractions';
-import { sessionOrSubagentOf } from '@lib/hub/harness/subagentRouting';
+import { discardBufferedChunks } from '@lib/orchestration/harness/harnessChunkBuffer';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
+import {
+  answerPermission,
+  endClientRequest,
+  requestPromptCancel,
+} from '@lib/orchestration/harness/harnessStateTransitions';
+import { permissionsOf } from '@lib/orchestration/harness/pendingInteractions';
+import { sessionOrSubagentOf } from '@lib/orchestration/harness/subagentRouting';
 import type { AtomRegistry } from 'effect/reactivity';
 import { useEffect, useState } from 'react';
 import type { FC } from 'react';

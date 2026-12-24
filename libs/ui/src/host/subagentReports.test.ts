@@ -1,6 +1,6 @@
 /** Background `spawn_subagent`, `cancel_subagent` and the Subagent report's delivery to the parent. */
 import { assert, describe, it } from '@effect/vitest';
-import { parseSubagentResults } from '@lib/hub/harness/subagentResult';
+import { parseSubagentResults } from '@lib/orchestration/harness/subagentResult';
 import { Deferred, Effect, Fiber } from 'effect';
 import type { AtomRegistry } from 'effect/reactivity';
 

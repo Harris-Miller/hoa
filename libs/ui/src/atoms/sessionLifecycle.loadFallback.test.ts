@@ -6,8 +6,8 @@ import { resolve } from 'node:path';
  */
 import { assert, describe, it } from '@effect/vitest';
 import { PathState } from '@lib/context-services';
-import { initialSessionSnapshot } from '@lib/hub/harness/acpSessionBootstrap';
-import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
+import { initialSessionSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
 import { Effect, Layer } from 'effect';
 import type { AtomRegistry } from 'effect/reactivity';
 

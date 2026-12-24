@@ -15,7 +15,7 @@
   "dependencies": {
     "@lib/analytics-posthog": "workspace:^",
     "@lib/context-services": "workspace:^",
-    "@lib/hub": "workspace:^",
+    "@lib/orchestration": "workspace:^",
     "effect": "catalog:"
   },
   "devDependencies": {

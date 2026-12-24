@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest';
-import type { UnifiedHistoryEntry } from '@lib/hub/harness/acpSessionBootstrap';
+import type { UnifiedHistoryEntry } from '@lib/orchestration/harness/acpSessionBootstrap';
 
 import { partitionForBulk, pruneSelection, selectAllKeys, toggleKey } from './bulkSelection.ts';
 

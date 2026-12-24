@@ -1,10 +1,14 @@
 import type { HostServices } from '@lib/context-services';
 import { mergeCommandCatalog, readCommandCatalogCache, readConfigOptionIndexCache } from '@lib/hoa-home';
-import { knownLaunchTarget, MOUNTED_AGENT_LAUNCH_TARGETS, toLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
-import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
-import { dropSession } from '@lib/hub/harness/harnessStateTransitions';
-import { annotateLaunchTargetLogs } from '@lib/hub/harness/sessionTelemetry';
-import type { StoreChange } from '@lib/hub/protocol';
+import {
+  knownLaunchTarget,
+  MOUNTED_AGENT_LAUNCH_TARGETS,
+  toLaunchTarget,
+} from '@lib/orchestration/harness/agentLaunchTarget';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import { dropSession } from '@lib/orchestration/harness/harnessStateTransitions';
+import { annotateLaunchTargetLogs } from '@lib/orchestration/harness/sessionTelemetry';
+import type { StoreChange } from '@lib/orchestration/protocol';
 import { Effect, Option, Redacted } from 'effect';
 import type { AtomRegistry } from 'effect/reactivity';
 

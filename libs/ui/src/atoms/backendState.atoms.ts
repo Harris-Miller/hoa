@@ -5,22 +5,26 @@ import type {
   SessionConfiguration,
   SessionSnapshot,
   UnifiedHistoryEntry,
-} from '@lib/hub/harness/acpSessionBootstrap';
+} from '@lib/orchestration/harness/acpSessionBootstrap';
 import {
   agentLaunchTargetLabel,
   ALL_AGENT_LAUNCH_TARGETS,
   MOUNTED_AGENT_LAUNCH_TARGETS,
-} from '@lib/hub/harness/agentLaunchTarget';
-import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
-import { backendDesiredStateAtom, commandCatalogAtom, configOptionIndexAtom } from '@lib/hub/harness/backendAtoms';
-import type { BackendDesiredState } from '@lib/hub/harness/backendAtoms';
-import { configurationFromValues } from '@lib/hub/harness/configOptionIndexUi';
-import type { ConfigOptionIndex } from '@lib/hub/harness/configProbe';
-import { configOptionIndexIsNonempty } from '@lib/hub/harness/configProbe';
-import { backendHarnessSnapshotAtom } from '@lib/hub/harness/harnessSnapshot';
-import { isSwitchingJob } from '@lib/hub/harness/providerView';
-import type { RuntimeJob } from '@lib/hub/harness/providerView';
-import { rpcWireLogAtom } from '@lib/hub/harness/rpcWireLog';
+} from '@lib/orchestration/harness/agentLaunchTarget';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import {
+  backendDesiredStateAtom,
+  commandCatalogAtom,
+  configOptionIndexAtom,
+} from '@lib/orchestration/harness/backendAtoms';
+import type { BackendDesiredState } from '@lib/orchestration/harness/backendAtoms';
+import { configurationFromValues } from '@lib/orchestration/harness/configOptionIndexUi';
+import type { ConfigOptionIndex } from '@lib/orchestration/harness/configProbe';
+import { configOptionIndexIsNonempty } from '@lib/orchestration/harness/configProbe';
+import { backendHarnessSnapshotAtom } from '@lib/orchestration/harness/harnessSnapshot';
+import { isSwitchingJob } from '@lib/orchestration/harness/providerView';
+import type { RuntimeJob } from '@lib/orchestration/harness/providerView';
+import { rpcWireLogAtom } from '@lib/orchestration/harness/rpcWireLog';
 import {
   canCancelSubagent,
   getSubagent,
@@ -31,8 +35,8 @@ import {
   subagentLaunchTarget,
   subagentRollUp,
   subagentStatus,
-} from '@lib/hub/harness/subagent';
-import type { SubagentStatus } from '@lib/hub/harness/subagent';
+} from '@lib/orchestration/harness/subagent';
+import type { SubagentStatus } from '@lib/orchestration/harness/subagent';
 import { Schema } from 'effect';
 import { Atom } from 'effect/reactivity';
 

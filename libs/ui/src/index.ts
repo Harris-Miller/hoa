@@ -97,17 +97,17 @@ export * from './components/reportClientError.ts';
 export * from './components/usePersistedLayout.ts';
 export * from './components/UserSettingsMount.tsx';
 export * from './createHostRuntime.ts';
-export * from '@lib/hub/harness/acpLaunchCommand';
-export * from '@lib/hub/harness/acpSessionBootstrap';
-export * from '@lib/hub/harness/agentLaunchTarget';
+export * from '@lib/orchestration/harness/acpLaunchCommand';
+export * from '@lib/orchestration/harness/acpSessionBootstrap';
+export * from '@lib/orchestration/harness/agentLaunchTarget';
 export * from './host/sessionEntryKey.ts';
-export * from '@lib/hub/harness/backendHarness';
+export * from '@lib/orchestration/harness/backendHarness';
 // These take precedence over the `export *`s of the same names.
 export { registerBackendConnection, runBackendHarness } from './host/harnessCompat.ts';
 export type { BackendConnectionReports, BackendHarnessCallbacks } from './host/harnessCompat.ts';
-export * from '@lib/hub/harness/clientHandlers';
-export * from '@lib/hub/harness/configOptionIndexUi';
-export * from '@lib/hub/harness/configProbe';
+export * from '@lib/orchestration/harness/clientHandlers';
+export * from '@lib/orchestration/harness/configOptionIndexUi';
+export * from '@lib/orchestration/harness/configProbe';
 export * from './host/directoryBasename.ts';
 export * from './host/projectParentCaption.ts';
 export { projectFolderOf } from './host/gitRepoRoot.ts';
@@ -115,24 +115,24 @@ export * from './host/pickWorkspaceFile.ts';
 export * from './host/projectResolution.ts';
 export { ProjectUnresolved } from './atoms/workspaceFiles.atoms.ts';
 export { workspaceFilesAtom } from './atoms/projectsState.atoms.ts';
-export * from '@lib/hub/harness/draftToContentBlocks';
+export * from '@lib/orchestration/harness/draftToContentBlocks';
 export * from './host/fdInstallCommands.ts';
 export * from './host/fdListing.ts';
-export * from '@lib/hub/harness/findExecutableOnPath';
+export * from '@lib/orchestration/harness/findExecutableOnPath';
 export * from './host/groupAndSortSessionsForNav.ts';
-export * from '@lib/hub/harness/handoffDocument';
+export * from '@lib/orchestration/harness/handoffDocument';
 export * from './host/handoffLineage.ts';
-export * from '@lib/hub/harness/harnessStateTransitions';
-export * from '@lib/hub/harness/pendingInteractions';
+export * from '@lib/orchestration/harness/harnessStateTransitions';
+export * from '@lib/orchestration/harness/pendingInteractions';
 export * from './host/resolveFdBinary.ts';
 export * from './host/runFdInstallCommand.ts';
 export * from './host/notifyAttention.ts';
 export * from './host/sessionListScope.ts';
-export * from '@lib/hub/harness/sessionMaterialize';
-export * from '@lib/hub/harness/sessionRpc';
-export * from '@lib/hub/harness/sessionUpdateReducer';
+export * from '@lib/orchestration/harness/sessionMaterialize';
+export * from '@lib/orchestration/harness/sessionRpc';
+export * from '@lib/orchestration/harness/sessionUpdateReducer';
 export * from './host/updatesView.ts';
-export * from '@lib/hub/harness/vendorCliAuth';
+export * from '@lib/orchestration/harness/vendorCliAuth';
 export * from './host/writeTextToClipboard.ts';
 export {
   atomRuntime,
@@ -143,7 +143,7 @@ export {
   hostRunPromiseExit,
   hostRuntime,
 } from './hostRuntime.ts';
-export * from '@lib/hub/harness/isRecord';
+export * from '@lib/orchestration/harness/isRecord';
 export * from './settings/settingsCategories.ts';
 export * from './theme/AppThemeApplier.tsx';
 export * from './theme/themeId.ts';

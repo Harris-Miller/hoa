@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest';
-import type { NormalizedSelectConfigOption } from '@lib/hub/harness/acpSessionBootstrap';
+import type { NormalizedSelectConfigOption } from '@lib/orchestration/harness/acpSessionBootstrap';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach } from 'vitest';
 

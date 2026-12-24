@@ -8,7 +8,7 @@
  * {@link fallbackFailureMessage}.
  */
 import { PathState } from '@lib/context-services';
-import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
 import { Effect, Option } from 'effect';
 import { FileSystem } from 'effect/FileSystem';
 

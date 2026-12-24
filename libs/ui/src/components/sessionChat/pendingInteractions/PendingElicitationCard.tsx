@@ -1,6 +1,6 @@
 import { CreateElicitationFormRequest, CreateElicitationUrlSessionRequest } from '@lib/effect-acp';
 import type { CreateElicitationRequestBody, ElicitationContent } from '@lib/effect-acp';
-import type { ElicitationSummary } from '@lib/hub/harness/sessionUpdateReducer';
+import type { ElicitationSummary } from '@lib/orchestration/harness/sessionUpdateReducer';
 import { Schema } from 'effect';
 import { useEffect, useRef, useState } from 'react';
 import type { FC, KeyboardEvent } from 'react';

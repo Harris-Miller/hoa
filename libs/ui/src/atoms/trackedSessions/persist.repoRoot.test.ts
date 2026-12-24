@@ -2,9 +2,9 @@
 import { join, resolve } from 'node:path';
 
 import { assert, describe, it } from '@effect/vitest';
-import type { HistoryEntry } from '@lib/hub/harness/acpSessionBootstrap';
-import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
-import { replaceSessionHistory } from '@lib/hub/harness/harnessStateTransitions';
+import type { HistoryEntry } from '@lib/orchestration/harness/acpSessionBootstrap';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
+import { replaceSessionHistory } from '@lib/orchestration/harness/harnessStateTransitions';
 import { Effect, Layer } from 'effect';
 
 import { fakeGit } from '../../host/fakeGit.testing.ts';

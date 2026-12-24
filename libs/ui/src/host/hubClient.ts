@@ -1,5 +1,5 @@
 /**
- * Hub client: this Harness's connection to the machine-wide MCP hub (`@lib/hub`). Ensures a hub is running (probing
+ * Hub client: this Harness's connection to the machine-wide MCP hub (`@apps/hub`). Ensures a hub is running (probing
  * `/health`, starting one through the launcher when none answers), connects `/clients`, installs the connection for
  * session RPCs, and serves the tool calls the hub routes here. Reconnects (and restarts the hub) when the socket drops,
  * re-registering every credential it owns, so a hub crash only fails the calls in flight.
@@ -7,7 +7,7 @@
 import { appSessionId } from '@lib/context-services';
 import type { BuildTarget, HostServices, OS } from '@lib/context-services';
 import { homeDisplayPath, resolveHome } from '@lib/hoa-home';
-import { annotateLaunchTargetLogs } from '@lib/hub/harness/sessionTelemetry';
+import { annotateLaunchTargetLogs } from '@lib/orchestration/harness/sessionTelemetry';
 import {
   clientsQuery,
   databaseIdentity,
@@ -23,7 +23,7 @@ import {
   StoreNotReady,
   StoreOps,
   toolLabel,
-} from '@lib/hub/protocol';
+} from '@lib/orchestration/protocol';
 import type {
   ClientKind,
   ClientMessage,
@@ -35,8 +35,8 @@ import type {
   StoreOutput,
   StoreResponseFrame,
   ToolCallMessage,
-} from '@lib/hub/protocol';
-import { HUB_TOOL } from '@lib/hub/telemetryKeys';
+} from '@lib/orchestration/protocol';
+import { HUB_TOOL } from '@lib/orchestration/telemetryKeys';
 import { Deferred, Duration, Effect, Redacted, Schedule, Schema, Tracer } from 'effect';
 import { FileSystem } from 'effect/FileSystem';
 import { Path } from 'effect/Path';

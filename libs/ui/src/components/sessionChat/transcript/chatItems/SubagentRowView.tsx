@@ -1,4 +1,4 @@
-import type { SubagentStatus } from '@lib/hub/harness/subagent';
+import type { SubagentStatus } from '@lib/orchestration/harness/subagent';
 import type { FC, KeyboardEvent, ReactNode } from 'react';
 import { useRef } from 'react';
 

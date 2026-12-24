@@ -1,5 +1,5 @@
 import { RegistryContext, useAtomSet } from '@effect/atom-react';
-import { providersToCheckForUpdates } from '@lib/hub/harness/providerView';
+import { providersToCheckForUpdates } from '@lib/orchestration/harness/providerView';
 import { useCallback, useContext } from 'react';
 
 import { checkLatestAtomFn, providerViewsAtom, refreshProviderAtomFn } from '../../atoms/boundHarnessAtoms.ts';

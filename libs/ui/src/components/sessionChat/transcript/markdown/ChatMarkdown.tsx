@@ -1,5 +1,5 @@
 import { useAtomValue } from '@effect/atom-react';
-import { prepareChatMarkdownText } from '@lib/hub/harness/stripEmbeddedContextBlocks';
+import { prepareChatMarkdownText } from '@lib/orchestration/harness/stripEmbeddedContextBlocks';
 import type { BlockNode } from '@tanstack/markdown';
 import { parseMarkdown } from '@tanstack/markdown/parser';
 import { renderBlockReact } from '@tanstack/markdown/react';

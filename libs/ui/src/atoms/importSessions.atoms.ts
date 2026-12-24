@@ -1,14 +1,14 @@
-import { isUsablePhase, touchHistoryUpdatedAt } from '@lib/hub/harness/acpSessionBootstrap';
-import type { NormalizedSessionInfo, UnifiedHistoryEntry } from '@lib/hub/harness/acpSessionBootstrap';
-import { MOUNTED_AGENT_LAUNCH_TARGETS } from '@lib/hub/harness/agentLaunchTarget';
-import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
-import { airRowMetaOf } from '@lib/hub/harness/airMeta';
-import { closeOnAgent } from '@lib/hub/harness/closeOnAgent';
-import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
-import { dropSessionEntry } from '@lib/hub/harness/harnessStateTransitions';
-import { withArchived } from '@lib/hub/harness/historyEntry';
-import { normalizeSessionDirectories, omitSessionDirectories } from '@lib/hub/harness/sessionDirectories';
-import { listSessionsPage } from '@lib/hub/harness/sessionRpc';
+import { isUsablePhase, touchHistoryUpdatedAt } from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { NormalizedSessionInfo, UnifiedHistoryEntry } from '@lib/orchestration/harness/acpSessionBootstrap';
+import { MOUNTED_AGENT_LAUNCH_TARGETS } from '@lib/orchestration/harness/agentLaunchTarget';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import { airRowMetaOf } from '@lib/orchestration/harness/airMeta';
+import { closeOnAgent } from '@lib/orchestration/harness/closeOnAgent';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
+import { dropSessionEntry } from '@lib/orchestration/harness/harnessStateTransitions';
+import { withArchived } from '@lib/orchestration/harness/historyEntry';
+import { normalizeSessionDirectories, omitSessionDirectories } from '@lib/orchestration/harness/sessionDirectories';
+import { listSessionsPage } from '@lib/orchestration/harness/sessionRpc';
 /** Import: owns Session History listing (the only other `session/list` is the warm Antigravity sign-in check). Pages every usable launch target of one cwd and confirms a row into a Tracked session. */
 import { Effect, Exit, Schema } from 'effect';
 import { Atom } from 'effect/reactivity';

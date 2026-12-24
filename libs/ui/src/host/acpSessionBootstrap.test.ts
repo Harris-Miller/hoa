@@ -15,10 +15,10 @@ import {
   recentSessions,
   resolveSessionCwd,
   touchHistoryUpdatedAt,
-} from '@lib/hub/harness/acpSessionBootstrap';
-import type { UnifiedHistoryEntry } from '@lib/hub/harness/acpSessionBootstrap';
-import type { RpcWireEntry } from '@lib/hub/harness/backendHarness';
-import { isRecord } from '@lib/hub/harness/isRecord';
+} from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { UnifiedHistoryEntry } from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { RpcWireEntry } from '@lib/orchestration/harness/backendHarness';
+import { isRecord } from '@lib/orchestration/harness/isRecord';
 import { Cause } from 'effect';
 
 import claudeSessionNewFixture from '../../fixtures/claude_session_new_response.json';

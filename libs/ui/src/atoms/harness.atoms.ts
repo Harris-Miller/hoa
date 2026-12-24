@@ -1,8 +1,8 @@
-import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
-import { awaitBackendUsable, makeProviderLifecycle } from '@lib/hub/harness/providerLifecycle';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import { awaitBackendUsable, makeProviderLifecycle } from '@lib/orchestration/harness/providerLifecycle';
 /** ACP backend harness lifecycle Atoms (mount + restart). */
-import { annotateLaunchTargetLogs } from '@lib/hub/harness/sessionTelemetry';
-import { ACP_LAUNCH_TARGET } from '@lib/hub/telemetryKeys';
+import { annotateLaunchTargetLogs } from '@lib/orchestration/harness/sessionTelemetry';
+import { ACP_LAUNCH_TARGET } from '@lib/orchestration/telemetryKeys';
 import { Effect } from 'effect';
 import { Atom } from 'effect/reactivity';
 
@@ -13,7 +13,7 @@ import { withSelectionReopened } from './sessionReactivation.ts';
 import type { createUserSettingsAtoms } from './userSettings/userSettings.atoms.ts';
 import { resetVirtualOnProviderStopped } from './virtualSession.atoms.ts';
 
-export { awaitBackendUsable, BackendRestartFailed } from '@lib/hub/harness/providerLifecycle';
+export { awaitBackendUsable, BackendRestartFailed } from '@lib/orchestration/harness/providerLifecycle';
 
 export const createHarnessAtoms = (
   runtime: HostRuntimeBag,

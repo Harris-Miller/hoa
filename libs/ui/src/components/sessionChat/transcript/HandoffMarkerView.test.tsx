@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest';
-import { emptySessionTranscript, reduceSessionUpdate } from '@lib/hub/harness/sessionUpdateReducer';
+import { emptySessionTranscript, reduceSessionUpdate } from '@lib/orchestration/harness/sessionUpdateReducer';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach } from 'vitest';
 

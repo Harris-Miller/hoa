@@ -43,10 +43,10 @@
  * - Every write goes through the registry (a re-invoked AtomFn's `FnContext.set` is a no-op).
  */
 import { FileDialog } from '@lib/context-services';
-import { isRewindPending } from '@lib/hub/harness/acpSessionBootstrap';
-import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
-import { composerGates } from '@lib/hub/harness/composerAction';
-import type { ComposerGates } from '@lib/hub/harness/composerAction';
+import { isRewindPending } from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import { composerGates } from '@lib/orchestration/harness/composerAction';
+import type { ComposerGates } from '@lib/orchestration/harness/composerAction';
 import {
   appendUniqueComposerAttachments,
   composerImageAttachmentFromFile,
@@ -57,9 +57,9 @@ import {
   imageCountRejection,
   imageSizeRejection,
   isAllowedImageMimeType,
-} from '@lib/hub/harness/composerImageAttachment';
-import type { ComposerImageAttachment } from '@lib/hub/harness/composerImageAttachment';
-import type { AvailableCommand } from '@lib/hub/harness/sessionUpdateReducer';
+} from '@lib/orchestration/harness/composerImageAttachment';
+import type { ComposerImageAttachment } from '@lib/orchestration/harness/composerImageAttachment';
+import type { AvailableCommand } from '@lib/orchestration/harness/sessionUpdateReducer';
 import { Cause, Effect, Option, Stream } from 'effect';
 import { Atom, AtomRegistry } from 'effect/reactivity';
 

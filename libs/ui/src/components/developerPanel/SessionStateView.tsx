@@ -5,10 +5,10 @@ import type {
   NormalizedSelectConfigOption,
   SessionConfiguration,
   SessionSnapshot,
-} from '@lib/hub/harness/acpSessionBootstrap';
-import { airRowMetaOf } from '@lib/hub/harness/airMeta';
-import type { AvailableCommand } from '@lib/hub/harness/sessionUpdateReducer';
-import type { StoreSessionLink } from '@lib/hub/protocol';
+} from '@lib/orchestration/harness/acpSessionBootstrap';
+import { airRowMetaOf } from '@lib/orchestration/harness/airMeta';
+import type { AvailableCommand } from '@lib/orchestration/harness/sessionUpdateReducer';
+import type { StoreSessionLink } from '@lib/orchestration/protocol';
 import { Effect, Redacted } from 'effect';
 import { useEffect, useState } from 'react';
 import type { FC, ReactNode } from 'react';

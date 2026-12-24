@@ -1,7 +1,7 @@
 /** Idle session sweep (glossary): which active Sessions of one launch target are idle enough to close. Pure. */
-import { isRewindPending } from '@lib/hub/harness/acpSessionBootstrap';
-import type { BackendHarnessSnapshot, SessionSnapshot } from '@lib/hub/harness/acpSessionBootstrap';
-import { hasWorkingSubagent, sessionHasLiveWork } from '@lib/hub/harness/subagent';
+import { isRewindPending } from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { BackendHarnessSnapshot, SessionSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
+import { hasWorkingSubagent, sessionHasLiveWork } from '@lib/orchestration/harness/subagent';
 
 /** How often the sweep runs. */
 export const IDLE_SWEEP_INTERVAL_MS = 60_000;

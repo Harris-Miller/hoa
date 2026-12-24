@@ -4,18 +4,18 @@
  */
 import { makeAcpError } from '@lib/effect-acp';
 import type { AcpError, RewindSessionResponse, SessionSteeringResponse, StopReason } from '@lib/effect-acp';
-import type { AcpBootstrapPhase } from '@lib/hub/harness/acpSessionBootstrap';
-import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
-import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
-import { applyInitializeResult } from '@lib/hub/harness/harnessStateTransitions';
-import type { BackendConnectionReports } from '@lib/hub/harness/sessionRpc';
+import type { AcpBootstrapPhase } from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
+import { applyInitializeResult } from '@lib/orchestration/harness/harnessStateTransitions';
+import type { BackendConnectionReports } from '@lib/orchestration/harness/sessionRpc';
 import {
   registerBackendConnection,
   setBackendAdditionalDirectories,
   setBackendMcpHttp,
   setBackendRewind,
   setBackendSystemPrompt,
-} from '@lib/hub/harness/sessionRpc';
+} from '@lib/orchestration/harness/sessionRpc';
 import { Deferred, Effect } from 'effect';
 import type { Scope } from 'effect';
 import { AsyncResult, AtomRegistry } from 'effect/reactivity';

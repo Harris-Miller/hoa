@@ -2,7 +2,7 @@ import { resolve } from 'node:path';
 
 /** A System prompt snapshot set on the Virtual blob rides Bind → Materialize → tracking → reopen, unchanged. */
 import { assert, describe, it } from '@effect/vitest';
-import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
 import { Effect } from 'effect';
 import type { AtomRegistry } from 'effect/reactivity';
 

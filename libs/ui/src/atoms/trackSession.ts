@@ -1,7 +1,7 @@
-import type { NormalizedSessionInfo } from '@lib/hub/harness/acpSessionBootstrap';
-import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
-import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
-import { upsertIntoSnapshot } from '@lib/hub/harness/harnessStateTransitions';
+import type { NormalizedSessionInfo } from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
+import { upsertIntoSnapshot } from '@lib/orchestration/harness/harnessStateTransitions';
 /**
  * Tracking a session: the row joins Session History (the persister writes its Tracked session row, with the Project and
  * origin recorded here) and, in VS Code, the window's Workspace cwd becomes a Project.

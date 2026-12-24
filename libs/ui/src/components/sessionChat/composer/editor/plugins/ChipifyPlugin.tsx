@@ -1,5 +1,5 @@
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext';
-import type { AvailableCommand } from '@lib/hub/harness/sessionUpdateReducer';
+import type { AvailableCommand } from '@lib/orchestration/harness/sessionUpdateReducer';
 import { $getRoot, HISTORY_MERGE_TAG } from 'lexical';
 import { useEffect } from 'react';
 import type { FC } from 'react';

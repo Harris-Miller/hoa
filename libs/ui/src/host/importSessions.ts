@@ -4,11 +4,14 @@
  * `(launchTarget, sessionId)` and shown newest Last prompt time first.
  */
 import type { ListSessionsResponse } from '@lib/effect-acp';
-import { compareHistoryEntriesByLastPromptDesc, normalizeSessionHistory } from '@lib/hub/harness/acpSessionBootstrap';
-import type { UnifiedHistoryEntry } from '@lib/hub/harness/acpSessionBootstrap';
-import { MOUNTED_AGENT_LAUNCH_TARGETS } from '@lib/hub/harness/agentLaunchTarget';
-import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
-import { MAX_LIST_PAGES } from '@lib/hub/harness/listSessionPages';
+import {
+  compareHistoryEntriesByLastPromptDesc,
+  normalizeSessionHistory,
+} from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { UnifiedHistoryEntry } from '@lib/orchestration/harness/acpSessionBootstrap';
+import { MOUNTED_AGENT_LAUNCH_TARGETS } from '@lib/orchestration/harness/agentLaunchTarget';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import { MAX_LIST_PAGES } from '@lib/orchestration/harness/listSessionPages';
 
 import { sessionEntryKey } from './sessionEntryKey.ts';
 

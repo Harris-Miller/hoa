@@ -1,14 +1,14 @@
 import { join, sep } from 'node:path';
 
 import { assert, describe, it } from '@effect/vitest';
-import { initialSessionSnapshot } from '@lib/hub/harness/acpSessionBootstrap';
-import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
-import { mergeConfigOptionIndex } from '@lib/hub/harness/configOptionIndexHydrate';
-import type { ConfigIndexEvent } from '@lib/hub/harness/configOptionIndexHydrate';
-import type { ConfigOptionIndex } from '@lib/hub/harness/configProbe';
-import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
-import { reconcileConnectionLost } from '@lib/hub/harness/harnessStateTransitions';
-import { createSession, setConfigOption } from '@lib/hub/harness/sessionRpc';
+import { initialSessionSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import { mergeConfigOptionIndex } from '@lib/orchestration/harness/configOptionIndexHydrate';
+import type { ConfigIndexEvent } from '@lib/orchestration/harness/configOptionIndexHydrate';
+import type { ConfigOptionIndex } from '@lib/orchestration/harness/configProbe';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
+import { reconcileConnectionLost } from '@lib/orchestration/harness/harnessStateTransitions';
+import { createSession, setConfigOption } from '@lib/orchestration/harness/sessionRpc';
 import { Deferred, Effect, Exit, Fiber, Scope } from 'effect';
 import type { AtomRegistry } from 'effect/reactivity';
 

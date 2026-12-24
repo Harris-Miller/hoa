@@ -1,6 +1,6 @@
 /** Workstreams: the visibility rule on Sessions Page lists, adopt/orphan, and the archive cascade. */
 import { assert, describe, it } from '@effect/vitest';
-import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
 import { Effect } from 'effect';
 import { AsyncResult } from 'effect/reactivity';
 

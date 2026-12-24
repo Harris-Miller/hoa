@@ -1,8 +1,8 @@
 import { assert, describe, it } from '@effect/vitest';
-import type { BackendHarnessSnapshot } from '@lib/hub/harness/acpSessionBootstrap';
-import { NO_AGENT_CAPABILITIES } from '@lib/hub/harness/agentCapabilities';
-import { harness, permission, session, subagent } from '@lib/hub/harness/harnessSnapshot.testing';
-import type { SubagentSnapshot } from '@lib/hub/harness/subagent';
+import type { BackendHarnessSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
+import { NO_AGENT_CAPABILITIES } from '@lib/orchestration/harness/agentCapabilities';
+import { harness, permission, session, subagent } from '@lib/orchestration/harness/harnessSnapshot.testing';
+import type { SubagentSnapshot } from '@lib/orchestration/harness/subagent';
 
 import { selectIdleSessions } from './idleSessions.ts';
 

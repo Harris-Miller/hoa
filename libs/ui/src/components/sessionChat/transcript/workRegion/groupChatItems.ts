@@ -1,4 +1,4 @@
-import type { ChatItem, SessionFailureItem } from '@lib/hub/harness/sessionUpdateReducer';
+import type { ChatItem, SessionFailureItem } from '@lib/orchestration/harness/sessionUpdateReducer';
 
 import { handoffMarkerId } from '../../../../host/handoffLineage.ts';
 import { isLimitFailure } from '../../../../host/sessionFailureRetry.ts';

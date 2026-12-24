@@ -1,11 +1,11 @@
-import type { NormalizedConfigOption } from '@lib/hub/harness/acpSessionBootstrap';
-import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
-import type { ConfigOptionIndex, ConfigOptionValues } from '@lib/hub/harness/configProbe';
+import type { NormalizedConfigOption } from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import type { ConfigOptionIndex, ConfigOptionValues } from '@lib/orchestration/harness/configProbe';
 /**
  * What `list_subagent_targets` tells an agent: per usable launch target, its models and each model's selectable
  * Config options, read from the Config option index. Pure, so the output shape is testable alone.
  */
-import type { SubagentTarget } from '@lib/hub/protocol';
+import type { SubagentTarget } from '@lib/orchestration/protocol';
 
 export type SubagentTargetInput = {
   /** Whether the target's agent accepts the Hub, i.e. the child may use Hub tools itself. */

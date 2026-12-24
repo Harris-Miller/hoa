@@ -1,4 +1,4 @@
-import { resolveSessionDirectories, sameDirectories } from '@lib/hub/harness/sessionDirectories';
+import { resolveSessionDirectories, sameDirectories } from '@lib/orchestration/harness/sessionDirectories';
 import { Atom } from 'effect/reactivity';
 
 import { inferProject, resolveProject } from '../host/projectResolution.ts';

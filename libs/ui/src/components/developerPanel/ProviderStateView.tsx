@@ -1,6 +1,6 @@
 import { useAtomValue } from '@effect/atom-react';
-import type { NormalizedCapability, NormalizedInitializeState } from '@lib/hub/harness/acpSessionBootstrap';
-import { normalizeInitialize } from '@lib/hub/harness/acpSessionBootstrap';
+import type { NormalizedCapability, NormalizedInitializeState } from '@lib/orchestration/harness/acpSessionBootstrap';
+import { normalizeInitialize } from '@lib/orchestration/harness/acpSessionBootstrap';
 import { cn } from 'cn';
 import type { FC } from 'react';
 

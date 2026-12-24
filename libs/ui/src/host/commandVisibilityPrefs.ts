@@ -2,7 +2,7 @@
 
 import { catalogCommandKey } from '@lib/hoa-home';
 import type { CatalogCommand } from '@lib/hoa-home';
-import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
 
 import { commandSourceOf, sourceGroupOf } from './commandSource.ts';
 import type { CommandSource } from './commandSource.ts';

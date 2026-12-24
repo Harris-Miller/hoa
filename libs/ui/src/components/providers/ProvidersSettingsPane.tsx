@@ -1,6 +1,6 @@
 /** Settings > Providers: master-detail (rail of providers, sectioned detail). */
 import { useAtom } from '@effect/atom-react';
-import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
 import {
   isRuntimeJobIdle,
   overallStatus,
@@ -9,8 +9,8 @@ import {
   runtimeDirLabel,
   STATUS_META,
   statusHeadline,
-} from '@lib/hub/harness/providerView';
-import type { ProviderView } from '@lib/hub/harness/providerView';
+} from '@lib/orchestration/harness/providerView';
+import type { ProviderView } from '@lib/orchestration/harness/providerView';
 import { cn } from 'cn';
 import { Check } from 'lucide-react';
 import { useMemo, useState } from 'react';

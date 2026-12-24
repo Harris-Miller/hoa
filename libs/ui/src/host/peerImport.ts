@@ -2,7 +2,7 @@
 import { buildTarget } from '@lib/context-services';
 import type { BuildTarget } from '@lib/context-services';
 import { homeDisplayPath } from '@lib/hoa-home';
-import type { ImportFailureCode } from '@lib/hub/protocol';
+import type { ImportFailureCode } from '@lib/orchestration/protocol';
 import { Effect, Redacted } from 'effect';
 
 import { devHistoryImported, legacyImportsRetried } from '../analytics/catalog.ts';

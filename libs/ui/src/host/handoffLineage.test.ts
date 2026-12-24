@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest';
-import type { UnifiedHistoryEntry } from '@lib/hub/harness/acpSessionBootstrap';
-import type { HandoffRef } from '@lib/hub/harness/historyEntry';
+import type { UnifiedHistoryEntry } from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { HandoffRef } from '@lib/orchestration/harness/historyEntry';
 
 import {
   handoffChainOf,

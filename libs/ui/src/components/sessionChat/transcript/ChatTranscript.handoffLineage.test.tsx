@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 import { assert, it } from '@effect/vitest';
-import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
-import type { HandoffRef } from '@lib/hub/harness/historyEntry';
-import type { ChatItem } from '@lib/hub/harness/sessionUpdateReducer';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
+import type { HandoffRef } from '@lib/orchestration/harness/historyEntry';
+import type { ChatItem } from '@lib/orchestration/harness/sessionUpdateReducer';
 import { act, cleanup, screen } from '@testing-library/react';
 import { Effect } from 'effect';
 import { afterEach } from 'vitest';

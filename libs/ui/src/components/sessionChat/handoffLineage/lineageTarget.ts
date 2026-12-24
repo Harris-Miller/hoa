@@ -1,4 +1,4 @@
-import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
 
 import type { HandoffLineageRef } from '../../../host/handoffLineage.ts';
 

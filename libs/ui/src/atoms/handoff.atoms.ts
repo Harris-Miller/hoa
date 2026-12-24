@@ -1,31 +1,31 @@
-import { isUsablePhase } from '@lib/hub/harness/acpSessionBootstrap';
-import type { HistoryEntry } from '@lib/hub/harness/acpSessionBootstrap';
-import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
-import type { ConfigOptionValues } from '@lib/hub/harness/configProbe';
+import { isUsablePhase } from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { HistoryEntry } from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import type { ConfigOptionValues } from '@lib/orchestration/harness/configProbe';
 import {
   buildPlanSeedPrompt,
   buildSourceHandoffPrompt,
   buildTargetHandoffSeedPrompt,
   SOURCE_HANDOFF_PROMPT,
-} from '@lib/hub/harness/handoffDocument';
-import type { HandoffMode, HandoffModeChoice } from '@lib/hub/harness/handoffMode';
-import { effectiveSeedText, effectiveSourceGuidance } from '@lib/hub/harness/handoffMode';
-import { modifyHarnessSnapshot, updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
-import { addCreatedSession } from '@lib/hub/harness/harnessStateTransitions';
-import { withHandoffFrom, withHandoffTo } from '@lib/hub/harness/historyEntry';
-import { describeError, RequestErrorDetail, requestErrorDetail } from '@lib/hub/harness/requestError';
-import { configureNewSession } from '@lib/hub/harness/sessionConfigChange';
-import { normalizeSessionDirectories } from '@lib/hub/harness/sessionDirectories';
-import { historyEntryFromNew } from '@lib/hub/harness/sessionMaterialize';
-import { createSession } from '@lib/hub/harness/sessionRpc';
-import { annotateSessionLogs } from '@lib/hub/harness/sessionTelemetry';
-import type { ChatItem } from '@lib/hub/harness/sessionUpdateReducer';
+} from '@lib/orchestration/harness/handoffDocument';
+import type { HandoffMode, HandoffModeChoice } from '@lib/orchestration/harness/handoffMode';
+import { effectiveSeedText, effectiveSourceGuidance } from '@lib/orchestration/harness/handoffMode';
+import { modifyHarnessSnapshot, updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
+import { addCreatedSession } from '@lib/orchestration/harness/harnessStateTransitions';
+import { withHandoffFrom, withHandoffTo } from '@lib/orchestration/harness/historyEntry';
+import { describeError, RequestErrorDetail, requestErrorDetail } from '@lib/orchestration/harness/requestError';
+import { configureNewSession } from '@lib/orchestration/harness/sessionConfigChange';
+import { normalizeSessionDirectories } from '@lib/orchestration/harness/sessionDirectories';
+import { historyEntryFromNew } from '@lib/orchestration/harness/sessionMaterialize';
+import { createSession } from '@lib/orchestration/harness/sessionRpc';
+import { annotateSessionLogs } from '@lib/orchestration/harness/sessionTelemetry';
+import type { ChatItem } from '@lib/orchestration/harness/sessionUpdateReducer';
 import {
   HANDOFF_PROMPT_CHARS,
   HANDOFF_SOURCE_SESSION_ID,
   HANDOFF_TARGET_LAUNCH_TARGET,
   sessionAttributes,
-} from '@lib/hub/telemetryKeys';
+} from '@lib/orchestration/telemetryKeys';
 /** Cross-launch-target session handoff Atom fns. */
 import { Cause, Deferred, Duration, Effect, Fiber, Option, Redacted, Schema } from 'effect';
 import { Atom } from 'effect/reactivity';
