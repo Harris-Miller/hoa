@@ -1,5 +1,5 @@
-import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
-import { agentLaunchTargetLabel } from './agentLaunchTarget.ts';
+import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
+import { agentLaunchTargetLabel } from '@lib/hub/harness/agentLaunchTarget';
 
 /** Header title for Virtual New Session or a history Session row. */
 export const sessionChatTitle = (

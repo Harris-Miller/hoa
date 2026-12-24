@@ -1,3 +1,6 @@
+import type { NormalizedConfigOption } from '@lib/hub/harness/acpSessionBootstrap';
+import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
+import type { ConfigValueDiff } from '@lib/hub/harness/sessionConfiguration';
 import { useId } from 'react';
 import type { FC, ReactNode } from 'react';
 
@@ -6,9 +9,6 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '#
 import { Switch } from '#ui/switch';
 import { Tooltip, TooltipContent, TooltipTrigger } from '#ui/tooltip';
 
-import type { NormalizedConfigOption } from '../../../host/acpSessionBootstrap.ts';
-import type { AgentLaunchTarget } from '../../../host/agentLaunchTarget.ts';
-import type { ConfigValueDiff } from '../../../host/sessionConfiguration.ts';
 import type { ultracodeRow } from './ultracode.ts';
 import {
   fastSwitchValue,

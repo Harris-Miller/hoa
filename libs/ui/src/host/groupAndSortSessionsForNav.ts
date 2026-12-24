@@ -4,8 +4,9 @@
  * Project's sessions.
  */
 
-import { compareHistoryEntries } from './acpSessionBootstrap.ts';
-import type { NormalizedSessionInfo } from './acpSessionBootstrap.ts';
+import { compareHistoryEntries } from '@lib/hub/harness/acpSessionBootstrap';
+import type { NormalizedSessionInfo } from '@lib/hub/harness/acpSessionBootstrap';
+
 import type { Project } from './projectResolution.ts';
 
 export type NavSessionGroup<T extends NormalizedSessionInfo = NormalizedSessionInfo> = {

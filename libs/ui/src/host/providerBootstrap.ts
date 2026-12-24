@@ -1,9 +1,8 @@
 /** First-run provider defaults: which providers start enabled. Seeded once, never reapplied. */
 import { readUserSettingsStrict, writeUserSettings } from '@lib/hoa-home';
 import type { UserSettings } from '@lib/hoa-home';
+import { findExecutableOnPath } from '@lib/hub/harness/findExecutableOnPath';
 import { Effect, Option } from 'effect';
-
-import { findExecutableOnPath } from './findExecutableOnPath.ts';
 
 /** Claude/Codex start on only when their CLIs are on PATH. Antigravity/Cursor start off. */
 export const detectProviderEnabledDefaults = Effect.fn('detectProviderEnabledDefaults')(function* () {

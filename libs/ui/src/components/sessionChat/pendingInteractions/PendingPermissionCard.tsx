@@ -1,10 +1,9 @@
 import type { RequestPermissionRequest } from '@lib/effect-acp';
+import { isRecord } from '@lib/hub/harness/isRecord';
 import type { FC } from 'react';
 
 import { Button } from '#ui/button';
 import { Item, ItemActions, ItemContent, ItemDescription, ItemTitle } from '#ui/item';
-
-import { isRecord } from '../../../isRecord.ts';
 
 const toolCallTitle = (request: RequestPermissionRequest): string => {
   const { toolCall } = request;

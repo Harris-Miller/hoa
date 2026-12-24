@@ -1,14 +1,14 @@
 import { assert, describe, it } from '@effect/vitest';
+import { initialSessionSnapshot } from '@lib/hub/harness/acpSessionBootstrap';
+import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
+import type { PendingElicitation, PendingPermission } from '@lib/hub/harness/pendingInteractions';
 import { Effect } from 'effect';
 import { AtomRegistry } from 'effect/reactivity';
 
 import { createHostRuntime } from '../createHostRuntime.ts';
-import { initialSessionSnapshot } from '../host/acpSessionBootstrap.ts';
-import type { PendingElicitation, PendingPermission } from '../host/pendingInteractions.ts';
 import { backendHarnessSnapshotAtom } from './backendState.atoms.ts';
 import { createChatAtoms } from './chat.atoms.ts';
 import { makeHarnessEventFold } from './harnessEventFold.ts';
-import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';
 import { runAtomFn } from './runAtomFn.testing.ts';
 

@@ -6,11 +6,11 @@
  */
 import { makeAnalyticsEvent } from '@lib/context-services';
 import type { PermissionOptionKind } from '@lib/effect-acp';
+import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
+import type { HandoffMode } from '@lib/hub/harness/handoffMode';
 
 import type { ChatMarkdownRenderer } from '../atoms/userSettings/userSettingsDocument.atoms.ts';
-import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
 import type { HandoffLinkDirection, HandoffLinkSurface } from '../host/handoffLineage.ts';
-import type { HandoffMode } from '../host/handoffMode.ts';
 
 const onLaunchTarget = (name: string) => (launchTarget: AgentLaunchTarget) =>
   makeAnalyticsEvent(name, { launch_target: launchTarget });

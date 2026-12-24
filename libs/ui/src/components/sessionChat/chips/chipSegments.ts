@@ -1,5 +1,6 @@
-import { findMarkdownLinks } from '../../../host/draftToContentBlocks.ts';
-import type { AvailableCommand } from '../../../host/sessionUpdateReducer.ts';
+import { findMarkdownLinks } from '@lib/hub/harness/draftToContentBlocks';
+import type { AvailableCommand } from '@lib/hub/harness/sessionUpdateReducer';
+
 import { isWhitespace } from '../isWhitespace.ts';
 
 export type ChipSegment =

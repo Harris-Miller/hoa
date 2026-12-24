@@ -1,5 +1,6 @@
-import type { SessionConfiguration } from '../../../../host/acpSessionBootstrap.ts';
-import type { AgentLaunchTarget } from '../../../../host/agentLaunchTarget.ts';
+import type { SessionConfiguration } from '@lib/hub/harness/acpSessionBootstrap';
+import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
+
 import { chipSuffixParts } from '../../configChips/modelPickerList.ts';
 import { partitionComposerConfigOptions } from '../../configChips/partitionComposerConfigOptions.ts';
 import { configOptionChoiceLabel } from '../../configChips/sessionConfigOptionSelectViews.ts';

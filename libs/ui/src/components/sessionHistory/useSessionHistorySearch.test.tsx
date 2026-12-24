@@ -1,12 +1,12 @@
 // @vitest-environment happy-dom
 import { RegistryContext } from '@effect/atom-react';
 import { assert, describe, it } from '@effect/vitest';
+import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { Effect } from 'effect';
 import { AtomRegistry } from 'effect/reactivity';
 import { afterEach, beforeEach, vi } from 'vitest';
 
-import { updateHarnessSnapshot } from '../../atoms/harnessSnapshot.ts';
 import { mockHostLayer } from '../../atoms/mockHostLayer.testing.ts';
 import { createHostRuntime } from '../../createHostRuntime.ts';
 import { bindHostRuntime } from '../../hostRuntime.ts';

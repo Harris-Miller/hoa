@@ -1,4 +1,8 @@
 import { useAtomSet, useAtomValue } from '@effect/atom-react';
+import { isUsablePhase } from '@lib/hub/harness/acpSessionBootstrap';
+import { agentLaunchTargetLabel } from '@lib/hub/harness/agentLaunchTarget';
+import { hasPendingInteraction } from '@lib/hub/harness/pendingInteractions';
+import { describeError } from '@lib/hub/harness/requestError';
 import { Fragment, useEffect, useMemo } from 'react';
 import type { FC, ReactNode } from 'react';
 
@@ -10,10 +14,6 @@ import {
   selectedBackendHarnessPhaseAtom,
 } from '../../../atoms/backendState.atoms.ts';
 import { activateSessionAtomFn, respondPermissionAtomFn } from '../../../atoms/boundHarnessAtoms.ts';
-import { isUsablePhase } from '../../../host/acpSessionBootstrap.ts';
-import { agentLaunchTargetLabel } from '../../../host/agentLaunchTarget.ts';
-import { hasPendingInteraction } from '../../../host/pendingInteractions.ts';
-import { describeError } from '../../../host/requestError.ts';
 import { useChatWidthClass } from '../chatWidth.ts';
 import { HandoffContinuedInBlock, HandoffContinuesFromBlock } from '../handoffLineage/HandoffLineageBlocks.tsx';
 import { HandoffMarkerLink } from '../handoffLineage/HandoffMarkerLink.tsx';

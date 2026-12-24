@@ -1,11 +1,12 @@
 import { OS } from '@lib/context-services';
-/**
- * Resolve an executable name against the host PATH using OS + Path + FileSystem.
- */
-import { CODE_NAMESPACE, EXECUTABLE_NAME, EXECUTABLE_PATH } from '@lib/hub/telemetryKeys';
 import { Effect, Option, Redacted, Schema } from 'effect';
 import { FileSystem } from 'effect/FileSystem';
 import { Path } from 'effect/Path';
+
+/**
+ * Resolve an executable name against the host PATH using OS + Path + FileSystem.
+ */
+import { CODE_NAMESPACE, EXECUTABLE_NAME, EXECUTABLE_PATH } from '../telemetryKeys.ts';
 
 export class MissingLaunchPrerequisite extends Schema.TaggedError<MissingLaunchPrerequisite>()(
   'MissingLaunchPrerequisite',

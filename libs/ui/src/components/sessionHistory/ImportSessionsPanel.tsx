@@ -1,4 +1,6 @@
 import { useAtomSet, useAtomValue } from '@effect/atom-react';
+import type { UnifiedHistoryEntry } from '@lib/hub/harness/acpSessionBootstrap';
+import { agentLaunchTargetLabel, MOUNTED_AGENT_LAUNCH_TARGETS } from '@lib/hub/harness/agentLaunchTarget';
 import { cn } from 'cn';
 import { Archive, ArrowLeft } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -17,8 +19,6 @@ import {
   openImportAtomFn,
 } from '../../atoms/boundHarnessAtoms.ts';
 import { importConnectionsAtom, importRowsAtom, importStateAtom } from '../../atoms/importSessions.atoms.ts';
-import type { UnifiedHistoryEntry } from '../../host/acpSessionBootstrap.ts';
-import { agentLaunchTargetLabel, MOUNTED_AGENT_LAUNCH_TARGETS } from '../../host/agentLaunchTarget.ts';
 import { importRowTime } from '../../host/importRowTime.ts';
 import { sessionEntryKey } from '../../host/sessionEntryKey.ts';
 import { AgentLaunchTargetIcon } from '../AgentLaunchTargetIcon.tsx';

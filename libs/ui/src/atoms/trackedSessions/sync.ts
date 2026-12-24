@@ -6,22 +6,22 @@
  * See `store.ts` for `lastWritten`. Implementation: import `./index.ts` from outside this directory.
  */
 import type { HostServices } from '@lib/context-services';
+import type { HistoryEntry } from '@lib/hub/harness/acpSessionBootstrap';
+import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
+import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
+import { replaceSessionHistory } from '@lib/hub/harness/harnessStateTransitions';
+import { annotateLaunchTargetLogs } from '@lib/hub/harness/sessionTelemetry';
 import type { StoreError, StoreTrackedSession } from '@lib/hub/protocol';
 import { Effect, Exit, Redacted } from 'effect';
 import type { AtomRegistry } from 'effect/reactivity';
 
-import type { HistoryEntry } from '../../host/acpSessionBootstrap.ts';
-import type { AgentLaunchTarget } from '../../host/agentLaunchTarget.ts';
-import { replaceSessionHistory } from '../../host/harnessStateTransitions.ts';
 import { hubStore } from '../../host/hubStore.ts';
-import { annotateLaunchTargetLogs } from '../../host/sessionTelemetry.ts';
 import {
   backendHarnessSnapshotAtom,
   findLaunchTargetForSessionId,
   selectedAtom,
   showArchivedAtom,
 } from '../backendState.atoms.ts';
-import { updateHarnessSnapshot } from '../harnessSnapshot.ts';
 import { pinnedSessionsAtom, pinsLoadedAtom } from '../pinsState.atoms.ts';
 import {
   enqueueEffect,

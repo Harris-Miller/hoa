@@ -9,8 +9,6 @@
   },
   "exports": {
     ".": "./src/index.ts",
-    "./acp-session-bootstrap": "./src/host/acpSessionBootstrap.ts",
-    "./agent-launch-target": "./src/host/agentLaunchTarget.ts",
     "./developer-panel": "./src/components/developerPanel/DeveloperPanelShell.tsx",
     "./fd-listing": "./src/host/fdListing.ts",
     "./import-sessions": "./src/components/sessionHistory/ImportSessionsPanel.tsx",

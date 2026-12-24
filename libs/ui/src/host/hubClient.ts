@@ -7,6 +7,7 @@
 import { appSessionId } from '@lib/context-services';
 import type { BuildTarget, HostServices, OS } from '@lib/context-services';
 import { homeDisplayPath, resolveHome } from '@lib/hoa-home';
+import { annotateLaunchTargetLogs } from '@lib/hub/harness/sessionTelemetry';
 import {
   clientsQuery,
   databaseIdentity,
@@ -48,7 +49,6 @@ import { startupMessage } from './hubStartupMessage.ts';
 import { emitHubStoreChange, installHubStore } from './hubStore.ts';
 import type { HubToolContext } from './hubToolHandler.ts';
 import { recordHubWire } from './hubWireLog.ts';
-import { annotateLaunchTargetLogs } from './sessionTelemetry.ts';
 
 /** Why the hub cannot be used; `reason` is what the blocking screen shows. */
 export class HubUnavailable extends Schema.TaggedError<HubUnavailable>()('HubUnavailable', {

@@ -1,3 +1,4 @@
+import type { AvailableCommand, ChatItem } from '@lib/hub/harness/sessionUpdateReducer';
 import { Brain } from 'lucide-react';
 import { memo, useEffect, useState } from 'react';
 import type { FC } from 'react';
@@ -5,7 +6,6 @@ import type { FC } from 'react';
 import { TraceCollapsible, TraceCollapsibleContent, TraceCollapsibleTrigger, TraceLine, TraceTitle } from '#ui/trace';
 
 import { isLimitFailure } from '../../../../host/sessionFailureRetry.ts';
-import type { AvailableCommand, ChatItem } from '../../../../host/sessionUpdateReducer.ts';
 import { SessionFailureRow } from '../chatItems/SessionFailureRow.tsx';
 import { SubagentItemView } from '../chatItems/SubagentItemView.tsx';
 import { ToolCallView } from '../chatItems/ToolCallView.tsx';

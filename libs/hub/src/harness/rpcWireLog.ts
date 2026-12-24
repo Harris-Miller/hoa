@@ -7,8 +7,8 @@
 import { Atom } from 'effect/reactivity';
 import type { AtomRegistry } from 'effect/reactivity';
 
-import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
-import type { RpcWireEntry } from '../host/backendHarness.ts';
+import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
+import type { RpcWireEntry } from './backendHarness.ts';
 
 const writableRpcWireLogAtom = Atom.family((launchTarget: AgentLaunchTarget) =>
   Atom.make<readonly RpcWireEntry[]>([]).pipe(Atom.withLabel(`rpcWireLog:${launchTarget}`), Atom.keepAlive),

@@ -1,10 +1,10 @@
+import type { NormalizedConfigOption } from '@lib/hub/harness/acpSessionBootstrap';
+import type { ConfigValueDiff } from '@lib/hub/harness/sessionConfiguration';
 import type { FC } from 'react';
 
 import { Label } from '#ui/label';
 import { Switch } from '#ui/switch';
 
-import type { NormalizedConfigOption } from '../../../host/acpSessionBootstrap.ts';
-import type { ConfigValueDiff } from '../../../host/sessionConfiguration.ts';
 import { SessionConfigOptionSelect } from './SessionConfigOptionSelect.tsx';
 
 export const SessionConfigOptionControl: FC<{

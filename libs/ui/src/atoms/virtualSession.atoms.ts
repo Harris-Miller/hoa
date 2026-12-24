@@ -26,6 +26,37 @@
 import type { HostServices } from '@lib/context-services';
 import { acpErrorMessage } from '@lib/effect-acp';
 import { normalizeProjectDirectories } from '@lib/hoa-home';
+import { isUsablePhase } from '@lib/hub/harness/acpSessionBootstrap';
+import type { BackendHarnessSnapshot } from '@lib/hub/harness/acpSessionBootstrap';
+import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
+import type { ComposerImageAttachment } from '@lib/hub/harness/composerImageAttachment';
+import {
+  effectiveVirtualValues,
+  hardResetForAgent,
+  needsLazyHydrate,
+  resetUnsupportedConfigValues,
+  rowForModel,
+  sanitizeConfigValuesForIndex,
+} from '@lib/hub/harness/configOptionIndexUi';
+import { preserveConfigValuesOnModelChange } from '@lib/hub/harness/configProbe';
+import type { ConfigOptionIndex, ConfigOptionValues } from '@lib/hub/harness/configProbe';
+import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
+import {
+  bindSession,
+  dropSession,
+  dropSessionIfPresent,
+  setSessionWorkspaceFile,
+} from '@lib/hub/harness/harnessStateTransitions';
+import { acpErrorOfCause, requestErrorDetails } from '@lib/hub/harness/requestError';
+import { applySessionConfigValue, configureNewSession } from '@lib/hub/harness/sessionConfigChange';
+import { normalizeSessionDirectories, sameDirectories } from '@lib/hub/harness/sessionDirectories';
+import type { SessionDirectories } from '@lib/hub/harness/sessionDirectories';
+import { historyEntryFromNew } from '@lib/hub/harness/sessionMaterialize';
+import { createSession, deleteSession } from '@lib/hub/harness/sessionRpc';
+import { normalizeSystemPrompt, SystemPromptRefused } from '@lib/hub/harness/sessionSystemPrompt';
+import type { SessionSystemPrompt } from '@lib/hub/harness/sessionSystemPrompt';
+import { annotateLaunchTargetLogs, annotateSessionLogs } from '@lib/hub/harness/sessionTelemetry';
+import type { RequestErrorItem } from '@lib/hub/harness/sessionUpdateReducer';
 import { ACP_LAUNCH_TARGET, ACP_SESSION_ID } from '@lib/hub/telemetryKeys';
 import { Cause, Deferred, Effect, Exit, Redacted } from 'effect';
 import { Atom } from 'effect/reactivity';
@@ -34,38 +65,9 @@ import type { AtomRegistry } from 'effect/reactivity';
 import { sessionCreated, sessionDirectoriesChanged } from '../analytics/catalog.ts';
 import { captureEvent, trackEvent } from '../analytics/trackEvent.ts';
 import type { HostRuntimeBag } from '../createHostRuntime.ts';
-import { isUsablePhase } from '../host/acpSessionBootstrap.ts';
-import type { BackendHarnessSnapshot } from '../host/acpSessionBootstrap.ts';
-import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
 import { closeOnAgent } from '../host/closeOnAgent.ts';
-import type { ComposerImageAttachment } from '../host/composerImageAttachment.ts';
-import {
-  effectiveVirtualValues,
-  hardResetForAgent,
-  needsLazyHydrate,
-  resetUnsupportedConfigValues,
-  rowForModel,
-  sanitizeConfigValuesForIndex,
-} from '../host/configOptionIndexUi.ts';
-import { preserveConfigValuesOnModelChange } from '../host/configProbe.ts';
-import type { ConfigOptionIndex, ConfigOptionValues } from '../host/configProbe.ts';
 import { inferProjectInRepo } from '../host/gitRepoRoot.ts';
-import {
-  bindSession,
-  dropSession,
-  dropSessionIfPresent,
-  setSessionWorkspaceFile,
-} from '../host/harnessStateTransitions.ts';
 import { hubStore } from '../host/hubStore.ts';
-import { acpErrorOfCause, requestErrorDetails } from '../host/requestError.ts';
-import { normalizeSessionDirectories, sameDirectories } from '../host/sessionDirectories.ts';
-import type { SessionDirectories } from '../host/sessionDirectories.ts';
-import { historyEntryFromNew } from '../host/sessionMaterialize.ts';
-import { createSession, deleteSession } from '../host/sessionRpc.ts';
-import { normalizeSystemPrompt, SystemPromptRefused } from '../host/sessionSystemPrompt.ts';
-import type { SessionSystemPrompt } from '../host/sessionSystemPrompt.ts';
-import { annotateLaunchTargetLogs, annotateSessionLogs } from '../host/sessionTelemetry.ts';
-import type { RequestErrorItem } from '../host/sessionUpdateReducer.ts';
 import {
   backendHarnessSnapshotAtom,
   configOptionIndexAtom,
@@ -76,9 +78,7 @@ import {
   showArchivedAtom,
 } from './backendState.atoms.ts';
 import type { Selected } from './backendState.atoms.ts';
-import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { projectsAtom } from './projectsState.atoms.ts';
-import { applySessionConfigValue, configureNewSession } from './sessionConfigChange.ts';
 import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
 import { afterTrackedWrites } from './trackedSessions/index.ts';
 import { trackSession } from './trackSession.ts';

@@ -1,4 +1,6 @@
 import { useAtomValue } from '@effect/atom-react';
+import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
+import { directoriesButtonLabel } from '@lib/hub/harness/sessionDirectories';
 import { useState } from 'react';
 import type { FC } from 'react';
 
@@ -11,8 +13,6 @@ import {
   selectedSessionDirectoriesBusyReasonAtom,
   selectedSessionDirectoryCountAtom,
 } from '../../../atoms/cwdStrip.atoms.ts';
-import type { AgentLaunchTarget } from '../../../host/agentLaunchTarget.ts';
-import { directoriesButtonLabel } from '../../../host/sessionDirectories.ts';
 import { useDirectoryPicker } from '../../DirectoryPickerContext.tsx';
 import { SessionDirectoriesDialog } from '../../sessionHistory/SessionDirectoriesDialog.tsx';
 import { DirectoriesCountButton } from './DirectoriesCountButton.tsx';

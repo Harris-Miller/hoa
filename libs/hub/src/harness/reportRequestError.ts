@@ -1,10 +1,10 @@
 import { Effect } from 'effect';
 import type { AtomRegistry } from 'effect/reactivity';
 
-import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
-import { appendRequestError } from '../host/harnessStateTransitions.ts';
-import { isAcpError } from '../host/requestError.ts';
+import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
 import { updateHarnessSnapshot } from './harnessSnapshot.ts';
+import { appendRequestError } from './harnessStateTransitions.ts';
+import { isAcpError } from './requestError.ts';
 
 /**
  * Show the Agent's error response to `method` in the Session's chat (glossary: Request error) instead of failing: the

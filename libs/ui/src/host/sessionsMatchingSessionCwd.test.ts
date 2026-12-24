@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest';
+import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
 
-import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
 import { firstFolderPath, sessionsMatchingSessionCwd } from './sessionsMatchingSessionCwd.ts';
 
 const emptySnapshot = { sessionHistory: [], sessions: {} };

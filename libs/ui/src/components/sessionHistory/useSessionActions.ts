@@ -1,4 +1,6 @@
 import { useAtomSet, useAtomValue } from '@effect/atom-react';
+import { isUsablePhase } from '@lib/hub/harness/acpSessionBootstrap';
+import type { UnifiedHistoryEntry } from '@lib/hub/harness/acpSessionBootstrap';
 
 import { backendHarnessSnapshotAtom } from '../../atoms/backendState.atoms.ts';
 import {
@@ -9,8 +11,6 @@ import {
   unpinSessionAtomFn,
 } from '../../atoms/boundHarnessAtoms.ts';
 import { pinnedSessionsAtom, pinsLoadedAtom } from '../../atoms/pinnedSessions.atoms.ts';
-import { isUsablePhase } from '../../host/acpSessionBootstrap.ts';
-import type { UnifiedHistoryEntry } from '../../host/acpSessionBootstrap.ts';
 import { isSessionHistoryEntryAvailable } from './isSessionHistoryEntryAvailable.ts';
 import { noopClientError } from './noopClientError.ts';
 import { sessionActionAvailability } from './sessionActionAvailability.ts';

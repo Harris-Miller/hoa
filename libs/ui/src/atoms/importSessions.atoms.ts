@@ -1,17 +1,20 @@
+import { isUsablePhase, touchHistoryUpdatedAt } from '@lib/hub/harness/acpSessionBootstrap';
+import type { NormalizedSessionInfo, UnifiedHistoryEntry } from '@lib/hub/harness/acpSessionBootstrap';
+import { MOUNTED_AGENT_LAUNCH_TARGETS } from '@lib/hub/harness/agentLaunchTarget';
+import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
+import { airRowMetaOf } from '@lib/hub/harness/airMeta';
+import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
+import { dropSessionEntry } from '@lib/hub/harness/harnessStateTransitions';
+import { withArchived } from '@lib/hub/harness/historyEntry';
+import { normalizeSessionDirectories, omitSessionDirectories } from '@lib/hub/harness/sessionDirectories';
+import { listSessionsPage } from '@lib/hub/harness/sessionRpc';
 /** Import: owns Session History listing (the only other `session/list` is the warm Antigravity sign-in check). Pages every usable launch target of one cwd and confirms a row into a Tracked session. */
 import { Effect, Exit, Schema } from 'effect';
 import { Atom } from 'effect/reactivity';
 import type { AtomRegistry } from 'effect/reactivity';
 
 import type { HostRuntimeBag } from '../createHostRuntime.ts';
-import { isUsablePhase, touchHistoryUpdatedAt } from '../host/acpSessionBootstrap.ts';
-import type { NormalizedSessionInfo, UnifiedHistoryEntry } from '../host/acpSessionBootstrap.ts';
-import { MOUNTED_AGENT_LAUNCH_TARGETS } from '../host/agentLaunchTarget.ts';
-import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
-import { airRowMetaOf } from '../host/airMeta.ts';
 import { closeOnAgent } from '../host/closeOnAgent.ts';
-import { dropSessionEntry } from '../host/harnessStateTransitions.ts';
-import { withArchived } from '../host/historyEntry.ts';
 import { recordSessionLinkBestEffort } from '../host/hubStore.ts';
 import {
   applyImportPage,
@@ -26,16 +29,13 @@ import {
 } from '../host/importSessions.ts';
 import type { ImportState } from '../host/importSessions.ts';
 import type { SessionTarget } from '../host/projectSessions.ts';
-import { normalizeSessionDirectories, omitSessionDirectories } from '../host/sessionDirectories.ts';
 import { listSessionsPayload } from '../host/sessionListScope.ts';
-import { listSessionsPage } from '../host/sessionRpc.ts';
 import {
   backendHarnessSnapshotAtom,
   requireLaunchTargetUsable,
   selectedAtom,
   unifiedSessionHistoryAtom,
 } from './backendState.atoms.ts';
-import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { activeProjectsAtom } from './projectsState.atoms.ts';
 import { reopenSession } from './sessionLifecycle.ts';
 import type { ReopenResult } from './sessionLifecycle.ts';

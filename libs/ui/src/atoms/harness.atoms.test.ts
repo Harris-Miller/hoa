@@ -1,5 +1,6 @@
 /** Provider restart wait: usable again, stopped by the user, or timed out (TestClock). */
 import { assert, describe, it } from '@effect/vitest';
+import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
 import { Duration, Effect, Exit, Fiber } from 'effect';
 import { TestClock } from 'effect/testing';
 
@@ -7,7 +8,6 @@ import { createHostRuntime } from '../createHostRuntime.ts';
 import { backendDesiredStateAtom, backendHarnessSnapshotAtom } from './backendState.atoms.ts';
 import { CLAUDE, freshRegistry } from './fakeAgent.testing.ts';
 import { awaitBackendUsable, BackendRestartFailed, createHarnessAtoms } from './harness.atoms.ts';
-import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';
 import { createUserSettingsAtoms } from './userSettings/userSettings.atoms.ts';
 

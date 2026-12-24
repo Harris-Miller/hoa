@@ -1,6 +1,8 @@
 import { appVersion, buildTarget, BundledResource, OS } from '@lib/context-services';
 import type { BuildTarget } from '@lib/context-services';
 import { defaultSettings, homeDisplayPath, readUserSettings, seedDevUserSettingsIfNeeded } from '@lib/hoa-home';
+import { requireExecutableOnPath } from '@lib/hub/harness/findExecutableOnPath';
+import { runCapturedProcess } from '@lib/hub/harness/runCapturedProcess';
 import { DEFAULT_DEV_HUB_PORT, DEFAULT_HUB_PORT } from '@lib/hub/protocol';
 import type { ClientKind } from '@lib/hub/protocol';
 /**
@@ -11,11 +13,9 @@ import type { ClientKind } from '@lib/hub/protocol';
 import { PROCESS_EXIT_CODE, PROCESS_STDERR } from '@lib/hub/telemetryKeys';
 import { Effect, Option, Redacted, Schema } from 'effect';
 
-import { requireExecutableOnPath } from './findExecutableOnPath.ts';
 import { HubUnavailable } from './hubClient.ts';
 import type { HubClientOptions } from './hubClient.ts';
 import type { HubToolContext } from './hubToolHandler.ts';
-import { runCapturedProcess } from './runCapturedProcess.ts';
 
 /** Same relative path in both Hosts: Tauri resources (`tauri.conf.json`) and the extension root (VS Code build). */
 export const HUB_RESOURCE = 'hub/hub.mjs';

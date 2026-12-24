@@ -1,10 +1,10 @@
 import { assert, describe, it } from '@effect/vitest';
+import { initialBackendHarnessSnapshot, initialSessionSnapshot } from '@lib/hub/harness/acpSessionBootstrap';
+import type { BackendHarnessSnapshot, SessionSnapshot } from '@lib/hub/harness/acpSessionBootstrap';
+import { NO_AGENT_CAPABILITIES } from '@lib/hub/harness/agentCapabilities';
+import { initialSpawnedSubagentSnapshot, withSubagentWorkState, WORK_STATE } from '@lib/hub/harness/subagent';
 
-import { initialBackendHarnessSnapshot, initialSessionSnapshot } from './acpSessionBootstrap.ts';
-import type { BackendHarnessSnapshot, SessionSnapshot } from './acpSessionBootstrap.ts';
-import { NO_AGENT_CAPABILITIES } from './agentCapabilities.ts';
 import { canApplySessionDirectoriesLive, sessionDirectoriesBusyReason } from './sessionDirectoriesLive.ts';
-import { initialSpawnedSubagentSnapshot, withSubagentWorkState, WORK_STATE } from './subagent.ts';
 
 const snapshot = (): BackendHarnessSnapshot => ({
   ...initialBackendHarnessSnapshot(),

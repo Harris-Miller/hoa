@@ -1,6 +1,5 @@
+import type { UnifiedHistoryEntry } from '@lib/hub/harness/acpSessionBootstrap';
 import { Fzf } from 'fzf';
-
-import type { UnifiedHistoryEntry } from '../../host/acpSessionBootstrap.ts';
 
 export const filterSessionHistoryMatches = (entries: readonly UnifiedHistoryEntry[], query: string) => {
   const matches = new Fzf(entries, { selector: entry => entry.title ?? 'New Session' })

@@ -1,7 +1,8 @@
-import type { NormalizedConfigOption, NormalizedSelectConfigOption } from '../../../host/acpSessionBootstrap.ts';
-import type { AgentLaunchTarget } from '../../../host/agentLaunchTarget.ts';
-import { arrangeModelChoices } from '../../../host/modelPickerPrefs.ts';
-import type { ModelPickerPrefs } from '../../../host/modelPickerPrefs.ts';
+import type { NormalizedConfigOption, NormalizedSelectConfigOption } from '@lib/hub/harness/acpSessionBootstrap';
+import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
+import { arrangeModelChoices } from '@lib/hub/harness/modelPickerPrefs';
+import type { ModelPickerPrefs } from '@lib/hub/harness/modelPickerPrefs';
+
 import { pickerPaneHeight } from './pickerLayout.ts';
 import type { OptionRowKind } from './pickerLayout.ts';
 import { modelSelectChoiceLabel } from './sessionConfigOptionSelectViews.ts';

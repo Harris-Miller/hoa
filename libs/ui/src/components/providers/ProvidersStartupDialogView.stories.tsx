@@ -1,4 +1,5 @@
-import type { ProviderView } from '../../host/providerView.ts';
+import type { ProviderView } from '@lib/hub/harness/providerView';
+
 import { ProviderItem } from './ProviderItem.tsx';
 import { ProvidersStartupDialogView } from './ProvidersStartupDialogView.tsx';
 

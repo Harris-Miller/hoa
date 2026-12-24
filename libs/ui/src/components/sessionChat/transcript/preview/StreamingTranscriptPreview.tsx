@@ -5,18 +5,18 @@
  * Nothing in the app imports this file.
  */
 import { RegistryContext } from '@effect/atom-react';
+import { discardBufferedChunks } from '@lib/hub/harness/harnessChunkBuffer';
+import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
+import { answerPermission, endClientRequest, requestPromptCancel } from '@lib/hub/harness/harnessStateTransitions';
+import { permissionsOf } from '@lib/hub/harness/pendingInteractions';
+import { sessionOrSubagentOf } from '@lib/hub/harness/subagentRouting';
 import type { AtomRegistry } from 'effect/reactivity';
 import { useEffect, useState } from 'react';
 import type { FC } from 'react';
 
 import { Button } from '#ui/button';
 
-import { discardBufferedChunks } from '../../../../atoms/harnessChunkBuffer.ts';
 import { makeHarnessEventFold } from '../../../../atoms/harnessEventFold.ts';
-import { updateHarnessSnapshot } from '../../../../atoms/harnessSnapshot.ts';
-import { answerPermission, endClientRequest, requestPromptCancel } from '../../../../host/harnessStateTransitions.ts';
-import { permissionsOf } from '../../../../host/pendingInteractions.ts';
-import { sessionOrSubagentOf } from '../../../../host/subagentRouting.ts';
 import { SessionChatSurfaceProvider } from '../../SessionChatSurfaceProvider.tsx';
 import { ThoughtAnalyticsEnabledContext } from '../chatItems/thoughtAnalyticsContext.ts';
 import { ChatTranscript } from '../ChatTranscript.tsx';

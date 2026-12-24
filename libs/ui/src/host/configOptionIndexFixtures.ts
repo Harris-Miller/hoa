@@ -1,6 +1,6 @@
 /** Test-only builders for Config option indexes. */
-import { normalizeConfigOptions } from './acpSessionBootstrap.ts';
-import type { ConfigOptionIndex } from './configProbe.ts';
+import { normalizeConfigOptions } from '@lib/hub/harness/acpSessionBootstrap';
+import type { ConfigOptionIndex } from '@lib/hub/harness/configProbe';
 
 /** Build index from raw responses stored as-is per model id (no cross-model merge). */
 export const configOptionIndexFromProbeResponses = (

@@ -2,16 +2,16 @@
 import { join, resolve } from 'node:path/posix';
 
 import { assert, describe, it } from '@effect/vitest';
+import { initialSessionSnapshot } from '@lib/hub/harness/acpSessionBootstrap';
+import { toLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
+import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
 import { Effect } from 'effect';
 import type { AtomRegistry } from 'effect/reactivity';
 
-import { initialSessionSnapshot } from '../host/acpSessionBootstrap.ts';
-import { toLaunchTarget } from '../host/agentLaunchTarget.ts';
 import { hubStore } from '../host/hubStore.ts';
 import { backendHarnessSnapshotAtom } from './backendState.atoms.ts';
 import type { SessionRequest } from './fakeAgent.testing.ts';
 import { CODEX, freshRegistry, installFakeAgent, setPhase } from './fakeAgent.testing.ts';
-import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { seedHub } from './hubProjects.testing.ts';
 import { readTrackedSessions, trackedSessionRows } from './legacyStores.testing.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';

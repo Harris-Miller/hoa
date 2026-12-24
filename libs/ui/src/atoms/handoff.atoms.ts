@@ -1,3 +1,25 @@
+import { isUsablePhase } from '@lib/hub/harness/acpSessionBootstrap';
+import type { HistoryEntry } from '@lib/hub/harness/acpSessionBootstrap';
+import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
+import type { ConfigOptionValues } from '@lib/hub/harness/configProbe';
+import {
+  buildPlanSeedPrompt,
+  buildSourceHandoffPrompt,
+  buildTargetHandoffSeedPrompt,
+  SOURCE_HANDOFF_PROMPT,
+} from '@lib/hub/harness/handoffDocument';
+import type { HandoffMode, HandoffModeChoice } from '@lib/hub/harness/handoffMode';
+import { effectiveSeedText, effectiveSourceGuidance } from '@lib/hub/harness/handoffMode';
+import { modifyHarnessSnapshot, updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
+import { addCreatedSession } from '@lib/hub/harness/harnessStateTransitions';
+import { withHandoffFrom, withHandoffTo } from '@lib/hub/harness/historyEntry';
+import { describeError, RequestErrorDetail, requestErrorDetail } from '@lib/hub/harness/requestError';
+import { configureNewSession } from '@lib/hub/harness/sessionConfigChange';
+import { normalizeSessionDirectories } from '@lib/hub/harness/sessionDirectories';
+import { historyEntryFromNew } from '@lib/hub/harness/sessionMaterialize';
+import { createSession } from '@lib/hub/harness/sessionRpc';
+import { annotateSessionLogs } from '@lib/hub/harness/sessionTelemetry';
+import type { ChatItem } from '@lib/hub/harness/sessionUpdateReducer';
 import {
   HANDOFF_PROMPT_CHARS,
   HANDOFF_SOURCE_SESSION_ID,
@@ -12,31 +34,11 @@ import type { AtomRegistry } from 'effect/reactivity';
 import { handoffCompleted } from '../analytics/catalog.ts';
 import { captureEvent } from '../analytics/trackEvent.ts';
 import type { HostRuntimeBag } from '../createHostRuntime.ts';
-import { isUsablePhase } from '../host/acpSessionBootstrap.ts';
-import type { HistoryEntry } from '../host/acpSessionBootstrap.ts';
-import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
-import type { ConfigOptionValues } from '../host/configProbe.ts';
-import {
-  buildPlanSeedPrompt,
-  buildSourceHandoffPrompt,
-  buildTargetHandoffSeedPrompt,
-  SOURCE_HANDOFF_PROMPT,
-} from '../host/handoffDocument.ts';
 import { handoffTargetDirectories, resolveHandoffSource } from '../host/handoffLocation.ts';
-import type { HandoffMode, HandoffModeChoice } from '../host/handoffMode.ts';
-import { effectiveSeedText, effectiveSourceGuidance } from '../host/handoffMode.ts';
 import { expectHandoff } from '../host/handoffSubmission.ts';
-import { addCreatedSession } from '../host/harnessStateTransitions.ts';
-import { withHandoffFrom, withHandoffTo } from '../host/historyEntry.ts';
 import { currentHubUnavailableReason } from '../host/hubSessions.ts';
 import { recordSessionLinkBestEffort } from '../host/hubStore.ts';
 import { notifySessionAttention } from '../host/notifyAttention.ts';
-import { describeError, RequestErrorDetail, requestErrorDetail } from '../host/requestError.ts';
-import { normalizeSessionDirectories } from '../host/sessionDirectories.ts';
-import { historyEntryFromNew } from '../host/sessionMaterialize.ts';
-import { createSession } from '../host/sessionRpc.ts';
-import { annotateSessionLogs } from '../host/sessionTelemetry.ts';
-import type { ChatItem } from '../host/sessionUpdateReducer.ts';
 import {
   backendHarnessSnapshotAtom,
   requireLaunchTargetUsable,
@@ -51,9 +53,7 @@ import {
   updateHandoffSource,
 } from './handoffState.atoms.ts';
 import type { HandoffDelivery, HandoffFailure, HandoffFailureStage, HandoffSourceState } from './handoffState.atoms.ts';
-import { modifyHarnessSnapshot, updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { cancelPromptTurn, sendPromptTurn } from './promptTurn.ts';
-import { configureNewSession } from './sessionConfigChange.ts';
 import { trackSession } from './trackSession.ts';
 import { appOrchestratedAgentsEnabledAtom, currentUserSettings } from './userSettings/userSettingsDocument.atoms.ts';
 import { select } from './virtualSession.atoms.ts';

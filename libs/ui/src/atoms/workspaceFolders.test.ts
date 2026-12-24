@@ -1,14 +1,14 @@
 import { join, resolve } from 'node:path/posix';
 
 import { assert, describe, it } from '@effect/vitest';
+import { toLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
+import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
+import { emptySessionTranscript } from '@lib/hub/harness/sessionUpdateReducer';
 import { Effect } from 'effect';
 import { AtomRegistry } from 'effect/reactivity';
 
 import { createHostRuntime } from '../createHostRuntime.ts';
-import { toLaunchTarget } from '../host/agentLaunchTarget.ts';
-import { emptySessionTranscript } from '../host/sessionUpdateReducer.ts';
 import { bindHostRuntime } from '../hostRuntime.ts';
-import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { seedHub } from './hubProjects.testing.ts';
 import { addProject, upsertTrackedSessions } from './legacyStores.testing.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';

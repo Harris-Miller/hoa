@@ -2,10 +2,10 @@ import { OS } from '@lib/context-services';
 import { Effect, Redacted, Ref, Schema, Stream } from 'effect';
 import { ChildProcess, ChildProcessSpawner } from 'effect/process';
 
-import { isRecord } from '../isRecord.ts';
 import { notAuthenticatedMessage } from './authMessages.ts';
 import type { VendorAuthLaunchTarget } from './authMessages.ts';
 import { MissingLaunchPrerequisite } from './findExecutableOnPath.ts';
+import { isRecord } from './isRecord.ts';
 /**
  * Vendor CLI auth check for launch prerequisites (after PATH resolve).
  */

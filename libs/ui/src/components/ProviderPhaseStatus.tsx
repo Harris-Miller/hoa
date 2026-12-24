@@ -1,4 +1,7 @@
 import { useAtomSet } from '@effect/atom-react';
+import type { AcpBootstrapPhase } from '@lib/hub/harness/acpSessionBootstrap';
+import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
+import type { HarnessFailure } from '@lib/hub/harness/harnessFailure';
 import { cn } from 'cn';
 import type { FC } from 'react';
 
@@ -7,9 +10,6 @@ import { badgeVariants } from '#ui/badge-variants';
 import { Button } from '#ui/button';
 
 import { restartBackendAtomFn } from '../atoms/boundHarnessAtoms.ts';
-import type { AcpBootstrapPhase } from '../host/acpSessionBootstrap.ts';
-import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
-import type { HarnessFailure } from '../host/harnessFailure.ts';
 import { writeTextToClipboard } from '../host/writeTextToClipboard.ts';
 import { hostRunPromise } from '../hostRuntime.ts';
 import { DiagnosticEntry, DiagnosticPre } from './developerPanel/DiagnosticEntry.tsx';

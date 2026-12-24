@@ -1,6 +1,6 @@
-import type { SessionStatus } from './acpSessionBootstrap.ts';
-import { resolveSessionDirectories, sameDirectories } from './sessionDirectories.ts';
-import type { SessionDirectories } from './sessionDirectories.ts';
+import type { SessionStatus } from '@lib/hub/harness/acpSessionBootstrap';
+import { resolveSessionDirectories, sameDirectories } from '@lib/hub/harness/sessionDirectories';
+import type { SessionDirectories } from '@lib/hub/harness/sessionDirectories';
 
 /** The source session's own location, which a Handoff defaults the target to (the modal preview and the delivery agree). */
 export type HandoffSourceLocation = {

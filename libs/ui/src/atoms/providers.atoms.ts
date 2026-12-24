@@ -4,17 +4,10 @@
  * Install, Remove, Disable and Recheck stop it (the UI warns first when this instance has live sessions).
  */
 import type { ProviderDistribution } from '@lib/hoa-home';
-import { Cause, Effect } from 'effect';
-import { Atom } from 'effect/reactivity';
-
-import { modelsRescanned } from '../analytics/catalog.ts';
-import { trackEvent } from '../analytics/trackEvent.ts';
-import type { HostRuntimeBag } from '../createHostRuntime.ts';
-import { MOUNTED_AGENT_LAUNCH_TARGETS } from '../host/agentLaunchTarget.ts';
-import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
-import { probeFreshConfigOptionIndex } from '../host/backendHarness.ts';
-import { findExecutableOnPath } from '../host/findExecutableOnPath.ts';
-import { launchTargetAvailabilityEqual, withProviderReasons } from '../host/launchTargetAvailability.ts';
+import { MOUNTED_AGENT_LAUNCH_TARGETS } from '@lib/hub/harness/agentLaunchTarget';
+import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
+import { probeFreshConfigOptionIndex } from '@lib/hub/harness/backendHarness';
+import { findExecutableOnPath } from '@lib/hub/harness/findExecutableOnPath';
 import {
   activateDownloadedRuntime,
   deactivateRuntime,
@@ -24,10 +17,17 @@ import {
   purgeSupersededRuntimes,
   readRuntimeSnapshot,
   resolveLatestRuntime,
-} from '../host/providerRuntime.ts';
-import type { RuntimeSnapshot } from '../host/providerRuntime.ts';
-import { authFromHarness, PROVIDER_META } from '../host/providerView.ts';
-import type { CliState, LatestCheck, ProviderView, RuntimeJob } from '../host/providerView.ts';
+} from '@lib/hub/harness/providerRuntime';
+import type { RuntimeSnapshot } from '@lib/hub/harness/providerRuntime';
+import { authFromHarness, PROVIDER_META } from '@lib/hub/harness/providerView';
+import type { CliState, LatestCheck, ProviderView, RuntimeJob } from '@lib/hub/harness/providerView';
+import { Cause, Effect } from 'effect';
+import { Atom } from 'effect/reactivity';
+
+import { modelsRescanned } from '../analytics/catalog.ts';
+import { trackEvent } from '../analytics/trackEvent.ts';
+import type { HostRuntimeBag } from '../createHostRuntime.ts';
+import { launchTargetAvailabilityEqual, withProviderReasons } from '../host/launchTargetAvailability.ts';
 import {
   backendDesiredStateAtom,
   backendHarnessSnapshotAtom,

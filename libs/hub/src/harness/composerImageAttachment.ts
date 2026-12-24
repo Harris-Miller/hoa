@@ -8,8 +8,8 @@ import { Effect, Exit, Option, Schema } from 'effect';
 import { FileSystem } from 'effect/FileSystem';
 import { Path } from 'effect/Path';
 
-import { isRecord } from '../isRecord.ts';
 import { base64FromDataUrl, imageBytesToDataUrl, parseDataUrlBase64 } from './imageDataUrl.ts';
+import { isRecord } from './isRecord.ts';
 
 /** MIME allowlist for composer image attachments (decoded bytes before base64). */
 export const IMAGE_MIME_ALLOWLIST: ReadonlySet<string> = new Set(OpenableImageMimeType.literals);

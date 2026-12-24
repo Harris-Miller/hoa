@@ -1,10 +1,10 @@
+import { Option, Predicate, Schema } from 'effect';
+
 /**
  * Recognising the Hub's `submit_handoff` tool call in a Session transcript (glossary: Handoff). Never by prompt text:
  * only a call to that tool whose result says the Harness accepted the document counts.
  */
-import { MCP_SERVER_NAME, SubmitHandoffArgs } from '@lib/hub/protocol';
-import { Option, Predicate, Schema } from 'effect';
-
+import { MCP_SERVER_NAME, SubmitHandoffArgs } from '../protocol.ts';
 import { renderHandoffDocument } from './handoffDocument.ts';
 
 /** The tool's success text, also what an accepted call's result carries in a live and a replayed transcript. */

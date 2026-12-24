@@ -1,20 +1,20 @@
 /** The lifecycle atom fns obey the Agent capabilities the fake Agent advertises in its initialize result. */
 import { assert, describe, it } from '@effect/vitest';
+import { initialSessionSnapshot } from '@lib/hub/harness/acpSessionBootstrap';
+import type { SessionSnapshot, SessionStatus } from '@lib/hub/harness/acpSessionBootstrap';
+import { AgentCapabilityMissing } from '@lib/hub/harness/agentCapabilities';
+import type { AgentCapability } from '@lib/hub/harness/agentCapabilities';
+import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
+import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
+import { appendUserChatMessage, reduceSessionUpdate } from '@lib/hub/harness/sessionUpdateReducer';
 import { Effect, Exit } from 'effect';
 
 import { createHostRuntime } from '../createHostRuntime.ts';
-import { initialSessionSnapshot } from '../host/acpSessionBootstrap.ts';
-import type { SessionSnapshot, SessionStatus } from '../host/acpSessionBootstrap.ts';
-import { AgentCapabilityMissing } from '../host/agentCapabilities.ts';
-import type { AgentCapability } from '../host/agentCapabilities.ts';
-import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
-import { appendUserChatMessage, reduceSessionUpdate } from '../host/sessionUpdateReducer.ts';
 import { backendHarnessSnapshotAtom } from './backendState.atoms.ts';
 import type { FakeAgentOpts } from './fakeAgent.testing.ts';
 import { advertise, CLAUDE, CODEX, enableProviders, freshRegistry, installFakeAgent } from './fakeAgent.testing.ts';
 import { handoffSourceKey, handoffSourcesAtom, updateHandoffSource } from './handoffState.atoms.ts';
 import { makeHarnessEventFold } from './harnessEventFold.ts';
-import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';
 import { runAtomFn } from './runAtomFn.testing.ts';
 import { createSessionLifecycleAtoms } from './sessionLifecycle.atoms.ts';

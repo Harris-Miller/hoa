@@ -1,4 +1,5 @@
-import type { ProviderView } from '../../host/providerView.ts';
+import type { ProviderView } from '@lib/hub/harness/providerView';
+
 import { CommandSnippet, ProviderHelp, StatusDot } from './providerPresentation.tsx';
 
 const meta = { title: 'Providers/ProviderUi' };

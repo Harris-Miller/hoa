@@ -1,4 +1,6 @@
 import { RegistryContext, useAtomSet, useAtomValue } from '@effect/atom-react';
+import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
+import { PROVIDER_META } from '@lib/hub/harness/providerView';
 import { useCallback, useContext, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 
@@ -15,8 +17,6 @@ import {
   removeAtomFn,
   setProviderEnabledAtomFn,
 } from '../../atoms/boundHarnessAtoms.ts';
-import type { AgentLaunchTarget } from '../../host/agentLaunchTarget.ts';
-import { PROVIDER_META } from '../../host/providerView.ts';
 
 export type ProviderAction =
   | { readonly kind: 'checkLatest' | 'download' | 'enable' }

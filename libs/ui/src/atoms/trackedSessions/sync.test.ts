@@ -2,18 +2,18 @@ import { resolve } from 'node:path';
 
 import { assert, describe, it } from '@effect/vitest';
 import { mapFsTestServices } from '@lib/hoa-home/testing';
+import type { HistoryEntry } from '@lib/hub/harness/acpSessionBootstrap';
+import { toLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
+import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
+import { setSessionArchived } from '@lib/hub/harness/harnessStateTransitions';
 import { StoreNotReady } from '@lib/hub/protocol';
 import { Effect, Layer } from 'effect';
 
-import type { HistoryEntry } from '../../host/acpSessionBootstrap.ts';
-import { toLaunchTarget } from '../../host/agentLaunchTarget.ts';
-import { setSessionArchived } from '../../host/harnessStateTransitions.ts';
 import type { TestHub } from '../../host/hubStore.testing.ts';
 import { installHubStore } from '../../host/hubStore.ts';
 import { backendHarnessSnapshotAtom, selectedAtom } from '../backendState.atoms.ts';
 import { CODEX, freshRegistry, installFakeAgent } from '../fakeAgent.testing.ts';
 import { hydrateHarnessCaches, settleHarnessSync } from '../harnessHydration.ts';
-import { updateHarnessSnapshot } from '../harnessSnapshot.ts';
 import { hubRows, seedHub } from '../hubProjects.testing.ts';
 import { addProject, removeTrackedSession, upsertTrackedSessions } from '../legacyStores.testing.ts';
 import { listedSessionHistoryAtom, visibleListedSessionHistoryAtom } from '../listedCwds.atoms.ts';

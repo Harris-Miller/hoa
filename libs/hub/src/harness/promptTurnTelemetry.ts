@@ -1,5 +1,4 @@
 import type { StopReason } from '@lib/effect-acp';
-import { ACP_SESSION_ID } from '@lib/hub/telemetryKeys';
 /**
  * Prompt turn telemetry: what happened during one `session/prompt`, when, and whether it finished, never what was
  * said. One record per in-flight turn, owned by the Backend connection. It parents Agent→Client spans, opens a child
@@ -8,6 +7,7 @@ import { ACP_SESSION_ID } from '@lib/hub/telemetryKeys';
 import { Clock, Effect, Exit, Schema } from 'effect';
 import type { Tracer } from 'effect';
 
+import { ACP_SESSION_ID } from '../telemetryKeys.ts';
 import type { AcpTelemetry, SessionUpdateSummary } from './acpTelemetry.ts';
 import { promptTurnTelemetry, sessionUpdateTelemetry } from './acpTelemetry.ts';
 

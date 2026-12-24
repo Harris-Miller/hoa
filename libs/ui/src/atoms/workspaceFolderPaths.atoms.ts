@@ -1,8 +1,7 @@
 import { normalizeProjectDirectories } from '@lib/hoa-home';
+import { normalizeSessionDirectories } from '@lib/hub/harness/sessionDirectories';
+import type { SessionDirectories } from '@lib/hub/harness/sessionDirectories';
 import { Atom } from 'effect/reactivity';
-
-import { normalizeSessionDirectories } from '../host/sessionDirectories.ts';
-import type { SessionDirectories } from '../host/sessionDirectories.ts';
 
 /** Absolute file-scheme Workspace folder paths (extension order). Empty = no folder. */
 export const workspaceFolderPathsAtom = Atom.make<readonly string[]>([]).pipe(Atom.keepAlive);

@@ -1,11 +1,11 @@
 import type { ElicitationContent } from '@lib/effect-acp';
+import type { ElicitationSummary } from '@lib/hub/harness/sessionUpdateReducer';
 import { useEffect, useRef } from 'react';
 import type { FC, KeyboardEvent } from 'react';
 
 import { Button } from '#ui/button';
 
 import { openChatLink } from '../../../host/openChatLink.ts';
-import type { ElicitationSummary } from '../../../host/sessionUpdateReducer.ts';
 import { hostRunPromise } from '../../../hostRuntime.ts';
 import { isOpenableUrl } from './isOpenableUrl.ts';
 import { PendingCardShell } from './PendingCardShell.tsx';

@@ -4,10 +4,10 @@
 import { acpErrorMessage, isAuthRequiredError } from '@lib/effect-acp';
 import { Cause, Option, Predicate } from 'effect';
 
-import { isRecord } from '../isRecord.ts';
 import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
 import { classifyVendorAuthFailure, notAuthenticatedMessage } from './authMessages.ts';
 import type { HarnessFailure } from './harnessFailure.ts';
+import { isRecord } from './isRecord.ts';
 import { isAcpError } from './requestError.ts';
 
 const formatError = (error: unknown): string => {

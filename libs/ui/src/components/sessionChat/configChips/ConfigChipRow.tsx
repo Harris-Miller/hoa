@@ -1,10 +1,10 @@
 import { useAtomValue } from '@effect/atom-react';
+import type { NormalizedConfigOption } from '@lib/hub/harness/acpSessionBootstrap';
+import type { ConfigValueDiff } from '@lib/hub/harness/sessionConfiguration';
 import { useMemo } from 'react';
 import type { FC } from 'react';
 
 import { modelPickerPrefsAtom } from '../../../atoms/userSettings/userSettingsDocument.atoms.ts';
-import type { NormalizedConfigOption } from '../../../host/acpSessionBootstrap.ts';
-import type { ConfigValueDiff } from '../../../host/sessionConfiguration.ts';
 import { partitionComposerConfigOptions } from './partitionComposerConfigOptions.ts';
 import { SessionAccessChip } from './SessionAccessChip.tsx';
 import { SessionAgentChip } from './SessionAgentChip.tsx';

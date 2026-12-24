@@ -1,7 +1,7 @@
+import type { UnifiedHistoryEntry } from '@lib/hub/harness/acpSessionBootstrap';
 import { Archive, ArchiveRestore, Moon, Pencil, Trash2 } from 'lucide-react';
 import type { FC } from 'react';
 
-import type { UnifiedHistoryEntry } from '../../../host/acpSessionBootstrap.ts';
 import { IconTooltipButton } from '../../IconTooltipButton.tsx';
 import { SessionActionsMenu } from '../../sessionHistory/SessionActionsMenu.tsx';
 import { useSessionActions } from '../../sessionHistory/useSessionActions.ts';

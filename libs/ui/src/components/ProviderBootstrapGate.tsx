@@ -3,6 +3,8 @@
  * Settings load or seed failure shows Retry and never seeds, launches, or overwrites unreadable settings.
  */
 import { RegistryContext, useAtomValue } from '@effect/atom-react';
+import { MOUNTED_AGENT_LAUNCH_TARGETS } from '@lib/hub/harness/agentLaunchTarget';
+import { runStartupRuntimeCleanup } from '@lib/hub/harness/providerRuntime';
 import { Cause, Effect } from 'effect';
 import { AsyncResult } from 'effect/reactivity';
 import { useCallback, useContext, useState } from 'react';
@@ -10,9 +12,7 @@ import type { FC, ReactNode } from 'react';
 
 import { providerBootstrapDoneAtom } from '../atoms/backendState.atoms.ts';
 import { userSettingsAtom } from '../atoms/boundHarnessAtoms.ts';
-import { MOUNTED_AGENT_LAUNCH_TARGETS } from '../host/agentLaunchTarget.ts';
 import { seedProviderEnabledIfAbsent } from '../host/providerBootstrap.ts';
-import { runStartupRuntimeCleanup } from '../host/providerRuntime.ts';
 import { hostRuntime } from '../hostRuntime.ts';
 import { GateProgress, GateRetry } from './startupGateParts.tsx';
 import { useStartupTask } from './useStartupTask.ts';

@@ -3,7 +3,6 @@
 import { Predicate } from 'effect';
 import type { Cause } from 'effect';
 
-import { isRecord } from '../isRecord.ts';
 import { NO_AGENT_CAPABILITIES } from './agentCapabilities.ts';
 import type { AgentCapabilities } from './agentCapabilities.ts';
 import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
@@ -12,6 +11,7 @@ import type { RpcWireEntry } from './backendHarness.ts';
 import type { HarnessFailure } from './harnessFailure.ts';
 import { decodeHistoryEntry, withLastPromptTime } from './historyEntry.ts';
 import type { HistoryEntryFields } from './historyEntry.ts';
+import { isRecord } from './isRecord.ts';
 import type { PendingElicitation, PendingPermission } from './pendingInteractions.ts';
 import { normalizeSessionDirectories, omitSessionDirectories } from './sessionDirectories.ts';
 import type { SessionDirectories } from './sessionDirectories.ts';

@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest';
+import type { UnifiedHistoryEntry } from '@lib/hub/harness/acpSessionBootstrap';
 
-import type { UnifiedHistoryEntry } from './acpSessionBootstrap.ts';
 import { groupAndSortSessionsForNav } from './groupAndSortSessionsForNav.ts';
 import { directoryProject, workspaceProject } from './project.testing.ts';
 

@@ -5,16 +5,11 @@
  * Harness at turn end.
  */
 import type { HostServices } from '@lib/context-services';
-import { MAX_SUBAGENT_TEXT_CHARS } from '@lib/hub/protocol';
-import { ACP_CHILD_SESSION_ID, ACP_PARENT_SESSION_ID, sessionAttributes } from '@lib/hub/telemetryKeys';
-import { Deferred, Effect, Exit, Schema, Stream } from 'effect';
-import { AtomRegistry } from 'effect/reactivity';
-
-import { resolveSessionCwd } from '../../host/acpSessionBootstrap.ts';
-import type { AgentLaunchTarget, SessionRef } from '../../host/agentLaunchTarget.ts';
-import { agentLaunchTargetLabel } from '../../host/agentLaunchTarget.ts';
-import { closeOnAgent } from '../../host/closeOnAgent.ts';
-import type { ConfigOptionValues } from '../../host/configProbe.ts';
+import { resolveSessionCwd } from '@lib/hub/harness/acpSessionBootstrap';
+import type { AgentLaunchTarget, SessionRef } from '@lib/hub/harness/agentLaunchTarget';
+import { agentLaunchTargetLabel } from '@lib/hub/harness/agentLaunchTarget';
+import type { ConfigOptionValues } from '@lib/hub/harness/configProbe';
+import { committedHarnessSnapshot, updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
 import {
   addChildMirror,
   addChildRowToRootEntry,
@@ -24,18 +19,23 @@ import {
   markSessionInactive,
   projectChildOnto,
   setMirrorWorkState,
-} from '../../host/harnessStateTransitions.ts';
+} from '@lib/hub/harness/harnessStateTransitions';
+import { describeError, isAcpError, RequestErrorDetail, requestErrorDetail } from '@lib/hub/harness/requestError';
+import { applySessionConfigValues } from '@lib/hub/harness/sessionConfigChange';
+import { normalizeSessionDirectories } from '@lib/hub/harness/sessionDirectories';
+import { createSession } from '@lib/hub/harness/sessionRpc';
+import { lastAgentMessage } from '@lib/hub/harness/sessionUpdateReducer';
+import { MAX_SUBAGENT_TEXT_CHARS } from '@lib/hub/protocol';
+import { ACP_CHILD_SESSION_ID, ACP_PARENT_SESSION_ID, sessionAttributes } from '@lib/hub/telemetryKeys';
+import { Deferred, Effect, Exit, Schema, Stream } from 'effect';
+import { AtomRegistry } from 'effect/reactivity';
+
+import { closeOnAgent } from '../../host/closeOnAgent.ts';
 import { recordSessionLinkBestEffort } from '../../host/hubStore.ts';
-import { describeError, isAcpError, RequestErrorDetail, requestErrorDetail } from '../../host/requestError.ts';
-import { normalizeSessionDirectories } from '../../host/sessionDirectories.ts';
-import { createSession } from '../../host/sessionRpc.ts';
-import { lastAgentMessage } from '../../host/sessionUpdateReducer.ts';
 import { validateSubagentConfig } from '../../host/subagentTargets.ts';
 import { backendHarnessSnapshotAtom } from '../backendState.atoms.ts';
-import { committedHarnessSnapshot, updateHarnessSnapshot } from '../harnessSnapshot.ts';
 import { cancelPromptTurn, sendPromptTurn, sessionIn } from '../promptTurn.ts';
 import type { PromptTurnResult } from '../promptTurn.ts';
-import { applySessionConfigValues } from '../sessionConfigChange.ts';
 import { usableSubagentTarget } from '../subagentTargets.atoms.ts';
 import {
   allLinks,

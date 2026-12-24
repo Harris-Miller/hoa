@@ -1,11 +1,11 @@
 import { useAtomSet, useAtomValue } from '@effect/atom-react';
+import type { UnifiedHistoryEntry } from '@lib/hub/harness/acpSessionBootstrap';
+import { resolveSessionDirectories } from '@lib/hub/harness/sessionDirectories';
 import type { FC } from 'react';
 
 import { backendHarnessSnapshotAtom } from '../../atoms/backendState.atoms.ts';
 import { applySessionDirectoriesAtomFn } from '../../atoms/boundHarnessAtoms.ts';
-import type { UnifiedHistoryEntry } from '../../host/acpSessionBootstrap.ts';
 import { effectiveCwdOf } from '../../host/reopenCwd.ts';
-import { resolveSessionDirectories } from '../../host/sessionDirectories.ts';
 import { canApplySessionDirectoriesLive } from '../../host/sessionDirectoriesLive.ts';
 import { AdditionalDirectoriesDialog } from '../AdditionalDirectoriesDialog.tsx';
 

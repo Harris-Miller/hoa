@@ -1,4 +1,5 @@
 import { useAtomValue } from '@effect/atom-react';
+import { prepareChatMarkdownText } from '@lib/hub/harness/stripEmbeddedContextBlocks';
 import type { BlockNode } from '@tanstack/markdown';
 import { parseMarkdown } from '@tanstack/markdown/parser';
 import { renderBlockReact } from '@tanstack/markdown/react';
@@ -13,7 +14,6 @@ import { chatLinkUrlTransform } from '../../../../host/openChatLink.ts';
 import { markdownComponents, tanstackOptions } from './markdownOptions.ts';
 import { splitMarkdownBlocks } from './streamingBlocks.ts';
 import type { BlockSplit } from './streamingBlocks.ts';
-import { prepareChatMarkdownText } from './stripEmbeddedContextBlocks.ts';
 
 const remarkPlugins = [remarkGfm];
 

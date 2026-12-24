@@ -1,11 +1,11 @@
+import { describeToolStatus, MIN_NODE_VERSION_LABEL } from '@lib/hub/harness/nodePrerequisite';
+import type { NodePrerequisite } from '@lib/hub/harness/nodePrerequisite';
 import type { FC } from 'react';
 
 import { Alert } from '#ui/alert';
 import { Button } from '#ui/button';
 import { Spinner } from '#ui/spinner';
 
-import { describeToolStatus, MIN_NODE_VERSION_LABEL } from '../host/nodePrerequisite.ts';
-import type { NodePrerequisite } from '../host/nodePrerequisite.ts';
 import { BlockingDialog } from './BlockingDialog.tsx';
 
 export const NodeRequiredDialogView: FC<{

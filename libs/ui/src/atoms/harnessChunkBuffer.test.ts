@@ -1,15 +1,15 @@
 import { assert, it } from '@effect/vitest';
+import { initialSessionSnapshot } from '@lib/hub/harness/acpSessionBootstrap';
+import type { BackendHarnessSnapshot } from '@lib/hub/harness/acpSessionBootstrap';
+import { settleBufferedChunks, STREAM_FLUSH_WINDOW_MS } from '@lib/hub/harness/harnessChunkBuffer';
+import { backendHarnessSnapshotAtom, updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
+import { applyLiveSessionUpdate } from '@lib/hub/harness/harnessStateTransitions';
 import { Effect } from 'effect';
 import { AtomRegistry } from 'effect/reactivity';
 import { vi } from 'vitest';
 
-import { initialSessionSnapshot } from '../host/acpSessionBootstrap.ts';
-import type { BackendHarnessSnapshot } from '../host/acpSessionBootstrap.ts';
-import { applyLiveSessionUpdate } from '../host/harnessStateTransitions.ts';
 import { CODEX } from './fakeAgent.testing.ts';
-import { settleBufferedChunks, STREAM_FLUSH_WINDOW_MS } from './harnessChunkBuffer.ts';
 import { makeHarnessEventFold } from './harnessEventFold.ts';
-import { backendHarnessSnapshotAtom, updateHarnessSnapshot } from './harnessSnapshot.ts';
 
 /** Fake timers for the test's scope, restored when the scope closes. */
 const useFakeTimers = Effect.acquireRelease(

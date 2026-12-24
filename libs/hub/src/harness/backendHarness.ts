@@ -10,6 +10,8 @@ import type {
   RequestPermissionRequest,
   RequestPermissionResponse,
 } from '@lib/effect-acp';
+import { Cause, Effect, Exit } from 'effect';
+
 import {
   ACP_LAUNCH_TARGET,
   CODE_NAMESPACE,
@@ -17,9 +19,7 @@ import {
   FAILURE_TAG,
   PROCESS_PID,
   RETRY_MAX_ATTEMPTS,
-} from '@lib/hub/telemetryKeys';
-import { Cause, Effect, Exit } from 'effect';
-
+} from '../telemetryKeys.ts';
 import { makeAcpLaunchCommand } from './acpLaunchCommand.ts';
 import type { AcpBootstrapPhase } from './acpSessionBootstrap.ts';
 import { agentCapabilitiesFrom, clientCapabilitiesFor, supportsMcpHttp } from './agentCapabilities.ts';

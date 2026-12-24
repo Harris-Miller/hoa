@@ -1,11 +1,11 @@
 import type { Base64Image } from '@lib/context-services';
 import { OpenableImageMimeType, OpenFile, OpenUrl } from '@lib/context-services';
+import { parseDataUrlBase64 } from '@lib/hub/harness/imageDataUrl';
+import { WINDOWS_DRIVE } from '@lib/hub/harness/windowsDrive';
 import type { UrlTransform } from '@tanstack/markdown';
 import { Effect, Option, Schema } from 'effect';
 import { Path } from 'effect/Path';
 import { defaultUrlTransform } from 'react-markdown';
-
-import { parseDataUrlBase64 } from './imageDataUrl.ts';
 
 export type ChatLink =
   | { readonly kind: 'url'; readonly url: string }
@@ -13,7 +13,6 @@ export type ChatLink =
   | { readonly kind: 'path'; readonly path: string; readonly cwd: string; readonly line?: number };
 
 const SCHEME = /^[a-z][a-z0-9+.-]*:/i;
-export const WINDOWS_DRIVE = /^[a-z]:[\\/]/i;
 
 /** Agents link workspace files as plain paths (`libs/x.ts#L3`, `/abs/dir`), not `file://` URIs. */
 const classifyPathHref = (href: string, cwd: string): ChatLink | undefined => {

@@ -1,10 +1,10 @@
 import { catalogCommandKey } from '@lib/hoa-home';
+import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
+import type { AvailableCommand } from '@lib/hub/harness/sessionUpdateReducer';
 import { Fzf } from 'fzf';
 
-import type { AgentLaunchTarget } from '../../../../host/agentLaunchTarget.ts';
 import { isCommandHidden } from '../../../../host/commandVisibilityPrefs.ts';
 import type { CommandVisibilityPrefs } from '../../../../host/commandVisibilityPrefs.ts';
-import type { AvailableCommand } from '../../../../host/sessionUpdateReducer.ts';
 
 export type ComposerCommandTriggerKind = 'dollar' | 'slash';
 

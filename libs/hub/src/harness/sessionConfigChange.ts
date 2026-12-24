@@ -1,4 +1,3 @@
-import { sessionAttributes } from '@lib/hub/telemetryKeys';
 /**
  * Session configuration changes: every `session/set_config_option` the Harness sends (glossary: Session configuration,
  * Config change, Lazy hydrate; desktop ADR-0007, ADR-0016).
@@ -36,14 +35,15 @@ import { sessionAttributes } from '@lib/hub/telemetryKeys';
 import { Cause, Effect, Exit, Schema } from 'effect';
 import type { AtomRegistry } from 'effect/reactivity';
 
-import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
-import type { ConfigOptionValues } from '../host/configProbe.ts';
-import { applyConfigResult, beginConfigChange, endConfigChange } from '../host/harnessStateTransitions.ts';
-import { configValueDiffs, recommendedValueDiffs } from '../host/sessionConfiguration.ts';
-import type { ConfigValueDiff } from '../host/sessionConfiguration.ts';
-import { setConfigOption } from '../host/sessionRpc.ts';
-import { annotateSessionLogs } from '../host/sessionTelemetry.ts';
+import { sessionAttributes } from '../telemetryKeys.ts';
+import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
+import type { ConfigOptionValues } from './configProbe.ts';
 import { backendHarnessSnapshotAtom, modifyHarnessSnapshot, updateHarnessSnapshot } from './harnessSnapshot.ts';
+import { applyConfigResult, beginConfigChange, endConfigChange } from './harnessStateTransitions.ts';
+import { configValueDiffs, recommendedValueDiffs } from './sessionConfiguration.ts';
+import type { ConfigValueDiff } from './sessionConfiguration.ts';
+import { setConfigOption } from './sessionRpc.ts';
+import { annotateSessionLogs } from './sessionTelemetry.ts';
 
 type Registry = AtomRegistry.AtomRegistry;
 

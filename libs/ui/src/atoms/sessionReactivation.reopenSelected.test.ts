@@ -1,13 +1,13 @@
 /** `reopenSelectionAfterRestart` (Provider runtime install): the still-Selected session is reopened on the new process. */
 import { assert, describe, it } from '@effect/vitest';
+import { initialSessionSnapshot } from '@lib/hub/harness/acpSessionBootstrap';
+import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
+import { reconcileConnectionLost } from '@lib/hub/harness/harnessStateTransitions';
 import { Deferred, Effect, Fiber } from 'effect';
 
-import { initialSessionSnapshot } from '../host/acpSessionBootstrap.ts';
-import { reconcileConnectionLost } from '../host/harnessStateTransitions.ts';
 import { backendHarnessSnapshotAtom, selectedAtom } from './backendState.atoms.ts';
 import { advertise, CLAUDE, freshRegistry, installFakeAgent, installFakeHub } from './fakeAgent.testing.ts';
 import { BackendRestartFailed } from './harness.atoms.ts';
-import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';
 import {
   captureStateBeforeRestart,

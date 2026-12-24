@@ -1,13 +1,13 @@
 import { assert, describe, it } from '@effect/vitest';
+import { initialBackendHarnessSnapshot } from '@lib/hub/harness/acpSessionBootstrap';
+import { NO_AGENT_CAPABILITIES } from '@lib/hub/harness/agentCapabilities';
+import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
 import { Effect } from 'effect';
 import { AtomRegistry } from 'effect/reactivity';
 
 import { createHostRuntime } from '../createHostRuntime.ts';
-import { initialBackendHarnessSnapshot } from '../host/acpSessionBootstrap.ts';
-import { NO_AGENT_CAPABILITIES } from '../host/agentCapabilities.ts';
 import { backendHarnessSnapshotAtom } from './backendState.atoms.ts';
 import { connectFakeAgent } from './fakeAgent.testing.ts';
-import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';
 import { runAtomFn } from './runAtomFn.testing.ts';
 import { createSessionLifecycleAtoms } from './sessionLifecycle.atoms.ts';

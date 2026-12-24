@@ -1,5 +1,8 @@
 import type { HostServices } from '@lib/context-services';
-import type { McpServer } from '@lib/effect-acp';
+import { mcpToolPreapprovalMeta } from '@lib/hub/harness/agentCapabilities';
+import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
+import { agentLaunchTargetLabel } from '@lib/hub/harness/agentLaunchTarget';
+import type { McpInjection, McpSessions } from '@lib/hub/harness/mcpSessions';
 /**
  * Per-session hub credentials. Each session the Harness creates or loads gets its own bearer token, injected as the
  * hub MCP server on that session RPC; a tool call routed back from the hub names its session by that token. Also
@@ -9,9 +12,6 @@ import { HUB_TOOL_NAMES, MCP_SERVER_NAME } from '@lib/hub/protocol';
 import type { HubToolName } from '@lib/hub/protocol';
 import { Duration, Effect } from 'effect';
 
-import { mcpToolPreapprovalMeta } from './agentCapabilities.ts';
-import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
-import { agentLaunchTargetLabel } from './agentLaunchTarget.ts';
 import { awaitHub, currentHub, hubAvailability } from './hubConnection.ts';
 import type { HubAvailability } from './hubConnection.ts';
 import type { HubToolContext, HubToolHandler } from './hubToolHandler.ts';
@@ -139,18 +139,6 @@ export const revokeLaunchTargetMcp = (launchTarget: AgentLaunchTarget): Effect.E
     }),
   );
 
-/** What one session RPC's params carry for the hub: its MCP servers, and any provider `_meta` that goes with them. */
-export type McpParams = { readonly _meta?: Record<string, unknown>; readonly mcpServers: McpServer[] };
-
-/** The hub's part of one session RPC's params, plus how to finish (bind) or undo (abandon) the credential behind it. */
-export type McpInjection = {
-  readonly abandon: Effect.Effect<void>;
-  /** Record the session's status once its id is known (the RPC succeeded). */
-  readonly bind: (sessionId: string) => Effect.Effect<void>;
-  /** Spread into the session RPC's params. */
-  readonly params: McpParams;
-};
-
 /** No MCP server for this session; once it exists, it is recorded as unconnected with `reason`. */
 const noMcp = (launchTarget: AgentLaunchTarget, reason: string): McpInjection => ({
   abandon: Effect.void,
@@ -275,4 +263,11 @@ export const handleHubToolCall = (
     },
     ctx,
   );
+};
+
+/** {@link McpSessions} over this window's hub client. */
+export const hubMcpSessions: McpSessions = {
+  begin: beginMcp,
+  revokeLaunchTarget: revokeLaunchTargetMcp,
+  revokeSession: revokeSessionMcp,
 };

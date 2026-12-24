@@ -1,8 +1,8 @@
+import { forksAtMessage } from '@lib/hub/harness/agentCapabilities';
+import { hasPendingInteraction } from '@lib/hub/harness/pendingInteractions';
+import { rewindCursorForItem } from '@lib/hub/harness/sessionUpdateReducer';
 import { Atom } from 'effect/reactivity';
 
-import { forksAtMessage } from '../host/agentCapabilities.ts';
-import { hasPendingInteraction } from '../host/pendingInteractions.ts';
-import { rewindCursorForItem } from '../host/sessionUpdateReducer.ts';
 import {
   selectedAtom,
   selectedBackendHarnessBackgroundActiveAtom,

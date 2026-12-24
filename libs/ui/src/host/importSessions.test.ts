@@ -1,4 +1,5 @@
 import { assert, describe, it } from '@effect/vitest';
+import { MAX_LIST_PAGES } from '@lib/hub/harness/listSessionPages';
 import { Effect } from 'effect';
 
 import {
@@ -10,7 +11,6 @@ import {
   resetImportTargetError,
   targetsWithMorePages,
 } from './importSessions.ts';
-import { MAX_LIST_PAGES } from './listSessionPages.ts';
 
 const row = (sessionId: string, lastPromptAt?: string) => ({
   cwd: '/w',

@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest';
+import type { ChatItem } from '@lib/hub/harness/sessionUpdateReducer';
 
-import type { ChatItem } from '../../../host/sessionUpdateReducer.ts';
 import { latestPlanFilePath } from './latestPlanFilePath.ts';
 
 const call = (id: string, planFilePath?: string): ChatItem => ({

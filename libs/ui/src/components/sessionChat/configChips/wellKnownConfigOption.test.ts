@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest';
+import type { NormalizedConfigOption } from '@lib/hub/harness/acpSessionBootstrap';
 
-import type { NormalizedConfigOption } from '../../../host/acpSessionBootstrap.ts';
 import {
   isFastOption,
   isPlanOn,

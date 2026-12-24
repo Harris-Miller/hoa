@@ -1,12 +1,11 @@
+import type { NormalizedConfigOption } from '@lib/hub/harness/acpSessionBootstrap';
+import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
+import type { ConfigOptionIndex, ConfigOptionValues } from '@lib/hub/harness/configProbe';
 /**
  * What `list_subagent_targets` tells an agent: per usable launch target, its models and each model's selectable
  * Config options, read from the Config option index. Pure, so the output shape is testable alone.
  */
 import type { SubagentTarget } from '@lib/hub/protocol';
-
-import type { NormalizedConfigOption } from './acpSessionBootstrap.ts';
-import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
-import type { ConfigOptionIndex, ConfigOptionValues } from './configProbe.ts';
 
 export type SubagentTargetInput = {
   /** Whether the target's agent accepts the Hub, i.e. the child may use Hub tools itself. */

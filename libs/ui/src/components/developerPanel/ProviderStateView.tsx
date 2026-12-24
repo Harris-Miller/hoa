@@ -1,4 +1,6 @@
 import { useAtomValue } from '@effect/atom-react';
+import type { NormalizedCapability, NormalizedInitializeState } from '@lib/hub/harness/acpSessionBootstrap';
+import { normalizeInitialize } from '@lib/hub/harness/acpSessionBootstrap';
 import { cn } from 'cn';
 import type { FC } from 'react';
 
@@ -6,8 +8,6 @@ import { Badge } from '#ui/badge';
 import { Separator } from '#ui/separator';
 
 import { allInitializeResultsAtom, allLaunchTargetPhasesAtom } from '../../atoms/backendState.atoms.ts';
-import type { NormalizedCapability, NormalizedInitializeState } from '../../host/acpSessionBootstrap.ts';
-import { normalizeInitialize } from '../../host/acpSessionBootstrap.ts';
 import { ProviderPhaseStatus } from '../ProviderPhaseStatus.tsx';
 import { Caption, Section, SectionCard } from './SessionStateView.tsx';
 

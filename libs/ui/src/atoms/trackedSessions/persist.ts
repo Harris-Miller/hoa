@@ -4,22 +4,22 @@
  * Implementation: import `./index.ts` from outside this directory.
  */
 import type { HostServices } from '@lib/context-services';
+import type { HistoryEntry } from '@lib/hub/harness/acpSessionBootstrap';
+import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
+import { updateHarnessSnapshot } from '@lib/hub/harness/harnessSnapshot';
+import { replaceSessionHistory } from '@lib/hub/harness/harnessStateTransitions';
+import { decodeHistoryEntry } from '@lib/hub/harness/historyEntry';
+import { annotateLaunchTargetLogs } from '@lib/hub/harness/sessionTelemetry';
 import type { StoreError, StoreTrackedSession } from '@lib/hub/protocol';
 import { Effect, Exit, Option, Redacted } from 'effect';
 import { ChildProcessSpawner } from 'effect/process';
 import type { AtomRegistry } from 'effect/reactivity';
 import { Atom } from 'effect/reactivity';
 
-import type { HistoryEntry } from '../../host/acpSessionBootstrap.ts';
-import type { AgentLaunchTarget } from '../../host/agentLaunchTarget.ts';
 import { inferProjectInRepo } from '../../host/gitRepoRoot.ts';
-import { replaceSessionHistory } from '../../host/harnessStateTransitions.ts';
-import { decodeHistoryEntry } from '../../host/historyEntry.ts';
 import { hubStore } from '../../host/hubStore.ts';
 import { inferProject } from '../../host/projectResolution.ts';
-import { annotateLaunchTargetLogs } from '../../host/sessionTelemetry.ts';
 import { backendHarnessSnapshotAtom } from '../backendState.atoms.ts';
-import { updateHarnessSnapshot } from '../harnessSnapshot.ts';
 import { projectsAtom } from '../projectsState.atoms.ts';
 import { sessionListScopeAtom } from '../sessionListScope.atoms.ts';
 import { ensureWorkspaceProject } from '../workspaceProject.ts';

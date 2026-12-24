@@ -4,15 +4,15 @@
  */
 import { defaultSettings } from '@lib/hoa-home';
 import type { readUserSettings, UserSettings } from '@lib/hoa-home';
+import type { AgentLaunchTarget } from '@lib/hub/harness/agentLaunchTarget';
+import { EMPTY_MODEL_PICKER_PREFS } from '@lib/hub/harness/modelPickerPrefs';
+import type { ModelPickerPrefs } from '@lib/hub/harness/modelPickerPrefs';
 import type { Effect } from 'effect';
 import { AsyncResult, Atom } from 'effect/reactivity';
 import type { AtomRegistry } from 'effect/reactivity';
 
-import type { AgentLaunchTarget } from '../../host/agentLaunchTarget.ts';
 import { EMPTY_COMMAND_VISIBILITY_PREFS } from '../../host/commandVisibilityPrefs.ts';
 import type { CommandVisibilityPrefs } from '../../host/commandVisibilityPrefs.ts';
-import { EMPTY_MODEL_PICKER_PREFS } from '../../host/modelPickerPrefs.ts';
-import type { ModelPickerPrefs } from '../../host/modelPickerPrefs.ts';
 
 export type UserSettingsLoadError = Effect.Error<ReturnType<typeof readUserSettings>>;
 
