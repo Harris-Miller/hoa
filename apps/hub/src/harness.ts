@@ -1,15 +1,24 @@
 /**
  * The Agent Harness running in the Hub: its own `AtomRegistry`, Node host services rooted at the Hub's HOA home, the
- * shared Provider lifecycle and event fold, and orphan cleanup. Apps still run their own Harness, so nothing starts a
- * Provider here until a caller asks.
+ * shared Provider lifecycle and event fold, and orphan cleanup. Startup prepares settings, then starts enabled Providers.
  */
 import { NodeServices } from '@effect/platform-node';
 import { AtomicFile, OS } from '@lib/context-services';
 import { OSLive } from '@lib/context-services-node';
-import { readCommandCatalogCache, readConfigOptionIndexCache, readWorkspaceFolders } from '@lib/hoa-home';
+import type { ProviderDistribution } from '@lib/hoa-home';
+import {
+  normalizeProjectDirectories,
+  readCommandCatalogCache,
+  readConfigOptionIndexCache,
+  readWorkspaceFolders,
+} from '@lib/hoa-home';
 import { isSessionActiveOrActivating, isUsablePhase } from '@lib/orchestration/harness/acpSessionBootstrap';
 import type { NormalizedSessionInfo, SharedComposerDraft } from '@lib/orchestration/harness/acpSessionBootstrap';
-import { ALL_AGENT_LAUNCH_TARGETS, toLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import {
+  ALL_AGENT_LAUNCH_TARGETS,
+  MOUNTED_AGENT_LAUNCH_TARGETS,
+  toLaunchTarget,
+} from '@lib/orchestration/harness/agentLaunchTarget';
 import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
 import { rootAncestor } from '@lib/orchestration/harness/ancestry';
 import {
@@ -18,6 +27,7 @@ import {
   configOptionIndexAtom,
 } from '@lib/orchestration/harness/backendAtoms';
 import { probeFreshConfigOptionIndex } from '@lib/orchestration/harness/backendHarness';
+import { closeOnAgent } from '@lib/orchestration/harness/closeOnAgent';
 import type { ComposerImageAttachment } from '@lib/orchestration/harness/composerImageAttachment';
 import {
   composerImageAttachmentFromPath,
@@ -25,6 +35,7 @@ import {
   ImageAttachmentRejected,
 } from '@lib/orchestration/harness/composerImageAttachment';
 import type { ConfigOptionValues } from '@lib/orchestration/harness/configProbe';
+import { findExecutableOnPath } from '@lib/orchestration/harness/findExecutableOnPath';
 import type { ForkPoint } from '@lib/orchestration/harness/forkPoint';
 import { effectiveSeedText, effectiveSourceGuidance } from '@lib/orchestration/harness/handoffMode';
 import type { HandoffMode } from '@lib/orchestration/harness/handoffMode';
@@ -40,6 +51,7 @@ import {
   bindSession,
   dropSession,
   endSessionClose,
+  markSessionInactive,
   releaseSession,
   reviveSession,
   setSessionDraft,
@@ -64,6 +76,7 @@ import {
   purgeSupersededRuntimes,
   readRuntimeSnapshot,
   resolveLatestRuntime,
+  runStartupRuntimeCleanup,
 } from '@lib/orchestration/harness/providerRuntime';
 import {
   applySessionConfigValues,
@@ -72,11 +85,20 @@ import {
 } from '@lib/orchestration/harness/sessionConfigChange';
 import type { NewSessionConfigResult } from '@lib/orchestration/harness/sessionConfigChange';
 import type { ConfigValueDiff } from '@lib/orchestration/harness/sessionConfiguration';
-import { normalizeSessionDirectories } from '@lib/orchestration/harness/sessionDirectories';
-import { beginSessionDelete, honorsReopenCwd, makeSessionLifecycle } from '@lib/orchestration/harness/sessionLifecycle';
+import {
+  normalizeSessionDirectories,
+  resolveSessionDirectories,
+  sameDirectories,
+} from '@lib/orchestration/harness/sessionDirectories';
+import {
+  beginSessionDelete,
+  effectiveCwdOf,
+  honorsReopenCwd,
+  makeSessionLifecycle,
+} from '@lib/orchestration/harness/sessionLifecycle';
 import { historyEntryFromNew } from '@lib/orchestration/harness/sessionMaterialize';
 import * as sessionRpc from '@lib/orchestration/harness/sessionRpc';
-import { renameSession, rewindSession } from '@lib/orchestration/harness/sessionVerbs';
+import { renameSession, rewindSession, unarchiveSession } from '@lib/orchestration/harness/sessionVerbs';
 import {
   canCancelSubagent,
   descendantSubagents,
@@ -86,7 +108,7 @@ import {
 import { sessionKey } from '@lib/orchestration/protocol';
 import type { ProviderCommand, SessionKey, StoreProject } from '@lib/orchestration/protocol';
 import { sessionAttributes } from '@lib/orchestration/telemetryKeys';
-import { Context, Deferred, Effect, FiberSet, Layer, Schema, Semaphore } from 'effect';
+import { Context, Deferred, Effect, FiberSet, Layer, Redacted, Schema, Semaphore } from 'effect';
 import type { Duration, Scope } from 'effect';
 import { FileSystem } from 'effect/FileSystem';
 import { Path } from 'effect/Path';
@@ -128,6 +150,7 @@ export type HubHarnessOptions = {
   /** Bound on each agent call of orphan cleanup. */
   readonly closeTimeout?: Duration.Input;
   readonly keepAwake?: boolean;
+  readonly deferSettingsLoad?: boolean;
 };
 
 export const makeHubHarness = Effect.fnUntraced(function* (
@@ -172,6 +195,7 @@ export const makeHubHarness = Effect.fnUntraced(function* (
     Effect.provide(effect, providerServices);
 
   const settings = yield* makeHubSettings(replaceFileString).pipe(Effect.provide(services));
+  if (options.deferSettingsLoad !== true) yield* settings.load.pipe(Effect.ignore);
   if (options.keepAwake !== false) {
     const enabled = Atom.make(settings.current().keepAwakeEnabled !== false).pipe(Atom.keepAlive);
     const unsubscribe = settings.subscribe(snapshot => {
@@ -438,6 +462,86 @@ export const makeHubHarness = Effect.fnUntraced(function* (
       return lifecycle.reopenSession(registry, ref);
     });
 
+  const applyDirectories = Effect.fnUntraced(function* (
+    ref: SessionKey,
+    directories: readonly string[],
+    history: NormalizedSessionInfo | undefined,
+  ) {
+    const { launchTarget, sessionId } = ref;
+    const snapshot = committedHarnessSnapshot(registry, launchTarget);
+    const entry = history ?? snapshot.sessionHistory.find(row => row.sessionId === sessionId);
+    if (entry === undefined) return undefined;
+    const session = snapshot.sessions[sessionId];
+    const wanted = normalizeProjectDirectories(entry.cwd, directories);
+    if (sameDirectories(wanted, resolveSessionDirectories(session, entry).additionalDirectories)) return undefined;
+    const active = session?.status === 'active';
+    if (
+      session !== undefined &&
+      (session.pendingClientRequest !== undefined ||
+        session.pendingCloses !== undefined ||
+        sessionHasLiveWork(snapshot, session))
+    ) {
+      return yield* Effect.fail(new Error('The Session is busy.'));
+    }
+
+    const reload =
+      active &&
+      snapshot.agentCapabilities.sessionAdditionalDirectories &&
+      (snapshot.agentCapabilities.sessionLoad ||
+        (snapshot.agentCapabilities.sessionResume && session.transcript.items.length > 0));
+    const { additionalDirectories: _previous, ...rest } = entry;
+    const next = {
+      ...rest,
+      ...(wanted.length === 0 ? {} : { additionalDirectories: wanted }),
+      directoriesEdited: true,
+    } as const;
+    const write = (row: NormalizedSessionInfo) => {
+      updateHarnessSnapshot(registry, launchTarget, current => upsertIntoSnapshot(current, { historyEntry: row }));
+    };
+    if (!reload) {
+      write(next);
+      return wanted;
+    }
+
+    const inPlace = session.cwd === undefined ? {} : { liveCwd: session.cwd };
+    const blocked = beginSessionDelete(registry, ref);
+    if (blocked !== undefined) return yield* blocked;
+    yield* closeOnAgent(snapshot.agentCapabilities, launchTarget, sessionId).pipe(
+      Effect.ensuring(
+        Effect.sync(() => {
+          updateHarnessSnapshot(registry, launchTarget, current => endSessionClose(current, sessionId));
+        }),
+      ),
+    );
+    updateHarnessSnapshot(registry, launchTarget, current => {
+      const inactive = markSessionInactive(current, sessionId);
+      const live = inactive.sessions[sessionId];
+      if (live === undefined) return inactive;
+      const { additionalDirectories: _old, ...metadata } = live;
+      return {
+        ...inactive,
+        sessions: {
+          ...inactive.sessions,
+          [sessionId]: {
+            ...metadata,
+            ...(wanted.length === 0 ? {} : { additionalDirectories: wanted }),
+            directoriesEdited: true,
+          },
+        },
+      };
+    });
+    write(next);
+    const result = yield* Effect.exit(lifecycle.reopenSession(registry, ref, inPlace));
+    if (result._tag === 'Success' && result.value._tag === 'Activated') return wanted;
+    updateHarnessSnapshot(registry, launchTarget, current => {
+      const { [sessionId]: _failed, ...sessions } = current.sessions;
+      return { ...current, sessions };
+    });
+    write(entry);
+    yield* lifecycle.reopenSession(registry, ref, inPlace).pipe(Effect.ignore);
+    return yield* Effect.fail(new Error('Could not reopen the Session with the new directories.'));
+  });
+
   const restart = Effect.fnUntraced(function* (
     launchTarget: AgentLaunchTarget,
     selected: (ref: SessionKey) => boolean,
@@ -472,6 +576,14 @@ export const makeHubHarness = Effect.fnUntraced(function* (
     }
   });
 
+  const updates = new Map<AgentLaunchTarget, ProviderDistribution>();
+  const checkProviderUpdate = Effect.fnUntraced(function* (target: AgentLaunchTarget) {
+    if (!isManagedProvider(target)) return yield* new UnsupportedProviderJob({ launchTarget: target });
+    const distribution = yield* resolveLatestRuntime(target);
+    updates.set(target, distribution);
+    return distribution;
+  });
+
   const providerJob = Effect.fnUntraced(function* (
     launchTarget: AgentLaunchTarget,
     op: ProviderCommand['op'],
@@ -494,6 +606,13 @@ export const makeHubHarness = Effect.fnUntraced(function* (
         }
         return;
       }
+      case 'startProvider':
+        yield* startProvider(launchTarget, 'enableProvider');
+        return;
+      case 'stopProvider':
+        registry.set(backendDesiredStateAtom(launchTarget), 'stopped');
+        yield* stopAndReconcile(launchTarget, { registry });
+        return;
       case 'restartProvider':
       case 'recheckProvider':
         yield* restart(launchTarget, selected, onClosed, trackedHistory);
@@ -515,8 +634,9 @@ export const makeHubHarness = Effect.fnUntraced(function* (
       }
       case 'downloadProvider': {
         if (!isManagedProvider(launchTarget)) return yield* new UnsupportedProviderJob({ launchTarget });
-        const distribution = yield* resolveLatestRuntime(launchTarget);
+        const distribution = updates.get(launchTarget) ?? (yield* checkProviderUpdate(launchTarget));
         const downloaded = yield* downloadProviderRuntime(launchTarget, distribution);
+        updates.delete(launchTarget);
         if (downloaded.activated && enabled(launchTarget)) yield* startProvider(launchTarget);
         return;
       }
@@ -609,7 +729,47 @@ export const makeHubHarness = Effect.fnUntraced(function* (
           ...(directories === undefined ? {} : { directories }),
         }),
       ),
+    applyDirectories: (ref, directories, entry) => run(applyDirectories(ref, directories, entry)),
+    reopenRelocated: (ref, cwd, allowInterruptions, lookup) =>
+      run(
+        Effect.gen(function* () {
+          const { launchTarget, sessionId } = ref;
+          const snapshot = committedHarnessSnapshot(registry, launchTarget);
+          const session = snapshot.sessions[sessionId];
+          if (session?.status !== 'active' || session.cwd === cwd) return true;
+          if (!snapshot.agentCapabilities.sessionLoad || !honorsReopenCwd(launchTarget)) return false;
+          if (
+            !allowInterruptions &&
+            (session.pendingClientRequest !== undefined || sessionHasLiveWork(snapshot, session))
+          ) {
+            return false;
+          }
+          const check = Effect.gen(function* () {
+            const entry = yield* lookup;
+            if (entry === undefined || effectiveCwdOf(entry) !== cwd) {
+              return yield* Effect.fail(new Error('The Session destination changed.'));
+            }
+            const fs = yield* FileSystem;
+            const info = yield* fs.stat(cwd);
+            if (info.type !== 'Directory') return yield* Effect.fail(new Error('The Session destination is missing.'));
+            return entry;
+          });
+          yield* check;
+          yield* lifecycle.deactivateSession(registry, {
+            ...ref,
+            keepSelection: true,
+            beforeClose: check.pipe(Effect.asVoid),
+          });
+          const entry = yield* check;
+          updateHarnessSnapshot(registry, launchTarget, current =>
+            upsertIntoSnapshot(current, { historyEntry: entry }),
+          );
+          const reopened = yield* lifecycle.reopenSession(registry, ref, { expectedCwd: cwd, forceLoad: true });
+          return reopened._tag === 'Activated';
+        }),
+      ),
     archive: ref => run(lifecycle.archiveSession(registry, ref)),
+    unarchive: ref => run(unarchiveSession(registry, ref)),
     snooze: (ref, hooks) => run(lifecycle.deactivateSession(registry, { ...ref, ...hooks })),
     rename: (ref, title) =>
       run(renames[ref.launchTarget].withPermit(renameSession(registry, { ...ref, optimistic: false, title }))),
@@ -663,8 +823,42 @@ export const makeHubHarness = Effect.fnUntraced(function* (
         ),
       ),
 
+    prepareProviders: run(
+      Effect.gen(function* () {
+        yield* settings.load;
+        if (settings.current().providerEnabled === undefined) {
+          const claude = (yield* findExecutableOnPath('claude'))._tag === 'Some';
+          const codex = (yield* findExecutableOnPath('codex'))._tag === 'Some';
+          const saved = yield* settings.patch(
+            {
+              providerEnabled: {
+                'antigravity-acp': false,
+                'claude-agent-acp': claude,
+                'codex-acp': codex,
+                'cursor-acp': false,
+              },
+            },
+            () => true,
+          );
+          if (saved !== 'ok') return yield* Effect.fail(saved);
+        }
+        yield* runStartupRuntimeCleanup(MOUNTED_AGENT_LAUNCH_TARGETS);
+      }),
+    ),
+    startEnabledProviders: Effect.sync(() => {
+      for (const target of MOUNTED_AGENT_LAUNCH_TARGETS) {
+        if (settings.current().providerEnabled?.[target] === true) {
+          fork(
+            run(providerLocks[target].withPermit(startProvider(target))).pipe(
+              Effect.catchCause(cause => Effect.logWarning('Could not start enabled Provider', Redacted.make(cause))),
+            ),
+          );
+        }
+      }
+    }),
     startProvider: launchTarget => run(providerLocks[launchTarget].withPermit(startProvider(launchTarget))),
 
+    checkProviderUpdate: target => run(checkProviderUpdate(target)),
     providerJob: (launchTarget, op, selected, onClosed, trackedHistory, isCurrent) =>
       run(
         providerLocks[launchTarget].withPermit(
@@ -784,7 +978,19 @@ export type HubHarness = {
     atMessage: ForkPoint | undefined,
     afterFork: (entry: NormalizedSessionInfo) => Effect.Effect<void, unknown>,
   ) => Effect.Effect<boolean, unknown>;
+  readonly applyDirectories: (
+    ref: SessionKey,
+    directories: readonly string[],
+    entry: NormalizedSessionInfo | undefined,
+  ) => Effect.Effect<readonly string[] | undefined, unknown>;
+  readonly reopenRelocated: (
+    ref: SessionKey,
+    cwd: string,
+    allowInterruptions: boolean,
+    lookup: Effect.Effect<NormalizedSessionInfo | undefined, unknown>,
+  ) => Effect.Effect<boolean, unknown>;
   readonly archive: (ref: SessionKey) => Effect.Effect<void, unknown>;
+  readonly unarchive: (ref: SessionKey) => Effect.Effect<void, unknown>;
   readonly delete: (
     ref: SessionKey,
     removeLocal: (members: readonly SessionKey[]) => Effect.Effect<void, unknown>,
@@ -827,6 +1033,7 @@ export type HubHarness = {
   readonly linkSubagent: (child: SessionKey, parent: SessionKey) => void;
   readonly promptTurn: (input: PromptTurnInput) => Effect.Effect<PromptTurnResult, unknown>;
   readonly prompt: (ref: SessionKey, text: string) => Effect.Effect<unknown, unknown>;
+  readonly checkProviderUpdate: (target: AgentLaunchTarget) => Effect.Effect<ProviderDistribution, unknown>;
   readonly providerJob: (
     target: AgentLaunchTarget,
     op: ProviderCommand['op'],
@@ -852,5 +1059,7 @@ export type HubHarness = {
     refs: SharedComposerDraft['attachments'],
     inlines: ReadonlyMap<string, ComposerImageAttachment>,
   ) => Effect.Effect<void, unknown>;
+  readonly prepareProviders: Effect.Effect<void, unknown>;
+  readonly startEnabledProviders: Effect.Effect<void>;
   readonly startProvider: (launchTarget: AgentLaunchTarget) => Effect.Effect<void, unknown>;
 };

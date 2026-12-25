@@ -8,6 +8,7 @@ import { annotateLaunchTargetLogs, annotateSessionLogs } from '@lib/orchestratio
 import { Effect, Exit } from 'effect';
 
 import { HoaStateUnavailable } from '../host/hoaStateUnavailable.ts';
+import { hubSessionModeAtom, runHubAction } from '../host/hubControl.ts';
 import { hubStore } from '../host/hubStore.ts';
 import type { SessionTarget } from '../host/projectSessions.ts';
 import { backendHarnessSnapshotAtom, selectedAtom } from './backendState.atoms.ts';
@@ -50,6 +51,10 @@ export const tearDownSessionLocally = Effect.fnUntraced(function* (registry: Reg
 export const deleteSession = Effect.fn('deleteSession')(
   function* (registry: Registry, arg: SessionTarget) {
     yield* sessionSpan(arg);
+    if (registry.get(hubSessionModeAtom)) {
+      yield* runHubAction(registry, { op: 'deleteSession', input: arg });
+      return;
+    }
     const snapshot = registry.get(backendHarnessSnapshotAtom(arg.launchTarget));
     const usable = isUsablePhase(snapshot.phase);
 
@@ -102,9 +107,19 @@ export const archiveProjectLocally = Effect.fn('archiveProjectLocally')(function
   const toDeactivate = activeSessions.filter(
     target => !(virtualBoundInProject && target.sessionId === virtual?.sessionId),
   );
-  const exits = yield* Effect.forEach(toDeactivate, target => Effect.exit(deactivateSession(registry, target)), {
-    concurrency: 'unbounded',
-  });
+  const exits = yield* Effect.forEach(
+    toDeactivate,
+    target =>
+      Effect.exit(
+        Effect.gen(function* () {
+          if (registry.get(hubSessionModeAtom)) yield* runHubAction(registry, { op: 'snooze', input: target });
+          else yield* deactivateSession(registry, target);
+        }),
+      ),
+    {
+      concurrency: 'unbounded',
+    },
+  );
   const selectedBefore = registry.get(selectedAtom);
   if (virtualBoundInProject) {
     yield* discardVirtual(registry);

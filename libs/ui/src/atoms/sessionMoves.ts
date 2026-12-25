@@ -14,6 +14,7 @@ import { Effect, Schema } from 'effect';
 import type { AtomRegistry } from 'effect/reactivity';
 
 import { projectFolderOf } from '../host/gitRepoRoot.ts';
+import { hubSessionModeAtom, runHubAction } from '../host/hubControl.ts';
 import { hubStore } from '../host/hubStore.ts';
 import { usableFolder } from '../host/loadCwd.ts';
 import type { Project } from '../host/projectResolution.ts';
@@ -153,6 +154,15 @@ const reopenRelocatedSession = Effect.fnUntraced(function* (
   destination: string,
   allowInterruptions: boolean,
 ) {
+  if (registry.get(hubSessionModeAtom)) {
+    return yield* runHubAction(registry, {
+      op: 'reopenRelocated',
+      input: { ...target, cwd: destination, allowInterruptions },
+    }).pipe(
+      Effect.as(true),
+      Effect.orElseSucceed(() => false),
+    );
+  }
   const sync = syncExternalTrackedSessions(registry, target.launchTarget, {
     dropRow: dropTrackedRow(registry),
   });

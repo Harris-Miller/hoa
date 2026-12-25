@@ -36,6 +36,40 @@ const testHome = Effect.acquireRelease(
     }),
 );
 
+it.live('restores defaults across windows while preserving Provider enablement, ports and unknown keys', () =>
+  Effect.gen(function* () {
+    const home = yield* testHome;
+    const file = join(home, 'settings.json');
+    writeFileSync(
+      file,
+      JSON.stringify({
+        chatWidth: 'wide',
+        providerEnabled: { 'mock-acp': true },
+        hubPort: 47821,
+        devHubPort: 47822,
+        handoffModes: { continue: { seedText: 'override', future: true } },
+        future: { enabled: true },
+      }),
+    );
+    const { port } = yield* start(home);
+    const first = yield* connect(port, 'first');
+    const second = yield* connect(port, 'second');
+    yield* changed(first, 0).pipe(Effect.timeout('3 seconds'));
+    yield* changed(second, 0).pipe(Effect.timeout('3 seconds'));
+    first.send({ type: 'patchSettings', requestId: 'reset', patch: {}, resetPreferences: true });
+    const { settings } = yield* changed(second, 1).pipe(Effect.timeout('3 seconds'));
+    assert.isUndefined(settings.chatWidth);
+    assert.deepStrictEqual(settings.providerEnabled, { 'mock-acp': true });
+    assert.deepStrictEqual(JSON.parse(readFileSync(file, 'utf8')), {
+      providerEnabled: { 'mock-acp': true },
+      hubPort: 47821,
+      devHubPort: 47822,
+      handoffModes: { continue: { future: true } },
+      future: { enabled: true },
+    });
+  }).pipe(Effect.scoped),
+);
+
 it.effect('serializes independent settings edits and preserves hand edits for the next startup', () =>
   Effect.gen(function* () {
     const home = yield* testHome;

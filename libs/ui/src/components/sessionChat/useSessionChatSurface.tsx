@@ -34,6 +34,7 @@ import type { MidTurnSend } from '../../atoms/userSettings/userSettings.atoms.ts
 import { modelPickerPrefsAtom } from '../../atoms/userSettings/userSettingsDocument.atoms.ts';
 import { useSelectedSessionFsListing } from '../../atoms/useSelectedSessionFsListing.ts';
 import { virtualSessionAtom } from '../../atoms/virtualSession.atoms.ts';
+import { hubSessionModeAtom } from '../../host/hubControl.ts';
 import { hubUnavailableReason } from '../../host/hubSessions.ts';
 
 /** Stable empty configuration, so memoized consumers do not re-run before the agent reports one. */
@@ -56,6 +57,7 @@ export const useSessionChatSurfaceValue = (onClientError: (error: unknown) => vo
     usable: usableLaunchTargets,
   } = useAtomValue(launchTargetAvailabilityAtom);
   const hubAvailability = useAtomValue(hubAvailabilityAtom);
+  const hubSessionMode = useAtomValue(hubSessionModeAtom);
   const sessionHubStatuses = useAtomValue(sessionHubStatusesAtom);
   const configOptionIndexes = useAtomValue(configOptionIndexByLaunchTargetAtom);
   const edit = useAtomSet(editComposerAtomFn);
@@ -116,7 +118,11 @@ export const useSessionChatSurfaceValue = (onClientError: (error: unknown) => vo
   const hubReason =
     selectedLaunchTarget === undefined || selectedSessionId === undefined
       ? undefined
-      : hubUnavailableReason(hubAvailability, sessionHubStatuses, selectedLaunchTarget, selectedSessionId);
+      : hubSessionMode
+        ? hubAvailability._tag === 'available'
+          ? undefined
+          : 'The HOA Hub is reconnecting.'
+        : hubUnavailableReason(hubAvailability, sessionHubStatuses, selectedLaunchTarget, selectedSessionId);
   const canHandoffBase =
     !isVirtual &&
     composer.controlsEnabled &&

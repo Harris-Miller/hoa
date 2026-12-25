@@ -1,16 +1,16 @@
 # Hub-owned agent sessions
 
-**Status:** Accepted. This records the target architecture for [#647](https://github.com/Harris-Miller/hoa/issues/647). [#726](https://github.com/Harris-Miller/hoa/issues/726) implements the ownership and sync changes.
+**Status:** Accepted. This records the architecture for [#647](https://github.com/Harris-Miller/hoa/issues/647). [#726](https://github.com/Harris-Miller/hoa/issues/726) implements the ownership and sync changes.
 
 ## Context
 
-Each desktop or VS Code webview currently owns its Agent Harness, ACP connections, and live session state. Reloading the webview ends those connections, and opening the same Session in two windows creates independent live state. The detached Hub already serves both Hosts over one authenticated WebSocket per HOA home.
+Before the cutover each desktop or VS Code webview owned its Agent Harness, ACP connections, and live session state. Reloading the webview ended those connections. Opening the same Session in two windows created independent live state. The detached Hub already serves both Hosts over one authenticated WebSocket per HOA home.
 
 ## Session ownership
 
-The Hub runs the Agent Harness, launches Provider runtimes, and owns one live Session per `(launchTarget, sessionId)`. It applies the existing Harness event fold and pure session update reducer through a single writer. Webviews subscribe to the resulting state and send commands. UI state such as selection and unsent Composer drafts stays with each webview.
+The Hub runs the Agent Harness, launches Provider runtimes, and owns one live Session per `(launchTarget, sessionId)`. It applies the existing Harness event fold and pure session update reducer through a single writer. Webviews subscribe to the resulting state and send commands. Each webview owns its editor state and Virtual draft. The Hub owns one versioned Composer draft per materialized Session. Ordinary edits apply in commit order. Send, Queue and Steering use the submitted draft version.
 
-The Hub owns Prompt turns, Pending interactions, and session-scoped MCP credentials and tool handlers. A permission or elicitation can appear in multiple windows. The first valid response settles it, and later responses see that it has already been resolved. Handoff and subagent work can continue when a subscriber disconnects. Closing a webview detaches it. The Hub may exit after its idle grace period once there are no clients and no work or Pending interactions to finish.
+The Hub owns Prompt turns, Pending interactions, and session-scoped MCP credentials and tool handlers. A permission or elicitation can appear in multiple windows. The first valid response settles it, and later responses see that it has already been resolved. Attachments survive a socket loss for five seconds. Handoff and subagent work can continue while another attachment holds the Session. When the last attachment expires, the Hub cancels Prompt turns, settles Pending interactions, discards any Queued message and releases the Session tree. Composer drafts survive closure within the same Hub and clear on deletion or Hub exit. The Hub exits ten seconds after the last client disconnects, or ten seconds after startup settles if no client has connected.
 
 ## Sync and replay
 
@@ -18,9 +18,13 @@ Use thin, typed session RPCs and notifications on the existing `/clients` WebSoc
 
 [AHP](https://microsoft.github.io/agent-host-protocol/guide/ahp-and-acp.html) provides subscriptions, sequencing, and reconnect semantics for interoperable clients. Its adoption would require mapping the Harness state and actions to AHP's channel model. HOA controls both clients and can reuse its existing transport and state model with a smaller protocol. HOA owns the sync and reconnect semantics described here.
 
-A subscription delivers a consistent Session snapshot at a known revision, including the transcript, current turn, and Pending interactions. The Hub establishes the snapshot and subscription together so updates produced during delivery follow that revision. Page transcript data against the same snapshot revision when needed to fit the existing WebSocket frame limit. The client applies subsequent updates in order and requests a fresh snapshot after a gap or reconnect. Refresh the roster on reconnect as well.
+A subscription delivers a consistent Session snapshot at a known revision, including the transcript, current turn, and Pending interactions. The Hub establishes the snapshot and subscription together so updates produced during delivery follow that revision. Page transcript data against the same snapshot revision when needed to fit the existing WebSocket frame limit. The client applies subsequent updates in order and requests a fresh snapshot after a gap or reconnect. Refresh the Session and Provider summary feed on reconnect as well.
 
-On a same-Hub reconnect, the snapshot includes the current state of any live turn. After a Hub restart, reopening rebuilds the transcript from the Provider's persisted history using the same Session ID. An in-flight turn is interrupted, and the client never automatically resends a command whose outcome is unknown. The Hub keeps live transcript state in memory. Providers continue to own durable transcripts, and the Hub store continues to hold Tracked sessions and related records.
+On a same-Hub reconnect, the snapshot includes the current state of any live turn. After a Hub restart, reopening rebuilds the transcript from the Provider's persisted history using the same Session ID. A same-Hub receipt can confirm a Send whose acknowledgement was lost. If acceptance stays unknown, the originating window offers the attempted content with a warning. Restoring over a newer shared draft requires confirmation and a version check at commit time. The Hub keeps live transcript state in memory. Providers continue to own durable transcripts, and the Hub store continues to hold Tracked sessions and related records.
+
+## User settings
+
+The Hub seeds and validates settings after acquiring the port, then starts enabled Providers. It is the only writer of `settings.json`. Window edits are field-level patches against the file, and the Hub broadcasts committed preferences. Unrelated hand edits take effect on the next startup. Restore defaults preserves Provider enablement, port overrides and unknown keys.
 
 ## Local authentication and compatibility
 

@@ -76,6 +76,7 @@ export const commandVisibilityReset = (scope: CommandVisibilityScope, count: num
 export const agentThoughtToggled = (state: 'collapsed' | 'expanded') =>
   makeAnalyticsEvent('agent_thought_toggled', { state });
 
+export const promptRestored = onLaunchTarget('prompt_restored');
 export const promptCancelled = onLaunchTarget('prompt_cancelled');
 export const subagentCancelled = onLaunchTarget('subagent_cancelled');
 

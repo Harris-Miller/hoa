@@ -1,8 +1,6 @@
 # The Agent Harness and session state
 
-> **Proposal, not yet in effect.** This is the version of [The webview's Provider runtimes and session state](../webview-harness-and-session-state.md) for the cutover PR of [#726](https://github.com/Harris-Miller/hoa/issues/726). It incorporates the [plan review decisions](./README.md#decisions-from-the-726-plan-review). New file, frame and flag names are provisional.
-
-It also renames the page, because the Harness no longer runs in the webview. For the system picture see [Sessions and Provider runtimes](./sessions-and-provider-runtimes.md); for the Hub process and sync protocol see [Inside the Hub](./inside-the-hub.md).
+For the system picture see [Sessions and Provider runtimes](./sessions-and-provider-runtimes.md); for the Hub process and sync protocol see [Inside the Hub](./inside-the-hub.md).
 
 This document covers the Agent Harness, which runs **inside the Hub**, and the smaller part that stays in each window:
 
@@ -11,9 +9,9 @@ This document covers the Agent Harness, which runs **inside the Hub**, and the s
 - how sessions are created, reopened, prompted, and torn down;
 - what each window holds and does itself.
 
-PR 4 runs these verbs in the Hub for the staged protocol 8 commands. The Hub applies Composer transitions through `harnessSnapshot.ts`. Image preparation runs before Send acceptance and the writer rechecks the submitted version before consuming it. Inline attachments are held in Hub memory and fetched by ID. Embedded path images are read for dispatch and represented by file references in the feed and Developer RPC log.
+The Hub applies Composer transitions through `harnessSnapshot.ts`. Image preparation runs before Send acceptance and the writer rechecks the submitted version before consuming it. Inline attachments are held in Hub memory and fetched by ID. Embedded path images are read for dispatch and represented by file references in the feed and Developer RPC log.
 
-The Hub supplies Node services to the same Provider lifecycle and Keep-awake controller used by the webview Harness. Provider runtime changes use the Hub’s resolved HOA home. Enable and Disable update the Hub’s in-memory preference in PR 4.
+The Hub supplies Node services to the Provider lifecycle and Keep-awake controller. Provider runtime changes use the Hub’s resolved HOA home. Enable and Disable persist the preference before acting on the Provider.
 
 ## Summary
 
@@ -26,7 +24,7 @@ The Hub supplies Node services to the same Provider lifecycle and Keep-awake con
 
 ## Where the code lives
 
-The portable Harness already lives in `libs/orchestration/src/harness/` (`@lib/orchestration/harness/<module>`): state model, snapshot writer, event fold, connection, Provider lifecycle and Prompt turn. Windows still run it until the cutover. Window-owned effects reach it through hooks (`HarnessEventFoldHooks`, `PromptTurnHooks`, `SessionLifecycleHooks`, `McpSessions`), which the Hub implements in `apps/hub/src/harness.ts`. Since PR 3 the Hub can run the Harness for opted-in clients, but it starts no configured Provider on its own until the cutover, and its `McpSessions` is inert until PR 4.
+The portable Harness lives in `libs/orchestration/src/harness/` (`@lib/orchestration/harness/<module>`): state model, snapshot writer, event fold, connection, Provider lifecycle and Prompt turn. Window-owned effects reach it through hooks (`HarnessEventFoldHooks`, `PromptTurnHooks`, `SessionLifecycleHooks`, `McpSessions`), which the Hub implements in `apps/hub/src/harness.ts`.
 
 ## Layers
 
@@ -73,8 +71,8 @@ flowchart TB
   STATE <-- "Session History rows" --> STORE
 ```
 
-- **Host runtime slot.** In a window, `createHostRuntime(hostLayer)` builds an `Atom.runtime` and a `ManagedRuntime` from the Host's Layer, and `bindHostRuntime` installs them once ([UI ADR 0001](../../../libs/ui/docs/adr/0001-host-runtime-bind-slot.md), [desktop ADR 0009](../../../apps/desktop/docs/adr/0009-host-services-in-atom-and-host-runtimes.md)). The Hub gives the Harness its own Layer.
-- **AtomFns vs verbs.** AtomFns are only the React edge: each sends a command, inside the action's root span ([desktop ADR 0008](../../../apps/desktop/docs/adr/0008-action-rooted-traces.md)) and with its Analytics event. Verbs run in the Hub. They are plain `(registry, input) => Effect` functions, so commands, the idle sweep, Import and tool handlers can compose them.
+- **Host runtime slot.** In a window, `createHostRuntime(hostLayer)` builds an `Atom.runtime` and a `ManagedRuntime` from the Host's Layer, and `bindHostRuntime` installs them once ([UI ADR 0001](../../libs/ui/docs/adr/0001-host-runtime-bind-slot.md), [desktop ADR 0009](../../apps/desktop/docs/adr/0009-host-services-in-atom-and-host-runtimes.md)). The Hub gives the Harness its own Layer.
+- **AtomFns vs verbs.** AtomFns are only the React edge: each sends a command, inside the action's root span ([desktop ADR 0008](../../apps/desktop/docs/adr/0008-action-rooted-traces.md)) and with its Analytics event. Verbs run in the Hub. They are plain `(registry, input) => Effect` functions, so commands, the idle sweep, Import and tool handlers can compose them.
 - **Verbs never read a window's state.** Selection, the Virtual draft and the window's workspace arrive as command inputs. Verbs update a materialized Session's Composer draft in the Harness.
 
 ## What stays in the window
@@ -134,8 +132,8 @@ flowchart TD
   RETRY -- yes --> GIVEUP["Give up<br/>(slot freed for an explicit restart)"]
 ```
 
-- **Phases** (`AcpBootstrapPhase`): `connecting`, `initialized`, `usable`, `ready`, `error`. Session RPCs work from `usable` onwards ([desktop ADR 0003](../../../apps/desktop/docs/adr/0003-bootstrap-ready-includes-config-probe.md)).
-- **Session History is listed only by Import, with one exception.** A warm Antigravity bootstrap makes one `session/list` call purely to check sign-in and discards the response; if the agent does not advertise listing, it opens a disposable auth-only probe session instead ([UI ADR 0014](../../../libs/ui/docs/adr/0014-session-list-only-from-import.md)).
+- **Phases** (`AcpBootstrapPhase`): `connecting`, `initialized`, `usable`, `ready`, `error`. Session RPCs work from `usable` onwards ([desktop ADR 0003](../../apps/desktop/docs/adr/0003-bootstrap-ready-includes-config-probe.md)).
+- **Session History is listed only by Import, with one exception.** A warm Antigravity bootstrap makes one `session/list` call purely to check sign-in and discards the response; if the agent does not advertise listing, it opens a disposable auth-only probe session instead ([UI ADR 0014](../../libs/ui/docs/adr/0014-session-list-only-from-import.md)).
 - **Rescan models** probes in a separate, short-lived process that is never registered, so a failed probe or an unchanged model list leaves the live process and its sessions untouched. When the list changed, the live Provider is restarted: in-flight Prompt turns are cancelled, Spawned subagent sessions end, and the active sessions are reactivated for every attached window (see [Closing and removing sessions](#closing-and-removing-sessions)).
 - **Process lifetime.** Provider processes are children of the Hub and stop when their Backend harness scope closes or the Hub exits. On Windows they start without a console window.
 - **Installs and checks.** Provider install, update check, remove and Rescan jobs run in the Hub, once for all windows.
@@ -192,7 +190,7 @@ Rules:
 - **One writer.** `harnessSnapshot.ts` is the only writer of a launch target's snapshot. Transitions (`harnessStateTransitions.ts`, `sessionSnapshot.ts`) are pure and applied to the latest value, never to a value read before a wait. The writer also emits each change to session sync, with the next revision.
 - **Pending interactions are settled in one place.** A Pending permission or elicitation carries the `resolve` callback that answers the agent, wrapped to answer at most once. The callback stays in the Hub; windows get an ID. When a transition drops one unanswered, the writer cancels it on the agent.
 - **A window never edits its copy.** Only the sync client writes it, from what the Hub sends. After a gap or a reconnect it is replaced by a fresh snapshot.
-- **Subagent mirrors.** A Spawned subagent session is a root session on its own launch target, mirrored into its parent's `subagents` ([UI ADR 0011](../../../libs/ui/docs/adr/0011-spawned-subagents-are-root-sessions-mirrored-into-the-parent.md), [0015](../../../libs/ui/docs/adr/0015-nested-spawned-subagent-mirrors-live-on-the-selected-sessions-target.md)).
+- **Subagent mirrors.** A Spawned subagent session is a root session on its own launch target, mirrored into its parent's `subagents` ([UI ADR 0011](../../libs/ui/docs/adr/0011-spawned-subagents-are-root-sessions-mirrored-into-the-parent.md), [0015](../../libs/ui/docs/adr/0015-nested-spawned-subagent-mirrors-live-on-the-selected-sessions-target.md)).
 
 ## Inbound: from ACP to atoms
 
@@ -219,7 +217,7 @@ flowchart LR
   - `session_info_update`, `usage_update`, `config_option_update`, `available_commands_update`
   - `cursor_update` (rewind points), `session_message`, `session_message_chunk`
   - and HOA's `_meta` extensions
-- **Ordering is preserved.** Every non-chunk write drains the buffer first, so the transcript always matches the order of arrival ([UI ADR 0022](../../../libs/ui/docs/adr/0022-coalesce-streamed-text-at-the-harness-event-fold.md)).
+- **Ordering is preserved.** Every non-chunk write drains the buffer first, so the transcript always matches the order of arrival ([UI ADR 0022](../../libs/ui/docs/adr/0022-coalesce-streamed-text-at-the-harness-event-fold.md)).
 - **Connection lost** (`reconcileConnectionLost`):
   - every session goes `inactive`, keeping its transcript and history;
   - Pending interactions are cancelled;
@@ -232,7 +230,7 @@ flowchart LR
 
 ### Creating a session (Virtual session)
 
-A new chat starts as a **Virtual session**: a local draft with a launch target and Config, but no agent session yet. `virtualSession.atoms.ts` owns its whole path ([desktop ADR 0011](../../../apps/desktop/docs/adr/0011-virtual-session-deferred-create.md), [0012](../../../apps/desktop/docs/adr/0012-virtual-session-eager-bind.md), [UI ADR 0007](../../../libs/ui/docs/adr/0007-virtual-bind-optimistic-lifecycle-lock.md)).
+A new chat starts as a **Virtual session**: a local draft with a launch target and Config, but no agent session yet. `virtualSession.atoms.ts` owns its whole path ([desktop ADR 0011](../../apps/desktop/docs/adr/0011-virtual-session-deferred-create.md), [0012](../../apps/desktop/docs/adr/0012-virtual-session-eager-bind.md), [UI ADR 0007](../../libs/ui/docs/adr/0007-virtual-bind-optimistic-lifecycle-lock.md)).
 
 ```mermaid
 flowchart LR
@@ -278,9 +276,9 @@ flowchart TD
   R & L --> ACTIVE["status: active<br/>(result ignored if the connection<br/>changed meanwhile)"]
 ```
 
-- **Directories.** A moved session's **Reopen cwd** (saved on its Hub store row) comes first and is never swapped for another folder; providers not verified to honor it are not asked. Otherwise the cwd comes from the History row, else from the snapshot ([desktop ADR 0005](../../../apps/desktop/docs/adr/0005-user-selected-session-cwd.md)). If that folder is gone, the owning Project's folder is sent for that one call, and the stored cwd does not change. Additional directories are re-sent as stored, except for a session made from a Workspace file: the file's current folders replace the stored list, unless the user edited that list or the file cannot be read. The original system prompt is re-sent as stored.
+- **Directories.** A moved session's **Reopen cwd** (saved on its Hub store row) comes first and is never swapped for another folder; providers not verified to honor it are not asked. Otherwise the cwd comes from the History row, else from the snapshot ([desktop ADR 0005](../../apps/desktop/docs/adr/0005-user-selected-session-cwd.md)). If that folder is gone, the owning Project's folder is sent for that one call, and the stored cwd does not change. Additional directories are re-sent as stored, except for a session made from a Workspace file: the file's current folders replace the stored list, unless the user edited that list or the file cannot be read. The original system prompt is re-sent as stored.
 - **Project relocation.** After the Hub commits the Project and its Reopen cwds, the Harness closes and loads, with the saved cwd, the supported active sessions that are running elsewhere. One whose destination folder is missing is left running. Every attached window follows, because they share the session.
-- **Load or resume** follows [desktop ADR 0004](../../../apps/desktop/docs/adr/0004-activate-load-vs-resume-heuristic.md) and [0026](../../../apps/desktop/docs/adr/0026-refuse-unsupported-session-reopening.md).
+- **Load or resume** follows [desktop ADR 0004](../../apps/desktop/docs/adr/0004-activate-load-vs-resume-heuristic.md) and [0026](../../apps/desktop/docs/adr/0026-refuse-unsupported-session-reopening.md).
 
 ### Prompt turn
 
@@ -307,7 +305,7 @@ The Composer uses the same rule to show its button. Queue moves the submitted dr
 
 **Edit from here** (`editFromHere.ts`) uses the Harness request gate at confirmation and again before dispatch. It holds the `rewind` Pending client request through image preflight, Rewind, and draft restoration. Send, Steering, Config changes and draft edits are blocked while it is held. Images still being attached wait. The Hub restores the recalled content to the shared Composer draft and publishes the updated Session state. Prompt turn cancel is unavailable during Rewind.
 
-The steering and queueing rules are in [desktop ADR 0018](../../../apps/desktop/docs/adr/0018-steer-in-flight-turn-never-queue.md) and [0020](../../../apps/desktop/docs/adr/0020-queue-one-message-while-steering-supported.md).
+The steering and queueing rules are in [desktop ADR 0018](../../apps/desktop/docs/adr/0018-steer-in-flight-turn-never-queue.md) and [0020](../../apps/desktop/docs/adr/0020-queue-one-message-while-steering-supported.md).
 
 #### Images sent to a Provider
 
@@ -347,7 +345,7 @@ flowchart LR
 - **There is one persister.** Windows no longer write rows for the sessions they run, so they cannot conflict with each other. Writes and reconciles still run on a per-launch-target queue, because a store request can change a row too.
 - **Archived Projects.** Archiving a Project from any window Deactivates its active sessions once, in the Hub (`archivedProjectCleanup.ts`).
 - **In Hub memory:** transcripts, Composer drafts, Pending interactions, Prompt turns, Queued messages, attachments and live Session status.
-- **Per-provider caches** live under HOA home, written only by the Hub ([desktop ADR 0016](../../../apps/desktop/docs/adr/0016-cache-harness-history-and-config-option-index.md)).
+- **Per-provider caches** live under HOA home, written only by the Hub ([desktop ADR 0016](../../apps/desktop/docs/adr/0016-cache-harness-history-and-config-option-index.md)).
 
 ## Hub tool calls and MCP credentials
 
@@ -358,7 +356,7 @@ Tool calls are handled by `HUB_TOOL_HANDLERS` inside the `hub.toolCall` span, in
 ## Telemetry
 
 - **Spans.** Every user action has a root span, opened by the AtomFn in the window. Its trace context goes with the command, and the Hub's work continues that trace. Prompt turns open a prompt span, and client handler work (`session/update`, permission, elicitation) is correlated to it (`withTurnCorrelatedSpan`). Logs carry the launch target and session ids, with private values wrapped in `Redacted`.
-- **Analytics.** Events are captured in the window that sent the command, when the Hub reports success ([root ADR 0004](../../adr/0004-analytics-events-separate-from-otlp.md)). `prompt_sent` uses the Hub's first acceptance as its success milestone. An already accepted result confirms the existing turn. A command's result carries any data its event needs, such as counts. An event is lost if its window closes before the result arrives.
+- **Analytics.** Events are captured in the window that sent the command, when the Hub reports success ([root ADR 0004](../adr/0004-analytics-events-separate-from-otlp.md)). `prompt_sent` uses the Hub's first acceptance as its success milestone. An already accepted result confirms the existing turn. A command's result carries any data its event needs, such as counts. An event is lost if its window closes before the result arrives.
 - **RPC wire log.** The RPC wire tap feeds the Developer panel's RPC log. The Hub redacts `mcpServers` headers and env and keeps only the path and metadata for path-backed images before sending the log to the panel. It is sent only while a panel is open, and is cleared on Stop.
 
 ## Lifetime

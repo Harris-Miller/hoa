@@ -1,5 +1,7 @@
 # Developing the VS Code extension
 
+Desktop HOA Dev and the VS Code Development Host share the same Hub. After changing Hub or Agent Harness code, close every HOA Dev window, wait ten seconds for the Hub to exit, and reopen the Development Host. A normal webview reload can rejoin a Session within five seconds.
+
 Developer guide for the Harness Orchestrating Agents VS Code extension. The user-facing description (shown in VS Code and the Marketplace) lives in [README.md](./README.md).
 
 Renders a React webview in the **Secondary Side Bar** (`viewsContainers.secondarySidebar`).

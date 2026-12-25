@@ -2,7 +2,8 @@
  * Wire contract between the hub and its Harness clients (`/clients` WebSocket), the tool argument schemas both sides
  * decode with, and the constants they share. No Node imports: Harness WebViews import this through `@lib/orchestration/protocol`.
  */
-import { CreateElicitationResponseBody, ListSessionsResponse } from '@lib/effect-acp';
+import { CreateElicitationResponseBody, ListSessionsResponse, StopReason } from '@lib/effect-acp';
+import { ProviderDistributionSchema } from '@lib/hoa-home';
 import { Schema } from 'effect';
 
 import { SessionSystemPromptSchema } from './harness/sessionSystemPrompt.ts';
@@ -30,7 +31,7 @@ export * from './syncProtocol.ts';
 
 export const HUB_APP_ID = 'hoa-hub';
 /** Bumped on any incompatible change to `/clients` messages or tool schemas; a mismatch is refused, never half-working. */
-export const PROTOCOL_VERSION = 8;
+export const PROTOCOL_VERSION = 9;
 /**
  * Cap on one `/clients` frame, in bytes: a Hub store read returns a whole entity kind per request. `/mcp` request bodies stay
  * at 1 MiB. Per-entity paging with cursors is the fix if a payload ever outgrows this (root ADR 0006).
@@ -72,6 +73,7 @@ export const StartupCode = Schema.Literals([
   'database-incomplete',
   'home-unwritable',
   'database-unavailable',
+  'settings-unavailable',
 ]);
 export type StartupCode = typeof StartupCode.Type;
 
@@ -446,6 +448,12 @@ export const FirstSendCommand = Schema.Struct({
 });
 export type FirstSendCommand = typeof FirstSendCommand.Type;
 
+const FirstSendReceiptCommand = Schema.Struct({
+  ...commandFields,
+  input: Schema.Struct({ attemptedCommandId: CommandId }),
+  op: Schema.Literal('getFirstSendReceipt'),
+});
+
 export const ImportListCommand = Schema.Struct({
   ...commandFields,
   input: Schema.Struct({
@@ -462,6 +470,8 @@ export const ProviderCommand = Schema.Struct({
   op: Schema.Literals([
     'enableProvider',
     'disableProvider',
+    'startProvider',
+    'stopProvider',
     'restartProvider',
     'recheckProvider',
     'rescanModels',
@@ -471,6 +481,12 @@ export const ProviderCommand = Schema.Struct({
   ]),
 });
 export type ProviderCommand = typeof ProviderCommand.Type;
+
+const ProviderUpdateCommand = Schema.Struct({
+  ...commandFields,
+  input: Schema.Struct({ launchTarget: SessionKey.fields.launchTarget }),
+  op: Schema.Literal('checkProviderUpdate'),
+});
 
 const handoffDestinationFields = {
   ...SessionKey.fields,
@@ -491,6 +507,7 @@ export const SessionCommand = Schema.Union([
       ...draftFields,
       attachments: Schema.optionalKey(Schema.Array(DraftAttachment).check(Schema.isMaxLength(10))),
       text: Schema.String,
+      requireExactVersion: Schema.optionalKey(Schema.Boolean),
     }),
     op: Schema.Literal('replaceDraft'),
   }),
@@ -516,7 +533,7 @@ export const SessionCommand = Schema.Union([
     ]),
     op: Schema.Literal('startHandoff'),
   }),
-  Schema.Struct({ ...commandFields, input: SessionKey, op: Schema.Literal('retryHandoff') }),
+  Schema.Struct({ ...commandFields, input: SessionKey, op: Schema.Literals(['retryHandoff', 'dismissHandoff']) }),
   Schema.Struct({
     ...commandFields,
     input: Schema.Struct({ ...SessionKey.fields, image: InlineImage }),
@@ -550,8 +567,12 @@ export const SessionCommand = Schema.Union([
     }),
     op: Schema.Literal('importSession'),
   }),
-  Schema.Struct({ ...commandFields, input: SessionKey, op: Schema.Literal('activate') }),
-  Schema.Struct({ ...commandFields, input: SessionKey, op: Schema.Literal('archiveSession') }),
+  Schema.Struct({
+    ...commandFields,
+    input: Schema.Struct({ ...SessionKey.fields, keepSelection: Schema.optionalKey(Schema.Boolean) }),
+    op: Schema.Literal('activate'),
+  }),
+  Schema.Struct({ ...commandFields, input: SessionKey, op: Schema.Literals(['archiveSession', 'unarchiveSession']) }),
   Schema.Struct({ ...commandFields, input: SessionKey, op: Schema.Literal('deleteSession') }),
   Schema.Struct({
     ...commandFields,
@@ -568,6 +589,21 @@ export const SessionCommand = Schema.Union([
       ]),
     }),
     op: Schema.Literal('setConfig'),
+  }),
+  Schema.Struct({
+    ...commandFields,
+    input: Schema.Struct({ ...SessionKey.fields, directories: Schema.Array(Schema.String) }),
+    op: Schema.Literal('applyDirectories'),
+  }),
+  Schema.Struct({
+    ...commandFields,
+    input: Schema.Struct({ ...SessionKey.fields, cwd: Schema.String, allowInterruptions: Schema.Boolean }),
+    op: Schema.Literal('reopenRelocated'),
+  }),
+  Schema.Struct({
+    ...commandFields,
+    input: Schema.Struct({ ...SessionKey.fields, text: Schema.String }),
+    op: Schema.Literal('retryPrompt'),
   }),
   Schema.Struct({ ...commandFields, input: SessionKey, op: Schema.Literal('cancel') }),
   Schema.Struct({ ...commandFields, input: SessionKey, op: Schema.Literal('editQueued') }),
@@ -595,10 +631,36 @@ export const CommandChunk = Schema.Struct({
 });
 export type CommandChunk = typeof CommandChunk.Type;
 
+const RpcLogCommand = Schema.Struct({
+  ...commandFields,
+  input: Schema.Struct({
+    launchTarget: SessionKey.fields.launchTarget,
+    offset: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+    fromId: Schema.optionalKey(Schema.String),
+  }),
+  op: Schema.Literal('getRpcLog'),
+});
+
+const RpcLogPage = Schema.Struct({
+  entries: Schema.Array(
+    Schema.Struct({
+      direction: Schema.Literals(['in', 'out']),
+      id: Schema.String,
+      message: Schema.Unknown,
+      receivedAt: Schema.Number,
+    }),
+  ),
+  offset: Schema.Int,
+  hasMore: Schema.Boolean,
+});
 export const CommandResult = Schema.Struct({
   commandId: CommandId,
+  draftVersion: Schema.optionalKey(Schema.Int),
+  directoryCount: Schema.optionalKey(Schema.Int),
+  rpcLog: Schema.optionalKey(RpcLogPage),
   image: Schema.optionalKey(InlineImage),
   importPage: Schema.optionalKey(ListSessionsResponse),
+  distribution: Schema.optionalKey(ProviderDistributionSchema),
   session: Schema.optionalKey(SessionKey),
   status: Schema.Literals([
     'ok',
@@ -626,7 +688,7 @@ export type SelectionChangedFrame = typeof SelectionChangedFrame.Type;
 
 export const AttentionFrame = Schema.Struct({
   event: Schema.Union([
-    Schema.Struct({ ...SessionKey.fields, kind: Schema.Literal('turn-ended'), stopReason: Schema.String }),
+    Schema.Struct({ ...SessionKey.fields, kind: Schema.Literal('turn-ended'), stopReason: StopReason }),
     Schema.Struct({ ...SessionKey.fields, kind: Schema.Literal('permission') }),
     Schema.Struct({ ...SessionKey.fields, kind: Schema.Literal('elicitation') }),
     Schema.Struct({ ...SessionKey.fields, kind: Schema.Literal('handoff-failed') }),
@@ -635,8 +697,8 @@ export const AttentionFrame = Schema.Struct({
 });
 export type AttentionFrame = typeof AttentionFrame.Type;
 
-/** Client → hub. */
-export const ClientMessage = Schema.Union([
+/** Legacy forwarding frames for compatibility fixtures. They are outside the protocol 9 message union. */
+export const LegacyClientMessage = Schema.Union([
   Schema.Struct({ token: Schema.String, type: Schema.Literal('register') }),
   Schema.Struct({
     launchTarget: Schema.String,
@@ -654,6 +716,11 @@ export const ClientMessage = Schema.Union([
     result: Schema.Unknown,
     type: Schema.Literal('toolResult'),
   }),
+]);
+export type LegacyClientMessage = typeof LegacyClientMessage.Type;
+
+/** Client → Hub over protocol 9. */
+export const ClientMessage = Schema.Union([
   StoreRequestFrame,
   PatchSettingsFrame,
   SubscribeFrame,
@@ -662,7 +729,10 @@ export const ClientMessage = Schema.Union([
   SelectionFrame,
   SessionCommand,
   ProviderCommand,
+  ProviderUpdateCommand,
+  RpcLogCommand,
   FirstSendCommand,
+  FirstSendReceiptCommand,
   BindCommand,
   ImportListCommand,
   CommandChunk,
@@ -695,9 +765,10 @@ export const RegisteredMessage = Schema.Struct({
   type: Schema.Literal('registered'),
 });
 
+export const LegacyHubMessage = Schema.Union([ToolCallMessage, RegisteredMessage]);
+export type LegacyHubMessage = typeof LegacyHubMessage.Type;
+
 export const HubMessage = Schema.Union([
-  ToolCallMessage,
-  RegisteredMessage,
   StoreResponseFrame,
   StoreChangedFrame,
   SettingsChangedFrame,

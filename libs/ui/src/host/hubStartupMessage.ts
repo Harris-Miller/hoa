@@ -35,6 +35,9 @@ export const startupMessage = (code: StartupCode, target: BuildTarget = buildTar
     case 'database-incomplete': {
       return `${database} is incomplete: its first start never finished. Investigate it, then retry.`;
     }
+    case 'settings-unavailable': {
+      return `HOA could not prepare ${home}/settings.json. Check that the file contains valid settings and that HOA can read and write it, then retry.`;
+    }
     case 'home-unwritable': {
       return `HOA cannot write to ${home}. Check its permissions and free disk space, then retry.`;
     }

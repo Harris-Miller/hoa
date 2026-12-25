@@ -16,10 +16,11 @@ import {
   SessionRewindRefused,
   SessionRewindRunningTurn,
   SessionRewindUnavailable,
-  unarchiveSession,
+  unarchiveSession as unarchiveOnHarness,
 } from '@lib/orchestration/harness/sessionVerbs';
 import { Effect, Exit } from 'effect';
 
+import { hubSessionModeAtom, runHubAction } from '../host/hubControl.ts';
 import { fallbackFailureMessage, reopenFailureMessage, resolveLoadCwd, resolveReopenCwd } from '../host/loadCwd.ts';
 import type { SessionTarget } from '../host/projectSessions.ts';
 import { requireLaunchTargetUsable } from './backendState.atoms.ts';
@@ -42,7 +43,6 @@ export {
   SessionRewindRefused,
   SessionRewindRunningTurn,
   SessionRewindUnavailable,
-  unarchiveSession,
 };
 
 /** Run `one` (which logs its own failure) for each target in order, continuing past failures; then fail with the first. */
@@ -81,7 +81,13 @@ const currentWorkspaceDirectories = Effect.fn('currentWorkspaceDirectories')(fun
   });
 });
 
-export const { activateSession, archiveSession, deactivateSession, forkSession, reopenSession } = makeSessionLifecycle({
+const {
+  activateSession,
+  archiveSession: archiveOnHarness,
+  deactivateSession,
+  forkSession,
+  reopenSession,
+} = makeSessionLifecycle({
   // Arrows, not the imports themselves: this module sits in import cycles, so read them when a hook runs.
   cancelPrompt: (registry, target) => cancelPrompt(registry, target),
   clearSelection: (registry, sessionId) => clearSelectionOf(registry, sessionId),
@@ -117,6 +123,18 @@ export const { activateSession, archiveSession, deactivateSession, forkSession, 
   trackSession: (registry, launchTarget, historyEntry, options) =>
     trackSession(registry, launchTarget, historyEntry, options),
   workspaceDirectories: currentWorkspaceDirectories,
+});
+
+export { activateSession, deactivateSession, forkSession, reopenSession };
+
+export const archiveSession = Effect.fnUntraced(function* (registry: Registry, input: SessionTarget) {
+  if (registry.get(hubSessionModeAtom)) yield* runHubAction(registry, { op: 'archiveSession', input });
+  else yield* archiveOnHarness(registry, input);
+});
+
+export const unarchiveSession = Effect.fnUntraced(function* (registry: Registry, input: SessionTarget) {
+  if (registry.get(hubSessionModeAtom)) yield* runHubAction(registry, { op: 'unarchiveSession', input });
+  else yield* unarchiveOnHarness(registry, input);
 });
 
 /** Archive each target in order, continuing past failures; then fail with the first failure. */

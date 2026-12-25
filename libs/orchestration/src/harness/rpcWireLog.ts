@@ -31,3 +31,13 @@ export const appendRpcWireEntry = (
 export const clearRpcWireLog = (registry: AtomRegistry.AtomRegistry, launchTarget: AgentLaunchTarget): void => {
   registry.set(writableRpcWireLogAtom(launchTarget), []);
 };
+
+/** Install a page from the Hub's log into a window's local Developer panel view. */
+export const applyRpcWirePage = (
+  registry: AtomRegistry.AtomRegistry,
+  launchTarget: AgentLaunchTarget,
+  offset: number,
+  entries: readonly RpcWireEntry[],
+): void => {
+  registry.update(writableRpcWireLogAtom(launchTarget), log => [...log.slice(0, offset), ...entries]);
+};

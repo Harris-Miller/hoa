@@ -36,6 +36,7 @@ import { captureEvent } from '../analytics/trackEvent.ts';
 import type { HostRuntimeBag } from '../createHostRuntime.ts';
 import { handoffTargetDirectories, resolveHandoffSource } from '../host/handoffLocation.ts';
 import { expectHandoff } from '../host/handoffSubmission.ts';
+import { hubSessionModeAtom, runHubAction } from '../host/hubControl.ts';
 import { currentHubUnavailableReason } from '../host/hubSessions.ts';
 import { recordSessionLinkBestEffort } from '../host/hubStore.ts';
 import { notifySessionAttention } from '../host/notifyAttention.ts';
@@ -500,7 +501,7 @@ export const createHandoffAtoms = (runtime: HostRuntimeBag) => {
       mode === 'implement_plan' ? { mode, planFile: planFile ?? '', seedText } : { mode, seedText };
     // Only a mode that prompts the source needs the hub (for `submit_handoff`).
     const unavailable =
-      sourceGuidance === undefined
+      sourceGuidance === undefined || get(hubSessionModeAtom)
         ? undefined
         : currentHubUnavailableReason(arg.sourceLaunchTarget, arg.sourceSessionId);
     if (unavailable !== undefined) {
@@ -535,6 +536,30 @@ export const createHandoffAtoms = (runtime: HostRuntimeBag) => {
             targetLaunchTarget: arg.targetLaunchTarget,
             workspaceFile: sourceLocation.workspaceFile,
           };
+
+    if (get(hubSessionModeAtom)) {
+      const input = {
+        ...source,
+        ...modeFields,
+        background: delivery.background,
+        config: delivery.configValues,
+        cwd: delivery.cwd,
+        target: delivery.targetLaunchTarget,
+        ...(delivery.additionalDirectories === undefined
+          ? {}
+          : { additionalDirectories: delivery.additionalDirectories }),
+        ...(delivery.projectId === undefined ? {} : { projectId: delivery.projectId }),
+        ...(delivery.workspaceFile === undefined ? {} : { workspaceFile: delivery.workspaceFile }),
+      };
+      yield* runHubAction(get.registry, { op: 'startHandoff', input });
+      updateHandoffSource(get.registry, handoffSourceKey(source.launchTarget, source.sessionId), state => ({
+        ...state,
+        archiveOffer: true,
+        ...(sourceEntry.projectId === undefined ? {} : { projectId: sourceEntry.projectId }),
+      }));
+      yield* captureEvent(handoffCompleted(arg.targetLaunchTarget, mode));
+      return;
+    }
 
     // Source handoff prompt is the only hard gate: failure means no target session. Only a `submit_handoff` call
     // made during this turn counts, and only when the turn itself ended well; a turn that fails, is cancelled or ends
@@ -603,6 +628,14 @@ export const createHandoffAtoms = (runtime: HostRuntimeBag) => {
   const retryHandoffAtomFn = atomRuntime
     .fn(
       Effect.fn('retryHandoffAtomFn', { root: true })(function* (arg: HandoffSource, get: Atom.FnContext) {
+        if (get(hubSessionModeAtom)) {
+          yield* runHubAction(get.registry, { op: 'retryHandoff', input: arg });
+          updateHandoffSource(get.registry, handoffSourceKey(arg.launchTarget, arg.sessionId), state => ({
+            ...state,
+            archiveOffer: true,
+          }));
+          return;
+        }
         yield* acquire(get);
         return yield* Effect.gen(function* () {
           yield* Effect.annotateCurrentSpan(sessionAttributes(arg.launchTarget, arg.sessionId));

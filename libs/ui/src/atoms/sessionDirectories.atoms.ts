@@ -12,6 +12,7 @@ import { Atom } from 'effect/reactivity';
 import { sessionDirectoriesChanged } from '../analytics/catalog.ts';
 import { captureEvent } from '../analytics/trackEvent.ts';
 import type { HostRuntimeBag } from '../createHostRuntime.ts';
+import { hubSessionModeAtom, runHubAction } from '../host/hubControl.ts';
 import type { SessionTarget } from '../host/projectSessions.ts';
 import { needsReopen } from '../host/reopenCwd.ts';
 import { canApplySessionDirectoriesLive, sessionDirectoriesBusyReason } from '../host/sessionDirectoriesLive.ts';
@@ -125,6 +126,13 @@ export const createSessionDirectoriesAtoms = ({ atomRuntime }: Pick<HostRuntimeB
   const applySessionDirectoriesAtomFn = atomRuntime
     .fn((arg: SessionTarget & { readonly directories: readonly string[] }, get: Atom.FnContext) =>
       Effect.gen(function* () {
+        if (get(hubSessionModeAtom)) {
+          const result = yield* runHubAction(get.registry, { op: 'applyDirectories', input: arg });
+          if (result.directoryCount !== undefined) {
+            yield* captureEvent(sessionDirectoriesChanged(result.directoryCount));
+          }
+          return;
+        }
         const { changed, count } = yield* applySessionDirectories(get.registry, arg, arg.directories);
         if (changed) yield* captureEvent(sessionDirectoriesChanged(count));
       }).pipe(Effect.withSpan('applySessionDirectoriesAtomFn', { root: true })),

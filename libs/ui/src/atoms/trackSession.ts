@@ -22,9 +22,9 @@ import { ensureWorkspaceProject } from './workspaceProject.ts';
 export type TrackOptions = PendingCreate;
 
 /** The Project a session being tracked belongs to: the caller's, the window's (VS Code), its source's (Handoff, fork), else the Project at its cwd's git repo root (a linked worktree or subfolder maps to it; desktop creates it when there is none), else the one its cwd names. */
-const projectOfNewSession = (
+export const projectOfNewSession = (
   registry: AtomRegistry.AtomRegistry,
-  historyEntry: NormalizedSessionInfo,
+  historyEntry: Pick<NormalizedSessionInfo, 'cwd' | 'additionalDirectories' | 'workspaceFile'>,
   options: TrackOptions,
 ) =>
   Effect.gen(function* () {

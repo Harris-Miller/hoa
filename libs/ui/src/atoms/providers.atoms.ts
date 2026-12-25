@@ -27,6 +27,7 @@ import { Atom } from 'effect/reactivity';
 import { modelsRescanned } from '../analytics/catalog.ts';
 import { trackEvent } from '../analytics/trackEvent.ts';
 import type { HostRuntimeBag } from '../createHostRuntime.ts';
+import { hubSessionModeAtom, runHubAction } from '../host/hubControl.ts';
 import { launchTargetAvailabilityEqual, withProviderReasons } from '../host/launchTargetAvailability.ts';
 import {
   backendDesiredStateAtom,
@@ -221,7 +222,14 @@ export const createProvidersAtoms = (
             return;
           }
           get.set(providerLatestAtom(launchTarget), { _tag: 'Checking' });
-          const resolved = yield* resolveLatestRuntime(launchTarget).pipe(Effect.result);
+          const resolved = yield* Effect.gen(function* () {
+            if (!get(hubSessionModeAtom)) return yield* resolveLatestRuntime(launchTarget);
+            const result = yield* runHubAction(get.registry, { op: 'checkProviderUpdate', input: { launchTarget } });
+            if (result.distribution === undefined) {
+              return yield* Effect.fail(new Error('Provider update information is unavailable.'));
+            }
+            return result.distribution;
+          }).pipe(Effect.result);
           if (resolved._tag === 'Failure') {
             get.set(providerLatestAtom(launchTarget), { _tag: 'Failed', message: resolved.failure.message });
             return;
@@ -277,6 +285,16 @@ export const createProvidersAtoms = (
           if (!isManagedProvider(launchTarget)) {
             return;
           }
+          if (get(hubSessionModeAtom)) {
+            yield* runJob(
+              get,
+              launchTarget,
+              { _tag: 'Downloading', version: 'latest' },
+              runHubAction(get.registry, { op: 'downloadProvider', input: { launchTarget } }),
+            );
+            get.set(providerLatestAtom(launchTarget), { _tag: 'Idle' });
+            return;
+          }
           const outcome = { activated: false };
           const ok = yield* runJob(
             get,
@@ -313,6 +331,15 @@ export const createProvidersAtoms = (
           }
           const version = snapshotOf(get(providerRuntimeInfoAtom(launchTarget)))?.downloaded.at(-1);
           if (version === undefined) {
+            return;
+          }
+          if (get(hubSessionModeAtom)) {
+            yield* runJob(
+              get,
+              launchTarget,
+              { _tag: 'Installing', version },
+              runHubAction(get.registry, { op: 'installProvider', input: { launchTarget } }),
+            );
             return;
           }
           yield* runJob(
@@ -359,6 +386,15 @@ export const createProvidersAtoms = (
           if (!isManagedProvider(launchTarget)) {
             return;
           }
+          if (get(hubSessionModeAtom)) {
+            yield* runJob(
+              get,
+              launchTarget,
+              { _tag: 'Removing' },
+              runHubAction(get.registry, { op: 'removeProvider', input: { launchTarget } }),
+            );
+            return;
+          }
           yield* runJob(
             get,
             launchTarget,
@@ -383,6 +419,14 @@ export const createProvidersAtoms = (
           get: Atom.FnContext,
         ) {
           const { enabled, launchTarget } = arg;
+          if (get(hubSessionModeAtom)) {
+            yield* runHubAction(get.registry, {
+              op: enabled ? 'enableProvider' : 'disableProvider',
+              input: { launchTarget },
+            });
+            yield* refreshProvider(launchTarget, get).pipe(Effect.ignore);
+            return;
+          }
           const settings = unwrapUserSettings(get(userSettingsAtom));
           const next = { ...settings.providerEnabled, [launchTarget]: enabled };
           if (enabled) {
@@ -405,6 +449,11 @@ export const createProvidersAtoms = (
     atomRuntime
       .fn(
         Effect.fn('recheckAtomFn', { root: true })(function* (launchTarget: AgentLaunchTarget, get: Atom.FnContext) {
+          if (get(hubSessionModeAtom)) {
+            yield* runHubAction(get.registry, { op: 'recheckProvider', input: { launchTarget } });
+            yield* refreshProvider(launchTarget, get).pipe(Effect.ignore);
+            return;
+          }
           yield* refreshProvider(launchTarget, get).pipe(Effect.ignore);
           if (get(enabledLaunchTargetsAtom).includes(launchTarget)) {
             yield* Effect.gen(function* () {
@@ -429,12 +478,18 @@ export const createProvidersAtoms = (
   const rescanModelsAtomFn = Atom.family((familyTarget: AgentLaunchTarget) =>
     atomRuntime
       .fn((_arg: undefined, get: Atom.FnContext) =>
-        rescanModels(
-          get.registry,
-          harness.restartBackendAwaitingUsable,
-          familyTarget,
-          probeFreshConfigOptionIndex(familyTarget),
-        ).pipe(
+        Effect.gen(function* () {
+          if (get(hubSessionModeAtom)) {
+            yield* runHubAction(get.registry, { op: 'rescanModels', input: { launchTarget: familyTarget } });
+            return 'Rescanned' as const;
+          }
+          return yield* rescanModels(
+            get.registry,
+            harness.restartBackendAwaitingUsable,
+            familyTarget,
+            probeFreshConfigOptionIndex(familyTarget),
+          );
+        }).pipe(
           trackEvent(modelsRescanned(familyTarget), result => result === 'Rescanned'),
           Effect.withSpan('rescanModelsAtomFn', { root: true }),
         ),

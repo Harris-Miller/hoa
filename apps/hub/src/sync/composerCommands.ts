@@ -263,7 +263,7 @@ export const makeComposerCommands = (
 
   const run = (
     command: ComposerCommand,
-    reply: (status: CommandResult['status'], session?: SessionKey, image?: InlineImage) => void,
+    reply: (status: CommandResult['status'], session?: SessionKey, image?: InlineImage, draftVersion?: number) => void,
     hooks: TurnHooks,
   ): Effect.Effect<unknown, unknown> => {
     const { input } = command;
@@ -522,27 +522,26 @@ export const makeComposerCommands = (
       case 'replaceDraft':
         return Effect.sync(() => {
           const refsValid = validRefs(input, command.input.attachments ?? []);
-          const applied = modifyHarnessSnapshot(harness.registry, launchTarget, current => {
+          const version = modifyHarnessSnapshot(harness.registry, launchTarget, current => {
             const draft = current.drafts?.[sessionId];
             if (
               !refsValid ||
               !Object.hasOwn(current.sessions, sessionId) ||
               current.sessions[sessionId].pendingClientRequest === 'rewind' ||
               command.input.version < (draft?.editFloor ?? 0) ||
-              command.input.version > (draft?.version ?? 0)
+              command.input.version > (draft?.version ?? 0) ||
+              (command.input.requireExactVersion === true && command.input.version !== (draft?.version ?? 0))
             ) {
-              return [false, current];
+              return [undefined, current];
             }
-            return [
-              true,
-              setSessionDraft(current, sessionId, {
-                attachments: command.input.attachments ?? [],
-                error: undefined,
-                text: command.input.text,
-              }),
-            ];
+            const next = setSessionDraft(current, sessionId, {
+              attachments: command.input.attachments ?? [],
+              error: undefined,
+              text: command.input.text,
+            });
+            return [next.drafts?.[sessionId]?.version, next];
           });
-          reply(applied ? 'ok' : 'refused');
+          reply(version === undefined ? 'refused' : 'ok', undefined, undefined, version);
         });
       case 'send':
         return Effect.suspend(() => {

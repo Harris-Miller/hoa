@@ -66,7 +66,7 @@ export const {
   showArchivedSettingAtom,
   themeAtom,
   userSettingsAtom,
-} = createUserSettingsAtoms(atomRuntime);
+} = createUserSettingsAtoms(atomRuntime, 'hub');
 
 export { commandVisibilityPrefsAtom, modelPickerPrefsAtom } from './userSettings/userSettingsDocument.atoms.ts';
 
@@ -89,6 +89,8 @@ export const {
 export const {
   attachComposerImagesAtomFn,
   editComposerAtomFn,
+  hydrateSharedComposerAtom,
+  restoreUnknownSendAtomFn,
   resendPromptAtomFn,
   submitComposerAtomFn,
   unqueueComposerAtomFn,
@@ -132,7 +134,7 @@ export const {
   unarchiveSessionsAtomFn,
 } = createSessionLifecycleAtoms(hostBag);
 
-export const { hubAtom } = createHubAtoms(atomRuntime);
+export const { hubAtom } = createHubAtoms(atomRuntime, true);
 
 export const {
   closeImportAtomFn,
@@ -153,6 +155,8 @@ export const {
   ensureVirtualSessionAtomFn,
   patchVirtualSessionAtomFn,
   resetVirtualDirectoriesAtomFn,
+  restoreUnknownFirstSendAtomFn,
+  maintainHubBindAtom,
   selectVirtualProjectAtomFn,
   setVirtualLaunchTargetAtomFn,
 } = createVirtualSessionAtoms(hostBag);

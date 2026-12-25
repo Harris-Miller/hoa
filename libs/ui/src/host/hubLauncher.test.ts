@@ -106,7 +106,9 @@ describe('launchHub', () => {
     );
     return Effect.gen(function* () {
       yield* launchHub(50123, 'prod');
-      assert.deepStrictEqual(spawned, [{ env: { NODE_DEBUG: '' }, extendEnv: true }]);
+      assert.deepStrictEqual(spawned, [
+        { env: { NODE_DEBUG: '', HOA_CURSOR_BETA: 'true', HOA_MOCK_ACP: 'true' }, extendEnv: true },
+      ]);
     }).pipe(
       Effect.provide(
         Layer.mergeAll(

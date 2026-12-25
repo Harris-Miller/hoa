@@ -1,13 +1,13 @@
 # ui
 
-Shared Agent Harness webview context: Backend Harness behavior, Harness application state, and shared React surfaces (SettingsCategoryContent for General / Appearance / Providers panes, ThemeSelect, restore-defaults / load-failure chrome helpers, ACP backend mount, AppThemeApplier (renders the shared ThemeShell, which Storybook also uses), PersistUserSettingsToast) consumed by the desktop app and VS Code webview. Both hosts use the router-independent SettingsShell with a permanent category drawer on wide windows and a temporary drawer on narrow windows.
+Shared webview context: Hub connection, window application state, and shared React surfaces (SettingsCategoryContent for General / Appearance / Providers panes, ThemeSelect, restore-defaults / load-failure chrome helpers, AppThemeApplier (renders the shared ThemeShell, which Storybook also uses), PersistUserSettingsToast) consumed by the desktop app and VS Code webview. Both hosts use the router-independent SettingsShell with a permanent category drawer on wide windows and a temporary drawer on narrow windows.
 
 Workspace-folder churn policy lives in `src/atoms/workspaceFolders.ts`; hosts provide folder paths and call its boot/change effects.
 
 ## Language
 
 **Harness shell**:
-The boot order both hosts run: user settings load, the fd and Node prerequisite gates, Provider bootstrap, then (VS Code only) Workspace folders, then caches hydrate and the Backend harnesses mount. Hosts compose its two parts (prerequisites, then mounts) and add only what differs — layout, routing, VS Code's Workspace folders step, the desktop's own dialogs; they never assemble the gates or mounts one by one. A Backend harness never mounts before its caches have hydrated.
+The boot order both Hosts run. Check fd and Node, connect to the Hub and load User settings, then load the Host's Workspace folders and Project views. The Hub starts and supervises the Backend harnesses.
 _Avoid_: app shell, root layout (when you mean this boot order)
 
 **Analytics event catalog**:
@@ -57,7 +57,7 @@ The strip above the Composer: the host's cwd control (or a read-only cwd label) 
 _Avoid_: Send options menu, toolbar
 
 **Queued message**:
-In the Composer: shown as one row above the editor with an Edit action that moves it back into the draft (defined in the desktop glossary; desktop ADR-0020).
+The Hub holds one Queued message per materialized Session. Each attached window shows its row above the editor, with an Edit action that moves it back into the shared draft (defined in the desktop glossary; desktop ADR-0020).
 _Avoid_: Queued prompt, outbox, Send pending
 
 **Subagent row**:
@@ -337,7 +337,7 @@ A large dialog that shows the one image the user clicked (a Composer Image Attac
 _Avoid_: image viewer, carousel, gallery, preview pane
 
 **Attention event**:
-A moment the user should notice in any session (not only the Selected one): a Prompt turn ending with any stop reason except `cancelled` (Handoff's Prompt turns included), a new Pending permission, a new Pending elicitation, or a Handoff failing after its source turn (raised for the source session when the user is not viewing it; the saved retry waits there). RPC errors are not Attention events. Each raises a Notification (title = session chat title, or `Chat` before the session has a history entry; fixed body phrase) and/or a Notification sound, subject to the Notifications, Notification sound, and Only-notify-when-unfocused User settings.
+A moment the user should notice in any session (not only the Selected one): a Prompt turn ending with any stop reason except `cancelled` (Handoff's Prompt turns included), a new Pending permission, a new Pending elicitation, or a Handoff failing after its source turn (raised for the source session when the user is not viewing it; the saved retry waits there). RPC errors are not Attention events. The Hub sends it to the originating attached window, or a connected attached window with the most recent activity. That window can raise a Notification (title = session chat title, or `Chat` before the session has a history entry; fixed body phrase) and/or a Notification sound, subject to the Notifications, Notification sound, and Only-notify-when-unfocused User settings.
 _Avoid_: alert, ping, completion event
 
 **Keep-awake hold**:
@@ -399,7 +399,7 @@ _Avoid_: forked component
 
 ## Hub-owned sessions
 
-Terms for the target architecture in [Hub-owned agent sessions](../../docs/adr/0009-hub-owned-agent-sessions.md).
+Terms for the shared Session architecture in [Hub-owned agent sessions](../../docs/adr/0009-hub-owned-agent-sessions.md).
 
 **Hub-owned Session**:
 A live Session whose Provider connection, Prompt turns, transcript snapshot, and Pending interactions belong to the Hub. Desktop and VS Code webviews subscribe to the same Session.
@@ -411,6 +411,9 @@ _Avoid_: Roster, Session roster
 **Composer draft**:
 The unsent text and **Composer Image Attachments** in a **Composer**. Windows showing the same **Hub-owned Session** share its draft, and a Virtual session's draft belongs to its window.
 
+**Unconfirmed Send**:
+A Send whose acceptance the window cannot establish after losing contact with the Hub. The window retains the attempted text and attachments. Restore to Composer lets the user recover them explicitly and confirms before replacing a newer shared draft.
+
 **Path-backed image attachment**:
 A **Composer Image Attachment** that refers to a local image by its absolute file path. Each window uses the current file for previews in the **Composer** and Chat.
 
@@ -418,7 +421,7 @@ A **Composer Image Attachment** that refers to a local image by its absolute fil
 A **Composer Image Attachment** that contains the image data itself, such as a pasted image with no local file path.
 
 **Attached**:
-A window is Attached to a **Hub-owned Session** when it holds that Session open. A window can be Attached to several Sessions while showing one chat, and several windows can be Attached to the same Session. An attachment can outlast a brief disconnection.
+A window is Attached to a **Hub-owned Session** when it holds that Session open. A window can be Attached to several Sessions while showing one chat, and several windows can be Attached to the same Session. An attachment can outlast a disconnection by five seconds. Once the last one expires, the Hub cancels work and releases the Session and its subagents.
 
 **Virtual ACP agent**:
 A direct Provider runtime behind the Hub’s ACP-shaped session boundary. It supplies the session operations, capability declarations, updates, and interaction requests consumed by the Agent Harness.

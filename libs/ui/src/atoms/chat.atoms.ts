@@ -25,6 +25,7 @@ import {
 } from '../analytics/catalog.ts';
 import { captureEvent, trackEvent } from '../analytics/trackEvent.ts';
 import type { HostRuntimeBag } from '../createHostRuntime.ts';
+import { hubControlAtom, hubSessionModeAtom, runHubAction } from '../host/hubControl.ts';
 import { backendHarnessSnapshotAtom, selectedAtom } from './backendState.atoms.ts';
 import { unqueueSessionDraft } from './composer.atoms.ts';
 import { cancelPromptTurn } from './promptTurn.ts';
@@ -41,12 +42,16 @@ export type ElicitationReply =
  * and moves the Queued message back itself.
  */
 export const cancelPrompt = (registry: AtomRegistry.AtomRegistry, arg: SessionRef) =>
-  Effect.suspend(() => {
+  Effect.gen(function* () {
+    if (registry.get(hubSessionModeAtom)) {
+      yield* runHubAction(registry, { op: 'cancel', input: arg });
+      return true;
+    }
     const session = registry.get(backendHarnessSnapshotAtom(arg.launchTarget)).sessions[arg.sessionId];
     if (!isRewindPending(session)) {
       unqueueSessionDraft(registry, arg.sessionId);
     }
-    return cancelPromptTurn(registry, arg);
+    return yield* cancelPromptTurn(registry, arg);
   });
 
 export const createChatAtoms = (runtime: HostRuntimeBag) => {
@@ -72,6 +77,12 @@ export const createChatAtoms = (runtime: HostRuntimeBag) => {
           const child = getSubagent(get(backendHarnessSnapshotAtom(arg.launchTarget)).subagents, arg.sessionId);
           if (child === undefined) {
             return false;
+          }
+          if (get(hubSessionModeAtom)) {
+            const input =
+              child.kind === 'spawned' ? { launchTarget: child.launchTarget, sessionId: child.sessionId } : arg;
+            yield* runHubAction(get.registry, { op: 'cancel', input });
+            return true;
           }
           // A Spawned subagent session is a root on its own launch target: its Prompt turn cancel (soft-cancel, Pending
           // interactions resolved) does the work, not a raw `session/cancel`.
@@ -111,11 +122,27 @@ export const createChatAtoms = (runtime: HostRuntimeBag) => {
           if (pending === undefined) {
             return;
           }
-          pending.resolve(arg.response);
-          // Clear only the elicitation answered: one the agent raised during `resolve` stays answerable.
-          updateHarnessSnapshot(get.registry, arg.launchTarget, current =>
-            answerElicitation(current, arg.sessionId, pending, 'summary' in arg ? arg.summary : undefined),
-          );
+          if (get(hubSessionModeAtom)) {
+            const hub = get(hubControlAtom);
+            const result = yield* (
+              hub?.command({
+                op: 'answerElicitation',
+                input: {
+                  launchTarget: arg.launchTarget,
+                  sessionId: arg.sessionId,
+                  interactionId: pending.id,
+                  response: arg.response,
+                },
+              }) ?? Effect.succeed(undefined)
+            );
+            if (result?.status !== 'ok') return;
+          } else {
+            pending.resolve(arg.response);
+            // Clear only the elicitation answered: one the agent raised during resolve stays answerable.
+            updateHarnessSnapshot(get.registry, arg.launchTarget, current =>
+              answerElicitation(current, arg.sessionId, pending, 'summary' in arg ? arg.summary : undefined),
+            );
+          }
           const { mode } = pending.request;
           yield* captureEvent(
             elicitationResponded({
@@ -149,10 +176,20 @@ export const createChatAtoms = (runtime: HostRuntimeBag) => {
           if (pending === undefined) {
             return;
           }
-          pending.resolve({ outcome: { optionId: arg.optionId, outcome: 'selected' } });
-          updateHarnessSnapshot(get.registry, arg.launchTarget, current =>
-            answerPermission(current, arg.sessionId, pending),
-          );
+          if (get(hubSessionModeAtom)) {
+            const hub = get(hubControlAtom);
+            if (!('id' in pending) || typeof pending.id !== 'string' || hub === undefined) return;
+            const result = yield* hub.command({
+              op: 'answerPermission',
+              input: { ...arg, interactionId: pending.id },
+            });
+            if (result?.status !== 'ok') return;
+          } else {
+            pending.resolve({ outcome: { optionId: arg.optionId, outcome: 'selected' } });
+            updateHarnessSnapshot(get.registry, arg.launchTarget, current =>
+              answerPermission(current, arg.sessionId, pending),
+            );
+          }
           yield* captureEvent(
             permissionResponded(
               pending.request.options.find(option => option.optionId === arg.optionId)?.kind ?? 'unknown',
@@ -189,6 +226,13 @@ export const createChatAtoms = (runtime: HostRuntimeBag) => {
           arg.type === 'boolean'
             ? { configId: arg.configId, type: 'boolean', value: arg.value }
             : { configId: arg.configId, type: 'select', value: arg.value };
+        if (get(hubSessionModeAtom)) {
+          yield* runHubAction(get.registry, {
+            op: 'setConfig',
+            input: { launchTarget: arg.launchTarget, sessionId, change },
+          });
+          return;
+        }
         // An Agent that rejects the change: the Config change is reverted and its error is shown in the chat.
         yield* setSessionConfigOption(get.registry, { launchTarget: arg.launchTarget, sessionId }, change).pipe(
           reportRequestError(get.registry, { launchTarget: arg.launchTarget, sessionId }, 'session/set_config_option'),

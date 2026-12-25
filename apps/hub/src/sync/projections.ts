@@ -119,7 +119,7 @@ const sendReceipts = memoize((accepted: NonNullable<SharedComposerDraft['accepte
 export const feedView = (
   registry: AtomRegistry.AtomRegistry,
   feed: FeedRef,
-  handoffReady: boolean,
+  handoff: Pick<SessionFeedState, 'handoffReady' | 'handoffDocument' | 'handoffLocksSend'>,
 ): SessionFeedState | SummaryFeedState => {
   if (feed.kind === 'summary') return summaryView(registry);
   const snapshot = registry.get(backendHarnessSnapshotAtom(feed.launchTarget));
@@ -128,7 +128,7 @@ export const feedView = (
   return {
     ...(draft?.accepted === undefined ? {} : { acceptedSends: sendReceipts(draft.accepted) }),
     draft: draft === undefined ? null : draftView(draft),
-    handoffReady,
+    ...handoff,
     session: session === undefined ? null : holderView(session),
     subagents: Object.fromEntries(
       Object.entries(snapshot.subagents)

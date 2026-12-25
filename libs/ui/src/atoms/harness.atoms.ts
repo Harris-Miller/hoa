@@ -7,6 +7,7 @@ import { Effect } from 'effect';
 import { Atom } from 'effect/reactivity';
 
 import type { HostRuntimeBag } from '../createHostRuntime.ts';
+import { hubSessionModeAtom, runHubAction } from '../host/hubControl.ts';
 import { backendDesiredStateAtom } from './backendState.atoms.ts';
 import { makeHarnessEventFold } from './harnessEventFold.ts';
 import { withSelectionReopened } from './sessionReactivation.ts';
@@ -43,6 +44,10 @@ export const createHarnessAtoms = (
   const stopBackendAtomFn = atomRuntime
     .fn(
       Effect.fn('stopBackendAtomFn', { root: true })(function* (launchTarget: AgentLaunchTarget, get: Atom.FnContext) {
+        if (get(hubSessionModeAtom)) {
+          yield* runHubAction(get.registry, { op: 'stopProvider', input: { launchTarget } });
+          return;
+        }
         yield* Effect.annotateCurrentSpan({ [ACP_LAUNCH_TARGET]: launchTarget });
         yield* Effect.logWarning('Stopping ACP backend harness').pipe(annotateLaunchTargetLogs(launchTarget));
         get.set(backendDesiredStateAtom(launchTarget), 'stopped');
@@ -58,6 +63,10 @@ export const createHarnessAtoms = (
         launchTarget: AgentLaunchTarget,
         get: Atom.FnContext,
       ) {
+        if (get(hubSessionModeAtom)) {
+          yield* runHubAction(get.registry, { op: 'restartProvider', input: { launchTarget } });
+          return;
+        }
         yield* Effect.annotateCurrentSpan({ [ACP_LAUNCH_TARGET]: launchTarget });
         yield* Effect.logWarning('Restarting ACP backend harness').pipe(annotateLaunchTargetLogs(launchTarget));
         // The Selected Session was closed by the stop: reopen it once the Provider is usable again.
@@ -80,6 +89,10 @@ export const createHarnessAtoms = (
   const startBackendAtomFn = atomRuntime
     .fn(
       Effect.fn('startBackendAtomFn', { root: true })(function* (launchTarget: AgentLaunchTarget, get: Atom.FnContext) {
+        if (get(hubSessionModeAtom)) {
+          yield* runHubAction(get.registry, { op: 'startProvider', input: { launchTarget } });
+          return;
+        }
         yield* Effect.annotateCurrentSpan({ [ACP_LAUNCH_TARGET]: launchTarget });
         startBackend(launchTarget, get);
       }),

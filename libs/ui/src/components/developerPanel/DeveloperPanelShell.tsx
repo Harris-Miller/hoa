@@ -1,11 +1,13 @@
-import { useAtomValue } from '@effect/atom-react';
+import { RegistryContext, useAtomValue } from '@effect/atom-react';
 import type { SessionSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
 import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
 import { agentLaunchTargetLabel, MOUNTED_AGENT_LAUNCH_TARGETS } from '@lib/orchestration/harness/agentLaunchTarget';
 import type { RpcWireEntry } from '@lib/orchestration/harness/backendHarness';
+import { applyRpcWirePage, rpcWireLogAtom } from '@lib/orchestration/harness/rpcWireLog';
 import { cn } from 'cn';
+import { Effect, Fiber } from 'effect';
 import { X } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useContext, useEffect, useMemo, useState } from 'react';
 import type { FC, ReactNode } from 'react';
 
 import { Button } from '#ui/button';
@@ -16,8 +18,9 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '#ui/tabs';
 
 import { exportedAtomName } from '../../atoms/atomNames.ts';
 import { allRpcWireCallsAtom, selectedSessionIdAtom } from '../../atoms/backendState.atoms.ts';
+import { hubControlAtom, hubSessionModeAtom } from '../../host/hubControl.ts';
 import { writeTextToClipboard } from '../../host/writeTextToClipboard.ts';
-import { hostRunPromise } from '../../hostRuntime.ts';
+import { hostRunFork, hostRunPromise } from '../../hostRuntime.ts';
 import { AtomsTab } from './AtomsTab.tsx';
 import { ComposerTab } from './ComposerTab.tsx';
 import { DiagnosticEntry, DiagnosticPre } from './DiagnosticEntry.tsx';
@@ -94,6 +97,42 @@ const RpcWireLogBody: FC<{
 }> = ({ onCopyError }) => {
   const activeSessionId = useAtomValue(selectedSessionIdAtom);
   const wireLogs = useAtomValue(allRpcWireCallsAtom);
+  const registry = useContext(RegistryContext);
+  const hub = useAtomValue(hubControlAtom);
+  const remote = useAtomValue(hubSessionModeAtom);
+  useEffect(() => {
+    if (!remote || hub === undefined) return undefined;
+    const read = (launchTarget: AgentLaunchTarget) =>
+      Effect.gen(function* () {
+        const entries = registry.get(rpcWireLogAtom(launchTarget));
+        let offset = entries.length;
+        let lastId = entries.at(-1)?.id;
+        while (true) {
+          const result = yield* hub.command({
+            op: 'getRpcLog',
+            input: { launchTarget, offset, ...(lastId === undefined ? {} : { fromId: lastId }) },
+          });
+          const page = result?.rpcLog;
+          if (page === undefined || registry.get(hubControlAtom) !== hub) return;
+          if (page.offset !== offset || page.entries.length > 0) {
+            applyRpcWirePage(registry, launchTarget, page.offset, page.entries);
+          }
+          if (!page.hasMore || page.entries.length === 0) return;
+          offset = page.offset + page.entries.length;
+          lastId = page.entries.at(-1)?.id;
+        }
+      });
+    const fiber = hostRunFork(
+      Effect.forever(
+        Effect.forEach(MOUNTED_AGENT_LAUNCH_TARGETS, read, { concurrency: 'unbounded', discard: true }).pipe(
+          Effect.andThen(Effect.sleep('1 second')),
+        ),
+      ),
+    );
+    return () => {
+      hostRunFork(Fiber.interrupt(fiber));
+    };
+  }, [hub, registry, remote]);
 
   const [activeSessionOnly, setActiveSessionOnly] = useState(false);
   const [launchTargetFilter, setLaunchTargetFilter] = useState<RpcWireLaunchTargetFilter>(RPC_WIRE_FILTER_ALL);

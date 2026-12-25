@@ -34,6 +34,7 @@ import { Effect, Option, Schema } from 'effect';
 import { Path } from 'effect/Path';
 import type { AtomRegistry } from 'effect/reactivity';
 
+import { hubSessionModeAtom, runHubAction } from '../host/hubControl.ts';
 import type { SessionTarget } from '../host/projectSessions.ts';
 import { backendHarnessSnapshotAtom, selectedAtom } from './backendState.atoms.ts';
 import {
@@ -112,6 +113,11 @@ const recoverImage = Effect.fnUntraced(function* (image: UserMessageImageRef, in
 /** `false` when nothing was rewound (no usable Harness, or the Agent answered with a Request error). */
 export const editFromHere = Effect.fn('editFromHere')(function* (registry: Registry, arg: EditFromHereArg) {
   const { launchTarget, sessionId } = arg;
+  if (registry.get(hubSessionModeAtom)) {
+    yield* runHubAction(registry, { op: 'rewind', input: { launchTarget, sessionId, itemId: arg.itemId } });
+    if (registry.get(selectedAtom)?._tag === 'Session') registry.set(composerFocusEndAtom, sessionId);
+    return true;
+  }
   const owner = crypto.randomUUID();
   const refusal = modifyHarnessSnapshot<RewindRefusal | undefined>(registry, launchTarget, current =>
     beginRewind(current, sessionId, owner),

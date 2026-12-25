@@ -61,7 +61,9 @@ export {
 };
 export type { BackendDesiredState };
 
-export type Selected = { readonly _tag: 'Session'; readonly sessionId: string } | { readonly _tag: 'Virtual' };
+export type Selected =
+  | { readonly _tag: 'Session'; readonly launchTarget?: AgentLaunchTarget; readonly sessionId: string }
+  | { readonly _tag: 'Virtual' };
 
 export const selectedAtom = Atom.make<Selected | undefined>(undefined).pipe(Atom.keepAlive);
 
@@ -186,6 +188,8 @@ export const findLaunchTargetForSessionId = (
 };
 
 export const selectedSessionLaunchTargetAtom = Atom.make(get => {
+  const selected = get(selectedAtom);
+  if (selected?._tag === 'Session' && selected.launchTarget !== undefined) return selected.launchTarget;
   const sessionId = get(selectedSessionIdAtom);
   if (sessionId === undefined) {
     return undefined;

@@ -1,4 +1,4 @@
-import { useAtom, useAtomSet, useAtomValue } from '@effect/atom-react';
+import { useAtom, useAtomMount, useAtomSet, useAtomValue } from '@effect/atom-react';
 import { ImageAttachmentRejected } from '@lib/orchestration/harness/composerImageAttachment';
 import type { ConfigValueDiff } from '@lib/orchestration/harness/sessionConfiguration';
 import { cn } from 'cn';
@@ -11,13 +11,16 @@ import { Button } from '#ui/button';
 import { selectedBackendHarnessFailureAtom, selectedHandoffSourceAtom } from '../../../atoms/backendState.atoms.ts';
 import {
   handoffSessionAtomFn,
+  hydrateSharedComposerAtom,
   refreshSessionFsListingAtomFn,
+  restoreUnknownFirstSendAtomFn,
   setConfigOptionAtomFn,
 } from '../../../atoms/boundHarnessAtoms.ts';
 import { composerFocusEndAtom } from '../../../atoms/composer.atoms.ts';
 import { handoffSourceAtom, handoffSourceKey } from '../../../atoms/handoffState.atoms.ts';
 import type { MidTurnSend } from '../../../atoms/userSettings/userSettings.atoms.ts';
 import { useSelectedSessionFsListing } from '../../../atoms/useSelectedSessionFsListing.ts';
+import { unknownFirstSendAtom, virtualSessionAtom } from '../../../atoms/virtualSession.atoms.ts';
 import { classifyFileDrop, filesFromDataTransfer } from '../../../host/composerImageTransfer.ts';
 import { ConfigChipRow } from '../configChips/ConfigChipRow.tsx';
 import { useElicitationReply } from '../pendingInteractions/useElicitationReply.ts';
@@ -34,6 +37,7 @@ import { ComposerMentionMenu } from './menu/ComposerMentionMenu.tsx';
 import { useComposerMenu } from './menu/useComposerMenu.ts';
 import { PlanFileBanner } from './PlanFileBanner.tsx';
 import { SendButton } from './SendButton.tsx';
+import { SendRecovery } from './SendRecovery.tsx';
 import { SessionActionsStrip } from './SessionActionsStrip.tsx';
 
 const HandoffModal = lazy(() => import('./HandoffModal.tsx').then(module => ({ default: module.HandoffModal })));
@@ -41,6 +45,10 @@ const HandoffModal = lazy(() => import('./HandoffModal.tsx').then(module => ({ d
 export const Composer: FC<{
   readonly aboveComposer?: ReactNode;
 }> = memo(({ aboveComposer }) => {
+  useAtomMount(hydrateSharedComposerAtom);
+  const firstSend = useAtomValue(unknownFirstSendAtom);
+  const virtual = useAtomValue(virtualSessionAtom);
+  const restoreFirstSend = useAtomSet(restoreUnknownFirstSendAtomFn);
   const {
     attachImages,
     cancelPromptTurn,
@@ -257,6 +265,26 @@ export const Composer: FC<{
 
   return (
     <div className="relative shrink-0">
+      {firstSend !== undefined && virtual?.id === firstSend.blobId ? (
+        <div className="mb-2 space-y-2 rounded-md border px-3 py-2">
+          <p className="text-sm text-warning" role="status">
+            The first prompt may already have been sent.
+          </p>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              restoreFirstSend(undefined);
+            }}
+          >
+            Restore to Composer
+          </Button>
+        </div>
+      ) : null}
+      {isVirtual || selectedLaunchTarget === undefined || selectedSessionId === undefined ? null : (
+        <SendRecovery session={{ launchTarget: selectedLaunchTarget, sessionId: selectedSessionId }} />
+      )}
       {selectedSession?.configRestoreNotices?.map(notice => (
         <p className="mt-0 mb-2 text-sm text-warning" key={notice}>
           {notice}

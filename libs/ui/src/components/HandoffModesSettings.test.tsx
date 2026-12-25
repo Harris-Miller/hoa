@@ -2,42 +2,33 @@
 import { RegistryContext } from '@effect/atom-react';
 import { assert, describe, it } from '@effect/vitest';
 import { DEFAULT_SEED_TEXT } from '@lib/orchestration/harness/handoffDocument';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Effect, Layer } from 'effect';
-import { layerNoop } from 'effect/FileSystem';
-import { AsyncResult, AtomRegistry } from 'effect/reactivity';
+import { AtomRegistry } from 'effect/reactivity';
 import { afterEach } from 'vitest';
 
 import { makeRecordingAnalytics, summarize } from '../analytics/recordingAnalytics.testing.ts';
 import { mockHostLayer } from '../atoms/mockHostLayer.testing.ts';
 import { unwrapUserSettings, userSettingsDocumentAtom } from '../atoms/userSettings/userSettingsDocument.atoms.ts';
 import { createHostRuntime } from '../createHostRuntime.ts';
+import { installTestHubSettings } from '../host/hubSettings.testing.ts';
 import { bindHostRuntime } from '../hostRuntime.ts';
 
 const analytics = makeRecordingAnalytics();
-/** Settings persistence needs a writable filesystem; the mock host's is a noop. */
-const memoryFs = layerNoop({
-  exists: () => Effect.succeed(true),
-  makeDirectory: () => Effect.void,
-  readFileString: () => Effect.succeed('{}'),
-  writeFileString: () => Effect.void,
-});
-bindHostRuntime(createHostRuntime(Layer.mergeAll(mockHostLayer, memoryFs, analytics.layer)));
+bindHostRuntime(createHostRuntime(Layer.mergeAll(mockHostLayer, analytics.layer)));
 const { HandoffModesSettings } = await import('./HandoffModesSettings.tsx');
 
 afterEach(cleanup);
 
-/** Mounts, lets the initial disk load land, then seeds the document (the load would overwrite an earlier seed). */
 const mount = Effect.fnUntraced(function* (settings: Record<string, unknown>, disabled?: boolean) {
   const registry = AtomRegistry.make();
+  installTestHubSettings(registry, settings);
   render(
     <RegistryContext.Provider value={registry}>
       <HandoffModesSettings disabled={disabled === true} />
     </RegistryContext.Provider>,
   );
-  yield* Effect.sleep('20 millis');
-  registry.set(userSettingsDocumentAtom, AsyncResult.success(settings));
-  yield* Effect.sleep('20 millis');
+  yield* Effect.yieldNow;
   const stored = () => unwrapUserSettings(registry.get(userSettingsDocumentAtom)).handoffModes;
   return { registry, stored };
 });
@@ -53,7 +44,11 @@ describe('HandoffModesSettings', () => {
       assert.strictEqual(seedField().value, '');
       fireEvent.change(seedField(), { target: { value: 'New seed' } });
       assert.strictEqual(seedField().value, 'New seed');
-      assert.strictEqual(stored()?.continue?.seedText, 'New seed');
+      yield* Effect.promise(() =>
+        waitFor(() => {
+          assert.strictEqual(stored()?.continue?.seedText, 'New seed');
+        }),
+      );
       fireEvent.change(seedField(), { target: { value: '  ' } });
       assert.strictEqual(seedField().value, '  ');
       assert.strictEqual(stored()?.continue?.seedText, 'New seed');
@@ -68,7 +63,7 @@ describe('HandoffModesSettings', () => {
       const { stored } = yield* mount({ handoffModes: { continue: { seedText: 'Mine.' } }, showArchived: true });
       fireEvent.click(screen.getByRole('button', { name: 'Reset Continue to default' }));
       yield* Effect.sleep('50 millis');
-      assert.isUndefined(stored());
+      assert.isUndefined(stored()?.continue?.seedText);
       assert.strictEqual(seedField().value, DEFAULT_SEED_TEXT);
       assert.deepStrictEqual(summarize(analytics.events), [
         { name: 'handoff_mode_reset', properties: { mode: 'continue' } },

@@ -1,6 +1,6 @@
 /**
  * Hub session sync over `/clients`: the frames, and the two pure halves of a feed (diffing on the Hub, assembling and
- * applying in a window). Opt-in within protocol 8: a client that never subscribes receives none of it.
+ * applying in a window). Each window receives only the feeds it subscribes to.
  *
  * A feed is one JSON document with its own revision. A transfer is one snapshot or one change set, cut into chunks
  * that each fit a WebSocket message; the client acknowledges every chunk and applies a revision only once whole.
@@ -58,6 +58,7 @@ export type FeedChunkFrame = typeof FeedChunkFrame.Type;
 
 /** Sent on connect to a window the Hub remembers: the Selection to restore. */
 export const WindowRestoredFrame = Schema.Struct({
+  reopen: Schema.optionalKey(SessionKey),
   selected: Schema.NullOr(SessionKey),
   type: Schema.Literal('windowRestored'),
 });

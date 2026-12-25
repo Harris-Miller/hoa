@@ -1,6 +1,7 @@
 import { appVersion, buildTarget, BundledResource, OS } from '@lib/context-services';
 import type { BuildTarget } from '@lib/context-services';
-import { defaultSettings, homeDisplayPath, readUserSettings, seedDevUserSettingsIfNeeded } from '@lib/hoa-home';
+import { defaultSettings, homeDisplayPath, readUserSettings } from '@lib/hoa-home';
+import { isLaunchTargetEnabled } from '@lib/orchestration/harness/agentLaunchTarget';
 import { requireExecutableOnPath } from '@lib/orchestration/harness/findExecutableOnPath';
 import { runCapturedProcess } from '@lib/orchestration/harness/runCapturedProcess';
 import { DEFAULT_DEV_HUB_PORT, DEFAULT_HUB_PORT } from '@lib/orchestration/protocol';
@@ -51,7 +52,13 @@ export const launchHub = Effect.fnUntraced(function* (port: number, target: Buil
     [launcher, hub, '--port', String(port), '--build-target', target, '--service-version', appVersion],
     // Node's `child_process` debug log prints each subprocess's whole environment to stderr, which is `hub.log`
     // (root ADR 0002). Empty turns it off for the launcher and for the Hub, which inherits it.
-    { env: { NODE_DEBUG: '' } },
+    {
+      env: {
+        NODE_DEBUG: '',
+        ...(isLaunchTargetEnabled('mock-acp') ? { HOA_MOCK_ACP: 'true' } : {}),
+        ...(isLaunchTargetEnabled('cursor-acp') ? { HOA_CURSOR_BETA: 'true' } : {}),
+      },
+    },
   ).pipe(Effect.mapError(() => cannotStart(target)));
   if (result.exitCode !== 0) {
     yield* Effect.logWarning('Hub launcher failed').pipe(
@@ -77,8 +84,6 @@ export const hostHubClientOptions = Effect.fnUntraced(function* (
     });
   }
   const clientKind: ClientKind = env[VSCODE_HOST_ENV] === 'vscode' ? 'vscode' : 'desktop';
-  // Before the hub can create the dev database, which would end the one chance to seed.
-  yield* seedDevUserSettingsIfNeeded({ target });
   const settings = yield* readUserSettings(target).pipe(Effect.orElseSucceed(() => defaultSettings));
   // Each profile reads only its own setting from its own home; `databaseIdentity` catches the two sharing a port.
   const port =

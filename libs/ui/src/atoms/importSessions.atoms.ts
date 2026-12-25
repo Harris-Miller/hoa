@@ -15,6 +15,7 @@ import { Atom } from 'effect/reactivity';
 import type { AtomRegistry } from 'effect/reactivity';
 
 import type { HostRuntimeBag } from '../createHostRuntime.ts';
+import { hubSessionModeAtom, runHubAction } from '../host/hubControl.ts';
 import { recordSessionLinkBestEffort } from '../host/hubStore.ts';
 import {
   applyImportPage,
@@ -42,6 +43,7 @@ import type { ReopenResult } from './sessionLifecycle.ts';
 import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
 import { spawnedChildrenSnapshotAtom, wasSpawnedChildIn } from './spawnedSubagent/links.ts';
 import { registerPendingCreate } from './trackedSessions/index.ts';
+import { projectOfNewSession } from './trackSession.ts';
 import { select, virtualSessionAtom } from './virtualSession.atoms.ts';
 import { refreshWorkspaceProject, requireProjectReady, resolveProjectIn } from './workspaceFiles.atoms.ts';
 import { ensureWorkspaceProject } from './workspaceProject.ts';
@@ -286,6 +288,26 @@ export const importSession = Effect.fnUntraced(function* (registry: Registry, ar
           }),
         }
       : listed;
+  if (registry.get(hubSessionModeAtom)) {
+    const projectId = yield* projectOfNewSession(registry, candidate, {
+      origin: 'imported',
+      ...(project === undefined ? {} : { projectId: project }),
+    });
+    yield* runHubAction(registry, {
+      op: 'importSession',
+      input: {
+        launchTarget,
+        sessionId,
+        cwd: candidate.cwd,
+        ...(projectId === undefined ? {} : { projectId }),
+        ...(candidate.additionalDirectories === undefined
+          ? {}
+          : { additionalDirectories: candidate.additionalDirectories }),
+        ...(candidate.workspaceFile === undefined ? {} : { workspaceFile: candidate.workspaceFile }),
+      },
+    });
+    return;
+  }
   return yield* confirmImport(registry, { launchTarget, project, sessionId }, candidate);
 });
 
@@ -340,7 +362,19 @@ export const createImportSessionsAtoms = ({ atomRuntime }: Pick<HostRuntimeBag, 
           get.registry.set(importStateAtom, beginImportPage(start, launchTarget));
           const requestTarget = get.registry.get(importStateAtom).targets[launchTarget];
           const exit = yield* Effect.exit(
-            listSessionsPage(launchTarget, listSessionsPayload(launchTarget, cwd), target.cursor),
+            Effect.gen(function* () {
+              if (!get(hubSessionModeAtom)) {
+                return yield* listSessionsPage(launchTarget, listSessionsPayload(launchTarget, cwd), target.cursor);
+              }
+              const result = yield* runHubAction(get.registry, {
+                op: 'listImportSessions',
+                input: { launchTarget, cwd, ...(target.cursor === undefined ? {} : { cursor: target.cursor }) },
+              });
+              if (result.importPage === undefined) {
+                return yield* importFailed('The Provider did not return a History page');
+              }
+              return result.importPage;
+            }),
           );
           // An Import opened since this request began owns the state now.
           if (

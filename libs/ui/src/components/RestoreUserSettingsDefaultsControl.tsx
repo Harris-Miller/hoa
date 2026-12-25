@@ -1,12 +1,11 @@
 import { useAtomSet, useAtomValue } from '@effect/atom-react';
-import { defaultSettings } from '@lib/hoa-home';
 import { RotateCcw } from 'lucide-react';
 import { useState } from 'react';
 import type { FC } from 'react';
 
 import { Button } from '#ui/button';
 
-import { userSettingsAtom } from '../atoms/boundHarnessAtoms.ts';
+import { persistUserSettingsAtomFn, userSettingsAtom } from '../atoms/boundHarnessAtoms.ts';
 import { userSettingsEditsDisabled } from '../atoms/userSettings/userSettings.atoms.ts';
 import { IconTooltipButton } from './IconTooltipButton.tsx';
 import { RestoreDefaultsDialogView } from './RestoreDefaultsDialogView.tsx';
@@ -14,7 +13,7 @@ import { RestoreDefaultsDialogView } from './RestoreDefaultsDialogView.tsx';
 /** Restore-defaults button + confirm dialog shared by host Settings shells. */
 export const RestoreUserSettingsDefaultsControl: FC = () => {
   const settingsResult = useAtomValue(userSettingsAtom);
-  const setUserSettings = useAtomSet(userSettingsAtom);
+  const persistUserSettings = useAtomSet(persistUserSettingsAtomFn);
   const editsDisabled = userSettingsEditsDisabled(settingsResult);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const openConfirm = () => {
@@ -37,7 +36,7 @@ export const RestoreUserSettingsDefaultsControl: FC = () => {
           setConfirmOpen(false);
         }}
         onConfirm={() => {
-          setUserSettings(defaultSettings);
+          persistUserSettings('resetPreferences');
           setConfirmOpen(false);
         }}
         open={confirmOpen}

@@ -51,6 +51,7 @@ export const SettingsPatch = Schema.Struct({
   showArchived: edit(fields.showArchived.schema),
   showProvidersOnStartup: edit(fields.showProvidersOnStartup.schema),
   skippedExtensionVersion: edit(fields.skippedExtensionVersion.schema),
+  theme: Schema.optionalKey(Schema.Null),
   workstreamsEnabled: edit(fields.workstreamsEnabled.schema),
 });
 export type SettingsPatch = typeof SettingsPatch.Type;
@@ -63,6 +64,7 @@ export const PatchSettingsEnvelope = Schema.Struct({
 export const PatchSettingsFrame = Schema.Struct({
   ...PatchSettingsEnvelope.fields,
   patch: SettingsPatch,
+  resetPreferences: Schema.optionalKey(Schema.Boolean),
 });
 export type PatchSettingsFrame = typeof PatchSettingsFrame.Type;
 

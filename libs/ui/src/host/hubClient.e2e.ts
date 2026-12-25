@@ -24,18 +24,30 @@ import { renderHandoffDocument } from '@lib/orchestration/harness/handoffDocumen
 import { createSession } from '@lib/orchestration/harness/sessionRpc';
 import { databaseIdentity, PROTOCOL_VERSION } from '@lib/orchestration/protocol';
 import { ACP_PARENT_SESSION_ID, ACP_SESSION_ID } from '@lib/orchestration/telemetryKeys';
-import { Deferred, Effect, Exit, Fiber, Layer, Option, Schedule, Scope, Tracer } from 'effect';
+import { Deferred, Effect, Exit, Fiber, Layer, Option, Schedule, Scope, Stream, Tracer } from 'effect';
 import { AtomRegistry } from 'effect/reactivity';
+import type { Atom } from 'effect/reactivity';
 import { TestClock } from 'effect/testing';
 import { vi } from 'vitest';
 
+import {
+  providerBootstrapDoneAtom,
+  selectedSessionAtom,
+  selectedSessionLaunchTargetAtom,
+} from '../atoms/backendState.atoms.ts';
+import { createChatAtoms } from '../atoms/chat.atoms.ts';
+import { composerAtom, createComposerAtoms } from '../atoms/composer.atoms.ts';
 import { bearerOf, installFakeAgent } from '../atoms/fakeAgent.testing.ts';
 import type { McpReceived } from '../atoms/fakeAgent.testing.ts';
 import { mockHostLayer } from '../atoms/mockHostLayer.testing.ts';
+import { createUserSettingsAtoms } from '../atoms/userSettings/userSettings.atoms.ts';
+import { ensureVirtual, setVirtualLaunchTarget } from '../atoms/virtualSession.atoms.ts';
+import { createHostRuntime } from '../createHostRuntime.ts';
 import { expectHandoff } from './handoffSubmission.ts';
 import { HubUnavailable, runHubClient } from './hubClient.ts';
 import { onHubAvailability, setHubAvailability } from './hubConnection.ts';
 import type { HubAvailability } from './hubConnection.ts';
+import { hubControlAtom, hubFeedsAtom } from './hubControl.ts';
 import { forgetAllMcpTokens } from './hubSessions.ts';
 import { HUB_TOOL_HANDLERS } from './hubTools.ts';
 import { clearHubWire, hubWireEntries } from './hubWireLog.ts';
@@ -85,6 +97,7 @@ const startHubIn = (home: string, port: number) =>
       databaseFile: TEST_DATABASE_FILE,
       home: join(home, '.hoa'),
       idleGrace: '10 seconds',
+      legacyToolForwarding: true,
       port,
     }).pipe(Scope.provide(scope));
     yield* hub.awaitStartup;
@@ -99,6 +112,7 @@ const startHubOnEphemeralPort = (home: string) =>
       databaseFile: TEST_DATABASE_FILE,
       home: join(home, '.hoa'),
       idleGrace: '10 seconds',
+      legacyToolForwarding: true,
       port: 0,
     }).pipe(Scope.provide(scope));
     yield* hub.awaitStartup;
@@ -147,6 +161,173 @@ const reset = Effect.sync(() => {
 const registry = AtomRegistry.make();
 
 describe('hub client + hub', () => {
+  it.live('shared settings actions synchronize preferences and restore defaults through the socket', () => {
+    const home = mkdtempSync(join(tmpdir(), 'hoa-e2e-'));
+    mkdirSync(join(home, '.hoa'));
+    const settingsFile = join(home, '.hoa', 'settings.json');
+    writeFileSync(
+      settingsFile,
+      JSON.stringify({
+        providerEnabled: { 'claude-agent-acp': false, 'codex-acp': false, 'antigravity-acp': false },
+        chatWidth: 'wide',
+      }),
+    );
+    return Effect.gen(function* () {
+      yield* Effect.addFinalizer(() => reset);
+      const { port, scope: hub } = yield* startHubOnEphemeralPort(home);
+      yield* Effect.addFinalizer(() => Scope.close(hub, Exit.void));
+      const first = AtomRegistry.make();
+      const second = AtomRegistry.make();
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          first.dispose();
+          second.dispose();
+        }),
+      );
+      const settings = createUserSettingsAtoms(createHostRuntime(mockHostLayer).atomRuntime, 'hub');
+      const startHub = Effect.fail(new HubUnavailable({ reason: 'must not start' }));
+      for (const [id, windowRegistry] of [
+        ['first', first],
+        ['second', second],
+      ] as const) {
+        const unmount = windowRegistry.mount(settings.userSettingsAtom);
+        yield* Effect.addFinalizer(() => Effect.sync(unmount));
+        yield* Effect.forkScoped(
+          runHubClient({
+            clientKind: 'test',
+            port,
+            registry: windowRegistry,
+            startHub,
+            syncSettings: true,
+            syncSessions: true,
+          }).pipe(Effect.provideService(WindowId, id)),
+        );
+      }
+
+      const waitWidth = (windowRegistry: AtomRegistry.AtomRegistry, width: 'comfortable' | 'wide' | 'full') =>
+        AtomRegistry.toStream(windowRegistry, settings.chatWidthAtom).pipe(
+          Stream.filter(value => value === width),
+          Stream.runHead,
+          Effect.timeout('3 seconds'),
+        );
+      yield* waitWidth(first, 'wide');
+      yield* waitWidth(second, 'wide');
+      first.set(settings.chatWidthAtom, 'full');
+      yield* waitWidth(second, 'full');
+      second.set(settings.persistUserSettingsAtomFn, 'resetPreferences');
+      yield* waitWidth(first, 'comfortable');
+      const summary = first.get(hubFeedsAtom).get('summary');
+      assert.isFalse(summary?.recovering);
+      assert.isDefined(summary?.state);
+    }).pipe(Effect.scoped, Effect.provide(homeLayer(home)));
+  });
+
+  it.live('first Send, shared draft selectors, and a peer permission reply use the live Hub', () => {
+    const home = mkdtempSync(join(tmpdir(), 'hoa-e2e-'));
+    mkdirSync(join(home, '.hoa'));
+    writeFileSync(
+      join(home, '.hoa', 'settings.json'),
+      JSON.stringify({
+        providerEnabled: {
+          'claude-agent-acp': false,
+          'codex-acp': false,
+          'antigravity-acp': false,
+          'cursor-acp': false,
+          'mock-acp': true,
+        },
+      }),
+    );
+    return Effect.gen(function* () {
+      vi.stubEnv('HOA_MOCK_ACP', 'true');
+      vi.stubEnv('HOA_MOCK_ACP_ENTRY', join(import.meta.dirname, '../../../mock-acp-agent/src/main.ts'));
+      vi.stubEnv('HOA_MOCK_ACP_SCENARIO', 'permission');
+      vi.stubEnv('HOA_MOCK_ACP_SESSION_COUNT', '8');
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          vi.unstubAllEnvs();
+        }),
+      );
+      yield* Effect.addFinalizer(() => reset);
+      const { port, scope: hub } = yield* startHubOnEphemeralPort(home);
+      yield* Effect.addFinalizer(() => Scope.close(hub, Exit.void));
+
+      const first = AtomRegistry.make();
+      const second = AtomRegistry.make();
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          first.dispose();
+          second.dispose();
+        }),
+      );
+      const runtime = createHostRuntime(mockHostLayer);
+      const composer = createComposerAtoms(runtime);
+      const chat = createChatAtoms(runtime);
+      const startHub = Effect.fail(new HubUnavailable({ reason: 'must not start' }));
+      for (const [id, windowRegistry] of [
+        ['sender', first],
+        ['peer', second],
+      ] as const) {
+        windowRegistry.set(providerBootstrapDoneAtom, true);
+        yield* Effect.forkScoped(
+          runHubClient({
+            clientKind: 'test',
+            port,
+            registry: windowRegistry,
+            startHub,
+            syncSettings: true,
+            syncSessions: true,
+          }).pipe(Effect.provideService(WindowId, id)),
+        );
+      }
+
+      const wait = <A>(
+        windowRegistry: AtomRegistry.AtomRegistry,
+        atom: Atom.Atom<A>,
+        predicate: (value: A) => boolean,
+      ) =>
+        AtomRegistry.toStream(windowRegistry, atom).pipe(
+          Stream.filter(predicate),
+          Stream.runHead,
+          Effect.timeout('10 seconds'),
+        );
+      for (const windowRegistry of [first, second]) {
+        yield* wait(windowRegistry, hubFeedsAtom, feeds => {
+          const state = feeds.get('summary')?.state;
+          return state !== undefined && 'providers' in state && state.providers['mock-acp'].phase === 'ready';
+        });
+      }
+
+      yield* ensureVirtual(first, { cwd: home }).pipe(Effect.provide(mockHostLayer));
+      yield* setVirtualLaunchTarget(first, 'mock-acp').pipe(Effect.provide(mockHostLayer));
+      first.set(composer.editComposerAtomFn, { draft: 'first prompt' });
+      yield* AtomRegistry.getResult(first, composer.editComposerAtomFn, { suspendOnWaiting: true });
+      first.set(composer.submitComposerAtomFn, undefined);
+      yield* AtomRegistry.getResult(first, composer.submitComposerAtomFn, { suspendOnWaiting: true });
+      const running = yield* wait(first, selectedSessionAtom, session => session?.pendingPermission !== undefined);
+      assert.strictEqual(running._tag, 'Some');
+      const sessionId = Option.getOrUndefined(running)?.sessionId;
+      assert.isDefined(sessionId);
+      assert.strictEqual(first.get(selectedSessionLaunchTargetAtom), 'mock-acp');
+      const ref = { launchTarget: 'mock-acp', sessionId } as const;
+      const joined = yield* second.get(hubControlAtom)!.command({ op: 'activate', input: ref });
+      assert.strictEqual(joined?.status, 'ok');
+
+      const peer = yield* wait(second, selectedSessionAtom, session => session?.pendingPermission !== undefined);
+      assert.strictEqual(peer._tag, 'Some');
+      const optionId = Option.getOrUndefined(peer)?.pendingPermission?.request.options[0]?.optionId;
+      assert.isDefined(optionId);
+      second.set(chat.respondPermissionAtomFn, { ...ref, optionId });
+      yield* AtomRegistry.getResult(second, chat.respondPermissionAtomFn, { suspendOnWaiting: true });
+      yield* wait(
+        first,
+        selectedSessionAtom,
+        session => session?.status === 'active' && session.pendingPermission === undefined,
+      );
+      first.set(composer.editComposerAtomFn, { draft: 'shared next prompt' });
+      yield* wait(second, composerAtom, view => view.draft === 'shared next prompt');
+    }).pipe(Effect.scoped, Effect.provide(homeLayer(home)));
+  });
+
   it.effect('a dev client refuses the production hub on its port, naming the setting to change', () => {
     const home = mkdtempSync(join(tmpdir(), 'hoa-e2e-'));
     return Effect.gen(function* () {
@@ -276,6 +457,7 @@ describe('hub client + hub', () => {
           databaseFile: TEST_DATABASE_FILE,
           home: join(home, '.hoa-dev'),
           idleGrace: '10 seconds',
+          legacyToolForwarding: true,
           port,
         }).pipe(Scope.provide(hub));
         yield* running.awaitStartup;
@@ -435,6 +617,7 @@ describe('hub client + hub', () => {
         const running = yield* startHubServer({
           ...testHubDatabase(undefined, TEST_DATABASE_FILE),
           idleGrace: '10 seconds',
+          legacyToolForwarding: true,
           port,
           secret: 'live',
         });

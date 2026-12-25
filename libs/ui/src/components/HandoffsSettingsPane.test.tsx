@@ -3,24 +3,18 @@ import { RegistryContext } from '@effect/atom-react';
 import { assert, it } from '@effect/vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { Effect, Layer } from 'effect';
-import { layerNoop } from 'effect/FileSystem';
-import { AsyncResult, AtomRegistry } from 'effect/reactivity';
+import { AtomRegistry } from 'effect/reactivity';
 import { afterEach } from 'vitest';
 
 import { makeRecordingAnalytics, summarize } from '../analytics/recordingAnalytics.testing.ts';
 import { mockHostLayer } from '../atoms/mockHostLayer.testing.ts';
 import { createHostRuntime } from '../createHostRuntime.ts';
+import { installTestHubSettings } from '../host/hubSettings.testing.ts';
 import { bindHostRuntime } from '../hostRuntime.ts';
 
 const analytics = makeRecordingAnalytics();
-const memoryFs = layerNoop({
-  exists: () => Effect.succeed(true),
-  makeDirectory: () => Effect.void,
-  readFileString: () => Effect.succeed('{}'),
-  writeFileString: () => Effect.void,
-});
-bindHostRuntime(createHostRuntime(Layer.mergeAll(mockHostLayer, memoryFs, analytics.layer)));
-const { appOrchestratedAgentsEnabledAtom, nestHandoffTargetsAtom, userSettingsDocumentAtom } =
+bindHostRuntime(createHostRuntime(Layer.mergeAll(mockHostLayer, analytics.layer)));
+const { appOrchestratedAgentsEnabledAtom, nestHandoffTargetsAtom } =
   await import('../atoms/userSettings/userSettingsDocument.atoms.ts');
 const { HandoffsSettingsPane } = await import('./HandoffsSettingsPane.tsx');
 
@@ -30,7 +24,7 @@ it.effect('the Nest Handoff targets switch starts on, turns the setting off and 
   Effect.gen(function* () {
     analytics.events.length = 0;
     const registry = AtomRegistry.make();
-    registry.set(userSettingsDocumentAtom, AsyncResult.success({}));
+    installTestHubSettings(registry);
     render(
       <RegistryContext.Provider value={registry}>
         <HandoffsSettingsPane />
@@ -51,7 +45,7 @@ it.effect('the Nest Handoff targets switch starts on, turns the setting off and 
 it.effect('the Experimental: Handoff switch starts off, turns the Handoff setting on and enables the mode inputs', () =>
   Effect.gen(function* () {
     const registry = AtomRegistry.make();
-    registry.set(userSettingsDocumentAtom, AsyncResult.success({}));
+    installTestHubSettings(registry);
     render(
       <RegistryContext.Provider value={registry}>
         <HandoffsSettingsPane />

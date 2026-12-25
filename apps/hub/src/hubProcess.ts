@@ -1,5 +1,7 @@
 import { randomBytes } from 'node:crypto';
 
+import { OSLive } from '@lib/context-services-node';
+import { seedDevUserSettingsIfNeeded } from '@lib/hoa-home';
 import { databaseIdentity, Discovery, discoveryFilename, PROTOCOL_VERSION } from '@lib/orchestration/protocol';
 /**
  * What the hub process does around {@link startHub}: bind (the single-instance lock: a second hub fails with
@@ -25,6 +27,7 @@ export type HubProcessOptions = {
   readonly peerHome?: string | undefined;
   readonly idleGrace: Duration.Input;
   readonly port: number;
+  readonly legacyToolForwarding?: boolean;
 };
 
 export const runHubProcess = Effect.fn('runHubProcess')(function* (options: HubProcessOptions) {
@@ -41,8 +44,14 @@ export const runHubProcess = Effect.fn('runHubProcess')(function* (options: HubP
     databaseIdentity: identity,
     home: options.home,
     idleGrace: options.idleGrace,
+    legacyToolForwarding: options.legacyToolForwarding === true,
     ...(options.peerHome === undefined ? {} : { peerHome: options.peerHome }),
     port: options.port,
+    prepareSettings: seedDevUserSettingsIfNeeded({ target: profile }).pipe(
+      Effect.provide(OSLive),
+      Effect.provideContext(services),
+      Effect.asVoid,
+    ),
     profile,
     secret,
   });

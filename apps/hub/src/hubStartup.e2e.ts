@@ -52,6 +52,23 @@ describe('hub startup', () => {
     }).pipe(Effect.scoped),
   );
 
+  it.live('idle grace starts after a slow startup settles', () =>
+    Effect.gen(function* () {
+      const hub = yield* startHub({
+        ...base,
+        database: Effect.sleep('300 millis').pipe(
+          Effect.andThen(Effect.fail(new StartupFailure({ code: 'schema-too-new', detail: 'x' }))),
+        ),
+        idleGrace: '100 millis',
+      });
+
+      const earlyIdle = yield* hub.awaitIdle.pipe(Effect.timeoutOption('200 millis'));
+      assert.strictEqual(earlyIdle._tag, 'None');
+      yield* hub.awaitStartup.pipe(Effect.ignore);
+      yield* hub.awaitIdle.pipe(Effect.timeout('2 seconds'));
+    }).pipe(Effect.scoped),
+  );
+
   it.live('a failed startup keeps serving its closed code and can be shut down by a client', () =>
     Effect.gen(function* () {
       const failure = new StartupFailure({ code: 'database-in-use', detail: '/private/path/hoa.sqlite' });

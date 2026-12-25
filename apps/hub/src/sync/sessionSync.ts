@@ -31,6 +31,7 @@ import {
   answerElicitation,
   answerPermission,
   dropSession,
+  replaceSessionHistory,
   setSessionDraft,
 } from '@lib/orchestration/harness/harnessStateTransitions';
 import {
@@ -46,6 +47,8 @@ import {
   selectIdleSessions,
 } from '@lib/orchestration/harness/idleSessions';
 import { elicitationsOf, hasPendingInteraction, permissionsOf } from '@lib/orchestration/harness/pendingInteractions';
+import { rpcWireLogAtom } from '@lib/orchestration/harness/rpcWireLog';
+import { redactRpcWireMessage } from '@lib/orchestration/harness/rpcWireRedact';
 import {
   normalizeSessionDirectories,
   resolveSessionDirectories,
@@ -150,13 +153,45 @@ type Window = {
   readonly bound: Map<string, BoundSlot>;
   readonly firstSends: Map<string, FirstSendReceipt>;
   selectionRevision: number;
-  binding: { readonly launchTarget: SessionKey['launchTarget']; started: boolean } | undefined;
+  binding:
+    | { readonly launchTarget: SessionKey['launchTarget']; readonly materializing: boolean; started: boolean }
+    | undefined;
+  appSessionId: string | undefined;
+  expiredSelection: SessionKey | null;
   handoffRunning: { readonly source: string; sendLocked: boolean } | undefined;
   current: Socket | undefined;
   lastAction: number;
   generation: number;
   selected: SessionKey | null;
   expiry: Fiber.Fiber<void> | undefined;
+};
+
+const rpcLogPage = (
+  harness: HubHarness,
+  {
+    launchTarget,
+    offset: requested,
+    fromId,
+  }: { readonly launchTarget: SessionKey['launchTarget']; readonly offset: number; readonly fromId?: string },
+) => {
+  const log = harness.registry.get(rpcWireLogAtom(launchTarget));
+  const offset = requested > 0 && log[requested - 1]?.id !== fromId ? 0 : requested;
+  const entries = [];
+  const budget = 8 * 1024 * 1024;
+  let bytes = 0;
+  for (const entry of log.slice(offset, offset + 100)) {
+    const message = redactRpcWireMessage(entry.message);
+    const safe = { ...entry, message };
+    const bounded =
+      Buffer.byteLength(JSON.stringify(safe)) > budget
+        ? { ...safe, message: { omitted: 'RPC message exceeds the log page size' } }
+        : safe;
+    const size = Buffer.byteLength(JSON.stringify(bounded));
+    if (bytes + size > budget) break;
+    bytes += size;
+    entries.push(bounded);
+  }
+  return { entries, offset, hasMore: offset + entries.length < log.length };
 };
 
 export const makeSessionSync = Effect.fnUntraced(function* (
@@ -219,12 +254,14 @@ export const makeSessionSync = Effect.fnUntraced(function* (
   };
 
   const projectFeed = (ref: FeedRef) => {
-    const handoff = ref.kind === 'session' ? handoffs.get(sessionKey(ref)) : undefined;
-    return feedView(
-      harness.registry,
-      ref,
-      ref.kind === 'session' && handoff?.ready === true && !handoff.delivering && !sourceLocked(sessionKey(ref)),
-    );
+    const key = ref.kind === 'session' ? sessionKey(ref) : '';
+    const handoff = handoffs.get(key);
+    const ready = handoff?.ready === true && !handoff.delivering && !sourceLocked(key);
+    return feedView(harness.registry, ref, {
+      handoffReady: ready,
+      handoffLocksSend: sourceLocked(key, true),
+      ...(ready && handoff.document !== undefined ? { handoffDocument: handoff.document } : {}),
+    });
   };
 
   /** Bring a feed up to date: a change of content is one new revision, sent to its subscribers. */
@@ -278,6 +315,7 @@ export const makeSessionSync = Effect.fnUntraced(function* (
   const expire = (window: Window): void => {
     window.expiry = undefined;
     window.generation += 1;
+    window.expiredSelection = window.selected;
     const mine = [...window.attached.values()];
     window.attached.clear();
     window.bound.clear();
@@ -319,6 +357,8 @@ export const makeSessionSync = Effect.fnUntraced(function* (
     if (window === undefined) {
       window = {
         binding: undefined,
+        appSessionId: undefined,
+        expiredSelection: null,
         handoffRunning: undefined,
         attached: new Map(),
         bound: new Map(),
@@ -388,6 +428,18 @@ export const makeSessionSync = Effect.fnUntraced(function* (
   };
   const isHeld = (ref: SessionKey): boolean => [...windows.values()].some(window => attachedTo(window, ref));
 
+  const releaseStaleBound = (window: Window): void => {
+    if (window.binding?.materializing === false) window.binding = undefined;
+    for (const [key, slot] of window.bound) {
+      if (!slot.materializing) {
+        window.bound.delete(key);
+        const ref = window.attached.get(key);
+        window.attached.delete(key);
+        if (ref !== undefined && !isHeld(ref)) fork(harness.releaseTree(ref));
+      }
+    }
+  };
+
   const attention = (origin: Window | undefined, event: AttentionFrame['event']): void => {
     const preferred = origin?.current !== undefined && attachedTo(origin, event) ? origin : undefined;
     const recipient =
@@ -425,18 +477,40 @@ export const makeSessionSync = Effect.fnUntraced(function* (
     withStore(store => store.createTrackedSession(input));
   const trackedRow = (store: ReturnType<typeof makeHubStore>, { launchTarget, sessionId }: SessionKey) =>
     store.listTrackedSessions({ launchTarget }).pipe(Effect.map(rows => rows.find(row => row.sessionId === sessionId)));
+  const historyFromRow = (row: (typeof StoreOps.listTrackedSessions.output.Type)[number]) => ({
+    ...decodeHistoryEntry(row.payload),
+    cwd: row.cwd,
+    ...(row.projectId === null ? {} : { projectId: row.projectId }),
+    ...(row.reopenCwd == null ? {} : { reopenCwd: row.reopenCwd }),
+  });
   const trackedHistory = (ref: SessionKey) =>
     withStore(store => trackedRow(store, ref)).pipe(
-      Effect.map(row =>
-        row === undefined
-          ? undefined
-          : {
-              ...decodeHistoryEntry(row.payload),
-              cwd: row.cwd,
-              ...(row.projectId === null ? {} : { projectId: row.projectId }),
-              ...(row.reopenCwd == null ? {} : { reopenCwd: row.reopenCwd }),
-            },
-      ),
+      Effect.map(row => (row === undefined ? undefined : historyFromRow(row))),
+    );
+  const knownHistory = new Map<string, Set<string>>();
+  const historyRefresh = Semaphore.makeUnsafe(1);
+  const refreshHistory = (targets: readonly string[] = ALL_AGENT_LAUNCH_TARGETS) =>
+    historyRefresh.withPermit(
+      Effect.forEach(
+        ALL_AGENT_LAUNCH_TARGETS.filter(target => targets.includes(target)),
+        target =>
+          withStore(store => store.listTrackedSessions({ launchTarget: target })).pipe(
+            Effect.tap(rows =>
+              Effect.sync(() => {
+                const known = knownHistory.get(target) ?? new Set<string>();
+                const stored = new Map(rows.map(row => [row.sessionId, historyFromRow(row)]));
+                knownHistory.set(target, new Set(stored.keys()));
+                updateHarnessSnapshot(harness.registry, target, current =>
+                  replaceSessionHistory(current, [
+                    ...current.sessionHistory.filter(row => !known.has(row.sessionId) && !stored.has(row.sessionId)),
+                    ...stored.values(),
+                  ]),
+                );
+              }),
+            ),
+          ),
+        { discard: true },
+      ).pipe(Effect.ignore),
     );
   const removeTracking = (ref: SessionKey) =>
     withStore(store =>
@@ -826,10 +900,39 @@ export const makeSessionSync = Effect.fnUntraced(function* (
     canDispatchQueued: (ref: SessionKey) => hasConnectedAttachment(ref) && !sendLocked(origin, ref),
   });
 
+  const canActOnHistory = (command: SessionCommand): boolean => {
+    switch (command.op) {
+      case 'activate':
+      case 'importSession':
+        return true;
+      case 'archiveSession':
+      case 'unarchiveSession':
+      case 'renameSession':
+      case 'deleteSession':
+      case 'forkSession':
+      case 'snooze':
+      case 'applyDirectories':
+      case 'reopenRelocated': {
+        const { launchTarget, sessionId } = command.input;
+        return committedHarnessSnapshot(harness.registry, launchTarget).sessionHistory.some(
+          row => row.sessionId === sessionId,
+        );
+      }
+      default:
+        return false;
+    }
+  };
+
   const runCommand = (
     command: SessionCommand,
     origin: Window,
-    reply: (status: CommandResult['status'], session?: SessionKey, image?: InlineImage) => void,
+    reply: (
+      status: CommandResult['status'],
+      session?: SessionKey,
+      image?: InlineImage,
+      draftVersion?: number,
+      directoryCount?: number,
+    ) => void,
   ): Effect.Effect<unknown, unknown> => {
     const { input } = command;
     const { launchTarget, sessionId } = input;
@@ -953,6 +1056,17 @@ export const makeSessionSync = Effect.fnUntraced(function* (
             reply('refused');
           },
         );
+      case 'dismissHandoff':
+        return Effect.sync(() => {
+          const key = sessionKey(input);
+          if (sourceLocked(key)) {
+            reply('refused');
+            return;
+          }
+          handoffs.delete(key);
+          refreshWatched();
+          reply('ok');
+        });
       case 'retryHandoff':
         return withWindowHandoff(
           origin,
@@ -1066,7 +1180,8 @@ export const makeSessionSync = Effect.fnUntraced(function* (
           reply('ok', ref);
         });
       case 'activate': {
-        origin.selectionRevision += 1;
+        const keepSelection = command.input.keepSelection === true;
+        if (!keepSelection) origin.selectionRevision += 1;
         const { generation, selectionRevision } = origin;
         return Effect.gen(function* () {
           yield* harness.startProvider(launchTarget);
@@ -1092,7 +1207,7 @@ export const makeSessionSync = Effect.fnUntraced(function* (
             reply('refused');
             return;
           }
-          if (origin.selectionRevision === selectionRevision) {
+          if (!keepSelection && origin.selectionRevision === selectionRevision) {
             select(origin, input);
           } else {
             origin.attached.set(sessionKey(input), input);
@@ -1165,6 +1280,15 @@ export const makeSessionSync = Effect.fnUntraced(function* (
             }),
           ),
         );
+      case 'unarchiveSession':
+        return archiveTracking(input, false).pipe(
+          Effect.andThen(harness.unarchive(input)),
+          Effect.tap(() =>
+            Effect.sync(() => {
+              reply('ok');
+            }),
+          ),
+        );
       case 'archiveSession':
         return archiveTracking(input, true).pipe(
           Effect.andThen(
@@ -1188,6 +1312,64 @@ export const makeSessionSync = Effect.fnUntraced(function* (
             }),
           ),
         );
+      case 'retryPrompt': {
+        let accepted = false;
+        const hooks = turnHooks(origin);
+        return harness
+          .promptTurn({
+            launchTarget,
+            sessionId,
+            text: command.input.text,
+            canBegin: () => hooks.canDispatch(input),
+            onAccepted: Effect.sync(() => {
+              accepted = true;
+              hooks.accept(input);
+              reply('accepted');
+            }),
+          })
+          .pipe(
+            Effect.matchEffect({
+              onFailure: () =>
+                Effect.sync(() => {
+                  if (!accepted) reply('failed');
+                }),
+              onSuccess: () =>
+                Effect.sync(() => {
+                  if (!accepted) reply('refused');
+                }),
+            }),
+          );
+      }
+      case 'applyDirectories':
+        return Effect.gen(function* () {
+          if (command.input.directories.some(path => !isAbsolute(path) || path.includes('\0'))) {
+            reply('refused');
+            return;
+          }
+          const entry = yield* trackedHistory(input);
+          const directories = yield* harness.applyDirectories(input, command.input.directories, entry);
+          if (directories !== undefined) {
+            yield* updateTracking(input, payload => {
+              const { additionalDirectories: _previous, ...rest } = payload;
+              return {
+                ...rest,
+                ...(directories.length === 0 ? {} : { additionalDirectories: directories }),
+                directoriesEdited: true,
+              };
+            });
+          }
+          reply('ok', undefined, undefined, undefined, directories?.length);
+        });
+      case 'reopenRelocated':
+        return harness
+          .reopenRelocated(input, command.input.cwd, command.input.allowInterruptions, trackedHistory(input))
+          .pipe(
+            Effect.tap(ok =>
+              Effect.sync(() => {
+                reply(ok ? 'ok' : 'refused');
+              }),
+            ),
+          );
       case 'setConfig':
         return harness.setConfig(input, command.input.change).pipe(
           Effect.tap(() =>
@@ -1285,6 +1467,7 @@ export const makeSessionSync = Effect.fnUntraced(function* (
 
   return {
     persistAcceptedConfig,
+    refreshHistory,
     turnEndAttention: (ref, stopReason) => {
       attention(origins.get(sessionKey(ref)), { ...ref, kind: 'turn-ended', stopReason });
     },
@@ -1326,7 +1509,7 @@ export const makeSessionSync = Effect.fnUntraced(function* (
         },
       );
     },
-    connect: ({ close, send, sendSettings, windowId }) =>
+    connect: ({ appSessionId, close, send, sendSettings, windowId }) =>
       Effect.gen(function* () {
         const socket: Socket = {
           feeds: new Set(),
@@ -1338,11 +1521,22 @@ export const makeSessionSync = Effect.fnUntraced(function* (
           const known = windows.has(windowId);
           const window = windowOf(windowId);
           window.current = socket;
+          if (window.appSessionId !== undefined && window.appSessionId !== appSessionId) {
+            releaseStaleBound(window);
+          }
+          window.appSessionId = appSessionId;
           notifyAttachmentChange();
           const { expiry } = window;
           window.expiry = undefined;
           if (expiry !== undefined) yield* Fiber.interrupt(expiry);
-          if (known) send({ selected: window.selected, type: 'windowRestored' });
+          if (known) {
+            send({
+              ...(window.expiredSelection === null ? {} : { reopen: window.expiredSelection }),
+              selected: window.selected,
+              type: 'windowRestored',
+            });
+            window.expiredSelection = null;
+          }
         }
         const isCurrent = () =>
           sockets.has(socket) && windowId !== undefined && windows.get(windowId)?.current === socket;
@@ -1418,9 +1612,17 @@ export const makeSessionSync = Effect.fnUntraced(function* (
             }
             case 'command': {
               const window = windowId === undefined ? undefined : windows.get(windowId);
-              const reply = (status: CommandResult['status'], session?: SessionKey, image?: InlineImage) => {
+              const reply = (
+                status: CommandResult['status'],
+                session?: SessionKey,
+                image?: InlineImage,
+                draftVersion?: number,
+                directoryCount?: number,
+              ) => {
                 send({
                   commandId: message.commandId,
+                  ...(draftVersion === undefined ? {} : { draftVersion }),
+                  ...(directoryCount === undefined ? {} : { directoryCount }),
                   ...(image === undefined ? {} : { image }),
                   ...(session === undefined ? {} : { session }),
                   status,
@@ -1429,6 +1631,21 @@ export const makeSessionSync = Effect.fnUntraced(function* (
               };
               if (window?.current !== socket) {
                 reply('stale-socket');
+              } else if (message.op === 'getFirstSendReceipt') {
+                const saved = window.firstSends.get(message.input.attemptedCommandId);
+                if (saved === undefined || saved.deleted === true) reply('unavailable');
+                else {
+                  fork(
+                    Deferred.await(saved.result).pipe(
+                      Effect.tap(result =>
+                        Effect.sync(() => {
+                          if (saved.deleted === true) reply('unavailable');
+                          else reply(result.status, result.session);
+                        }),
+                      ),
+                    ),
+                  );
+                }
               } else if (message.op === 'firstSend' || message.op === 'bindSession') {
                 const { input, commandId, trace } = message;
                 const { launchTarget, cwd, additionalDirectories, systemPrompt, workspaceFile } = input;
@@ -1474,7 +1691,7 @@ export const makeSessionSync = Effect.fnUntraced(function* (
                 }
                 if (boundKey !== undefined) slot.materializing = true;
                 // Each Window owns one Virtual draft. Reserve its Bound slot before starting ACP work.
-                const reservation = { launchTarget, started: false };
+                const reservation = { launchTarget, materializing: message.op === 'firstSend', started: false };
                 if (boundId === undefined) {
                   if (window.binding !== undefined || window.bound.size > 0) {
                     reply('refused');
@@ -1662,6 +1879,26 @@ export const makeSessionSync = Effect.fnUntraced(function* (
                     }),
                   ),
                 );
+              } else if (message.op === 'getRpcLog') {
+                send({
+                  commandId: message.commandId,
+                  rpcLog: rpcLogPage(harness, message.input),
+                  status: 'ok',
+                  type: 'commandResult',
+                });
+              } else if (message.op === 'checkProviderUpdate') {
+                fork(
+                  harness.checkProviderUpdate(message.input.launchTarget).pipe(
+                    Effect.match({
+                      onFailure: () => {
+                        reply('failed');
+                      },
+                      onSuccess: distribution => {
+                        send({ commandId: message.commandId, distribution, status: 'ok', type: 'commandResult' });
+                      },
+                    }),
+                  ),
+                );
               } else if (isProviderCommand(message)) {
                 markActive(window);
                 fork(
@@ -1695,7 +1932,7 @@ export const makeSessionSync = Effect.fnUntraced(function* (
                 );
               } else if (
                 boundElsewhere(window, message.input) ||
-                (message.op !== 'activate' && message.op !== 'importSession' && !attachedTo(window, message.input))
+                (!canActOnHistory(message) && !attachedTo(window, message.input))
               ) {
                 reply('not-attached');
               } else {
@@ -1747,7 +1984,12 @@ export const makeSessionSync = Effect.fnUntraced(function* (
           handle,
           patchSettings: Effect.fnUntraced(function* (message: PatchSettingsFrame) {
             const status =
-              sendSettings === undefined ? 'unavailable' : yield* harness.settings.patch(message.patch, isCurrent);
+              sendSettings === undefined
+                ? 'unavailable'
+                : yield* harness.settings.patch(
+                    message.resetPreferences === true ? 'resetPreferences' : message.patch,
+                    isCurrent,
+                  );
             return { requestId: message.requestId, status, type: 'patchSettingsResult' } as const;
           }),
           disconnect: Effect.gen(function* () {
@@ -1777,6 +2019,7 @@ export const makeSessionSync = Effect.fnUntraced(function* (
 });
 
 export type SessionSync = {
+  readonly refreshHistory: (targets?: readonly string[]) => Effect.Effect<void>;
   readonly persistAcceptedConfig: (ref: SessionKey, configValues: ConfigOptionValues) => Effect.Effect<void>;
   readonly turnEndAttention: (
     ref: SessionKey,
@@ -1785,6 +2028,7 @@ export type SessionSync = {
   readonly pendingAttention: (ref: SessionKey, kind: 'elicitation' | 'permission') => void;
   readonly toolCall: (caller: SessionKey, tool: HubToolName, args: unknown) => Effect.Effect<CallResult>;
   readonly connect: (socket: {
+    readonly appSessionId?: string;
     readonly close: Effect.Effect<void>;
     readonly send: (
       frame:
@@ -1792,7 +2036,7 @@ export type SessionSync = {
         | CommandResult
         | FeedChunkFrame
         | SelectionChangedFrame
-        | { readonly selected: SessionKey | null; readonly type: 'windowRestored' },
+        | { readonly reopen?: SessionKey; readonly selected: SessionKey | null; readonly type: 'windowRestored' },
     ) => void;
     readonly sendSettings?: ((frame: SettingsChangedFrame) => void) | undefined;
     readonly windowId: string | undefined;

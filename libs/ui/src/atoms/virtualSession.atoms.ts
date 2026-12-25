@@ -59,14 +59,14 @@ import type { SessionSystemPrompt } from '@lib/orchestration/harness/sessionSyst
 import { annotateLaunchTargetLogs, annotateSessionLogs } from '@lib/orchestration/harness/sessionTelemetry';
 import type { RequestErrorItem } from '@lib/orchestration/harness/sessionUpdateReducer';
 import { ACP_LAUNCH_TARGET, ACP_SESSION_ID } from '@lib/orchestration/telemetryKeys';
-import { Cause, Deferred, Effect, Exit, Redacted } from 'effect';
-import { Atom } from 'effect/reactivity';
-import type { AtomRegistry } from 'effect/reactivity';
+import { Cause, Deferred, Effect, Exit, Redacted, Stream } from 'effect';
+import { Atom, AtomRegistry } from 'effect/reactivity';
 
-import { sessionCreated, sessionDirectoriesChanged } from '../analytics/catalog.ts';
+import { promptRestored, promptSent, sessionCreated, sessionDirectoriesChanged } from '../analytics/catalog.ts';
 import { captureEvent, trackEvent } from '../analytics/trackEvent.ts';
 import type { HostRuntimeBag } from '../createHostRuntime.ts';
 import { inferProjectInRepo } from '../host/gitRepoRoot.ts';
+import { hubControlAtom, hubFeedsAtom, hubSessionModeAtom, runHubAction, sessionFeed } from '../host/hubControl.ts';
 import { hubStore } from '../host/hubStore.ts';
 import {
   backendHarnessSnapshotAtom,
@@ -80,8 +80,9 @@ import {
 import type { Selected } from './backendState.atoms.ts';
 import { projectsAtom } from './projectsState.atoms.ts';
 import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
+import { toAttachmentReference, toInlineImage } from './sharedComposer.ts';
 import { afterTrackedWrites } from './trackedSessions/index.ts';
-import { trackSession } from './trackSession.ts';
+import { projectOfNewSession, trackSession } from './trackSession.ts';
 import { modelPickerPrefsAtom } from './userSettings/userSettingsDocument.atoms.ts';
 import { refreshWorkspaceProject, requireProjectReady } from './workspaceFiles.atoms.ts';
 import { sessionCwdAtom, workspaceDirectoriesAtom } from './workspaceFolderPaths.atoms.ts';
@@ -423,6 +424,14 @@ const bindKeyMatches = (virtual: null | VirtualSession, key: BindKey): boolean =
 
 /** Best-effort close+delete Bound session (no session dir). Failed delete must not block replacement Bind. */
 const teardownBound = Effect.fn('teardownBound')(function* (registry: Registry, bound: BoundRef) {
+  if (registry.get(hubSessionModeAtom)) {
+    const hub = registry.get(hubControlAtom);
+    if (hub !== undefined) {
+      yield* hub.command({ op: 'releaseBound', input: bound });
+      yield* hub.unsubscribe({ kind: 'session', ...bound });
+    }
+    return;
+  }
   const snapshot = registry.get(backendHarnessSnapshotAtom(bound.launchTarget));
   const session = bound.sessionId in snapshot.sessions ? snapshot.sessions[bound.sessionId] : undefined;
   if (session !== undefined && session.status !== 'inactive') {
@@ -457,7 +466,8 @@ const isCurrentBind = (
 ): latest is VirtualSession =>
   registry.get(virtualBindAtom).latest === bind.generation &&
   latest?.id === bind.blobId &&
-  bindKeyMatches(latest, bind);
+  bindKeyMatches(latest, bind) &&
+  (!registry.get(hubSessionModeAtom) || latest.workspaceFile === bind.workspaceFile);
 
 /** JSON-RPC "invalid params": the Client refused the request before the Agent saw it. */
 const SYSTEM_PROMPT_REFUSED_CODE = -32602;
@@ -470,6 +480,30 @@ const runBind = Effect.fn('runBind')(function* (registry: Registry, bind: Virtua
     Effect.annotateLogs({ cwd: Redacted.make(cwd) }),
     annotateLaunchTargetLogs(launchTarget),
   );
+
+  if (registry.get(hubSessionModeAtom)) {
+    const hub = registry.get(hubControlAtom);
+    if (hub === undefined) return undefined;
+    const result = yield* hub.command({
+      op: 'bindSession',
+      input: {
+        cwd,
+        launchTarget,
+        ...(additionalDirectories === undefined ? {} : { additionalDirectories }),
+        ...(bindPrompt === undefined ? {} : { systemPrompt: bindPrompt }),
+        ...(workspaceFile === undefined ? {} : { workspaceFile }),
+      },
+    });
+    if (result?.status !== 'ok' || result.session === undefined) return undefined;
+    const latest = registry.get(virtualSessionAtom);
+    if (!isCurrentBind(registry, bind, latest)) {
+      yield* teardownBound(registry, result.session);
+      return undefined;
+    }
+    yield* hub.subscribe({ kind: 'session', ...result.session });
+    setBlob(registry, { ...latest, sessionId: result.session.sessionId });
+    return result.session.sessionId;
+  }
 
   const createExit = yield* Effect.exit(
     createSession(launchTarget, cwd, { additionalDirectories, systemPrompt: bindPrompt, workspaceFile }),
@@ -552,6 +586,13 @@ const requestBind = Effect.fn('requestBind')(function* (registry: Registry) {
     return undefined;
   }
   const snapshot = registry.get(backendHarnessSnapshotAtom(launchTarget));
+  if (
+    registry.get(hubSessionModeAtom) &&
+    sessionId !== undefined &&
+    sessionFeed(registry.get(hubFeedsAtom), { launchTarget, sessionId })?.recovering === true
+  ) {
+    return undefined;
+  }
   if (!isUsablePhase(snapshot.phase)) {
     return undefined;
   }
@@ -569,7 +610,8 @@ const requestBind = Effect.fn('requestBind')(function* (registry: Registry) {
   if (
     state.current !== undefined &&
     state.current.blobId === virtual.id &&
-    sameBindKey(state.current, { additionalDirectories, cwd, launchTarget, systemPrompt })
+    sameBindKey(state.current, { additionalDirectories, cwd, launchTarget, systemPrompt }) &&
+    (!registry.get(hubSessionModeAtom) || state.current.workspaceFile === workspaceFile)
   ) {
     return state.current;
   }
@@ -672,7 +714,11 @@ const mutateThenRebind = Effect.fn('mutateThenRebind')(function* (
     options.mutate();
     const after = registry.get(virtualSessionAtom);
     stillBound =
-      oldBound !== undefined && after !== null && after.sessionId === oldBound.sessionId && sameBindKey(after, before);
+      oldBound !== undefined &&
+      after !== null &&
+      after.sessionId === oldBound.sessionId &&
+      sameBindKey(after, before) &&
+      (!registry.get(hubSessionModeAtom) || after.workspaceFile === before?.workspaceFile);
     // The Workspace file is metadata, not part of the Bind key: a still-Bound Session follows the blob's.
     if (stillBound && oldBound !== undefined && after?.workspaceFile !== before?.workspaceFile) {
       updateHarnessSnapshot(registry, oldBound.launchTarget, current =>
@@ -682,9 +728,16 @@ const mutateThenRebind = Effect.fn('mutateThenRebind')(function* (
   });
 
   if (oldBound !== undefined && !stillBound) {
-    yield* releaseBoundInBackground(registry, oldBound);
+    if (registry.get(hubSessionModeAtom)) {
+      const latest = registry.get(virtualSessionAtom);
+      if (latest?.sessionId === oldBound.sessionId) setBlob(registry, { ...latest, sessionId: undefined });
+      yield* teardownBound(registry, oldBound);
+    } else yield* releaseBoundInBackground(registry, oldBound);
   }
 
+  if (registry.get(hubSessionModeAtom) && registry.get(selectedAtom)?._tag === 'Virtual') {
+    yield* registry.get(hubControlAtom)?.select(null) ?? Effect.void;
+  }
   if (options.rebind !== false) {
     yield* requestBind(registry);
   }
@@ -1083,11 +1136,15 @@ export const setVirtualConfigOption = Effect.fn('setVirtualConfigOption')(functi
     // `done` completes only after the target guard + patch, so a waiting Send never re-reads a stale blob.
     yield* Effect.gen(function* () {
       const pick = yield* Effect.exit(
-        applySessionConfigValue(
-          registry,
-          { launchTarget: arg.launchTarget, sessionId: boundSessionId },
-          { configId: 'model', type: 'select', value: arg.value },
-        ),
+        Effect.gen(function* () {
+          const ref = { launchTarget: arg.launchTarget, sessionId: boundSessionId };
+          const change = { configId: 'model', type: 'select', value: arg.value } as const;
+          if (registry.get(hubSessionModeAtom)) {
+            yield* runHubAction(registry, { op: 'setConfig', input: { ...ref, change } });
+          } else {
+            yield* applySessionConfigValue(registry, ref, change);
+          }
+        }),
       );
       if (Exit.isFailure(pick)) {
         return;
@@ -1119,6 +1176,129 @@ export const setVirtualConfigOption = Effect.fn('setVirtualConfigOption')(functi
   patchBlobConfigValue(registry, registry.get(configOptionIndexAtom(arg.launchTarget)), arg.configId, arg.value);
 });
 
+export const unknownFirstSendAtom = Atom.make<{ readonly blobId: string; readonly commandId: string } | undefined>(
+  undefined,
+).pipe(Atom.keepAlive);
+
+export const restoreUnknownFirstSend = (registry: Registry): void => {
+  if (registry.get(unknownFirstSendAtom)?.blobId === registry.get(virtualSessionAtom)?.id) {
+    registry.set(unknownFirstSendAtom, undefined);
+  }
+};
+
+const sendVirtualThroughHub = Effect.fnUntraced(function* (registry: Registry, initial: VirtualSession) {
+  const hub = registry.get(hubControlAtom);
+  const { launchTarget, cwd, attachments, draft, id } = initial;
+  if (
+    hub === undefined ||
+    launchTarget === undefined ||
+    cwd === undefined ||
+    registry.get(unknownFirstSendAtom) !== undefined
+  ) {
+    return;
+  }
+  yield* awaitCurrentBind(registry);
+  const current = registry.get(virtualSessionAtom);
+  if (current?.id !== id || registry.get(selectedAtom)?._tag !== 'Virtual') return;
+  const { additionalDirectories, systemPrompt, workspaceFile } = current;
+  const bound =
+    current.sessionId === undefined
+      ? undefined
+      : sessionFeed(registry.get(hubFeedsAtom), { launchTarget, sessionId: current.sessionId });
+  const boundSessionId = bound?.state?.session === null ? undefined : current.sessionId;
+
+  const config = effectiveVirtualValues(
+    registry.get(configOptionIndexAtom(launchTarget)),
+    registry.get(modelPickerPrefsAtom(launchTarget)),
+    current.configValues,
+  );
+  const commandId = crypto.randomUUID();
+  const pending = registry.get(pendingWorkstreamAtom);
+  const directoryContext = normalizeSessionDirectories(current);
+  const projectId = yield* projectOfNewSession(
+    registry,
+    { cwd, ...directoryContext },
+    current.projectId !== undefined
+      ? { origin: 'created', projectId: current.projectId }
+      : pending?.exactProject === true && pending.blobId === id
+        ? { origin: 'created', projectMatch: 'exact' }
+        : { origin: 'created' },
+  );
+  if (registry.get(virtualSessionAtom)?.id !== id || registry.get(hubControlAtom) !== hub) return;
+  const accept = (ref: BoundRef) =>
+    Effect.gen(function* () {
+      registry.set(unknownFirstSendAtom, undefined);
+      if (registry.get(virtualSessionAtom)?.id === id) {
+        setBlob(registry, null);
+        registry.set(lastCreateDefaultsAtom, { launchTarget, configValues: config });
+        registry.set(pendingWorkstreamAtom, null);
+      }
+      if (pending?.blobId === id) yield* adoptIntoWorkstream(registry, pending.workstreamId, ref).pipe(Effect.ignore);
+      yield* captureEvent(sessionCreated(launchTarget));
+      yield* captureEvent(promptSent({ launchTarget, attachmentCount: attachments.length }));
+    });
+  registry.set(writableMaterializingAtom, true);
+  const result = yield* hub
+    .command(
+      {
+        op: 'firstSend',
+        input: {
+          attachments: attachments.map(toAttachmentReference),
+          inlineImages: attachments.flatMap(image => {
+            const inline = toInlineImage(image);
+            return inline === undefined ? [] : [inline];
+          }),
+          config,
+          cwd,
+          launchTarget,
+          ...(additionalDirectories === undefined ? {} : { additionalDirectories }),
+          ...(boundSessionId === undefined ? {} : { boundSessionId }),
+          ...(projectId === undefined ? {} : { projectId }),
+          ...(systemPrompt === undefined ? {} : { systemPrompt }),
+          ...(workspaceFile === undefined ? {} : { workspaceFile }),
+          text: draft,
+        },
+      },
+      commandId,
+    )
+    .pipe(
+      Effect.ensuring(
+        Effect.sync(() => {
+          registry.set(writableMaterializingAtom, false);
+          registry.set(writableSendPendingAtom, false);
+        }),
+      ),
+    );
+  if (result?.status === 'accepted' && result.session !== undefined) {
+    yield* accept(result.session);
+  } else if (result === undefined) {
+    registry.set(unknownFirstSendAtom, { blobId: id, commandId });
+    const reconnected = Atom.make(get => {
+      if (get(unknownFirstSendAtom)?.commandId !== commandId) return null;
+      const next = get(hubControlAtom);
+      return next === hub ? undefined : next;
+    });
+    const socket = yield* AtomRegistry.toStream(registry, reconnected).pipe(
+      Stream.filter(next => next !== undefined),
+      Stream.runHead,
+    );
+    if (socket._tag === 'None' || socket.value?.instance !== hub.instance) return;
+    const receipt = yield* socket.value.command({
+      op: 'getFirstSendReceipt',
+      input: { attemptedCommandId: commandId },
+    });
+    if (
+      receipt?.status === 'accepted' &&
+      receipt.session !== undefined &&
+      registry.get(unknownFirstSendAtom)?.commandId === commandId
+    ) {
+      yield* accept(receipt.session);
+    }
+  } else if (registry.get(virtualSessionAtom)?.id === id && result.status === 'refused') {
+    setBlob(registry, { ...current, sessionId: undefined });
+  }
+});
+
 /**
  * First Send on Virtual: Send pending → await provider `usable` and the latest Bind (requesting one if none,
  * re-awaiting when the blob churns) → Lifecycle lock → Materialize → release the lock → `prompt`. The draft stays on
@@ -1142,6 +1322,15 @@ export const sendVirtual = Effect.fn('sendVirtual')(function* <E, R>(
   }
 
   registry.set(writableSendPendingAtom, true);
+  if (registry.get(hubSessionModeAtom)) {
+    return yield* sendVirtualThroughHub(registry, initial).pipe(
+      Effect.ensuring(
+        Effect.sync(() => {
+          registry.set(writableSendPendingAtom, false);
+        }),
+      ),
+    );
+  }
   const materialized = yield* awaitBoundVirtual(registry).pipe(
     Effect.flatMap(target => (target === undefined ? Effect.succeed(undefined) : materialize(registry, target))),
     Effect.ensuring(
@@ -1189,9 +1378,13 @@ export const select = Effect.fn('select')(function* (
   } else {
     registry.set(selectedAtom, next);
   }
+  if (next === undefined && registry.get(hubSessionModeAtom)) {
+    yield* registry.get(hubControlAtom)?.select(null) ?? Effect.void;
+  }
   if (next !== undefined) {
     const getSnapshot = (launchTarget: AgentLaunchTarget) => registry.get(backendHarnessSnapshotAtom(launchTarget));
-    const launchTarget = findLaunchTargetForSessionId(getSnapshot, next.sessionId, registry.get(showArchivedAtom));
+    const launchTarget =
+      next.launchTarget ?? findLaunchTargetForSessionId(getSnapshot, next.sessionId, registry.get(showArchivedAtom));
     if (launchTarget !== undefined) {
       yield* markSessionViewed(registry, launchTarget, next.sessionId);
     }
@@ -1355,8 +1548,19 @@ export const clearSelectedIfMissing = (registry: Registry): void => {
 
 // AtomFns
 
+const virtualLaunchTargetAtom = Atom.make(get => get(virtualSessionAtom)?.launchTarget);
+
 export const createVirtualSessionAtoms = (runtime: HostRuntimeBag) => {
   const { atomRuntime } = runtime;
+
+  const maintainHubBindAtom = atomRuntime.atom(get => {
+    if (!get(hubSessionModeAtom) || get(hubControlAtom) === undefined || get(selectedAtom)?._tag !== 'Virtual') {
+      return Effect.void;
+    }
+    const target = get(virtualLaunchTargetAtom);
+    if (target === undefined || !isUsablePhase(get(backendHarnessSnapshotAtom(target)).phase)) return Effect.void;
+    return bindVirtualOnUsable(get.registry, target);
+  });
 
   const ensureVirtualSessionAtomFn = atomRuntime
     .fn((arg: EnsureVirtualSessionArg | undefined, get: Atom.FnContext) =>
@@ -1388,6 +1592,20 @@ export const createVirtualSessionAtoms = (runtime: HostRuntimeBag) => {
     )
     .pipe(Atom.keepAlive);
 
+  const restoreUnknownFirstSendAtomFn = atomRuntime
+    .fn((_arg: undefined, get: Atom.FnContext) =>
+      Effect.gen(function* () {
+        const virtual = get.registry.get(virtualSessionAtom);
+        if (virtual?.launchTarget === undefined || get.registry.get(unknownFirstSendAtom)?.blobId !== virtual.id) {
+          return;
+        }
+        restoreUnknownFirstSend(get.registry);
+        yield* ensureVirtual(get.registry);
+        yield* captureEvent(promptRestored(virtual.launchTarget));
+      }).pipe(Effect.withSpan('restoreUnknownFirstSendAtomFn', { root: true })),
+    )
+    .pipe(Atom.keepAlive);
+
   const resetVirtualDirectoriesAtomFn = atomRuntime
     .fn((_arg: undefined, get: Atom.FnContext) =>
       Effect.gen(function* () {
@@ -1410,6 +1628,8 @@ export const createVirtualSessionAtoms = (runtime: HostRuntimeBag) => {
 
   return {
     resetVirtualDirectoriesAtomFn,
+    restoreUnknownFirstSendAtomFn,
+    maintainHubBindAtom,
     ensureVirtualSessionAtomFn,
     patchVirtualSessionAtomFn,
     selectVirtualProjectAtomFn,

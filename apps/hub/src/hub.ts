@@ -4,9 +4,8 @@ import { createServer, IncomingMessage } from 'node:http';
 import { join } from 'node:path';
 
 /**
- * The MCP hub: a thin router. Agents call tools on `/mcp` with a per-session bearer token; the hub forwards each call
- * to the Harness client that registered that token (`/clients` WebSocket) and returns the client's reply. It holds no
- * session state beyond token → owning client, so everything in it can be rebuilt from the clients.
+ * The machine-local Hub owns Sessions, Provider processes and User settings. Windows use the authenticated
+ * `/clients` WebSocket and agents use session-scoped MCP credentials.
  */
 import { NodeHttpServer } from '@effect/platform-node';
 import {
@@ -17,6 +16,7 @@ import {
   HUB_APP_ID,
   HUB_HOST,
   InvalidStoreRequest,
+  LegacyClientMessage,
   MAX_CLIENT_FRAME_BYTES,
   PatchSettingsEnvelope,
   PatchSettingsFrame,
@@ -58,7 +58,7 @@ import { Socket } from 'effect/socket';
 
 import { makeImportOps } from './database/importer.ts';
 import type { Database } from './database/startup.ts';
-import type { StartupFailure } from './database/startupFailure.ts';
+import { StartupFailure } from './database/startupFailure.ts';
 import { makeHubHarness } from './harness.ts';
 import type { HubHarness, HubHarnessOptions } from './harness.ts';
 import { makeLocalMcpSessions } from './mcpSessions.ts';
@@ -82,6 +82,11 @@ export type HubOptions = {
   readonly database: Effect.Effect<Database, StartupFailure, Scope.Scope>;
   /** The non-secret, path-free name of the database `database` opens; `/health` reports it from the first request. */
   readonly databaseIdentity: string;
+  /** Production startup work that must run after the bind and before the database is created. */
+  readonly prepareSettings?: Effect.Effect<void>;
+  /** Legacy tool routing is available to the in-process compatibility fixtures only. */
+  readonly legacyToolForwarding?: boolean;
+
   readonly home?: string;
   /** Which build this hub serves; `prod` when absent. */
   readonly profile?: HubProfile;
@@ -131,6 +136,7 @@ export const startHub = Effect.fnUntraced(function* (
   options: HubOptions,
 ): Effect.fn.Return<RunningHub, unknown, Scope.Scope> {
   const state = makeHubState();
+  const legacyToolForwarding = options.legacyToolForwarding ?? options.prepareSettings === undefined;
   const idle = yield* Deferred.make<undefined>();
   const idleTimer = yield* Ref.make<Option.Option<Fiber.Fiber<unknown>>>(Option.none());
   const status = yield* Ref.make<HubStatus>({ _tag: 'starting' });
@@ -186,6 +192,7 @@ export const startHub = Effect.fnUntraced(function* (
       : yield* makeHubHarness({
           mcp: localMcp.sessions,
           ...options.harness,
+          deferSettingsLoad: options.prepareSettings !== undefined,
           home: options.home,
           findProject: projectId =>
             withSessionStore(store => store.listProjects({})).pipe(
@@ -205,7 +212,6 @@ export const startHub = Effect.fnUntraced(function* (
   routePending = sync?.pendingAttention;
   routeTurnEnd = sync?.turnEndAttention;
 
-  yield* armIdle; // nobody has connected yet: don't linger if the starter never shows up
   // A shutdown request (or any early exit) must not leave the detached grace timer holding the process open.
   yield* Effect.addFinalizer(() => disarmIdle);
 
@@ -217,7 +223,7 @@ export const startHub = Effect.fnUntraced(function* (
         const token = Context.getOrUndefined(fiber.context, CallerToken);
         Context.getOrUndefined(fiber.context, RoutingMark)?.mark();
         if (token === undefined) return Effect.succeed(notConnected('Missing session credential.'));
-        if (!localMcp.has(token)) return state.route(token, tool, args);
+        if (!localMcp.has(token) && legacyToolForwarding) return state.route(token, tool, args);
         const caller = localMcp.caller(token);
         return caller === undefined || sync === undefined
           ? Effect.succeed(notConnected('The Session credential is not bound.'))
@@ -232,7 +238,7 @@ export const startHub = Effect.fnUntraced(function* (
       const request = yield* HttpServerRequest.HttpServerRequest;
       const header = request.headers.authorization;
       const token = header?.startsWith('Bearer ') ? header.slice('Bearer '.length) : undefined;
-      if (token === undefined || !(state.isRegistered(token) || localMcp.has(token))) {
+      if (token === undefined || !(localMcp.has(token) || (legacyToolForwarding && state.isRegistered(token)))) {
         return HttpServerResponse.text('Unauthorized', { status: 401 });
       }
       return yield* Effect.provideService(httpEffect, CallerToken, token);
@@ -277,6 +283,11 @@ export const startHub = Effect.fnUntraced(function* (
           : Effect.forEach(committed, change => state.broadcast({ change, type: 'storeChanged' }), {
               discard: true,
             }).pipe(
+              Effect.andThen(
+                committed.some(change => change.kind === 'sessions')
+                  ? (sync?.refreshHistory() ?? Effect.void)
+                  : Effect.void,
+              ),
               Effect.andThen(
                 Option.match(current.value.recovery, {
                   onNone: () => Effect.void,
@@ -332,7 +343,7 @@ export const startHub = Effect.fnUntraced(function* (
   const onClientMessage = (
     clientId: number,
     send: (message: object) => Effect.Effect<void>,
-    message: Exclude<ClientMessage, PatchSettingsFrame>,
+    message: Exclude<ClientMessage, PatchSettingsFrame> | LegacyClientMessage,
     connection: Effect.Success<ReturnType<SessionSync['connect']>> | undefined,
   ) => {
     switch (message.type) {
@@ -386,7 +397,9 @@ export const startHub = Effect.fnUntraced(function* (
   );
   const decodeSettingsEnvelope = Schema.decodeUnknownOption(PatchSettingsEnvelope);
   const decodePatchSettings = Schema.decodeUnknownOption(PatchSettingsFrame, { onExcessProperty: 'error' });
-  const decodeClientMessage = Schema.decodeUnknownOption(ClientMessage);
+  const decodeClientMessage = Schema.decodeUnknownOption(
+    legacyToolForwarding ? Schema.Union([ClientMessage, LegacyClientMessage]) : ClientMessage,
+  );
   const decodeClientKind = Schema.decodeUnknownOption(ClientKind);
   const decodeAppSessionId = Schema.decodeUnknownOption(AppSessionId);
 
@@ -453,6 +466,7 @@ export const startHub = Effect.fnUntraced(function* (
             ? undefined
             : yield* Effect.acquireRelease(
                 sync.connect({
+                  appSessionId: appSessionId.value,
                   close: write.write(new Socket.CloseEvent(1013, 'feed stalled')).pipe(Effect.ignore),
                   send: delivery.send,
                   sendSettings: settingsDelivery,
@@ -645,14 +659,27 @@ export const startHub = Effect.fnUntraced(function* (
 
   // Bound: now open the database. It lives as long as the hub; its outcome is the status `/health` reports.
   const scope = yield* Scope.Scope;
-  yield* options.database.pipe(
+  yield* (options.prepareSettings ?? Effect.void).pipe(
+    Effect.andThen(
+      options.prepareSettings === undefined
+        ? Effect.void
+        : (harness?.prepareProviders.pipe(
+            Effect.mapError(
+              () => new StartupFailure({ code: 'settings-unavailable', detail: 'Could not prepare User settings' }),
+            ),
+          ) ?? Effect.void),
+    ),
+    Effect.andThen(options.database),
     Effect.provideService(Scope.Scope, scope),
     // SQL spans record statement text and the migrator's table; the hub's telemetry is allowlisted attributes only (root
     // ADR 0002), and the database is not part of the hub's trace.
     Effect.withTracerEnabled(false),
     Effect.tap(opened =>
       Ref.set(database, Option.some(opened)).pipe(
-        Effect.andThen(Ref.set(status, { _tag: 'ready' })),
+        Effect.andThen(sync?.refreshHistory() ?? Effect.void),
+        Effect.andThen(
+          options.prepareSettings === undefined ? Effect.void : (harness?.startEnabledProviders ?? Effect.void),
+        ),
         // Temporary: remove before the first beta (#645). Runs in the background so it never delays startup or requests.
         Effect.andThen(
           opened.worktreeConsolidation === undefined
@@ -715,7 +742,12 @@ export const startHub = Effect.fnUntraced(function* (
       ),
     ),
     Effect.exit,
-    Effect.flatMap(exit => Deferred.done(startup, exit)),
+    Effect.flatMap(exit =>
+      armIdle.pipe(
+        Effect.andThen(Exit.isSuccess(exit) ? Ref.set(status, { _tag: 'ready' }) : Effect.void),
+        Effect.andThen(Deferred.done(startup, exit)),
+      ),
+    ),
     Effect.forkIn(scope),
   );
 

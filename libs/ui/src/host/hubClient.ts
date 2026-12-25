@@ -1,8 +1,6 @@
 /**
- * Hub client: this Harness's connection to the machine-wide MCP hub (`@apps/hub`). Ensures a hub is running (probing
- * `/health`, starting one through the launcher when none answers), connects `/clients`, installs the connection for
- * session RPCs, and serves the tool calls the hub routes here. Reconnects (and restarts the hub) when the socket drops,
- * re-registering every credential it owns, so a hub crash only fails the calls in flight.
+ * Discover or launch the Hub, then maintain this window's authenticated `/clients` connection. The socket carries
+ * commands, revisioned feeds, User settings, and store requests.
  */
 import { appSessionId, WindowId } from '@lib/context-services';
 import type { BuildTarget, HostServices, OS } from '@lib/context-services';
@@ -13,11 +11,17 @@ import {
   databaseIdentity,
   Discovery,
   discoveryFilename,
+  FEED_CHUNK_CHARS,
+  feedKey,
   HealthPayload,
   HUB_HOST,
   HubMessage,
+  LegacyHubMessage,
+  makeFeedAssembler,
+  MAX_CLIENT_FRAME_BYTES,
   PRODUCTION_DATABASE_FILE,
   PROTOCOL_VERSION,
+  SettingsChangedFrame,
   STORE_OP_NAMES,
   StoreInternalError,
   StoreNotReady,
@@ -27,6 +31,9 @@ import {
 import type {
   ClientKind,
   ClientMessage,
+  CommandResult,
+  LegacyClientMessage,
+  PatchSettingsResult,
   StartupCode,
   StoreApi,
   StoreError,
@@ -37,18 +44,25 @@ import type {
   ToolCallMessage,
 } from '@lib/orchestration/protocol';
 import { HUB_TOOL } from '@lib/orchestration/telemetryKeys';
-import { Deferred, Duration, Effect, Redacted, Schedule, Schema, Tracer } from 'effect';
+import { Deferred, Duration, Effect, Redacted, Schedule, Schema, Semaphore, Tracer } from 'effect';
 import { FileSystem } from 'effect/FileSystem';
 import { Path } from 'effect/Path';
+import { AsyncResult } from 'effect/reactivity';
 import { Socket } from 'effect/socket';
 
+import { backendHarnessSnapshotAtom, selectedAtom } from '../atoms/backendState.atoms.ts';
+import { publishHubFeed } from '../atoms/hubSessionProjection.ts';
+import { currentUserSettings, userSettingsDocumentAtom } from '../atoms/userSettings/userSettingsDocument.atoms.ts';
 import { installHub, onHubRetryRequested, setHubAvailability } from './hubConnection.ts';
 import type { HubConnection } from './hubConnection.ts';
+import { hubControlAtom, hubFeedsAtom, hubSelectionAtom, hubSessionModeAtom } from './hubControl.ts';
+import type { HubControl } from './hubControl.ts';
 import { handleHubToolCall, registeredTokens } from './hubSessions.ts';
 import { startupMessage } from './hubStartupMessage.ts';
 import { emitHubStoreChange, installHubStore } from './hubStore.ts';
 import type { HubToolContext } from './hubToolHandler.ts';
 import { recordHubWire } from './hubWireLog.ts';
+import { notifySessionAttention } from './notifyAttention.ts';
 
 /** Why the hub cannot be used; `reason` is what the blocking screen shows. */
 export class HubUnavailable extends Schema.TaggedError<HubUnavailable>()('HubUnavailable', {
@@ -62,6 +76,8 @@ export type HubClientOptions<R> = HubToolContext & {
   readonly clientKind: ClientKind;
   readonly buildTarget?: BuildTarget;
   readonly port: number;
+  readonly syncSettings?: boolean;
+  readonly syncSessions?: boolean;
   /** Start a hub when none answers (the launcher); fails with why it cannot (Node missing, bundle missing…). */
   readonly startHub: Effect.Effect<void, HubUnavailable, R>;
 };
@@ -75,6 +91,7 @@ const MAX_STARTUP_RESTARTS = 3;
 /** The restart cycle in progress of one client: reset when a hub reaches ready and by the blocking screen's Retry. */
 export interface RestartCycle {
   attempts: number;
+  connection?: { readonly secret: string; readonly instance: symbol };
 }
 /** How long a session RPC waits for the hub to confirm a new credential. */
 const REGISTER_TIMEOUT = Duration.seconds(2);
@@ -325,9 +342,14 @@ const withHubTrace = (call: ToolCallMessage) =>
  * What the Developer panel's wire log keeps of a frame: Hub store frames only as their kind, request id and outcome, never
  * their data (paths, titles, whole sessions), and without growing the log by megabytes.
  */
-const wireSummary = (message: ClientMessage | HubMessage): unknown => {
+const wireSummary = (message: ClientMessage | HubMessage | LegacyClientMessage | LegacyHubMessage): unknown => {
   switch (message.type) {
     // Settings and Session sync frames carry private values. Keep only their kind (ADRs 0002 and 0009).
+    case 'command':
+    case 'commandChunk':
+    case 'commandResult':
+    case 'selectionChanged':
+    case 'attention':
     case 'patchSettings':
     case 'patchSettingsResult':
     case 'settingsChanged':
@@ -359,20 +381,138 @@ const wireSummary = (message: ClientMessage | HubMessage): unknown => {
 const connectOnce = Effect.fnUntraced(function* <R>(options: HubClientOptions<R>, cycle: RestartCycle) {
   const discovery = yield* ensureHub(options, cycle);
   const windowId = yield* WindowId;
-  const url = `ws://${HUB_HOST}:${options.port}/clients?${clientsQuery({ appSessionId, clientKind: options.clientKind, secret: discovery.secret, windowId })}`;
+  const url = `ws://${HUB_HOST}:${options.port}/clients?${clientsQuery({ appSessionId, clientKind: options.clientKind, secret: discovery.secret, settings: options.syncSettings === true, windowId })}`;
   const socket = yield* Socket.makeWebSocket(url).pipe(Effect.provide(Socket.layerWebSocketConstructorGlobal));
   // The reader dials and waits for open; the writer is only usable after that.
   const pull = yield* Socket.readerString(socket).pipe(
     Effect.mapError(() => new HubUnavailable({ reason: 'Could not connect to the HOA hub. Retrying.' })),
   );
   const writer = yield* socket.writer;
-  const send = (message: ClientMessage) =>
+  const send = (message: ClientMessage | LegacyClientMessage) =>
     Effect.andThen(
       Effect.sync(() => {
         recordHubWire('sent', wireSummary(message));
       }),
       writer.write(JSON.stringify(message)).pipe(Effect.ignore),
     );
+
+  const { registry } = options;
+  const replacedHub = cycle.connection !== undefined && cycle.connection.secret !== discovery.secret;
+  if (cycle.connection?.secret !== discovery.secret) {
+    cycle.connection = { secret: discovery.secret, instance: Symbol('HOA Hub') };
+  }
+  const assembler = makeFeedAssembler();
+  const updateFeed = (
+    feed: Parameters<HubControl['subscribe']>[0],
+    update: ReturnType<typeof assembler.accept> | undefined,
+  ) => {
+    const key = feedKey(feed);
+    registry.modify(hubFeedsAtom, prior => {
+      const next = new Map(prior);
+      next.set(key, {
+        ref: feed,
+        state: update?._tag === 'Applied' ? update.state : prior.get(key)?.state,
+        recovering: update?._tag !== 'Applied',
+      });
+      return [undefined, next];
+    });
+  };
+  const commandPending = new Map<string, Deferred.Deferred<CommandResult | undefined>>();
+  const settingsPending = new Map<string, Deferred.Deferred<PatchSettingsResult | undefined>>();
+  const commandWire = Semaphore.makeUnsafe(1);
+  const control: HubControl = {
+    instance: cycle.connection.instance,
+    select: selected => send({ selected, type: 'selection' }),
+    subscribe: feed =>
+      Effect.sync(() => {
+        updateFeed(feed, undefined);
+      }).pipe(Effect.andThen(send({ feed, type: 'subscribe' }))),
+    unsubscribe: feed =>
+      Effect.sync(() => {
+        registry.modify(hubFeedsAtom, prior => {
+          const next = new Map(prior);
+          next.delete(feedKey(feed));
+          return [undefined, next];
+        });
+      }).pipe(Effect.andThen(send({ feed, type: 'unsubscribe' }))),
+    command: (input, commandId = crypto.randomUUID()) =>
+      Effect.gen(function* () {
+        const answer = Deferred.makeUnsafe<CommandResult | undefined>();
+        commandPending.set(commandId, answer);
+        const span = yield* Effect.option(Effect.currentSpan);
+        const trace =
+          span._tag === 'None'
+            ? {}
+            : {
+                trace: { sampled: span.value.sampled, spanId: span.value.spanId, traceId: span.value.traceId },
+              };
+        const frame = { ...input, ...trace, commandId, type: 'command' } as const;
+        const wire = JSON.stringify(frame);
+        if (new TextEncoder().encode(wire).byteLength <= MAX_CLIENT_FRAME_BYTES) {
+          yield* send(frame);
+        } else {
+          yield* commandWire.withPermit(
+            Effect.gen(function* () {
+              const count = Math.ceil(wire.length / FEED_CHUNK_CHARS);
+              if (count > 32) {
+                yield* Deferred.succeed(answer, { commandId, status: 'image-failed', type: 'commandResult' });
+                return;
+              }
+              for (let index = 0; index < count; index += 1) {
+                const start = index * FEED_CHUNK_CHARS;
+                yield* send({
+                  commandId,
+                  count,
+                  data: wire.slice(start, start + FEED_CHUNK_CHARS),
+                  index,
+                  type: 'commandChunk',
+                });
+              }
+            }).pipe(Effect.uninterruptible),
+          );
+        }
+        return yield* Deferred.await(answer);
+      }).pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            commandPending.delete(commandId);
+          }),
+        ),
+        Effect.timeoutOption('5 minutes'),
+        Effect.map(result => (result._tag === 'Some' ? result.value : undefined)),
+      ),
+    patchSettings: edit =>
+      Effect.gen(function* () {
+        const requestId = crypto.randomUUID();
+        const answer = Deferred.makeUnsafe<PatchSettingsResult | undefined>();
+        settingsPending.set(requestId, answer);
+        yield* send(
+          edit === 'resetPreferences'
+            ? { requestId, patch: {}, resetPreferences: true, type: 'patchSettings' }
+            : { requestId, patch: edit, type: 'patchSettings' },
+        );
+        const result = yield* Deferred.await(answer).pipe(
+          Effect.ensuring(
+            Effect.sync(() => {
+              settingsPending.delete(requestId);
+            }),
+          ),
+          Effect.timeoutOption(STORE_TIMEOUT),
+        );
+        return result._tag === 'Some' ? result.value : undefined;
+      }),
+  };
+  yield* Effect.addFinalizer(() =>
+    Effect.sync(() => {
+      if (registry.get(hubControlAtom) === control) {
+        registry.set(hubControlAtom, undefined);
+        for (const feed of registry.get(hubFeedsAtom).values()) updateFeed(feed.ref, undefined);
+      }
+      for (const answer of commandPending.values()) Deferred.doneUnsafe(answer, Effect.succeed(undefined));
+      for (const answer of settingsPending.values()) Deferred.doneUnsafe(answer, Effect.succeed(undefined));
+    }),
+  );
+  options.registry.set(hubControlAtom, control);
 
   /** token → the hub's answer to its `register`. */
   const answers = new Map<string, Deferred.Deferred<boolean>>();
@@ -437,11 +577,13 @@ const connectOnce = Effect.fnUntraced(function* <R>(options: HubClientOptions<R>
   // The hub may still own a token through our previous socket (it has not seen that close yet) and refuse it, so a
   // refused restore is retried; the bind follows once the hub accepts.
   const restoring = new Map<string, number>();
-  for (const { token } of registeredTokens()) {
-    restoring.set(token, 1);
-    yield* send({ token, type: 'register' });
+  if (options.syncSessions !== true) {
+    for (const { token } of registeredTokens()) {
+      restoring.set(token, 1);
+      yield* send({ token, type: 'register' });
+    }
+    yield* installHub(hub);
   }
-  yield* installHub(hub);
   // Whatever the socket ends with, a request still waiting never hangs.
   yield* Effect.addFinalizer(() =>
     Effect.sync(() => {
@@ -454,10 +596,30 @@ const connectOnce = Effect.fnUntraced(function* <R>(options: HubClientOptions<R>
     }),
   );
   yield* installHubStore(storeApi);
+  if (options.syncSessions === true) {
+    yield* control.subscribe({ kind: 'summary' });
+    for (const { ref } of registry.get(hubFeedsAtom).values()) {
+      if (ref.kind === 'session') yield* control.subscribe(ref);
+    }
+    const selected = registry.get(selectedAtom);
+    if (replacedHub && selected?._tag === 'Session' && selected.launchTarget !== undefined) {
+      yield* control
+        .command({
+          op: 'activate',
+          input: {
+            launchTarget: selected.launchTarget,
+            sessionId: selected.sessionId,
+          },
+        })
+        .pipe(Effect.forkScoped);
+    }
+  }
   setHubAvailability({ _tag: 'available' });
   yield* Effect.logInfo('Hub client connected', { clientKind: options.clientKind, port: options.port });
 
-  const decode = Schema.decodeUnknownEffect(Schema.fromJsonString(HubMessage));
+  const decode = Schema.decodeUnknownEffect(
+    Schema.fromJsonString(options.syncSessions === true ? HubMessage : Schema.Union([HubMessage, LegacyHubMessage])),
+  );
   const restored = Effect.fnUntraced(function* (token: string, accepted: boolean) {
     const attempt = restoring.get(token);
     const credential = registeredTokens().find(entry => entry.token === token);
@@ -485,56 +647,140 @@ const connectOnce = Effect.fnUntraced(function* <R>(options: HubClientOptions<R>
     restoring.set(token, attempt + 1);
     yield* Effect.sleep(RESTORE_RETRY_DELAY).pipe(Effect.andThen(send({ token, type: 'register' })), Effect.forkScoped);
   });
-  const dispatch = (message: HubMessage) =>
-    // This window still runs its own Harness and does not opt in to Hub settings or Session sync.
-    message.type === 'patchSettingsResult' ||
-    message.type === 'settingsChanged' ||
-    message.type === 'settingsChunk' ||
-    message.type === 'feedChunk' ||
-    message.type === 'windowRestored' ||
-    message.type === 'commandResult' ||
-    message.type === 'selectionChanged' ||
-    message.type === 'attention'
-      ? Effect.void
-      : message.type === 'storeResponse'
+  let settingsTransfer: { readonly revision: number; readonly count: number; readonly parts: string[] } | undefined;
+  const decodeSettings = Schema.decodeUnknownOption(Schema.fromJsonString(SettingsChangedFrame));
+  const publishSettings = (message: SettingsChangedFrame) => {
+    if (options.syncSettings === true) {
+      options.registry.set(userSettingsDocumentAtom, AsyncResult.success(message.settings));
+    }
+  };
+  const dispatch = (message: HubMessage | LegacyHubMessage) => {
+    switch (message.type) {
+      case 'attention': {
+        if (options.syncSessions !== true) return Effect.void;
+        const { launchTarget, sessionId } = message.event;
+        return notifySessionAttention(
+          currentUserSettings(registry),
+          registry.get(backendHarnessSnapshotAtom(launchTarget)),
+          launchTarget,
+          sessionId,
+          message.event,
+        ).pipe(Effect.forkScoped);
+      }
+      case 'windowRestored':
+      case 'selectionChanged':
+        return Effect.gen(function* () {
+          registry.set(hubSelectionAtom, message.selected);
+          if (options.syncSessions !== true) return;
+          const reopen = message.type === 'windowRestored' ? message.reopen : undefined;
+          if (reopen !== undefined && registry.get(selectedAtom)?._tag !== 'Virtual') {
+            yield* control.command({ op: 'activate', input: reopen }).pipe(
+              Effect.tap(result =>
+                Effect.sync(() => {
+                  if (result?.status !== 'ok' && registry.get(selectedAtom)?._tag === 'Session') {
+                    registry.set(selectedAtom, undefined);
+                  }
+                }),
+              ),
+              Effect.forkScoped,
+            );
+          } else if (message.selected === null) {
+            if (registry.get(selectedAtom)?._tag === 'Session') registry.set(selectedAtom, undefined);
+          } else {
+            registry.set(selectedAtom, { ...message.selected, _tag: 'Session' });
+            const feed = { kind: 'session', ...message.selected } as const;
+            if (!registry.get(hubFeedsAtom).has(feedKey(feed))) yield* control.subscribe(feed);
+          }
+        });
+      case 'feedChunk':
+        return Effect.gen(function* () {
+          yield* send({ seq: message.seq, type: 'feedAck' });
+          if (!registry.get(hubFeedsAtom).has(feedKey(message.feed))) return;
+          const update = assembler.accept(message);
+          if (update._tag === 'Partial') return;
+          updateFeed(message.feed, update);
+          if (update._tag === 'Gap') yield* control.subscribe(message.feed);
+          else if (options.syncSessions === true) publishHubFeed(registry, message.feed, update.state);
+        });
+      case 'commandResult':
+        return Effect.sync(() => {
+          const answer = commandPending.get(message.commandId);
+          if (answer !== undefined) Deferred.doneUnsafe(answer, Effect.succeed(message));
+        });
+      case 'patchSettingsResult':
+        return Effect.sync(() => {
+          const answer = settingsPending.get(message.requestId);
+          if (answer !== undefined) Deferred.doneUnsafe(answer, Effect.succeed(message));
+        });
+      case 'settingsChanged':
+        return Effect.sync(() => {
+          publishSettings(message);
+        });
+      case 'settingsChunk':
+        return Effect.sync(() => {
+          if (message.index === 0) settingsTransfer = { revision: message.revision, count: message.count, parts: [] };
+          const transfer = settingsTransfer;
+          if (
+            transfer?.revision !== message.revision ||
+            transfer.count !== message.count ||
+            transfer.parts.length !== message.index
+          ) {
+            settingsTransfer = undefined;
+            return;
+          }
+          transfer.parts.push(message.data);
+          if (transfer.parts.length === transfer.count) {
+            settingsTransfer = undefined;
+            const decoded = decodeSettings(transfer.parts.join(''));
+            if (decoded._tag === 'Some') publishSettings(decoded.value);
+          }
+        });
+      default:
+        break;
+    }
+    if ((message.type === 'registered' || message.type === 'toolCall') && options.syncSessions === true) {
+      return Effect.void;
+    }
+    return message.type === 'storeResponse'
+      ? Effect.sync(() => {
+          const answer = storePending.get(message.requestId);
+          if (answer !== undefined) {
+            Deferred.doneUnsafe(answer, Effect.succeed(message));
+          }
+        })
+      : message.type === 'storeChanged'
         ? Effect.sync(() => {
-            const answer = storePending.get(message.requestId);
-            if (answer !== undefined) {
-              Deferred.doneUnsafe(answer, Effect.succeed(message));
-            }
+            emitHubStoreChange(message.change);
           })
-        : message.type === 'storeChanged'
-          ? Effect.sync(() => {
-              emitHubStoreChange(message.change);
+        : message.type === 'registered'
+          ? Effect.suspend(() => {
+              const answer = answers.get(message.token);
+              if (answer === undefined) {
+                return restored(message.token, message.accepted);
+              }
+              Deferred.doneUnsafe(answer, Effect.succeed(message.accepted));
+              return Effect.void;
             })
-          : message.type === 'registered'
-            ? Effect.suspend(() => {
-                const answer = answers.get(message.token);
-                if (answer === undefined) {
-                  return restored(message.token, message.accepted);
-                }
-                Deferred.doneUnsafe(answer, Effect.succeed(message.accepted));
-                return Effect.void;
-              })
-            : handleHubToolCall(message, { registry: options.registry }).pipe(
-                withHubTrace(message),
-                // A defect in a handler still answers the call rather than hanging it: `null` fails the hub's result schema (an
-                // internal error) and, unlike `undefined`, survives JSON serialization onto the wire.
-                Effect.catchCause(cause =>
-                  Effect.logError('Hub tool handler failed', Redacted.make(cause)).pipe(
-                    Effect.as({ isError: false, value: null }),
-                  ),
+          : handleHubToolCall(message, { registry: options.registry }).pipe(
+              withHubTrace(message),
+              // A defect in a handler still answers the call rather than hanging it: `null` fails the hub's result schema (an
+              // internal error) and, unlike `undefined`, survives JSON serialization onto the wire.
+              Effect.catchCause(cause =>
+                Effect.logError('Hub tool handler failed', Redacted.make(cause)).pipe(
+                  Effect.as({ isError: false, value: null }),
                 ),
-                Effect.flatMap(result =>
-                  send({
-                    isError: result.isError,
-                    requestId: message.requestId,
-                    result: result.value,
-                    type: 'toolResult',
-                  }),
-                ),
-                Effect.forkScoped,
-              );
+              ),
+              Effect.flatMap(result =>
+                send({
+                  isError: result.isError,
+                  requestId: message.requestId,
+                  result: result.value,
+                  type: 'toolResult',
+                }),
+              ),
+              Effect.forkScoped,
+            );
+  };
   while (true) {
     const frames = yield* pull.pipe(Effect.mapError(() => new HubConnectionLost()));
     for (const frame of frames) {
@@ -558,6 +804,7 @@ export const runHubClient = <R>(
 ): Effect.Effect<never, never, R | FileSystem | HostServices | OS | Path> =>
   Effect.gen(function* () {
     setHubAvailability({ _tag: 'connecting' });
+    options.registry.set(hubSessionModeAtom, options.syncSessions === true);
     let failures = 0;
     // The blocking screen's Retry: a fresh cycle of startup restarts, and no more waiting out the backoff.
     let wake: (() => void) | undefined;

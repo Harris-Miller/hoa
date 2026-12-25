@@ -292,7 +292,17 @@ describe('hub bundles', () => {
         const port = yield* freePort;
         mkdirSync(devHome);
         mkdirSync(prodHome);
-        writeFileSync(join(devHome, 'settings.json'), JSON.stringify({ devHubPort: port }));
+        writeFileSync(
+          join(devHome, 'settings.json'),
+          JSON.stringify({
+            devHubPort: port,
+            providerEnabled: {
+              'claude-agent-acp': true,
+              'codex-acp': false,
+              'antigravity-acp': false,
+            },
+          }),
+        );
         // Production disables the Provider and holds a runtime that fails: reading either would leave no Dev cache.
         writeFileSync(join(prodHome, 'settings.json'), '{"providerEnabled":{"claude-agent-acp":false}}');
         writeRuntime(prodHome, '9.9.9', 'process.exit(1);');
@@ -303,17 +313,13 @@ describe('hub bundles', () => {
         writeFileSync(join(bin, 'claude'), '#!/bin/sh\necho \'{"loggedIn":true}\'\n', { mode: 0o755 });
         const production = treeOf(prodHome);
 
-        yield* launch(
-          devHome,
-          ['--build-target', 'dev', '--port', String(port), '--start-providers', 'claude-agent-acp'],
-          {
-            HOA_HOME: '',
-            HOA_MOCK_ACP_SCENARIO: 'basic-stream',
-            HOA_MOCK_ACP_SESSION_COUNT: '4',
-            HOME: userHome,
-            PATH: `${bin}:${process.env.PATH ?? ''}`,
-          },
-        );
+        yield* launch(devHome, ['--build-target', 'dev', '--port', String(port)], {
+          HOA_HOME: '',
+          HOA_MOCK_ACP_SCENARIO: 'basic-stream',
+          HOA_MOCK_ACP_SESSION_COUNT: '4',
+          HOME: userHome,
+          PATH: `${bin}:${process.env.PATH ?? ''}`,
+        });
         const discovery = yield* readDiscovery(devHome, DEV_DISCOVERY_FILENAME);
         yield* whileConnected(
           [discovery],
@@ -338,6 +344,7 @@ describe('hub bundles', () => {
                 assert.deepStrictEqual(JSON.parse(readFileSync(join(devHome, 'settings.json'), 'utf8')), {
                   chatWidth: 'wide',
                   devHubPort: port,
+                  providerEnabled: { 'claude-agent-acp': true, 'codex-acp': false, 'antigravity-acp': false },
                 });
                 client.close();
               }),
@@ -369,6 +376,32 @@ describe('hub bundles', () => {
       yield* eventually(() => {
         assert.isFalse(existsSync(join(home, DISCOVERY_FILENAME)));
       });
+    }).pipe(Effect.scoped),
+  );
+
+  it.live('refuses malformed User settings before opening the database or seeding Providers', () =>
+    Effect.gen(function* () {
+      const home = mkdtempSync(join(tmpdir(), 'hoa-hub-settings-'));
+      const file = join(home, 'settings.json');
+      const malformed = '{"providerEnabled":true}';
+      writeFileSync(file, malformed);
+
+      yield* launch(home);
+      const discovery = yield* readDiscovery(home);
+      const health = yield* Effect.promise(() =>
+        fetch(`http://127.0.0.1:${discovery.port}/health`).then(response => response.json()),
+      ).pipe(
+        Effect.map(Schema.decodeUnknownSync(HealthPayload)),
+        Effect.repeat({
+          schedule: Schedule.spaced('50 millis'),
+          until: payload => payload.code !== undefined,
+          times: 60,
+        }),
+      );
+      assert.strictEqual(health.code, 'settings-unavailable');
+      assert.isFalse(health.ready);
+      assert.strictEqual(readFileSync(file, 'utf8'), malformed);
+      assert.isFalse(existsSync(join(home, 'hoa.sqlite')));
     }).pipe(Effect.scoped),
   );
 

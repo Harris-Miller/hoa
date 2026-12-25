@@ -53,6 +53,8 @@ export type SessionFeedState = {
   readonly acceptedSends?: readonly { readonly commandId: string; readonly draftVersion: number }[];
   readonly draft: Omit<SharedComposerDraft, 'accepted'> | null;
   readonly handoffReady?: boolean;
+  readonly handoffDocument?: string;
+  readonly handoffLocksSend?: boolean;
   readonly session: FeedHolder<SessionSnapshot> | null;
   readonly subagents: Readonly<Record<string, FeedHolder<SubagentSnapshot>>>;
 };
@@ -123,6 +125,8 @@ const sessionShape = Schema.Struct({
     Schema.Array(Schema.Struct({ commandId: Schema.String, draftVersion: Schema.Number })),
   ),
   handoffReady: Schema.optionalKey(Schema.Boolean),
+  handoffDocument: Schema.optionalKey(Schema.String),
+  handoffLocksSend: Schema.optionalKey(Schema.Boolean),
   draft: Schema.NullOr(
     Schema.Struct({
       attachments: Schema.Array(Schema.Struct({ id: Schema.String, mimeType: Schema.String, name: Schema.String })),

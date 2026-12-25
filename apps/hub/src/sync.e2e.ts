@@ -118,11 +118,11 @@ const hubWith = (
   });
 
 /** A window: connected under `windowId`, applying every feed it receives and acknowledging unless `hold`. */
-const openWindow = (port: number, windowId: string, settings = false) =>
+const openWindow = (port: number, windowId: string, settings = false, appSessionId?: string) =>
   Effect.gen(function* () {
     const client = yield* connectTestClient(
       port,
-      `${testClientQuery()}&windowId=${windowId}${settings ? '&settings=1' : ''}`,
+      `${testClientQuery(appSessionId)}&windowId=${windowId}${settings ? '&settings=1' : ''}`,
     );
     const assembler = makeFeedAssembler();
     const states = new Map<string, { revision: number; state: unknown }>();
@@ -449,6 +449,102 @@ describe('session sync', () => {
       });
       const tracked = yield* until(() => window.client.received.find(frame => frame.requestId === 'after-delete'));
       assert.deepStrictEqual(tracked.value, []);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live('releases a stale Bound session on a full reload so First Send can create another', () =>
+    Effect.gen(function* () {
+      const { home, port } = yield* hubWith('permission');
+      const first = yield* openWindow(port, 'reload-bound', false, 'old-app');
+      const bound = yield* first.command('bind', 'bindSession', { cwd: home, launchTarget: TARGET });
+      assert.strictEqual(bound.status, 'ok');
+      const replacement = yield* openWindow(port, 'reload-bound', false, 'new-app');
+      yield* Effect.promise(() => replacement.client.waitFor(frame => frame.type === 'windowRestored'));
+      const sent = yield* replacement.command('first', 'firstSend', {
+        cwd: home,
+        launchTarget: TARGET,
+        text: 'fresh turn',
+      });
+      assert.strictEqual(sent.status, 'accepted');
+      assert.notDeepEqual(sent.session, bound.session);
+      const receipt = yield* replacement.command('receipt', 'getFirstSendReceipt', { attemptedCommandId: 'first' });
+      assert.strictEqual(receipt.status, 'accepted');
+      assert.deepStrictEqual(receipt.session, sent.session);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live('applies Additional directories and archive actions from an unselected History row', () =>
+    Effect.gen(function* () {
+      const { home, port } = yield* hubWith('permission');
+      const owner = yield* openWindow(port, 'owner');
+      const sent = yield* owner.command('first', 'firstSend', {
+        cwd: home,
+        launchTarget: TARGET,
+        text: 'go',
+      });
+      assert.strictEqual(sent.status, 'accepted');
+      const ref = sent.session as SessionKey;
+      owner.subscribe(ref);
+      yield* owner.session(ref, waiting);
+      yield* owner.command('cancel', 'cancel', ref);
+      yield* owner.session(ref, state => state.session?.pendingClientRequest === undefined);
+      yield* owner.command('snooze', 'snooze', ref);
+
+      const peer = yield* openWindow(port, 'history');
+      const extra = join(home, 'extra');
+      const edit = yield* peer.command('directories', 'applyDirectories', {
+        ...ref,
+        directories: [home, extra, extra],
+      });
+      assert.strictEqual(edit.status, 'ok');
+      assert.strictEqual(edit.directoryCount, 1);
+      const rows = yield* peer.store<readonly StoreTrackedSession[]>('after-directories', 'listTrackedSessions', {
+        launchTarget: TARGET,
+      });
+      assert.deepStrictEqual(
+        decodeHistoryEntry(rows.find(row => row.sessionId === ref.sessionId)!.payload).additionalDirectories,
+        [extra],
+      );
+      const archived = yield* peer.command('archive', 'archiveSession', ref);
+      assert.strictEqual(archived.status, 'ok');
+      const unarchived = yield* peer.command('unarchive', 'unarchiveSession', ref);
+      assert.strictEqual(unarchived.status, 'ok');
+      assert.isFalse(peer.client.received.some(frame => frame.type === 'selectionChanged'));
+    }).pipe(Effect.scoped),
+  );
+
+  it.live('acknowledges the committed draft version and refuses to restore over a newer edit', () =>
+    Effect.gen(function* () {
+      const { open, port } = yield* hubWith('permission');
+      const ref = yield* open;
+      const first = yield* openWindow(port, 'first');
+      const second = yield* openWindow(port, 'second');
+      for (const window of [first, second]) {
+        window.select(ref);
+        window.subscribe(ref);
+        yield* window.session(ref, state => state.session?.status === 'active');
+      }
+
+      const edit = yield* first.command('edit', 'replaceDraft', { ...ref, text: 'first draft', version: 0 });
+      assert.strictEqual(edit.draftVersion, 1);
+      const newer = yield* second.command('newer', 'replaceDraft', { ...ref, text: 'newer draft', version: 0 });
+      assert.strictEqual(newer.draftVersion, 2);
+      const staleRestore = yield* first.command('restore', 'replaceDraft', {
+        ...ref,
+        text: 'attempted prompt',
+        version: 1,
+        requireExactVersion: true,
+      });
+      assert.strictEqual(staleRestore.status, 'refused');
+      yield* first.session(ref, state => state.draft?.text === 'newer draft');
+      const restore = yield* first.command('restore-current', 'replaceDraft', {
+        ...ref,
+        text: 'attempted prompt',
+        version: 2,
+        requireExactVersion: true,
+      });
+      assert.strictEqual(restore.draftVersion, 3);
+      yield* second.session(ref, state => state.draft?.text === 'attempted prompt');
     }).pipe(Effect.scoped),
   );
 

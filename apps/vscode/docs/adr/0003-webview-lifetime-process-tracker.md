@@ -1,23 +1,11 @@
-# ADR 0003: Webview lifetime equals session lifetime for tracked processes
-
-> [Hub-owned agent sessions](../../../../docs/adr/0009-hub-owned-agent-sessions.md)
->
-> Amends the lifetime rule. Disposing the webview will detach it from Hub-owned sessions. The process tracker still governs children spawned by the webview Host.
+# ADR 0003: VS Code Host child processes follow the webview lifetime
 
 ## Status
 
-Accepted
-
-## Context
-
-ACP adapter children and vendor-auth short-lived spawns must not orphan when the sidebar webview is disposed or the extension deactivates. `retainContextWhenHidden` keeps the webview JS alive while hidden, but dispose/deactivate still tear down the view.
+Accepted. [Hub-owned agent sessions](../../../../docs/adr/0009-hub-owned-agent-sessions.md) governs Provider runtimes and Sessions.
 
 ## Decision
 
-Treat **webview Host lifetime as the session lifetime for Host-tracked children**: the extension-host `ProcessTracker` is source of truth; `onDidDispose` and `deactivate` kill that webview’s (or all) tracked set. Extension allocates opaque spawn handle ids.
+The extension Host tracks the child processes it spawns on behalf of a webview, including short-lived Host commands. It assigns opaque handles and tears down those children on webview disposal or extension deactivation. Hiding a retained sidebar keeps the webview and its children alive.
 
-## Consequences
-
-- Webview `kill` is an IPC request that also unregisters.
-- Duplicate kill is acceptable; tracker wins on teardown.
-- Formal hide/dispose phase E2E remains on issue #70.
+The Hub owns Provider processes. Reloading or disposing the webview disconnects its `/clients` socket. The Hub retains attachments for five seconds, using the persisted Window ID when the webview reconnects. The detached Hub is started through the bundled launcher and is outside the extension's process tracker.
