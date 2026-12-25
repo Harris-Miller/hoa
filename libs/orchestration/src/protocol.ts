@@ -6,6 +6,12 @@ import { CreateElicitationResponseBody, ListSessionsResponse } from '@lib/effect
 import { Schema } from 'effect';
 
 import { SessionSystemPromptSchema } from './harness/sessionSystemPrompt.ts';
+import {
+  PatchSettingsFrame,
+  PatchSettingsResult,
+  SettingsChangedFrame,
+  SettingsChunkFrame,
+} from './settingsProtocol.ts';
 import { StoreChangedFrame, StoreRequestFrame, StoreResponseFrame } from './storeProtocol.ts';
 import {
   FeedAckFrame,
@@ -17,6 +23,7 @@ import {
   WindowRestoredFrame,
 } from './syncProtocol.ts';
 
+export * from './settingsProtocol.ts';
 export * from './storeProtocol.ts';
 export * from './syncFeeds.ts';
 export * from './syncProtocol.ts';
@@ -648,6 +655,7 @@ export const ClientMessage = Schema.Union([
     type: Schema.Literal('toolResult'),
   }),
   StoreRequestFrame,
+  PatchSettingsFrame,
   SubscribeFrame,
   UnsubscribeFrame,
   FeedAckFrame,
@@ -692,6 +700,9 @@ export const HubMessage = Schema.Union([
   RegisteredMessage,
   StoreResponseFrame,
   StoreChangedFrame,
+  SettingsChangedFrame,
+  SettingsChunkFrame,
+  PatchSettingsResult,
   FeedChunkFrame,
   WindowRestoredFrame,
   CommandResult,
@@ -705,6 +716,7 @@ export const clientsQuery = (options: {
   readonly appSessionId: string;
   readonly clientKind: ClientKind;
   readonly secret: string;
+  readonly settings?: boolean;
   /** Survives a reload, unlike `appSessionId`; identifies the window's attachments. */
   readonly windowId?: string;
 }): string =>
@@ -713,5 +725,6 @@ export const clientsQuery = (options: {
     clientKind: options.clientKind,
     protocolVersion: String(PROTOCOL_VERSION),
     secret: options.secret,
+    ...(options.settings === true ? { settings: '1' } : {}),
     ...(options.windowId === undefined ? {} : { windowId: options.windowId }),
   }).toString();

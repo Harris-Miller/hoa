@@ -29,7 +29,7 @@ const RESTART_USABLE_TIMEOUT = Duration.minutes(2);
 
 /**
  * Resolves once the target's snapshot phase is `usable`/`ready` (its connection is registered before initialize, so
- * session RPCs work); fails when the user stops the Provider meanwhile or the timeout elapses. Reads the registry only.
+ * session RPCs work); fails when stopped or timed out.
  */
 export const awaitBackendUsable = (registry: AtomRegistry.AtomRegistry, launchTarget: AgentLaunchTarget) =>
   Effect.callback<undefined, BackendRestartFailed>(resume => {
@@ -43,10 +43,11 @@ export const awaitBackendUsable = (registry: AtomRegistry.AtomRegistry, launchTa
       });
     };
     const check = () => {
+      const { phase } = registry.get(backendHarnessSnapshotAtom(launchTarget));
       if (registry.get(backendDesiredStateAtom(launchTarget)) === 'stopped') {
         cleanup();
         fail('stopped while restarting');
-      } else if (isUsablePhase(registry.get(backendHarnessSnapshotAtom(launchTarget)).phase)) {
+      } else if (isUsablePhase(phase)) {
         cleanup();
         resume(Effect.succeed(undefined));
       }
@@ -145,5 +146,11 @@ export const makeProviderLifecycle = ({
     yield* awaitBackendUsable(registry, launchTarget);
   });
 
-  return { backendHarnessAtom, restartBackendAwaitingUsable, startBackend, stopAndReconcile };
+  return {
+    awaitBackendExit: lifecycle.awaitExit,
+    backendHarnessAtom,
+    restartBackendAwaitingUsable,
+    startBackend,
+    stopAndReconcile,
+  };
 };

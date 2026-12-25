@@ -5,6 +5,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 import { assert, describe, it } from '@effect/vitest';
 import { configOptionIndexAtom } from '@lib/orchestration/harness/backendAtoms';
@@ -37,7 +38,7 @@ import { testHubDatabase } from './databaseTesting.ts';
 import { startHub } from './hub.ts';
 import type { HubOptions } from './hub.ts';
 import { makeSessionSync } from './sync/sessionSync.ts';
-import { connectTestClient, testClientQuery } from './testing.ts';
+import { connectTestClient, registerToken, testClientQuery } from './testing.ts';
 
 const MOCK_ENTRY = join(import.meta.dirname, '../../../libs/mock-acp-agent/src/main.ts');
 const TARGET = 'mock-acp';
@@ -59,13 +60,20 @@ const hubWith = (
     readonly beforeRevoke?: (sessionId: string) => Effect.Effect<void>;
     readonly home?: string;
     readonly handoffEnabled?: boolean;
+    readonly disabledProvider?: string;
     readonly sync?: HubOptions['sync'];
   } = {},
 ) =>
   Effect.gen(function* () {
     const home = options.home ?? mkdtempSync(join(tmpdir(), 'hoa-hub-sync-'));
-    if (options.localMcp === true && options.handoffEnabled !== false) {
-      writeFileSync(join(home, 'settings.json'), '{"appOrchestratedAgentsEnabled":true}');
+    if (options.disabledProvider !== undefined || (options.localMcp === true && options.handoffEnabled !== false)) {
+      writeFileSync(
+        join(home, 'settings.json'),
+        JSON.stringify({
+          appOrchestratedAgentsEnabled: options.localMcp === true && options.handoffEnabled !== false,
+          ...(options.disabledProvider === undefined ? {} : { providerEnabled: { [options.disabledProvider]: false } }),
+        }),
+      );
     }
     process.env.HOA_MOCK_ACP_ENTRY = MOCK_ENTRY;
     process.env.HOA_MOCK_ACP_SCENARIO = scenario;
@@ -110,9 +118,12 @@ const hubWith = (
   });
 
 /** A window: connected under `windowId`, applying every feed it receives and acknowledging unless `hold`. */
-const openWindow = (port: number, windowId: string) =>
+const openWindow = (port: number, windowId: string, settings = false) =>
   Effect.gen(function* () {
-    const client = yield* connectTestClient(port, `${testClientQuery()}&windowId=${windowId}`);
+    const client = yield* connectTestClient(
+      port,
+      `${testClientQuery()}&windowId=${windowId}${settings ? '&settings=1' : ''}`,
+    );
     const assembler = makeFeedAssembler();
     const states = new Map<string, { revision: number; state: unknown }>();
     const chunks: FeedChunkFrame[] = [];
@@ -266,6 +277,47 @@ describe('session sync', () => {
       assert.deepStrictEqual(statuses.sort(), ['already-resolved', 'ok']);
       yield* second.session(ref, state => !waiting(state));
     }).pipe(Effect.scoped),
+  );
+
+  it.effect('reads Pending replies and Cancel while a settings patch is waiting', () =>
+    Effect.gen(function* () {
+      const { harness, open, port } = yield* hubWith('permission');
+      const ref = yield* open;
+      const window = yield* openWindow(port, 'settings-and-permission', true);
+      window.select(ref);
+      window.subscribe(ref);
+      yield* harness.prompt(ref, 'go').pipe(Effect.forkScoped);
+      const pending = (yield* window.session(ref, waiting)).session!.pendingPermission!;
+      const entered = yield* Deferred.make<undefined>();
+      const resume = yield* Deferred.make<undefined>();
+      const { patch } = harness.settings;
+      Object.assign(harness.settings, {
+        patch: ((...args) =>
+          Deferred.succeed(entered, undefined).pipe(
+            Effect.andThen(Deferred.await(resume)),
+            Effect.andThen(patch(...args)),
+          )) satisfies typeof patch,
+      });
+      window.client.send({ patch: { chatWidth: 'wide' }, requestId: 'waiting-patch', type: 'patchSettings' });
+      yield* Deferred.await(entered);
+      window.client.send({ patch: { unknown: true }, requestId: 'invalid-patch', type: 'patchSettings' });
+      assert.strictEqual(
+        (yield* window.command('answer', 'answerPermission', {
+          ...ref,
+          interactionId: pending.id,
+          optionId: pending.request.options[0].optionId,
+        })).status,
+        'ok',
+      );
+      assert.strictEqual((yield* window.command('cancel', 'cancel', ref)).status, 'ok');
+      assert.isFalse(window.client.received.some(frame => frame.type === 'patchSettingsResult'));
+      yield* Deferred.succeed(resume, undefined);
+      yield* Effect.promise(() => window.client.waitFor(frame => frame.requestId === 'invalid-patch'));
+      assert.deepStrictEqual(
+        window.client.received.filter(frame => frame.type === 'patchSettingsResult').map(frame => frame.status),
+        ['ok', 'invalid'],
+      );
+    }).pipe(Effect.scoped, TestClock.withLive),
   );
 
   it.effect('reports a cancelled Pending permission as resolved to another attached window', () =>
@@ -514,12 +566,11 @@ describe('session sync', () => {
     }).pipe(Effect.scoped, TestClock.withLive),
   );
 
-  it.live('disables and enables the Provider in the isolated Dev Hub without rewriting settings', () =>
+  it.effect('persists Provider disable and enable before changing its runtime in the isolated Dev Hub', () =>
     Effect.gen(function* () {
       const { home, port } = yield* hubWith('permission');
       const settings = join(home, 'settings.json');
-      const original = '{"providerEnabled":{}}\n';
-      writeFileSync(settings, original);
+      writeFileSync(settings, '{"providerEnabled":{},"future":42}\n');
       const window = yield* openWindow(port, 'provider-window');
       const draft = { cwd: join(home, 'workspace'), launchTarget: TARGET };
       const bound = yield* window.command('bind-before-disable', 'bindSession', draft);
@@ -536,6 +587,10 @@ describe('session sync', () => {
         'ok',
       );
       yield* window.summary(state => state.providers[TARGET].desired === 'stopped');
+      assert.deepStrictEqual(JSON.parse(readFileSync(settings, 'utf8')), {
+        providerEnabled: { [TARGET]: false },
+        future: 42,
+      });
       window.client.send({
         commandId: 'enable',
         input: { launchTarget: TARGET },
@@ -548,8 +603,62 @@ describe('session sync', () => {
       );
       yield* window.summary(state => state.providers[TARGET].desired === 'running');
       assert.strictEqual((yield* window.command('bind-after-enable', 'bindSession', draft)).status, 'ok');
-      assert.strictEqual(readFileSync(settings, 'utf8'), original);
-    }).pipe(Effect.scoped),
+      assert.deepStrictEqual(JSON.parse(readFileSync(settings, 'utf8')), {
+        providerEnabled: { [TARGET]: true },
+        future: 42,
+      });
+      writeFileSync(settings, '{bad json');
+      assert.strictEqual(
+        (yield* window.command('disable-with-invalid-settings', 'disableProvider', { launchTarget: TARGET })).status,
+        'failed',
+      );
+      yield* window.summary(state => state.providers[TARGET].desired === 'running');
+      const other = yield* openWindow(port, 'provider-after-failed-disable');
+      assert.strictEqual((yield* other.command('bind-after-failed-disable', 'bindSession', draft)).status, 'ok');
+    }).pipe(Effect.scoped, TestClock.withLive),
+  );
+
+  it.effect('retries a transient Provider launch failure and keeps a queued restart after Window reload', () =>
+    Effect.gen(function* () {
+      const { harness, home, port } = yield* hubWith('permission');
+      const entry = join(home, 'retry-mock.mjs');
+      const releaseRetry = join(home, 'release-retry');
+      writeFileSync(
+        entry,
+        `import { existsSync, writeFileSync } from 'node:fs';
+const marker = ${JSON.stringify(join(home, 'failed-once'))};
+if (!existsSync(marker)) {
+  writeFileSync(marker, '');
+  process.exit(1);
+}
+while (!existsSync(${JSON.stringify(releaseRetry)})) {
+  await new Promise(resolve => setTimeout(resolve, 10));
+}
+await import(${JSON.stringify(pathToFileURL(MOCK_ENTRY).href)});`,
+      );
+      process.env.HOA_MOCK_ACP_ENTRY = entry;
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          process.env.HOA_MOCK_ACP_ENTRY = MOCK_ENTRY;
+        }),
+      );
+      const old = yield* openWindow(port, 'reloading-provider');
+      const input = { launchTarget: TARGET };
+      const first = old.command('first-restart', 'restartProvider', input);
+      yield* until(() =>
+        harness.registry.get(backendHarnessSnapshotAtom(TARGET)).phase === 'error' ? true : undefined,
+      );
+      const second = old.command('queued-restart', 'restartProvider', input);
+      const preference = old.command('queued-disable', 'disableProvider', input);
+      yield* registerToken(old.client, 'commands-admitted');
+      const replacement = yield* openWindow(port, 'reloading-provider');
+      yield* Effect.promise(() => replacement.client.waitFor(frame => frame.type === 'windowRestored'));
+      writeFileSync(releaseRetry, '');
+      assert.strictEqual((yield* first).status, 'ok');
+      assert.strictEqual((yield* second).status, 'ok');
+      assert.strictEqual((yield* preference).status, 'stale-socket');
+      assert.isUndefined(harness.settings.current().providerEnabled?.[TARGET]);
+    }).pipe(Effect.scoped, TestClock.withLive),
   );
 
   it.live('refuses First Send from a lost Bound slot while preserving its replacement', () =>
@@ -877,15 +986,14 @@ describe('session sync', () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live('installs a completed Provider runtime directly from its pinned catalog entry', () =>
+  it.effect('installs a completed Provider runtime directly from its pinned catalog entry', () =>
     Effect.gen(function* () {
-      const { home, port } = yield* hubWith('permission');
       const launchTarget = 'claude-agent-acp';
+      const { home, port } = yield* hubWith('permission', { disabledProvider: launchTarget });
       const provider = join(home, 'providers', launchTarget);
       const version = '99.0.0';
       const dir = `runtime/${version}`;
       mkdirSync(join(provider, dir), { recursive: true });
-      writeFileSync(join(home, 'settings.json'), JSON.stringify({ providerEnabled: { [launchTarget]: false } }));
       const current = join(provider, 'current.json');
       writeFileSync(
         current,
@@ -913,7 +1021,7 @@ describe('session sync', () => {
       assert.strictEqual(installed.status, 'ok');
       const state = JSON.parse(readFileSync(current, 'utf8')) as { active: unknown };
       assert.deepStrictEqual(state.active, { dir, version });
-    }).pipe(Effect.scoped),
+    }).pipe(Effect.scoped, TestClock.withLive),
   );
 
   it.live('rescans a detached Provider and preserves an empty Session when the catalog changes', () =>

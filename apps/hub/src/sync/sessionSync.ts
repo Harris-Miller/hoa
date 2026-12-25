@@ -73,8 +73,11 @@ import type {
   FeedRef,
   HubToolName,
   InlineImage,
+  PatchSettingsFrame,
+  PatchSettingsResult,
   SelectionChangedFrame,
   SessionKey,
+  SettingsChangedFrame,
   StoreError,
   StoreOps,
   SubmitHandoffFailure,
@@ -1323,7 +1326,7 @@ export const makeSessionSync = Effect.fnUntraced(function* (
         },
       );
     },
-    connect: ({ close, send, windowId }) =>
+    connect: ({ close, send, sendSettings, windowId }) =>
       Effect.gen(function* () {
         const socket: Socket = {
           feeds: new Set(),
@@ -1341,6 +1344,14 @@ export const makeSessionSync = Effect.fnUntraced(function* (
           if (expiry !== undefined) yield* Fiber.interrupt(expiry);
           if (known) send({ selected: window.selected, type: 'windowRestored' });
         }
+        const isCurrent = () =>
+          sockets.has(socket) && windowId !== undefined && windows.get(windowId)?.current === socket;
+        const unsubscribeSettings =
+          sendSettings === undefined
+            ? undefined
+            : harness.settings.subscribe(snapshot => {
+                if (windowId === undefined || isCurrent()) sendSettings(snapshot);
+              });
         const watchdog = fork(
           Effect.suspend(() => (socket.sender.stalled() ? close : Effect.void)).pipe(
             Effect.repeat(Schedule.spaced(Duration.millis(Math.max(10, limits.stallMs / 4)))),
@@ -1664,14 +1675,15 @@ export const makeSessionSync = Effect.fnUntraced(function* (
                         subagents.forget(closed);
                       },
                       trackedHistory,
+                      isCurrent,
                     )
                     .pipe(
                       Effect.matchCause({
                         onFailure: () => {
                           reply('failed');
                         },
-                        onSuccess: () => {
-                          reply('ok');
+                        onSuccess: status => {
+                          reply(status ?? 'ok');
                         },
                       }),
                       Effect.withSpan(`hub.provider.${message.op}`, {
@@ -1733,7 +1745,13 @@ export const makeSessionSync = Effect.fnUntraced(function* (
 
         return {
           handle,
+          patchSettings: Effect.fnUntraced(function* (message: PatchSettingsFrame) {
+            const status =
+              sendSettings === undefined ? 'unavailable' : yield* harness.settings.patch(message.patch, isCurrent);
+            return { requestId: message.requestId, status, type: 'patchSettingsResult' } as const;
+          }),
           disconnect: Effect.gen(function* () {
+            unsubscribeSettings?.();
             sockets.delete(socket);
             socket.feeds.forEach(forget);
             yield* Fiber.interrupt(watchdog);
@@ -1776,9 +1794,11 @@ export type SessionSync = {
         | SelectionChangedFrame
         | { readonly selected: SessionKey | null; readonly type: 'windowRestored' },
     ) => void;
+    readonly sendSettings?: ((frame: SettingsChangedFrame) => void) | undefined;
     readonly windowId: string | undefined;
   }) => Effect.Effect<{
     readonly disconnect: Effect.Effect<void>;
     readonly handle: (message: SyncMessage) => void;
+    readonly patchSettings: (message: PatchSettingsFrame) => Effect.Effect<PatchSettingsResult>;
   }>;
 };

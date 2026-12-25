@@ -3,6 +3,9 @@ import type { BuildTarget } from '@lib/context-services';
 import { Effect, Redacted, Schema, Semaphore } from 'effect';
 import { FileSystem } from 'effect/FileSystem';
 import { Path } from 'effect/Path';
+import type { PlatformError } from 'effect/PlatformError';
+import { parseTree } from 'jsonc-parser';
+import type { Node } from 'jsonc-parser';
 
 import { defaultSettings, UserSettingsJsonString } from './UserSettings.ts';
 import type { UserSettings } from './UserSettings.ts';
@@ -86,6 +89,74 @@ export const readUserSettingsStrict = Effect.fn('readUserSettingsStrict')(functi
   return yield* Schema.decodeEffect(UserSettingsJsonString)(content).pipe(
     Effect.mapError(error => new UserSettingsMalformed({ message: error.message })),
   );
+});
+
+const RawUserSettingsJson = Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown));
+
+/** Read both the validated JSON object and its source, which can represent numbers outside JS precision. */
+export const readRawUserSettings = Effect.fnUntraced(function* () {
+  const fs = yield* FileSystem;
+  const file = yield* settingsPath();
+  const source = yield* fs.readFile(file).pipe(
+    Effect.flatMap(bytes =>
+      Effect.try({
+        try: () => new TextDecoder('utf-8', { fatal: true }).decode(bytes),
+        catch: () => new UserSettingsMalformed({ message: 'Invalid settings encoding' }),
+      }),
+    ),
+    Effect.catchTag('PlatformError', error =>
+      error.reason._tag === 'NotFound' ? Effect.succeed('{}') : Effect.fail(error),
+    ),
+  );
+  const document = yield* Schema.decodeUnknownEffect(RawUserSettingsJson)(source);
+  return { document, source };
+});
+
+const asDocument = Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.Unknown));
+
+const patchSource = (source: string, node: Node | undefined, patch: object): string => {
+  const fields = new Map<string, Node>();
+  if (node?.type === 'object') {
+    for (const property of node.children ?? []) {
+      const [key, value] = property.children ?? [];
+      if (key !== undefined && value !== undefined) fields.set(String(key.value), value);
+    }
+  }
+
+  const values = new Map(
+    Array.from(fields, ([key, value]) => [key, source.slice(value.offset, value.offset + value.length)] as const),
+  );
+  for (const [key, value] of Object.entries(patch)) {
+    if (value === null) {
+      values.delete(key);
+    } else {
+      const nested = asDocument(value);
+      values.set(
+        key,
+        nested._tag === 'Some' ? patchSource(source, fields.get(key), nested.value) : JSON.stringify(value),
+      );
+    }
+  }
+  return `{\n${Array.from(values, ([key, value]) => `  ${JSON.stringify(key)}: ${value}`).join(',\n')}\n}`;
+};
+
+/** Apply a validated patch while keeping untouched values in their original JSON representation. */
+export const replaceRawUserSettings = Effect.fnUntraced(function* (
+  source: string,
+  patch: object,
+  replace: (path: string, content: string) => Effect.Effect<void, PlatformError>,
+) {
+  const file = yield* settingsPath();
+  const updated = yield* Effect.try({
+    try: () => {
+      const root = parseTree(source);
+      if (root?.type !== 'object') throw new Error('Expected a settings object');
+      return patchSource(source, root, patch);
+    },
+    catch: () => new UserSettingsMalformed({ message: 'Could not apply settings patch' }),
+  });
+  yield* ensureHome();
+  yield* replace(file, `${updated}\n`);
 });
 
 export const writeUserSettings = Effect.fn('writeUserSettings')(function* (userSettings: UserSettings) {

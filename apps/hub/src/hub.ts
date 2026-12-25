@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rm } from 'node:fs/promises';
-import { createServer } from 'node:http';
+import { createServer, IncomingMessage } from 'node:http';
 import { join } from 'node:path';
 
 /**
@@ -18,6 +18,8 @@ import {
   HUB_HOST,
   InvalidStoreRequest,
   MAX_CLIENT_FRAME_BYTES,
+  PatchSettingsEnvelope,
+  PatchSettingsFrame,
   PROTOCOL_VERSION,
   StoreError,
   StoreInternalError,
@@ -43,7 +45,6 @@ import {
   Layer,
   Option,
   PubSub,
-  Queue,
   Redacted,
   Ref,
   Schema,
@@ -63,8 +64,10 @@ import type { HubHarness, HubHarnessOptions } from './harness.ts';
 import { makeLocalMcpSessions } from './mcpSessions.ts';
 import { makeHubState, notConnected } from './state.ts';
 import { makeHubStore } from './store/hubStore.ts';
+import { DEFAULT_FEED_LIMITS } from './sync/feedSender.ts';
 import { makeSessionSync } from './sync/sessionSync.ts';
-import type { SessionSync, SessionSyncOptions, SyncMessage } from './sync/sessionSync.ts';
+import type { SessionSync, SessionSyncOptions } from './sync/sessionSync.ts';
+import { awaitWritable, makeClientDelivery } from './sync/settingsDelivery.ts';
 import { makeToolCallTelemetry, RoutingMark } from './toolCall.ts';
 import { forwardingHandlers, HubToolkit } from './tools.ts';
 
@@ -237,9 +240,7 @@ export const startHub = Effect.fnUntraced(function* (
   );
 
   const decodeStoreEnvelope = Schema.decodeUnknownOption(
-    Schema.fromJsonString(
-      Schema.Struct({ requestId: Schema.optionalKey(Schema.String), type: Schema.Literal('store') }),
-    ),
+    Schema.Struct({ requestId: Schema.optionalKey(Schema.String), type: Schema.Literal('store') }),
   );
 
   const respondStoreError = (send: (message: object) => Effect.Effect<void>, requestId: string, error: StoreError) =>
@@ -315,7 +316,7 @@ export const startHub = Effect.fnUntraced(function* (
     );
 
   /** A store frame that did not decode still gets an answer, so a caller never waits on a request that was dropped. */
-  const rejectUndecodableStoreFrame = (send: (message: object) => Effect.Effect<void>, frame: string) =>
+  const rejectUndecodableStoreFrame = (send: (message: object) => Effect.Effect<void>, frame: unknown) =>
     decodeStoreEnvelope(frame).pipe(
       Option.match({
         onNone: () => Effect.void,
@@ -331,8 +332,8 @@ export const startHub = Effect.fnUntraced(function* (
   const onClientMessage = (
     clientId: number,
     send: (message: object) => Effect.Effect<void>,
-    message: ClientMessage,
-    connection: { readonly handle: (message: SyncMessage) => void } | undefined,
+    message: Exclude<ClientMessage, PatchSettingsFrame>,
+    connection: Effect.Success<ReturnType<SessionSync['connect']>> | undefined,
   ) => {
     switch (message.type) {
       case 'register': {
@@ -376,15 +377,16 @@ export const startHub = Effect.fnUntraced(function* (
     }
   };
 
+  const decodeFrame = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
   const decodeCommandEnvelope = Schema.decodeUnknownOption(
-    Schema.fromJsonString(
-      Schema.Struct({
-        ...CommandEnvelope.fields,
-        type: Schema.Literals(['command', 'commandChunk']),
-      }),
-    ),
+    Schema.Struct({
+      ...CommandEnvelope.fields,
+      type: Schema.Literals(['command', 'commandChunk']),
+    }),
   );
-  const decodeClientMessage = Schema.decodeUnknownEffect(Schema.fromJsonString(ClientMessage));
+  const decodeSettingsEnvelope = Schema.decodeUnknownOption(PatchSettingsEnvelope);
+  const decodePatchSettings = Schema.decodeUnknownOption(PatchSettingsFrame, { onExcessProperty: 'error' });
+  const decodeClientMessage = Schema.decodeUnknownOption(ClientMessage);
   const decodeClientKind = Schema.decodeUnknownOption(ClientKind);
   const decodeAppSessionId = Schema.decodeUnknownOption(AppSessionId);
 
@@ -418,12 +420,27 @@ export const startHub = Effect.fnUntraced(function* (
       }
       const socket = yield* request.upgrade;
       const write = yield* socket.writer;
-      const send = (message: object) => write.write(JSON.stringify(message)).pipe(Effect.ignore);
+      const tcp = request.source instanceof IncomingMessage ? request.source.socket : undefined;
+      const limits = { ...DEFAULT_FEED_LIMITS, ...options.sync?.feedLimits };
+      const delivery = yield* makeClientDelivery(
+        wire => write.write(wire).pipe(Effect.ignore),
+        tcp === undefined ? Effect.succeed(true) : awaitWritable(tcp, limits.stallMs),
+        () => {
+          if (tcp !== undefined) tcp.destroy();
+          else Effect.runFork(write.write(new Socket.CloseEvent(1013, 'outbox full')).pipe(Effect.ignore));
+        },
+        limits.backlogBytes,
+      );
+      const send = (message: object) =>
+        Effect.sync(() => {
+          delivery.send(message);
+        });
+      const settingsDelivery = query.get('settings') === '1' && tcp !== undefined ? delivery.sendSettings : undefined;
       const clientId = state.addClient({
         appSessionId: appSessionId.value,
         close: write.write(new Socket.CloseEvent(1001, 'hub shutting down')).pipe(Effect.ignore),
         kind: kind.value,
-        send,
+        send: delivery.send,
       });
       yield* disarmIdle;
       yield* Effect.logInfo('Hub client connected').pipe(
@@ -431,33 +448,58 @@ export const startHub = Effect.fnUntraced(function* (
       );
       yield* Effect.gen(function* () {
         const pull = yield* Socket.readerString(socket);
-        // Feed frames are produced synchronously by Harness writes: queue them for one ordered writer.
-        const outbox = yield* Queue.unbounded<object>();
-        yield* Queue.take(outbox).pipe(Effect.flatMap(send), Effect.forever, Effect.forkScoped);
         const connection =
           sync === undefined
             ? undefined
             : yield* Effect.acquireRelease(
                 sync.connect({
                   close: write.write(new Socket.CloseEvent(1013, 'feed stalled')).pipe(Effect.ignore),
-                  send: frame => {
-                    Queue.offerUnsafe(outbox, frame);
-                  },
+                  send: delivery.send,
+                  sendSettings: settingsDelivery,
                   windowId: windowId ?? undefined,
                 }),
                 current => current.disconnect,
               );
+        // Keep this socket's settings requests and replies in arrival order, including invalid patches.
+        const patches = Semaphore.makeUnsafe(1);
+        const handleFrame = Effect.fnUntraced(function* (wire: string) {
+          const parsed = decodeFrame(wire);
+          if (Option.isNone(parsed)) return;
+          const frame = parsed.value;
+          const settingsRequest = decodeSettingsEnvelope(frame);
+          if (Option.isSome(settingsRequest)) {
+            const patch = decodePatchSettings(frame);
+            const result = Option.isSome(patch) ? connection?.patchSettings(patch.value) : undefined;
+            const respond = (
+              result ??
+              Effect.succeed({
+                requestId: settingsRequest.value.requestId,
+                status: Option.isSome(patch) ? 'unavailable' : 'invalid',
+                type: 'patchSettingsResult',
+              } as const)
+            ).pipe(
+              Effect.flatMap(reply =>
+                Effect.sync(() => {
+                  if (settingsDelivery === undefined) delivery.send(reply);
+                  else settingsDelivery(reply);
+                }),
+              ),
+            );
+            yield* Effect.forkIn(patches.withPermit(respond), hubScope, { startImmediately: true });
+            return;
+          }
+          const decoded = decodeClientMessage(frame);
+          if (Option.isSome(decoded) && decoded.value.type !== 'patchSettings') {
+            return yield* onClientMessage(clientId, send, decoded.value, connection);
+          }
+          const command = decodeCommandEnvelope(frame);
+          return yield* Option.isSome(command)
+            ? send({ commandId: command.value.commandId, status: 'invalid', type: 'commandResult' })
+            : rejectUndecodableStoreFrame(send, frame);
+        });
         while (true) {
           for (const frame of yield* pull) {
-            const decoded = yield* decodeClientMessage(frame).pipe(Effect.option);
-            if (Option.isSome(decoded)) {
-              yield* onClientMessage(clientId, send, decoded.value, connection);
-            } else {
-              const command = decodeCommandEnvelope(frame);
-              yield* Option.isSome(command)
-                ? send({ commandId: command.value.commandId, status: 'invalid', type: 'commandResult' })
-                : rejectUndecodableStoreFrame(send, frame);
-            }
+            yield* handleFrame(frame);
           }
         }
       }).pipe(

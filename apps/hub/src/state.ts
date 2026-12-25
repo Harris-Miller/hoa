@@ -16,7 +16,7 @@ type Client = {
   /** Close the socket (hub shutting down): clients reconnect, possibly starting a new hub. */
   readonly close: Effect.Effect<void>;
   readonly kind: ClientKind;
-  readonly send: (message: object) => Effect.Effect<void>;
+  readonly send: (message: object) => void;
 };
 
 type Credential = {
@@ -53,7 +53,9 @@ export const makeHubState = () => {
 
     /** Send one frame to every connected client (store change notifications). */
     broadcast: (message: object): Effect.Effect<void> =>
-      Effect.suspend(() => Effect.forEach([...clients.values()], client => client.send(message), { discard: true })),
+      Effect.sync(() => {
+        for (const client of clients.values()) client.send(message);
+      }),
 
     /** Close every client socket; upgraded sockets otherwise keep the HTTP server from closing. */
     closeAll: Effect.suspend(() => Effect.forEach([...clients.values()], client => client.close, { discard: true })),
@@ -149,7 +151,7 @@ export const makeHubState = () => {
             trace: { sampled: current.sampled, spanId: current.spanId, traceId: current.traceId },
           }),
         });
-        yield* client.send({ args, requestId, token, tool, type: 'toolCall', ...trace });
+        client.send({ args, requestId, token, tool, type: 'toolCall', ...trace });
         // Also cleans up when the agent abandons the request (interrupt).
         return yield* Deferred.await(reply).pipe(Effect.ensuring(Effect.sync(() => inFlight.delete(requestId))));
       }),

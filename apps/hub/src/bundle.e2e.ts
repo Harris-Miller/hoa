@@ -29,6 +29,7 @@ import {
   HealthPayload,
 } from '@lib/orchestration/protocol';
 import { Effect, Schedule, Schema, Scope } from 'effect';
+import { TestClock } from 'effect/testing';
 
 import { connectTestClient, storeCall } from './testing.ts';
 
@@ -281,7 +282,7 @@ const writeRuntime = (home: string, version: string, body: string) => {
 };
 
 describe('hub bundles', () => {
-  it.live.skipIf(process.platform === 'win32')(
+  it.effect.skipIf(process.platform === 'win32')(
     'a Dev Hub reads settings and Provider runtimes from the Dev home, caches there, and leaves production alone',
     () =>
       Effect.gen(function* () {
@@ -318,10 +319,33 @@ describe('hub bundles', () => {
           [discovery],
           eventually(() =>
             readFileSync(join(devHome, 'providers', 'claude-agent-acp', 'config-option-index.json'), 'utf8'),
+          ).pipe(
+            Effect.andThen(
+              Effect.gen(function* () {
+                const client = yield* connectTestClient(
+                  port,
+                  clientsQuery({
+                    appSessionId: 'bundle-settings',
+                    clientKind: 'test',
+                    secret: discovery.secret,
+                    settings: true,
+                    windowId: 'bundle-settings',
+                  }),
+                );
+                client.send({ patch: { chatWidth: 'wide' }, requestId: 'dev-write', type: 'patchSettings' });
+                const result = yield* Effect.promise(() => client.waitFor(frame => frame.requestId === 'dev-write'));
+                assert.strictEqual(result.status, 'ok');
+                assert.deepStrictEqual(JSON.parse(readFileSync(join(devHome, 'settings.json'), 'utf8')), {
+                  chatWidth: 'wide',
+                  devHubPort: port,
+                });
+                client.close();
+              }),
+            ),
           ),
         );
         assert.deepStrictEqual(treeOf(prodHome), production);
-      }).pipe(Effect.scoped),
+      }).pipe(Effect.scoped, TestClock.withLive),
   );
 
   it.live('the launcher starts a detached hub that logs to the HOA home and exits once its last client leaves', () =>

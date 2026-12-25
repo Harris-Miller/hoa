@@ -6,12 +6,7 @@
 import { NodeServices } from '@effect/platform-node';
 import { AtomicFile, OS } from '@lib/context-services';
 import { OSLive } from '@lib/context-services-node';
-import {
-  readCommandCatalogCache,
-  readConfigOptionIndexCache,
-  readUserSettings,
-  readWorkspaceFolders,
-} from '@lib/hoa-home';
+import { readCommandCatalogCache, readConfigOptionIndexCache, readWorkspaceFolders } from '@lib/hoa-home';
 import { isSessionActiveOrActivating, isUsablePhase } from '@lib/orchestration/harness/acpSessionBootstrap';
 import type { NormalizedSessionInfo, SharedComposerDraft } from '@lib/orchestration/harness/acpSessionBootstrap';
 import { ALL_AGENT_LAUNCH_TARGETS, toLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
@@ -55,7 +50,11 @@ import type { McpSessions } from '@lib/orchestration/harness/mcpSessions';
 import { EMPTY_MODEL_PICKER_PREFS } from '@lib/orchestration/harness/modelPickerPrefs';
 import type { PromptTurnInput, PromptTurnResult } from '@lib/orchestration/harness/promptTurn';
 import { cancelPromptTurn, makePromptTurns } from '@lib/orchestration/harness/promptTurn';
-import { awaitBackendUsable, makeProviderLifecycle } from '@lib/orchestration/harness/providerLifecycle';
+import {
+  awaitBackendUsable,
+  BackendRestartFailed,
+  makeProviderLifecycle,
+} from '@lib/orchestration/harness/providerLifecycle';
 import {
   activateDownloadedRuntime,
   deactivateRuntime,
@@ -87,13 +86,15 @@ import {
 import { sessionKey } from '@lib/orchestration/protocol';
 import type { ProviderCommand, SessionKey, StoreProject } from '@lib/orchestration/protocol';
 import { sessionAttributes } from '@lib/orchestration/telemetryKeys';
-import { Deferred, Effect, FiberSet, Layer, Redacted, Schema, Semaphore, Stream } from 'effect';
+import { Context, Deferred, Effect, FiberSet, Layer, Schema, Semaphore } from 'effect';
 import type { Duration, Scope } from 'effect';
 import { FileSystem } from 'effect/FileSystem';
 import { Path } from 'effect/Path';
 import { Atom, AtomRegistry } from 'effect/reactivity';
 
 import { quietProviderStderr } from './providerSpawner.ts';
+import { makeHubSettings } from './settings.ts';
+import type { HubSettings } from './settings.ts';
 
 /** A Provider the User settings disable is never started. */
 export class ProviderDisabled extends Schema.TaggedError<ProviderDisabled>()('ProviderDisabled', {
@@ -112,9 +113,6 @@ const noMcpSessions: McpSessions = {
   revokeLaunchTarget: () => Effect.void,
   revokeSession: () => Effect.void,
 };
-
-// A platform failure can contain the private HOA home path before the caller handles it.
-const readHubSettings = readUserSettings().pipe(Effect.withTracerEnabled(false), Effect.mapError(Redacted.make));
 
 export type HubHarnessOptions = {
   /** The Hub's resolved HOA home: settings, Provider runtimes and caches are all read and written there. */
@@ -150,44 +148,44 @@ export const makeHubHarness = Effect.fnUntraced(function* (
     OS,
     Effect.map(OS, host => ({ ...host, env: () => ({ ...host.env(), HOA_HOME: options.home }) })),
   ).pipe(Layer.provide(OSLive));
-  const atomic = Layer.effect(
-    AtomicFile,
-    Effect.gen(function* () {
-      const fs = yield* FileSystem;
-      const path = yield* Path;
-      return {
-        replaceFileString: (destination, content) =>
-          Effect.scoped(
-            Effect.gen(function* () {
-              const temp = yield* fs.makeTempFileScoped({ directory: path.dirname(destination) });
-              yield* fs.writeFileString(temp, content);
-              yield* fs.rename(temp, destination);
-            }),
-          ),
-      };
-    }),
-  ).pipe(Layer.provide(NodeServices.layer));
   const services = yield* Layer.build(
-    Layer.mergeAll(quietProviderStderr.pipe(Layer.provideMerge(NodeServices.layer)), os, atomic),
+    Layer.mergeAll(quietProviderStderr.pipe(Layer.provideMerge(NodeServices.layer)), os),
   );
-  const fibers = yield* FiberSet.make();
-  const fork = yield* FiberSet.runtime(fibers)<HarnessServices>().pipe(Effect.provide(services));
-  const run = <A, E>(effect: Effect.Effect<A, E, AtomicFile | HarnessServices>) => Effect.provide(effect, services);
-
-  if (options.keepAwake !== false) {
-    const snapshots = Atom.make(get => ALL_AGENT_LAUNCH_TARGETS.map(target => get(backendHarnessSnapshotAtom(target))));
-    fork(
+  const atomicFs = Context.get(services, FileSystem);
+  const atomicPath = Context.get(services, Path);
+  const replaceFileString: AtomicFile['replaceFileString'] = (destination, content) =>
+    Effect.scoped(
       Effect.gen(function* () {
-        const settings = yield* readHubSettings;
-        if (settings.keepAwakeEnabled === false) return;
-        yield* runKeepAwake(
-          AtomRegistry.toStream(registry, snapshots).pipe(Stream.map(value => ({ enabled: true, snapshots: value }))),
+        const staging = yield* Effect.acquireRelease(
+          atomicFs.makeTempDirectory({ directory: atomicPath.dirname(destination) }),
+          directory => atomicFs.remove(directory, { recursive: true, force: true }).pipe(Effect.ignore),
         );
-      }).pipe(Effect.catch(error => Effect.logWarning('Could not read Keep Awake settings', error))),
+        const temp = atomicPath.join(staging, atomicPath.basename(destination));
+        yield* atomicFs.writeFileString(temp, content, { mode: 0o600 });
+        yield* atomicFs.rename(temp, destination);
+      }),
     );
+  const providerServices = Context.add(services, AtomicFile, { replaceFileString });
+  const fibers = yield* FiberSet.make();
+  const fork = yield* FiberSet.runtime(fibers)<HarnessServices>().pipe(Effect.provide(providerServices));
+  const run = <A, E>(effect: Effect.Effect<A, E, AtomicFile | HarnessServices>) =>
+    Effect.provide(effect, providerServices);
+
+  const settings = yield* makeHubSettings(replaceFileString).pipe(Effect.provide(services));
+  if (options.keepAwake !== false) {
+    const enabled = Atom.make(settings.current().keepAwakeEnabled !== false).pipe(Atom.keepAlive);
+    const unsubscribe = settings.subscribe(snapshot => {
+      registry.set(enabled, snapshot.settings.keepAwakeEnabled !== false);
+    });
+    yield* Effect.addFinalizer(() => Effect.sync(unsubscribe));
+    const input = Atom.make(get => ({
+      enabled: get(enabled),
+      snapshots: ALL_AGENT_LAUNCH_TARGETS.map(target => get(backendHarnessSnapshotAtom(target))),
+    }));
+    fork(runKeepAwake(AtomRegistry.toStream(registry, input)));
   }
 
-  const { backendHarnessAtom, startBackend, stopAndReconcile } = makeProviderLifecycle({
+  const { awaitBackendExit, backendHarnessAtom, startBackend, stopAndReconcile } = makeProviderLifecycle({
     hostRunFork: effect => fork(effect),
     makeCallbacks: launchTarget =>
       makeHarnessEventFold({
@@ -329,19 +327,14 @@ export const makeHubHarness = Effect.fnUntraced(function* (
   const renames = Object.fromEntries(
     ALL_AGENT_LAUNCH_TARGETS.map(target => [target, Semaphore.makeUnsafe(1)]),
   ) as Record<AgentLaunchTarget, Semaphore.Semaphore>;
-  const preference = new Map<AgentLaunchTarget, boolean>();
   const providerLocks = Object.fromEntries(
     ALL_AGENT_LAUNCH_TARGETS.map(target => [target, Semaphore.makeUnsafe(1)]),
   ) as Record<AgentLaunchTarget, Semaphore.Semaphore>;
-  const enabled = Effect.fnUntraced(function* (launchTarget: AgentLaunchTarget) {
-    const overridden = preference.get(launchTarget);
-    if (overridden !== undefined) return overridden;
-    const settings = yield* readHubSettings;
-    return settings.providerEnabled?.[toLaunchTarget(launchTarget)] !== false;
-  });
+  const enabled = (launchTarget: AgentLaunchTarget) =>
+    settings.current().providerEnabled?.[toLaunchTarget(launchTarget)] !== false;
 
-  const startProvider = Effect.fnUntraced(function* (launchTarget: AgentLaunchTarget) {
-    if (!(yield* enabled(launchTarget))) {
+  const startProvider = Effect.fnUntraced(function* (launchTarget: AgentLaunchTarget, op?: 'enableProvider') {
+    if (!enabled(launchTarget)) {
       return yield* new ProviderDisabled({ message: `${launchTarget} is disabled in settings.` });
     }
     const index = yield* readConfigOptionIndexCache(toLaunchTarget(launchTarget));
@@ -357,7 +350,15 @@ export const makeHubHarness = Effect.fnUntraced(function* (
       mounted.add(launchTarget);
       registry.mount(backendHarnessAtom(launchTarget));
     }
-    yield* awaitBackendUsable(registry, launchTarget);
+    const usable = awaitBackendUsable(registry, launchTarget);
+    yield* op === 'enableProvider'
+      ? Effect.raceFirst(
+          usable,
+          awaitBackendExit(launchTarget).pipe(
+            Effect.andThen(Effect.fail(new BackendRestartFailed({ launchTarget, reason: 'Provider launch failed' }))),
+          ),
+        )
+      : usable;
   });
 
   const lifecycle = makeSessionLifecycle({
@@ -403,7 +404,7 @@ export const makeHubHarness = Effect.fnUntraced(function* (
     requireAvailable: (_, launchTarget) =>
       run(
         Effect.gen(function* () {
-          if (!(yield* enabled(launchTarget))) {
+          if (!enabled(launchTarget)) {
             return yield* new ProviderDisabled({ message: `${launchTarget} is disabled in settings.` });
           }
         }),
@@ -458,7 +459,7 @@ export const makeHubHarness = Effect.fnUntraced(function* (
     for (const ref of children.values()) onClosed(ref);
     const closeChildren = release([...children.values()]);
     yield* stopAndReconcile(launchTarget, { registry }).pipe(Effect.ensuring(closeChildren));
-    if (!(yield* enabled(launchTarget))) return;
+    if (!enabled(launchTarget)) return;
     yield* startProvider(launchTarget);
     if (index !== undefined) yield* sessionRpc.publishRescannedIndex(launchTarget, index);
     for (const ref of active) {
@@ -477,17 +478,22 @@ export const makeHubHarness = Effect.fnUntraced(function* (
     selected: (ref: SessionKey) => boolean,
     onClosed: (ref: SessionKey) => void,
     trackedHistory: TrackedHistory,
+    isCurrent: () => boolean,
   ) {
     switch (op) {
       case 'enableProvider':
-        preference.set(launchTarget, true);
-        yield* startProvider(launchTarget);
+      case 'disableProvider': {
+        const enable = op === 'enableProvider';
+        const saved = yield* settings.patch({ providerEnabled: { [toLaunchTarget(launchTarget)]: enable } }, isCurrent);
+        if (saved !== 'ok') return saved === 'stale-socket' ? saved : ('failed' as const);
+        if (enable) {
+          yield* startProvider(launchTarget, op);
+        } else {
+          registry.set(backendDesiredStateAtom(launchTarget), 'stopped');
+          yield* stopAndReconcile(launchTarget, { registry });
+        }
         return;
-      case 'disableProvider':
-        preference.set(launchTarget, false);
-        registry.set(backendDesiredStateAtom(launchTarget), 'stopped');
-        yield* stopAndReconcile(launchTarget, { registry });
-        return;
+      }
       case 'restartProvider':
       case 'recheckProvider':
         yield* restart(launchTarget, selected, onClosed, trackedHistory);
@@ -511,7 +517,7 @@ export const makeHubHarness = Effect.fnUntraced(function* (
         if (!isManagedProvider(launchTarget)) return yield* new UnsupportedProviderJob({ launchTarget });
         const distribution = yield* resolveLatestRuntime(launchTarget);
         const downloaded = yield* downloadProviderRuntime(launchTarget, distribution);
-        if (downloaded.activated && (yield* enabled(launchTarget))) yield* startProvider(launchTarget);
+        if (downloaded.activated && enabled(launchTarget)) yield* startProvider(launchTarget);
         return;
       }
       case 'installProvider': {
@@ -574,6 +580,7 @@ export const makeHubHarness = Effect.fnUntraced(function* (
 
   return {
     registry,
+    settings,
     rootOf,
     onConnectionLost: listener => {
       connectionLostListeners.add(listener);
@@ -658,17 +665,19 @@ export const makeHubHarness = Effect.fnUntraced(function* (
 
     startProvider: launchTarget => run(providerLocks[launchTarget].withPermit(startProvider(launchTarget))),
 
-    providerJob: (launchTarget, op, selected, onClosed, trackedHistory) =>
-      run(providerLocks[launchTarget].withPermit(providerJob(launchTarget, op, selected, onClosed, trackedHistory))),
+    providerJob: (launchTarget, op, selected, onClosed, trackedHistory, isCurrent) =>
+      run(
+        providerLocks[launchTarget].withPermit(
+          providerJob(launchTarget, op, selected, onClosed, trackedHistory, isCurrent),
+        ),
+      ),
 
     handoffDefaults: mode =>
-      run(
-        Effect.map(readHubSettings, settings => ({
-          seedText: effectiveSeedText(settings, mode),
-          sourceGuidance: effectiveSourceGuidance(settings, mode),
-        })),
-      ),
-    orchestrationEnabled: run(Effect.map(readHubSettings, settings => settings.appOrchestratedAgentsEnabled === true)),
+      Effect.sync(() => ({
+        seedText: effectiveSeedText(settings.current(), mode),
+        sourceGuidance: effectiveSourceGuidance(settings.current(), mode),
+      })),
+    orchestrationEnabled: Effect.sync(() => settings.current().appOrchestratedAgentsEnabled === true),
     applyConfig: (ref, config, stillCurrent) => run(applySessionConfigValues(registry, ref, config, stillCurrent)),
     configureNewSession: (ref, config, stillCurrent) =>
       run(configureNewSession(registry, ref, config, undefined, stillCurrent)),
@@ -824,7 +833,9 @@ export type HubHarness = {
     selected: (ref: SessionKey) => boolean,
     onClosed: (ref: SessionKey) => void,
     trackedHistory: TrackedHistory,
-  ) => Effect.Effect<void, unknown>;
+    isCurrent: () => boolean,
+  ) => Effect.Effect<undefined | 'failed' | 'stale-socket', unknown>;
+  readonly settings: HubSettings;
   readonly registry: AtomRegistry.AtomRegistry;
   readonly releaseTree: (root: SessionKey) => Effect.Effect<void>;
   readonly revive: (ref: SessionKey) => Effect.Effect<void>;
