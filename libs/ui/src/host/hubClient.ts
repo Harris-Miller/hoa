@@ -50,6 +50,8 @@ import { Path } from 'effect/Path';
 import { AsyncResult } from 'effect/reactivity';
 import { Socket } from 'effect/socket';
 
+import { handoffCompleted } from '../analytics/catalog.ts';
+import { captureEvent } from '../analytics/trackEvent.ts';
 import { backendHarnessSnapshotAtom, selectedAtom } from '../atoms/backendState.atoms.ts';
 import { publishHubFeed } from '../atoms/hubSessionProjection.ts';
 import { currentUserSettings, userSettingsDocumentAtom } from '../atoms/userSettings/userSettingsDocument.atoms.ts';
@@ -91,7 +93,7 @@ const MAX_STARTUP_RESTARTS = 3;
 /** The restart cycle in progress of one client: reset when a hub reaches ready and by the blocking screen's Retry. */
 export interface RestartCycle {
   attempts: number;
-  connection?: { readonly secret: string; readonly instance: symbol };
+  connection?: { readonly secret: string; readonly instance: symbol; handoffSequence: number };
 }
 /** How long a session RPC waits for the hub to confirm a new credential. */
 const REGISTER_TIMEOUT = Duration.seconds(2);
@@ -399,8 +401,9 @@ const connectOnce = Effect.fnUntraced(function* <R>(options: HubClientOptions<R>
   const { registry } = options;
   const replacedHub = cycle.connection !== undefined && cycle.connection.secret !== discovery.secret;
   if (cycle.connection?.secret !== discovery.secret) {
-    cycle.connection = { secret: discovery.secret, instance: Symbol('HOA Hub') };
+    cycle.connection = { secret: discovery.secret, instance: Symbol('HOA Hub'), handoffSequence: 0 };
   }
+  const { connection } = cycle;
   const assembler = makeFeedAssembler();
   const updateFeed = (
     feed: Parameters<HubControl['subscribe']>[0],
@@ -421,7 +424,7 @@ const connectOnce = Effect.fnUntraced(function* <R>(options: HubClientOptions<R>
   const settingsPending = new Map<string, Deferred.Deferred<PatchSettingsResult | undefined>>();
   const commandWire = Semaphore.makeUnsafe(1);
   const control: HubControl = {
-    instance: cycle.connection.instance,
+    instance: connection.instance,
     select: selected => send({ selected, type: 'selection' }),
     subscribe: feed =>
       Effect.sync(() => {
@@ -658,6 +661,14 @@ const connectOnce = Effect.fnUntraced(function* <R>(options: HubClientOptions<R>
     switch (message.type) {
       case 'attention': {
         if (options.syncSessions !== true) return Effect.void;
+        if (message.event.kind === 'handoff-completed') {
+          const { launchTarget, mode, sequence } = message.event;
+          return Effect.suspend(() => {
+            if (sequence <= connection.handoffSequence) return Effect.void;
+            connection.handoffSequence = sequence;
+            return captureEvent(handoffCompleted(launchTarget, mode));
+          }).pipe(Effect.uninterruptible, Effect.forkScoped);
+        }
         const { launchTarget, sessionId } = message.event;
         return notifySessionAttention(
           currentUserSettings(registry),
@@ -697,7 +708,10 @@ const connectOnce = Effect.fnUntraced(function* <R>(options: HubClientOptions<R>
           yield* send({ seq: message.seq, type: 'feedAck' });
           if (!registry.get(hubFeedsAtom).has(feedKey(message.feed))) return;
           const update = assembler.accept(message);
-          if (update._tag === 'Partial') return;
+          if (update._tag === 'Partial') {
+            if (message.payload === 'snapshot' && message.index === 0) updateFeed(message.feed, update);
+            return;
+          }
           updateFeed(message.feed, update);
           if (update._tag === 'Gap') yield* control.subscribe(message.feed);
           else if (options.syncSessions === true) publishHubFeed(registry, message.feed, update.state);

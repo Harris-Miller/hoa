@@ -1,3 +1,4 @@
+import { directoryEditRefusalMessage } from '@lib/orchestration/harness/sessionDirectories';
 import { sessionKey } from '@lib/orchestration/protocol';
 import type {
   ClientMessage,
@@ -56,7 +57,12 @@ export const runHubAction = Effect.fnUntraced(function* (registry: AtomRegistry.
   if (hub === undefined) return yield* new HubActionFailed({ message: 'The HOA Hub is reconnecting.' });
   const result = yield* hub.command(input);
   if (result?.status !== 'ok' && result?.status !== 'accepted') {
-    return yield* new HubActionFailed({ message: 'The HOA Hub could not complete this action. Try again.' });
+    return yield* new HubActionFailed({
+      message:
+        result?.directoryRefusal === undefined
+          ? 'The HOA Hub could not complete this action. Try again.'
+          : directoryEditRefusalMessage[result.directoryRefusal],
+    });
   }
   return result;
 });

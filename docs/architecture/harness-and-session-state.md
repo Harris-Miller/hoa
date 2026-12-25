@@ -9,7 +9,7 @@ This document covers the Agent Harness, which runs **inside the Hub**, and the s
 - how sessions are created, reopened, prompted, and torn down;
 - what each window holds and does itself.
 
-The Hub applies Composer transitions through `harnessSnapshot.ts`. Image preparation runs before Send acceptance and the writer rechecks the submitted version before consuming it. Inline attachments are held in Hub memory and fetched by ID. Embedded path images are read for dispatch and represented by file references in the feed and Developer RPC log.
+The Hub applies Composer transitions through `harnessSnapshot.ts`. Image preparation runs before Send acceptance and the writer rechecks the submitted version before consuming it. Inline attachments are held in Hub memory and fetched by ID. Each window requests preview bytes one image at a time. Path-backed Composer references use absolute paths on the wire and file URLs in transcript content. Embedded path images are read for dispatch and represented by file references in the feed and Developer RPC log.
 
 The Hub supplies Node services to the Provider lifecycle and Keep-awake controller. Provider runtime changes use the Hub’s resolved HOA home. Enable and Disable persist the preference before acting on the Provider.
 
@@ -136,7 +136,7 @@ flowchart TD
 - **Session History is listed only by Import, with one exception.** A warm Antigravity bootstrap makes one `session/list` call purely to check sign-in and discards the response; if the agent does not advertise listing, it opens a disposable auth-only probe session instead ([UI ADR 0014](../../libs/ui/docs/adr/0014-session-list-only-from-import.md)).
 - **Rescan models** probes in a separate, short-lived process that is never registered, so a failed probe or an unchanged model list leaves the live process and its sessions untouched. When the list changed, the live Provider is restarted: in-flight Prompt turns are cancelled, Spawned subagent sessions end, and the active sessions are reactivated for every attached window (see [Closing and removing sessions](#closing-and-removing-sessions)).
 - **Process lifetime.** Provider processes are children of the Hub and stop when their Backend harness scope closes or the Hub exits. On Windows they start without a console window.
-- **Installs and checks.** Provider install, update check, remove and Rescan jobs run in the Hub, once for all windows.
+- **Installs and checks.** Provider install, update check, remove and Rescan jobs run in the Hub. The summary feed publishes the Hub’s CLI detection, runtime catalog state, update checks and runtime jobs to all windows.
 
 ### The Backend connection
 

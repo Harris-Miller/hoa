@@ -1,10 +1,21 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { delimiter, join } from 'node:path';
+
 /**
  * The hub binds its port first and opens its database afterwards. While that is not done (or failed) `/health` says so
  * with a closed code, `/clients` answers 503, and an authenticated `POST /shutdown` lets a client restart the hub.
  * A real hub on an ephemeral port; `it.live`: real sockets and timers.
  */
 import { assert, describe, it } from '@effect/vitest';
-import { clientsQuery, databaseIdentity, HealthPayload, PROTOCOL_VERSION } from '@lib/orchestration/protocol';
+import {
+  clientsQuery,
+  databaseIdentity,
+  HealthPayload,
+  makeFeedAssembler,
+  PROTOCOL_VERSION,
+} from '@lib/orchestration/protocol';
+import type { FeedChunkFrame } from '@lib/orchestration/protocol';
 import { Effect, Exit, Schema } from 'effect';
 
 import { StartupFailure } from './database/startupFailure.ts';
@@ -93,6 +104,62 @@ describe('hub startup', () => {
       const failure = new StartupFailure({ code: 'schema-too-new', detail: 'x' });
       const hub = yield* startHub({ ...base, database: Effect.fail(failure), idleGrace: '300 millis' });
       yield* hub.awaitIdle.pipe(Effect.timeout('3 seconds'));
+    }).pipe(Effect.scoped),
+  );
+
+  it.live('publishes CLI detection from the Hub startup environment to every window', () =>
+    Effect.gen(function* () {
+      const home = yield* Effect.acquireRelease(
+        Effect.sync(() => mkdtempSync(join(tmpdir(), 'hoa-hub-path-'))),
+        value =>
+          Effect.sync(() => {
+            rmSync(value, { force: true, recursive: true });
+          }),
+      );
+      const cli = join(home, process.platform === 'win32' ? 'claude.exe' : 'claude');
+      writeFileSync(cli, '');
+      writeFileSync(
+        join(home, 'settings.json'),
+        JSON.stringify({
+          providerEnabled: {
+            'claude-agent-acp': false,
+            'codex-acp': false,
+            'antigravity-acp': false,
+            'cursor-acp': false,
+          },
+        }),
+      );
+      yield* Effect.acquireRelease(
+        Effect.sync(() => {
+          const previous = process.env.PATH;
+          process.env.PATH = [home, previous].join(delimiter);
+          return previous;
+        }),
+        previous =>
+          Effect.sync(() => {
+            if (previous === undefined) delete process.env.PATH;
+            else process.env.PATH = previous;
+          }),
+      );
+      const hub = yield* startHub({ ...base, ...testHubDatabase(home), home, prepareSettings: Effect.void });
+      yield* hub.awaitStartup;
+      for (const windowId of ['desktop', 'vscode']) {
+        const query = clientsQuery({ appSessionId: windowId, clientKind: 'test', secret: SECRET });
+        const window = yield* connectTestClient(hub.port, `${query}&windowId=${windowId}`);
+        const assembler = makeFeedAssembler();
+        window.send({ feed: { kind: 'summary' }, type: 'subscribe' });
+        const chunk = (yield* Effect.promise(() =>
+          window.waitFor(frame => frame.type === 'feedChunk'),
+        )) as unknown as FeedChunkFrame;
+        window.send({ seq: chunk.seq, type: 'feedAck' });
+        const update = assembler.accept(chunk);
+        assert.isTrue(update._tag === 'Applied' && 'providers' in update.state);
+        if (update._tag !== 'Applied' || !('providers' in update.state)) return;
+        assert.deepStrictEqual(update.state.providers['claude-agent-acp'].requirements?.info?.cli, {
+          _tag: 'Found',
+          path: cli,
+        });
+      }
     }).pipe(Effect.scoped),
   );
 

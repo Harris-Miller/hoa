@@ -8,17 +8,19 @@ import { Button } from '#ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '#ui/dialog';
 
 import { restoreUnknownSendAtomFn } from '../../../atoms/boundHarnessAtoms.ts';
-import { sendAttemptAtom } from '../../../atoms/sharedComposer.ts';
+import { failedDraftEditAtom, sendAttemptAtom } from '../../../atoms/sharedComposer.ts';
 import { hubFeedsAtom, sessionFeed } from '../../../host/hubControl.ts';
 
 export const SendRecovery: FC<{ readonly session: SessionKey }> = ({ session }) => {
   const attempt = useAtomValue(sendAttemptAtom(sessionKey(session)));
+  const failed = useAtomValue(failedDraftEditAtom(sessionKey(session)));
+  const recovery = attempt?.unknown === true ? attempt : failed;
   const feed = sessionFeed(useAtomValue(hubFeedsAtom), session);
   const restore = useAtomSet(restoreUnknownSendAtomFn, { mode: 'promise' });
   const [confirm, setConfirm] = useState<number | undefined>(undefined);
   const [error, setError] = useState(false);
   const [busy, setBusy] = useState(false);
-  if (attempt?.unknown !== true) return null;
+  if (recovery === undefined) return null;
 
   const apply = async (version: number) => {
     setBusy(true);
@@ -36,18 +38,20 @@ export const SendRecovery: FC<{ readonly session: SessionKey }> = ({ session }) 
   const draft = feed?.state?.draft;
   const version = draft?.version ?? 0;
   const newerDraft =
-    version !== attempt.version &&
+    (attempt?.unknown !== true || version !== recovery.version) &&
     draft !== undefined &&
     draft !== null &&
     (draft.text.trim() !== '' || draft.attachments.length > 0 || draft.queued !== undefined);
   return (
     <div className="mb-2 space-y-2 rounded-md border px-3 py-2">
       <p className="text-sm text-warning" role="status">
-        This prompt may already have been sent.
+        {attempt?.unknown === true
+          ? 'This prompt may already have been sent.'
+          : 'Your draft edit could not be confirmed.'}
       </p>
-      {attempt.content.draft.trim() === '' ? null : <p className="truncate text-sm">{attempt.content.draft}</p>}
-      {attempt.content.attachments.length === 0 ? null : (
-        <p className="text-sm text-muted-foreground">{attempt.content.attachments.length} attached images</p>
+      {recovery.content.draft.trim() === '' ? null : <p className="truncate text-sm">{recovery.content.draft}</p>}
+      {recovery.content.attachments.length === 0 ? null : (
+        <p className="text-sm text-muted-foreground">{recovery.content.attachments.length} attached images</p>
       )}
       <Button
         disabled={busy || feed?.recovering !== false}

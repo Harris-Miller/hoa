@@ -521,11 +521,26 @@ export const makeComposerCommands = (
         });
       case 'replaceDraft':
         return Effect.sync(() => {
-          const refsValid = validRefs(input, command.input.attachments ?? []);
+          const attachments = command.input.attachments ?? [];
+          const refsValid = validRefs(input, attachments);
           const version = modifyHarnessSnapshot(harness.registry, launchTarget, current => {
             const draft = current.drafts?.[sessionId];
             if (
               !refsValid ||
+              (attachments.length > IMAGE_ATTACH_MAX_COUNT &&
+                (draft === undefined ||
+                  attachments.length >= draft.attachments.length ||
+                  new Set(attachments.map(image => image.id)).size !== attachments.length ||
+                  attachments.some(
+                    image =>
+                      !draft.attachments.some(
+                        existing =>
+                          existing.id === image.id &&
+                          existing.uri === image.uri &&
+                          existing.mimeType === image.mimeType &&
+                          existing.name === image.name,
+                      ),
+                  ))) ||
               !Object.hasOwn(current.sessions, sessionId) ||
               current.sessions[sessionId].pendingClientRequest === 'rewind' ||
               command.input.version < (draft?.editFloor ?? 0) ||
@@ -535,7 +550,7 @@ export const makeComposerCommands = (
               return [undefined, current];
             }
             const next = setSessionDraft(current, sessionId, {
-              attachments: command.input.attachments ?? [],
+              attachments,
               error: undefined,
               text: command.input.text,
             });

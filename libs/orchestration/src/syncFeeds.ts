@@ -18,6 +18,8 @@ import { ALL_AGENT_LAUNCH_TARGETS } from './harness/agentLaunchTarget.ts';
 import type { AgentLaunchTarget } from './harness/agentLaunchTarget.ts';
 import type { backendDesiredStateAtom, commandCatalogAtom, configOptionIndexAtom } from './harness/backendAtoms.ts';
 import type { PendingElicitation, PendingPermission } from './harness/pendingInteractions.ts';
+import type { ProviderRuntimeInfo } from './harness/providerRuntime.ts';
+import type { LatestCheck, RuntimeJob } from './harness/providerView.ts';
 import type { ChatItem, SessionTranscript } from './harness/sessionUpdateReducer.ts';
 import type { SubagentSnapshot } from './harness/subagent.ts';
 
@@ -65,6 +67,12 @@ export type FeedSessionSummary = {
   readonly status: SessionStatus;
 };
 
+export type ProviderRequirements = {
+  readonly info?: ProviderRuntimeInfo | undefined;
+  readonly job: RuntimeJob;
+  readonly latest: LatestCheck;
+};
+
 export type SummaryFeedState = {
   readonly providers: Readonly<
     Record<
@@ -73,6 +81,7 @@ export type SummaryFeedState = {
         readonly commandCatalog: Atom.Type<ReturnType<typeof commandCatalogAtom>>;
         readonly configOptionIndex: Atom.Type<ReturnType<typeof configOptionIndexAtom>>;
         readonly desired: Atom.Type<ReturnType<typeof backendDesiredStateAtom>>;
+        readonly requirements?: ProviderRequirements | undefined;
         readonly sessions: Readonly<Record<string, FeedSessionSummary>>;
       }
     >
@@ -154,6 +163,40 @@ const sessionShape = Schema.Struct({
 });
 
 const providerShape = Schema.Struct({
+  requirements: Schema.optional(
+    Schema.Struct({
+      info: Schema.optional(
+        Schema.Struct({
+          cli: Schema.Union([
+            Schema.Struct({ _tag: Schema.Literal('Found'), path: Schema.String }),
+            Schema.Struct({ _tag: Schema.Literals(['Missing', 'NotRequired']) }),
+          ]),
+          document: Schema.Union([
+            Schema.Struct({ _tag: Schema.Literals(['NotLoaded', 'Unmanaged']) }),
+            Schema.Struct({ _tag: Schema.Literal('Unreadable'), message: Schema.String }),
+            Schema.Struct({
+              _tag: Schema.Literal('Read'),
+              snapshot: Schema.Struct({
+                active: Schema.optional(Schema.String),
+                cleanupFailures: Schema.Array(Schema.Struct({ error: Schema.String, version: Schema.String })),
+                downloaded: Schema.Array(Schema.String),
+              }),
+            }),
+          ]),
+        }),
+      ),
+      job: Schema.Union([
+        Schema.Struct({ _tag: Schema.Literals(['Downloading', 'Installing']), version: Schema.String }),
+        Schema.Struct({ _tag: Schema.Literal('Failed'), detail: Schema.String, message: Schema.String }),
+        Schema.Struct({ _tag: Schema.Literals(['Idle', 'Removing']) }),
+      ]),
+      latest: Schema.Union([
+        Schema.Struct({ _tag: Schema.Literal('Available'), version: Schema.String }),
+        Schema.Struct({ _tag: Schema.Literal('Failed'), message: Schema.String }),
+        Schema.Struct({ _tag: Schema.Literals(['Checking', 'Idle', 'UpToDate']) }),
+      ]),
+    }),
+  ),
   agentCapabilities: Schema.Record(Schema.String, Schema.Boolean),
   desired: Schema.String,
   phase,

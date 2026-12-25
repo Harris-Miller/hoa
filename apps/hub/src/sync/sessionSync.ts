@@ -33,6 +33,7 @@ import {
   dropSession,
   replaceSessionHistory,
   setSessionDraft,
+  setSessionWorkspaceFile,
 } from '@lib/orchestration/harness/harnessStateTransitions';
 import {
   decodeHistoryEntry,
@@ -50,6 +51,7 @@ import { elicitationsOf, hasPendingInteraction, permissionsOf } from '@lib/orche
 import { rpcWireLogAtom } from '@lib/orchestration/harness/rpcWireLog';
 import { redactRpcWireMessage } from '@lib/orchestration/harness/rpcWireRedact';
 import {
+  DirectoryEditRefused,
   normalizeSessionDirectories,
   resolveSessionDirectories,
   sameDirectories,
@@ -152,9 +154,15 @@ type Window = {
   readonly attached: Map<string, SessionKey>;
   readonly bound: Map<string, BoundSlot>;
   readonly firstSends: Map<string, FirstSendReceipt>;
+  handoffCompletion: Extract<AttentionFrame['event'], { kind: 'handoff-completed' }> | undefined;
   selectionRevision: number;
   binding:
-    | { readonly launchTarget: SessionKey['launchTarget']; readonly materializing: boolean; started: boolean }
+    | {
+        readonly launchTarget: SessionKey['launchTarget'];
+        readonly materializing: boolean;
+        readonly socket: Socket;
+        started: boolean;
+      }
     | undefined;
   appSessionId: string | undefined;
   expiredSelection: SessionKey | null;
@@ -363,6 +371,7 @@ export const makeSessionSync = Effect.fnUntraced(function* (
         attached: new Map(),
         bound: new Map(),
         firstSends: new Map(),
+        handoffCompletion: undefined,
         selectionRevision: 0,
         current: undefined,
         generation: 0,
@@ -440,7 +449,10 @@ export const makeSessionSync = Effect.fnUntraced(function* (
     }
   };
 
-  const attention = (origin: Window | undefined, event: AttentionFrame['event']): void => {
+  const attention = (
+    origin: Window | undefined,
+    event: Exclude<AttentionFrame['event'], { kind: 'handoff-completed' }>,
+  ): void => {
     const preferred = origin?.current !== undefined && attachedTo(origin, event) ? origin : undefined;
     const recipient =
       preferred ??
@@ -658,7 +670,7 @@ export const makeSessionSync = Effect.fnUntraced(function* (
   ) {
     const sourceKey = sessionKey(source);
     const reservation = origin.handoffRunning!;
-    const { selectionRevision } = origin;
+    const { selectionRevision, appSessionId } = origin;
     const notifyFailure = () => {
       if (handoffs.get(sourceKey) === handoff) {
         attention(origin, { ...source, kind: 'handoff-failed' });
@@ -774,7 +786,19 @@ export const makeSessionSync = Effect.fnUntraced(function* (
       );
       if (!delivered || result === undefined || (result._tag === 'Ended' && result.stopReason === 'cancelled')) return;
       failed = result._tag === 'Rejected' || (result.failure !== undefined && result.failure.category !== 'limit');
-      if (!failed && handoffs.get(sourceKey) === handoff) handoffs.delete(sourceKey);
+      if (!failed && handoffs.get(sourceKey) === handoff) {
+        handoffs.delete(sourceKey);
+        if (origin.appSessionId === appSessionId) {
+          const event = {
+            kind: 'handoff-completed',
+            launchTarget: handoff.target,
+            mode: handoff.mode,
+            sequence: (origin.handoffCompletion?.sequence ?? 0) + 1,
+          } as const;
+          origin.handoffCompletion = event;
+          origin.current?.send({ event, type: 'attention' });
+        }
+      }
     }).pipe(
       Effect.catch(() =>
         Effect.sync(() => {
@@ -932,6 +956,7 @@ export const makeSessionSync = Effect.fnUntraced(function* (
       image?: InlineImage,
       draftVersion?: number,
       directoryCount?: number,
+      directoryRefusal?: CommandResult['directoryRefusal'],
     ) => void,
   ): Effect.Effect<unknown, unknown> => {
     const { input } = command;
@@ -1523,8 +1548,12 @@ export const makeSessionSync = Effect.fnUntraced(function* (
           window.current = socket;
           if (window.appSessionId !== undefined && window.appSessionId !== appSessionId) {
             releaseStaleBound(window);
+            window.handoffCompletion = undefined;
           }
           window.appSessionId = appSessionId;
+          if (window.handoffCompletion !== undefined) {
+            send({ event: window.handoffCompletion, type: 'attention' });
+          }
           notifyAttachmentChange();
           const { expiry } = window;
           window.expiry = undefined;
@@ -1618,11 +1647,13 @@ export const makeSessionSync = Effect.fnUntraced(function* (
                 image?: InlineImage,
                 draftVersion?: number,
                 directoryCount?: number,
+                directoryRefusal?: CommandResult['directoryRefusal'],
               ) => {
                 send({
                   commandId: message.commandId,
                   ...(draftVersion === undefined ? {} : { draftVersion }),
                   ...(directoryCount === undefined ? {} : { directoryCount }),
+                  ...(directoryRefusal === undefined ? {} : { directoryRefusal }),
                   ...(image === undefined ? {} : { image }),
                   ...(session === undefined ? {} : { session }),
                   status,
@@ -1691,12 +1722,18 @@ export const makeSessionSync = Effect.fnUntraced(function* (
                 }
                 if (boundKey !== undefined) slot.materializing = true;
                 // Each Window owns one Virtual draft. Reserve its Bound slot before starting ACP work.
-                const reservation = { launchTarget, materializing: message.op === 'firstSend', started: false };
+                const reservation = { launchTarget, materializing: message.op === 'firstSend', socket, started: false };
                 if (boundId === undefined) {
-                  if (window.binding !== undefined || window.bound.size > 0) {
+                  if (
+                    window.binding?.materializing === true ||
+                    window.binding?.socket === socket ||
+                    [...window.bound.values()].some(bound => bound.materializing)
+                  ) {
                     reply('refused');
                     return;
                   }
+                  // A new request without an id supersedes an idle reservation whose response may have been lost.
+                  releaseStaleBound(window);
                   window.binding = reservation;
                 }
                 const receipt: FirstSendReceipt = {
@@ -1715,6 +1752,7 @@ export const makeSessionSync = Effect.fnUntraced(function* (
                   }
                   reply(status, session);
                 };
+                let retryable: SessionKey | undefined;
                 markActive(window);
                 fork(
                   Effect.gen(function* () {
@@ -1763,13 +1801,16 @@ export const makeSessionSync = Effect.fnUntraced(function* (
                       session.cwd !== cwd ||
                       session.systemPrompt?.name !== systemPrompt?.name ||
                       session.systemPrompt?.text !== systemPrompt?.text ||
-                      !sameDirectories(session.additionalDirectories, additionalDirectories) ||
-                      session.workspaceFile !== workspaceFile
+                      !sameDirectories(session.additionalDirectories, additionalDirectories)
                     ) {
                       answer('refused');
                       return;
                     }
+                    updateHarnessSnapshot(harness.registry, launchTarget, current =>
+                      setSessionWorkspaceFile(current, sessionId, workspaceFile),
+                    );
                     const stillBound = () => window.generation === generation && window.bound.get(key) === slot;
+                    retryable = ref;
                     const applied = yield* harness.configureNewSession(ref, config ?? {}, stillBound);
                     if (applied.stoppedEarly && applied.stage === 'explicit') {
                       answer('refused', stillBound() ? ref : undefined);
@@ -1796,8 +1837,8 @@ export const makeSessionSync = Effect.fnUntraced(function* (
                           record: {
                             cwd,
                             sessionId,
-                            ...normalizeSessionDirectories(session),
-                            ...(session.systemPrompt === undefined ? {} : { systemPrompt: session.systemPrompt }),
+                            ...normalizeSessionDirectories(live),
+                            ...(live.systemPrompt === undefined ? {} : { systemPrompt: live.systemPrompt }),
                           },
                         });
                         if (!stillBound()) {
@@ -1823,13 +1864,17 @@ export const makeSessionSync = Effect.fnUntraced(function* (
                       { commandId, input: { ...ref, version }, op: 'send', type: 'command' },
                       window,
                       status => {
-                        answer(status, ref);
+                        answer(status, status === 'accepted' ? ref : undefined);
                       },
                     );
                   }).pipe(
                     Effect.catchCause(() =>
                       Effect.sync(() => {
-                        answer('failed');
+                        const retryRef =
+                          retryable !== undefined && window.bound.get(sessionKey(retryable)) === slot
+                            ? retryable
+                            : undefined;
+                        answer('failed', retryRef);
                       }),
                     ),
                     Effect.ensuring(
@@ -1939,6 +1984,13 @@ export const makeSessionSync = Effect.fnUntraced(function* (
                 markActive(window);
                 fork(
                   runCommand(message, window, reply).pipe(
+                    Effect.catch(error =>
+                      Effect.sync(() => {
+                        if (error instanceof DirectoryEditRefused) {
+                          reply('refused', undefined, undefined, undefined, undefined, error.reason);
+                        } else reply('failed');
+                      }),
+                    ),
                     Effect.catchCause(() =>
                       Effect.sync(() => {
                         reply('failed');

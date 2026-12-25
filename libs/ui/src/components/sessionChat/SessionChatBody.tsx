@@ -1,4 +1,5 @@
 import { useAtomValue } from '@effect/atom-react';
+import { Atom } from 'effect/reactivity';
 import type { FC, ReactNode } from 'react';
 
 import {
@@ -8,6 +9,7 @@ import {
   selectedSessionLaunchTargetAtom,
   subagentViewAtom,
 } from '../../atoms/backendState.atoms.ts';
+import { hubFeedsAtom, hubSessionModeAtom, sessionFeed } from '../../host/hubControl.ts';
 import { useChatWidthClass } from './chatWidth.ts';
 import { Composer } from './composer/Composer.tsx';
 import { usePreloadSessionFsListing } from './composer/menu/usePreloadSessionFsListing.ts';
@@ -17,6 +19,17 @@ import { SessionChatSurfaceProvider } from './SessionChatSurfaceProvider.tsx';
 import { SubagentView } from './SubagentView.tsx';
 import { ChatTranscript } from './transcript/ChatTranscript.tsx';
 
+const chatUpdatingAtom = Atom.make(get => {
+  if (!get(hubSessionModeAtom) || get(selectedAtom)?._tag !== 'Session') return false;
+  const sessionId = get(selectedSessionIdAtom);
+  const launchTarget = get(selectedSessionLaunchTargetAtom);
+  return (
+    sessionId !== undefined &&
+    launchTarget !== undefined &&
+    sessionFeed(get(hubFeedsAtom), { launchTarget, sessionId })?.recovering !== false
+  );
+});
+
 const SessionChatBodyInner: FC<{
   readonly aboveComposer?: ReactNode;
   readonly onClientError: (error: unknown) => void;
@@ -25,6 +38,7 @@ const SessionChatBodyInner: FC<{
   const isVirtual = useAtomValue(selectedAtom)?._tag === 'Virtual';
   const sessionId = useAtomValue(selectedSessionIdAtom);
   const launchTarget = useAtomValue(selectedSessionLaunchTargetAtom);
+  const updating = useAtomValue(chatUpdatingAtom);
   const pendingReopen = useAtomValue(selectedPendingReopenAtom);
   usePreloadSessionFsListing();
   const chatWidthClass = useChatWidthClass();
@@ -39,6 +53,11 @@ const SessionChatBodyInner: FC<{
           {pendingReopen}
         </p>
       )}
+      {updating ? (
+        <p className="px-2 text-xs text-muted-foreground" role="status">
+          Updating conversation…
+        </p>
+      ) : null}
       <ChatTranscript virtualEmptyState={virtualEmptyState} />
       <div className={`flex min-w-0 flex-col gap-1 ${chatWidthClass}`}>
         <PendingElicitationDock />

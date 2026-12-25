@@ -1,4 +1,5 @@
 import { defaultProjectName } from '@lib/hoa-home';
+import { Effect, Schema } from 'effect';
 
 /**
  * Additional directories (glossary): absolute directories handed to the Agent beyond the Session cwd, and the optional
@@ -79,3 +80,36 @@ export const sameDirectories = (a: readonly string[] | undefined, b: readonly st
 /** The label of a `+ directories` button: the count of Additional directories, or an invitation to add some. */
 export const directoriesButtonLabel = (count: number): string =>
   count === 0 ? '+ directories' : `+${String(count)} directories`;
+
+export const DirectoryEditRefusal = Schema.Literals([
+  'missing-folder',
+  'session-changed',
+  'busy',
+  'reload-rolled-back',
+]);
+export type DirectoryEditRefusal = typeof DirectoryEditRefusal.Type;
+
+export const directoryEditRefusalMessage: Record<DirectoryEditRefusal, string> = {
+  'missing-folder': 'The current session folder is missing. Reopen the session before editing its directories.',
+  'session-changed': 'The session changed while checking its folder. Try saving again.',
+  busy: 'The session is busy. Try saving again when it is idle.',
+  'reload-rolled-back': 'Could not reopen the session with the new directories; the previous ones were restored.',
+};
+
+export class DirectoryEditRefused extends Schema.TaggedError<DirectoryEditRefused>()('DirectoryEditRefused', {
+  reason: DirectoryEditRefusal,
+}) {}
+
+/** A failed live reload restores the previous record and tries to reopen it. */
+export const reloadSessionDirectories = Effect.fnUntraced(function* <A, E, R, EReopen, RReopen>(
+  write: Effect.Effect<A, E, R>,
+  reopen: Effect.Effect<{ readonly _tag: string }, EReopen, RReopen>,
+  restore: Effect.Effect<void>,
+) {
+  const edit = yield* write;
+  const result = yield* Effect.exit(reopen);
+  if (result._tag === 'Success' && result.value._tag === 'Activated') return edit;
+  yield* restore;
+  yield* reopen.pipe(Effect.ignore);
+  return yield* new DirectoryEditRefused({ reason: 'reload-rolled-back' });
+});

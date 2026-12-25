@@ -6,7 +6,7 @@ import type { ComposerImageAttachment } from '@lib/orchestration/harness/compose
 import { parseDataUrlBase64 } from '@lib/orchestration/harness/imageDataUrl';
 import { sessionKey } from '@lib/orchestration/protocol';
 import type { InlineImage, SessionCommand, SessionKey } from '@lib/orchestration/protocol';
-import { Deferred, Effect, Schema, Semaphore, Stream } from 'effect';
+import { Clock, Deferred, Effect, Schema, Semaphore, Stream } from 'effect';
 import { Path } from 'effect/Path';
 import { Atom, AtomRegistry } from 'effect/reactivity';
 
@@ -39,8 +39,23 @@ const uploadedAtom = Atom.family((_key: string) =>
   Atom.make(() => new Map<string, { readonly instance: symbol; readonly uploadedAt: number }>()).pipe(Atom.keepAlive),
 );
 
-export const toAttachmentReference = ({ id, mimeType, name, uri }: ComposerImageAttachment): Attachment =>
-  uri === undefined ? { id, mimeType, name } : { id, mimeType, name, uri };
+export const toAttachmentReference = Effect.fnUntraced(function* ({
+  id,
+  mimeType,
+  name,
+  uri,
+}: ComposerImageAttachment) {
+  if (uri === undefined) return { id, mimeType, name } satisfies Attachment;
+  const path = yield* Path;
+  if (path.isAbsolute(uri)) return { id, mimeType, name, uri } satisfies Attachment;
+  const url = yield* Schema.decodeUnknownEffect(Schema.URLFromString)(uri).pipe(
+    Effect.mapError(() => new ImageAttachmentRejected({ message: 'Invalid attachment file URL.' })),
+  );
+  const file = yield* path
+    .fromFileUrl(url)
+    .pipe(Effect.mapError(() => new ImageAttachmentRejected({ message: 'Invalid attachment file URL.' })));
+  return { id, mimeType, name, uri: file } satisfies Attachment;
+});
 
 export const toInlineImage = (image: ComposerImageAttachment): InlineImage | undefined => {
   if (image.uri !== undefined) return undefined;
@@ -72,12 +87,13 @@ const upload = Effect.fnUntraced(function* (
   const retained = new Set(
     [...(draft?.attachments ?? []), ...(draft?.queued?.attachments ?? [])].map(image => image.id),
   );
+  const now = yield* Clock.currentTimeMillis;
   const missing = content.attachments.filter(image => {
     const uploaded = images.get(image.id);
     return (
       image.uri === undefined &&
       !retained.has(image.id) &&
-      (uploaded?.instance !== hub.instance || Date.now() - uploaded.uploadedAt >= 55_000)
+      (uploaded?.instance !== hub.instance || now - uploaded.uploadedAt >= 55_000)
     );
   });
   for (const image of missing) {
@@ -85,7 +101,7 @@ const upload = Effect.fnUntraced(function* (
     if (inline === undefined) return false;
     const result = yield* hub.command({ op: 'uploadImage', input: { ...ref, image: inline } });
     if (result?.status !== 'ok') return false;
-    images.set(image.id, { instance: hub.instance, uploadedAt: Date.now() });
+    images.set(image.id, { instance: hub.instance, uploadedAt: yield* Clock.currentTimeMillis });
   }
   return true;
 });
@@ -103,6 +119,12 @@ export const readSharedDraft = (registry: Registry, ref: SessionKey): SharedDraf
   };
 };
 
+export const failedDraftEditAtom = Atom.family((_key: string) =>
+  Atom.make<{ readonly content: SharedDraftContent; readonly version: number } | undefined>(undefined).pipe(
+    Atom.keepAlive,
+  ),
+);
+
 export const replaceSharedDraft = Effect.fnUntraced(function* (
   registry: Registry,
   ref: SessionKey,
@@ -111,9 +133,7 @@ export const replaceSharedDraft = Effect.fnUntraced(function* (
 ) {
   const hub = registry.get(hubControlAtom);
   const feed = sessionFeed(registry.get(hubFeedsAtom), ref);
-  if (hub === undefined || feed?.recovering !== false) return undefined;
-
-  const version = exactVersion ?? feed.state?.draft?.version ?? 0;
+  const version = exactVersion ?? feed?.state?.draft?.version ?? 0;
   const key = sessionKey(ref);
   const atom = pendingDraftEditAtom(key);
   const edit: DraftEdit = { content, done: Deferred.makeUnsafe<number | undefined>() };
@@ -126,21 +146,24 @@ export const replaceSharedDraft = Effect.fnUntraced(function* (
     .get(draftLockAtom(key))
     .withPermit(
       Effect.gen(function* () {
-        if (registry.get(hubControlAtom) !== hub) return undefined;
+        if (hub === undefined || feed?.recovering !== false || registry.get(hubControlAtom) !== hub) return undefined;
         if (!(yield* upload(registry, hub, ref, content))) return undefined;
         const result = yield* hub.command({
           op: 'replaceDraft',
           input: {
             ...ref,
             version,
-            attachments: content.attachments.map(toAttachmentReference),
+            attachments: yield* Effect.forEach(content.attachments, toAttachmentReference),
             text: content.draft,
             ...(exactVersion === undefined ? {} : { requireExactVersion: true }),
           },
         });
-        edit.committedVersion = result?.draftVersion;
+        edit.committedVersion = result?.status === 'ok' ? result.draftVersion : undefined;
         return edit.committedVersion;
-      }).pipe(Effect.tap(committed => Deferred.succeed(edit.done, committed))),
+      }).pipe(
+        Effect.orElseSucceed(() => undefined),
+        Effect.tap(committed => Deferred.succeed(edit.done, committed)),
+      ),
     )
     .pipe(
       Effect.ensuring(
@@ -151,6 +174,9 @@ export const replaceSharedDraft = Effect.fnUntraced(function* (
             registry.get(atom) === edit &&
             (edit.committedVersion === undefined || latestVersion >= edit.committedVersion)
           ) {
+            if (edit.committedVersion === undefined && exactVersion === undefined) {
+              registry.set(failedDraftEditAtom(key), { content, version });
+            }
             registry.set(atom, undefined);
           }
         }),
@@ -165,15 +191,22 @@ export const reconcileDraftEdit = (registry: Registry, ref: SessionKey, version:
   if (pending?.committedVersion !== undefined && version >= pending.committedVersion) registry.set(atom, undefined);
 };
 
+// Keep image replies below the connection's control outbox limit.
+const inlinePreviewLock = Semaphore.makeUnsafe(1);
+
 export const loadSharedPreview = Effect.fnUntraced(function* (hub: HubControl, ref: SessionKey, image: Attachment) {
   if (image.uri !== undefined) {
-    const url = yield* Schema.decodeUnknownEffect(Schema.URLFromString)(image.uri);
     const path = yield* Path;
-    const file = yield* path.fromFileUrl(url);
-    const preview = yield* composerImageAttachmentFromPath(file, image.mimeType);
-    return { ...preview, ...image };
+    if (!path.isAbsolute(image.uri)) {
+      return yield* new ImageAttachmentRejected({ message: 'Expected an absolute image path.' });
+    }
+    const preview = yield* composerImageAttachmentFromPath(image.uri, image.mimeType);
+    return { ...preview, id: image.id, name: image.name };
   }
-  const result = yield* hub.command({ op: 'getImage', input: { ...ref, id: image.id } });
+  const result = yield* inlinePreviewLock.withPermit(
+    // Once on the wire, wait for the reply even if a feed change interrupts the preview reader.
+    hub.command({ op: 'getImage', input: { ...ref, id: image.id } }).pipe(Effect.uninterruptible),
+  );
   if (result?.image === undefined) return undefined;
   const { data } = result.image;
   return { ...image, byteLength: atob(data).length, previewDataUrl: `data:${image.mimeType};base64,${data}` };
@@ -202,7 +235,12 @@ export const submitSharedDraft = Effect.fnUntraced(function* (
   const pending = registry.get(pendingDraftEditAtom(key));
   const content = readSharedDraft(registry, ref);
   const version = pending === undefined ? feed.state?.draft?.version : yield* Deferred.await(pending.done);
-  if (version === undefined || registry.get(hubControlAtom) !== hub) return;
+  if (version === undefined || registry.get(hubControlAtom) !== hub) {
+    if (pending !== undefined) {
+      registry.set(failedDraftEditAtom(key), { content, version: version ?? feed.state?.draft?.version ?? 0 });
+    }
+    return;
+  }
   if (op !== 'send') {
     const result = yield* hub.command({ op, input: { ...ref, version } });
     if (result?.status === 'image-failed') {
@@ -219,11 +257,12 @@ export const submitSharedDraft = Effect.fnUntraced(function* (
       ? Effect.succeed(image)
       : loadSharedPreview(hub, ref, image).pipe(Effect.orElseSucceed(() => undefined)),
   );
-  if (
-    hydrated.some(image => image === undefined) ||
-    registry.get(hubControlAtom) !== hub ||
-    registry.get(attemptAtom) !== undefined
-  ) {
+  if (registry.get(attemptAtom) !== undefined) return;
+  if (hydrated.some(image => image === undefined) || registry.get(hubControlAtom) !== hub) {
+    registry.set(failedDraftEditAtom(key), {
+      content: { ...content, attachments: content.attachments.map((image, index) => hydrated[index] ?? image) },
+      version,
+    });
     return;
   }
   const attempt = {
@@ -278,9 +317,12 @@ export const restoreUnknownSend = Effect.fnUntraced(function* (
 ) {
   const atom = sendAttemptAtom(sessionKey(ref));
   const attempt = registry.get(atom);
-  if (attempt?.unknown !== true) return false;
-  const restored = yield* replaceSharedDraft(registry, ref, attempt.content, displayedVersion);
-  if (restored === undefined || registry.get(atom)?.commandId !== attempt.commandId) return false;
-  registry.set(atom, undefined);
+  const failed = failedDraftEditAtom(sessionKey(ref));
+  const recovery = attempt?.unknown === true ? attempt : registry.get(failed);
+  if (recovery === undefined) return false;
+  const restored = yield* replaceSharedDraft(registry, ref, recovery.content, displayedVersion);
+  if (restored === undefined) return false;
+  if (registry.get(atom) === recovery) registry.set(atom, undefined);
+  if (registry.get(failed) === recovery) registry.set(failed, undefined);
   return true;
 });

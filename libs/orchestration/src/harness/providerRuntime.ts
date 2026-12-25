@@ -29,9 +29,10 @@ import { FileSystem } from 'effect/FileSystem';
 import { Path } from 'effect/Path';
 
 import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
-import { MissingLaunchPrerequisite } from './findExecutableOnPath.ts';
+import { findExecutableOnPath, MissingLaunchPrerequisite } from './findExecutableOnPath.ts';
 import { checkNpmPrerequisite, describeToolStatus } from './nodePrerequisite.ts';
 import { PROVIDER_META } from './providerView.ts';
+import type { CliState } from './providerView.ts';
 import { runCapturedProcess } from './runCapturedProcess.ts';
 /**
  * Provider runtimes under `~/.hoa/providers/<id>/`: resolve the latest version, download in the background,
@@ -481,6 +482,35 @@ export const readRuntimeSnapshot = Effect.fn('readRuntimeSnapshot')(function* (
     ),
     downloaded: downloadedRuntimes(document).map(entry => entry.version),
   } satisfies RuntimeSnapshot;
+});
+
+export type ProviderRuntimeInfo = {
+  readonly cli: CliState;
+  readonly document:
+    | { readonly _tag: 'NotLoaded' | 'Unmanaged' }
+    | { readonly _tag: 'Read'; readonly snapshot: RuntimeSnapshot }
+    | { readonly _tag: 'Unreadable'; readonly message: string };
+};
+
+export const readProviderRuntimeInfo = Effect.fnUntraced(function* (launchTarget: AgentLaunchTarget) {
+  const { cliName } = PROVIDER_META[launchTarget];
+  const cli: CliState =
+    cliName === undefined
+      ? { _tag: 'NotRequired' }
+      : yield* findExecutableOnPath(cliName).pipe(
+          Effect.map((found): CliState =>
+            found._tag === 'Some' ? { _tag: 'Found', path: found.value } : { _tag: 'Missing' },
+          ),
+        );
+  if (!isManagedProvider(launchTarget)) return { cli, document: { _tag: 'Unmanaged' } } satisfies ProviderRuntimeInfo;
+  const snapshot = yield* readRuntimeSnapshot(launchTarget).pipe(Effect.result);
+  return {
+    cli,
+    document:
+      snapshot._tag === 'Success'
+        ? { _tag: 'Read', snapshot: snapshot.success }
+        : { _tag: 'Unreadable', message: snapshot.failure.message },
+  } satisfies ProviderRuntimeInfo;
 });
 
 /** Startup: remove incomplete attempts and failed deletions for every managed provider. Never fails the caller. */

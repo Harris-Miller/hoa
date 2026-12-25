@@ -452,6 +452,17 @@ const sendQueued = Effect.fnUntraced(function* (
   );
 });
 
+const sharedAttachmentRefsAtom = Atom.family((key: string) =>
+  Atom.withEquality(
+    Atom.make(get => {
+      const state = get(hubFeedsAtom).get(key)?.state;
+      const draft = state !== undefined && 'draft' in state ? state.draft : undefined;
+      return [draft?.attachments, draft?.queued?.attachments] as const;
+    }),
+    (previous, next) => previous[0] === next[0] && previous[1] === next[1],
+  ),
+);
+
 export const createComposerAtoms = (runtime: HostRuntimeBag) => {
   const { atomRuntime } = runtime;
 
@@ -482,13 +493,11 @@ export const createComposerAtoms = (runtime: HostRuntimeBag) => {
       return Effect.void;
     }
     const ref = { launchTarget, sessionId: selected.sessionId };
-    const draft = sessionFeed(get(hubFeedsAtom), ref)?.state?.draft;
-    if (draft === undefined || draft === null) return Effect.void;
-    const atom = draftPreviewsAtom(sessionKey(ref));
+    const key = sessionKey(ref);
+    const [draft, queued] = get(sharedAttachmentRefsAtom(key));
+    const atom = draftPreviewsAtom(key);
     const current = get.registry.get(atom);
-    const missing = [...draft.attachments, ...(draft.queued?.attachments ?? [])].filter(
-      image => !current.has(image.id),
-    );
+    const missing = [...(draft ?? []), ...(queued ?? [])].filter(image => !current.has(image.id));
     return Effect.forEach(
       missing,
       image =>
@@ -500,7 +509,7 @@ export const createComposerAtoms = (runtime: HostRuntimeBag) => {
           ),
           Effect.ignore,
         ),
-      { concurrency: 'unbounded', discard: true },
+      { discard: true },
     );
   });
   const restoreUnknownSendAtomFn = atomRuntime
@@ -683,7 +692,7 @@ export const createComposerAtoms = (runtime: HostRuntimeBag) => {
           return;
         }
         unqueueSessionDraft(registry, target.sessionId);
-      }),
+      }).pipe(Effect.withSpan('unqueueComposerAtomFn', { root: true })),
     )
     .pipe(Atom.keepAlive);
 

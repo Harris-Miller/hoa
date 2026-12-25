@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { platform, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pid as hubPid } from 'node:process';
+import { pathToFileURL } from 'node:url';
 
 import {
   mcpCallTool,
@@ -241,6 +242,7 @@ describe('hub client + hub', () => {
       vi.stubEnv('HOA_MOCK_ACP', 'true');
       vi.stubEnv('HOA_MOCK_ACP_ENTRY', join(import.meta.dirname, '../../../mock-acp-agent/src/main.ts'));
       vi.stubEnv('HOA_MOCK_ACP_SCENARIO', 'permission');
+      vi.stubEnv('HOA_MOCK_ACP_PARAMS', 'images=true');
       vi.stubEnv('HOA_MOCK_ACP_SESSION_COUNT', '8');
       yield* Effect.addFinalizer(() =>
         Effect.sync(() => {
@@ -259,7 +261,9 @@ describe('hub client + hub', () => {
           second.dispose();
         }),
       );
-      const runtime = createHostRuntime(mockHostLayer);
+      const runtime = createHostRuntime(Layer.mergeAll(mockHostLayer, NodeFileSystem.layer, NodePath.layer));
+      const imagePath = join(home, 'attachment #1.png');
+      writeFileSync(imagePath, Uint8Array.of(97));
       const composer = createComposerAtoms(runtime);
       const chat = createChatAtoms(runtime);
       const startHub = Effect.fail(new HubUnavailable({ reason: 'must not start' }));
@@ -301,10 +305,17 @@ describe('hub client + hub', () => {
       yield* setVirtualLaunchTarget(first, 'mock-acp').pipe(Effect.provide(mockHostLayer));
       first.set(composer.editComposerAtomFn, { draft: 'first prompt' });
       yield* AtomRegistry.getResult(first, composer.editComposerAtomFn, { suspendOnWaiting: true });
+      first.set(composer.attachComposerImagesAtomFn, { _tag: 'Paths', paths: [imagePath] });
+      yield* AtomRegistry.getResult(first, composer.attachComposerImagesAtomFn, { suspendOnWaiting: true });
       first.set(composer.submitComposerAtomFn, undefined);
       yield* AtomRegistry.getResult(first, composer.submitComposerAtomFn, { suspendOnWaiting: true });
       const running = yield* wait(first, selectedSessionAtom, session => session?.pendingPermission !== undefined);
       assert.strictEqual(running._tag, 'Some');
+      const sentImage = Option.getOrUndefined(running)?.transcript.items.find(item => item.kind === 'user_message');
+      assert.strictEqual(
+        sentImage?.kind === 'user_message' ? sentImage.images?.[0]?.uri : undefined,
+        pathToFileURL(imagePath).href,
+      );
       const sessionId = Option.getOrUndefined(running)?.sessionId;
       assert.isDefined(sessionId);
       assert.strictEqual(first.get(selectedSessionLaunchTargetAtom), 'mock-acp');
@@ -325,6 +336,12 @@ describe('hub client + hub', () => {
       );
       first.set(composer.editComposerAtomFn, { draft: 'shared next prompt' });
       yield* wait(second, composerAtom, view => view.draft === 'shared next prompt');
+      const stop = second.mount(composer.hydrateSharedComposerAtom);
+      yield* Effect.addFinalizer(() => Effect.sync(stop));
+      first.set(composer.attachComposerImagesAtomFn, { _tag: 'Paths', paths: [imagePath] });
+      yield* AtomRegistry.getResult(first, composer.attachComposerImagesAtomFn, { suspendOnWaiting: true });
+      yield* wait(second, composerAtom, view => view.attachments[0]?.previewDataUrl === 'data:image/png;base64,YQ==');
+      assert.strictEqual(second.get(composerAtom).attachments[0]?.uri, pathToFileURL(imagePath).href);
     }).pipe(Effect.scoped, Effect.provide(homeLayer(home)));
   });
 

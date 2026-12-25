@@ -7,6 +7,7 @@ import type {
   SessionSnapshot,
   SharedComposerDraft,
 } from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
 import { ALL_AGENT_LAUNCH_TARGETS } from '@lib/orchestration/harness/agentLaunchTarget';
 import {
   backendDesiredStateAtom,
@@ -19,8 +20,15 @@ import type { PendingElicitation, PendingPermission } from '@lib/orchestration/h
 import type { SessionTranscript } from '@lib/orchestration/harness/sessionUpdateReducer';
 import { rootAncestorId, sessionHasLiveWork, subagentRollUp } from '@lib/orchestration/harness/subagent';
 import type { SubagentSnapshot } from '@lib/orchestration/harness/subagent';
-import type { FeedHolder, FeedRef, SessionFeedState, SummaryFeedState } from '@lib/orchestration/protocol';
-import type { Atom, AtomRegistry } from 'effect/reactivity';
+import type {
+  FeedHolder,
+  FeedRef,
+  ProviderRequirements,
+  SessionFeedState,
+  SummaryFeedState,
+} from '@lib/orchestration/protocol';
+import { Atom } from 'effect/reactivity';
+import type { AtomRegistry } from 'effect/reactivity';
 
 const memoize = <A extends object, B>(view: (source: A) => B) => {
   const cache = new WeakMap<A, B>();
@@ -89,6 +97,10 @@ const sessionSummaries = memoize((snapshot: BackendHarnessSnapshot) =>
   ),
 );
 
+export const providerRequirementsAtom = Atom.family((_target: AgentLaunchTarget) =>
+  Atom.make<ProviderRequirements>({ job: { _tag: 'Idle' }, latest: { _tag: 'Idle' } }).pipe(Atom.keepAlive),
+);
+
 const summaryView = (registry: AtomRegistry.AtomRegistry): SummaryFeedState => ({
   providers: Object.fromEntries(
     ALL_AGENT_LAUNCH_TARGETS.map(launchTarget => {
@@ -102,6 +114,7 @@ const summaryView = (registry: AtomRegistry.AtomRegistry): SummaryFeedState => (
           desired: registry.get(backendDesiredStateAtom(launchTarget)),
           failure: snapshot.failure,
           phase: snapshot.phase,
+          requirements: registry.get(providerRequirementsAtom(launchTarget)),
           sessionHistory: snapshot.sessionHistory,
           sessions: sessionSummaries(snapshot),
         },
@@ -144,4 +157,5 @@ export const feedSources: readonly Atom.Atom<unknown>[] = ALL_AGENT_LAUNCH_TARGE
   backendDesiredStateAtom(launchTarget),
   commandCatalogAtom(launchTarget),
   configOptionIndexAtom(launchTarget),
+  providerRequirementsAtom(launchTarget),
 ]);

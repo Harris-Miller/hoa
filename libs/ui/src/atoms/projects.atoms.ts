@@ -25,6 +25,7 @@ import { captureEvent, trackEvent } from '../analytics/trackEvent.ts';
 import type { HostRuntimeBag } from '../createHostRuntime.ts';
 import { projectFolderOf } from '../host/gitRepoRoot.ts';
 import { HoaStateUnavailable } from '../host/hoaStateUnavailable.ts';
+import { hubSessionModeAtom } from '../host/hubControl.ts';
 import { hubStore } from '../host/hubStore.ts';
 import { projectCaption } from '../host/projectParentCaption.ts';
 import { projectKind, projectLabel, projectPath, resolveProject } from '../host/projectResolution.ts';
@@ -97,6 +98,7 @@ export const refreshProjects = Effect.fn('refreshProjects')(function* (registry:
 
 /** Drops a Project's rows from in-app Session History (they stay in the hub); Workstream-owned sessions stay, as does anything not in the Project. */
 export const dropProjectRows = (registry: AtomRegistry.AtomRegistry, projectId: string): void => {
+  if (registry.get(hubSessionModeAtom)) return;
   const owned = registry.get(ownedSessionKeysAtom);
   for (const launchTarget of MOUNTED_AGENT_LAUNCH_TARGETS) {
     updateHarnessSnapshot(registry, launchTarget, current =>

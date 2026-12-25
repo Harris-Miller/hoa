@@ -1,7 +1,3 @@
-/**
- * The Agent Harness running in the Hub: its own `AtomRegistry`, Node host services rooted at the Hub's HOA home, the
- * shared Provider lifecycle and event fold, and orphan cleanup. Startup prepares settings, then starts enabled Providers.
- */
 import { NodeServices } from '@effect/platform-node';
 import { AtomicFile, OS } from '@lib/context-services';
 import { OSLive } from '@lib/context-services-node';
@@ -74,6 +70,7 @@ import {
   isManagedProvider,
   purgeAllRuntimes,
   purgeSupersededRuntimes,
+  readProviderRuntimeInfo,
   readRuntimeSnapshot,
   resolveLatestRuntime,
   runStartupRuntimeCleanup,
@@ -85,8 +82,14 @@ import {
 } from '@lib/orchestration/harness/sessionConfigChange';
 import type { NewSessionConfigResult } from '@lib/orchestration/harness/sessionConfigChange';
 import type { ConfigValueDiff } from '@lib/orchestration/harness/sessionConfiguration';
+/**
+ * The Agent Harness running in the Hub: its own `AtomRegistry`, Node host services rooted at the Hub's HOA home, the
+ * shared Provider lifecycle and event fold, and orphan cleanup. Startup prepares settings, then starts enabled Providers.
+ */
 import {
+  DirectoryEditRefused,
   normalizeSessionDirectories,
+  reloadSessionDirectories,
   resolveSessionDirectories,
   sameDirectories,
 } from '@lib/orchestration/harness/sessionDirectories';
@@ -117,6 +120,7 @@ import { Atom, AtomRegistry } from 'effect/reactivity';
 import { quietProviderStderr } from './providerSpawner.ts';
 import { makeHubSettings } from './settings.ts';
 import type { HubSettings } from './settings.ts';
+import { providerRequirementsAtom } from './sync/projections.ts';
 
 /** A Provider the User settings disable is never started. */
 export class ProviderDisabled extends Schema.TaggedError<ProviderDisabled>()('ProviderDisabled', {
@@ -481,7 +485,7 @@ export const makeHubHarness = Effect.fnUntraced(function* (
         session.pendingCloses !== undefined ||
         sessionHasLiveWork(snapshot, session))
     ) {
-      return yield* Effect.fail(new Error('The Session is busy.'));
+      return yield* new DirectoryEditRefused({ reason: 'busy' });
     }
 
     const reload =
@@ -504,6 +508,31 @@ export const makeHubHarness = Effect.fnUntraced(function* (
     }
 
     const inPlace = session.cwd === undefined ? {} : { liveCwd: session.cwd };
+    if (inPlace.liveCwd !== undefined) {
+      const fs = yield* FileSystem;
+      const missing = yield* fs.stat(inPlace.liveCwd).pipe(
+        Effect.map(info => info.type !== 'Directory'),
+        Effect.catch(error => Effect.succeed(error.reason._tag === 'NotFound')),
+      );
+      if (missing) return yield* new DirectoryEditRefused({ reason: 'missing-folder' });
+      const latest = committedHarnessSnapshot(registry, launchTarget);
+      const live = latest.sessions[sessionId];
+      if (
+        live?.status !== 'active' ||
+        live.cwd !== inPlace.liveCwd ||
+        latest.initializeResult !== snapshot.initializeResult ||
+        live.additionalDirectories !== session.additionalDirectories
+      ) {
+        return yield* new DirectoryEditRefused({ reason: 'session-changed' });
+      }
+      if (
+        live.pendingClientRequest !== undefined ||
+        live.pendingCloses !== undefined ||
+        sessionHasLiveWork(latest, live)
+      ) {
+        return yield* new DirectoryEditRefused({ reason: 'busy' });
+      }
+    }
     const blocked = beginSessionDelete(registry, ref);
     if (blocked !== undefined) return yield* blocked;
     yield* closeOnAgent(snapshot.agentCapabilities, launchTarget, sessionId).pipe(
@@ -513,33 +542,37 @@ export const makeHubHarness = Effect.fnUntraced(function* (
         }),
       ),
     );
-    updateHarnessSnapshot(registry, launchTarget, current => {
-      const inactive = markSessionInactive(current, sessionId);
-      const live = inactive.sessions[sessionId];
-      if (live === undefined) return inactive;
-      const { additionalDirectories: _old, ...metadata } = live;
-      return {
-        ...inactive,
-        sessions: {
-          ...inactive.sessions,
-          [sessionId]: {
-            ...metadata,
-            ...(wanted.length === 0 ? {} : { additionalDirectories: wanted }),
-            directoriesEdited: true,
-          },
-        },
-      };
-    });
-    write(next);
-    const result = yield* Effect.exit(lifecycle.reopenSession(registry, ref, inPlace));
-    if (result._tag === 'Success' && result.value._tag === 'Activated') return wanted;
-    updateHarnessSnapshot(registry, launchTarget, current => {
-      const { [sessionId]: _failed, ...sessions } = current.sessions;
-      return { ...current, sessions };
-    });
-    write(entry);
-    yield* lifecycle.reopenSession(registry, ref, inPlace).pipe(Effect.ignore);
-    return yield* Effect.fail(new Error('Could not reopen the Session with the new directories.'));
+    return yield* reloadSessionDirectories(
+      Effect.sync(() => {
+        updateHarnessSnapshot(registry, launchTarget, current => {
+          const inactive = markSessionInactive(current, sessionId);
+          const live = inactive.sessions[sessionId];
+          if (live === undefined) return inactive;
+          const { additionalDirectories: _old, ...metadata } = live;
+          return {
+            ...inactive,
+            sessions: {
+              ...inactive.sessions,
+              [sessionId]: {
+                ...metadata,
+                ...(wanted.length === 0 ? {} : { additionalDirectories: wanted }),
+                directoriesEdited: true,
+              },
+            },
+          };
+        });
+        write(next);
+        return wanted;
+      }),
+      lifecycle.reopenSession(registry, ref, inPlace),
+      Effect.sync(() => {
+        updateHarnessSnapshot(registry, launchTarget, current => {
+          const { [sessionId]: _failed, ...sessions } = current.sessions;
+          return { ...current, sessions };
+        });
+        write(entry);
+      }),
+    );
   });
 
   const restart = Effect.fnUntraced(function* (
@@ -577,9 +610,32 @@ export const makeHubHarness = Effect.fnUntraced(function* (
   });
 
   const updates = new Map<AgentLaunchTarget, ProviderDistribution>();
+  const refreshProviderRequirements = Effect.fnUntraced(function* (target: AgentLaunchTarget) {
+    const info = yield* readProviderRuntimeInfo(target);
+    registry.update(providerRequirementsAtom(target), prior => ({ ...prior, info }));
+    return info;
+  });
+
   const checkProviderUpdate = Effect.fnUntraced(function* (target: AgentLaunchTarget) {
     if (!isManagedProvider(target)) return yield* new UnsupportedProviderJob({ launchTarget: target });
-    const distribution = yield* resolveLatestRuntime(target);
+    const state = providerRequirementsAtom(target);
+    registry.update(state, prior => ({ ...prior, latest: { _tag: 'Checking' as const } }));
+    const distribution = yield* resolveLatestRuntime(target).pipe(
+      Effect.tapError(error =>
+        Effect.sync(() => {
+          registry.update(state, prior => ({ ...prior, latest: { _tag: 'Failed' as const, message: error.message } }));
+        }),
+      ),
+    );
+    const { document } = yield* refreshProviderRequirements(target);
+    const installed =
+      document._tag === 'Read' &&
+      (document.snapshot.active === distribution.version ||
+        document.snapshot.downloaded.includes(distribution.version));
+    registry.update(state, prior => ({
+      ...prior,
+      latest: installed ? { _tag: 'UpToDate' as const } : { _tag: 'Available' as const, version: distribution.version },
+    }));
     updates.set(target, distribution);
     return distribution;
   });
@@ -635,7 +691,15 @@ export const makeHubHarness = Effect.fnUntraced(function* (
       case 'downloadProvider': {
         if (!isManagedProvider(launchTarget)) return yield* new UnsupportedProviderJob({ launchTarget });
         const distribution = updates.get(launchTarget) ?? (yield* checkProviderUpdate(launchTarget));
+        registry.update(providerRequirementsAtom(launchTarget), prior => ({
+          ...prior,
+          job: { _tag: 'Downloading' as const, version: distribution.version },
+        }));
         const downloaded = yield* downloadProviderRuntime(launchTarget, distribution);
+        registry.update(providerRequirementsAtom(launchTarget), prior => ({
+          ...prior,
+          latest: { _tag: 'Idle' as const },
+        }));
         updates.delete(launchTarget);
         if (downloaded.activated && enabled(launchTarget)) yield* startProvider(launchTarget);
         return;
@@ -645,6 +709,10 @@ export const makeHubHarness = Effect.fnUntraced(function* (
         const runtime = yield* readRuntimeSnapshot(launchTarget);
         const version = runtime.downloaded.at(-1);
         if (version === undefined) return yield* new UnsupportedProviderJob({ launchTarget });
+        registry.update(providerRequirementsAtom(launchTarget), prior => ({
+          ...prior,
+          job: { _tag: 'Installing' as const, version },
+        }));
         yield* activateDownloadedRuntime(launchTarget, version);
         yield* restart(launchTarget, selected, onClosed, trackedHistory);
         yield* purgeSupersededRuntimes(launchTarget);
@@ -843,6 +911,10 @@ export const makeHubHarness = Effect.fnUntraced(function* (
           if (saved !== 'ok') return yield* Effect.fail(saved);
         }
         yield* runStartupRuntimeCleanup(MOUNTED_AGENT_LAUNCH_TARGETS);
+        yield* Effect.forEach(MOUNTED_AGENT_LAUNCH_TARGETS, refreshProviderRequirements, {
+          concurrency: 'unbounded',
+          discard: true,
+        });
       }),
     ),
     startEnabledProviders: Effect.sync(() => {
@@ -858,11 +930,41 @@ export const makeHubHarness = Effect.fnUntraced(function* (
     }),
     startProvider: launchTarget => run(providerLocks[launchTarget].withPermit(startProvider(launchTarget))),
 
-    checkProviderUpdate: target => run(checkProviderUpdate(target)),
+    checkProviderUpdate: target => run(providerLocks[target].withPermit(checkProviderUpdate(target))),
     providerJob: (launchTarget, op, selected, onClosed, trackedHistory, isCurrent) =>
       run(
         providerLocks[launchTarget].withPermit(
-          providerJob(launchTarget, op, selected, onClosed, trackedHistory, isCurrent),
+          Effect.gen(function* () {
+            const state = providerRequirementsAtom(launchTarget);
+            const runtimeJob = op === 'downloadProvider' || op === 'installProvider' || op === 'removeProvider';
+            if (op === 'downloadProvider' || op === 'removeProvider') {
+              registry.update(state, prior => ({
+                ...prior,
+                job:
+                  op === 'downloadProvider'
+                    ? { _tag: 'Downloading' as const, version: 'latest' }
+                    : { _tag: 'Removing' as const },
+              }));
+            }
+            const result = yield* Effect.exit(
+              providerJob(launchTarget, op, selected, onClosed, trackedHistory, isCurrent),
+            );
+            yield* refreshProviderRequirements(launchTarget).pipe(Effect.ignore);
+            if (runtimeJob) {
+              registry.update(state, prior => ({
+                ...prior,
+                job:
+                  result._tag === 'Success'
+                    ? { _tag: 'Idle' as const }
+                    : {
+                        _tag: 'Failed' as const,
+                        message: 'Provider runtime action failed.',
+                        detail: 'Try the provider action again.',
+                      },
+              }));
+            }
+            return yield* result;
+          }),
         ),
       ),
 

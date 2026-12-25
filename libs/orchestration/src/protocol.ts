@@ -3,9 +3,10 @@
  * decode with, and the constants they share. No Node imports: Harness WebViews import this through `@lib/orchestration/protocol`.
  */
 import { CreateElicitationResponseBody, ListSessionsResponse, StopReason } from '@lib/effect-acp';
-import { ProviderDistributionSchema } from '@lib/hoa-home';
+import { HANDOFF_MODES, ProviderDistributionSchema } from '@lib/hoa-home';
 import { Schema } from 'effect';
 
+import { DirectoryEditRefusal } from './harness/sessionDirectories.ts';
 import { SessionSystemPromptSchema } from './harness/sessionSystemPrompt.ts';
 import {
   PatchSettingsFrame,
@@ -505,7 +506,7 @@ export const SessionCommand = Schema.Union([
     ...commandFields,
     input: Schema.Struct({
       ...draftFields,
-      attachments: Schema.optionalKey(Schema.Array(DraftAttachment).check(Schema.isMaxLength(10))),
+      attachments: Schema.optionalKey(Schema.Array(DraftAttachment).check(Schema.isMaxLength(20))),
       text: Schema.String,
       requireExactVersion: Schema.optionalKey(Schema.Boolean),
     }),
@@ -657,6 +658,7 @@ export const CommandResult = Schema.Struct({
   commandId: CommandId,
   draftVersion: Schema.optionalKey(Schema.Int),
   directoryCount: Schema.optionalKey(Schema.Int),
+  directoryRefusal: Schema.optionalKey(DirectoryEditRefusal),
   rpcLog: Schema.optionalKey(RpcLogPage),
   image: Schema.optionalKey(InlineImage),
   importPage: Schema.optionalKey(ListSessionsResponse),
@@ -692,6 +694,12 @@ export const AttentionFrame = Schema.Struct({
     Schema.Struct({ ...SessionKey.fields, kind: Schema.Literal('permission') }),
     Schema.Struct({ ...SessionKey.fields, kind: Schema.Literal('elicitation') }),
     Schema.Struct({ ...SessionKey.fields, kind: Schema.Literal('handoff-failed') }),
+    Schema.Struct({
+      kind: Schema.Literal('handoff-completed'),
+      launchTarget: SessionKey.fields.launchTarget,
+      mode: Schema.Literals(HANDOFF_MODES),
+      sequence: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
+    }),
   ]),
   type: Schema.Literal('attention'),
 });

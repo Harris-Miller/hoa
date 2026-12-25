@@ -557,7 +557,6 @@ export const createHandoffAtoms = (runtime: HostRuntimeBag) => {
         archiveOffer: true,
         ...(sourceEntry.projectId === undefined ? {} : { projectId: sourceEntry.projectId }),
       }));
-      yield* captureEvent(handoffCompleted(arg.targetLaunchTarget, mode));
       return;
     }
 

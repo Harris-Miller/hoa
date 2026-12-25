@@ -30,7 +30,10 @@ import { isUsablePhase } from '@lib/orchestration/harness/acpSessionBootstrap';
 import type { BackendHarnessSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
 import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
 import { closeOnAgent } from '@lib/orchestration/harness/closeOnAgent';
-import type { ComposerImageAttachment } from '@lib/orchestration/harness/composerImageAttachment';
+import type {
+  ComposerImageAttachment,
+  ImageAttachmentRejected,
+} from '@lib/orchestration/harness/composerImageAttachment';
 import {
   effectiveVirtualValues,
   hardResetForAgent,
@@ -466,8 +469,7 @@ const isCurrentBind = (
 ): latest is VirtualSession =>
   registry.get(virtualBindAtom).latest === bind.generation &&
   latest?.id === bind.blobId &&
-  bindKeyMatches(latest, bind) &&
-  (!registry.get(hubSessionModeAtom) || latest.workspaceFile === bind.workspaceFile);
+  bindKeyMatches(latest, bind);
 
 /** JSON-RPC "invalid params": the Client refused the request before the Agent saw it. */
 const SYSTEM_PROMPT_REFUSED_CODE = -32602;
@@ -495,12 +497,12 @@ const runBind = Effect.fn('runBind')(function* (registry: Registry, bind: Virtua
       },
     });
     if (result?.status !== 'ok' || result.session === undefined) return undefined;
+    yield* hub.subscribe({ kind: 'session', ...result.session });
     const latest = registry.get(virtualSessionAtom);
     if (!isCurrentBind(registry, bind, latest)) {
-      yield* teardownBound(registry, result.session);
+      yield* Effect.forkDetach(teardownBound(registry, result.session));
       return undefined;
     }
-    yield* hub.subscribe({ kind: 'session', ...result.session });
     setBlob(registry, { ...latest, sessionId: result.session.sessionId });
     return result.session.sessionId;
   }
@@ -610,8 +612,7 @@ const requestBind = Effect.fn('requestBind')(function* (registry: Registry) {
   if (
     state.current !== undefined &&
     state.current.blobId === virtual.id &&
-    sameBindKey(state.current, { additionalDirectories, cwd, launchTarget, systemPrompt }) &&
-    (!registry.get(hubSessionModeAtom) || state.current.workspaceFile === workspaceFile)
+    sameBindKey(state.current, { additionalDirectories, cwd, launchTarget, systemPrompt })
   ) {
     return state.current;
   }
@@ -714,13 +715,14 @@ const mutateThenRebind = Effect.fn('mutateThenRebind')(function* (
     options.mutate();
     const after = registry.get(virtualSessionAtom);
     stillBound =
-      oldBound !== undefined &&
-      after !== null &&
-      after.sessionId === oldBound.sessionId &&
-      sameBindKey(after, before) &&
-      (!registry.get(hubSessionModeAtom) || after.workspaceFile === before?.workspaceFile);
+      oldBound !== undefined && after !== null && after.sessionId === oldBound.sessionId && sameBindKey(after, before);
     // The Workspace file is metadata, not part of the Bind key: a still-Bound Session follows the blob's.
-    if (stillBound && oldBound !== undefined && after?.workspaceFile !== before?.workspaceFile) {
+    if (
+      !registry.get(hubSessionModeAtom) &&
+      stillBound &&
+      oldBound !== undefined &&
+      after?.workspaceFile !== before?.workspaceFile
+    ) {
       updateHarnessSnapshot(registry, oldBound.launchTarget, current =>
         setSessionWorkspaceFile(current, oldBound.sessionId, after?.workspaceFile),
       );
@@ -728,11 +730,7 @@ const mutateThenRebind = Effect.fn('mutateThenRebind')(function* (
   });
 
   if (oldBound !== undefined && !stillBound) {
-    if (registry.get(hubSessionModeAtom)) {
-      const latest = registry.get(virtualSessionAtom);
-      if (latest?.sessionId === oldBound.sessionId) setBlob(registry, { ...latest, sessionId: undefined });
-      yield* teardownBound(registry, oldBound);
-    } else yield* releaseBoundInBackground(registry, oldBound);
+    yield* releaseBoundInBackground(registry, oldBound);
   }
 
   if (registry.get(hubSessionModeAtom) && registry.get(selectedAtom)?._tag === 'Virtual') {
@@ -1237,13 +1235,14 @@ const sendVirtualThroughHub = Effect.fnUntraced(function* (registry: Registry, i
       yield* captureEvent(sessionCreated(launchTarget));
       yield* captureEvent(promptSent({ launchTarget, attachmentCount: attachments.length }));
     });
+  const references = yield* Effect.forEach(attachments, toAttachmentReference);
   registry.set(writableMaterializingAtom, true);
   const result = yield* hub
     .command(
       {
         op: 'firstSend',
         input: {
-          attachments: attachments.map(toAttachmentReference),
+          attachments: references,
           inlineImages: attachments.flatMap(image => {
             const inline = toInlineImage(image);
             return inline === undefined ? [] : [inline];
@@ -1294,8 +1293,12 @@ const sendVirtualThroughHub = Effect.fnUntraced(function* (registry: Registry, i
     ) {
       yield* accept(receipt.session);
     }
-  } else if (registry.get(virtualSessionAtom)?.id === id && result.status === 'refused') {
-    setBlob(registry, { ...current, sessionId: undefined });
+  } else {
+    if (result.session !== undefined) yield* hub.subscribe({ kind: 'session', ...result.session });
+    const latest = registry.get(virtualSessionAtom);
+    if (latest?.id === id && (result.session !== undefined || result.status === 'refused')) {
+      setBlob(registry, { ...latest, sessionId: result.session?.sessionId });
+    }
   }
 });
 
@@ -1308,7 +1311,7 @@ const sendVirtualThroughHub = Effect.fnUntraced(function* (registry: Registry, i
 export const sendVirtual = Effect.fn('sendVirtual')(function* <E, R>(
   registry: Registry,
   prompt: (materialized: MaterializedVirtual) => Effect.Effect<unknown, E, R>,
-): Effect.fn.Return<void, E | ProviderUnavailable, R | HostServices> {
+): Effect.fn.Return<void, E | ProviderUnavailable | ImageAttachmentRejected, R | HostServices> {
   if (
     registry.get(virtualMaterializingAtom) ||
     registry.get(virtualSendPendingAtom) ||

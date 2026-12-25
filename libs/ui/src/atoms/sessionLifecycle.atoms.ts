@@ -32,6 +32,7 @@ import {
   archiveSession,
   archiveSessions,
   deactivateSession,
+  forEachTargetContinuing,
   forkSession,
   renameSession,
   unarchiveSession,
@@ -184,33 +185,36 @@ export const createSessionLifecycleAtoms = (runtime: HostRuntimeBag) => {
   const archiveSessionsAtomFn = atomRuntime
     .fn((targets: readonly SessionTarget[], get: Atom.FnContext) =>
       (get(hubSessionModeAtom)
-        ? Effect.forEach(targets, input => runHubAction(get.registry, { op: 'archiveSession', input }), {
-            discard: true,
-          })
-        : archiveSessions(get.registry, targets)
-      ).pipe(
-        // One event per Session, same as the single action, so bulk and single counts agree.
-        Effect.tap(() =>
-          Effect.forEach(targets, target => captureEvent(sessionArchived(target.launchTarget)), { discard: true }),
-        ),
-        rootSpan('archiveSessionsAtomFn'),
-      ),
+        ? forEachTargetContinuing(targets, input =>
+            runHubAction(get.registry, { op: 'archiveSession', input }).pipe(
+              Effect.andThen(captureEvent(sessionArchived(input.launchTarget))),
+            ),
+          )
+        : archiveSessions(get.registry, targets).pipe(
+            Effect.tap(() =>
+              Effect.forEach(targets, target => captureEvent(sessionArchived(target.launchTarget)), { discard: true }),
+            ),
+          )
+      ).pipe(rootSpan('archiveSessionsAtomFn')),
     )
     .pipe(Atom.keepAlive);
 
   const unarchiveSessionsAtomFn = atomRuntime
     .fn((targets: readonly SessionTarget[], get: Atom.FnContext) =>
       (get(hubSessionModeAtom)
-        ? Effect.forEach(targets, input => runHubAction(get.registry, { op: 'unarchiveSession', input }), {
-            discard: true,
-          })
-        : unarchiveSessions(get.registry, targets)
-      ).pipe(
-        Effect.tap(() =>
-          Effect.forEach(targets, target => captureEvent(sessionUnarchived(target.launchTarget)), { discard: true }),
-        ),
-        rootSpan('unarchiveSessionsAtomFn'),
-      ),
+        ? forEachTargetContinuing(targets, input =>
+            runHubAction(get.registry, { op: 'unarchiveSession', input }).pipe(
+              Effect.andThen(captureEvent(sessionUnarchived(input.launchTarget))),
+            ),
+          )
+        : unarchiveSessions(get.registry, targets).pipe(
+            Effect.tap(() =>
+              Effect.forEach(targets, target => captureEvent(sessionUnarchived(target.launchTarget)), {
+                discard: true,
+              }),
+            ),
+          )
+      ).pipe(rootSpan('unarchiveSessionsAtomFn')),
     )
     .pipe(Atom.keepAlive);
 

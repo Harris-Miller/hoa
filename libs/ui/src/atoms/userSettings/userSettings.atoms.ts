@@ -139,7 +139,7 @@ export const createUserSettingsAtoms = (runtime: AtomRuntime, ownership: 'hub' |
             yield* Effect.logError('Failed to persist User settings', exit.cause);
             return yield* Effect.failCause(exit.cause);
           }
-        }).pipe(Effect.uninterruptible),
+        }).pipe(Effect.uninterruptible, Effect.withSpan('persistUserSettingsAtomFn', { root: true })),
       ),
     )
     .pipe(Atom.keepAlive);

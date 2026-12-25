@@ -473,6 +473,59 @@ describe('session sync', () => {
     }).pipe(Effect.scoped),
   );
 
+  it.live('recovers an unreported Bound slot across reconnect and keeps a refused First Send retryable', () =>
+    Effect.gen(function* () {
+      const { home, port } = yield* hubWith('permission', { params: 'config=true,refusedConfigOption=mode' });
+      const old = yield* openWindow(port, 'lost-bind', false, 'same-app');
+      const input = { cwd: join(home, 'workspace'), launchTarget: TARGET };
+      const lost = yield* old.command('bind', 'bindSession', input);
+      assert.strictEqual(lost.status, 'ok');
+      old.client.close();
+      yield* Effect.promise(() => old.client.waitClosed);
+
+      const window = yield* openWindow(port, 'lost-bind', false, 'same-app');
+      const first = { ...input, text: 'Retry after changing settings' };
+      const refused = yield* window.command('refused', 'firstSend', { ...first, config: { mode: 'build' } });
+      assert.strictEqual(refused.status, 'refused');
+      assert.exists(refused.session);
+      assert.notDeepEqual(refused.session, lost.session);
+      const accepted = yield* window.command('retry', 'firstSend', {
+        ...first,
+        boundSessionId: (refused.session as SessionKey).sessionId,
+      });
+      assert.strictEqual(accepted.status, 'accepted');
+      assert.deepStrictEqual(accepted.session, refused.session);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live('keeps the live Session when its current folder disappears before a directory edit', () =>
+    Effect.gen(function* () {
+      const { harness, home, port } = yield* hubWith('load-history');
+      updateHarnessSnapshot(harness.registry, TARGET, snapshot => ({
+        ...snapshot,
+        agentCapabilities: { ...snapshot.agentCapabilities, sessionAdditionalDirectories: true },
+      }));
+      const window = yield* openWindow(port, 'missing-live-folder');
+      const cwd = join(home, 'workspace');
+      const ref: SessionKey = { launchTarget: TARGET, sessionId: 'history-session-1' };
+      yield* window.store('track', 'createTrackedSession', {
+        launchTarget: TARGET,
+        membership: { _tag: 'projectless' },
+        origin: 'imported',
+        record: { cwd, sessionId: ref.sessionId },
+      });
+      assert.strictEqual((yield* window.command('activate', 'activate', ref)).status, 'ok');
+      window.subscribe(ref);
+      yield* window.session(ref, state => state.session?.status === 'active');
+      rmdirSync(cwd);
+      const refusal = yield* window.command('edit', 'applyDirectories', { ...ref, directories: [join(home, 'extra')] });
+      assert.strictEqual(refusal.status, 'refused');
+      assert.strictEqual(refusal.directoryRefusal, 'missing-folder');
+      const stillLive = yield* window.session(ref, state => state.session?.status === 'active');
+      assert.isUndefined(stillLive.session?.additionalDirectories);
+    }).pipe(Effect.scoped),
+  );
+
   it.live('applies Additional directories and archive actions from an unselected History row', () =>
     Effect.gen(function* () {
       const { home, port } = yield* hubWith('permission');
@@ -811,7 +864,7 @@ await import(${JSON.stringify(pathToFileURL(MOCK_ENTRY).href)});`,
     }).pipe(Effect.scoped),
   );
 
-  it.live('requires a new Bind when First Send changes its system prompt or workspace identity', () =>
+  it.live('requires a new Bind when First Send changes its system prompt and uses the latest Workspace file', () =>
     Effect.gen(function* () {
       const { home, port } = yield* hubWith('permission', { params: 'systemPrompt=true' });
       const window = yield* openWindow(port, 'stale-bind-inputs');
@@ -836,20 +889,18 @@ await import(${JSON.stringify(pathToFileURL(MOCK_ENTRY).href)});`,
         (yield* window.command('without-dirs', 'firstSend', { ...first, additionalDirectories: [] })).status,
         'refused',
       );
-      assert.strictEqual(
-        (yield* window.command('another-workspace', 'firstSend', {
-          ...first,
-          workspaceFile: join(home, 'other.code-workspace'),
-        })).status,
-        'refused',
-      );
-      assert.strictEqual(
-        (yield* window.command('same-bind', 'firstSend', {
-          ...first,
-          additionalDirectories: [dirs[1], dirs[0], dirs[0]],
-        })).status,
-        'accepted',
-      );
+      const workspaceFile = join(home, 'other.code-workspace');
+      const sent = yield* window.command('same-bind', 'firstSend', {
+        ...first,
+        additionalDirectories: [dirs[1], dirs[0], dirs[0]],
+        workspaceFile,
+      });
+      assert.strictEqual(sent.status, 'accepted');
+      assert.strictEqual((sent.session as SessionKey).sessionId, boundSessionId);
+      const ref = sent.session as SessionKey;
+      window.subscribe(ref);
+      const state = yield* window.session(ref, waiting);
+      assert.strictEqual(state.session?.workspaceFile, workspaceFile);
     }).pipe(Effect.scoped),
   );
 
@@ -1107,6 +1158,8 @@ await import(${JSON.stringify(pathToFileURL(MOCK_ENTRY).href)});`,
         }),
       );
       const window = yield* openWindow(port, 'install-pinned');
+      const peer = yield* openWindow(port, 'provider-observer');
+      peer.client.send({ feed: { kind: 'summary' }, type: 'subscribe' });
       window.client.send({
         commandId: 'install-pinned',
         input: { launchTarget },
@@ -1117,6 +1170,12 @@ await import(${JSON.stringify(pathToFileURL(MOCK_ENTRY).href)});`,
       assert.strictEqual(installed.status, 'ok');
       const state = JSON.parse(readFileSync(current, 'utf8')) as { active: unknown };
       assert.deepStrictEqual(state.active, { dir, version });
+      const feed = yield* peer.summary(summary => {
+        const { requirements } = summary.providers[launchTarget];
+        const document = requirements?.info?.document;
+        return requirements?.job._tag === 'Idle' && document?._tag === 'Read' && document.snapshot.active === version;
+      });
+      assert.isDefined(feed.providers[launchTarget].requirements?.info?.cli);
     }).pipe(Effect.scoped, TestClock.withLive),
   );
 
@@ -1579,6 +1638,12 @@ await import(${JSON.stringify(pathToFileURL(MOCK_ENTRY).href)});`,
       );
       yield* window.session(source, state => state.handoffReady === true);
 
+      const completions = () =>
+        window.client.received.filter(
+          frame => frame.type === 'attention' && (frame.event as { kind: string }).kind === 'handoff-completed',
+        );
+      assert.lengthOf(completions(), 0);
+
       const retried = yield* window.command('retry', 'retryHandoff', source);
       assert.strictEqual(retried.status, 'accepted');
       const target = retried.session as SessionKey;
@@ -1602,6 +1667,14 @@ await import(${JSON.stringify(pathToFileURL(MOCK_ENTRY).href)});`,
       );
       yield* window.session(target, latest => latest.session?.pendingClientRequest === undefined);
       yield* window.session(source, latest => latest.handoffReady === false);
+      const completed = yield* until(() => completions()[0]);
+      assert.deepStrictEqual(completed.event, {
+        kind: 'handoff-completed',
+        launchTarget: TARGET,
+        mode: 'implement_plan',
+        sequence: 1,
+      });
+      assert.lengthOf(completions(), 1);
       assert.strictEqual((yield* window.command('retry-finished', 'retryHandoff', source)).status, 'refused');
     }).pipe(Effect.scoped, TestClock.withLive),
   );

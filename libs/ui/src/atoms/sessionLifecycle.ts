@@ -46,7 +46,7 @@ export {
 };
 
 /** Run `one` (which logs its own failure) for each target in order, continuing past failures; then fail with the first. */
-const forEachTargetContinuing = Effect.fnUntraced(function* <E, R>(
+export const forEachTargetContinuing = Effect.fnUntraced(function* <E, R>(
   targets: readonly SessionTarget[],
   one: (target: SessionTarget) => Effect.Effect<void, E, R>,
 ) {

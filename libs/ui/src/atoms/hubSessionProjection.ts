@@ -13,6 +13,7 @@ import type { FeedHolder, FeedRef, SessionFeedState, SummaryFeedState } from '@l
 import type { AtomRegistry } from 'effect/reactivity';
 
 import { hubFeedsAtom } from '../host/hubControl.ts';
+import { providerJobAtom } from './backendState.atoms.ts';
 import { reconcileDraftEdit } from './sharedComposer.ts';
 
 const ignoreReply = () => undefined;
@@ -56,6 +57,7 @@ export const publishHubFeed = (
         desired,
         failure,
         phase,
+        requirements,
         sessions,
         sessionHistory,
       } = state.providers[launchTarget];
@@ -90,6 +92,7 @@ export const publishHubFeed = (
           ...(failure === undefined ? { failure: undefined } : { failure }),
         };
       });
+      if (requirements !== undefined) registry.set(providerJobAtom(launchTarget), requirements.job);
       registry.set(configOptionIndexAtom(launchTarget), configOptionIndex);
       registry.set(commandCatalogAtom(launchTarget), commandCatalog);
       registry.set(backendDesiredStateAtom(launchTarget), desired);

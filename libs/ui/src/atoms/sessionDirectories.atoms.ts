@@ -4,7 +4,12 @@ import { normalizeProjectDirectories } from '@lib/hoa-home';
 import { closeOnAgent } from '@lib/orchestration/harness/closeOnAgent';
 import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
 import { markSessionInactive, replaceSessionHistory } from '@lib/orchestration/harness/harnessStateTransitions';
-import { resolveSessionDirectories, sameDirectories } from '@lib/orchestration/harness/sessionDirectories';
+import {
+  directoryEditRefusalMessage,
+  reloadSessionDirectories,
+  resolveSessionDirectories,
+  sameDirectories,
+} from '@lib/orchestration/harness/sessionDirectories';
 import { Effect } from 'effect';
 import type { AtomRegistry } from 'effect/reactivity';
 import { Atom } from 'effect/reactivity';
@@ -94,32 +99,30 @@ export const applySessionDirectories = Effect.fn('applySessionDirectories')(func
   }
   yield* closeOnAgent(snapshot.agentCapabilities, target.launchTarget, target.sessionId);
   updateHarnessSnapshot(registry, target.launchTarget, current => markSessionInactive(current, target.sessionId));
-  const edit = setSessionDirectories(registry, target, directories);
-  const reopened = yield* reopenSession(registry, { ...target, keepSelection: true }, inPlace);
-  if (reopened._tag === 'Activated') return edit;
-  // The new list did not open: put the old record back and reopen with it, so the conversation is not left closed.
   const previous = resolveSessionDirectories(session, entry).additionalDirectories;
-  updateHarnessSnapshot(registry, target.launchTarget, current => {
-    const restored = replaceSessionHistory(
-      current,
-      current.sessionHistory.map(row => (row.sessionId === target.sessionId ? entry : row)),
-    );
-    // The failed activation left the new list on the Session snapshot, which would win over the restored row.
-    const failed = restored.sessions[target.sessionId];
-    if (failed === undefined) return restored;
-    const { additionalDirectories: _failed, ...rest } = failed;
-    return {
-      ...restored,
-      sessions: {
-        ...restored.sessions,
-        [target.sessionId]: previous === undefined ? rest : { ...rest, additionalDirectories: previous },
-      },
-    };
-  });
-  yield* reopenSession(registry, { ...target, keepSelection: true }, inPlace);
-  return yield* Effect.fail(
-    new Error('Could not reopen the session with the new directories; the previous ones were restored.'),
-  );
+  return yield* reloadSessionDirectories(
+    Effect.sync(() => setSessionDirectories(registry, target, directories)),
+    reopenSession(registry, { ...target, keepSelection: true }, inPlace),
+    Effect.sync(() => {
+      updateHarnessSnapshot(registry, target.launchTarget, current => {
+        const restored = replaceSessionHistory(
+          current,
+          current.sessionHistory.map(row => (row.sessionId === target.sessionId ? entry : row)),
+        );
+        // The failed activation left the new list on the Session snapshot, which would win over the restored row.
+        const failed = restored.sessions[target.sessionId];
+        if (failed === undefined) return restored;
+        const { additionalDirectories: _failed, ...rest } = failed;
+        return {
+          ...restored,
+          sessions: {
+            ...restored.sessions,
+            [target.sessionId]: previous === undefined ? rest : { ...rest, additionalDirectories: previous },
+          },
+        };
+      });
+    }),
+  ).pipe(Effect.mapError(error => new Error(directoryEditRefusalMessage[error.reason])));
 });
 
 export const createSessionDirectoriesAtoms = ({ atomRuntime }: Pick<HostRuntimeBag, 'atomRuntime'>) => {

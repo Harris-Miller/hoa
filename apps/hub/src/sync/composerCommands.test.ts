@@ -1,3 +1,5 @@
+import { join, resolve } from 'node:path';
+
 import { assert, it } from '@effect/vitest';
 import { initialSessionSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
 import { backendHarnessSnapshotAtom, updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
@@ -177,5 +179,40 @@ it.effect('keeps recalled image IDs through Rewind and refreshes the grace perio
     assert.lengthOf(draft!.attachments, 2);
     assert.strictEqual(draft!.attachments[0].id, 'original-image');
     for (const { id } of draft!.attachments) assert.strictEqual(yield* get(ref, id), 'ok');
+  }).pipe(Effect.scoped),
+);
+
+it.effect('allows an oversized restored draft to be trimmed one image at a time', () =>
+  Effect.gen(function* () {
+    const { registry, run, envelope } = yield* setup({});
+    const ref = { launchTarget: 'mock-acp', sessionId: 'restore' } as const;
+    const attachments = Array.from({ length: 13 }, (_, index) => ({
+      id: String(index),
+      mimeType: 'image/png',
+      name: `${index}.png`,
+      uri: join(resolve('images'), `${index}.png`),
+    }));
+    updateHarnessSnapshot(registry, ref.launchTarget, snapshot => ({
+      ...snapshot,
+      sessions: { [ref.sessionId]: initialSessionSnapshot(ref.sessionId, 'active') },
+      drafts: { [ref.sessionId]: { attachments, editFloor: 1, text: 'Restored', version: 1 } },
+    }));
+
+    const replace = (version: number, images: typeof attachments) =>
+      run({
+        ...envelope,
+        op: 'replaceDraft',
+        input: { ...ref, attachments: images, text: 'Restored', version },
+      });
+    assert.strictEqual(
+      yield* replace(
+        1,
+        attachments.slice(1).map((image, index) => (index === 0 ? { ...image, id: 'unrelated' } : image)),
+      ),
+      'refused',
+    );
+    assert.strictEqual(yield* replace(1, attachments.slice(1)), 'ok');
+    assert.strictEqual(yield* replace(2, attachments.slice(2)), 'ok');
+    assert.strictEqual(yield* replace(3, attachments.slice(3)), 'ok');
   }).pipe(Effect.scoped),
 );
