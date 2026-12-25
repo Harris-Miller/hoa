@@ -1,6 +1,8 @@
 import { join } from 'node:path';
+import { inspect } from 'node:util';
 
 import { assert, describe, it } from '@effect/vitest';
+import { OS } from '@lib/context-services';
 import {
   beginRuntimeAttempt,
   LaunchTargetSchema,
@@ -11,11 +13,12 @@ import {
 import type { ProviderDistribution } from '@lib/hoa-home';
 import { mapFsTestServices } from '@lib/hoa-home/testing';
 import type { MapFsEntry } from '@lib/hoa-home/testing';
-import { Effect, Layer, Sink, Stream } from 'effect';
+import { Effect, Layer, Redacted, Sink, Stream } from 'effect';
 import * as PlatformError from 'effect/PlatformError';
 import { ChildProcessSpawner } from 'effect/process';
 import { expectTypeOf } from 'vitest';
 
+import { makeAcpLaunchCommand } from './acpLaunchCommand.ts';
 import {
   activateDownloadedRuntime,
   cleanupProviderRuntimes,
@@ -50,8 +53,11 @@ const spawnerLayer = (
   Layer.succeed(
     ChildProcessSpawner.ChildProcessSpawner,
     ChildProcessSpawner.make(command => {
-      const standard = command as unknown as { readonly args: readonly string[]; readonly command: string };
-      const call = { args: standard.args, command: standard.command };
+      if (command._tag !== 'StandardCommand') return Effect.die('Expected structured argv');
+      const call = {
+        args: command.args.map(arg => (Redacted.isRedacted(arg) ? Redacted.value(arg) : arg)),
+        command: command.command,
+      };
       calls.push(call);
       return respond(call).pipe(
         Effect.map(result =>
@@ -114,6 +120,33 @@ const run = <A, E, R>(
   );
 
 describe('provider runtime download (npm)', () => {
+  it.effect('launches the active ACP adapter with its private entry path redacted in argv', () =>
+    Effect.gen(function* () {
+      const store = new Map<string, MapFsEntry>([
+        ['/tools/node', { content: '', kind: 'file' }],
+        ['/tools/claude', { content: '', kind: 'file' }],
+      ]);
+      const install = npmInstalls(store);
+      const command = yield* run(
+        Effect.gen(function* () {
+          yield* downloadProviderRuntime('claude-agent-acp', npm('1.0.0'));
+          const os = yield* OS;
+          return yield* makeAcpLaunchCommand('claude-agent-acp').pipe(
+            Effect.provideService(OS, { ...os, env: () => ({ PATH: '/tools' }) }),
+          );
+        }),
+        store,
+        call =>
+          call.command === 'claude' ? Effect.succeed({ exitCode: 0, stdout: '{"loggedIn":true}' }) : install(call),
+      );
+      if (command._tag !== 'StandardCommand') return yield* Effect.die('Expected adapter command');
+      const [entry] = command.args;
+      assert.strictEqual(command.command, 'node');
+      assert.notInclude(inspect(command.args), ENTRY('1.0.0'));
+      assert.strictEqual(Redacted.isRedacted(entry) && Redacted.value(entry), ENTRY('1.0.0'));
+    }),
+  );
+
   it.effect('first download installs under runtime/<ver>, passes exact argv, and activates', () =>
     Effect.gen(function* () {
       const store = new Map<string, MapFsEntry>();
@@ -170,7 +203,6 @@ describe('provider runtime download (npm)', () => {
         store,
         npmInstalls(store, { exitCode: 1 }),
       ).pipe(Effect.flip);
-      assert.include(error.message, 'exit 1');
       assert.include(error.message, 'exit 1');
       assert.notInclude(error.message, 'npm ERR! boom');
       assert.isFalse([...store.keys()].some(key => key.startsWith(`${CLAUDE}/runtime/2.0.0`)));

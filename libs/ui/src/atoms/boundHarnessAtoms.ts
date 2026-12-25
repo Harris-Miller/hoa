@@ -153,6 +153,7 @@ export const { handoffSessionAtomFn, retryHandoffAtomFn } = createHandoffAtoms(h
 export const { applySessionDirectoriesAtomFn } = createSessionDirectoriesAtoms(hostBag);
 
 export const {
+  discardUnknownFirstSendAtomFn,
   ensureVirtualSessionAtomFn,
   patchVirtualSessionAtomFn,
   resetVirtualDirectoriesAtomFn,

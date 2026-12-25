@@ -32,7 +32,7 @@ const decodeChunks = (chunks: readonly Uint8Array[]): string => {
 /** Fails with the spawner's `PlatformError` on spawn failure; non-zero exit is reported, not failed. */
 export const runCapturedProcess = Effect.fn('runCapturedProcess')(function* (
   command: string,
-  args: readonly string[],
+  args: ChildProcess.StandardCommand['args'],
   options?: { readonly cwd?: string; readonly env?: Record<string, string> },
 ) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;

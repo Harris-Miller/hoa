@@ -245,14 +245,15 @@ describe('findExecutableOnPath', () => {
 });
 
 describe('makeAcpLaunchCommand', () => {
-  it.effect('builds node + entry with CODEX_PATH when prerequisites exist', () =>
+  it.effect('builds node with a redacted entry and CODEX_PATH when prerequisites exist', () =>
     Effect.gen(function* () {
       const command = yield* makeAcpLaunchCommand('codex-acp');
       assert.strictEqual(command._tag, 'StandardCommand');
       assert.strictEqual(command.command, 'node');
-      assert.deepStrictEqual(command.args, [
-        `${PROVIDERS}/codex-acp/runtime/1.0.0/node_modules/@agentclientprotocol/codex-acp/dist/index.js`,
-      ]);
+      assert.deepStrictEqual(
+        command.args.map(arg => (Redacted.isRedacted(arg) ? Redacted.value(arg) : undefined)),
+        [`${PROVIDERS}/codex-acp/runtime/1.0.0/node_modules/@agentclientprotocol/codex-acp/dist/index.js`],
+      );
       assert.strictEqual(command.options.env?.CODEX_PATH, '/usr/local/bin/codex');
     }).pipe(
       Effect.provide(

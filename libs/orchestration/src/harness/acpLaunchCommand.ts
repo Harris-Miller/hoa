@@ -75,7 +75,7 @@ const makeVendorCliAdapterCommand = Effect.fn('makeVendorCliAdapterCommand')(fun
   yield* Effect.logDebug('adapter env', { [adapter.envKey]: Redacted.make(vendorPath) }).pipe(
     annotateLaunchTargetLogs(adapter.launchTarget),
   );
-  return ChildProcess.make('node', [entry], {
+  return ChildProcess.make('node', [Redacted.make(entry)], {
     ...pipedSpawnOptions,
     env: { ...adapter.extraEnv, [adapter.envKey]: vendorPath },
   });

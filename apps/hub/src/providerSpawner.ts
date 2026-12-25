@@ -3,7 +3,7 @@ import { findExecutableOnPath } from '@lib/orchestration/harness/findExecutableO
 import { Effect, Layer, Option, Redacted } from 'effect';
 import { FileSystem } from 'effect/FileSystem';
 import { Path } from 'effect/Path';
-import { systemError } from 'effect/PlatformError';
+import { badArgument, systemError } from 'effect/PlatformError';
 import type { PlatformError } from 'effect/PlatformError';
 import { ChildProcess, ChildProcessSpawner } from 'effect/process';
 
@@ -45,13 +45,16 @@ const windowsNpmCommand = Effect.fnUntraced(function* (command: ChildProcess.Sta
   return ChildProcess.make(executable, [...entryArgs, ...command.args], options);
 });
 
-const npmProcessError = (method: 'spawn' | 'exitCode', error: PlatformError) =>
-  systemError({
-    _tag: error.reason._tag === 'BadArgument' ? 'InvalidData' : error.reason._tag,
+const npmProcessError = (method: 'spawn' | 'exitCode', error: PlatformError) => {
+  const details = {
     module: 'ChildProcess',
     method,
     description: method === 'spawn' ? 'Could not start npm' : 'Could not read the npm exit code',
-  });
+  };
+  return error.reason._tag === 'BadArgument'
+    ? badArgument(details)
+    : systemError({ ...details, _tag: error.reason._tag });
+};
 
 /**
  * The Hub's stderr is its persistent log, and Provider stderr is raw agent output that may hold private text.
@@ -69,8 +72,8 @@ export const providerSpawner = Layer.effect(
         command.options.stderr === 'inherit'
           ? ChildProcess.make(command.command, command.args, { ...command.options, stderr: 'ignore' })
           : command;
-      if (!windows || quiet.command !== 'npm') return host.spawn(quiet);
-      return windowsNpmCommand(quiet).pipe(
+      if (quiet.command !== 'npm') return host.spawn(quiet);
+      return (windows ? windowsNpmCommand(quiet) : Effect.succeed(quiet)).pipe(
         Effect.flatMap(resolved => host.spawn(resolved)),
         Effect.mapError(error => npmProcessError('spawn', error)),
         Effect.map(handle =>

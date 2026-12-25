@@ -63,7 +63,13 @@ import { ACP_LAUNCH_TARGET, ACP_SESSION_ID } from '@lib/orchestration/telemetryK
 import { Cause, DateTime, Deferred, Effect, Exit, Redacted, Stream } from 'effect';
 import { Atom, AtomRegistry } from 'effect/reactivity';
 
-import { promptRestored, promptSent, sessionCreated, sessionDirectoriesChanged } from '../analytics/catalog.ts';
+import {
+  promptRecoveryDiscarded,
+  promptRestored,
+  promptSent,
+  sessionCreated,
+  sessionDirectoriesChanged,
+} from '../analytics/catalog.ts';
 import { captureEvent, trackEvent } from '../analytics/trackEvent.ts';
 import type { HostRuntimeBag } from '../createHostRuntime.ts';
 import { inferProjectInRepo } from '../host/gitRepoRoot.ts';
@@ -260,14 +266,15 @@ const sameBindKey = (a: Partial<BindKey> | null | undefined, b: Partial<BindKey>
   sameSystemPrompt(a?.systemPrompt, b?.systemPrompt) &&
   sameDirectories(a?.additionalDirectories, b?.additionalDirectories);
 
-export const unknownFirstSendAtom = Atom.make<
-  | (Pick<VirtualSession, 'attachments' | 'draft'> & {
-      readonly blobId: string;
-      readonly commandId: string;
-      readonly launchTarget: AgentLaunchTarget;
-    })
-  | undefined
->(undefined).pipe(Atom.keepAlive);
+type VirtualDraftContent = Pick<VirtualSession, 'attachments' | 'draft'>;
+
+export type UnknownFirstSend = VirtualDraftContent & {
+  readonly blobId: string;
+  readonly commandId: string;
+  readonly launchTarget: AgentLaunchTarget;
+};
+
+export const unknownFirstSendAtom = Atom.make<UnknownFirstSend | undefined>(undefined).pipe(Atom.keepAlive);
 
 /** Identifies a restored Hub Selection from a First Send whose Virtual draft may since have been replaced. */
 export const lastFirstSendBlobIdAtom = Atom.make<string | undefined>(undefined).pipe(Atom.keepAlive);
@@ -1232,13 +1239,42 @@ export const setVirtualConfigOption = Effect.fn('setVirtualConfigOption')(functi
   patchBlobConfigValue(registry, registry.get(configOptionIndexAtom(arg.launchTarget)), arg.configId, arg.value);
 });
 
-export const restoreUnknownFirstSend = (registry: Registry): AgentLaunchTarget | undefined => {
-  const unknown = registry.get(unknownFirstSendAtom);
+const sameVirtualDraft = (first: VirtualDraftContent, second: VirtualDraftContent): boolean =>
+  first.draft === second.draft && first.attachments === second.attachments;
+
+export const firstSendRestoreNeedsConfirmation = (current: VirtualDraftContent, attempt: UnknownFirstSend): boolean =>
+  hasComposerContent(current) && !sameVirtualDraft(current, attempt);
+
+const firstSendRecoveryDraft = (registry: Registry, attempt: UnknownFirstSend) => {
   const current = registry.get(virtualSessionAtom);
-  if (unknown === undefined || current?.id !== unknown.blobId) return;
-  setBlob(registry, { ...current, attachments: unknown.attachments, draft: unknown.draft });
+  if (
+    registry.get(unknownFirstSendAtom) !== attempt ||
+    current?.id !== attempt.blobId ||
+    registry.get(selectedAtom)?._tag !== 'Virtual' ||
+    registry.get(virtualMaterializingAtom)
+  ) {
+    return undefined;
+  }
+  return current;
+};
+
+export const restoreUnknownFirstSend = (
+  registry: Registry,
+  attempt: UnknownFirstSend,
+  confirmed?: VirtualDraftContent,
+): AgentLaunchTarget | undefined => {
+  const current = firstSendRecoveryDraft(registry, attempt);
+  if (current === undefined) return;
+  if (
+    confirmed === undefined
+      ? firstSendRestoreNeedsConfirmation(current, attempt)
+      : !sameVirtualDraft(current, confirmed)
+  ) {
+    return;
+  }
+  setBlob(registry, { ...current, attachments: attempt.attachments, draft: attempt.draft });
   registry.set(unknownFirstSendAtom, undefined);
-  return unknown.launchTarget;
+  return attempt.launchTarget;
 };
 
 const sendVirtualThroughHub = Effect.fnUntraced(function* (registry: Registry, id: string, releasePending: () => void) {
@@ -1719,15 +1755,26 @@ export const createVirtualSessionAtoms = (runtime: HostRuntimeBag) => {
     .pipe(Atom.keepAlive);
 
   const restoreUnknownFirstSendAtomFn = atomRuntime
-    .fn((_arg: undefined, get: Atom.FnContext) =>
+    .fn((arg: { readonly attempt: UnknownFirstSend; readonly confirmed?: VirtualDraftContent }, get: Atom.FnContext) =>
       Effect.gen(function* () {
-        const launchTarget = restoreUnknownFirstSend(get.registry);
+        const launchTarget = restoreUnknownFirstSend(get.registry, arg.attempt, arg.confirmed);
         if (launchTarget === undefined) return;
         yield* ensureVirtual(get.registry);
         yield* captureEvent(promptRestored(launchTarget));
       }).pipe(Effect.withSpan('restoreUnknownFirstSendAtomFn', { root: true })),
     )
     .pipe(Atom.keepAlive);
+
+  const discardUnknownFirstSendAtomFn = atomRuntime.fn((attempt: UnknownFirstSend, get: Atom.FnContext) =>
+    Effect.sync(() => {
+      if (firstSendRecoveryDraft(get.registry, attempt) === undefined) return false;
+      get.registry.set(unknownFirstSendAtom, undefined);
+      return true;
+    }).pipe(
+      trackEvent<boolean>(promptRecoveryDiscarded(attempt.launchTarget), discarded => discarded),
+      Effect.withSpan('discardUnknownFirstSendAtomFn', { root: true }),
+    ),
+  );
 
   const resetVirtualDirectoriesAtomFn = atomRuntime
     .fn((_arg: undefined, get: Atom.FnContext) =>
@@ -1750,6 +1797,7 @@ export const createVirtualSessionAtoms = (runtime: HostRuntimeBag) => {
     .pipe(Atom.keepAlive);
 
   return {
+    discardUnknownFirstSendAtomFn,
     resetVirtualDirectoriesAtomFn,
     restoreUnknownFirstSendAtomFn,
     maintainHubBindAtom,

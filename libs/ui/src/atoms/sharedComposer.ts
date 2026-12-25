@@ -234,6 +234,26 @@ export const sendAttemptAtom = Atom.family((_key: string) =>
   Atom.make<SendAttempt | undefined>(undefined).pipe(Atom.keepAlive),
 );
 
+const sendReceipt = (feed: ReturnType<typeof sessionFeed>, attempt: SendAttempt) =>
+  feed?.state?.acceptedSends?.find(
+    entry => entry.commandId === attempt.commandId || entry.draftVersion === attempt.version,
+  );
+
+export const canDiscardUnknownSend = (
+  attempt: SendAttempt,
+  instance: symbol | undefined,
+  feed: ReturnType<typeof sessionFeed>,
+): boolean => {
+  if (!attempt.unknown || instance === undefined) return false;
+  if (instance !== attempt.instance) return true;
+  const version = feed?.state?.draft?.version;
+  // The Hub checks the submitted version again when it begins the turn. An older version
+  // missing from this snapshot's receipts can no longer be accepted.
+  return (
+    feed?.recovering === false && version !== undefined && version > attempt.version && !sendReceipt(feed, attempt)
+  );
+};
+
 export const submitSharedDraft = Effect.fnUntraced(function* (
   registry: Registry,
   ref: SessionKey,
@@ -348,9 +368,7 @@ export const submitSharedDraft = Effect.fnUntraced(function* (
     if (current?.instance !== hub.instance) return undefined;
     const latestFeed = sessionFeed(get(hubFeedsAtom), ref);
     if (latestFeed?.recovering !== false) return undefined;
-    const receipt = latestFeed.state?.acceptedSends?.find(
-      entry => entry.commandId === commandId || entry.draftVersion === version,
-    );
+    const receipt = sendReceipt(latestFeed, attempt);
     return receipt === undefined
       ? undefined
       : receipt.commandId === commandId
@@ -370,13 +388,8 @@ export const discardUnknownSend = (registry: Registry, ref: SessionKey, expected
   Effect.sync(() => {
     const atom = sendAttemptAtom(sessionKey(ref));
     const instance = registry.get(hubControlAtom)?.instance;
-    // The originating Hub can still confirm a same-instance attempt from its receipt.
-    if (
-      !expected.unknown ||
-      registry.get(atom) !== expected ||
-      instance === undefined ||
-      instance === expected.instance
-    ) {
+    const feed = sessionFeed(registry.get(hubFeedsAtom), ref);
+    if (registry.get(atom) !== expected || !canDiscardUnknownSend(expected, instance, feed)) {
       return false;
     }
     registry.set(atom, undefined);

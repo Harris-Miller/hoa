@@ -145,7 +145,7 @@ const awaitUnknownFirstSend = (registry: Registry) =>
   );
 
 describe('Hub First Send recovery', () => {
-  it.effect('restores the attempted text and image after edits and a Hub restart', () =>
+  it.effect('restores the attempted text and image only after confirming the current draft', () =>
     Effect.gen(function* () {
       const registry = yield* freshRegistry;
       yield* seedHubDraft(registry, 'Attempted text');
@@ -157,13 +157,24 @@ describe('Hub First Send recovery', () => {
       const send = yield* sendVirtual(registry, () => Effect.die('Unexpected local prompt')).pipe(Effect.forkChild);
       yield* awaitUnknownFirstSend(registry);
 
-      updateVirtualDraft(registry, blob(registry)?.id, () => ({ attachments: [], draft: 'Edited text' }));
+      const editedImage = { ...firstSendImage, id: 'edited-image' };
+      updateVirtualDraft(registry, blob(registry)?.id, () => ({ attachments: [editedImage], draft: 'Edited text' }));
       registry.set(
         hubControlAtom,
         firstSendHub(() => Effect.die('Receipt lookup on a new Hub')),
       );
       yield* Fiber.join(send);
-      assert.strictEqual(restoreUnknownFirstSend(registry), CODEX);
+      const attempt = registry.get(unknownFirstSendAtom);
+      const displayed = blob(registry);
+      if (attempt === undefined || displayed === null) return yield* Effect.die('Expected First Send recovery');
+      assert.isUndefined(restoreUnknownFirstSend(registry, attempt));
+      assert.strictEqual(blob(registry)?.draft, 'Edited text');
+      assert.deepStrictEqual(blob(registry)?.attachments, [editedImage]);
+      updateVirtualDraft(registry, displayed.id, () => ({ draft: 'Edited during confirmation' }));
+      assert.isUndefined(restoreUnknownFirstSend(registry, attempt, displayed));
+      const latest = blob(registry);
+      if (latest === null) return yield* Effect.die('Expected latest draft');
+      assert.strictEqual(restoreUnknownFirstSend(registry, attempt, latest), CODEX);
       assert.strictEqual(blob(registry)?.draft, 'Attempted text');
       assert.deepStrictEqual(blob(registry)?.attachments, [firstSendImage]);
       assert.isUndefined(registry.get(unknownFirstSendAtom));
@@ -246,6 +257,52 @@ describe('Hub First Send recovery', () => {
       yield* sendVirtual(registry, () => Effect.die('Unexpected local prompt'));
       assert.isTrue(nextSent);
     }).pipe(Effect.scoped, Effect.provide(Layer.merge(mockHostLayer, analytics.layer)));
+  });
+
+  it.effect('discards an unavailable First Send receipt and sends the edited text and image', () => {
+    const analytics = makeRecordingAnalytics();
+    const hostLayer = Layer.merge(mockHostLayer, analytics.layer);
+    return Effect.gen(function* () {
+      const registry = yield* freshRegistry;
+      const { discardUnknownFirstSendAtomFn } = createVirtualSessionAtoms(createHostRuntime(hostLayer));
+      yield* seedHubDraft(registry, 'Attempted text');
+      const original = firstSendHub(() => Effect.succeed(undefined));
+      registry.set(hubControlAtom, original);
+      const send = yield* sendVirtualWith(registry, () => Effect.die('Unexpected local prompt')).pipe(Effect.forkChild);
+      yield* awaitUnknownFirstSend(registry);
+      const attempt = registry.get(unknownFirstSendAtom);
+      if (attempt === undefined) return yield* Effect.die('Expected unconfirmed First Send');
+      const editedImage = { ...firstSendImage, id: 'edited-image' };
+      updateVirtualDraft(registry, blob(registry)?.id, () => ({ attachments: [editedImage], draft: 'Edited text' }));
+      registry.set(
+        hubControlAtom,
+        firstSendHub((command, commandId) => {
+          if (command.op === 'getFirstSendReceipt') {
+            return Effect.succeed({ type: 'commandResult', commandId: 'lookup', status: 'unavailable' });
+          }
+          assert.strictEqual(command.op, 'firstSend');
+          if (command.op !== 'firstSend' || commandId === undefined) return Effect.die('Expected First Send');
+          assert.strictEqual(command.input.text, 'Edited text');
+          assert.strictEqual(command.input.attachments?.[0]?.id, editedImage.id);
+          return Effect.succeed({
+            type: 'commandResult',
+            commandId,
+            status: 'accepted',
+            session: { launchTarget: CODEX, sessionId: 'new-session' },
+          });
+        }, original.instance),
+      );
+      yield* Fiber.join(send);
+      assert.isTrue(yield* runAtomFn(registry, discardUnknownFirstSendAtomFn, attempt));
+      assert.isFalse(yield* runAtomFn(registry, discardUnknownFirstSendAtomFn, attempt));
+      assert.strictEqual(blob(registry)?.draft, 'Edited text');
+      assert.deepStrictEqual(blob(registry)?.attachments, [editedImage]);
+      yield* sendVirtualWith(registry, () => Effect.die('Unexpected local prompt'));
+      assert.deepStrictEqual(
+        analytics.events.map(event => event.name),
+        ['prompt_recovery_discarded', 'session_created', 'prompt_sent'],
+      );
+    }).pipe(Effect.scoped, Effect.provide(hostLayer));
   });
 
   for (const failure of ['Bound', 'materialized', 'receipt']) {

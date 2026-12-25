@@ -144,7 +144,7 @@ const requireNpm = Effect.fnUntraced(function* (launchTarget: ManagedProviderLau
 const runNpm = Effect.fnUntraced(function* (
   launchTarget: ManagedProviderLaunchTarget,
   operation: 'view' | 'install',
-  args: readonly string[],
+  args: readonly (string | Redacted.Redacted)[],
 ) {
   const result = yield* runCapturedProcess('npm', [operation, ...args]).pipe(
     Effect.tapError(error => Effect.logWarning('npm failed to start', Redacted.make(error))),
@@ -266,7 +266,7 @@ const installNpm = Effect.fnUntraced(function* (
   }
   yield* runNpm(launchTarget, 'install', [
     '--prefix',
-    runtimeDir,
+    Redacted.make(runtimeDir),
     '--omit=optional',
     '--ignore-scripts',
     `${distribution.package}@${distribution.version}`,

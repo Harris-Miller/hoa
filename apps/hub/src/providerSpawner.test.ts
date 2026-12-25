@@ -8,15 +8,72 @@ import { OS } from '@lib/context-services';
 import { OSLive } from '@lib/context-services-node';
 import { makeAcpLaunchCommand } from '@lib/orchestration/harness/acpLaunchCommand';
 import { runCapturedProcess } from '@lib/orchestration/harness/runCapturedProcess';
-import { Context, Effect, Layer, Redacted } from 'effect';
+import { Context, Effect, Layer, Redacted, Sink, Stream } from 'effect';
 import { FileSystem, layerNoop } from 'effect/FileSystem';
 import { Path, layer as posixPathLayer } from 'effect/Path';
-import { systemError } from 'effect/PlatformError';
+import { badArgument, systemError } from 'effect/PlatformError';
 import { ChildProcess, ChildProcessSpawner } from 'effect/process';
 
 import { providerSpawner } from './providerSpawner.ts';
 
 describe('providerSpawner', () => {
+  it.effect.each([
+    { method: 'spawn', reason: 'PermissionDenied' },
+    { method: 'exitCode', reason: 'PermissionDenied' },
+    { method: 'spawn', reason: 'BadArgument' },
+  ] as const)('sanitizes Unix npm $method errors with reason $reason', ({ method, reason }) =>
+    Effect.gen(function* () {
+      const prefix = join('private home', 'adapter');
+      const details = { module: 'ChildProcess', method, description: prefix };
+      const failure = Effect.fail(
+        reason === 'BadArgument' ? badArgument(details) : systemError({ ...details, _tag: reason }),
+      );
+      const host = Layer.mergeAll(
+        posixPathLayer,
+        layerNoop({}),
+        Layer.succeed(OS, {
+          arch: () => 'arm64',
+          cwd: () => '',
+          env: () => ({}),
+          homedir: () => '',
+          platform: () => 'darwin',
+        }),
+        Layer.succeed(
+          ChildProcessSpawner.ChildProcessSpawner,
+          ChildProcessSpawner.make(command => {
+            if (command._tag !== 'StandardCommand') return Effect.die('Expected structured npm argv');
+            assert.strictEqual(command.command, 'npm');
+            assert.deepStrictEqual(command.args, ['install', '--prefix', prefix]);
+            return method === 'spawn'
+              ? failure
+              : Effect.succeed(
+                  ChildProcessSpawner.makeHandle({
+                    all: Stream.empty,
+                    exitCode: failure,
+                    exitStatus: failure,
+                    getInputFd: () => Sink.drain,
+                    getOutputFd: () => Stream.empty,
+                    isRunning: Effect.succeed(false),
+                    kill: () => Effect.void,
+                    pid: ChildProcessSpawner.ProcessId(1),
+                    stderr: Stream.empty,
+                    stdin: Sink.drain,
+                    stdout: Stream.empty,
+                    unref: Effect.succeed(Effect.void),
+                  }),
+                );
+          }),
+        ),
+      );
+      const error = yield* runCapturedProcess('npm', ['install', '--prefix', prefix]).pipe(
+        Effect.flip,
+        Effect.provide(providerSpawner.pipe(Layer.provideMerge(host))),
+      );
+      assert.strictEqual(error.reason._tag, reason);
+      assert.notInclude(inspect(error), 'private home');
+    }),
+  );
+
   it.effect('drops inherited stderr and leaves captured stderr alone', () =>
     Effect.gen(function* () {
       const seen: unknown[] = [];
