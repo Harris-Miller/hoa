@@ -99,9 +99,9 @@ guide doesn't cover, search through the source code in `node_modules/effect/src`
 Hard rule (do not soft-prefer this — agents routinely regress here):
 
 - **NEVER** write `it('…', async () => { … await Effect.runPromise(…) })` (or plain Vitest `it` + `Effect.runPromise` / `Effect.runSync`) to exercise Effect code under test.
-- **ALWAYS** use `it.effect` when the test runs an Effect. Import `assert` / `describe` / `it` / `layer` from `@effect/vitest`. The callback **returns** an Effect (prefer `Effect.gen`); yield Effects — do not `await Effect.runPromise`.
+- **ALWAYS** use an Effect test runner from `@effect/vitest`. Default to `it.effect`. Use `it.live` when a test needs the live Effect environment, such as wall-clock timing across real sockets or subprocesses. Import `assert` / `describe` / `it` / `layer` from `@effect/vitest`. The callback returns an Effect (prefer `Effect.gen`). Yield Effects directly.
 - Plain `it` is **only** for pure/sync non-Effect helpers (string formatters, sync `assert.throws`, etc.).
-- If production code returns a `Promise` at a boundary (for example TanStack `runSharedFeEffect`), still use `it.effect` and bridge with `yield* Effect.promise(() => …)` — that is **not** an excuse for async `it` + `Effect.runPromise`.
+- If production code returns a `Promise` at a boundary (for example TanStack `runSharedFeEffect`), bridge it with `yield* Effect.promise(() => …)` inside the Effect test.
 - Prefer `layer(...)` / `it.layer(...)` when a group of tests shares the same Layer setup; avoid repeating `Effect.provide(...)` in every test body unless the provision is truly one-off.
 - Do **not** assert on `Effect.logInfo` / `Effect.logDebug` / `Effect.logWarning` / `Effect.logError` (or any other logging). Logs are debugging side effects — they should print to the console during test runs, and must **not** be sent to OTEL or any other sink in tests. Never provide `TelemetryLayer` (or other OTEL layers) in unit tests.
 
@@ -112,7 +112,7 @@ it('loads', async () => {
   assert.strictEqual(value, 1);
 });
 
-// ✅ required
+// ✅ default
 it.effect('loads', () =>
   Effect.gen(function* () {
     const value = yield* loadThing();
