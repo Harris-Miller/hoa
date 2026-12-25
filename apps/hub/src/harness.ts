@@ -598,13 +598,7 @@ export const makeHubHarness = Effect.fnUntraced(function* (
         }),
       ),
     archive: ref => run(lifecycle.archiveSession(registry, ref)),
-    snooze: (ref, restoreQueue) =>
-      run(
-        lifecycle.deactivateSession(registry, {
-          ...ref,
-          ...(restoreQueue === undefined ? {} : { beforeCancel: Effect.sync(restoreQueue) }),
-        }),
-      ),
+    snooze: (ref, hooks) => run(lifecycle.deactivateSession(registry, { ...ref, ...hooks })),
     rename: (ref, title) =>
       run(renames[ref.launchTarget].withPermit(renameSession(registry, { ...ref, optimistic: false, title }))),
     setConfig: (ref, change) => run(setSessionConfigOption(registry, ref, change)),
@@ -775,7 +769,14 @@ export type HubHarness = {
   ) => Effect.Effect<void, unknown>;
   readonly rename: (ref: SessionKey, title: string) => Effect.Effect<boolean, unknown>;
   readonly setConfig: (ref: SessionKey, change: ConfigValueDiff) => Effect.Effect<void, unknown>;
-  readonly snooze: (ref: SessionKey, restoreQueue?: () => void) => Effect.Effect<void, unknown>;
+  readonly snooze: (
+    ref: SessionKey,
+    options?: {
+      readonly beforeCancel?: Effect.Effect<void>;
+      readonly canClose?: () => boolean;
+      readonly onClosed?: Effect.Effect<void>;
+    },
+  ) => Effect.Effect<void, unknown>;
   readonly cancel: (ref: SessionKey) => Effect.Effect<boolean, unknown>;
   readonly handoffDefaults: (
     mode: HandoffMode,

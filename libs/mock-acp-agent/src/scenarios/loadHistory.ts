@@ -11,7 +11,14 @@ export const loadHistory: ScenarioDefinition = {
     sessions: {
       'history-session-1': {
         history: [
-          { messageId: 'hist-user-1', role: 'user', text: 'What is 2+2?' },
+          {
+            messageId: 'hist-user-1',
+            role: 'user',
+            text:
+              params.context === 'true'
+                ? 'What is 2+2?\n<context ref="workspace">Generated context</context>'
+                : 'What is 2+2?',
+          },
           { messageId: 'hist-agent-1', role: 'agent', text: 'Four.' },
         ],
       },

@@ -230,7 +230,7 @@ const runPrompt = Effect.fnUntraced(function* <R>(
   if (Exit.isSuccess(exit)) {
     const { stopReason } = exit.value;
     const failure = Option.getOrUndefined(sessionFailureOf(exit.value._meta));
-    if (notifyTurnEnd && failure === undefined && isAttentionStopReason(stopReason)) {
+    if (notifyTurnEnd && isAttentionStopReason(stopReason)) {
       yield* Effect.forkDetach(hooks.onTurnEndAttention(registry, { launchTarget, sessionId }, stopReason));
     }
     return {

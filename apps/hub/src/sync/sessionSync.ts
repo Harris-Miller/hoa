@@ -19,6 +19,7 @@ import {
   buildTargetHandoffSeedPrompt,
   renderHandoffDocument,
 } from '@lib/orchestration/harness/handoffDocument';
+import type { HandoffMode } from '@lib/orchestration/harness/handoffMode';
 import { HANDOFF_RECEIVED_TEXT } from '@lib/orchestration/harness/handoffToolCall';
 import {
   backendHarnessSnapshotAtom,
@@ -38,7 +39,12 @@ import {
   withArchived,
   withLastPromptTime,
 } from '@lib/orchestration/harness/historyEntry';
-import { IDLE_SWEEP_INTERVAL_MS, IDLE_THRESHOLD_MS, selectIdleSessions } from '@lib/orchestration/harness/idleSessions';
+import {
+  IDLE_SWEEP_INTERVAL_MS,
+  IDLE_THRESHOLD_MS,
+  isIdleSession,
+  selectIdleSessions,
+} from '@lib/orchestration/harness/idleSessions';
 import {
   normalizeSessionDirectories,
   resolveSessionDirectories,
@@ -95,6 +101,7 @@ export type SessionSyncOptions = {
   /** How long a disconnected window keeps its attachments. */
   readonly attachmentGrace?: Duration.Input;
   readonly feedLimits?: Partial<FeedLimits>;
+  readonly idleSweepInterval?: Duration.Input;
 };
 
 type Feed = { readonly ref: FeedRef; revision: number; state: unknown };
@@ -166,7 +173,7 @@ export const makeSessionSync = Effect.fnUntraced(function* (
     readonly seedText: string;
     readonly projectId?: string;
     readonly target: SessionKey['launchTarget'];
-    readonly mode: string;
+    readonly mode: HandoffMode;
     readonly planFile?: string;
   };
   const handoffs = new Map<string, Handoff>();
@@ -345,13 +352,20 @@ export const makeSessionSync = Effect.fnUntraced(function* (
   };
 
   const attention = (origin: Window | undefined, event: AttentionFrame['event']): void => {
-    const preferred = origin !== undefined && attachedTo(origin, event) ? origin.current : undefined;
+    const preferred = origin?.current !== undefined && attachedTo(origin, event) ? origin : undefined;
     const recipient =
       preferred ??
       [...windows.values()]
         .filter(window => window.current !== undefined && attachedTo(window, event))
-        .sort((a, b) => b.lastAction - a.lastAction)[0]?.current;
-    recipient?.send({ event, type: 'attention' });
+        .sort((a, b) => b.lastAction - a.lastAction)[0];
+    if (
+      event.kind === 'handoff-failed' &&
+      recipient?.selected != null &&
+      sessionKey(recipient.selected) === sessionKey(event)
+    ) {
+      return;
+    }
+    recipient?.current?.send({ event, type: 'attention' });
   };
 
   const awaitQueuedDispatch = (ref: SessionKey, canDispatch: (ref: SessionKey) => boolean) =>
@@ -507,6 +521,13 @@ export const makeSessionSync = Effect.fnUntraced(function* (
   ) {
     const sourceKey = sessionKey(source);
     const reservation = origin.handoffRunning;
+    const notifyFailure = () => {
+      attention(origin, { ...source, kind: 'handoff-failed' });
+    };
+    const retry = () => {
+      notifyFailure();
+      reply('retry');
+    };
     const held = () => origin.generation === generation && attachedTo(origin, source);
     const text =
       handoff.planFile !== undefined
@@ -514,16 +535,21 @@ export const makeSessionSync = Effect.fnUntraced(function* (
         : handoff.document === undefined
           ? undefined
           : buildTargetHandoffSeedPrompt(handoff.document, handoff.seedText);
-    if (!handoff.ready || text === undefined || handoff.delivering || !held()) {
+    if (!handoff.ready || text === undefined || handoff.delivering) {
       reply(handoff.ready ? 'retry' : 'refused');
       return;
     }
+    if (!held()) {
+      retry();
+      return;
+    }
     handoff.delivering = true;
+    let delivered = false;
     yield* Effect.gen(function* () {
       const launchTarget = handoff.target;
       yield* harness.startProvider(launchTarget);
       if (!held()) {
-        reply('retry');
+        retry();
         return;
       }
       const snapshot = committedHarnessSnapshot(harness.registry, source.launchTarget);
@@ -548,8 +574,7 @@ export const makeSessionSync = Effect.fnUntraced(function* (
       const sessionId = yield* harness.createSession(launchTarget, handoff.cwd, directories);
       const target = { launchTarget, sessionId };
       if (held()) origin.attached.set(sessionKey(target), target);
-      let delivered = false;
-      yield* withStore(store => trackedRow(store, source)).pipe(
+      const result = yield* withStore(store => trackedRow(store, source)).pipe(
         Effect.flatMap(row =>
           track({
             launchTarget,
@@ -595,11 +620,19 @@ export const makeSessionSync = Effect.fnUntraced(function* (
           }),
         ),
       );
-      if (!delivered) reply('retry');
+      if (!delivered) {
+        retry();
+      } else if (
+        result._tag === 'Rejected' ||
+        (result.stopReason !== 'cancelled' && result.failure !== undefined && result.failure.category !== 'limit')
+      ) {
+        notifyFailure();
+      }
     }).pipe(
       Effect.catch(() =>
         Effect.sync(() => {
-          reply('retry');
+          if (delivered) notifyFailure();
+          else retry();
         }),
       ),
       Effect.ensuring(
@@ -610,7 +643,23 @@ export const makeSessionSync = Effect.fnUntraced(function* (
     );
   });
 
-  const composer = makeComposerCommands(harness, fork, awaitQueuedDispatch, yield* Clock.Clock);
+  const clock = yield* Clock.Clock;
+  const composer = makeComposerCommands(harness, fork, awaitQueuedDispatch, clock);
+
+  const snooze = (ref: SessionKey, canClose?: () => boolean) =>
+    Effect.suspend(() => {
+      const members = harness.treeOf(ref);
+      return harness.snooze(ref, {
+        beforeCancel: Effect.sync(() => {
+          composer.restoreQueue(ref);
+        }),
+        ...(canClose === undefined ? {} : { canClose }),
+        onClosed: Effect.sync(() => {
+          closeAttachments(members);
+          subagents.forget(ref);
+        }),
+      });
+    });
 
   yield* Effect.acquireRelease(
     Effect.sync(() =>
@@ -729,7 +778,6 @@ export const makeSessionSync = Effect.fnUntraced(function* (
             yield* Effect.gen(function* () {
               const result = yield* harness.promptTurn({
                 launchTarget,
-                notifyTurnEnd: false,
                 onDispatched: Effect.sync(() => {
                   origins.set(key, origin);
                 }),
@@ -964,22 +1012,13 @@ export const makeSessionSync = Effect.fnUntraced(function* (
             ),
           );
       case 'snooze':
-        return Effect.suspend(() => {
-          const members = harness.treeOf(input);
-          return harness
-            .snooze(input, () => {
-              composer.restoreQueue(input);
-            })
-            .pipe(
-              Effect.tap(() =>
-                Effect.sync(() => {
-                  closeAttachments(members);
-                  subagents.forget(input);
-                  reply('ok');
-                }),
-              ),
-            );
-        });
+        return snooze(input).pipe(
+          Effect.tap(() =>
+            Effect.sync(() => {
+              reply('ok');
+            }),
+          ),
+        );
       case 'archiveSession':
         return archiveTracking(input, true).pipe(
           Effect.andThen(
@@ -1043,13 +1082,14 @@ export const makeSessionSync = Effect.fnUntraced(function* (
     }
   };
 
+  const handoffInProgress = () => [...windows.values()].some(window => window.handoffRunning !== undefined);
   fork(
     Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis;
       for (const launchTarget of ALL_AGENT_LAUNCH_TARGETS) {
         const snapshot = committedHarnessSnapshot(harness.registry, launchTarget);
         const candidates = selectIdleSessions({
-          handoffInProgress: [...handoffs.values()].some(handoff => handoff.delivering || !handoff.ready),
+          handoffInProgress: handoffInProgress(),
           now,
           selectedSessionId: undefined,
           snapshot,
@@ -1057,25 +1097,31 @@ export const makeSessionSync = Effect.fnUntraced(function* (
         });
         for (const sessionId of candidates) {
           const target = { launchTarget, sessionId };
-          if (!selectedInConnectedWindow(target)) {
-            const members = harness.treeOf(target);
-            yield* harness
-              .snooze(target, () => {
-                composer.restoreQueue(target);
-              })
-              .pipe(
-                Effect.tap(() =>
-                  Effect.sync(() => {
-                    closeAttachments(members);
-                    subagents.forget(target);
-                  }),
-                ),
-                Effect.ignoreCause({ log: true }),
-              );
-          }
+          yield* snooze(target, () => {
+            // An earlier close can yield while this Session starts work or a window selects it.
+            const latest = harness.registry.get(backendHarnessSnapshotAtom(launchTarget));
+            const entry = latest.sessionHistory.find(row => row.sessionId === sessionId);
+            return (
+              isIdleSession(
+                {
+                  handoffInProgress: handoffInProgress(),
+                  selectedSessionId: selectedInConnectedWindow(target) ? sessionId : undefined,
+                  sessionId,
+                  snapshot: latest,
+                },
+                entry?.updatedAt,
+                clock.currentTimeMillisUnsafe(),
+                IDLE_THRESHOLD_MS,
+              ) && latest.sessions[sessionId]?.pendingCloses === undefined
+            );
+          }).pipe(Effect.ignoreCause({ log: true }));
         }
       }
-    }).pipe(Effect.delay(Duration.millis(IDLE_SWEEP_INTERVAL_MS)), Effect.repeat(Schedule.forever), Effect.asVoid),
+    }).pipe(
+      Effect.delay(options.idleSweepInterval ?? Duration.millis(IDLE_SWEEP_INTERVAL_MS)),
+      Effect.repeat(Schedule.forever),
+      Effect.asVoid,
+    ),
   );
 
   return {

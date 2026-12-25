@@ -29,6 +29,7 @@ import {
 } from '@lib/orchestration/harness/promptTurn';
 import { rewindCursorForItem } from '@lib/orchestration/harness/sessionUpdateReducer';
 import { rewindSession } from '@lib/orchestration/harness/sessionVerbs';
+import { recallUserMessageText } from '@lib/orchestration/harness/stripEmbeddedContextBlocks';
 import { sessionKey } from '@lib/orchestration/protocol';
 import type { CommandResult, InlineImage, SessionCommand, SessionKey } from '@lib/orchestration/protocol';
 import { Deferred, Effect, Schema } from 'effect';
@@ -392,7 +393,7 @@ export const makeComposerCommands = (
             modifyHarnessSnapshot(harness.registry, launchTarget, current => {
               if (!holdsRewind(current, sessionId, owner)) return [undefined, current];
               const previous = current.drafts?.[sessionId];
-              const recalled = { attachments, text: cursor.item.text };
+              const recalled = { attachments, text: recallUserMessageText(cursor.item) };
               const draft =
                 previous === undefined
                   ? recalled

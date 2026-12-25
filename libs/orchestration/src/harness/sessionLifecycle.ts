@@ -464,11 +464,13 @@ export const makeSessionLifecycle = <EUnavailable, RCancel, RClear, RDirectories
         readonly keepSelection?: true;
         readonly beforeClose?: Effect.Effect<void, E, R>;
         readonly beforeCancel?: Effect.Effect<void>;
+        readonly canClose?: () => boolean;
+        readonly onClosed?: Effect.Effect<void>;
       },
     ) {
       yield* sessionSpan(arg);
       const snapshot = yield* usableHarnessOrSkip(registry, arg.launchTarget, 'deactivateSession');
-      if (snapshot === undefined) {
+      if (snapshot === undefined || arg.canClose?.() === false) {
         return;
       }
 
@@ -503,6 +505,7 @@ export const makeSessionLifecycle = <EUnavailable, RCancel, RClear, RDirectories
 
         updateHarnessSnapshot(registry, arg.launchTarget, current => markSessionInactive(current, arg.sessionId));
         if (arg.keepSelection !== true) yield* hooks.clearSelection(registry, arg.sessionId);
+        yield* arg.onClosed ?? Effect.void;
       }).pipe(
         Effect.ensuring(
           Effect.sync(() => {

@@ -1001,6 +1001,56 @@ describe('session sync', () => {
     }).pipe(Effect.scoped),
   );
 
+  it.live('rechecks live work after awaiting an earlier close in the idle sweep', () =>
+    Effect.gen(function* () {
+      const { harness, open, port } = yield* hubWith('permission', {
+        params: 'close=true',
+        sync: { idleSweepInterval: '25 millis' },
+      });
+      const second = yield* open;
+      const first = yield* open;
+      const window = yield* openWindow(port, 'idle-sweep');
+      window.select(second);
+      window.select(null);
+      window.subscribe(second);
+      assert.strictEqual(
+        (yield* window.command('draft', 'replaceDraft', { ...second, text: 'New work', version: 0 })).status,
+        'ok',
+      );
+      const closingFirst = yield* Deferred.make<undefined>();
+      const resumeClose = yield* Deferred.make<undefined>();
+      const checkedSecond = yield* Deferred.make<undefined>();
+      const { snooze } = harness;
+      Object.assign(harness, {
+        snooze: ((ref, options) =>
+          ref.sessionId === first.sessionId
+            ? Deferred.succeed(closingFirst, undefined).pipe(
+                Effect.andThen(Deferred.await(resumeClose)),
+                Effect.andThen(snooze(ref, options)),
+              )
+            : snooze(ref, options).pipe(
+                Effect.tap(() => Deferred.succeed(checkedSecond, undefined)),
+                Effect.asVoid,
+              )) satisfies typeof snooze,
+      });
+      updateHarnessSnapshot(harness.registry, TARGET, snapshot => ({
+        ...snapshot,
+        sessionHistory: snapshot.sessionHistory.map(entry => ({
+          ...entry,
+          updatedAt: new Date(0).toISOString(),
+        })),
+      }));
+      yield* Deferred.await(closingFirst);
+      assert.strictEqual((yield* window.command('send', 'send', { ...second, version: 1 })).status, 'accepted');
+      yield* window.session(second, waiting);
+      yield* Deferred.succeed(resumeClose, undefined);
+      yield* Deferred.await(checkedSecond);
+      const snapshot = harness.registry.get(backendHarnessSnapshotAtom(TARGET));
+      assert.strictEqual(snapshot.sessions[first.sessionId].status, 'inactive');
+      assert.strictEqual(snapshot.sessions[second.sessionId].pendingClientRequest, 'prompt');
+    }).pipe(Effect.scoped),
+  );
+
   it.live('Snooze clears every Selection of the Session and preserves its draft', () =>
     Effect.gen(function* () {
       const { harness, open, port } = yield* hubWith('permission', { params: 'close=true' });
@@ -1104,6 +1154,7 @@ describe('session sync', () => {
       yield* Effect.promise(() => starting.client.waitClosed);
       yield* Effect.sleep('650 millis');
       assert.isFalse(peer.client.received.some(frame => frame.type === 'selectionChanged'));
+      peer.select(null);
       peer.client.send({
         commandId: 'continue-source',
         input: { ...ref, interactionId: source.session!.pendingPermission!.id, optionId: 'allow' },
@@ -1117,6 +1168,13 @@ describe('session sync', () => {
           state.session?.pendingClientRequest === undefined &&
           texts(state).includes('Done.'),
       );
+      for (const kind of ['turn-ended', 'handoff-failed']) {
+        yield* until(() =>
+          peer.client.received.find(
+            frame => frame.type === 'attention' && (frame.event as { kind: string }).kind === kind,
+          ),
+        );
+      }
       peer.client.send({ commandId: 'retry', input: ref, op: 'retryHandoff', type: 'command' });
       const result = yield* until(() => peer.client.received.find(frame => frame.commandId === 'retry'));
       assert.strictEqual(result.status, 'accepted');
@@ -1359,6 +1417,17 @@ describe('session sync', () => {
       const accepted = yield* resumed.session(ref, waiting);
       const message = accepted.session?.transcript.items.find(item => item.kind === 'user_message');
       assert.deepStrictEqual(message?.acceptance, { commandId: 'submitted', draftVersion: draft!.version });
+      const observer = yield* openWindow(port, 'observer');
+      observer.subscribe(ref);
+      yield* observer.session(ref, waiting);
+      resumed.client.close();
+      const released = yield* observer.session(ref, state => state.session === null);
+      assert.deepStrictEqual(released.acceptedSends, [{ commandId: 'submitted', draftVersion: draft!.version }]);
+
+      const reconnected = yield* openWindow(port, 'reconnect');
+      reconnected.subscribe(ref);
+      const recovered = yield* reconnected.session(ref, state => state.session === null);
+      assert.deepStrictEqual(recovered.acceptedSends, released.acceptedSends);
     }).pipe(Effect.scoped),
   );
 
@@ -1495,6 +1564,25 @@ describe('session sync', () => {
         resumed.client.received.find(frame => frame.commandId === send.commandId && frame.status === 'refused'),
       );
       assert.isUndefined(replay.session);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live('restores typed text without generated replay context on Rewind', () =>
+    Effect.gen(function* () {
+      const { home, port } = yield* hubWith('load-history', { params: 'rewind=true,context=true' });
+      const window = yield* openWindow(port, 'rewind');
+      const ref: SessionKey = { launchTarget: TARGET, sessionId: 'history-session-1' };
+      window.subscribe(ref);
+      assert.strictEqual(
+        (yield* window.command('import', 'importSession', { ...ref, cwd: join(home, 'workspace') })).status,
+        'ok',
+      );
+      const state = yield* window.session(ref, latest => texts(latest).includes('Four.'));
+      const message = state.session?.transcript.items.find(item => item.kind === 'user_message');
+      assert.include(message?.text, '<context');
+      assert.strictEqual((yield* window.command('rewind', 'rewind', { ...ref, itemId: message!.id })).status, 'ok');
+      const rewound = yield* window.session(ref, latest => latest.draft !== null);
+      assert.strictEqual(rewound.draft?.text, 'What is 2+2?');
     }).pipe(Effect.scoped),
   );
 

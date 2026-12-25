@@ -112,6 +112,10 @@ const summaryView = (registry: AtomRegistry.AtomRegistry): SummaryFeedState => (
 
 const draftView = memoize(({ accepted: _accepted, ...draft }: SharedComposerDraft) => draft);
 
+const sendReceipts = memoize((accepted: NonNullable<SharedComposerDraft['accepted']>) =>
+  [...accepted].map(([draftVersion, commandId]) => ({ commandId, draftVersion })),
+);
+
 export const feedView = (
   registry: AtomRegistry.AtomRegistry,
   feed: FeedRef,
@@ -122,6 +126,7 @@ export const feedView = (
   const session = snapshot.sessions[feed.sessionId];
   const draft = snapshot.drafts?.[feed.sessionId];
   return {
+    ...(draft?.accepted === undefined ? {} : { acceptedSends: sendReceipts(draft.accepted) }),
     draft: draft === undefined ? null : draftView(draft),
     handoffReady,
     session: session === undefined ? null : holderView(session),

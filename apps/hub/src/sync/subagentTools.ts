@@ -1,6 +1,7 @@
 import { isAbsolute } from 'node:path';
 
 import { isUsablePhase } from '@lib/orchestration/harness/acpSessionBootstrap';
+import { spawnedChildTelemetry } from '@lib/orchestration/harness/acpTelemetry';
 import { supportsMcpHttp } from '@lib/orchestration/harness/agentCapabilities';
 import {
   agentLaunchTargetLabel,
@@ -38,7 +39,7 @@ import type {
   StoreError,
   SubagentRecord,
 } from '@lib/orchestration/protocol';
-import { ACP_CHILD_SESSION_ID, boundedAcpTelemetryId, sessionAttributes } from '@lib/orchestration/telemetryKeys';
+import { sessionAttributes } from '@lib/orchestration/telemetryKeys';
 import { Deferred, Effect, Option, Schema, Semaphore, Stream } from 'effect';
 import { AtomRegistry } from 'effect/reactivity';
 
@@ -304,8 +305,7 @@ export const makeSubagentTools = (
       unstarted = ref;
       const refKey = sessionKey(ref);
       spawned.add(refKey);
-      const childId = boundedAcpTelemetryId(sessionId);
-      if (childId !== undefined) yield* Effect.annotateCurrentSpan(ACP_CHILD_SESSION_ID, childId);
+      yield* Effect.annotateCurrentSpan(spawnedChildTelemetry(sessionId));
       const attributes = sessionAttributes(launchTarget, sessionId, caller.sessionId);
       if (
         currentSession(caller)?.pendingClientRequest !== 'prompt' ||

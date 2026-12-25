@@ -36,6 +36,16 @@ export const canCloseNow = ({ handoffInProgress, selectedSessionId, sessionId, s
   );
 };
 
+export const isIdleSession = (
+  candidate: IdleCandidate,
+  updatedAt: string | undefined,
+  now: number,
+  thresholdMs: number,
+): boolean =>
+  candidate.snapshot.agentCapabilities.sessionClose &&
+  now - (updatedAt === undefined ? Number.NaN : Date.parse(updatedAt)) > thresholdMs &&
+  canCloseNow(candidate);
+
 export type SelectIdleSessionsInput = {
   readonly handoffInProgress: boolean;
   readonly now: number;
@@ -56,10 +66,7 @@ export const selectIdleSessions = ({
     return [];
   }
   return snapshot.sessionHistory.flatMap(entry => {
-    if (!canCloseNow({ handoffInProgress, selectedSessionId, sessionId: entry.sessionId, snapshot })) {
-      return [];
-    }
-    const updatedAt = entry.updatedAt === undefined ? Number.NaN : Date.parse(entry.updatedAt);
-    return now - updatedAt > thresholdMs ? [entry.sessionId] : [];
+    const candidate = { handoffInProgress, selectedSessionId, sessionId: entry.sessionId, snapshot };
+    return isIdleSession(candidate, entry.updatedAt, now, thresholdMs) ? [entry.sessionId] : [];
   });
 };

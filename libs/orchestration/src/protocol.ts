@@ -622,6 +622,7 @@ export const AttentionFrame = Schema.Struct({
     Schema.Struct({ ...SessionKey.fields, kind: Schema.Literal('turn-ended'), stopReason: Schema.String }),
     Schema.Struct({ ...SessionKey.fields, kind: Schema.Literal('permission') }),
     Schema.Struct({ ...SessionKey.fields, kind: Schema.Literal('elicitation') }),
+    Schema.Struct({ ...SessionKey.fields, kind: Schema.Literal('handoff-failed') }),
   ]),
   type: Schema.Literal('attention'),
 });
