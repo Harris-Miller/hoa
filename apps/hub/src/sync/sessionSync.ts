@@ -189,6 +189,7 @@ export const makeSessionSync = Effect.fnUntraced(function* (
   type Handoff = {
     document?: string;
     toolCallId?: string;
+    acceptsDocument: boolean;
     ready: boolean;
     delivering: boolean;
     readonly background: boolean;
@@ -871,6 +872,7 @@ export const makeSessionSync = Effect.fnUntraced(function* (
               cwd,
               ...(projectId === undefined ? {} : { projectId }),
               delivering: false,
+              acceptsDocument: false,
               mode,
               ...(planFile === undefined ? {} : { planFile }),
               ready: planFile !== undefined,
@@ -890,12 +892,20 @@ export const makeSessionSync = Effect.fnUntraced(function* (
                   launchTarget,
                   canBegin: () => isHeld(input) && hasMcpCredential(input),
                   onDispatched: Effect.sync(() => {
+                    handoff.acceptsDocument = true;
                     origins.set(key, origin);
                   }),
                   sessionId,
                   text: buildSourceHandoffPrompt(defaults.sourceGuidance),
                 })
-                .pipe(Effect.forkChild);
+                .pipe(
+                  Effect.ensuring(
+                    Effect.sync(() => {
+                      handoff.acceptsDocument = false;
+                    }),
+                  ),
+                  Effect.forkChild,
+                );
               const finished = yield* Effect.raceFirst(
                 Fiber.join(turn).pipe(Effect.asSome),
                 awaitHandoffSourceTimeout(input).pipe(Effect.as(Option.none())),
@@ -1292,7 +1302,14 @@ export const makeSessionSync = Effect.fnUntraced(function* (
             };
           }
           const pending = handoffs.get(sessionKey(caller));
-          if (pending === undefined) {
+          const source = harness.registry.get(backendHarnessSnapshotAtom(caller.launchTarget)).sessions[
+            caller.sessionId
+          ];
+          if (
+            pending?.acceptsDocument !== true ||
+            source?.pendingClientRequest !== 'prompt' ||
+            source.promptCancelRequested === true
+          ) {
             return { isError: true, result: { message: 'No Handoff was requested.', reason: 'not_requested' } };
           }
           if (pending.document !== undefined) {
@@ -1526,11 +1543,12 @@ export const makeSessionSync = Effect.fnUntraced(function* (
                     }
                     const stillBound = () => window.generation === generation && window.bound.get(key) === slot;
                     const applied = yield* harness.configureNewSession(ref, config ?? {}, stillBound);
-                    if (applied.stoppedEarly) {
+                    if (applied.stoppedEarly && applied.stage === 'explicit') {
                       answer('refused', stillBound() ? ref : undefined);
                       return;
                     }
-                    if (!stillBound()) {
+                    const live = committedHarnessSnapshot(harness.registry, launchTarget).sessions[sessionId];
+                    if (!stillBound() || live?.status !== 'active') {
                       answer('refused');
                       return;
                     }

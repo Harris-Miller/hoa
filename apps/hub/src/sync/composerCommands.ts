@@ -32,7 +32,6 @@ import {
   SteerFallbackTurnFailed,
 } from '@lib/orchestration/harness/promptTurn';
 import { rewindCursorForItem } from '@lib/orchestration/harness/sessionUpdateReducer';
-import { rewindSession } from '@lib/orchestration/harness/sessionVerbs';
 import { recallUserMessageText } from '@lib/orchestration/harness/stripEmbeddedContextBlocks';
 import { sessionKey } from '@lib/orchestration/protocol';
 import type { CommandResult, InlineImage, SessionCommand, SessionKey } from '@lib/orchestration/protocol';
@@ -64,7 +63,7 @@ type TurnHooks = {
 };
 
 export const makeComposerCommands = (
-  harness: Pick<HubHarness, 'registry' | 'cancel' | 'sendDraft' | 'steerDraft'>,
+  harness: Pick<HubHarness, 'registry' | 'cancel' | 'rewind' | 'sendDraft' | 'steerDraft'>,
   fork: (effect: Effect.Effect<void>) => unknown,
   awaitQueuedDispatch: (ref: SessionKey, canDispatch: TurnHooks['canDispatchQueued']) => Effect.Effect<boolean>,
   clock: Clock.Clock,
@@ -77,14 +76,22 @@ export const makeComposerCommands = (
   type SessionImages = {
     readonly ref: SessionKey;
     readonly stored: Map<string, StoredImage>;
-    readonly steering: Set<SharedComposerDraft['attachments']>;
+    readonly pinned: Set<SharedComposerDraft['attachments']>;
   };
   const images = new Map<string, SessionImages>();
+  const imageCache = (ref: SessionKey): SessionImages => {
+    const key = sessionKey(ref);
+    const existing = images.get(key);
+    if (existing !== undefined) return existing;
+    const cache: SessionImages = { ref, stored: new Map(), pinned: new Set() };
+    images.set(key, cache);
+    return cache;
+  };
   const pendingUploadLimit = 128 * 1024 * 1024;
-  const pruneSessionImages = ({ ref, stored, steering }: SessionImages, now: number): number => {
+  const pruneSessionImages = ({ ref, stored, pinned }: SessionImages, now: number): number => {
     const draft = harness.registry.get(backendHarnessSnapshotAtom(ref.launchTarget)).drafts?.[ref.sessionId];
     const retained = new Set(
-      [...(draft?.attachments ?? []), ...(draft?.queued?.attachments ?? []), ...[...steering].flat()].map(
+      [...(draft?.attachments ?? []), ...(draft?.queued?.attachments ?? []), ...[...pinned].flat()].map(
         item => item.id,
       ),
     );
@@ -102,7 +109,7 @@ export const makeComposerCommands = (
     const now = clock.currentTimeMillisUnsafe();
     for (const [key, cache] of images) {
       pruneSessionImages(cache, now);
-      if (cache.stored.size === 0 && cache.steering.size === 0) images.delete(key);
+      if (cache.stored.size === 0 && cache.pinned.size === 0) images.delete(key);
     }
   };
   const dispatchers = new Map<string, Deferred.Deferred<undefined>>();
@@ -116,13 +123,14 @@ export const makeComposerCommands = (
   const attachmentData = (ref: SessionKey): ReadonlyMap<string, ComposerImageAttachment> =>
     new Map([...(images.get(sessionKey(ref))?.stored ?? [])].map(([id, image]) => [id, image.attachment]));
   const uploadImage = (ref: SessionKey, image: InlineImage): boolean => {
-    const key = sessionKey(ref);
-    const cache: SessionImages = images.get(key) ?? { ref, stored: new Map(), steering: new Set() };
-    const { stored } = cache;
-    const existing = stored.get(image.id)?.wire;
+    const existing = images.get(sessionKey(ref))?.stored.get(image.id);
     if (existing !== undefined) {
-      return existing.data === image.data && existing.mimeType === image.mimeType && existing.name === image.name;
+      const { wire } = existing;
+      if (wire.data !== image.data || wire.mimeType !== image.mimeType || wire.name !== image.name) return false;
+      imageCache(ref).stored.set(image.id, { ...existing, uploadedAt: clock.currentTimeMillisUnsafe() });
+      return true;
     }
+    const cache = imageCache(ref);
     const bytes = Schema.decodeUnknownOption(Schema.Uint8ArrayFromBase64)(image.data);
     if (
       bytes._tag === 'None' ||
@@ -135,7 +143,7 @@ export const makeComposerCommands = (
     const now = clock.currentTimeMillisUnsafe();
     if (pruneSessionImages(cache, now) + bytes.value.length > pendingUploadLimit) return false;
     const { id, mimeType, name, data } = image;
-    stored.set(id, {
+    cache.stored.set(id, {
       attachment: {
         byteLength: bytes.value.length,
         id,
@@ -146,7 +154,6 @@ export const makeComposerCommands = (
       uploadedAt: now,
       wire: image,
     });
-    images.set(key, cache);
     return true;
   };
   const deleteImages = (ref: SessionKey) => {
@@ -353,6 +360,8 @@ export const makeComposerCommands = (
             reply('refused');
             return;
           }
+          const attachments: SharedComposerDraft['attachments'][number][] = [];
+          const { pinned } = imageCache(input);
           yield* Effect.gen(function* () {
             const snapshot = committedHarnessSnapshot(harness.registry, launchTarget);
             const session = snapshot.sessions[sessionId];
@@ -362,7 +371,8 @@ export const makeComposerCommands = (
               reply('refused');
               return;
             }
-            const attachments: SharedComposerDraft['attachments'][number][] = [];
+            // Reusing one image and uploading the next can sweep the cache before ACP even sees the request.
+            pinned.add(attachments);
             for (const image of cursor.item.images ?? []) {
               const { uri } = image;
               if (uri !== undefined && (uri.startsWith('file:') || isAbsolute(uri))) {
@@ -391,12 +401,12 @@ export const makeComposerCommands = (
                 }
               }
             }
-            if (!(yield* rewindSession(harness.registry, { ...input, cursorId: cursor.cursorId, owner }))) {
+            if (!(yield* harness.rewind({ ...input, cursorId: cursor.cursorId, owner }))) {
               reply('refused');
               return;
             }
-            modifyHarnessSnapshot(harness.registry, launchTarget, current => {
-              if (!holdsRewind(current, sessionId, owner)) return [undefined, current];
+            const restored = modifyHarnessSnapshot(harness.registry, launchTarget, current => {
+              if (!holdsRewind(current, sessionId, owner)) return [false, current];
               const previous = current.drafts?.[sessionId];
               const recalled = { attachments, text: recallUserMessageText(cursor.item) };
               const draft =
@@ -407,7 +417,7 @@ export const makeComposerCommands = (
                       recalled,
                     );
               return [
-                undefined,
+                true,
                 setSessionDraft(current, sessionId, {
                   ...draft,
                   editFloor: (previous?.version ?? 0) + 1,
@@ -415,10 +425,11 @@ export const makeComposerCommands = (
                 }),
               ];
             });
-            reply('ok');
+            reply(restored ? 'ok' : 'refused');
           }).pipe(
             Effect.ensuring(
               Effect.sync(() => {
+                pinned.delete(attachments);
                 modifyHarnessSnapshot(harness.registry, launchTarget, current => [
                   undefined,
                   endRewind(current, sessionId, owner),
@@ -434,8 +445,8 @@ export const makeComposerCommands = (
             reply('refused');
             return;
           }
-          let consumed = false;
-          const pinned = images.get(sessionKey(input))?.steering;
+          const key = sessionKey(input);
+          let consumed: SessionImages | undefined;
           yield* harness
             .steerDraft(
               {
@@ -447,12 +458,12 @@ export const makeComposerCommands = (
                   hooks.accept(input);
                 }),
                 beforeSteer: Effect.suspend(() => {
-                  consumed = modifyHarnessSnapshot(harness.registry, launchTarget, current => {
+                  const applied = modifyHarnessSnapshot(harness.registry, launchTarget, current => {
                     const action = sessionTurnAction(current, sessionId, {
                       hasContent: draft.text.trim() !== '' || draft.attachments.length > 0,
                       steeringSupported: current.agentCapabilities.steeringSupported,
                     });
-                    if (action._tag !== 'Steer' || current.drafts?.[sessionId]?.version !== draft.version) {
+                    if (action._tag !== 'Steer' || current.drafts?.[sessionId] !== draft) {
                       return [false, current];
                     }
                     return [
@@ -464,9 +475,10 @@ export const makeComposerCommands = (
                       }),
                     ];
                   });
-                  if (!consumed) return Effect.fail(new SharedDraftUnavailable({ alreadyAccepted: false }));
+                  if (!applied) return Effect.fail(new SharedDraftUnavailable({ alreadyAccepted: false }));
                   // ACP can reject after the draft is consumed. Keep its bytes until any restoration is committed.
-                  pinned?.add(draft.attachments);
+                  consumed = imageCache(input);
+                  consumed.pinned.add(draft.attachments);
                   return Effect.void;
                 }),
               },
@@ -476,15 +488,20 @@ export const makeComposerCommands = (
             .pipe(
               Effect.match({
                 onFailure: error => {
-                  if (consumed && !(error instanceof SteerFallbackTurnFailed)) {
+                  if (
+                    consumed !== undefined &&
+                    images.get(key) === consumed &&
+                    !(error instanceof SteerFallbackTurnFailed)
+                  ) {
                     modifyHarnessSnapshot(harness.registry, launchTarget, current => {
                       const latest = current.drafts?.[sessionId];
-                      if (!Object.hasOwn(current.sessions, sessionId)) return [undefined, current];
+                      // Release drops the live Session, while Delete also removes the draft.
+                      if (latest === undefined) return [undefined, current];
                       return [
                         undefined,
                         setSessionDraft(current, sessionId, {
-                          ...(latest === undefined ? draft : mergeDrafts(draft, latest)),
-                          editFloor: (latest?.version ?? 0) + 1,
+                          ...mergeDrafts(draft, latest),
+                          editFloor: latest.version + 1,
                         }),
                       ];
                     });
@@ -497,7 +514,7 @@ export const makeComposerCommands = (
               }),
               Effect.ensuring(
                 Effect.sync(() => {
-                  pinned?.delete(draft.attachments);
+                  consumed?.pinned.delete(draft.attachments);
                 }),
               ),
             );

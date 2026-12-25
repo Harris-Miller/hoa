@@ -708,6 +708,29 @@ describe('session sync', () => {
     }).pipe(Effect.scoped, TestClock.withLive),
   );
 
+  it.effect('continues First Send when a usable Provider rejects a Recommended option', () =>
+    Effect.gen(function* () {
+      const { home, port } = yield* hubWith('permission', {
+        params: 'config=true,recommended=true,refusedConfigOption=mode',
+      });
+      const window = yield* openWindow(port, 'recommended-refusal');
+      const reply = yield* window.command('first', 'firstSend', {
+        cwd: join(home, 'workspace'),
+        launchTarget: TARGET,
+        text: 'Send with available settings',
+      });
+      assert.strictEqual(reply.status, 'accepted');
+      const ref = reply.session as SessionKey;
+      window.subscribe(ref);
+      const state = yield* window.session(ref, waiting);
+      assert.isTrue(
+        state.session?.configuration?.some(option => option.id === 'mode' && option.currentValue === 'plan'),
+      );
+      assert.include(texts(state), 'Send with available settings');
+      yield* window.command('cancel-first', 'cancel', ref);
+    }).pipe(Effect.scoped, TestClock.withLive),
+  );
+
   it.live('reopens an archived Session from its Project folder when the stored cwd is missing', () =>
     Effect.gen(function* () {
       const { harness, home, port } = yield* hubWith('load-history');
@@ -1301,7 +1324,7 @@ describe('session sync', () => {
     Effect.gen(function* () {
       const { harness, home, open, port } = yield* hubWith('permission', {
         localMcp: true,
-        params: 'config=true,recommended=true',
+        params: 'config=true,recommended=true,handoff=true',
       });
       const source = yield* open;
       const other = yield* open;
@@ -1331,6 +1354,11 @@ describe('session sync', () => {
       };
       const started = yield* window.command('handoff', 'startHandoff', { ...source, ...destination });
       assert.strictEqual(started.status, 'accepted');
+      // A plan-only Handoff never asked the source to submit a document, even during target delivery.
+      const unsolicited = yield* promptTurn({ ...source, text: 'Test calling the `submit_handoff`' }).pipe(
+        Effect.timeout('4 seconds'),
+      );
+      assert.strictEqual(unsolicited._tag, 'Rejected');
       assert.strictEqual((yield* window.command('early-retry', 'retryHandoff', source)).status, 'refused');
       window.select(other);
       assert.strictEqual(

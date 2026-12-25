@@ -48,6 +48,7 @@ import type { SharedComposerDraft } from './acpSessionBootstrap.ts';
 import type { AgentLaunchTarget, SessionRef } from './agentLaunchTarget.ts';
 import { sessionFailureOf } from './airMeta.ts';
 import type { ComposerAction } from './composerAction.ts';
+import { ImageAttachmentRejected } from './composerImageAttachment.ts';
 import type { ComposerImageAttachment } from './composerImageAttachment.ts';
 import { promptBlocksFromComposerDraft } from './draftToContentBlocks.ts';
 import { backendHarnessSnapshotAtom, modifyHarnessSnapshot, updateHarnessSnapshot } from './harnessSnapshot.ts';
@@ -307,18 +308,21 @@ export const cancelPromptTurn = Effect.fnUntraced(function* (
 /** Send and Steer bound to the window's {@link PromptTurnHooks}. */
 export const makePromptTurns = <R>(hooks: PromptTurnHooks<R>) => {
   /** Start a Prompt turn and run it to its stop reason. */
-  const sendPromptTurn = Effect.fn('sendPromptTurn')(function* (registry: Registry, input: PromptTurnInput) {
+  const sendPromptTurn = Effect.fn('sendPromptTurn')(function* (
+    registry: Registry,
+    input: PromptTurnInput,
+    preflight: boolean = input.acceptance !== undefined,
+  ) {
     const text = input.text.trim();
     const attachments = input.attachments ?? [];
     const { launchTarget, sessionId } = input;
-    const prepared =
-      input.acceptance === undefined
-        ? undefined
-        : yield* promptBlocksFromComposerDraft(text, {
-            attachments,
-            cwd: sessionIn(registry, launchTarget, sessionId)?.cwd,
-            agentCapabilities: snapshotOf(registry, launchTarget).agentCapabilities,
-          });
+    const prepared = !preflight
+      ? undefined
+      : yield* promptBlocksFromComposerDraft(text, {
+          attachments,
+          cwd: sessionIn(registry, launchTarget, sessionId)?.cwd,
+          agentCapabilities: snapshotOf(registry, launchTarget).agentCapabilities,
+        });
     const startedAt = yield* Clock.currentTimeMillis;
     yield* Effect.annotateCurrentSpan(sessionAttributes(launchTarget, sessionId));
     // Begin and installing the end run uninterruptibly: no interrupt can land between them (invariant 2).
@@ -345,7 +349,7 @@ export const makePromptTurns = <R>(hooks: PromptTurnHooks<R>) => {
             const result = beginPromptTurn(current, sessionId, {
               ...(acceptance === undefined ? {} : { acceptance }),
               ...(input.fromQueue === undefined ? {} : { fromQueue: input.fromQueue }),
-              images: slimImageRefsFromAttachments(attachments, acceptance !== undefined),
+              images: slimImageRefsFromAttachments(attachments, preflight),
               startedAt,
               text,
             });
@@ -403,7 +407,11 @@ export const makePromptTurns = <R>(hooks: PromptTurnHooks<R>) => {
   });
 
   /** Steering into the in-flight Prompt turn; on `promptRequired`, Send once the ended turn has finished. */
-  const steerPromptTurn = Effect.fn('steerPromptTurn')(function* (registry: Registry, input: PromptTurnInput) {
+  const steerPromptTurn = Effect.fn('steerPromptTurn')(function* (
+    registry: Registry,
+    input: PromptTurnInput,
+    prepareFallbackAttachments?: Effect.Effect<readonly ComposerImageAttachment[], ImageAttachmentRejected>,
+  ) {
     const text = input.text.trim();
     const attachments = input.attachments ?? [];
     const { launchTarget, sessionId } = input;
@@ -443,9 +451,17 @@ export const makePromptTurns = <R>(hooks: PromptTurnHooks<R>) => {
     );
     // The ended turn's `session/prompt` response may still be in flight; Send once it has cleared the request.
     yield* awaitNoClientRequest(registry, launchTarget, sessionId);
-    yield* sendPromptTurn(registry, input).pipe(
+    const fallback =
+      prepareFallbackAttachments === undefined ? input : { ...input, attachments: yield* prepareFallbackAttachments };
+    yield* sendPromptTurn(
+      registry,
+      fallback,
+      prepareFallbackAttachments !== undefined || input.acceptance !== undefined,
+    ).pipe(
       Effect.mapError(error =>
-        error instanceof ComposerActionUnavailable || error instanceof SharedDraftUnavailable
+        error instanceof ComposerActionUnavailable ||
+        error instanceof SharedDraftUnavailable ||
+        (prepareFallbackAttachments !== undefined && error instanceof ImageAttachmentRejected)
           ? error
           : new SteerFallbackTurnFailed({ cause: error }),
       ),

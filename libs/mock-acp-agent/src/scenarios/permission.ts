@@ -4,6 +4,7 @@ export const permission: ScenarioDefinition = {
   description: 'Requests permission for a tool call, then continues (a cancelled outcome ends the turn cancelled)',
   /** `close=true` advertises `session/close`; `close=hang` advertises it and never answers. */
   make: params => ({
+    ...(params.refusedConfigOption === undefined ? {} : { refusedConfigOption: params.refusedConfigOption }),
     agentCapabilities: {
       ...(params.handoff === 'true' || params.spawn !== undefined ? { mcpCapabilities: { http: true } } : {}),
       sessionCapabilities: {

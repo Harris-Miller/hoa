@@ -200,10 +200,15 @@ export const configureNewSession = Effect.fn('configureNewSession')(function* (
   values: ConfigOptionValues,
   explicitKeys: ReadonlySet<string> = new Set(Object.keys(values)),
   stillCurrent?: () => boolean,
-): Effect.fn.Return<{ readonly stoppedEarly: boolean }> {
+): Effect.fn.Return<NewSessionConfigResult> {
   const applied = yield* applySessionConfigValues(registry, target, values, stillCurrent);
   if (applied.stoppedEarly) {
-    return { stoppedEarly: true };
+    return { stoppedEarly: true, stage: 'explicit' };
   }
-  return yield* applyRecommendedValues(registry, target, explicitKeys, stillCurrent);
+  const recommended = yield* applyRecommendedValues(registry, target, explicitKeys, stillCurrent);
+  return recommended.stoppedEarly ? { stoppedEarly: true, stage: 'recommended' } : { stoppedEarly: false };
 });
+
+export type NewSessionConfigResult =
+  | { readonly stoppedEarly: false }
+  | { readonly stoppedEarly: true; readonly stage: 'explicit' | 'recommended' };

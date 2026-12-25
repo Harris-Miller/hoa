@@ -71,12 +71,13 @@ import {
   configureNewSession,
   setSessionConfigOption,
 } from '@lib/orchestration/harness/sessionConfigChange';
+import type { NewSessionConfigResult } from '@lib/orchestration/harness/sessionConfigChange';
 import type { ConfigValueDiff } from '@lib/orchestration/harness/sessionConfiguration';
 import { normalizeSessionDirectories } from '@lib/orchestration/harness/sessionDirectories';
 import { beginSessionDelete, honorsReopenCwd, makeSessionLifecycle } from '@lib/orchestration/harness/sessionLifecycle';
 import { historyEntryFromNew } from '@lib/orchestration/harness/sessionMaterialize';
 import * as sessionRpc from '@lib/orchestration/harness/sessionRpc';
-import { renameSession } from '@lib/orchestration/harness/sessionVerbs';
+import { renameSession, rewindSession } from '@lib/orchestration/harness/sessionVerbs';
 import {
   canCancelSubagent,
   descendantSubagents,
@@ -711,6 +712,7 @@ export const makeHubHarness = Effect.fnUntraced(function* (
 
     prompt: (ref, text) => run(sendPromptTurn(registry, { ...ref, text })),
     promptTurn: input => run(sendPromptTurn(registry, input)),
+    rewind: input => rewindSession(registry, input),
 
     sendDraft: (input, refs, inlines) =>
       run(
@@ -718,12 +720,17 @@ export const makeHubHarness = Effect.fnUntraced(function* (
           Effect.flatMap(attachments => sendPromptTurn(registry, { ...input, attachments })),
         ),
       ),
-    steerDraft: (input, refs, inlines) =>
-      run(
-        prepareAttachments(input.launchTarget, refs, inlines).pipe(
-          Effect.flatMap(attachments => steerPromptTurn(registry, { ...input, attachments })),
+    steerDraft: (input, refs, inlines) => {
+      const prepare = run(prepareAttachments(input.launchTarget, refs, inlines)).pipe(
+        Effect.catchTag(
+          'BadArgument',
+          () => new ImageAttachmentRejected({ message: 'Could not prepare the image path' }),
         ),
-      ),
+      );
+      return run(
+        prepare.pipe(Effect.flatMap(attachments => steerPromptTurn(registry, { ...input, attachments }, prepare))),
+      );
+    },
 
     cancel: (ref: SessionKey) => {
       const child = subagentsOf(ref.launchTarget)[ref.sessionId];
@@ -798,7 +805,10 @@ export type HubHarness = {
     ref: SessionKey,
     config: ConfigOptionValues,
     stillCurrent: () => boolean,
-  ) => Effect.Effect<{ readonly stoppedEarly: boolean }>;
+  ) => Effect.Effect<NewSessionConfigResult>;
+  readonly rewind: (
+    input: SessionKey & { readonly cursorId: string; readonly owner: string },
+  ) => Effect.Effect<boolean, unknown>;
   readonly createSession: (
     launchTarget: AgentLaunchTarget,
     cwd: string,

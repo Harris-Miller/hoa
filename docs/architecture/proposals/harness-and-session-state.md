@@ -311,7 +311,7 @@ The steering and queueing rules are in [desktop ADR 0018](../../../apps/desktop/
 
 #### Images sent to a Provider
 
-- The Hub prepares any path-backed images from the current file when it dispatches the prompt, including when a Queued message starts. It uses the Provider's existing ACP capability rules for embedded images and resource links.
+- The Hub prepares any path-backed images from the current file when it dispatches the prompt, including when a Queued message starts or Steering falls back to Send. It uses the Provider's existing ACP capability rules for embedded images and resource links.
 - When the Provider receives embedded images, the prompt can contain up to 10 images, 5 MiB decoded per image, and 15 MiB decoded total. The Hub validates the actual bytes from both inline and path-backed attachments. A file reference over `/clients` consumes no inline image budget on that connection.
 - The Hub prepares and validates image data outside the state transition, then checks that the submitted draft or Queued message is still current before consuming it. If an image needed for dispatch is unreadable or the embedded data exceeds a limit, Send reports the error and leaves the draft available. A Queued prompt that fails this preflight returns its content to the shared draft with an error.
 
@@ -319,7 +319,7 @@ The steering and queueing rules are in [desktop ADR 0018](../../../apps/desktop/
 
 - A Handoff locks Send on its source Session in every window, and on all Sessions in the window that started it, until the target's first prompt is sent.
 - Each window can run one Handoff or Retry at a time, including destination preparation. The target inherits the source Project and cwd by default. A request can choose a destination Project and cwd. A target that was tracked before a failed first Send retains its lineage. The Hub keeps the saved Handoff available for Retry if that Send fails or is cancelled, even after dispatch has released the Send lock.
-- A Handoff that prompts the source requires a bound Hub MCP credential. The source Prompt turn times out after five minutes without a Pending interaction. While an interaction waits for a reply, the timeout pauses. First Send and Handoff apply Recommended values for options the caller did not choose. A Handoff target retains its chosen Config options across retries, and each tracked attempt links to the source's accepted `submit_handoff` call when one was used.
+- A Handoff that prompts the source requires a bound Hub MCP credential and accepts a document only during its source Prompt turn. The source Prompt turn times out after five minutes without a Pending interaction. While an interaction waits for a reply, the timeout pauses. First Send and Handoff apply Recommended values for options the caller did not choose. If a usable Provider rejects a Recommended value on First Send, the Hub logs the failure and continues. A Handoff target retains its chosen Config options across retries, and each tracked attempt links to the source's accepted `submit_handoff` call when one was used.
 - The starting window is attached to both the source and the target. It follows a foreground Handoff from the source or when it explicitly retries. A newer Selection during target preparation takes precedence. A background Handoff leaves Selection unchanged.
 
 ### Closing and removing sessions

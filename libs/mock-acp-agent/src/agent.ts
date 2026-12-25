@@ -375,6 +375,9 @@ export const makeMockAgent = (scenario: Scenario): AgentApp => {
       .onRequest(methods.agent.session.setConfigOption, ({ params }) => {
         const state = requireSession(params.sessionId);
         const option = state.configOptions.find(candidate => candidate.id === params.configId);
+        if (params.configId === scenario.refusedConfigOption) {
+          throw RequestError.invalidParams({ configId: params.configId }, 'Mock Agent refused the Config change');
+        }
         if (option === undefined || typeof params.value !== 'string') {
           throw RequestError.invalidParams({ configId: params.configId }, `unknown select option "${params.configId}"`);
         }
