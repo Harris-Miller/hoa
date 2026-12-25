@@ -31,14 +31,18 @@ import {
   SpawnSubagentArgs,
   WaitSubagentArgs,
 } from '@lib/orchestration/protocol';
-import type { HubToolName, SessionKey, StoreError, SubagentRecord } from '@lib/orchestration/protocol';
+import type {
+  HUB_TOOL_RESULTS,
+  HubToolName,
+  SessionKey,
+  StoreError,
+  SubagentRecord,
+} from '@lib/orchestration/protocol';
 import { ACP_CHILD_SESSION_ID, boundedAcpTelemetryId, sessionAttributes } from '@lib/orchestration/telemetryKeys';
 import { Deferred, Effect, Option, Schema, Semaphore, Stream } from 'effect';
 import { AtomRegistry } from 'effect/reactivity';
 
 import type { HubHarness } from '../harness.ts';
-import { notConnected } from '../state.ts';
-import type { CallResult } from '../state.ts';
 import type { makeHubStore } from '../store/hubStore.ts';
 
 type ChildOutcome = {
@@ -58,10 +62,14 @@ type Child = {
   readonly background: boolean;
 };
 
-const success = (result: unknown): CallResult => ({ isError: false, result });
-const failure = (reason: string, message: string, details: object = {}): CallResult => ({
-  isError: true,
-  result: { message, reason, ...details },
+const success = <Name extends HubToolName>(result: (typeof HUB_TOOL_RESULTS)[Name]['success']['Type']) => ({
+  isError: false as const,
+  result,
+});
+
+const failure = <Name extends HubToolName>(result: (typeof HUB_TOOL_RESULTS)[Name]['failure']['Type']) => ({
+  isError: true as const,
+  result,
 });
 
 export const makeSubagentTools = (
@@ -238,13 +246,17 @@ export const makeSubagentTools = (
   const spawn = Effect.fn('startSpawnedSubagent')(function* (caller: SessionKey, args: typeof SpawnSubagentArgs.Type) {
     yield* Effect.annotateCurrentSpan(sessionAttributes(caller.launchTarget, caller.sessionId));
     const launchTarget = knownLaunchTarget(args.launchTarget);
-    if (launchTarget === undefined) return failure('unknown_launch_target', 'Unknown Provider.');
+    if (launchTarget === undefined) {
+      return failure<'spawn_subagent'>({ reason: 'unknown_launch_target', message: 'Unknown Provider.' });
+    }
     const parent = currentSession(caller);
     const cwd = args.cwd ?? parent?.cwd;
     const directories = args.additionalDirectories ?? parent?.additionalDirectories;
-    if (parent?.pendingClientRequest !== 'prompt') return failure('caller_turn_ended', 'The parent turn ended.');
+    if (parent?.pendingClientRequest !== 'prompt') {
+      return failure<'spawn_subagent'>({ reason: 'caller_turn_ended', message: 'The parent turn ended.' });
+    }
     if (cwd === undefined || [cwd, ...(directories ?? [])].some(path => !isAbsolute(path) || path.includes('\0'))) {
-      return failure('invalid_path', 'Expected absolute workspace paths.');
+      return failure<'spawn_subagent'>({ reason: 'invalid_path', message: 'Expected absolute workspace paths.' });
     }
     const config = args.configOptions ?? {};
     const root = harness.rootOf(caller);
@@ -269,7 +281,7 @@ export const makeSubagentTools = (
           .length >=
         24
     ) {
-      return failure('start_failed', 'The live subagent limit was reached.');
+      return failure<'spawn_subagent'>({ reason: 'start_failed', message: 'The live subagent limit was reached.' });
     }
     const reservation = { parent: parentKey, root: key };
     starting.add(reservation);
@@ -283,7 +295,7 @@ export const makeSubagentTools = (
             ? undefined
             : 'The Provider has no Config option index.'
           : validateSubagentConfig(index, config);
-      if (invalid !== undefined) return failure('invalid_config', invalid);
+      if (invalid !== undefined) return failure<'spawn_subagent'>({ reason: 'invalid_config', message: invalid });
       const sessionId = yield* harness.createSession(launchTarget, cwd, {
         additionalDirectories: directories,
         parentSessionId: caller.sessionId,
@@ -299,7 +311,10 @@ export const makeSubagentTools = (
         currentSession(caller)?.pendingClientRequest !== 'prompt' ||
         currentSession(caller)?.promptCancelRequested === true
       ) {
-        return failure('caller_turn_ended', 'The parent turn ended before the child started.');
+        return failure<'spawn_subagent'>({
+          reason: 'caller_turn_ended',
+          message: 'The parent turn ended before the child started.',
+        });
       }
       harness.linkSubagent(ref, caller);
       const applied = yield* harness
@@ -310,10 +325,13 @@ export const makeSubagentTools = (
         currentSession(caller)?.pendingClientRequest !== 'prompt' ||
         currentSession(caller)?.promptCancelRequested === true
       ) {
-        return failure(applied.stoppedEarly ? 'invalid_config' : 'caller_turn_ended', 'The child could not start.');
+        return failure<'spawn_subagent'>({
+          reason: applied.stoppedEarly ? 'invalid_config' : 'caller_turn_ended',
+          message: 'The child could not start.',
+        });
       }
       if (currentSession(ref)?.status !== 'active') {
-        return failure('start_failed', 'The child session was disconnected.');
+        return failure<'spawn_subagent'>({ reason: 'start_failed', message: 'The child session was disconnected.' });
       }
       const record: SubagentRecord = {
         body: '',
@@ -355,22 +373,28 @@ export const makeSubagentTools = (
       yield* withStore(store => store.recordSessionLink({ from: caller, kind: 'subagent', to: ref })).pipe(
         Effect.catch(() => Effect.logWarning('Could not record Spawned subagent lineage')),
       );
-      if (args.runInBackground === true) return success({ subagent: record });
+      if (args.runInBackground === true) return success<'spawn_subagent'>({ subagent: record });
       const outcome = yield* Deferred.await(child.done).pipe(Effect.timeoutOption(MAX_SUBAGENT_WAIT_MS));
       if (Option.isNone(outcome)) {
         child.collect = false;
-        return success({ subagent: child.record });
+        return success<'spawn_subagent'>({ subagent: child.record });
       }
       const settled = outcome.value;
       const resolved =
         settled.status === 'failed'
-          ? failure('child_failed', settled.body, { subagent: settled })
+          ? failure<'spawn_subagent'>({ reason: 'child_failed', message: settled.body, subagent: settled })
           : settled.status === 'cancelled'
-            ? failure('child_cancelled', 'The child was cancelled.', { subagent: settled })
-            : success({ subagent: settled });
+            ? failure<'spawn_subagent'>({
+                reason: 'child_cancelled',
+                message: 'The child was cancelled.',
+                subagent: settled,
+              })
+            : success<'spawn_subagent'>({ subagent: settled });
       return resolved;
     }).pipe(
-      Effect.catch(() => Effect.succeed(failure('start_failed', 'The child could not start.'))),
+      Effect.catch(() =>
+        Effect.succeed(failure<'spawn_subagent'>({ reason: 'start_failed', message: 'The child could not start.' })),
+      ),
       Effect.ensuring(
         Effect.suspend(() => {
           if (unstarted === undefined) return Effect.void;
@@ -394,7 +418,7 @@ export const makeSubagentTools = (
     const owned = (id: string) => direct(caller).find(child => child.record.id === id);
     switch (tool) {
       case 'list_subagent_targets':
-        return success({
+        return success<'list_subagent_targets'>({
           targets: describeSubagentTargets(
             MOUNTED_AGENT_LAUNCH_TARGETS.flatMap(launchTarget => {
               const snapshot = committedHarnessSnapshot(registry, launchTarget);
@@ -414,28 +438,42 @@ export const makeSubagentTools = (
         });
       case 'spawn_subagent': {
         const args = Schema.decodeUnknownOption(SpawnSubagentArgs)(input);
-        return Option.isSome(args) ? yield* spawn(caller, args.value) : notConnected('Invalid subagent parameters.');
+        return Option.isSome(args)
+          ? yield* spawn(caller, args.value)
+          : failure<'spawn_subagent'>({ reason: 'not_connected', message: 'Invalid subagent parameters.' });
       }
       case 'cancel_subagent': {
         const args = Schema.decodeUnknownOption(CancelSubagentArgs)(input);
-        if (Option.isNone(args)) return notConnected('Invalid cancellation parameters.');
+        if (Option.isNone(args)) {
+          return failure<'cancel_subagent'>({ reason: 'not_connected', message: 'Invalid cancellation parameters.' });
+        }
         const { subagentId } = args.value;
         const child = owned(subagentId);
-        if (child === undefined) return failure('unknown_subagent', 'Unknown subagent.', { unknownIds: [subagentId] });
+        if (child === undefined) {
+          return failure<'cancel_subagent'>({
+            reason: 'unknown_subagent',
+            message: 'Unknown subagent.',
+            unknownIds: [subagentId],
+          });
+        }
         if (child.record.status !== 'running') {
-          return success({ message: 'The child already finished.', status: 'already_finished' });
+          return success<'cancel_subagent'>({ message: 'The child already finished.', status: 'already_finished' });
         }
         child.cancelRequested = true;
         yield* harness.cancel(child.ref).pipe(Effect.ignore);
-        return success({ message: 'Cancellation requested.', status: 'cancel_requested' });
+        return success<'cancel_subagent'>({ message: 'Cancellation requested.', status: 'cancel_requested' });
       }
       case 'wait_subagent': {
         const args = Schema.decodeUnknownOption(WaitSubagentArgs)(input);
-        if (Option.isNone(args)) return notConnected('Invalid wait parameters.');
+        if (Option.isNone(args)) {
+          return failure<'wait_subagent'>({ reason: 'not_connected', message: 'Invalid wait parameters.' });
+        }
         const { ids, timeoutMs } = args.value;
         const links = ids.map(owned);
         const unknownIds = ids.filter((_, index) => links[index] === undefined);
-        if (unknownIds.length > 0) return failure('unknown_subagent', 'Unknown subagent.', { unknownIds });
+        if (unknownIds.length > 0) {
+          return failure<'wait_subagent'>({ reason: 'unknown_subagent', message: 'Unknown subagent.', unknownIds });
+        }
         const held = links.filter(child => child !== undefined);
         const all = Effect.forEach(held, child => Deferred.await(child.done), { concurrency: 'unbounded' });
         if (timeoutMs === undefined) yield* all;
@@ -443,7 +481,7 @@ export const makeSubagentTools = (
         for (const child of held) {
           if (child.record.status !== 'running') child.collect = true;
         }
-        return success({ subagents: held.map(child => child.record) });
+        return success<'wait_subagent'>({ subagents: held.map(child => child.record) });
       }
     }
   });

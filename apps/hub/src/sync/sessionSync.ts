@@ -63,6 +63,8 @@ import type {
   SessionKey,
   StoreError,
   StoreOps,
+  SubmitHandoffFailure,
+  SubmitHandoffSuccess,
 } from '@lib/orchestration/protocol';
 import { sessionAttributes } from '@lib/orchestration/telemetryKeys';
 import {
@@ -1052,27 +1054,31 @@ export const makeSessionSync = Effect.fnUntraced(function* (
     },
     toolCall: (caller, tool, args) => {
       if (tool !== 'submit_handoff') return subagents.call(caller, tool, args);
-      return Effect.sync(() => {
-        const decoded = Schema.decodeUnknownOption(SubmitHandoffArgs)(args);
-        if (decoded._tag === 'None') {
-          return {
-            isError: true,
-            result: { message: 'Submit a valid Handoff document.', reason: 'invalid_arguments' },
-          };
-        }
-        const pending = handoffs.get(sessionKey(caller));
-        if (pending === undefined) {
-          return { isError: true, result: { message: 'No Handoff was requested.', reason: 'not_requested' } };
-        }
-        if (pending.document !== undefined) {
-          return {
-            isError: true,
-            result: { message: 'A document was already submitted.', reason: 'already_submitted' },
-          };
-        }
-        pending.document = renderHandoffDocument(decoded.value);
-        return { isError: false, result: { message: HANDOFF_RECEIVED_TEXT } };
-      });
+      return Effect.sync(
+        ():
+          | { isError: true; result: typeof SubmitHandoffFailure.Type }
+          | { isError: false; result: typeof SubmitHandoffSuccess.Type } => {
+          const decoded = Schema.decodeUnknownOption(SubmitHandoffArgs)(args);
+          if (decoded._tag === 'None') {
+            return {
+              isError: true,
+              result: { message: 'Submit a valid Handoff document.', reason: 'invalid_arguments' },
+            };
+          }
+          const pending = handoffs.get(sessionKey(caller));
+          if (pending === undefined) {
+            return { isError: true, result: { message: 'No Handoff was requested.', reason: 'not_requested' } };
+          }
+          if (pending.document !== undefined) {
+            return {
+              isError: true,
+              result: { message: 'A document was already submitted.', reason: 'already_submitted' },
+            };
+          }
+          pending.document = renderHandoffDocument(decoded.value);
+          return { isError: false, result: { message: HANDOFF_RECEIVED_TEXT } };
+        },
+      );
     },
     connect: ({ close, send, windowId }) =>
       Effect.gen(function* () {
