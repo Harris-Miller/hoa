@@ -23,6 +23,7 @@ import {
   setMirrorWorkState,
 } from '@lib/orchestration/harness/harnessStateTransitions';
 import { awaitTurnEnd, SharedDraftUnavailable } from '@lib/orchestration/harness/promptTurn';
+import { MAX_LIVE_CHILDREN, MAX_LIVE_DESCENDANTS, MAX_SPAWN_DEPTH } from '@lib/orchestration/harness/subagent';
 import { buildSubagentReportText } from '@lib/orchestration/harness/subagentResult';
 import { describeSubagentTargets, validateSubagentConfig } from '@lib/orchestration/harness/subagentTargets';
 import {
@@ -266,21 +267,21 @@ export const makeSubagentTools = (
     const inFlight = [...starting].filter(start => start.root === key);
     let depth = 0;
     let ancestor = caller;
-    while (depth < 3) {
+    while (depth < MAX_SPAWN_DEPTH) {
       const link = children.get(sessionKey(ancestor));
       if (link === undefined) break;
       depth += 1;
       ancestor = link.parent;
     }
     if (
-      depth >= 3 ||
+      depth >= MAX_SPAWN_DEPTH ||
       inFlight.filter(start => start.parent === parentKey).length +
         direct(caller).filter(child => child.record.status === 'running').length >=
-        8 ||
+        MAX_LIVE_CHILDREN ||
       inFlight.length +
         [...children.values()].filter(child => sessionKey(child.root) === key && child.record.status === 'running')
           .length >=
-        24
+        MAX_LIVE_DESCENDANTS
     ) {
       return failure<'spawn_subagent'>({ reason: 'start_failed', message: 'The live subagent limit was reached.' });
     }

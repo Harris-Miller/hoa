@@ -11,6 +11,7 @@ import { configOptionIndexAtom } from '@lib/orchestration/harness/backendAtoms';
 import { backendHarnessSnapshotAtom, updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
 import {
   addCreatedSession,
+  answerPermission,
   beginRewind,
   endRewind,
   raisePermission,
@@ -30,6 +31,7 @@ import type {
   SummaryFeedState,
 } from '@lib/orchestration/protocol';
 import { Deferred, Effect, Fiber, Option, Redacted, Schedule } from 'effect';
+import { TestClock } from 'effect/testing';
 
 import { testHubDatabase } from './databaseTesting.ts';
 import { startHub } from './hub.ts';
@@ -438,9 +440,9 @@ describe('session sync', () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live('routes turn-end Attention to the latest Attached window after the sender expires and reconnects', () =>
+  it.effect('routes Attention to the Attached window that listed imports most recently', () =>
     Effect.gen(function* () {
-      const { open, port } = yield* hubWith('permission');
+      const { harness, home, open, port } = yield* hubWith('permission');
       const ref = yield* open;
       const sender = yield* openWindow(port, 'sender');
       const earlier = yield* openWindow(port, 'earlier');
@@ -463,26 +465,27 @@ describe('session sync', () => {
         type: 'command',
       });
       const state = yield* latest.session(ref, waiting);
-      const pending = state.session!.pendingPermission!;
+      assert.isDefined(state.session!.pendingPermission);
       sender.client.close();
       yield* Effect.promise(() => sender.client.waitClosed);
       yield* Effect.sleep('650 millis');
       const resumed = yield* openWindow(port, 'sender');
-      latest.client.send({
-        commandId: 'reply',
-        input: { ...ref, interactionId: pending.id, optionId: 'allow' },
-        op: 'answerPermission',
-        type: 'command',
+      yield* earlier.command('imports', 'listImportSessions', { cwd: join(home, 'workspace'), launchTarget: TARGET });
+      const pending = harness.registry.get(backendHarnessSnapshotAtom(TARGET)).sessions[ref.sessionId]
+        .pendingPermission!;
+      pending.resolve({ outcome: { optionId: 'allow', outcome: 'selected' } });
+      updateHarnessSnapshot(harness.registry, TARGET, snapshot => {
+        return answerPermission(snapshot, ref.sessionId, pending);
       });
       const attention = yield* until(() =>
-        latest.client.received.find(
+        earlier.client.received.find(
           frame => frame.type === 'attention' && (frame.event as { kind: string }).kind === 'turn-ended',
         ),
       );
       assert.deepStrictEqual(attention.event, { ...ref, kind: 'turn-ended', stopReason: 'end_turn' });
-      assert.isFalse(earlier.client.received.some(frame => frame.type === 'attention'));
+      assert.isFalse(latest.client.received.some(frame => frame.type === 'attention'));
       assert.isFalse(resumed.client.received.some(frame => frame.type === 'attention'));
-    }).pipe(Effect.scoped),
+    }).pipe(Effect.scoped, TestClock.withLive),
   );
 
   it.live('disables and enables the Provider in the isolated Dev Hub without rewriting settings', () =>
@@ -1139,11 +1142,12 @@ describe('session sync', () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live('keeps a submitted Handoff after the starting attachment expires and navigates the retrying window', () =>
+  it.effect('keeps a Handoff waiting on input after the starting attachment expires and anchors the retry', () =>
     Effect.gen(function* () {
       const { harness, home, open, port } = yield* hubWith('permission', {
         localMcp: true,
         params: 'handoff=true,steering=true',
+        sync: { handoffSourceTimeout: '2 seconds' },
       });
       mkdirSync(join(home, 'destination'));
       const ref = yield* open;
@@ -1188,6 +1192,10 @@ describe('session sync', () => {
         type: 'command',
       });
       const source = yield* peer.session(ref, waiting);
+      const marker = source.session?.transcript.items.find(
+        item => item.kind === 'tool_call' && item.handoffAccepted === true,
+      );
+      assert.isTrue(marker?.kind === 'tool_call');
       starting.client.send({
         commandId: 'overlapping-handoff',
         input: { ...other, mode: 'implement_plan', planFile: join(home, 'plan.md'), target: TARGET },
@@ -1215,7 +1223,7 @@ describe('session sync', () => {
       assert.strictEqual(yield* command('edit-queue-other', 'editQueued', other), 'ok');
       starting.client.close();
       yield* Effect.promise(() => starting.client.waitClosed);
-      yield* Effect.sleep('650 millis');
+      yield* Effect.sleep('2200 millis');
       assert.isFalse(peer.client.received.some(frame => frame.type === 'selectionChanged'));
       peer.select(null);
       peer.client.send({
@@ -1249,14 +1257,25 @@ describe('session sync', () => {
       const seeded = yield* peer.session(target, state => texts(state).includes('Run checks'));
       assert.strictEqual(seeded.session?.cwd, join(home, 'destination'));
       assert.deepStrictEqual(seeded.session?.additionalDirectories, [join(home, 'workspace')]);
-    }).pipe(Effect.scoped),
+      const links = yield* peer.store<readonly { kind: string; to: SessionKey; toolCallId?: string }[]>(
+        'handoff-lineage',
+        'listSessionLinks',
+        ref,
+      );
+      assert.strictEqual(
+        links.find(link => link.kind === 'handoff' && link.to.sessionId === target.sessionId)?.toolCallId,
+        marker?.kind === 'tool_call' ? marker.toolCallId : undefined,
+      );
+    }).pipe(Effect.scoped, TestClock.withLive),
   );
 
-  it.live('publishes Retry only after a dispatched Handoff target fails', () =>
+  it.effect('reserves a background Handoff through target completion and keeps its config on retry', () =>
     Effect.gen(function* () {
-      const { harness, home, open, port } = yield* hubWith('permission', { localMcp: true });
+      const { harness, home, open, port } = yield* hubWith('permission', { localMcp: true, params: 'config=true' });
       const source = yield* open;
+      const other = yield* open;
       const window = yield* openWindow(port, 'late-handoff-failure');
+      window.select(other);
       window.select(source);
       window.subscribe(source);
       const rejectTarget = yield* Deferred.make<undefined>();
@@ -1272,14 +1291,22 @@ describe('session sync', () => {
           );
         }) satisfies typeof promptTurn,
       });
-      const started = yield* window.command('handoff', 'startHandoff', {
-        ...source,
+      const destination = {
+        background: true,
+        config: { model: 'other-model' },
         mode: 'implement_plan',
         planFile: join(home, 'plan.md'),
         target: TARGET,
-      });
+      };
+      const started = yield* window.command('handoff', 'startHandoff', { ...source, ...destination });
       assert.strictEqual(started.status, 'accepted');
       assert.strictEqual((yield* window.command('early-retry', 'retryHandoff', source)).status, 'refused');
+      window.select(other);
+      assert.strictEqual(
+        (yield* window.command('overlap', 'startHandoff', { ...other, ...destination })).status,
+        'refused',
+      );
+      assert.isFalse(window.client.received.some(frame => frame.type === 'selectionChanged'));
       yield* window.session(source, state => state.handoffReady === false);
       yield* Deferred.succeed(rejectTarget, undefined);
       yield* until(() =>
@@ -1295,10 +1322,14 @@ describe('session sync', () => {
       assert.notDeepEqual(target, started.session);
       window.subscribe(target);
       const state = yield* window.session(target, waiting);
+      assert.isTrue(
+        state.session?.configuration?.some(option => option.id === 'model' && option.currentValue === 'other-model'),
+      );
+      assert.isFalse(window.client.received.some(frame => frame.type === 'selectionChanged'));
       assert.strictEqual(
         (yield* window.command('allow', 'answerPermission', {
           ...target,
-          interactionId: state.session!.pendingPermission!.id,
+          interactionId: state.session.pendingPermission!.id,
           optionId: 'allow',
         })).status,
         'ok',
@@ -1306,7 +1337,30 @@ describe('session sync', () => {
       yield* window.session(target, latest => latest.session?.pendingClientRequest === undefined);
       yield* window.session(source, latest => latest.handoffReady === false);
       assert.strictEqual((yield* window.command('retry-finished', 'retryHandoff', source)).status, 'refused');
-    }).pipe(Effect.scoped),
+    }).pipe(Effect.scoped, TestClock.withLive),
+  );
+
+  it.effect('times out a stalled Handoff source without a Pending interaction and unlocks Send', () =>
+    Effect.gen(function* () {
+      const { open, port } = yield* hubWith('cancel-midstream', {
+        localMcp: true,
+        sync: { handoffSourceTimeout: '500 millis' },
+      });
+      const source = yield* open;
+      const window = yield* openWindow(port, 'handoff-source-timeout');
+      window.select(source);
+      window.subscribe(source);
+      const handoff = window.command('stalled', 'startHandoff', { ...source, mode: 'continue', target: TARGET });
+      yield* window.session(source, state => state.session?.pendingClientRequest === 'prompt');
+      assert.strictEqual((yield* handoff).status, 'refused');
+      yield* window.session(source, state => state.session?.pendingClientRequest === undefined);
+      assert.strictEqual(
+        (yield* window.command('draft', 'replaceDraft', { ...source, text: 'New prompt', version: 0 })).status,
+        'ok',
+      );
+      assert.strictEqual((yield* window.command('send', 'send', { ...source, version: 1 })).status, 'accepted');
+      yield* window.command('cancel', 'cancel', source);
+    }).pipe(Effect.scoped, TestClock.withLive),
   );
 
   it.live('holds a queued source message until the Handoff target dispatches', () =>
@@ -1489,9 +1543,9 @@ describe('session sync', () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live('discards a partial Composer transfer and confirms acceptance after a reconnect', () =>
+  it.effect('discards a partial Composer transfer and confirms Send after losing its acknowledgement', () =>
     Effect.gen(function* () {
-      const { open, port } = yield* hubWith('permission');
+      const { harness, open, port } = yield* hubWith('permission');
       const ref = yield* open;
       const before = yield* openWindow(port, 'reconnect');
       before.select(ref);
@@ -1524,16 +1578,35 @@ describe('session sync', () => {
         after.client.send({ commandId: 'partial', count: 2, data, index, type: 'commandChunk' });
       }
       const { draft } = yield* after.session(ref, state => state.draft?.text === 'retain me');
+      const committed = yield* Deferred.make<undefined>();
+      const allowAcknowledgement = yield* Deferred.make<undefined>();
+      const { sendDraft } = harness;
+      Object.assign(harness, {
+        sendDraft: ((input, ...args) =>
+          sendDraft(
+            {
+              ...input,
+              onAccepted: Deferred.succeed(committed, undefined).pipe(
+                Effect.andThen(Deferred.await(allowAcknowledgement)),
+                Effect.andThen(input.onAccepted ?? Effect.void),
+              ),
+            },
+            ...args,
+          )) satisfies typeof sendDraft,
+      });
       after.client.send({
         commandId: 'submitted',
         input: { ...ref, version: draft!.version },
         op: 'send',
         type: 'command',
       });
-      yield* after.session(ref, waiting);
+      yield* Deferred.await(committed);
       after.client.close();
+      yield* Effect.promise(() => after.client.waitClosed);
+      assert.isFalse(after.client.received.some(frame => frame.commandId === 'submitted'));
       const resumed = yield* openWindow(port, 'reconnect');
       resumed.subscribe(ref);
+      yield* Deferred.succeed(allowAcknowledgement, undefined);
       const accepted = yield* resumed.session(ref, waiting);
       const message = accepted.session?.transcript.items.find(item => item.kind === 'user_message');
       assert.deepStrictEqual(message?.acceptance, { commandId: 'submitted', draftVersion: draft!.version });
@@ -1548,7 +1621,41 @@ describe('session sync', () => {
       reconnected.subscribe(ref);
       const recovered = yield* reconnected.session(ref, state => state.session === null);
       assert.deepStrictEqual(recovered.acceptedSends, released.acceptedSends);
-    }).pipe(Effect.scoped),
+    }).pipe(Effect.scoped, TestClock.withLive),
+  );
+
+  it.effect('keeps an admitted Send through a reconnect before the Hub accepts it', () =>
+    Effect.gen(function* () {
+      const { harness, open, port } = yield* hubWith('permission');
+      const ref = yield* open;
+      const window = yield* openWindow(port, 'before-acceptance');
+      window.select(ref);
+      assert.strictEqual(
+        (yield* window.command('draft', 'replaceDraft', { ...ref, text: 'Keep in flight', version: 0 })).status,
+        'ok',
+      );
+      const preflight = yield* Deferred.make<undefined>();
+      const allowAcceptance = yield* Deferred.make<undefined>();
+      const { sendDraft } = harness;
+      Object.assign(harness, {
+        sendDraft: ((...args) =>
+          Deferred.succeed(preflight, undefined).pipe(
+            Effect.andThen(Deferred.await(allowAcceptance)),
+            Effect.andThen(sendDraft(...args)),
+          )) satisfies typeof sendDraft,
+      });
+      window.client.send({ commandId: 'send', input: { ...ref, version: 1 }, op: 'send', type: 'command' });
+      yield* Deferred.await(preflight);
+      window.client.close();
+      yield* Effect.promise(() => window.client.waitClosed);
+      const resumed = yield* openWindow(port, 'before-acceptance');
+      resumed.subscribe(ref);
+      const unconfirmed = yield* resumed.session(ref, state => state.draft?.version === 1);
+      assert.isUndefined(unconfirmed.acceptedSends);
+      yield* Deferred.succeed(allowAcceptance, undefined);
+      const accepted = yield* resumed.session(ref, waiting);
+      assert.deepStrictEqual(accepted.acceptedSends, [{ commandId: 'send', draftVersion: 1 }]);
+    }).pipe(Effect.scoped, TestClock.withLive),
   );
 
   it.live('uses the Bound Session for First Send and confirms a repeated First Send with the same ID', () =>

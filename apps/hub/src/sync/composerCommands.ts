@@ -65,34 +65,13 @@ export const makeComposerCommands = (
   awaitQueuedDispatch: (ref: SessionKey, canDispatch: TurnHooks['canDispatchQueued']) => Effect.Effect<boolean>,
   clock: Clock.Clock,
 ) => {
-  const imageSessions = new Map<string, SessionKey>();
-  const images = new Map<
-    string,
-    Map<
-      string,
-      { readonly wire: InlineImage; readonly attachment: ComposerImageAttachment; readonly uploadedAt: number }
-    >
-  >();
-  let heldImageBytes = 0;
-  const uploadLimit = 128 * 1024 * 1024;
-  // Uploaded IDs may reach a draft in a later command. Keep a short grace period for that gap.
-  const evictUnreferenced = (needed: number, now: number) => {
-    const cutoff = now - 60_000;
-    for (const [key, owner] of imageSessions) {
-      const draft = committedHarnessSnapshot(harness.registry, owner.launchTarget).drafts?.[owner.sessionId];
-      const retained = new Set(
-        [...(draft?.attachments ?? []), ...(draft?.queued?.attachments ?? [])].map(item => item.id),
-      );
-      const stored = images.get(key);
-      for (const [id, { attachment, uploadedAt }] of stored ?? []) {
-        if (uploadedAt < cutoff && !retained.has(id)) {
-          stored?.delete(id);
-          heldImageBytes -= attachment.byteLength;
-          if (heldImageBytes + needed <= uploadLimit) return;
-        }
-      }
-    }
+  type StoredImage = {
+    readonly wire: InlineImage;
+    readonly attachment: ComposerImageAttachment;
+    readonly uploadedAt: number;
   };
+  const images = new Map<string, Map<string, StoredImage>>();
+  const pendingUploadLimit = 128 * 1024 * 1024;
   const dispatchers = new Map<string, Deferred.Deferred<undefined>>();
   const stopWaitingToDispatch = (ref: SessionKey): void => {
     const key = sessionKey(ref);
@@ -105,9 +84,7 @@ export const makeComposerCommands = (
     new Map([...(images.get(sessionKey(ref)) ?? [])].map(([id, image]) => [id, image.attachment]));
   const uploadImage = (ref: SessionKey, image: InlineImage): boolean => {
     const key = sessionKey(ref);
-    const stored =
-      images.get(key) ??
-      new Map<string, { wire: InlineImage; attachment: ComposerImageAttachment; uploadedAt: number }>();
+    const stored = images.get(key) ?? new Map<string, StoredImage>();
     const existing = stored.get(image.id)?.wire;
     if (existing !== undefined) {
       return existing.data === image.data && existing.mimeType === image.mimeType && existing.name === image.name;
@@ -122,8 +99,19 @@ export const makeComposerCommands = (
       return false;
     }
     const now = clock.currentTimeMillisUnsafe();
-    if (heldImageBytes + bytes.value.length > uploadLimit) evictUnreferenced(bytes.value.length, now);
-    if (heldImageBytes + bytes.value.length > uploadLimit) return false;
+    const draft = committedHarnessSnapshot(harness.registry, ref.launchTarget).drafts?.[ref.sessionId];
+    const retained = new Set(
+      [...(draft?.attachments ?? []), ...(draft?.queued?.attachments ?? [])].map(item => item.id),
+    );
+    let pendingBytes = bytes.value.length;
+    for (const [id, { attachment, uploadedAt }] of stored) {
+      if (!retained.has(id)) {
+        // Uploaded IDs may reach a draft in a later command. Keep a short grace period for that gap.
+        if (uploadedAt < now - 60_000) stored.delete(id);
+        else pendingBytes += attachment.byteLength;
+      }
+    }
+    if (pendingBytes > pendingUploadLimit) return false;
     const { id, mimeType, name, data } = image;
     stored.set(id, {
       attachment: {
@@ -136,16 +124,11 @@ export const makeComposerCommands = (
       uploadedAt: now,
       wire: image,
     });
-    imageSessions.set(key, ref);
     images.set(key, stored);
-    heldImageBytes += bytes.value.length;
     return true;
   };
   const deleteImages = (ref: SessionKey) => {
-    const key = sessionKey(ref);
-    for (const { attachment } of images.get(key)?.values() ?? []) heldImageBytes -= attachment.byteLength;
-    imageSessions.delete(key);
-    images.delete(key);
+    images.delete(sessionKey(ref));
   };
 
   const mergeDrafts = (

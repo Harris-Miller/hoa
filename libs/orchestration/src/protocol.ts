@@ -465,6 +465,18 @@ export const ProviderCommand = Schema.Struct({
 });
 export type ProviderCommand = typeof ProviderCommand.Type;
 
+const handoffDestinationFields = {
+  ...SessionKey.fields,
+  additionalDirectories: Schema.optionalKey(Schema.Array(Schema.String)),
+  background: Schema.optionalKey(Schema.Boolean),
+  config: Schema.optionalKey(ConfigValues),
+  cwd: Schema.optionalKey(Schema.String),
+  projectId: Schema.optionalKey(Schema.String),
+  seedText: Schema.optionalKey(Schema.String),
+  target: SessionKey.fields.launchTarget,
+  workspaceFile: Schema.optionalKey(Schema.String),
+};
+
 export const SessionCommand = Schema.Union([
   Schema.Struct({
     ...commandFields,
@@ -486,25 +498,13 @@ export const SessionCommand = Schema.Union([
     ...commandFields,
     input: Schema.Union([
       Schema.Struct({
-        ...SessionKey.fields,
+        ...handoffDestinationFields,
         mode: Schema.Literals(['continue', 'fresh_start', 'second_opinion']),
-        additionalDirectories: Schema.optionalKey(Schema.Array(Schema.String)),
-        cwd: Schema.optionalKey(Schema.String),
-        projectId: Schema.optionalKey(Schema.String),
-        seedText: Schema.optionalKey(Schema.String),
-        target: SessionKey.fields.launchTarget,
-        workspaceFile: Schema.optionalKey(Schema.String),
       }),
       Schema.Struct({
-        ...SessionKey.fields,
+        ...handoffDestinationFields,
         mode: Schema.Literal('implement_plan'),
         planFile: Schema.String,
-        additionalDirectories: Schema.optionalKey(Schema.Array(Schema.String)),
-        cwd: Schema.optionalKey(Schema.String),
-        projectId: Schema.optionalKey(Schema.String),
-        seedText: Schema.optionalKey(Schema.String),
-        target: SessionKey.fields.launchTarget,
-        workspaceFile: Schema.optionalKey(Schema.String),
       }),
     ]),
     op: Schema.Literal('startHandoff'),

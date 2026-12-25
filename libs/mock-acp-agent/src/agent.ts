@@ -109,6 +109,7 @@ const callHubTool = async (
   if (!response.ok || result.error !== undefined || result.result?.isError === true) {
     throw new Error('Hub tool call failed');
   }
+  return result.result;
 };
 
 export const makeMockAgent = (scenario: Scenario): AgentApp => {
@@ -189,7 +190,17 @@ export const makeMockAgent = (scenario: Scenario): AgentApp => {
       }
       case 'hubTool': {
         if (step.whenTextIncludes === undefined || promptText.includes(step.whenTextIncludes)) {
-          await callHubTool(requireSession(sessionId).mcpServers, step.name, step.args, signal);
+          const result = await callHubTool(requireSession(sessionId).mcpServers, step.name, step.args, signal);
+          if (step.reportToolCall === true) {
+            await update(client, sessionId, {
+              rawInput: step.args,
+              rawOutput: result,
+              sessionUpdate: 'tool_call',
+              status: 'completed',
+              title: `hoa-hub/${step.name}`,
+              toolCallId: crypto.randomUUID(),
+            });
+          }
         }
         return undefined;
       }

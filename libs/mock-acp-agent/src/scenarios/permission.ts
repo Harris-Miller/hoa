@@ -51,6 +51,7 @@ export const permission: ScenarioDefinition = {
                   args: { currentState: 'Source complete', goal: 'Continue the task', nextSteps: 'Run checks' },
                   kind: 'hubTool' as const,
                   name: 'submit_handoff',
+                  reportToolCall: true,
                   whenTextIncludes: 'calling the `submit_handoff`',
                 },
               ]
