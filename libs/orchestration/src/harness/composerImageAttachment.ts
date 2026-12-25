@@ -104,7 +104,7 @@ export const isImageLikeResourceLink = (block: unknown): boolean => {
 
 /** First cap (count / per-image / total decoded bytes) the list breaks, or `undefined` when it is within all of them. */
 export const imageAttachmentsRejection = (
-  attachments: readonly ComposerImageAttachment[],
+  attachments: readonly Pick<ComposerImageAttachment, 'byteLength' | 'mimeType' | 'name'>[],
 ): ImageAttachmentRejected | undefined => {
   const countRejected = imageCountRejection(attachments.length);
   if (countRejected !== undefined) {

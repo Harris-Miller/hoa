@@ -296,9 +296,9 @@ export const normalizeSessionInfo = (entry: unknown): NormalizedSessionInfo | un
 export const normalizeSessionInfoFromNew = (
   result: unknown,
   cwd: string,
+  fallbackUpdatedAt: string,
   directories?: SessionDirectories,
   systemPrompt?: SessionSystemPrompt,
-  fallbackUpdatedAt?: string,
 ): NormalizedSessionInfo | undefined => {
   if (!isRecord(result) || typeof result.sessionId !== 'string') {
     return undefined;
@@ -312,10 +312,7 @@ export const normalizeSessionInfoFromNew = (
     cwd,
     sessionId: result.sessionId,
     title: typeof result.title === 'string' ? result.title : undefined,
-    updatedAt:
-      typeof result.updatedAt === 'string'
-        ? result.updatedAt
-        : (fallbackUpdatedAt ?? new Date(Date.now()).toISOString()),
+    updatedAt: typeof result.updatedAt === 'string' ? result.updatedAt : fallbackUpdatedAt,
   });
 };
 

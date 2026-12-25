@@ -1081,6 +1081,7 @@ export const makeHubHarness = Effect.fnUntraced(function* (
         const historyEntry = historyEntryFromNew(
           { sessionId: ref.sessionId, updatedAt },
           session.cwd,
+          updatedAt,
           session,
           session.systemPrompt,
         );
@@ -1104,9 +1105,9 @@ export const makeHubHarness = Effect.fnUntraced(function* (
             ? historyEntryFromNew(
                 created.result,
                 created.cwd,
+                DateTime.formatIso(yield* DateTime.now),
                 created.directories,
                 created.systemPrompt,
-                DateTime.formatIso(yield* DateTime.now),
               )
             : undefined;
           if (committedHarnessSnapshot(registry, launchTarget).initializeResult !== initializeResult) {
@@ -1231,7 +1232,7 @@ export type HubHarness = {
     stillCurrent: () => boolean,
   ) => Effect.Effect<NewSessionConfigResult>;
   readonly rewind: (
-    input: SessionKey & { readonly cursorId: string; readonly owner: string },
+    input: SessionKey & { readonly cursorId: string; readonly owner: string; readonly canDispatch?: () => boolean },
   ) => Effect.Effect<boolean, unknown>;
   readonly createSession: (
     launchTarget: AgentLaunchTarget,

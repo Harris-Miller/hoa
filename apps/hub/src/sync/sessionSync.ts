@@ -1,9 +1,10 @@
-import { isAbsolute } from 'node:path';
-
 /**
  * Session sync over `/clients`: the feeds and which windows hold which Sessions. A window is identified by its Window ID,
  * which outlives a socket: its attachments are dropped only once no socket of it has been back for the grace period.
  */
+import { isAbsolute } from 'node:path';
+
+import { NodeFileSystem } from '@effect/platform-node';
 import { isRewindPending, isUsablePhase } from '@lib/orchestration/harness/acpSessionBootstrap';
 import type { BackendHarnessSnapshot, SessionSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
 import { ALL_AGENT_LAUNCH_TARGETS } from '@lib/orchestration/harness/agentLaunchTarget';
@@ -106,6 +107,7 @@ import {
   Tracer,
 } from 'effect';
 import type { Scope } from 'effect';
+import { FileSystem } from 'effect/FileSystem';
 import { Atom, AtomRegistry } from 'effect/reactivity';
 
 import type { HubHarness } from '../harness.ts';
@@ -836,7 +838,8 @@ export const makeSessionSync = Effect.fnUntraced(function* (
   });
 
   const clock = yield* Clock.Clock;
-  const composer = makeComposerCommands(harness, fork, awaitQueuedDispatch, clock);
+  const fs = yield* FileSystem.pipe(Effect.provide(NodeFileSystem.layer));
+  const composer = makeComposerCommands(harness, fork, awaitQueuedDispatch, clock, fs);
   fork(Effect.sync(composer.pruneImages).pipe(Effect.repeat(Schedule.spaced('1 minute')), Effect.asVoid));
 
   const snooze = (ref: SessionKey, canClose?: () => boolean) =>
@@ -1634,37 +1637,34 @@ export const makeSessionSync = Effect.fnUntraced(function* (
           sender: makeFeedSender(limits, send),
         };
         sockets.add(socket);
-        if (windowId !== undefined) {
-          const known = windows.has(windowId);
-          const window = windowOf(windowId);
-          window.current = socket;
-          if (window.appSessionId !== undefined && window.appSessionId !== appSessionId) {
-            releaseStaleBound(window);
-            window.handoffCompletion = undefined;
-          }
-          window.appSessionId = appSessionId;
-          if (window.handoffCompletion !== undefined) {
-            send({ event: window.handoffCompletion, type: 'attention' });
-          }
-          notifyAttachmentChange();
-          const { expiry } = window;
-          window.expiry = undefined;
-          if (expiry !== undefined) yield* Fiber.interrupt(expiry);
-          if (known) {
-            send({
-              ...(window.expiredSelection === null ? {} : { reopen: window.expiredSelection }),
-              selected: window.selected ?? window.expiredSelection,
-              type: 'windowRestored',
-            });
-          }
+        const known = windows.has(windowId);
+        const window = windowOf(windowId);
+        window.current = socket;
+        if (window.appSessionId !== undefined && window.appSessionId !== appSessionId) {
+          releaseStaleBound(window);
+          window.handoffCompletion = undefined;
         }
-        const isCurrent = () =>
-          sockets.has(socket) && windowId !== undefined && windows.get(windowId)?.current === socket;
+        window.appSessionId = appSessionId;
+        if (window.handoffCompletion !== undefined) {
+          send({ event: window.handoffCompletion, type: 'attention' });
+        }
+        notifyAttachmentChange();
+        const { expiry } = window;
+        window.expiry = undefined;
+        if (expiry !== undefined) yield* Fiber.interrupt(expiry);
+        if (known) {
+          send({
+            ...(window.expiredSelection === null ? {} : { reopen: window.expiredSelection }),
+            selected: window.selected ?? window.expiredSelection,
+            type: 'windowRestored',
+          });
+        }
+        const isCurrent = () => sockets.has(socket) && window.current === socket;
         const unsubscribeSettings =
           sendSettings === undefined
             ? undefined
             : harness.settings.subscribe(snapshot => {
-                if (windowId === undefined || isCurrent()) sendSettings(snapshot);
+                if (isCurrent()) sendSettings(snapshot);
               });
         const watchdog = fork(
           Effect.suspend(() => (socket.sender.stalled() ? close : Effect.void)).pipe(
@@ -1675,11 +1675,10 @@ export const makeSessionSync = Effect.fnUntraced(function* (
 
         let upload: { readonly commandId: string; readonly count: number; readonly parts: string[] } | undefined;
         const decodeChunk = (chunk: CommandChunk) => {
-          const current = windowId === undefined ? undefined : windows.get(windowId)?.current;
           const reject = (status: CommandResult['status']) => {
             send({ commandId: chunk.commandId, status, type: 'commandResult' });
           };
-          if (current !== socket) {
+          if (!isCurrent()) {
             reject('stale-socket');
             return;
           }
@@ -1731,7 +1730,6 @@ export const makeSessionSync = Effect.fnUntraced(function* (
               return;
             }
             case 'command': {
-              const window = windowId === undefined ? undefined : windows.get(windowId);
               const reply: CommandReply = (status, details) => {
                 send({
                   ...details,
@@ -1740,7 +1738,7 @@ export const makeSessionSync = Effect.fnUntraced(function* (
                   type: 'commandResult',
                 });
               };
-              if (window?.current !== socket) {
+              if (!isCurrent()) {
                 reply('stale-socket');
               } else if (message.op === 'getFirstSendReceipt') {
                 const saved = window.firstSends.get(message.input.attemptedCommandId);
@@ -2170,8 +2168,6 @@ export const makeSessionSync = Effect.fnUntraced(function* (
               return;
             }
             case 'selection': {
-              if (windowId === undefined) return;
-              const window = windowOf(windowId);
               // A replaced socket's late frame must not overwrite what its replacement shows.
               if (
                 window.current !== socket ||
@@ -2200,6 +2196,7 @@ export const makeSessionSync = Effect.fnUntraced(function* (
                     message.resetPreferences === true ? 'resetPreferences' : message.patch,
                     isCurrent,
                   );
+            if (status === 'ok' && isCurrent()) markActive(window);
             return { requestId: message.requestId, status, type: 'patchSettingsResult' } as const;
           }),
           disconnect: Effect.gen(function* () {
@@ -2207,8 +2204,6 @@ export const makeSessionSync = Effect.fnUntraced(function* (
             sockets.delete(socket);
             socket.feeds.forEach(forget);
             yield* Fiber.interrupt(watchdog);
-            if (windowId === undefined) return;
-            const window = windowOf(windowId);
             // A replaced socket has no authority over this Window ID's attachments.
             if (window.current !== socket) return;
             window.current = undefined;
@@ -2250,7 +2245,7 @@ export type SessionSync = {
         | { readonly reopen?: SessionKey; readonly selected: SessionKey | null; readonly type: 'windowRestored' },
     ) => void;
     readonly sendSettings?: ((frame: SettingsChangedFrame) => void) | undefined;
-    readonly windowId: string | undefined;
+    readonly windowId: string;
   }) => Effect.Effect<{
     readonly disconnect: Effect.Effect<void>;
     readonly handle: (message: SyncMessage) => void;

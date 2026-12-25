@@ -383,7 +383,7 @@ export function forkSession(
 
 /** AIR `_session/rewind`: drop the Session's history from a Cursor onward (needs the advertised `sessionRewind`). */
 export const rewindSession = Effect.fn('rewindSession')(
-  function* (launchTarget: AgentLaunchTarget, sessionId: string, cursorId: string) {
+  function* (launchTarget: AgentLaunchTarget, sessionId: string, cursorId: string, canDispatch?: () => boolean) {
     const connection = yield* requireBackendConnection(launchTarget);
     if (!connection.rewind) {
       return yield* new AgentCapabilityMissing({
@@ -393,6 +393,7 @@ export const rewindSession = Effect.fn('rewindSession')(
       });
     }
     yield* Effect.logInfo('Rewinding ACP session');
+    if (canDispatch?.() === false) return undefined;
     return yield* connection.sessionRewind({ sessionId, cursorId });
   },
   (effect, launchTarget, sessionId) =>

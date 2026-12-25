@@ -28,11 +28,11 @@ export type SessionActivationCarry = Partial<
 export const historyEntryFromNew = (
   result: unknown,
   cwd: string,
+  fallbackUpdatedAt: string,
   directories?: SessionDirectories,
   systemPrompt?: SessionSystemPrompt,
-  fallbackUpdatedAt?: string,
 ): NormalizedSessionInfo | undefined =>
-  normalizeSessionInfoFromNew(result, cwd, directories, systemPrompt, fallbackUpdatedAt);
+  normalizeSessionInfoFromNew(result, cwd, fallbackUpdatedAt, directories, systemPrompt);
 
 /** Build an active session snapshot with its Session configuration (+ optional carry fields). */
 export const buildActivatedSession = (

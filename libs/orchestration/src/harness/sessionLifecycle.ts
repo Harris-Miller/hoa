@@ -4,7 +4,7 @@
  */
 import type { HostServices } from '@lib/context-services';
 import { normalizeProjectDirectories } from '@lib/hoa-home';
-import { Effect, Exit, Option, Redacted, Schema, Stream } from 'effect';
+import { DateTime, Effect, Exit, Option, Redacted, Schema, Stream } from 'effect';
 import { AtomRegistry } from 'effect/reactivity';
 
 import { ACP_SESSION_LOAD_MODE } from '../telemetryKeys.ts';
@@ -577,7 +577,7 @@ export const makeSessionLifecycle = <EUnavailable, RCancel, RClear, RDirectories
       const forkedSessionId = result.sessionId;
       yield* Effect.annotateCurrentSpan(forkResponseTelemetry(result));
 
-      const createdEntry = historyEntryFromNew(result, arg.cwd, directories);
+      const createdEntry = historyEntryFromNew(result, arg.cwd, DateTime.formatIso(yield* DateTime.now), directories);
       if (createdEntry === undefined) {
         yield* Effect.logError('forkSession skipped; fork result missing sessionId').pipe(
           annotateLaunchTargetLogs(arg.launchTarget),

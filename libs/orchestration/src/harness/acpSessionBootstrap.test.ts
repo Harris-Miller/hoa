@@ -190,21 +190,22 @@ describe('isConfigProbeCwd / normalizeSessionHistory', () => {
 });
 
 describe('normalizeSessionInfoFromNew', () => {
-  it('stamps updatedAt from Date.now when session/new omits it', () => {
-    const before = Date.now();
-    const entry = normalizeSessionInfoFromNew({ sessionId: 's1' }, '/tmp/proj');
-    const after = Date.now();
+  it('uses the supplied timestamp when session/new omits it', () => {
+    const updatedAt = '2026-01-01T00:00:00.000Z';
+    const entry = normalizeSessionInfoFromNew({ sessionId: 's1' }, '/tmp/proj', updatedAt);
 
     assert.isDefined(entry);
     assert.strictEqual(entry.sessionId, 's1');
     assert.strictEqual(entry.cwd, '/tmp/proj');
-    assert.isDefined(entry.updatedAt);
-    const stamped = Date.parse(entry.updatedAt);
-    assert.isTrue(stamped >= before && stamped <= after);
+    assert.strictEqual(entry.updatedAt, updatedAt);
   });
 
   it('keeps server updatedAt when present', () => {
-    const entry = normalizeSessionInfoFromNew({ sessionId: 's1', updatedAt: '2024-01-01T00:00:00.000Z' }, '/tmp/proj');
+    const entry = normalizeSessionInfoFromNew(
+      { sessionId: 's1', updatedAt: '2024-01-01T00:00:00.000Z' },
+      '/tmp/proj',
+      '2026-01-01T00:00:00.000Z',
+    );
     assert.isDefined(entry);
     assert.strictEqual(entry.updatedAt, '2024-01-01T00:00:00.000Z');
   });

@@ -516,7 +516,11 @@ export const SessionCommand = Schema.Union([
   Schema.Struct({ ...commandFields, input: Schema.Struct(draftFields), op: Schema.Literal('steer') }),
   Schema.Struct({
     ...commandFields,
-    input: Schema.Struct({ ...SessionKey.fields, itemId: Schema.String }),
+    input: Schema.Struct({
+      ...SessionKey.fields,
+      itemId: Schema.String,
+      cursorId: Schema.optionalKey(Schema.String),
+    }),
     op: Schema.Literal('rewind'),
   }),
   Schema.Struct({

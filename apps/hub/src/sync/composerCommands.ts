@@ -8,6 +8,9 @@ import {
   IMAGE_ATTACH_MAX_BYTES_TOTAL,
   IMAGE_ATTACH_MAX_COUNT,
   ImageAttachmentRejected,
+  imageAttachmentsRejection,
+  imageCountRejection,
+  imageSizeRejection,
   isAllowedImageMimeType,
 } from '@lib/orchestration/harness/composerImageAttachment';
 import type { ComposerImageAttachment } from '@lib/orchestration/harness/composerImageAttachment';
@@ -37,6 +40,7 @@ import { sessionKey } from '@lib/orchestration/protocol';
 import type { CommandResult, InlineImage, SessionCommand, SessionKey } from '@lib/orchestration/protocol';
 import { Deferred, Effect, Option, Schema } from 'effect';
 import type { Clock } from 'effect';
+import type { FileSystem } from 'effect/FileSystem';
 
 import type { HubHarness } from '../harness.ts';
 
@@ -72,6 +76,7 @@ export const makeComposerCommands = (
   fork: (effect: Effect.Effect<void>) => unknown,
   awaitQueuedDispatch: (ref: SessionKey, canDispatch: TurnHooks['canDispatchQueued']) => Effect.Effect<boolean>,
   clock: Clock.Clock,
+  fs: FileSystem,
 ) => {
   type StoredImage = {
     readonly wire: InlineImage;
@@ -255,6 +260,38 @@ export const makeComposerCommands = (
         : isAbsolute(attachment.uri) && !attachment.uri.includes('\0'),
     );
 
+  const preflightRewindImages = Effect.fnUntraced(function* (
+    ref: SessionKey,
+    attachments: SharedComposerDraft['attachments'],
+  ) {
+    const countRejected = imageCountRejection(attachments.length);
+    if (countRejected !== undefined) return yield* countRejected;
+    const uploaded = images.get(sessionKey(ref))?.stored;
+    const unavailable = new ImageAttachmentRejected({ message: 'A draft image could not be recovered' });
+    const measured = yield* Effect.forEach(
+      attachments,
+      Effect.fnUntraced(function* (attachment) {
+        const { uri, id, mimeType, name } = attachment;
+        if (!isAllowedImageMimeType(mimeType)) return yield* unavailable;
+        if (uri === undefined) {
+          const stored = uploaded?.get(id);
+          if (stored === undefined) return yield* unavailable;
+          return stored.attachment;
+        }
+        if (!isAbsolute(uri) || uri.includes('\0')) return yield* unavailable;
+        const info = yield* fs.stat(uri).pipe(Effect.mapError(() => unavailable));
+        if (info.type !== 'File') return yield* unavailable;
+        const byteLength = Number(info.size);
+        const sizeRejected = imageSizeRejection(name, byteLength);
+        if (sizeRejected !== undefined) return yield* sizeRejected;
+        yield* fs.access(uri, { readable: true }).pipe(Effect.mapError(() => unavailable));
+        return { byteLength, mimeType, name };
+      }),
+    );
+    const rejected = imageAttachmentsRejection(measured);
+    if (rejected !== undefined) return yield* rejected;
+  });
+
   const initializeDraft = (
     ref: SessionKey,
     text: string,
@@ -360,6 +397,19 @@ export const makeComposerCommands = (
         });
       case 'rewind':
         return Effect.gen(function* () {
+          const snapshot = committedHarnessSnapshot(harness.registry, launchTarget);
+          const session = snapshot.sessions[sessionId];
+          const cursor =
+            session === undefined ? undefined : rewindCursorForItem(session.transcript, command.input.itemId);
+          // A Steer may still restore its consumed draft even after its turn ends.
+          if (
+            cursor === undefined ||
+            (command.input.cursorId !== undefined && command.input.cursorId !== cursor.cursorId) ||
+            (images.get(sessionKey(input))?.pinned.size ?? 0) > 0
+          ) {
+            reply('refused');
+            return;
+          }
           const owner = crypto.randomUUID();
           const refusal = modifyHarnessSnapshot(harness.registry, launchTarget, current =>
             beginRewind(current, sessionId, owner),
@@ -371,20 +421,18 @@ export const makeComposerCommands = (
           const attachments: SharedComposerDraft['attachments'][number][] = [];
           const { pinned } = imageCache(input);
           yield* Effect.gen(function* () {
-            const snapshot = committedHarnessSnapshot(harness.registry, launchTarget);
-            const session = snapshot.sessions[sessionId];
-            const cursor =
-              session === undefined ? undefined : rewindCursorForItem(session.transcript, command.input.itemId);
-            if (cursor === undefined) {
-              reply('refused');
-              return;
-            }
             // Reusing one image and uploading the next can sweep the cache before ACP even sees the request.
             pinned.add(attachments);
             for (const image of cursor.item.images ?? []) {
               const { uri } = image;
               if (uri !== undefined && (uri.startsWith('file:') || isAbsolute(uri))) {
-                const path = uri.startsWith('file:') ? yield* Effect.try(() => fileURLToPath(uri)) : uri;
+                const path = uri.startsWith('file:')
+                  ? Option.getOrUndefined(Option.liftThrowable(fileURLToPath)(uri))
+                  : uri;
+                if (path === undefined) {
+                  reply('image-failed');
+                  return;
+                }
                 attachments.push({
                   id: crypto.randomUUID(),
                   mimeType: image.mimeType,
@@ -409,35 +457,47 @@ export const makeComposerCommands = (
                 }
               }
             }
-            const latest = committedHarnessSnapshot(harness.registry, launchTarget);
-            const transcript = latest.sessions[sessionId]?.transcript;
-            const confirmed =
-              transcript === undefined ? undefined : rewindCursorForItem(transcript, command.input.itemId);
+            const previous = committedHarnessSnapshot(harness.registry, launchTarget).drafts?.[sessionId];
+            const recalled = { attachments, text: recallUserMessageText(cursor.item) };
+            const draft =
+              previous === undefined
+                ? recalled
+                : mergeDrafts(
+                    previous.queued === undefined ? previous : mergeDrafts(previous.queued, previous),
+                    recalled,
+                  );
+            const validation = yield* Effect.result(preflightRewindImages(input, draft.attachments));
+            const canDispatch = () => {
+              const latest = committedHarnessSnapshot(harness.registry, launchTarget);
+              const transcript = latest.sessions[sessionId]?.transcript;
+              const confirmed =
+                transcript === undefined ? undefined : rewindCursorForItem(transcript, command.input.itemId);
+              return (
+                holdsRewind(latest, sessionId, owner) &&
+                confirmed?.item === cursor.item &&
+                confirmed.cursorId === cursor.cursorId &&
+                latest.drafts?.[sessionId] === previous
+              );
+            };
+            if (validation._tag === 'Failure') {
+              reply('image-failed');
+              return;
+            }
             if (
-              !holdsRewind(latest, sessionId, owner) ||
-              confirmed?.item !== cursor.item ||
-              confirmed.cursorId !== cursor.cursorId ||
-              !(yield* harness.rewind({ ...input, cursorId: cursor.cursorId, owner }))
+              !canDispatch() ||
+              !(yield* harness.rewind({ launchTarget, sessionId, cursorId: cursor.cursorId, owner, canDispatch }))
             ) {
               reply('refused');
               return;
             }
             const restored = modifyHarnessSnapshot(harness.registry, launchTarget, current => {
               if (!holdsRewind(current, sessionId, owner)) return [false, current];
-              const previous = current.drafts?.[sessionId];
-              const recalled = { attachments, text: recallUserMessageText(cursor.item) };
-              const draft =
-                previous === undefined
-                  ? recalled
-                  : mergeDrafts(
-                      previous.queued === undefined ? previous : mergeDrafts(previous.queued, previous),
-                      recalled,
-                    );
+              // Queue Edit and Cancel can restore the queue while ACP runs. The validated merge already includes it.
               return [
                 true,
                 setSessionDraft(current, sessionId, {
                   ...draft,
-                  editFloor: (previous?.version ?? 0) + 1,
+                  editFloor: (current.drafts?.[sessionId]?.version ?? 0) + 1,
                   error: undefined,
                   queued: undefined,
                 }),

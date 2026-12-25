@@ -65,6 +65,8 @@ export const PROCESS_STDERR = 'process.stderr';
 export const IMPORT_CODE = 'hub.import.code';
 /** The port the hub listens on. */
 export const HUB_PORT = 'hub.port';
+export const HUB_STARTUP_CODE = 'hub.startup.code';
+export const DB_ERROR_TAG = 'db.error.tag';
 /** Which config probe step a log is about. */
 export const CONFIG_PROBE_STEP = 'config_probe.step';
 /** How a `_session/steering` request ended. */

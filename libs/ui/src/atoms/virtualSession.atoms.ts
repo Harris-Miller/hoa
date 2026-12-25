@@ -60,7 +60,7 @@ import type { SessionSystemPrompt } from '@lib/orchestration/harness/sessionSyst
 import { annotateLaunchTargetLogs, annotateSessionLogs } from '@lib/orchestration/harness/sessionTelemetry';
 import type { RequestErrorItem } from '@lib/orchestration/harness/sessionUpdateReducer';
 import { ACP_LAUNCH_TARGET, ACP_SESSION_ID } from '@lib/orchestration/telemetryKeys';
-import { Cause, Deferred, Effect, Exit, Redacted, Stream } from 'effect';
+import { Cause, DateTime, Deferred, Effect, Exit, Redacted, Stream } from 'effect';
 import { Atom, AtomRegistry } from 'effect/reactivity';
 
 import { promptRestored, promptSent, sessionCreated, sessionDirectoriesChanged } from '../analytics/catalog.ts';
@@ -737,7 +737,7 @@ const mutateThenRebind = Effect.fn('mutateThenRebind')(function* (
   registry: Registry,
   options: {
     readonly mutate: () => void;
-    readonly reportSelection?: boolean;
+    readonly reportSelection?: boolean | 'clear';
     /** Request a Bind after mutate/teardown. Default true. */
     readonly rebind?: boolean;
   },
@@ -779,7 +779,9 @@ const mutateThenRebind = Effect.fn('mutateThenRebind')(function* (
   if (
     options.reportSelection !== false &&
     registry.get(hubSessionModeAtom) &&
-    registry.get(selectedAtom)?._tag === 'Virtual'
+    (options.reportSelection === 'clear'
+      ? registry.get(selectedAtom) === undefined
+      : registry.get(selectedAtom)?._tag === 'Virtual')
   ) {
     yield* clearHubSelection(registry);
   }
@@ -970,6 +972,7 @@ const materialize = Effect.fn('materialize')(
     const historyEntry = historyEntryFromNew(
       { sessionId },
       liveSession.cwd ?? cwd,
+      DateTime.formatIso(yield* DateTime.now),
       // The Virtual blob's own directories, never the Bound session's possibly stale ones.
       normalizeSessionDirectories(target),
       // The prompt the Bound session was actually created with.
@@ -1562,6 +1565,7 @@ export const discardVirtual = Effect.fn('discardVirtual')(function* (registry: R
       discardBlob(registry);
       registry.set(selectedAtom, undefined);
     },
+    reportSelection: 'clear',
     rebind: false,
   });
 });

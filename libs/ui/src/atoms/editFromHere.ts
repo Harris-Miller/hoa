@@ -126,7 +126,10 @@ export const editFromHere = Effect.fn('editFromHere')(function* (registry: Regis
     if (!isSelectedSession() || messageToEdit(registry, arg) === undefined) {
       return yield* new SessionRewindCursorUnavailable({ cursorId: arg.cursorId });
     }
-    yield* runHubAction(registry, { op: 'rewind', input: { launchTarget, sessionId, itemId: arg.itemId } });
+    yield* runHubAction(registry, {
+      op: 'rewind',
+      input: { launchTarget, sessionId, itemId: arg.itemId, cursorId: arg.cursorId },
+    });
     if (isSelectedSession()) registry.set(composerFocusEndAtom, sessionId);
     return true;
   }

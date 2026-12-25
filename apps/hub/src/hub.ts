@@ -33,7 +33,7 @@ import type {
   StoreChange,
   StoreRequestFrame,
 } from '@lib/orchestration/protocol';
-import { APP_SESSION_ID, HUB_CLIENT_KIND, sessionAttributes } from '@lib/orchestration/telemetryKeys';
+import { APP_SESSION_ID, HUB_CLIENT_KIND, HUB_STARTUP_CODE, sessionAttributes } from '@lib/orchestration/telemetryKeys';
 import type { Duration } from 'effect';
 import {
   ByteSize,
@@ -742,7 +742,7 @@ export const startHub = Effect.fnUntraced(function* (
       Ref.set(status, { _tag: 'failed', code: failure.code }).pipe(
         Effect.andThen(
           Effect.logError('Hub startup failed', Redacted.make(failure.detail)).pipe(
-            Effect.annotateLogs({ 'hub.startup.code': failure.code }),
+            Effect.annotateLogs({ [HUB_STARTUP_CODE]: failure.code }),
           ),
         ),
       ),

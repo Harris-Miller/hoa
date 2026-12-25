@@ -33,6 +33,7 @@ import type {
   StoreTrackedSession,
   StoreWorkstream,
 } from '@lib/orchestration/protocol';
+import { DB_ERROR_TAG } from '@lib/orchestration/telemetryKeys';
 import { Clock, Effect, Option, Schema } from 'effect';
 import type { SqlError } from 'effect/sql/SqlError';
 
@@ -148,7 +149,7 @@ export const makeHubStore = (
 ): StoreApi => {
   const internal = (error: SqlError) =>
     Effect.logError('Hub store query failed').pipe(
-      Effect.annotateLogs({ 'db.error.tag': error.reason._tag }),
+      Effect.annotateLogs({ [DB_ERROR_TAG]: error.reason._tag }),
       Effect.andThen(Effect.fail(new StoreInternalError({}))),
     );
 

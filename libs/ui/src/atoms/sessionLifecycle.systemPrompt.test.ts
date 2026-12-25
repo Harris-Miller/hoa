@@ -110,7 +110,13 @@ describe('Reopen with a System prompt snapshot', () => {
 
 describe('System prompt snapshot persistence', () => {
   it('a created session row carries the snapshot into its stored Tracked session record and back', () => {
-    const entry = normalizeSessionInfoFromNew({ sessionId: 's1' }, CWD, undefined, SNAPSHOT);
+    const entry = normalizeSessionInfoFromNew(
+      { sessionId: 's1' },
+      CWD,
+      '2026-01-01T00:00:00.000Z',
+      undefined,
+      SNAPSHOT,
+    );
     assert.deepStrictEqual(entry?.systemPrompt, SNAPSHOT);
 
     const stored = trackedRecordOf(entry as HistoryEntry);
@@ -119,7 +125,9 @@ describe('System prompt snapshot persistence', () => {
   });
 
   it('no prompt leaves no key; a malformed stored snapshot is dropped', () => {
-    assert.isFalse('systemPrompt' in (normalizeSessionInfoFromNew({ sessionId: 's1' }, CWD) ?? {}));
+    assert.isFalse(
+      'systemPrompt' in (normalizeSessionInfoFromNew({ sessionId: 's1' }, CWD, '2026-01-01T00:00:00.000Z') ?? {}),
+    );
     const decoded = decodeHistoryEntry({ cwd: CWD, sessionId: 's', systemPrompt: { name: 'x', text: '' } });
     assert.isFalse('systemPrompt' in decoded);
   });
@@ -127,6 +135,6 @@ describe('System prompt snapshot persistence', () => {
   it('an Agent-supplied row never injects a snapshot', () => {
     const row = { cwd: CWD, sessionId: 's1', systemPrompt: SNAPSHOT };
     assert.isFalse('systemPrompt' in (normalizeSessionInfo(row) ?? {}));
-    assert.isFalse('systemPrompt' in (normalizeSessionInfoFromNew(row, CWD) ?? {}));
+    assert.isFalse('systemPrompt' in (normalizeSessionInfoFromNew(row, CWD, '2026-01-01T00:00:00.000Z') ?? {}));
   });
 });

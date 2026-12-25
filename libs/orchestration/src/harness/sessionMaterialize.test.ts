@@ -26,7 +26,7 @@ describe('buildActivatedSession cwd continuity', () => {
 
 describe('historyEntryFromNew', () => {
   it('builds history entry from session/new result', () => {
-    const entry = historyEntryFromNew({ sessionId: 's1' }, '/tmp/proj');
+    const entry = historyEntryFromNew({ sessionId: 's1' }, '/tmp/proj', '2026-01-01T00:00:00.000Z');
     assert.strictEqual(entry?.sessionId, 's1');
     assert.strictEqual(entry?.cwd, '/tmp/proj');
   });

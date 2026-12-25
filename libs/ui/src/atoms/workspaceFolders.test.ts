@@ -8,12 +8,14 @@ import { Effect } from 'effect';
 import { AtomRegistry } from 'effect/reactivity';
 
 import { createHostRuntime } from '../createHostRuntime.ts';
+import { hubControlAtom, hubSessionModeAtom } from '../host/hubControl.ts';
 import { bindHostRuntime } from '../hostRuntime.ts';
 import { seedHub } from './hubProjects.testing.ts';
 import { addProject, upsertTrackedSessions } from './legacyStores.testing.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';
 import { refreshProjects } from './projects.atoms.ts';
 import { sessionHistorySearchAtom } from './sessionHistorySearch.atoms.ts';
+import { offlineSelectionClearAtom } from './virtualSession.atoms.ts';
 
 const WORKSPACE_FILE = join(resolve('/workspace'), 'x.code-workspace');
 const NEW_DIR = resolve('/new');
@@ -35,6 +37,38 @@ const [
 const { bootWorkspaceFolders, handleWorkspaceFoldersChanged } = workspaceFolders;
 
 describe('workspace folder policy', () => {
+  it.effect.each([true, false])(
+    'clears the Hub Selection when the final folder is removed (connected: %s)',
+    connected =>
+      Effect.gen(function* () {
+        const registry = AtomRegistry.make();
+        const selections: unknown[] = [];
+        registry.set(workspaceFolderPathsAtom, [resolve('/workspace')]);
+        registry.set(selectedAtom, { _tag: 'Session', launchTarget: 'codex-acp', sessionId: 'current' });
+        registry.set(hubSessionModeAtom, true);
+        if (connected) {
+          registry.set(hubControlAtom, {
+            instance: Symbol('Hub'),
+            select: selection =>
+              Effect.sync(() => {
+                selections.push(selection);
+              }),
+            subscribe: () => Effect.void,
+            unsubscribe: () => Effect.void,
+            patchSettings: () => Effect.succeed(undefined),
+            command: () => Effect.die('Clearing Selection must leave the Session attached'),
+          });
+        }
+
+        yield* handleWorkspaceFoldersChanged(registry, { paths: [] }).pipe(Effect.provide(mockHostLayer));
+
+        assert.isUndefined(registry.get(selectedAtom));
+        assert.deepStrictEqual(selections, connected ? [null] : []);
+        assert.strictEqual(registry.get(offlineSelectionClearAtom), !connected);
+        registry.dispose();
+      }),
+  );
+
   it.effect('boot stores folder paths and derived list scope', () =>
     Effect.gen(function* () {
       const registry = AtomRegistry.make();

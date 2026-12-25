@@ -27,7 +27,7 @@ import {
   sessionAttributes,
 } from '@lib/orchestration/telemetryKeys';
 /** Cross-launch-target session handoff Atom fns. */
-import { Cause, Deferred, Duration, Effect, Fiber, Option, Redacted, Schema } from 'effect';
+import { Cause, DateTime, Deferred, Duration, Effect, Fiber, Option, Redacted, Schema } from 'effect';
 import { Atom } from 'effect/reactivity';
 import type { AtomRegistry } from 'effect/reactivity';
 
@@ -312,7 +312,7 @@ export const deliverHandoff = Effect.fn('deliverHandoff')(function* (
   });
   const { sessionId: targetSessionId } = result;
   // The same entry `addCreatedSession` upserts below, built once so tracking stamps the Project on that exact row.
-  const targetRow = historyEntryFromNew(result, cwd, directories);
+  const targetRow = historyEntryFromNew(result, cwd, DateTime.formatIso(yield* DateTime.now), directories);
   if (targetRow === undefined) {
     return yield* new HandoffDeliveryError({
       message: 'The target agent returned an unusable session',

@@ -171,6 +171,7 @@ describe('fork and rewind', () => {
       }));
       registry.set(hubSessionModeAtom, true);
       const requests: CommandInput[] = [];
+      let failImage = false;
       registry.set(hubControlAtom, {
         instance: Symbol('Hub'),
         select: () => Effect.void,
@@ -180,7 +181,7 @@ describe('fork and rewind', () => {
         command: command =>
           Effect.sync(() => {
             requests.push(command);
-            return { type: 'commandResult', commandId: 'rewind', status: 'ok' };
+            return { type: 'commandResult', commandId: 'rewind', status: failImage ? 'image-failed' : 'ok' };
           }),
       });
 
@@ -197,7 +198,9 @@ describe('fork and rewind', () => {
       assert.instanceOf(yield* Effect.flip(s.run({ ...confirmed, cursorId: 'stale' })), SessionRewindCursorUnavailable);
       assert.deepStrictEqual(requests, []);
       assert.isTrue(yield* s.run(confirmed));
-      assert.deepStrictEqual(requests, [{ op: 'rewind', input: { ...other, itemId: 'two' } }]);
+      assert.deepStrictEqual(requests, [{ op: 'rewind', input: confirmed }]);
+      failImage = true;
+      assert.instanceOf(yield* Effect.flip(s.run(confirmed)), ImageAttachmentRejected);
     }).pipe(Effect.scoped),
   );
   it.effect('clearing a Session reports the selection change to the Hub', () =>

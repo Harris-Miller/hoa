@@ -2,13 +2,14 @@
  * Session sync and attachments at the public seams: a real Hub on localhost, its Harness running the scripted mock ACP
  * agent as a real process, and `/clients` WebSocket windows. `it.live`: real processes, sockets and timers.
  */
-import { mkdirSync, mkdtempSync, readFileSync, rmdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmdirSync, truncateSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { assert, describe, it } from '@effect/vitest';
 import { configOptionIndexAtom } from '@lib/orchestration/harness/backendAtoms';
+import { IMAGE_ATTACH_MAX_BYTES_PER } from '@lib/orchestration/harness/composerImageAttachment';
 import { backendHarnessSnapshotAtom, updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
 import {
   addCreatedSession,
@@ -21,6 +22,7 @@ import {
 import { decodeHistoryEntry } from '@lib/orchestration/harness/historyEntry';
 import { pendingPermission } from '@lib/orchestration/harness/pendingInteractions';
 import { rpcWireLogAtom } from '@lib/orchestration/harness/rpcWireLog';
+import { rewindCursorForItem } from '@lib/orchestration/harness/sessionUpdateReducer';
 import { initialSubagentSnapshot } from '@lib/orchestration/harness/subagent';
 import { makeFeedAssembler, StoreNotReady } from '@lib/orchestration/protocol';
 import type {
@@ -798,12 +800,12 @@ describe('session sync', () => {
     }).pipe(Effect.scoped),
   );
 
-  it.effect('routes Attention to the Attached window that listed imports most recently', () =>
+  it.effect.each(['list imports', 'patch settings'])('routes fallback Attention after %s', action =>
     Effect.gen(function* () {
       const { harness, home, open, port } = yield* hubWith('permission');
       const ref = yield* open;
       const sender = yield* openWindow(port, 'sender');
-      const earlier = yield* openWindow(port, 'earlier');
+      const earlier = yield* openWindow(port, 'earlier', action === 'patch settings');
       const latest = yield* openWindow(port, 'latest');
       for (const window of [sender, earlier, latest]) {
         window.select(ref);
@@ -828,7 +830,13 @@ describe('session sync', () => {
       yield* Effect.promise(() => sender.client.waitClosed);
       yield* Effect.sleep('650 millis');
       const resumed = yield* openWindow(port, 'sender');
-      yield* earlier.command('imports', 'listImportSessions', { cwd: join(home, 'workspace'), launchTarget: TARGET });
+      if (action === 'patch settings') {
+        earlier.client.send({ patch: { chatWidth: 'wide' }, requestId: 'patch', type: 'patchSettings' });
+        const result = yield* until(() => earlier.client.received.find(frame => frame.requestId === 'patch'));
+        assert.strictEqual(result.status, 'ok');
+      } else {
+        yield* earlier.command('imports', 'listImportSessions', { cwd: join(home, 'workspace'), launchTarget: TARGET });
+      }
       const pending = harness.registry.get(backendHarnessSnapshotAtom(TARGET)).sessions[ref.sessionId]
         .pendingPermission!;
       pending.resolve({ outcome: { optionId: 'allow', outcome: 'selected' } });
@@ -2753,9 +2761,9 @@ await import(${JSON.stringify(pathToFileURL(MOCK_ENTRY).href)});`,
     }).pipe(Effect.scoped),
   );
 
-  it.live('restores typed text without generated replay context on Rewind', () =>
+  it.live('preserves the transcript and draft until the confirmed cursor and merged images pass Rewind preflight', () =>
     Effect.gen(function* () {
-      const { home, port } = yield* hubWith('load-history', { params: 'rewind=true,context=true' });
+      const { harness, home, port } = yield* hubWith('load-history', { params: 'rewind=true,context=true' });
       const window = yield* openWindow(port, 'rewind');
       const ref: SessionKey = { launchTarget: TARGET, sessionId: 'history-session-1' };
       window.subscribe(ref);
@@ -2766,9 +2774,60 @@ await import(${JSON.stringify(pathToFileURL(MOCK_ENTRY).href)});`,
       const state = yield* window.session(ref, latest => texts(latest).includes('Four.'));
       const message = state.session?.transcript.items.find(item => item.kind === 'user_message');
       assert.include(message?.text, '<context');
-      assert.strictEqual((yield* window.command('rewind', 'rewind', { ...ref, itemId: message!.id })).status, 'ok');
-      const rewound = yield* window.session(ref, latest => latest.draft !== null);
-      assert.strictEqual(rewound.draft?.text, 'What is 2+2?');
+      const itemId = message!.id;
+      const snapshot = () => harness.registry.get(backendHarnessSnapshotAtom(TARGET));
+      const { transcript } = snapshot().sessions[ref.sessionId];
+      const { cursorId } = rewindCursorForItem(transcript, itemId)!;
+      const oldCursorId = 'replaced-cursor';
+      const previousCursors = new Map(transcript.cursors);
+      previousCursors.set(oldCursorId, previousCursors.get(cursorId)!);
+      previousCursors.delete(cursorId);
+      const setTranscript = (next: typeof transcript) => {
+        updateHarnessSnapshot(harness.registry, TARGET, current => ({
+          ...current,
+          sessions: {
+            ...current.sessions,
+            [ref.sessionId]: { ...current.sessions[ref.sessionId], transcript: next },
+          },
+        }));
+      };
+      setTranscript({ ...transcript, cursors: previousCursors });
+      yield* window.session(
+        ref,
+        latest => latest.session?.transcript.cursors.some(([id]) => id === oldCursorId) === true,
+      );
+      setTranscript(transcript);
+      const path = join(home, 'changed.png');
+      writeFileSync(path, 'image');
+      const attachments = [{ id: 'path', mimeType: 'image/png', name: 'changed.png', uri: path }];
+      assert.strictEqual(
+        (yield* window.command('draft', 'replaceDraft', { ...ref, attachments, text: 'Keep me', version: 0 })).status,
+        'ok',
+      );
+      const draft = snapshot().drafts?.[ref.sessionId];
+      const rewind = (id: string, expectedCursor: string) =>
+        window.command(id, 'rewind', { ...ref, itemId, cursorId: expectedCursor });
+      const rewindCalls = () =>
+        harness.registry
+          .get(rpcWireLogAtom(TARGET))
+          .filter(entry => entry.direction === 'out' && JSON.stringify(entry.message).includes('"_session/rewind"'));
+
+      assert.strictEqual((yield* rewind('stale', oldCursorId)).status, 'refused');
+      assert.strictEqual(snapshot().sessions[ref.sessionId].transcript, transcript);
+      assert.strictEqual(snapshot().drafts?.[ref.sessionId], draft);
+      assert.lengthOf(rewindCalls(), 0);
+
+      truncateSync(path, IMAGE_ATTACH_MAX_BYTES_PER + 1);
+      assert.strictEqual((yield* rewind('oversized', cursorId)).status, 'image-failed');
+      assert.strictEqual(snapshot().sessions[ref.sessionId].transcript, transcript);
+      assert.strictEqual(snapshot().drafts?.[ref.sessionId], draft);
+      assert.lengthOf(rewindCalls(), 0);
+
+      truncateSync(path, 5);
+      assert.strictEqual((yield* rewind('rewind', cursorId)).status, 'ok');
+      const rewound = yield* window.session(ref, latest => latest.draft?.text === 'Keep me\nWhat is 2+2?');
+      assert.deepStrictEqual(rewound.draft?.attachments, attachments);
+      assert.lengthOf(rewindCalls(), 1);
     }).pipe(Effect.scoped),
   );
 

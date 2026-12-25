@@ -61,7 +61,10 @@ const removeRejectedCursor = (transcript: SessionTranscript, cursorId: string): 
 };
 
 export const rewindSession = Effect.fn('rewindSession')(
-  function* (registry: Registry, arg: SessionTarget & { readonly cursorId: string; readonly owner: string }) {
+  function* (
+    registry: Registry,
+    arg: SessionTarget & { readonly cursorId: string; readonly owner: string; readonly canDispatch?: () => boolean },
+  ) {
     yield* sessionSpan(arg);
     const snapshot = yield* usableHarnessOrSkip(registry, arg.launchTarget, 'rewindSession');
     if (snapshot === undefined) return false;
@@ -82,7 +85,7 @@ export const rewindSession = Effect.fn('rewindSession')(
     }
     const cursor = transcript.cursors.get(arg.cursorId);
     if (cursor === undefined) return yield* new SessionRewindCursorUnavailable({ cursorId: arg.cursorId });
-    const result = yield* rewindOnAgent(arg.launchTarget, arg.sessionId, arg.cursorId).pipe(
+    const result = yield* rewindOnAgent(arg.launchTarget, arg.sessionId, arg.cursorId, arg.canDispatch).pipe(
       Effect.tapError(error =>
         Effect.sync(() => {
           if (!isInvalidRewindCursor(error, arg.sessionId, arg.cursorId)) return;

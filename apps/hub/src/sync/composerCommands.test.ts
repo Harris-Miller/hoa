@@ -7,6 +7,7 @@ import { releaseSession } from '@lib/orchestration/harness/harnessStateTransitio
 import { SteeringRejected } from '@lib/orchestration/harness/promptTurn';
 import type { CommandResult, SessionKey } from '@lib/orchestration/protocol';
 import { Clock, Deferred, Effect, Fiber } from 'effect';
+import * as FileSystem from 'effect/FileSystem';
 import { AtomRegistry } from 'effect/reactivity';
 import { TestClock } from 'effect/testing';
 
@@ -34,6 +35,7 @@ const setup = (verbs: Partial<Pick<Parameters<typeof makeComposerCommands>[0], '
       () => undefined,
       () => Effect.succeed(false),
       clock,
+      FileSystem.makeNoop({}),
     );
     const run = (command: Parameters<typeof commands.run>[0]) =>
       Effect.suspend(() => {

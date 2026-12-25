@@ -1,3 +1,4 @@
+import { ImageAttachmentRejected } from '@lib/orchestration/harness/composerImageAttachment';
 import { directoryEditRefusalMessage } from '@lib/orchestration/harness/sessionDirectories';
 import { unsupportedReopenMessage } from '@lib/orchestration/harness/sessionLifecycle';
 import { sessionKey } from '@lib/orchestration/protocol';
@@ -57,6 +58,11 @@ export const runHubAction = Effect.fnUntraced(function* (registry: AtomRegistry.
   const hub = registry.get(hubControlAtom);
   if (hub === undefined) return yield* new HubActionFailed({ message: 'The HOA Hub is reconnecting.' });
   const result = yield* hub.command(input);
+  if (input.op === 'rewind' && result?.status === 'image-failed') {
+    return yield* new ImageAttachmentRejected({
+      message: 'An image could not be recovered or the combined draft exceeds the attachment limits.',
+    });
+  }
   if (result?.status !== 'ok' && result?.status !== 'accepted') {
     return yield* new HubActionFailed({
       message:
