@@ -32,6 +32,21 @@ const redactSystemPrompt = (systemPrompt: unknown): unknown =>
       }
     : systemPrompt;
 
+/** The Developer RPC log can replay the file reference without retaining a second copy of the embedded bytes. */
+const pathImageReference = (block: unknown): unknown => {
+  if (
+    !Predicate.isObject(block) ||
+    block.type !== 'image' ||
+    !Predicate.isString(block.uri) ||
+    !block.uri.startsWith('file:') ||
+    !('data' in block)
+  ) {
+    return block;
+  }
+  const { data: _data, ...reference } = block;
+  return reference;
+};
+
 /**
  * `message` with every `payload.mcpServers[]` credential value and the `payload.systemPrompt` text masked; anything else
  * is returned untouched. The two are independent: a `session/resume` may carry a system prompt and no `mcpServers`.
@@ -40,10 +55,16 @@ export const redactRpcWireMessage = (message: unknown): unknown => {
   if (!Predicate.isObject(message) || !Predicate.isObject(message.payload)) {
     return message;
   }
-  const { mcpServers, systemPrompt } = message.payload;
+  const { mcpServers, prompt, systemPrompt, update } = message.payload;
   const hasServers = Array.isArray(mcpServers);
   const hasPrompt = Predicate.isObject(systemPrompt);
-  if (!hasServers && !hasPrompt) {
+  const promptReferences = Array.isArray(prompt) ? prompt.map(pathImageReference) : undefined;
+  const updateContent = Predicate.isObject(update) ? update.content : undefined;
+  const updateReference = pathImageReference(updateContent);
+  const changedPrompt =
+    Array.isArray(prompt) && promptReferences?.some((block, index) => block !== prompt[index]) === true;
+  const changedUpdate = updateContent !== updateReference;
+  if (!hasServers && !hasPrompt && !changedPrompt && !changedUpdate) {
     return message;
   }
   return {
@@ -52,6 +73,8 @@ export const redactRpcWireMessage = (message: unknown): unknown => {
       ...message.payload,
       ...(hasServers ? { mcpServers: mcpServers.map(redactServer) } : {}),
       ...(hasPrompt ? { systemPrompt: redactSystemPrompt(systemPrompt) } : {}),
+      ...(changedPrompt ? { prompt: promptReferences } : {}),
+      ...(changedUpdate && Predicate.isObject(update) ? { update: { ...update, content: updateReference } } : {}),
     },
   };
 };

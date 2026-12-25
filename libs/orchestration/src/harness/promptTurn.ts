@@ -38,7 +38,7 @@
  * user message stays; the Steer fallback wraps any other failure of its Send in {@link SteerFallbackTurnFailed} so
  * callers can tell it apart.
  */
-import type { AcpError, SessionFailure, StopReason } from '@lib/effect-acp';
+import type { AcpError, ContentBlock, SessionFailure, StopReason } from '@lib/effect-acp';
 import { Clock, Effect, Exit, Option, Schema, Stream } from 'effect';
 import { AtomRegistry } from 'effect/reactivity';
 
@@ -90,7 +90,16 @@ export type PromptTurnResult =
   | { readonly _tag: 'Ended'; readonly failure?: SessionFailure; readonly stopReason: StopReason }
   | { readonly _tag: 'Rejected'; readonly error: AcpError };
 
+export class SharedDraftUnavailable extends Schema.TaggedError<SharedDraftUnavailable>()('SharedDraftUnavailable', {
+  alreadyAccepted: Schema.Boolean,
+}) {}
+
 export type PromptTurnInput = {
+  readonly acceptance?: { readonly commandId: string; readonly draftVersion: number };
+  readonly fromQueue?: boolean;
+  readonly beforeSteer?: Effect.Effect<void, SharedDraftUnavailable>;
+  /** Checked in the writer after preflight, for work tied to a Session attachment. */
+  readonly canBegin?: () => boolean;
   readonly attachments?: readonly ComposerImageAttachment[];
   readonly launchTarget: AgentLaunchTarget;
   /** `false` only for a Spawned subagent session's turn: no turn-ended Attention event (default on). */
@@ -145,11 +154,12 @@ const ENDED_TURN_TIMEOUT = '5 seconds';
 
 const slimImageRefsFromAttachments = (
   attachments: readonly ComposerImageAttachment[],
+  pathAsReference = false,
 ): readonly UserMessageImageRef[] =>
   attachments.map(attachment => ({
     mimeType: attachment.mimeType,
     name: attachment.name,
-    previewDataUrl: attachment.previewDataUrl,
+    ...(!pathAsReference || attachment.uri === undefined ? { previewDataUrl: attachment.previewDataUrl } : {}),
     ...(attachment.uri === undefined ? {} : { uri: attachment.uri }),
   }));
 
@@ -178,14 +188,22 @@ const runPrompt = Effect.fnUntraced(function* <R>(
     launchTarget,
     sessionId,
     text,
-  }: Required<Omit<PromptTurnInput, 'notifyTurnEnd' | 'onDispatched' | 'trackAnalytics'>>,
+  }: Required<
+    Omit<
+      PromptTurnInput,
+      'acceptance' | 'beforeSteer' | 'canBegin' | 'fromQueue' | 'notifyTurnEnd' | 'onDispatched' | 'trackAnalytics'
+    >
+  >,
   notifyTurnEnd: boolean,
+  prepared?: readonly ContentBlock[],
 ) {
-  const prompt = yield* promptBlocksFromComposerDraft(text, {
-    attachments,
-    cwd: sessionIn(registry, launchTarget, sessionId)?.cwd,
-    agentCapabilities: snapshotOf(registry, launchTarget).agentCapabilities,
-  });
+  const prompt =
+    prepared ??
+    (yield* promptBlocksFromComposerDraft(text, {
+      attachments,
+      cwd: sessionIn(registry, launchTarget, sessionId)?.cwd,
+      agentCapabilities: snapshotOf(registry, launchTarget).agentCapabilities,
+    }));
 
   const exit = yield* Effect.exit(sendPrompt(launchTarget, sessionId, prompt));
   if (Exit.isSuccess(exit)) {
@@ -272,19 +290,48 @@ export const makePromptTurns = <R>(hooks: PromptTurnHooks<R>) => {
     const text = input.text.trim();
     const attachments = input.attachments ?? [];
     const { launchTarget, sessionId } = input;
+    const prepared =
+      input.acceptance === undefined
+        ? undefined
+        : yield* promptBlocksFromComposerDraft(text, {
+            attachments,
+            cwd: sessionIn(registry, launchTarget, sessionId)?.cwd,
+            agentCapabilities: snapshotOf(registry, launchTarget).agentCapabilities,
+          });
     const startedAt = yield* Clock.currentTimeMillis;
     yield* Effect.annotateCurrentSpan(sessionAttributes(launchTarget, sessionId));
     // Begin and installing the end run uninterruptibly: no interrupt can land between them (invariant 2).
     return yield* Effect.uninterruptibleMask(restore =>
       Effect.gen(function* () {
-        const begun = modifyHarnessSnapshot(registry, launchTarget, current => {
-          const result = beginPromptTurn(current, sessionId, {
-            images: slimImageRefsFromAttachments(attachments),
-            startedAt,
-            text,
-          });
-          return [result, result._tag === 'Begun' ? result.snapshot : current];
-        });
+        const begun = modifyHarnessSnapshot<ReturnType<typeof beginPromptTurn> | SharedDraftUnavailable>(
+          registry,
+          launchTarget,
+          current => {
+            const { acceptance } = input;
+            if (acceptance !== undefined) {
+              const draft = current.drafts?.[sessionId];
+              const accepted =
+                draft?.accepted?.has(acceptance.draftVersion) === true ||
+                [...(draft?.accepted?.values() ?? [])].includes(acceptance.commandId);
+              const version = input.fromQueue === true ? draft?.queued?.version : draft?.version;
+              if (accepted || version !== acceptance.draftVersion) {
+                return [new SharedDraftUnavailable({ alreadyAccepted: accepted }), current];
+              }
+            }
+            if (input.canBegin?.() === false) {
+              return [new SharedDraftUnavailable({ alreadyAccepted: false }), current];
+            }
+            const result = beginPromptTurn(current, sessionId, {
+              ...(acceptance === undefined ? {} : { acceptance }),
+              ...(input.fromQueue === undefined ? {} : { fromQueue: input.fromQueue }),
+              images: slimImageRefsFromAttachments(attachments, acceptance !== undefined),
+              startedAt,
+              text,
+            });
+            return [result, result._tag === 'Begun' ? result.snapshot : current];
+          },
+        );
+        if (begun._tag === 'SharedDraftUnavailable') return yield* begun;
         if (begun._tag === 'Refused') {
           return yield* refusal('Sending', begun.action);
         }
@@ -293,7 +340,13 @@ export const makePromptTurns = <R>(hooks: PromptTurnHooks<R>) => {
           yield* input.onDispatched;
         }
         return yield* restore(
-          runPrompt(hooks, registry, { attachments, launchTarget, sessionId, text }, input.notifyTurnEnd !== false),
+          runPrompt(
+            hooks,
+            registry,
+            { attachments, launchTarget, sessionId, text },
+            input.notifyTurnEnd !== false,
+            prepared,
+          ),
         ).pipe(
           Effect.onExit(exit =>
             Effect.flatMap(Clock.currentTimeMillis, endedAt =>
@@ -335,6 +388,7 @@ export const makePromptTurns = <R>(hooks: PromptTurnHooks<R>) => {
       cwd: session.cwd,
       agentCapabilities: snapshot.agentCapabilities,
     });
+    yield* input.beforeSteer ?? Effect.void;
     const result = yield* steerSession(launchTarget, sessionId, prompt).pipe(
       reportRequestError(registry, input, '_session/steering'),
     );
@@ -344,7 +398,7 @@ export const makePromptTurns = <R>(hooks: PromptTurnHooks<R>) => {
 
     if (result.outcome === 'injected') {
       // A steered message joins the in-flight turn: no turn timing, Pending client request untouched (ADR-0018).
-      const images = slimImageRefsFromAttachments(attachments);
+      const images = slimImageRefsFromAttachments(attachments, input.beforeSteer !== undefined);
       updateHarnessSnapshot(registry, launchTarget, current => appendSteeredMessage(current, sessionId, text, images));
       yield* hooks.onSteered(registry, metaOf(input));
       return;

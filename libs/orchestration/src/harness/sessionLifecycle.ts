@@ -108,11 +108,11 @@ export type ReopenResult = {
 };
 
 /** What a successful commit hands back: applied together with the Session turning `active`, in one snapshot write. */
-export type ReopenCommit = {
+export type ReopenCommit<R = HostServices> = {
   /** Joins Session History in the same write that activates the Session. */
   readonly historyEntry?: NormalizedSessionInfo;
   /** Runs uninterruptibly right after that write, so an interruption never leaves it half applied. */
-  readonly continuation?: Effect.Effect<void, never, HostServices>;
+  readonly continuation?: Effect.Effect<void, never, R>;
 };
 
 /** Use the running folder for an in-place edit, or require the folder confirmed for a relocation. */
@@ -120,7 +120,7 @@ type ReopenFolder =
   | { readonly liveCwd?: string; readonly expectedCwd?: never }
   | { readonly liveCwd?: never; readonly expectedCwd: string };
 
-export type ReopenOptions = ReopenFolder & {
+export type ReopenOptions<R = HostServices> = ReopenFolder & {
   readonly forceLoad?: true;
   /** Used only when the Session has no History row (Import before its commit). */
   readonly candidate?: NormalizedSessionInfo;
@@ -128,7 +128,10 @@ export type ReopenOptions = ReopenFolder & {
    * Runs synchronously right after the load and Config restore succeeded and just before the Session turns `active`, with
    * the cwd and Additional directories the load actually used. Returning false ends the run `Rejected`, never activated.
    */
-  readonly commit?: (used: { readonly cwd: string; readonly directories: SessionDirectories }) => false | ReopenCommit;
+  readonly commit?: (used: {
+    readonly cwd: string;
+    readonly directories: SessionDirectories;
+  }) => false | ReopenCommit<R>;
 };
 
 /** A Rewind was still pending when the close gave up waiting: nothing was closed. */
@@ -144,10 +147,10 @@ export const makeSessionLifecycle = <EUnavailable, RCancel, RClear, RDirectories
    * The shared reopening of Activate and Import: `session/resume` when the Agent capabilities allow it and there is history,
    * else `session/load`, unarchiving first. Selects unless `keepSelection`. Never selects or tracks after the load.
    */
-  const reopenSession = Effect.fnUntraced(function* (
+  const reopenSession = Effect.fnUntraced(function* <R = never>(
     registry: Registry,
     arg: SessionTarget & { readonly keepSelection?: true },
-    options: ReopenOptions = {},
+    options: ReopenOptions<R> = {},
   ) {
     yield* hooks.requireAvailable(registry, arg.launchTarget);
     const snapshot = yield* usableHarnessOrSkip(registry, arg.launchTarget, 'activateSession');
@@ -495,12 +498,13 @@ export const makeSessionLifecycle = <EUnavailable, RCancel, RClear, RDirectories
    * the new id live the way the unstable spec implies.
    */
   const forkSession = Effect.fn('forkSession')(
-    function* (
+    function* <E = never, R = never>(
       registry: Registry,
       arg: SessionTarget & {
         readonly cwd: string;
         readonly directories?: readonly string[];
         readonly atMessage?: ForkPoint;
+        readonly afterFork?: (entry: NormalizedSessionInfo) => Effect.Effect<void, E, R>;
       },
     ) {
       yield* sessionSpan(arg);
@@ -549,7 +553,19 @@ export const makeSessionLifecycle = <EUnavailable, RCancel, RClear, RDirectories
         inheritFrom: { launchTarget: arg.launchTarget, sessionId: arg.sessionId },
         origin: 'fork',
       });
-      yield* activateSession(registry, { launchTarget: arg.launchTarget, sessionId: forkedSessionId });
+      yield* arg.afterFork?.(historyEntry) ?? Effect.void;
+      if (arg.afterFork === undefined) {
+        yield* activateSession(registry, { launchTarget: arg.launchTarget, sessionId: forkedSessionId });
+      } else {
+        yield* reopenSession(
+          registry,
+          { launchTarget: arg.launchTarget, sessionId: forkedSessionId },
+          {
+            candidate: historyEntry,
+            commit: () => ({ historyEntry }),
+          },
+        );
+      }
       yield* Effect.logInfo('UI forkSession complete').pipe(
         Effect.annotateLogs(forkSourceTelemetry(arg.sessionId)),
         annotateSessionLogs(arg.launchTarget, forkedSessionId),

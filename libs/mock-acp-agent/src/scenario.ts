@@ -86,6 +86,12 @@ export const Step = Schema.Union([
   ToolCallStep,
   PlanStep,
   PermissionStep,
+  Schema.Struct({
+    args: Schema.Record(Schema.String, Schema.Unknown),
+    kind: Schema.Literal('hubTool'),
+    name: Schema.String,
+    whenTextIncludes: Schema.optionalKey(Schema.String),
+  }),
   ElicitStep,
   DelayStep,
   GateStep,

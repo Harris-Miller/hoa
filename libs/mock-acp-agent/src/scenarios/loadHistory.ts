@@ -4,6 +4,7 @@ export const loadHistory: ScenarioDefinition = {
   description:
     'A pre-existing session whose history `session/load` replays, then one follow-up turn. Params: `rewind=true` enables AIR rewind, `refuse=<reason>` makes it refuse',
   make: params => ({
+    ...(params.imports === 'true' ? { agentCapabilities: { sessionCapabilities: { fork: {}, list: {} } } } : {}),
     ...(params.rewind === 'true' || params.refuse !== undefined
       ? { rewind: params.refuse === undefined ? {} : { refuse: params.refuse } }
       : {}),

@@ -11,6 +11,10 @@ This document covers the Agent Harness, which runs **inside the Hub**, and the s
 - how sessions are created, reopened, prompted, and torn down;
 - what each window holds and does itself.
 
+PR 4 runs these verbs in the Hub for the staged protocol 8 commands. The Hub applies Composer transitions through `harnessSnapshot.ts`. Image preparation runs before Send acceptance and the writer rechecks the submitted version before consuming it. Inline attachments are held in Hub memory and fetched by ID. Embedded path images are read for dispatch and represented by file references in the feed and Developer RPC log.
+
+The Hub supplies Node services to the same Provider lifecycle and Keep-awake controller used by the webview Harness. Provider runtime changes use the Hub’s resolved HOA home. Enable and Disable update the Hub’s in-memory preference in PR 4.
+
 ## Summary
 
 - There is one Harness per Hub, so one per HOA home. It runs on its own `AtomRegistry` with Node versions of the Host services it needs.

@@ -59,7 +59,11 @@ export type ToolKind = (typeof TOOL_KINDS)[number];
 const isToolKind = (value: unknown): value is ToolKind => TOOL_KINDS.includes(value as ToolKind);
 
 /** Client-measured turn timing (epoch ms) on a locally submitted user_message. */
-export type TurnTiming = { readonly endedAt?: number; readonly startedAt?: number };
+export type TurnTiming = {
+  readonly acceptance?: { readonly commandId: string; readonly draftVersion: number };
+  readonly endedAt?: number;
+  readonly startedAt?: number;
+};
 
 export type ChatItem =
   | {

@@ -142,7 +142,11 @@ export const setSessionDraft = (
   ...snapshot,
   drafts: {
     ...snapshot.drafts,
-    [sessionId]: { ...draft, version: (snapshot.drafts?.[sessionId]?.version ?? 0) + 1 },
+    [sessionId]: {
+      ...snapshot.drafts?.[sessionId],
+      ...draft,
+      version: (snapshot.drafts?.[sessionId]?.version ?? 0) + 1,
+    },
   },
 });
 
@@ -474,7 +478,13 @@ export type PromptTurnBegin =
 export const beginPromptTurn = (
   snapshot: BackendHarnessSnapshot,
   sessionId: string,
-  turn: { readonly images?: readonly UserMessageImageRef[]; readonly startedAt: number; readonly text: string },
+  turn: {
+    readonly acceptance?: { readonly commandId: string; readonly draftVersion: number };
+    readonly fromQueue?: boolean;
+    readonly images?: readonly UserMessageImageRef[];
+    readonly startedAt: number;
+    readonly text: string;
+  },
 ): PromptTurnBegin => {
   const images = turn.images !== undefined && turn.images.length > 0 ? turn.images : undefined;
   const action = startAction(snapshot, sessionId, turn.text.length > 0 || images !== undefined);
@@ -484,10 +494,21 @@ export const beginPromptTurn = (
   const session = snapshot.sessions[sessionId];
   const appended = appendUserChatMessage(session.transcript, turn.text, images);
   const turnId = appended.items.at(-1)?.id ?? '';
+  const { acceptance } = turn;
+  const draft = snapshot.drafts?.[sessionId];
+  const consumed =
+    acceptance === undefined || draft === undefined
+      ? snapshot
+      : setSessionDraft(snapshot, sessionId, {
+          ...(turn.fromQueue === true
+            ? { ...draft, queued: undefined }
+            : { attachments: [], editFloor: acceptance.draftVersion + 1, text: '' }),
+          accepted: new Map([...(draft.accepted ?? []), [acceptance.draftVersion, acceptance.commandId]]),
+        });
   return {
     _tag: 'Begun',
     snapshot: {
-      ...snapshot,
+      ...consumed,
       sessionHistory: snapshot.sessionHistory.map(entry =>
         entry.sessionId === sessionId
           ? {
@@ -504,7 +525,10 @@ export const beginPromptTurn = (
         ...session,
         configRestoreNotices: undefined,
         pendingClientRequest: 'prompt',
-        transcript: stampUserMessageTiming(appended, turnId, { startedAt: turn.startedAt }),
+        transcript: stampUserMessageTiming(appended, turnId, {
+          startedAt: turn.startedAt,
+          ...(turn.acceptance === undefined ? {} : { acceptance: turn.acceptance }),
+        }),
       }),
     },
     turnId,

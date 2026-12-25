@@ -4,12 +4,40 @@ export const permission: ScenarioDefinition = {
   description: 'Requests permission for a tool call, then continues (a cancelled outcome ends the turn cancelled)',
   /** `close=true` advertises `session/close`; `close=hang` advertises it and never answers. */
   make: params => ({
-    ...(params.close === undefined
-      ? {}
-      : { agentCapabilities: { sessionCapabilities: { close: {} } }, hangClose: params.close === 'hang' }),
+    agentCapabilities: {
+      ...(params.handoff === 'true' || params.spawn === 'true' ? { mcpCapabilities: { http: true } } : {}),
+      ...(params.close === undefined ? {} : { sessionCapabilities: { close: {} } }),
+      ...(params.images === 'true' ? { promptCapabilities: { image: true } } : {}),
+    },
+    ...(params.close === undefined ? {} : { hangClose: params.close === 'hang' }),
     turns: [
       {
         steps: [
+          ...(params.handoff === 'true'
+            ? [
+                {
+                  args: { currentState: 'Source complete', goal: 'Continue the task', nextSteps: 'Run checks' },
+                  kind: 'hubTool' as const,
+                  name: 'submit_handoff',
+                  whenTextIncludes: 'calling the `submit_handoff`',
+                },
+              ]
+            : []),
+          ...(params.spawn === 'true'
+            ? [
+                {
+                  args: {
+                    description: 'Check task',
+                    launchTarget: 'mock-acp',
+                    runInBackground: true,
+                    task: 'Check the task',
+                  },
+                  kind: 'hubTool' as const,
+                  name: 'spawn_subagent',
+                  whenTextIncludes: 'spawn a child',
+                },
+              ]
+            : []),
           { kind: 'toolCall', status: 'pending', title: 'Run command', toolCallId: 'perm-tool-1', toolKind: 'execute' },
           {
             kind: 'permission',

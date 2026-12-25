@@ -1,18 +1,69 @@
+import { isAbsolute } from 'node:path';
 /**
  * Session sync over `/clients`: the feeds and which windows hold which Sessions. A window is identified by its Window ID,
  * which outlives a socket: its attachments are dropped only once no socket of it has been back for the grace period.
  */
-import { diffFeed, feedKey, sessionKey } from '@lib/orchestration/protocol';
-import type { ClientMessage, FeedChunkFrame, FeedRef, SessionKey } from '@lib/orchestration/protocol';
-import { Duration, Effect, Fiber, FiberSet, Schedule } from 'effect';
+
+import { ALL_AGENT_LAUNCH_TARGETS } from '@lib/orchestration/harness/agentLaunchTarget';
+import { forkPointForItem } from '@lib/orchestration/harness/forkPoint';
+import {
+  buildPlanSeedPrompt,
+  buildSourceHandoffPrompt,
+  buildTargetHandoffSeedPrompt,
+  renderHandoffDocument,
+} from '@lib/orchestration/harness/handoffDocument';
+import { HANDOFF_RECEIVED_TEXT } from '@lib/orchestration/harness/handoffToolCall';
+import {
+  committedHarnessSnapshot,
+  modifyHarnessSnapshot,
+  updateHarnessSnapshot,
+} from '@lib/orchestration/harness/harnessSnapshot';
+import {
+  answerElicitation,
+  answerPermission,
+  setSessionDraft,
+} from '@lib/orchestration/harness/harnessStateTransitions';
+import { IDLE_SWEEP_INTERVAL_MS, IDLE_THRESHOLD_MS, selectIdleSessions } from '@lib/orchestration/harness/idleSessions';
+import { sessionOrSubagentOf } from '@lib/orchestration/harness/subagentRouting';
+import {
+  diffFeed,
+  feedKey,
+  FirstSendCommand,
+  ProviderCommand,
+  SessionCommand,
+  sessionKey,
+  SubmitHandoffArgs,
+} from '@lib/orchestration/protocol';
+import type {
+  AttentionFrame,
+  ClientMessage,
+  CommandChunk,
+  CommandResult,
+  FeedChunkFrame,
+  FeedRef,
+  HubToolName,
+  InlineImage,
+  SelectionChangedFrame,
+  SessionKey,
+  StoreError,
+  StoreOps,
+} from '@lib/orchestration/protocol';
+import { Clock, Deferred, Duration, Effect, Fiber, FiberSet, Predicate, Schedule, Schema, Tracer } from 'effect';
 import type { Scope } from 'effect';
 
 import type { HubHarness } from '../harness.ts';
+import type { CallResult } from '../state.ts';
+import type { makeHubStore } from '../store/hubStore.ts';
+import { makeComposerCommands } from './composerCommands.ts';
 import { DEFAULT_FEED_LIMITS, makeFeedSender } from './feedSender.ts';
 import type { FeedLimits, FeedSender } from './feedSender.ts';
-import { feedSources, feedView } from './projections.ts';
+import { feedSources, feedView, permissionView } from './projections.ts';
+import { makeSubagentTools } from './subagentTools.ts';
 
-export type SyncMessage = Extract<ClientMessage, { type: 'feedAck' | 'selection' | 'subscribe' | 'unsubscribe' }>;
+export type SyncMessage = Extract<
+  ClientMessage,
+  { type: 'command' | 'commandChunk' | 'feedAck' | 'selection' | 'subscribe' | 'unsubscribe' }
+>;
 
 export type SessionSyncOptions = {
   /** How long a disconnected window keeps its attachments. */
@@ -24,26 +75,58 @@ type Feed = { readonly ref: FeedRef; revision: number; state: unknown };
 
 type Socket = {
   readonly sender: FeedSender;
+  readonly send: Parameters<SessionSync['connect']>[0]['send'];
   readonly feeds: Set<string>;
 };
 
 type Window = {
-  readonly sockets: Set<Socket>;
   readonly attached: Map<string, SessionKey>;
+  readonly bound: Set<string>;
+  readonly materializing: Set<string>;
+  readonly firstSends: Map<string, Deferred.Deferred<{ status: CommandResult['status']; session?: SessionKey }>>;
+  current: Socket | undefined;
+  lastAction: number;
+  generation: number;
   selected: SessionKey | null;
   expiry: Fiber.Fiber<void> | undefined;
 };
 
 export const makeSessionSync = Effect.fnUntraced(function* (
   harness: HubHarness,
-  options: SessionSyncOptions = {},
+  options: SessionSyncOptions,
+  withStore: <A>(
+    use: (store: ReturnType<typeof makeHubStore>) => Effect.Effect<A, StoreError>,
+  ) => Effect.Effect<A, StoreError>,
 ): Effect.fn.Return<SessionSync, never, Scope.Scope> {
+  const isProviderCommand = Schema.is(ProviderCommand);
+  const decodeChunkedCommand = Schema.decodeUnknownOption(
+    Schema.fromJsonString(Schema.Union([FirstSendCommand, SessionCommand])),
+  );
   const grace = Duration.fromInputUnsafe(options.attachmentGrace ?? '5 seconds');
   const limits = { ...DEFAULT_FEED_LIMITS, ...options.feedLimits };
   const fork = yield* FiberSet.makeRuntime();
   const feeds = new Map<string, Feed>();
   const sockets = new Set<Socket>();
   const windows = new Map<string, Window>();
+  const origins = new Map<string, Window>();
+  const attachmentListeners = new Set<() => void>();
+  const notifyAttachmentChange = () => {
+    for (const listener of attachmentListeners) listener();
+  };
+  const subagents = makeSubagentTools(harness, fork);
+  type Handoff = {
+    document?: string;
+    ready: boolean;
+    delivering: boolean;
+    owner: Window;
+    readonly cwd: string;
+    readonly seedText: string;
+    readonly target: SessionKey['launchTarget'];
+    readonly mode: string;
+    readonly planFile?: string;
+  };
+  const handoffs = new Map<string, Handoff>();
+  let activityOrder = 0;
 
   /** Bring a feed up to date: a change of content is one new revision, sent to its subscribers. */
   const refresh = (key: string, feed: Feed): void => {
@@ -95,8 +178,12 @@ export const makeSessionSync = Effect.fnUntraced(function* (
    */
   const expire = (window: Window): void => {
     window.expiry = undefined;
+    window.generation += 1;
     const mine = [...window.attached.values()];
     window.attached.clear();
+    window.bound.clear();
+    window.firstSends.clear();
+    window.materializing.clear();
     const held = new Set(
       [...windows.values()].flatMap(other => [...other.attached.values()].map(ref => sessionKey(harness.rootOf(ref)))),
     );
@@ -107,31 +194,594 @@ export const makeSessionSync = Effect.fnUntraced(function* (
       }),
     );
     for (const [key, root] of orphans) {
-      if (!held.has(key)) fork(harness.releaseTree(root));
+      if (!held.has(key)) {
+        handoffs.delete(key);
+        origins.delete(key);
+        modifyHarnessSnapshot(harness.registry, root.launchTarget, current => {
+          const draft = current.drafts?.[root.sessionId];
+          return [
+            undefined,
+            draft?.queued === undefined
+              ? current
+              : setSessionDraft(current, root.sessionId, { ...draft, queued: undefined }),
+          ];
+        });
+        subagents.forget(root);
+        fork(harness.releaseTree(root));
+      }
     }
+    notifyAttachmentChange();
   };
 
   const windowOf = (windowId: string): Window => {
     let window = windows.get(windowId);
     if (window === undefined) {
-      window = { attached: new Map(), expiry: undefined, selected: null, sockets: new Set() };
+      window = {
+        attached: new Map(),
+        bound: new Set(),
+        firstSends: new Map(),
+        materializing: new Set(),
+        current: undefined,
+        generation: 0,
+        lastAction: 0,
+        expiry: undefined,
+        selected: null,
+      };
       windows.set(windowId, window);
     }
     return window;
   };
 
+  const boundElsewhere = (origin: Window, ref: SessionKey): boolean => {
+    const key = sessionKey(ref);
+    return [...windows.values()].some(window => window !== origin && window.bound.has(key));
+  };
+
+  const answerInteraction = (
+    command: Extract<SessionCommand, { readonly op: 'answerPermission' | 'answerElicitation' }>,
+  ): boolean => {
+    const { interactionId, launchTarget, sessionId } = command.input;
+    const holder = sessionOrSubagentOf(committedHarnessSnapshot(harness.registry, launchTarget), sessionId);
+    if (command.op === 'answerPermission') {
+      const pending = holder?.pendingPermission;
+      const { optionId } = command.input;
+      if (
+        pending === undefined ||
+        permissionView(pending).id !== interactionId ||
+        !pending.request.options.some(option => option.optionId === optionId)
+      ) {
+        return false;
+      }
+      // The writer cancels dropped interactions. Settle with the selected outcome first, in the same synchronous step.
+      pending.resolve({ outcome: { optionId, outcome: 'selected' } });
+      updateHarnessSnapshot(harness.registry, launchTarget, current => answerPermission(current, sessionId, pending));
+      return true;
+    }
+    const pending = holder?.pendingElicitation;
+    if (pending?.id !== interactionId) return false;
+    pending.resolve(command.input.response);
+    updateHarnessSnapshot(harness.registry, launchTarget, current =>
+      answerElicitation(current, sessionId, pending, undefined),
+    );
+    return true;
+  };
+
+  const attention = (origin: Window | undefined, event: AttentionFrame['event']): void => {
+    const held = sessionKey(harness.rootOf(event));
+    const [fallback] = [...windows.values()]
+      .filter(window => window.current !== undefined && window.attached.has(held))
+      .sort((a, b) => b.lastAction - a.lastAction);
+    (origin?.current ?? fallback?.current)?.send({ event, type: 'attention' });
+  };
+
+  const awaitQueuedWindow = (ref: SessionKey) =>
+    Effect.callback<boolean>(resume => {
+      const root = sessionKey(harness.rootOf(ref));
+      const check = () => {
+        const attached = [...windows.values()].filter(window =>
+          [...window.attached.values()].some(candidate => sessionKey(harness.rootOf(candidate)) === root),
+        );
+        if (attached.some(window => window.current !== undefined)) {
+          resume(Effect.succeed(true));
+        } else if (attached.length === 0) {
+          resume(Effect.succeed(false));
+        }
+      };
+      attachmentListeners.add(check);
+      check();
+      return Effect.sync(() => {
+        attachmentListeners.delete(check);
+      });
+    });
+
+  const track = (input: typeof StoreOps.createTrackedSession.input.Type) =>
+    withStore(store => store.createTrackedSession(input));
+  const trackedRow = (store: ReturnType<typeof makeHubStore>, { launchTarget, sessionId }: SessionKey) =>
+    store.listTrackedSessions({ launchTarget }).pipe(Effect.map(rows => rows.find(row => row.sessionId === sessionId)));
+  const removeTracking = (ref: SessionKey) =>
+    withStore(store =>
+      trackedRow(store, ref).pipe(
+        Effect.flatMap(row =>
+          row === undefined ? Effect.void : store.deleteTrackedSession({ ...ref, revision: row.revision }),
+        ),
+      ),
+    );
+  const updateTracking = (
+    ref: SessionKey,
+    patch: (
+      payload: (typeof StoreOps.updateTrackedSession.input.Type)['payload'],
+    ) => (typeof StoreOps.updateTrackedSession.input.Type)['payload'],
+  ) =>
+    withStore(store =>
+      trackedRow(store, ref).pipe(
+        Effect.flatMap(row =>
+          row === undefined
+            ? Effect.void
+            : store.updateTrackedSession({ ...ref, payload: patch(row.payload), revision: row.revision }),
+        ),
+      ),
+    );
+
+  const select = (window: Window, selected: SessionKey | null): void => {
+    window.selected = selected;
+    if (selected !== null) window.attached.set(sessionKey(selected), selected);
+    window.current?.send({ selected, type: 'selectionChanged' });
+    notifyAttachmentChange();
+  };
+
+  const clearSelection = (ref: SessionKey, detach = false): void => {
+    const key = sessionKey(ref);
+    for (const window of windows.values()) {
+      if (detach) window.attached.delete(key);
+      if (window.selected !== null && sessionKey(window.selected) === key) select(window, null);
+    }
+  };
+
+  const deliverHandoff = Effect.fnUntraced(function* (
+    source: SessionKey,
+    handoff: Handoff,
+    origin: Window,
+    generation: number,
+    reply: (status: CommandResult['status'], session?: SessionKey) => void,
+  ) {
+    const sourceKey = sessionKey(source);
+    const held = () => origin.generation === generation && origin.attached.has(sourceKey);
+    const text =
+      handoff.planFile !== undefined
+        ? buildPlanSeedPrompt(handoff.planFile, handoff.seedText)
+        : handoff.document === undefined
+          ? undefined
+          : buildTargetHandoffSeedPrompt(handoff.document, handoff.seedText);
+    if (!handoff.ready || text === undefined || handoff.delivering || !held()) {
+      reply(handoff.ready ? 'retry' : 'refused');
+      return;
+    }
+    handoff.owner = origin;
+    handoff.delivering = true;
+    yield* Effect.gen(function* () {
+      const launchTarget = handoff.target;
+      yield* harness.startProvider(launchTarget);
+      if (!held()) {
+        reply('retry');
+        return;
+      }
+      const sessionId = yield* harness.createSession(launchTarget, handoff.cwd);
+      const target = { launchTarget, sessionId };
+      if (!held()) {
+        yield* harness.releaseTree(target);
+        reply('retry');
+        return;
+      }
+      origin.attached.set(sessionKey(target), target);
+      let delivered = false;
+      yield* withStore(store => trackedRow(store, source)).pipe(
+        Effect.flatMap(row =>
+          track({
+            launchTarget,
+            membership: row === undefined ? { _tag: 'projectless' } : { _tag: 'inherit', ...source },
+            origin: 'handoff',
+            record: { cwd: handoff.cwd, sessionId },
+          }),
+        ),
+        Effect.andThen(
+          harness.promptTurn({
+            ...target,
+            canBegin: held,
+            onDispatched: Effect.sync(() => {
+              delivered = true;
+              origins.set(sessionKey(target), origin);
+              handoffs.delete(sourceKey);
+              select(origin, target);
+              reply('accepted', target);
+              fork(
+                withStore(store =>
+                  store.recordSessionLink({ from: source, handoffMode: handoff.mode, kind: 'handoff', to: target }),
+                ).pipe(Effect.ignore, Effect.asVoid),
+              );
+            }),
+            text,
+          }),
+        ),
+        Effect.ensuring(
+          Effect.suspend(() => {
+            if (delivered) return Effect.void;
+            origin.attached.delete(sessionKey(target));
+            return harness.releaseTree(target).pipe(Effect.andThen(removeTracking(target).pipe(Effect.ignore)));
+          }),
+        ),
+      );
+      if (!delivered) reply('retry');
+    }).pipe(
+      Effect.catch(() =>
+        Effect.sync(() => {
+          reply('retry');
+        }),
+      ),
+      Effect.ensuring(
+        Effect.sync(() => {
+          handoff.delivering = false;
+        }),
+      ),
+    );
+  });
+
+  const composer = makeComposerCommands(harness, fork, awaitQueuedWindow);
+  const isHeld = (ref: SessionKey): boolean => {
+    const root = sessionKey(harness.rootOf(ref));
+    return [...windows.values()].some(window =>
+      [...window.attached.values()].some(candidate => sessionKey(harness.rootOf(candidate)) === root),
+    );
+  };
+
+  const turnHooks = (origin: Window) => ({
+    accept: (ref: SessionKey) => {
+      origins.set(sessionKey(ref), origin);
+      fork(withStore(store => store.recordActivity(ref)).pipe(Effect.ignore, Effect.asVoid));
+    },
+    canDispatch: isHeld,
+    notify: (event: AttentionFrame['event']) => {
+      attention(origin, event);
+    },
+  });
+
+  const runCommand = (
+    command: SessionCommand,
+    origin: Window,
+    reply: (status: CommandResult['status'], session?: SessionKey, image?: InlineImage) => void,
+  ): Effect.Effect<unknown, unknown> => {
+    const { input } = command;
+    const { launchTarget, sessionId } = input;
+    switch (command.op) {
+      case 'startHandoff':
+        return Effect.gen(function* () {
+          const key = sessionKey(input);
+          const source = committedHarnessSnapshot(harness.registry, launchTarget).sessions[sessionId];
+          if (source?.cwd === undefined || handoffs.has(key) || !(yield* harness.orchestrationEnabled)) {
+            reply('refused');
+            return;
+          }
+          const { mode, seedText, target } = command.input;
+          const planFile = mode === 'implement_plan' ? command.input.planFile : undefined;
+          if (planFile !== undefined && (!isAbsolute(planFile) || planFile.includes('\0'))) {
+            reply('refused');
+            return;
+          }
+          const defaults = yield* harness.handoffDefaults(mode);
+          if (handoffs.has(key) || !origin.attached.has(key)) {
+            reply('refused');
+            return;
+          }
+          const handoff: Handoff = {
+            cwd: source.cwd,
+            delivering: false,
+            owner: origin,
+            mode,
+            ...(planFile === undefined ? {} : { planFile }),
+            ready: planFile !== undefined,
+            seedText: seedText ?? defaults.seedText,
+            target,
+          };
+          const { generation } = origin;
+          handoffs.set(key, handoff);
+          if (planFile !== undefined) {
+            yield* deliverHandoff(input, handoff, origin, generation, reply);
+            return;
+          }
+          yield* Effect.gen(function* () {
+            const result = yield* harness.promptTurn({
+              launchTarget,
+              notifyTurnEnd: false,
+              onDispatched: Effect.sync(() => {
+                origins.set(key, origin);
+              }),
+              sessionId,
+              text: buildSourceHandoffPrompt(defaults.sourceGuidance),
+            });
+            if (
+              result._tag !== 'Ended' ||
+              result.stopReason !== 'end_turn' ||
+              result.failure !== undefined ||
+              handoff.document === undefined
+            ) {
+              reply('refused');
+              return;
+            }
+            handoff.ready = true;
+            yield* deliverHandoff(input, handoff, origin, generation, reply);
+          }).pipe(
+            Effect.ensuring(
+              Effect.sync(() => {
+                if (!handoff.ready) handoffs.delete(key);
+              }),
+            ),
+          );
+        });
+      case 'retryHandoff':
+        return Effect.suspend(() => {
+          const handoff = handoffs.get(sessionKey(input));
+          return handoff === undefined
+            ? Effect.sync(() => {
+                reply('refused');
+              })
+            : deliverHandoff(input, handoff, origin, origin.generation, reply);
+        });
+      case 'forkSession':
+        return Effect.gen(function* () {
+          const { cwd, itemId } = command.input;
+          if (!isAbsolute(cwd)) {
+            reply('refused');
+            return;
+          }
+          const transcript = committedHarnessSnapshot(harness.registry, launchTarget).sessions[sessionId]?.transcript;
+          const forkPoint =
+            transcript === undefined || itemId === undefined
+              ? undefined
+              : yield* Effect.promise(() => forkPointForItem(transcript, itemId));
+          if (itemId !== undefined && forkPoint === undefined) {
+            reply('refused');
+            return;
+          }
+          let forked: SessionKey | undefined;
+          const { generation } = origin;
+          const source = { launchTarget, sessionId };
+          const result = yield* harness.forkSession(source, cwd, forkPoint, entry =>
+            Effect.gen(function* () {
+              const child = { launchTarget, sessionId: entry.sessionId };
+              forked = child;
+              const sourceRow = yield* withStore(store => trackedRow(store, source));
+              yield* track({
+                launchTarget,
+                membership: sourceRow === undefined ? { _tag: 'projectless' } : { _tag: 'inherit', ...source },
+                origin: 'fork',
+                record: entry,
+              });
+              yield* withStore(store => store.recordSessionLink({ from: source, kind: 'fork', to: child }));
+            }),
+          );
+          if (!result || forked === undefined) {
+            reply('refused');
+            return;
+          }
+          if (origin.generation !== generation) {
+            yield* harness.releaseTree(forked);
+            reply('refused');
+            return;
+          }
+          select(origin, forked);
+          reply('ok', forked);
+        });
+      case 'importSession':
+        return Effect.gen(function* () {
+          const { cwd, projectId } = command.input;
+          if (!isAbsolute(cwd)) {
+            reply('refused');
+            return;
+          }
+          const ref = { launchTarget, sessionId };
+          const { generation } = origin;
+          yield* harness.startProvider(launchTarget);
+          yield* harness.revive(ref);
+          const result = yield* harness.importSession(ref, cwd);
+          if (result._tag !== 'Activated' && result._tag !== 'AlreadyActive') {
+            reply('refused');
+            return;
+          }
+          yield* track({
+            launchTarget,
+            membership: projectId === undefined ? { _tag: 'projectless' } : { _tag: 'project', projectId },
+            origin: 'imported',
+            record: { cwd, sessionId },
+          });
+          if (origin.generation !== generation) {
+            if (!isHeld(ref)) yield* harness.releaseTree(ref);
+            reply('refused');
+            return;
+          }
+          select(origin, ref);
+          reply('ok', ref);
+        });
+      case 'activate':
+        return Effect.gen(function* () {
+          const { generation } = origin;
+          yield* harness.startProvider(launchTarget);
+          if (origin.generation !== generation) {
+            reply('refused');
+            return;
+          }
+          yield* harness.revive(input);
+          const result = yield* harness.activate(input);
+          if (result._tag !== 'Activated' && result._tag !== 'AlreadyActive') {
+            reply('refused');
+            return;
+          }
+          if (origin.generation !== generation) {
+            if (!isHeld(input)) yield* harness.releaseTree(input);
+            reply('refused');
+            return;
+          }
+          select(origin, input);
+          reply('ok', input);
+        });
+      case 'releaseBound':
+        return Effect.suspend(() => {
+          const key = sessionKey(input);
+          if (origin.materializing.has(key) || !origin.bound.delete(key)) {
+            return Effect.sync(() => {
+              reply('refused');
+            });
+          }
+          origin.attached.delete(key);
+          return harness.releaseTree(input).pipe(
+            Effect.tap(() =>
+              Effect.sync(() => {
+                reply('ok');
+              }),
+            ),
+          );
+        });
+      case 'snooze':
+      case 'archiveSession':
+      case 'deleteSession':
+        return (
+          command.op === 'snooze'
+            ? harness.snooze(input)
+            : command.op === 'archiveSession'
+              ? harness.archive(input)
+              : harness.delete(input)
+        ).pipe(
+          Effect.andThen(
+            command.op === 'deleteSession'
+              ? removeTracking(input)
+              : command.op === 'archiveSession'
+                ? updateTracking(input, payload => ({
+                    ...payload,
+                    _meta: { ...(Predicate.isObject(payload._meta) ? payload._meta : {}), archived: true },
+                  }))
+                : Effect.void,
+          ),
+          Effect.tap(() =>
+            Effect.sync(() => {
+              clearSelection(input, command.op !== 'snooze');
+              if (command.op === 'deleteSession') composer.deleteImages(input);
+              reply('ok');
+            }),
+          ),
+        );
+      case 'renameSession':
+        return harness.rename(input, command.input.title).pipe(
+          Effect.tap(result =>
+            result ? updateTracking(input, payload => ({ ...payload, title: command.input.title })) : Effect.void,
+          ),
+          Effect.tap(result =>
+            Effect.sync(() => {
+              reply(result ? 'ok' : 'refused');
+            }),
+          ),
+        );
+      case 'setConfig':
+        return harness.setConfig(input, command.input.change).pipe(
+          Effect.tap(() =>
+            Effect.sync(() => {
+              reply('ok');
+            }),
+          ),
+        );
+      case 'answerPermission':
+      case 'answerElicitation':
+        return Effect.sync(() => {
+          reply(answerInteraction(command) ? 'ok' : 'refused');
+        });
+      case 'send':
+      case 'steer':
+      case 'queue':
+        if (
+          [...handoffs].some(
+            ([key, handoff]) =>
+              (handoff.delivering || !handoff.ready) && (key === sessionKey(input) || handoff.owner === origin),
+          )
+        ) {
+          return Effect.sync(() => {
+            reply('refused');
+          });
+        }
+        return composer.run(command, reply, turnHooks(origin));
+      case 'cancel':
+      case 'editQueued':
+      case 'replaceDraft':
+      case 'rewind':
+      case 'getImage':
+      case 'uploadImage':
+        return composer.run(command, reply, turnHooks(origin));
+    }
+  };
+
+  fork(
+    Effect.gen(function* () {
+      const now = yield* Clock.currentTimeMillis;
+      for (const launchTarget of ALL_AGENT_LAUNCH_TARGETS) {
+        const snapshot = committedHarnessSnapshot(harness.registry, launchTarget);
+        const candidates = selectIdleSessions({
+          handoffInProgress: [...handoffs.values()].some(handoff => handoff.delivering || !handoff.ready),
+          now,
+          selectedSessionId: undefined,
+          snapshot,
+          thresholdMs: IDLE_THRESHOLD_MS,
+        });
+        for (const sessionId of candidates) {
+          const target = { launchTarget, sessionId };
+          const selected = [...windows.values()].some(
+            window =>
+              window.current !== undefined &&
+              window.selected !== null &&
+              sessionKey(window.selected) === sessionKey(target),
+          );
+          if (!selected) yield* harness.snooze(target).pipe(Effect.ignoreCause({ log: true }));
+        }
+      }
+    }).pipe(Effect.delay(Duration.millis(IDLE_SWEEP_INTERVAL_MS)), Effect.repeat(Schedule.forever), Effect.asVoid),
+  );
+
   return {
+    pendingAttention: (ref, kind) => {
+      attention(origins.get(sessionKey(harness.rootOf(ref))), { ...ref, kind });
+    },
+    toolCall: (caller, tool, args) => {
+      if (tool !== 'submit_handoff') return subagents.call(caller, tool, args);
+      return Effect.sync(() => {
+        const decoded = Schema.decodeUnknownOption(SubmitHandoffArgs)(args);
+        if (decoded._tag === 'None') {
+          return {
+            isError: true,
+            result: { message: 'Submit a valid Handoff document.', reason: 'invalid_arguments' },
+          };
+        }
+        const pending = handoffs.get(sessionKey(caller));
+        if (pending === undefined) {
+          return { isError: true, result: { message: 'No Handoff was requested.', reason: 'not_requested' } };
+        }
+        if (pending.document !== undefined) {
+          return {
+            isError: true,
+            result: { message: 'A document was already submitted.', reason: 'already_submitted' },
+          };
+        }
+        pending.document = renderHandoffDocument(decoded.value);
+        return { isError: false, result: { message: HANDOFF_RECEIVED_TEXT } };
+      });
+    },
     connect: ({ close, send, windowId }) =>
       Effect.gen(function* () {
         const socket: Socket = {
           feeds: new Set(),
+          send,
           sender: makeFeedSender(limits, send),
         };
         sockets.add(socket);
         if (windowId !== undefined) {
           const known = windows.has(windowId);
           const window = windowOf(windowId);
-          window.sockets.add(socket);
+          window.current = socket;
+          notifyAttachmentChange();
           const { expiry } = window;
           window.expiry = undefined;
           if (expiry !== undefined) yield* Fiber.interrupt(expiry);
@@ -144,52 +794,317 @@ export const makeSessionSync = Effect.fnUntraced(function* (
           ),
         );
 
-        return {
-          handle: (message: SyncMessage): void => {
-            switch (message.type) {
-              case 'subscribe': {
-                subscribe(socket, message.feed);
-                return;
-              }
-              case 'unsubscribe': {
-                socket.feeds.delete(feedKey(message.feed));
-                socket.sender.unsubscribe(message.feed);
-                forget(feedKey(message.feed));
-                return;
-              }
-              case 'feedAck': {
-                socket.sender.ack(message.seq);
-                return;
-              }
-              case 'selection': {
-                if (windowId === undefined) return;
-                const window = windowOf(windowId);
-                // A replaced socket's late frame must not overwrite what its replacement shows.
-                if ([...window.sockets].at(-1) === socket) window.selected = message.selected;
-                // Switching chats keeps the earlier attachments.
-                if (message.selected !== null) window.attached.set(sessionKey(message.selected), message.selected);
-              }
+        let upload: { readonly commandId: string; readonly count: number; readonly parts: string[] } | undefined;
+        const decodeChunk = (chunk: CommandChunk) => {
+          const current = windowId === undefined ? undefined : windows.get(windowId)?.current;
+          const reject = (status: CommandResult['status']) => {
+            send({ commandId: chunk.commandId, status, type: 'commandResult' });
+          };
+          if (current !== socket) {
+            reject('stale-socket');
+            return;
+          }
+          if (chunk.index === 0) {
+            if (upload !== undefined) {
+              reject('refused');
+              return;
             }
-          },
+            upload = { commandId: chunk.commandId, count: chunk.count, parts: [] };
+          }
+          if (upload === undefined || upload.commandId !== chunk.commandId) {
+            reject('invalid');
+            return;
+          }
+          if (upload.count !== chunk.count || upload.parts.length !== chunk.index) {
+            upload = undefined;
+            reject('invalid');
+            return;
+          }
+          upload.parts.push(chunk.data);
+          if (upload.parts.length !== upload.count) return;
+          const command = decodeChunkedCommand(upload.parts.join(''));
+          upload = undefined;
+          if (command._tag === 'None' || command.value.commandId !== chunk.commandId) {
+            reject('invalid');
+            return;
+          }
+          return command.value;
+        };
+        const handle = (message: SyncMessage): void => {
+          switch (message.type) {
+            case 'subscribe': {
+              subscribe(socket, message.feed);
+              return;
+            }
+            case 'unsubscribe': {
+              socket.feeds.delete(feedKey(message.feed));
+              socket.sender.unsubscribe(message.feed);
+              forget(feedKey(message.feed));
+              return;
+            }
+            case 'feedAck': {
+              socket.sender.ack(message.seq);
+              return;
+            }
+            case 'commandChunk': {
+              const command = decodeChunk(message);
+              if (command !== undefined) handle(command);
+              return;
+            }
+            case 'command': {
+              const window = windowId === undefined ? undefined : windows.get(windowId);
+              const reply = (status: CommandResult['status'], session?: SessionKey, image?: InlineImage) => {
+                send({
+                  commandId: message.commandId,
+                  ...(image === undefined ? {} : { image }),
+                  ...(session === undefined ? {} : { session }),
+                  status,
+                  type: 'commandResult',
+                });
+              };
+              if (window?.current !== socket) {
+                reply('stale-socket');
+              } else if (message.op === 'firstSend' || message.op === 'bindSession') {
+                const { input, commandId, trace } = message;
+                const { launchTarget, cwd, additionalDirectories, workspaceFile } = input;
+                const { generation } = window;
+                if (
+                  [cwd, ...(additionalDirectories ?? [])].some(path => !isAbsolute(path) || path.includes('\0')) ||
+                  (message.op === 'firstSend' &&
+                    message.input.text.trim() === '' &&
+                    (message.input.attachments?.length ?? 0) === 0)
+                ) {
+                  reply('refused');
+                  return;
+                }
+                const firstSend = message.op === 'firstSend' ? window.firstSends.get(commandId) : undefined;
+                if (firstSend !== undefined) {
+                  fork(
+                    Deferred.await(firstSend).pipe(
+                      Effect.tap(result =>
+                        Effect.sync(() => {
+                          reply(result.status === 'accepted' ? 'already-accepted' : result.status, result.session);
+                        }),
+                      ),
+                      Effect.asVoid,
+                    ),
+                  );
+                  return;
+                }
+                const boundId = message.op === 'firstSend' ? message.input.boundSessionId : undefined;
+                const boundKey = boundId === undefined ? undefined : sessionKey({ launchTarget, sessionId: boundId });
+                if (boundKey !== undefined) {
+                  if (!window.bound.has(boundKey) || window.materializing.has(boundKey)) {
+                    reply('refused');
+                    return;
+                  }
+                  window.materializing.add(boundKey);
+                }
+                const receipt = Deferred.makeUnsafe<{ status: CommandResult['status']; session?: SessionKey }>();
+                if (message.op === 'firstSend') window.firstSends.set(commandId, receipt);
+                const answer = (status: CommandResult['status'], session?: SessionKey) => {
+                  Deferred.doneUnsafe(
+                    receipt,
+                    Effect.succeed({ status, ...(session === undefined ? {} : { session }) }),
+                  );
+                  if (boundKey !== undefined) window.materializing.delete(boundKey);
+                  if (status !== 'accepted' && window.firstSends.get(commandId) === receipt) {
+                    window.firstSends.delete(commandId);
+                  }
+                  reply(status, session);
+                };
+                activityOrder += 1;
+                window.lastAction = activityOrder;
+                fork(
+                  Effect.gen(function* () {
+                    yield* harness.startProvider(launchTarget);
+                    if (window.generation !== generation) {
+                      answer('refused');
+                      return;
+                    }
+                    const sessionId =
+                      boundId ??
+                      (yield* harness.createSession(
+                        launchTarget,
+                        cwd,
+                        {
+                          additionalDirectories,
+                          ...(workspaceFile === undefined ? {} : { workspaceFile }),
+                        },
+                        true,
+                      ));
+                    const ref = { launchTarget, sessionId };
+                    const key = sessionKey(ref);
+                    if (window.generation !== generation) {
+                      yield* harness.releaseTree(ref);
+                      answer('refused');
+                      return;
+                    }
+                    window.attached.set(key, ref);
+                    window.bound.add(key);
+                    if (message.op === 'bindSession') {
+                      answer('ok', ref);
+                      return;
+                    }
+                    const { attachments, config, inlineImages, projectId, text } = message.input;
+                    if (
+                      boundId !== undefined &&
+                      committedHarnessSnapshot(harness.registry, launchTarget).sessions[boundId]?.cwd !== cwd
+                    ) {
+                      answer('refused');
+                      return;
+                    }
+                    if (config !== undefined) {
+                      const applied = yield* harness.applyConfig(ref, config);
+                      if (applied.stoppedEarly) {
+                        answer('refused', ref);
+                        return;
+                      }
+                    }
+                    if (window.generation !== generation || !window.bound.has(key)) {
+                      answer('refused');
+                      return;
+                    }
+                    const version = composer.initializeDraft(ref, text, attachments ?? [], inlineImages ?? []);
+                    if (version === undefined) {
+                      answer('image-failed', ref);
+                      return;
+                    }
+                    yield* track({
+                      launchTarget,
+                      membership: projectId === undefined ? { _tag: 'projectless' } : { _tag: 'project', projectId },
+                      origin: 'created',
+                      record: { cwd, sessionId },
+                    });
+                    if (window.generation !== generation || !window.bound.delete(key)) {
+                      answer('refused');
+                      return;
+                    }
+                    harness.materialize(ref);
+                    select(window, ref);
+                    yield* runCommand(
+                      { commandId, input: { ...ref, version }, op: 'send', type: 'command' },
+                      window,
+                      status => {
+                        answer(status, ref);
+                      },
+                    );
+                  }).pipe(
+                    Effect.catchCause(() =>
+                      Effect.sync(() => {
+                        answer('failed');
+                      }),
+                    ),
+                    Effect.withSpan(`hub.session.${message.op}`, {
+                      ...(trace === undefined ? {} : { parent: Tracer.externalSpan(trace) }),
+                    }),
+                  ),
+                );
+              } else if (message.op === 'listImportSessions') {
+                const { cwd, cursor, launchTarget } = message.input;
+                if (!isAbsolute(cwd)) {
+                  reply('refused');
+                  return;
+                }
+                fork(
+                  harness.startProvider(launchTarget).pipe(
+                    Effect.andThen(harness.listImports(launchTarget, cwd, cursor)),
+                    Effect.matchCause({
+                      onFailure: () => {
+                        reply('failed');
+                      },
+                      onSuccess: importPage => {
+                        send({ commandId: message.commandId, importPage, status: 'ok', type: 'commandResult' });
+                      },
+                    }),
+                  ),
+                );
+              } else if (isProviderCommand(message)) {
+                activityOrder += 1;
+                window.lastAction = activityOrder;
+                fork(
+                  harness.providerJob(message.input.launchTarget, message.op).pipe(
+                    Effect.matchCause({
+                      onFailure: () => {
+                        reply('failed');
+                      },
+                      onSuccess: () => {
+                        reply('ok');
+                      },
+                    }),
+                    Effect.withSpan(`hub.provider.${message.op}`, {
+                      ...(message.trace === undefined ? {} : { parent: Tracer.externalSpan(message.trace) }),
+                    }),
+                  ),
+                );
+              } else if (
+                boundElsewhere(window, message.input) ||
+                (message.op !== 'activate' &&
+                  message.op !== 'importSession' &&
+                  !window.attached.has(sessionKey(message.input)) &&
+                  !window.attached.has(sessionKey(harness.rootOf(message.input))))
+              ) {
+                reply('not-attached');
+              } else {
+                activityOrder += 1;
+                window.lastAction = activityOrder;
+                fork(
+                  runCommand(message, window, reply).pipe(
+                    Effect.catchCause(() =>
+                      Effect.sync(() => {
+                        reply('failed');
+                      }),
+                    ),
+                    Effect.asVoid,
+                    Effect.withSpan(`hub.session.${message.op}`, {
+                      ...(message.trace === undefined ? {} : { parent: Tracer.externalSpan(message.trace) }),
+                    }),
+                  ),
+                );
+              }
+              return;
+            }
+            case 'selection': {
+              if (windowId === undefined) return;
+              const window = windowOf(windowId);
+              // A replaced socket's late frame must not overwrite what its replacement shows.
+              if (
+                window.current !== socket ||
+                (message.selected !== null && boundElsewhere(window, message.selected))
+              ) {
+                return;
+              }
+              window.selected = message.selected;
+              activityOrder += 1;
+              window.lastAction = activityOrder;
+              // Switching chats keeps the earlier attachments.
+              if (message.selected !== null) window.attached.set(sessionKey(message.selected), message.selected);
+              notifyAttachmentChange();
+            }
+          }
+        };
+
+        return {
+          handle,
           disconnect: Effect.gen(function* () {
             sockets.delete(socket);
             socket.feeds.forEach(forget);
             yield* Fiber.interrupt(watchdog);
             if (windowId === undefined) return;
             const window = windowOf(windowId);
-            // A stale socket closing after its replacement connected leaves the window as it is.
-            window.sockets.delete(socket);
-            if (window.sockets.size === 0) {
-              window.expiry = fork(
-                Effect.sleep(grace).pipe(
-                  Effect.andThen(
-                    Effect.sync(() => {
-                      expire(window);
-                    }),
-                  ),
+            // A replaced socket has no authority over this Window ID's attachments.
+            if (window.current !== socket) return;
+            window.current = undefined;
+            window.expiry = fork(
+              Effect.sleep(grace).pipe(
+                Effect.andThen(
+                  Effect.sync(() => {
+                    expire(window);
+                  }),
                 ),
-              );
-            }
+              ),
+            );
+            notifyAttachmentChange();
           }),
         };
       }),
@@ -197,10 +1112,17 @@ export const makeSessionSync = Effect.fnUntraced(function* (
 });
 
 export type SessionSync = {
+  readonly pendingAttention: (ref: SessionKey, kind: 'elicitation' | 'permission') => void;
+  readonly toolCall: (caller: SessionKey, tool: HubToolName, args: unknown) => Effect.Effect<CallResult>;
   readonly connect: (socket: {
     readonly close: Effect.Effect<void>;
     readonly send: (
-      frame: FeedChunkFrame | { readonly selected: SessionKey | null; readonly type: 'windowRestored' },
+      frame:
+        | AttentionFrame
+        | CommandResult
+        | FeedChunkFrame
+        | SelectionChangedFrame
+        | { readonly selected: SessionKey | null; readonly type: 'windowRestored' },
     ) => void;
     readonly windowId: string | undefined;
   }) => Effect.Effect<{
