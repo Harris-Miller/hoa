@@ -30,7 +30,9 @@ export const historyEntryFromNew = (
   cwd: string,
   directories?: SessionDirectories,
   systemPrompt?: SessionSystemPrompt,
-): NormalizedSessionInfo | undefined => normalizeSessionInfoFromNew(result, cwd, directories, systemPrompt);
+  fallbackUpdatedAt?: string,
+): NormalizedSessionInfo | undefined =>
+  normalizeSessionInfoFromNew(result, cwd, directories, systemPrompt, fallbackUpdatedAt);
 
 /** Build an active session snapshot with its Session configuration (+ optional carry fields). */
 export const buildActivatedSession = (

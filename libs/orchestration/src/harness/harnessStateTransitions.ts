@@ -50,7 +50,7 @@ import { configValue, foldConfigOptions, withConfigValue } from './sessionConfig
 import type { ConfigValueDiff } from './sessionConfiguration.ts';
 import { normalizeSessionDirectories, omitSessionDirectories } from './sessionDirectories.ts';
 import type { SessionDirectories } from './sessionDirectories.ts';
-import { buildActivatedSession, historyEntryFromNew } from './sessionMaterialize.ts';
+import { buildActivatedSession } from './sessionMaterialize.ts';
 import { patchSession, upsertSession } from './sessionSnapshot.ts';
 import type { SessionSystemPrompt } from './sessionSystemPrompt.ts';
 import {
@@ -781,11 +781,11 @@ const activatedFromNew = ({ cwd, directories, result, systemPrompt }: CreatedSes
   buildActivatedSession(result.sessionId, normalizeConfigOptions(result), { ...directories, cwd, systemPrompt });
 
 /** `session/new` answered outside Bind (handoff target): its active Session and its Session History row join together. */
-export const addCreatedSession = (snapshot: BackendHarnessSnapshot, created: CreatedSession): BackendHarnessSnapshot =>
-  upsertIntoSnapshot(snapshot, {
-    historyEntry: historyEntryFromNew(created.result, created.cwd, created.directories, created.systemPrompt),
-    session: activatedFromNew(created),
-  });
+export const addCreatedSession = (
+  snapshot: BackendHarnessSnapshot,
+  created: CreatedSession,
+  historyEntry: NormalizedSessionInfo | undefined,
+): BackendHarnessSnapshot => upsertIntoSnapshot(snapshot, { historyEntry, session: activatedFromNew(created) });
 
 /**
  * Bind created a session: it joins the sessions map only — not a History entry, not Materialize. `workspaceFile` is the

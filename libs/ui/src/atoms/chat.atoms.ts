@@ -217,11 +217,12 @@ export const createChatAtoms = (runtime: HostRuntimeBag) => {
         }
 
         // Session arm only.
-        const sessionId = get(selectedActiveSessionAtom)?.sessionId;
-        if (sessionId === undefined) {
+        const active = get(selectedActiveSessionAtom);
+        if (active?.launchTarget !== arg.launchTarget) {
           return;
         }
-        yield* Effect.annotateCurrentSpan(sessionAttributes(arg.launchTarget, sessionId));
+        const { launchTarget, sessionId } = active;
+        yield* Effect.annotateCurrentSpan(sessionAttributes(launchTarget, sessionId));
         const change: ConfigValueDiff =
           arg.type === 'boolean'
             ? { configId: arg.configId, type: 'boolean', value: arg.value }
@@ -229,13 +230,13 @@ export const createChatAtoms = (runtime: HostRuntimeBag) => {
         if (get(hubSessionModeAtom)) {
           yield* runHubAction(get.registry, {
             op: 'setConfig',
-            input: { launchTarget: arg.launchTarget, sessionId, change },
+            input: { launchTarget, sessionId, change },
           });
           return;
         }
         // An Agent that rejects the change: the Config change is reverted and its error is shown in the chat.
-        yield* setSessionConfigOption(get.registry, { launchTarget: arg.launchTarget, sessionId }, change).pipe(
-          reportRequestError(get.registry, { launchTarget: arg.launchTarget, sessionId }, 'session/set_config_option'),
+        yield* setSessionConfigOption(get.registry, { launchTarget, sessionId }, change).pipe(
+          reportRequestError(get.registry, { launchTarget, sessionId }, 'session/set_config_option'),
         );
       }),
     )

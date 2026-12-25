@@ -95,9 +95,12 @@ export type TestClient = {
   readonly waitFor: (predicate: (message: HubTestMessage) => boolean) => Promise<HubTestMessage>;
 };
 
-/** The `/clients` query a test client connects with; `appSessionId` is overridable to tell clients apart. */
-export const testClientQuery = (appSessionId = 'test-app-session') =>
-  clientsQuery({ appSessionId, clientKind: 'test', secret: 'test-secret' });
+/** Test windows have distinct IDs unless a test explicitly reconnects under the same ID. */
+export const testClientQuery = (
+  appSessionId = 'test-app-session',
+  windowId: string = crypto.randomUUID(),
+  settings = false,
+) => clientsQuery({ appSessionId, clientKind: 'test', secret: 'test-secret', settings, windowId });
 
 /** A `/clients` connection (fails if the handshake is refused), closed with the scope. */
 export const connectTestClient = (port: number, query = testClientQuery()) =>

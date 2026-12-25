@@ -214,7 +214,7 @@ const connectClient = (hub: Discovery) =>
     Effect.andThen(
       connectTestClient(
         hub.port,
-        clientsQuery({ appSessionId: 'bundle-test', clientKind: 'test', secret: hub.secret }),
+        clientsQuery({ appSessionId: 'bundle-test', clientKind: 'test', secret: hub.secret, windowId: 'bundle-test' }),
       ),
     ),
   );

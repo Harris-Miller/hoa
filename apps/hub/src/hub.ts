@@ -431,9 +431,9 @@ export const startHub = Effect.fnUntraced(function* (
       if (Option.isNone(appSessionId)) {
         return HttpServerResponse.text('Bad app session id', { status: 400 });
       }
-      const windowId = query.get('windowId');
       // Same shape as an app session id: it keys Hub memory, so it is bounded too.
-      if (windowId !== null && Option.isNone(decodeAppSessionId(windowId))) {
+      const windowId = decodeAppSessionId(query.get('windowId'));
+      if (Option.isNone(windowId)) {
         return HttpServerResponse.text('Bad window id', { status: 400 });
       }
       const socket = yield* request.upgrade;
@@ -475,7 +475,7 @@ export const startHub = Effect.fnUntraced(function* (
                   close: write.write(new Socket.CloseEvent(1013, 'feed stalled')).pipe(Effect.ignore),
                   send: delivery.send,
                   sendSettings: settingsDelivery,
-                  windowId: windowId ?? undefined,
+                  windowId: windowId.value,
                 }),
                 current => current.disconnect,
               );

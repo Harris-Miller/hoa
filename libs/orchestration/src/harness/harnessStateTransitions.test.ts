@@ -678,7 +678,7 @@ describe('created sessions', () => {
   const created = { cwd: '/proj', result: { configOptions: [], sessionId: 'new' } };
 
   it('addCreatedSession adds the active Session and its History row', () => {
-    const next = addCreatedSession(readySnapshot(), created);
+    const next = addCreatedSession(readySnapshot(), created, { cwd: created.cwd, sessionId: created.result.sessionId });
     assert.strictEqual(next.sessions.new.status, 'active');
     assert.strictEqual(next.sessions.new.cwd, '/proj');
     assert.deepStrictEqual(

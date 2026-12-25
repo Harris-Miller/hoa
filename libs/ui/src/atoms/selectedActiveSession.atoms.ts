@@ -3,11 +3,9 @@ import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTa
 import { Atom } from 'effect/reactivity';
 
 import {
-  backendHarnessSnapshotAtom,
-  findLaunchTargetForSessionId,
   selectedAtom,
   selectedSessionAtom,
-  showArchivedAtom,
+  selectedSessionLaunchTargetAtom,
   unifiedSessionHistoryAtom,
 } from './backendState.atoms.ts';
 import { virtualSessionAtom } from './virtualSession.atoms.ts';
@@ -40,11 +38,7 @@ export const selectedActiveSessionAtom = Atom.make((get): SelectedActiveSession 
     return undefined;
   }
   const { sessionId } = selected;
-  const launchTarget = findLaunchTargetForSessionId(
-    target => get(backendHarnessSnapshotAtom(target)),
-    sessionId,
-    get(showArchivedAtom),
-  );
+  const launchTarget = get(selectedSessionLaunchTargetAtom);
   if (launchTarget === undefined) {
     return undefined;
   }

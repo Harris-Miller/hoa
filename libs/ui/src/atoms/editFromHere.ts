@@ -44,6 +44,7 @@ import {
   pendingSessionAttachments,
   unqueueSessionDraft,
 } from './composer.atoms.ts';
+import { selectedActiveSessionAtom } from './selectedActiveSession.atoms.ts';
 import {
   rewindSession,
   SessionRewindCursorUnavailable,
@@ -113,9 +114,20 @@ const recoverImage = Effect.fnUntraced(function* (image: UserMessageImageRef, in
 /** `false` when nothing was rewound (no usable Harness, or the Agent answered with a Request error). */
 export const editFromHere = Effect.fn('editFromHere')(function* (registry: Registry, arg: EditFromHereArg) {
   const { launchTarget, sessionId } = arg;
+  const isSelectedSession = () => {
+    const active = registry.get(selectedActiveSessionAtom);
+    return (
+      registry.get(selectedAtom)?._tag === 'Session' &&
+      active?.launchTarget === launchTarget &&
+      active.sessionId === sessionId
+    );
+  };
   if (registry.get(hubSessionModeAtom)) {
+    if (!isSelectedSession() || messageToEdit(registry, arg) === undefined) {
+      return yield* new SessionRewindCursorUnavailable({ cursorId: arg.cursorId });
+    }
     yield* runHubAction(registry, { op: 'rewind', input: { launchTarget, sessionId, itemId: arg.itemId } });
-    if (registry.get(selectedAtom)?._tag === 'Session') registry.set(composerFocusEndAtom, sessionId);
+    if (isSelectedSession()) registry.set(composerFocusEndAtom, sessionId);
     return true;
   }
   const owner = crypto.randomUUID();
@@ -153,8 +165,7 @@ export const editFromHere = Effect.fn('editFromHere')(function* (registry: Regis
     // A Queued message must not auto-send into the rewound Session: it goes back into the draft, like on cancel.
     unqueueSessionDraft(registry, sessionId);
     appendSessionDraft(registry, sessionId, recalled);
-    const selected = registry.get(selectedAtom);
-    if (selected?._tag === 'Session' && selected.sessionId === sessionId) {
+    if (isSelectedSession()) {
       registry.set(composerFocusEndAtom, sessionId);
     }
     return true;

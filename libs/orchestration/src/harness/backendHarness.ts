@@ -18,6 +18,7 @@ import {
   FAILURE_REASON,
   FAILURE_TAG,
   PROCESS_PID,
+  RETRY_ATTEMPT,
   RETRY_MAX_ATTEMPTS,
 } from '../telemetryKeys.ts';
 import { makeAcpLaunchCommand } from './acpLaunchCommand.ts';
@@ -234,13 +235,13 @@ export const runBackendHarness = Effect.fnUntraced(
       consecutiveFailures = wasStable ? 1 : consecutiveFailures + 1;
       if (consecutiveFailures >= MAX_CONNECT_ATTEMPTS) {
         yield* Effect.logFatal('ACP harness exhausted connect retries').pipe(
-          Effect.annotateLogs({ attempts: consecutiveFailures }),
+          Effect.annotateLogs({ [RETRY_ATTEMPT]: consecutiveFailures }),
         );
         return;
       }
 
       yield* Effect.logWarning('ACP harness retrying connect').pipe(
-        Effect.annotateLogs({ attempt: consecutiveFailures, [RETRY_MAX_ATTEMPTS]: MAX_CONNECT_ATTEMPTS }),
+        Effect.annotateLogs({ [RETRY_ATTEMPT]: consecutiveFailures, [RETRY_MAX_ATTEMPTS]: MAX_CONNECT_ATTEMPTS }),
       );
       yield* Effect.sleep('1 second');
     }

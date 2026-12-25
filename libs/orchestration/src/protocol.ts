@@ -804,7 +804,7 @@ export const clientsQuery = (options: {
   readonly secret: string;
   readonly settings?: boolean;
   /** Survives a reload, unlike `appSessionId`; identifies the window's attachments. */
-  readonly windowId?: string;
+  readonly windowId: string;
 }): string =>
   new URLSearchParams({
     appSessionId: options.appSessionId,
@@ -812,5 +812,5 @@ export const clientsQuery = (options: {
     protocolVersion: String(PROTOCOL_VERSION),
     secret: options.secret,
     ...(options.settings === true ? { settings: '1' } : {}),
-    ...(options.windowId === undefined ? {} : { windowId: options.windowId }),
+    windowId: options.windowId,
   }).toString();

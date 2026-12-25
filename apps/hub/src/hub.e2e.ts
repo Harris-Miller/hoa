@@ -168,7 +168,9 @@ describe('hub', () => {
     () =>
       Effect.gen(function* () {
         const { port } = yield* hubUp();
-        const good = new URLSearchParams(clientsQuery({ appSessionId: 'app-1', clientKind: 'test', secret: SECRET }));
+        const good = new URLSearchParams(
+          clientsQuery({ appSessionId: 'app-1', clientKind: 'test', secret: SECRET, windowId: 'window-1' }),
+        );
         const variant = (key: string, value: string) => {
           const query = new URLSearchParams(good);
           query.set(key, value);
@@ -186,6 +188,25 @@ describe('hub', () => {
         missing.delete('appSessionId');
         assert.isTrue(Exit.isFailure(yield* Effect.exit(connectTestClient(port, missing.toString()))));
       }).pipe(Effect.scoped),
+  );
+
+  it.live('rejects a missing, empty, malformed or oversized Window ID with HTTP 400', () =>
+    Effect.gen(function* () {
+      const { port } = yield* hubUp();
+      const query = new URLSearchParams(
+        clientsQuery({ appSessionId: 'app-1', clientKind: 'test', secret: SECRET, windowId: 'window-1' }),
+      );
+      const status = () =>
+        Effect.promise(async () => (await fetch(`http://127.0.0.1:${port}/clients?${query}`)).status);
+
+      yield* connectTestClient(port, query.toString());
+      query.delete('windowId');
+      assert.strictEqual(yield* status(), 400);
+      for (const windowId of ['', 'has spaces', 'x'.repeat(65)]) {
+        query.set('windowId', windowId);
+        assert.strictEqual(yield* status(), 400);
+      }
+    }).pipe(Effect.scoped),
   );
 
   it.live('a tool-call span carries the bound ACP session, its agent, the owning app session and the tool', () => {

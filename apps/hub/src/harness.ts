@@ -115,7 +115,20 @@ import {
 import { sessionKey } from '@lib/orchestration/protocol';
 import type { ProviderCommand, SessionKey, StoreProject } from '@lib/orchestration/protocol';
 import { sessionAttributes } from '@lib/orchestration/telemetryKeys';
-import { Context, Deferred, Effect, Exit, Fiber, FiberSet, Layer, Option, Redacted, Schema, Semaphore } from 'effect';
+import {
+  Context,
+  DateTime,
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  FiberSet,
+  Layer,
+  Option,
+  Redacted,
+  Schema,
+  Semaphore,
+} from 'effect';
 import type { Duration, Scope } from 'effect';
 import { FileSystem } from 'effect/FileSystem';
 import { Path } from 'effect/Path';
@@ -1061,12 +1074,12 @@ export const makeHubHarness = Effect.fnUntraced(function* (
     applyConfig: (ref, config, stillCurrent) => run(applySessionConfigValues(registry, ref, config, stillCurrent)),
     configureNewSession: (ref, config, stillCurrent) =>
       run(configureNewSession(registry, ref, config, undefined, stillCurrent)),
-    materialize: (ref, projectId) => {
+    materialize: (ref, updatedAt, projectId) => {
       updateHarnessSnapshot(registry, ref.launchTarget, current => {
         const session = current.sessions[ref.sessionId];
         if (session?.cwd === undefined) return current;
         const historyEntry = historyEntryFromNew(
-          { sessionId: ref.sessionId },
+          { sessionId: ref.sessionId, updatedAt },
           session.cwd,
           session,
           session.systemPrompt,
@@ -1086,13 +1099,22 @@ export const makeHubHarness = Effect.fnUntraced(function* (
         Effect.gen(function* () {
           const { initializeResult } = committedHarnessSnapshot(registry, launchTarget);
           const created = yield* sessionRpc.createSession(launchTarget, cwd, createOptions);
+          const publishHistory = createOptions?.parentSessionId === undefined && bound !== true;
+          const historyEntry = publishHistory
+            ? historyEntryFromNew(
+                created.result,
+                created.cwd,
+                created.directories,
+                created.systemPrompt,
+                DateTime.formatIso(yield* DateTime.now),
+              )
+            : undefined;
           if (committedHarnessSnapshot(registry, launchTarget).initializeResult !== initializeResult) {
             return yield* new sessionRpc.BackendNotConnected({ launchTarget });
           }
-          const parent = createOptions?.parentSessionId;
           updateHarnessSnapshot(registry, launchTarget, current =>
-            parent === undefined && bound !== true
-              ? addCreatedSession(current, created)
+            publishHistory
+              ? addCreatedSession(current, created, historyEntry)
               : bindSession(current, created, createOptions?.workspaceFile),
           );
           return created.result.sessionId;
@@ -1202,7 +1224,7 @@ export type HubHarness = {
     config: Readonly<Record<string, boolean | string>>,
     stillCurrent?: () => boolean,
   ) => Effect.Effect<{ stoppedEarly: boolean }, unknown>;
-  readonly materialize: (ref: SessionKey, projectId?: string) => void;
+  readonly materialize: (ref: SessionKey, updatedAt: string, projectId?: string) => void;
   readonly configureNewSession: (
     ref: SessionKey,
     config: ConfigOptionValues,

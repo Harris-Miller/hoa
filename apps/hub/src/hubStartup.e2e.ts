@@ -35,7 +35,7 @@ const health = (port: number) =>
 
 const clientsStatus = (port: number) =>
   Effect.promise(async () => {
-    const query = clientsQuery({ appSessionId: 'app-1', clientKind: 'test', secret: SECRET });
+    const query = clientsQuery({ appSessionId: 'app-1', clientKind: 'test', secret: SECRET, windowId: 'window-1' });
     return (await fetch(url(port, `/clients?${query}`))).status;
   });
 
@@ -144,8 +144,8 @@ describe('hub startup', () => {
       const hub = yield* startHub({ ...base, ...testHubDatabase(home), home, prepareSettings: Effect.void });
       yield* hub.awaitStartup;
       for (const windowId of ['desktop', 'vscode']) {
-        const query = clientsQuery({ appSessionId: windowId, clientKind: 'test', secret: SECRET });
-        const window = yield* connectTestClient(hub.port, `${query}&windowId=${windowId}`);
+        const query = clientsQuery({ appSessionId: windowId, clientKind: 'test', secret: SECRET, windowId });
+        const window = yield* connectTestClient(hub.port, query);
         const assembler = makeFeedAssembler();
         window.send({ feed: { kind: 'summary' }, type: 'subscribe' });
         const chunk = (yield* Effect.promise(() =>

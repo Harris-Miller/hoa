@@ -323,7 +323,7 @@ export const deliverHandoff = Effect.fn('deliverHandoff')(function* (
   // The target Session is in the map before its Config diffs, so each response folds into it. It stays there, tracked
   // and visible, whatever fails next.
   updateHarnessSnapshot(registry, targetLaunchTarget, current =>
-    addCreatedSession(current, { cwd, directories, result }),
+    addCreatedSession(current, { cwd, directories, result }, targetRow),
   );
   const target = { launchTarget: targetLaunchTarget, sessionId: targetSessionId };
   // The target belongs to the destination Project the user picked, else it inherits the source's Project and Workstream.

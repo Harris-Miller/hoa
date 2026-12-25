@@ -1932,6 +1932,7 @@ export const makeSessionSync = Effect.fnUntraced(function* (
                             ...(live.systemPrompt === undefined ? {} : { systemPrompt: live.systemPrompt }),
                           },
                         });
+                        const updatedAt = DateTime.formatIso(yield* DateTime.now);
                         if (!stillBound()) {
                           if (tracked.created) {
                             yield* withStore(store =>
@@ -1941,7 +1942,7 @@ export const makeSessionSync = Effect.fnUntraced(function* (
                           return false;
                         }
                         window.bound.delete(key);
-                        harness.materialize(ref, tracked.session.projectId ?? undefined);
+                        harness.materialize(ref, updatedAt, tracked.session.projectId ?? undefined);
                         return true;
                       }),
                     );

@@ -20,8 +20,7 @@ const start = (home: string) =>
     secret: 'test-secret',
   }).pipe(Effect.tap(hub => hub.awaitStartup));
 
-const connect = (port: number, windowId: string) =>
-  connectTestClient(port, `${testClientQuery()}&windowId=${windowId}&settings=1`);
+const connect = (port: number, windowId: string) => connectTestClient(port, testClientQuery(undefined, windowId, true));
 
 const changed = (client: TestClient, revision: number) =>
   Effect.promise(() => client.waitFor(frame => frame.type === 'settingsChanged' && frame.revision === revision)).pipe(
@@ -150,7 +149,7 @@ it.effect('only opted-in current sockets can patch settings, and reconnect sees 
     const { port } = yield* start(home);
     const old = yield* connect(port, 'editor');
     yield* changed(old, 0);
-    const legacy = yield* connectTestClient(port, `${testClientQuery()}&windowId=legacy`);
+    const legacy = yield* connectTestClient(port, testClientQuery(undefined, 'legacy'));
     assert.strictEqual((yield* patchSettings(legacy, 'legacy', { chatWidth: 'full' })).status, 'unavailable');
     const editor = yield* connect(port, 'editor');
     yield* changed(editor, 0);

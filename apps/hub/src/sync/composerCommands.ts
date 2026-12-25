@@ -245,10 +245,13 @@ export const makeComposerCommands = (
     }
   });
 
-  const validRefs = (ref: SessionKey, attachments: SharedComposerDraft['attachments']): boolean =>
+  const validRefs = (
+    uploaded: ReadonlyMap<string, unknown> | undefined,
+    attachments: SharedComposerDraft['attachments'],
+  ): boolean =>
     attachments.every(attachment =>
       attachment.uri === undefined
-        ? images.get(sessionKey(ref))?.stored.has(attachment.id) === true
+        ? uploaded?.has(attachment.id) === true
         : isAbsolute(attachment.uri) && !attachment.uri.includes('\0'),
     );
 
@@ -258,7 +261,12 @@ export const makeComposerCommands = (
     attachments: SharedComposerDraft['attachments'],
     inlines: readonly InlineImage[],
   ) => {
-    if (!inlines.every(image => uploadImage(ref, image)) || !validRefs(ref, attachments)) return undefined;
+    if (
+      !inlines.every(image => uploadImage(ref, image)) ||
+      !validRefs(images.get(sessionKey(ref))?.stored, attachments)
+    ) {
+      return undefined;
+    }
     return modifyHarnessSnapshot(harness.registry, ref.launchTarget, current => {
       if (!Object.hasOwn(current.sessions, ref.sessionId)) return [undefined, current];
       const next = setSessionDraft(current, ref.sessionId, { attachments, text });
@@ -316,7 +324,7 @@ export const makeComposerCommands = (
               0,
             );
             if (
-              !validRefs(input, joined.attachments) ||
+              !validRefs(uploaded, joined.attachments) ||
               joined.attachments.length > IMAGE_ATTACH_MAX_COUNT ||
               bytes > IMAGE_ATTACH_MAX_BYTES_TOTAL
             ) {
@@ -401,7 +409,16 @@ export const makeComposerCommands = (
                 }
               }
             }
-            if (!(yield* harness.rewind({ ...input, cursorId: cursor.cursorId, owner }))) {
+            const latest = committedHarnessSnapshot(harness.registry, launchTarget);
+            const transcript = latest.sessions[sessionId]?.transcript;
+            const confirmed =
+              transcript === undefined ? undefined : rewindCursorForItem(transcript, command.input.itemId);
+            if (
+              !holdsRewind(latest, sessionId, owner) ||
+              confirmed?.item !== cursor.item ||
+              confirmed.cursorId !== cursor.cursorId ||
+              !(yield* harness.rewind({ ...input, cursorId: cursor.cursorId, owner }))
+            ) {
               reply('refused');
               return;
             }
@@ -527,7 +544,7 @@ export const makeComposerCommands = (
       case 'replaceDraft':
         return Effect.sync(() => {
           const attachments = command.input.attachments ?? [];
-          const refsValid = validRefs(input, attachments);
+          const refsValid = validRefs(images.get(sessionKey(input))?.stored, attachments);
           const version = modifyHarnessSnapshot(harness.registry, launchTarget, current => {
             const draft = current.drafts?.[sessionId];
             if (

@@ -35,6 +35,9 @@ export const CODE_NAMESPACE = 'code.namespace';
 export const FAILURE_TAG = 'failure.tag';
 /** The closed reason a step was not taken or retried. */
 export const FAILURE_REASON = 'failure.reason';
+/** Number of attempts made by a retrying step. */
+export const RETRY_ATTEMPT = 'retry.attempt';
+
 /** How many attempts a retrying step makes before giving up. */
 export const RETRY_MAX_ATTEMPTS = 'retry.max_attempts';
 /** How long something took, in milliseconds. */

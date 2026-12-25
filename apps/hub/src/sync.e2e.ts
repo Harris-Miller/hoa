@@ -130,10 +130,7 @@ const hubWith = (
 /** A window: connected under `windowId`, applying every feed it receives and acknowledging unless `hold`. */
 const openWindow = (port: number, windowId: string, settings = false, appSessionId?: string) =>
   Effect.gen(function* () {
-    const client = yield* connectTestClient(
-      port,
-      `${testClientQuery(appSessionId)}&windowId=${windowId}${settings ? '&settings=1' : ''}`,
-    );
+    const client = yield* connectTestClient(port, testClientQuery(appSessionId, windowId, settings));
     const assembler = makeFeedAssembler();
     const states = new Map<string, { revision: number; state: unknown }>();
     const chunks: FeedChunkFrame[] = [];
@@ -3154,7 +3151,11 @@ describe('attachments', () => {
       const peerThere = { launchTarget: 'codex-acp', sessionId: 'codex-peer' } as const;
       for (const ref of [spawned, peerThere]) {
         updateHarnessSnapshot(harness.registry, ref.launchTarget, current =>
-          addCreatedSession(current, { cwd: home, result: { sessionId: ref.sessionId } }),
+          addCreatedSession(
+            current,
+            { cwd: home, result: { sessionId: ref.sessionId } },
+            { cwd: home, sessionId: ref.sessionId },
+          ),
         );
       }
       updateHarnessSnapshot(harness.registry, TARGET, current => ({
