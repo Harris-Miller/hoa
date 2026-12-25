@@ -338,13 +338,14 @@ export const makeSessionLifecycle = <EUnavailable, RCancel, RClear, RDirectories
       yield* Effect.logError('Session activation failed').pipe(annotateSessionLogs(arg.launchTarget, arg.sessionId));
       // The RPC wire log's latest failure data, else the cause's defects.
       const defects = defectsFromActivationFailure(registry.get(rpcWireLogAtom(arg.launchTarget)), exit.cause);
+      const details =
+        loadFolder.failureMessage !== undefined
+          ? [{ message: loadFolder.failureMessage }, ...defects]
+          : defects.length > 0
+            ? defects
+            : [{ message: 'Could not load the Session from its Provider.' }];
       updateHarnessSnapshot(registry, arg.launchTarget, current =>
-        failActivation(
-          current,
-          arg.sessionId,
-          loadFolder.failureMessage === undefined ? defects : [{ message: loadFolder.failureMessage }, ...defects],
-          previousTranscript,
-        ),
+        failActivation(current, arg.sessionId, details, previousTranscript),
       );
       return { _tag: 'LoadFailed' } as const satisfies ReopenResult;
     }

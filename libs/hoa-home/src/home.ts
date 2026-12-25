@@ -1,6 +1,6 @@
 import { buildTarget, OS } from '@lib/context-services';
 import type { BuildTarget } from '@lib/context-services';
-import { Effect, Redacted, Schema, Semaphore } from 'effect';
+import { Effect, Option, Redacted, Schema, Semaphore } from 'effect';
 import { FileSystem } from 'effect/FileSystem';
 import { Path } from 'effect/Path';
 import type { PlatformError } from 'effect/PlatformError';
@@ -114,6 +114,40 @@ export const readRawUserSettings = Effect.fnUntraced(function* () {
 
 const asDocument = Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.Unknown));
 
+const patchFields = <A>(
+  fields: Map<string, A>,
+  patch: object,
+  replaceValue: (value: unknown) => A,
+  patchObject: (key: string, patch: Record<string, unknown>) => A,
+): Map<string, A> => {
+  for (const [key, value] of Object.entries(patch)) {
+    if (value === null) {
+      fields.delete(key);
+    } else {
+      const nested = asDocument(value);
+      fields.set(key, Option.isSome(nested) ? patchObject(key, nested.value) : replaceValue(value));
+    }
+  }
+  return fields;
+};
+
+/** Apply the same field-level patch as the disk writer to the Hub's live settings. */
+export const mergeUserSettingsPatch = (base: Record<string, unknown>, patch: object): Record<string, unknown> => {
+  const fields = new Map(Object.entries(base));
+  return Object.fromEntries(
+    patchFields(
+      fields,
+      patch,
+      value => value,
+      (key, nested) =>
+        mergeUserSettingsPatch(
+          Option.getOrElse(asDocument(fields.get(key)), () => ({})),
+          nested,
+        ),
+    ),
+  );
+};
+
 const patchSource = (source: string, node: Node | undefined, patch: object): string => {
   const fields = new Map<string, Node>();
   if (node?.type === 'object') {
@@ -123,20 +157,12 @@ const patchSource = (source: string, node: Node | undefined, patch: object): str
     }
   }
 
-  const values = new Map(
-    Array.from(fields, ([key, value]) => [key, source.slice(value.offset, value.offset + value.length)] as const),
+  const values = patchFields(
+    new Map(Array.from(fields, ([key, value]) => [key, source.slice(value.offset, value.offset + value.length)])),
+    patch,
+    JSON.stringify,
+    (key, nested) => patchSource(source, fields.get(key), nested),
   );
-  for (const [key, value] of Object.entries(patch)) {
-    if (value === null) {
-      values.delete(key);
-    } else {
-      const nested = asDocument(value);
-      values.set(
-        key,
-        nested._tag === 'Some' ? patchSource(source, fields.get(key), nested.value) : JSON.stringify(value),
-      );
-    }
-  }
   return `{\n${Array.from(values, ([key, value]) => `  ${JSON.stringify(key)}: ${value}`).join(',\n')}\n}`;
 };
 

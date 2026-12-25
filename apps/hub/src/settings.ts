@@ -1,31 +1,16 @@
-import { HANDOFF_MODES, KnownUserSettingsSchema, readRawUserSettings, replaceRawUserSettings } from '@lib/hoa-home';
+import {
+  HANDOFF_MODES,
+  KnownUserSettingsSchema,
+  mergeUserSettingsPatch,
+  readRawUserSettings,
+  replaceRawUserSettings,
+} from '@lib/hoa-home';
 import type { SettingsChangedFrame, SettingsPatch } from '@lib/orchestration/protocol';
 import { Effect, Option, Schema, Semaphore } from 'effect';
 
 const Document = Schema.Record(Schema.String, Schema.Unknown);
 const decodeSettings = Schema.decodeUnknownEffect(KnownUserSettingsSchema);
 const asDocument = Schema.decodeUnknownOption(Document);
-
-const merge = (base: Record<string, unknown>, patch: object): Record<string, unknown> => {
-  const next = new Map(Object.entries(base));
-  for (const [key, value] of Object.entries(patch)) {
-    if (value === null) {
-      next.delete(key);
-    } else {
-      const nested = asDocument(value);
-      next.set(
-        key,
-        Option.isSome(nested)
-          ? merge(
-              Option.getOrElse(asDocument(next.get(key)), () => ({})),
-              nested.value,
-            )
-          : value,
-      );
-    }
-  }
-  return Object.fromEntries(next);
-};
 
 const resetPatch = (document: Record<string, unknown>): Record<string, unknown> => {
   const preferences = Object.keys(KnownUserSettingsSchema.fields).filter(
@@ -39,10 +24,10 @@ const resetPatch = (document: Record<string, unknown>): Record<string, unknown> 
         const overrides = Option.getOrUndefined(asDocument(handoff[mode]));
         if (overrides === undefined) return [];
         const edit = { seedText: null, sourceGuidance: null };
-        return [[mode, Object.keys(merge(overrides, edit)).length === 0 ? null : edit]];
+        return [[mode, Object.keys(mergeUserSettingsPatch(overrides, edit)).length === 0 ? null : edit]];
       }),
     );
-    patch.handoffModes = Object.keys(merge(handoff, modes)).length === 0 ? null : modes;
+    patch.handoffModes = Object.keys(mergeUserSettingsPatch(handoff, modes)).length === 0 ? null : modes;
   }
   return patch;
 };
@@ -94,9 +79,9 @@ export const makeHubSettings = Effect.fnUntraced(function* (replace: Parameters<
             const { document, source } = yield* read;
             yield* decodeSettings(document);
             const patch = edit === 'resetPreferences' ? resetPatch(document) : edit;
-            yield* decodeSettings(merge(document, patch));
+            yield* decodeSettings(mergeUserSettingsPatch(document, patch));
             const livePatch = edit === 'resetPreferences' ? resetPatch(snapshot.settings) : patch;
-            const settings = yield* decodeSettings(merge(snapshot.settings, livePatch));
+            const settings = yield* decodeSettings(mergeUserSettingsPatch(snapshot.settings, livePatch));
             return { patch, settings, source };
           }).pipe(
             Effect.mapError(error => (error._tag === 'PlatformError' ? ('read' as const) : ('malformed' as const))),

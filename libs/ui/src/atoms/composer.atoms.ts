@@ -143,6 +143,7 @@ export type Composer = ComposerGates & {
   /** From the Selected Session, or the Bound Virtual session. */
   readonly availableCommands: readonly AvailableCommand[];
   readonly draft: string;
+  readonly draftError?: string;
   /** The target's Agent accepts image prompt content (`promptCapabilities.image`); gates paste / drop. */
   readonly imagePromptSupported: boolean;
   /** What Steering, when offered, does by default (the `midTurnSend` User setting). */
@@ -215,6 +216,12 @@ export const composerAtom = Atom.make((get): Composer => {
   const previews = get(draftPreviewsAtom(key));
   const pending = get(pendingDraftEditAtom(key));
   const sharedDraft = remote?.state?.draft;
+  const draftError =
+    sharedDraft?.error === 'image-failed'
+      ? 'Could not prepare an image for the queued message. The message is back in the Composer.'
+      : sharedDraft?.error === 'dispatch-failed'
+        ? 'Could not send the queued message. The message is back in the Composer.'
+        : undefined;
   const draft: Draft =
     sessionId === undefined
       ? { attachments: [], draft: '' }
@@ -249,6 +256,7 @@ export const composerAtom = Atom.make((get): Composer => {
         }
       : {}),
     availableCommands: session?.availableCommands ?? NO_COMMANDS,
+    ...(draftError === undefined ? {} : { draftError }),
     imagePromptSupported: get(selectedBackendHarnessImagePromptSupportedAtom),
     midTurnSend: get(midTurnSendModeAtom),
     queued:

@@ -28,6 +28,7 @@ export {
   SEEDABLE_USER_SETTING_KEYS,
   seedDevUserSettingsIfNeeded,
   ensureHome,
+  mergeUserSettingsPatch,
   readRawUserSettings,
   readUserSettings,
   replaceRawUserSettings,

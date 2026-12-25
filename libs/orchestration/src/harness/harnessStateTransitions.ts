@@ -503,6 +503,7 @@ export const beginPromptTurn = (
           ...(turn.fromQueue === true
             ? { ...draft, queued: undefined }
             : { attachments: [], editFloor: acceptance.draftVersion + 1, text: '' }),
+          error: undefined,
           accepted: new Map([
             ...(draft.accepted ?? []),
             [

@@ -47,11 +47,11 @@ describe('activation failure defects', () => {
     }).pipe(Effect.scoped),
   );
 
-  it.effect('fall back to the cause when the wire log carries none', () =>
+  it.effect('shows a generic failure when the wire log and cause carry no defects', () =>
     Effect.gen(function* () {
       const session = yield* failActivation(undefined);
       assert.strictEqual(session.status, 'inactive');
-      assert.deepStrictEqual(session.defects, []);
+      assert.deepStrictEqual(session.defects, [{ message: 'Could not load the Session from its Provider.' }]);
     }).pipe(Effect.scoped),
   );
 });

@@ -77,6 +77,7 @@ export const Composer: FC<{
     canEdit,
     controlsEnabled,
     draft,
+    draftError,
     locked: chromeLocked,
     queued,
   } = composer;
@@ -293,6 +294,11 @@ export const Composer: FC<{
       {harnessFailure !== undefined ? (
         <p className="mt-0 mb-2 text-sm text-destructive">{harnessFailure.message}</p>
       ) : null}
+      {draftError === undefined ? null : (
+        <p className="mt-0 mb-2 text-sm text-destructive" role="alert">
+          {draftError}
+        </p>
+      )}
       <form className="flex flex-col" onSubmit={onSubmit}>
         <div className="-mb-2.5 mx-3 rounded-t-[14px] bg-muted px-3 pt-2 pb-3.5 text-xs text-muted-foreground">
           {isVirtual ? null : <HandoffNotices />}

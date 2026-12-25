@@ -4,7 +4,7 @@ import {
   writeCommandCatalogCache,
   writeConfigOptionIndexCache,
 } from '@lib/hoa-home';
-import { Effect, Option, Semaphore } from 'effect';
+import { Effect, Option, Redacted, Semaphore } from 'effect';
 import type { AtomRegistry } from 'effect/reactivity';
 
 /**
@@ -84,7 +84,9 @@ export const makeHarnessEventFold = <R = never>({
     runFork(
       writeConfigOptionIndexCache(toLaunchTarget(launchTarget), index).pipe(
         Effect.catchCause(cause =>
-          Effect.logWarning('config option index persist failed', cause).pipe(annotateLaunchTargetLogs(launchTarget)),
+          Effect.logWarning('config option index persist failed', Redacted.make(cause)).pipe(
+            annotateLaunchTargetLogs(launchTarget),
+          ),
         ),
       ),
     );
@@ -117,7 +119,9 @@ export const makeHarnessEventFold = <R = never>({
         Effect.flatMap(merged => writeCommandCatalogCache(toLaunchTarget(launchTarget), merged)),
         catalogPersistLock.withPermits(1),
         Effect.catchCause(cause =>
-          Effect.logWarning('command catalog persist failed', cause).pipe(annotateLaunchTargetLogs(launchTarget)),
+          Effect.logWarning('command catalog persist failed', Redacted.make(cause)).pipe(
+            annotateLaunchTargetLogs(launchTarget),
+          ),
         ),
       ),
     );

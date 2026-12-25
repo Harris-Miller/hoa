@@ -7,8 +7,10 @@ import { Path } from 'effect/Path';
 import { AtomRegistry } from 'effect/reactivity';
 
 import { makeRecordingAnalytics, summarize } from '../analytics/recordingAnalytics.testing.ts';
-import { hubControlAtom, hubFeedsAtom } from '../host/hubControl.ts';
+import { hubControlAtom, hubFeedsAtom, hubSessionModeAtom } from '../host/hubControl.ts';
 import type { HubControl } from '../host/hubControl.ts';
+import { selectedAtom } from './backendState.atoms.ts';
+import { composerAtom } from './composer.atoms.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';
 import {
   failedDraftEditAtom,
@@ -164,6 +166,33 @@ const activeFeed = (registry: AtomRegistry.AtomRegistry, state: SessionFeedState
     new Map([[sessionKey(ref), { recovering: false, ref: { ...ref, kind: 'session' }, state }]]),
   );
 };
+
+it.effect('shows a restored Queue error only for the selected shared draft until the Hub clears it', () =>
+  Effect.gen(function* () {
+    const registry = yield* Effect.acquireRelease(
+      Effect.sync(() => AtomRegistry.make()),
+      value =>
+        Effect.sync(() => {
+          value.dispose();
+        }),
+    );
+    registry.set(hubSessionModeAtom, true);
+    registry.set(selectedAtom, { ...ref, _tag: 'Session' });
+    const draft = { attachments: [], text: 'Restored message', version: 3 };
+    const state = { draft, session: null, subagents: {} };
+    activeFeed(registry, { ...state, draft: { ...draft, error: 'image-failed' } });
+    assert.strictEqual(registry.get(composerAtom).draft, draft.text);
+    assert.include(registry.get(composerAtom).draftError, 'Could not prepare an image');
+    registry.set(selectedAtom, { ...ref, _tag: 'Session', sessionId: 'other' });
+    assert.isUndefined(registry.get(composerAtom).draftError);
+    registry.set(selectedAtom, { ...ref, _tag: 'Session' });
+    assert.include(registry.get(composerAtom).draftError, 'Could not prepare an image');
+    activeFeed(registry, { ...state, draft: { ...draft, error: 'dispatch-failed' } });
+    assert.include(registry.get(composerAtom).draftError, 'Could not send the queued message');
+    activeFeed(registry, { ...state, draft: { ...draft, version: 4 } });
+    assert.isUndefined(registry.get(composerAtom).draftError);
+  }).pipe(Effect.scoped),
+);
 
 it.effect('offers the attempted content when a peer edits before Send reaches the Hub', () =>
   Effect.gen(function* () {

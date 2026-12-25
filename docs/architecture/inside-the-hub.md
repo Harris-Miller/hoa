@@ -209,8 +209,9 @@ sequenceDiagram
 The Hub records which windows are attached to which Sessions. The rules are in [Attachment: how long a session lives](./sessions-and-provider-runtimes.md#attachment-how-long-a-session-lives).
 
 - Attachment and subscription are separate. A window subscribes to what it is showing, and stays attached to Sessions it opened earlier.
+- Activate attaches the window and updates its Selection before Provider work starts. A background Activate keeps the current Selection. If the last attachment expires during activation, the Hub cancels the load.
 - A Bound session, made for a draft that has not been sent, is attached to the window that owns the draft.
-- When a window's 5 seconds run out, the Hub drops its attachments but remembers its last Selection until the Hub exits.
+- When a window's 5 seconds run out, the Hub drops its attachments and remembers its last Selection. Snoozing or deleting that Session clears the remembered Selection.
 
 ### Commands
 
@@ -247,6 +248,7 @@ Archive clears Selection and keeps attachments until the Session closes, is dele
 - Queue Edit, Cancel that unqueues a message, and Rewind update the same shared draft through the Harness. The Hub applies the resulting changes to the draft and Queued message together. A delayed edit from before an action that consumed or restored draft content is refused. Its originating window retains the attempted content for recovery.
 - The Session key and draft version identify submissions in the staged transport. Send, Queue and Steer take the version the window submitted. A stale submission leaves the current draft intact. When Send accepts a version, the Hub consumes it and records acceptance in the same transition. A later Send for the same accepted key receives an already accepted result. The window that started the turn remains its origin for Attention events and analytics.
 - Queue validates the resulting Queued message after appending, within the 15 MiB decoded inline image limit. Queue Edit and Cancel preserve all inline images when they restore queued content to the draft. A resulting draft above that limit stays available for editing. Send and Queue wait until the user removes enough images to fit. Cancel can still stop the turn.
+- If dispatch fails before acceptance, the Hub restores the Queued content to the shared draft. The Composer shows the failure until the draft is edited or used.
 - The draft remains in Hub memory through Snooze, Provider restart, and last-attachment expiry. The Hub clears it on Session deletion or Hub exit.
 - The window owns the Virtual draft before Materialize, along with its caret, selection, and editor history.
 
@@ -359,7 +361,7 @@ flowchart TD
 ## Observability
 
 - **Dev builds only.** OTLP export happens only when the starting client passed `--build-target dev`. A dev Hub uses `OTEL_EXPORTER_OTLP_ENDPOINT`, or the local LGTM endpoint when that is unset.
-- **User actions are one trace.** The window opens the root span and sends its trace context with the command. The Harness work in the Hub continues that trace.
+- **User actions are one trace.** The window opens the root span and sends its trace context with the command. The Harness work in the Hub continues that trace. Queued dispatch continues the trace of the first accepted Queue command, even when later Queue commands merge content into it.
 - **One trace per tool call.** Each tool call is its own `hub.toolCall` root span, never nested under the process span. Its attributes are allowlisted only:
   - tool and outcome (`ok`, `error`, `rejected`, `interrupted`)
   - ACP session id, launch target and parent session id once the token is bound

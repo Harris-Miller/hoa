@@ -222,6 +222,10 @@ export const makeSessionSync = Effect.fnUntraced(function* (
   const feeds = new Map<string, Feed>();
   const sockets = new Set<Socket>();
   const windows = new Map<string, Window>();
+  const activations = new Map<string, Set<AbortController>>();
+  const stopActivations = (key: string): void => {
+    for (const activation of activations.get(key) ?? []) activation.abort();
+  };
   const origins = new Map<string, Window>();
   const resolvedInteractions = new Map<string, Set<string>>();
   const rememberResolved = (key: string, receipt: string): void => {
@@ -343,7 +347,9 @@ export const makeSessionSync = Effect.fnUntraced(function* (
       if (!held.has(key)) {
         handoffs.delete(key);
         for (const ref of harness.treeOf(root)) {
-          origins.delete(sessionKey(ref));
+          const member = sessionKey(ref);
+          stopActivations(member);
+          origins.delete(member);
           modifyHarnessSnapshot(harness.registry, ref.launchTarget, current => {
             const draft = current.drafts?.[ref.sessionId];
             return [
@@ -642,10 +648,14 @@ export const makeSessionSync = Effect.fnUntraced(function* (
 
   const clearSelection = (ref: SessionKey, detach = false): void => {
     const key = sessionKey(ref);
+    if (detach) stopActivations(key);
     for (const window of windows.values()) {
       if (detach) {
         window.attached.delete(key);
         window.bound.delete(key);
+      }
+      if (window.expiredSelection !== null && sessionKey(window.expiredSelection) === key) {
+        window.expiredSelection = null;
       }
       if (window.selected !== null && sessionKey(window.selected) === key) select(window, null);
     }
@@ -1269,16 +1279,9 @@ export const makeSessionSync = Effect.fnUntraced(function* (
           }
           reply('ok', { session: ref });
         });
-      case 'activate': {
-        const keepSelection = command.input.keepSelection === true;
-        if (!keepSelection) origin.selectionRevision += 1;
-        const { generation, selectionRevision } = origin;
+      case 'activate':
         return Effect.gen(function* () {
           yield* harness.startProvider(launchTarget);
-          if (origin.generation !== generation) {
-            reply('refused');
-            return;
-          }
           yield* harness.revive(input);
           const history = yield* trackedHistory(input);
           const result = yield* harness.activate(input, history);
@@ -1292,20 +1295,8 @@ export const makeSessionSync = Effect.fnUntraced(function* (
             reply('refused');
             return;
           }
-          if (origin.generation !== generation) {
-            if (!isHeld(input)) yield* harness.releaseTree(input);
-            reply('refused');
-            return;
-          }
-          if (!keepSelection && origin.selectionRevision === selectionRevision) {
-            select(origin, input);
-          } else {
-            origin.attached.set(sessionKey(input), input);
-            notifyAttachmentChange();
-          }
           reply('ok', { session: input });
         });
-      }
       case 'setBoundWorkspaceFile':
         return Effect.sync(() => {
           const bound = origin.bound.get(sessionKey(input));
@@ -2079,8 +2070,41 @@ export const makeSessionSync = Effect.fnUntraced(function* (
                 reply('not-attached');
               } else {
                 markActive(window);
+                const command = runCommand(message, window, reply);
+                let activation: AbortController | undefined;
+                let work = command;
+                if (message.op === 'activate') {
+                  // Admission belongs to the socket's command order. The load belongs to the attached Session.
+                  const { launchTarget, sessionId, keepSelection } = message.input;
+                  const ref = { launchTarget, sessionId };
+                  const key = sessionKey(ref);
+                  const controller = new AbortController();
+                  activation = controller;
+                  const pending = activations.get(key) ?? new Set<AbortController>();
+                  pending.add(controller);
+                  activations.set(key, pending);
+                  work = command.pipe(
+                    Effect.onInterrupt(() =>
+                      Effect.sync(() => {
+                        reply('refused');
+                      }),
+                    ),
+                    Effect.ensuring(
+                      Effect.sync(() => {
+                        pending.delete(controller);
+                        if (pending.size === 0) activations.delete(key);
+                      }),
+                    ),
+                  );
+                  if (keepSelection === true) {
+                    window.attached.set(key, ref);
+                    notifyAttachmentChange();
+                  } else {
+                    select(window, ref);
+                  }
+                }
                 fork(
-                  runCommand(message, window, reply).pipe(
+                  work.pipe(
                     Effect.catch(error =>
                       Effect.sync(() => {
                         if (error instanceof DirectoryEditRefused) {
@@ -2105,6 +2129,7 @@ export const makeSessionSync = Effect.fnUntraced(function* (
                             }),
                           ),
                   ),
+                  { signal: activation?.signal },
                 );
               }
               return;

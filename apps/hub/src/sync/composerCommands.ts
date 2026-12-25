@@ -35,7 +35,7 @@ import { rewindCursorForItem } from '@lib/orchestration/harness/sessionUpdateRed
 import { recallUserMessageText } from '@lib/orchestration/harness/stripEmbeddedContextBlocks';
 import { sessionKey } from '@lib/orchestration/protocol';
 import type { CommandResult, InlineImage, SessionCommand, SessionKey } from '@lib/orchestration/protocol';
-import { Deferred, Effect, Schema } from 'effect';
+import { Deferred, Effect, Option, Schema } from 'effect';
 import type { Clock } from 'effect';
 
 import type { HubHarness } from '../harness.ts';
@@ -295,7 +295,8 @@ export const makeComposerCommands = (
           reply('ok');
         });
       case 'queue':
-        return Effect.sync(() => {
+        return Effect.gen(function* () {
+          const parent = yield* Effect.option(Effect.currentSpan);
           const uploaded = attachmentData(input);
           const outcome = modifyHarnessSnapshot(harness.registry, launchTarget, current => {
             const draft = current.drafts?.[sessionId];
@@ -326,6 +327,7 @@ export const makeComposerCommands = (
               setSessionDraft(current, sessionId, {
                 attachments: [],
                 editFloor: draft.version + 1,
+                error: undefined,
                 queued: { attachments: joined.attachments, text: joined.text, version: draft.version },
                 text: '',
               }),
@@ -336,8 +338,9 @@ export const makeComposerCommands = (
             const key = sessionKey(input);
             const token = Deferred.makeUnsafe<undefined>();
             dispatchers.set(key, token);
+            const dispatch = dispatchQueued(command.commandId, input, hooks, token);
             fork(
-              dispatchQueued(command.commandId, input, hooks, token).pipe(
+              (Option.isSome(parent) ? dispatch.pipe(Effect.withParentSpan(parent.value)) : dispatch).pipe(
                 Effect.ensuring(
                   Effect.sync(() => {
                     if (dispatchers.get(key) === token) dispatchers.delete(key);
@@ -418,6 +421,7 @@ export const makeComposerCommands = (
                 setSessionDraft(current, sessionId, {
                   ...draft,
                   editFloor: (previous?.version ?? 0) + 1,
+                  error: undefined,
                   queued: undefined,
                 }),
               ];
@@ -471,6 +475,7 @@ export const makeComposerCommands = (
                       setSessionDraft(current, sessionId, {
                         attachments: [],
                         editFloor: draft.version + 1,
+                        error: undefined,
                         text: '',
                       }),
                     ];
