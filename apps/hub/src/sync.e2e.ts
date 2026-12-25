@@ -29,7 +29,7 @@ import type {
   StoreTrackedSession,
   SummaryFeedState,
 } from '@lib/orchestration/protocol';
-import { Deferred, Effect, Fiber, Option, Schedule } from 'effect';
+import { Deferred, Effect, Fiber, Option, Redacted, Schedule } from 'effect';
 
 import { testHubDatabase } from './databaseTesting.ts';
 import { startHub } from './hub.ts';
@@ -54,6 +54,7 @@ const hubWith = (
     readonly params?: string;
     readonly localMcp?: boolean;
     readonly revoked?: string[];
+    readonly beforeRevoke?: (sessionId: string) => Effect.Effect<void>;
     readonly home?: string;
     readonly handoffEnabled?: boolean;
     readonly sync?: HubOptions['sync'];
@@ -83,7 +84,7 @@ const hubWith = (
                 revokeSession: (_target, sessionId) =>
                   Effect.sync(() => {
                     options.revoked?.push(sessionId);
-                  }),
+                  }).pipe(Effect.andThen(options.beforeRevoke?.(sessionId) ?? Effect.void)),
               },
             }),
       },
@@ -1051,6 +1052,44 @@ describe('session sync', () => {
     }).pipe(Effect.scoped),
   );
 
+  it.live('refuses Send and preserves its draft while an idle close is pending', () =>
+    Effect.gen(function* () {
+      const closing = yield* Deferred.make<undefined>();
+      const finishClose = yield* Deferred.make<undefined>();
+      let closingId: string | undefined;
+      const { harness, open, port } = yield* hubWith('permission', {
+        params: 'close=true',
+        sync: { idleSweepInterval: '25 millis' },
+        beforeRevoke: sessionId =>
+          sessionId === closingId
+            ? Deferred.succeed(closing, undefined).pipe(Effect.andThen(Deferred.await(finishClose)))
+            : Effect.void,
+      });
+      const ref = yield* open;
+      closingId = ref.sessionId;
+      const window = yield* openWindow(port, 'pending-idle-close');
+      window.select(ref);
+      window.select(null);
+      window.subscribe(ref);
+      const input = { ...ref, text: 'Keep this draft', version: 0 };
+      assert.strictEqual((yield* window.command('draft', 'replaceDraft', input)).status, 'ok');
+
+      updateHarnessSnapshot(harness.registry, TARGET, snapshot => ({
+        ...snapshot,
+        sessionHistory: snapshot.sessionHistory.map(entry => ({ ...entry, updatedAt: new Date(0).toISOString() })),
+      }));
+      yield* Deferred.await(closing);
+      const sent = yield* window.command('send', 'send', { ...ref, version: 1 });
+      yield* Deferred.succeed(finishClose, undefined);
+
+      assert.strictEqual(sent.status, 'refused');
+      const state = yield* window.session(ref, latest => latest.session?.status === 'inactive');
+      assert.strictEqual(state.draft?.text, input.text);
+      assert.strictEqual(state.draft?.version, 1);
+      assert.isUndefined(state.acceptedSends);
+    }).pipe(Effect.scoped),
+  );
+
   it.live('Snooze clears every Selection of the Session and preserves its draft', () =>
     Effect.gen(function* () {
       const { harness, open, port } = yield* hubWith('permission', { params: 'close=true' });
@@ -1073,6 +1112,30 @@ describe('session sync', () => {
       const reconnected = yield* openWindow(port, 'two');
       const restored = yield* until(() => reconnected.client.received.find(frame => frame.type === 'windowRestored'));
       assert.isNull(restored.selected);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live('clears attached Selections on Snooze after the Provider stops', () =>
+    Effect.gen(function* () {
+      const { harness, open, port } = yield* hubWith('permission');
+      const ref = yield* open;
+      const first = yield* openWindow(port, 'snooze-provider-stopped');
+      const second = yield* openWindow(port, 'snooze-provider-stopped-peer');
+      for (const window of [first, second]) {
+        window.select(ref);
+        window.subscribe(ref);
+      }
+      harness.setDraft(ref, 'Keep this draft');
+      yield* second.session(ref, state => state.draft?.text === 'Keep this draft');
+      assert.strictEqual((yield* first.command('disable', 'disableProvider', { launchTarget: TARGET })).status, 'ok');
+      assert.strictEqual((yield* first.command('snooze', 'snooze', ref)).status, 'ok');
+      for (const window of [first, second]) {
+        const selection = yield* until(() => window.client.received.find(frame => frame.type === 'selectionChanged'));
+        assert.isNull(selection.selected);
+      }
+      assert.strictEqual((yield* second.command('cancel', 'cancel', ref)).status, 'not-attached');
+      const state = yield* second.session(ref, latest => latest.session?.status === 'inactive');
+      assert.strictEqual(state.draft?.text, 'Keep this draft');
     }).pipe(Effect.scoped),
   );
 
@@ -1186,6 +1249,63 @@ describe('session sync', () => {
       const seeded = yield* peer.session(target, state => texts(state).includes('Run checks'));
       assert.strictEqual(seeded.session?.cwd, join(home, 'destination'));
       assert.deepStrictEqual(seeded.session?.additionalDirectories, [join(home, 'workspace')]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live('publishes Retry only after a dispatched Handoff target fails', () =>
+    Effect.gen(function* () {
+      const { harness, home, open, port } = yield* hubWith('permission', { localMcp: true });
+      const source = yield* open;
+      const window = yield* openWindow(port, 'late-handoff-failure');
+      window.select(source);
+      window.subscribe(source);
+      const rejectTarget = yield* Deferred.make<undefined>();
+      const { promptTurn } = harness;
+      let rejectFirstTarget = true;
+      Object.assign(harness, {
+        promptTurn: (input => {
+          if (!rejectFirstTarget) return promptTurn(input);
+          rejectFirstTarget = false;
+          return (input.onDispatched ?? Effect.void).pipe(
+            Effect.andThen(Deferred.await(rejectTarget)),
+            Effect.as({ _tag: 'Rejected', error: { code: -32602, message: Redacted.make('Target rejected prompt') } }),
+          );
+        }) satisfies typeof promptTurn,
+      });
+      const started = yield* window.command('handoff', 'startHandoff', {
+        ...source,
+        mode: 'implement_plan',
+        planFile: join(home, 'plan.md'),
+        target: TARGET,
+      });
+      assert.strictEqual(started.status, 'accepted');
+      assert.strictEqual((yield* window.command('early-retry', 'retryHandoff', source)).status, 'refused');
+      yield* window.session(source, state => state.handoffReady === false);
+      yield* Deferred.succeed(rejectTarget, undefined);
+      yield* until(() =>
+        window.client.received.find(
+          frame => frame.type === 'attention' && (frame.event as { kind: string }).kind === 'handoff-failed',
+        ),
+      );
+      yield* window.session(source, state => state.handoffReady === true);
+
+      const retried = yield* window.command('retry', 'retryHandoff', source);
+      assert.strictEqual(retried.status, 'accepted');
+      const target = retried.session as SessionKey;
+      assert.notDeepEqual(target, started.session);
+      window.subscribe(target);
+      const state = yield* window.session(target, waiting);
+      assert.strictEqual(
+        (yield* window.command('allow', 'answerPermission', {
+          ...target,
+          interactionId: state.session!.pendingPermission!.id,
+          optionId: 'allow',
+        })).status,
+        'ok',
+      );
+      yield* window.session(target, latest => latest.session?.pendingClientRequest === undefined);
+      yield* window.session(source, latest => latest.handoffReady === false);
+      assert.strictEqual((yield* window.command('retry-finished', 'retryHandoff', source)).status, 'refused');
     }).pipe(Effect.scoped),
   );
 

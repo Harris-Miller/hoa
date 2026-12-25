@@ -181,12 +181,14 @@ export const makeSessionSync = Effect.fnUntraced(function* (
     [...windows.values()].some(window => window.handoffRunning?.source === source);
   let activityOrder = 0;
 
-  const projectFeed = (ref: FeedRef) =>
-    feedView(
+  const projectFeed = (ref: FeedRef) => {
+    const handoff = ref.kind === 'session' ? handoffs.get(sessionKey(ref)) : undefined;
+    return feedView(
       harness.registry,
       ref,
-      ref.kind === 'session' && handoffs.get(sessionKey(ref))?.ready === true && !sourceLocked(sessionKey(ref)),
+      ref.kind === 'session' && handoff?.ready === true && !handoff.delivering && !sourceLocked(sessionKey(ref)),
     );
+  };
 
   /** Bring a feed up to date: a change of content is one new revision, sent to its subscribers. */
   const refresh = (key: string, feed: Feed): void => {
@@ -522,7 +524,9 @@ export const makeSessionSync = Effect.fnUntraced(function* (
     const sourceKey = sessionKey(source);
     const reservation = origin.handoffRunning;
     const notifyFailure = () => {
-      attention(origin, { ...source, kind: 'handoff-failed' });
+      if (handoffs.get(sourceKey) === handoff) {
+        attention(origin, { ...source, kind: 'handoff-failed' });
+      }
     };
     const retry = () => {
       notifyFailure();
@@ -536,7 +540,7 @@ export const makeSessionSync = Effect.fnUntraced(function* (
           ? undefined
           : buildTargetHandoffSeedPrompt(handoff.document, handoff.seedText);
     if (!handoff.ready || text === undefined || handoff.delivering) {
-      reply(handoff.ready ? 'retry' : 'refused');
+      reply('refused');
       return;
     }
     if (!held()) {
@@ -545,13 +549,11 @@ export const makeSessionSync = Effect.fnUntraced(function* (
     }
     handoff.delivering = true;
     let delivered = false;
+    let failed = false;
     yield* Effect.gen(function* () {
       const launchTarget = handoff.target;
       yield* harness.startProvider(launchTarget);
-      if (!held()) {
-        retry();
-        return;
-      }
+      if (!held()) return;
       const snapshot = committedHarnessSnapshot(harness.registry, source.launchTarget);
       const inherited = resolveSessionDirectories(
         snapshot.sessions[source.sessionId],
@@ -600,7 +602,6 @@ export const makeSessionSync = Effect.fnUntraced(function* (
             onDispatched: Effect.sync(() => {
               delivered = true;
               origins.set(sessionKey(target), origin);
-              handoffs.delete(sourceKey);
               if (origin.handoffRunning === reservation) origin.handoffRunning = undefined;
               refreshWatched();
               select(origin, target);
@@ -620,27 +621,24 @@ export const makeSessionSync = Effect.fnUntraced(function* (
           }),
         ),
       );
-      if (!delivered) {
-        retry();
-      } else if (
-        result._tag === 'Rejected' ||
-        (result.stopReason !== 'cancelled' && result.failure !== undefined && result.failure.category !== 'limit')
-      ) {
-        notifyFailure();
-      }
+      if (!delivered || (result._tag === 'Ended' && result.stopReason === 'cancelled')) return;
+      failed = result._tag === 'Rejected' || (result.failure !== undefined && result.failure.category !== 'limit');
+      if (!failed && handoffs.get(sourceKey) === handoff) handoffs.delete(sourceKey);
     }).pipe(
       Effect.catch(() =>
         Effect.sync(() => {
-          if (delivered) notifyFailure();
-          else retry();
+          failed = true;
         }),
       ),
       Effect.ensuring(
         Effect.sync(() => {
           handoff.delivering = false;
+          refreshWatched();
         }),
       ),
     );
+    if (!delivered) retry();
+    else if (failed) notifyFailure();
   });
 
   const clock = yield* Clock.Clock;
@@ -649,16 +647,21 @@ export const makeSessionSync = Effect.fnUntraced(function* (
   const snooze = (ref: SessionKey, canClose?: () => boolean) =>
     Effect.suspend(() => {
       const members = harness.treeOf(ref);
-      return harness.snooze(ref, {
-        beforeCancel: Effect.sync(() => {
-          composer.restoreQueue(ref);
-        }),
-        ...(canClose === undefined ? {} : { canClose }),
-        onClosed: Effect.sync(() => {
-          closeAttachments(members);
-          subagents.forget(ref);
-        }),
+      const detach = Effect.sync(() => {
+        closeAttachments(members);
+        subagents.forget(ref);
       });
+      return harness
+        .snooze(ref, {
+          beforeCancel: Effect.sync(() => {
+            composer.restoreQueue(ref);
+          }),
+          ...(canClose === undefined ? {} : { canClose, onClosed: detach }),
+        })
+        .pipe(
+          // A manual Snooze still clears Selection when the Provider already disconnected.
+          Effect.tap(() => (canClose === undefined ? detach : Effect.void)),
+        );
     });
 
   yield* Effect.acquireRelease(

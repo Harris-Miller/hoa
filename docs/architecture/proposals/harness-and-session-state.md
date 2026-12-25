@@ -318,7 +318,7 @@ The steering and queueing rules are in [desktop ADR 0018](../../../apps/desktop/
 ### Handoff
 
 - A Handoff locks Send on its source Session in every window, and on all Sessions in the window that started it, until the target's first prompt is sent.
-- Each window can run one Handoff or Retry at a time, including destination preparation. The target inherits the source Project and cwd by default. A request can choose a destination Project and cwd. A target that was tracked before a failed first Send retains its lineage.
+- Each window can run one Handoff or Retry at a time, including destination preparation. The target inherits the source Project and cwd by default. A request can choose a destination Project and cwd. A target that was tracked before a failed first Send retains its lineage. The Hub keeps the saved Handoff available for Retry if that Send fails or is cancelled, even after dispatch has released the Send lock.
 - The starting window is attached to both the source and the target. Only that window navigates to the target.
 
 ### Closing and removing sessions

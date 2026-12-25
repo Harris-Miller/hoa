@@ -474,7 +474,7 @@ export const makeSessionLifecycle = <EUnavailable, RCancel, RClear, RDirectories
         return;
       }
 
-      // Marked before the first wait, so no Rewind can start or dispatch underneath the close.
+      // Claim the close before the first wait so new Prompt turns and Rewinds cannot start.
       updateHarnessSnapshot(registry, arg.launchTarget, current => beginSessionClose(current, arg.sessionId));
       yield* Effect.gen(function* () {
         // The Rewind request has no timeout of its own, and `session/close` must never overlap it.

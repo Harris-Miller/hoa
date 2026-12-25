@@ -45,13 +45,14 @@ export const turnAction = (
   if (session?.pendingClientRequest === 'prompt') {
     const steeringAvailable =
       session.status === 'active' &&
+      session.pendingCloses === undefined &&
       steeringSupported &&
       session.promptCancelRequested !== true &&
       !hasPendingInteraction(session) &&
       hasContent;
     return steeringAvailable ? { _tag: 'Steer' } : { _tag: 'CancelTurn' };
   }
-  if (session?.pendingClientRequest !== undefined) {
+  if (session?.pendingClientRequest !== undefined || session?.pendingCloses !== undefined) {
     return unavailable('PendingClientRequest');
   }
   if (session?.status !== 'active') {
