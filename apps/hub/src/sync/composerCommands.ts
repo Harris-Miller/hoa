@@ -23,21 +23,13 @@ import { parseDataUrlBase64 } from '@lib/orchestration/harness/imageDataUrl';
 import {
   awaitTurnEnd,
   ComposerActionUnavailable,
-  isAttentionStopReason,
   SharedDraftUnavailable,
   SteerFallbackTurnFailed,
 } from '@lib/orchestration/harness/promptTurn';
-import type { PromptTurnResult } from '@lib/orchestration/harness/promptTurn';
 import { rewindCursorForItem } from '@lib/orchestration/harness/sessionUpdateReducer';
 import { rewindSession } from '@lib/orchestration/harness/sessionVerbs';
 import { sessionKey } from '@lib/orchestration/protocol';
-import type {
-  AttentionFrame,
-  CommandResult,
-  InlineImage,
-  SessionCommand,
-  SessionKey,
-} from '@lib/orchestration/protocol';
+import type { CommandResult, InlineImage, SessionCommand, SessionKey } from '@lib/orchestration/protocol';
 import { Effect, Schema } from 'effect';
 
 import type { HubHarness } from '../harness.ts';
@@ -62,7 +54,6 @@ type TurnHooks = {
   readonly accept: (ref: SessionKey) => void;
   readonly canDispatchQueued: (ref: SessionKey) => boolean;
   readonly canDispatch: (ref: SessionKey) => boolean;
-  readonly notify: (event: AttentionFrame['event']) => void;
 };
 
 export const makeComposerCommands = (
@@ -70,17 +61,42 @@ export const makeComposerCommands = (
   fork: (effect: Effect.Effect<void>) => unknown,
   awaitQueuedWindow: (ref: SessionKey) => Effect.Effect<boolean>,
 ) => {
+  const imageSessions = new Map<string, SessionKey>();
   const images = new Map<
     string,
-    Map<string, { readonly wire: InlineImage; readonly attachment: ComposerImageAttachment }>
+    Map<
+      string,
+      { readonly wire: InlineImage; readonly attachment: ComposerImageAttachment; readonly uploadedAt: number }
+    >
   >();
   let heldImageBytes = 0;
+  const uploadLimit = 128 * 1024 * 1024;
+  // Uploaded IDs may reach a draft in a later command. Keep a short grace period for that gap.
+  const evictUnreferenced = (needed: number) => {
+    const cutoff = Date.now() - 60_000;
+    for (const [key, owner] of imageSessions) {
+      const draft = committedHarnessSnapshot(harness.registry, owner.launchTarget).drafts?.[owner.sessionId];
+      const retained = new Set(
+        [...(draft?.attachments ?? []), ...(draft?.queued?.attachments ?? [])].map(item => item.id),
+      );
+      const stored = images.get(key);
+      for (const [id, { attachment, uploadedAt }] of stored ?? []) {
+        if (uploadedAt < cutoff && !retained.has(id)) {
+          stored?.delete(id);
+          heldImageBytes -= attachment.byteLength;
+          if (heldImageBytes + needed <= uploadLimit) return;
+        }
+      }
+    }
+  };
   const dispatchers = new Map<string, object>();
   const attachmentData = (ref: SessionKey): ReadonlyMap<string, ComposerImageAttachment> =>
     new Map([...(images.get(sessionKey(ref)) ?? [])].map(([id, image]) => [id, image.attachment]));
   const uploadImage = (ref: SessionKey, image: InlineImage): boolean => {
     const key = sessionKey(ref);
-    const stored = images.get(key) ?? new Map<string, { wire: InlineImage; attachment: ComposerImageAttachment }>();
+    const stored =
+      images.get(key) ??
+      new Map<string, { wire: InlineImage; attachment: ComposerImageAttachment; uploadedAt: number }>();
     const existing = stored.get(image.id)?.wire;
     if (existing !== undefined) {
       return existing.data === image.data && existing.mimeType === image.mimeType && existing.name === image.name;
@@ -90,11 +106,12 @@ export const makeComposerCommands = (
       bytes._tag === 'None' ||
       bytes.value.length === 0 ||
       bytes.value.length > IMAGE_ATTACH_MAX_BYTES_PER ||
-      !isAllowedImageMimeType(image.mimeType) ||
-      heldImageBytes + bytes.value.length > 128 * 1024 * 1024
+      !isAllowedImageMimeType(image.mimeType)
     ) {
       return false;
     }
+    if (heldImageBytes + bytes.value.length > uploadLimit) evictUnreferenced(bytes.value.length);
+    if (heldImageBytes + bytes.value.length > uploadLimit) return false;
     const { id, mimeType, name, data } = image;
     stored.set(id, {
       attachment: {
@@ -104,8 +121,10 @@ export const makeComposerCommands = (
         name,
         previewDataUrl: `data:${mimeType};base64,${data}`,
       },
+      uploadedAt: Date.now(),
       wire: image,
     });
+    imageSessions.set(key, ref);
     images.set(key, stored);
     heldImageBytes += bytes.value.length;
     return true;
@@ -113,6 +132,7 @@ export const makeComposerCommands = (
   const deleteImages = (ref: SessionKey) => {
     const key = sessionKey(ref);
     for (const { attachment } of images.get(key)?.values() ?? []) heldImageBytes -= attachment.byteLength;
+    imageSessions.delete(key);
     images.delete(key);
   };
 
@@ -145,17 +165,6 @@ export const makeComposerCommands = (
         }),
       ];
     });
-  };
-
-  const notifyEnded = (ref: SessionKey, hooks: TurnHooks, result: PromptTurnResult): void => {
-    if (result._tag === 'Ended' && result.failure === undefined && isAttentionStopReason(result.stopReason)) {
-      hooks.notify({
-        launchTarget: ref.launchTarget,
-        sessionId: ref.sessionId,
-        kind: 'turn-ended',
-        stopReason: result.stopReason,
-      });
-    }
   };
 
   const dispatchQueued = Effect.fnUntraced(function* (
@@ -192,10 +201,7 @@ export const makeComposerCommands = (
           attachmentData(ref),
         )
         .pipe(Effect.result);
-      if (exit._tag === 'Success') {
-        notifyEnded(ref, hooks, exit.success);
-        return;
-      }
+      if (exit._tag === 'Success') return;
       if (dispatchers.get(key) !== token) return;
       if (currentQueue() === queued && !disconnectedAtAdmission && hooks.canDispatchQueued(ref)) {
         restoreQueue(
@@ -269,12 +275,12 @@ export const makeComposerCommands = (
           const uploaded = attachmentData(input);
           const outcome = modifyHarnessSnapshot(harness.registry, launchTarget, current => {
             const draft = current.drafts?.[sessionId];
-            const session = current.sessions[sessionId];
             if (
               draft?.version !== command.input.version ||
-              session?.pendingClientRequest !== 'prompt' ||
-              session.promptCancelRequested === true ||
-              (draft.text.trim() === '' && draft.attachments.length === 0)
+              sessionTurnAction(current, sessionId, {
+                hasContent: draft.text.trim() !== '' || draft.attachments.length > 0,
+                steeringSupported: current.agentCapabilities.steeringSupported,
+              })._tag !== 'Steer'
             ) {
               return ['refused', current] as const;
             }
@@ -411,6 +417,9 @@ export const makeComposerCommands = (
                 launchTarget,
                 sessionId,
                 text: draft.text,
+                onDispatched: Effect.sync(() => {
+                  hooks.accept(input);
+                }),
                 beforeSteer: Effect.suspend(() => {
                   consumed = modifyHarnessSnapshot(harness.registry, launchTarget, current => {
                     const action = sessionTurnAction(current, sessionId, {
@@ -519,11 +528,6 @@ export const makeComposerCommands = (
               attachmentData(input),
             )
             .pipe(
-              Effect.tap(result =>
-                Effect.sync(() => {
-                  notifyEnded(input, hooks, result);
-                }),
-              ),
               Effect.catch(error =>
                 Effect.sync(() => {
                   if (accepted) return;

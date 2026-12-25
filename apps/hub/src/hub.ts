@@ -162,6 +162,7 @@ export const startHub = Effect.fnUntraced(function* (
   });
   let boundPort = options.port;
   const localMcp = makeLocalMcpSessions(() => `http://${HUB_HOST}:${boundPort}/mcp`);
+  let routeTurnEnd: SessionSync['turnEndAttention'] | undefined;
   let routePending: SessionSync['pendingAttention'] | undefined;
   const harness =
     options.home === undefined
@@ -170,6 +171,7 @@ export const startHub = Effect.fnUntraced(function* (
           mcp: localMcp.sessions,
           ...options.harness,
           home: options.home,
+          onTurnEnd: (ref, stopReason) => routeTurnEnd?.(ref, stopReason),
           onPending: (ref, kind) => routePending?.(ref, kind),
         });
   const sync =
@@ -190,6 +192,7 @@ export const startHub = Effect.fnUntraced(function* (
         );
 
   routePending = sync?.pendingAttention;
+  routeTurnEnd = sync?.turnEndAttention;
 
   yield* armIdle; // nobody has connected yet: don't linger if the starter never shows up
   // A shutdown request (or any early exit) must not leave the detached grace timer holding the process open.

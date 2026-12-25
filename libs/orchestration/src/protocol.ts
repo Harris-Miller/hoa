@@ -587,6 +587,7 @@ export const CommandResult = Schema.Struct({
     'image-failed',
     'accepted',
     'already-accepted',
+    'already-resolved',
   ]),
   type: Schema.Literal('commandResult'),
 });

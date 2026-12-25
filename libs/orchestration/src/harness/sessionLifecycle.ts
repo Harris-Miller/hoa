@@ -455,7 +455,11 @@ export const makeSessionLifecycle = <EUnavailable, RCancel, RClear, RDirectories
   const deactivateSession = Effect.fn('deactivateSession')(
     function* <E = never, R = never>(
       registry: Registry,
-      arg: SessionTarget & { readonly keepSelection?: true; readonly beforeClose?: Effect.Effect<void, E, R> },
+      arg: SessionTarget & {
+        readonly keepSelection?: true;
+        readonly beforeClose?: Effect.Effect<void, E, R>;
+        readonly beforeCancel?: Effect.Effect<void>;
+      },
     ) {
       yield* sessionSpan(arg);
       const snapshot = yield* usableHarnessOrSkip(registry, arg.launchTarget, 'deactivateSession');
@@ -478,6 +482,7 @@ export const makeSessionLifecycle = <EUnavailable, RCancel, RClear, RDirectories
           });
         }
 
+        yield* arg.beforeCancel ?? Effect.void;
         const latest = registry.get(backendHarnessSnapshotAtom(arg.launchTarget));
         const closing = latest.sessions[arg.sessionId];
         if (closing !== undefined && sessionHasLiveWork(latest, closing)) {

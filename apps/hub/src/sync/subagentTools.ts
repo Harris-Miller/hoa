@@ -31,19 +31,27 @@ import {
   SpawnSubagentArgs,
   WaitSubagentArgs,
 } from '@lib/orchestration/protocol';
-import type { HubToolName, SessionKey, SubagentRecord } from '@lib/orchestration/protocol';
+import type { HubToolName, SessionKey, StoreError, SubagentRecord } from '@lib/orchestration/protocol';
+import { ACP_CHILD_SESSION_ID, boundedAcpTelemetryId, sessionAttributes } from '@lib/orchestration/telemetryKeys';
 import { Deferred, Effect, Option, Schema, Semaphore, Stream } from 'effect';
 import { AtomRegistry } from 'effect/reactivity';
 
 import type { HubHarness } from '../harness.ts';
 import { notConnected } from '../state.ts';
 import type { CallResult } from '../state.ts';
+import type { makeHubStore } from '../store/hubStore.ts';
+
+type ChildOutcome = {
+  readonly body: string;
+  readonly status: Exclude<SubagentRecord['status'], 'running'>;
+};
 
 type Child = {
   readonly done: Deferred.Deferred<SubagentRecord>;
   readonly parent: SessionKey;
   readonly ref: SessionKey;
-  readonly root: string;
+  readonly root: SessionKey;
+  connectionEnded: boolean;
   record: SubagentRecord;
   collect: boolean;
   cancelRequested: boolean;
@@ -56,31 +64,76 @@ const failure = (reason: string, message: string, details: object = {}): CallRes
   result: { message, reason, ...details },
 });
 
-export const makeSubagentTools = (harness: HubHarness, fork: (effect: Effect.Effect<void>) => unknown) => {
+export const makeSubagentTools = (
+  harness: Pick<
+    HubHarness,
+    | 'applyConfig'
+    | 'cancel'
+    | 'createSession'
+    | 'linkSubagent'
+    | 'promptTurn'
+    | 'registry'
+    | 'releaseTree'
+    | 'rootOf'
+    | 'snooze'
+    | 'startProvider'
+    | 'steerDraft'
+    | 'treeOf'
+  >,
+  fork: (effect: Effect.Effect<void>) => unknown,
+  withStore: <A>(
+    use: (store: ReturnType<typeof makeHubStore>) => Effect.Effect<A, StoreError>,
+  ) => Effect.Effect<A, StoreError>,
+) => {
   const { registry } = harness;
   const children = new Map<string, Child>();
+  const spawned = new Set<string>();
   const parentLocks = new Map<string, Semaphore.Semaphore>();
   const starting = new Map<string, number>();
   const currentSession = (ref: SessionKey) =>
     committedHarnessSnapshot(registry, ref.launchTarget).sessions[ref.sessionId];
   const direct = (parent: SessionKey) =>
     [...children.values()].filter(child => sessionKey(child.parent) === sessionKey(parent));
-  const rootKey = (ref: SessionKey) => sessionKey(harness.rootOf(ref));
+  const stillLinked = (child: Child) => children.get(sessionKey(child.ref)) === child;
+
+  const settle = (child: Child, outcome: ChildOutcome) => {
+    if (child.record.status !== 'running') return;
+    child.record = { ...child.record, ...outcome };
+    updateHarnessSnapshot(registry, child.root.launchTarget, snapshot => {
+      const { sessionId } = child.ref;
+      const mirror = snapshot.subagents[sessionId];
+      const current =
+        child.connectionEnded && mirror !== undefined
+          ? projectChildOnto(snapshot, sessionId, { transcript: mirror.transcript })
+          : snapshot;
+      return setMirrorWorkState(current, sessionId, { state: outcome.status });
+    });
+    Deferred.doneUnsafe(child.done, Effect.succeed(child.record));
+  };
 
   const work = Effect.fnUntraced(function* (child: Child) {
-    const { parent, ref } = child;
+    const { parent, ref, root } = child;
+    const attributes = sessionAttributes(ref.launchTarget, ref.sessionId, parent.sessionId);
     const publish = () => {
+      if (child.connectionEnded) return;
       const session = currentSession(ref);
       if (session !== undefined) {
-        updateHarnessSnapshot(registry, parent.launchTarget, snapshot =>
+        updateHarnessSnapshot(registry, root.launchTarget, snapshot =>
           projectChildOnto(snapshot, ref.sessionId, session),
         );
       }
     };
     const unsubscribe = registry.subscribe(backendHarnessSnapshotAtom(ref.launchTarget), publish);
     yield* harness
-      .promptTurn({ ...ref, canBegin: () => !child.cancelRequested, notifyTurnEnd: false, text: child.record.task })
+      .promptTurn({
+        ...ref,
+        canBegin: () => !child.cancelRequested && !child.connectionEnded,
+        notifyTurnEnd: false,
+        text: child.record.task,
+      })
       .pipe(
+        Effect.annotateSpans(attributes),
+        Effect.annotateLogs(attributes),
         Effect.match({
           onFailure: () =>
             child.cancelRequested
@@ -99,17 +152,17 @@ export const makeSubagentTools = (harness: HubHarness, fork: (effect: Effect.Eff
                 : { body, status: 'completed' as const };
           },
         }),
-        Effect.flatMap(outcome => {
-          child.record = { ...child.record, ...outcome };
-          updateHarnessSnapshot(registry, parent.launchTarget, snapshot =>
-            setMirrorWorkState(snapshot, ref.sessionId, { state: outcome.status }),
-          );
-          return Deferred.succeed(child.done, child.record);
-        }),
+        Effect.tap(outcome =>
+          Effect.sync(() => {
+            settle(child, outcome);
+          }),
+        ),
         Effect.ensuring(Effect.sync(unsubscribe)),
       );
-    yield* harness.snooze(ref).pipe(Effect.ignore);
-    if (child.collect || children.get(child.record.id) !== child) return;
+    if (!child.connectionEnded && stillLinked(child)) {
+      yield* harness.snooze(ref).pipe(Effect.annotateSpans(attributes), Effect.annotateLogs(attributes), Effect.ignore);
+    }
+    if (child.collect || !stillLinked(child)) return;
     const key = sessionKey(parent);
     const lock = parentLocks.get(key) ?? Semaphore.makeUnsafe(1);
     parentLocks.set(key, lock);
@@ -118,7 +171,7 @@ export const makeSubagentTools = (harness: HubHarness, fork: (effect: Effect.Eff
         const { status } = child.record;
         if (status === 'running') return;
         const text = buildSubagentReportText({ ...child.record, status });
-        const reachable = () => currentSession(parent)?.status === 'active' && children.get(child.record.id) === child;
+        const reachable = () => currentSession(parent)?.status === 'active' && stillLinked(child);
         const canSend = () =>
           reachable() &&
           committedHarnessSnapshot(registry, parent.launchTarget).drafts?.[parent.sessionId]?.queued === undefined;
@@ -182,7 +235,8 @@ export const makeSubagentTools = (harness: HubHarness, fork: (effect: Effect.Eff
     );
   });
 
-  const spawn = Effect.fnUntraced(function* (caller: SessionKey, args: typeof SpawnSubagentArgs.Type) {
+  const spawn = Effect.fn('startSpawnedSubagent')(function* (caller: SessionKey, args: typeof SpawnSubagentArgs.Type) {
+    yield* Effect.annotateCurrentSpan(sessionAttributes(caller.launchTarget, caller.sessionId));
     const launchTarget = knownLaunchTarget(args.launchTarget);
     if (launchTarget === undefined) return failure('unknown_launch_target', 'Unknown Provider.');
     const parent = currentSession(caller);
@@ -193,13 +247,13 @@ export const makeSubagentTools = (harness: HubHarness, fork: (effect: Effect.Eff
       return failure('invalid_path', 'Expected absolute workspace paths.');
     }
     const config = args.configOptions ?? {};
-    const root = rootKey(caller);
-    const inFlight = starting.get(root) ?? 0;
+    const root = harness.rootOf(caller);
+    const key = sessionKey(root);
+    const inFlight = starting.get(key) ?? 0;
     let depth = 0;
     let ancestor = caller;
     while (depth < 3) {
-      const ancestorKey = sessionKey(ancestor);
-      const link = [...children.values()].find(child => sessionKey(child.ref) === ancestorKey);
+      const link = children.get(sessionKey(ancestor));
       if (link === undefined) break;
       depth += 1;
       ancestor = link.parent;
@@ -208,12 +262,14 @@ export const makeSubagentTools = (harness: HubHarness, fork: (effect: Effect.Eff
       depth >= 3 ||
       inFlight + direct(caller).filter(child => child.record.status === 'running').length >= 8 ||
       inFlight +
-        [...children.values()].filter(child => child.root === root && child.record.status === 'running').length >=
+        [...children.values()].filter(child => sessionKey(child.root) === key && child.record.status === 'running')
+          .length >=
         24
     ) {
       return failure('start_failed', 'The live subagent limit was reached.');
     }
-    starting.set(root, inFlight + 1);
+    starting.set(key, inFlight + 1);
+    let unstarted: SessionKey | undefined;
     return yield* Effect.gen(function* () {
       yield* harness.startProvider(launchTarget);
       const index = registry.get(configOptionIndexAtom(launchTarget));
@@ -229,28 +285,37 @@ export const makeSubagentTools = (harness: HubHarness, fork: (effect: Effect.Eff
         parentSessionId: caller.sessionId,
       });
       const ref = { launchTarget, sessionId };
+      unstarted = ref;
+      const refKey = sessionKey(ref);
+      spawned.add(refKey);
+      const childId = boundedAcpTelemetryId(sessionId);
+      if (childId !== undefined) yield* Effect.annotateCurrentSpan(ACP_CHILD_SESSION_ID, childId);
+      const attributes = sessionAttributes(launchTarget, sessionId, caller.sessionId);
       if (
         currentSession(caller)?.pendingClientRequest !== 'prompt' ||
         currentSession(caller)?.promptCancelRequested === true
       ) {
-        yield* harness.releaseTree(ref);
         return failure('caller_turn_ended', 'The parent turn ended before the child started.');
       }
       harness.linkSubagent(ref, caller);
-      const applied = yield* harness.applyConfig(ref, config);
+      const applied = yield* harness
+        .applyConfig(ref, config)
+        .pipe(Effect.annotateSpans(attributes), Effect.annotateLogs(attributes));
       if (
         applied.stoppedEarly ||
         currentSession(caller)?.pendingClientRequest !== 'prompt' ||
         currentSession(caller)?.promptCancelRequested === true
       ) {
-        yield* harness.releaseTree(ref);
         return failure(applied.stoppedEarly ? 'invalid_config' : 'caller_turn_ended', 'The child could not start.');
+      }
+      if (currentSession(ref)?.status !== 'active') {
+        return failure('start_failed', 'The child session was disconnected.');
       }
       const record: SubagentRecord = {
         body: '',
         config: configValuesFromOptions(currentSession(ref)?.configuration ?? []),
         description: args.description,
-        id: crypto.randomUUID(),
+        id: sessionId,
         launchTarget,
         status: 'running',
         task: args.task.trim(),
@@ -259,27 +324,32 @@ export const makeSubagentTools = (harness: HubHarness, fork: (effect: Effect.Eff
         background: args.runInBackground === true,
         cancelRequested: false,
         collect: args.runInBackground !== true,
+        connectionEnded: false,
         done: Deferred.makeUnsafe<SubagentRecord>(),
         parent: caller,
         record,
         ref,
         root,
       };
-      children.set(record.id, child);
-      updateHarnessSnapshot(registry, caller.launchTarget, snapshot =>
-        addChildRowToRootEntry(
-          addChildMirror(snapshot, {
-            childId: sessionId,
-            launchTarget,
-            name: record.description,
-            parentId: caller.sessionId,
-            task: record.task,
-          }),
-          caller.sessionId,
-          sessionId,
-        ),
+      children.set(refKey, child);
+      updateHarnessSnapshot(registry, root.launchTarget, snapshot =>
+        addChildMirror(snapshot, {
+          childId: sessionId,
+          launchTarget,
+          name: record.description,
+          parentId: caller.sessionId,
+          task: record.task,
+        }),
       );
-      fork(work(child));
+      updateHarnessSnapshot(registry, caller.launchTarget, snapshot =>
+        addChildRowToRootEntry(snapshot, caller.sessionId, sessionId),
+      );
+      const span = yield* Effect.currentSpan;
+      unstarted = undefined;
+      fork(work(child).pipe(Effect.withParentSpan(span)));
+      yield* withStore(store => store.recordSessionLink({ from: caller, kind: 'subagent', to: ref })).pipe(
+        Effect.catch(() => Effect.logWarning('Could not record Spawned subagent lineage')),
+      );
       if (args.runInBackground === true) return success({ subagent: record });
       const outcome = yield* Deferred.await(child.done).pipe(Effect.timeoutOption(MAX_SUBAGENT_WAIT_MS));
       if (Option.isNone(outcome)) {
@@ -297,10 +367,17 @@ export const makeSubagentTools = (harness: HubHarness, fork: (effect: Effect.Eff
     }).pipe(
       Effect.catch(() => Effect.succeed(failure('start_failed', 'The child could not start.'))),
       Effect.ensuring(
+        Effect.suspend(() => {
+          if (unstarted === undefined) return Effect.void;
+          const attributes = sessionAttributes(unstarted.launchTarget, unstarted.sessionId, caller.sessionId);
+          return harness.releaseTree(unstarted).pipe(Effect.annotateSpans(attributes), Effect.annotateLogs(attributes));
+        }),
+      ),
+      Effect.ensuring(
         Effect.sync(() => {
-          const count = starting.get(root) ?? 1;
-          if (count === 1) starting.delete(root);
-          else starting.set(root, count - 1);
+          const count = starting.get(key) ?? 1;
+          if (count === 1) starting.delete(key);
+          else starting.set(key, count - 1);
         }),
       ),
     );
@@ -383,14 +460,58 @@ export const makeSubagentTools = (harness: HubHarness, fork: (effect: Effect.Eff
       );
     });
 
+  const connectionLost = (launchTarget: SessionKey['launchTarget']) => {
+    const releases: Child[] = [];
+    const affected = new Set<Child>();
+    for (const child of children.values()) {
+      if (child.ref.launchTarget === launchTarget) {
+        child.connectionEnded = true;
+        affected.add(child);
+        settle(child, { body: 'The child Provider connection was lost.', status: 'failed' });
+      }
+    }
+    const lostParents = [...children.values()].filter(child => child.parent.launchTarget === launchTarget);
+    for (const child of lostParents) {
+      if (child.ref.launchTarget !== launchTarget) releases.push(child);
+      for (const ref of harness.treeOf(child.ref)) {
+        const descendant = children.get(sessionKey(ref));
+        if (descendant !== undefined) {
+          descendant.collect = true;
+          if (!affected.has(descendant)) {
+            affected.add(descendant);
+            descendant.connectionEnded = true;
+            settle(descendant, { body: 'The parent Provider connection was lost.', status: 'cancelled' });
+          }
+        }
+      }
+    }
+    // A child on the lost Provider is already inactive. Release only the surviving Provider branches.
+    for (const child of releases) {
+      const { ref, parent } = child;
+      const attributes = sessionAttributes(ref.launchTarget, ref.sessionId, parent.sessionId);
+      fork(harness.releaseTree(ref).pipe(Effect.annotateSpans(attributes), Effect.annotateLogs(attributes)));
+    }
+  };
+
   return {
     call,
     cancelForeground,
+    connectionLost,
+    wasSpawned: (ref: SessionKey) => spawned.has(sessionKey(ref)),
     forget: (root: SessionKey) => {
-      const key = sessionKey(root);
-      parentLocks.delete(key);
-      for (const [id, child] of children) {
-        if (child.root === key || sessionKey(child.ref) === key) children.delete(id);
+      // A restart may forget an untracked child just before the Provider disconnects.
+      const below = new Set(harness.treeOf(root).map(sessionKey));
+      for (const id of below) {
+        parentLocks.delete(id);
+        for (const [childKey, child] of children) {
+          if (sessionKey(child.parent) === id) below.add(childKey);
+        }
+        const child = children.get(id);
+        if (child !== undefined) {
+          child.collect = true;
+          settle(child, { body: 'The session ended.', status: 'cancelled' });
+          children.delete(id);
+        }
       }
     },
   };

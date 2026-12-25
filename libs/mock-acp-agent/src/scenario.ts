@@ -141,6 +141,7 @@ export const Scenario = Schema.Struct({
   /** Merged over `{ loadSession }` in the `initialize` response. */
   /** `session/close` is accepted and never answered. */
   hangClose: Schema.optionalKey(Schema.Boolean),
+  steering: Schema.optionalKey(Schema.Boolean),
   agentCapabilities: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
   configOptions: Schema.Array(ConfigOption).pipe(Schema.withDecodingDefaultKey(Effect.succeed(defaultConfigOptions))),
   description: Schema.optionalKey(Schema.String),

@@ -14,6 +14,7 @@ import {
 } from '@lib/orchestration/harness/handoffDocument';
 import { HANDOFF_RECEIVED_TEXT } from '@lib/orchestration/harness/handoffToolCall';
 import {
+  backendHarnessSnapshotAtom,
   committedHarnessSnapshot,
   modifyHarnessSnapshot,
   updateHarnessSnapshot,
@@ -25,7 +26,9 @@ import {
 } from '@lib/orchestration/harness/harnessStateTransitions';
 import { decodeHistoryEntry } from '@lib/orchestration/harness/historyEntry';
 import { IDLE_SWEEP_INTERVAL_MS, IDLE_THRESHOLD_MS, selectIdleSessions } from '@lib/orchestration/harness/idleSessions';
+import { resolveSessionDirectories } from '@lib/orchestration/harness/sessionDirectories';
 import { SessionCloseBlocked } from '@lib/orchestration/harness/sessionLifecycle';
+import { getPromptSpan } from '@lib/orchestration/harness/sessionRpc';
 import { sessionOrSubagentOf } from '@lib/orchestration/harness/subagentRouting';
 import {
   diffFeed,
@@ -50,7 +53,20 @@ import type {
   StoreError,
   StoreOps,
 } from '@lib/orchestration/protocol';
-import { Clock, Deferred, Duration, Effect, Fiber, FiberSet, Predicate, Schedule, Schema, Tracer } from 'effect';
+import { sessionAttributes } from '@lib/orchestration/telemetryKeys';
+import {
+  Clock,
+  Deferred,
+  Duration,
+  Effect,
+  Fiber,
+  FiberSet,
+  Predicate,
+  Schedule,
+  Schema,
+  Semaphore,
+  Tracer,
+} from 'effect';
 import type { Scope } from 'effect';
 
 import type { HubHarness } from '../harness.ts';
@@ -113,11 +129,13 @@ export const makeSessionSync = Effect.fnUntraced(function* (
   const sockets = new Set<Socket>();
   const windows = new Map<string, Window>();
   const origins = new Map<string, Window>();
+  const resolvedInteractions = new Map<string, Set<string>>();
   const attachmentListeners = new Set<() => void>();
   const notifyAttachmentChange = () => {
     for (const listener of attachmentListeners) listener();
   };
-  const subagents = makeSubagentTools(harness, fork);
+  const subagents = makeSubagentTools(harness, fork, withStore);
+  yield* Effect.addFinalizer(() => Effect.sync(harness.onConnectionLost(subagents.connectionLost)));
   type Handoff = {
     document?: string;
     ready: boolean;
@@ -249,8 +267,12 @@ export const makeSessionSync = Effect.fnUntraced(function* (
 
   const answerInteraction = (
     command: Extract<SessionCommand, { readonly op: 'answerPermission' | 'answerElicitation' }>,
-  ): boolean => {
+  ): CommandResult['status'] => {
     const { interactionId, launchTarget, sessionId } = command.input;
+    const key = sessionKey(command.input);
+    const resolved = resolvedInteractions.get(key) ?? new Set<string>();
+    const receipt = JSON.stringify([command.op, interactionId]);
+    if (resolved.has(receipt)) return 'already-resolved';
     const holder = sessionOrSubagentOf(committedHarnessSnapshot(harness.registry, launchTarget), sessionId);
     if (command.op === 'answerPermission') {
       const pending = holder?.pendingPermission;
@@ -260,20 +282,24 @@ export const makeSessionSync = Effect.fnUntraced(function* (
         permissionView(pending).id !== interactionId ||
         !pending.request.options.some(option => option.optionId === optionId)
       ) {
-        return false;
+        return 'refused';
       }
+      resolved.add(receipt);
+      resolvedInteractions.set(key, resolved);
       // The writer cancels dropped interactions. Settle with the selected outcome first, in the same synchronous step.
       pending.resolve({ outcome: { optionId, outcome: 'selected' } });
       updateHarnessSnapshot(harness.registry, launchTarget, current => answerPermission(current, sessionId, pending));
-      return true;
+      return 'ok';
     }
     const pending = holder?.pendingElicitation;
-    if (pending?.id !== interactionId) return false;
+    if (pending?.id !== interactionId) return 'refused';
+    resolved.add(receipt);
+    resolvedInteractions.set(key, resolved);
     pending.resolve(command.input.response);
     updateHarnessSnapshot(harness.registry, launchTarget, current =>
       answerElicitation(current, sessionId, pending, undefined),
     );
-    return true;
+    return 'ok';
   };
 
   const attachedTo = (window: Window, ref: SessionKey): boolean => {
@@ -330,8 +356,43 @@ export const makeSessionSync = Effect.fnUntraced(function* (
             ? Effect.void
             : store.updateTrackedSession({ ...ref, payload: patch(row.payload), revision: row.revision }),
         ),
+        Effect.retry({ while: error => error._tag === 'RevisionConflict', times: 3 }),
       ),
     );
+
+  for (const launchTarget of ALL_AGENT_LAUNCH_TARGETS) {
+    const snapshotAtom = backendHarnessSnapshotAtom(launchTarget);
+    let previous = committedHarnessSnapshot(harness.registry, launchTarget).sessionHistory;
+    const writes = Semaphore.makeUnsafe(1);
+    const unsubscribe = harness.registry.subscribe(snapshotAtom, snapshot => {
+      const rows = snapshot.sessionHistory;
+      if (rows === previous) return;
+      const before = new Map(previous.map(row => [row.sessionId, row]));
+      previous = rows;
+      for (const row of rows) {
+        const old = before.get(row.sessionId);
+        if (old !== undefined && old !== row) {
+          const title = row.title === old.title ? undefined : row.title;
+          const updatedAt = row.updatedAt === old.updatedAt ? undefined : row.updatedAt;
+          if (title !== undefined || updatedAt !== undefined) {
+            fork(
+              writes.withPermit(
+                updateTracking({ launchTarget, sessionId: row.sessionId }, payload => ({
+                  ...payload,
+                  ...(title === undefined ? {} : { title }),
+                  ...(updatedAt === undefined ? {} : { updatedAt }),
+                })).pipe(
+                  Effect.asVoid,
+                  Effect.catch(() => Effect.logWarning('Could not persist Session History update')),
+                ),
+              ),
+            );
+          }
+        }
+      }
+    });
+    yield* Effect.addFinalizer(() => Effect.sync(unsubscribe));
+  }
 
   const select = (window: Window, selected: SessionKey | null): void => {
     window.selected = selected;
@@ -392,7 +453,12 @@ export const makeSessionSync = Effect.fnUntraced(function* (
         reply('retry');
         return;
       }
-      const sessionId = yield* harness.createSession(launchTarget, handoff.cwd);
+      const snapshot = committedHarnessSnapshot(harness.registry, source.launchTarget);
+      const directories = resolveSessionDirectories(
+        snapshot.sessions[source.sessionId],
+        snapshot.sessionHistory.find(entry => entry.sessionId === source.sessionId),
+      );
+      const sessionId = yield* harness.createSession(launchTarget, handoff.cwd, directories);
       const target = { launchTarget, sessionId };
       if (held()) origin.attached.set(sessionKey(target), target);
       let delivered = false;
@@ -407,7 +473,7 @@ export const makeSessionSync = Effect.fnUntraced(function* (
                   ? { _tag: 'projectless' }
                   : { _tag: 'inherit', ...source },
             origin: 'handoff',
-            record: { cwd: handoff.cwd, sessionId },
+            record: { cwd: handoff.cwd, sessionId, ...directories },
           }),
         ),
         Effect.andThen(
@@ -491,9 +557,6 @@ export const makeSessionSync = Effect.fnUntraced(function* (
     },
     canDispatch: isHeld,
     canDispatchQueued: hasConnectedAttachment,
-    notify: (event: AttentionFrame['event']) => {
-      attention(origin, event);
-    },
   });
 
   const runCommand = (
@@ -627,7 +690,9 @@ export const makeSessionSync = Effect.fnUntraced(function* (
                 origin: 'fork',
                 record: entry,
               });
-              yield* withStore(store => store.recordSessionLink({ from: source, kind: 'fork', to: child }));
+              yield* withStore(store => store.recordSessionLink({ from: source, kind: 'fork', to: child })).pipe(
+                Effect.catch(() => Effect.logWarning('Could not record Fork lineage')),
+              );
             }),
           );
           if (!result || forked === undefined) {
@@ -650,7 +715,11 @@ export const makeSessionSync = Effect.fnUntraced(function* (
             return;
           }
           const ref = { launchTarget, sessionId };
-          const { generation } = origin;
+          if (subagents.wasSpawned(ref)) {
+            reply('refused');
+            return;
+          }
+          const { generation, selected } = origin;
           yield* harness.startProvider(launchTarget);
           yield* harness.revive(ref);
           const result = yield* harness.importSession(ref, cwd);
@@ -658,18 +727,29 @@ export const makeSessionSync = Effect.fnUntraced(function* (
             reply('refused');
             return;
           }
+          const history = committedHarnessSnapshot(harness.registry, launchTarget).sessionHistory.find(
+            row => row.sessionId === sessionId,
+          );
           yield* track({
             launchTarget,
             membership: projectId === undefined ? { _tag: 'projectless' } : { _tag: 'project', projectId },
             origin: 'imported',
-            record: { cwd, sessionId },
+            record: { cwd, sessionId, ...history },
           });
           if (origin.generation !== generation) {
             if (!isHeld(ref)) yield* harness.releaseTree(ref);
             reply('refused');
             return;
           }
-          select(origin, ref);
+          if (
+            selected === origin.selected ||
+            (selected !== null && origin.selected !== null && sessionKey(selected) === sessionKey(origin.selected))
+          ) {
+            select(origin, ref);
+          } else {
+            origin.attached.set(sessionKey(ref), ref);
+            notifyAttachmentChange();
+          }
           reply('ok', ref);
         });
       case 'activate':
@@ -739,6 +819,7 @@ export const makeSessionSync = Effect.fnUntraced(function* (
                     const key = sessionKey(ref);
                     handoffs.delete(key);
                     origins.delete(key);
+                    resolvedInteractions.delete(key);
                     composer.deleteImages(ref);
                   }
                 }),
@@ -763,7 +844,14 @@ export const makeSessionSync = Effect.fnUntraced(function* (
       case 'archiveSession':
         return Effect.suspend(() => {
           const members = harness.treeOf(input);
-          return (command.op === 'snooze' ? harness.snooze(input) : harness.archive(input)).pipe(
+          const snoozing = command.op === 'snooze';
+          return (
+            snoozing
+              ? harness.snooze(input, () => {
+                  composer.restoreQueue(input);
+                })
+              : harness.archive(input)
+          ).pipe(
             Effect.andThen(
               command.op === 'archiveSession'
                 ? updateTracking(input, payload => ({
@@ -774,8 +862,12 @@ export const makeSessionSync = Effect.fnUntraced(function* (
             ),
             Effect.tap(() =>
               Effect.sync(() => {
-                closeAttachments(members);
-                subagents.forget(input);
+                if (snoozing) {
+                  closeAttachments(members);
+                  subagents.forget(input);
+                } else {
+                  clearSelection(input);
+                }
                 reply('ok');
               }),
             ),
@@ -811,8 +903,16 @@ export const makeSessionSync = Effect.fnUntraced(function* (
         );
       case 'answerPermission':
       case 'answerElicitation':
-        return Effect.sync(() => {
-          reply(answerInteraction(command) ? 'ok' : 'refused');
+        return Effect.suspend(() => {
+          const parent = getPromptSpan(launchTarget, sessionId);
+          return Effect.sync(() => {
+            reply(answerInteraction(command));
+          }).pipe(
+            Effect.withSpan(`hub.session.${command.op}`, {
+              attributes: sessionAttributes(launchTarget, sessionId),
+              ...(parent === undefined ? { root: true } : { parent }),
+            }),
+          );
         });
       case 'send':
       case 'steer':
@@ -860,15 +960,19 @@ export const makeSessionSync = Effect.fnUntraced(function* (
           const target = { launchTarget, sessionId };
           if (!selectedInConnectedWindow(target)) {
             const members = harness.treeOf(target);
-            yield* harness.snooze(target).pipe(
-              Effect.tap(() =>
-                Effect.sync(() => {
-                  closeAttachments(members);
-                  subagents.forget(target);
-                }),
-              ),
-              Effect.ignoreCause({ log: true }),
-            );
+            yield* harness
+              .snooze(target, () => {
+                composer.restoreQueue(target);
+              })
+              .pipe(
+                Effect.tap(() =>
+                  Effect.sync(() => {
+                    closeAttachments(members);
+                    subagents.forget(target);
+                  }),
+                ),
+                Effect.ignoreCause({ log: true }),
+              );
           }
         }
       }
@@ -876,6 +980,9 @@ export const makeSessionSync = Effect.fnUntraced(function* (
   );
 
   return {
+    turnEndAttention: (ref, stopReason) => {
+      attention(origins.get(sessionKey(ref)), { ...ref, kind: 'turn-ended', stopReason });
+    },
     pendingAttention: (ref, kind) => {
       attention(origins.get(sessionKey(harness.rootOf(ref))), { ...ref, kind });
     },
@@ -1124,6 +1231,7 @@ export const makeSessionSync = Effect.fnUntraced(function* (
                       return;
                     }
                     harness.materialize(ref);
+                    if (window.binding === reservation) window.binding = undefined;
                     select(window, ref);
                     yield* runCommand(
                       { commandId, input: { ...ref, version }, op: 'send', type: 'command' },
@@ -1162,7 +1270,19 @@ export const makeSessionSync = Effect.fnUntraced(function* (
                         reply('failed');
                       },
                       onSuccess: importPage => {
-                        send({ commandId: message.commandId, importPage, status: 'ok', type: 'commandResult' });
+                        const sessions = importPage.sessions.filter(
+                          session =>
+                            !subagents.wasSpawned({
+                              launchTarget: message.input.launchTarget,
+                              sessionId: session.sessionId,
+                            }),
+                        );
+                        send({
+                          commandId: message.commandId,
+                          importPage: { _meta: importPage._meta, nextCursor: importPage.nextCursor, sessions },
+                          status: 'ok',
+                          type: 'commandResult',
+                        });
                       },
                     }),
                     Effect.withSpan('hub.session.listImportSessions', {
@@ -1209,9 +1329,14 @@ export const makeSessionSync = Effect.fnUntraced(function* (
                       }),
                     ),
                     Effect.asVoid,
-                    Effect.withSpan(`hub.session.${message.op}`, {
-                      ...(message.trace === undefined ? {} : { parent: Tracer.externalSpan(message.trace) }),
-                    }),
+                    effect =>
+                      message.op === 'answerPermission' || message.op === 'answerElicitation'
+                        ? effect
+                        : effect.pipe(
+                            Effect.withSpan(`hub.session.${message.op}`, {
+                              ...(message.trace === undefined ? {} : { parent: Tracer.externalSpan(message.trace) }),
+                            }),
+                          ),
                   ),
                 );
               }
@@ -1265,6 +1390,10 @@ export const makeSessionSync = Effect.fnUntraced(function* (
 });
 
 export type SessionSync = {
+  readonly turnEndAttention: (
+    ref: SessionKey,
+    stopReason: Extract<AttentionFrame['event'], { kind: 'turn-ended' }>['stopReason'],
+  ) => void;
   readonly pendingAttention: (ref: SessionKey, kind: 'elicitation' | 'permission') => void;
   readonly toolCall: (caller: SessionKey, tool: HubToolName, args: unknown) => Effect.Effect<CallResult>;
   readonly connect: (socket: {

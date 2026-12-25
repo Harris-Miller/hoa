@@ -236,6 +236,8 @@ The Hub serializes command admission and state transitions through the Harness. 
 - **A surviving window can offer content from an unconfirmed request.** If Send acceptance is unknown, the window offers the original text and attachments with a "may already have been sent" notice. They remain available for the user to retry explicitly. A page reload can recover Hub-accepted Session state.
 - **Nothing is resent automatically.**
 
+Archive clears Selection and keeps attachments until the Session closes, is deleted, or reaches its grace deadline. A reply to a settled Pending interaction receives `already-resolved`. First Send frees the Virtual slot once it materializes the Session, so the same window can bind another Session during the turn.
+
 ### Composer drafts
 
 - The Hub owns one unsent Composer draft per materialized Session. A draft edit replaces its text and attachments together. When ordinary edits compete, the last one committed by the Hub wins. The Session feed publishes the result to windows showing that Session.

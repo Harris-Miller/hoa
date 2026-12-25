@@ -276,10 +276,12 @@ export const makeMockAgent = (scenario: Scenario): AgentApp => {
             scenario.rewind !== undefined &&
             (air?.version ?? 0) >= 1 &&
             air?.capabilities?.includes('sessionRewind') === true;
+          const meta = {
+            ...(rewindOffered ? { jetbrains: { air: { version: 1, capabilities: ['sessionRewind'] } } } : {}),
+            ...(scenario.steering === true ? { steering: { supported: true } } : {}),
+          };
           return {
-            ...(rewindOffered
-              ? { _meta: { jetbrains: { air: { version: 1, capabilities: ['sessionRewind'] } } } }
-              : {}),
+            ...(Object.keys(meta).length === 0 ? {} : { _meta: meta }),
             agentCapabilities: {
               loadSession: Object.keys(scenario.sessions).length > 0,
               ...scenario.agentCapabilities,

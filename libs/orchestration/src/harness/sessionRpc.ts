@@ -285,6 +285,7 @@ const createSessionTraced = Effect.fn('createSession')(
       cwd,
       directories: normalizeSessionDirectories({
         additionalDirectories: options.additionalDirectories,
+        directoriesEdited: options.directoriesEdited,
         workspaceFile: options.workspaceFile,
       }),
       result,
@@ -297,6 +298,7 @@ const createSessionTraced = Effect.fn('createSession')(
 
 /** What a `session/new` may carry beyond the cwd. */
 export type CreateSessionOptions = SessionDirectoriesOptions & {
+  readonly directoriesEdited?: true;
   /** Recorded on the created Session only; never sent to the Agent. */
   readonly workspaceFile?: string;
   /** Set for a Spawned subagent session. */

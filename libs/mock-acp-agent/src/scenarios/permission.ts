@@ -10,6 +10,7 @@ export const permission: ScenarioDefinition = {
       ...(params.images === 'true' ? { promptCapabilities: { image: true } } : {}),
     },
     ...(params.close === undefined ? {} : { hangClose: params.close === 'hang' }),
+    steering: params.steering === 'true',
     turns: [
       {
         steps: [
@@ -38,6 +39,7 @@ export const permission: ScenarioDefinition = {
                 },
               ]
             : []),
+          ...(params.steering === 'true' ? [{ kind: 'delay' as const, ms: 1_000 }] : []),
           { kind: 'toolCall', status: 'pending', title: 'Run command', toolCallId: 'perm-tool-1', toolKind: 'execute' },
           {
             kind: 'permission',

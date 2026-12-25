@@ -6,7 +6,12 @@
 import { NodeServices } from '@effect/platform-node';
 import { AtomicFile, OS } from '@lib/context-services';
 import { OSLive } from '@lib/context-services-node';
-import { readCommandCatalogCache, readConfigOptionIndexCache, readUserSettings } from '@lib/hoa-home';
+import {
+  readCommandCatalogCache,
+  readConfigOptionIndexCache,
+  readUserSettings,
+  readWorkspaceFolders,
+} from '@lib/hoa-home';
 import { isSessionActiveOrActivating, isUsablePhase } from '@lib/orchestration/harness/acpSessionBootstrap';
 import type { NormalizedSessionInfo, SharedComposerDraft } from '@lib/orchestration/harness/acpSessionBootstrap';
 import { ALL_AGENT_LAUNCH_TARGETS, toLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
@@ -24,7 +29,6 @@ import {
   IMAGE_ATTACH_MAX_BYTES_PER,
   ImageAttachmentRejected,
 } from '@lib/orchestration/harness/composerImageAttachment';
-import { advertisedModelChoices } from '@lib/orchestration/harness/configOptionIndexUi';
 import type { ForkPoint } from '@lib/orchestration/harness/forkPoint';
 import { effectiveSeedText, effectiveSourceGuidance } from '@lib/orchestration/harness/handoffMode';
 import type { HandoffMode } from '@lib/orchestration/harness/handoffMode';
@@ -62,6 +66,7 @@ import {
 } from '@lib/orchestration/harness/providerRuntime';
 import { applySessionConfigValues, setSessionConfigOption } from '@lib/orchestration/harness/sessionConfigChange';
 import type { ConfigValueDiff } from '@lib/orchestration/harness/sessionConfiguration';
+import { normalizeSessionDirectories } from '@lib/orchestration/harness/sessionDirectories';
 import { beginSessionDelete, makeSessionLifecycle } from '@lib/orchestration/harness/sessionLifecycle';
 import { historyEntryFromNew } from '@lib/orchestration/harness/sessionMaterialize';
 import * as sessionRpc from '@lib/orchestration/harness/sessionRpc';
@@ -87,6 +92,8 @@ export class ProviderDisabled extends Schema.TaggedError<ProviderDisabled>()('Pr
   message: Schema.String,
 }) {}
 
+class EmptySessionBlocksRescan extends Schema.TaggedError<EmptySessionBlocksRescan>()('EmptySessionBlocksRescan', {}) {}
+
 class UnsupportedProviderJob extends Schema.TaggedError<UnsupportedProviderJob>()('UnsupportedProviderJob', {
   launchTarget: Schema.Literals(ALL_AGENT_LAUNCH_TARGETS),
 }) {}
@@ -102,6 +109,10 @@ export type HubHarnessOptions = {
   /** The Hub's resolved HOA home: settings, Provider runtimes and caches are all read and written there. */
   readonly home: string;
   readonly mcp?: McpSessions;
+  readonly onTurnEnd?: (
+    ref: SessionKey,
+    stopReason: Extract<PromptTurnResult, { _tag: 'Ended' }>['stopReason'],
+  ) => void;
   readonly onPending?: (ref: SessionKey, kind: 'elicitation' | 'permission') => void;
   /** Bound on each agent call of orphan cleanup. */
   readonly closeTimeout?: Duration.Input;
@@ -114,6 +125,7 @@ export const makeHubHarness = Effect.fnUntraced(function* (
   const mcp = options.mcp ?? noMcpSessions;
   const closeTimeout = options.closeTimeout ?? '10 seconds';
   const registry = AtomRegistry.make();
+  const connectionLostListeners = new Set<(launchTarget: AgentLaunchTarget) => void>();
   // Registered before the fibers: finalizers run in reverse, so Providers stop before their registry goes.
   yield* Effect.addFinalizer(() =>
     Effect.sync(() => {
@@ -169,7 +181,9 @@ export const makeHubHarness = Effect.fnUntraced(function* (
         hooks: {
           mcp,
           onConfigOptionIndexPublished: () => undefined,
-          onConnectionLost: () => undefined,
+          onConnectionLost: () => {
+            for (const listener of connectionLostListeners) listener(launchTarget);
+          },
           onModelsAdded: () => undefined,
           onPending: (_snapshot, sessionId, kind) =>
             Effect.sync(() => options.onPending?.({ launchTarget, sessionId }, kind)),
@@ -188,7 +202,7 @@ export const makeHubHarness = Effect.fnUntraced(function* (
     onAccepted: () => Effect.void,
     onEnded: () => Effect.void,
     onSteered: () => Effect.void,
-    onTurnEndAttention: () => Effect.void,
+    onTurnEndAttention: (_, ref, stopReason) => Effect.sync(() => options.onTurnEnd?.(ref, stopReason)),
   });
 
   /** Sessions whose agent-side close is still under way; reviving one waits for it. */
@@ -346,7 +360,23 @@ export const makeHubHarness = Effect.fnUntraced(function* (
       ),
     select: () => Effect.void,
     trackSession: () => Effect.void,
-    workspaceDirectories: stored => Effect.succeed(stored),
+    workspaceDirectories: (stored, cwd) => {
+      const { workspaceFile } = stored;
+      if (workspaceFile === undefined || cwd === undefined || stored.directoriesEdited === true) {
+        return Effect.succeed(stored);
+      }
+      return run(
+        readWorkspaceFolders(workspaceFile).pipe(
+          Effect.map(folders =>
+            normalizeSessionDirectories({
+              additionalDirectories: folders.filter(folder => folder !== cwd),
+              workspaceFile,
+            }),
+          ),
+          Effect.orElseSucceed(() => stored),
+        ),
+      );
+    },
   });
 
   const restart = Effect.fnUntraced(function* (
@@ -401,14 +431,17 @@ export const makeHubHarness = Effect.fnUntraced(function* (
         return;
       case 'rescanModels': {
         const index = yield* sessionRpc.probeConfigOptionIndex(launchTarget, probeFreshConfigOptionIndex(launchTarget));
-        const modelIds = (value: typeof index | undefined) =>
-          advertisedModelChoices(value)
-            .map(choice => choice.id)
-            .sort();
         const previous = registry.get(configOptionIndexAtom(launchTarget));
-        if (JSON.stringify(modelIds(previous)) !== JSON.stringify(modelIds(index))) {
-          yield* restart(launchTarget, selected, onClosed, index);
+        if (JSON.stringify(previous) === JSON.stringify(index)) return;
+        const { sessions } = committedHarnessSnapshot(registry, launchTarget);
+        if (
+          Object.values(sessions).some(
+            session => isSessionActiveOrActivating(session.status) && session.transcript.items.length === 0,
+          )
+        ) {
+          return yield* new EmptySessionBlocksRescan({});
         }
+        yield* restart(launchTarget, selected, onClosed, index);
         return;
       }
       case 'installProvider': {
@@ -475,6 +508,12 @@ export const makeHubHarness = Effect.fnUntraced(function* (
   return {
     registry,
     rootOf,
+    onConnectionLost: listener => {
+      connectionLostListeners.add(listener);
+      return () => {
+        connectionLostListeners.delete(listener);
+      };
+    },
     activate: (ref, historyEntry) =>
       run(
         Effect.suspend(() => {
@@ -504,7 +543,13 @@ export const makeHubHarness = Effect.fnUntraced(function* (
         }),
       ),
     archive: ref => run(lifecycle.archiveSession(registry, ref)),
-    snooze: ref => run(lifecycle.deactivateSession(registry, ref)),
+    snooze: (ref, restoreQueue) =>
+      run(
+        lifecycle.deactivateSession(registry, {
+          ...ref,
+          ...(restoreQueue === undefined ? {} : { beforeCancel: Effect.sync(restoreQueue) }),
+        }),
+      ),
     rename: (ref, title) => run(renameSession(registry, { ...ref, title })),
     setConfig: (ref, change) => run(setSessionConfigOption(registry, ref, change)),
     delete: (ref, removeLocal) =>
@@ -587,7 +632,6 @@ export const makeHubHarness = Effect.fnUntraced(function* (
         Effect.gen(function* () {
           const created = yield* sessionRpc.createSession(launchTarget, cwd, createOptions);
           const parent = createOptions?.parentSessionId;
-          if (parent !== undefined) sessionRpc.setSubagentParent(launchTarget, created.result.sessionId, parent);
           updateHarnessSnapshot(registry, launchTarget, current =>
             parent === undefined && bound !== true
               ? addCreatedSession(current, created)
@@ -624,6 +668,7 @@ export const makeHubHarness = Effect.fnUntraced(function* (
 });
 
 export type HubHarness = {
+  readonly onConnectionLost: (listener: (launchTarget: AgentLaunchTarget) => void) => () => void;
   readonly activate: (
     ref: SessionKey,
     historyEntry?: NormalizedSessionInfo,
@@ -647,7 +692,7 @@ export type HubHarness = {
   ) => Effect.Effect<void, unknown>;
   readonly rename: (ref: SessionKey, title: string) => Effect.Effect<boolean, unknown>;
   readonly setConfig: (ref: SessionKey, change: ConfigValueDiff) => Effect.Effect<void, unknown>;
-  readonly snooze: (ref: SessionKey) => Effect.Effect<void, unknown>;
+  readonly snooze: (ref: SessionKey, restoreQueue?: () => void) => Effect.Effect<void, unknown>;
   readonly cancel: (ref: SessionKey) => Effect.Effect<boolean, unknown>;
   readonly handoffDefaults: (
     mode: HandoffMode,

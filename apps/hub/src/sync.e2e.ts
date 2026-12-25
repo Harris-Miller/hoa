@@ -212,7 +212,7 @@ describe('session sync', () => {
       const statuses = yield* Effect.forEach([first, second], window =>
         until(() => window.client.received.find(frame => frame.type === 'commandResult')?.status),
       );
-      assert.deepStrictEqual(statuses.sort(), ['ok', 'refused']);
+      assert.deepStrictEqual(statuses.sort(), ['already-resolved', 'ok']);
       yield* second.session(ref, state => !waiting(state));
     }).pipe(Effect.scoped),
   );
@@ -245,7 +245,7 @@ describe('session sync', () => {
       const statuses = yield* Effect.forEach([first, second], (window, index) =>
         until(() => window.client.received.find(frame => frame.commandId === `elicitation-${index}`)?.status),
       );
-      assert.deepStrictEqual(statuses.sort(), ['ok', 'refused']);
+      assert.deepStrictEqual(statuses.sort(), ['already-resolved', 'ok']);
       yield* second.session(parent, state => texts(state).includes('Thanks.'));
     }).pipe(Effect.scoped),
   );
@@ -480,6 +480,21 @@ describe('session sync', () => {
       const tracked = yield* until(() => window.client.received.find(frame => frame.requestId === 'tracked'));
       assert.isTrue(tracked.ok);
       assert.isTrue((tracked.value as { sessionId: string }[]).some(row => row.sessionId === ref.sessionId));
+      window.client.send({
+        commandId: 'next-bind',
+        input: { cwd, launchTarget: TARGET },
+        op: 'bindSession',
+        type: 'command',
+      });
+      assert.strictEqual(
+        yield* until(() => window.client.received.find(frame => frame.commandId === 'next-bind')?.status),
+        'ok',
+      );
+      window.client.send({ commandId: 'archive-first', input: ref, op: 'archiveSession', type: 'command' });
+      assert.strictEqual(
+        yield* until(() => window.client.received.find(frame => frame.commandId === 'archive-first')?.status),
+        'ok',
+      );
       window.client.send({ commandId: 'cancel-first', input: ref, op: 'cancel', type: 'command' });
       assert.strictEqual(
         yield* until(() => window.client.received.find(frame => frame.commandId === 'cancel-first')?.status),
@@ -488,7 +503,7 @@ describe('session sync', () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live('rescans a detached Provider and restarts only for a changed model list', () =>
+  it.live('rescans a detached Provider and preserves an empty Session when the catalog changes', () =>
     Effect.gen(function* () {
       const { harness, home, port } = yield* hubWith('load-history');
       const window = yield* openWindow(port, 'rescan-models');
@@ -509,18 +524,23 @@ describe('session sync', () => {
       assert.strictEqual(yield* command('changed', 'rescanModels', { launchTarget: TARGET }), 'ok');
       assert.notStrictEqual(connection(), before);
       yield* window.session(ref, state => state.session?.status === 'active' && texts(state).includes('Four.'));
+      yield* harness.createSession(TARGET, join(home, 'workspace'));
+      const restarted = connection();
+      harness.registry.set(configOptionIndexAtom(TARGET), undefined);
+      assert.strictEqual(yield* command('empty-session', 'rescanModels', { launchTarget: TARGET }), 'failed');
+      assert.strictEqual(connection(), restarted);
     }).pipe(Effect.scoped),
   );
 
   it.live('cancelling restores queued content ahead of text typed during the turn', () =>
     Effect.gen(function* () {
-      const { harness, open, port } = yield* hubWith('permission');
+      const { harness, open, port } = yield* hubWith('permission', { params: 'steering=true' });
       const ref = yield* open;
       const window = yield* openWindow(port, 'queue');
       window.select(ref);
       window.subscribe(ref);
       yield* harness.prompt(ref, 'in flight').pipe(Effect.forkScoped);
-      yield* window.session(ref, waiting);
+      yield* window.session(ref, state => texts(state).includes('in flight'));
       const command = (commandId: string, op: string, input: object = {}) => {
         window.client.send({ commandId, input: { ...ref, ...input }, op, type: 'command' });
         return until(() => window.client.received.find(frame => frame.commandId === commandId)?.status);
@@ -538,7 +558,7 @@ describe('session sync', () => {
   it.live('holds queued dispatch when the window disconnects during preflight and retries on reconnect', () =>
     Effect.gen(function* () {
       const { harness, home, open, port } = yield* hubWith('permission', {
-        params: 'images=true',
+        params: 'images=true,steering=true',
         sync: { attachmentGrace: '5 seconds' },
       });
       const ref = yield* open;
@@ -570,7 +590,7 @@ describe('session sync', () => {
           )) satisfies typeof sendDraft,
       });
       yield* harness.prompt(ref, 'first').pipe(Effect.forkScoped);
-      const pending = yield* window.session(ref, waiting);
+      yield* window.session(ref, state => texts(state).includes('first'));
       const uri = join(home, 'image.png');
       writeFileSync(
         uri,
@@ -592,6 +612,7 @@ describe('session sync', () => {
         'ok',
       );
       assert.strictEqual(yield* send('queue', 'queue', { version: 1 }), 'ok');
+      const pending = yield* window.session(ref, waiting);
       assert.strictEqual(
         yield* send('permission', 'answerPermission', {
           interactionId: pending.session!.pendingPermission!.id,
@@ -747,7 +768,15 @@ describe('session sync', () => {
         });
       const peerPending = yield* send(watcher, peer, 'peer', 'hold');
       yield* send(owner, parent, 'parent', 'spawn a child');
-      yield* watcher.session(parent, state => Object.values(state.subagents).some(child => child.pendingPermission));
+      const withChild = yield* watcher.session(parent, state =>
+        Object.values(state.subagents).some(child => child.pendingPermission),
+      );
+      const spawned = Object.values(withChild.subagents).find(child => child.pendingPermission)!;
+      owner.client.send({ input: parent, op: 'listSessionLinks', requestId: 'spawn-lineage', type: 'store' });
+      const lineage = yield* until(() => owner.client.received.find(frame => frame.requestId === 'spawn-lineage'));
+      assert.isTrue(lineage.ok);
+      const links = lineage.value as { kind: string; to: SessionKey }[];
+      assert.isTrue(links.some(link => link.kind === 'subagent' && link.to.sessionId === spawned.sessionId));
       owner.client.send({ commandId: 'cancel-background-parent', input: parent, op: 'cancel', type: 'command' });
       assert.strictEqual(
         yield* until(() => owner.client.received.find(frame => frame.commandId === 'cancel-background-parent')?.status),
