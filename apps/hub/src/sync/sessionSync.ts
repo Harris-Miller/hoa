@@ -45,7 +45,7 @@ import {
   isIdleSession,
   selectIdleSessions,
 } from '@lib/orchestration/harness/idleSessions';
-import { hasPendingInteraction } from '@lib/orchestration/harness/pendingInteractions';
+import { elicitationsOf, hasPendingInteraction, permissionsOf } from '@lib/orchestration/harness/pendingInteractions';
 import {
   normalizeSessionDirectories,
   resolveSessionDirectories,
@@ -162,6 +162,7 @@ export const makeSessionSync = Effect.fnUntraced(function* (
   withStore: <A>(
     use: (store: ReturnType<typeof makeHubStore>) => Effect.Effect<A, StoreError>,
   ) => Effect.Effect<A, StoreError>,
+  hasMcpCredential: (ref: SessionKey) => boolean,
 ): Effect.fn.Return<SessionSync, never, Scope.Scope> {
   const isProviderCommand = Schema.is(ProviderCommand);
   const decodeChunkedCommand = Schema.decodeUnknownOption(
@@ -175,6 +176,11 @@ export const makeSessionSync = Effect.fnUntraced(function* (
   const windows = new Map<string, Window>();
   const origins = new Map<string, Window>();
   const resolvedInteractions = new Map<string, Set<string>>();
+  const rememberResolved = (key: string, receipt: string): void => {
+    const resolved = resolvedInteractions.get(key) ?? new Set<string>();
+    resolved.add(receipt);
+    resolvedInteractions.set(key, resolved);
+  };
   const attachmentListeners = new Set<() => void>();
   const notifyAttachmentChange = () => {
     for (const listener of attachmentListeners) listener();
@@ -335,9 +341,8 @@ export const makeSessionSync = Effect.fnUntraced(function* (
   ): CommandResult['status'] => {
     const { interactionId, launchTarget, sessionId } = command.input;
     const key = sessionKey(command.input);
-    const resolved = resolvedInteractions.get(key) ?? new Set<string>();
     const receipt = JSON.stringify([command.op, interactionId]);
-    if (resolved.has(receipt)) return 'already-resolved';
+    if (resolvedInteractions.get(key)?.has(receipt) === true) return 'already-resolved';
     const holder = sessionOrSubagentOf(committedHarnessSnapshot(harness.registry, launchTarget), sessionId);
     if (command.op === 'answerPermission') {
       const pending = holder?.pendingPermission;
@@ -349,8 +354,7 @@ export const makeSessionSync = Effect.fnUntraced(function* (
       ) {
         return 'refused';
       }
-      resolved.add(receipt);
-      resolvedInteractions.set(key, resolved);
+      rememberResolved(key, receipt);
       // The writer cancels dropped interactions. Settle with the selected outcome first, in the same synchronous step.
       pending.resolve({ outcome: { optionId, outcome: 'selected' } });
       updateHarnessSnapshot(harness.registry, launchTarget, current => answerPermission(current, sessionId, pending));
@@ -366,8 +370,7 @@ export const makeSessionSync = Effect.fnUntraced(function* (
       if (!canAcceptElicitation(views, values)) return 'refused';
       summary = { message: pending.request.message, rows: elicitationSummaryRows(views, values) };
     }
-    resolved.add(receipt);
-    resolvedInteractions.set(key, resolved);
+    rememberResolved(key, receipt);
     pending.resolve(response);
     updateHarnessSnapshot(harness.registry, launchTarget, current =>
       answerElicitation(current, sessionId, pending, summary),
@@ -379,6 +382,7 @@ export const makeSessionSync = Effect.fnUntraced(function* (
     const root = sessionKey(harness.rootOf(ref));
     return [...window.attached.values()].some(candidate => sessionKey(harness.rootOf(candidate)) === root);
   };
+  const isHeld = (ref: SessionKey): boolean => [...windows.values()].some(window => attachedTo(window, ref));
 
   const attention = (origin: Window | undefined, event: AttentionFrame['event']): void => {
     const preferred = origin?.current !== undefined && attachedTo(origin, event) ? origin : undefined;
@@ -470,8 +474,33 @@ export const makeSessionSync = Effect.fnUntraced(function* (
   for (const launchTarget of ALL_AGENT_LAUNCH_TARGETS) {
     const snapshotAtom = backendHarnessSnapshotAtom(launchTarget);
     let previous = committedHarnessSnapshot(harness.registry, launchTarget).sessionHistory;
+    let pending = new Map<string, SessionKey>();
     const writes = historyWrites.get(launchTarget)!;
     const unsubscribe = harness.registry.subscribe(snapshotAtom, snapshot => {
+      const activeInteractions = new Map<string, SessionKey>();
+      // Spawned mirrors publish the same interactions as the owning Session on its Provider.
+      const holders = [
+        ...Object.values(snapshot.sessions),
+        ...Object.values(snapshot.subagents).filter(child => child.kind === 'native'),
+      ];
+      for (const holder of holders) {
+        for (const permission of permissionsOf(holder)) {
+          activeInteractions.set(JSON.stringify(['answerPermission', permissionView(permission).id]), {
+            launchTarget,
+            sessionId: permission.sessionId,
+          });
+        }
+        for (const elicitation of elicitationsOf(holder)) {
+          activeInteractions.set(JSON.stringify(['answerElicitation', elicitation.id]), {
+            launchTarget,
+            sessionId: elicitation.sessionId,
+          });
+        }
+      }
+      for (const [receipt, ref] of pending) {
+        if (!activeInteractions.has(receipt) && isHeld(ref)) rememberResolved(sessionKey(ref), receipt);
+      }
+      pending = activeInteractions;
       const rows = snapshot.sessionHistory;
       if (rows === previous) return;
       const before = new Map(previous.map(row => [row.sessionId, row]));
@@ -633,7 +662,7 @@ export const makeSessionSync = Effect.fnUntraced(function* (
         Effect.andThen(
           Effect.gen(function* () {
             if (!held()) return;
-            const configured = yield* harness.applyConfig(target, handoff.config, held);
+            const configured = yield* harness.configureNewSession(target, handoff.config, held);
             if (configured.stoppedEarly) return;
             return yield* harness.promptTurn({
               ...target,
@@ -687,6 +716,7 @@ export const makeSessionSync = Effect.fnUntraced(function* (
 
   const clock = yield* Clock.Clock;
   const composer = makeComposerCommands(harness, fork, awaitQueuedDispatch, clock);
+  fork(Effect.sync(composer.pruneImages).pipe(Effect.repeat(Schedule.spaced('1 minute')), Effect.asVoid));
 
   const snooze = (ref: SessionKey, canClose?: () => boolean) =>
     Effect.suspend(() => {
@@ -728,7 +758,6 @@ export const makeSessionSync = Effect.fnUntraced(function* (
     unsubscribe => Effect.sync(unsubscribe),
   );
 
-  const isHeld = (ref: SessionKey): boolean => [...windows.values()].some(window => attachedTo(window, ref));
   const hasConnectedAttachment = (ref: SessionKey): boolean =>
     [...windows.values()].some(window => window.current !== undefined && attachedTo(window, ref));
 
@@ -826,7 +855,12 @@ export const makeSessionSync = Effect.fnUntraced(function* (
               return;
             }
             const defaults = yield* harness.handoffDefaults(mode);
-            if (handoffs.has(key) || origin.generation !== generation || !attachedTo(origin, input)) {
+            if (
+              handoffs.has(key) ||
+              origin.generation !== generation ||
+              !attachedTo(origin, input) ||
+              (planFile === undefined && !hasMcpCredential(input))
+            ) {
               reply('refused');
               return;
             }
@@ -854,7 +888,7 @@ export const makeSessionSync = Effect.fnUntraced(function* (
               const turn = yield* harness
                 .promptTurn({
                   launchTarget,
-                  canBegin: () => isHeld(input),
+                  canBegin: () => isHeld(input) && hasMcpCredential(input),
                   onDispatched: Effect.sync(() => {
                     origins.set(key, origin);
                   }),
@@ -1491,12 +1525,10 @@ export const makeSessionSync = Effect.fnUntraced(function* (
                       return;
                     }
                     const stillBound = () => window.generation === generation && window.bound.get(key) === slot;
-                    if (config !== undefined) {
-                      const applied = yield* harness.applyConfig(ref, config, stillBound);
-                      if (applied.stoppedEarly) {
-                        answer('refused', stillBound() ? ref : undefined);
-                        return;
-                      }
+                    const applied = yield* harness.configureNewSession(ref, config ?? {}, stillBound);
+                    if (applied.stoppedEarly) {
+                      answer('refused', stillBound() ? ref : undefined);
+                      return;
                     }
                     if (!stillBound()) {
                       answer('refused');

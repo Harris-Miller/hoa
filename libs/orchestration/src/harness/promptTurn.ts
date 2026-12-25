@@ -445,7 +445,9 @@ export const makePromptTurns = <R>(hooks: PromptTurnHooks<R>) => {
     yield* awaitNoClientRequest(registry, launchTarget, sessionId);
     yield* sendPromptTurn(registry, input).pipe(
       Effect.mapError(error =>
-        error instanceof ComposerActionUnavailable ? error : new SteerFallbackTurnFailed({ cause: error }),
+        error instanceof ComposerActionUnavailable || error instanceof SharedDraftUnavailable
+          ? error
+          : new SteerFallbackTurnFailed({ cause: error }),
       ),
     );
   });

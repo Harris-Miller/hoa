@@ -23,6 +23,7 @@ import {
   setMirrorWorkState,
 } from '@lib/orchestration/harness/harnessStateTransitions';
 import { awaitTurnEnd, SharedDraftUnavailable } from '@lib/orchestration/harness/promptTurn';
+import { getPromptSpan } from '@lib/orchestration/harness/sessionRpc';
 import { MAX_LIVE_CHILDREN, MAX_LIVE_DESCENDANTS, MAX_SPAWN_DEPTH } from '@lib/orchestration/harness/subagent';
 import { buildSubagentReportText } from '@lib/orchestration/harness/subagentResult';
 import { describeSubagentTargets, validateSubagentConfig } from '@lib/orchestration/harness/subagentTargets';
@@ -461,7 +462,13 @@ export const makeSubagentTools = (
           return success<'cancel_subagent'>({ message: 'The child already finished.', status: 'already_finished' });
         }
         child.cancelRequested = true;
-        yield* harness.cancel(child.ref).pipe(Effect.ignore);
+        const parent = getPromptSpan(child.root.launchTarget, child.root.sessionId);
+        yield* harness
+          .cancel(child.ref)
+          .pipe(
+            Effect.withSpan('hub.subagent.cancel', parent === undefined ? { root: true } : { parent }),
+            Effect.ignore,
+          );
         return success<'cancel_subagent'>({ message: 'Cancellation requested.', status: 'cancel_requested' });
       }
       case 'wait_subagent': {

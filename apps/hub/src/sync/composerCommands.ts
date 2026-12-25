@@ -11,7 +11,11 @@ import {
   isAllowedImageMimeType,
 } from '@lib/orchestration/harness/composerImageAttachment';
 import type { ComposerImageAttachment } from '@lib/orchestration/harness/composerImageAttachment';
-import { committedHarnessSnapshot, modifyHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
+import {
+  backendHarnessSnapshotAtom,
+  committedHarnessSnapshot,
+  modifyHarnessSnapshot,
+} from '@lib/orchestration/harness/harnessSnapshot';
 import {
   beginRewind,
   endRewind,
@@ -60,7 +64,7 @@ type TurnHooks = {
 };
 
 export const makeComposerCommands = (
-  harness: HubHarness,
+  harness: Pick<HubHarness, 'registry' | 'cancel' | 'sendDraft' | 'steerDraft'>,
   fork: (effect: Effect.Effect<void>) => unknown,
   awaitQueuedDispatch: (ref: SessionKey, canDispatch: TurnHooks['canDispatchQueued']) => Effect.Effect<boolean>,
   clock: Clock.Clock,
@@ -70,8 +74,37 @@ export const makeComposerCommands = (
     readonly attachment: ComposerImageAttachment;
     readonly uploadedAt: number;
   };
-  const images = new Map<string, Map<string, StoredImage>>();
+  type SessionImages = {
+    readonly ref: SessionKey;
+    readonly stored: Map<string, StoredImage>;
+    readonly steering: Set<SharedComposerDraft['attachments']>;
+  };
+  const images = new Map<string, SessionImages>();
   const pendingUploadLimit = 128 * 1024 * 1024;
+  const pruneSessionImages = ({ ref, stored, steering }: SessionImages, now: number): number => {
+    const draft = harness.registry.get(backendHarnessSnapshotAtom(ref.launchTarget)).drafts?.[ref.sessionId];
+    const retained = new Set(
+      [...(draft?.attachments ?? []), ...(draft?.queued?.attachments ?? []), ...[...steering].flat()].map(
+        item => item.id,
+      ),
+    );
+    let pendingBytes = 0;
+    for (const [id, { attachment, uploadedAt }] of stored) {
+      if (!retained.has(id)) {
+        // Uploaded IDs may reach a draft in a later command. Keep a short grace period for that gap.
+        if (uploadedAt < now - 60_000) stored.delete(id);
+        else pendingBytes += attachment.byteLength;
+      }
+    }
+    return pendingBytes;
+  };
+  const pruneImages = (): void => {
+    const now = clock.currentTimeMillisUnsafe();
+    for (const [key, cache] of images) {
+      pruneSessionImages(cache, now);
+      if (cache.stored.size === 0 && cache.steering.size === 0) images.delete(key);
+    }
+  };
   const dispatchers = new Map<string, Deferred.Deferred<undefined>>();
   const stopWaitingToDispatch = (ref: SessionKey): void => {
     const key = sessionKey(ref);
@@ -81,10 +114,11 @@ export const makeComposerCommands = (
     Deferred.doneUnsafe(dispatcher, Effect.succeed(undefined));
   };
   const attachmentData = (ref: SessionKey): ReadonlyMap<string, ComposerImageAttachment> =>
-    new Map([...(images.get(sessionKey(ref)) ?? [])].map(([id, image]) => [id, image.attachment]));
+    new Map([...(images.get(sessionKey(ref))?.stored ?? [])].map(([id, image]) => [id, image.attachment]));
   const uploadImage = (ref: SessionKey, image: InlineImage): boolean => {
     const key = sessionKey(ref);
-    const stored = images.get(key) ?? new Map<string, StoredImage>();
+    const cache: SessionImages = images.get(key) ?? { ref, stored: new Map(), steering: new Set() };
+    const { stored } = cache;
     const existing = stored.get(image.id)?.wire;
     if (existing !== undefined) {
       return existing.data === image.data && existing.mimeType === image.mimeType && existing.name === image.name;
@@ -99,19 +133,7 @@ export const makeComposerCommands = (
       return false;
     }
     const now = clock.currentTimeMillisUnsafe();
-    const draft = committedHarnessSnapshot(harness.registry, ref.launchTarget).drafts?.[ref.sessionId];
-    const retained = new Set(
-      [...(draft?.attachments ?? []), ...(draft?.queued?.attachments ?? [])].map(item => item.id),
-    );
-    let pendingBytes = bytes.value.length;
-    for (const [id, { attachment, uploadedAt }] of stored) {
-      if (!retained.has(id)) {
-        // Uploaded IDs may reach a draft in a later command. Keep a short grace period for that gap.
-        if (uploadedAt < now - 60_000) stored.delete(id);
-        else pendingBytes += attachment.byteLength;
-      }
-    }
-    if (pendingBytes > pendingUploadLimit) return false;
+    if (pruneSessionImages(cache, now) + bytes.value.length > pendingUploadLimit) return false;
     const { id, mimeType, name, data } = image;
     stored.set(id, {
       attachment: {
@@ -124,7 +146,7 @@ export const makeComposerCommands = (
       uploadedAt: now,
       wire: image,
     });
-    images.set(key, stored);
+    images.set(key, cache);
     return true;
   };
   const deleteImages = (ref: SessionKey) => {
@@ -214,7 +236,7 @@ export const makeComposerCommands = (
   const validRefs = (ref: SessionKey, attachments: SharedComposerDraft['attachments']): boolean =>
     attachments.every(attachment =>
       attachment.uri === undefined
-        ? images.get(sessionKey(ref))?.has(attachment.id) === true
+        ? images.get(sessionKey(ref))?.stored.has(attachment.id) === true
         : isAbsolute(attachment.uri) && !attachment.uri.includes('\0'),
     );
 
@@ -246,7 +268,7 @@ export const makeComposerCommands = (
         });
       case 'getImage':
         return Effect.sync(() => {
-          const image = images.get(sessionKey(input))?.get(command.input.id)?.wire;
+          const image = images.get(sessionKey(input))?.stored.get(command.input.id)?.wire;
           reply(image === undefined ? 'refused' : 'ok', undefined, image);
         });
       case 'cancel':
@@ -413,12 +435,14 @@ export const makeComposerCommands = (
             return;
           }
           let consumed = false;
+          const pinned = images.get(sessionKey(input))?.steering;
           yield* harness
             .steerDraft(
               {
                 launchTarget,
                 sessionId,
                 text: draft.text,
+                canBegin: () => hooks.canDispatch(input),
                 onAccepted: Effect.sync(() => {
                   hooks.accept(input);
                 }),
@@ -440,7 +464,10 @@ export const makeComposerCommands = (
                       }),
                     ];
                   });
-                  return consumed ? Effect.void : Effect.fail(new SharedDraftUnavailable({ alreadyAccepted: false }));
+                  if (!consumed) return Effect.fail(new SharedDraftUnavailable({ alreadyAccepted: false }));
+                  // ACP can reject after the draft is consumed. Keep its bytes until any restoration is committed.
+                  pinned?.add(draft.attachments);
+                  return Effect.void;
                 }),
               },
               draft.attachments,
@@ -468,6 +495,11 @@ export const makeComposerCommands = (
                   reply('ok');
                 },
               }),
+              Effect.ensuring(
+                Effect.sync(() => {
+                  pinned?.delete(draft.attachments);
+                }),
+              ),
             );
         });
       case 'replaceDraft':
@@ -544,5 +576,5 @@ export const makeComposerCommands = (
     }
   };
 
-  return { deleteImages, initializeDraft, restoreQueue, run };
+  return { deleteImages, initializeDraft, pruneImages, restoreQueue, run };
 };

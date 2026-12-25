@@ -194,7 +194,9 @@ export const startHub = Effect.fnUntraced(function* (
           onPending: (ref, kind) => routePending?.(ref, kind),
         });
   const sync =
-    harness === undefined ? undefined : yield* makeSessionSync(harness, options.sync ?? {}, withSessionStore);
+    harness === undefined
+      ? undefined
+      : yield* makeSessionSync(harness, options.sync ?? {}, withSessionStore, localMcp.hasSession);
 
   persistAcceptedConfig = sync?.persistAcceptedConfig;
   routePending = sync?.pendingAttention;

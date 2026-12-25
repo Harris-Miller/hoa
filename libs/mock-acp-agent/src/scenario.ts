@@ -112,6 +112,7 @@ const HistoryItem = Schema.Struct({
 });
 
 const ConfigOption = Schema.Struct({
+  _meta: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
   category: Schema.optionalKey(Schema.String),
   currentValue: Schema.String,
   id: Schema.String,

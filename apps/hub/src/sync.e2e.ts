@@ -201,7 +201,12 @@ describe('session sync', () => {
         }) satisfies typeof onConnectionLost,
       };
       yield* Effect.gen(function* () {
-        yield* makeSessionSync(observed, {}, () => Effect.fail(new StoreNotReady()));
+        yield* makeSessionSync(
+          observed,
+          {},
+          () => Effect.fail(new StoreNotReady()),
+          () => false,
+        );
         assert.strictEqual(active, 1);
       }).pipe(Effect.scoped);
       assert.strictEqual(active, 0);
@@ -261,6 +266,27 @@ describe('session sync', () => {
       assert.deepStrictEqual(statuses.sort(), ['already-resolved', 'ok']);
       yield* second.session(ref, state => !waiting(state));
     }).pipe(Effect.scoped),
+  );
+
+  it.effect('reports a cancelled Pending permission as resolved to another attached window', () =>
+    Effect.gen(function* () {
+      const { harness, open, port } = yield* hubWith('permission');
+      const ref = yield* open;
+      const first = yield* openWindow(port, 'cancel-permission');
+      const second = yield* openWindow(port, 'late-answer');
+      first.select(ref);
+      second.select(ref);
+      second.subscribe(ref);
+      yield* harness.prompt(ref, 'go').pipe(Effect.forkScoped);
+      const pending = (yield* second.session(ref, waiting)).session!.pendingPermission!;
+      assert.strictEqual((yield* first.command('cancel', 'cancel', ref)).status, 'ok');
+      const reply = yield* second.command('late', 'answerPermission', {
+        ...ref,
+        interactionId: pending.id,
+        optionId: 'allow',
+      });
+      assert.strictEqual(reply.status, 'already-resolved');
+    }).pipe(Effect.scoped, TestClock.withLive),
   );
 
   it.live('settles competing elicitation replies, including a window attached through a child', () =>
@@ -535,13 +561,13 @@ describe('session sync', () => {
       assert.strictEqual(bound.status, 'ok');
       const reachedConfig = Deferred.makeUnsafe<undefined>();
       const continueConfig = Deferred.makeUnsafe<undefined>();
-      const { applyConfig } = harness;
+      const { configureNewSession } = harness;
       Object.assign(harness, {
-        applyConfig: ((...args) =>
+        configureNewSession: ((...args) =>
           Deferred.succeed(reachedConfig, undefined).pipe(
             Effect.andThen(Deferred.await(continueConfig)),
-            Effect.andThen(applyConfig(...args)),
-          )) satisfies typeof applyConfig,
+            Effect.andThen(configureNewSession(...args)),
+          )) satisfies typeof configureNewSession,
       });
       const oldSend = yield* window
         .command('old-send', 'firstSend', {
@@ -622,9 +648,11 @@ describe('session sync', () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live('tracks the First Send configuration and system prompt, then persists archive even when ACP refuses', () =>
+  it.effect('persists First Send Recommended values and keeps archive on ACP refusal', () =>
     Effect.gen(function* () {
-      const { harness, home, port } = yield* hubWith('permission', { params: 'config=true,systemPrompt=true' });
+      const { harness, home, port } = yield* hubWith('permission', {
+        params: 'config=true,recommended=true,systemPrompt=true',
+      });
       const cwd = join(home, 'workspace');
       const window = yield* openWindow(port, 'first-send');
       const systemPrompt = { name: 'Test instructions', text: '  Use this exact text.  ' };
@@ -644,7 +672,7 @@ describe('session sync', () => {
           .store<readonly StoreTrackedSession[]>(id, 'listTrackedSessions', { launchTarget: TARGET })
           .pipe(Effect.map(rows => decodeHistoryEntry(rows.find(row => row.sessionId === ref.sessionId)!.payload)));
       const first = yield* read('tracked');
-      assert.deepStrictEqual(first.configValues, { model: 'mock-model' });
+      assert.deepStrictEqual(first.configValues, { model: 'other-model' });
       assert.deepStrictEqual(first.systemPrompt, systemPrompt);
       assert.isTrue(
         harness.registry
@@ -656,11 +684,11 @@ describe('session sync', () => {
       assert.strictEqual(
         (yield* window.command('change-model', 'setConfig', {
           ...ref,
-          change: { configId: 'model', type: 'select', value: 'other-model' },
+          change: { configId: 'model', type: 'select', value: 'mock-model' },
         })).status,
         'ok',
       );
-      assert.deepStrictEqual((yield* read('after-edit')).configValues, { model: 'mock-model' });
+      assert.deepStrictEqual((yield* read('after-edit')).configValues, { model: 'other-model' });
       const nextBind = yield* window.command('next-bind', 'bindSession', { cwd, launchTarget: TARGET });
       assert.strictEqual(nextBind.status, 'ok');
 
@@ -677,7 +705,7 @@ describe('session sync', () => {
       assert.strictEqual((yield* window.command('archive-first', 'archiveSession', ref)).status, 'failed');
       assert.isTrue((yield* read('after-archive')).archived);
       assert.isTrue(window.client.received.some(frame => frame.type === 'selectionChanged' && frame.selected === null));
-    }).pipe(Effect.scoped),
+    }).pipe(Effect.scoped, TestClock.withLive),
   );
 
   it.live('reopens an archived Session from its Project folder when the stored cwd is missing', () =>
@@ -818,7 +846,7 @@ describe('session sync', () => {
         Effect.map(([row]) => decodeHistoryEntry(row.payload)),
         Effect.repeat({
           schedule: Schedule.spaced('10 millis'),
-          until: row => Date.parse(row.lastPromptTime ?? '') > Date.parse(lastPromptAt),
+          until: row => row.lastPromptTime !== undefined && row.lastPromptTime > lastPromptAt,
         }),
         Effect.timeout('5 seconds'),
       );
@@ -1041,7 +1069,7 @@ describe('session sync', () => {
         ...snapshot,
         sessionHistory: snapshot.sessionHistory.map(entry => ({
           ...entry,
-          updatedAt: new Date(0).toISOString(),
+          updatedAt: '1970-01-01T00:00:00.000Z',
         })),
       }));
       yield* Deferred.await(closingFirst);
@@ -1079,7 +1107,7 @@ describe('session sync', () => {
 
       updateHarnessSnapshot(harness.registry, TARGET, snapshot => ({
         ...snapshot,
-        sessionHistory: snapshot.sessionHistory.map(entry => ({ ...entry, updatedAt: new Date(0).toISOString() })),
+        sessionHistory: snapshot.sessionHistory.map(entry => ({ ...entry, updatedAt: '1970-01-01T00:00:00.000Z' })),
       }));
       yield* Deferred.await(closing);
       const sent = yield* window.command('send', 'send', { ...ref, version: 1 });
@@ -1271,7 +1299,10 @@ describe('session sync', () => {
 
   it.effect('reserves a background Handoff through target completion and keeps its config on retry', () =>
     Effect.gen(function* () {
-      const { harness, home, open, port } = yield* hubWith('permission', { localMcp: true, params: 'config=true' });
+      const { harness, home, open, port } = yield* hubWith('permission', {
+        localMcp: true,
+        params: 'config=true,recommended=true',
+      });
       const source = yield* open;
       const other = yield* open;
       const window = yield* openWindow(port, 'late-handoff-failure');
@@ -1293,7 +1324,7 @@ describe('session sync', () => {
       });
       const destination = {
         background: true,
-        config: { model: 'other-model' },
+        config: { model: 'mock-model' },
         mode: 'implement_plan',
         planFile: join(home, 'plan.md'),
         target: TARGET,
@@ -1323,7 +1354,10 @@ describe('session sync', () => {
       window.subscribe(target);
       const state = yield* window.session(target, waiting);
       assert.isTrue(
-        state.session?.configuration?.some(option => option.id === 'model' && option.currentValue === 'other-model'),
+        state.session?.configuration?.some(option => option.id === 'model' && option.currentValue === 'mock-model'),
+      );
+      assert.isTrue(
+        state.session?.configuration?.some(option => option.id === 'mode' && option.currentValue === 'build'),
       );
       assert.isFalse(window.client.received.some(frame => frame.type === 'selectionChanged'));
       assert.strictEqual(
@@ -1340,10 +1374,25 @@ describe('session sync', () => {
     }).pipe(Effect.scoped, TestClock.withLive),
   );
 
+  it.effect('refuses a source-prompting Handoff before dispatch when the Session has no Hub credential', () =>
+    Effect.gen(function* () {
+      const { open, port } = yield* hubWith('permission', { localMcp: true });
+      const source = yield* open;
+      const window = yield* openWindow(port, 'handoff-no-credential');
+      window.select(source);
+      window.subscribe(source);
+      const result = yield* window.command('handoff', 'startHandoff', { ...source, mode: 'continue', target: TARGET });
+      assert.strictEqual(result.status, 'refused');
+      const state = yield* window.session(source, latest => latest.session !== null);
+      assert.deepStrictEqual(state.session?.transcript.items, []);
+    }).pipe(Effect.scoped, TestClock.withLive),
+  );
+
   it.effect('times out a stalled Handoff source without a Pending interaction and unlocks Send', () =>
     Effect.gen(function* () {
       const { open, port } = yield* hubWith('cancel-midstream', {
         localMcp: true,
+        params: 'mcp=true',
         sync: { handoffSourceTimeout: '500 millis' },
       });
       const source = yield* open;

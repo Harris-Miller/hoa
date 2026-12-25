@@ -61,6 +61,10 @@ export const makeLocalMcpSessions = (url: () => string) => {
   };
   return {
     has: (token: string) => tokens.has(token),
+    hasSession: ({ launchTarget, sessionId }: SessionKey) =>
+      [...tokens.values()].some(
+        credential => credential.launchTarget === launchTarget && credential.sessionId === sessionId,
+      ),
     caller: (token: string): (SessionKey & { readonly parentSessionId?: string }) | undefined => {
       const credential = tokens.get(token);
       return credential?.sessionId === undefined ? undefined : { ...credential, sessionId: credential.sessionId };

@@ -12,7 +12,7 @@ import { NO_AGENT_CAPABILITIES } from '@lib/orchestration/harness/agentCapabilit
 import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
 import { subagent } from '@lib/orchestration/harness/harnessSnapshot.testing';
 import { dropSession, markSessionInactive } from '@lib/orchestration/harness/harnessStateTransitions';
-import { makePromptTurns } from '@lib/orchestration/harness/promptTurn';
+import { makePromptTurns, SharedDraftUnavailable } from '@lib/orchestration/harness/promptTurn';
 import { describeError } from '@lib/orchestration/harness/requestError';
 import { Clock, Effect, Exit, Fiber, Layer, Option, Predicate } from 'effect';
 import { layerNoop } from 'effect/FileSystem';
@@ -626,6 +626,28 @@ layer(hostLayer)('Steering', layeredIt => {
         userMessages(h.registry).map(message => [message.steering, message.startedAt, message.endedAt]),
         [[undefined, h.t0, h.t0]],
       );
+    }).pipe(Effect.scoped),
+  );
+
+  layeredIt.effect('promptRequired preserves an admission refusal for the caller to restore its draft', () =>
+    Effect.gen(function* () {
+      const h = yield* harness({ steering: 'promptRequired' });
+      patch(h.registry, 's1', { pendingClientRequest: 'prompt' });
+      const fiber = yield* Effect.forkChild(
+        Effect.flip(
+          steerPromptTurn(h.registry, {
+            launchTarget: CODEX,
+            sessionId: 's1',
+            text: 'Follow-up',
+            canBegin: () => false,
+          }),
+        ),
+      );
+      yield* settle;
+      patch(h.registry, 's1', { pendingClientRequest: undefined });
+      assert.instanceOf(yield* Fiber.join(fiber), SharedDraftUnavailable);
+      assert.deepStrictEqual(h.calls, ['steer:s1']);
+      assert.deepStrictEqual(userMessages(h.registry), []);
     }).pipe(Effect.scoped),
   );
 

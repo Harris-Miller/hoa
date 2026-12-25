@@ -66,7 +66,11 @@ import {
   readRuntimeSnapshot,
   resolveLatestRuntime,
 } from '@lib/orchestration/harness/providerRuntime';
-import { applySessionConfigValues, setSessionConfigOption } from '@lib/orchestration/harness/sessionConfigChange';
+import {
+  applySessionConfigValues,
+  configureNewSession,
+  setSessionConfigOption,
+} from '@lib/orchestration/harness/sessionConfigChange';
 import type { ConfigValueDiff } from '@lib/orchestration/harness/sessionConfiguration';
 import { normalizeSessionDirectories } from '@lib/orchestration/harness/sessionDirectories';
 import { beginSessionDelete, honorsReopenCwd, makeSessionLifecycle } from '@lib/orchestration/harness/sessionLifecycle';
@@ -665,6 +669,8 @@ export const makeHubHarness = Effect.fnUntraced(function* (
       ),
     orchestrationEnabled: run(Effect.map(readHubSettings, settings => settings.appOrchestratedAgentsEnabled === true)),
     applyConfig: (ref, config, stillCurrent) => run(applySessionConfigValues(registry, ref, config, stillCurrent)),
+    configureNewSession: (ref, config, stillCurrent) =>
+      run(configureNewSession(registry, ref, config, undefined, stillCurrent)),
     materialize: (ref, projectId) => {
       updateHarnessSnapshot(registry, ref.launchTarget, current => {
         const session = current.sessions[ref.sessionId];
@@ -788,6 +794,11 @@ export type HubHarness = {
     stillCurrent?: () => boolean,
   ) => Effect.Effect<{ stoppedEarly: boolean }, unknown>;
   readonly materialize: (ref: SessionKey, projectId?: string) => void;
+  readonly configureNewSession: (
+    ref: SessionKey,
+    config: ConfigOptionValues,
+    stillCurrent: () => boolean,
+  ) => Effect.Effect<{ readonly stoppedEarly: boolean }>;
   readonly createSession: (
     launchTarget: AgentLaunchTarget,
     cwd: string,

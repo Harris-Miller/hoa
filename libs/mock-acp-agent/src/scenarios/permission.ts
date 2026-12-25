@@ -17,6 +17,9 @@ export const permission: ScenarioDefinition = {
       ? {
           configOptions: [
             {
+              ...(params.recommended === 'true'
+                ? { _meta: { jetbrains: { air: { version: 1, recommendedValue: 'other-model' } } } }
+                : {}),
               category: 'model',
               currentValue: 'mock-model',
               id: 'model',
@@ -28,6 +31,9 @@ export const permission: ScenarioDefinition = {
               type: 'select',
             },
             {
+              ...(params.recommended === 'true'
+                ? { _meta: { jetbrains: { air: { version: 1, recommendedValue: 'build' } } } }
+                : {}),
               category: 'mode',
               currentValue: 'plan',
               id: 'mode',

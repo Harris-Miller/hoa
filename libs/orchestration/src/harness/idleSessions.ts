@@ -1,4 +1,6 @@
 /** Idle session sweep (glossary): which active Sessions of one launch target are idle enough to close. Pure. */
+import { DateTime, Option } from 'effect';
+
 import { isRewindPending } from './acpSessionBootstrap.ts';
 import type { BackendHarnessSnapshot, SessionSnapshot } from './acpSessionBootstrap.ts';
 import { hasWorkingSubagent, sessionHasLiveWork } from './subagent.ts';
@@ -43,7 +45,7 @@ export const isIdleSession = (
   thresholdMs: number,
 ): boolean =>
   candidate.snapshot.agentCapabilities.sessionClose &&
-  now - (updatedAt === undefined ? Number.NaN : Date.parse(updatedAt)) > thresholdMs &&
+  now - (Option.getOrUndefined(DateTime.make(updatedAt ?? ''))?.epochMilliseconds ?? Number.NaN) > thresholdMs &&
   canCloseNow(candidate);
 
 export type SelectIdleSessionsInput = {
