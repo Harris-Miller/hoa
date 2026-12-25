@@ -42,27 +42,27 @@ describe('respondPermissionAtomFn', () => {
   it.effect('keeps what the agent reported as soon as the permission was answered', () =>
     Effect.gen(function* () {
       const { fold, registry, respondPermissionAtomFn } = yield* setup();
-      const pendingPermission: PendingPermission = {
-        request: permissionRequest,
-        // The agent resumes the turn the moment it is answered; its next session/update is folded right away.
-        resolve: () => {
-          fold.onSessionUpdate('s1', {
-            content: { text: 'resumed', type: 'text' },
-            sessionUpdate: 'agent_message_chunk',
-          });
-        },
-        sessionId: 's1',
-      };
       updateHarnessSnapshot(registry, LT, current => ({
         ...current,
         phase: 'ready',
-        sessions: { s1: { ...initialSessionSnapshot('s1', 'active'), pendingPermission } },
+        sessions: { s1: initialSessionSnapshot('s1', 'active') },
       }));
+      const answers: unknown[] = [];
+      // Raised through the fold, so `resolve` carries production's answer-once wrapper.
+      fold.onPermissionRequest('s1', permissionRequest, response => {
+        answers.push(response);
+        // The agent resumes the turn the moment it is answered; its next session/update is folded right away.
+        fold.onSessionUpdate('s1', {
+          content: { text: 'resumed', type: 'text' },
+          sessionUpdate: 'agent_message_chunk',
+        });
+      });
 
       yield* runAtomFn(registry, respondPermissionAtomFn, { launchTarget: LT, optionId: 'allow', sessionId: 's1' });
 
       const session = registry.get(backendHarnessSnapshotAtom(LT)).sessions.s1;
       assert.isUndefined(session.pendingPermission);
+      assert.deepStrictEqual(answers, [{ outcome: { optionId: 'allow', outcome: 'selected' } }]);
       assert.deepStrictEqual(
         session.transcript.items.map(item => item.kind),
         ['agent_message'],

@@ -48,27 +48,35 @@ flowchart TB
     RT["Host runtime slot<br/>bindHostRuntime: atomRuntime + hostRuntime"]
     REACT["React components"]
     FNS["AtomFns (React edge)<br/>root span + analytics per action"]
-    VERBS["Verbs<br/>sessionLifecycle, virtualSession,<br/>promptTurn, sessionTeardown, sessionReactivation"]
-    STATE["Atoms<br/>backendHarnessSnapshotAtom(launchTarget),<br/>selectedAtom, desired state, caches"]
+    WINVERBS["Window verbs and hooks<br/>virtualSession, sessionTeardown, sessionReactivation,<br/>window side of sessionLifecycle + promptTurn"]
+    SEL["Window Selection and selectors<br/>selectedAtom"]
+    HUBC["Hub client<br/>store sync, tool handlers, MCP credentials"]
+  end
+
+  subgraph ORCH["@lib/orchestration/harness (runs in the webview)"]
+    direction TB
+    VERBS["Verbs<br/>sessionLifecycle, promptTurn,<br/>config changes"]
+    STATE["Atoms<br/>backendHarnessSnapshotAtom(launchTarget),<br/>desired state and caches"]
     HARN["Backend harness<br/>backendLifecycle + backendHarness"]
     RPC["sessionRpc<br/>Backend connection per launch target"]
     FOLD["Harness event fold<br/>chunk buffer + pure reducer"]
-    HUBC["Hub client<br/>store sync, tool handlers, MCP credentials"]
   end
 
   ACP["@lib/effect-acp<br/>connectAcpAgent (ACP over stdio)"]
   AGENT["Provider runtime process"]
 
   TAURI & VSC --> RT
-  REACT --> FNS --> VERBS
+  REACT --> FNS --> WINVERBS --> VERBS
+  FNS --> VERBS
   REACT -- reads --> STATE
+  REACT -- reads --> SEL
   VERBS --> RPC
   VERBS -- "transitions" --> STATE
   HARN --> ACP --> AGENT
   HARN -- "registers" --> RPC
   RPC --> ACP
   ACP -- "session/update, permission,<br/>elicitation" --> FOLD --> STATE
-  VERBS <--> HUBC
+  WINVERBS <--> HUBC
   HUBC -- "Session History rows" --> STATE
 ```
 

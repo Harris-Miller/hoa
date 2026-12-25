@@ -1,16 +1,15 @@
 import { assert, describe, it } from '@effect/vitest';
 import { makeAcpError } from '@lib/effect-acp';
-import type { AcpBootstrapPhase } from '@lib/orchestration/harness/acpSessionBootstrap';
-import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
-import type { BackendHarnessCallbacks } from '@lib/orchestration/harness/backendHarness';
-import type { HarnessFailure } from '@lib/orchestration/harness/harnessFailure';
-import { BackendNotConnected, createSession, listSessionsPage } from '@lib/orchestration/harness/sessionRpc';
 import { Deferred, Effect, Fiber } from 'effect';
 import { TestClock } from 'effect/testing';
 import { vi } from 'vitest';
 
-import { hubMcpSessions } from './hubSessions.ts';
-import { listSessionsPayload } from './sessionListScope.ts';
+import type { AcpBootstrapPhase } from './acpSessionBootstrap.ts';
+import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
+import type { BackendHarnessCallbacks } from './backendHarness.ts';
+import type { HarnessFailure } from './harnessFailure.ts';
+import { stubMcpSessions } from './mcpSessions.testing.ts';
+import { BackendNotConnected, createSession, listSessionsPage } from './sessionRpc.ts';
 
 const control = vi.hoisted(() => ({
   initializeResult: {} as unknown,
@@ -55,8 +54,8 @@ vi.mock('@lib/effect-acp', async importOriginal => ({
         }),
     ),
 }));
-vi.mock('@lib/orchestration/harness/acpLaunchCommand', () => ({ makeAcpLaunchCommand: () => Effect.succeed({}) }));
-vi.mock('@lib/orchestration/harness/configProbe', async importOriginal => ({
+vi.mock('./acpLaunchCommand.ts', () => ({ makeAcpLaunchCommand: () => Effect.succeed({}) }));
+vi.mock('./configProbe.ts', async importOriginal => ({
   ...(await importOriginal<object>()),
   runConfigProbe: () => {
     control.probeCalls += 1;
@@ -69,11 +68,11 @@ vi.mock('@lib/orchestration/harness/configProbe', async importOriginal => ({
   runFullConfigProbe: () => control.fullProbe,
 }));
 
-const { probeFreshConfigOptionIndex, runBackendHarness } = await import('@lib/orchestration/harness/backendHarness');
+const { probeFreshConfigOptionIndex, runBackendHarness } = await import('./backendHarness.ts');
 
 const makeHandlers = (events: string[], cached: boolean): BackendHarnessCallbacks => ({
   hasConfigOptionIndex: () => cached,
-  mcp: hubMcpSessions,
+  mcp: stubMcpSessions,
   onConfigIndexEvent: () => undefined,
   onConfigOptionIndexPublish: () => {
     events.push('index');
@@ -92,7 +91,7 @@ const makeHandlers = (events: string[], cached: boolean): BackendHarnessCallback
 });
 
 const LT = 'claude-agent-acp' as const;
-const listPayload = listSessionsPayload(LT, '/w');
+const listPayload = { cwd: '/w' };
 
 const run = (events: string[], cached: boolean) =>
   Effect.forkChild(Effect.scoped(runBackendHarness(LT, makeHandlers(events, cached))) as Effect.Effect<void>);

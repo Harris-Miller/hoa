@@ -1,17 +1,12 @@
 import { assert, describe, it } from '@effect/vitest';
-import type { BackendConnectionReports } from '@lib/orchestration/harness/sessionRpc';
-import {
-  BackendNotConnected,
-  listSessionsPage,
-  registerBackendConnection,
-} from '@lib/orchestration/harness/sessionRpc';
 import { Effect, Exit, Scope } from 'effect';
 
-import { hubMcpSessions } from './hubSessions.ts';
-import { listSessionsPayload } from './sessionListScope.ts';
+import { stubMcpSessions } from './mcpSessions.testing.ts';
+import type { BackendConnectionReports } from './sessionRpc.ts';
+import { BackendNotConnected, listSessionsPage, registerBackendConnection } from './sessionRpc.ts';
 
 const LT = 'codex-acp' as const;
-const listPayload = listSessionsPayload(LT, '/w');
+const listPayload = { cwd: '/w' };
 
 /** Connection whose `session/list` answers with `name`; reports record `'lost'` in `events`. */
 const fakeConnection = (name: string) =>
@@ -33,7 +28,7 @@ const pagedConnection = (
   }) as unknown as Parameters<typeof registerBackendConnection>[1];
 
 const recordingReports = (events: string[]): BackendConnectionReports => ({
-  mcp: hubMcpSessions,
+  mcp: stubMcpSessions,
   onConfigIndexEvent: () => undefined,
   onConnectionLost: () => {
     events.push('lost');

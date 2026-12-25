@@ -7,9 +7,8 @@ import type { StopReason } from '@lib/effect-acp';
 import { Clock, Effect, Exit, Schema } from 'effect';
 import type { Tracer } from 'effect';
 
-import { ACP_SESSION_ID } from '../telemetryKeys.ts';
 import type { AcpTelemetry, SessionUpdateSummary } from './acpTelemetry.ts';
-import { promptTurnTelemetry, sessionUpdateTelemetry } from './acpTelemetry.ts';
+import { promptTurnTelemetry, sessionIdTelemetry, sessionUpdateTelemetry } from './acpTelemetry.ts';
 
 /** No `session/update` for this long, while not waiting on the user, is worth a warning. */
 export const SILENT_TURN_MS = 60_000;
@@ -159,7 +158,7 @@ export const recordToolCall = Effect.fnUntraced(function* (
   let toolCall = turn.toolCalls.get(key);
   if (toolCall === undefined) {
     const span = yield* Effect.makeSpan('acp.toolCall', {
-      attributes: { [ACP_SESSION_ID]: sessionId, ...sessionUpdateTelemetry(summary) },
+      attributes: { ...sessionIdTelemetry(sessionId), ...sessionUpdateTelemetry(summary) },
       parent: turn.span,
     });
     toolCall = { span, startedAtMs: nowMs, toolCallId: summary.toolCallId };

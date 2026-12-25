@@ -4,12 +4,12 @@ import type { AtomRegistry } from 'effect/reactivity';
 /** Helpers shared by Session verbs. */
 import { sessionAttributes } from '../telemetryKeys.ts';
 import { isUsablePhase } from './acpSessionBootstrap.ts';
-import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
+import type { AgentLaunchTarget, SessionRef } from './agentLaunchTarget.ts';
 import { committedHarnessSnapshot } from './harnessSnapshot.ts';
 import { annotateLaunchTargetLogs, annotateSessionLogs } from './sessionTelemetry.ts';
 
 /** An ACP session on one launch target. */
-export type SessionTarget = { readonly launchTarget: AgentLaunchTarget; readonly sessionId: string };
+export type SessionTarget = SessionRef;
 
 export type Registry = AtomRegistry.AtomRegistry;
 

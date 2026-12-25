@@ -9,7 +9,12 @@ import { PermissionOptionKind } from '@lib/effect-acp';
 import type { StopReason } from '@lib/effect-acp';
 import { Predicate, Schema } from 'effect';
 
-import { ACP_FORK_SOURCE_SESSION_ID, ACP_FORKED_SESSION_ID, boundedAcpTelemetryId } from '../telemetryKeys.ts';
+import {
+  ACP_FORK_SOURCE_SESSION_ID,
+  ACP_FORKED_SESSION_ID,
+  ACP_SESSION_ID,
+  boundedAcpTelemetryId,
+} from '../telemetryKeys.ts';
 
 declare const acpTelemetryBrand: unique symbol;
 
@@ -199,6 +204,10 @@ export const forkResponseTelemetry = (response: unknown): AcpTelemetry =>
 /** The source session named by a fork. */
 export const forkSourceTelemetry = (sessionId: string): AcpTelemetry =>
   telemetry({ [ACP_FORK_SOURCE_SESSION_ID]: boundedAcpTelemetryId(sessionId) });
+
+/** The session named by an ACP update. */
+export const sessionIdTelemetry = (sessionId: string): AcpTelemetry =>
+  telemetry({ [ACP_SESSION_ID]: boundedAcpTelemetryId(sessionId) });
 
 /** A `session/prompt` response: stop reason and token counts. */
 export const promptResponseTelemetry = (response: { readonly stopReason: StopReason; readonly usage?: unknown }) =>

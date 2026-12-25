@@ -2,6 +2,7 @@ import { assert, describe, it } from '@effect/vitest';
 import { Effect, Exit } from 'effect';
 import type { Tracer } from 'effect';
 
+import { ACP_SESSION_ID } from '../telemetryKeys.ts';
 import type { SessionUpdateSummary } from './acpTelemetry.ts';
 import {
   CANCEL_UNANSWERED_MS,
@@ -94,6 +95,21 @@ describe('takeDueTurnAlarms', () => {
 });
 
 describe('tool call spans', () => {
+  it.effect('puts only a bounded session id on the span', () =>
+    Effect.gen(function* () {
+      const { turn } = yield* turnAt(0);
+      const maxLengthId = 'x'.repeat(128);
+      const sessionIds = [maxLengthId, '', `${maxLengthId}x`];
+      for (const [index, sessionId] of sessionIds.entries()) {
+        yield* recordToolCall(turn, sessionId, { kind: 'tool_call', toolCallId: `t${index}` });
+      }
+      assert.deepStrictEqual(
+        [...turn.toolCalls.values()].map(({ span }) => span.attributes.get(ACP_SESSION_ID)),
+        [maxLengthId, undefined, undefined],
+      );
+    }),
+  );
+
   it.effect('opens a child span on tool_call and ends it on completed', () =>
     Effect.gen(function* () {
       const { span: turnSpan, turn } = yield* turnAt(0);
