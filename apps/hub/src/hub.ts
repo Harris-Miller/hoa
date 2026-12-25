@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rm } from 'node:fs/promises';
-import { createServer } from 'node:http';
+import { createServer, IncomingMessage } from 'node:http';
 import { join } from 'node:path';
 
 /**
@@ -18,6 +18,7 @@ import {
   HUB_HOST,
   InvalidStoreRequest,
   MAX_CLIENT_FRAME_BYTES,
+  PatchSettingsEnvelope,
   PatchSettingsFrame,
   PROTOCOL_VERSION,
   StoreError,
@@ -64,8 +65,10 @@ import type { HubHarness, HubHarnessOptions } from './harness.ts';
 import { makeLocalMcpSessions } from './mcpSessions.ts';
 import { makeHubState, notConnected } from './state.ts';
 import { makeHubStore } from './store/hubStore.ts';
+import { DEFAULT_FEED_LIMITS } from './sync/feedSender.ts';
 import { makeSessionSync } from './sync/sessionSync.ts';
 import type { SessionSync, SessionSyncOptions } from './sync/sessionSync.ts';
+import { awaitWritable, makeSettingsDelivery } from './sync/settingsDelivery.ts';
 import { makeToolCallTelemetry, RoutingMark } from './toolCall.ts';
 import { forwardingHandlers, HubToolkit } from './tools.ts';
 
@@ -382,9 +385,7 @@ export const startHub = Effect.fnUntraced(function* (
       type: Schema.Literals(['command', 'commandChunk']),
     }),
   );
-  const decodeSettingsEnvelope = Schema.decodeUnknownOption(
-    Schema.Struct({ requestId: Schema.String, type: Schema.Literal('patchSettings') }),
-  );
+  const decodeSettingsEnvelope = Schema.decodeUnknownOption(PatchSettingsEnvelope);
   const decodePatchSettings = Schema.decodeUnknownOption(PatchSettingsFrame, { onExcessProperty: 'error' });
   const decodeClientMessage = Schema.decodeUnknownOption(ClientMessage);
   const decodeClientKind = Schema.decodeUnknownOption(ClientKind);
@@ -420,7 +421,13 @@ export const startHub = Effect.fnUntraced(function* (
       }
       const socket = yield* request.upgrade;
       const write = yield* socket.writer;
-      const send = (message: object) => write.write(JSON.stringify(message)).pipe(Effect.ignore);
+      const tcp =
+        query.get('settings') === '1' && request.source instanceof IncomingMessage ? request.source.socket : undefined;
+      const limits = { ...DEFAULT_FEED_LIMITS, ...options.sync?.feedLimits };
+      const writable = tcp === undefined ? Effect.succeed(true) : awaitWritable(tcp, limits.stallMs);
+      const sendWire = (wire: string) =>
+        writable.pipe(Effect.flatMap(ready => (ready ? write.write(wire).pipe(Effect.ignore) : Effect.void)));
+      const send = (message: object) => sendWire(JSON.stringify(message));
       const clientId = state.addClient({
         appSessionId: appSessionId.value,
         close: write.write(new Socket.CloseEvent(1001, 'hub shutting down')).pipe(Effect.ignore),
@@ -436,6 +443,16 @@ export const startHub = Effect.fnUntraced(function* (
         // Feed frames are produced synchronously by Harness writes: queue them for one ordered writer.
         const outbox = yield* Queue.unbounded<object>();
         yield* Queue.take(outbox).pipe(Effect.flatMap(send), Effect.forever, Effect.forkScoped);
+        const settingsDelivery =
+          tcp === undefined
+            ? undefined
+            : yield* makeSettingsDelivery(
+                wire => sendWire(wire).pipe(Effect.andThen(writable), Effect.asVoid),
+                () => {
+                  tcp.destroy();
+                },
+                limits.backlogBytes,
+              );
         const connection =
           sync === undefined
             ? undefined
@@ -445,7 +462,7 @@ export const startHub = Effect.fnUntraced(function* (
                   send: frame => {
                     Queue.offerUnsafe(outbox, frame);
                   },
-                  settings: query.get('settings') === '1',
+                  sendSettings: settingsDelivery,
                   windowId: windowId ?? undefined,
                 }),
                 current => current.disconnect,
@@ -460,15 +477,21 @@ export const startHub = Effect.fnUntraced(function* (
           if (Option.isSome(settingsRequest)) {
             const patch = decodePatchSettings(frame);
             const result = Option.isSome(patch) ? connection?.patchSettings(patch.value) : undefined;
-            const respond =
+            const respond = (
               result ??
-              Effect.sync(() => {
-                Queue.offerUnsafe(outbox, {
-                  requestId: settingsRequest.value.requestId,
-                  status: Option.isSome(patch) ? 'unavailable' : 'invalid',
-                  type: 'patchSettingsResult',
-                });
-              });
+              Effect.succeed({
+                requestId: settingsRequest.value.requestId,
+                status: Option.isSome(patch) ? 'unavailable' : 'invalid',
+                type: 'patchSettingsResult',
+              } as const)
+            ).pipe(
+              Effect.flatMap(reply =>
+                Effect.sync(() => {
+                  if (settingsDelivery === undefined) Queue.offerUnsafe(outbox, reply);
+                  else settingsDelivery(reply);
+                }),
+              ),
+            );
             yield* Effect.forkIn(patches.withPermit(respond), hubScope, { startImmediately: true });
             return;
           }

@@ -57,10 +57,8 @@ import type { ElicitationSummary } from '@lib/orchestration/harness/sessionUpdat
 import { sessionOrSubagentOf } from '@lib/orchestration/harness/subagentRouting';
 import {
   diffFeed,
-  FEED_CHUNK_CHARS,
   feedKey,
   FirstSendCommand,
-  MAX_CLIENT_FRAME_BYTES,
   ProviderCommand,
   SessionCommand,
   sessionKey,
@@ -80,7 +78,6 @@ import type {
   SelectionChangedFrame,
   SessionKey,
   SettingsChangedFrame,
-  SettingsChunkFrame,
   StoreError,
   StoreOps,
   SubmitHandoffFailure,
@@ -1329,7 +1326,7 @@ export const makeSessionSync = Effect.fnUntraced(function* (
         },
       );
     },
-    connect: ({ close, send, settings, windowId }) =>
+    connect: ({ close, send, sendSettings, windowId }) =>
       Effect.gen(function* () {
         const socket: Socket = {
           feeds: new Set(),
@@ -1350,29 +1347,11 @@ export const makeSessionSync = Effect.fnUntraced(function* (
         const isCurrent = () =>
           sockets.has(socket) && windowId !== undefined && windows.get(windowId)?.current === socket;
         const unsubscribeSettings =
-          settings === true
-            ? harness.settings.subscribe(snapshot => {
-                if (windowId !== undefined && !isCurrent()) return;
-                const wire = JSON.stringify(snapshot);
-                if (Buffer.byteLength(wire) <= MAX_CLIENT_FRAME_BYTES) {
-                  send(snapshot);
-                  return;
-                }
-                // Like feed chunks, slice UTF-16 before encoding the envelope.
-                // Even six escaped bytes per code unit stay under the frame limit.
-                const count = Math.ceil(wire.length / FEED_CHUNK_CHARS);
-                for (let index = 0; index < count; index += 1) {
-                  const start = index * FEED_CHUNK_CHARS;
-                  send({
-                    count,
-                    data: wire.slice(start, start + FEED_CHUNK_CHARS),
-                    index,
-                    revision: snapshot.revision,
-                    type: 'settingsChunk',
-                  });
-                }
-              })
-            : undefined;
+          sendSettings === undefined
+            ? undefined
+            : harness.settings.subscribe(snapshot => {
+                if (windowId === undefined || isCurrent()) sendSettings(snapshot);
+              });
         const watchdog = fork(
           Effect.suspend(() => (socket.sender.stalled() ? close : Effect.void)).pipe(
             Effect.repeat(Schedule.spaced(Duration.millis(Math.max(10, limits.stallMs / 4)))),
@@ -1769,8 +1748,8 @@ export const makeSessionSync = Effect.fnUntraced(function* (
           patchSettings: (message: PatchSettingsFrame) =>
             Effect.gen(function* () {
               const status =
-                settings === true ? yield* harness.settings.patch(message.patch, isCurrent) : 'unavailable';
-              send({ requestId: message.requestId, status, type: 'patchSettingsResult' });
+                sendSettings === undefined ? 'unavailable' : yield* harness.settings.patch(message.patch, isCurrent);
+              return { requestId: message.requestId, status, type: 'patchSettingsResult' } as const;
             }),
           disconnect: Effect.gen(function* () {
             unsubscribeSettings?.();
@@ -1810,20 +1789,17 @@ export type SessionSync = {
     readonly close: Effect.Effect<void>;
     readonly send: (
       frame:
-        | PatchSettingsResult
-        | SettingsChangedFrame
-        | SettingsChunkFrame
         | AttentionFrame
         | CommandResult
         | FeedChunkFrame
         | SelectionChangedFrame
         | { readonly selected: SessionKey | null; readonly type: 'windowRestored' },
     ) => void;
-    readonly settings?: boolean;
+    readonly sendSettings?: ((frame: SettingsChangedFrame) => void) | undefined;
     readonly windowId: string | undefined;
   }) => Effect.Effect<{
     readonly disconnect: Effect.Effect<void>;
     readonly handle: (message: SyncMessage) => void;
-    readonly patchSettings: (message: PatchSettingsFrame) => Effect.Effect<void>;
+    readonly patchSettings: (message: PatchSettingsFrame) => Effect.Effect<PatchSettingsResult>;
   }>;
 };

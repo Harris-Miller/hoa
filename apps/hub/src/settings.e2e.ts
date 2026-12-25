@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { assert, it } from '@effect/vitest';
 import { MAX_CLIENT_FRAME_BYTES, SettingsChangedFrame, SettingsChunkFrame } from '@lib/orchestration/protocol';
 import { Effect, Schema } from 'effect';
+import { TestClock } from 'effect/testing';
 
 import { connectTestClient, startHub, testClientQuery, testHubDatabase } from './testing.ts';
 import type { TestClient } from './testing.ts';
@@ -35,7 +36,7 @@ const testHome = Effect.acquireRelease(
     }),
 );
 
-it.live('serializes independent settings edits and preserves hand edits for the next startup', () =>
+it.effect('serializes independent settings edits and preserves hand edits for the next startup', () =>
   Effect.gen(function* () {
     const home = yield* testHome;
     const file = join(home, 'settings.json');
@@ -55,7 +56,7 @@ it.live('serializes independent settings edits and preserves hand edits for the 
         });
         writeFileSync(
           file,
-          '{"chatWidth":"full","hiddenCommands":["one","two"],"handoffModes":{"continue":{"seedText":"disk","future":42}},"future":{"data":1}}',
+          '\uFEFF{"chatWidth":"full","hiddenCommands":["one","two"],"handoffModes":{"continue":{"seedText":"superseded"},"continue":{"seedText":"disk","future":[9007199254740993,{"value":1e400}]}},"future":{"data":1}}',
         );
         first.send({
           type: 'patchSettings',
@@ -78,11 +79,17 @@ it.live('serializes independent settings edits and preserves hand edits for the 
           hiddenCommands: ['three'],
           modelOrder: { codex: ['a'] },
         });
-        assert.deepStrictEqual(JSON.parse(readFileSync(file, 'utf8')), {
+        const saved = readFileSync(file, 'utf8');
+        assert.include(saved, '[9007199254740993,{"value":1e400}]');
+        assert.deepStrictEqual(JSON.parse(saved), {
           chatWidth: 'full',
           future: { data: 1 },
           handoffModes: {
-            continue: { future: 42, seedText: 'disk', sourceGuidance: 'guidance' },
+            continue: {
+              future: [Number('9007199254740993'), { value: Infinity }],
+              seedText: 'disk',
+              sourceGuidance: 'guidance',
+            },
             fresh_start: { seedText: 'fresh' },
           },
           hiddenCommands: ['three'],
@@ -93,7 +100,7 @@ it.live('serializes independent settings edits and preserves hand edits for the 
     const { port } = yield* start(home);
     const reconnected = yield* connect(port, 'first');
     assert.strictEqual((yield* changed(reconnected, 0)).settings.chatWidth, 'full');
-  }).pipe(Effect.scoped),
+  }).pipe(Effect.scoped, TestClock.withLive),
 );
 
 const patchSettings = (client: TestClient, requestId: string, patch: object) => {
@@ -103,7 +110,7 @@ const patchSettings = (client: TestClient, requestId: string, patch: object) => 
   );
 };
 
-it.live('only opted-in current sockets can patch settings, and reconnect sees the last committed revision', () =>
+it.effect('only opted-in current sockets can patch settings, and reconnect sees the last committed revision', () =>
   Effect.gen(function* () {
     const home = yield* testHome;
     const { port } = yield* start(home);
@@ -151,7 +158,7 @@ it.live('only opted-in current sockets can patch settings, and reconnect sees th
     assert.deepStrictEqual(yield* changed(reopened, 3), yield* changed(editor, 3));
     assert.isFalse(old.received.some(frame => frame.type === 'settingsChanged' && frame.revision !== 0));
     assert.isFalse(legacy.received.some(frame => frame.type === 'settingsChanged'));
-  }).pipe(Effect.scoped),
+  }).pipe(Effect.scoped, TestClock.withLive),
 );
 
 const largeSnapshot = Effect.fnUntraced(function* (client: TestClient, revision: number) {
@@ -173,7 +180,7 @@ const largeSnapshot = Effect.fnUntraced(function* (client: TestClient, revision:
   return Schema.decodeUnknownSync(Schema.fromJsonString(SettingsChangedFrame))(json);
 });
 
-it.live('delivers settings above the frame limit after accumulated patches, reconnect and Hub restart', () =>
+it.effect('delivers settings above the frame limit after accumulated patches, reconnect and Hub restart', () =>
   Effect.gen(function* () {
     const home = yield* testHome;
     const hiddenCommands = ['a'.repeat(9 * 1024 * 1024)];
@@ -202,10 +209,10 @@ it.live('delivers settings above the frame limit after accumulated patches, reco
     const snapshot = yield* largeSnapshot(editor, 0);
     assert.isTrue(snapshot.settings.hiddenCommands?.[0] === expected.hiddenCommands[0]);
     assert.isTrue(snapshot.settings.alwaysHiddenGlobs?.[0] === expected.alwaysHiddenGlobs[0]);
-  }).pipe(Effect.scoped),
+  }).pipe(Effect.scoped, TestClock.withLive),
 );
 
-it.live('rejects malformed disk settings and leaves the current snapshot intact', () =>
+it.effect('rejects malformed disk settings and leaves the current snapshot intact', () =>
   Effect.gen(function* () {
     const home = yield* testHome;
     const file = join(home, 'settings.json');
@@ -213,17 +220,26 @@ it.live('rejects malformed disk settings and leaves the current snapshot intact'
     const { port } = yield* start(home);
     const editor = yield* connect(port, 'editor');
     yield* changed(editor, 0);
-    for (const malformed of ['{invalid json', '{"chatWidth":false}', '[]']) {
+    const bytesWithInvalidUtf8 = Buffer.concat([Buffer.from('{"future":"'), Buffer.from([0xff]), Buffer.from('"}')]);
+    for (const [index, malformed] of [
+      Buffer.from('{invalid json'),
+      Buffer.from('{"chatWidth":false}'),
+      Buffer.from('[]'),
+      bytesWithInvalidUtf8,
+    ].entries()) {
       writeFileSync(file, malformed);
-      assert.strictEqual((yield* patchSettings(editor, malformed, { chatWidth: 'full' })).status, 'save-failed');
-      assert.strictEqual(readFileSync(file, 'utf8'), malformed);
+      assert.strictEqual(
+        (yield* patchSettings(editor, `malformed-${index}`, { chatWidth: 'full' })).status,
+        'save-failed',
+      );
+      assert.deepStrictEqual(readFileSync(file), malformed);
     }
     const reopened = yield* connect(port, 'editor');
     assert.deepStrictEqual((yield* changed(reopened, 0)).settings, { chatWidth: 'wide' });
-  }).pipe(Effect.scoped),
+  }).pipe(Effect.scoped, TestClock.withLive),
 );
 
-it.live('keeps enabled Provider intent after a real launch failure and across Hub restart', () =>
+it.effect('keeps enabled Provider intent after a real launch failure and across Hub restart', () =>
   Effect.gen(function* () {
     const home = yield* testHome;
     const launchTarget = 'mock-acp';
@@ -252,10 +268,10 @@ it.live('keeps enabled Provider intent after a real launch failure and across Hu
     const { port } = yield* start(home);
     const editor = yield* connect(port, 'editor');
     assert.deepStrictEqual((yield* changed(editor, 0)).settings.providerEnabled, { [launchTarget]: true });
-  }).pipe(Effect.scoped),
+  }).pipe(Effect.scoped, TestClock.withLive),
 );
 
-it.live.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+it.effect.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
   'keeps the file and live snapshot when atomic replacement cannot write to the Hub home',
   () =>
     Effect.gen(function* () {
@@ -283,5 +299,24 @@ it.live.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
           assert.deepStrictEqual((yield* changed(reopened, 0)).settings, { chatWidth: 'wide' });
         }),
       );
-    }).pipe(Effect.scoped),
+    }).pipe(Effect.scoped, TestClock.withLive),
+);
+
+it.effect('bounds settings request IDs before decoding or echoing a request', () =>
+  Effect.gen(function* () {
+    const home = yield* testHome;
+    const { port } = yield* start(home);
+    const editor = yield* connect(port, 'editor');
+    const long = 'x'.repeat(129);
+    editor.send({ patch: { chatWidth: 'full' }, requestId: long, type: 'patchSettings' });
+    editor.send({ patch: { unknown: true }, requestId: long, type: 'patchSettings' });
+    editor.send({ patch: { chatWidth: 'full' }, requestId: '', type: 'patchSettings' });
+    const max = 'x'.repeat(128);
+    assert.strictEqual((yield* patchSettings(editor, max, { chatWidth: 'wide' })).status, 'ok');
+    assert.deepStrictEqual((yield* changed(editor, 1)).settings, { chatWidth: 'wide' });
+    assert.deepStrictEqual(
+      editor.received.filter(frame => frame.type === 'patchSettingsResult').map(frame => frame.requestId),
+      [max],
+    );
+  }).pipe(Effect.scoped, TestClock.withLive),
 );

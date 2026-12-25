@@ -279,7 +279,7 @@ describe('session sync', () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live('reads Pending replies and Cancel while a settings patch is waiting', () =>
+  it.effect('reads Pending replies and Cancel while a settings patch is waiting', () =>
     Effect.gen(function* () {
       const { harness, open, port } = yield* hubWith('permission');
       const ref = yield* open;
@@ -317,7 +317,7 @@ describe('session sync', () => {
         window.client.received.filter(frame => frame.type === 'patchSettingsResult').map(frame => frame.status),
         ['ok', 'invalid'],
       );
-    }).pipe(Effect.scoped),
+    }).pipe(Effect.scoped, TestClock.withLive),
   );
 
   it.effect('reports a cancelled Pending permission as resolved to another attached window', () =>
@@ -566,7 +566,7 @@ describe('session sync', () => {
     }).pipe(Effect.scoped, TestClock.withLive),
   );
 
-  it.live('persists Provider disable and enable before changing its runtime in the isolated Dev Hub', () =>
+  it.effect('persists Provider disable and enable before changing its runtime in the isolated Dev Hub', () =>
     Effect.gen(function* () {
       const { home, port } = yield* hubWith('permission');
       const settings = join(home, 'settings.json');
@@ -615,10 +615,10 @@ describe('session sync', () => {
       yield* window.summary(state => state.providers[TARGET].desired === 'running');
       const other = yield* openWindow(port, 'provider-after-failed-disable');
       assert.strictEqual((yield* other.command('bind-after-failed-disable', 'bindSession', draft)).status, 'ok');
-    }).pipe(Effect.scoped),
+    }).pipe(Effect.scoped, TestClock.withLive),
   );
 
-  it.live('retries a transient Provider launch failure and keeps a queued restart after Window reload', () =>
+  it.effect('retries a transient Provider launch failure and keeps a queued restart after Window reload', () =>
     Effect.gen(function* () {
       const { harness, home, port } = yield* hubWith('permission');
       const entry = join(home, 'retry-mock.mjs');
@@ -658,7 +658,7 @@ await import(${JSON.stringify(pathToFileURL(MOCK_ENTRY).href)});`,
       assert.strictEqual((yield* second).status, 'ok');
       assert.strictEqual((yield* preference).status, 'stale-socket');
       assert.isUndefined(harness.settings.current().providerEnabled?.[TARGET]);
-    }).pipe(Effect.scoped),
+    }).pipe(Effect.scoped, TestClock.withLive),
   );
 
   it.live('refuses First Send from a lost Bound slot while preserving its replacement', () =>
@@ -986,7 +986,7 @@ await import(${JSON.stringify(pathToFileURL(MOCK_ENTRY).href)});`,
     }).pipe(Effect.scoped),
   );
 
-  it.live('installs a completed Provider runtime directly from its pinned catalog entry', () =>
+  it.effect('installs a completed Provider runtime directly from its pinned catalog entry', () =>
     Effect.gen(function* () {
       const launchTarget = 'claude-agent-acp';
       const { home, port } = yield* hubWith('permission', { disabledProvider: launchTarget });
@@ -1021,7 +1021,7 @@ await import(${JSON.stringify(pathToFileURL(MOCK_ENTRY).href)});`,
       assert.strictEqual(installed.status, 'ok');
       const state = JSON.parse(readFileSync(current, 'utf8')) as { active: unknown };
       assert.deepStrictEqual(state.active, { dir, version });
-    }).pipe(Effect.scoped),
+    }).pipe(Effect.scoped, TestClock.withLive),
   );
 
   it.live('rescans a detached Provider and preserves an empty Session when the catalog changes', () =>

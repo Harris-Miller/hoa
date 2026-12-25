@@ -55,10 +55,14 @@ export const SettingsPatch = Schema.Struct({
 });
 export type SettingsPatch = typeof SettingsPatch.Type;
 
-export const PatchSettingsFrame = Schema.Struct({
-  patch: SettingsPatch,
-  requestId: Schema.String,
+export const PatchSettingsEnvelope = Schema.Struct({
+  requestId: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)),
   type: Schema.Literal('patchSettings'),
+});
+
+export const PatchSettingsFrame = Schema.Struct({
+  ...PatchSettingsEnvelope.fields,
+  patch: SettingsPatch,
 });
 export type PatchSettingsFrame = typeof PatchSettingsFrame.Type;
 

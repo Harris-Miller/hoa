@@ -36,7 +36,7 @@ export const makeHubSettings = Effect.fnUntraced(function* () {
   let snapshot: SettingsChangedFrame = {
     revision: 0,
     settings: yield* read.pipe(
-      Effect.flatMap(decodeSettings),
+      Effect.flatMap(raw => decodeSettings(raw.document)),
       Effect.catch(() => Effect.logWarning('Could not load User settings').pipe(Effect.as({}))),
       Effect.withTracerEnabled(false),
     ),
@@ -58,18 +58,25 @@ export const makeHubSettings = Effect.fnUntraced(function* () {
       lock.withPermit(
         Effect.gen(function* () {
           if (!isCurrent()) return 'stale-socket' as const;
-          const raw = yield* read;
-          yield* decodeSettings(raw);
-          const nextDocument = merge(raw, patch);
-          yield* decodeSettings(nextDocument);
-          const settings = yield* decodeSettings(merge(snapshot.settings, patch));
-          yield* replaceRawUserSettings(nextDocument);
+          const next = yield* Effect.gen(function* () {
+            const { document, source } = yield* read;
+            yield* decodeSettings(document);
+            yield* decodeSettings(merge(document, patch));
+            const settings = yield* decodeSettings(merge(snapshot.settings, patch));
+            return { settings, source };
+          }).pipe(
+            Effect.mapError(error => (error._tag === 'PlatformError' ? ('read' as const) : ('malformed' as const))),
+          );
+          yield* replaceRawUserSettings(next.source, patch).pipe(Effect.mapError(() => 'write' as const));
+          const { settings } = next;
           snapshot = { revision: snapshot.revision + 1, settings, type: 'settingsChanged' };
           for (const listener of listeners) listener(snapshot);
           return 'ok' as const;
         }).pipe(
           Effect.provide(services),
-          Effect.catch(() => Effect.succeed('save-failed' as const)),
+          Effect.catch(category =>
+            Effect.logWarning(`Could not save User settings (${category})`).pipe(Effect.as('save-failed' as const)),
+          ),
           Effect.withTracerEnabled(false),
           Effect.uninterruptible,
         ),
