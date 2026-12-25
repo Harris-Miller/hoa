@@ -6,7 +6,12 @@ import { CreateElicitationResponseBody, ListSessionsResponse } from '@lib/effect
 import { Schema } from 'effect';
 
 import { SessionSystemPromptSchema } from './harness/sessionSystemPrompt.ts';
-import { PatchSettingsFrame, PatchSettingsResult, SettingsChangedFrame } from './settingsProtocol.ts';
+import {
+  PatchSettingsFrame,
+  PatchSettingsResult,
+  SettingsChangedFrame,
+  SettingsChunkFrame,
+} from './settingsProtocol.ts';
 import { StoreChangedFrame, StoreRequestFrame, StoreResponseFrame } from './storeProtocol.ts';
 import {
   FeedAckFrame,
@@ -696,6 +701,7 @@ export const HubMessage = Schema.Union([
   StoreResponseFrame,
   StoreChangedFrame,
   SettingsChangedFrame,
+  SettingsChunkFrame,
   PatchSettingsResult,
   FeedChunkFrame,
   WindowRestoredFrame,

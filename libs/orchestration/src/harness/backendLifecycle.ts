@@ -12,6 +12,8 @@ export type BackendLifecycle<R = never> = {
   readonly start: (launchTarget: AgentLaunchTarget, run: Effect.Effect<void, never, R>) => boolean;
   /** Interrupt the harness fiber and await finalizers (process tree killed, exit awaited). No-op when none. */
   readonly stop: (launchTarget: AgentLaunchTarget) => Effect.Effect<void>;
+  /** Wait for the current harness fiber, including its retries. Resolves immediately when there is no fiber. */
+  readonly awaitExit: (launchTarget: AgentLaunchTarget) => Effect.Effect<void>;
   readonly isRunning: (launchTarget: AgentLaunchTarget) => boolean;
 };
 
@@ -22,6 +24,11 @@ export const makeBackendLifecycle = <R = never>(
   const fibers = new Map<AgentLaunchTarget, Fiber.Fiber<void>>();
 
   return {
+    awaitExit: launchTarget =>
+      Effect.suspend(() => {
+        const fiber = fibers.get(launchTarget);
+        return fiber === undefined ? Effect.void : Fiber.await(fiber).pipe(Effect.asVoid);
+      }),
     isRunning: launchTarget => fibers.has(launchTarget),
     start: (launchTarget, run) => {
       if (fibers.has(launchTarget)) {

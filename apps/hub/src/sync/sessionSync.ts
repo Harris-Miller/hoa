@@ -57,8 +57,10 @@ import type { ElicitationSummary } from '@lib/orchestration/harness/sessionUpdat
 import { sessionOrSubagentOf } from '@lib/orchestration/harness/subagentRouting';
 import {
   diffFeed,
+  FEED_CHUNK_CHARS,
   feedKey,
   FirstSendCommand,
+  MAX_CLIENT_FRAME_BYTES,
   ProviderCommand,
   SessionCommand,
   sessionKey,
@@ -78,6 +80,7 @@ import type {
   SelectionChangedFrame,
   SessionKey,
   SettingsChangedFrame,
+  SettingsChunkFrame,
   StoreError,
   StoreOps,
   SubmitHandoffFailure,
@@ -1349,7 +1352,25 @@ export const makeSessionSync = Effect.fnUntraced(function* (
         const unsubscribeSettings =
           settings === true
             ? harness.settings.subscribe(snapshot => {
-                if (windowId === undefined || isCurrent()) send(snapshot);
+                if (windowId !== undefined && !isCurrent()) return;
+                const wire = JSON.stringify(snapshot);
+                if (Buffer.byteLength(wire) <= MAX_CLIENT_FRAME_BYTES) {
+                  send(snapshot);
+                  return;
+                }
+                // Like feed chunks, slice UTF-16 before encoding the envelope.
+                // Even six escaped bytes per code unit stay under the frame limit.
+                const count = Math.ceil(wire.length / FEED_CHUNK_CHARS);
+                for (let index = 0; index < count; index += 1) {
+                  const start = index * FEED_CHUNK_CHARS;
+                  send({
+                    count,
+                    data: wire.slice(start, start + FEED_CHUNK_CHARS),
+                    index,
+                    revision: snapshot.revision,
+                    type: 'settingsChunk',
+                  });
+                }
               })
             : undefined;
         const watchdog = fork(
@@ -1791,6 +1812,7 @@ export type SessionSync = {
       frame:
         | PatchSettingsResult
         | SettingsChangedFrame
+        | SettingsChunkFrame
         | AttentionFrame
         | CommandResult
         | FeedChunkFrame

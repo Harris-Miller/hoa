@@ -1,10 +1,15 @@
-import { KnownUserSettingsSchema } from '@lib/hoa-home';
+import {
+  CommandVisibilitySchema,
+  HandoffModeOverrideSchema,
+  KnownUserSettingsSchema,
+  ModelListSchema,
+} from '@lib/hoa-home';
 import { Schema } from 'effect';
 
 const { fields } = KnownUserSettingsSchema;
 const edit = <S extends Schema.Constraint>(schema: S) => Schema.optionalKey(Schema.NullOr(schema));
 const entries = <S extends Schema.Constraint>(schema: S) => Schema.Record(Schema.String, Schema.NullOr(schema));
-const mode = fields.handoffModes.schema.fields.continue.schema.fields;
+const mode = HandoffModeOverrideSchema.fields;
 const modePatch = Schema.Struct({
   seedText: edit(mode.seedText.schema),
   sourceGuidance: edit(mode.sourceGuidance.schema),
@@ -19,9 +24,7 @@ export const SettingsPatch = Schema.Struct({
   appOrchestratedAgentsEnabled: edit(fields.appOrchestratedAgentsEnabled.schema),
   chatMarkdownRenderer: edit(fields.chatMarkdownRenderer.schema),
   chatWidth: edit(fields.chatWidth.schema),
-  commandOverrides: Schema.optionalKey(
-    Schema.Record(Schema.String, entries(fields.commandOverrides.schema.value.value)),
-  ),
+  commandOverrides: Schema.optionalKey(entries(entries(CommandVisibilitySchema))),
   confirmSessionDelete: edit(fields.confirmSessionDelete.schema),
   darkTheme: edit(fields.darkTheme.schema),
   developerModeEnabled: edit(fields.developerModeEnabled.schema),
@@ -34,12 +37,12 @@ export const SettingsPatch = Schema.Struct({
     }),
   ),
   hiddenCommands: edit(fields.hiddenCommands.schema),
-  hiddenModels: Schema.optionalKey(entries(fields.hiddenModels.schema.value)),
+  hiddenModels: Schema.optionalKey(entries(ModelListSchema)),
   keepAwakeEnabled: edit(fields.keepAwakeEnabled.schema),
   lightTheme: edit(fields.lightTheme.schema),
   matchVscodeTheme: edit(fields.matchVscodeTheme.schema),
   midTurnSend: edit(fields.midTurnSend.schema),
-  modelOrder: Schema.optionalKey(entries(fields.modelOrder.schema.value)),
+  modelOrder: Schema.optionalKey(entries(ModelListSchema)),
   nestHandoffTargets: edit(fields.nestHandoffTargets.schema),
   notificationSoundEnabled: edit(fields.notificationSoundEnabled.schema),
   notificationsEnabled: edit(fields.notificationsEnabled.schema),
@@ -65,6 +68,15 @@ export const SettingsChangedFrame = Schema.Struct({
   type: Schema.Literal('settingsChanged'),
 });
 export type SettingsChangedFrame = typeof SettingsChangedFrame.Type;
+
+export const SettingsChunkFrame = Schema.Struct({
+  count: Schema.Int,
+  data: Schema.String,
+  index: Schema.Int,
+  revision: Schema.Int,
+  type: Schema.Literal('settingsChunk'),
+});
+export type SettingsChunkFrame = typeof SettingsChunkFrame.Type;
 
 export const PatchSettingsResult = Schema.Struct({
   requestId: Schema.String,

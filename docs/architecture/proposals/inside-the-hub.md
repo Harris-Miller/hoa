@@ -162,6 +162,7 @@ flowchart TD
 | Client → Hub | `patchSettings {requestId, patch}`                   | Edit individual preferences in the current window                          |
 | Hub → Client | `patchSettingsResult {requestId, status}`            | Typed patch outcome                                                        |
 | Hub → Client | `settingsChanged {revision, settings}`               | Initial User settings snapshot and each committed revision                 |
+| Hub → Client | `settingsChunk {revision, index, count, data}`       | One part of an oversized User settings snapshot                            |
 | Hub → Client | `storeResponse {requestId, ok, value \| error}`      | One typed answer per store request                                         |
 | Hub → Client | `storeChanged {change}`                              | Broadcast to every client after a commit                                   |
 
@@ -262,7 +263,7 @@ flowchart LR
   LIVE --> HN["Harness uses the new values"]
 ```
 
-- The Hub loads its own resolved home's settings at startup. Protocol 8 clients opt in with `settings=1` on `/clients`. They receive the current revision on connect or reconnect, followed by committed revisions in order. A patch requires the current socket for its Window ID when admitted to the writer.
+- The Hub loads its own resolved home's settings at startup. Protocol 8 clients opt in with `settings=1` on `/clients`. They receive the current revision on connect or reconnect, followed by committed revisions in order. For a snapshot above the 16 MiB frame limit, the Hub sends consecutive `settingsChunk` frames for that revision. Concatenate their `data` strings in zero-based index order and decode the resulting `settingsChanged` JSON after all `count` parts arrive. Discard any partial snapshot on disconnect. The Hub queues the committed snapshot or all its chunks before the successful patch result. Patches run in Hub scope so the socket can still read commands and interaction responses during a write. A patch requires the current socket for its Window ID when admitted to the writer.
 - One writer rereads and validates the file under its lock, then atomically replaces it. Omitted fields and map entries are unchanged, `null` removes a leaf or map entry, and arrays replace the whole value. Independent edits survive and the last commit wins on the same leaf. An unreadable or malformed file, or a failed write, leaves the live revision intact.
 - Provider enable and disable commands persist the preference under the Provider's existing lock before starting or stopping it. A failed launch leaves the preference enabled and the runtime failure available for Retry. Handoff and subagent decisions read the live snapshot, and Keep-awake follows changes to its enablement.
 - All settings are shared by every window, including theme, chat width and notifications.

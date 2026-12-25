@@ -10,10 +10,13 @@ export const CHAT_MARKDOWN_RENDERERS = ['default', 'tanstack'] as const;
 export const HANDOFF_MODES = ['continue', 'implement_plan', 'second_opinion', 'fresh_start'] as const;
 
 /** One Handoff mode's overrides of its built-in defaults; an absent field keeps the default. */
-const HandoffModeOverrideSchema = Schema.Struct({
+export const HandoffModeOverrideSchema = Schema.Struct({
   seedText: Schema.optionalKey(Schema.String),
   sourceGuidance: Schema.optionalKey(Schema.String),
 });
+
+export const CommandVisibilitySchema = Schema.Literals(['hide', 'show']);
+export const ModelListSchema = Schema.Array(Schema.String);
 
 /** The preferences understood by this build. */
 export const KnownUserSettingsSchema = Schema.Struct({
@@ -24,7 +27,7 @@ export const KnownUserSettingsSchema = Schema.Struct({
   chatWidth: Schema.optionalKey(Schema.Literals(CHAT_WIDTHS)),
   /** Per launch target: bare command name -> explicit `hide` / `show` (glossary: Provider override). */
   commandOverrides: Schema.optionalKey(
-    Schema.Record(Schema.String, Schema.Record(Schema.String, Schema.Literals(['hide', 'show']))),
+    Schema.Record(Schema.String, Schema.Record(Schema.String, CommandVisibilitySchema)),
   ),
   confirmSessionDelete: Schema.optionalKey(Schema.Boolean),
   darkTheme: Schema.optionalKey(Schema.String),
@@ -39,12 +42,12 @@ export const KnownUserSettingsSchema = Schema.Struct({
   ),
   /** Bare names hidden from the Composer menus for every provider (glossary: All). */
   hiddenCommands: Schema.optionalKey(Schema.Array(Schema.String)),
-  hiddenModels: Schema.optionalKey(Schema.Record(Schema.String, Schema.Array(Schema.String))),
+  hiddenModels: Schema.optionalKey(Schema.Record(Schema.String, ModelListSchema)),
   keepAwakeEnabled: Schema.optionalKey(Schema.Boolean),
   lightTheme: Schema.optionalKey(Schema.String),
   matchVscodeTheme: Schema.optionalKey(Schema.Boolean),
   midTurnSend: Schema.optionalKey(Schema.Literals(['steer', 'queue'])),
-  modelOrder: Schema.optionalKey(Schema.Record(Schema.String, Schema.Array(Schema.String))),
+  modelOrder: Schema.optionalKey(Schema.Record(Schema.String, ModelListSchema)),
   /** Nest Handoff targets under their source in the session list; on when unset. */
   nestHandoffTargets: Schema.optionalKey(Schema.Boolean),
   notificationSoundEnabled: Schema.optionalKey(Schema.Boolean),

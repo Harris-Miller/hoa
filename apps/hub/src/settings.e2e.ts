@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { assert, it } from '@effect/vitest';
-import { SettingsChangedFrame } from '@lib/orchestration/protocol';
+import { MAX_CLIENT_FRAME_BYTES, SettingsChangedFrame, SettingsChunkFrame } from '@lib/orchestration/protocol';
 import { Effect, Schema } from 'effect';
 
 import { connectTestClient, startHub, testClientQuery, testHubDatabase } from './testing.ts';
@@ -119,7 +119,7 @@ it.live('only opted-in current sockets can patch settings, and reconnect sees th
     assert.strictEqual(
       (yield* patchSettings(editor, 'set', {
         chatWidth: 'full',
-        commandOverrides: { codex: { first: 'hide', second: 'show' } },
+        commandOverrides: { 'codex-acp': { first: 'hide', second: 'show' }, 'claude-agent-acp': { third: 'hide' } },
         modelOrder: { claude: ['c'], codex: ['a', 'b'] },
       })).status,
       'ok',
@@ -127,23 +127,81 @@ it.live('only opted-in current sockets can patch settings, and reconnect sees th
     assert.strictEqual(
       (yield* patchSettings(editor, 'unset', {
         chatWidth: null,
-        commandOverrides: { codex: { first: null } },
+        commandOverrides: { 'codex-acp': { first: null } },
         modelOrder: { codex: null },
       })).status,
       'ok',
     );
     assert.deepStrictEqual((yield* changed(editor, 2)).settings, {
-      commandOverrides: { codex: { second: 'show' } },
+      commandOverrides: { 'codex-acp': { second: 'show' }, 'claude-agent-acp': { third: 'hide' } },
       modelOrder: { claude: ['c'] },
     });
     assert.deepStrictEqual(
       editor.received.filter(frame => frame.type === 'settingsChanged').map(frame => frame.revision),
       [0, 1, 2],
     );
+    assert.strictEqual(
+      (yield* patchSettings(editor, 'reset-provider', { commandOverrides: { 'codex-acp': null } })).status,
+      'ok',
+    );
+    assert.deepStrictEqual((yield* changed(editor, 3)).settings.commandOverrides, {
+      'claude-agent-acp': { third: 'hide' },
+    });
     const reopened = yield* connect(port, 'editor');
-    assert.deepStrictEqual(yield* changed(reopened, 2), yield* changed(editor, 2));
+    assert.deepStrictEqual(yield* changed(reopened, 3), yield* changed(editor, 3));
     assert.isFalse(old.received.some(frame => frame.type === 'settingsChanged' && frame.revision !== 0));
     assert.isFalse(legacy.received.some(frame => frame.type === 'settingsChanged'));
+  }).pipe(Effect.scoped),
+);
+
+const largeSnapshot = Effect.fnUntraced(function* (client: TestClient, revision: number) {
+  yield* Effect.promise(() =>
+    client.waitFor(
+      frame => frame.type === 'settingsChunk' && frame.revision === revision && frame.index === Number(frame.count) - 1,
+    ),
+  );
+  const frames = client.received.filter(frame => frame.type === 'settingsChunk' && frame.revision === revision);
+  const decodeChunk = Schema.decodeUnknownSync(SettingsChunkFrame);
+  const parts = frames.map(frame => decodeChunk(frame));
+  for (const [index, frame] of parts.entries()) {
+    assert.strictEqual(frame.count, parts.length);
+    assert.strictEqual(frame.index, index);
+    assert.isAtMost(Buffer.byteLength(JSON.stringify(frame)), MAX_CLIENT_FRAME_BYTES);
+  }
+  const json = parts.map(part => part.data).join('');
+  assert.isAbove(Buffer.byteLength(json), MAX_CLIENT_FRAME_BYTES);
+  return Schema.decodeUnknownSync(Schema.fromJsonString(SettingsChangedFrame))(json);
+});
+
+it.live('delivers settings above the frame limit after accumulated patches, reconnect and Hub restart', () =>
+  Effect.gen(function* () {
+    const home = yield* testHome;
+    const hiddenCommands = ['a'.repeat(9 * 1024 * 1024)];
+    const alwaysHiddenGlobs = ['😀'.repeat(9 * 256 * 1024)];
+    const expected = { alwaysHiddenGlobs, hiddenCommands };
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        const { port } = yield* start(home);
+        const editor = yield* connect(port, 'large-settings');
+        assert.strictEqual((yield* patchSettings(editor, 'first-large', { hiddenCommands })).status, 'ok');
+        assert.strictEqual((yield* patchSettings(editor, 'second-large', { alwaysHiddenGlobs })).status, 'ok');
+        const live = yield* largeSnapshot(editor, 2);
+        assert.isTrue(live.settings.hiddenCommands?.[0] === hiddenCommands[0]);
+        assert.isTrue(live.settings.alwaysHiddenGlobs?.[0] === alwaysHiddenGlobs[0]);
+        const result = editor.received.findIndex(frame => frame.requestId === 'second-large');
+        const lastChunk = editor.received.findLastIndex(frame => frame.type === 'settingsChunk');
+        assert.isAbove(result, lastChunk);
+        const reconnected = yield* connect(port, 'large-settings');
+        const snapshot = yield* largeSnapshot(reconnected, 2);
+        assert.isTrue(snapshot.settings.hiddenCommands?.[0] === hiddenCommands[0]);
+        assert.isTrue(snapshot.settings.alwaysHiddenGlobs?.[0] === alwaysHiddenGlobs[0]);
+      }),
+    );
+    const { port } = yield* start(home);
+    const editor = yield* connect(port, 'large-settings');
+    const snapshot = yield* largeSnapshot(editor, 0);
+    assert.isTrue(snapshot.settings.hiddenCommands?.[0] === expected.hiddenCommands[0]);
+    assert.isTrue(snapshot.settings.alwaysHiddenGlobs?.[0] === expected.alwaysHiddenGlobs[0]);
   }).pipe(Effect.scoped),
 );
 

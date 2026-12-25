@@ -50,7 +50,11 @@ import type { McpSessions } from '@lib/orchestration/harness/mcpSessions';
 import { EMPTY_MODEL_PICKER_PREFS } from '@lib/orchestration/harness/modelPickerPrefs';
 import type { PromptTurnInput, PromptTurnResult } from '@lib/orchestration/harness/promptTurn';
 import { cancelPromptTurn, makePromptTurns } from '@lib/orchestration/harness/promptTurn';
-import { awaitBackendUsable, makeProviderLifecycle } from '@lib/orchestration/harness/providerLifecycle';
+import {
+  awaitBackendUsable,
+  BackendRestartFailed,
+  makeProviderLifecycle,
+} from '@lib/orchestration/harness/providerLifecycle';
 import {
   activateDownloadedRuntime,
   deactivateRuntime,
@@ -186,7 +190,7 @@ export const makeHubHarness = Effect.fnUntraced(function* (
     fork(runKeepAwake(AtomRegistry.toStream(registry, input)));
   }
 
-  const { backendHarnessAtom, startBackend, stopAndReconcile } = makeProviderLifecycle({
+  const { awaitBackendExit, backendHarnessAtom, startBackend, stopAndReconcile } = makeProviderLifecycle({
     hostRunFork: effect => fork(effect),
     makeCallbacks: launchTarget =>
       makeHarnessEventFold({
@@ -334,7 +338,7 @@ export const makeHubHarness = Effect.fnUntraced(function* (
   const enabled = (launchTarget: AgentLaunchTarget) =>
     settings.current().providerEnabled?.[toLaunchTarget(launchTarget)] !== false;
 
-  const startProvider = Effect.fnUntraced(function* (launchTarget: AgentLaunchTarget) {
+  const startProvider = Effect.fnUntraced(function* (launchTarget: AgentLaunchTarget, op?: 'enableProvider') {
     if (!enabled(launchTarget)) {
       return yield* new ProviderDisabled({ message: `${launchTarget} is disabled in settings.` });
     }
@@ -351,7 +355,15 @@ export const makeHubHarness = Effect.fnUntraced(function* (
       mounted.add(launchTarget);
       registry.mount(backendHarnessAtom(launchTarget));
     }
-    yield* awaitBackendUsable(registry, launchTarget, { failOnError: true });
+    const usable = awaitBackendUsable(registry, launchTarget);
+    yield* op === 'enableProvider'
+      ? Effect.raceFirst(
+          usable,
+          awaitBackendExit(launchTarget).pipe(
+            Effect.andThen(Effect.fail(new BackendRestartFailed({ launchTarget, reason: 'Provider launch failed' }))),
+          ),
+        )
+      : usable;
   });
 
   const lifecycle = makeSessionLifecycle({
@@ -473,7 +485,6 @@ export const makeHubHarness = Effect.fnUntraced(function* (
     trackedHistory: TrackedHistory,
     isCurrent: () => boolean,
   ) {
-    if (!isCurrent()) return 'stale-socket' as const;
     switch (op) {
       case 'enableProvider':
       case 'disableProvider': {
@@ -481,7 +492,7 @@ export const makeHubHarness = Effect.fnUntraced(function* (
         const saved = yield* settings.patch({ providerEnabled: { [toLaunchTarget(launchTarget)]: enable } }, isCurrent);
         if (saved !== 'ok') return saved === 'stale-socket' ? saved : ('failed' as const);
         if (enable) {
-          yield* startProvider(launchTarget);
+          yield* startProvider(launchTarget, op);
         } else {
           registry.set(backendDesiredStateAtom(launchTarget), 'stopped');
           yield* stopAndReconcile(launchTarget, { registry });

@@ -331,6 +331,7 @@ const wireSummary = (message: ClientMessage | HubMessage): unknown => {
     case 'patchSettings':
     case 'patchSettingsResult':
     case 'settingsChanged':
+    case 'settingsChunk':
     case 'feedAck':
     case 'feedChunk':
     case 'selection':
@@ -488,6 +489,7 @@ const connectOnce = Effect.fnUntraced(function* <R>(options: HubClientOptions<R>
     // This window still runs its own Harness and does not opt in to Hub settings or Session sync.
     message.type === 'patchSettingsResult' ||
     message.type === 'settingsChanged' ||
+    message.type === 'settingsChunk' ||
     message.type === 'feedChunk' ||
     message.type === 'windowRestored' ||
     message.type === 'commandResult' ||

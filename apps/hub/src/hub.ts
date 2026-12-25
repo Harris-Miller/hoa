@@ -238,9 +238,7 @@ export const startHub = Effect.fnUntraced(function* (
   );
 
   const decodeStoreEnvelope = Schema.decodeUnknownOption(
-    Schema.fromJsonString(
-      Schema.Struct({ requestId: Schema.optionalKey(Schema.String), type: Schema.Literal('store') }),
-    ),
+    Schema.Struct({ requestId: Schema.optionalKey(Schema.String), type: Schema.Literal('store') }),
   );
 
   const respondStoreError = (send: (message: object) => Effect.Effect<void>, requestId: string, error: StoreError) =>
@@ -316,7 +314,7 @@ export const startHub = Effect.fnUntraced(function* (
     );
 
   /** A store frame that did not decode still gets an answer, so a caller never waits on a request that was dropped. */
-  const rejectUndecodableStoreFrame = (send: (message: object) => Effect.Effect<void>, frame: string) =>
+  const rejectUndecodableStoreFrame = (send: (message: object) => Effect.Effect<void>, frame: unknown) =>
     decodeStoreEnvelope(frame).pipe(
       Option.match({
         onNone: () => Effect.void,
@@ -332,7 +330,7 @@ export const startHub = Effect.fnUntraced(function* (
   const onClientMessage = (
     clientId: number,
     send: (message: object) => Effect.Effect<void>,
-    message: ClientMessage,
+    message: Exclude<ClientMessage, PatchSettingsFrame>,
     connection: Effect.Success<ReturnType<SessionSync['connect']>> | undefined,
   ) => {
     switch (message.type) {
@@ -368,11 +366,6 @@ export const startHub = Effect.fnUntraced(function* (
           connection?.handle(message);
         });
       }
-      case 'patchSettings':
-        return (
-          connection?.patchSettings(message) ??
-          send({ requestId: message.requestId, status: 'unavailable', type: 'patchSettingsResult' })
-        );
       case 'store': {
         // An import reads another home and can take seconds: it must not stall this client's other frames.
         return message.op === 'importFromPeer' || message.op === 'retryLegacyBranchImports'
@@ -382,21 +375,18 @@ export const startHub = Effect.fnUntraced(function* (
     }
   };
 
+  const decodeFrame = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
   const decodeCommandEnvelope = Schema.decodeUnknownOption(
-    Schema.fromJsonString(
-      Schema.Struct({
-        ...CommandEnvelope.fields,
-        type: Schema.Literals(['command', 'commandChunk']),
-      }),
-    ),
+    Schema.Struct({
+      ...CommandEnvelope.fields,
+      type: Schema.Literals(['command', 'commandChunk']),
+    }),
   );
   const decodeSettingsEnvelope = Schema.decodeUnknownOption(
-    Schema.fromJsonString(Schema.Struct({ requestId: Schema.String, type: Schema.Literal('patchSettings') })),
+    Schema.Struct({ requestId: Schema.String, type: Schema.Literal('patchSettings') }),
   );
-  const decodePatchSettings = Schema.decodeUnknownOption(Schema.fromJsonString(PatchSettingsFrame), {
-    onExcessProperty: 'error',
-  });
-  const decodeClientMessage = Schema.decodeUnknownEffect(Schema.fromJsonString(ClientMessage));
+  const decodePatchSettings = Schema.decodeUnknownOption(PatchSettingsFrame, { onExcessProperty: 'error' });
+  const decodeClientMessage = Schema.decodeUnknownOption(ClientMessage);
   const decodeClientKind = Schema.decodeUnknownOption(ClientKind);
   const decodeAppSessionId = Schema.decodeUnknownOption(AppSessionId);
 
@@ -460,23 +450,31 @@ export const startHub = Effect.fnUntraced(function* (
                 }),
                 current => current.disconnect,
               );
-        const handleFrame = Effect.fnUntraced(function* (frame: string) {
-          const decoded = yield* decodeClientMessage(frame).pipe(Effect.option);
-          if (Option.isSome(decoded) && decoded.value.type !== 'patchSettings') {
-            return yield* onClientMessage(clientId, send, decoded.value, connection);
-          }
+        // Keep this socket's settings requests and replies in arrival order, including invalid patches.
+        const patches = Semaphore.makeUnsafe(1);
+        const handleFrame = Effect.fnUntraced(function* (wire: string) {
+          const parsed = decodeFrame(wire);
+          if (Option.isNone(parsed)) return;
+          const frame = parsed.value;
           const settingsRequest = decodeSettingsEnvelope(frame);
           if (Option.isSome(settingsRequest)) {
             const patch = decodePatchSettings(frame);
-            if (Option.isSome(patch)) {
-              return yield* onClientMessage(clientId, send, patch.value, connection);
-            }
-            Queue.offerUnsafe(outbox, {
-              requestId: settingsRequest.value.requestId,
-              status: 'invalid',
-              type: 'patchSettingsResult',
-            });
+            const result = Option.isSome(patch) ? connection?.patchSettings(patch.value) : undefined;
+            const respond =
+              result ??
+              Effect.sync(() => {
+                Queue.offerUnsafe(outbox, {
+                  requestId: settingsRequest.value.requestId,
+                  status: Option.isSome(patch) ? 'unavailable' : 'invalid',
+                  type: 'patchSettingsResult',
+                });
+              });
+            yield* Effect.forkIn(patches.withPermit(respond), hubScope, { startImmediately: true });
             return;
+          }
+          const decoded = decodeClientMessage(frame);
+          if (Option.isSome(decoded) && decoded.value.type !== 'patchSettings') {
+            return yield* onClientMessage(clientId, send, decoded.value, connection);
           }
           const command = decodeCommandEnvelope(frame);
           return yield* Option.isSome(command)
