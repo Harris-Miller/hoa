@@ -5,7 +5,7 @@ mod shell_env;
 use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::path::{Component, Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Output};
 use std::sync::Mutex;
 use tauri::webview::PageLoadEvent;
 use tauri::{Manager, State};
@@ -288,6 +288,21 @@ fn require_vscode_cli() -> Result<PathBuf, String> {
     }
 }
 
+fn vscode_cli_output(args: &[&str]) -> Result<Output, String> {
+    let mut command = Command::new(require_vscode_cli()?);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    command
+        .args(args)
+        .output()
+        .map_err(|error| error.to_string())
+}
+
 /// The `.vsix` shipped in the app resources and its version (the app version it was stamped with), or `None` when
 /// the build did not bundle it (`tauri dev`).
 #[tauri::command]
@@ -308,10 +323,7 @@ fn detect_vscode() -> VscodeDetection {
 #[tauri::command(async)]
 fn vscode_installed_extension_version(app: tauri::AppHandle) -> Result<Option<String>, String> {
     let (extension_id, _) = vscode_extension_spec(&app.config().identifier);
-    let output = Command::new(require_vscode_cli()?)
-        .args(["--list-extensions", "--show-versions"])
-        .output()
-        .map_err(|error| error.to_string())?;
+    let output = vscode_cli_output(&["--list-extensions", "--show-versions"])?;
     if !output.status.success() {
         return Err(String::from_utf8_lossy(&output.stderr).trim().to_string());
     }
@@ -322,10 +334,7 @@ fn vscode_installed_extension_version(app: tauri::AppHandle) -> Result<Option<St
 #[tauri::command(async)]
 fn install_bundled_vscode_extension(app: tauri::AppHandle) -> Result<(), String> {
     let bundled = bundled_vscode_extension(app).ok_or("VS Code extension is not bundled with this build")?;
-    let output = Command::new(require_vscode_cli()?)
-        .args(["--install-extension", &bundled.path, "--force"])
-        .output()
-        .map_err(|error| error.to_string())?;
+    let output = vscode_cli_output(&["--install-extension", &bundled.path, "--force"])?;
     if output.status.success() {
         Ok(())
     } else {
