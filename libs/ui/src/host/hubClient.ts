@@ -327,7 +327,10 @@ const withHubTrace = (call: ToolCallMessage) =>
  */
 const wireSummary = (message: ClientMessage | HubMessage): unknown => {
   switch (message.type) {
-    // Session sync frames carry transcripts, drafts and Session ids: their kind only (ADR 0009).
+    // Settings and Session sync frames carry private values. Keep only their kind (ADRs 0002 and 0009).
+    case 'patchSettings':
+    case 'patchSettingsResult':
+    case 'settingsChanged':
     case 'feedAck':
     case 'feedChunk':
     case 'selection':
@@ -482,7 +485,9 @@ const connectOnce = Effect.fnUntraced(function* <R>(options: HubClientOptions<R>
     yield* Effect.sleep(RESTORE_RETRY_DELAY).pipe(Effect.andThen(send({ token, type: 'register' })), Effect.forkScoped);
   });
   const dispatch = (message: HubMessage) =>
-    // Session sync is opt-in and this window never subscribes; it still runs its own Harness.
+    // This window still runs its own Harness and does not opt in to Hub settings or Session sync.
+    message.type === 'patchSettingsResult' ||
+    message.type === 'settingsChanged' ||
     message.type === 'feedChunk' ||
     message.type === 'windowRestored' ||
     message.type === 'commandResult' ||

@@ -59,13 +59,20 @@ const hubWith = (
     readonly beforeRevoke?: (sessionId: string) => Effect.Effect<void>;
     readonly home?: string;
     readonly handoffEnabled?: boolean;
+    readonly disabledProvider?: string;
     readonly sync?: HubOptions['sync'];
   } = {},
 ) =>
   Effect.gen(function* () {
     const home = options.home ?? mkdtempSync(join(tmpdir(), 'hoa-hub-sync-'));
-    if (options.localMcp === true && options.handoffEnabled !== false) {
-      writeFileSync(join(home, 'settings.json'), '{"appOrchestratedAgentsEnabled":true}');
+    if (options.disabledProvider !== undefined || (options.localMcp === true && options.handoffEnabled !== false)) {
+      writeFileSync(
+        join(home, 'settings.json'),
+        JSON.stringify({
+          appOrchestratedAgentsEnabled: options.localMcp === true && options.handoffEnabled !== false,
+          ...(options.disabledProvider === undefined ? {} : { providerEnabled: { [options.disabledProvider]: false } }),
+        }),
+      );
     }
     process.env.HOA_MOCK_ACP_ENTRY = MOCK_ENTRY;
     process.env.HOA_MOCK_ACP_SCENARIO = scenario;
@@ -514,12 +521,11 @@ describe('session sync', () => {
     }).pipe(Effect.scoped, TestClock.withLive),
   );
 
-  it.live('disables and enables the Provider in the isolated Dev Hub without rewriting settings', () =>
+  it.live('persists Provider disable and enable before changing its runtime in the isolated Dev Hub', () =>
     Effect.gen(function* () {
       const { home, port } = yield* hubWith('permission');
       const settings = join(home, 'settings.json');
-      const original = '{"providerEnabled":{}}\n';
-      writeFileSync(settings, original);
+      writeFileSync(settings, '{"providerEnabled":{},"future":42}\n');
       const window = yield* openWindow(port, 'provider-window');
       const draft = { cwd: join(home, 'workspace'), launchTarget: TARGET };
       const bound = yield* window.command('bind-before-disable', 'bindSession', draft);
@@ -536,6 +542,10 @@ describe('session sync', () => {
         'ok',
       );
       yield* window.summary(state => state.providers[TARGET].desired === 'stopped');
+      assert.deepStrictEqual(JSON.parse(readFileSync(settings, 'utf8')), {
+        providerEnabled: { [TARGET]: false },
+        future: 42,
+      });
       window.client.send({
         commandId: 'enable',
         input: { launchTarget: TARGET },
@@ -548,7 +558,18 @@ describe('session sync', () => {
       );
       yield* window.summary(state => state.providers[TARGET].desired === 'running');
       assert.strictEqual((yield* window.command('bind-after-enable', 'bindSession', draft)).status, 'ok');
-      assert.strictEqual(readFileSync(settings, 'utf8'), original);
+      assert.deepStrictEqual(JSON.parse(readFileSync(settings, 'utf8')), {
+        providerEnabled: { [TARGET]: true },
+        future: 42,
+      });
+      writeFileSync(settings, '{bad json');
+      assert.strictEqual(
+        (yield* window.command('disable-with-invalid-settings', 'disableProvider', { launchTarget: TARGET })).status,
+        'failed',
+      );
+      yield* window.summary(state => state.providers[TARGET].desired === 'running');
+      const other = yield* openWindow(port, 'provider-after-failed-disable');
+      assert.strictEqual((yield* other.command('bind-after-failed-disable', 'bindSession', draft)).status, 'ok');
     }).pipe(Effect.scoped),
   );
 
@@ -879,13 +900,12 @@ describe('session sync', () => {
 
   it.live('installs a completed Provider runtime directly from its pinned catalog entry', () =>
     Effect.gen(function* () {
-      const { home, port } = yield* hubWith('permission');
       const launchTarget = 'claude-agent-acp';
+      const { home, port } = yield* hubWith('permission', { disabledProvider: launchTarget });
       const provider = join(home, 'providers', launchTarget);
       const version = '99.0.0';
       const dir = `runtime/${version}`;
       mkdirSync(join(provider, dir), { recursive: true });
-      writeFileSync(join(home, 'settings.json'), JSON.stringify({ providerEnabled: { [launchTarget]: false } }));
       const current = join(provider, 'current.json');
       writeFileSync(
         current,

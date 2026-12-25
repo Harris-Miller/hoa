@@ -18,6 +18,7 @@ import {
   HUB_HOST,
   InvalidStoreRequest,
   MAX_CLIENT_FRAME_BYTES,
+  PatchSettingsFrame,
   PROTOCOL_VERSION,
   StoreError,
   StoreInternalError,
@@ -64,7 +65,7 @@ import { makeLocalMcpSessions } from './mcpSessions.ts';
 import { makeHubState, notConnected } from './state.ts';
 import { makeHubStore } from './store/hubStore.ts';
 import { makeSessionSync } from './sync/sessionSync.ts';
-import type { SessionSync, SessionSyncOptions, SyncMessage } from './sync/sessionSync.ts';
+import type { SessionSync, SessionSyncOptions } from './sync/sessionSync.ts';
 import { makeToolCallTelemetry, RoutingMark } from './toolCall.ts';
 import { forwardingHandlers, HubToolkit } from './tools.ts';
 
@@ -332,7 +333,7 @@ export const startHub = Effect.fnUntraced(function* (
     clientId: number,
     send: (message: object) => Effect.Effect<void>,
     message: ClientMessage,
-    connection: { readonly handle: (message: SyncMessage) => void } | undefined,
+    connection: Effect.Success<ReturnType<SessionSync['connect']>> | undefined,
   ) => {
     switch (message.type) {
       case 'register': {
@@ -367,6 +368,11 @@ export const startHub = Effect.fnUntraced(function* (
           connection?.handle(message);
         });
       }
+      case 'patchSettings':
+        return (
+          connection?.patchSettings(message) ??
+          send({ requestId: message.requestId, status: 'unavailable', type: 'patchSettingsResult' })
+        );
       case 'store': {
         // An import reads another home and can take seconds: it must not stall this client's other frames.
         return message.op === 'importFromPeer' || message.op === 'retryLegacyBranchImports'
@@ -384,6 +390,12 @@ export const startHub = Effect.fnUntraced(function* (
       }),
     ),
   );
+  const decodeSettingsEnvelope = Schema.decodeUnknownOption(
+    Schema.fromJsonString(Schema.Struct({ requestId: Schema.String, type: Schema.Literal('patchSettings') })),
+  );
+  const decodePatchSettings = Schema.decodeUnknownOption(Schema.fromJsonString(PatchSettingsFrame), {
+    onExcessProperty: 'error',
+  });
   const decodeClientMessage = Schema.decodeUnknownEffect(Schema.fromJsonString(ClientMessage));
   const decodeClientKind = Schema.decodeUnknownOption(ClientKind);
   const decodeAppSessionId = Schema.decodeUnknownOption(AppSessionId);
@@ -443,21 +455,37 @@ export const startHub = Effect.fnUntraced(function* (
                   send: frame => {
                     Queue.offerUnsafe(outbox, frame);
                   },
+                  settings: query.get('settings') === '1',
                   windowId: windowId ?? undefined,
                 }),
                 current => current.disconnect,
               );
+        const handleFrame = Effect.fnUntraced(function* (frame: string) {
+          const decoded = yield* decodeClientMessage(frame).pipe(Effect.option);
+          if (Option.isSome(decoded) && decoded.value.type !== 'patchSettings') {
+            return yield* onClientMessage(clientId, send, decoded.value, connection);
+          }
+          const settingsRequest = decodeSettingsEnvelope(frame);
+          if (Option.isSome(settingsRequest)) {
+            const patch = decodePatchSettings(frame);
+            if (Option.isSome(patch)) {
+              return yield* onClientMessage(clientId, send, patch.value, connection);
+            }
+            Queue.offerUnsafe(outbox, {
+              requestId: settingsRequest.value.requestId,
+              status: 'invalid',
+              type: 'patchSettingsResult',
+            });
+            return;
+          }
+          const command = decodeCommandEnvelope(frame);
+          return yield* Option.isSome(command)
+            ? send({ commandId: command.value.commandId, status: 'invalid', type: 'commandResult' })
+            : rejectUndecodableStoreFrame(send, frame);
+        });
         while (true) {
           for (const frame of yield* pull) {
-            const decoded = yield* decodeClientMessage(frame).pipe(Effect.option);
-            if (Option.isSome(decoded)) {
-              yield* onClientMessage(clientId, send, decoded.value, connection);
-            } else {
-              const command = decodeCommandEnvelope(frame);
-              yield* Option.isSome(command)
-                ? send({ commandId: command.value.commandId, status: 'invalid', type: 'commandResult' })
-                : rejectUndecodableStoreFrame(send, frame);
-            }
+            yield* handleFrame(frame);
           }
         }
       }).pipe(

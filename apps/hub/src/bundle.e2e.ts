@@ -318,6 +318,29 @@ describe('hub bundles', () => {
           [discovery],
           eventually(() =>
             readFileSync(join(devHome, 'providers', 'claude-agent-acp', 'config-option-index.json'), 'utf8'),
+          ).pipe(
+            Effect.andThen(
+              Effect.gen(function* () {
+                const client = yield* connectTestClient(
+                  port,
+                  clientsQuery({
+                    appSessionId: 'bundle-settings',
+                    clientKind: 'test',
+                    secret: discovery.secret,
+                    settings: true,
+                    windowId: 'bundle-settings',
+                  }),
+                );
+                client.send({ patch: { chatWidth: 'wide' }, requestId: 'dev-write', type: 'patchSettings' });
+                const result = yield* Effect.promise(() => client.waitFor(frame => frame.requestId === 'dev-write'));
+                assert.strictEqual(result.status, 'ok');
+                assert.deepStrictEqual(JSON.parse(readFileSync(join(devHome, 'settings.json'), 'utf8')), {
+                  chatWidth: 'wide',
+                  devHubPort: port,
+                });
+                client.close();
+              }),
+            ),
           ),
         );
         assert.deepStrictEqual(treeOf(prodHome), production);

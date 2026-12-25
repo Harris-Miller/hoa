@@ -150,7 +150,7 @@ flowchart TD
 
 | Direction    | Message                                              | Purpose                                                                    |
 | ------------ | ---------------------------------------------------- | -------------------------------------------------------------------------- |
-| Client → Hub | `command {commandId, op, input, trace?}`             | A session, provider or settings command                                    |
+| Client → Hub | `command {commandId, op, input, trace?}`             | A Session or Provider command                                              |
 | Client → Hub | `subscribe` / `unsubscribe {feed}`                   | Start or stop the summary feed or a Session feed                           |
 | Client → Hub | `selection {selected}`                               | Report what the window is showing. Selecting a Session attaches the window |
 | Client → Hub | `feedAck {seq}`                                      | Acknowledge one feed chunk, freeing its share of the in-flight budget      |
@@ -159,7 +159,9 @@ flowchart TD
 | Hub → Client | `feedChunk {feed, seq, revision, payload, index, …}` | One piece of a feed snapshot or of the ordered changes that follow it      |
 | Hub → Client | `windowRestored {selected}`                          | On connect, the Selection of a window the Hub remembers                    |
 | Hub → Client | `attention {event}`                                  | An Attention event, sent to one window                                     |
-| Hub → Client | `settingsChanged {settings}`                         | The User settings after a change                                           |
+| Client → Hub | `patchSettings {requestId, patch}`                   | Edit individual preferences in the current window                          |
+| Hub → Client | `patchSettingsResult {requestId, status}`            | Typed patch outcome                                                        |
+| Hub → Client | `settingsChanged {revision, settings}`               | Initial User settings snapshot and each committed revision                 |
 | Hub → Client | `storeResponse {requestId, ok, value \| error}`      | One typed answer per store request                                         |
 | Hub → Client | `storeChanged {change}`                              | Broadcast to every client after a commit                                   |
 
@@ -260,7 +262,9 @@ flowchart LR
   LIVE --> HN["Harness uses the new values"]
 ```
 
-- Patches are applied one at a time, so two windows changing different settings never overwrite each other.
+- The Hub loads its own resolved home's settings at startup. Protocol 8 clients opt in with `settings=1` on `/clients`. They receive the current revision on connect or reconnect, followed by committed revisions in order. A patch requires the current socket for its Window ID when admitted to the writer.
+- One writer rereads and validates the file under its lock, then atomically replaces it. Omitted fields and map entries are unchanged, `null` removes a leaf or map entry, and arrays replace the whole value. Independent edits survive and the last commit wins on the same leaf. An unreadable or malformed file, or a failed write, leaves the live revision intact.
+- Provider enable and disable commands persist the preference under the Provider's existing lock before starting or stopping it. A failed launch leaves the preference enabled and the runtime failure available for Retry. Handoff and subagent decisions read the live snapshot, and Keep-awake follows changes to its enablement.
 - All settings are shared by every window, including theme, chat width and notifications.
 - The launcher reads the configured port at startup. A window can paint its cached theme before it receives live settings from the Hub.
 - Hand edits stay on disk and take effect the next time the Hub starts. A successful app save applies only the submitted patch to live settings. Windows connecting to the running Hub receive those live settings. Automatic reload is follow-up work.

@@ -1,4 +1,4 @@
-import { buildTarget, OS } from '@lib/context-services';
+import { AtomicFile, buildTarget, OS } from '@lib/context-services';
 import type { BuildTarget } from '@lib/context-services';
 import { Effect, Redacted, Schema, Semaphore } from 'effect';
 import { FileSystem } from 'effect/FileSystem';
@@ -86,6 +86,29 @@ export const readUserSettingsStrict = Effect.fn('readUserSettingsStrict')(functi
   return yield* Schema.decodeEffect(UserSettingsJsonString)(content).pipe(
     Effect.mapError(error => new UserSettingsMalformed({ message: error.message })),
   );
+});
+
+const RawUserSettingsJson = Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown), { space: 2 });
+
+/** Reads the full object so a Hub patch can retain keys outside the current preferences schema. */
+export const readRawUserSettings = Effect.fnUntraced(function* () {
+  const fs = yield* FileSystem;
+  const file = yield* settingsPath();
+  return yield* fs.readFileString(file).pipe(
+    Effect.flatMap(Schema.decodeUnknownEffect(RawUserSettingsJson)),
+    Effect.catchTag('PlatformError', error =>
+      error.reason._tag === 'NotFound' ? Effect.succeed({}) : Effect.fail(error),
+    ),
+  );
+});
+
+/** Replaces the full raw document after the Hub writer has validated its settings. */
+export const replaceRawUserSettings = Effect.fnUntraced(function* (document: Record<string, unknown>) {
+  const atomic = yield* AtomicFile;
+  const file = yield* settingsPath();
+  yield* ensureHome();
+  const encoded = yield* Schema.encodeEffect(RawUserSettingsJson)(document);
+  yield* atomic.replaceFileString(file, `${encoded}\n`);
 });
 
 export const writeUserSettings = Effect.fn('writeUserSettings')(function* (userSettings: UserSettings) {

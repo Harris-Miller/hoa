@@ -4,7 +4,7 @@
 
 ## Staged implementation
 
-PR 4 exposes Hub-owned Session and Provider commands to opted-in `/clients` connections on protocol 8. Existing Desktop and VS Code windows continue to run their webview Harness. PR 5 supplies durable Provider preferences through the settings patch path. PR 6 moves both windows to the Hub Harness, including the recovery UI for an unconfirmed Send, and bumps the protocol to 9.
+PR 4 exposes Hub-owned Session and Provider commands to opted-in `/clients` connections on protocol 8. Existing Desktop and VS Code windows continue to run their webview Harness. PR 5 loads User settings in the Hub and adds an opt-in snapshot and patch path on protocol 8, including durable Provider enablement. PR 6 moves both Hosts to Hub-owned settings and the Hub Harness, moves first-run seeding and Restore defaults, adds the recovery UI for an unconfirmed Send, and bumps the protocol to 9.
 
 ## Decisions from the #726 plan review
 
