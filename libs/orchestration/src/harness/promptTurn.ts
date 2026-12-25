@@ -26,6 +26,7 @@
  *    {@link ComposerActionUnavailable} and appends nothing.
  * 6. Cancel. Only while a prompt is in flight: resolves the current Pending interactions as cancelled (clearing only
  *    those), sets Prompt turn cancel, marks non-finished tool calls cancelled, then sends `session/cancel`.
+ *    An accepted turn still awaiting dispatch ends locally if it was cancelled.
  * 7. Same turn for every caller: Composer Send, the Virtual first Send, the Steer fallback and Handoff all start turns
  *    only through {@link sendPromptTurn}.
  *
@@ -111,9 +112,11 @@ export type PromptTurnInput = {
   readonly launchTarget: AgentLaunchTarget;
   /** `false` only for a Spawned subagent session's turn: no turn-ended Attention event (default on). */
   readonly notifyTurnEnd?: false;
+  /** Acknowledge the accepted content while the Agent request may still be waiting to dispatch. */
+  readonly onAccepted?: Effect.Effect<void>;
   /**
-   * Runs once the Harness accepted the Send (the user message is in the transcript), before the Agent answers. Handoff
-   * selects its target here, so the user sees the first prompt go out rather than waiting for the whole turn.
+   * Runs when the accepted Send is ready to go to the Agent. Handoff selects its target here so the user sees the
+   * first prompt go out rather than waiting for the whole turn.
    */
   readonly onDispatched?: Effect.Effect<void>;
   readonly sessionId: string;
@@ -141,6 +144,8 @@ const metaOf = ({ attachments, launchTarget, sessionId, trackAnalytics }: Prompt
 export type PromptTurnHooks<R> = {
   /** The Harness accepted the Send, before the Agent answers. */
   readonly onAccepted: (registry: Registry, turn: PromptTurnMeta) => Effect.Effect<void, never, R>;
+  /** Work that must complete after acceptance is acknowledged and before the ACP request is sent. */
+  readonly beforeDispatch?: (registry: Registry, turn: PromptTurnMeta) => Effect.Effect<void, never, R>;
   /** The turn ended, after the snapshot write. */
   readonly onEnded: (registry: Registry, turn: PromptTurnMeta) => Effect.Effect<void, never, R>;
   /** A Steering message joined the in-flight turn. */
@@ -198,10 +203,19 @@ const runPrompt = Effect.fnUntraced(function* <R>(
   }: Required<
     Omit<
       PromptTurnInput,
-      'acceptance' | 'beforeSteer' | 'canBegin' | 'fromQueue' | 'notifyTurnEnd' | 'onDispatched' | 'trackAnalytics'
+      | 'acceptance'
+      | 'beforeSteer'
+      | 'canBegin'
+      | 'fromQueue'
+      | 'notifyTurnEnd'
+      | 'onAccepted'
+      | 'onDispatched'
+      | 'trackAnalytics'
     >
   >,
   notifyTurnEnd: boolean,
+  canDispatch: () => boolean,
+  onDispatched: PromptTurnInput['onDispatched'],
   prepared?: readonly ContentBlock[],
 ) {
   const prompt =
@@ -212,7 +226,7 @@ const runPrompt = Effect.fnUntraced(function* <R>(
       agentCapabilities: snapshotOf(registry, launchTarget).agentCapabilities,
     }));
 
-  const exit = yield* Effect.exit(sendPrompt(launchTarget, sessionId, prompt));
+  const exit = yield* Effect.exit(sendPrompt(launchTarget, sessionId, prompt, { canDispatch, onDispatched }));
   if (Exit.isSuccess(exit)) {
     const { stopReason } = exit.value;
     const failure = Option.getOrUndefined(sessionFailureOf(exit.value._meta));
@@ -311,6 +325,7 @@ export const makePromptTurns = <R>(hooks: PromptTurnHooks<R>) => {
     return yield* Effect.uninterruptibleMask(restore =>
       Effect.gen(function* () {
         const canBegin = input.canBegin?.() !== false;
+        const connection = snapshotOf(registry, launchTarget).initializeResult;
         const begun = modifyHarnessSnapshot<ReturnType<typeof beginPromptTurn> | SharedDraftUnavailable>(
           registry,
           launchTarget,
@@ -341,22 +356,36 @@ export const makePromptTurns = <R>(hooks: PromptTurnHooks<R>) => {
         if (begun._tag === 'Refused') {
           return yield* refusal('Sending', begun.action);
         }
-        yield* hooks.onAccepted(registry, metaOf(input));
-        if (input.onDispatched !== undefined) {
-          yield* input.onDispatched;
-        }
-        return yield* restore(
-          runPrompt(
-            hooks,
-            registry,
-            { attachments, launchTarget, sessionId, text },
-            input.notifyTurnEnd !== false,
-            prepared,
-          ),
-        ).pipe(
+        const meta = metaOf(input);
+        const ownsTurn = () => {
+          const current = snapshotOf(registry, launchTarget);
+          const session = current.sessions[sessionId];
+          return (
+            current.initializeResult === connection &&
+            session?.pendingClientRequest === 'prompt' &&
+            session.transcript.items.some(item => item.id === begun.turnId)
+          );
+        };
+        return yield* Effect.gen(function* () {
+          yield* hooks.onAccepted(registry, meta);
+          yield* input.onAccepted ?? Effect.void;
+          yield* hooks.beforeDispatch?.(registry, meta) ?? Effect.void;
+          return yield* restore(
+            runPrompt(
+              hooks,
+              registry,
+              { attachments, launchTarget, sessionId, text },
+              input.notifyTurnEnd !== false,
+              () => ownsTurn() && sessionIn(registry, launchTarget, sessionId)?.promptCancelRequested !== true,
+              input.onDispatched,
+              prepared,
+            ),
+          );
+        }).pipe(
           Effect.onExit(exit =>
             Effect.flatMap(Clock.currentTimeMillis, endedAt =>
               Effect.sync(() => {
+                if (!ownsTurn()) return;
                 const result = Exit.isSuccess(exit) ? exit.value : undefined;
                 updateHarnessSnapshot(registry, launchTarget, current => {
                   const ended = endPromptTurn(current, sessionId, begun.turnId, endedAt);
@@ -365,7 +394,7 @@ export const makePromptTurns = <R>(hooks: PromptTurnHooks<R>) => {
                   }
                   return result?.failure === undefined ? ended : applySessionFailure(ended, sessionId, result.failure);
                 });
-              }).pipe(Effect.andThen(hooks.onEnded(registry, metaOf(input)))),
+              }).pipe(Effect.andThen(hooks.onEnded(registry, meta))),
             ),
           ),
         );

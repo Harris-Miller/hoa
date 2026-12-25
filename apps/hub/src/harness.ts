@@ -108,6 +108,9 @@ const noMcpSessions: McpSessions = {
   revokeSession: () => Effect.void,
 };
 
+// A platform failure can contain the private HOA home path before the caller handles it.
+const readHubSettings = readUserSettings().pipe(Effect.withTracerEnabled(false), Effect.mapError(Redacted.make));
+
 export type HubHarnessOptions = {
   /** The Hub's resolved HOA home: settings, Provider runtimes and caches are all read and written there. */
   readonly home: string;
@@ -170,12 +173,12 @@ export const makeHubHarness = Effect.fnUntraced(function* (
     const snapshots = Atom.make(get => ALL_AGENT_LAUNCH_TARGETS.map(target => get(backendHarnessSnapshotAtom(target))));
     fork(
       Effect.gen(function* () {
-        const settings = yield* readUserSettings();
+        const settings = yield* readHubSettings;
         if (settings.keepAwakeEnabled === false) return;
         yield* runKeepAwake(
           AtomRegistry.toStream(registry, snapshots).pipe(Stream.map(value => ({ enabled: true, snapshots: value }))),
         );
-      }).pipe(Effect.catch(error => Effect.logWarning('Could not read Keep Awake settings', Redacted.make(error)))),
+      }).pipe(Effect.catch(error => Effect.logWarning('Could not read Keep Awake settings', error))),
     );
   }
 
@@ -204,7 +207,8 @@ export const makeHubHarness = Effect.fnUntraced(function* (
   });
 
   const { sendPromptTurn, steerPromptTurn } = makePromptTurns({
-    onAccepted: (_, ref) => {
+    onAccepted: () => Effect.void,
+    beforeDispatch: (_, ref) => {
       const entry = committedHarnessSnapshot(registry, ref.launchTarget).sessionHistory.find(
         row => row.sessionId === ref.sessionId,
       );
@@ -327,7 +331,7 @@ export const makeHubHarness = Effect.fnUntraced(function* (
   const enabled = Effect.fnUntraced(function* (launchTarget: AgentLaunchTarget) {
     const overridden = preference.get(launchTarget);
     if (overridden !== undefined) return overridden;
-    const settings = yield* readUserSettings();
+    const settings = yield* readHubSettings;
     return settings.providerEnabled?.[toLaunchTarget(launchTarget)] !== false;
   });
 
@@ -420,10 +424,19 @@ export const makeHubHarness = Effect.fnUntraced(function* (
     },
   });
 
+  const reopen = (ref: SessionKey, historyEntry?: NormalizedSessionInfo) =>
+    Effect.suspend(() => {
+      if (historyEntry !== undefined) {
+        updateHarnessSnapshot(registry, ref.launchTarget, current => upsertIntoSnapshot(current, { historyEntry }));
+      }
+      return lifecycle.reopenSession(registry, ref);
+    });
+
   const restart = Effect.fnUntraced(function* (
     launchTarget: AgentLaunchTarget,
     selected: (ref: SessionKey) => boolean,
     onClosed: (ref: SessionKey) => void,
+    trackedHistory: TrackedHistory,
     index?: Parameters<typeof sessionRpc.publishRescannedIndex>[1],
   ) {
     const { sessions, sessionHistory } = committedHarnessSnapshot(registry, launchTarget);
@@ -445,7 +458,10 @@ export const makeHubHarness = Effect.fnUntraced(function* (
     if (index !== undefined) yield* sessionRpc.publishRescannedIndex(launchTarget, index);
     for (const ref of active) {
       if (!children.has(sessionKey(ref)) && (index !== undefined || selected(ref))) {
-        yield* lifecycle.reopenSession(registry, ref).pipe(Effect.ignore);
+        yield* trackedHistory(ref).pipe(
+          Effect.flatMap(historyEntry => reopen(ref, historyEntry)),
+          Effect.ignore,
+        );
       }
     }
   });
@@ -455,6 +471,7 @@ export const makeHubHarness = Effect.fnUntraced(function* (
     op: ProviderCommand['op'],
     selected: (ref: SessionKey) => boolean,
     onClosed: (ref: SessionKey) => void,
+    trackedHistory: TrackedHistory,
   ) {
     switch (op) {
       case 'enableProvider':
@@ -468,7 +485,7 @@ export const makeHubHarness = Effect.fnUntraced(function* (
         return;
       case 'restartProvider':
       case 'recheckProvider':
-        yield* restart(launchTarget, selected, onClosed);
+        yield* restart(launchTarget, selected, onClosed, trackedHistory);
         return;
       case 'rescanModels': {
         const index = yield* sessionRpc.probeConfigOptionIndex(launchTarget, probeFreshConfigOptionIndex(launchTarget));
@@ -482,7 +499,7 @@ export const makeHubHarness = Effect.fnUntraced(function* (
         ) {
           return yield* new EmptySessionBlocksRescan({});
         }
-        yield* restart(launchTarget, selected, onClosed, index);
+        yield* restart(launchTarget, selected, onClosed, trackedHistory, index);
         return;
       }
       case 'downloadProvider': {
@@ -498,7 +515,7 @@ export const makeHubHarness = Effect.fnUntraced(function* (
         const version = runtime.downloaded.at(-1);
         if (version === undefined) return yield* new UnsupportedProviderJob({ launchTarget });
         yield* activateDownloadedRuntime(launchTarget, version);
-        yield* restart(launchTarget, selected, onClosed);
+        yield* restart(launchTarget, selected, onClosed, trackedHistory);
         yield* purgeSupersededRuntimes(launchTarget);
         return;
       }
@@ -559,15 +576,7 @@ export const makeHubHarness = Effect.fnUntraced(function* (
         connectionLostListeners.delete(listener);
       };
     },
-    activate: (ref, historyEntry) =>
-      run(
-        Effect.suspend(() => {
-          if (historyEntry !== undefined) {
-            updateHarnessSnapshot(registry, ref.launchTarget, current => upsertIntoSnapshot(current, { historyEntry }));
-          }
-          return lifecycle.reopenSession(registry, ref);
-        }),
-      ),
+    activate: (ref, historyEntry) => run(reopen(ref, historyEntry)),
     importSession: (ref, cwd, candidateDirectories) =>
       run(
         lifecycle.reopenSession(registry, ref, {
@@ -650,19 +659,17 @@ export const makeHubHarness = Effect.fnUntraced(function* (
 
     startProvider: launchTarget => run(providerLocks[launchTarget].withPermit(startProvider(launchTarget))),
 
-    providerJob: (launchTarget, op, selected, onClosed) =>
-      run(providerLocks[launchTarget].withPermit(providerJob(launchTarget, op, selected, onClosed))),
+    providerJob: (launchTarget, op, selected, onClosed, trackedHistory) =>
+      run(providerLocks[launchTarget].withPermit(providerJob(launchTarget, op, selected, onClosed, trackedHistory))),
 
     handoffDefaults: mode =>
       run(
-        Effect.map(readUserSettings(), settings => ({
+        Effect.map(readHubSettings, settings => ({
           seedText: effectiveSeedText(settings, mode),
           sourceGuidance: effectiveSourceGuidance(settings, mode),
         })),
       ),
-    orchestrationEnabled: run(
-      Effect.map(readUserSettings(), settings => settings.appOrchestratedAgentsEnabled === true),
-    ),
+    orchestrationEnabled: run(Effect.map(readHubSettings, settings => settings.appOrchestratedAgentsEnabled === true)),
     applyConfig: (ref, config, stillCurrent) => run(applySessionConfigValues(registry, ref, config, stillCurrent)),
     materialize: (ref, projectId) => {
       updateHarnessSnapshot(registry, ref.launchTarget, current => {
@@ -736,6 +743,8 @@ export const makeHubHarness = Effect.fnUntraced(function* (
   };
 });
 
+type TrackedHistory = (ref: SessionKey) => Effect.Effect<NormalizedSessionInfo | undefined, unknown>;
+
 export type HubHarness = {
   readonly onConnectionLost: (listener: (launchTarget: AgentLaunchTarget) => void) => () => void;
   readonly activate: (
@@ -792,6 +801,7 @@ export type HubHarness = {
     op: ProviderCommand['op'],
     selected: (ref: SessionKey) => boolean,
     onClosed: (ref: SessionKey) => void,
+    trackedHistory: TrackedHistory,
   ) => Effect.Effect<void, unknown>;
   readonly registry: AtomRegistry.AtomRegistry;
   readonly releaseTree: (root: SessionKey) => Effect.Effect<void>;

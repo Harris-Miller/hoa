@@ -209,6 +209,25 @@ describe('runBackendHarness', () => {
     }),
   );
 
+  it.effect('stops a post-ready crash loop and resets the retry budget after a stable connection', () =>
+    Effect.gen(function* () {
+      const events: string[] = [];
+      const fiber = yield* run(events, true);
+      const uptimes = [0, 30_000, 0, 0];
+
+      for (const [attempt, uptime] of uptimes.entries()) {
+        yield* TestClock.adjust(uptime);
+        assert.strictEqual(events.filter(event => event === 'ready').length, attempt + 1);
+        yield* Deferred.succeed(control.exit!, 1);
+        yield* TestClock.adjust('1 second');
+      }
+
+      assert.strictEqual(events.filter(event => event === 'ready').length, uptimes.length);
+      assert.strictEqual(events.filter(event => event === 'lost').length, uptimes.length);
+      yield* Fiber.await(fiber);
+    }),
+  );
+
   it.effect('retries exhausted leaves no connection registered', () =>
     Effect.gen(function* () {
       const events: string[] = [];

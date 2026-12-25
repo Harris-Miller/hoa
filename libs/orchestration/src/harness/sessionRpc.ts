@@ -543,17 +543,31 @@ const endPromptTurn = Effect.fnUntraced(function* (
 });
 
 export const sendPrompt = Effect.fn('sendPrompt')(
-  function* (launchTarget: AgentLaunchTarget, sessionId: string, prompt: readonly ContentBlock[]) {
+  function* (
+    launchTarget: AgentLaunchTarget,
+    sessionId: string,
+    prompt: readonly ContentBlock[],
+    dispatch?: {
+      readonly canDispatch: () => boolean;
+      readonly onDispatched: Effect.Effect<void> | undefined;
+    },
+  ) {
     const { agent, promptTurns } = yield* requireBackendConnection(launchTarget);
     yield* Effect.annotateCurrentSpan(sessionAttributes(launchTarget, sessionId));
     const span = yield* Effect.currentSpan;
     const turn = makePromptTurn(span, yield* Clock.currentTimeMillis);
-    promptTurns.set(sessionId, turn);
     const textChars = prompt.reduce((sum, block) => sum + (block.type === 'text' ? block.text.length : 0), 0);
     yield* Effect.logDebug('session/prompt').pipe(
       Effect.annotateLogs({ blocks: prompt.length, text_chars: textChars }),
     );
     yield* Effect.forkScoped(watchPromptTurn(turn));
+    // Acceptance can precede dispatch by a configuration write or local image preparation.
+    if (dispatch?.canDispatch() === false) return { _meta: undefined, stopReason: 'cancelled' as const };
+    if (dispatch?.onDispatched !== undefined) {
+      yield* Effect.uninterruptible(dispatch.onDispatched);
+      if (!dispatch.canDispatch()) return { _meta: undefined, stopReason: 'cancelled' as const };
+    }
+    promptTurns.set(sessionId, turn);
     return yield* agent['session/prompt']({
       prompt: [...prompt],
       sessionId,

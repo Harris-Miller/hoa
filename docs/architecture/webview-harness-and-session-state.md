@@ -143,7 +143,7 @@ flowchart TD
 
 When the registration's scope closes, it reports **Connection lost**. That happens on a Stop, a failed attempt before its retry, or retries running out.
 
-An unexpected Provider exit after `ready` closes the attempt's scope and triggers a retry.
+An unexpected Provider exit after `ready` closes the attempt's scope and counts toward the retry limit. A connection that stays ready for at least 30 seconds resets the prior failure count when it exits.
 
 ## State model
 

@@ -12,6 +12,7 @@ import { NO_AGENT_CAPABILITIES } from '@lib/orchestration/harness/agentCapabilit
 import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
 import { subagent } from '@lib/orchestration/harness/harnessSnapshot.testing';
 import { dropSession, markSessionInactive } from '@lib/orchestration/harness/harnessStateTransitions';
+import { makePromptTurns } from '@lib/orchestration/harness/promptTurn';
 import { describeError } from '@lib/orchestration/harness/requestError';
 import { Clock, Effect, Exit, Fiber, Layer, Option, Predicate } from 'effect';
 import { layerNoop } from 'effect/FileSystem';
@@ -187,6 +188,44 @@ layer(hostLayer)('Send', layeredIt => {
       yield* Fiber.join(fiber);
       const [ended] = yield* hub.store.listTrackedSessions({ launchTarget: CODEX });
       assert.strictEqual(ended.lastActivityAt, h.t0 + 1000);
+    }).pipe(Effect.scoped),
+  );
+
+  layeredIt.effect('acknowledges an accepted turn and lets Cancel stop it during a configuration write', () =>
+    Effect.gen(function* () {
+      const { calls, registry } = yield* harness();
+      const gate = yield* gated;
+      const accepted: string[] = [];
+      const turns = makePromptTurns({
+        beforeDispatch: () => gate.during,
+        onAccepted: () => Effect.void,
+        onEnded: () => Effect.void,
+        onSteered: () => Effect.void,
+        onTurnEndAttention: () => Effect.void,
+      });
+      const ref = { launchTarget: CODEX, sessionId: 's1' };
+      const turn = yield* Effect.forkChild(
+        turns.sendPromptTurn(registry, {
+          ...ref,
+          onAccepted: Effect.sync(() => {
+            accepted.push('accepted');
+          }),
+          onDispatched: Effect.sync(() => {
+            accepted.push('dispatched');
+          }),
+          text: 'hello',
+        }),
+      );
+      yield* gate.started;
+      assert.deepStrictEqual(accepted, ['accepted']);
+      assert.strictEqual(sessionOf(registry).pendingClientRequest, 'prompt');
+      assert.isTrue(yield* cancelPromptTurn(registry, ref));
+      yield* gate.release;
+      assert.deepStrictEqual(yield* Fiber.join(turn), { _tag: 'Ended', stopReason: 'cancelled' });
+      assert.deepStrictEqual(calls, ['cancel:s1']);
+      assert.deepStrictEqual(accepted, ['accepted']);
+      assert.isUndefined(sessionOf(registry).pendingClientRequest);
+      assert.isDefined(userMessages(registry)[0]?.endedAt);
     }).pipe(Effect.scoped),
   );
 

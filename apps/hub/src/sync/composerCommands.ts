@@ -31,7 +31,7 @@ import { rewindCursorForItem } from '@lib/orchestration/harness/sessionUpdateRed
 import { rewindSession } from '@lib/orchestration/harness/sessionVerbs';
 import { sessionKey } from '@lib/orchestration/protocol';
 import type { CommandResult, InlineImage, SessionCommand, SessionKey } from '@lib/orchestration/protocol';
-import { Effect, Schema } from 'effect';
+import { Deferred, Effect, Schema } from 'effect';
 import type { Clock } from 'effect';
 
 import type { HubHarness } from '../harness.ts';
@@ -61,7 +61,7 @@ type TurnHooks = {
 export const makeComposerCommands = (
   harness: HubHarness,
   fork: (effect: Effect.Effect<void>) => unknown,
-  awaitQueuedWindow: (ref: SessionKey) => Effect.Effect<boolean>,
+  awaitQueuedDispatch: (ref: SessionKey, canDispatch: TurnHooks['canDispatchQueued']) => Effect.Effect<boolean>,
   clock: Clock.Clock,
 ) => {
   const imageSessions = new Map<string, SessionKey>();
@@ -92,7 +92,14 @@ export const makeComposerCommands = (
       }
     }
   };
-  const dispatchers = new Map<string, object>();
+  const dispatchers = new Map<string, Deferred.Deferred<undefined>>();
+  const stopWaitingToDispatch = (ref: SessionKey): void => {
+    const key = sessionKey(ref);
+    const dispatcher = dispatchers.get(key);
+    if (dispatcher === undefined) return;
+    dispatchers.delete(key);
+    Deferred.doneUnsafe(dispatcher, Effect.succeed(undefined));
+  };
   const attachmentData = (ref: SessionKey): ReadonlyMap<string, ComposerImageAttachment> =>
     new Map([...(images.get(sessionKey(ref)) ?? [])].map(([id, image]) => [id, image.attachment]));
   const uploadImage = (ref: SessionKey, image: InlineImage): boolean => {
@@ -175,27 +182,29 @@ export const makeComposerCommands = (
     commandId: string,
     ref: SessionKey,
     hooks: TurnHooks,
-    token: object,
+    token: Deferred.Deferred<undefined>,
   ) {
     const { launchTarget, sessionId } = ref;
     const key = sessionKey(ref);
     const currentQueue = () => committedHarnessSnapshot(harness.registry, launchTarget).drafts?.[sessionId]?.queued;
-    yield* awaitTurnEnd(harness.registry, launchTarget, sessionId);
-    while (dispatchers.get(key) === token && (yield* awaitQueuedWindow(ref))) {
+    const stopped = Deferred.await(token);
+    yield* Effect.raceFirst(awaitTurnEnd(harness.registry, launchTarget, sessionId), stopped);
+    const ready = Effect.raceFirst(awaitQueuedDispatch(ref, hooks.canDispatchQueued), stopped.pipe(Effect.as(false)));
+    while (dispatchers.get(key) === token && (yield* ready)) {
       const queued = currentQueue();
       if (queued === undefined || dispatchers.get(key) !== token) return;
-      let disconnectedAtAdmission = false;
+      let blockedAtAdmission = false;
       const exit = yield* harness
         .sendDraft(
           {
             ...ref,
             acceptance: { commandId, draftVersion: queued.version },
             canBegin: () => {
-              disconnectedAtAdmission = !hooks.canDispatchQueued(ref);
-              return dispatchers.get(key) === token && !disconnectedAtAdmission;
+              blockedAtAdmission = !hooks.canDispatchQueued(ref);
+              return dispatchers.get(key) === token && !blockedAtAdmission;
             },
             fromQueue: true,
-            onDispatched: Effect.sync(() => {
+            onAccepted: Effect.sync(() => {
               if (dispatchers.get(key) === token) dispatchers.delete(key);
               hooks.accept(ref);
             }),
@@ -207,7 +216,7 @@ export const makeComposerCommands = (
         .pipe(Effect.result);
       if (exit._tag === 'Success') return;
       if (dispatchers.get(key) !== token) return;
-      if (currentQueue() === queued && !disconnectedAtAdmission && hooks.canDispatchQueued(ref)) {
+      if (currentQueue() === queued && !blockedAtAdmission && hooks.canDispatchQueued(ref)) {
         restoreQueue(
           ref,
           queued.version,
@@ -258,7 +267,7 @@ export const makeComposerCommands = (
         });
       case 'cancel':
         return Effect.sync(() => {
-          dispatchers.delete(sessionKey(input));
+          stopWaitingToDispatch(input);
           restoreQueue(input);
         }).pipe(
           Effect.andThen(harness.cancel(input)),
@@ -271,7 +280,7 @@ export const makeComposerCommands = (
         );
       case 'editQueued':
         return Effect.sync(() => {
-          dispatchers.delete(sessionKey(input));
+          stopWaitingToDispatch(input);
           restoreQueue(input);
           reply('ok');
         });
@@ -315,7 +324,7 @@ export const makeComposerCommands = (
           reply(outcome === 'refused' ? 'refused' : 'ok');
           if (outcome === 'start') {
             const key = sessionKey(input);
-            const token = {};
+            const token = Deferred.makeUnsafe<undefined>();
             dispatchers.set(key, token);
             fork(
               dispatchQueued(command.commandId, input, hooks, token).pipe(
@@ -426,7 +435,7 @@ export const makeComposerCommands = (
                 launchTarget,
                 sessionId,
                 text: draft.text,
-                onDispatched: Effect.sync(() => {
+                onAccepted: Effect.sync(() => {
                   hooks.accept(input);
                 }),
                 beforeSteer: Effect.suspend(() => {
@@ -522,7 +531,7 @@ export const makeComposerCommands = (
                 acceptance: { commandId: command.commandId, draftVersion: command.input.version },
                 canBegin: () => hooks.canDispatch(input),
                 launchTarget,
-                onDispatched: Effect.sync(() => {
+                onAccepted: Effect.sync(() => {
                   accepted = true;
                   hooks.accept(input);
                   reply('accepted');

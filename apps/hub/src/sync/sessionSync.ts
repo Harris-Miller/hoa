@@ -32,7 +32,12 @@ import {
   dropSession,
   setSessionDraft,
 } from '@lib/orchestration/harness/harnessStateTransitions';
-import { decodeHistoryEntry, encodeHistoryEntry, withArchived } from '@lib/orchestration/harness/historyEntry';
+import {
+  decodeHistoryEntry,
+  encodeHistoryEntry,
+  withArchived,
+  withLastPromptTime,
+} from '@lib/orchestration/harness/historyEntry';
 import { IDLE_SWEEP_INTERVAL_MS, IDLE_THRESHOLD_MS, selectIdleSessions } from '@lib/orchestration/harness/idleSessions';
 import {
   normalizeSessionDirectories,
@@ -349,13 +354,12 @@ export const makeSessionSync = Effect.fnUntraced(function* (
     recipient?.send({ event, type: 'attention' });
   };
 
-  const awaitQueuedWindow = (ref: SessionKey) =>
+  const awaitQueuedDispatch = (ref: SessionKey, canDispatch: (ref: SessionKey) => boolean) =>
     Effect.callback<boolean>(resume => {
       const check = () => {
-        const attached = [...windows.values()].filter(window => attachedTo(window, ref));
-        if (attached.some(window => window.current !== undefined)) {
+        if (canDispatch(ref)) {
           resume(Effect.succeed(true));
-        } else if (attached.length === 0) {
+        } else if (![...windows.values()].some(window => attachedTo(window, ref))) {
           resume(Effect.succeed(false));
         }
       };
@@ -370,6 +374,19 @@ export const makeSessionSync = Effect.fnUntraced(function* (
     withStore(store => store.createTrackedSession(input));
   const trackedRow = (store: ReturnType<typeof makeHubStore>, { launchTarget, sessionId }: SessionKey) =>
     store.listTrackedSessions({ launchTarget }).pipe(Effect.map(rows => rows.find(row => row.sessionId === sessionId)));
+  const trackedHistory = (ref: SessionKey) =>
+    withStore(store => trackedRow(store, ref)).pipe(
+      Effect.map(row =>
+        row === undefined
+          ? undefined
+          : {
+              ...decodeHistoryEntry(row.payload),
+              cwd: row.cwd,
+              ...(row.projectId === null ? {} : { projectId: row.projectId }),
+              ...(row.reopenCwd == null ? {} : { reopenCwd: row.reopenCwd }),
+            },
+      ),
+    );
   const removeTracking = (ref: SessionKey) =>
     withStore(store =>
       trackedRow(store, ref).pipe(
@@ -421,14 +438,24 @@ export const makeSessionSync = Effect.fnUntraced(function* (
         if (old !== undefined && old !== row) {
           const title = row.title === old.title ? undefined : row.title;
           const updatedAt = row.updatedAt === old.updatedAt ? undefined : row.updatedAt;
-          if (title !== undefined || updatedAt !== undefined) {
+          const lastPromptTime = row.lastPromptTime === old.lastPromptTime ? undefined : row.lastPromptTime;
+          if (title !== undefined || updatedAt !== undefined || lastPromptTime !== undefined) {
             fork(
               writes.withPermit(
-                updateTracking({ launchTarget, sessionId: row.sessionId }, payload => ({
-                  ...payload,
-                  ...(title === undefined ? {} : { title }),
-                  ...(updatedAt === undefined ? {} : { updatedAt }),
-                })).pipe(
+                updateTracking({ launchTarget, sessionId: row.sessionId }, payload => {
+                  const patch = {
+                    ...payload,
+                    ...(title === undefined ? {} : { title }),
+                    ...(updatedAt === undefined ? {} : { updatedAt }),
+                  };
+                  if (lastPromptTime === undefined || Number.isNaN(Date.parse(lastPromptTime))) return patch;
+                  const current = decodeHistoryEntry(patch);
+                  return encodeHistoryEntry(
+                    Number.isNaN(Date.parse(current.lastPromptTime ?? ''))
+                      ? { ...current, lastPromptTime }
+                      : withLastPromptTime(current, lastPromptTime),
+                  );
+                }).pipe(
                   Effect.asVoid,
                   Effect.catch(() => Effect.logWarning('Could not persist Session History update')),
                 ),
@@ -583,7 +610,7 @@ export const makeSessionSync = Effect.fnUntraced(function* (
     );
   });
 
-  const composer = makeComposerCommands(harness, fork, awaitQueuedWindow, yield* Clock.Clock);
+  const composer = makeComposerCommands(harness, fork, awaitQueuedDispatch, yield* Clock.Clock);
 
   yield* Effect.acquireRelease(
     Effect.sync(() =>
@@ -624,7 +651,10 @@ export const makeSessionSync = Effect.fnUntraced(function* (
       return effect.pipe(
         Effect.ensuring(
           Effect.sync(() => {
-            if (window.handoffRunning === reservation) window.handoffRunning = undefined;
+            if (window.handoffRunning === reservation) {
+              window.handoffRunning = undefined;
+              notifyAttachmentChange();
+            }
             refreshWatched();
           }),
         ),
@@ -640,7 +670,7 @@ export const makeSessionSync = Effect.fnUntraced(function* (
       fork(withStore(store => store.recordActivity(ref)).pipe(Effect.ignore, Effect.asVoid));
     },
     canDispatch: (ref: SessionKey) => isHeld(ref) && !sendLocked(origin, ref),
-    canDispatchQueued: hasConnectedAttachment,
+    canDispatchQueued: (ref: SessionKey) => hasConnectedAttachment(ref) && !sendLocked(origin, ref),
   });
 
   const runCommand = (
@@ -841,25 +871,17 @@ export const makeSessionSync = Effect.fnUntraced(function* (
           }
           reply('ok', ref);
         });
-      case 'activate':
+      case 'activate': {
+        origin.selectionRevision += 1;
+        const { generation, selectionRevision } = origin;
         return Effect.gen(function* () {
-          const { generation } = origin;
           yield* harness.startProvider(launchTarget);
           if (origin.generation !== generation) {
             reply('refused');
             return;
           }
           yield* harness.revive(input);
-          const row = yield* withStore(store => trackedRow(store, input));
-          const history =
-            row === undefined
-              ? undefined
-              : {
-                  ...decodeHistoryEntry(row.payload),
-                  cwd: row.cwd,
-                  ...(row.projectId === null ? {} : { projectId: row.projectId }),
-                  ...(row.reopenCwd == null ? {} : { reopenCwd: row.reopenCwd }),
-                };
+          const history = yield* trackedHistory(input);
           const result = yield* harness.activate(input, history);
           if (history?.archived === true) {
             const current = committedHarnessSnapshot(harness.registry, launchTarget).sessionHistory.find(
@@ -876,9 +898,15 @@ export const makeSessionSync = Effect.fnUntraced(function* (
             reply('refused');
             return;
           }
-          select(origin, input);
+          if (origin.selectionRevision === selectionRevision) {
+            select(origin, input);
+          } else {
+            origin.attached.set(sessionKey(input), input);
+            notifyAttachmentChange();
+          }
           reply('ok', input);
         });
+      }
       case 'releaseBound':
         return Effect.suspend(() => {
           const key = sessionKey(input);
@@ -1297,9 +1325,10 @@ export const makeSessionSync = Effect.fnUntraced(function* (
                     if (
                       session?.status !== 'active' ||
                       session.cwd !== cwd ||
-                      (systemPrompt !== undefined &&
-                        (session.systemPrompt?.name !== systemPrompt.name ||
-                          session.systemPrompt.text !== systemPrompt.text))
+                      session.systemPrompt?.name !== systemPrompt?.name ||
+                      session.systemPrompt?.text !== systemPrompt?.text ||
+                      !sameDirectories(session.additionalDirectories, additionalDirectories) ||
+                      session.workspaceFile !== workspaceFile
                     ) {
                       answer('refused');
                       return;
@@ -1374,7 +1403,7 @@ export const makeSessionSync = Effect.fnUntraced(function* (
                       }),
                     ),
                     Effect.withSpan(`hub.session.${message.op}`, {
-                      ...(trace === undefined ? {} : { parent: Tracer.externalSpan(trace) }),
+                      ...(trace === undefined ? { root: true } : { parent: Tracer.externalSpan(trace) }),
                     }),
                   ),
                 );
@@ -1408,7 +1437,9 @@ export const makeSessionSync = Effect.fnUntraced(function* (
                       },
                     }),
                     Effect.withSpan('hub.session.listImportSessions', {
-                      ...(message.trace === undefined ? {} : { parent: Tracer.externalSpan(message.trace) }),
+                      ...(message.trace === undefined
+                        ? { root: true }
+                        : { parent: Tracer.externalSpan(message.trace) }),
                     }),
                   ),
                 );
@@ -1417,10 +1448,16 @@ export const makeSessionSync = Effect.fnUntraced(function* (
                 window.lastAction = activityOrder;
                 fork(
                   harness
-                    .providerJob(message.input.launchTarget, message.op, selectedInConnectedWindow, closed => {
-                      closeAttachments([closed]);
-                      subagents.forget(closed);
-                    })
+                    .providerJob(
+                      message.input.launchTarget,
+                      message.op,
+                      selectedInConnectedWindow,
+                      closed => {
+                        closeAttachments([closed]);
+                        subagents.forget(closed);
+                      },
+                      trackedHistory,
+                    )
                     .pipe(
                       Effect.matchCause({
                         onFailure: () => {
@@ -1431,7 +1468,9 @@ export const makeSessionSync = Effect.fnUntraced(function* (
                         },
                       }),
                       Effect.withSpan(`hub.provider.${message.op}`, {
-                        ...(message.trace === undefined ? {} : { parent: Tracer.externalSpan(message.trace) }),
+                        ...(message.trace === undefined
+                          ? { root: true }
+                          : { parent: Tracer.externalSpan(message.trace) }),
                       }),
                     ),
                 );
@@ -1456,7 +1495,9 @@ export const makeSessionSync = Effect.fnUntraced(function* (
                         ? effect
                         : effect.pipe(
                             Effect.withSpan(`hub.session.${message.op}`, {
-                              ...(message.trace === undefined ? {} : { parent: Tracer.externalSpan(message.trace) }),
+                              ...(message.trace === undefined
+                                ? { root: true }
+                                : { parent: Tracer.externalSpan(message.trace) }),
                             }),
                           ),
                   ),
