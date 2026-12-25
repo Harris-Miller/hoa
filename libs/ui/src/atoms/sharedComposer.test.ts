@@ -1,10 +1,12 @@
 import { assert, it } from '@effect/vitest';
 import { sessionKey } from '@lib/orchestration/protocol';
+import type { SessionFeedState } from '@lib/orchestration/protocol';
 import { Deferred, Effect, Fiber, Layer } from 'effect';
 import { layerNoop } from 'effect/FileSystem';
 import { Path } from 'effect/Path';
 import { AtomRegistry } from 'effect/reactivity';
 
+import { makeRecordingAnalytics, summarize } from '../analytics/recordingAnalytics.testing.ts';
 import { hubControlAtom, hubFeedsAtom } from '../host/hubControl.ts';
 import type { HubControl } from '../host/hubControl.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';
@@ -102,25 +104,26 @@ it.effect('retains a draft when Send awaits an interrupted upload and restores o
     yield* Fiber.join(send);
     assert.deepStrictEqual(registry.get(failedDraftEditAtom(key))?.content, content);
 
-    registry.set(
-      hubControlAtom,
-      fakeHub(command => {
-        if (command.op === 'uploadImage') {
-          return Effect.succeed({ type: 'commandResult', status: 'ok', commandId: 'upload' });
-        }
-        assert.strictEqual(command.op, 'replaceDraft');
-        if (command.op !== 'replaceDraft') return Effect.die('Unexpected command');
-        assert.isTrue(command.input.requireExactVersion);
-        return Effect.succeed(
-          command.input.version === 2
-            ? { type: 'commandResult', status: 'ok', commandId: 'restore', draftVersion: 3 }
-            : { type: 'commandResult', status: 'refused', commandId: 'restore' },
-        );
-      }),
-    );
-    assert.isFalse(yield* restoreUnknownSend(registry, ref, 1));
+    const replacement = fakeHub(command => {
+      if (command.op === 'uploadImage') {
+        return Effect.succeed({ type: 'commandResult', status: 'ok', commandId: 'upload' });
+      }
+      assert.strictEqual(command.op, 'replaceDraft');
+      if (command.op !== 'replaceDraft') return Effect.die('Unexpected command');
+      assert.isTrue(command.input.requireExactVersion);
+      return Effect.succeed(
+        command.input.version === 2
+          ? { type: 'commandResult', status: 'ok', commandId: 'restore', draftVersion: 3 }
+          : { type: 'commandResult', status: 'refused', commandId: 'restore' },
+      );
+    });
+    const recovery = registry.get(failedDraftEditAtom(key));
+    if (recovery?.instance === undefined) return yield* Effect.die('Expected recovery with Hub');
+    registry.set(hubControlAtom, replacement);
+    assert.isFalse(yield* restoreUnknownSend(registry, ref, { instance: recovery.instance, version: 2 }, recovery));
+    assert.isFalse(yield* restoreUnknownSend(registry, ref, { instance: replacement.instance, version: 1 }, recovery));
     assert.deepStrictEqual(registry.get(failedDraftEditAtom(key))?.content, content);
-    assert.isTrue(yield* restoreUnknownSend(registry, ref, 2));
+    assert.isTrue(yield* restoreUnknownSend(registry, ref, { instance: replacement.instance, version: 2 }, recovery));
     assert.isUndefined(registry.get(failedDraftEditAtom(key)));
   }).pipe(Effect.scoped, Effect.provide(mockHostLayer)),
 );
@@ -154,3 +157,90 @@ it.effect('keeps inline preview replies serial when the first reader is interrup
     assert.strictEqual((yield* Fiber.join(second))?.id, 'second');
   }).pipe(Effect.provide(mockHostLayer)),
 );
+
+const activeFeed = (registry: AtomRegistry.AtomRegistry, state: SessionFeedState) => {
+  registry.set(
+    hubFeedsAtom,
+    new Map([[sessionKey(ref), { recovering: false, ref: { ...ref, kind: 'session' }, state }]]),
+  );
+};
+
+it.effect('offers the attempted content when a peer edits before Send reaches the Hub', () =>
+  Effect.gen(function* () {
+    const registry = yield* Effect.acquireRelease(
+      Effect.sync(() => AtomRegistry.make()),
+      value =>
+        Effect.sync(() => {
+          value.dispose();
+        }),
+    );
+    const draft = { attachments: [], text: 'My attempt', version: 4 };
+    activeFeed(registry, { draft, session: null, subagents: {} });
+    const peerDraft = { ...draft, text: 'Peer draft', version: 5 };
+    registry.set(
+      hubControlAtom,
+      fakeHub(command =>
+        Effect.sync(() => {
+          assert.strictEqual(command.op, 'send');
+          if (command.op !== 'send') throw new Error('Expected Send');
+          assert.strictEqual(command.input.version, 4);
+          activeFeed(registry, { draft: peerDraft, session: null, subagents: {} });
+          return { type: 'commandResult', commandId: 'send', status: 'refused' };
+        }),
+      ),
+    );
+    yield* submitSharedDraft(registry, ref, 'send');
+    assert.deepInclude(registry.get(failedDraftEditAtom(sessionKey(ref))), {
+      content: { attachments: [], draft: 'My attempt' },
+      reason: 'send-refused',
+    });
+  }).pipe(Effect.scoped, Effect.provide(mockHostLayer)),
+);
+
+it.effect('records successful Steering and records Queue once its originating receipt arrives', () => {
+  const analytics = makeRecordingAnalytics();
+  return Effect.gen(function* () {
+    const registry = yield* Effect.acquireRelease(
+      Effect.sync(() => AtomRegistry.make()),
+      value =>
+        Effect.sync(() => {
+          value.dispose();
+        }),
+    );
+    const queued = yield* Deferred.make<string>();
+    const draft = { attachments: [], text: 'follow-up', version: 4 };
+    const state = { draft, session: null, subagents: {} };
+    activeFeed(registry, state);
+    registry.set(
+      hubControlAtom,
+      fakeHub((command, commandId) =>
+        Effect.gen(function* () {
+          if (command.op === 'queue') {
+            if (commandId === undefined) return yield* Effect.die('Expected Queue command ID');
+            activeFeed(registry, { ...state, draft: { attachments: [], text: '', version: 5, queued: draft } });
+            yield* Deferred.succeed(queued, commandId);
+            return undefined;
+          }
+          return { type: 'commandResult', commandId: commandId ?? 'steer', status: 'ok' } as const;
+        }),
+      ),
+    );
+    yield* submitSharedDraft(registry, ref, 'steer');
+    const submit = yield* submitSharedDraft(registry, ref, 'queue').pipe(Effect.forkChild);
+    const commandId = yield* Deferred.await(queued);
+    yield* Effect.yieldNow;
+    assert.lengthOf(analytics.events, 1);
+    const receipt = { commandId, draftVersion: 6, attachmentCount: 2 };
+    activeFeed(registry, {
+      ...state,
+      draft: { attachments: [], text: '', version: 7 },
+      acceptedSends: [receipt],
+    });
+    yield* Fiber.join(submit);
+    yield* Effect.yieldNow;
+    assert.deepStrictEqual(summarize(analytics.events), [
+      { name: 'prompt_sent', properties: { attachment_count: 0, launch_target: ref.launchTarget } },
+      { name: 'prompt_sent', properties: { attachment_count: 2, launch_target: ref.launchTarget } },
+    ]);
+  }).pipe(Effect.scoped, Effect.provide(Layer.merge(mockHostLayer, analytics.layer)));
+});

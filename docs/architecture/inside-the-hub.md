@@ -214,7 +214,7 @@ The Hub records which windows are attached to which Sessions. The rules are in [
 
 ### Commands
 
-The command envelope carries a `commandId`, an operation with Schema-validated input and optional trace context. The Hub replies with a closed status. A successful draft edit includes the committed draft version. Restore to Composer can require an exact version match. First Send and navigation commands include the Session key when one is available. A malformed command that still carries a valid ID receives an `invalid` result.
+The command envelope carries a `commandId`, an operation with Schema-validated input and optional trace context. The Hub replies with a closed status. A successful draft edit includes the committed draft version. Restore to Composer can require an exact version match. A Cancel reply reports whether a turn was cancelled so the window can record analytics accurately. First Send and navigation commands include the Session key when one is available. A malformed command that still carries a valid ID receives an `invalid` result.
 
 The newest socket for a Window ID is its command authority. Replacement preserves admitted Hub work. An incomplete command transfer belongs to its socket and reaches admission after its ordered chunks have arrived. A transfer holds at most 32 chunks of 1 Mi characters. Cancel and Pending interaction replies can pass between chunks.
 

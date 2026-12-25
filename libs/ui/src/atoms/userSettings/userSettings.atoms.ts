@@ -87,13 +87,10 @@ const settingsDiff = (previous: UserSettings, next: UserSettings) => {
     for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) {
       const old = before[key];
       const value = after[key];
-      const record = (input: unknown): input is Record<string, unknown> =>
-        Predicate.isObject(input) && !Array.isArray(input);
       if (JSON.stringify(old) !== JSON.stringify(value)) {
-        result.set(
-          key,
-          record(old) || record(value) ? diff(record(old) ? old : {}, record(value) ? value : {}) : (value ?? null),
-        );
+        const oldRecord = Predicate.isObject(old);
+        const newRecord = Predicate.isObject(value);
+        result.set(key, oldRecord || newRecord ? diff(oldRecord ? old : {}, newRecord ? value : {}) : (value ?? null));
       }
     }
     return Object.fromEntries(result);

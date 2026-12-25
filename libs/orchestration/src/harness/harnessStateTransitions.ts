@@ -503,7 +503,16 @@ export const beginPromptTurn = (
           ...(turn.fromQueue === true
             ? { ...draft, queued: undefined }
             : { attachments: [], editFloor: acceptance.draftVersion + 1, text: '' }),
-          accepted: new Map([...(draft.accepted ?? []), [acceptance.draftVersion, acceptance.commandId]]),
+          accepted: new Map([
+            ...(draft.accepted ?? []),
+            [
+              acceptance.draftVersion,
+              {
+                commandId: acceptance.commandId,
+                ...(turn.fromQueue === true ? { attachmentCount: draft.queued?.attachments.length ?? 0 } : {}),
+              },
+            ],
+          ]),
         });
   return {
     _tag: 'Begun',

@@ -20,7 +20,17 @@ type Attachment = NonNullable<Extract<SessionCommand, { op: 'replaceDraft' }>['i
 
 export type SharedDraftContent = { readonly draft: string; readonly attachments: readonly ComposerImageAttachment[] };
 
+export type DraftRevision = { readonly instance: symbol; readonly version: number };
+
+export type DraftRecovery = {
+  readonly content: SharedDraftContent;
+  readonly version: number;
+  readonly instance: symbol | undefined;
+  readonly reason?: 'send-refused';
+};
+
 type DraftEdit = {
+  readonly instance: symbol | undefined;
   readonly content: SharedDraftContent;
   readonly done: Deferred.Deferred<number | undefined>;
   committedVersion?: number;
@@ -120,23 +130,25 @@ export const readSharedDraft = (registry: Registry, ref: SessionKey): SharedDraf
 };
 
 export const failedDraftEditAtom = Atom.family((_key: string) =>
-  Atom.make<{ readonly content: SharedDraftContent; readonly version: number } | undefined>(undefined).pipe(
-    Atom.keepAlive,
-  ),
+  Atom.make<DraftRecovery | undefined>(undefined).pipe(Atom.keepAlive),
 );
 
 export const replaceSharedDraft = Effect.fnUntraced(function* (
   registry: Registry,
   ref: SessionKey,
   content: SharedDraftContent,
-  exactVersion?: number,
+  exact?: DraftRevision,
 ) {
   const hub = registry.get(hubControlAtom);
   const feed = sessionFeed(registry.get(hubFeedsAtom), ref);
-  const version = exactVersion ?? feed?.state?.draft?.version ?? 0;
+  const currentVersion = feed?.state?.draft?.version ?? 0;
+  if (exact !== undefined && (hub?.instance !== exact.instance || currentVersion !== exact.version)) {
+    return undefined;
+  }
+  const version = exact?.version ?? currentVersion;
   const key = sessionKey(ref);
   const atom = pendingDraftEditAtom(key);
-  const edit: DraftEdit = { content, done: Deferred.makeUnsafe<number | undefined>() };
+  const edit: DraftEdit = { content, instance: hub?.instance, done: Deferred.makeUnsafe<number | undefined>() };
   registry.set(atom, edit);
   registry.update(
     draftPreviewsAtom(key),
@@ -155,7 +167,7 @@ export const replaceSharedDraft = Effect.fnUntraced(function* (
             version,
             attachments: yield* Effect.forEach(content.attachments, toAttachmentReference),
             text: content.draft,
-            ...(exactVersion === undefined ? {} : { requireExactVersion: true }),
+            ...(exact === undefined ? {} : { requireExactVersion: true }),
           },
         });
         edit.committedVersion = result?.status === 'ok' ? result.draftVersion : undefined;
@@ -174,8 +186,8 @@ export const replaceSharedDraft = Effect.fnUntraced(function* (
             registry.get(atom) === edit &&
             (edit.committedVersion === undefined || latestVersion >= edit.committedVersion)
           ) {
-            if (edit.committedVersion === undefined && exactVersion === undefined) {
-              registry.set(failedDraftEditAtom(key), { content, version });
+            if (edit.committedVersion === undefined && exact === undefined) {
+              registry.set(failedDraftEditAtom(key), { content, instance: hub?.instance, version });
             }
             registry.set(atom, undefined);
           }
@@ -212,12 +224,11 @@ export const loadSharedPreview = Effect.fnUntraced(function* (hub: HubControl, r
   return { ...image, byteLength: atob(data).length, previewDataUrl: `data:${image.mimeType};base64,${data}` };
 });
 
-type SendAttempt = {
-  readonly commandId: string;
-  readonly version: number;
-  readonly content: SharedDraftContent;
-  readonly unknown: boolean;
-};
+export type SendAttempt = DraftRecovery &
+  DraftRevision & {
+    readonly commandId: string;
+    readonly unknown: boolean;
+  };
 
 export const sendAttemptAtom = Atom.family((_key: string) =>
   Atom.make<SendAttempt | undefined>(undefined).pipe(Atom.keepAlive),
@@ -235,17 +246,55 @@ export const submitSharedDraft = Effect.fnUntraced(function* (
   const pending = registry.get(pendingDraftEditAtom(key));
   const content = readSharedDraft(registry, ref);
   const version = pending === undefined ? feed.state?.draft?.version : yield* Deferred.await(pending.done);
-  if (version === undefined || registry.get(hubControlAtom) !== hub) {
+  if (
+    version === undefined ||
+    (pending !== undefined && pending.instance !== hub.instance) ||
+    registry.get(hubControlAtom) !== hub
+  ) {
     if (pending !== undefined) {
-      registry.set(failedDraftEditAtom(key), { content, version: version ?? feed.state?.draft?.version ?? 0 });
+      registry.set(failedDraftEditAtom(key), {
+        content,
+        instance: pending.instance,
+        version: version ?? feed.state?.draft?.version ?? 0,
+      });
     }
     return;
   }
-  if (op !== 'send') {
+  const recordSent = (attachmentCount: number) =>
+    captureEvent(promptSent({ launchTarget: ref.launchTarget, attachmentCount }));
+  if (op === 'steer') {
     const result = yield* hub.command({ op, input: { ...ref, version } });
     if (result?.status === 'image-failed') {
       return yield* new ImageAttachmentRejected({ message: 'The Hub could not prepare an attached image.' });
     }
+    if (result?.status === 'ok') yield* recordSent(content.attachments.length);
+    return;
+  }
+
+  if (op === 'queue') {
+    const commandId = crypto.randomUUID();
+    const result = yield* hub.command({ op, input: { ...ref, version } }, commandId);
+    if (result !== undefined && result.status !== 'ok') return;
+    // The first enqueue owns the combined prompt. Its eventual receipt carries the final attachment count.
+    const resolution = Atom.make(get => {
+      const current = get(hubControlAtom);
+      if (current === undefined) return undefined;
+      if (current.instance !== hub.instance) return 'ended' as const;
+      const latest = sessionFeed(get(hubFeedsAtom), ref);
+      if (latest === undefined) return 'ended' as const;
+      if (latest.recovering) return undefined;
+      const receipt = latest.state?.acceptedSends?.find(entry => entry.commandId === commandId);
+      if (receipt !== undefined) return receipt.attachmentCount ?? content.attachments.length;
+      const draft = latest.state?.draft;
+      if (draft === null || (draft !== undefined && draft.version > version && draft.queued === undefined)) {
+        return 'ended' as const;
+      }
+    });
+    const decision = yield* AtomRegistry.toStream(registry, resolution).pipe(
+      Stream.filter(value => value !== undefined),
+      Stream.runHead,
+    );
+    if (decision._tag === 'Some' && typeof decision.value === 'number') yield* recordSent(decision.value);
     return;
   }
 
@@ -261,24 +310,31 @@ export const submitSharedDraft = Effect.fnUntraced(function* (
   if (hydrated.some(image => image === undefined) || registry.get(hubControlAtom) !== hub) {
     registry.set(failedDraftEditAtom(key), {
       content: { ...content, attachments: content.attachments.map((image, index) => hydrated[index] ?? image) },
+      instance: hub.instance,
       version,
     });
     return;
   }
   const attempt = {
     commandId,
+    instance: hub.instance,
     content: { ...content, attachments: hydrated.filter(image => image !== undefined) },
     unknown: false,
     version,
   };
   registry.set(attemptAtom, attempt);
   const result = yield* hub.command({ op, input: { ...ref, version } }, commandId);
-  const recordSent = captureEvent(
-    promptSent({ launchTarget: ref.launchTarget, attachmentCount: content.attachments.length }),
-  );
   if (result !== undefined) {
     registry.set(attemptAtom, undefined);
-    if (result.status === 'accepted') yield* recordSent;
+    if (result.status === 'accepted') yield* recordSent(content.attachments.length);
+    if (result.status === 'refused') {
+      registry.set(failedDraftEditAtom(key), {
+        content: attempt.content,
+        instance: attempt.instance,
+        version,
+        reason: 'send-refused',
+      });
+    }
     if (result.status === 'image-failed') {
       return yield* new ImageAttachmentRejected({ message: 'The Hub could not prepare an attached image.' });
     }
@@ -307,20 +363,21 @@ export const submitSharedDraft = Effect.fnUntraced(function* (
   );
   if (decision._tag === 'None' || decision.value === 'dismissed') return;
   registry.set(attemptAtom, undefined);
-  if (decision.value === 'accepted') yield* recordSent;
+  if (decision.value === 'accepted') yield* recordSent(content.attachments.length);
 });
 
 export const restoreUnknownSend = Effect.fnUntraced(function* (
   registry: Registry,
   ref: SessionKey,
-  displayedVersion: number,
+  displayed: DraftRevision,
+  expected: DraftRecovery,
 ) {
   const atom = sendAttemptAtom(sessionKey(ref));
   const attempt = registry.get(atom);
   const failed = failedDraftEditAtom(sessionKey(ref));
   const recovery = attempt?.unknown === true ? attempt : registry.get(failed);
-  if (recovery === undefined) return false;
-  const restored = yield* replaceSharedDraft(registry, ref, recovery.content, displayedVersion);
+  if (recovery !== expected) return false;
+  const restored = yield* replaceSharedDraft(registry, ref, recovery.content, displayed);
   if (restored === undefined) return false;
   if (registry.get(atom) === recovery) registry.set(atom, undefined);
   if (registry.get(failed) === recovery) registry.set(failed, undefined);

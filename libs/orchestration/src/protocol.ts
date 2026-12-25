@@ -660,6 +660,7 @@ const RpcLogPage = Schema.Struct({
   hasMore: Schema.Boolean,
 });
 export const CommandResult = Schema.Struct({
+  cancelled: Schema.optionalKey(Schema.Boolean),
   commandId: CommandId,
   draftVersion: Schema.optionalKey(Schema.Int),
   directoryCount: Schema.optionalKey(Schema.Int),

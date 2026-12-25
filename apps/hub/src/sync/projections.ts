@@ -86,14 +86,19 @@ const holderView = holderViewOf as <H extends SessionSnapshot | SubagentSnapshot
 /** By snapshot, not by Session: a row also reflects its Subagent sessions. */
 const sessionSummaries = memoize((snapshot: BackendHarnessSnapshot) =>
   Object.fromEntries(
-    Object.entries(snapshot.sessions).map(([id, session]) => [
-      id,
-      {
-        needsInput: hasPendingInteraction(session) || subagentRollUp(snapshot.subagents, id).needsInput,
-        running: sessionHasLiveWork(snapshot, session),
-        status: session.status,
-      },
-    ]),
+    Object.entries(snapshot.sessions).map(([id, session]) => {
+      const running = sessionHasLiveWork(snapshot, session);
+      return [
+        id,
+        {
+          ...(session.cwd === undefined ? {} : { cwd: session.cwd }),
+          needsInput: hasPendingInteraction(session) || subagentRollUp(snapshot.subagents, id).needsInput,
+          relocationBusy: session.pendingClientRequest !== undefined || running,
+          running,
+          status: session.status,
+        },
+      ];
+    }),
   ),
 );
 
@@ -126,7 +131,7 @@ const summaryView = (registry: AtomRegistry.AtomRegistry): SummaryFeedState => (
 const draftView = memoize(({ accepted: _accepted, ...draft }: SharedComposerDraft) => draft);
 
 const sendReceipts = memoize((accepted: NonNullable<SharedComposerDraft['accepted']>) =>
-  [...accepted].map(([draftVersion, commandId]) => ({ commandId, draftVersion })),
+  [...accepted].map(([draftVersion, receipt]) => ({ ...receipt, draftVersion })),
 );
 
 export const feedView = (

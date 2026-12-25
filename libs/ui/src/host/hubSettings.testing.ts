@@ -6,15 +6,15 @@ import type { AtomRegistry } from 'effect/reactivity';
 import { currentUserSettings, userSettingsDocumentAtom } from '../atoms/userSettings/userSettingsDocument.atoms.ts';
 import { hubControlAtom } from './hubControl.ts';
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  Predicate.isObject(value) && !Array.isArray(value);
-
 const merge = (settings: Record<string, unknown>, patch: Record<string, unknown>): Record<string, unknown> => {
   const result = new Map(Object.entries(settings));
   for (const [key, value] of Object.entries(patch)) {
     const previous = result.get(key);
-    if (value === null) result.delete(key);
-    else result.set(key, isRecord(value) ? merge(isRecord(previous) ? previous : {}, value) : value);
+    if (value === null) {
+      result.delete(key);
+    } else {
+      result.set(key, Predicate.isObject(value) ? merge(Predicate.isObject(previous) ? previous : {}, value) : value);
+    }
   }
   return Object.fromEntries(result);
 };

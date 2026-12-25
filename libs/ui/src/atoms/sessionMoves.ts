@@ -3,7 +3,7 @@
  * it. Project relocation also reopens active sessions in this Harness.
  */
 import { normalizeProjectPath } from '@lib/hoa-home/projectPaths';
-import type { BackendHarnessSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { BackendHarnessSnapshot, SessionSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
 import { ALL_AGENT_LAUNCH_TARGETS } from '@lib/orchestration/harness/agentLaunchTarget';
 import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
 import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
@@ -143,6 +143,15 @@ export const previewRelocation = Effect.fn('previewRelocation')(function* (
   return { cwd, fromCwd, sessions, project } satisfies RelocationPreview;
 });
 
+/** Summary-only Sessions from an older Hub may omit their live cwd. The Hub rechecks it before closing. */
+export const needsRelocationReopen = (
+  session: SessionSnapshot | undefined,
+  target: RelocatingSession,
+  hubMode: boolean,
+): boolean =>
+  needsReopen(session, { cwd: target.reopenCwd }) ||
+  (hubMode && session?.status === 'active' && session.cwd === undefined && target.from !== target.reopenCwd);
+
 /** Whether this Harness can move an open session: its Agent loads sessions and is verified to honor a changed folder. */
 export const canReopenElsewhere = (snapshot: BackendHarnessSnapshot, launchTarget: AgentLaunchTarget): boolean =>
   snapshot.agentCapabilities.sessionLoad && honorsReopenCwd(launchTarget);
@@ -157,7 +166,7 @@ const reopenRelocatedSession = Effect.fnUntraced(function* (
   if (registry.get(hubSessionModeAtom)) {
     return yield* runHubAction(registry, {
       op: 'reopenRelocated',
-      input: { ...target, cwd: destination, allowInterruptions },
+      input: { launchTarget: target.launchTarget, sessionId: target.sessionId, cwd: destination, allowInterruptions },
     }).pipe(
       Effect.as(true),
       Effect.orElseSucceed(() => false),
@@ -232,11 +241,12 @@ export const saveRelocation = Effect.fn('saveRelocation')(function* (
   yield* reloadAfterSave(registry);
 
   let failed = 0;
-  for (const target of sessions) {
+  const hubMode = registry.get(hubSessionModeAtom);
+  for (const target of preview.sessions) {
     // A session already in its destination (an external worktree) is left alone.
     const session = registry.get(backendHarnessSnapshotAtom(target.launchTarget)).sessions[target.sessionId];
     if (
-      needsReopen(session, { cwd: target.reopenCwd }) &&
+      needsRelocationReopen(session, target, hubMode) &&
       !(yield* reopenRelocatedSession(
         registry,
         target,

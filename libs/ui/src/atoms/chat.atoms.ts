@@ -44,8 +44,8 @@ export type ElicitationReply =
 export const cancelPrompt = (registry: AtomRegistry.AtomRegistry, arg: SessionRef) =>
   Effect.gen(function* () {
     if (registry.get(hubSessionModeAtom)) {
-      yield* runHubAction(registry, { op: 'cancel', input: arg });
-      return true;
+      const result = yield* runHubAction(registry, { op: 'cancel', input: arg });
+      return result.cancelled === true;
     }
     const session = registry.get(backendHarnessSnapshotAtom(arg.launchTarget)).sessions[arg.sessionId];
     if (!isRewindPending(session)) {
@@ -81,8 +81,8 @@ export const createChatAtoms = (runtime: HostRuntimeBag) => {
           if (get(hubSessionModeAtom)) {
             const input =
               child.kind === 'spawned' ? { launchTarget: child.launchTarget, sessionId: child.sessionId } : arg;
-            yield* runHubAction(get.registry, { op: 'cancel', input });
-            return true;
+            const result = yield* runHubAction(get.registry, { op: 'cancel', input });
+            return result.cancelled === true;
           }
           // A Spawned subagent session is a root on its own launch target: its Prompt turn cancel (soft-cancel, Pending
           // interactions resolved) does the work, not a raw `session/cancel`.

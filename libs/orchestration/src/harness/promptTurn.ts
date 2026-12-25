@@ -101,7 +101,9 @@ export const hasAcceptedSend = (
   draft: SharedComposerDraft | undefined,
   draftVersion: number,
   commandId: string,
-): boolean => draft?.accepted?.has(draftVersion) === true || [...(draft?.accepted?.values() ?? [])].includes(commandId);
+): boolean =>
+  draft?.accepted?.has(draftVersion) === true ||
+  [...(draft?.accepted?.values() ?? [])].some(receipt => receipt.commandId === commandId);
 
 export type PromptTurnInput = {
   readonly acceptance?: { readonly commandId: string; readonly draftVersion: number };

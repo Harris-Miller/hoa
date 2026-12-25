@@ -216,3 +216,26 @@ it.effect('allows an oversized restored draft to be trimmed one image at a time'
     assert.strictEqual(yield* replace(3, attachments.slice(3)), 'ok');
   }).pipe(Effect.scoped),
 );
+
+it.effect('restores a queued prompt even when there is no active turn to cancel', () =>
+  Effect.gen(function* () {
+    const { registry, envelope, run } = yield* setup({});
+    const ref = { launchTarget: 'mock-acp', sessionId: 'cancel' } as const;
+    const cancel = { ...envelope, op: 'cancel', input: ref } as const;
+    updateHarnessSnapshot(registry, ref.launchTarget, snapshot => ({
+      ...snapshot,
+      drafts: {
+        [ref.sessionId]: {
+          attachments: [],
+          text: 'current',
+          version: 2,
+          queued: { attachments: [], text: 'queued', version: 1 },
+        },
+      },
+    }));
+    assert.strictEqual(yield* run(cancel), 'ok');
+    const draft = registry.get(backendHarnessSnapshotAtom(ref.launchTarget)).drafts?.[ref.sessionId];
+    assert.strictEqual(draft?.text, 'queued\ncurrent');
+    assert.isUndefined(draft?.queued);
+  }).pipe(Effect.scoped),
+);

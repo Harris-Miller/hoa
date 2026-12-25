@@ -62,6 +62,11 @@ type TurnHooks = {
   readonly canDispatch: (ref: SessionKey) => boolean;
 };
 
+export type CommandReply = (
+  status: CommandResult['status'],
+  details?: Omit<CommandResult, 'commandId' | 'status' | 'type'>,
+) => void;
+
 export const makeComposerCommands = (
   harness: Pick<HubHarness, 'registry' | 'cancel' | 'rewind' | 'sendDraft' | 'steerDraft'>,
   fork: (effect: Effect.Effect<void>) => unknown,
@@ -261,11 +266,7 @@ export const makeComposerCommands = (
     });
   };
 
-  const run = (
-    command: ComposerCommand,
-    reply: (status: CommandResult['status'], session?: SessionKey, image?: InlineImage, draftVersion?: number) => void,
-    hooks: TurnHooks,
-  ): Effect.Effect<unknown, unknown> => {
+  const run = (command: ComposerCommand, reply: CommandReply, hooks: TurnHooks): Effect.Effect<unknown, unknown> => {
     const { input } = command;
     const { launchTarget, sessionId } = input;
     switch (command.op) {
@@ -276,21 +277,17 @@ export const makeComposerCommands = (
       case 'getImage':
         return Effect.sync(() => {
           const image = images.get(sessionKey(input))?.stored.get(command.input.id)?.wire;
-          reply(image === undefined ? 'refused' : 'ok', undefined, image);
+          if (image === undefined) reply('refused');
+          else reply('ok', { image });
         });
       case 'cancel':
-        return Effect.sync(() => {
+        return Effect.gen(function* () {
           stopWaitingToDispatch(input);
           restoreQueue(input);
-        }).pipe(
-          Effect.andThen(harness.cancel(input)),
-          Effect.tap(cancelled =>
-            Effect.sync(() => {
-              const child = committedHarnessSnapshot(harness.registry, launchTarget).subagents[sessionId];
-              reply(!cancelled && child?.kind === 'native' ? 'refused' : 'ok');
-            }),
-          ),
-        );
+          const cancelled = yield* harness.cancel(input);
+          const child = committedHarnessSnapshot(harness.registry, launchTarget).subagents[sessionId];
+          reply(!cancelled && child?.kind === 'native' ? 'refused' : 'ok', { cancelled });
+        });
       case 'editQueued':
         return Effect.sync(() => {
           stopWaitingToDispatch(input);
@@ -447,6 +444,7 @@ export const makeComposerCommands = (
           }
           const key = sessionKey(input);
           let consumed: SessionImages | undefined;
+          let accepted = false;
           yield* harness
             .steerDraft(
               {
@@ -455,7 +453,9 @@ export const makeComposerCommands = (
                 text: draft.text,
                 canBegin: () => hooks.canDispatch(input),
                 onAccepted: Effect.sync(() => {
+                  accepted = true;
                   hooks.accept(input);
+                  reply('ok');
                 }),
                 beforeSteer: Effect.suspend(() => {
                   const applied = modifyHarnessSnapshot(harness.registry, launchTarget, current => {
@@ -506,10 +506,10 @@ export const makeComposerCommands = (
                       ];
                     });
                   }
-                  reply(error instanceof ImageAttachmentRejected ? 'image-failed' : 'refused');
+                  if (!accepted) reply(error instanceof ImageAttachmentRejected ? 'image-failed' : 'refused');
                 },
                 onSuccess: () => {
-                  reply('ok');
+                  if (!accepted) reply('ok');
                 },
               }),
               Effect.ensuring(
@@ -556,7 +556,8 @@ export const makeComposerCommands = (
             });
             return [next.drafts?.[sessionId]?.version, next];
           });
-          reply(version === undefined ? 'refused' : 'ok', undefined, undefined, version);
+          if (version === undefined) reply('refused');
+          else reply('ok', { draftVersion: version });
         });
       case 'send':
         return Effect.suspend(() => {

@@ -6,26 +6,42 @@ import { Atom } from 'effect/reactivity';
 import { projectRelocated, sessionsMoved } from '../analytics/catalog.ts';
 import { trackEvent } from '../analytics/trackEvent.ts';
 import type { HostRuntimeBag } from '../createHostRuntime.ts';
+import { hubFeedsAtom, hubSessionModeAtom } from '../host/hubControl.ts';
 import type { SessionTarget } from '../host/projectSessions.ts';
-import { needsReopen } from '../host/reopenCwd.ts';
 import { sessionDirectoriesBusyReason } from '../host/sessionDirectoriesLive.ts';
 import { backendHarnessSnapshotAtom } from './backendState.atoms.ts';
-import { canReopenElsewhere, previewMove, previewRelocation, saveMove, saveRelocation } from './sessionMoves.ts';
+import {
+  canReopenElsewhere,
+  needsRelocationReopen,
+  previewMove,
+  previewRelocation,
+  saveMove,
+  saveRelocation,
+} from './sessionMoves.ts';
 import type { MoveDestination, MovePreview, RelocationPreview } from './sessionMoves.ts';
 
 /** Whether saving `preview` would close a busy session: one `saveRelocation` reopens. */
 export const projectRelocationInterruptsWorkAtom = Atom.family((preview: RelocationPreview | undefined) =>
   Atom.make(get => {
     if (preview === undefined) return false;
-    return preview.sessions.some(({ destinationUsable, launchTarget, reopenCwd, sessionId }) => {
+    const hubMode = get(hubSessionModeAtom);
+    const summary = hubMode ? get(hubFeedsAtom).get('summary')?.state : undefined;
+    return preview.sessions.some(target => {
+      const { destinationUsable, launchTarget, sessionId } = target;
       if (!destinationUsable || !MOUNTED_AGENT_LAUNCH_TARGETS.includes(launchTarget)) return false;
       const snapshot = get(backendHarnessSnapshotAtom(launchTarget));
       const session = snapshot.sessions[sessionId];
+      const row =
+        summary !== undefined && 'providers' in summary
+          ? summary.providers[launchTarget].sessions[sessionId]
+          : undefined;
       return (
         session?.status === 'active' &&
         canReopenElsewhere(snapshot, launchTarget) &&
-        needsReopen(session, { cwd: reopenCwd }) &&
-        sessionDirectoriesBusyReason(snapshot, session) !== undefined
+        needsRelocationReopen(session, target, hubMode) &&
+        (row?.relocationBusy === true ||
+          row?.needsInput === true ||
+          sessionDirectoriesBusyReason(snapshot, session) !== undefined)
       );
     });
   }),

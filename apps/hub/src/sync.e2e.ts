@@ -242,6 +242,7 @@ describe('session sync', () => {
           window.client.received.find(frame => frame.type === 'commandResult' && frame.commandId === commandId),
         );
         assert.strictEqual(result.status, expected);
+        assert.strictEqual(result.cancelled, expected === 'ok' ? false : undefined);
       }
     }),
   );
@@ -331,7 +332,9 @@ describe('session sync', () => {
       second.subscribe(ref);
       yield* harness.prompt(ref, 'go').pipe(Effect.forkScoped);
       const pending = (yield* second.session(ref, waiting)).session!.pendingPermission!;
-      assert.strictEqual((yield* first.command('cancel', 'cancel', ref)).status, 'ok');
+      const cancelled = yield* first.command('cancel', 'cancel', ref);
+      assert.strictEqual(cancelled.status, 'ok');
+      assert.isTrue(cancelled.cancelled);
       const reply = yield* second.command('late', 'answerPermission', {
         ...ref,
         interactionId: pending.id,

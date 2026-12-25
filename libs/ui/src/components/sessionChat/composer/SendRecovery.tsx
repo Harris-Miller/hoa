@@ -9,24 +9,26 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 
 import { restoreUnknownSendAtomFn } from '../../../atoms/boundHarnessAtoms.ts';
 import { failedDraftEditAtom, sendAttemptAtom } from '../../../atoms/sharedComposer.ts';
-import { hubFeedsAtom, sessionFeed } from '../../../host/hubControl.ts';
+import type { DraftRecovery, DraftRevision } from '../../../atoms/sharedComposer.ts';
+import { hubControlAtom, hubFeedsAtom, sessionFeed } from '../../../host/hubControl.ts';
 
 export const SendRecovery: FC<{ readonly session: SessionKey }> = ({ session }) => {
   const attempt = useAtomValue(sendAttemptAtom(sessionKey(session)));
   const failed = useAtomValue(failedDraftEditAtom(sessionKey(session)));
   const recovery = attempt?.unknown === true ? attempt : failed;
   const feed = sessionFeed(useAtomValue(hubFeedsAtom), session);
+  const instance = useAtomValue(hubControlAtom)?.instance;
   const restore = useAtomSet(restoreUnknownSendAtomFn, { mode: 'promise' });
-  const [confirm, setConfirm] = useState<number | undefined>(undefined);
+  const [confirm, setConfirm] = useState<{ displayed: DraftRevision; recovery: DraftRecovery } | undefined>(undefined);
   const [error, setError] = useState(false);
   const [busy, setBusy] = useState(false);
   if (recovery === undefined) return null;
 
-  const apply = async (version: number) => {
+  const apply = async (displayed: DraftRevision, expected: DraftRecovery) => {
     setBusy(true);
     setError(false);
     try {
-      setError(!(await restore({ ref: session, version })));
+      setError(!(await restore({ ref: session, displayed, recovery: expected })));
     } catch {
       setError(true);
     } finally {
@@ -38,7 +40,7 @@ export const SendRecovery: FC<{ readonly session: SessionKey }> = ({ session }) 
   const draft = feed?.state?.draft;
   const version = draft?.version ?? 0;
   const newerDraft =
-    (attempt?.unknown !== true || version !== recovery.version) &&
+    (attempt?.unknown !== true || instance !== recovery.instance || version !== recovery.version) &&
     draft !== undefined &&
     draft !== null &&
     (draft.text.trim() !== '' || draft.attachments.length > 0 || draft.queued !== undefined);
@@ -47,17 +49,21 @@ export const SendRecovery: FC<{ readonly session: SessionKey }> = ({ session }) 
       <p className="text-sm text-warning" role="status">
         {attempt?.unknown === true
           ? 'This prompt may already have been sent.'
-          : 'Your draft edit could not be confirmed.'}
+          : recovery.reason === 'send-refused'
+            ? 'This prompt could not be sent. You can restore your attempt to the Composer.'
+            : 'Your draft edit could not be confirmed.'}
       </p>
       {recovery.content.draft.trim() === '' ? null : <p className="truncate text-sm">{recovery.content.draft}</p>}
       {recovery.content.attachments.length === 0 ? null : (
         <p className="text-sm text-muted-foreground">{recovery.content.attachments.length} attached images</p>
       )}
       <Button
-        disabled={busy || feed?.recovering !== false}
+        disabled={busy || instance === undefined || feed?.recovering !== false}
         onClick={() => {
-          if (newerDraft) setConfirm(version);
-          else apply(version);
+          if (instance === undefined) return;
+          const displayed = { instance, version };
+          if (newerDraft) setConfirm({ displayed, recovery });
+          else apply(displayed, recovery);
         }}
         size="sm"
         type="button"
@@ -97,7 +103,7 @@ export const SendRecovery: FC<{ readonly session: SessionKey }> = ({ session }) 
               disabled={busy}
               type="button"
               onClick={() => {
-                if (confirm !== undefined) apply(confirm);
+                if (confirm !== undefined) apply(confirm.displayed, confirm.recovery);
               }}
             >
               Restore to Composer

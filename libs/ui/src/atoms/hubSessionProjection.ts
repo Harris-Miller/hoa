@@ -67,6 +67,7 @@ export const publishHubFeed = (
             id,
             {
               ...initialSessionSnapshot(id, row.status),
+              ...(row.cwd === undefined ? {} : { cwd: row.cwd }),
               ...(row.running ? { pendingClientRequest: 'prompt' as const } : {}),
             },
           ]),

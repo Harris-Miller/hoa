@@ -278,7 +278,7 @@ flowchart TD
 ```
 
 - **Directories.** A moved session's **Reopen cwd** (saved on its Hub store row) comes first and is never swapped for another folder; providers not verified to honor it are not asked. Otherwise the cwd comes from the History row, else from the snapshot ([desktop ADR 0005](../../apps/desktop/docs/adr/0005-user-selected-session-cwd.md)). If that folder is gone, the owning Project's folder is sent for that one call, and the stored cwd does not change. Additional directories are re-sent as stored, except for a session made from a Workspace file: the file's current folders replace the stored list, unless the user edited that list or the file cannot be read. The original system prompt is re-sent as stored.
-- **Project relocation.** After the Hub commits the Project and its Reopen cwds, the Harness closes and loads, with the saved cwd, the supported active sessions that are running elsewhere. One whose destination folder is missing is left running. Every attached window follows, because they share the session.
+- **Project relocation.** After the Hub commits the Project and its Reopen cwds, the Harness closes and loads, with the saved cwd, the supported active sessions that are running elsewhere. One whose destination folder is missing is left running. Every attached window follows, because they share the session. The summary feed includes the live folder and busy state so a window can preview interruptions for sessions it has never attached to.
 - **Load or resume** follows [desktop ADR 0004](../../apps/desktop/docs/adr/0004-activate-load-vs-resume-heuristic.md) and [0026](../../apps/desktop/docs/adr/0026-refuse-unsupported-session-reopening.md).
 
 ### Prompt turn
@@ -302,9 +302,11 @@ flowchart TD
   CANCEL["Prompt turn cancel"] --> UNQ["Unqueue into the shared Composer draft"] --> SC["session/cancel<br/>a later failure counts as cancelled"]
 ```
 
-The Composer uses the same rule to show its button. Queue moves the submitted draft into the Session's Queued message, appending to any content already queued. Queue Edit and Cancel that unqueues a message restore it ahead of the current shared Composer draft. A Queued message can start after the current turn ends when a connected window is attached. If the last attachment expires first, the Hub discards the Queued message.
+The Composer uses the same rule to show its button. Queue moves the submitted draft into the Session's Queued message, appending to any content already queued. Queue Edit and Cancel that unqueues a message restore it ahead of the current shared Composer draft. A Queued message can start after the current turn ends when a connected window is attached. If the last attachment expires first, the Hub discards the Queued message. The window that first queued the message records `prompt_sent` when the Hub publishes its acceptance receipt, using the attachment count at admission. Successful Steering records the event when the Provider accepts the message or the fallback starts a Prompt turn.
 
 **Edit from here** (`editFromHere.ts`) uses the Harness request gate at confirmation and again before dispatch. It holds the `rewind` Pending client request through image preflight, Rewind, and draft restoration. Send, Steering, Config changes and draft edits are blocked while it is held. Images still being attached wait. The Hub restores the recalled content to the shared Composer draft and publishes the updated Session state. Prompt turn cancel is unavailable during Rewind.
+
+When a Send is refused after the shared draft changes, the originating window keeps the attempted content for explicit recovery. For an unknown Send, an occupied draft requires confirmation when the Hub instance or draft version differs from the attempt. A failed edit or refused Send always requires confirmation before replacing an occupied draft. The restore is conditional on the Hub instance and the exact draft version the window displayed.
 
 The steering and queueing rules are in [desktop ADR 0018](../../apps/desktop/docs/adr/0018-steer-in-flight-turn-never-queue.md) and [0020](../../apps/desktop/docs/adr/0020-queue-one-message-while-steering-supported.md).
 

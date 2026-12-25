@@ -89,6 +89,7 @@ import {
   restoreUnknownSend,
   submitSharedDraft,
 } from './sharedComposer.ts';
+import type { DraftRecovery, DraftRevision } from './sharedComposer.ts';
 import { midTurnSendModeAtom } from './userSettings/userSettingsDocument.atoms.ts';
 import type { MidTurnSend } from './userSettings/userSettingsDocument.atoms.ts';
 import {
@@ -517,11 +518,12 @@ export const createComposerAtoms = (runtime: HostRuntimeBag) => {
       (
         arg: {
           readonly ref: { readonly launchTarget: AgentLaunchTarget; readonly sessionId: string };
-          readonly version: number;
+          readonly displayed: DraftRevision;
+          readonly recovery: DraftRecovery;
         },
         get: Atom.FnContext,
       ) =>
-        restoreUnknownSend(get.registry, arg.ref, arg.version).pipe(
+        restoreUnknownSend(get.registry, arg.ref, arg.displayed, arg.recovery).pipe(
           trackEvent<boolean>(promptRestored(arg.ref.launchTarget), restored => restored),
           Effect.withSpan('restoreUnknownSendAtomFn', { root: true }),
         ),

@@ -61,4 +61,18 @@ describe('feed assembler', () => {
     assert.strictEqual(bad('{"state":{"draft":null}}', 'snapshot'), 'Gap');
     assert.strictEqual(assembler.accept(changes(2))._tag, 'Applied');
   });
+  it('rejects malformed queued drafts before projecting the revision', () => {
+    const assembler = makeFeedAssembler();
+    const draft = { attachments: [], text: 'draft', version: 4 };
+    const update = (queued: unknown) =>
+      chunk({ data: JSON.stringify({ state: { ...state, draft: { ...draft, queued } } }) });
+    assert.strictEqual(assembler.accept(update({}))._tag, 'Gap');
+    assert.strictEqual(
+      assembler.accept(
+        update({ ...draft, attachments: [{ id: 'picture', mimeType: 'image/png', name: 'picture', uri: {} }] }),
+      )._tag,
+      'Gap',
+    );
+    assert.strictEqual(assembler.accept(update(draft))._tag, 'Applied');
+  });
 });

@@ -77,7 +77,6 @@ import type {
   FeedChunkFrame,
   FeedRef,
   HubToolName,
-  InlineImage,
   PatchSettingsFrame,
   PatchSettingsResult,
   SelectionChangedFrame,
@@ -111,6 +110,7 @@ import type { HubHarness } from '../harness.ts';
 import type { CallResult } from '../state.ts';
 import type { makeHubStore } from '../store/hubStore.ts';
 import { makeComposerCommands } from './composerCommands.ts';
+import type { CommandReply } from './composerCommands.ts';
 import { DEFAULT_FEED_LIMITS, makeFeedSender } from './feedSender.ts';
 import type { FeedLimits, FeedSender } from './feedSender.ts';
 import { feedSources, feedView, permissionView } from './projections.ts';
@@ -666,7 +666,7 @@ export const makeSessionSync = Effect.fnUntraced(function* (
     origin: Window,
     generation: number,
     navigate: boolean,
-    reply: (status: CommandResult['status'], session?: SessionKey) => void,
+    reply: CommandReply,
   ) {
     const sourceKey = sessionKey(source);
     const reservation = origin.handoffRunning!;
@@ -767,7 +767,7 @@ export const makeSessionSync = Effect.fnUntraced(function* (
                 } else {
                   notifyAttachmentChange();
                 }
-                reply('accepted', target);
+                reply('accepted', { session: target });
               }),
               text,
             });
@@ -950,14 +950,7 @@ export const makeSessionSync = Effect.fnUntraced(function* (
   const runCommand = (
     command: SessionCommand,
     origin: Window,
-    reply: (
-      status: CommandResult['status'],
-      session?: SessionKey,
-      image?: InlineImage,
-      draftVersion?: number,
-      directoryCount?: number,
-      directoryRefusal?: CommandResult['directoryRefusal'],
-    ) => void,
+    reply: CommandReply,
   ): Effect.Effect<unknown, unknown> => {
     const { input } = command;
     const { launchTarget, sessionId } = input;
@@ -1153,7 +1146,7 @@ export const makeSessionSync = Effect.fnUntraced(function* (
             return;
           }
           select(origin, forked);
-          reply('ok', forked);
+          reply('ok', { session: forked });
         });
       case 'importSession':
         return Effect.gen(function* () {
@@ -1202,7 +1195,7 @@ export const makeSessionSync = Effect.fnUntraced(function* (
             origin.attached.set(sessionKey(ref), ref);
             notifyAttachmentChange();
           }
-          reply('ok', ref);
+          reply('ok', { session: ref });
         });
       case 'activate': {
         const keepSelection = command.input.keepSelection === true;
@@ -1238,7 +1231,7 @@ export const makeSessionSync = Effect.fnUntraced(function* (
             origin.attached.set(sessionKey(input), input);
             notifyAttachmentChange();
           }
-          reply('ok', input);
+          reply('ok', { session: input });
         });
       }
       case 'setBoundWorkspaceFile':
@@ -1400,7 +1393,7 @@ export const makeSessionSync = Effect.fnUntraced(function* (
               };
             });
           }
-          reply('ok', undefined, undefined, undefined, directories?.length);
+          reply('ok', directories === undefined ? undefined : { directoryCount: directories.length });
         });
       case 'reopenRelocated':
         return harness
@@ -1658,21 +1651,10 @@ export const makeSessionSync = Effect.fnUntraced(function* (
             }
             case 'command': {
               const window = windowId === undefined ? undefined : windows.get(windowId);
-              const reply = (
-                status: CommandResult['status'],
-                session?: SessionKey,
-                image?: InlineImage,
-                draftVersion?: number,
-                directoryCount?: number,
-                directoryRefusal?: CommandResult['directoryRefusal'],
-              ) => {
+              const reply: CommandReply = (status, details) => {
                 send({
+                  ...details,
                   commandId: message.commandId,
-                  ...(draftVersion === undefined ? {} : { draftVersion }),
-                  ...(directoryCount === undefined ? {} : { directoryCount }),
-                  ...(directoryRefusal === undefined ? {} : { directoryRefusal }),
-                  ...(image === undefined ? {} : { image }),
-                  ...(session === undefined ? {} : { session }),
                   status,
                   type: 'commandResult',
                 });
@@ -1688,7 +1670,12 @@ export const makeSessionSync = Effect.fnUntraced(function* (
                       Effect.tap(result =>
                         Effect.sync(() => {
                           if (saved.deleted === true) reply('unavailable');
-                          else reply(result.status, result.session);
+                          else {
+                            reply(
+                              result.status,
+                              result.session === undefined ? undefined : { session: result.session },
+                            );
+                          }
                         }),
                       ),
                     ),
@@ -1705,7 +1692,12 @@ export const makeSessionSync = Effect.fnUntraced(function* (
                       Effect.tap(result =>
                         Effect.sync(() => {
                           if (firstSend.deleted === true) reply('refused');
-                          else reply(result.status === 'accepted' ? 'already-accepted' : result.status, result.session);
+                          else {
+                            reply(
+                              result.status === 'accepted' ? 'already-accepted' : result.status,
+                              result.session === undefined ? undefined : { session: result.session },
+                            );
+                          }
                         }),
                       ),
                       Effect.asVoid,
@@ -1767,7 +1759,7 @@ export const makeSessionSync = Effect.fnUntraced(function* (
                   if (status !== 'accepted' && window.firstSends.get(commandId) === receipt) {
                     window.firstSends.delete(commandId);
                   }
-                  reply(status, session);
+                  reply(status, session === undefined ? undefined : { session });
                 };
                 let retryable: SessionKey | undefined;
                 markActive(window);
@@ -2004,7 +1996,7 @@ export const makeSessionSync = Effect.fnUntraced(function* (
                     Effect.catch(error =>
                       Effect.sync(() => {
                         if (error instanceof DirectoryEditRefused) {
-                          reply('refused', undefined, undefined, undefined, undefined, error.reason);
+                          reply('refused', { directoryRefusal: error.reason });
                         } else reply('failed');
                       }),
                     ),

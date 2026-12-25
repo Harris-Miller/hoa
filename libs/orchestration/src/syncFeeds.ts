@@ -52,7 +52,11 @@ export type FeedHolder<H> = H extends unknown
 
 export type SessionFeedState = {
   /** Send receipts retained by the Hub even after the active transcript is released. */
-  readonly acceptedSends?: readonly { readonly commandId: string; readonly draftVersion: number }[];
+  readonly acceptedSends?: readonly {
+    readonly commandId: string;
+    readonly draftVersion: number;
+    readonly attachmentCount?: number;
+  }[];
   readonly draft: Omit<SharedComposerDraft, 'accepted'> | null;
   readonly handoffReady?: boolean;
   readonly handoffDocument?: string;
@@ -62,6 +66,8 @@ export type SessionFeedState = {
 };
 
 export type FeedSessionSummary = {
+  readonly cwd?: string;
+  readonly relocationBusy?: boolean;
   readonly needsInput: boolean;
   readonly running: boolean;
   readonly status: SessionStatus;
@@ -129,18 +135,36 @@ const holderFields = {
   waitingPermissions: Schema.optional(Schema.Array(interaction)),
 };
 
+const draftContentFields = {
+  attachments: Schema.Array(
+    Schema.Struct({
+      id: Schema.String,
+      mimeType: Schema.String,
+      name: Schema.String,
+      uri: Schema.optionalKey(Schema.String),
+    }),
+  ),
+  text: Schema.String,
+  version: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+};
+
 const sessionShape = Schema.Struct({
   acceptedSends: Schema.optionalKey(
-    Schema.Array(Schema.Struct({ commandId: Schema.String, draftVersion: Schema.Number })),
+    Schema.Array(
+      Schema.Struct({
+        commandId: Schema.String,
+        draftVersion: draftContentFields.version,
+        attachmentCount: Schema.optionalKey(draftContentFields.version),
+      }),
+    ),
   ),
   handoffReady: Schema.optionalKey(Schema.Boolean),
   handoffDocument: Schema.optionalKey(Schema.String),
   handoffLocksSend: Schema.optionalKey(Schema.Boolean),
   draft: Schema.NullOr(
     Schema.Struct({
-      attachments: Schema.Array(Schema.Struct({ id: Schema.String, mimeType: Schema.String, name: Schema.String })),
-      text: Schema.String,
-      version: Schema.Number,
+      ...draftContentFields,
+      queued: Schema.optional(Schema.Struct(draftContentFields)),
     }),
   ),
   session: Schema.NullOr(
@@ -203,7 +227,13 @@ const providerShape = Schema.Struct({
   sessionHistory: Schema.Array(Schema.Struct({ cwd: Schema.String, sessionId: Schema.String })),
   sessions: Schema.Record(
     Schema.String,
-    Schema.Struct({ needsInput: Schema.Boolean, running: Schema.Boolean, status }),
+    Schema.Struct({
+      cwd: Schema.optionalKey(Schema.String),
+      needsInput: Schema.Boolean,
+      relocationBusy: Schema.optionalKey(Schema.Boolean),
+      running: Schema.Boolean,
+      status,
+    }),
   ),
 });
 
