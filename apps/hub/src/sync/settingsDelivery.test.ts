@@ -1,11 +1,15 @@
 import { Socket } from 'node:net';
 
 import { assert, it } from '@effect/vitest';
+import { MAX_CLIENT_FRAME_BYTES, SettingsChunkFrame } from '@lib/orchestration/protocol';
 import type { SettingsChangedFrame } from '@lib/orchestration/protocol';
-import { Deferred, Effect, Fiber } from 'effect';
+import { Effect, Fiber, Queue, Schema } from 'effect';
 import { TestClock } from 'effect/testing';
 
-import { awaitWritable, makeSettingsDelivery } from './settingsDelivery.ts';
+import { makeHubState } from '../state.ts';
+import { awaitWritable, makeClientDelivery } from './settingsDelivery.ts';
+
+const decodeChunk = Schema.decodeUnknownSync(Schema.fromJsonString(SettingsChunkFrame));
 
 const snapshot = (revision: number): SettingsChangedFrame => ({
   revision,
@@ -13,40 +17,73 @@ const snapshot = (revision: number): SettingsChangedFrame => ({
   type: 'settingsChanged',
 });
 
-it.effect('disconnects a slow settings subscriber when pending revisions exceed the byte budget', () =>
+it.effect('recovers a lagging snapshot while store replies and notifications reach healthy clients', () =>
   Effect.gen(function* () {
-    const entered = yield* Deferred.make<undefined>();
-    const frames: string[] = [];
-    let disconnected = false;
-    const budget = Buffer.byteLength(JSON.stringify(snapshot(0))) * 2;
-    const slow = yield* makeSettingsDelivery(
+    const state = makeHubState();
+    const socket = new Socket();
+    let blocked = false;
+    Object.defineProperty(socket, 'writableNeedDrain', { get: () => blocked });
+    const slowFrames = yield* Queue.unbounded<string>();
+    const healthyFrames = yield* Queue.unbounded<string>();
+    const budget = Buffer.byteLength(JSON.stringify(snapshot(0)));
+    const slow = yield* makeClientDelivery(
       wire =>
-        Effect.gen(function* () {
-          frames.push(wire);
-          yield* Deferred.succeed(entered, undefined);
-          yield* Effect.never;
+        Effect.sync(() => {
+          blocked = true;
+          Queue.offerUnsafe(slowFrames, wire);
         }),
-      () => {
-        disconnected = true;
-      },
-      budget,
+      awaitWritable(socket, 100),
+      () => socket.destroy(),
+      budget * 4,
     );
-    slow(snapshot(0));
-    yield* Deferred.await(entered);
-    slow(snapshot(1));
-    assert.isFalse(disconnected);
-    slow(snapshot(2));
-    assert.isTrue(disconnected);
-    assert.deepStrictEqual(frames, [JSON.stringify(snapshot(0))]);
+    const healthy = yield* makeClientDelivery(
+      wire => Queue.offer(healthyFrames, wire).pipe(Effect.asVoid),
+      Effect.succeed(true),
+      () => assert.fail('healthy client overflowed'),
+      budget * 4,
+    );
+    state.addClient({ appSessionId: 'slow', close: Effect.void, kind: 'test', send: slow.send });
+    state.addClient({ appSessionId: 'healthy', close: Effect.void, kind: 'test', send: healthy.send });
 
-    const received = yield* Deferred.make<string>();
-    const reconnected = yield* makeSettingsDelivery(
-      wire => Deferred.succeed(received, wire).pipe(Effect.asVoid),
-      () => assert.fail('reconnect overflowed'),
-      budget,
-    );
-    reconnected(snapshot(2));
-    assert.strictEqual(yield* Deferred.await(received), JSON.stringify(snapshot(2)));
+    slow.sendSettings({ ...snapshot(0), settings: { hiddenCommands: ['x'.repeat(MAX_CLIENT_FRAME_BYTES)] } });
+    const first = decodeChunk(yield* Queue.take(slowFrames));
+    assert.strictEqual(first.type, 'settingsChunk');
+    assert.strictEqual(first.index, 0);
+    const reply1 = { requestId: 'first', status: 'ok', type: 'patchSettingsResult' } as const;
+    const reply2 = { requestId: 'second', status: 'ok', type: 'patchSettingsResult' } as const;
+    slow.sendSettings(snapshot(1));
+    slow.sendSettings(reply1);
+    slow.sendSettings({ ...snapshot(2), settings: { hiddenCommands: ['x'.repeat(budget * 4)] } });
+    slow.sendSettings(reply2);
+    const response = { requestId: 'store', type: 'storeResponse' };
+    const notification = { type: 'storeChanged' };
+    healthy.send(response);
+    yield* state.broadcast(notification);
+    assert.strictEqual(yield* Queue.take(healthyFrames), JSON.stringify(response));
+    assert.strictEqual(yield* Queue.take(healthyFrames), JSON.stringify(notification));
+
+    yield* TestClock.adjust(99);
+    assert.isFalse(socket.destroyed);
+    const drain = () => {
+      blocked = false;
+      socket.emit('drain');
+    };
+    drain();
+    assert.strictEqual(yield* Queue.take(slowFrames), JSON.stringify(notification));
+    for (let index = 1; index < first.count; index += 1) {
+      drain();
+      const chunk = decodeChunk(yield* Queue.take(slowFrames));
+      assert.strictEqual(chunk.revision, 0);
+      assert.strictEqual(chunk.index, index);
+    }
+    // Another revision supersedes the oversized pending snapshot before writes resume.
+    slow.sendSettings(snapshot(3));
+    for (const expected of [snapshot(3), reply1, reply2]) {
+      drain();
+      assert.strictEqual(yield* Queue.take(slowFrames), JSON.stringify(expected));
+    }
+    assert.isFalse(socket.destroyed);
+    socket.destroy();
   }).pipe(Effect.scoped),
 );
 

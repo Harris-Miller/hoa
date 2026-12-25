@@ -64,65 +64,123 @@ export const awaitWritable = (socket: TcpSocket, stallMs: number) =>
     );
   });
 
+type Wire = { readonly wire: string; readonly bytes: number };
 type Item =
   | { readonly type: 'snapshot'; readonly snapshot: Snapshot }
-  | { readonly type: 'reply'; readonly wire: string; readonly bytes: number };
+  | { readonly type: 'reply'; readonly frame: Wire };
 
-/** One ordered settings lane, independent of command and feed delivery. */
-export const makeSettingsDelivery = Effect.fnUntraced(function* (
+const toWire = (message: object): Wire => {
+  const wire = JSON.stringify(message);
+  return { bytes: Buffer.byteLength(wire), wire };
+};
+
+/** Producers enqueue synchronously. Only this connection's writer waits for TCP. */
+export const makeClientDelivery = Effect.fnUntraced(function* (
   send: (wire: string) => Effect.Effect<void>,
+  writable: Effect.Effect<boolean>,
   disconnect: () => void,
   budget: number,
 ) {
-  const outbox = yield* Queue.unbounded<Item>();
+  const wake = yield* Queue.sliding<undefined>(1);
+  const controls: Wire[] = [];
+  let settings: Item[] = [];
+  let controlBytes = 0;
   let snapshotBytes = 0;
   let replyBytes = 0;
+  let active: Generator<string> | undefined;
   let closed = false;
-  yield* Effect.addFinalizer(() =>
-    Effect.sync(() => {
-      closed = true;
-    }).pipe(Effect.andThen(Queue.shutdown(outbox))),
-  );
-  const overflow = () => {
+  const close = () => {
     closed = true;
+    controls.length = 0;
+    settings.length = 0;
+    active = undefined;
+  };
+  const overflow = () => {
+    close();
     disconnect();
+    Queue.offerUnsafe(wake, undefined);
+  };
+
+  const nextSettingsFrame = (): string | undefined => {
+    const chunk = active?.next();
+    if (chunk?.done === false) return chunk.value;
+    active = undefined;
+    const item = settings.shift();
+    if (item === undefined) return undefined;
+    if (item.type === 'reply') {
+      replyBytes -= item.frame.bytes;
+      return item.frame.wire;
+    }
+    snapshotBytes -= item.snapshot.bytes;
+    active = frames(item.snapshot);
+    const first = active.next();
+    return first.done === true ? undefined : first.value;
   };
 
   yield* Effect.gen(function* () {
-    const item = yield* Queue.take(outbox);
-    if (item.type === 'snapshot') {
-      for (const wire of frames(item.snapshot)) {
-        if (closed) break;
+    let preferControl = true;
+    while (!closed && (yield* writable) && !closed) {
+      let wire = preferControl ? undefined : nextSettingsFrame();
+      preferControl = true;
+      if (wire === undefined) {
+        const control = controls.shift();
+        if (control === undefined) {
+          wire = nextSettingsFrame();
+        } else {
+          controlBytes -= control.bytes;
+          ({ wire } = control);
+          preferControl = false;
+        }
+      }
+      if (wire === undefined) {
+        yield* Queue.take(wake);
+      } else {
         yield* send(wire);
         yield* Effect.yieldNow;
       }
-      snapshotBytes -= item.snapshot.bytes;
-    } else {
-      yield* send(item.wire);
-      replyBytes -= item.bytes;
     }
-  }).pipe(Effect.forever, Effect.forkScoped);
+  }).pipe(Effect.forkScoped);
+  yield* Effect.addFinalizer(() => Effect.sync(close));
 
-  return (frame: SettingsChangedFrame | PatchSettingsResult) => {
-    if (closed) return;
-    if (frame.type === 'settingsChanged') {
-      const snapshot = encode(frame);
-      // A single oversized revision can stream by itself, including on reconnect.
-      if (snapshotBytes !== 0 && snapshotBytes + snapshot.bytes > budget) {
+  return {
+    send: (message: object) => {
+      if (closed) return;
+      const frame = toWire(message);
+      // Allow one large response on an empty queue, including legacy store responses.
+      if (controlBytes !== 0 && controlBytes + frame.bytes > Math.max(budget, MAX_CLIENT_FRAME_BYTES)) {
         overflow();
         return;
       }
-      snapshotBytes += snapshot.bytes;
-      Queue.offerUnsafe(outbox, { snapshot, type: 'snapshot' });
-    } else {
-      const wire = JSON.stringify(frame);
-      const bytes = Buffer.byteLength(wire);
-      if (replyBytes + bytes > budget) {
-        overflow();
-        return;
+      controls.push(frame);
+      controlBytes += frame.bytes;
+      Queue.offerUnsafe(wake, undefined);
+    },
+    sendSettings: (frame: SettingsChangedFrame | PatchSettingsResult) => {
+      if (closed) return;
+      if (frame.type === 'settingsChanged') {
+        const snapshot = encode(frame);
+        const item = { snapshot, type: 'snapshot' } as const;
+        if (snapshotBytes !== 0 && snapshotBytes + snapshot.bytes > budget) {
+          // Keep the active revision intact. Put the latest pending snapshot before
+          // every reply that depended on a superseded revision.
+          const first = settings.findIndex(pending => pending.type === 'snapshot');
+          settings = settings.filter(pending => pending.type === 'reply');
+          settings.splice(first, 0, item);
+          snapshotBytes = snapshot.bytes;
+        } else {
+          settings.push(item);
+          snapshotBytes += snapshot.bytes;
+        }
+      } else {
+        const reply = toWire(frame);
+        if (replyBytes + reply.bytes > budget) {
+          overflow();
+          return;
+        }
+        replyBytes += reply.bytes;
+        settings.push({ frame: reply, type: 'reply' });
       }
-      replyBytes += bytes;
-      Queue.offerUnsafe(outbox, { bytes, type: 'reply', wire });
-    }
+      Queue.offerUnsafe(wake, undefined);
+    },
   };
 });

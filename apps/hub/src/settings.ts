@@ -30,7 +30,7 @@ const merge = (base: Record<string, unknown>, patch: object): Record<string, unk
 type PreferencePatch = { readonly providerEnabled: Readonly<Record<string, boolean>> };
 type WriteResult = 'ok' | 'save-failed' | 'stale-socket';
 
-export const makeHubSettings = Effect.fnUntraced(function* () {
+export const makeHubSettings = Effect.fnUntraced(function* (replace: Parameters<typeof replaceRawUserSettings>[2]) {
   const read = readRawUserSettings();
   const services = yield* Effect.context<Effect.Services<ReturnType<typeof replaceRawUserSettings>>>();
   let snapshot: SettingsChangedFrame = {
@@ -67,7 +67,7 @@ export const makeHubSettings = Effect.fnUntraced(function* () {
           }).pipe(
             Effect.mapError(error => (error._tag === 'PlatformError' ? ('read' as const) : ('malformed' as const))),
           );
-          yield* replaceRawUserSettings(next.source, patch).pipe(Effect.mapError(() => 'write' as const));
+          yield* replaceRawUserSettings(next.source, patch, replace).pipe(Effect.mapError(() => 'write' as const));
           const { settings } = next;
           snapshot = { revision: snapshot.revision + 1, settings, type: 'settingsChanged' };
           for (const listener of listeners) listener(snapshot);

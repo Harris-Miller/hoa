@@ -1,8 +1,9 @@
-import { AtomicFile, buildTarget, OS } from '@lib/context-services';
+import { buildTarget, OS } from '@lib/context-services';
 import type { BuildTarget } from '@lib/context-services';
 import { Effect, Redacted, Schema, Semaphore } from 'effect';
 import { FileSystem } from 'effect/FileSystem';
 import { Path } from 'effect/Path';
+import type { PlatformError } from 'effect/PlatformError';
 import { parseTree } from 'jsonc-parser';
 import type { Node } from 'jsonc-parser';
 
@@ -140,8 +141,11 @@ const patchSource = (source: string, node: Node | undefined, patch: object): str
 };
 
 /** Apply a validated patch while keeping untouched values in their original JSON representation. */
-export const replaceRawUserSettings = Effect.fnUntraced(function* (source: string, patch: object) {
-  const atomic = yield* AtomicFile;
+export const replaceRawUserSettings = Effect.fnUntraced(function* (
+  source: string,
+  patch: object,
+  replace: (path: string, content: string) => Effect.Effect<void, PlatformError>,
+) {
   const file = yield* settingsPath();
   const updated = yield* Effect.try({
     try: () => {
@@ -152,7 +156,7 @@ export const replaceRawUserSettings = Effect.fnUntraced(function* (source: strin
     catch: () => new UserSettingsMalformed({ message: 'Could not apply settings patch' }),
   });
   yield* ensureHome();
-  yield* atomic.replaceFileString(file, `${updated}\n`);
+  yield* replace(file, `${updated}\n`);
 });
 
 export const writeUserSettings = Effect.fn('writeUserSettings')(function* (userSettings: UserSettings) {

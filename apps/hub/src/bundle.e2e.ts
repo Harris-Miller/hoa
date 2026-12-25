@@ -29,6 +29,7 @@ import {
   HealthPayload,
 } from '@lib/orchestration/protocol';
 import { Effect, Schedule, Schema, Scope } from 'effect';
+import { TestClock } from 'effect/testing';
 
 import { connectTestClient, storeCall } from './testing.ts';
 
@@ -281,7 +282,7 @@ const writeRuntime = (home: string, version: string, body: string) => {
 };
 
 describe('hub bundles', () => {
-  it.live.skipIf(process.platform === 'win32')(
+  it.effect.skipIf(process.platform === 'win32')(
     'a Dev Hub reads settings and Provider runtimes from the Dev home, caches there, and leaves production alone',
     () =>
       Effect.gen(function* () {
@@ -344,7 +345,7 @@ describe('hub bundles', () => {
           ),
         );
         assert.deepStrictEqual(treeOf(prodHome), production);
-      }).pipe(Effect.scoped),
+      }).pipe(Effect.scoped, TestClock.withLive),
   );
 
   it.live('the launcher starts a detached hub that logs to the HOA home and exits once its last client leaves', () =>

@@ -45,7 +45,6 @@ import {
   Layer,
   Option,
   PubSub,
-  Queue,
   Redacted,
   Ref,
   Schema,
@@ -68,7 +67,7 @@ import { makeHubStore } from './store/hubStore.ts';
 import { DEFAULT_FEED_LIMITS } from './sync/feedSender.ts';
 import { makeSessionSync } from './sync/sessionSync.ts';
 import type { SessionSync, SessionSyncOptions } from './sync/sessionSync.ts';
-import { awaitWritable, makeSettingsDelivery } from './sync/settingsDelivery.ts';
+import { awaitWritable, makeClientDelivery } from './sync/settingsDelivery.ts';
 import { makeToolCallTelemetry, RoutingMark } from './toolCall.ts';
 import { forwardingHandlers, HubToolkit } from './tools.ts';
 
@@ -421,18 +420,27 @@ export const startHub = Effect.fnUntraced(function* (
       }
       const socket = yield* request.upgrade;
       const write = yield* socket.writer;
-      const tcp =
-        query.get('settings') === '1' && request.source instanceof IncomingMessage ? request.source.socket : undefined;
+      const tcp = request.source instanceof IncomingMessage ? request.source.socket : undefined;
       const limits = { ...DEFAULT_FEED_LIMITS, ...options.sync?.feedLimits };
-      const writable = tcp === undefined ? Effect.succeed(true) : awaitWritable(tcp, limits.stallMs);
-      const sendWire = (wire: string) =>
-        writable.pipe(Effect.flatMap(ready => (ready ? write.write(wire).pipe(Effect.ignore) : Effect.void)));
-      const send = (message: object) => sendWire(JSON.stringify(message));
+      const delivery = yield* makeClientDelivery(
+        wire => write.write(wire).pipe(Effect.ignore),
+        tcp === undefined ? Effect.succeed(true) : awaitWritable(tcp, limits.stallMs),
+        () => {
+          if (tcp !== undefined) tcp.destroy();
+          else Effect.runFork(write.write(new Socket.CloseEvent(1013, 'outbox full')).pipe(Effect.ignore));
+        },
+        limits.backlogBytes,
+      );
+      const send = (message: object) =>
+        Effect.sync(() => {
+          delivery.send(message);
+        });
+      const settingsDelivery = query.get('settings') === '1' && tcp !== undefined ? delivery.sendSettings : undefined;
       const clientId = state.addClient({
         appSessionId: appSessionId.value,
         close: write.write(new Socket.CloseEvent(1001, 'hub shutting down')).pipe(Effect.ignore),
         kind: kind.value,
-        send,
+        send: delivery.send,
       });
       yield* disarmIdle;
       yield* Effect.logInfo('Hub client connected').pipe(
@@ -440,28 +448,13 @@ export const startHub = Effect.fnUntraced(function* (
       );
       yield* Effect.gen(function* () {
         const pull = yield* Socket.readerString(socket);
-        // Feed frames are produced synchronously by Harness writes: queue them for one ordered writer.
-        const outbox = yield* Queue.unbounded<object>();
-        yield* Queue.take(outbox).pipe(Effect.flatMap(send), Effect.forever, Effect.forkScoped);
-        const settingsDelivery =
-          tcp === undefined
-            ? undefined
-            : yield* makeSettingsDelivery(
-                wire => sendWire(wire).pipe(Effect.andThen(writable), Effect.asVoid),
-                () => {
-                  tcp.destroy();
-                },
-                limits.backlogBytes,
-              );
         const connection =
           sync === undefined
             ? undefined
             : yield* Effect.acquireRelease(
                 sync.connect({
                   close: write.write(new Socket.CloseEvent(1013, 'feed stalled')).pipe(Effect.ignore),
-                  send: frame => {
-                    Queue.offerUnsafe(outbox, frame);
-                  },
+                  send: delivery.send,
                   sendSettings: settingsDelivery,
                   windowId: windowId ?? undefined,
                 }),
@@ -487,7 +480,7 @@ export const startHub = Effect.fnUntraced(function* (
             ).pipe(
               Effect.flatMap(reply =>
                 Effect.sync(() => {
-                  if (settingsDelivery === undefined) Queue.offerUnsafe(outbox, reply);
+                  if (settingsDelivery === undefined) delivery.send(reply);
                   else settingsDelivery(reply);
                 }),
               ),

@@ -86,7 +86,7 @@ import {
 import { sessionKey } from '@lib/orchestration/protocol';
 import type { ProviderCommand, SessionKey, StoreProject } from '@lib/orchestration/protocol';
 import { sessionAttributes } from '@lib/orchestration/telemetryKeys';
-import { Deferred, Effect, FiberSet, Layer, Schema, Semaphore } from 'effect';
+import { Context, Deferred, Effect, FiberSet, Layer, Schema, Semaphore } from 'effect';
 import type { Duration, Scope } from 'effect';
 import { FileSystem } from 'effect/FileSystem';
 import { Path } from 'effect/Path';
@@ -148,35 +148,30 @@ export const makeHubHarness = Effect.fnUntraced(function* (
     OS,
     Effect.map(OS, host => ({ ...host, env: () => ({ ...host.env(), HOA_HOME: options.home }) })),
   ).pipe(Layer.provide(OSLive));
-  const atomic = Layer.effect(
-    AtomicFile,
-    Effect.gen(function* () {
-      const fs = yield* FileSystem;
-      const path = yield* Path;
-      return {
-        replaceFileString: (destination, content) =>
-          Effect.scoped(
-            Effect.gen(function* () {
-              const staging = yield* Effect.acquireRelease(
-                fs.makeTempDirectory({ directory: path.dirname(destination) }),
-                directory => fs.remove(directory, { recursive: true, force: true }).pipe(Effect.ignore),
-              );
-              const temp = path.join(staging, path.basename(destination));
-              yield* fs.writeFileString(temp, content, { mode: 0o600 });
-              yield* fs.rename(temp, destination);
-            }),
-          ),
-      };
-    }),
-  ).pipe(Layer.provide(NodeServices.layer));
   const services = yield* Layer.build(
-    Layer.mergeAll(quietProviderStderr.pipe(Layer.provideMerge(NodeServices.layer)), os, atomic),
+    Layer.mergeAll(quietProviderStderr.pipe(Layer.provideMerge(NodeServices.layer)), os),
   );
+  const atomicFs = Context.get(services, FileSystem);
+  const atomicPath = Context.get(services, Path);
+  const replaceFileString: AtomicFile['replaceFileString'] = (destination, content) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const staging = yield* Effect.acquireRelease(
+          atomicFs.makeTempDirectory({ directory: atomicPath.dirname(destination) }),
+          directory => atomicFs.remove(directory, { recursive: true, force: true }).pipe(Effect.ignore),
+        );
+        const temp = atomicPath.join(staging, atomicPath.basename(destination));
+        yield* atomicFs.writeFileString(temp, content, { mode: 0o600 });
+        yield* atomicFs.rename(temp, destination);
+      }),
+    );
+  const providerServices = Context.add(services, AtomicFile, { replaceFileString });
   const fibers = yield* FiberSet.make();
-  const fork = yield* FiberSet.runtime(fibers)<HarnessServices>().pipe(Effect.provide(services));
-  const run = <A, E>(effect: Effect.Effect<A, E, AtomicFile | HarnessServices>) => Effect.provide(effect, services);
+  const fork = yield* FiberSet.runtime(fibers)<HarnessServices>().pipe(Effect.provide(providerServices));
+  const run = <A, E>(effect: Effect.Effect<A, E, AtomicFile | HarnessServices>) =>
+    Effect.provide(effect, providerServices);
 
-  const settings = yield* run(makeHubSettings());
+  const settings = yield* makeHubSettings(replaceFileString).pipe(Effect.provide(services));
   if (options.keepAwake !== false) {
     const enabled = Atom.make(settings.current().keepAwakeEnabled !== false).pipe(Atom.keepAlive);
     const unsubscribe = settings.subscribe(snapshot => {

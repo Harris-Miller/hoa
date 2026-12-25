@@ -1745,12 +1745,11 @@ export const makeSessionSync = Effect.fnUntraced(function* (
 
         return {
           handle,
-          patchSettings: (message: PatchSettingsFrame) =>
-            Effect.gen(function* () {
-              const status =
-                sendSettings === undefined ? 'unavailable' : yield* harness.settings.patch(message.patch, isCurrent);
-              return { requestId: message.requestId, status, type: 'patchSettingsResult' } as const;
-            }),
+          patchSettings: Effect.fnUntraced(function* (message: PatchSettingsFrame) {
+            const status =
+              sendSettings === undefined ? 'unavailable' : yield* harness.settings.patch(message.patch, isCurrent);
+            return { requestId: message.requestId, status, type: 'patchSettingsResult' } as const;
+          }),
           disconnect: Effect.gen(function* () {
             unsubscribeSettings?.();
             sockets.delete(socket);
