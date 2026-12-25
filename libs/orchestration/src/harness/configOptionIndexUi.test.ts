@@ -1,4 +1,6 @@
 import { assert, describe, it } from '@effect/vitest';
+
+import { configOptionIndexFromProbeResponses, effortOption, modelSelectOption } from './configOptionIndex.testing.ts';
 import {
   effectiveVirtualValues,
   hardResetForAgent,
@@ -9,12 +11,10 @@ import {
   sanitizeConfigValuesForIndex,
   startingModelId,
   unavailableModelReset,
-} from '@lib/orchestration/harness/configOptionIndexUi';
-import { recommendedConfigValues } from '@lib/orchestration/harness/configProbe';
-import type { ConfigOptionIndex } from '@lib/orchestration/harness/configProbe';
-import { EMPTY_MODEL_PICKER_PREFS } from '@lib/orchestration/harness/modelPickerPrefs';
-
-import { configOptionIndexFromProbeResponses, effortOption, modelSelectOption } from './configOptionIndexFixtures.ts';
+} from './configOptionIndexUi.ts';
+import { recommendedConfigValues } from './configProbe.ts';
+import type { ConfigOptionIndex } from './configProbe.ts';
+import { EMPTY_MODEL_PICKER_PREFS } from './modelPickerPrefs.ts';
 
 describe('sanitizeConfigValuesForIndex', () => {
   it('maps unavailable model to defaultModelId', () => {

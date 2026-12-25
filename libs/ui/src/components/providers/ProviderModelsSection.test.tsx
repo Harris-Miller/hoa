@@ -2,6 +2,10 @@
 import { RegistryContext } from '@effect/atom-react';
 import { assert, describe, it } from '@effect/vitest';
 import { initialSessionSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
+import {
+  configOptionIndexFromProbeResponses,
+  modelSelectOption,
+} from '@lib/orchestration/harness/configOptionIndex.testing';
 import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
 import { orderAfterDrop } from '@lib/orchestration/harness/modelPickerPrefs';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -11,7 +15,6 @@ import { afterEach, vi } from 'vitest';
 
 import { configOptionIndexAtom } from '../../atoms/backendState.atoms.ts';
 import { userSettingsDocumentAtom } from '../../atoms/userSettings/userSettingsDocument.atoms.ts';
-import { configOptionIndexFromProbeResponses, modelSelectOption } from '../../host/configOptionIndexFixtures.ts';
 import { ProviderModelsSection } from './ProviderModelsSection.tsx';
 
 const rescan = vi.hoisted(() => ({

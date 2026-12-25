@@ -7,6 +7,7 @@ import { Notifier } from '@lib/context-services';
 import type { HostServices } from '@lib/context-services';
 import { initialSessionSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
 import { withTurnCorrelatedSpan } from '@lib/orchestration/harness/clientHandlers';
+import { configOptionIndexFromProbeResponses } from '@lib/orchestration/harness/configOptionIndex.testing';
 import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
 import type { PendingPermission } from '@lib/orchestration/harness/pendingInteractions';
 import { getSubagent, subagentTranscriptItems } from '@lib/orchestration/harness/subagent';
@@ -16,7 +17,6 @@ import { Deferred, Effect, Fiber, Layer, Logger, References, Tracer } from 'effe
 import type { AtomRegistry } from 'effect/reactivity';
 
 import { createHostRuntime } from '../../createHostRuntime.ts';
-import { configOptionIndexFromProbeResponses } from '../../host/configOptionIndexFixtures.ts';
 import { installTestHubStore } from '../../host/hubStore.testing.ts';
 import { installHubStore } from '../../host/hubStore.ts';
 import { anyPromptTurnWorking } from '../../host/turnActivity.ts';

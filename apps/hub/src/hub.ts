@@ -62,7 +62,7 @@ import { makeToolCallTelemetry, RoutingMark } from './toolCall.ts';
 import { forwardingHandlers, HubToolkit } from './tools.ts';
 
 /** The calling session's bearer token, provided per `/mcp` request by the auth middleware. */
-class CallerToken extends Context.Service<CallerToken, string>()('@lib/hub/CallerToken') {}
+class CallerToken extends Context.Service<CallerToken, string>()('@apps/hub/CallerToken') {}
 
 export type HubOptions = {
   /**

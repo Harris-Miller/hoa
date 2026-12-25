@@ -7,7 +7,7 @@ import { normalizeProjectDirectories } from '@lib/hoa-home';
 import { Effect, Exit, Option, Redacted, Schema, Stream } from 'effect';
 import { AtomRegistry } from 'effect/reactivity';
 
-import { ACP_FORK_SOURCE_SESSION_ID, ACP_FORKED_SESSION_ID, ACP_SESSION_LOAD_MODE } from '../telemetryKeys.ts';
+import { ACP_SESSION_LOAD_MODE } from '../telemetryKeys.ts';
 import {
   defectsFromActivationFailure,
   isRewindPending,
@@ -16,6 +16,7 @@ import {
   resolveSessionCwd,
 } from './acpSessionBootstrap.ts';
 import type { NormalizedSessionInfo } from './acpSessionBootstrap.ts';
+import { forkResponseTelemetry, forkSourceTelemetry } from './acpTelemetry.ts';
 import { AgentCapabilityMissing, requireAgentCapability } from './agentCapabilities.ts';
 import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
 import { configOptionIndexAtom } from './backendAtoms.ts';
@@ -69,7 +70,7 @@ export const effectiveCwdOf = (session: { readonly cwd: string; readonly reopenC
   session.reopenCwd ?? session.cwd;
 
 /** Window-owned effects and lookups of the lifecycle. Each runs where the lifecycle reaches that point. */
-export type SessionLifecycleHooks<U, RCancel, RClear, RDirectories, REnd, RLoad, RSelect, RTrack> = {
+export type SessionLifecycleHooks<EUnavailable, RCancel, RClear, RDirectories, REnd, RLoad, RSelect, RTrack> = {
   /** Prompt turn cancel, with whatever the window drops along with it (the Queued message). */
   readonly cancelPrompt: (registry: Registry, target: SessionTarget) => Effect.Effect<unknown, unknown, RCancel>;
   /** Clear Selected, only when it is this Session. */
@@ -86,7 +87,7 @@ export type SessionLifecycleHooks<U, RCancel, RClear, RDirectories, REnd, RLoad,
   ) => Effect.Effect<LoadFolder, never, RLoad>;
   readonly modelPickerPrefs: (registry: Registry, launchTarget: AgentLaunchTarget) => ModelPickerPrefs;
   /** Fails unless the window may use this launch target (enabled, not switching runtimes). */
-  readonly requireAvailable: (registry: Registry, launchTarget: AgentLaunchTarget) => Effect.Effect<void, U>;
+  readonly requireAvailable: (registry: Registry, launchTarget: AgentLaunchTarget) => Effect.Effect<void, EUnavailable>;
   readonly select: (registry: Registry, sessionId: string) => Effect.Effect<void, never, RSelect>;
   /** Track a forked Session, inheriting its source's Project. */
   readonly trackSession: (
@@ -136,8 +137,8 @@ export class SessionCloseBlocked extends Schema.TaggedError<SessionCloseBlocked>
 }) {}
 
 /** The lifecycle bound to the window's {@link SessionLifecycleHooks}. */
-export const makeSessionLifecycle = <U, RCancel, RClear, RDirectories, REnd, RLoad, RSelect, RTrack>(
-  hooks: SessionLifecycleHooks<U, RCancel, RClear, RDirectories, REnd, RLoad, RSelect, RTrack>,
+export const makeSessionLifecycle = <EUnavailable, RCancel, RClear, RDirectories, REnd, RLoad, RSelect, RTrack>(
+  hooks: SessionLifecycleHooks<EUnavailable, RCancel, RClear, RDirectories, REnd, RLoad, RSelect, RTrack>,
 ) => {
   /**
    * The shared reopening of Activate and Import: `session/resume` when the Agent capabilities allow it and there is history,
@@ -532,7 +533,7 @@ export const makeSessionLifecycle = <U, RCancel, RClear, RDirectories, REnd, RLo
         return false;
       }
       const forkedSessionId = result.sessionId;
-      yield* Effect.annotateCurrentSpan(ACP_FORKED_SESSION_ID, forkedSessionId);
+      yield* Effect.annotateCurrentSpan(forkResponseTelemetry(result));
 
       const createdEntry = historyEntryFromNew(result, arg.cwd, directories);
       if (createdEntry === undefined) {
@@ -550,7 +551,7 @@ export const makeSessionLifecycle = <U, RCancel, RClear, RDirectories, REnd, RLo
       });
       yield* activateSession(registry, { launchTarget: arg.launchTarget, sessionId: forkedSessionId });
       yield* Effect.logInfo('UI forkSession complete').pipe(
-        Effect.annotateLogs({ [ACP_FORK_SOURCE_SESSION_ID]: arg.sessionId }),
+        Effect.annotateLogs(forkSourceTelemetry(arg.sessionId)),
         annotateSessionLogs(arg.launchTarget, forkedSessionId),
       );
       return true;

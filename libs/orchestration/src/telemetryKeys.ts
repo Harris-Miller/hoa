@@ -4,6 +4,8 @@
  * No Node imports: Harness WebViews import this through `@lib/orchestration/telemetryKeys`.
  */
 
+import { Predicate } from 'effect';
+
 /** The ACP `sessionId` of the session a signal belongs to. */
 export const ACP_SESSION_ID = 'acp.session.id';
 /** On a Spawned subagent session's signals: its parent's ACP `sessionId`. */
@@ -72,16 +74,26 @@ export const HUB_TOOL = 'hub.tool';
 /** How a hub tool call ended: `ok` | `error` | `rejected` | `interrupted`. */
 export const HUB_OUTCOME = 'hub.outcome';
 
-/** Span attributes / log annotations naming a session: launch target and ACP session id, plus the parent's when a child. */
+const MAX_ACP_TELEMETRY_ID_LENGTH = 128;
+
+/** Keep ACP identifiers readable and omit oversized IDs from telemetry. */
+export const boundedAcpTelemetryId = (value: unknown): string | undefined =>
+  Predicate.isString(value) && value.length > 0 && value.length <= MAX_ACP_TELEMETRY_ID_LENGTH ? value : undefined;
+
+/** Span attributes / log annotations naming a session: launch target and the bounded session and parent IDs. */
 export const sessionAttributes = (
   launchTarget: string,
   sessionId: string,
   parentSessionId?: string,
-): Record<string, string> => ({
-  [ACP_LAUNCH_TARGET]: launchTarget,
-  [ACP_SESSION_ID]: sessionId,
-  ...(parentSessionId === undefined ? {} : { [ACP_PARENT_SESSION_ID]: parentSessionId }),
-});
+): Record<string, string> => {
+  const id = boundedAcpTelemetryId(sessionId);
+  const parentId = boundedAcpTelemetryId(parentSessionId);
+  return {
+    [ACP_LAUNCH_TARGET]: launchTarget,
+    ...(id === undefined ? {} : { [ACP_SESSION_ID]: id }),
+    ...(parentId === undefined ? {} : { [ACP_PARENT_SESSION_ID]: parentId }),
+  };
+};
 
 // Worktree consolidation (temporary: remove before the first beta, #645). Counts only; never a path.
 /** The Projects the consolidation looked at. */

@@ -1,6 +1,10 @@
 import { resolve } from 'node:path';
 
 import { assert, describe, it } from '@effect/vitest';
+import { Cause } from 'effect';
+
+import claudeSessionNewFixture from '../../fixtures/claude_session_new_response.json' with { type: 'json' };
+import codexSessionNewFixture from '../../fixtures/codex_session_new_response.json' with { type: 'json' };
 import {
   applySessionInfoTitle,
   compareHistoryEntries,
@@ -15,14 +19,10 @@ import {
   recentSessions,
   resolveSessionCwd,
   touchHistoryUpdatedAt,
-} from '@lib/orchestration/harness/acpSessionBootstrap';
-import type { UnifiedHistoryEntry } from '@lib/orchestration/harness/acpSessionBootstrap';
-import type { RpcWireEntry } from '@lib/orchestration/harness/backendHarness';
-import { isRecord } from '@lib/orchestration/harness/isRecord';
-import { Cause } from 'effect';
-
-import claudeSessionNewFixture from '../../fixtures/claude_session_new_response.json';
-import codexSessionNewFixture from '../../fixtures/codex_session_new_response.json';
+} from './acpSessionBootstrap.ts';
+import type { UnifiedHistoryEntry } from './acpSessionBootstrap.ts';
+import type { RpcWireEntry } from './backendHarness.ts';
+import { isRecord } from './isRecord.ts';
 
 const fixtureSessionValue = (fixture: unknown): unknown => {
   if (!isRecord(fixture) || !isRecord(fixture.message) || !isRecord(fixture.message.exit)) {

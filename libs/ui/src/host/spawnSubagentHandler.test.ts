@@ -1,5 +1,6 @@
 /** The Hub's subagent tools as the Harness answers them: called through `handleHubToolCall` with a real credential. */
 import { assert, describe, it } from '@effect/vitest';
+import { configOptionIndexFromProbeResponses } from '@lib/orchestration/harness/configOptionIndex.testing';
 import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
 import { createSession } from '@lib/orchestration/harness/sessionRpc';
 import { Effect } from 'effect';
@@ -17,7 +18,6 @@ import {
 } from '../atoms/fakeAgent.testing.ts';
 import type { McpReceived } from '../atoms/fakeAgent.testing.ts';
 import { mockHostLayer } from '../atoms/mockHostLayer.testing.ts';
-import { configOptionIndexFromProbeResponses } from './configOptionIndexFixtures.ts';
 import { handleHubToolCall } from './hubSessions.ts';
 import { describeSubagentTargets, validateSubagentConfig } from './subagentTargets.ts';
 

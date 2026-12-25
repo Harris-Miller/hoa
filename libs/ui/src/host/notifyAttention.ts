@@ -13,6 +13,8 @@ import {
 } from '../atoms/userSettings/userSettings.atoms.ts';
 import { sessionChatTitle } from './sessionChatTitle.ts';
 
+export { isAttentionStopReason } from '@lib/orchestration/harness/promptTurn';
+
 /** A moment the user should notice (see ui GLOSSARY Attention event). */
 export type AttentionEvent =
   | { readonly kind: 'elicitation' }
@@ -33,9 +35,6 @@ export const attentionBody = (event: AttentionEvent): string => {
       return event.stopReason === 'end_turn' ? 'Finished' : `Stopped: ${event.stopReason}`;
   }
 };
-
-/** Whether a turn ending with this stop reason is an Attention event. */
-export const isAttentionStopReason = (stopReason: StopReason): boolean => stopReason !== 'cancelled';
 
 /**
  * Raise a silent Notification and/or the in-app Notification sound for an Attention event, honoring `settings` (the in-memory User settings). Never fails:

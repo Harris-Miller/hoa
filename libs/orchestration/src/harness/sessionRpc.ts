@@ -9,8 +9,8 @@ import type { AcpAgentConnection, AirForkMeta, ContentBlock, StopReason } from '
 import { Clock, Effect, Exit, Redacted, Schedule, Schema } from 'effect';
 import type { Scope, Tracer } from 'effect';
 
-import { ACP_FORK_SOURCE_SESSION_ID, sessionAttributes } from '../telemetryKeys.ts';
-import { promptResponseTelemetry } from './acpTelemetry.ts';
+import { sessionAttributes } from '../telemetryKeys.ts';
+import { forkSourceTelemetry, promptResponseTelemetry } from './acpTelemetry.ts';
 import { AgentCapabilityMissing } from './agentCapabilities.ts';
 import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
 import { agentLaunchTargetLabel } from './agentLaunchTarget.ts';
@@ -344,7 +344,7 @@ const forkSessionImpl = Effect.fn('forkSession')(
     yield* Effect.logInfo('Forked ACP session').pipe(
       Effect.annotateLogs({
         ...sessionAttributes(launchTarget, result.sessionId),
-        [ACP_FORK_SOURCE_SESSION_ID]: sessionId,
+        ...forkSourceTelemetry(sessionId),
       }),
     );
     return result;
