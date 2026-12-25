@@ -5,7 +5,7 @@ export const permission: ScenarioDefinition = {
   /** `close=true` advertises `session/close`; `close=hang` advertises it and never answers. */
   make: params => ({
     agentCapabilities: {
-      ...(params.handoff === 'true' || params.spawn === 'true' ? { mcpCapabilities: { http: true } } : {}),
+      ...(params.handoff === 'true' || params.spawn !== undefined ? { mcpCapabilities: { http: true } } : {}),
       ...(params.close === undefined ? {} : { sessionCapabilities: { close: {} } }),
       ...(params.images === 'true' ? { promptCapabilities: { image: true } } : {}),
     },
@@ -23,13 +23,13 @@ export const permission: ScenarioDefinition = {
                 },
               ]
             : []),
-          ...(params.spawn === 'true'
+          ...(params.spawn !== undefined
             ? [
                 {
                   args: {
                     description: 'Check task',
                     launchTarget: 'mock-acp',
-                    runInBackground: true,
+                    runInBackground: params.spawn !== 'foreground',
                     task: 'Check the task',
                   },
                   kind: 'hubTool' as const,

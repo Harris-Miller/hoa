@@ -303,6 +303,7 @@ export const makePromptTurns = <R>(hooks: PromptTurnHooks<R>) => {
     // Begin and installing the end run uninterruptibly: no interrupt can land between them (invariant 2).
     return yield* Effect.uninterruptibleMask(restore =>
       Effect.gen(function* () {
+        const canBegin = input.canBegin?.() !== false;
         const begun = modifyHarnessSnapshot<ReturnType<typeof beginPromptTurn> | SharedDraftUnavailable>(
           registry,
           launchTarget,
@@ -318,7 +319,7 @@ export const makePromptTurns = <R>(hooks: PromptTurnHooks<R>) => {
                 return [new SharedDraftUnavailable({ alreadyAccepted: accepted }), current];
               }
             }
-            if (input.canBegin?.() === false) {
+            if (!canBegin) {
               return [new SharedDraftUnavailable({ alreadyAccepted: false }), current];
             }
             const result = beginPromptTurn(current, sessionId, {

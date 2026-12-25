@@ -7,6 +7,7 @@ import { NodeServices } from '@effect/platform-node';
 import { AtomicFile, OS } from '@lib/context-services';
 import { OSLive } from '@lib/context-services-node';
 import { readCommandCatalogCache, readConfigOptionIndexCache, readUserSettings } from '@lib/hoa-home';
+import { isSessionActiveOrActivating, isUsablePhase } from '@lib/orchestration/harness/acpSessionBootstrap';
 import type { NormalizedSessionInfo, SharedComposerDraft } from '@lib/orchestration/harness/acpSessionBootstrap';
 import { ALL_AGENT_LAUNCH_TARGETS, toLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
 import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
@@ -23,6 +24,7 @@ import {
   IMAGE_ATTACH_MAX_BYTES_PER,
   ImageAttachmentRejected,
 } from '@lib/orchestration/harness/composerImageAttachment';
+import { advertisedModelChoices } from '@lib/orchestration/harness/configOptionIndexUi';
 import type { ForkPoint } from '@lib/orchestration/harness/forkPoint';
 import { effectiveSeedText, effectiveSourceGuidance } from '@lib/orchestration/harness/handoffMode';
 import type { HandoffMode } from '@lib/orchestration/harness/handoffMode';
@@ -37,6 +39,7 @@ import {
   addCreatedSession,
   bindSession,
   dropSession,
+  endSessionClose,
   releaseSession,
   reviveSession,
   setSessionDraft,
@@ -59,7 +62,7 @@ import {
 } from '@lib/orchestration/harness/providerRuntime';
 import { applySessionConfigValues, setSessionConfigOption } from '@lib/orchestration/harness/sessionConfigChange';
 import type { ConfigValueDiff } from '@lib/orchestration/harness/sessionConfiguration';
-import { makeSessionLifecycle } from '@lib/orchestration/harness/sessionLifecycle';
+import { beginSessionDelete, makeSessionLifecycle } from '@lib/orchestration/harness/sessionLifecycle';
 import { historyEntryFromNew } from '@lib/orchestration/harness/sessionMaterialize';
 import * as sessionRpc from '@lib/orchestration/harness/sessionRpc';
 import { renameSession } from '@lib/orchestration/harness/sessionVerbs';
@@ -250,6 +253,7 @@ export const makeHubHarness = Effect.fnUntraced(function* (
       );
       return [{ background, canClose: snapshot.agentCapabilities.sessionClose, live, ref }];
     });
+    for (const ref of refs) parents.delete(sessionKey(ref));
     const closes = loaded.map(({ background, canClose, live, ref }) => {
       const { launchTarget, sessionId } = ref;
       const done = Deferred.makeUnsafe<undefined>();
@@ -313,48 +317,6 @@ export const makeHubHarness = Effect.fnUntraced(function* (
     yield* awaitBackendUsable(registry, launchTarget);
   });
 
-  const providerJob = Effect.fnUntraced(function* (launchTarget: AgentLaunchTarget, op: ProviderCommand['op']) {
-    switch (op) {
-      case 'enableProvider':
-        preference.set(launchTarget, true);
-        yield* startProvider(launchTarget);
-        return;
-      case 'disableProvider':
-        preference.set(launchTarget, false);
-        registry.set(backendDesiredStateAtom(launchTarget), 'stopped');
-        yield* stopAndReconcile(launchTarget, { registry });
-        return;
-      case 'restartProvider':
-      case 'recheckProvider':
-        yield* stopAndReconcile(launchTarget, { registry });
-        yield* startProvider(launchTarget);
-        return;
-      case 'rescanModels': {
-        const index = yield* sessionRpc.probeConfigOptionIndex(launchTarget, probeFreshConfigOptionIndex(launchTarget));
-        yield* sessionRpc.publishRescannedIndex(launchTarget, index);
-        return;
-      }
-      case 'installProvider': {
-        if (!isManagedProvider(launchTarget)) return yield* new UnsupportedProviderJob({ launchTarget });
-        const distribution = yield* resolveLatestRuntime(launchTarget);
-        const downloaded = yield* downloadProviderRuntime(launchTarget, distribution);
-        if (!downloaded.activated) {
-          yield* activateDownloadedRuntime(launchTarget, downloaded.version);
-          yield* stopAndReconcile(launchTarget, { registry });
-        }
-        if (yield* enabled(launchTarget)) yield* startProvider(launchTarget);
-        yield* purgeSupersededRuntimes(launchTarget);
-        return;
-      }
-      case 'removeProvider':
-        if (!isManagedProvider(launchTarget)) return yield* new UnsupportedProviderJob({ launchTarget });
-        yield* deactivateRuntime(launchTarget);
-        registry.set(backendDesiredStateAtom(launchTarget), 'stopped');
-        yield* stopAndReconcile(launchTarget, { registry });
-        yield* purgeAllRuntimes(launchTarget);
-    }
-  });
-
   const lifecycle = makeSessionLifecycle({
     cancelPrompt: cancelPromptTurn,
     clearSelection: () => Effect.void,
@@ -385,6 +347,90 @@ export const makeHubHarness = Effect.fnUntraced(function* (
     select: () => Effect.void,
     trackSession: () => Effect.void,
     workspaceDirectories: stored => Effect.succeed(stored),
+  });
+
+  const restart = Effect.fnUntraced(function* (
+    launchTarget: AgentLaunchTarget,
+    selected: (ref: SessionKey) => boolean,
+    onClosed: (ref: SessionKey) => void,
+    index?: Parameters<typeof sessionRpc.publishRescannedIndex>[1],
+  ) {
+    const { sessions, sessionHistory } = committedHarnessSnapshot(registry, launchTarget);
+    const active = Object.entries(sessions)
+      .filter(([, session]) => isSessionActiveOrActivating(session.status))
+      .map(([sessionId]) => ({ launchTarget, sessionId }));
+    const children = new Map<string, SessionKey>();
+    for (const ref of active) {
+      for (const child of treeOf(ref).slice(1)) children.set(sessionKey(child), child);
+      if (parents.has(sessionKey(ref)) || !sessionHistory.some(row => row.sessionId === ref.sessionId)) {
+        children.set(sessionKey(ref), ref);
+      }
+    }
+    for (const ref of children.values()) onClosed(ref);
+    const closeChildren = release([...children.values()]);
+    yield* stopAndReconcile(launchTarget, { registry }).pipe(Effect.ensuring(closeChildren));
+    if (!(yield* enabled(launchTarget))) return;
+    yield* startProvider(launchTarget);
+    if (index !== undefined) yield* sessionRpc.publishRescannedIndex(launchTarget, index);
+    for (const ref of active) {
+      if (!children.has(sessionKey(ref)) && (index !== undefined || selected(ref))) {
+        yield* lifecycle.reopenSession(registry, ref).pipe(Effect.ignore);
+      }
+    }
+  });
+
+  const providerJob = Effect.fnUntraced(function* (
+    launchTarget: AgentLaunchTarget,
+    op: ProviderCommand['op'],
+    selected: (ref: SessionKey) => boolean,
+    onClosed: (ref: SessionKey) => void,
+  ) {
+    switch (op) {
+      case 'enableProvider':
+        preference.set(launchTarget, true);
+        yield* startProvider(launchTarget);
+        return;
+      case 'disableProvider':
+        preference.set(launchTarget, false);
+        registry.set(backendDesiredStateAtom(launchTarget), 'stopped');
+        yield* stopAndReconcile(launchTarget, { registry });
+        return;
+      case 'restartProvider':
+      case 'recheckProvider':
+        yield* restart(launchTarget, selected, onClosed);
+        return;
+      case 'rescanModels': {
+        const index = yield* sessionRpc.probeConfigOptionIndex(launchTarget, probeFreshConfigOptionIndex(launchTarget));
+        const modelIds = (value: typeof index | undefined) =>
+          advertisedModelChoices(value)
+            .map(choice => choice.id)
+            .sort();
+        const previous = registry.get(configOptionIndexAtom(launchTarget));
+        if (JSON.stringify(modelIds(previous)) !== JSON.stringify(modelIds(index))) {
+          yield* restart(launchTarget, selected, onClosed, index);
+        }
+        return;
+      }
+      case 'installProvider': {
+        if (!isManagedProvider(launchTarget)) return yield* new UnsupportedProviderJob({ launchTarget });
+        const distribution = yield* resolveLatestRuntime(launchTarget);
+        const downloaded = yield* downloadProviderRuntime(launchTarget, distribution);
+        if (!downloaded.activated) {
+          yield* activateDownloadedRuntime(launchTarget, downloaded.version);
+          yield* restart(launchTarget, selected, onClosed);
+        } else if (yield* enabled(launchTarget)) {
+          yield* startProvider(launchTarget);
+        }
+        yield* purgeSupersededRuntimes(launchTarget);
+        return;
+      }
+      case 'removeProvider':
+        if (!isManagedProvider(launchTarget)) return yield* new UnsupportedProviderJob({ launchTarget });
+        yield* deactivateRuntime(launchTarget);
+        registry.set(backendDesiredStateAtom(launchTarget), 'stopped');
+        yield* stopAndReconcile(launchTarget, { registry });
+        yield* purgeAllRuntimes(launchTarget);
+    }
   });
 
   const prepareAttachments = Effect.fnUntraced(function* (
@@ -429,7 +475,15 @@ export const makeHubHarness = Effect.fnUntraced(function* (
   return {
     registry,
     rootOf,
-    activate: ref => run(lifecycle.reopenSession(registry, ref)),
+    activate: (ref, historyEntry) =>
+      run(
+        Effect.suspend(() => {
+          if (historyEntry !== undefined) {
+            updateHarnessSnapshot(registry, ref.launchTarget, current => upsertIntoSnapshot(current, { historyEntry }));
+          }
+          return lifecycle.reopenSession(registry, ref);
+        }),
+      ),
     importSession: (ref, cwd) =>
       run(
         lifecycle.reopenSession(registry, ref, {
@@ -453,14 +507,33 @@ export const makeHubHarness = Effect.fnUntraced(function* (
     snooze: ref => run(lifecycle.deactivateSession(registry, ref)),
     rename: (ref, title) => run(renameSession(registry, { ...ref, title })),
     setConfig: (ref, change) => run(setSessionConfigOption(registry, ref, change)),
-    delete: ref =>
+    delete: (ref, removeLocal) =>
       run(
         Effect.gen(function* () {
-          yield* sessionRpc.deleteSession(ref.launchTarget, ref.sessionId);
-          yield* release(treeOf(ref));
-          updateHarnessSnapshot(registry, ref.launchTarget, current => dropSession(current, ref.sessionId));
+          const blocked = beginSessionDelete(registry, ref);
+          if (blocked !== undefined) return yield* blocked;
+          const snapshot = committedHarnessSnapshot(registry, ref.launchTarget);
+          yield* Effect.gen(function* () {
+            const members = treeOf(ref);
+            yield* removeLocal(members);
+            const close = release(members);
+            for (const member of members) {
+              updateHarnessSnapshot(registry, member.launchTarget, current => dropSession(current, member.sessionId));
+            }
+            yield* close;
+            if (isUsablePhase(snapshot.phase) && snapshot.agentCapabilities.sessionDelete) {
+              yield* attempt(sessionRpc.deleteSession(ref.launchTarget, ref.sessionId));
+            }
+          }).pipe(
+            Effect.ensuring(
+              Effect.sync(() => {
+                updateHarnessSnapshot(registry, ref.launchTarget, current => endSessionClose(current, ref.sessionId));
+              }),
+            ),
+          );
         }),
       ),
+    treeOf,
 
     /** Cross-Provider half of the tree contract: `child` shares its parent's attachments and lifetime. */
     linkSubagent: (child: SessionKey, parent: SessionKey): void => {
@@ -485,7 +558,8 @@ export const makeHubHarness = Effect.fnUntraced(function* (
 
     startProvider: launchTarget => run(providerLocks[launchTarget].withPermit(startProvider(launchTarget))),
 
-    providerJob: (launchTarget, op) => run(providerLocks[launchTarget].withPermit(providerJob(launchTarget, op))),
+    providerJob: (launchTarget, op, selected, onClosed) =>
+      run(providerLocks[launchTarget].withPermit(providerJob(launchTarget, op, selected, onClosed))),
 
     handoffDefaults: mode =>
       run(
@@ -550,7 +624,10 @@ export const makeHubHarness = Effect.fnUntraced(function* (
 });
 
 export type HubHarness = {
-  readonly activate: (ref: SessionKey) => Effect.Effect<{ readonly _tag: string }, unknown>;
+  readonly activate: (
+    ref: SessionKey,
+    historyEntry?: NormalizedSessionInfo,
+  ) => Effect.Effect<{ readonly _tag: string }, unknown>;
   readonly importSession: (ref: SessionKey, cwd: string) => Effect.Effect<{ readonly _tag: string }, unknown>;
   readonly listImports: (
     target: AgentLaunchTarget,
@@ -564,7 +641,10 @@ export type HubHarness = {
     afterFork: (entry: NormalizedSessionInfo) => Effect.Effect<void, unknown>,
   ) => Effect.Effect<boolean, unknown>;
   readonly archive: (ref: SessionKey) => Effect.Effect<void, unknown>;
-  readonly delete: (ref: SessionKey) => Effect.Effect<void, unknown>;
+  readonly delete: (
+    ref: SessionKey,
+    removeLocal: (members: readonly SessionKey[]) => Effect.Effect<void, unknown>,
+  ) => Effect.Effect<void, unknown>;
   readonly rename: (ref: SessionKey, title: string) => Effect.Effect<boolean, unknown>;
   readonly setConfig: (ref: SessionKey, change: ConfigValueDiff) => Effect.Effect<void, unknown>;
   readonly snooze: (ref: SessionKey) => Effect.Effect<void, unknown>;
@@ -587,10 +667,16 @@ export type HubHarness = {
   readonly linkSubagent: (child: SessionKey, parent: SessionKey) => void;
   readonly promptTurn: (input: PromptTurnInput) => Effect.Effect<PromptTurnResult, unknown>;
   readonly prompt: (ref: SessionKey, text: string) => Effect.Effect<unknown, unknown>;
-  readonly providerJob: (target: AgentLaunchTarget, op: ProviderCommand['op']) => Effect.Effect<void, unknown>;
+  readonly providerJob: (
+    target: AgentLaunchTarget,
+    op: ProviderCommand['op'],
+    selected: (ref: SessionKey) => boolean,
+    onClosed: (ref: SessionKey) => void,
+  ) => Effect.Effect<void, unknown>;
   readonly registry: AtomRegistry.AtomRegistry;
   readonly releaseTree: (root: SessionKey) => Effect.Effect<void>;
   readonly revive: (ref: SessionKey) => Effect.Effect<void>;
+  readonly treeOf: (ref: SessionKey) => readonly SessionKey[];
   readonly rootOf: (ref: SessionKey) => SessionKey;
   readonly sendDraft: (
     input: PromptTurnInput,

@@ -24,7 +24,7 @@ import { closeOnAgent } from './closeOnAgent.ts';
 import { reachedConfigRestoreNotices, restoreConfigValues, unavailableModelReset } from './configOptionIndexUi.ts';
 import { configValuesFromOptions } from './configProbe.ts';
 import type { ForkPoint } from './forkPoint.ts';
-import { backendHarnessSnapshotAtom, updateHarnessSnapshot } from './harnessSnapshot.ts';
+import { backendHarnessSnapshotAtom, committedHarnessSnapshot, updateHarnessSnapshot } from './harnessSnapshot.ts';
 import {
   applyLoadedConfiguration,
   beginActivation,
@@ -138,6 +138,18 @@ export type ReopenOptions<R = HostServices> = ReopenFolder & {
 export class SessionCloseBlocked extends Schema.TaggedError<SessionCloseBlocked>()('SessionCloseBlocked', {
   message: Schema.String,
 }) {}
+
+/** Claim Delete synchronously so teardown cannot overlap a Rewind. */
+export const beginSessionDelete = (registry: Registry, ref: SessionTarget): SessionCloseBlocked | undefined => {
+  const snapshot = committedHarnessSnapshot(registry, ref.launchTarget);
+  if (isRewindPending(snapshot.sessions[ref.sessionId]) || (snapshot.sessions[ref.sessionId]?.pendingCloses ?? 0) > 0) {
+    return new SessionCloseBlocked({
+      message: 'A session operation is still in progress. Try deleting again once it settles.',
+    });
+  }
+  updateHarnessSnapshot(registry, ref.launchTarget, current => beginSessionClose(current, ref.sessionId));
+  return undefined;
+};
 
 /** The lifecycle bound to the window's {@link SessionLifecycleHooks}. */
 export const makeSessionLifecycle = <EUnavailable, RCancel, RClear, RDirectories, REnd, RLoad, RSelect, RTrack>(

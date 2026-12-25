@@ -27,6 +27,7 @@ import {
   SharedDraftUnavailable,
   SteerFallbackTurnFailed,
 } from '@lib/orchestration/harness/promptTurn';
+import type { PromptTurnResult } from '@lib/orchestration/harness/promptTurn';
 import { rewindCursorForItem } from '@lib/orchestration/harness/sessionUpdateReducer';
 import { rewindSession } from '@lib/orchestration/harness/sessionVerbs';
 import { sessionKey } from '@lib/orchestration/protocol';
@@ -59,6 +60,7 @@ type ComposerCommand = Extract<
 
 type TurnHooks = {
   readonly accept: (ref: SessionKey) => void;
+  readonly canDispatchQueued: (ref: SessionKey) => boolean;
   readonly canDispatch: (ref: SessionKey) => boolean;
   readonly notify: (event: AttentionFrame['event']) => void;
 };
@@ -73,6 +75,7 @@ export const makeComposerCommands = (
     Map<string, { readonly wire: InlineImage; readonly attachment: ComposerImageAttachment }>
   >();
   let heldImageBytes = 0;
+  const dispatchers = new Map<string, object>();
   const attachmentData = (ref: SessionKey): ReadonlyMap<string, ComposerImageAttachment> =>
     new Map([...(images.get(sessionKey(ref)) ?? [])].map(([id, image]) => [id, image.attachment]));
   const uploadImage = (ref: SessionKey, image: InlineImage): boolean => {
@@ -144,45 +147,65 @@ export const makeComposerCommands = (
     });
   };
 
-  const dispatchQueued = Effect.fnUntraced(function* (commandId: string, ref: SessionKey, hooks: TurnHooks) {
+  const notifyEnded = (ref: SessionKey, hooks: TurnHooks, result: PromptTurnResult): void => {
+    if (result._tag === 'Ended' && result.failure === undefined && isAttentionStopReason(result.stopReason)) {
+      hooks.notify({
+        launchTarget: ref.launchTarget,
+        sessionId: ref.sessionId,
+        kind: 'turn-ended',
+        stopReason: result.stopReason,
+      });
+    }
+  };
+
+  const dispatchQueued = Effect.fnUntraced(function* (
+    commandId: string,
+    ref: SessionKey,
+    hooks: TurnHooks,
+    token: object,
+  ) {
     const { launchTarget, sessionId } = ref;
+    const key = sessionKey(ref);
+    const currentQueue = () => committedHarnessSnapshot(harness.registry, launchTarget).drafts?.[sessionId]?.queued;
     yield* awaitTurnEnd(harness.registry, launchTarget, sessionId);
-    if (!(yield* awaitQueuedWindow(ref))) return;
-    const queued = committedHarnessSnapshot(harness.registry, launchTarget).drafts?.[sessionId]?.queued;
-    if (queued === undefined) return;
-    yield* harness
-      .sendDraft(
-        {
-          ...ref,
-          acceptance: { commandId, draftVersion: queued.version },
-          canBegin: () => hooks.canDispatch(ref),
-          fromQueue: true,
-          onDispatched: Effect.sync(() => {
-            hooks.accept(ref);
-          }),
-          text: queued.text,
-        },
-        queued.attachments,
-        attachmentData(ref),
-      )
-      .pipe(
-        Effect.tap(result =>
-          Effect.sync(() => {
-            if (result._tag === 'Ended' && result.failure === undefined && isAttentionStopReason(result.stopReason)) {
-              hooks.notify({ ...ref, kind: 'turn-ended', stopReason: result.stopReason });
-            }
-          }),
-        ),
-        Effect.catch(error =>
-          Effect.sync(() => {
-            restoreQueue(
-              ref,
-              queued.version,
-              error instanceof ImageAttachmentRejected ? 'image-failed' : 'dispatch-failed',
-            );
-          }),
-        ),
-      );
+    while (dispatchers.get(key) === token && (yield* awaitQueuedWindow(ref))) {
+      const queued = currentQueue();
+      if (queued === undefined || dispatchers.get(key) !== token) return;
+      let disconnectedAtAdmission = false;
+      const exit = yield* harness
+        .sendDraft(
+          {
+            ...ref,
+            acceptance: { commandId, draftVersion: queued.version },
+            canBegin: () => {
+              disconnectedAtAdmission = !hooks.canDispatchQueued(ref);
+              return dispatchers.get(key) === token && !disconnectedAtAdmission;
+            },
+            fromQueue: true,
+            onDispatched: Effect.sync(() => {
+              if (dispatchers.get(key) === token) dispatchers.delete(key);
+              hooks.accept(ref);
+            }),
+            text: queued.text,
+          },
+          queued.attachments,
+          attachmentData(ref),
+        )
+        .pipe(Effect.result);
+      if (exit._tag === 'Success') {
+        notifyEnded(ref, hooks, exit.success);
+        return;
+      }
+      if (dispatchers.get(key) !== token) return;
+      if (currentQueue() === queued && !disconnectedAtAdmission && hooks.canDispatchQueued(ref)) {
+        restoreQueue(
+          ref,
+          queued.version,
+          exit.failure instanceof ImageAttachmentRejected ? 'image-failed' : 'dispatch-failed',
+        );
+        return;
+      }
+    }
   });
 
   const validRefs = (ref: SessionKey, attachments: SharedComposerDraft['attachments']): boolean =>
@@ -225,6 +248,7 @@ export const makeComposerCommands = (
         });
       case 'cancel':
         return Effect.sync(() => {
+          dispatchers.delete(sessionKey(input));
           restoreQueue(input);
         }).pipe(
           Effect.andThen(harness.cancel(input)),
@@ -236,11 +260,13 @@ export const makeComposerCommands = (
         );
       case 'editQueued':
         return Effect.sync(() => {
+          dispatchers.delete(sessionKey(input));
           restoreQueue(input);
           reply('ok');
         });
       case 'queue':
         return Effect.sync(() => {
+          const uploaded = attachmentData(input);
           const outcome = modifyHarnessSnapshot(harness.registry, launchTarget, current => {
             const draft = current.drafts?.[sessionId];
             const session = current.sessions[sessionId];
@@ -254,7 +280,6 @@ export const makeComposerCommands = (
             }
             const joined: Pick<SharedComposerDraft, 'attachments' | 'text'> =
               draft.queued === undefined ? draft : mergeDrafts(draft.queued, draft);
-            const uploaded = attachmentData(input);
             const bytes = joined.attachments.reduce<number>(
               (total, image) => total + (uploaded.get(image.id)?.byteLength ?? 0),
               0,
@@ -273,7 +298,20 @@ export const makeComposerCommands = (
             ] as const;
           });
           reply(outcome === 'refused' ? 'refused' : 'ok');
-          if (outcome === 'start') fork(dispatchQueued(command.commandId, { launchTarget, sessionId }, hooks));
+          if (outcome === 'start') {
+            const key = sessionKey(input);
+            const token = {};
+            dispatchers.set(key, token);
+            fork(
+              dispatchQueued(command.commandId, input, hooks, token).pipe(
+                Effect.ensuring(
+                  Effect.sync(() => {
+                    if (dispatchers.get(key) === token) dispatchers.delete(key);
+                  }),
+                ),
+              ),
+            );
+          }
         });
       case 'rewind':
         return Effect.gen(function* () {
@@ -423,10 +461,11 @@ export const makeComposerCommands = (
         });
       case 'replaceDraft':
         return Effect.sync(() => {
+          const refsValid = validRefs(input, command.input.attachments ?? []);
           const applied = modifyHarnessSnapshot(harness.registry, launchTarget, current => {
             const draft = current.drafts?.[sessionId];
             if (
-              !validRefs(input, command.input.attachments ?? []) ||
+              !refsValid ||
               !Object.hasOwn(current.sessions, sessionId) ||
               current.sessions[sessionId].pendingClientRequest === 'rewind' ||
               command.input.version < (draft?.editFloor ?? 0) ||
@@ -482,13 +521,7 @@ export const makeComposerCommands = (
             .pipe(
               Effect.tap(result =>
                 Effect.sync(() => {
-                  if (
-                    result._tag === 'Ended' &&
-                    result.failure === undefined &&
-                    isAttentionStopReason(result.stopReason)
-                  ) {
-                    hooks.notify({ kind: 'turn-ended', launchTarget, sessionId, stopReason: result.stopReason });
-                  }
+                  notifyEnded(input, hooks, result);
                 }),
               ),
               Effect.catch(error =>

@@ -1,7 +1,8 @@
-import { isRewindPending, isUsablePhase } from '@lib/orchestration/harness/acpSessionBootstrap';
+import { isUsablePhase } from '@lib/orchestration/harness/acpSessionBootstrap';
 import { closeOnAgent } from '@lib/orchestration/harness/closeOnAgent';
 import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
-import { beginSessionClose, dropSession, endSessionClose } from '@lib/orchestration/harness/harnessStateTransitions';
+import { dropSession, endSessionClose } from '@lib/orchestration/harness/harnessStateTransitions';
+import { beginSessionDelete } from '@lib/orchestration/harness/sessionLifecycle';
 import { deleteSession as deleteOnAgent } from '@lib/orchestration/harness/sessionRpc';
 import { annotateLaunchTargetLogs, annotateSessionLogs } from '@lib/orchestration/harness/sessionTelemetry';
 import { Effect, Exit } from 'effect';
@@ -14,7 +15,7 @@ import { clearHandoffSource, clearHandoffSourcesOfProject } from './handoffState
 import { removePins } from './pinnedSessions.atoms.ts';
 import { dropProjectRows, projectMembershipAtom, refreshProjects } from './projects.atoms.ts';
 import { projectsLoadedAtom } from './projectsState.atoms.ts';
-import { deactivateSession, SessionCloseBlocked } from './sessionLifecycle.ts';
+import { deactivateSession } from './sessionLifecycle.ts';
 import { logSessionFailure, sessionSpan, updateAndClearSelection } from './sessionVerb.ts';
 import type { Registry } from './sessionVerb.ts';
 import { endSpawnedChildren } from './spawnedSubagent/index.ts';
@@ -44,7 +45,7 @@ export const tearDownSessionLocally = Effect.fnUntraced(function* (registry: Reg
  * Delete: always untracks (the row, its Tracked session record and its pin go whatever the agent-side calls do), ends
  * its Spawned subagent children, closes an open Session on the agent best-effort, then `session/delete` where
  * advertised (its failure is raised after the untrack). Without a usable backend it only untracks. Refused with
- * {@link SessionCloseBlocked}, before any of that, while a Rewind is pending.
+ * `SessionCloseBlocked`, before any of that, while a Rewind is pending.
  */
 export const deleteSession = Effect.fn('deleteSession')(
   function* (registry: Registry, arg: SessionTarget) {
@@ -54,13 +55,8 @@ export const deleteSession = Effect.fn('deleteSession')(
 
     const session = arg.sessionId in snapshot.sessions ? snapshot.sessions[arg.sessionId] : undefined;
     const needsClose = session !== undefined && session.status !== 'inactive';
-    if (isRewindPending(session)) {
-      return yield* new SessionCloseBlocked({
-        message: 'Edit from here is still in progress, so the session was not deleted. Try again.',
-      });
-    }
-    // Marked in the same synchronous step as the check, so no Rewind starts while the teardown waits.
-    updateHarnessSnapshot(registry, arg.launchTarget, current => beginSessionClose(current, arg.sessionId));
+    const blocked = beginSessionDelete(registry, arg);
+    if (blocked !== undefined) return yield* blocked;
     yield* tearDownSessionLocally(registry, arg).pipe(
       Effect.ensuring(
         Effect.sync(() => {

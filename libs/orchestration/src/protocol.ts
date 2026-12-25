@@ -485,6 +485,8 @@ export const SessionCommand = Schema.Union([
       Schema.Struct({
         ...SessionKey.fields,
         mode: Schema.Literals(['continue', 'fresh_start', 'second_opinion']),
+        cwd: Schema.optionalKey(Schema.String),
+        projectId: Schema.optionalKey(Schema.String),
         seedText: Schema.optionalKey(Schema.String),
         target: SessionKey.fields.launchTarget,
       }),
@@ -492,6 +494,8 @@ export const SessionCommand = Schema.Union([
         ...SessionKey.fields,
         mode: Schema.Literal('implement_plan'),
         planFile: Schema.String,
+        cwd: Schema.optionalKey(Schema.String),
+        projectId: Schema.optionalKey(Schema.String),
         seedText: Schema.optionalKey(Schema.String),
         target: SessionKey.fields.launchTarget,
       }),
@@ -550,7 +554,7 @@ export const SessionCommand = Schema.Union([
   }),
   Schema.Struct({
     ...commandFields,
-    input: Schema.Struct({ ...interactionFields, response: CreateElicitationResponseBody, ListSessionsResponse }),
+    input: Schema.Struct({ ...interactionFields, response: CreateElicitationResponseBody }),
     op: Schema.Literal('answerElicitation'),
   }),
 ]);
