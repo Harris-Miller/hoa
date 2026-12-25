@@ -7,7 +7,7 @@ import type { FC } from 'react';
 import { Button } from '#ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '#ui/dialog';
 
-import { restoreUnknownSendAtomFn } from '../../../atoms/boundHarnessAtoms.ts';
+import { discardUnknownSendAtomFn, restoreUnknownSendAtomFn } from '../../../atoms/boundHarnessAtoms.ts';
 import { failedDraftEditAtom, sendAttemptAtom } from '../../../atoms/sharedComposer.ts';
 import type { DraftRecovery, DraftRevision } from '../../../atoms/sharedComposer.ts';
 import { hubControlAtom, hubFeedsAtom, sessionFeed } from '../../../host/hubControl.ts';
@@ -18,6 +18,7 @@ export const SendRecovery: FC<{ readonly session: SessionKey }> = ({ session }) 
   const recovery = attempt?.unknown === true ? attempt : failed;
   const feed = sessionFeed(useAtomValue(hubFeedsAtom), session);
   const instance = useAtomValue(hubControlAtom)?.instance;
+  const discard = useAtomSet(discardUnknownSendAtomFn);
   const restore = useAtomSet(restoreUnknownSendAtomFn, { mode: 'promise' });
   const [confirm, setConfirm] = useState<{ displayed: DraftRevision; recovery: DraftRecovery } | undefined>(undefined);
   const [error, setError] = useState(false);
@@ -71,6 +72,20 @@ export const SendRecovery: FC<{ readonly session: SessionKey }> = ({ session }) 
       >
         Restore to Composer
       </Button>
+      {attempt?.unknown === true && instance !== undefined && instance !== attempt.instance ? (
+        <Button
+          className="ml-2"
+          disabled={busy}
+          onClick={() => {
+            discard({ ref: session, attempt });
+          }}
+          size="sm"
+          type="button"
+          variant="ghost"
+        >
+          Discard recovery
+        </Button>
+      ) : null}
       {error ? (
         <p className="text-sm text-destructive" role="alert">
           Could not restore this prompt. Check the current draft and try again.

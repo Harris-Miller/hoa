@@ -1,7 +1,7 @@
 import { assert, it } from '@effect/vitest';
 import { sessionKey } from '@lib/orchestration/protocol';
 import type { SessionFeedState } from '@lib/orchestration/protocol';
-import { Deferred, Effect, Fiber, Layer } from 'effect';
+import { Deferred, Effect, Fiber, Layer, Stream } from 'effect';
 import { layerNoop } from 'effect/FileSystem';
 import { Path } from 'effect/Path';
 import { AtomRegistry } from 'effect/reactivity';
@@ -13,10 +13,13 @@ import { selectedAtom } from './backendState.atoms.ts';
 import { composerAtom } from './composer.atoms.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';
 import {
+  discardUnknownSend,
   failedDraftEditAtom,
   loadSharedPreview,
+  readSharedDraft,
   replaceSharedDraft,
   restoreUnknownSend,
+  sendAttemptAtom,
   submitSharedDraft,
   toAttachmentReference,
 } from './sharedComposer.ts';
@@ -225,6 +228,53 @@ it.effect('offers the attempted content when a peer edits before Send reaches th
     });
   }).pipe(Effect.scoped, Effect.provide(mockHostLayer)),
 );
+
+it.effect('discards an unconfirmed Send from a previous Hub and sends the newer draft', () => {
+  const analytics = makeRecordingAnalytics();
+  return Effect.gen(function* () {
+    const registry = yield* Effect.acquireRelease(
+      Effect.sync(() => AtomRegistry.make()),
+      value =>
+        Effect.sync(() => {
+          value.dispose();
+        }),
+    );
+    const previous = fakeHub(() => Effect.succeed(undefined));
+    registry.set(hubControlAtom, previous);
+    const draft = { attachments: [], text: 'Unconfirmed prompt', version: 1 };
+    const state = { draft, session: null, subagents: {} };
+    activeFeed(registry, state);
+    const attempt = sendAttemptAtom(sessionKey(ref));
+    const first = yield* submitSharedDraft(registry, ref, 'send').pipe(Effect.forkChild);
+    yield* AtomRegistry.toStream(registry, attempt).pipe(
+      Stream.filter(value => value?.unknown === true),
+      Stream.runHead,
+    );
+    const recovery = registry.get(attempt);
+    if (recovery === undefined) return yield* Effect.die('Expected unconfirmed Send recovery');
+    assert.isFalse(yield* discardUnknownSend(registry, ref, recovery));
+
+    const newer = { ...draft, text: 'New draft on the replacement Hub' };
+    const replacement = fakeHub((command, commandId) =>
+      Effect.sync(() => {
+        if (command.op !== 'send' || commandId === undefined) throw new Error('Expected Send');
+        assert.strictEqual(command.input.version, newer.version);
+        assert.strictEqual(readSharedDraft(registry, ref).draft, newer.text);
+        activeFeed(registry, { ...state, draft: { ...newer, text: '', version: 2 } });
+        return { commandId, type: 'commandResult', status: 'accepted' };
+      }),
+    );
+    registry.set(hubControlAtom, replacement);
+    activeFeed(registry, { ...state, draft: newer });
+    assert.isTrue(yield* discardUnknownSend(registry, ref, recovery));
+    assert.strictEqual(readSharedDraft(registry, ref).draft, newer.text);
+    yield* submitSharedDraft(registry, ref, 'send');
+    yield* Fiber.join(first);
+    assert.deepStrictEqual(summarize(analytics.events), [
+      { name: 'prompt_sent', properties: { attachment_count: 0, launch_target: ref.launchTarget } },
+    ]);
+  }).pipe(Effect.scoped, Effect.provide(Layer.merge(mockHostLayer, analytics.layer)));
+});
 
 it.effect('records successful Steering and records Queue once its originating receipt arrives', () => {
   const analytics = makeRecordingAnalytics();

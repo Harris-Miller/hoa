@@ -1,3 +1,5 @@
+import { resolve } from 'node:path';
+
 import { assert, describe, it } from '@effect/vitest';
 import { initialBackendHarnessSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
 import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
@@ -7,11 +9,13 @@ import { AtomRegistry } from 'effect/reactivity';
 import { selectedAtom, viewedSubagentAtom } from './backendState.atoms.ts';
 import { sessionHeaderAtom } from './sessionHeader.atoms.ts';
 
+const cwd = resolve('work');
+
 const setup = () => {
   const registry = AtomRegistry.make();
   updateHarnessSnapshot(registry, 'claude-agent-acp', () => ({
     ...initialBackendHarnessSnapshot(),
-    sessionHistory: [{ cwd: '/work', sessionId: 's1', title: 'Fix the build' }],
+    sessionHistory: [{ cwd, sessionId: 's1', title: 'Fix the build' }],
     subagents: { c1: initialSubagentSnapshot('c1', 's1') },
   }));
   return registry;
@@ -32,7 +36,7 @@ describe('sessionHeaderAtom', () => {
     const registry = setup();
     updateHarnessSnapshot(registry, 'codex-acp', () => ({
       ...initialBackendHarnessSnapshot(),
-      sessionHistory: [{ cwd: '/work', sessionId: 's1', title: 'Codex session' }],
+      sessionHistory: [{ cwd, sessionId: 's1', title: 'Codex session' }],
     }));
     registry.set(selectedAtom, { _tag: 'Session', launchTarget: 'claude-agent-acp', sessionId: 's1' });
     const header = registry.get(sessionHeaderAtom);

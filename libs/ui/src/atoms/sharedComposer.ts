@@ -362,9 +362,26 @@ export const submitSharedDraft = Effect.fnUntraced(function* (
     Stream.runHead,
   );
   if (decision._tag === 'None' || decision.value === 'dismissed') return;
-  registry.set(attemptAtom, undefined);
+  if (registry.get(attemptAtom)?.commandId === commandId) registry.set(attemptAtom, undefined);
   if (decision.value === 'accepted') yield* recordSent(content.attachments.length);
 });
+
+export const discardUnknownSend = (registry: Registry, ref: SessionKey, expected: SendAttempt) =>
+  Effect.sync(() => {
+    const atom = sendAttemptAtom(sessionKey(ref));
+    const instance = registry.get(hubControlAtom)?.instance;
+    // The originating Hub can still confirm a same-instance attempt from its receipt.
+    if (
+      !expected.unknown ||
+      registry.get(atom) !== expected ||
+      instance === undefined ||
+      instance === expected.instance
+    ) {
+      return false;
+    }
+    registry.set(atom, undefined);
+    return true;
+  });
 
 export const restoreUnknownSend = Effect.fnUntraced(function* (
   registry: Registry,

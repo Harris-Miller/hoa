@@ -10,7 +10,7 @@ import { classifyBootstrapFailure } from '@lib/orchestration/harness/bootstrapFa
 import { ConfigProbeError } from '@lib/orchestration/harness/configProbe';
 import { findExecutableOnPath, requireExecutableOnPath } from '@lib/orchestration/harness/findExecutableOnPath';
 import type { HarnessFailure } from '@lib/orchestration/harness/harnessFailure';
-import { Cause, Effect, Fiber, Layer, Option, Sink, Stream } from 'effect';
+import { Cause, Effect, Fiber, Layer, Option, Redacted, Sink, Stream } from 'effect';
 import { layerNoop } from 'effect/FileSystem';
 import { FetchHttpClient } from 'effect/http';
 import { layer as posixPathLayer } from 'effect/Path';
@@ -503,7 +503,10 @@ describe('makeAcpLaunchCommand', () => {
       const command = yield* makeAcpLaunchCommand('cursor-acp');
       assert.strictEqual(command._tag, 'StandardCommand');
       assert.strictEqual(command.command, 'cursor-agent');
-      assert.deepStrictEqual(command.args, ['--api-key', 'test-key', 'acp']);
+      const [flag, credential, verb] = command.args;
+      assert.deepStrictEqual([flag, verb], ['--api-key', 'acp']);
+      if (!Redacted.isRedacted(credential)) return yield* Effect.die('Expected a redacted Cursor credential');
+      assert.strictEqual(Redacted.value(credential), 'test-key');
     }).pipe(
       Effect.provide(
         adapterServices(
@@ -519,7 +522,10 @@ describe('makeAcpLaunchCommand', () => {
     Effect.gen(function* () {
       const command = yield* makeAcpLaunchCommand('cursor-acp');
       assert.strictEqual(command._tag, 'StandardCommand');
-      assert.deepStrictEqual(command.args, ['--auth-token', 'test-token', 'acp']);
+      const [flag, credential, verb] = command.args;
+      assert.deepStrictEqual([flag, verb], ['--auth-token', 'acp']);
+      if (!Redacted.isRedacted(credential)) return yield* Effect.die('Expected a redacted Cursor credential');
+      assert.strictEqual(Redacted.value(credential), 'test-token');
     }).pipe(
       Effect.provide(
         adapterServices(

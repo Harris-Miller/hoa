@@ -29,15 +29,15 @@ const pipedSpawnOptions = {
 };
 
 /** Root CLI auth flags before `acp` — docs: `agent --api-key "$CURSOR_API_KEY" acp`. */
-const cursorAcpArgs = (env: Readonly<Record<string, string | undefined>>): readonly string[] => {
-  const args: string[] = [];
+const cursorAcpArgs = (env: Readonly<Record<string, string | undefined>>): (string | Redacted.Redacted)[] => {
+  const args: (string | Redacted.Redacted)[] = [];
   const apiKey = env.CURSOR_API_KEY;
   if (apiKey !== undefined && apiKey.length > 0) {
-    args.push('--api-key', apiKey);
+    args.push('--api-key', Redacted.make(apiKey));
   }
   const authToken = env.CURSOR_AUTH_TOKEN;
   if (authToken !== undefined && authToken.length > 0) {
-    args.push('--auth-token', authToken);
+    args.push('--auth-token', Redacted.make(authToken));
   }
   args.push('acp');
   return args;
@@ -85,7 +85,7 @@ const makeCursorNativeCommand = Effect.fn('makeCursorNativeCommand')(function* (
   const vendorPath = yield* requireExecutableOnPath('cursor-agent');
   yield* requireVendorCliAuthenticated('cursor-acp', vendorPath);
   const os = yield* OS;
-  return ChildProcess.make('cursor-agent', [...cursorAcpArgs(os.env())], pipedSpawnOptions);
+  return ChildProcess.make('cursor-agent', cursorAcpArgs(os.env()), pipedSpawnOptions);
 });
 
 /** Bound the version probe so a hung CLI cannot block bootstrap. */

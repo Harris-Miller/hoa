@@ -141,6 +141,22 @@ const requireNpm = Effect.fnUntraced(function* (launchTarget: ManagedProviderLau
   }
 });
 
+const runNpm = Effect.fnUntraced(function* (
+  launchTarget: ManagedProviderLaunchTarget,
+  operation: 'view' | 'install',
+  args: readonly string[],
+) {
+  const result = yield* runCapturedProcess('npm', [operation, ...args]).pipe(
+    Effect.tapError(error => Effect.logWarning('npm failed to start', Redacted.make(error))),
+    Effect.mapError(error => fail(launchTarget, `npm ${operation} failed to start (${error.reason._tag})`)),
+  );
+  if (result.exitCode !== 0) {
+    yield* Effect.logWarning('npm exited unsuccessfully', Redacted.make(result.stderr || result.stdout));
+    return yield* fail(launchTarget, `npm ${operation} failed (exit ${String(result.exitCode)})`);
+  }
+  return result.stdout;
+});
+
 /**
  * Manual "Check for latest": `npm view <pkg>@latest version` → exact validated package/version descriptor.
  * Pure network/metadata; never touches the active runtime or sessions.
@@ -150,15 +166,10 @@ export const resolveLatestRuntime = Effect.fn('resolveLatestRuntime')(function* 
 ) {
   yield* requireNpm(launchTarget);
   const pkg = PROVIDER_NPM_PACKAGES[launchTarget];
-  const result = yield* runCapturedProcess('npm', ['view', `${pkg}@latest`, 'version']).pipe(
-    Effect.mapError(error => fail(launchTarget, `npm view failed to start: ${error.message}`)),
-  );
-  const version = result.stdout.trim();
-  if (result.exitCode !== 0) {
-    return yield* fail(launchTarget, `npm view exited ${String(result.exitCode)}: ${result.stderr.trim()}`);
-  }
+  const version = (yield* runNpm(launchTarget, 'view', [`${pkg}@latest`, 'version'])).trim();
   if (!isRuntimeVersion(version)) {
-    return yield* fail(launchTarget, `npm view returned an invalid version: ${JSON.stringify(version)}`);
+    yield* Effect.logWarning('npm view returned an invalid version', Redacted.make(version));
+    return yield* fail(launchTarget, 'npm view returned an invalid version');
   }
   return { _tag: 'npm', package: pkg, version } satisfies ProviderDistribution;
 });
@@ -245,22 +256,6 @@ export const cleanupProviderRuntimes = Effect.fn('cleanupProviderRuntimes')(func
 // Download
 // ---------------------------------------------------------------------------------------------
 
-/** Every non-zero exit, spawn failure or missing executable is a failure. */
-const runChecked = Effect.fnUntraced(function* (
-  launchTarget: ManagedProviderLaunchTarget,
-  command: string,
-  args: readonly string[],
-  detail: string,
-) {
-  const result = yield* runCapturedProcess(command, args).pipe(
-    Effect.mapError(error => fail(launchTarget, `${detail} (spawn: ${error.message})`)),
-  );
-  if (result.exitCode !== 0) {
-    const output = (result.stderr.trim() || result.stdout.trim()).slice(-2000);
-    return yield* fail(launchTarget, `${detail} (exit ${String(result.exitCode)}): ${output}`);
-  }
-});
-
 const installNpm = Effect.fnUntraced(function* (
   launchTarget: NpmProviderId,
   distribution: Extract<ProviderDistribution, { readonly _tag: 'npm' }>,
@@ -269,19 +264,13 @@ const installNpm = Effect.fnUntraced(function* (
   if (distribution.package !== PROVIDER_NPM_PACKAGES[launchTarget] || !isRuntimeVersion(distribution.version)) {
     return yield* fail(launchTarget, `Refusing to install ${distribution.package}@${distribution.version}`);
   }
-  yield* runChecked(
-    launchTarget,
-    'npm',
-    [
-      'install',
-      '--prefix',
-      runtimeDir,
-      '--omit=optional',
-      '--ignore-scripts',
-      `${distribution.package}@${distribution.version}`,
-    ],
-    'npm install failed',
-  );
+  yield* runNpm(launchTarget, 'install', [
+    '--prefix',
+    runtimeDir,
+    '--omit=optional',
+    '--ignore-scripts',
+    `${distribution.package}@${distribution.version}`,
+  ]);
 });
 
 export type DownloadOutcome = {

@@ -88,6 +88,7 @@ export const {
 
 export const {
   attachComposerImagesAtomFn,
+  discardUnknownSendAtomFn,
   editComposerAtomFn,
   hydrateSharedComposerAtom,
   restoreUnknownSendAtomFn,

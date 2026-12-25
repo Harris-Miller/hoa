@@ -171,7 +171,8 @@ describe('provider runtime download (npm)', () => {
         npmInstalls(store, { exitCode: 1 }),
       ).pipe(Effect.flip);
       assert.include(error.message, 'exit 1');
-      assert.include(error.message, 'npm ERR! boom');
+      assert.include(error.message, 'exit 1');
+      assert.notInclude(error.message, 'npm ERR! boom');
       assert.isFalse([...store.keys()].some(key => key.startsWith(`${CLAUDE}/runtime/2.0.0`)));
       const state = yield* run(readProviderRuntimeState(target), store, npmInstalls(store));
       assert.deepStrictEqual(state._tag === 'Present' && state.document.catalog.map(entry => entry.version), ['1.0.0']);

@@ -142,7 +142,7 @@ import { FileSystem } from 'effect/FileSystem';
 import { Path } from 'effect/Path';
 import { Atom, AtomRegistry } from 'effect/reactivity';
 
-import { quietProviderStderr } from './providerSpawner.ts';
+import { providerSpawner } from './providerSpawner.ts';
 import { makeHubSettings } from './settings.ts';
 import type { HubSettings } from './settings.ts';
 import { providerRequirementsAtom } from './sync/projections.ts';
@@ -210,9 +210,7 @@ export const makeHubHarness = Effect.fnUntraced(function* (
     OS,
     Effect.map(OS, host => ({ ...host, env: () => ({ ...host.env(), HOA_HOME: options.home }) })),
   ).pipe(Layer.provide(OSLive));
-  const services = yield* Layer.build(
-    Layer.mergeAll(quietProviderStderr.pipe(Layer.provideMerge(NodeServices.layer)), os),
-  );
+  const services = yield* Layer.build(providerSpawner.pipe(Layer.provideMerge(Layer.merge(NodeServices.layer, os))));
   const atomicFs = Context.get(services, FileSystem);
   const atomicPath = Context.get(services, Path);
   const replaceFileString: AtomicFile['replaceFileString'] = (destination, content) =>

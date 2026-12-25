@@ -61,10 +61,11 @@ import {
 import type { ComposerImageAttachment } from '@lib/orchestration/harness/composerImageAttachment';
 import type { AvailableCommand } from '@lib/orchestration/harness/sessionUpdateReducer';
 import { sessionKey } from '@lib/orchestration/protocol';
+import type { SessionKey } from '@lib/orchestration/protocol';
 import { Cause, Effect, Option, Stream } from 'effect';
 import { Atom, AtomRegistry } from 'effect/reactivity';
 
-import { promptRestored, promptSent } from '../analytics/catalog.ts';
+import { promptRecoveryDiscarded, promptRestored, promptSent } from '../analytics/catalog.ts';
 import { captureEvent, trackEvent } from '../analytics/trackEvent.ts';
 import type { HostRuntimeBag } from '../createHostRuntime.ts';
 import { hubControlAtom, hubFeedsAtom, hubSessionModeAtom, runHubAction, sessionFeed } from '../host/hubControl.ts';
@@ -81,6 +82,7 @@ import { handoffInProgressAtom } from './handoff.atoms.ts';
 import { awaitTurnEnd, sendPromptTurn, SteerFallbackTurnFailed, steerPromptTurn } from './promptTurn.ts';
 import {
   attachmentPreview,
+  discardUnknownSend,
   draftPreviewsAtom,
   loadSharedPreview,
   pendingDraftEditAtom,
@@ -89,7 +91,7 @@ import {
   restoreUnknownSend,
   submitSharedDraft,
 } from './sharedComposer.ts';
-import type { DraftRecovery, DraftRevision } from './sharedComposer.ts';
+import type { DraftRecovery, DraftRevision, SendAttempt } from './sharedComposer.ts';
 import { midTurnSendModeAtom } from './userSettings/userSettingsDocument.atoms.ts';
 import type { MidTurnSend } from './userSettings/userSettingsDocument.atoms.ts';
 import {
@@ -521,6 +523,14 @@ export const createComposerAtoms = (runtime: HostRuntimeBag) => {
       { discard: true },
     );
   });
+  const discardUnknownSendAtomFn = atomRuntime.fn(
+    (arg: { readonly ref: SessionKey; readonly attempt: SendAttempt }, get: Atom.FnContext) =>
+      discardUnknownSend(get.registry, arg.ref, arg.attempt).pipe(
+        trackEvent<boolean>(promptRecoveryDiscarded(arg.ref.launchTarget), discarded => discarded),
+        Effect.withSpan('discardUnknownSendAtomFn', { root: true }),
+      ),
+  );
+
   const restoreUnknownSendAtomFn = atomRuntime
     .fn(
       (
@@ -726,6 +736,7 @@ export const createComposerAtoms = (runtime: HostRuntimeBag) => {
 
   return {
     attachComposerImagesAtomFn,
+    discardUnknownSendAtomFn,
     editComposerAtomFn,
     hydrateSharedComposerAtom,
     restoreUnknownSendAtomFn,
