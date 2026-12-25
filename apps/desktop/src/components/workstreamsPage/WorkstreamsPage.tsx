@@ -1,5 +1,6 @@
 import { useAtomSet, useAtomValue } from '@effect/atom-react';
 import {
+  clearSelectedAtomFn,
   handoffRunningAtom,
   ownedSessionKeysAtom,
   pendingWorkstreamAtom,
@@ -22,7 +23,7 @@ export const WorkstreamsPage: FC = () => {
   const { onClientError } = usePagesLayout();
   const allHistory = useAtomValue(unifiedSessionHistoryAtom);
   const selected = useAtomValue(selectedAtom);
-  const setSelected = useAtomSet(selectedAtom);
+  const clearSelected = useAtomSet(clearSelectedAtomFn);
   const selectedLaunchTarget = useAtomValue(selectedSessionLaunchTargetAtom);
   const handoffRunning = useAtomValue(handoffRunningAtom);
   const owned = useAtomValue(ownedSessionKeysAtom);
@@ -48,9 +49,9 @@ export const WorkstreamsPage: FC = () => {
         sessionId: selected.sessionId,
       })
     ) {
-      setSelected(undefined);
+      clearSelected(undefined);
     }
-  }, [selected, selectedLaunchTarget, allHistory, owned, handoffRunning, pending, setSelected, setPending]);
+  }, [selected, selectedLaunchTarget, allHistory, owned, handoffRunning, pending, clearSelected, setPending]);
 
   // Leaving the page abandons a pending "New session in ›" join.
   useEffect(

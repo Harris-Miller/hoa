@@ -1,8 +1,8 @@
+import type { UnifiedHistoryEntry } from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
 /** Session header state: what the header shows for whatever is Selected (glossary: Session header, Session actions). */
 import { Atom } from 'effect/reactivity';
 
-import type { UnifiedHistoryEntry } from '../host/acpSessionBootstrap.ts';
-import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
 import { sessionChatTitle } from '../host/sessionChatTitle.ts';
 import {
   selectedAtom,
@@ -27,7 +27,11 @@ export const sessionHeaderAtom = Atom.make((get): SessionHeaderState => {
   const sessionId = get(selectedSessionIdAtom);
   const launchTarget = isVirtual ? get(virtualSessionAtom)?.launchTarget : get(selectedSessionLaunchTargetAtom);
   const entry =
-    sessionId === undefined ? undefined : get(unifiedSessionHistoryAtom).find(row => row.sessionId === sessionId);
+    sessionId === undefined
+      ? undefined
+      : get(unifiedSessionHistoryAtom).find(
+          row => row.sessionId === sessionId && (launchTarget === undefined || row.launchTarget === launchTarget),
+        );
   // Session actions act on the Selected session, not the Subagent session on screen.
   return {
     actionsEntry: get(subagentViewAtom) === undefined ? entry : undefined,

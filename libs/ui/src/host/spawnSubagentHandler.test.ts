@@ -1,5 +1,8 @@
 /** The Hub's subagent tools as the Harness answers them: called through `handleHubToolCall` with a real credential. */
 import { assert, describe, it } from '@effect/vitest';
+import { configOptionIndexFromProbeResponses } from '@lib/orchestration/harness/configOptionIndex.testing';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
+import { createSession } from '@lib/orchestration/harness/sessionRpc';
 import { Effect } from 'effect';
 
 import { configOptionIndexAtom } from '../atoms/backendState.atoms.ts';
@@ -14,11 +17,8 @@ import {
   installFakeHub,
 } from '../atoms/fakeAgent.testing.ts';
 import type { McpReceived } from '../atoms/fakeAgent.testing.ts';
-import { updateHarnessSnapshot } from '../atoms/harnessSnapshot.ts';
 import { mockHostLayer } from '../atoms/mockHostLayer.testing.ts';
-import { configOptionIndexFromProbeResponses } from './configOptionIndexFixtures.ts';
 import { handleHubToolCall } from './hubSessions.ts';
-import { createSession } from './sessionRpc.ts';
 import { describeSubagentTargets, validateSubagentConfig } from './subagentTargets.ts';
 
 const claudeIndex = configOptionIndexFromProbeResponses('sonnet', {

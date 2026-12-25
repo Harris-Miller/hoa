@@ -4,18 +4,19 @@ import { resolve } from 'node:path/posix';
 import { assert, describe, it } from '@effect/vitest';
 import { mapFsTestServices } from '@lib/hoa-home/testing';
 import type { MapFsEntry } from '@lib/hoa-home/testing';
+import { initialSessionSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
 import { Effect, Layer } from 'effect';
 
 import { projectCreated } from '../analytics/catalog.ts';
 import { makeRecordingAnalytics, summarize } from '../analytics/recordingAnalytics.testing.ts';
 import { trackEvent } from '../analytics/trackEvent.ts';
-import { initialSessionSnapshot } from '../host/acpSessionBootstrap.ts';
 import { groupAndSortSessionsForNav } from '../host/groupAndSortSessionsForNav.ts';
+import { hubSessionModeAtom } from '../host/hubControl.ts';
 import { hubStore } from '../host/hubStore.ts';
 import { backendHarnessSnapshotAtom } from './backendState.atoms.ts';
 import { CODEX, freshRegistry } from './fakeAgent.testing.ts';
 import { hydrateHarnessCaches, settleHarnessSync } from './harnessHydration.ts';
-import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { hubRows, seedHub, seedSession } from './hubProjects.testing.ts';
 import { listedSessionHistoryAtom } from './listedCwds.atoms.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';
@@ -280,6 +281,29 @@ describe('re-reading and re-picking a Workspace project', () => {
       assert.deepStrictEqual([row.sessionId, row.workspaceFile, row.projectId], ['kept', moved, project.id]);
       const [stored] = yield* hubRows(CODEX);
       assert.deepStrictEqual([stored.payload.workspaceFile, stored.projectId], [moved, project.id]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('refresh and Re-pick leave Hub-owned History to the sync client', () =>
+    Effect.gen(function* () {
+      const s = yield* setup([W]);
+      const [project] = s.projects;
+      const moved = resolve('/home/operator/work/moved.code-workspace');
+      const content = JSON.stringify({ folders: [{ path: A }] });
+      s.writeWorkspace(content);
+      s.writeWorkspace(content, moved);
+      yield* seedSession(CODEX, project.id, { cwd: A, sessionId: 'tracked', workspaceFile: W });
+      s.registry.set(hubSessionModeAtom, true);
+
+      yield* refreshWorkspaceProject(s.registry, project.id).pipe(Effect.provide(s.layer));
+      assert.deepStrictEqual(s.history(), []);
+      const history = [{ cwd: A, projectId: project.id, sessionId: 'tracked', workspaceFile: W }];
+      updateHarnessSnapshot(s.registry, CODEX, current => ({ ...current, sessionHistory: history }));
+
+      yield* repickProject(s.registry, project.id, moved).pipe(Effect.provide(s.layer));
+      assert.deepStrictEqual(s.registry.get(backendHarnessSnapshotAtom(CODEX)).sessionHistory, history);
+      const [stored] = yield* hubRows(CODEX);
+      assert.strictEqual(stored.payload.workspaceFile, moved);
     }).pipe(Effect.scoped),
   );
 

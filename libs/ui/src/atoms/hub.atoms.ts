@@ -41,7 +41,7 @@ export const hubWireEntriesAtom = Atom.make((get): readonly HubWireEntry[] => {
   return hubWireEntries();
 }).pipe(Atom.keepAlive);
 
-export const createHubAtoms = (runtime: HostRuntimeBag['atomRuntime']) => {
+export const createHubAtoms = (runtime: HostRuntimeBag['atomRuntime'], syncSettings = false) => {
   return {
     /**
      * Mount for the app's lifetime (`HubMount`): ensures a hub, connects, reconnects;
@@ -49,7 +49,7 @@ export const createHubAtoms = (runtime: HostRuntimeBag['atomRuntime']) => {
      * are awaited (as `connecting`) first, so a session RPC at startup does not mistake "not loaded yet" for "unavailable".
      */
     hubAtom: runtime.atom(get => {
-      if (!get(userSettingsLoadedAtom)) {
+      if (!syncSettings && !get(userSettingsLoadedAtom)) {
         setHubAvailability({ _tag: 'connecting' });
         return Effect.never;
       }
@@ -58,7 +58,7 @@ export const createHubAtoms = (runtime: HostRuntimeBag['atomRuntime']) => {
       // instead of finding it unavailable and starting the session without a credential for good.
       setHubAvailability({ _tag: 'connecting' });
       return hostHubClientOptions(get.registry).pipe(
-        Effect.flatMap(runHubClient),
+        Effect.flatMap(options => runHubClient({ ...options, syncSettings, syncSessions: syncSettings })),
         Effect.catchTag('HubUnavailable', error =>
           Effect.sync(() => {
             setHubAvailability({ _tag: 'unavailable', reason: error.reason });

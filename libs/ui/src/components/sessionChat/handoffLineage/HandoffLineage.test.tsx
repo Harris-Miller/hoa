@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
 import { RegistryContext } from '@effect/atom-react';
 import { assert, describe, it } from '@effect/vitest';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { Effect, Layer } from 'effect';
 import { AtomRegistry } from 'effect/reactivity';
@@ -9,10 +11,8 @@ import { afterEach, vi } from 'vitest';
 
 import { makeRecordingAnalytics, summarize } from '../../../analytics/recordingAnalytics.testing.ts';
 import { enableProviders } from '../../../atoms/fakeAgent.testing.ts';
-import { updateHarnessSnapshot } from '../../../atoms/harnessSnapshot.ts';
 import { mockHostLayer } from '../../../atoms/mockHostLayer.testing.ts';
 import { createHostRuntime } from '../../../createHostRuntime.ts';
-import type { AgentLaunchTarget } from '../../../host/agentLaunchTarget.ts';
 import { bindHostRuntime } from '../../../hostRuntime.ts';
 
 const analytics = makeRecordingAnalytics();

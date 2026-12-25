@@ -1,11 +1,11 @@
 import { useAtom, useAtomSet, useAtomValue } from '@effect/atom-react';
+import type { UnifiedHistoryEntry } from '@lib/orchestration/harness/acpSessionBootstrap';
 import { useId, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 
 import { allLaunchTargetPhasesAtom } from '../../atoms/backendState.atoms.ts';
 import { activateSessionAtomFn } from '../../atoms/boundHarnessAtoms.ts';
 import { sessionHistorySearchAtom } from '../../atoms/sessionHistorySearch.atoms.ts';
-import type { UnifiedHistoryEntry } from '../../host/acpSessionBootstrap.ts';
 import { sessionEntryKey } from '../../host/sessionEntryKey.ts';
 import { ConfirmSessionDeleteDialog } from './ConfirmSessionDeleteDialog.tsx';
 import { filterSessionHistoryMatches } from './filterSessionHistoryMatches.ts';

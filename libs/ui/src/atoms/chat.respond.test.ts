@@ -1,14 +1,14 @@
 import { assert, describe, it } from '@effect/vitest';
+import { initialSessionSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
+import type { PendingElicitation, PendingPermission } from '@lib/orchestration/harness/pendingInteractions';
 import { Effect } from 'effect';
 import { AtomRegistry } from 'effect/reactivity';
 
 import { createHostRuntime } from '../createHostRuntime.ts';
-import { initialSessionSnapshot } from '../host/acpSessionBootstrap.ts';
-import type { PendingElicitation, PendingPermission } from '../host/pendingInteractions.ts';
 import { backendHarnessSnapshotAtom } from './backendState.atoms.ts';
 import { createChatAtoms } from './chat.atoms.ts';
 import { makeHarnessEventFold } from './harnessEventFold.ts';
-import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';
 import { runAtomFn } from './runAtomFn.testing.ts';
 
@@ -42,27 +42,27 @@ describe('respondPermissionAtomFn', () => {
   it.effect('keeps what the agent reported as soon as the permission was answered', () =>
     Effect.gen(function* () {
       const { fold, registry, respondPermissionAtomFn } = yield* setup();
-      const pendingPermission: PendingPermission = {
-        request: permissionRequest,
-        // The agent resumes the turn the moment it is answered; its next session/update is folded right away.
-        resolve: () => {
-          fold.onSessionUpdate('s1', {
-            content: { text: 'resumed', type: 'text' },
-            sessionUpdate: 'agent_message_chunk',
-          });
-        },
-        sessionId: 's1',
-      };
       updateHarnessSnapshot(registry, LT, current => ({
         ...current,
         phase: 'ready',
-        sessions: { s1: { ...initialSessionSnapshot('s1', 'active'), pendingPermission } },
+        sessions: { s1: initialSessionSnapshot('s1', 'active') },
       }));
+      const answers: unknown[] = [];
+      // Raised through the fold, so `resolve` carries production's answer-once wrapper.
+      fold.onPermissionRequest('s1', permissionRequest, response => {
+        answers.push(response);
+        // The agent resumes the turn the moment it is answered; its next session/update is folded right away.
+        fold.onSessionUpdate('s1', {
+          content: { text: 'resumed', type: 'text' },
+          sessionUpdate: 'agent_message_chunk',
+        });
+      });
 
       yield* runAtomFn(registry, respondPermissionAtomFn, { launchTarget: LT, optionId: 'allow', sessionId: 's1' });
 
       const session = registry.get(backendHarnessSnapshotAtom(LT)).sessions.s1;
       assert.isUndefined(session.pendingPermission);
+      assert.deepStrictEqual(answers, [{ outcome: { optionId: 'allow', outcome: 'selected' } }]);
       assert.deepStrictEqual(
         session.transcript.items.map(item => item.kind),
         ['agent_message'],
@@ -137,7 +137,7 @@ describe('cancelPromptAtomFn', () => {
     }),
   );
 
-  it.effect('answering the shown permission shows the next one waiting', () =>
+  it.effect('answering the shown permission advances the queue without accepting a second click', () =>
     Effect.gen(function* () {
       const { fold, registry, respondPermissionAtomFn } = yield* setup();
       updateHarnessSnapshot(registry, LT, current => ({
@@ -152,7 +152,11 @@ describe('cancelPromptAtomFn', () => {
         });
       }
 
-      yield* runAtomFn(registry, respondPermissionAtomFn, { launchTarget: LT, optionId: 'allow', sessionId: 's1' });
+      const displayed = registry.get(backendHarnessSnapshotAtom(LT)).sessions.s1.pendingPermission;
+      assert.isDefined(displayed);
+      const reply = { displayed, launchTarget: LT, optionId: 'allow', sessionId: 's1' };
+      yield* runAtomFn(registry, respondPermissionAtomFn, reply);
+      yield* runAtomFn(registry, respondPermissionAtomFn, reply);
 
       const session = registry.get(backendHarnessSnapshotAtom(LT)).sessions.s1;
       assert.isDefined(session.pendingPermission);

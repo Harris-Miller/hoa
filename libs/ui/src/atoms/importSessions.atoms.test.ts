@@ -5,14 +5,14 @@ import { assert, describe, it } from '@effect/vitest';
 import type { HostServices } from '@lib/context-services';
 import { mapFsTestServices } from '@lib/hoa-home/testing';
 import type { MapFsEntry } from '@lib/hoa-home/testing';
-import { StoreNotReady } from '@lib/hub/protocol';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
+import { StoreNotReady } from '@lib/orchestration/protocol';
 import { Deferred, Effect, Fiber, Layer } from 'effect';
 
 import { createHostRuntime } from '../createHostRuntime.ts';
 import { hubStore, installHubStore } from '../host/hubStore.ts';
 import { backendHarnessSnapshotAtom, selectedAtom } from './backendState.atoms.ts';
 import { advertise, CLAUDE, CODEX, connectFakeAgent, enableProviders, freshRegistry } from './fakeAgent.testing.ts';
-import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { seedHub } from './hubProjects.testing.ts';
 import { createImportSessionsAtoms, importRowsAtom, importStateAtom } from './importSessions.atoms.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';

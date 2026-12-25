@@ -4,7 +4,13 @@ import { assert, describe, it } from '@effect/vitest';
 import { BundledResource, OpenUrl, OS } from '@lib/context-services';
 import { PathLive } from '@lib/context-services-tauri';
 import { makeAcpError } from '@lib/effect-acp';
-import { Cause, Effect, Fiber, Layer, Option, Sink, Stream } from 'effect';
+import { makeAcpLaunchCommand } from '@lib/orchestration/harness/acpLaunchCommand';
+import { runBackendHarness } from '@lib/orchestration/harness/backendHarness';
+import { classifyBootstrapFailure } from '@lib/orchestration/harness/bootstrapFailure';
+import { ConfigProbeError } from '@lib/orchestration/harness/configProbe';
+import { findExecutableOnPath, requireExecutableOnPath } from '@lib/orchestration/harness/findExecutableOnPath';
+import type { HarnessFailure } from '@lib/orchestration/harness/harnessFailure';
+import { Cause, Effect, Fiber, Layer, Option, Redacted, Sink, Stream } from 'effect';
 import { layerNoop } from 'effect/FileSystem';
 import { FetchHttpClient } from 'effect/http';
 import { layer as posixPathLayer } from 'effect/Path';
@@ -12,12 +18,7 @@ import * as PlatformError from 'effect/PlatformError';
 import { ChildProcessSpawner } from 'effect/process';
 import { TestClock } from 'effect/testing';
 
-import { makeAcpLaunchCommand } from './acpLaunchCommand.ts';
-import { runBackendHarness } from './backendHarness.ts';
-import { classifyBootstrapFailure } from './bootstrapFailure.ts';
-import { ConfigProbeError } from './configProbe.ts';
-import { findExecutableOnPath, requireExecutableOnPath } from './findExecutableOnPath.ts';
-import type { HarnessFailure } from './harnessFailure.ts';
+import { hubMcpSessions } from './hubSessions.ts';
 
 const osLayer = (env: Readonly<Record<string, string>>, platform = 'linux') =>
   Layer.succeed(OS, {
@@ -244,14 +245,15 @@ describe('findExecutableOnPath', () => {
 });
 
 describe('makeAcpLaunchCommand', () => {
-  it.effect('builds node + entry with CODEX_PATH when prerequisites exist', () =>
+  it.effect('builds node with a redacted entry and CODEX_PATH when prerequisites exist', () =>
     Effect.gen(function* () {
       const command = yield* makeAcpLaunchCommand('codex-acp');
       assert.strictEqual(command._tag, 'StandardCommand');
       assert.strictEqual(command.command, 'node');
-      assert.deepStrictEqual(command.args, [
-        `${PROVIDERS}/codex-acp/runtime/1.0.0/node_modules/@agentclientprotocol/codex-acp/dist/index.js`,
-      ]);
+      assert.deepStrictEqual(
+        command.args.map(arg => (Redacted.isRedacted(arg) ? Redacted.value(arg) : undefined)),
+        [`${PROVIDERS}/codex-acp/runtime/1.0.0/node_modules/@agentclientprotocol/codex-acp/dist/index.js`],
+      );
       assert.strictEqual(command.options.env?.CODEX_PATH, '/usr/local/bin/codex');
     }).pipe(
       Effect.provide(
@@ -502,7 +504,10 @@ describe('makeAcpLaunchCommand', () => {
       const command = yield* makeAcpLaunchCommand('cursor-acp');
       assert.strictEqual(command._tag, 'StandardCommand');
       assert.strictEqual(command.command, 'cursor-agent');
-      assert.deepStrictEqual(command.args, ['--api-key', 'test-key', 'acp']);
+      const [flag, credential, verb] = command.args;
+      assert.deepStrictEqual([flag, verb], ['--api-key', 'acp']);
+      if (!Redacted.isRedacted(credential)) return yield* Effect.die('Expected a redacted Cursor credential');
+      assert.strictEqual(Redacted.value(credential), 'test-key');
     }).pipe(
       Effect.provide(
         adapterServices(
@@ -518,7 +523,10 @@ describe('makeAcpLaunchCommand', () => {
     Effect.gen(function* () {
       const command = yield* makeAcpLaunchCommand('cursor-acp');
       assert.strictEqual(command._tag, 'StandardCommand');
-      assert.deepStrictEqual(command.args, ['--auth-token', 'test-token', 'acp']);
+      const [flag, credential, verb] = command.args;
+      assert.deepStrictEqual([flag, verb], ['--auth-token', 'acp']);
+      if (!Redacted.isRedacted(credential)) return yield* Effect.die('Expected a redacted Cursor credential');
+      assert.strictEqual(Redacted.value(credential), 'test-token');
     }).pipe(
       Effect.provide(
         adapterServices(
@@ -575,6 +583,7 @@ describe('auth messages through bootstrap publication', () => {
       const noop = () => undefined;
       yield* runBackendHarness('claude-agent-acp', {
         hasConfigOptionIndex: () => true,
+        mcp: hubMcpSessions,
         onConfigIndexEvent: noop,
         onConfigOptionIndexPublish: noop,
         onConnectionLost: noop,

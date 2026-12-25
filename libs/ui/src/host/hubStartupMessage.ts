@@ -6,8 +6,8 @@
 import { buildTarget } from '@lib/context-services';
 import type { BuildTarget } from '@lib/context-services';
 import { homeDisplayPath } from '@lib/hoa-home';
-import { PRODUCTION_DATABASE_FILE } from '@lib/hub/protocol';
-import type { StartupCode } from '@lib/hub/protocol';
+import { PRODUCTION_DATABASE_FILE } from '@lib/orchestration/protocol';
+import type { StartupCode } from '@lib/orchestration/protocol';
 
 /** The published "Recover HOA state" guide (`apps/website/content/guide/recover-state.md`), deployed to GitHub Pages. */
 const RECOVERY_DOCS = 'https://harris-miller.github.io/hoa/guide/recover-state';
@@ -34,6 +34,9 @@ export const startupMessage = (code: StartupCode, target: BuildTarget = buildTar
     }
     case 'database-incomplete': {
       return `${database} is incomplete: its first start never finished. Investigate it, then retry.`;
+    }
+    case 'settings-unavailable': {
+      return `HOA could not prepare ${home}/settings.json. Check that the file contains valid settings and that HOA can read and write it, then retry.`;
     }
     case 'home-unwritable': {
       return `HOA cannot write to ${home}. Check its permissions and free disk space, then retry.`;

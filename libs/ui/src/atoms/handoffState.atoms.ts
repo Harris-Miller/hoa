@@ -1,3 +1,6 @@
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import type { ConfigOptionValues } from '@lib/orchestration/harness/configProbe';
+import type { HandoffModeChoice } from '@lib/orchestration/harness/handoffMode';
 import type { Redacted } from 'effect';
 /**
  * Handoff state kept in memory per source session (glossary: Handoff, Handoff retry): the saved retry after a late
@@ -6,10 +9,6 @@ import type { Redacted } from 'effect';
  */
 import { Atom } from 'effect/reactivity';
 import type { AtomRegistry } from 'effect/reactivity';
-
-import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
-import type { ConfigOptionValues } from '../host/configProbe.ts';
-import type { HandoffModeChoice } from '../host/handoffMode.ts';
 
 /**
  * Locks Send (and the Idle session sweep) while a Handoff runs: set for the source turn and the target's setup, and

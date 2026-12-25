@@ -1,3 +1,5 @@
+import { mimeTypeForImagePath } from '@lib/orchestration/harness/composerImageAttachment';
+import { findMarkdownLinks, isFileSystemHref } from '@lib/orchestration/harness/draftToContentBlocks';
 /**
  * Resolve whitespace-committed `@path` tokens and FS markdown links against session cwd.
  * Non-image FS paths become `[@basename](file:///absolutePath)` (dirs with trailing `/`).
@@ -7,8 +9,6 @@ import { Effect } from 'effect';
 import { FileSystem } from 'effect/FileSystem';
 import { Path } from 'effect/Path';
 
-import { mimeTypeForImagePath } from '../../../../host/composerImageAttachment.ts';
-import { findMarkdownLinks, isFileSystemHref } from '../../../../host/draftToContentBlocks.ts';
 import { listingBasename } from '../../../../host/fdListing.ts';
 import { isWhitespace } from '../../isWhitespace.ts';
 import { fsMentionMarkdownLink } from './mentionMarkdown.ts';

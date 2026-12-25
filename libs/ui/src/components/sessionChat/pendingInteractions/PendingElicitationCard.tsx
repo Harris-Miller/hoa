@@ -1,5 +1,14 @@
 import { CreateElicitationFormRequest, CreateElicitationUrlSessionRequest } from '@lib/effect-acp';
 import type { CreateElicitationRequestBody, ElicitationContent } from '@lib/effect-acp';
+import {
+  canAcceptElicitation,
+  elicitationContent,
+  elicitationFieldViews,
+  elicitationSummaryRows,
+  initialElicitationValues,
+} from '@lib/orchestration/harness/elicitationFormViews';
+import type { ElicitationFieldView, ElicitationValues } from '@lib/orchestration/harness/elicitationFormViews';
+import type { ElicitationSummary } from '@lib/orchestration/harness/sessionUpdateReducer';
 import { Schema } from 'effect';
 import { useEffect, useRef, useState } from 'react';
 import type { FC, KeyboardEvent } from 'react';
@@ -17,15 +26,6 @@ import {
   QuestionnaireSubmit,
 } from '#ui/questionnaire';
 
-import type { ElicitationSummary } from '../../../host/sessionUpdateReducer.ts';
-import {
-  canAcceptElicitation,
-  elicitationContent,
-  elicitationFieldViews,
-  elicitationSummaryRows,
-  initialElicitationValues,
-} from './elicitationFormViews.ts';
-import type { ElicitationFieldView, ElicitationValues } from './elicitationFormViews.ts';
 import { ElicitationQuestionFields } from './ElicitationQuestionFields.tsx';
 import type { ElicitationChange } from './ElicitationQuestionFields.tsx';
 import { autoAdvances, clearQuestion } from './elicitationQuestionNav.ts';

@@ -1,4 +1,5 @@
 import { useAtomValue } from '@effect/atom-react';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
 import type { FC } from 'react';
 import { memo, useMemo } from 'react';
 
@@ -8,7 +9,6 @@ import {
   selectedSessionLaunchTargetAtom,
   selectedSubagentCancellableAtom,
 } from '../../../../atoms/backendState.atoms.ts';
-import type { AgentLaunchTarget } from '../../../../host/agentLaunchTarget.ts';
 import { useCancelSubagent } from '../../useCancelSubagent.ts';
 import { useSessionChatSurface } from '../../useSessionChatSurface.tsx';
 import type { ChatItemOf } from './chatItemOf.ts';

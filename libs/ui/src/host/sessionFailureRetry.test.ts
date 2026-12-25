@@ -1,8 +1,8 @@
 import { assert, describe, it } from '@effect/vitest';
+import type { ChatItem } from '@lib/orchestration/harness/sessionUpdateReducer';
 import { Option } from 'effect';
 
 import { canContinueFailure, isLimitFailure, retryableUserMessage } from './sessionFailureRetry.ts';
-import type { ChatItem } from './sessionUpdateReducer.ts';
 
 const user = (id: string): ChatItem => ({ id, kind: 'user_message', text: id });
 const failure = (id: string): ChatItem => ({

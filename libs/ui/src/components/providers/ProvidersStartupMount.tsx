@@ -3,11 +3,11 @@
  * the Node prerequisite and settings barriers. Closing it never unmounts providers.
  */
 import { useAtom } from '@effect/atom-react';
+import { overallStatus, STATUS_META } from '@lib/orchestration/harness/providerView';
 import { useState } from 'react';
 import type { FC } from 'react';
 
 import { showProvidersOnStartupAtom } from '../../atoms/boundHarnessAtoms.ts';
-import { overallStatus, STATUS_META } from '../../host/providerView.ts';
 import { ProviderItem } from './ProviderItem.tsx';
 import { ProviderHelp } from './providerPresentation.tsx';
 import { ProvidersStartupDialogView } from './ProvidersStartupDialogView.tsx';

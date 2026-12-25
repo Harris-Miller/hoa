@@ -1,6 +1,9 @@
 // @vitest-environment happy-dom
 import { RegistryContext } from '@effect/atom-react';
 import { assert, it } from '@effect/vitest';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
+import { harness, session, subagent } from '@lib/orchestration/harness/harnessSnapshot.testing';
+import { applyLiveSessionUpdate } from '@lib/orchestration/harness/harnessStateTransitions';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { AtomRegistry } from 'effect/reactivity';
 import type { FC, ReactNode } from 'react';
@@ -8,11 +11,8 @@ import { useState } from 'react';
 import { afterEach, vi } from 'vitest';
 
 import { CODEX } from '../../../../atoms/fakeAgent.testing.ts';
-import { updateHarnessSnapshot } from '../../../../atoms/harnessSnapshot.ts';
 import { mockHostLayer } from '../../../../atoms/mockHostLayer.testing.ts';
 import { createHostRuntime } from '../../../../createHostRuntime.ts';
-import { harness, session, subagent } from '../../../../host/harnessSnapshot.testing.ts';
-import { applyLiveSessionUpdate } from '../../../../host/harnessStateTransitions.ts';
 import { bindHostRuntime } from '../../../../hostRuntime.ts';
 
 const { cancelState, indicatorRenders, rowRenders } = vi.hoisted(() => ({

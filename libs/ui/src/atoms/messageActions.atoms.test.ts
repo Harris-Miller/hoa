@@ -1,11 +1,11 @@
 import { assert, describe, it } from '@effect/vitest';
+import { initialBackendHarnessSnapshot, initialSessionSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
+import { emptySessionTranscript } from '@lib/orchestration/harness/sessionUpdateReducer';
+import { initialSubagentSnapshot } from '@lib/orchestration/harness/subagent';
 import { AtomRegistry } from 'effect/reactivity';
 
-import { initialBackendHarnessSnapshot, initialSessionSnapshot } from '../host/acpSessionBootstrap.ts';
-import { emptySessionTranscript } from '../host/sessionUpdateReducer.ts';
-import { initialSubagentSnapshot } from '../host/subagent.ts';
 import { selectedAtom } from './backendState.atoms.ts';
-import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { messageForkModeAtom, rewindCursorForItemAtom } from './messageActions.atoms.ts';
 
 const setup = (target: 'claude-agent-acp' | 'codex-acp' = 'claude-agent-acp') => {

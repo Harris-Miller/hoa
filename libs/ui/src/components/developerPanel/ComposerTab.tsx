@@ -1,14 +1,14 @@
 /** Live preview of ContentBlock[] the composer draft would send on session/prompt. */
 import { useAtomValue } from '@effect/atom-react';
 import type { ContentBlock } from '@lib/effect-acp';
+import { NO_AGENT_CAPABILITIES } from '@lib/orchestration/harness/agentCapabilities';
+import { promptBlocksFromComposerDraft } from '@lib/orchestration/harness/draftToContentBlocks';
 import { useEffect, useState } from 'react';
 import type { FC } from 'react';
 
 import { backendHarnessSnapshotAtom, selectedSessionAtom } from '../../atoms/backendState.atoms.ts';
 import { composerAtom } from '../../atoms/composer.atoms.ts';
 import { virtualSessionAtom } from '../../atoms/virtualSession.atoms.ts';
-import { NO_AGENT_CAPABILITIES } from '../../host/agentCapabilities.ts';
-import { promptBlocksFromComposerDraft } from '../../host/draftToContentBlocks.ts';
 import { hostRunPromise } from '../../hostRuntime.ts';
 
 const FALLBACK_LAUNCH_TARGET = 'claude-agent-acp' as const;

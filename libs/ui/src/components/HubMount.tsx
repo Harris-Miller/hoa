@@ -1,7 +1,7 @@
 import { useAtomMount, useAtomValue } from '@effect/atom-react';
 import type { FC } from 'react';
 
-import { hubAtom } from '../atoms/boundHarnessAtoms.ts';
+import { hubAtom, maintainHubBindAtom } from '../atoms/boundHarnessAtoms.ts';
 import { hubAvailabilityAtom } from '../atoms/hub.atoms.ts';
 import { requestHubRetry } from '../host/hubConnection.ts';
 import { HubUnavailableDialogView } from './gateDialogViews.tsx';
@@ -14,6 +14,7 @@ import { HubUnavailableDialogView } from './gateDialogViews.tsx';
  */
 export const HubMount: FC = () => {
   useAtomMount(hubAtom);
+  useAtomMount(maintainHubBindAtom);
   const availability = useAtomValue(hubAvailabilityAtom);
   if (availability._tag !== 'unavailable') {
     return null;

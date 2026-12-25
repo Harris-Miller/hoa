@@ -1,12 +1,12 @@
 import { assert, describe, it } from '@effect/vitest';
+import { initialBackendHarnessSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { AcpBootstrapPhase } from '@lib/orchestration/harness/acpSessionBootstrap';
+import { configOptionIndexFromProbeResponses } from '@lib/orchestration/harness/configOptionIndex.testing';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
 import { AtomRegistry } from 'effect/reactivity';
 
-import { initialBackendHarnessSnapshot } from '../host/acpSessionBootstrap.ts';
-import type { AcpBootstrapPhase } from '../host/acpSessionBootstrap.ts';
-import { configOptionIndexFromProbeResponses } from '../host/configOptionIndexFixtures.ts';
 import { configOptionIndexAtom, harnessAvailabilityAtom } from './backendState.atoms.ts';
 import { enableProviders } from './fakeAgent.testing.ts';
-import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 
 const cachedIndex = configOptionIndexFromProbeResponses('sonnet', {
   sonnet: {

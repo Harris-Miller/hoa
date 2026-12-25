@@ -1,13 +1,13 @@
 /** Session teardown removes every local trace of a Session, and nothing of its neighbours. */
 import { assert, describe, it } from '@effect/vitest';
+import { initialSessionSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
 import { Effect } from 'effect';
 import { AsyncResult } from 'effect/reactivity';
 
-import { initialSessionSnapshot } from '../host/acpSessionBootstrap.ts';
 import { backendHarnessSnapshotAtom, selectedAtom } from './backendState.atoms.ts';
 import { advertise, CODEX, freshRegistry, installFakeAgent } from './fakeAgent.testing.ts';
 import { handoffSourceKey, handoffSourcesAtom, updateHandoffSource } from './handoffState.atoms.ts';
-import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { hubRows, seedHub, seedSession } from './hubProjects.testing.ts';
 import { pinnedSessionsAtom, pinsLoadedAtom } from './pinnedSessions.atoms.ts';
 import { tearDownSessionLocally } from './sessionTeardown.ts';

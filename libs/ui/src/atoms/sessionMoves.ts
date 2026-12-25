@@ -3,16 +3,18 @@
  * it. Project relocation also reopens active sessions in this Harness.
  */
 import { normalizeProjectPath } from '@lib/hoa-home/projectPaths';
-import { StaleMove } from '@lib/hub/protocol';
-import type { StoreTrackedSession } from '@lib/hub/protocol';
+import type { BackendHarnessSnapshot, SessionSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
+import { ALL_AGENT_LAUNCH_TARGETS } from '@lib/orchestration/harness/agentLaunchTarget';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
+import { failActivation } from '@lib/orchestration/harness/harnessStateTransitions';
+import { StaleMove } from '@lib/orchestration/protocol';
+import type { StoreTrackedSession } from '@lib/orchestration/protocol';
 import { Effect, Schema } from 'effect';
 import type { AtomRegistry } from 'effect/reactivity';
 
-import type { BackendHarnessSnapshot } from '../host/acpSessionBootstrap.ts';
-import { ALL_AGENT_LAUNCH_TARGETS } from '../host/agentLaunchTarget.ts';
-import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
 import { projectFolderOf } from '../host/gitRepoRoot.ts';
-import { failActivation } from '../host/harnessStateTransitions.ts';
+import { hubSessionModeAtom, runHubAction } from '../host/hubControl.ts';
 import { hubStore } from '../host/hubStore.ts';
 import { usableFolder } from '../host/loadCwd.ts';
 import type { Project } from '../host/projectResolution.ts';
@@ -21,7 +23,6 @@ import { effectiveCwdOf, honorsReopenCwd, needsReopen } from '../host/reopenCwd.
 import { sessionDirectoriesBusyReason } from '../host/sessionDirectoriesLive.ts';
 import { backendHarnessSnapshotAtom } from './backendState.atoms.ts';
 import { dropTrackedRow } from './harnessHydration.ts';
-import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { refreshProjects } from './projects.atoms.ts';
 import { deactivateSession, reopenSession } from './sessionLifecycle.ts';
 import { syncExternalTrackedSessions } from './trackedSessions/index.ts';
@@ -142,6 +143,15 @@ export const previewRelocation = Effect.fn('previewRelocation')(function* (
   return { cwd, fromCwd, sessions, project } satisfies RelocationPreview;
 });
 
+/** Summary-only Sessions from an older Hub may omit their live cwd. The Hub rechecks it before closing. */
+export const needsRelocationReopen = (
+  session: SessionSnapshot | undefined,
+  target: RelocatingSession,
+  hubMode: boolean,
+): boolean =>
+  needsReopen(session, { cwd: target.reopenCwd }) ||
+  (hubMode && session?.status === 'active' && session.cwd === undefined && target.from !== target.reopenCwd);
+
 /** Whether this Harness can move an open session: its Agent loads sessions and is verified to honor a changed folder. */
 export const canReopenElsewhere = (snapshot: BackendHarnessSnapshot, launchTarget: AgentLaunchTarget): boolean =>
   snapshot.agentCapabilities.sessionLoad && honorsReopenCwd(launchTarget);
@@ -153,6 +163,15 @@ const reopenRelocatedSession = Effect.fnUntraced(function* (
   destination: string,
   allowInterruptions: boolean,
 ) {
+  if (registry.get(hubSessionModeAtom)) {
+    return yield* runHubAction(registry, {
+      op: 'reopenRelocated',
+      input: { launchTarget: target.launchTarget, sessionId: target.sessionId, cwd: destination, allowInterruptions },
+    }).pipe(
+      Effect.as(true),
+      Effect.orElseSucceed(() => false),
+    );
+  }
   const sync = syncExternalTrackedSessions(registry, target.launchTarget, {
     dropRow: dropTrackedRow(registry),
   });
@@ -222,11 +241,12 @@ export const saveRelocation = Effect.fn('saveRelocation')(function* (
   yield* reloadAfterSave(registry);
 
   let failed = 0;
-  for (const target of sessions) {
+  const hubMode = registry.get(hubSessionModeAtom);
+  for (const target of preview.sessions) {
     // A session already in its destination (an external worktree) is left alone.
     const session = registry.get(backendHarnessSnapshotAtom(target.launchTarget)).sessions[target.sessionId];
     if (
-      needsReopen(session, { cwd: target.reopenCwd }) &&
+      needsRelocationReopen(session, target, hubMode) &&
       !(yield* reopenRelocatedSession(
         registry,
         target,

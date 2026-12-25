@@ -1,17 +1,21 @@
+import { resolve } from 'node:path';
+
 import { assert, describe, it } from '@effect/vitest';
+import { initialBackendHarnessSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
+import { initialSubagentSnapshot } from '@lib/orchestration/harness/subagent';
 import { AtomRegistry } from 'effect/reactivity';
 
-import { initialBackendHarnessSnapshot } from '../host/acpSessionBootstrap.ts';
-import { initialSubagentSnapshot } from '../host/subagent.ts';
 import { selectedAtom, viewedSubagentAtom } from './backendState.atoms.ts';
-import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { sessionHeaderAtom } from './sessionHeader.atoms.ts';
+
+const cwd = resolve('work');
 
 const setup = () => {
   const registry = AtomRegistry.make();
   updateHarnessSnapshot(registry, 'claude-agent-acp', () => ({
     ...initialBackendHarnessSnapshot(),
-    sessionHistory: [{ cwd: '/work', sessionId: 's1', title: 'Fix the build' }],
+    sessionHistory: [{ cwd, sessionId: 's1', title: 'Fix the build' }],
     subagents: { c1: initialSubagentSnapshot('c1', 's1') },
   }));
   return registry;
@@ -26,6 +30,18 @@ describe('sessionHeaderAtom', () => {
     assert.strictEqual(header.launchTarget, 'claude-agent-acp');
     assert.strictEqual(header.entry?.sessionId, 's1');
     assert.strictEqual(header.actionsEntry, header.entry);
+  });
+
+  it('uses the Selected launch target when History rows share an id', () => {
+    const registry = setup();
+    updateHarnessSnapshot(registry, 'codex-acp', () => ({
+      ...initialBackendHarnessSnapshot(),
+      sessionHistory: [{ cwd, sessionId: 's1', title: 'Codex session' }],
+    }));
+    registry.set(selectedAtom, { _tag: 'Session', launchTarget: 'claude-agent-acp', sessionId: 's1' });
+    const header = registry.get(sessionHeaderAtom);
+    assert.strictEqual(header.title, 'Fix the build');
+    assert.strictEqual(header.actionsEntry?.launchTarget, 'claude-agent-acp');
   });
 
   it('Session missing a History row → no entry, Session actions hidden', () => {

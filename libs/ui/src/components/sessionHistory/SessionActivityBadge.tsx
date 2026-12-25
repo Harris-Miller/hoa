@@ -1,9 +1,8 @@
+import type { AirActivityState } from '@lib/orchestration/harness/airMeta';
 import { CircleAlert, MessageCircleQuestion } from 'lucide-react';
 import type { FC } from 'react';
 
 import { Spinner } from '#ui/spinner';
-
-import type { AirActivityState } from '../../host/airMeta.ts';
 
 /** Row badge for an **Activity state**: spinner while running, an icon when the Session needs input or errored. */
 export const SessionActivityBadge: FC<{ readonly state: AirActivityState }> = ({ state }) => {

@@ -6,11 +6,11 @@
  */
 import { makeAnalyticsEvent } from '@lib/context-services';
 import type { PermissionOptionKind } from '@lib/effect-acp';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import type { HandoffMode } from '@lib/orchestration/harness/handoffMode';
 
 import type { ChatMarkdownRenderer } from '../atoms/userSettings/userSettingsDocument.atoms.ts';
-import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
 import type { HandoffLinkDirection, HandoffLinkSurface } from '../host/handoffLineage.ts';
-import type { HandoffMode } from '../host/handoffMode.ts';
 
 const onLaunchTarget = (name: string) => (launchTarget: AgentLaunchTarget) =>
   makeAnalyticsEvent(name, { launch_target: launchTarget });
@@ -76,6 +76,8 @@ export const commandVisibilityReset = (scope: CommandVisibilityScope, count: num
 export const agentThoughtToggled = (state: 'collapsed' | 'expanded') =>
   makeAnalyticsEvent('agent_thought_toggled', { state });
 
+export const promptRecoveryDiscarded = onLaunchTarget('prompt_recovery_discarded');
+export const promptRestored = onLaunchTarget('prompt_restored');
 export const promptCancelled = onLaunchTarget('prompt_cancelled');
 export const subagentCancelled = onLaunchTarget('subagent_cancelled');
 

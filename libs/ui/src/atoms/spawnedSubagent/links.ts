@@ -1,3 +1,5 @@
+import type { AgentLaunchTarget, SessionRef } from '@lib/orchestration/harness/agentLaunchTarget';
+import { MAX_LIVE_CHILDREN, MAX_LIVE_DESCENDANTS, MAX_SPAWN_DEPTH } from '@lib/orchestration/harness/subagent';
 /**
  * Spawned subagent links (internal to the Spawned subagent module): which `(launch target, session)` is a child the
  * Harness started for a parent, plus the live-children cap that guards spawning. In memory only (like credentials; ADR 0011): while
@@ -7,8 +9,6 @@
 import { Deferred, Effect, Fiber } from 'effect';
 import { Atom } from 'effect/reactivity';
 import type { AtomRegistry } from 'effect/reactivity';
-
-import type { AgentLaunchTarget, SessionRef } from '../../host/agentLaunchTarget.ts';
 
 type Registry = AtomRegistry.AtomRegistry;
 
@@ -113,14 +113,7 @@ const pendingByRootAtom = Atom.make<ReadonlyMap<string, number>>(new Map()).pipe
 /** Read-only view for derived atoms (e.g. History). Writers go through the functions below. */
 export const subagentLinksAtom: Atom.Atom<SubagentLinks> = linksAtom as unknown as Atom.Atom<SubagentLinks>;
 
-/** How deep Spawned subagent sessions may nest: links up to the Selected session (its direct children are depth 1). */
-export const MAX_SPAWN_DEPTH = 3;
-
-/** Live children one parent may have at once (a fork-bomb guard: a child session is much heavier than a request). */
-export const MAX_LIVE_CHILDREN = 8;
-
-/** Live descendants (children, their children, ...) one Selected session may have at once. */
-export const MAX_LIVE_DESCENDANTS = 24;
+export { MAX_LIVE_CHILDREN, MAX_LIVE_DESCENDANTS, MAX_SPAWN_DEPTH };
 
 const allIn = (registry: Registry): readonly SpawnedLink[] => [...registry.get(linksAtom).values()];
 

@@ -1,12 +1,13 @@
+import type { UnifiedHistoryEntry } from '@lib/orchestration/harness/acpSessionBootstrap';
 /** The rows Session History lists on this host: those eligible for its scope. */
 import { Atom } from 'effect/reactivity';
 
-import type { UnifiedHistoryEntry } from '../host/acpSessionBootstrap.ts';
+import { hubSessionModeAtom } from '../host/hubControl.ts';
 import { rowInSessionListScope } from '../host/sessionListScope.ts';
 import { unifiedSessionHistoryAtom, visibleSessionHistoryAtom } from './backendState.atoms.ts';
-import { activeProjectsAtom, windowProjectIdAtom, workspaceFilesAtom } from './projectsState.atoms.ts';
+import { activeProjectsAtom, projectsAtom, windowProjectIdAtom, workspaceFilesAtom } from './projectsState.atoms.ts';
 import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
-import { withoutWorkstreamOwned, workstreamOwnedKeysAtom } from './workstreams.atoms.ts';
+import { ownedSessionKeysAtom, withoutWorkstreamOwned, workstreamOwnedKeysAtom } from './workstreams.atoms.ts';
 
 /**
  * The rows this host lists. On desktop a row must belong to an unarchived Project (its stored `projectId`), so a row that has no group in
@@ -26,7 +27,20 @@ const rowsInScope = (get: <A>(atom: Atom.Atom<A>) => A, rows: readonly UnifiedHi
  * them on, so its window Project's History keeps them.
  */
 const listedRows = (get: <A>(atom: Atom.Atom<A>) => A, rows: readonly UnifiedHistoryEntry[]) => {
-  const inScope = rowsInScope(get, rows);
+  const archivedProjects = get(hubSessionModeAtom)
+    ? new Set(
+        get(projectsAtom)
+          .filter(project => project.archivedAt !== null)
+          .map(project => project.id),
+      )
+    : undefined;
+  const owned = get(ownedSessionKeysAtom);
+  const inScope = rowsInScope(get, rows).filter(
+    row =>
+      row.projectId === undefined ||
+      archivedProjects?.has(row.projectId) !== true ||
+      owned.has(`${row.launchTarget}:${row.sessionId}`),
+  );
   return get(sessionListScopeAtom)._tag === 'Projects'
     ? withoutWorkstreamOwned(inScope, get(workstreamOwnedKeysAtom))
     : inScope;

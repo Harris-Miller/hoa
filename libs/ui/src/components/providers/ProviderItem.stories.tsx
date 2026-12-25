@@ -1,4 +1,5 @@
-import type { ProviderView } from '../../host/providerView.ts';
+import type { ProviderView } from '@lib/orchestration/harness/providerView';
+
 import { ProviderItem } from './ProviderItem.tsx';
 
 const meta = { title: 'Providers/ProviderItem' };

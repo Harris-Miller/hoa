@@ -2,6 +2,7 @@ import { resolve } from 'node:path';
 
 /** A System prompt snapshot set on the Virtual blob rides Bind → Materialize → tracking → reopen, unchanged. */
 import { assert, describe, it } from '@effect/vitest';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
 import { Effect } from 'effect';
 import type { AtomRegistry } from 'effect/reactivity';
 
@@ -9,7 +10,6 @@ import { createHostRuntime } from '../createHostRuntime.ts';
 import { backendHarnessSnapshotAtom } from './backendState.atoms.ts';
 import type { SessionRequest } from './fakeAgent.testing.ts';
 import { advertise, CODEX, enableProviders, freshRegistry, installFakeAgent, setPhase } from './fakeAgent.testing.ts';
-import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';
 import { runAtomFn } from './runAtomFn.testing.ts';
 import { createSessionLifecycleAtoms } from './sessionLifecycle.atoms.ts';

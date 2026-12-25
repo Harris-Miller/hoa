@@ -37,7 +37,8 @@ A [Turborepo](https://turborepo.com/) + pnpm workspaces monorepo.
 | `libs/effect-acp`                                   | Effect library for the [Agent Client Protocol](https://agentclientprotocol.com/)            |
 | `libs/mock-acp-agent`                               | Scripted mock ACP agent for deterministic tests ([README](./libs/mock-acp-agent/README.md)) |
 | `libs/hoa-home`                                     | HOA's on-disk home (`~/.hoa`): settings, Projects, provider runtimes                        |
-| `libs/hub`                                          | Machine-wide MCP hub process shared by every HOA client                                     |
+| `apps/hub`                                          | Standalone Node application for the machine-wide Hub                                        |
+| `libs/orchestration`                                | Portable Agent Harness, Hub protocol schemas and telemetry keys                             |
 | `libs/context-services`                             | Portable host abstractions (Effect services)                                                |
 | `libs/context-services-{node,tauri,vscode-webview}` | Live implementations of those services per host                                             |
 | `libs/analytics-posthog`                            | PostHog implementation of product Analytics                                                 |
@@ -61,7 +62,7 @@ pnpm run tauri:dev
 Frontend changes (`apps/desktop/src`, `libs/*`) hot-reload; Rust changes (`apps/desktop/src-tauri`) rebuild and restart the app.
 
 > [!WARNING]
-> **Don't use a `tauri:dev` HOA to have agents edit this same checkout.** Every edit an agent makes triggers a reload or a Rust rebuild, which restarts the app and kills the agent sessions mid-turn. To work on HOA with HOA, run the dev app from a separate clone or git worktree, or use a built app (`pnpm run tauri:build`, or an installed release).
+> **Don't use a `tauri:dev` HOA to have agents edit this same checkout.** Frontend reloads can rejoin a live Session within five seconds. Longer restarts can let its attachment expire. After changing the Hub or Agent Harness, close all HOA Dev windows and wait ten seconds for the Hub to exit before reopening either Host. To work on HOA with HOA, run the dev app from a separate clone or git worktree, or use a built app (`pnpm run tauri:build`, or an installed release).
 
 `pnpm run tauri:build` produces an installable bundle (it also packages the VS Code extension, which the desktop app ships with). `pnpm run tauri:build:dev` builds **HOA Dev**, a separate application that installs beside HOA (identifier `com.hoa.dev`, extension `harris-miller.hoa-vscode-dev`, home `~/.hoa-dev`, no updater): a development build (frontend and extension webview built in development mode, debug Rust in `src-tauri/target-dev`), stamped `X.Y.Z-local.<unix seconds>` (`X.Y.Z` is the latest `v*` release tag; fetch tags first) instead of `0.0.0`, so it sorts above that release and the app offers to update a VS Code extension installed from an earlier local build.
 
@@ -93,7 +94,7 @@ Each `tauri:e2e` run is isolated under `~/.hoa-test/run-<id>/` (inside your home
 
 Quit the app (or Ctrl+C the launcher) to clean up: the launcher waits up to 40 seconds for the Hub to exit on idle, checks its ports are closed and deletes `run-<id>`. It prints `Cleanup verified` on success; `--keep` leaves the run. If cleanup fails or the launcher crashes, the run remains and the next `tauri:e2e` retries after the Hub port closes.
 
-Known gaps: the launcher refuses to run on macOS before 14, which has no WebView profile support (storage would be shared); `HOA_HOME` redirects the Rust-side provider paths too, but not the provider-runtime shell scopes in `capabilities/*.json`, so only the mock provider works under an isolated home; the mock agent starts with the `node` on `PATH`; the port reservation is narrowed and detected, not eliminated. **Windows is untested**: the per-run WebView data directory, `taskkill /T /F` app cleanup and normal-exit cleanup have not been run on Windows, only the command construction is unit-tested; the app does not kill its child process tree there (`kill_process_tree` is Unix-only), so a mock agent child may outlive a normal exit.
+Known gaps: the launcher refuses to run on macOS before 14, which has no WebView profile support (storage would be shared); the isolated settings enable only Mock ACP, which starts with the `node` on `PATH`; the port reservation is narrowed and detected, not eliminated. **Windows is untested**: the per-run WebView data directory, `taskkill /T /F` app cleanup and normal-exit cleanup have not been run on Windows, only the command construction is unit-tested; the app does not kill its child process tree there (`kill_process_tree` is Unix-only), so a mock agent child may outlive a normal exit.
 
 ### VS Code extension
 

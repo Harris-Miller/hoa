@@ -1,0 +1,37 @@
+{
+  "name": "@apps/hub",
+  "private": true,
+  "license": "ISC",
+  "type": "module",
+  "exports": {
+    "./testing": "./src/testing.ts"
+  },
+  "scripts": {
+    "build": "tsdown",
+    "start": "node src/main.ts",
+    "test": "vitest run",
+    "test:e2e": "vitest run --config vitest.config.e2e.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@effect/platform-node": "catalog:",
+    "@effect/sql-sqlite-node": "catalog:",
+    "@lib/context-services": "workspace:^",
+    "@lib/context-services-node": "workspace:^",
+    "@lib/hoa-home": "workspace:^",
+    "@lib/orchestration": "workspace:^",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@effect/vitest": "catalog:",
+    "@lib/mock-acp-agent": "workspace:^",
+    "@tooling/tsconfig": "workspace:^",
+    "@tooling/vitest": "workspace:^",
+    "@types/node": "catalog:",
+    "oxlint": "catalog:",
+    "oxlint-tsgolint": "catalog:",
+    "tsdown": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

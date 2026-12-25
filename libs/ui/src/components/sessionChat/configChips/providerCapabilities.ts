@@ -1,4 +1,4 @@
-import type { AgentLaunchTarget } from '../../../host/agentLaunchTarget.ts';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
 
 /** Per-provider facts the model picker needs; a launch target without an entry has no well-known options and no Ultracode. */
 export type ProviderCapabilities = {

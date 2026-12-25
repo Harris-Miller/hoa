@@ -4,17 +4,9 @@
  * Install, Remove, Disable and Recheck stop it (the UI warns first when this instance has live sessions).
  */
 import type { ProviderDistribution } from '@lib/hoa-home';
-import { Cause, Effect } from 'effect';
-import { Atom } from 'effect/reactivity';
-
-import { modelsRescanned } from '../analytics/catalog.ts';
-import { trackEvent } from '../analytics/trackEvent.ts';
-import type { HostRuntimeBag } from '../createHostRuntime.ts';
-import { MOUNTED_AGENT_LAUNCH_TARGETS } from '../host/agentLaunchTarget.ts';
-import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
-import { probeFreshConfigOptionIndex } from '../host/backendHarness.ts';
-import { findExecutableOnPath } from '../host/findExecutableOnPath.ts';
-import { launchTargetAvailabilityEqual, withProviderReasons } from '../host/launchTargetAvailability.ts';
+import { MOUNTED_AGENT_LAUNCH_TARGETS } from '@lib/orchestration/harness/agentLaunchTarget';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import { probeFreshConfigOptionIndex } from '@lib/orchestration/harness/backendHarness';
 import {
   activateDownloadedRuntime,
   deactivateRuntime,
@@ -22,12 +14,20 @@ import {
   isManagedProvider,
   purgeAllRuntimes,
   purgeSupersededRuntimes,
-  readRuntimeSnapshot,
+  readProviderRuntimeInfo,
   resolveLatestRuntime,
-} from '../host/providerRuntime.ts';
-import type { RuntimeSnapshot } from '../host/providerRuntime.ts';
-import { authFromHarness, PROVIDER_META } from '../host/providerView.ts';
-import type { CliState, LatestCheck, ProviderView, RuntimeJob } from '../host/providerView.ts';
+} from '@lib/orchestration/harness/providerRuntime';
+import type { ProviderRuntimeInfo, RuntimeSnapshot } from '@lib/orchestration/harness/providerRuntime';
+import { authFromHarness, PROVIDER_META } from '@lib/orchestration/harness/providerView';
+import type { LatestCheck, ProviderView, RuntimeJob } from '@lib/orchestration/harness/providerView';
+import { Cause, Effect } from 'effect';
+import { Atom } from 'effect/reactivity';
+
+import { modelsRescanned } from '../analytics/catalog.ts';
+import { trackEvent } from '../analytics/trackEvent.ts';
+import type { HostRuntimeBag } from '../createHostRuntime.ts';
+import { hubFeedsAtom, hubSessionModeAtom, runHubAction } from '../host/hubControl.ts';
+import { launchTargetAvailabilityEqual, withProviderReasons } from '../host/launchTargetAvailability.ts';
 import {
   backendDesiredStateAtom,
   backendHarnessSnapshotAtom,
@@ -44,18 +44,7 @@ import type { createUserSettingsAtoms } from './userSettings/userSettings.atoms.
 type HarnessAtoms = ReturnType<typeof createHarnessAtoms>;
 type UserSettingsAtoms = ReturnType<typeof createUserSettingsAtoms>;
 
-/** `current.json` as last read: not yet refreshed, not applicable (Cursor), read, or unreadable/malformed. */
-export type RuntimeDocumentState =
-  | { readonly _tag: 'NotLoaded' }
-  | { readonly _tag: 'Unmanaged' }
-  | { readonly _tag: 'Read'; readonly snapshot: RuntimeSnapshot }
-  | { readonly _tag: 'Unreadable'; readonly message: string };
-
-/** What we know about a provider's requirements on disk / PATH. */
-export type ProviderRuntimeInfo = {
-  readonly cli: CliState;
-  readonly document: RuntimeDocumentState;
-};
+export type { ProviderRuntimeInfo } from '@lib/orchestration/harness/providerRuntime';
 
 const initialInfo = (launchTarget: AgentLaunchTarget): ProviderRuntimeInfo => ({
   cli: PROVIDER_META[launchTarget].cliName === undefined ? { _tag: 'NotRequired' } : { _tag: 'Missing' },
@@ -84,10 +73,26 @@ export const createProvidersAtoms = (
   const { atomRuntime } = runtime;
   const { userSettingsAtom } = userSettings;
 
-  const providerRuntimeInfoAtom = Atom.family((launchTarget: AgentLaunchTarget) =>
+  const localProviderRuntimeInfoAtom = Atom.family((launchTarget: AgentLaunchTarget) =>
     Atom.make<ProviderRuntimeInfo>(initialInfo(launchTarget)).pipe(
       Atom.withLabel(`providerRuntimeInfo:${launchTarget}`),
       Atom.keepAlive,
+    ),
+  );
+
+  const hubRequirements = Atom.family((target: AgentLaunchTarget) =>
+    Atom.make(get => {
+      if (!get(hubSessionModeAtom)) return undefined;
+      const summary = get(hubFeedsAtom).get('summary')?.state;
+      return summary !== undefined && 'providers' in summary ? summary.providers[target].requirements : undefined;
+    }),
+  );
+
+  const providerRuntimeInfoAtom = Atom.family((target: AgentLaunchTarget) =>
+    Atom.make(get =>
+      get(hubSessionModeAtom)
+        ? (get(hubRequirements(target))?.info ?? initialInfo(target))
+        : get(localProviderRuntimeInfoAtom(target)),
     ),
   );
 
@@ -132,7 +137,7 @@ export const createProvidersAtoms = (
               documentError: info.document._tag === 'Unreadable' ? info.document.message : undefined,
               downloaded: snapshot?.downloaded ?? [],
               job: get(providerJobAtom(launchTarget)),
-              latest: get(providerLatestAtom(launchTarget)),
+              latest: get(hubRequirements(launchTarget))?.latest ?? get(providerLatestAtom(launchTarget)),
             }
           : undefined,
       };
@@ -175,26 +180,8 @@ export const createProvidersAtoms = (
 
   /** Re-read `current.json` and the CLI on PATH. Malformed state is surfaced, never repaired. */
   const refreshProvider = Effect.fnUntraced(function* (launchTarget: AgentLaunchTarget, get: Atom.FnContext) {
-    const { cliName } = PROVIDER_META[launchTarget];
-    const cli: CliState =
-      cliName === undefined
-        ? { _tag: 'NotRequired' }
-        : yield* findExecutableOnPath(cliName).pipe(
-            Effect.map((found): CliState =>
-              found._tag === 'Some' ? { _tag: 'Found', path: found.value } : { _tag: 'Missing' },
-            ),
-          );
-    if (!isManagedProvider(launchTarget)) {
-      get.set(providerRuntimeInfoAtom(launchTarget), { cli, document: { _tag: 'Unmanaged' } });
-      return;
-    }
-    const snapshot = yield* readRuntimeSnapshot(launchTarget).pipe(Effect.result);
-    get.set(
-      providerRuntimeInfoAtom(launchTarget),
-      snapshot._tag === 'Success'
-        ? { cli, document: { _tag: 'Read', snapshot: snapshot.success } }
-        : { cli, document: { _tag: 'Unreadable', message: snapshot.failure.message } },
-    );
+    if (get(hubSessionModeAtom)) return;
+    get.set(localProviderRuntimeInfoAtom(launchTarget), yield* readProviderRuntimeInfo(launchTarget));
   });
 
   const refreshProviderAtomFn = atomRuntime
@@ -218,6 +205,10 @@ export const createProvidersAtoms = (
           get: Atom.FnContext,
         ) {
           if (!isManagedProvider(launchTarget)) {
+            return;
+          }
+          if (get(hubSessionModeAtom)) {
+            yield* runHubAction(get.registry, { op: 'checkProviderUpdate', input: { launchTarget } });
             return;
           }
           get.set(providerLatestAtom(launchTarget), { _tag: 'Checking' });
@@ -277,6 +268,10 @@ export const createProvidersAtoms = (
           if (!isManagedProvider(launchTarget)) {
             return;
           }
+          if (get(hubSessionModeAtom)) {
+            yield* runHubAction(get.registry, { op: 'downloadProvider', input: { launchTarget } });
+            return;
+          }
           const outcome = { activated: false };
           const ok = yield* runJob(
             get,
@@ -313,6 +308,10 @@ export const createProvidersAtoms = (
           }
           const version = snapshotOf(get(providerRuntimeInfoAtom(launchTarget)))?.downloaded.at(-1);
           if (version === undefined) {
+            return;
+          }
+          if (get(hubSessionModeAtom)) {
+            yield* runHubAction(get.registry, { op: 'installProvider', input: { launchTarget } });
             return;
           }
           yield* runJob(
@@ -359,6 +358,10 @@ export const createProvidersAtoms = (
           if (!isManagedProvider(launchTarget)) {
             return;
           }
+          if (get(hubSessionModeAtom)) {
+            yield* runHubAction(get.registry, { op: 'removeProvider', input: { launchTarget } });
+            return;
+          }
           yield* runJob(
             get,
             launchTarget,
@@ -383,6 +386,14 @@ export const createProvidersAtoms = (
           get: Atom.FnContext,
         ) {
           const { enabled, launchTarget } = arg;
+          if (get(hubSessionModeAtom)) {
+            yield* runHubAction(get.registry, {
+              op: enabled ? 'enableProvider' : 'disableProvider',
+              input: { launchTarget },
+            });
+            yield* refreshProvider(launchTarget, get).pipe(Effect.ignore);
+            return;
+          }
           const settings = unwrapUserSettings(get(userSettingsAtom));
           const next = { ...settings.providerEnabled, [launchTarget]: enabled };
           if (enabled) {
@@ -405,6 +416,11 @@ export const createProvidersAtoms = (
     atomRuntime
       .fn(
         Effect.fn('recheckAtomFn', { root: true })(function* (launchTarget: AgentLaunchTarget, get: Atom.FnContext) {
+          if (get(hubSessionModeAtom)) {
+            yield* runHubAction(get.registry, { op: 'recheckProvider', input: { launchTarget } });
+            yield* refreshProvider(launchTarget, get).pipe(Effect.ignore);
+            return;
+          }
           yield* refreshProvider(launchTarget, get).pipe(Effect.ignore);
           if (get(enabledLaunchTargetsAtom).includes(launchTarget)) {
             yield* Effect.gen(function* () {
@@ -429,12 +445,18 @@ export const createProvidersAtoms = (
   const rescanModelsAtomFn = Atom.family((familyTarget: AgentLaunchTarget) =>
     atomRuntime
       .fn((_arg: undefined, get: Atom.FnContext) =>
-        rescanModels(
-          get.registry,
-          harness.restartBackendAwaitingUsable,
-          familyTarget,
-          probeFreshConfigOptionIndex(familyTarget),
-        ).pipe(
+        Effect.gen(function* () {
+          if (get(hubSessionModeAtom)) {
+            yield* runHubAction(get.registry, { op: 'rescanModels', input: { launchTarget: familyTarget } });
+            return 'Rescanned' as const;
+          }
+          return yield* rescanModels(
+            get.registry,
+            harness.restartBackendAwaitingUsable,
+            familyTarget,
+            probeFreshConfigOptionIndex(familyTarget),
+          );
+        }).pipe(
           trackEvent(modelsRescanned(familyTarget), result => result === 'Rescanned'),
           Effect.withSpan('rescanModelsAtomFn', { root: true }),
         ),

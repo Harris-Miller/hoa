@@ -66,7 +66,7 @@ export const AgentChatWorkbench: FC = () => {
   // Delete, Deactivate). Re-runs when Materialize ends, since ensureVirtual is inert under the Lifecycle lock.
   useEffect(() => {
     if (selected === undefined && !virtualMaterializing) {
-      ensureVirtualSession(undefined).catch(() => undefined);
+      ensureVirtualSession({ fallback: true }).catch(() => undefined);
     }
   }, [selected, virtualMaterializing, ensureVirtualSession]);
 

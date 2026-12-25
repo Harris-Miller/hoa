@@ -1,6 +1,7 @@
-import { isSessionActiveOrActivating } from './acpSessionBootstrap.ts';
-import type { BackendHarnessSnapshot } from './acpSessionBootstrap.ts';
-import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
+import { isSessionActiveOrActivating } from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { BackendHarnessSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+
 import type { SessionTarget } from './projectSessions.ts';
 
 /**

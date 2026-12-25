@@ -2,6 +2,14 @@ import { posix } from 'node:path';
 
 import { assert, describe, it } from '@effect/vitest';
 import { makeAcpError } from '@lib/effect-acp';
+import { initialSessionSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
+import { AgentCapabilityMissing } from '@lib/orchestration/harness/agentCapabilities';
+import { ImageAttachmentRejected } from '@lib/orchestration/harness/composerImageAttachment';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
+import { markSessionInactive } from '@lib/orchestration/harness/harnessStateTransitions';
+import { reduceSessionUpdate, rewindCursorForItem } from '@lib/orchestration/harness/sessionUpdateReducer';
+import type { UserMessageImageRef } from '@lib/orchestration/harness/sessionUpdateReducer';
+import { initialSubagentSnapshot } from '@lib/orchestration/harness/subagent';
 import { Effect, Fiber, Layer } from 'effect';
 import { layerNoop } from 'effect/FileSystem';
 import { systemError } from 'effect/PlatformError';
@@ -10,13 +18,8 @@ import { TestClock } from 'effect/testing';
 
 import { makeRecordingAnalytics, summarize } from '../analytics/recordingAnalytics.testing.ts';
 import { createHostRuntime } from '../createHostRuntime.ts';
-import { initialSessionSnapshot } from '../host/acpSessionBootstrap.ts';
-import { AgentCapabilityMissing } from '../host/agentCapabilities.ts';
-import { ImageAttachmentRejected } from '../host/composerImageAttachment.ts';
-import { markSessionInactive } from '../host/harnessStateTransitions.ts';
-import { reduceSessionUpdate, rewindCursorForItem } from '../host/sessionUpdateReducer.ts';
-import type { UserMessageImageRef } from '../host/sessionUpdateReducer.ts';
-import { initialSubagentSnapshot } from '../host/subagent.ts';
+import { hubControlAtom, hubSessionModeAtom } from '../host/hubControl.ts';
+import type { CommandInput } from '../host/hubControl.ts';
 import { backendHarnessSnapshotAtom, selectedAtom } from './backendState.atoms.ts';
 import { cancelPrompt } from './chat.atoms.ts';
 import { composerAtom, composerFocusEndAtom, createComposerAtoms } from './composer.atoms.ts';
@@ -25,9 +28,10 @@ import type { EditFromHereArg } from './editFromHere.ts';
 import { advertise, CODEX, freshRegistry, gated, installFakeAgent } from './fakeAgent.testing.ts';
 import type { FakeAgentOpts } from './fakeAgent.testing.ts';
 import { makeHarnessEventFold } from './harnessEventFold.ts';
-import { updateHarnessSnapshot } from './harnessSnapshot.ts';
+import { rewindCursorForItemAtom } from './messageActions.atoms.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';
 import { runAtomFn } from './runAtomFn.testing.ts';
+import { selectedActiveSessionAtom } from './selectedActiveSession.atoms.ts';
 import { createSessionLifecycleAtoms } from './sessionLifecycle.atoms.ts';
 import {
   activateSession,
@@ -152,6 +156,72 @@ describe('fork and rewind', () => {
       assert.strictEqual(s.snapshot().sessions['fork-1'].status, 'active');
       assert.isUndefined(received[0].meta);
       assert.deepStrictEqual(summarize(s.events), [{ name: 'session_forked', properties: { launch_target: CODEX } }]);
+    }).pipe(Effect.scoped),
+  );
+  it.effect('confirms Rewind against the selected Provider and its current cursor when session IDs collide', () =>
+    Effect.gen(function* () {
+      const s = yield* setup();
+      const { registry } = s;
+      const other = { launchTarget: 'claude-agent-acp', sessionId: target.sessionId } as const;
+      const otherCwd = posix.resolve('/other');
+      updateHarnessSnapshot(registry, other.launchTarget, current => ({
+        ...current,
+        agentCapabilities: s.snapshot().agentCapabilities,
+        sessions: { s1: { ...s.snapshot().sessions.s1, cwd: otherCwd } },
+      }));
+      registry.set(hubSessionModeAtom, true);
+      const requests: CommandInput[] = [];
+      let failImage = false;
+      registry.set(hubControlAtom, {
+        instance: Symbol('Hub'),
+        select: () => Effect.void,
+        subscribe: () => Effect.void,
+        unsubscribe: () => Effect.void,
+        patchSettings: () => Effect.succeed(undefined),
+        command: command =>
+          Effect.sync(() => {
+            requests.push(command);
+            return { type: 'commandResult', commandId: 'rewind', status: failImage ? 'image-failed' : 'ok' };
+          }),
+      });
+
+      registry.set(selectedAtom, { ...other, _tag: 'Session' });
+      const active = registry.get(selectedActiveSessionAtom);
+      assert.deepStrictEqual(active, { ...other, cwd: otherCwd });
+      const cursorId = registry.get(rewindCursorForItemAtom('two'));
+      assert.strictEqual(cursorId, 'before:two');
+      const confirmed = { ...other, cursorId: cursorId!, itemId: 'two' };
+      registry.set(selectedAtom, { ...target, _tag: 'Session' });
+      assert.instanceOf(yield* Effect.flip(s.run(confirmed)), SessionRewindCursorUnavailable);
+
+      registry.set(selectedAtom, { ...other, _tag: 'Session' });
+      assert.instanceOf(yield* Effect.flip(s.run({ ...confirmed, cursorId: 'stale' })), SessionRewindCursorUnavailable);
+      assert.deepStrictEqual(requests, []);
+      assert.isTrue(yield* s.run(confirmed));
+      assert.deepStrictEqual(requests, [{ op: 'rewind', input: confirmed }]);
+      failImage = true;
+      assert.instanceOf(yield* Effect.flip(s.run(confirmed)), ImageAttachmentRejected);
+    }).pipe(Effect.scoped),
+  );
+  it.effect('clearing a Session reports the selection change to the Hub', () =>
+    Effect.gen(function* () {
+      const { registry, atoms } = yield* setup();
+      registry.set(hubSessionModeAtom, true);
+      const selections: unknown[] = [];
+      registry.set(hubControlAtom, {
+        instance: Symbol('Hub'),
+        select: selection =>
+          Effect.sync(() => {
+            selections.push(selection);
+          }),
+        subscribe: () => Effect.void,
+        unsubscribe: () => Effect.void,
+        patchSettings: () => Effect.succeed(undefined),
+        command: () => Effect.succeed(undefined),
+      });
+      yield* runAtomFn(registry, atoms.clearSelectedAtomFn, undefined);
+      assert.isUndefined(registry.get(selectedAtom));
+      assert.deepStrictEqual(selections, [null]);
     }).pipe(Effect.scoped),
   );
   it.effect('rewinds, trims the transcript and recalls the prompt into an empty draft', () =>

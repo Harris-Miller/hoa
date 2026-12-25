@@ -1,42 +1,45 @@
+import { isUsablePhase } from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { HistoryEntry } from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import type { ConfigOptionValues } from '@lib/orchestration/harness/configProbe';
+import {
+  buildPlanSeedPrompt,
+  buildSourceHandoffPrompt,
+  buildTargetHandoffSeedPrompt,
+  SOURCE_HANDOFF_PROMPT,
+} from '@lib/orchestration/harness/handoffDocument';
+import type { HandoffMode, HandoffModeChoice } from '@lib/orchestration/harness/handoffMode';
+import { effectiveSeedText, effectiveSourceGuidance } from '@lib/orchestration/harness/handoffMode';
+import { modifyHarnessSnapshot, updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
+import { addCreatedSession } from '@lib/orchestration/harness/harnessStateTransitions';
+import { withHandoffFrom, withHandoffTo } from '@lib/orchestration/harness/historyEntry';
+import { describeError, RequestErrorDetail, requestErrorDetail } from '@lib/orchestration/harness/requestError';
+import { configureNewSession } from '@lib/orchestration/harness/sessionConfigChange';
+import { normalizeSessionDirectories } from '@lib/orchestration/harness/sessionDirectories';
+import { historyEntryFromNew } from '@lib/orchestration/harness/sessionMaterialize';
+import { createSession } from '@lib/orchestration/harness/sessionRpc';
+import { annotateSessionLogs } from '@lib/orchestration/harness/sessionTelemetry';
+import type { ChatItem } from '@lib/orchestration/harness/sessionUpdateReducer';
 import {
   HANDOFF_PROMPT_CHARS,
   HANDOFF_SOURCE_SESSION_ID,
   HANDOFF_TARGET_LAUNCH_TARGET,
   sessionAttributes,
-} from '@lib/hub/telemetryKeys';
+} from '@lib/orchestration/telemetryKeys';
 /** Cross-launch-target session handoff Atom fns. */
-import { Cause, Deferred, Duration, Effect, Fiber, Option, Redacted, Schema } from 'effect';
+import { Cause, DateTime, Deferred, Duration, Effect, Fiber, Option, Redacted, Schema } from 'effect';
 import { Atom } from 'effect/reactivity';
 import type { AtomRegistry } from 'effect/reactivity';
 
 import { handoffCompleted } from '../analytics/catalog.ts';
 import { captureEvent } from '../analytics/trackEvent.ts';
 import type { HostRuntimeBag } from '../createHostRuntime.ts';
-import { isUsablePhase } from '../host/acpSessionBootstrap.ts';
-import type { HistoryEntry } from '../host/acpSessionBootstrap.ts';
-import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
-import type { ConfigOptionValues } from '../host/configProbe.ts';
-import {
-  buildPlanSeedPrompt,
-  buildSourceHandoffPrompt,
-  buildTargetHandoffSeedPrompt,
-  SOURCE_HANDOFF_PROMPT,
-} from '../host/handoffDocument.ts';
 import { handoffTargetDirectories, resolveHandoffSource } from '../host/handoffLocation.ts';
-import type { HandoffMode, HandoffModeChoice } from '../host/handoffMode.ts';
-import { effectiveSeedText, effectiveSourceGuidance } from '../host/handoffMode.ts';
 import { expectHandoff } from '../host/handoffSubmission.ts';
-import { addCreatedSession } from '../host/harnessStateTransitions.ts';
-import { withHandoffFrom, withHandoffTo } from '../host/historyEntry.ts';
+import { hubSessionModeAtom, runHubAction } from '../host/hubControl.ts';
 import { currentHubUnavailableReason } from '../host/hubSessions.ts';
 import { recordSessionLinkBestEffort } from '../host/hubStore.ts';
 import { notifySessionAttention } from '../host/notifyAttention.ts';
-import { describeError, RequestErrorDetail, requestErrorDetail } from '../host/requestError.ts';
-import { normalizeSessionDirectories } from '../host/sessionDirectories.ts';
-import { historyEntryFromNew } from '../host/sessionMaterialize.ts';
-import { createSession } from '../host/sessionRpc.ts';
-import { annotateSessionLogs } from '../host/sessionTelemetry.ts';
-import type { ChatItem } from '../host/sessionUpdateReducer.ts';
 import {
   backendHarnessSnapshotAtom,
   requireLaunchTargetUsable,
@@ -51,9 +54,7 @@ import {
   updateHandoffSource,
 } from './handoffState.atoms.ts';
 import type { HandoffDelivery, HandoffFailure, HandoffFailureStage, HandoffSourceState } from './handoffState.atoms.ts';
-import { modifyHarnessSnapshot, updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { cancelPromptTurn, sendPromptTurn } from './promptTurn.ts';
-import { configureNewSession } from './sessionConfigChange.ts';
 import { trackSession } from './trackSession.ts';
 import { appOrchestratedAgentsEnabledAtom, currentUserSettings } from './userSettings/userSettingsDocument.atoms.ts';
 import { select } from './virtualSession.atoms.ts';
@@ -311,7 +312,7 @@ export const deliverHandoff = Effect.fn('deliverHandoff')(function* (
   });
   const { sessionId: targetSessionId } = result;
   // The same entry `addCreatedSession` upserts below, built once so tracking stamps the Project on that exact row.
-  const targetRow = historyEntryFromNew(result, cwd, directories);
+  const targetRow = historyEntryFromNew(result, cwd, DateTime.formatIso(yield* DateTime.now), directories);
   if (targetRow === undefined) {
     return yield* new HandoffDeliveryError({
       message: 'The target agent returned an unusable session',
@@ -322,7 +323,7 @@ export const deliverHandoff = Effect.fn('deliverHandoff')(function* (
   // The target Session is in the map before its Config diffs, so each response folds into it. It stays there, tracked
   // and visible, whatever fails next.
   updateHarnessSnapshot(registry, targetLaunchTarget, current =>
-    addCreatedSession(current, { cwd, directories, result }),
+    addCreatedSession(current, { cwd, directories, result }, targetRow),
   );
   const target = { launchTarget: targetLaunchTarget, sessionId: targetSessionId };
   // The target belongs to the destination Project the user picked, else it inherits the source's Project and Workstream.
@@ -500,7 +501,7 @@ export const createHandoffAtoms = (runtime: HostRuntimeBag) => {
       mode === 'implement_plan' ? { mode, planFile: planFile ?? '', seedText } : { mode, seedText };
     // Only a mode that prompts the source needs the hub (for `submit_handoff`).
     const unavailable =
-      sourceGuidance === undefined
+      sourceGuidance === undefined || get(hubSessionModeAtom)
         ? undefined
         : currentHubUnavailableReason(arg.sourceLaunchTarget, arg.sourceSessionId);
     if (unavailable !== undefined) {
@@ -535,6 +536,24 @@ export const createHandoffAtoms = (runtime: HostRuntimeBag) => {
             targetLaunchTarget: arg.targetLaunchTarget,
             workspaceFile: sourceLocation.workspaceFile,
           };
+
+    if (get(hubSessionModeAtom)) {
+      const input = {
+        ...source,
+        ...modeFields,
+        background: delivery.background,
+        config: delivery.configValues,
+        cwd: delivery.cwd,
+        target: delivery.targetLaunchTarget,
+        ...(delivery.additionalDirectories === undefined
+          ? {}
+          : { additionalDirectories: delivery.additionalDirectories }),
+        ...(delivery.projectId === undefined ? {} : { projectId: delivery.projectId }),
+        ...(delivery.workspaceFile === undefined ? {} : { workspaceFile: delivery.workspaceFile }),
+      };
+      yield* runHubAction(get.registry, { op: 'startHandoff', input });
+      return;
+    }
 
     // Source handoff prompt is the only hard gate: failure means no target session. Only a `submit_handoff` call
     // made during this turn counts, and only when the turn itself ended well; a turn that fails, is cancelled or ends
@@ -603,6 +622,10 @@ export const createHandoffAtoms = (runtime: HostRuntimeBag) => {
   const retryHandoffAtomFn = atomRuntime
     .fn(
       Effect.fn('retryHandoffAtomFn', { root: true })(function* (arg: HandoffSource, get: Atom.FnContext) {
+        if (get(hubSessionModeAtom)) {
+          yield* runHubAction(get.registry, { op: 'retryHandoff', input: arg });
+          return;
+        }
         yield* acquire(get);
         return yield* Effect.gen(function* () {
           yield* Effect.annotateCurrentSpan(sessionAttributes(arg.launchTarget, arg.sessionId));

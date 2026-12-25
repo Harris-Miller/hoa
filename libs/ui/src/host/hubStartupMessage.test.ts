@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest';
-import { StartupCode } from '@lib/hub/protocol';
+import { StartupCode } from '@lib/orchestration/protocol';
 
 import { startupMessage } from './hubStartupMessage.ts';
 

@@ -1,7 +1,7 @@
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
 /** Handoff lineage of a session, derived from the unified Session History (glossary: Handoff lineage). */
 import { Atom } from 'effect/reactivity';
 
-import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
 import { handoffChainOf, handoffLineageOf, handoffSessionKey } from '../host/handoffLineage.ts';
 import { unifiedSessionHistoryAtom } from './backendState.atoms.ts';
 

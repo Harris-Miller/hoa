@@ -1,3 +1,7 @@
+import type { NormalizedSessionInfo } from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
+import { upsertIntoSnapshot } from '@lib/orchestration/harness/harnessStateTransitions';
 /**
  * Tracking a session: the row joins Session History (the persister writes its Tracked session row, with the Project and
  * origin recorded here) and, in VS Code, the window's Workspace cwd becomes a Project.
@@ -5,12 +9,8 @@
 import { Effect, Redacted } from 'effect';
 import type { AtomRegistry } from 'effect/reactivity';
 
-import type { NormalizedSessionInfo } from '../host/acpSessionBootstrap.ts';
-import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
 import { inferProjectInRepo } from '../host/gitRepoRoot.ts';
-import { upsertIntoSnapshot } from '../host/harnessStateTransitions.ts';
 import { backendHarnessSnapshotAtom } from './backendState.atoms.ts';
-import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { ensureProjectForPathTracked } from './projects.atoms.ts';
 import { projectsAtom } from './projectsState.atoms.ts';
 import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
@@ -22,9 +22,9 @@ import { ensureWorkspaceProject } from './workspaceProject.ts';
 export type TrackOptions = PendingCreate;
 
 /** The Project a session being tracked belongs to: the caller's, the window's (VS Code), its source's (Handoff, fork), else the Project at its cwd's git repo root (a linked worktree or subfolder maps to it; desktop creates it when there is none), else the one its cwd names. */
-const projectOfNewSession = (
+export const projectOfNewSession = (
   registry: AtomRegistry.AtomRegistry,
-  historyEntry: NormalizedSessionInfo,
+  historyEntry: Pick<NormalizedSessionInfo, 'cwd' | 'additionalDirectories' | 'workspaceFile'>,
   options: TrackOptions,
 ) =>
   Effect.gen(function* () {

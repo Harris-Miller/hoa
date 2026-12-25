@@ -1,7 +1,7 @@
+import { PROVIDER_META } from '@lib/orchestration/harness/providerView';
 /** Updates indicator: icon button beside the Settings gear; popover lists pending Provider/App updates with actions. */
 import type { FC } from 'react';
 
-import { PROVIDER_META } from '../../host/providerView.ts';
 import { isBusyPhase, updateRows, updatesSummary } from '../../host/updatesView.ts';
 import type { AppUpdateView, UpdateRow } from '../../host/updatesView.ts';
 import { useCheckProviderUpdates } from '../providers/useCheckProviderUpdates.ts';

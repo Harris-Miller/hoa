@@ -1,10 +1,10 @@
 import { assert, describe, it } from '@effect/vitest';
+import type { BackendHarnessSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
+import { NO_AGENT_CAPABILITIES } from '@lib/orchestration/harness/agentCapabilities';
+import { harness, permission, session, subagent } from '@lib/orchestration/harness/harnessSnapshot.testing';
+import type { SubagentSnapshot } from '@lib/orchestration/harness/subagent';
 
-import type { BackendHarnessSnapshot } from './acpSessionBootstrap.ts';
-import { NO_AGENT_CAPABILITIES } from './agentCapabilities.ts';
-import { harness, permission, session, subagent } from './harnessSnapshot.testing.ts';
 import { selectIdleSessions } from './idleSessions.ts';
-import type { SubagentSnapshot } from './subagent.ts';
 
 const NOW = Date.parse('2026-01-01T01:00:00.000Z');
 const THRESHOLD = 10 * 60_000;

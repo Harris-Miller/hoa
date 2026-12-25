@@ -1,4 +1,4 @@
-import type { StatusTone } from '../../host/providerView.ts';
+import type { StatusTone } from '@lib/orchestration/harness/providerView';
 
 /** Tone to text color via the theme tokens (success, warning, info and destructive). */
 export const toneTextClass = (tone: StatusTone): string => {

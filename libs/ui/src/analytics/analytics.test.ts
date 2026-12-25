@@ -1,12 +1,14 @@
 import { join, resolve } from 'node:path';
 
 import { assert, describe, it } from '@effect/vitest';
+import { initialSessionSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
+import type { PendingElicitation, PendingPermission } from '@lib/orchestration/harness/pendingInteractions';
 import { Effect, Layer } from 'effect';
 
 import { createChatAtoms } from '../atoms/chat.atoms.ts';
 import { createComposerAtoms } from '../atoms/composer.atoms.ts';
 import { advertise, CODEX, freshRegistry, installFakeAgent } from '../atoms/fakeAgent.testing.ts';
-import { updateHarnessSnapshot } from '../atoms/harnessSnapshot.ts';
 import { seedHub } from '../atoms/hubProjects.testing.ts';
 import { mockHostLayer } from '../atoms/mockHostLayer.testing.ts';
 import { createProjectsAtoms } from '../atoms/projects.atoms.ts';
@@ -17,8 +19,6 @@ import { createVirtualSessionAtoms } from '../atoms/virtualSession.atoms.ts';
 import { createWorkstreamActionAtoms } from '../atoms/workstreamActions.atoms.ts';
 import { createWorkstreamIn } from '../atoms/workstreamActions.ts';
 import { createHostRuntime } from '../createHostRuntime.ts';
-import { initialSessionSnapshot } from '../host/acpSessionBootstrap.ts';
-import type { PendingElicitation, PendingPermission } from '../host/pendingInteractions.ts';
 import { appOpened, sessionArchived, sessionForkedAtMessage, sessionRewoundForEdit } from './catalog.ts';
 import { makeRecordingAnalytics, summarize } from './recordingAnalytics.testing.ts';
 import { captureAppOpened, trackEvent } from './trackEvent.ts';

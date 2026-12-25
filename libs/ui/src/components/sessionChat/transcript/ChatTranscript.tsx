@@ -1,4 +1,8 @@
 import { useAtomSet, useAtomValue } from '@effect/atom-react';
+import { isUsablePhase } from '@lib/orchestration/harness/acpSessionBootstrap';
+import { agentLaunchTargetLabel } from '@lib/orchestration/harness/agentLaunchTarget';
+import { hasPendingInteraction } from '@lib/orchestration/harness/pendingInteractions';
+import { describeError } from '@lib/orchestration/harness/requestError';
 import { Fragment, useEffect, useMemo } from 'react';
 import type { FC, ReactNode } from 'react';
 
@@ -10,10 +14,6 @@ import {
   selectedBackendHarnessPhaseAtom,
 } from '../../../atoms/backendState.atoms.ts';
 import { activateSessionAtomFn, respondPermissionAtomFn } from '../../../atoms/boundHarnessAtoms.ts';
-import { isUsablePhase } from '../../../host/acpSessionBootstrap.ts';
-import { agentLaunchTargetLabel } from '../../../host/agentLaunchTarget.ts';
-import { hasPendingInteraction } from '../../../host/pendingInteractions.ts';
-import { describeError } from '../../../host/requestError.ts';
 import { useChatWidthClass } from '../chatWidth.ts';
 import { HandoffContinuedInBlock, HandoffContinuesFromBlock } from '../handoffLineage/HandoffLineageBlocks.tsx';
 import { HandoffMarkerLink } from '../handoffLineage/HandoffMarkerLink.tsx';
@@ -119,6 +119,8 @@ export const ChatTranscript: FC<{
     repin();
   }, [repin, selectedLaunchTarget, selectedSession?.sessionId]);
 
+  const pendingPermission = selectedSession?.pendingPermission;
+
   return (
     <div
       className="min-h-0 flex-1 overflow-auto bg-transparent px-1 pt-0 pb-1"
@@ -174,19 +176,20 @@ export const ChatTranscript: FC<{
         {lastMarkerId === undefined && lineageSession !== undefined ? (
           <HandoffContinuedInBlock onClientError={onClientError} {...lineageSession} />
         ) : null}
-        {selectedSession?.pendingPermission !== undefined && selectedLaunchTarget !== undefined ? (
+        {selectedSession !== undefined && pendingPermission !== undefined && selectedLaunchTarget !== undefined ? (
           <li className="px-2 py-2">
             <WaitingCount count={selectedSession.waitingPermissions?.length ?? 0} />
             <PendingPermissionCard
               agentTitle={agentTitle}
               onSelect={optionId => {
                 respondPermission({
+                  displayed: pendingPermission,
                   launchTarget: selectedLaunchTarget,
                   optionId,
                   sessionId: selectedSession.sessionId,
                 }).catch(onClientError);
               }}
-              request={selectedSession.pendingPermission.request}
+              request={pendingPermission.request}
             />
           </li>
         ) : null}

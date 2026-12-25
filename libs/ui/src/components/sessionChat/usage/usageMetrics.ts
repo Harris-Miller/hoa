@@ -1,4 +1,4 @@
-import type { SessionUsage } from '../../../host/sessionUsage.ts';
+import type { SessionUsage } from '@lib/orchestration/harness/sessionUsage';
 
 export const usagePercent = (usage: SessionUsage): number => (usage.size > 0 ? (usage.used / usage.size) * 100 : 0);
 

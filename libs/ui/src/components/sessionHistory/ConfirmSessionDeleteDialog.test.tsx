@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
 import { RegistryContext } from '@effect/atom-react';
 import { assert, describe, it } from '@effect/vitest';
+import { NO_AGENT_CAPABILITIES } from '@lib/orchestration/harness/agentCapabilities';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Effect } from 'effect';
 import { AtomRegistry } from 'effect/reactivity';
@@ -8,10 +10,8 @@ import { afterEach, vi } from 'vitest';
 
 import { backendHarnessSnapshotAtom } from '../../atoms/backendState.atoms.ts';
 import { connectFakeAgent } from '../../atoms/fakeAgent.testing.ts';
-import { updateHarnessSnapshot } from '../../atoms/harnessSnapshot.ts';
 import { mockHostLayer } from '../../atoms/mockHostLayer.testing.ts';
 import { createHostRuntime } from '../../createHostRuntime.ts';
-import { NO_AGENT_CAPABILITIES } from '../../host/agentCapabilities.ts';
 import { bindHostRuntime } from '../../hostRuntime.ts';
 
 bindHostRuntime(createHostRuntime(mockHostLayer));

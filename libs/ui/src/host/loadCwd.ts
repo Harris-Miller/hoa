@@ -8,10 +8,10 @@
  * {@link fallbackFailureMessage}.
  */
 import { PathState } from '@lib/context-services';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
 import { Effect, Option } from 'effect';
 import { FileSystem } from 'effect/FileSystem';
 
-import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
 import { resolveProject } from './projectResolution.ts';
 import type { Project, WorkspaceFileStates } from './projectResolution.ts';
 import { honorsReopenCwd } from './reopenCwd.ts';

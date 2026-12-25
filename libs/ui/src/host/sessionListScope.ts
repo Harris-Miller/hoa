@@ -1,7 +1,3 @@
-import type { ListSessionsRequest } from '@lib/effect-acp';
-
-import { declaresSessionIndex } from './agentCapabilities.ts';
-import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
 import { isReadyProjectRecord } from './projectResolution.ts';
 import type { Project, WorkspaceFileStates } from './projectResolution.ts';
 
@@ -37,21 +33,6 @@ export const rowInSessionListScope = (
   }
 };
 
-/** Page size asked of `session/list`: the smaller of Claude's (200) and Codex's (100) clamps; other providers ignore it. */
-export const SESSION_LIST_PAGE_LIMIT = 100;
-
-/** AIR session index list filter: always all rows; Show archived filters in the app (libs/ui ADR-0008). */
-const sessionListArchivedAll = {
-  _meta: {
-    jetbrains: {
-      air: {
-        list: { archived: 'all', limit: SESSION_LIST_PAGE_LIMIT },
-        version: 1,
-      },
-    },
-  },
-} satisfies { readonly _meta: NonNullable<ListSessionsRequest['_meta']> };
-
 export const sessionListScopeFromPaths = (paths: readonly string[]): SessionListScope => {
   if (paths.length === 0) {
     return { _tag: 'Skip' };
@@ -59,9 +40,3 @@ export const sessionListScopeFromPaths = (paths: readonly string[]): SessionList
   const [cwd] = paths;
   return { _tag: 'Cwd', cwd };
 };
-
-/** `session/list` payload for one cwd: the AIR meta only for launch targets declaring `sessionIndex`; plain ACP otherwise. */
-export const listSessionsPayload = (launchTarget: AgentLaunchTarget, cwd: string) =>
-  declaresSessionIndex(launchTarget) ? { ...sessionListArchivedAll, cwd } : { cwd };
-
-export type ListSessionsPayload = ReturnType<typeof listSessionsPayload>;

@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest';
-import { StoreNotReady } from '@lib/hub/protocol';
+import { StoreNotReady } from '@lib/orchestration/protocol';
 import { Effect } from 'effect';
 
 import { installTestHubStore } from '../host/hubStore.testing.ts';

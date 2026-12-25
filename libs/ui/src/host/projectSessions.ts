@@ -1,8 +1,10 @@
+import { isSessionActiveOrActivating, resolveSessionCwd } from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { BackendHarnessSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import type { SessionTarget } from '@lib/orchestration/harness/sessionVerb';
+
 import type { Selected } from '../atoms/backendState.atoms.ts';
 import type { VirtualSession } from '../atoms/virtualSession.atoms.ts';
-import { isSessionActiveOrActivating, resolveSessionCwd } from './acpSessionBootstrap.ts';
-import type { BackendHarnessSnapshot } from './acpSessionBootstrap.ts';
-import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
 
 /** A session's cwd: snapshot cwd, else its History row's cwd (ADR 0005 resolve). One rule for Project membership. */
 export const sessionCwdInSnapshot = (snapshot: BackendHarnessSnapshot, sessionId: string): string | undefined =>
@@ -15,8 +17,7 @@ export const sessionCwdInSnapshot = (snapshot: BackendHarnessSnapshot, sessionId
 export const sessionProjectIdInSnapshot = (snapshot: BackendHarnessSnapshot, sessionId: string): string | undefined =>
   snapshot.sessionHistory.find(entry => entry.sessionId === sessionId)?.projectId;
 
-/** An ACP session on one launch target. */
-export type SessionTarget = { readonly launchTarget: AgentLaunchTarget; readonly sessionId: string };
+export type { SessionTarget };
 
 export type ProjectMembership = {
   readonly activeSessions: readonly SessionTarget[];

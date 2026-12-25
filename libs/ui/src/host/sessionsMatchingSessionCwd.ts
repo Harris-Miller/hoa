@@ -1,7 +1,7 @@
-import { resolveSessionCwd } from './acpSessionBootstrap.ts';
-import type { PendingClientRequestKind } from './acpSessionBootstrap.ts';
-import { MOUNTED_AGENT_LAUNCH_TARGETS } from './agentLaunchTarget.ts';
-import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
+import { resolveSessionCwd } from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { PendingClientRequestKind } from '@lib/orchestration/harness/acpSessionBootstrap';
+import { MOUNTED_AGENT_LAUNCH_TARGETS } from '@lib/orchestration/harness/agentLaunchTarget';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
 
 type SessionLike = {
   readonly cwd?: string;

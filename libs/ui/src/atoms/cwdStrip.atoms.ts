@@ -1,7 +1,7 @@
+import { resolveSessionDirectories, sameDirectories } from '@lib/orchestration/harness/sessionDirectories';
 import { Atom } from 'effect/reactivity';
 
 import { inferProject, resolveProject } from '../host/projectResolution.ts';
-import { resolveSessionDirectories, sameDirectories } from '../host/sessionDirectories.ts';
 import { sessionDirectoriesBusyReason } from '../host/sessionDirectoriesLive.ts';
 import {
   backendHarnessSnapshotAtom,

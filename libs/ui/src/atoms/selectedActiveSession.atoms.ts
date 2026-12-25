@@ -1,13 +1,11 @@
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
 /** Active session for Selected Session arm or Bound Virtual (Triggers / FS; Config changes are Session arm only). */
 import { Atom } from 'effect/reactivity';
 
-import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
 import {
-  backendHarnessSnapshotAtom,
-  findLaunchTargetForSessionId,
   selectedAtom,
   selectedSessionAtom,
-  showArchivedAtom,
+  selectedSessionLaunchTargetAtom,
   unifiedSessionHistoryAtom,
 } from './backendState.atoms.ts';
 import { virtualSessionAtom } from './virtualSession.atoms.ts';
@@ -40,11 +38,7 @@ export const selectedActiveSessionAtom = Atom.make((get): SelectedActiveSession 
     return undefined;
   }
   const { sessionId } = selected;
-  const launchTarget = findLaunchTargetForSessionId(
-    target => get(backendHarnessSnapshotAtom(target)),
-    sessionId,
-    get(showArchivedAtom),
-  );
+  const launchTarget = get(selectedSessionLaunchTargetAtom);
   if (launchTarget === undefined) {
     return undefined;
   }

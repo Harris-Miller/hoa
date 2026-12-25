@@ -5,8 +5,8 @@ const watching = process.argv.includes('--watch') || process.argv.includes('-w')
 export default defineConfig({
   clean: !watching,
   inputOptions: { resolve: { mainFields: ['module', 'main'] } },
-  // The MCP hub ships inside the VSIX at `hub/` (the `BundledResource` path both Hosts use); built by `@lib/hub#build`.
-  copy: [{ from: '../../libs/hub/dist/*.mjs', to: 'hub' }],
+  // The MCP hub ships inside the VSIX at `hub/` (the `BundledResource` path both Hosts use); built by `@apps/hub#build`.
+  copy: [{ from: '../../apps/hub/dist/*.mjs', to: 'hub' }],
   define: {
     // `watch:main` → Vite HMR HTML; `build:main` → disk IIFE assets.
     'process.env.WEBVIEW_HMR': JSON.stringify(watching ? '1' : '0'),

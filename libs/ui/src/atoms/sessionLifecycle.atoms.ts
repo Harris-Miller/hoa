@@ -1,4 +1,5 @@
-import { sessionAttributes } from '@lib/hub/telemetryKeys';
+import type { ForkPoint } from '@lib/orchestration/harness/forkPoint';
+import { sessionAttributes } from '@lib/orchestration/telemetryKeys';
 /**
  * Session lifecycle AtomFns: the React edge over the verbs in `sessionLifecycle.ts`, `sessionTeardown.ts` and `sessionReactivation.ts`. Each runs one verb under the
  * action's root span; the verbs log their own failures. Non-React callers use the verbs directly, never these AtomFns (a non-concurrent AtomFn
@@ -20,9 +21,10 @@ import {
 } from '../analytics/catalog.ts';
 import { captureEvent, trackEvent } from '../analytics/trackEvent.ts';
 import type { HostRuntimeBag } from '../createHostRuntime.ts';
-import type { ForkPoint } from '../host/forkPoint.ts';
 import type { HandoffLinkDirection, HandoffLinkSurface } from '../host/handoffLineage.ts';
+import { hubSessionModeAtom, runHubAction } from '../host/hubControl.ts';
 import type { SessionTarget } from '../host/projectSessions.ts';
+import { backendHarnessSnapshotAtom } from './backendState.atoms.ts';
 import { editFromHere } from './editFromHere.ts';
 import type { EditFromHereArg } from './editFromHere.ts';
 import {
@@ -30,6 +32,7 @@ import {
   archiveSession,
   archiveSessions,
   deactivateSession,
+  forEachTargetContinuing,
   forkSession,
   renameSession,
   unarchiveSession,
@@ -45,6 +48,44 @@ const rootSpan = (name: string, target?: SessionTarget) =>
     root: true,
   });
 
+const activate = Effect.fnUntraced(function* (
+  get: Atom.FnContext,
+  arg: SessionTarget & { readonly keepSelection?: true },
+) {
+  if (get(hubSessionModeAtom)) {
+    yield* runHubAction(get.registry, { op: 'activate', input: arg });
+  } else {
+    yield* activateSession(get.registry, arg);
+  }
+});
+
+const fork = Effect.fnUntraced(function* (
+  get: Atom.FnContext,
+  arg: SessionTarget & {
+    readonly cwd: string;
+    readonly directories?: readonly string[];
+    readonly atMessage?: ForkPoint;
+  },
+) {
+  if (!get(hubSessionModeAtom)) return yield* forkSession(get.registry, arg);
+  const { launchTarget, sessionId, cwd, directories, atMessage } = arg;
+  const transcript = get(backendHarnessSnapshotAtom(launchTarget)).sessions[sessionId]?.transcript;
+  const index = atMessage === undefined ? undefined : transcript?.messageIndices.get(atMessage.messageId);
+  const itemId = index === undefined ? undefined : transcript?.items[index]?.id;
+  if (atMessage !== undefined && itemId === undefined) return false;
+  yield* runHubAction(get.registry, {
+    op: 'forkSession',
+    input: {
+      launchTarget,
+      sessionId,
+      cwd,
+      ...(directories === undefined ? {} : { additionalDirectories: directories }),
+      ...(itemId === undefined ? {} : { itemId }),
+    },
+  });
+  return true;
+});
+
 export const createSessionLifecycleAtoms = (runtime: HostRuntimeBag) => {
   const { atomRuntime } = runtime;
 
@@ -54,7 +95,7 @@ export const createSessionLifecycleAtoms = (runtime: HostRuntimeBag) => {
 
   const activateSessionAtomFn = atomRuntime
     .fn((arg: SessionTarget & { readonly keepSelection?: true }, get: Atom.FnContext) =>
-      activateSession(get.registry, arg).pipe(rootSpan('activateSessionAtomFn', arg)),
+      activate(get, arg).pipe(rootSpan('activateSessionAtomFn', arg)),
     )
     .pipe(Atom.keepAlive);
 
@@ -65,7 +106,7 @@ export const createSessionLifecycleAtoms = (runtime: HostRuntimeBag) => {
         arg: SessionTarget & { readonly direction: HandoffLinkDirection; readonly surface: HandoffLinkSurface },
         get: Atom.FnContext,
       ) =>
-        activateSession(get.registry, { launchTarget: arg.launchTarget, sessionId: arg.sessionId }).pipe(
+        activate(get, { launchTarget: arg.launchTarget, sessionId: arg.sessionId }).pipe(
           trackEvent(handoffLineageLinkOpened(arg.direction, arg.surface)),
           rootSpan('openHandoffLineageLinkAtomFn', arg),
         ),
@@ -75,10 +116,7 @@ export const createSessionLifecycleAtoms = (runtime: HostRuntimeBag) => {
   const forkSessionAtomFn = atomRuntime
     .fn(
       (arg: SessionTarget & { readonly cwd: string; readonly directories?: readonly string[] }, get: Atom.FnContext) =>
-        forkSession(get.registry, arg).pipe(
-          trackEvent(sessionForked(arg.launchTarget), Boolean),
-          rootSpan('forkSessionAtomFn', arg),
-        ),
+        fork(get, arg).pipe(trackEvent(sessionForked(arg.launchTarget), Boolean), rootSpan('forkSessionAtomFn', arg)),
     )
     .pipe(Atom.keepAlive);
 
@@ -92,7 +130,7 @@ export const createSessionLifecycleAtoms = (runtime: HostRuntimeBag) => {
         },
         get: Atom.FnContext,
       ) =>
-        forkSession(get.registry, arg).pipe(
+        fork(get, arg).pipe(
           trackEvent(sessionForkedAtMessage(arg.launchTarget), Boolean),
           rootSpan('forkSessionAtMessageAtomFn', arg),
         ),
@@ -113,7 +151,10 @@ export const createSessionLifecycleAtoms = (runtime: HostRuntimeBag) => {
 
   const deactivateSessionAtomFn = atomRuntime
     .fn((arg: SessionTarget, get: Atom.FnContext) =>
-      deactivateSession(get.registry, arg).pipe(rootSpan('deactivateSessionAtomFn', arg)),
+      (get(hubSessionModeAtom)
+        ? runHubAction(get.registry, { op: 'snooze', input: arg }).pipe(Effect.asVoid)
+        : deactivateSession(get.registry, arg)
+      ).pipe(rootSpan('deactivateSessionAtomFn', arg)),
     )
     .pipe(Atom.keepAlive);
 
@@ -143,33 +184,46 @@ export const createSessionLifecycleAtoms = (runtime: HostRuntimeBag) => {
 
   const archiveSessionsAtomFn = atomRuntime
     .fn((targets: readonly SessionTarget[], get: Atom.FnContext) =>
-      archiveSessions(get.registry, targets).pipe(
-        // One event per Session, same as the single action, so bulk and single counts agree.
-        Effect.tap(() =>
-          Effect.forEach(targets, target => captureEvent(sessionArchived(target.launchTarget)), { discard: true }),
-        ),
-        rootSpan('archiveSessionsAtomFn'),
-      ),
+      (get(hubSessionModeAtom)
+        ? forEachTargetContinuing(targets, input =>
+            runHubAction(get.registry, { op: 'archiveSession', input }).pipe(
+              Effect.andThen(captureEvent(sessionArchived(input.launchTarget))),
+            ),
+          )
+        : archiveSessions(get.registry, targets).pipe(
+            Effect.tap(() =>
+              Effect.forEach(targets, target => captureEvent(sessionArchived(target.launchTarget)), { discard: true }),
+            ),
+          )
+      ).pipe(rootSpan('archiveSessionsAtomFn')),
     )
     .pipe(Atom.keepAlive);
 
   const unarchiveSessionsAtomFn = atomRuntime
     .fn((targets: readonly SessionTarget[], get: Atom.FnContext) =>
-      unarchiveSessions(get.registry, targets).pipe(
-        Effect.tap(() =>
-          Effect.forEach(targets, target => captureEvent(sessionUnarchived(target.launchTarget)), { discard: true }),
-        ),
-        rootSpan('unarchiveSessionsAtomFn'),
-      ),
+      (get(hubSessionModeAtom)
+        ? forEachTargetContinuing(targets, input =>
+            runHubAction(get.registry, { op: 'unarchiveSession', input }).pipe(
+              Effect.andThen(captureEvent(sessionUnarchived(input.launchTarget))),
+            ),
+          )
+        : unarchiveSessions(get.registry, targets).pipe(
+            Effect.tap(() =>
+              Effect.forEach(targets, target => captureEvent(sessionUnarchived(target.launchTarget)), {
+                discard: true,
+              }),
+            ),
+          )
+      ).pipe(rootSpan('unarchiveSessionsAtomFn')),
     )
     .pipe(Atom.keepAlive);
 
   const renameSessionAtomFn = atomRuntime
     .fn((arg: SessionTarget & { readonly title: string }, get: Atom.FnContext) =>
-      renameSession(get.registry, arg).pipe(
-        trackEvent(sessionRenamed(arg.launchTarget), Boolean),
-        rootSpan('renameSessionAtomFn', arg),
-      ),
+      (get(hubSessionModeAtom)
+        ? runHubAction(get.registry, { op: 'renameSession', input: arg }).pipe(Effect.as(true))
+        : renameSession(get.registry, arg)
+      ).pipe(trackEvent(sessionRenamed(arg.launchTarget), Boolean), rootSpan('renameSessionAtomFn', arg)),
     )
     .pipe(Atom.keepAlive);
 

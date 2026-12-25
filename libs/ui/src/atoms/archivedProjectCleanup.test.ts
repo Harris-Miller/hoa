@@ -1,10 +1,11 @@
 /** The cleanup of archived Projects: when it runs, when it is retried, and that its state belongs to one instance. */
 import { assert, describe, it } from '@effect/vitest';
+import { initialSessionSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
 import { Effect, Fiber } from 'effect';
 import { TestClock } from 'effect/testing';
 import { vi } from 'vitest';
 
-import { initialSessionSnapshot } from '../host/acpSessionBootstrap.ts';
 import { hubStore } from '../host/hubStore.ts';
 import {
   ARCHIVE_CLEANUP_MAX_RETRIES,
@@ -13,7 +14,6 @@ import {
 } from './archivedProjectCleanup.ts';
 import { advertise, CODEX, freshRegistry, installFakeAgent } from './fakeAgent.testing.ts';
 import { handoffSourceKey, handoffSourcesAtom, updateHandoffSource } from './handoffState.atoms.ts';
-import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { seedHub } from './hubProjects.testing.ts';
 import { refreshProjects } from './projects.atoms.ts';
 

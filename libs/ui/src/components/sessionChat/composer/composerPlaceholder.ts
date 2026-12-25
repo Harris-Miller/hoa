@@ -1,5 +1,5 @@
-import { agentLaunchTargetLabel } from '../../../host/agentLaunchTarget.ts';
-import type { AgentLaunchTarget } from '../../../host/agentLaunchTarget.ts';
+import { agentLaunchTargetLabel } from '@lib/orchestration/harness/agentLaunchTarget';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
 
 export const composerPlaceholder = (launchTarget: AgentLaunchTarget | undefined, isVirtual: boolean): string => {
   if (launchTarget === undefined) {

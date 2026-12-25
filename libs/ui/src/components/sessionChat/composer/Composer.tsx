@@ -1,4 +1,6 @@
-import { useAtom, useAtomSet, useAtomValue } from '@effect/atom-react';
+import { useAtom, useAtomMount, useAtomSet, useAtomValue } from '@effect/atom-react';
+import { ImageAttachmentRejected } from '@lib/orchestration/harness/composerImageAttachment';
+import type { ConfigValueDiff } from '@lib/orchestration/harness/sessionConfiguration';
 import { cn } from 'cn';
 import { Paperclip } from 'lucide-react';
 import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -9,6 +11,7 @@ import { Button } from '#ui/button';
 import { selectedBackendHarnessFailureAtom, selectedHandoffSourceAtom } from '../../../atoms/backendState.atoms.ts';
 import {
   handoffSessionAtomFn,
+  hydrateSharedComposerAtom,
   refreshSessionFsListingAtomFn,
   setConfigOptionAtomFn,
 } from '../../../atoms/boundHarnessAtoms.ts';
@@ -16,9 +19,7 @@ import { composerFocusEndAtom } from '../../../atoms/composer.atoms.ts';
 import { handoffSourceAtom, handoffSourceKey } from '../../../atoms/handoffState.atoms.ts';
 import type { MidTurnSend } from '../../../atoms/userSettings/userSettings.atoms.ts';
 import { useSelectedSessionFsListing } from '../../../atoms/useSelectedSessionFsListing.ts';
-import { ImageAttachmentRejected } from '../../../host/composerImageAttachment.ts';
 import { classifyFileDrop, filesFromDataTransfer } from '../../../host/composerImageTransfer.ts';
-import type { ConfigValueDiff } from '../../../host/sessionConfiguration.ts';
 import { ConfigChipRow } from '../configChips/ConfigChipRow.tsx';
 import { useElicitationReply } from '../pendingInteractions/useElicitationReply.ts';
 import { UsagePopover } from '../usage/UsagePopover.tsx';
@@ -34,6 +35,7 @@ import { ComposerMentionMenu } from './menu/ComposerMentionMenu.tsx';
 import { useComposerMenu } from './menu/useComposerMenu.ts';
 import { PlanFileBanner } from './PlanFileBanner.tsx';
 import { SendButton } from './SendButton.tsx';
+import { FirstSendRecovery, SendRecovery } from './SendRecovery.tsx';
 import { SessionActionsStrip } from './SessionActionsStrip.tsx';
 
 const HandoffModal = lazy(() => import('./HandoffModal.tsx').then(module => ({ default: module.HandoffModal })));
@@ -41,6 +43,7 @@ const HandoffModal = lazy(() => import('./HandoffModal.tsx').then(module => ({ d
 export const Composer: FC<{
   readonly aboveComposer?: ReactNode;
 }> = memo(({ aboveComposer }) => {
+  useAtomMount(hydrateSharedComposerAtom);
   const {
     attachImages,
     cancelPromptTurn,
@@ -69,6 +72,7 @@ export const Composer: FC<{
     canEdit,
     controlsEnabled,
     draft,
+    draftError,
     locked: chromeLocked,
     queued,
   } = composer;
@@ -257,6 +261,11 @@ export const Composer: FC<{
 
   return (
     <div className="relative shrink-0">
+      {isVirtual ? (
+        <FirstSendRecovery />
+      ) : selectedLaunchTarget === undefined || selectedSessionId === undefined ? null : (
+        <SendRecovery session={{ launchTarget: selectedLaunchTarget, sessionId: selectedSessionId }} />
+      )}
       {selectedSession?.configRestoreNotices?.map(notice => (
         <p className="mt-0 mb-2 text-sm text-warning" key={notice}>
           {notice}
@@ -265,6 +274,11 @@ export const Composer: FC<{
       {harnessFailure !== undefined ? (
         <p className="mt-0 mb-2 text-sm text-destructive">{harnessFailure.message}</p>
       ) : null}
+      {draftError === undefined ? null : (
+        <p className="mt-0 mb-2 text-sm text-destructive" role="alert">
+          {draftError}
+        </p>
+      )}
       <form className="flex flex-col" onSubmit={onSubmit}>
         <div className="-mb-2.5 mx-3 rounded-t-[14px] bg-muted px-3 pt-2 pb-3.5 text-xs text-muted-foreground">
           {isVirtual ? null : <HandoffNotices />}

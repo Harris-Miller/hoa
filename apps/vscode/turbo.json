@@ -3,16 +3,16 @@
   "tasks": {
     "build": {
       "cache": false,
-      "dependsOn": ["^build", "@lib/hub#build"]
+      "dependsOn": ["^build", "@apps/hub#build"]
     },
     "package": {
-      "dependsOn": ["@lib/hub#build"]
+      "dependsOn": ["@apps/hub#build"]
     },
     "package:dev": {
-      "dependsOn": ["@lib/hub#build"]
+      "dependsOn": ["@apps/hub#build"]
     },
     "watch:main": {
-      "dependsOn": ["@lib/hub#build"]
+      "dependsOn": ["@apps/hub#build"]
     }
   }
 }

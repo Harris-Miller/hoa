@@ -1,22 +1,22 @@
 import { assert, describe, it } from '@effect/vitest';
-import { Cause, Effect, Exit, Fiber } from 'effect';
-import type { AtomRegistry } from 'effect/reactivity';
-
-import { initialSessionSnapshot, normalizeConfigOptions } from '../host/acpSessionBootstrap.ts';
-import type { ConfigOptionIndex } from '../host/configProbe.ts';
-import { configValue } from '../host/sessionConfiguration.ts';
-import { configOptionIndexAtom } from './backendState.atoms.ts';
-import type { FakeAgentOpts } from './fakeAgent.testing.ts';
-import { advertise, CODEX, freshRegistry, gated, installFakeAgent } from './fakeAgent.testing.ts';
-import { makeHarnessEventFold } from './harnessEventFold.ts';
-import type { HarnessEventFold } from './harnessEventFold.ts';
-import { backendHarnessSnapshotAtom, updateHarnessSnapshot } from './harnessSnapshot.ts';
+import { initialSessionSnapshot, normalizeConfigOptions } from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { ConfigOptionIndex } from '@lib/orchestration/harness/configProbe';
+import { backendHarnessSnapshotAtom, updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
 import {
   applySessionConfigValues,
   configureNewSession,
   SessionConfigUnavailable,
   setSessionConfigOption,
-} from './sessionConfigChange.ts';
+} from '@lib/orchestration/harness/sessionConfigChange';
+import { configValue } from '@lib/orchestration/harness/sessionConfiguration';
+import { Cause, Effect, Exit, Fiber } from 'effect';
+import type { AtomRegistry } from 'effect/reactivity';
+
+import { configOptionIndexAtom } from './backendState.atoms.ts';
+import type { FakeAgentOpts } from './fakeAgent.testing.ts';
+import { advertise, CODEX, freshRegistry, gated, installFakeAgent } from './fakeAgent.testing.ts';
+import { makeHarnessEventFold } from './harnessEventFold.ts';
+import type { HarnessEventFold } from './harnessEventFold.ts';
 
 type Registry = AtomRegistry.AtomRegistry;
 
@@ -394,7 +394,7 @@ describe('configureNewSession (values, then Recommended values)', () => {
 
       const result = yield* configureNewSession(h.registry, target, { model: 'o1' }, new Set(['model']));
 
-      assert.isTrue(result.stoppedEarly);
+      assert.deepStrictEqual(result, { stoppedEarly: true, stage: 'explicit' });
       assert.deepStrictEqual(h.calls, ['set:model:o1']);
     }).pipe(Effect.scoped),
   );
@@ -408,7 +408,7 @@ describe('configureNewSession (values, then Recommended values)', () => {
 
       const result = yield* configureNewSession(h.registry, target, { model: 'o1' }, new Set(['model']));
 
-      assert.deepStrictEqual(result, { stoppedEarly: true });
+      assert.deepStrictEqual(result, { stoppedEarly: true, stage: 'recommended' });
       assert.deepStrictEqual(h.calls, ['set:model:o1', 'set:mode:plan']);
     }).pipe(Effect.scoped),
   );

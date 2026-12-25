@@ -1,17 +1,23 @@
+import { isUsablePhase, touchHistoryUpdatedAt } from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { NormalizedSessionInfo, UnifiedHistoryEntry } from '@lib/orchestration/harness/acpSessionBootstrap';
+import { MOUNTED_AGENT_LAUNCH_TARGETS } from '@lib/orchestration/harness/agentLaunchTarget';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import { airRowMetaOf } from '@lib/orchestration/harness/airMeta';
+import { closeOnAgent } from '@lib/orchestration/harness/closeOnAgent';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
+import { dropSessionEntry } from '@lib/orchestration/harness/harnessStateTransitions';
+import { encodeHistoryEntry, withArchived } from '@lib/orchestration/harness/historyEntry';
+import { isRecord } from '@lib/orchestration/harness/isRecord';
+import { listSessionsPayload } from '@lib/orchestration/harness/listSessionPages';
+import { normalizeSessionDirectories, omitSessionDirectories } from '@lib/orchestration/harness/sessionDirectories';
+import { listSessionsPage } from '@lib/orchestration/harness/sessionRpc';
 /** Import: owns Session History listing (the only other `session/list` is the warm Antigravity sign-in check). Pages every usable launch target of one cwd and confirms a row into a Tracked session. */
 import { Effect, Exit, Schema } from 'effect';
 import { Atom } from 'effect/reactivity';
 import type { AtomRegistry } from 'effect/reactivity';
 
 import type { HostRuntimeBag } from '../createHostRuntime.ts';
-import { isUsablePhase, touchHistoryUpdatedAt } from '../host/acpSessionBootstrap.ts';
-import type { NormalizedSessionInfo, UnifiedHistoryEntry } from '../host/acpSessionBootstrap.ts';
-import { MOUNTED_AGENT_LAUNCH_TARGETS } from '../host/agentLaunchTarget.ts';
-import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
-import { airRowMetaOf } from '../host/airMeta.ts';
-import { closeOnAgent } from '../host/closeOnAgent.ts';
-import { dropSessionEntry } from '../host/harnessStateTransitions.ts';
-import { withArchived } from '../host/historyEntry.ts';
+import { hubSessionModeAtom, runHubAction } from '../host/hubControl.ts';
 import { recordSessionLinkBestEffort } from '../host/hubStore.ts';
 import {
   applyImportPage,
@@ -26,17 +32,18 @@ import {
 } from '../host/importSessions.ts';
 import type { ImportState } from '../host/importSessions.ts';
 import type { SessionTarget } from '../host/projectSessions.ts';
-import { normalizeSessionDirectories, omitSessionDirectories } from '../host/sessionDirectories.ts';
-import { listSessionsPayload } from '../host/sessionListScope.ts';
-import { listSessionsPage } from '../host/sessionRpc.ts';
 import {
   backendHarnessSnapshotAtom,
   requireLaunchTargetUsable,
   selectedAtom,
   unifiedSessionHistoryAtom,
 } from './backendState.atoms.ts';
-import { updateHarnessSnapshot } from './harnessSnapshot.ts';
-import { activeProjectsAtom } from './projectsState.atoms.ts';
+import {
+  activeProjectsAtom,
+  projectsAtom,
+  windowProjectFolderAtom,
+  windowProjectIdAtom,
+} from './projectsState.atoms.ts';
 import { reopenSession } from './sessionLifecycle.ts';
 import type { ReopenResult } from './sessionLifecycle.ts';
 import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
@@ -286,6 +293,37 @@ export const importSession = Effect.fnUntraced(function* (registry: Registry, ar
           }),
         }
       : listed;
+  if (registry.get(hubSessionModeAtom)) {
+    const scope = registry.get(sessionListScopeAtom);
+    const workspaceProjectId = registry.get(windowProjectIdAtom);
+    const workspaceProjectCwd =
+      project === undefined && scope._tag === 'Cwd' && scope.cwd === candidate.cwd
+        ? (registry.get(projectsAtom).find(known => known.id === workspaceProjectId)?.cwd ??
+          registry.get(windowProjectFolderAtom) ??
+          scope.cwd)
+        : undefined;
+    const { _meta, title, updatedAt } = encodeHistoryEntry(candidate);
+    yield* runHubAction(registry, {
+      op: 'importSession',
+      input: {
+        launchTarget,
+        sessionId,
+        cwd: candidate.cwd,
+        listed: {
+          ...(isRecord(_meta) ? { _meta } : {}),
+          ...(title === undefined ? {} : { title }),
+          ...(updatedAt === undefined ? {} : { updatedAt }),
+        },
+        ...(project === undefined ? {} : { projectId: project }),
+        ...(workspaceProjectCwd === undefined ? {} : { workspaceProjectCwd }),
+        ...(candidate.additionalDirectories === undefined
+          ? {}
+          : { additionalDirectories: candidate.additionalDirectories }),
+        ...(candidate.workspaceFile === undefined ? {} : { workspaceFile: candidate.workspaceFile }),
+      },
+    });
+    return;
+  }
   return yield* confirmImport(registry, { launchTarget, project, sessionId }, candidate);
 });
 
@@ -340,7 +378,19 @@ export const createImportSessionsAtoms = ({ atomRuntime }: Pick<HostRuntimeBag, 
           get.registry.set(importStateAtom, beginImportPage(start, launchTarget));
           const requestTarget = get.registry.get(importStateAtom).targets[launchTarget];
           const exit = yield* Effect.exit(
-            listSessionsPage(launchTarget, listSessionsPayload(launchTarget, cwd), target.cursor),
+            Effect.gen(function* () {
+              if (!get(hubSessionModeAtom)) {
+                return yield* listSessionsPage(launchTarget, listSessionsPayload(launchTarget, cwd), target.cursor);
+              }
+              const result = yield* runHubAction(get.registry, {
+                op: 'listImportSessions',
+                input: { launchTarget, cwd, ...(target.cursor === undefined ? {} : { cursor: target.cursor }) },
+              });
+              if (result.importPage === undefined) {
+                return yield* importFailed('The Provider did not return a History page');
+              }
+              return result.importPage;
+            }),
           );
           // An Import opened since this request began owns the state now.
           if (

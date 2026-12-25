@@ -3,29 +3,17 @@ import { RegistryContext } from '@effect/atom-react';
 import { assert, it } from '@effect/vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Effect, Layer } from 'effect';
-import { layerNoop } from 'effect/FileSystem';
-import { AsyncResult, AtomRegistry } from 'effect/reactivity';
+import { AtomRegistry } from 'effect/reactivity';
 import { afterEach } from 'vitest';
 
 import { makeRecordingAnalytics } from '../analytics/recordingAnalytics.testing.ts';
 import { mockHostLayer } from '../atoms/mockHostLayer.testing.ts';
 import { createHostRuntime } from '../createHostRuntime.ts';
+import { installTestHubSettings } from '../host/hubSettings.testing.ts';
 import { bindHostRuntime } from '../hostRuntime.ts';
 
-let reads = 0;
-const memoryFs = layerNoop({
-  exists: () => Effect.succeed(true),
-  makeDirectory: () => Effect.void,
-  readFileString: () =>
-    Effect.sync(() => {
-      reads += 1;
-      return '{}';
-    }),
-  writeFileString: () => Effect.void,
-});
-bindHostRuntime(createHostRuntime(Layer.mergeAll(mockHostLayer, memoryFs, makeRecordingAnalytics().layer)));
-const { currentUserSettings, userSettingsDocumentAtom } =
-  await import('../atoms/userSettings/userSettingsDocument.atoms.ts');
+bindHostRuntime(createHostRuntime(Layer.mergeAll(mockHostLayer, makeRecordingAnalytics().layer)));
+const { currentUserSettings } = await import('../atoms/userSettings/userSettingsDocument.atoms.ts');
 const { GeneralSettingsPane } = await import('./GeneralSettingsPane.tsx');
 const { AppearanceSettingsPane } = await import('./AppearanceSettingsPane.tsx');
 
@@ -33,18 +21,12 @@ afterEach(cleanup);
 
 it.effect('saves General switch and send mode changes', () =>
   Effect.gen(function* () {
-    reads = 0;
     const registry = AtomRegistry.make();
-    registry.set(userSettingsDocumentAtom, AsyncResult.success({}));
+    installTestHubSettings(registry);
     render(
       <RegistryContext.Provider value={registry}>
         <GeneralSettingsPane />
       </RegistryContext.Provider>,
-    );
-    yield* Effect.promise(() =>
-      waitFor(() => {
-        assert.isAbove(reads, 0);
-      }),
     );
     const toggle = screen.getByRole('switch', { name: 'Developer mode' });
     toggle.focus();
@@ -68,18 +50,12 @@ it.effect('saves General switch and send mode changes', () =>
 
 it.effect('selects and saves Appearance settings with the keyboard', () =>
   Effect.gen(function* () {
-    reads = 0;
     const registry = AtomRegistry.make();
-    registry.set(userSettingsDocumentAtom, AsyncResult.success({}));
+    installTestHubSettings(registry);
     render(
       <RegistryContext.Provider value={registry}>
         <AppearanceSettingsPane />
       </RegistryContext.Provider>,
-    );
-    yield* Effect.promise(() =>
-      waitFor(() => {
-        assert.isAbove(reads, 0);
-      }),
     );
     const trigger = screen.getByRole('combobox', { name: 'Chat width' });
     trigger.focus();
@@ -111,18 +87,12 @@ it.effect('selects and saves Appearance settings with the keyboard', () =>
 
 it.effect('chooses, persists and restores the Chat Markdown Renderer', () =>
   Effect.gen(function* () {
-    reads = 0;
     const registry = AtomRegistry.make();
-    registry.set(userSettingsDocumentAtom, AsyncResult.success({}));
+    installTestHubSettings(registry);
     render(
       <RegistryContext.Provider value={registry}>
         <AppearanceSettingsPane />
       </RegistryContext.Provider>,
-    );
-    yield* Effect.promise(() =>
-      waitFor(() => {
-        assert.isAbove(reads, 0);
-      }),
     );
     const trigger = screen.getByRole('combobox', { name: 'Markdown renderer' });
     assert.include(trigger.textContent, 'Default');

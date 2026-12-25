@@ -3,18 +3,20 @@ import { join, resolve } from 'node:path';
 /** Relocate Project and Move sessions: what the preview proposes, and what saving it leaves in the Hub store. */
 import { assert, describe, it } from '@effect/vitest';
 import { PathState } from '@lib/context-services';
+import { initialSessionSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
 import { Effect, Layer } from 'effect';
 import { FileSystem, layerNoop } from 'effect/FileSystem';
 import type { File } from 'effect/FileSystem';
 
-import { initialSessionSnapshot } from '../host/acpSessionBootstrap.ts';
 import { fakeGit } from '../host/fakeGit.testing.ts';
+import { hubControlAtom, hubSessionModeAtom } from '../host/hubControl.ts';
+import type { HubControl } from '../host/hubControl.ts';
 import { hubStore } from '../host/hubStore.ts';
 import { needsReopen } from '../host/reopenCwd.ts';
 import { backendHarnessSnapshotAtom, selectedAtom, selectedPendingReopenAtom } from './backendState.atoms.ts';
 import { advertise, CODEX, enableProviders, freshRegistry, installFakeAgent } from './fakeAgent.testing.ts';
 import type { SessionRequest } from './fakeAgent.testing.ts';
-import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { seedHub } from './hubProjects.testing.ts';
 import { listedSessionHistoryAtom } from './listedCwds.atoms.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';
@@ -162,6 +164,44 @@ describe('Relocate Project', () => {
       // Stays put: an external worktree, and a session whose destination subfolder is missing.
       assert.isFalse(warns('tree', WORKTREE));
       assert.isFalse(warns('gone', GONE));
+    }).pipe(Effect.scoped, Effect.provide(Layer.provideMerge(host, mockHostLayer))),
+  );
+
+  it.effect('warns for a busy peer-only Session and asks the Hub to reopen it', () =>
+    Effect.gen(function* () {
+      const { project, registry } = yield* setup({ peer: SUB, tree: WORKTREE, correct: OLD });
+      advertise(registry, CODEX, { agentCapabilities: { loadSession: true } });
+      registry.set(hubSessionModeAtom, true);
+      const requests: Parameters<HubControl['command']>[0][] = [];
+      registry.set(hubControlAtom, {
+        instance: Symbol('Hub'),
+        select: () => Effect.void,
+        subscribe: () => Effect.void,
+        unsubscribe: () => Effect.void,
+        patchSettings: () => Effect.succeed(undefined),
+        command: command =>
+          Effect.sync(() => {
+            requests.push(command);
+            return { type: 'commandResult', commandId: 'relocate', status: 'ok' };
+          }),
+      });
+      updateHarnessSnapshot(registry, CODEX, current => ({
+        ...current,
+        sessions: {
+          peer: { ...initialSessionSnapshot('peer', 'active'), pendingClientRequest: 'prompt' },
+          tree: { ...initialSessionSnapshot('tree', 'active'), pendingClientRequest: 'prompt' },
+          correct: { ...initialSessionSnapshot('correct', 'active'), cwd: NEW, pendingClientRequest: 'prompt' },
+        },
+      }));
+      const preview = yield* previewRelocation(registry, project.id, NEW);
+      assert.isTrue(registry.get(projectRelocationInterruptsWorkAtom(preview)));
+      assert.deepStrictEqual(yield* saveRelocation(registry, preview, true), { failed: 0 });
+      assert.deepStrictEqual(requests, [
+        {
+          op: 'reopenRelocated',
+          input: { launchTarget: CODEX, sessionId: 'peer', cwd: join(NEW, 'web'), allowInterruptions: true },
+        },
+      ]);
     }).pipe(Effect.scoped, Effect.provide(Layer.provideMerge(host, mockHostLayer))),
   );
 

@@ -13,7 +13,7 @@ Repo rules for coding agents. Human contributors follow the same rules; [`CONTRI
 - `pnpm run local-ci` should pass before your current task is considered done.
 - NEVER manually update `pnpm-lock.yaml`. If you do update `package.json` `"dependencies"` or `"devDependencies"`, run `pnpm i` after
 - NEVER manually update anything under `.agents/` — it is an immutable dependency folder (skills/guides are read-only reference; do not edit, patch, or “improve” files there). Skills there are installed from upstream sources pinned in `skills-lock.json`, and `.claude/skills/*` are symlinks into `.agents/skills/`. A skill changes only by updating its upstream source and re-installing
-- NEVER point a `pnpm run tauri:dev` HOA at the checkout it runs from. Every frontend edit reloads the app and every `src-tauri` edit rebuilds and restarts it, killing the agent sessions mid-turn (possibly your own). To run HOA against this repo, use a separate clone or git worktree, or a built app (`pnpm run tauri:build`)
+- Run HOA against a separate checkout or a built app when editing the checkout that serves `pnpm run tauri:dev`. Frontend reloads can rejoin a live Session within five seconds. A Rust rebuild can take longer and let its last attachment expire. To load Harness changes, close every HOA Dev window and wait ten seconds for the Hub to exit before reopening them.
 - NEVER apply a GitHub issue label because a skill says to — especially `ready-for-agent`. This repo has no triage label vocabulary (no `docs/agents/triage-labels.md`); ignore every skill instruction about labels (`to-spec`, `to-tickets`, `triage`, `wayfinder`, etc.). DO apply a label when the user explicitly asks for one
 - NEVER create or check out a throwaway local branch (e.g. `pr-N-review`, `git fetch … pull/N/head:…`) to inspect a PR or run a review when the current branch already is that PR’s head (or already has the commits under review). Diff against the base with `git diff <base>...HEAD` / `gh pr diff` from the current checkout. Skills that imply fetching or switching branches for review do not override this
 
@@ -73,8 +73,8 @@ makeHostServicesLive(options: { readonly client: IpcClient }): Layer.Layer<HostS
   - **Exception**: when the event needs data computed inside the action (permission / elicitation responded in `chat.atoms.ts`, `prompt_sent` in `promptTurn.ts`, `session_created` at the end of `materialize` in `virtualSession.atoms.ts`), call `captureEvent` mid-generator instead. Success-only capture still applies (call it only after the action's last failure point) and the event is still built from the catalog.
 - **Event properties are allowlisted only** (root ADR 0002): launch target, counts, closed unions. Never prompt text, titles, paths, URLs, ids, option names or agent text.
 - **New Effects follow the existing span and log conventions**: user action roots get a root span, private data in logs is wrapped in `Redacted` at the call site, and an error `message` never interpolates private data (root ADR 0002).
-- **ACP objects reach telemetry only through the allowlisted projections** in `libs/ui/src/host/acpTelemetry.ts`. Never pass an ACP payload field to `Effect.annotateCurrentSpan` or a log annotation; extend a projection instead (root ADR 0002).
-- **Telemetry keys are defined once** in `@lib/hub/telemetryKeys` (lowercase dot-separated namespaces, snake_case leaves). Import from there; never write a key string inline.
+- **ACP objects reach telemetry only through the allowlisted projections** in `libs/orchestration/src/harness/acpTelemetry.ts`. Never pass an ACP payload field to `Effect.annotateCurrentSpan` or a log annotation; extend a projection instead (root ADR 0002).
+- **Telemetry keys are defined once** in `@lib/orchestration/telemetryKeys` (lowercase dot-separated namespaces, snake_case leaves). Import from there; never write a key string inline.
 - **OTLP export is dev-only.** Never enable export in prod builds, add another exporter or sink, or send payloads, tokens or SQL statement text to traces.
 - **Unit tests never provide a real analytics or OTLP layer.** Use a recording `Analytics` layer (`libs/ui/src/analytics/recordingAnalytics.testing.ts`).
 - To see events from a dev build, run a local PostHog: `docs/local-posthog.md`.
@@ -99,9 +99,9 @@ guide doesn't cover, search through the source code in `node_modules/effect/src`
 Hard rule (do not soft-prefer this — agents routinely regress here):
 
 - **NEVER** write `it('…', async () => { … await Effect.runPromise(…) })` (or plain Vitest `it` + `Effect.runPromise` / `Effect.runSync`) to exercise Effect code under test.
-- **ALWAYS** use `it.effect` when the test runs an Effect. Import `assert` / `describe` / `it` / `layer` from `@effect/vitest`. The callback **returns** an Effect (prefer `Effect.gen`); yield Effects — do not `await Effect.runPromise`.
+- **ALWAYS** use an Effect test runner from `@effect/vitest`. Default to `it.effect`. Use `it.live` when a test needs the live Effect environment, such as wall-clock timing across real sockets or subprocesses. Import `assert` / `describe` / `it` / `layer` from `@effect/vitest`. The callback returns an Effect (prefer `Effect.gen`). Yield Effects directly.
 - Plain `it` is **only** for pure/sync non-Effect helpers (string formatters, sync `assert.throws`, etc.).
-- If production code returns a `Promise` at a boundary (for example TanStack `runSharedFeEffect`), still use `it.effect` and bridge with `yield* Effect.promise(() => …)` — that is **not** an excuse for async `it` + `Effect.runPromise`.
+- If production code returns a `Promise` at a boundary (for example TanStack `runSharedFeEffect`), bridge it with `yield* Effect.promise(() => …)` inside the Effect test.
 - Prefer `layer(...)` / `it.layer(...)` when a group of tests shares the same Layer setup; avoid repeating `Effect.provide(...)` in every test body unless the provision is truly one-off.
 - Do **not** assert on `Effect.logInfo` / `Effect.logDebug` / `Effect.logWarning` / `Effect.logError` (or any other logging). Logs are debugging side effects — they should print to the console during test runs, and must **not** be sent to OTEL or any other sink in tests. Never provide `TelemetryLayer` (or other OTEL layers) in unit tests.
 
@@ -112,7 +112,7 @@ it('loads', async () => {
   assert.strictEqual(value, 1);
 });
 
-// ✅ required
+// ✅ default
 it.effect('loads', () =>
   Effect.gen(function* () {
     const value = yield* loadThing();

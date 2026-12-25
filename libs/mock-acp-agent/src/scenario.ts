@@ -62,6 +62,7 @@ const ElicitStep = Schema.Struct({
   kind: Schema.Literal('elicit'),
   message: Schema.String,
   properties: Schema.Record(Schema.String, Schema.Unknown),
+  required: Schema.optionalKey(Schema.Array(Schema.String)),
 });
 
 const DelayStep = Schema.Struct({
@@ -86,6 +87,13 @@ export const Step = Schema.Union([
   ToolCallStep,
   PlanStep,
   PermissionStep,
+  Schema.Struct({
+    args: Schema.Record(Schema.String, Schema.Unknown),
+    kind: Schema.Literal('hubTool'),
+    name: Schema.String,
+    reportToolCall: Schema.optionalKey(Schema.Boolean),
+    whenTextIncludes: Schema.optionalKey(Schema.String),
+  }),
   ElicitStep,
   DelayStep,
   GateStep,
@@ -104,6 +112,7 @@ const HistoryItem = Schema.Struct({
 });
 
 const ConfigOption = Schema.Struct({
+  _meta: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
   category: Schema.optionalKey(Schema.String),
   currentValue: Schema.String,
   id: Schema.String,
@@ -133,6 +142,10 @@ export const Scenario = Schema.Struct({
     }),
   ),
   /** Merged over `{ loadSession }` in the `initialize` response. */
+  /** `session/close` is accepted and never answered. */
+  hangClose: Schema.optionalKey(Schema.Boolean),
+  refusedConfigOption: Schema.optionalKey(Schema.String),
+  steering: Schema.optionalKey(Schema.Boolean),
   agentCapabilities: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
   configOptions: Schema.Array(ConfigOption).pipe(Schema.withDecodingDefaultKey(Effect.succeed(defaultConfigOptions))),
   description: Schema.optionalKey(Schema.String),
@@ -142,9 +155,13 @@ export const Scenario = Schema.Struct({
   /** Ids handed out by successive `session/new` calls (`session/new` errors once exhausted). */
   sessionIds: Schema.Array(Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed(['mock-session-1']))),
   /** Pre-existing sessions replayed by `session/load`. */
-  sessions: Schema.Record(Schema.String, Schema.Struct({ history: Schema.Array(HistoryItem) })).pipe(
-    Schema.withDecodingDefaultKey(Effect.succeed({})),
-  ),
+  sessions: Schema.Record(
+    Schema.String,
+    Schema.Struct({
+      history: Schema.Array(HistoryItem),
+      replayInfo: Schema.optionalKey(Schema.Struct({ title: Schema.String, updatedAt: Schema.String })),
+    }),
+  ).pipe(Schema.withDecodingDefaultKey(Effect.succeed({}))),
   /** The nth `session/prompt` on a session runs the nth turn. */
   turns: Schema.Array(Turn),
 });

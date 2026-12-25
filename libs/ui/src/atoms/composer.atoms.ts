@@ -43,14 +43,10 @@
  * - Every write goes through the registry (a re-invoked AtomFn's `FnContext.set` is a no-op).
  */
 import { FileDialog } from '@lib/context-services';
-import { Cause, Effect, Option, Stream } from 'effect';
-import { Atom, AtomRegistry } from 'effect/reactivity';
-
-import type { HostRuntimeBag } from '../createHostRuntime.ts';
-import { isRewindPending } from '../host/acpSessionBootstrap.ts';
-import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
-import { composerGates } from '../host/composerAction.ts';
-import type { ComposerGates } from '../host/composerAction.ts';
+import { isRewindPending } from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import { composerGates } from '@lib/orchestration/harness/composerAction';
+import type { ComposerGates } from '@lib/orchestration/harness/composerAction';
 import {
   appendUniqueComposerAttachments,
   composerImageAttachmentFromFile,
@@ -61,9 +57,18 @@ import {
   imageCountRejection,
   imageSizeRejection,
   isAllowedImageMimeType,
-} from '../host/composerImageAttachment.ts';
-import type { ComposerImageAttachment } from '../host/composerImageAttachment.ts';
-import type { AvailableCommand } from '../host/sessionUpdateReducer.ts';
+} from '@lib/orchestration/harness/composerImageAttachment';
+import type { ComposerImageAttachment } from '@lib/orchestration/harness/composerImageAttachment';
+import type { AvailableCommand } from '@lib/orchestration/harness/sessionUpdateReducer';
+import { sessionKey } from '@lib/orchestration/protocol';
+import type { SessionKey } from '@lib/orchestration/protocol';
+import { Cause, Effect, Option, Stream } from 'effect';
+import { Atom, AtomRegistry } from 'effect/reactivity';
+
+import { promptRecoveryDiscarded, promptRestored, promptSent } from '../analytics/catalog.ts';
+import { captureEvent, trackEvent } from '../analytics/trackEvent.ts';
+import type { HostRuntimeBag } from '../createHostRuntime.ts';
+import { hubControlAtom, hubFeedsAtom, hubSessionModeAtom, runHubAction, sessionFeed } from '../host/hubControl.ts';
 import {
   backendHarnessSnapshotAtom,
   selectedAtom,
@@ -75,6 +80,18 @@ import {
 } from './backendState.atoms.ts';
 import { handoffInProgressAtom } from './handoff.atoms.ts';
 import { awaitTurnEnd, sendPromptTurn, SteerFallbackTurnFailed, steerPromptTurn } from './promptTurn.ts';
+import {
+  attachmentPreview,
+  discardUnknownSend,
+  draftPreviewsAtom,
+  loadSharedPreview,
+  pendingDraftEditAtom,
+  readSharedDraft,
+  replaceSharedDraft,
+  restoreUnknownSend,
+  submitSharedDraft,
+} from './sharedComposer.ts';
+import type { DraftRecovery, DraftRevision, SendAttempt } from './sharedComposer.ts';
 import { midTurnSendModeAtom } from './userSettings/userSettingsDocument.atoms.ts';
 import type { MidTurnSend } from './userSettings/userSettingsDocument.atoms.ts';
 import {
@@ -128,6 +145,7 @@ export type Composer = ComposerGates & {
   /** From the Selected Session, or the Bound Virtual session. */
   readonly availableCommands: readonly AvailableCommand[];
   readonly draft: string;
+  readonly draftError?: string;
   /** The target's Agent accepts image prompt content (`promptCapabilities.image`); gates paste / drop. */
   readonly imagePromptSupported: boolean;
   /** What Steering, when offered, does by default (the `midTurnSend` User setting). */
@@ -193,29 +211,68 @@ export const composerAtom = Atom.make((get): Composer => {
   }
 
   const sessionId = selected?._tag === 'Session' ? selected.sessionId : undefined;
+  const launchTarget = get(selectedSessionLaunchTargetAtom);
+  const ref = sessionId === undefined || launchTarget === undefined ? undefined : { sessionId, launchTarget };
+  const remote = get(hubSessionModeAtom) && ref !== undefined ? sessionFeed(get(hubFeedsAtom), ref) : undefined;
+  const key = ref === undefined ? '' : sessionKey(ref);
+  const previews = get(draftPreviewsAtom(key));
+  const pending = get(pendingDraftEditAtom(key));
+  const sharedDraft = remote?.state?.draft;
+  const draftError =
+    sharedDraft?.error === 'image-failed'
+      ? 'Could not prepare an image for the queued message. The message is back in the Composer.'
+      : sharedDraft?.error === 'dispatch-failed'
+        ? 'Could not send the queued message. The message is back in the Composer.'
+        : undefined;
   const draft: Draft =
     sessionId === undefined
       ? { attachments: [], draft: '' }
-      : { attachments: get(sessionAttachmentsAtom(sessionId)), draft: get(sessionDraftAtom(sessionId)) };
+      : get(hubSessionModeAtom)
+        ? (pending?.content ?? {
+            attachments: (sharedDraft?.attachments ?? []).map(image => attachmentPreview(previews, image)),
+            draft: sharedDraft?.text ?? '',
+          })
+        : { attachments: get(sessionAttachmentsAtom(sessionId)), draft: get(sessionDraftAtom(sessionId)) };
   const session = get(selectedSessionAtom);
+  const gates = composerGates({
+    _tag: 'Session',
+    backgroundActive: get(selectedBackendHarnessBackgroundActiveAtom),
+    handoffInProgress: handoffInProgress || remote?.state?.handoffLocksSend === true,
+    hasContent: hasContent(draft),
+    session,
+    steeringSupported: get(selectedBackendHarnessSteeringSupportedAtom),
+  });
+  const recovering = get(hubSessionModeAtom) && remote?.recovering !== false;
   return {
     ...draft,
-    ...composerGates({
-      _tag: 'Session',
-      backgroundActive: get(selectedBackendHarnessBackgroundActiveAtom),
-      handoffInProgress,
-      hasContent: hasContent(draft),
-      session,
-      steeringSupported: get(selectedBackendHarnessSteeringSupportedAtom),
-    }),
+    ...gates,
+    ...(recovering
+      ? {
+          canEdit: false,
+          action:
+            gates.action._tag === 'Steer' && get(hubControlAtom) !== undefined
+              ? { _tag: 'CancelTurn' as const }
+              : gates.action._tag === 'CancelTurn' && get(hubControlAtom) !== undefined
+                ? gates.action
+                : { _tag: 'Unavailable' as const, reason: 'NotReady' as const },
+        }
+      : {}),
     availableCommands: session?.availableCommands ?? NO_COMMANDS,
+    ...(draftError === undefined ? {} : { draftError }),
     imagePromptSupported: get(selectedBackendHarnessImagePromptSupportedAtom),
     midTurnSend: get(midTurnSendModeAtom),
-    queued: sessionId === undefined ? undefined : get(sessionQueuedAtom(sessionId)),
-    target:
+    queued:
       sessionId === undefined
         ? undefined
-        : { _tag: 'Session', launchTarget: get(selectedSessionLaunchTargetAtom), sessionId },
+        : get(hubSessionModeAtom)
+          ? sharedDraft?.queued === undefined
+            ? undefined
+            : {
+                draft: sharedDraft.queued.text,
+                attachments: sharedDraft.queued.attachments.map(image => attachmentPreview(previews, image)),
+              }
+          : get(sessionQueuedAtom(sessionId)),
+    target: sessionId === undefined ? undefined : { _tag: 'Session', launchTarget, sessionId },
   };
 }).pipe(Atom.keepAlive);
 
@@ -255,6 +312,9 @@ const updateDraft = (
 
 const currentAttachments = (registry: Registry, target: ComposerTarget): readonly ComposerImageAttachment[] => {
   if (target._tag === 'Session') {
+    if (registry.get(hubSessionModeAtom) && target.launchTarget !== undefined) {
+      return readSharedDraft(registry, { launchTarget: target.launchTarget, sessionId: target.sessionId }).attachments;
+    }
     return registry.get(sessionAttachmentsAtom(target.sessionId));
   }
   const virtual = registry.get(virtualSessionAtom);
@@ -403,17 +463,88 @@ const sendQueued = Effect.fnUntraced(function* (
   );
 });
 
+const sharedAttachmentRefsAtom = Atom.family((key: string) =>
+  Atom.withEquality(
+    Atom.make(get => {
+      const state = get(hubFeedsAtom).get(key)?.state;
+      const draft = state !== undefined && 'draft' in state ? state.draft : undefined;
+      return [draft?.attachments, draft?.queued?.attachments] as const;
+    }),
+    (previous, next) => previous[0] === next[0] && previous[1] === next[1],
+  ),
+);
+
 export const createComposerAtoms = (runtime: HostRuntimeBag) => {
   const { atomRuntime } = runtime;
 
   const editComposerAtomFn = atomRuntime
-    .fn((edit: ComposerEdit, get: Atom.FnContext) =>
-      Effect.sync(() => {
-        const { target } = get.registry.get(composerAtom);
-        if (target !== undefined && !editLocked(get.registry, target)) {
-          updateDraft(get.registry, target, () => edit);
-        }
-      }),
+    .fn(
+      (edit: ComposerEdit, get: Atom.FnContext) =>
+        Effect.gen(function* () {
+          const { registry } = get;
+          const { target } = registry.get(composerAtom);
+          if (target === undefined || editLocked(registry, target)) return;
+          if (registry.get(hubSessionModeAtom) && target._tag === 'Session' && target.launchTarget !== undefined) {
+            const ref = { launchTarget: target.launchTarget, sessionId: target.sessionId };
+            const current = readSharedDraft(registry, ref);
+            yield* replaceSharedDraft(registry, ref, { ...current, ...edit });
+            return;
+          }
+          updateDraft(registry, target, () => edit);
+        }),
+      { concurrent: true },
+    )
+    .pipe(Atom.keepAlive);
+
+  const hydrateSharedComposerAtom = atomRuntime.atom(get => {
+    const hub = get(hubControlAtom);
+    const selected = get(selectedAtom);
+    const launchTarget = get(selectedSessionLaunchTargetAtom);
+    if (hub === undefined || !get(hubSessionModeAtom) || selected?._tag !== 'Session' || launchTarget === undefined) {
+      return Effect.void;
+    }
+    const ref = { launchTarget, sessionId: selected.sessionId };
+    const key = sessionKey(ref);
+    const [draft, queued] = get(sharedAttachmentRefsAtom(key));
+    const atom = draftPreviewsAtom(key);
+    const current = get.registry.get(atom);
+    const missing = [...(draft ?? []), ...(queued ?? [])].filter(image => !current.has(image.id));
+    return Effect.forEach(
+      missing,
+      image =>
+        loadSharedPreview(hub, ref, image).pipe(
+          Effect.tap(preview =>
+            Effect.sync(() => {
+              if (preview !== undefined) get.registry.update(atom, prior => new Map(prior).set(preview.id, preview));
+            }),
+          ),
+          Effect.ignore,
+        ),
+      { discard: true },
+    );
+  });
+  const discardUnknownSendAtomFn = atomRuntime.fn(
+    (arg: { readonly ref: SessionKey; readonly attempt: SendAttempt }, get: Atom.FnContext) =>
+      discardUnknownSend(get.registry, arg.ref, arg.attempt).pipe(
+        trackEvent<boolean>(promptRecoveryDiscarded(arg.ref.launchTarget), discarded => discarded),
+        Effect.withSpan('discardUnknownSendAtomFn', { root: true }),
+      ),
+  );
+
+  const restoreUnknownSendAtomFn = atomRuntime
+    .fn(
+      (
+        arg: {
+          readonly ref: { readonly launchTarget: AgentLaunchTarget; readonly sessionId: string };
+          readonly displayed: DraftRevision;
+          readonly recovery: DraftRecovery;
+        },
+        get: Atom.FnContext,
+      ) =>
+        restoreUnknownSend(get.registry, arg.ref, arg.displayed, arg.recovery).pipe(
+          trackEvent<boolean>(promptRestored(arg.ref.launchTarget), restored => restored),
+          Effect.withSpan('restoreUnknownSendAtomFn', { root: true }),
+        ),
     )
     .pipe(Atom.keepAlive);
 
@@ -457,6 +588,20 @@ export const createComposerAtoms = (runtime: HostRuntimeBag) => {
         }
         // The edit checked the caps against the list as it was, so this lands after it.
         yield* awaitEditFromHere(registry, target);
+        if (registry.get(hubSessionModeAtom) && target._tag === 'Session' && target.launchTarget !== undefined) {
+          const ref = { launchTarget: target.launchTarget, sessionId: target.sessionId };
+          const current = readSharedDraft(registry, ref);
+          const attachments = appendUniqueComposerAttachments(current.attachments, picked);
+          const rejected = imageAttachmentsRejection(attachments);
+          if (rejected !== undefined) return yield* rejected;
+          if (
+            attachments.length !== current.attachments.length &&
+            (yield* replaceSharedDraft(registry, ref, { ...current, attachments })) === undefined
+          ) {
+            return yield* new ImageAttachmentRejected({ message: 'Could not add the images to the shared Composer' });
+          }
+          return;
+        }
         let rejected: ImageAttachmentRejected | undefined;
         updateDraft(registry, target, current => {
           const merged = appendUniqueComposerAttachments(current.attachments, picked);
@@ -501,6 +646,11 @@ export const createComposerAtoms = (runtime: HostRuntimeBag) => {
           return;
         }
         const { launchTarget, sessionId } = target;
+        if (registry.get(hubSessionModeAtom)) {
+          const op = action._tag === 'Send' ? 'send' : (mode ?? midTurnSend) === 'queue' ? 'queue' : 'steer';
+          yield* submitSharedDraft(registry, { launchTarget, sessionId }, op);
+          return;
+        }
         const taken = takeSessionDraft(registry, sessionId);
         yield* Effect.annotateCurrentSpan('composer.action', action._tag);
         if (action._tag === 'Steer' && (mode ?? midTurnSend) === 'queue') {
@@ -550,13 +700,19 @@ export const createComposerAtoms = (runtime: HostRuntimeBag) => {
   /** Put the Selected Session's Queued message back into its draft (Prompt turn cancel does this too). */
   const unqueueComposerAtomFn = atomRuntime
     .fn((_arg: undefined, get: Atom.FnContext) =>
-      Effect.sync(() => {
-        const { target } = get.registry.get(composerAtom);
-        if (target?._tag !== 'Session' || editLocked(get.registry, target)) {
+      Effect.gen(function* () {
+        const { registry } = get;
+        const { target } = registry.get(composerAtom);
+        if (target?._tag !== 'Session' || editLocked(registry, target)) return;
+        if (registry.get(hubSessionModeAtom)) {
+          if (target.launchTarget === undefined) return;
+          const ref = { launchTarget: target.launchTarget, sessionId: target.sessionId };
+          if (sessionFeed(registry.get(hubFeedsAtom), ref)?.recovering !== false) return;
+          yield* registry.get(hubControlAtom)?.command({ op: 'editQueued', input: ref }) ?? Effect.void;
           return;
         }
-        unqueueSessionDraft(get.registry, target.sessionId);
-      }),
+        unqueueSessionDraft(registry, target.sessionId);
+      }).pipe(Effect.withSpan('unqueueComposerAtomFn', { root: true })),
     )
     .pipe(Atom.keepAlive);
 
@@ -567,6 +723,12 @@ export const createComposerAtoms = (runtime: HostRuntimeBag) => {
         arg: { readonly launchTarget: AgentLaunchTarget; readonly sessionId: string; readonly text: string },
         get: Atom.FnContext,
       ) {
+        if (get(hubSessionModeAtom)) {
+          if (sessionFeed(get(hubFeedsAtom), arg)?.recovering !== false) return;
+          yield* runHubAction(get.registry, { op: 'retryPrompt', input: arg });
+          yield* captureEvent(promptSent({ launchTarget: arg.launchTarget, attachmentCount: 0 }));
+          return;
+        }
         yield* sendPromptTurn(get.registry, { ...arg, trackAnalytics: true });
       }),
     )
@@ -574,7 +736,10 @@ export const createComposerAtoms = (runtime: HostRuntimeBag) => {
 
   return {
     attachComposerImagesAtomFn,
+    discardUnknownSendAtomFn,
     editComposerAtomFn,
+    hydrateSharedComposerAtom,
+    restoreUnknownSendAtomFn,
     resendPromptAtomFn,
     submitComposerAtomFn,
     unqueueComposerAtomFn,

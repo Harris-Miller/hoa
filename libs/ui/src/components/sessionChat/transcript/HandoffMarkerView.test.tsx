@@ -1,11 +1,11 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest';
+import { emptySessionTranscript, reduceSessionUpdate } from '@lib/orchestration/harness/sessionUpdateReducer';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach } from 'vitest';
 
 import { mockHostLayer } from '../../../atoms/mockHostLayer.testing.ts';
 import { createHostRuntime } from '../../../createHostRuntime.ts';
-import { emptySessionTranscript, reduceSessionUpdate } from '../../../host/sessionUpdateReducer.ts';
 import { bindHostRuntime } from '../../../hostRuntime.ts';
 import { groupChatItems } from './workRegion/groupChatItems.ts';
 

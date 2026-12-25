@@ -1,6 +1,8 @@
 /** Settings > Providers > Skills & commands: hide commands and skills from the Composer `/` and `$` menus (Hidden command). */
 import { useAtomSet, useAtomValue } from '@effect/atom-react';
 import type { CatalogCommand } from '@lib/hoa-home';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import { agentLaunchTargetLabel } from '@lib/orchestration/harness/agentLaunchTarget';
 import { cn } from 'cn';
 import { useMemo, useState } from 'react';
 import type { FC } from 'react';
@@ -15,8 +17,6 @@ import { ToggleGroup, ToggleGroupItem } from '#ui/toggle-group';
 
 import { commandCatalogByLaunchTargetAtom } from '../../atoms/backendState.atoms.ts';
 import { commandVisibilityPrefsAtom, setCommandVisibilityPrefsAtomFn } from '../../atoms/boundHarnessAtoms.ts';
-import type { AgentLaunchTarget } from '../../host/agentLaunchTarget.ts';
-import { agentLaunchTargetLabel } from '../../host/agentLaunchTarget.ts';
 import {
   groupCommandRows,
   isCommandHidden,

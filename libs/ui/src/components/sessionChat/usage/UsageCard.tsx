@@ -1,8 +1,8 @@
+import type { SessionUsage } from '@lib/orchestration/harness/sessionUsage';
 import type { FC } from 'react';
 
 import { Progress } from '#ui/progress';
 
-import type { SessionUsage } from '../../../host/sessionUsage.ts';
 import { formatUsageCost, usageLevel, usagePercent } from './usageMetrics.ts';
 import { USAGE_BAR_INDICATOR_CLASS } from './usageTone.ts';
 

@@ -1,4 +1,5 @@
 import { useAtomValue } from '@effect/atom-react';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
 import { Archive, ChevronDown } from 'lucide-react';
 import { Fragment } from 'react';
 import type { FC } from 'react';
@@ -14,7 +15,6 @@ import {
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '#ui/dropdown-menu';
 
 import { handoffChainAtom, handoffLineageKey } from '../../../atoms/handoffLineage.atoms.ts';
-import type { AgentLaunchTarget } from '../../../host/agentLaunchTarget.ts';
 import type { HandoffChainNode } from '../../../host/handoffLineage.ts';
 import { DEFAULT_SESSION_TITLE } from '../../sessionHistory/sessionRowMeta.ts';
 import { UNAVAILABLE_SESSION_LABEL } from './HandoffLineageLink.tsx';

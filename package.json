@@ -10,7 +10,7 @@
     "clean": "rimraf --glob '**/.turbo' '**/coverage' '{apps,libs}/*/dist' '{apps,libs,tooling}/*/*.tsbuildinfo' tsconfig.tsbuildinfo 'apps/vscode/hub' 'apps/vscode/*.vsix' 'apps/desktop/src-tauri/target-dev'",
     "fmt": "oxfmt",
     "fmt:check": "oxfmt --check",
-    "hub:start": "pnpm --filter=@lib/hub start",
+    "hub:start": "pnpm --filter=@apps/hub start",
     "lint": "oxlint --fix",
     "lint:check": "oxlint",
     "local-ci": "pnpm run lint:check && pnpm run fmt:check && turbo run typecheck-root typecheck test",

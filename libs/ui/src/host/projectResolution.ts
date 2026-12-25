@@ -5,7 +5,7 @@
  * Session cwd. Pure: reading the files is `workspaceFiles.atoms.ts`.
  */
 import { isWorkspaceFilePath } from '@lib/hoa-home';
-import type { StoreProject } from '@lib/hub/protocol';
+import type { StoreProject } from '@lib/orchestration/protocol';
 
 import { directoryBasename } from './directoryBasename.ts';
 

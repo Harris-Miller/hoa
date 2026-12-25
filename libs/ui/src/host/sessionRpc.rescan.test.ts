@@ -1,17 +1,18 @@
 import { assert, describe, it } from '@effect/vitest';
-import { Deferred, Effect, Exit, Fiber, Scope } from 'effect';
-
-import { effortOption, modelSelectOption } from './configOptionIndexFixtures.ts';
-import type { ConfigIndexEvent } from './configOptionIndexHydrate.ts';
-import { mergeConfigOptionIndex } from './configOptionIndexHydrate.ts';
-import type { ConfigOptionIndex } from './configProbe.ts';
+import { effortOption, modelSelectOption } from '@lib/orchestration/harness/configOptionIndex.testing';
+import type { ConfigIndexEvent } from '@lib/orchestration/harness/configOptionIndexHydrate';
+import { mergeConfigOptionIndex } from '@lib/orchestration/harness/configOptionIndexHydrate';
+import type { ConfigOptionIndex } from '@lib/orchestration/harness/configProbe';
 import {
   BackendNotConnected,
   probeConfigOptionIndex,
   publishRescannedIndex,
   registerBackendConnection,
   setConfigOption,
-} from './sessionRpc.ts';
+} from '@lib/orchestration/harness/sessionRpc';
+import { Deferred, Effect, Exit, Fiber, Scope } from 'effect';
+
+import { hubMcpSessions } from './hubSessions.ts';
 
 const LT = 'codex-acp' as const;
 
@@ -36,7 +37,7 @@ const connect = (
       { agent: { 'session/set_config_option': setConfig } } as unknown as Parameters<
         typeof registerBackendConnection
       >[1],
-      { onConfigIndexEvent: event => events.push(event), onConnectionLost: () => undefined },
+      { mcp: hubMcpSessions, onConfigIndexEvent: event => events.push(event), onConnectionLost: () => undefined },
     ).pipe(Scope.provide(scope));
     return scope;
   });

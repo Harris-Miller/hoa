@@ -5,17 +5,17 @@
 import { resolve } from 'node:path';
 
 import { assert, describe, it } from '@effect/vitest';
+import { initialSessionSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
+import { sameDirectories } from '@lib/orchestration/harness/sessionDirectories';
 import { Effect, Exit, Layer } from 'effect';
 
 import { makeRecordingAnalytics, summarize } from '../analytics/recordingAnalytics.testing.ts';
 import { createHostRuntime } from '../createHostRuntime.ts';
-import { initialSessionSnapshot } from '../host/acpSessionBootstrap.ts';
 import { hubStore } from '../host/hubStore.ts';
-import { sameDirectories } from '../host/sessionDirectories.ts';
 import { backendHarnessSnapshotAtom } from './backendState.atoms.ts';
 import type { SessionRequest } from './fakeAgent.testing.ts';
 import { CODEX, freshRegistry, installFakeAgent, setPhase } from './fakeAgent.testing.ts';
-import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { seedHub } from './hubProjects.testing.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';
 import { createProjectsAtoms, setProjectDirectories } from './projects.atoms.ts';

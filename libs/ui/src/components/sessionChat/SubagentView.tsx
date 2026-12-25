@@ -1,4 +1,15 @@
 import { useAtomSet, useAtomValue } from '@effect/atom-react';
+import type { SessionConfiguration } from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import {
+  canCancelSubagent,
+  getSubagent,
+  SUBAGENT_FALLBACK_NAME,
+  subagentAncestry,
+  subagentLaunchTarget,
+  subagentStatus,
+  subagentTranscriptItems,
+} from '@lib/orchestration/harness/subagent';
 import type { FC } from 'react';
 
 import { Button } from '#ui/button';
@@ -11,17 +22,6 @@ import {
 import { respondElicitationAtomFn, respondPermissionAtomFn } from '../../atoms/boundHarnessAtoms.ts';
 import type { ElicitationReply } from '../../atoms/chat.atoms.ts';
 import { sessionHeaderAtom } from '../../atoms/sessionHeader.atoms.ts';
-import type { SessionConfiguration } from '../../host/acpSessionBootstrap.ts';
-import type { AgentLaunchTarget } from '../../host/agentLaunchTarget.ts';
-import {
-  canCancelSubagent,
-  getSubagent,
-  SUBAGENT_FALLBACK_NAME,
-  subagentAncestry,
-  subagentLaunchTarget,
-  subagentStatus,
-  subagentTranscriptItems,
-} from '../../host/subagent.ts';
 import { useChatWidthClass } from './chatWidth.ts';
 import { PendingElicitationCard } from './pendingInteractions/PendingElicitationCard.tsx';
 import { PendingPermissionCard } from './pendingInteractions/PendingPermissionCard.tsx';
@@ -67,8 +67,15 @@ const SubagentViewBody: FC<{
     child.kind === 'spawned'
       ? (childSnapshot.sessions[child.sessionId]?.configuration ?? EMPTY_CONFIGURATION)
       : EMPTY_CONFIGURATION;
+  const { pendingElicitation, pendingPermission } = child;
   const respond = (reply: ElicitationReply) => {
-    respondElicitation({ launchTarget: childLaunchTarget, sessionId: child.sessionId, ...reply }).catch(onClientError);
+    if (pendingElicitation === undefined) return;
+    respondElicitation({
+      displayed: pendingElicitation,
+      launchTarget: childLaunchTarget,
+      sessionId: child.sessionId,
+      ...reply,
+    }).catch(onClientError);
   };
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -139,30 +146,31 @@ const SubagentViewBody: FC<{
           {subagentTranscriptItems(child).map(item => (
             <ChatItemView item={item} key={item.id} />
           ))}
-          {child.pendingPermission === undefined ? null : (
+          {pendingPermission === undefined ? null : (
             <li className="block px-4 py-2">
               <WaitingCount count={child.waitingPermissions?.length ?? 0} />
               <PendingPermissionCard
                 agentTitle={child.name ?? SUBAGENT_FALLBACK_NAME}
                 onSelect={optionId => {
                   respondPermission({
+                    displayed: pendingPermission,
                     launchTarget: childLaunchTarget,
                     optionId,
                     sessionId: child.sessionId,
                   }).catch(onClientError);
                 }}
-                request={child.pendingPermission.request}
+                request={pendingPermission.request}
               />
             </li>
           )}
         </ul>
       </div>
-      {child.pendingElicitation === undefined ? null : (
+      {pendingElicitation === undefined ? null : (
         <div className={`max-h-[40%] overflow-y-auto px-2 py-1 ${chatWidthClass}`}>
           <WaitingCount count={child.waitingElicitations?.length ?? 0} />
           <PendingElicitationCard
             agentTitle={child.name ?? SUBAGENT_FALLBACK_NAME}
-            key={child.pendingElicitation.id}
+            key={pendingElicitation.id}
             onAccept={(content, summary) => {
               respond({ response: { action: 'accept', content }, summary });
             }}
@@ -172,7 +180,7 @@ const SubagentViewBody: FC<{
             onDecline={() => {
               respond({ response: { action: 'decline' } });
             }}
-            request={child.pendingElicitation.request}
+            request={pendingElicitation.request}
           />
         </div>
       )}

@@ -2,17 +2,19 @@ import { Effect, Exit, Redacted } from 'effect';
 import { Atom } from 'effect/reactivity';
 import type { AtomRegistry } from 'effect/reactivity';
 
+import { hubSessionModeAtom } from '../host/hubControl.ts';
 import type { Project } from '../host/projectResolution.ts';
 import { dropProjectRows, projectMembershipAtom } from './projects.atoms.ts';
 import { projectsAtom } from './projectsState.atoms.ts';
 import { archiveProjectLocally } from './sessionTeardown.ts';
+import { virtualMaterializingAtom } from './virtualSession.atoms.ts';
 
 /** How long a failed or raced cleanup waits before it is tried again, and how many tries in a row before it waits for the next Projects change or reconnect. */
 export const ARCHIVE_CLEANUP_RETRY_MS = 5000;
 export const ARCHIVE_CLEANUP_MAX_RETRIES = 10;
 
 const hasActiveSessions = (registry: AtomRegistry.AtomRegistry, projectId: string): boolean =>
-  registry.get(projectMembershipAtom(projectId)).activeSessions.length > 0;
+  !registry.get(hubSessionModeAtom) && registry.get(projectMembershipAtom(projectId)).activeSessions.length > 0;
 
 /**
  * The local cleanup of one archived Project. Its rows leave Session History only once nothing of it is Active any more: a
@@ -26,7 +28,7 @@ const cleanUpArchivedProject = (registry: AtomRegistry.AtomRegistry, projectId: 
       yield* Effect.logWarning('archived project cleanup failed', Redacted.make(exit.cause));
       return false;
     }
-    if (hasActiveSessions(registry, projectId)) return false;
+    if (!exit.value || hasActiveSessions(registry, projectId)) return false;
     dropProjectRows(registry, projectId);
     return true;
   });
@@ -92,11 +94,20 @@ export const makeArchivedProjectCleanup = (registry: AtomRegistry.AtomRegistry, 
       retries = 0;
     },
 
-    /** Reruns the cleanup when an activation lands in an archived Project. Returns the one stop for it and the pending retry. */
+    /** Rerun after local activation or Materialize settles. */
     start: (): (() => void) => {
-      const unsubscribe = registry.subscribe(archivedWithActiveSessionsAtom, ids => {
-        if (ids !== '') rerun();
-      });
+      const unsubscribe = registry.get(hubSessionModeAtom)
+        ? registry.subscribe(virtualMaterializingAtom, materializing => {
+            if (
+              !materializing &&
+              registry.get(projectsAtom).some(project => project.archivedAt !== null && !cleanedUp.has(project.id))
+            ) {
+              rerun();
+            }
+          })
+        : registry.subscribe(archivedWithActiveSessionsAtom, ids => {
+            if (ids !== '') rerun();
+          });
       return () => {
         stopped = true;
         clearTimeout(retryTimer);

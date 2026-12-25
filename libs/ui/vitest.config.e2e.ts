@@ -8,6 +8,6 @@ export default defineConfig({
     include: ['src/**/*.e2e.ts'],
     hookTimeout: 60_000,
     testTimeout: 60_000,
-    env: { HOA_CURSOR_BETA: 'true' },
+    env: { HOA_CURSOR_BETA: 'true', HOA_MOCK_ACP: 'true' },
   },
 });

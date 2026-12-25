@@ -1,3 +1,7 @@
+import { initialSessionSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
+import { configOptionIndexFromProbeResponses } from '@lib/orchestration/harness/configOptionIndex.testing';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
+import { createSession } from '@lib/orchestration/harness/sessionRpc';
 import { Effect } from 'effect';
 
 import { configOptionIndexAtom } from '../atoms/backendState.atoms.ts';
@@ -12,16 +16,12 @@ import {
 } from '../atoms/fakeAgent.testing.ts';
 import type { FakeAgentOpts, McpReceived } from '../atoms/fakeAgent.testing.ts';
 import { makeHarnessEventFold } from '../atoms/harnessEventFold.ts';
-import { updateHarnessSnapshot } from '../atoms/harnessSnapshot.ts';
 import { mockHostLayer } from '../atoms/mockHostLayer.testing.ts';
 import { endLink } from '../atoms/spawnedSubagent/lifecycle.ts';
 import { allLinks } from '../atoms/spawnedSubagent/links.ts';
-import { initialSessionSnapshot } from './acpSessionBootstrap.ts';
-import { configOptionIndexFromProbeResponses } from './configOptionIndexFixtures.ts';
 import { handleHubToolCall } from './hubSessions.ts';
 /** Test support for the Hub's subagent tools: a Codex parent holding a hub credential and a Claude child target. */
 import { installTestHubStore } from './hubStore.testing.ts';
-import { createSession } from './sessionRpc.ts';
 
 export const CHILD = 'claude-1';
 export const PARENT = 'bound-1';

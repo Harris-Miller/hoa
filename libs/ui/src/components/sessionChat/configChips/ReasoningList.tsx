@@ -1,9 +1,9 @@
+import type { NormalizedSelectConfigOption } from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { ConfigValueDiff } from '@lib/orchestration/harness/sessionConfiguration';
 import type { FC } from 'react';
 
 import { Separator } from '#ui/separator';
 
-import type { NormalizedSelectConfigOption } from '../../../host/acpSessionBootstrap.ts';
-import type { ConfigValueDiff } from '../../../host/sessionConfiguration.ts';
 import { PickerListbox, PickerOption } from './PickerListbox.tsx';
 
 /** The Reasoning section of the right pane: one checked row per effort choice. */

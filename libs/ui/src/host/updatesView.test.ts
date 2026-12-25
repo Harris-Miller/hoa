@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest';
+import type { ProviderView, RuntimeView } from '@lib/orchestration/harness/providerView';
 
-import type { ProviderView, RuntimeView } from './providerView.ts';
 import { isBusyPhase, updateRows, updatesSummary } from './updatesView.ts';
 
 const runtime = (overrides: Partial<RuntimeView> = {}): RuntimeView => ({

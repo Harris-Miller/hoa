@@ -1,6 +1,16 @@
 // @vitest-environment happy-dom
 import { assert, it } from '@effect/vitest';
 import { makeAcpError } from '@lib/effect-acp';
+import { initialSessionSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
+import { discardBufferedChunks } from '@lib/orchestration/harness/harnessChunkBuffer';
+import { backendHarnessSnapshotAtom, updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
+import {
+  appendRequestError,
+  appendSteeredMessage,
+  endPromptTurn,
+  requestPromptCancel,
+} from '@lib/orchestration/harness/harnessStateTransitions';
+import type { ChatItem } from '@lib/orchestration/harness/sessionUpdateReducer';
 import { act, cleanup, fireEvent } from '@testing-library/react';
 import { Effect } from 'effect';
 import { Profiler } from 'react';
@@ -8,19 +18,9 @@ import type { ComponentProps, ReactNode } from 'react';
 import { afterEach, vi } from 'vitest';
 
 import { CODEX } from '../../atoms/fakeAgent.testing.ts';
-import { discardBufferedChunks } from '../../atoms/harnessChunkBuffer.ts';
 import { makeHarnessEventFold } from '../../atoms/harnessEventFold.ts';
-import { backendHarnessSnapshotAtom, updateHarnessSnapshot } from '../../atoms/harnessSnapshot.ts';
 import { mockHostLayer } from '../../atoms/mockHostLayer.testing.ts';
 import { createHostRuntime } from '../../createHostRuntime.ts';
-import { initialSessionSnapshot } from '../../host/acpSessionBootstrap.ts';
-import {
-  appendRequestError,
-  appendSteeredMessage,
-  endPromptTurn,
-  requestPromptCancel,
-} from '../../host/harnessStateTransitions.ts';
-import type { ChatItem } from '../../host/sessionUpdateReducer.ts';
 import { bindHostRuntime } from '../../hostRuntime.ts';
 import { renderInSessionChatSurface } from './sessionChatSurface.testing.tsx';
 

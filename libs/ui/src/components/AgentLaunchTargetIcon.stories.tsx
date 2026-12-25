@@ -1,4 +1,5 @@
-import { MOUNTED_AGENT_LAUNCH_TARGETS } from '../host/agentLaunchTarget.ts';
+import { MOUNTED_AGENT_LAUNCH_TARGETS } from '@lib/orchestration/harness/agentLaunchTarget';
+
 import { AgentLaunchTargetIcon } from './AgentLaunchTargetIcon.tsx';
 
 const meta = { title: 'Agents/AgentLaunchTargetIcon' };

@@ -1,7 +1,8 @@
 import { assert, describe, it } from '@effect/vitest';
 import { defaultSettings, readUserSettings } from '@lib/hoa-home';
 import type { UserSettings } from '@lib/hoa-home';
-import { Effect, Layer } from 'effect';
+import type { SettingsPatch } from '@lib/orchestration/protocol';
+import { Deferred, Effect, Layer } from 'effect';
 import { layerNoop } from 'effect/FileSystem';
 import * as PlatformError from 'effect/PlatformError';
 import { AsyncResult, AtomRegistry } from 'effect/reactivity';
@@ -9,6 +10,7 @@ import type { Atom } from 'effect/reactivity';
 
 import { makeRecordingAnalytics, summarize } from '../../analytics/recordingAnalytics.testing.ts';
 import { createHostRuntime } from '../../createHostRuntime.ts';
+import { hubControlAtom } from '../../host/hubControl.ts';
 import { showArchivedAtom } from '../backendState.atoms.ts';
 import { mockHostLayer } from '../mockHostLayer.testing.ts';
 import { createUserSettingsAtoms, unwrapUserSettings } from './userSettings.atoms.ts';
@@ -79,6 +81,66 @@ const awaitSettled = <A, E>(
       { immediate: true },
     );
   });
+
+describe('Hub theme settings', () => {
+  for (const initial of [{}, { theme: 'mocha' }]) {
+    it.effect(`writes independent theme edits against ${initial.theme ?? 'fresh settings'}`, () =>
+      Effect.gen(function* () {
+        const registry = AtomRegistry.make();
+        yield* Effect.addFinalizer(() =>
+          Effect.sync(() => {
+            registry.dispose();
+          }),
+        );
+        const { atomRuntime } = createHostRuntime(mockHostLayer);
+        const { darkThemeAtom, lightThemeAtom, paintedSlotAtom, userSettingsAtom } = createUserSettingsAtoms(
+          atomRuntime,
+          'hub',
+        );
+        const edits: SettingsPatch[] = [];
+        const firstSent = Deferred.makeUnsafe<undefined>();
+        const releaseFirst = Deferred.makeUnsafe<undefined>();
+        const allSent = Deferred.makeUnsafe<undefined>();
+        registry.set(userSettingsDocumentAtom, AsyncResult.success(initial));
+        registry.set(hubControlAtom, {
+          command: () => Effect.succeed(undefined),
+          instance: Symbol('Hub'),
+          patchSettings: patch =>
+            Effect.gen(function* () {
+              if (patch === 'resetPreferences') return assert.fail('Unexpected reset');
+              edits.push(patch);
+              if (edits.length === 1) {
+                yield* Deferred.succeed(firstSent, undefined);
+                yield* Deferred.await(releaseFirst);
+              }
+              if (edits.length === 3) yield* Deferred.succeed(allSent, undefined);
+              return { requestId: 'theme', status: 'ok', type: 'patchSettingsResult' } as const;
+            }),
+          select: () => Effect.void,
+          subscribe: () => Effect.void,
+          unsubscribe: () => Effect.void,
+        });
+        registry.mount(userSettingsAtom);
+        if (initial.theme !== undefined) {
+          assert.strictEqual(registry.get(darkThemeAtom), initial.theme);
+          assert.strictEqual(registry.get(paintedSlotAtom), 'dark');
+        }
+        registry.set(lightThemeAtom, 'latte');
+        yield* Deferred.await(firstSent);
+        registry.set(darkThemeAtom, 'default-dark');
+        registry.set(paintedSlotAtom, 'light');
+        assert.deepStrictEqual(edits, [{ lightTheme: 'latte' }]);
+        yield* Deferred.succeed(releaseFirst, undefined);
+        yield* Deferred.await(allSent);
+        assert.deepStrictEqual(edits, [
+          { lightTheme: 'latte' },
+          { darkTheme: 'default-dark' },
+          { paintedSlot: 'light' },
+        ]);
+      }).pipe(Effect.scoped),
+    );
+  }
+});
 
 describe('showArchivedSettingAtom', () => {
   it.effect('toggling patches User settings, and Show archived follows the document', () =>

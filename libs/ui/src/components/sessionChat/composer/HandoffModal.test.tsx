@@ -3,6 +3,8 @@ import { resolve } from 'node:path';
 // @vitest-environment happy-dom
 import { RegistryContext } from '@effect/atom-react';
 import { assert, describe, it } from '@effect/vitest';
+import type { ConfigOptionIndex } from '@lib/orchestration/harness/configProbe';
+import { DEFAULT_SEED_TEXT } from '@lib/orchestration/harness/handoffDocument';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { AsyncResult, AtomRegistry } from 'effect/reactivity';
 import type { ComponentProps } from 'react';
@@ -13,8 +15,6 @@ import { mockHostLayer } from '../../../atoms/mockHostLayer.testing.ts';
 import { projectsAtom } from '../../../atoms/projectsState.atoms.ts';
 import { userSettingsDocumentAtom } from '../../../atoms/userSettings/userSettingsDocument.atoms.ts';
 import { createHostRuntime } from '../../../createHostRuntime.ts';
-import type { ConfigOptionIndex } from '../../../host/configProbe.ts';
-import { DEFAULT_SEED_TEXT } from '../../../host/handoffDocument.ts';
 import { directoryProject } from '../../../host/project.testing.ts';
 import { bindHostRuntime } from '../../../hostRuntime.ts';
 import { DirectoryPickerContext } from '../../DirectoryPickerContext.tsx';

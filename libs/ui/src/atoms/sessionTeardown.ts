@@ -1,25 +1,33 @@
+import { isUsablePhase } from '@lib/orchestration/harness/acpSessionBootstrap';
+import { closeOnAgent } from '@lib/orchestration/harness/closeOnAgent';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
+import { dropSession, endSessionClose } from '@lib/orchestration/harness/harnessStateTransitions';
+import { beginSessionDelete } from '@lib/orchestration/harness/sessionLifecycle';
+import { deleteSession as deleteOnAgent } from '@lib/orchestration/harness/sessionRpc';
+import { annotateLaunchTargetLogs, annotateSessionLogs } from '@lib/orchestration/harness/sessionTelemetry';
 import { Effect, Exit } from 'effect';
 
-import { isRewindPending, isUsablePhase } from '../host/acpSessionBootstrap.ts';
-import { closeOnAgent } from '../host/closeOnAgent.ts';
-import { beginSessionClose, dropSession, endSessionClose } from '../host/harnessStateTransitions.ts';
 import { HoaStateUnavailable } from '../host/hoaStateUnavailable.ts';
+import { hubSessionModeAtom, runHubAction } from '../host/hubControl.ts';
 import { hubStore } from '../host/hubStore.ts';
 import type { SessionTarget } from '../host/projectSessions.ts';
-import { deleteSession as deleteOnAgent } from '../host/sessionRpc.ts';
-import { annotateLaunchTargetLogs, annotateSessionLogs } from '../host/sessionTelemetry.ts';
 import { backendHarnessSnapshotAtom, selectedAtom } from './backendState.atoms.ts';
 import { clearHandoffSource, clearHandoffSourcesOfProject } from './handoffState.atoms.ts';
-import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { removePins } from './pinnedSessions.atoms.ts';
 import { dropProjectRows, projectMembershipAtom, refreshProjects } from './projects.atoms.ts';
 import { projectsLoadedAtom } from './projectsState.atoms.ts';
-import { deactivateSession, SessionCloseBlocked } from './sessionLifecycle.ts';
+import { deactivateSession } from './sessionLifecycle.ts';
 import { logSessionFailure, sessionSpan, updateAndClearSelection } from './sessionVerb.ts';
 import type { Registry } from './sessionVerb.ts';
 import { endSpawnedChildren } from './spawnedSubagent/index.ts';
 import { untrackSession } from './trackedSessions/index.ts';
-import { clearSelectedIfMissing, discardVirtual, ensureVirtual, virtualSessionAtom } from './virtualSession.atoms.ts';
+import {
+  clearSelectedIfMissing,
+  discardVirtual,
+  ensureVirtual,
+  virtualMaterializingAtom,
+  virtualSessionAtom,
+} from './virtualSession.atoms.ts';
 import { orphanFromWorkstream } from './workstreams.atoms.ts';
 /**
  * Session teardown: removes every local trace of a Session (its spawned children, snapshot row, Selected, Tracked record,
@@ -44,23 +52,22 @@ export const tearDownSessionLocally = Effect.fnUntraced(function* (registry: Reg
  * Delete: always untracks (the row, its Tracked session record and its pin go whatever the agent-side calls do), ends
  * its Spawned subagent children, closes an open Session on the agent best-effort, then `session/delete` where
  * advertised (its failure is raised after the untrack). Without a usable backend it only untracks. Refused with
- * {@link SessionCloseBlocked}, before any of that, while a Rewind is pending.
+ * `SessionCloseBlocked`, before any of that, while a Rewind is pending.
  */
 export const deleteSession = Effect.fn('deleteSession')(
   function* (registry: Registry, arg: SessionTarget) {
     yield* sessionSpan(arg);
+    if (registry.get(hubSessionModeAtom)) {
+      yield* runHubAction(registry, { op: 'deleteSession', input: arg });
+      return;
+    }
     const snapshot = registry.get(backendHarnessSnapshotAtom(arg.launchTarget));
     const usable = isUsablePhase(snapshot.phase);
 
     const session = arg.sessionId in snapshot.sessions ? snapshot.sessions[arg.sessionId] : undefined;
     const needsClose = session !== undefined && session.status !== 'inactive';
-    if (isRewindPending(session)) {
-      return yield* new SessionCloseBlocked({
-        message: 'Edit from here is still in progress, so the session was not deleted. Try again.',
-      });
-    }
-    // Marked in the same synchronous step as the check, so no Rewind starts while the teardown waits.
-    updateHarnessSnapshot(registry, arg.launchTarget, current => beginSessionClose(current, arg.sessionId));
+    const blocked = beginSessionDelete(registry, arg);
+    if (blocked !== undefined) return yield* blocked;
     yield* tearDownSessionLocally(registry, arg).pipe(
       Effect.ensuring(
         Effect.sync(() => {
@@ -89,43 +96,42 @@ export const deleteSession = Effect.fn('deleteSession')(
   (effect, _registry, arg) => effect.pipe(logSessionFailure('deleteSession', arg)),
 );
 
-/**
- * The local half of archiving a Project, run by every connected instance when the archive reaches it (and again after a
- * reconnect, for an archive it missed): Deactivates each of the Project's Active sessions concurrently (each Deactivate
- * logs its own failure; the first is raised at the end, never blocking the cleanup), resets Selected to a fresh Virtual
- * draft when it belonged to the Project, and clears the Handoff sources of its sessions. Never deletes sessions or pins, and
- * never touches the agent-side sessions. Idempotent.
- */
+/** Apply the archive to this window's Selection, Virtual draft and Handoff sources. */
 export const archiveProjectLocally = Effect.fn('archiveProjectLocally')(function* (
   registry: Registry,
   projectId: string,
 ) {
   const { activeSessions, selectedInProject, virtualBoundInProject } = registry.get(projectMembershipAtom(projectId));
   const virtual = registry.get(virtualSessionAtom);
-  // The Bound Virtual session is closed by discarding the blob below, not here; see `projectMembership` for the rule.
-  const toDeactivate = activeSessions.filter(
-    target => !(virtualBoundInProject && target.sessionId === virtual?.sessionId),
-  );
-  const exits = yield* Effect.forEach(toDeactivate, target => Effect.exit(deactivateSession(registry, target)), {
-    concurrency: 'unbounded',
-  });
+  const hubOwned = registry.get(hubSessionModeAtom);
+  const discardDraft = virtualBoundInProject || (hubOwned && virtual?.projectId === projectId);
+  if (hubOwned && discardDraft && registry.get(virtualMaterializingAtom)) return false;
+  // The Hub closes its tracked sessions. The local Harness still has to close its own.
+  const exits = hubOwned
+    ? []
+    : yield* Effect.forEach(
+        activeSessions.filter(target => !(virtualBoundInProject && target.sessionId === virtual?.sessionId)),
+        target => Effect.exit(deactivateSession(registry, target)),
+        { concurrency: 'unbounded' },
+      );
   const selectedBefore = registry.get(selectedAtom);
-  if (virtualBoundInProject) {
+  if (discardDraft) {
     yield* discardVirtual(registry);
     // The discard clears Selected unconditionally; an unrelated Selected session must survive it.
     if (!selectedInProject && selectedBefore !== undefined) registry.set(selectedAtom, selectedBefore);
   }
   // Selected belonged to the Project (or was just cleared by the discard): fall back to a Virtual draft, keeping
   // an existing unrelated one.
-  if (selectedInProject || (virtualBoundInProject && registry.get(selectedAtom) === undefined)) {
+  if (selectedInProject || (discardDraft && registry.get(selectedAtom) === undefined)) {
     yield* ensureVirtual(registry, {});
   }
   clearHandoffSourcesOfProject(registry, projectId);
   clearSelectedIfMissing(registry);
   const failed = exits.find(Exit.isFailure);
   if (failed !== undefined) {
-    return yield* failed;
+    return yield* Effect.failCause(failed.cause);
   }
+  return !discardDraft || registry.get(virtualSessionAtom)?.id !== virtual?.id;
 });
 
 /**

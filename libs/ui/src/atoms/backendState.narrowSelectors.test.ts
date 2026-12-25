@@ -1,11 +1,12 @@
 import { assert, describe, it } from '@effect/vitest';
+import { initialBackendHarnessSnapshot, initialSessionSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
+import { applyLiveSessionUpdate } from '@lib/orchestration/harness/harnessStateTransitions';
+import { initialSubagentSnapshot } from '@lib/orchestration/harness/subagent';
+import { claudeSubagentSessionUpdates as fixture } from '@lib/orchestration/harness/subagentUpdates.testing';
 import type { Atom } from 'effect/reactivity';
 import { AtomRegistry } from 'effect/reactivity';
 
-import fixture from '../../fixtures/claude_subagent_session_updates.json' with { type: 'json' };
-import { initialBackendHarnessSnapshot, initialSessionSnapshot } from '../host/acpSessionBootstrap.ts';
-import { applyLiveSessionUpdate } from '../host/harnessStateTransitions.ts';
-import { initialSubagentSnapshot } from '../host/subagent.ts';
 import {
   selectedAtom,
   selectedBackendHarnessCanForkAtom,
@@ -17,7 +18,6 @@ import {
   selectedSubagentRootIdAtom,
 } from './backendState.atoms.ts';
 import { composerAtom } from './composer.atoms.ts';
-import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { selectedActiveSessionAtom } from './selectedActiveSession.atoms.ts';
 
 const setup = () => {

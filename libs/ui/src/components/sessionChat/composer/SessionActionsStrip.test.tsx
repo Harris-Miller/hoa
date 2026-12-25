@@ -1,11 +1,11 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { Effect } from 'effect';
 import { afterEach, vi } from 'vitest';
 
 import { CODEX, installFakeHub } from '../../../atoms/fakeAgent.testing.ts';
-import { updateHarnessSnapshot } from '../../../atoms/harnessSnapshot.ts';
 import { mockHostLayer } from '../../../atoms/mockHostLayer.testing.ts';
 import { createHostRuntime } from '../../../createHostRuntime.ts';
 import { beginMcp } from '../../../host/hubSessions.ts';

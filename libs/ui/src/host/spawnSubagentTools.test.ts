@@ -1,5 +1,7 @@
 /** `spawn_subagent` and `wait_subagent` as an agent calls them: through `handleHubToolCall` with the caller's credential. */
 import { assert, describe, it } from '@effect/vitest';
+import { getSubagent } from '@lib/orchestration/harness/subagent';
+import { parseSubagentResults } from '@lib/orchestration/harness/subagentResult';
 import { Deferred, Effect, Exit, Fiber } from 'effect';
 import { TestClock } from 'effect/testing';
 
@@ -7,8 +9,6 @@ import { backendHarnessSnapshotAtom, configOptionIndexAtom } from '../atoms/back
 import { CODEX, enableProviders } from '../atoms/fakeAgent.testing.ts';
 import { allLinks } from '../atoms/spawnedSubagent/links.ts';
 import { answer, CHILD, childIndex, setup, until } from './spawnSubagent.testing.ts';
-import { getSubagent } from './subagent.ts';
-import { parseSubagentResults } from './subagentResult.ts';
 
 /** The Subagent results in a tool result's text, as the agent reads it (JSON). */
 const resultsOf = (text: string) => parseSubagentResults(text);

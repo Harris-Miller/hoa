@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest';
+import type { AvailableCommand } from '@lib/orchestration/harness/sessionUpdateReducer';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { Effect } from 'effect';
 import {
@@ -16,7 +17,6 @@ import { afterEach } from 'vitest';
 
 import { mockHostLayer } from '../../../../atoms/mockHostLayer.testing.ts';
 import { createHostRuntime } from '../../../../createHostRuntime.ts';
-import type { AvailableCommand } from '../../../../host/sessionUpdateReducer.ts';
 import { bindHostRuntime } from '../../../../hostRuntime.ts';
 import type { ComposerPromptChange } from './ComposerPromptEditor.tsx';
 import type { ComposerCommandMenuKeyHandlers } from './plugins/CommandMenuKeyPlugin.tsx';

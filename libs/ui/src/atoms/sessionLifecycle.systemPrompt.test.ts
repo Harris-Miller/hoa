@@ -2,21 +2,21 @@ import { resolve } from 'node:path';
 
 /** Reopening a session re-sends its System prompt snapshot unchanged; sessions without one send no field. */
 import { assert, describe, it } from '@effect/vitest';
-import { Effect } from 'effect';
-
-import { createHostRuntime } from '../createHostRuntime.ts';
 import {
   initialSessionSnapshot,
   normalizeSessionInfo,
   normalizeSessionInfoFromNew,
-} from '../host/acpSessionBootstrap.ts';
-import type { HistoryEntry, SessionSnapshot } from '../host/acpSessionBootstrap.ts';
-import { decodeHistoryEntry } from '../host/historyEntry.ts';
-import { appendUserChatMessage } from '../host/sessionUpdateReducer.ts';
+} from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { HistoryEntry, SessionSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
+import { decodeHistoryEntry } from '@lib/orchestration/harness/historyEntry';
+import { appendUserChatMessage } from '@lib/orchestration/harness/sessionUpdateReducer';
+import { Effect } from 'effect';
+
+import { createHostRuntime } from '../createHostRuntime.ts';
 import { backendHarnessSnapshotAtom } from './backendState.atoms.ts';
 import type { SessionRequest } from './fakeAgent.testing.ts';
 import { advertise, CODEX, enableProviders, freshRegistry, installFakeAgent } from './fakeAgent.testing.ts';
-import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';
 import { runAtomFn } from './runAtomFn.testing.ts';
 import { createSessionLifecycleAtoms } from './sessionLifecycle.atoms.ts';
@@ -110,7 +110,13 @@ describe('Reopen with a System prompt snapshot', () => {
 
 describe('System prompt snapshot persistence', () => {
   it('a created session row carries the snapshot into its stored Tracked session record and back', () => {
-    const entry = normalizeSessionInfoFromNew({ sessionId: 's1' }, CWD, undefined, SNAPSHOT);
+    const entry = normalizeSessionInfoFromNew(
+      { sessionId: 's1' },
+      CWD,
+      '2026-01-01T00:00:00.000Z',
+      undefined,
+      SNAPSHOT,
+    );
     assert.deepStrictEqual(entry?.systemPrompt, SNAPSHOT);
 
     const stored = trackedRecordOf(entry as HistoryEntry);
@@ -119,7 +125,9 @@ describe('System prompt snapshot persistence', () => {
   });
 
   it('no prompt leaves no key; a malformed stored snapshot is dropped', () => {
-    assert.isFalse('systemPrompt' in (normalizeSessionInfoFromNew({ sessionId: 's1' }, CWD) ?? {}));
+    assert.isFalse(
+      'systemPrompt' in (normalizeSessionInfoFromNew({ sessionId: 's1' }, CWD, '2026-01-01T00:00:00.000Z') ?? {}),
+    );
     const decoded = decodeHistoryEntry({ cwd: CWD, sessionId: 's', systemPrompt: { name: 'x', text: '' } });
     assert.isFalse('systemPrompt' in decoded);
   });
@@ -127,6 +135,6 @@ describe('System prompt snapshot persistence', () => {
   it('an Agent-supplied row never injects a snapshot', () => {
     const row = { cwd: CWD, sessionId: 's1', systemPrompt: SNAPSHOT };
     assert.isFalse('systemPrompt' in (normalizeSessionInfo(row) ?? {}));
-    assert.isFalse('systemPrompt' in (normalizeSessionInfoFromNew(row, CWD) ?? {}));
+    assert.isFalse('systemPrompt' in (normalizeSessionInfoFromNew(row, CWD, '2026-01-01T00:00:00.000Z') ?? {}));
   });
 });

@@ -1,13 +1,13 @@
-/** User settings write-through Atom backed by `@lib/hoa-home`. */
-import {
-  normalizeAlwaysHiddenGlobs,
-  readUserSettings,
-  seedDevUserSettingsIfNeeded,
-  writeUserSettings,
-} from '@lib/hoa-home';
+/** User settings selectors and writes over the window’s live Hub document. */
+import { defaultSettings, normalizeAlwaysHiddenGlobs, readUserSettings, writeUserSettings } from '@lib/hoa-home';
 import type { UserSettings } from '@lib/hoa-home';
-import { Effect, Exit, Semaphore } from 'effect';
-import { AsyncResult, Atom } from 'effect/reactivity';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import { withHandoffModeOverride } from '@lib/orchestration/harness/handoffMode';
+import type { HandoffMode } from '@lib/orchestration/harness/handoffMode';
+import type { ModelPickerPrefs } from '@lib/orchestration/harness/modelPickerPrefs';
+import { SettingsPatch } from '@lib/orchestration/protocol';
+import { Effect, Exit, Predicate, Schema, Semaphore } from 'effect';
+import { AsyncResult, Atom, AtomRegistry } from 'effect/reactivity';
 
 import {
   chatMarkdownRendererChanged,
@@ -20,11 +20,8 @@ import {
 import type { CommandVisibilityScope } from '../../analytics/catalog.ts';
 import { trackEvent } from '../../analytics/trackEvent.ts';
 import type { HostRuntimeBag } from '../../createHostRuntime.ts';
-import type { AgentLaunchTarget } from '../../host/agentLaunchTarget.ts';
 import type { CommandVisibilityPrefs } from '../../host/commandVisibilityPrefs.ts';
-import { withHandoffModeOverride } from '../../host/handoffMode.ts';
-import type { HandoffMode } from '../../host/handoffMode.ts';
-import type { ModelPickerPrefs } from '../../host/modelPickerPrefs.ts';
+import { hubControlAtom } from '../../host/hubControl.ts';
 import type { PaintedSlotSetting } from '../../theme/themeId.ts';
 import {
   readPaintMatchVscodeTheme,
@@ -84,29 +81,65 @@ export const notificationSoundEnabled = (settings: UserSettings): boolean =>
 export const notifyOnlyWhenUnfocusedEnabled = (settings: UserSettings): boolean =>
   settings.notifyOnlyWhenUnfocused !== false;
 
-export const createUserSettingsAtoms = (runtime: AtomRuntime) => {
-  const loadUserSettingsAtom = runtime
-    .atom(() => seedDevUserSettingsIfNeeded().pipe(Effect.andThen(readUserSettings())))
-    .pipe(Atom.keepAlive);
+const settingsDiff = (previous: UserSettings, next: UserSettings) => {
+  const diff = (before: Record<string, unknown>, after: Record<string, unknown>): Record<string, unknown> => {
+    const result = new Map<string, unknown>();
+    for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) {
+      const old = before[key];
+      const value = after[key];
+      if (JSON.stringify(old) !== JSON.stringify(value)) {
+        const oldRecord = Predicate.isObject(old);
+        const newRecord = Predicate.isObject(value);
+        result.set(key, oldRecord || newRecord ? diff(oldRecord ? old : {}, newRecord ? value : {}) : (value ?? null));
+      }
+    }
+    return Object.fromEntries(result);
+  };
+  const changes = diff(previous, next);
+  return Schema.decodeUnknownSync(SettingsPatch)(
+    Object.fromEntries(Object.entries(changes).filter(([key]) => Object.hasOwn(SettingsPatch.fields, key))),
+  );
+};
 
-  /** Serializes disk writes: a superseded write never interrupts one already writing, so the newest always lands last. */
+class SettingsSaveFailed extends Schema.TaggedError<SettingsSaveFailed>()('SettingsSaveFailed', {}) {}
+
+type SettingsWrite = UserSettings | [previous: UserSettings, next: UserSettings] | 'resetPreferences';
+
+export const createUserSettingsAtoms = (runtime: AtomRuntime, ownership: 'hub' | 'disk' = 'disk') => {
+  const loadUserSettingsAtom = runtime.atom(() => readUserSettings()).pipe(Atom.keepAlive);
+
+  /** Serialize this window’s patches. The Hub owns the settings writer across windows. */
   const persistLock = Semaphore.makeUnsafe(1);
 
-  /**
-   * The one writer of `settings.json`. A newer call interrupts an older one that is still queued, but never a write
-   * in flight, so the latest settings always win on disk. Failure is also what `PersistUserSettingsToast` shows.
-   */
+  /** Send a field-level edit derived from the document the control read. Writes in flight finish before the next one. */
   const persistUserSettingsAtomFn = runtime
-    .fn((userSettings: UserSettings) =>
-      persistLock.withPermits(1)(
-        Effect.gen(function* () {
-          const exit = yield* Effect.exit(Effect.uninterruptible(writeUserSettings(userSettings)));
-          if (Exit.isFailure(exit)) {
-            yield* Effect.logError('Failed to persist User settings', exit.cause);
-            return yield* Effect.failCause(exit.cause);
-          }
-        }),
-      ),
+    .fn(
+      (edit: SettingsWrite, get: Atom.FnContext) =>
+        persistLock.withPermits(1)(
+          Effect.gen(function* () {
+            if (ownership === 'hub') {
+              const control = get.registry.get(hubControlAtom);
+              if (control === undefined) return yield* new SettingsSaveFailed({});
+              const previous = Array.isArray(edit)
+                ? edit[0]
+                : unwrapUserSettings(get.registry.get(userSettingsDocumentAtom));
+              const patch =
+                edit === 'resetPreferences' ? edit : settingsDiff(previous, Array.isArray(edit) ? edit[1] : edit);
+              if (patch !== 'resetPreferences' && Object.keys(patch).length === 0) return;
+              const result = yield* control.patchSettings(patch);
+              if (result?.status !== 'ok') return yield* new SettingsSaveFailed({});
+              return;
+            }
+
+            const settings = edit === 'resetPreferences' ? defaultSettings : Array.isArray(edit) ? edit[1] : edit;
+            const exit = yield* Effect.exit(writeUserSettings(settings));
+            if (Exit.isFailure(exit)) {
+              yield* Effect.logError('Failed to persist User settings', exit.cause);
+              return yield* Effect.failCause(exit.cause);
+            }
+          }).pipe(Effect.uninterruptible, Effect.withSpan('persistUserSettingsAtomFn', { root: true })),
+        ),
+      { concurrent: true },
     )
     .pipe(Atom.keepAlive);
 
@@ -115,19 +148,20 @@ export const createUserSettingsAtoms = (runtime: AtomRuntime) => {
     get.set(userSettingsDocumentAtom, get(loadUserSettingsAtom));
   }).pipe(Atom.keepAlive);
 
-  /** View over the User settings document: mounting loads it, writes persist it, refresh re-reads disk. */
+  /** Reactive view over the User settings document. Hub snapshots update it after a commit. */
   const userSettingsAtom = Atom.writable(
     get => {
       get.mount(persistUserSettingsAtomFn);
-      get.mount(loadIntoDocumentAtom);
+      if (ownership === 'disk') get.mount(loadIntoDocumentAtom);
       return get(userSettingsDocumentAtom);
     },
     (ctx, next: UserSettings) => {
-      ctx.set(userSettingsDocumentAtom, AsyncResult.success(next));
-      ctx.set(persistUserSettingsAtomFn, next);
+      const previous = unwrapUserSettings(ctx.get(userSettingsDocumentAtom));
+      if (ownership === 'disk') ctx.set(userSettingsDocumentAtom, AsyncResult.success(next));
+      ctx.set(persistUserSettingsAtomFn, [previous, next]);
     },
     refresh => {
-      refresh(loadUserSettingsAtom);
+      if (ownership === 'disk') refresh(loadUserSettingsAtom);
     },
   ).pipe(Atom.keepAlive);
 
@@ -278,9 +312,10 @@ export const createUserSettingsAtoms = (runtime: AtomRuntime) => {
         get: Atom.FnContext,
       ) =>
         Effect.gen(function* () {
-          const next = withCommandVisibilityPrefs(unwrapUserSettings(get.registry.get(userSettingsAtom)), arg.prefs);
-          get.registry.set(userSettingsDocumentAtom, AsyncResult.success(next));
-          yield* get.setResult(persistUserSettingsAtomFn, next);
+          const previous = unwrapUserSettings(get.registry.get(userSettingsAtom));
+          const next = withCommandVisibilityPrefs(previous, arg.prefs);
+          if (ownership === 'disk') get.registry.set(userSettingsDocumentAtom, AsyncResult.success(next));
+          yield* get.setResult(persistUserSettingsAtomFn, [previous, next]);
         }).pipe(
           trackEvent(
             arg.state === 'reset'
@@ -310,12 +345,13 @@ export const createUserSettingsAtoms = (runtime: AtomRuntime) => {
   const resetHandoffModeAtomFn = runtime
     .fn((mode: HandoffMode, get: Atom.FnContext) =>
       Effect.gen(function* () {
-        const next = withHandoffModeOverride(unwrapUserSettings(get.registry.get(userSettingsAtom)), mode, {
+        const previous = unwrapUserSettings(get.registry.get(userSettingsAtom));
+        const next = withHandoffModeOverride(previous, mode, {
           seedText: undefined,
           sourceGuidance: undefined,
         });
-        get.registry.set(userSettingsDocumentAtom, AsyncResult.success(next));
-        yield* get.setResult(persistUserSettingsAtomFn, next);
+        if (ownership === 'disk') get.registry.set(userSettingsDocumentAtom, AsyncResult.success(next));
+        yield* get.setResult(persistUserSettingsAtomFn, [previous, next]);
       }).pipe(trackEvent(handoffModeReset(mode)), Effect.withSpan('resetHandoffModeAtomFn', { root: true })),
     )
     .pipe(Atom.keepAlive);
@@ -327,12 +363,13 @@ export const createUserSettingsAtoms = (runtime: AtomRuntime) => {
    */
   const editHandoffModeAtomFn = runtime
     .fn((arg: { readonly field: 'seed_text' | 'source_prompt'; readonly mode: HandoffMode }, get: Atom.FnContext) =>
-      get
-        .setResult(persistUserSettingsAtomFn, unwrapUserSettings(get.registry.get(userSettingsAtom)))
-        .pipe(
-          trackEvent(handoffModeEdited(arg.mode, arg.field)),
-          Effect.withSpan('editHandoffModeAtomFn', { root: true }),
-        ),
+      (ownership === 'hub'
+        ? AtomRegistry.getResult(get.registry, persistUserSettingsAtomFn, { suspendOnWaiting: true })
+        : get.setResult(persistUserSettingsAtomFn, unwrapUserSettings(get.registry.get(userSettingsAtom)))
+      ).pipe(
+        trackEvent(handoffModeEdited(arg.mode, arg.field)),
+        Effect.withSpan('editHandoffModeAtomFn', { root: true }),
+      ),
     )
     .pipe(Atom.keepAlive);
 
@@ -343,9 +380,10 @@ export const createUserSettingsAtoms = (runtime: AtomRuntime) => {
   const setNestHandoffTargetsAtomFn = runtime
     .fn((enabled: boolean, get: Atom.FnContext) =>
       Effect.gen(function* () {
-        const next = { ...unwrapUserSettings(get.registry.get(userSettingsAtom)), nestHandoffTargets: enabled };
-        get.registry.set(userSettingsDocumentAtom, AsyncResult.success(next));
-        yield* get.setResult(persistUserSettingsAtomFn, next);
+        const previous = unwrapUserSettings(get.registry.get(userSettingsAtom));
+        const next = { ...previous, nestHandoffTargets: enabled };
+        if (ownership === 'disk') get.registry.set(userSettingsDocumentAtom, AsyncResult.success(next));
+        yield* get.setResult(persistUserSettingsAtomFn, [previous, next]);
       }).pipe(
         trackEvent(handoffNestingChanged(enabled)),
         Effect.withSpan('setNestHandoffTargetsAtomFn', { root: true }),
@@ -360,9 +398,10 @@ export const createUserSettingsAtoms = (runtime: AtomRuntime) => {
   const setChatMarkdownRendererAtomFn = runtime
     .fn((renderer: ChatMarkdownRenderer, get: Atom.FnContext) =>
       Effect.gen(function* () {
-        const next = { ...unwrapUserSettings(get.registry.get(userSettingsAtom)), chatMarkdownRenderer: renderer };
-        get.registry.set(userSettingsDocumentAtom, AsyncResult.success(next));
-        yield* get.setResult(persistUserSettingsAtomFn, next);
+        const previous = unwrapUserSettings(get.registry.get(userSettingsAtom));
+        const next = { ...previous, chatMarkdownRenderer: renderer };
+        if (ownership === 'disk') get.registry.set(userSettingsDocumentAtom, AsyncResult.success(next));
+        yield* get.setResult(persistUserSettingsAtomFn, [previous, next]);
       }).pipe(
         trackEvent(chatMarkdownRendererChanged(renderer)),
         Effect.withSpan('setChatMarkdownRendererAtomFn', { root: true }),
@@ -381,11 +420,16 @@ export const createUserSettingsAtoms = (runtime: AtomRuntime) => {
     return resolved;
   }).pipe(Atom.keepAlive);
 
-  /** Patch all three theme fields from the resolved triple, clearing the legacy `theme`. */
+  /** Keep legacy defaults for fields the Hub patch does not change. */
   const writeThemeSettings = (ctx: Atom.WriteContext<unknown>, patch: Partial<ThemeSettings>) => {
     const next = { ...ctx.get(themeSettingsAtom), ...patch };
-    writePaintThemeSettings(next, matchVscodeThemeEnabled(unwrapUserSettings(ctx.get(userSettingsAtom))));
-    const { theme: _legacy, ...rest } = unwrapUserSettings(ctx.get(userSettingsAtom));
+    const current = unwrapUserSettings(ctx.get(userSettingsAtom));
+    writePaintThemeSettings(next, matchVscodeThemeEnabled(current));
+    if (ownership === 'hub') {
+      ctx.set(userSettingsAtom, { ...current, ...patch });
+      return;
+    }
+    const { theme: _legacy, ...rest } = current;
     ctx.set(userSettingsAtom, { ...rest, ...next });
   };
 

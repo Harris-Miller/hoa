@@ -1,12 +1,18 @@
 import type { HostServices } from '@lib/context-services';
 import { mergeCommandCatalog, readCommandCatalogCache, readConfigOptionIndexCache } from '@lib/hoa-home';
-import type { StoreChange } from '@lib/hub/protocol';
+import {
+  knownLaunchTarget,
+  MOUNTED_AGENT_LAUNCH_TARGETS,
+  toLaunchTarget,
+} from '@lib/orchestration/harness/agentLaunchTarget';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import { dropSession } from '@lib/orchestration/harness/harnessStateTransitions';
+import { annotateLaunchTargetLogs } from '@lib/orchestration/harness/sessionTelemetry';
+import type { StoreChange } from '@lib/orchestration/protocol';
 import { Effect, Option, Redacted } from 'effect';
 import type { AtomRegistry } from 'effect/reactivity';
 
-import { knownLaunchTarget, MOUNTED_AGENT_LAUNCH_TARGETS, toLaunchTarget } from '../host/agentLaunchTarget.ts';
-import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
-import { dropSession } from '../host/harnessStateTransitions.ts';
+import { hubSessionModeAtom } from '../host/hubControl.ts';
 import { hubStoreConnected, onHubStoreEvent } from '../host/hubStore.ts';
 import type { HubStoreEvent } from '../host/hubStore.ts';
 /**
@@ -15,7 +21,6 @@ import type { HubStoreEvent } from '../host/hubStore.ts';
  * (re)connect resyncs everything, so a change made while the connection was down is never missed.
  */
 import { scopeReadsProjects } from '../host/sessionListScope.ts';
-import { annotateLaunchTargetLogs } from '../host/sessionTelemetry.ts';
 import { makeArchivedProjectCleanup } from './archivedProjectCleanup.ts';
 import { commandCatalogAtom, configOptionIndexAtom } from './backendState.atoms.ts';
 import { refreshProjects } from './projects.atoms.ts';
@@ -29,6 +34,7 @@ import {
   startTrackedSessions,
   syncExternalTrackedSessions,
 } from './trackedSessions/index.ts';
+import { fetchSnapshot, mirrorPins } from './trackedSessions/store.ts';
 import { loadWorkspaceFileStates } from './workspaceFiles.atoms.ts';
 import { resolveWindowProjectFolder } from './workspaceProject.ts';
 import { refreshWorkstreams } from './workstreams.atoms.ts';
@@ -76,9 +82,15 @@ const syncProjects = Effect.fn('syncProjects')(function* (
     yield* loadWorkspaceFileStates(registry, projects);
   }
   const clean = yield* cleanup.run(projects);
-  yield* Effect.forEach(MOUNTED_AGENT_LAUNCH_TARGETS, launchTarget => hydrateTrackedSessions(registry, launchTarget), {
-    discard: true,
-  });
+  if (!registry.get(hubSessionModeAtom)) {
+    yield* Effect.forEach(
+      MOUNTED_AGENT_LAUNCH_TARGETS,
+      launchTarget => hydrateTrackedSessions(registry, launchTarget),
+      {
+        discard: true,
+      },
+    );
+  }
   return clean;
 });
 
@@ -96,16 +108,29 @@ const syncProjectsReporting = (registry: AtomRegistry.AtomRegistry, cleanup: Arc
     Effect.asVoid,
   );
 
+const syncTrackedView = (registry: AtomRegistry.AtomRegistry, target: AgentLaunchTarget) =>
+  registry.get(hubSessionModeAtom)
+    ? warnOnFailure(
+        'Could not read Session pins',
+        fetchSnapshot(target).pipe(
+          Effect.tap(rows =>
+            Effect.sync(() => {
+              mirrorPins(registry, target, rows);
+            }),
+          ),
+        ),
+      ).pipe(Effect.asVoid)
+    : syncExternalTrackedSessions(registry, target, externalSyncOptions(registry));
+
 /** Everything, after a (re)connect or at startup: Projects, Workstreams, and each launch target's rows and pins. */
 const syncAll = Effect.fn('syncAll')(function* (registry: AtomRegistry.AtomRegistry, cleanup: ArchivedProjectCleanup) {
   yield* syncProjectsReporting(registry, cleanup);
   yield* warnOnFailure('workstreams sync failed', refreshWorkstreams(registry));
   yield* syncRecoveryBackupStatus(registry);
-  yield* Effect.forEach(
-    MOUNTED_AGENT_LAUNCH_TARGETS,
-    launchTarget => syncExternalTrackedSessions(registry, launchTarget, externalSyncOptions(registry)),
-    { concurrency: 'unbounded', discard: true },
-  );
+  yield* Effect.forEach(MOUNTED_AGENT_LAUNCH_TARGETS, launchTarget => syncTrackedView(registry, launchTarget), {
+    concurrency: 'unbounded',
+    discard: true,
+  });
 });
 
 const syncChange = (registry: AtomRegistry.AtomRegistry, change: StoreChange, cleanup: ArchivedProjectCleanup) => {
@@ -127,14 +152,10 @@ const syncChange = (registry: AtomRegistry.AtomRegistry, change: StoreChange, cl
       const targets = (change.launchTargets ?? [])
         .map(knownLaunchTarget)
         .filter((target): target is AgentLaunchTarget => target !== undefined);
-      return Effect.forEach(
-        targets,
-        launchTarget => syncExternalTrackedSessions(registry, launchTarget, externalSyncOptions(registry)),
-        {
-          concurrency: 'unbounded',
-          discard: true,
-        },
-      );
+      return Effect.forEach(targets, launchTarget => syncTrackedView(registry, launchTarget), {
+        concurrency: 'unbounded',
+        discard: true,
+      });
     }
   }
 };
@@ -174,39 +195,41 @@ export const hydrateHarnessCaches = (
       later(syncProjectsReporting(registry, cleanup));
     });
 
-    // The config option index is a file the Harness keeps, not hub state.
-    yield* Effect.forEach(
-      MOUNTED_AGENT_LAUNCH_TARGETS,
-      launchTarget =>
-        warnOnFailure(
-          `config index hydrate failed for ${launchTarget}`,
-          readConfigOptionIndexCache(toLaunchTarget(launchTarget)).pipe(
-            Effect.flatMap(config =>
-              Option.isSome(config)
-                ? Effect.sync(() => {
-                    registry.set(configOptionIndexAtom(launchTarget), config.value);
-                  })
-                : Effect.void,
+    if (!registry.get(hubSessionModeAtom)) {
+      // The config option index is a file the Harness keeps, not hub state.
+      yield* Effect.forEach(
+        MOUNTED_AGENT_LAUNCH_TARGETS,
+        launchTarget =>
+          warnOnFailure(
+            `config index hydrate failed for ${launchTarget}`,
+            readConfigOptionIndexCache(toLaunchTarget(launchTarget)).pipe(
+              Effect.flatMap(config =>
+                Option.isSome(config)
+                  ? Effect.sync(() => {
+                      registry.set(configOptionIndexAtom(launchTarget), config.value);
+                    })
+                  : Effect.void,
+              ),
             ),
-          ),
-        ).pipe(annotateLaunchTargetLogs(launchTarget)),
-      { concurrency: 'unbounded', discard: true },
-    );
+          ).pipe(annotateLaunchTargetLogs(launchTarget)),
+        { concurrency: 'unbounded', discard: true },
+      );
 
-    // Same for the command catalog; a missing or invalid file leaves the catalog as is. Merged, not replaced: a
-    // session may already have advertised commands. No write here, so nothing is lost.
-    yield* Effect.forEach(
-      MOUNTED_AGENT_LAUNCH_TARGETS,
-      launchTarget =>
-        warnOnFailure(
-          `command catalog hydrate failed for ${launchTarget}`,
-          hydrateCommandCatalog(registry, launchTarget),
-        ).pipe(annotateLaunchTargetLogs(launchTarget)),
-      { concurrency: 'unbounded', discard: true },
-    );
+      // Same for the command catalog; a missing or invalid file leaves the catalog as is. Merged, not replaced: a
+      // session may already have advertised commands. No write here, so nothing is lost.
+      yield* Effect.forEach(
+        MOUNTED_AGENT_LAUNCH_TARGETS,
+        launchTarget =>
+          warnOnFailure(
+            `command catalog hydrate failed for ${launchTarget}`,
+            hydrateCommandCatalog(registry, launchTarget),
+          ).pipe(annotateLaunchTargetLogs(launchTarget)),
+        { concurrency: 'unbounded', discard: true },
+      );
 
-    for (const launchTarget of MOUNTED_AGENT_LAUNCH_TARGETS) {
-      unsubscribers.push(yield* startTrackedSessions(registry, launchTarget));
+      for (const launchTarget of MOUNTED_AGENT_LAUNCH_TARGETS) {
+        unsubscribers.push(yield* startTrackedSessions(registry, launchTarget));
+      }
     }
 
     const handle = (event: HubStoreEvent) => {

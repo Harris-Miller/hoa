@@ -1,5 +1,8 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
+import { applyLiveSessionUpdate } from '@lib/orchestration/harness/harnessStateTransitions';
+import { emptySessionTranscript } from '@lib/orchestration/harness/sessionUpdateReducer';
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { Effect, Layer } from 'effect';
 import { Profiler } from 'react';
@@ -8,11 +11,8 @@ import { afterEach } from 'vitest';
 import { makeRecordingAnalytics, summarize } from '../../../analytics/recordingAnalytics.testing.ts';
 import type { FakeAgentOpts } from '../../../atoms/fakeAgent.testing.ts';
 import { CLAUDE, CODEX, installFakeAgent } from '../../../atoms/fakeAgent.testing.ts';
-import { updateHarnessSnapshot } from '../../../atoms/harnessSnapshot.ts';
 import { mockHostLayer } from '../../../atoms/mockHostLayer.testing.ts';
 import { createHostRuntime } from '../../../createHostRuntime.ts';
-import { applyLiveSessionUpdate } from '../../../host/harnessStateTransitions.ts';
-import { emptySessionTranscript } from '../../../host/sessionUpdateReducer.ts';
 import { bindHostRuntime } from '../../../hostRuntime.ts';
 import { renderInSessionChatSurface } from '../sessionChatSurface.testing.tsx';
 

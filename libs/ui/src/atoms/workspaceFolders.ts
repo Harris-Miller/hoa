@@ -1,15 +1,16 @@
+import { isUsablePhase } from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { BackendHarnessSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
+import { MOUNTED_AGENT_LAUNCH_TARGETS } from '@lib/orchestration/harness/agentLaunchTarget';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
+import { stripSessionPendings } from '@lib/orchestration/harness/harnessStateTransitions';
 import { Effect } from 'effect';
 import type { AtomRegistry } from 'effect/reactivity';
 
-import { isUsablePhase } from '../host/acpSessionBootstrap.ts';
-import type { BackendHarnessSnapshot } from '../host/acpSessionBootstrap.ts';
-import { MOUNTED_AGENT_LAUNCH_TARGETS } from '../host/agentLaunchTarget.ts';
-import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
-import { stripSessionPendings } from '../host/harnessStateTransitions.ts';
+import { hubSessionModeAtom } from '../host/hubControl.ts';
 import { sessionListScopeFromPaths } from '../host/sessionListScope.ts';
 import { firstFolderPath, sessionsMatchingSessionCwd } from '../host/sessionsMatchingSessionCwd.ts';
 import { backendHarnessSnapshotAtom, selectedAtom } from './backendState.atoms.ts';
-import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { syncWindowProject, windowProjectFolderAtom, windowProjectIdAtom } from './projectsState.atoms.ts';
 import { sessionHistorySearchAtom } from './sessionHistorySearch.atoms.ts';
 import { deactivateSession, SessionCloseBlocked } from './sessionLifecycle.ts';
@@ -90,9 +91,9 @@ export const bootWorkspaceFolders = Effect.fn('bootWorkspaceFolders')(function* 
   applyWorkspaceFolders(registry, folders);
   yield* resolveWindowProjectFolder(registry);
   const cwd = firstFolderPath(folders.paths);
-  if (cwd !== undefined) {
+  if (cwd !== undefined && (!registry.get(hubSessionModeAtom) || registry.get(selectedAtom) === undefined)) {
     // The ensure verb rebinds when Ready already fired; a sync blob seed alone can miss Bind.
-    yield* ensureVirtual(registry, { cwd }).pipe(Effect.ignore);
+    yield* ensureVirtual(registry, { cwd, fallback: registry.get(hubSessionModeAtom) }).pipe(Effect.ignore);
   }
 });
 
@@ -126,6 +127,12 @@ export const handleWorkspaceFoldersChanged = Effect.fn('handleWorkspaceFoldersCh
   registry.set(sessionHistorySearchAtom, { scope: nextSessionCwd, query: '' });
   applyWorkspaceFolders(registry, nextFolders);
   yield* resolveWindowProjectFolder(registry);
+
+  if (registry.get(hubSessionModeAtom)) {
+    // Workspace navigation changes this window's scope. Other attached windows continue to hold the old Sessions.
+    yield* repointVirtual(registry, nextSessionCwd);
+    return;
+  }
 
   const getSnapshot = (launchTarget: AgentLaunchTarget) => registry.get(backendHarnessSnapshotAtom(launchTarget));
   if (!anyBackendUsable(getSnapshot)) {

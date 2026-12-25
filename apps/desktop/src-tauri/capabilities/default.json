@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Capability for the main window (app dirs via fs:default; recursive $HOME read/write for Agent Harness; exists on common PATH bins)",
+  "description": "Capability for the main window (app dirs via fs:default; recursive $HOME read/write for Host file operations; exists on common PATH bins)",
   "windows": ["main"],
   "permissions": [
     "core:default",
@@ -55,9 +55,6 @@
         { "args": true, "cmd": "bun", "name": "bun" },
         { "args": true, "cmd": "brew", "name": "brew" },
         { "args": true, "cmd": "choco", "name": "choco" },
-        { "args": true, "cmd": "claude", "name": "claude" },
-        { "args": true, "cmd": "codex", "name": "codex" },
-        { "args": true, "cmd": "cursor-agent", "name": "cursor-agent" },
         { "args": true, "cmd": "fd", "name": "fd" },
         { "args": true, "cmd": "fdfind", "name": "fdfind" },
         { "args": true, "cmd": "git", "name": "git" },
@@ -73,29 +70,13 @@
         { "args": true, "cmd": "bun", "name": "bun" },
         { "args": true, "cmd": "brew", "name": "brew" },
         { "args": true, "cmd": "choco", "name": "choco" },
-        { "args": true, "cmd": "claude", "name": "claude" },
-        { "args": true, "cmd": "codex", "name": "codex" },
-        { "args": true, "cmd": "cursor-agent", "name": "cursor-agent" },
-        { "args": [{ "validator": "^(acp|--version)$" }], "cmd": "agy", "name": "agy" },
         { "args": true, "cmd": "fd", "name": "fd" },
         { "args": true, "cmd": "fdfind", "name": "fdfind" },
         { "args": true, "cmd": "git", "name": "git" },
         { "args": true, "cmd": "node", "name": "node" },
         { "args": true, "cmd": "port", "name": "port" },
         { "args": true, "cmd": "scoop", "name": "scoop" },
-        { "args": true, "cmd": "winget", "name": "winget" },
-        { "args": ["-i", "/bin/cat"], "cmd": "/usr/bin/caffeinate", "name": "/usr/bin/caffeinate" },
-        {
-          "args": [
-            "--what=idle",
-            "--who=Harness Orchestrating Agents",
-            "--why=Agents are working",
-            "--mode=block",
-            "/bin/cat"
-          ],
-          "cmd": "/usr/bin/systemd-inhibit",
-          "name": "/usr/bin/systemd-inhibit"
-        }
+        { "args": true, "cmd": "winget", "name": "winget" }
       ]
     }
   ]
