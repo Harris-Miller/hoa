@@ -42,6 +42,7 @@ import {
   Layer,
   Option,
   PubSub,
+  Queue,
   Redacted,
   Ref,
   Schema,
@@ -56,8 +57,12 @@ import { Socket } from 'effect/socket';
 import { makeImportOps } from './database/importer.ts';
 import type { Database } from './database/startup.ts';
 import type { StartupFailure } from './database/startupFailure.ts';
+import { makeHubHarness } from './harness.ts';
+import type { HubHarness, HubHarnessOptions } from './harness.ts';
 import { makeHubState, notConnected } from './state.ts';
 import { makeHubStore } from './store/hubStore.ts';
+import { makeSessionSync } from './sync/sessionSync.ts';
+import type { SessionSyncOptions, SyncMessage } from './sync/sessionSync.ts';
 import { makeToolCallTelemetry, RoutingMark } from './toolCall.ts';
 import { forwardingHandlers, HubToolkit } from './tools.ts';
 
@@ -82,6 +87,10 @@ export type HubOptions = {
   /** `0` binds an ephemeral port (tests). */
   readonly port: number;
   readonly secret: string;
+  /** Session sync timings and limits (tests shorten them). */
+  readonly sync?: SessionSyncOptions;
+  /** Harness seams beyond its home (tests). */
+  readonly harness?: Omit<HubHarnessOptions, 'home'>;
 };
 
 export type RunningHub = {
@@ -93,6 +102,8 @@ export type RunningHub = {
   readonly awaitIdle: Effect.Effect<void>;
   /** The database once startup succeeded; the failure (a closed code) when it did not. Never completes while starting. */
   readonly awaitStartup: Effect.Effect<Database, StartupFailure>;
+  /** The Hub's own Agent Harness; absent without a `home`. */
+  readonly harness: HubHarness | undefined;
 };
 
 /** What `/health` and `/clients` upgrades report: starting up, serving, or failed with a closed code. */
@@ -147,6 +158,10 @@ export const startHub = Effect.fnUntraced(function* (
       yield* Fiber.interrupt(timer.value);
     }
   });
+  const harness =
+    options.home === undefined ? undefined : yield* makeHubHarness({ ...options.harness, home: options.home });
+  const sync = harness === undefined ? undefined : yield* makeSessionSync(harness, options.sync);
+
   yield* armIdle; // nobody has connected yet: don't linger if the starter never shows up
   // A shutdown request (or any early exit) must not leave the detached grace timer holding the process open.
   yield* Effect.addFinalizer(() => disarmIdle);
@@ -274,6 +289,7 @@ export const startHub = Effect.fnUntraced(function* (
     clientId: number,
     send: (message: object) => Effect.Effect<void>,
     message: ClientMessage,
+    connection: { readonly handle: (message: SyncMessage) => void } | undefined,
   ) => {
     switch (message.type) {
       case 'register': {
@@ -291,6 +307,14 @@ export const startHub = Effect.fnUntraced(function* (
       }
       case 'toolResult': {
         return state.resolve(clientId, message.requestId, { isError: message.isError, result: message.result });
+      }
+      case 'subscribe':
+      case 'unsubscribe':
+      case 'feedAck':
+      case 'selection': {
+        return Effect.sync(() => {
+          connection?.handle(message);
+        });
       }
       case 'store': {
         // An import reads another home and can take seconds: it must not stall this client's other frames.
@@ -328,6 +352,11 @@ export const startHub = Effect.fnUntraced(function* (
       if (Option.isNone(appSessionId)) {
         return HttpServerResponse.text('Bad app session id', { status: 400 });
       }
+      const windowId = query.get('windowId');
+      // Same shape as an app session id: it keys Hub memory, so it is bounded too.
+      if (windowId !== null && Option.isNone(decodeAppSessionId(windowId))) {
+        return HttpServerResponse.text('Bad window id', { status: 400 });
+      }
       const socket = yield* request.upgrade;
       const write = yield* socket.writer;
       const send = (message: object) => write.write(JSON.stringify(message)).pipe(Effect.ignore);
@@ -343,11 +372,27 @@ export const startHub = Effect.fnUntraced(function* (
       );
       yield* Effect.gen(function* () {
         const pull = yield* Socket.readerString(socket);
+        // Feed frames are produced synchronously by Harness writes: queue them for one ordered writer.
+        const outbox = yield* Queue.unbounded<object>();
+        yield* Queue.take(outbox).pipe(Effect.flatMap(send), Effect.forever, Effect.forkScoped);
+        const connection =
+          sync === undefined
+            ? undefined
+            : yield* Effect.acquireRelease(
+                sync.connect({
+                  close: write.write(new Socket.CloseEvent(1013, 'feed stalled')).pipe(Effect.ignore),
+                  send: frame => {
+                    Queue.offerUnsafe(outbox, frame);
+                  },
+                  windowId: windowId ?? undefined,
+                }),
+                current => current.disconnect,
+              );
         while (true) {
           for (const frame of yield* pull) {
             const decoded = yield* decodeClientMessage(frame).pipe(Effect.option);
             if (Option.isSome(decoded)) {
-              yield* onClientMessage(clientId, send, decoded.value);
+              yield* onClientMessage(clientId, send, decoded.value, connection);
             } else {
               yield* rejectUndecodableStoreFrame(send, frame);
             }
@@ -565,6 +610,7 @@ export const startHub = Effect.fnUntraced(function* (
   return {
     awaitIdle: Effect.race(Deferred.await(idle), Deferred.await(shutdownRequested)),
     awaitStartup: Deferred.await(startup),
+    harness,
     port,
   } satisfies RunningHub;
 });

@@ -1,4 +1,3 @@
-import type { HostServices } from '@lib/context-services';
 import {
   mergeCommandCatalog,
   readCommandCatalogCache,
@@ -28,6 +27,7 @@ import type { ConfigOptionIndex } from './configProbe.ts';
 import { configOptionIndexIsNonempty } from './configProbe.ts';
 import { bufferTextChunk } from './harnessChunkBuffer.ts';
 import { applyLiveSessionUpdates } from './harnessLiveUpdate.ts';
+import type { HarnessServices } from './harnessServices.ts';
 import { modifyHarnessSnapshot, updateHarnessSnapshot } from './harnessSnapshot.ts';
 import {
   applyBootstrapPhase,
@@ -46,7 +46,7 @@ import { parseAvailableCommands } from './sessionUpdateReducer.ts';
 export type HarnessEventFold = BackendHarnessCallbacks;
 
 /** The window-owned consequences of a report; each runs where the fold reaches it, in the same order. */
-export type HarnessEventFoldHooks = {
+export type HarnessEventFoldHooks<R = never> = {
   readonly mcp: McpSessions;
   /** The Config option index was published. */
   readonly onConfigOptionIndexPublished: (index: ConfigOptionIndex) => void;
@@ -58,21 +58,21 @@ export type HarnessEventFoldHooks = {
     snapshot: BackendHarnessSnapshot,
     sessionId: string,
     kind: 'elicitation' | 'permission',
-  ) => Effect.Effect<unknown, never, HostServices>;
+  ) => Effect.Effect<unknown, never, HarnessServices | R>;
   /** The Backend harness became usable. */
-  readonly onUsable: () => Effect.Effect<void, never, HostServices>;
+  readonly onUsable: () => Effect.Effect<void, never, HarnessServices | R>;
 };
 
-export const makeHarnessEventFold = ({
+export const makeHarnessEventFold = <R = never>({
   hooks,
   launchTarget,
   registry,
   runFork,
 }: {
-  readonly hooks: HarnessEventFoldHooks;
+  readonly hooks: HarnessEventFoldHooks<R>;
   readonly launchTarget: AgentLaunchTarget;
   readonly registry: AtomRegistry.AtomRegistry;
-  readonly runFork: (effect: Effect.Effect<unknown, never, HostServices>) => void;
+  readonly runFork: (effect: Effect.Effect<unknown, never, HarnessServices | R>) => void;
 }): HarnessEventFold => {
   const update = (transition: (current: BackendHarnessSnapshot) => BackendHarnessSnapshot) => {
     updateHarnessSnapshot(registry, launchTarget, transition);

@@ -1,9 +1,19 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import type { Server } from 'node:http';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 /**
  * The shipped bundles, as a Host runs them: `node hub-launcher.mjs hub.mjs …` against a temp HOA home. Covers what the
@@ -223,7 +233,97 @@ const whileConnected = <A, E, R>(hubs: readonly Discovery[], body: Effect.Effect
     ),
   );
 
+/** A port nothing listens on right now. */
+const freePort = Effect.promise(
+  () =>
+    new Promise<number>(done => {
+      const server = createServer().listen(0, '127.0.0.1', () => {
+        const address = server.address();
+        server.close(() => {
+          done(typeof address === 'object' && address !== null ? address.port : 0);
+        });
+      });
+    }),
+);
+
+/** Every file under `root` with its content and modification time: equal before and after means untouched. */
+const treeOf = (root: string): readonly (readonly [string, string, number])[] =>
+  readdirSync(root, { recursive: true, encoding: 'utf8' })
+    .filter(name => statSync(join(root, name)).isFile())
+    .sort()
+    .map(name => [name, readFileSync(join(root, name), 'utf8'), statSync(join(root, name)).mtimeMs] as const);
+
+/** A managed Claude runtime under `home` whose adapter entry runs `body`. */
+const writeRuntime = (home: string, version: string, body: string) => {
+  const provider = join(home, 'providers', 'claude-agent-acp');
+  const adapter = join(
+    provider,
+    'runtime',
+    version,
+    'node_modules',
+    '@agentclientprotocol',
+    'claude-agent-acp',
+    'dist',
+  );
+  mkdirSync(adapter, { recursive: true });
+  writeFileSync(join(adapter, 'index.js'), body);
+  writeFileSync(join(provider, 'runtime', version, 'package.json'), '{"type":"module"}');
+  const entry = {
+    dir: `runtime/${version}`,
+    distribution: { _tag: 'npm', package: '@agentclientprotocol/claude-agent-acp', version },
+    state: { _tag: 'completed' },
+    version,
+  };
+  writeFileSync(
+    join(provider, 'current.json'),
+    JSON.stringify({ active: { dir: entry.dir, version }, catalog: [entry], schemaVersion: 1 }),
+  );
+};
+
 describe('hub bundles', () => {
+  it.live.skipIf(process.platform === 'win32')(
+    'a Dev Hub reads settings and Provider runtimes from the Dev home, caches there, and leaves production alone',
+    () =>
+      Effect.gen(function* () {
+        const userHome = mkdtempSync(join(tmpdir(), 'hoa-hub-profiles-'));
+        const devHome = join(userHome, '.hoa-dev');
+        const prodHome = join(userHome, '.hoa');
+        const port = yield* freePort;
+        mkdirSync(devHome);
+        mkdirSync(prodHome);
+        writeFileSync(join(devHome, 'settings.json'), JSON.stringify({ devHubPort: port }));
+        // Production disables the Provider and holds a runtime that fails: reading either would leave no Dev cache.
+        writeFileSync(join(prodHome, 'settings.json'), '{"providerEnabled":{"claude-agent-acp":false}}');
+        writeRuntime(prodHome, '9.9.9', 'process.exit(1);');
+        const mock = join(import.meta.dirname, '../../../libs/mock-acp-agent/src/main.ts');
+        writeRuntime(devHome, '1.0.0', `await import(${JSON.stringify(pathToFileURL(mock).href)});`);
+        const bin = join(userHome, 'bin');
+        mkdirSync(bin);
+        writeFileSync(join(bin, 'claude'), '#!/bin/sh\necho \'{"loggedIn":true}\'\n', { mode: 0o755 });
+        const production = treeOf(prodHome);
+
+        yield* launch(
+          devHome,
+          ['--build-target', 'dev', '--port', String(port), '--start-providers', 'claude-agent-acp'],
+          {
+            HOA_HOME: '',
+            HOA_MOCK_ACP_SCENARIO: 'basic-stream',
+            HOA_MOCK_ACP_SESSION_COUNT: '4',
+            HOME: userHome,
+            PATH: `${bin}:${process.env.PATH ?? ''}`,
+          },
+        );
+        const discovery = yield* readDiscovery(devHome, DEV_DISCOVERY_FILENAME);
+        yield* whileConnected(
+          [discovery],
+          eventually(() =>
+            readFileSync(join(devHome, 'providers', 'claude-agent-acp', 'config-option-index.json'), 'utf8'),
+          ),
+        );
+        assert.deepStrictEqual(treeOf(prodHome), production);
+      }).pipe(Effect.scoped),
+  );
+
   it.live('the launcher starts a detached hub that logs to the HOA home and exits once its last client leaves', () =>
     Effect.gen(function* () {
       const home = mkdtempSync(join(tmpdir(), 'hoa-hub-bundle-'));

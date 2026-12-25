@@ -1,0 +1,37 @@
+import { assert, describe, it } from '@effect/vitest';
+
+import { applyFeedOps, diffFeed, makeFeedAssembler } from './syncProtocol.ts';
+import type { FeedChunkFrame } from './syncProtocol.ts';
+
+describe('feed diffs', () => {
+  it('sends streamed text as an append, and reproduces the next state', () => {
+    const before = { draft: null, items: [{ text: 'Hel' }], queued: 'x', tags: ['a', 'b'] };
+    const after = { draft: { text: '' }, items: [{ text: 'Hello' }, { text: 'two' }], tags: ['a'] };
+    const ops = diffFeed(before, after);
+    assert.deepInclude(ops, { op: 'append', path: ['items', 0, 'text'], value: 'lo' });
+    assert.deepStrictEqual(applyFeedOps(before, ops), after);
+  });
+});
+
+describe('feed assembler', () => {
+  const chunk = (fields: Partial<FeedChunkFrame>): FeedChunkFrame => ({
+    count: 1,
+    data: '{"state":{"a":1}}',
+    feed: { kind: 'summary' },
+    index: 0,
+    payload: 'snapshot',
+    revision: 1,
+    seq: 1,
+    type: 'feedChunk',
+    ...fields,
+  });
+  const changes = (revision: number) => chunk({ data: '{"ops":[]}', payload: 'changes', revision });
+
+  it('reports a missing revision or chunk instead of applying around it', () => {
+    const assembler = makeFeedAssembler();
+    assert.strictEqual(assembler.accept(chunk({}))._tag, 'Applied');
+    assert.strictEqual(assembler.accept(changes(2))._tag, 'Applied');
+    assert.strictEqual(assembler.accept(changes(4))._tag, 'Gap');
+    assert.strictEqual(assembler.accept(chunk({ count: 3, index: 1 }))._tag, 'Gap');
+  });
+});

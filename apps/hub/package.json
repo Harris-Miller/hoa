@@ -16,12 +16,15 @@
   "dependencies": {
     "@effect/platform-node": "catalog:",
     "@effect/sql-sqlite-node": "catalog:",
+    "@lib/context-services": "workspace:^",
+    "@lib/context-services-node": "workspace:^",
     "@lib/hoa-home": "workspace:^",
     "@lib/orchestration": "workspace:^",
     "effect": "catalog:"
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",
+    "@lib/mock-acp-agent": "workspace:^",
     "@tooling/tsconfig": "workspace:^",
     "@tooling/vitest": "workspace:^",
     "@types/node": "catalog:",

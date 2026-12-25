@@ -600,6 +600,12 @@ importers:
       '@effect/sql-sqlite-node':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)
+      '@lib/context-services':
+        specifier: workspace:^
+        version: link:../../libs/context-services
+      '@lib/context-services-node':
+        specifier: workspace:^
+        version: link:../../libs/context-services-node
       '@lib/hoa-home':
         specifier: workspace:^
         version: link:../../libs/hoa-home
@@ -613,6 +619,9 @@ importers:
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(vitest@5.1.2)
+      '@lib/mock-acp-agent':
+        specifier: workspace:^
+        version: link:../../libs/mock-acp-agent
       '@tooling/tsconfig':
         specifier: workspace:^
         version: link:../../tooling/tsconfig

@@ -1,5 +1,5 @@
 import { makeAnalyticsLive } from '@lib/analytics-posthog';
-import { buildTarget } from '@lib/context-services';
+import { buildTarget, WindowId } from '@lib/context-services';
 import type { HostServices } from '@lib/context-services';
 import { Layer } from 'effect';
 import { FetchHttpClient } from 'effect/http';
@@ -21,7 +21,7 @@ import { PathLive } from './PathLive.ts';
 import { makePathStateLive } from './PathStateLive.ts';
 import { IpcClient } from './protocol/ipcClient.ts';
 import type { IpcPort } from './protocol/port.ts';
-import { acquireVsCodeApiPort } from './protocol/vscodeApiPort.ts';
+import { acquireVsCodeApiPort, vscodeWindowId } from './protocol/vscodeApiPort.ts';
 import { VscodeExtensionLive } from './VscodeExtensionLive.ts';
 
 type HostServicesOptions = { readonly client: IpcClient } | { readonly port: IpcPort };
@@ -51,7 +51,10 @@ export function makeHostServicesLive(options?: HostServicesOptions): Layer.Layer
 
   const fetchLive = makeExtensionFetchLive(client);
 
+  const windowId = vscodeWindowId();
+
   return Layer.mergeAll(
+    windowId === undefined ? Layer.empty : Layer.succeed(WindowId, windowId),
     makeAnalyticsLive(buildTarget, 'vscode').pipe(
       Layer.provide(FetchHttpClient.layer),
       Layer.provide(fetchLive),

@@ -22,7 +22,7 @@ This document covers the Agent Harness, which runs **inside the Hub**, and the s
 
 ## Where the code lives
 
-The portable Harness already lives in `libs/orchestration/src/harness/` (`@lib/orchestration/harness/<module>`): state model, snapshot writer, event fold, connection, Provider lifecycle and Prompt turn. Windows still run it until the cutover. Window-owned effects reach it through hooks (`HarnessEventFoldHooks`, `PromptTurnHooks`, `SessionLifecycleHooks`, `McpSessions`), which the Hub implements when it starts running the Harness.
+The portable Harness already lives in `libs/orchestration/src/harness/` (`@lib/orchestration/harness/<module>`): state model, snapshot writer, event fold, connection, Provider lifecycle and Prompt turn. Windows still run it until the cutover. Window-owned effects reach it through hooks (`HarnessEventFoldHooks`, `PromptTurnHooks`, `SessionLifecycleHooks`, `McpSessions`), which the Hub implements in `apps/hub/src/harness.ts`. Since PR 3 the Hub can run the Harness for opted-in clients, but it starts no configured Provider on its own until the cutover, and its `McpSessions` is inert until PR 4.
 
 ## Layers
 

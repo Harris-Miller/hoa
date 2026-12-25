@@ -5,8 +5,17 @@
 import { Schema } from 'effect';
 
 import { StoreChangedFrame, StoreRequestFrame, StoreResponseFrame } from './storeProtocol.ts';
+import {
+  FeedAckFrame,
+  FeedChunkFrame,
+  SelectionFrame,
+  SubscribeFrame,
+  UnsubscribeFrame,
+  WindowRestoredFrame,
+} from './syncProtocol.ts';
 
 export * from './storeProtocol.ts';
+export * from './syncProtocol.ts';
 
 export const HUB_APP_ID = 'hoa-hub';
 /** Bumped on any incompatible change to `/clients` messages or tool schemas; a mismatch is refused, never half-working. */
@@ -385,6 +394,10 @@ export const ClientMessage = Schema.Union([
     type: Schema.Literal('toolResult'),
   }),
   StoreRequestFrame,
+  SubscribeFrame,
+  UnsubscribeFrame,
+  FeedAckFrame,
+  SelectionFrame,
 ]);
 export type ClientMessage = typeof ClientMessage.Type;
 
@@ -421,7 +434,14 @@ export const RegisteredMessage = Schema.Struct({
   type: Schema.Literal('registered'),
 });
 
-export const HubMessage = Schema.Union([ToolCallMessage, RegisteredMessage, StoreResponseFrame, StoreChangedFrame]);
+export const HubMessage = Schema.Union([
+  ToolCallMessage,
+  RegisteredMessage,
+  StoreResponseFrame,
+  StoreChangedFrame,
+  FeedChunkFrame,
+  WindowRestoredFrame,
+]);
 export type HubMessage = typeof HubMessage.Type;
 
 /** `/clients` handshake query. The secret travels in the query because browser WebSockets cannot set headers. */
@@ -429,10 +449,13 @@ export const clientsQuery = (options: {
   readonly appSessionId: string;
   readonly clientKind: ClientKind;
   readonly secret: string;
+  /** Survives a reload, unlike `appSessionId`; identifies the window's attachments. */
+  readonly windowId?: string;
 }): string =>
   new URLSearchParams({
     appSessionId: options.appSessionId,
     clientKind: options.clientKind,
     protocolVersion: String(PROTOCOL_VERSION),
     secret: options.secret,
+    ...(options.windowId === undefined ? {} : { windowId: options.windowId }),
   }).toString();

@@ -10,6 +10,7 @@ import type { AtomRegistry } from 'effect/reactivity';
 import { initialBackendHarnessSnapshot } from './acpSessionBootstrap.ts';
 import type { BackendHarnessSnapshot } from './acpSessionBootstrap.ts';
 import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
+import { withoutReleasedSessions } from './harnessStateTransitions.ts';
 import { cancelDroppedPendingInteractions } from './pendingInteractions.ts';
 
 const writableHarnessSnapshotAtom = Atom.family((launchTarget: AgentLaunchTarget) =>
@@ -66,12 +67,14 @@ export const modifyHarnessSnapshot = <A>(
   f: (current: BackendHarnessSnapshot) => [result: A, next: BackendHarnessSnapshot],
 ): A => {
   pendingDrains.get(registry)?.get(launchTarget)?.();
-  const [result, before, after] = registry.modify(writableHarnessSnapshotAtom(launchTarget), current => {
-    const [value, next] = f(current);
-    return [[value, current, next] as const, next];
+  const [result, before, requested, after] = registry.modify(writableHarnessSnapshotAtom(launchTarget), current => {
+    const [value, proposed] = f(current);
+    const next = withoutReleasedSessions(proposed);
+    return [[value, current, proposed, next] as const, next];
   });
-  if (before !== after) {
-    cancelDroppedPendingInteractions(holdersOf(before), holdersOf(after));
+  if (before !== after || requested !== after) {
+    // `requested` too: an interaction raised for a released Session is removed here and must still be answered.
+    cancelDroppedPendingInteractions([...holdersOf(before), ...holdersOf(requested)], holdersOf(after));
   }
   return result;
 };
