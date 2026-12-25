@@ -114,7 +114,7 @@ export const makeFeedSender = (limits: FeedLimits, send: (frame: FeedChunkFrame)
       if (unacked.size > 0 && unackedBytes + bytes > limits.inFlightBytes) return;
       unacked.set(seq, bytes);
       unackedBytes += bytes;
-      waitingSince ??= Date.now();
+      waitingSince ??= performance.now();
       send(frame);
       transfer.sent += 1;
       if (transfer.sent === transfer.parts.length) queue.transfers.shift();
@@ -139,12 +139,13 @@ export const makeFeedSender = (limits: FeedLimits, send: (frame: FeedChunkFrame)
       if (queue === undefined || queue.needsSnapshot) return;
       queue.transfers.push(transferOf(queue.feed, 'changes', revision, value));
       const backlog = queue.transfers.reduce(
-        (bytes, transfer) => bytes + (transfer.sent === 0 && transfer.payload === 'changes' ? transfer.bytes : 0),
+        // A half-sent change is still held whole.
+        (bytes, transfer) => bytes + (transfer.payload === 'changes' ? transfer.bytes : 0),
         0,
       );
       if (backlog > limits.backlogBytes) {
-        // Finish what is half sent (else a busy feed never completes a snapshot), then start over.
-        queue.transfers = queue.transfers.filter(transfer => transfer.sent > 0);
+        // Finish a half-sent snapshot (else a busy feed never completes one); the next snapshot replaces every change.
+        queue.transfers = queue.transfers.filter(transfer => transfer.payload === 'snapshot' && transfer.sent > 0);
         queue.needsSnapshot = true;
       }
       pump();
@@ -154,10 +155,10 @@ export const makeFeedSender = (limits: FeedLimits, send: (frame: FeedChunkFrame)
       if (bytes === undefined) return;
       unacked.delete(acked);
       unackedBytes -= bytes;
-      waitingSince = unacked.size === 0 ? undefined : Date.now();
+      waitingSince = unacked.size === 0 ? undefined : performance.now();
       pump();
     },
-    stalled: (): boolean => waitingSince !== undefined && Date.now() - waitingSince >= limits.stallMs,
+    stalled: (): boolean => waitingSince !== undefined && performance.now() - waitingSince >= limits.stallMs,
   };
 };
 

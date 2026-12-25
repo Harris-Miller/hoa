@@ -26,10 +26,12 @@ describe('feed refs', () => {
 });
 
 describe('feed assembler', () => {
+  const feed = { kind: 'session', launchTarget: 'mock-acp', sessionId: 's1' } as const;
+  const state = { draft: null, session: null, subagents: {}, unnamed: 'kept' };
   const chunk = (fields: Partial<FeedChunkFrame>): FeedChunkFrame => ({
     count: 1,
-    data: '{"state":{"a":1}}',
-    feed: { kind: 'summary' },
+    data: JSON.stringify({ state }),
+    feed,
     index: 0,
     payload: 'snapshot',
     revision: 1,
@@ -45,5 +47,18 @@ describe('feed assembler', () => {
     assert.strictEqual(assembler.accept(changes(2))._tag, 'Applied');
     assert.strictEqual(assembler.accept(changes(4))._tag, 'Gap');
     assert.strictEqual(assembler.accept(chunk({ count: 3, index: 1 }))._tag, 'Gap');
+  });
+
+  it('reports an unreadable or wrongly shaped payload as a gap and keeps the last good revision', () => {
+    const assembler = makeFeedAssembler();
+    const first = assembler.accept(chunk({}));
+    // Fields the guard does not name survive it.
+    assert.deepStrictEqual(first, { _tag: 'Applied', revision: 1, state } as never);
+    const bad = (data: string, payload: FeedChunkFrame['payload'] = 'changes') =>
+      assembler.accept(chunk({ data, payload, revision: 2 }))._tag;
+    assert.strictEqual(bad('not json'), 'Gap');
+    assert.strictEqual(bad('{"ops":[{"op":"set","path":["session"],"value":{"status":"active"}}]}'), 'Gap');
+    assert.strictEqual(bad('{"state":{"draft":null}}', 'snapshot'), 'Gap');
+    assert.strictEqual(assembler.accept(changes(2))._tag, 'Applied');
   });
 });

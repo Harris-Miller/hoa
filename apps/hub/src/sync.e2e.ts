@@ -13,7 +13,13 @@ import { pendingPermission } from '@lib/orchestration/harness/pendingInteraction
 import { rpcWireLogAtom } from '@lib/orchestration/harness/rpcWireLog';
 import { initialSubagentSnapshot } from '@lib/orchestration/harness/subagent';
 import { makeFeedAssembler } from '@lib/orchestration/protocol';
-import type { FeedChunkFrame, FeedRef, SessionKey } from '@lib/orchestration/protocol';
+import type {
+  FeedChunkFrame,
+  FeedRef,
+  SessionFeedState,
+  SessionKey,
+  SummaryFeedState,
+} from '@lib/orchestration/protocol';
 import { Effect, Fiber, Schedule } from 'effect';
 
 import { testHubDatabase } from './databaseTesting.ts';
@@ -23,17 +29,6 @@ import { connectTestClient, testClientQuery } from './testing.ts';
 
 const MOCK_ENTRY = join(import.meta.dirname, '../../../libs/mock-acp-agent/src/main.ts');
 const TARGET = 'mock-acp';
-
-type SessionState = {
-  readonly draft: { readonly text: string; readonly version: number } | null;
-  readonly session: {
-    readonly pendingClientRequest?: string;
-    readonly pendingElicitation?: { readonly id: string };
-    readonly pendingPermission?: { readonly id: string; readonly request: unknown };
-    readonly status: string;
-    readonly transcript: { readonly items: readonly { readonly text?: string }[] };
-  } | null;
-};
 
 const until = <A>(read: () => A | undefined) =>
   Effect.suspend(() => {
@@ -126,25 +121,26 @@ const openWindow = (port: number, windowId: string) =>
       select: (selected: SessionKey | null) => {
         client.send({ selected, type: 'selection' });
       },
-      session: (ref: SessionKey, accept: (state: SessionState) => boolean) =>
+      session: (ref: SessionKey, accept: (state: SessionFeedState) => boolean) =>
         until(() => {
-          const state = states.get(ref.sessionId)?.state as SessionState | undefined;
+          const state = states.get(ref.sessionId)?.state as SessionFeedState | undefined;
           return state !== undefined && accept(state) ? state : undefined;
         }),
       subscribe: (ref: SessionKey) => {
         client.send({ feed: { kind: 'session', ...ref }, type: 'subscribe' });
       },
-      summary: (accept: (state: unknown) => boolean) =>
+      summary: (accept: (state: SummaryFeedState) => boolean) =>
         until(() => {
-          const state = states.get('summary')?.state;
+          const state = states.get('summary')?.state as SummaryFeedState | undefined;
           return state !== undefined && accept(state) ? state : undefined;
         }),
       revision: (ref: SessionKey) => states.get(ref.sessionId)?.revision,
     };
   });
 
-const texts = (state: SessionState) => state.session?.transcript.items.map(item => item.text ?? '').join('|') ?? '';
-const waiting = (state: SessionState) => state.session?.pendingPermission !== undefined;
+const texts = (state: SessionFeedState) =>
+  state.session?.transcript.items.map(item => ('text' in item ? item.text : '')).join('|') ?? '';
+const waiting = (state: SessionFeedState) => state.session?.pendingPermission !== undefined;
 
 describe('session sync', () => {
   it.live('sends nothing until a window subscribes, then a snapshot and ordered changes to each window', () =>
@@ -298,6 +294,27 @@ describe('attachments', () => {
       after.subscribe(ref);
       const still = yield* after.session(ref, waiting);
       assert.strictEqual(still.session?.pendingPermission?.id, asked.session?.pendingPermission?.id);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live('keeps a window’s attachments when it reconnects after its socket has gone', () =>
+    Effect.gen(function* () {
+      const { harness, open, port } = yield* hubWith('permission', { sync: { attachmentGrace: '1 second' } });
+      const ref = yield* open;
+      const before = yield* openWindow(port, 'window-a');
+      before.select(ref);
+      before.subscribe(ref);
+      yield* harness.prompt(ref, 'go').pipe(Effect.forkScoped);
+      yield* before.session(ref, waiting);
+      before.client.close();
+      yield* Effect.promise(() => before.client.waitClosed);
+      // Long enough for the Hub to see the disconnect, well inside the grace period.
+      yield* Effect.sleep('100 millis');
+      const after = yield* openWindow(port, 'window-a');
+      yield* Effect.promise(() => after.client.waitFor(m => m.type === 'windowRestored'));
+      yield* Effect.sleep('1200 millis');
+      after.subscribe(ref);
+      yield* after.session(ref, waiting);
     }).pipe(Effect.scoped),
   );
 
@@ -502,6 +519,69 @@ describe('attachments', () => {
       const back = yield* openWindow(port, 'window-b');
       const restored = yield* Effect.promise(() => back.client.waitFor(m => m.type === 'windowRestored'));
       assert.deepStrictEqual(restored.selected, child);
+    }).pipe(Effect.scoped),
+  );
+
+  for (const close of ['true', 'hang', undefined]) {
+    it.live(`cancels native background subagents only without a close (session/close: ${close ?? 'unsupported'})`, () =>
+      Effect.gen(function* () {
+        const { harness, open } = yield* hubWith('permission', {
+          params: close === undefined ? '' : `close=${close}`,
+        });
+        const parent = yield* open;
+        // A close only hangs for a prompted Session.
+        yield* harness.prompt(parent, 'go').pipe(Effect.forkScoped);
+        yield* until(
+          () => harness.registry.get(backendHarnessSnapshotAtom(TARGET)).sessions[parent.sessionId]?.pendingPermission,
+        );
+        const child = (sessionId: string, state: string, capabilities: Record<string, unknown>) => ({
+          ...initialSubagentSnapshot(sessionId, parent.sessionId),
+          capabilities,
+          state: { state },
+        });
+        updateHarnessSnapshot(harness.registry, TARGET, current => ({
+          ...current,
+          subagents: {
+            busy: child('busy', 'running', { cancel: {} }),
+            done: child('done', 'completed', { cancel: {} }),
+            ungranted: child('ungranted', 'running', {}),
+          },
+        }));
+        yield* harness.releaseTree(parent);
+        const cancelled = harness.registry.get(rpcWireLogAtom(TARGET)).flatMap(entry => {
+          const wire = JSON.stringify(entry.message);
+          return wire.includes('session/cancel')
+            ? ['busy', 'done', 'ungranted'].filter(id => wire.includes(`"${id}"`))
+            : [];
+        });
+        assert.deepStrictEqual(cancelled, close === 'true' ? [] : ['busy']);
+      }).pipe(Effect.scoped),
+    );
+  }
+
+  it.live('marks a Session’s summary row when a native subagent waits on the user', () =>
+    Effect.gen(function* () {
+      const { harness, open, port } = yield* hubWith('basic-stream');
+      const ref = yield* open;
+      updateHarnessSnapshot(harness.registry, TARGET, current => ({
+        ...current,
+        subagents: { child: initialSubagentSnapshot('child', ref.sessionId) },
+      }));
+      const window = yield* openWindow(port, 'window-a');
+      window.client.send({ feed: { kind: 'summary' }, type: 'subscribe' });
+      const row = (state: SummaryFeedState) => state.providers[TARGET].sessions[ref.sessionId];
+      yield* window.summary(state => !row(state)?.needsInput);
+      updateHarnessSnapshot(harness.registry, TARGET, current =>
+        raisePermission(
+          current,
+          pendingPermission({
+            request: { options: [], sessionId: 'child', toolCall: { toolCallId: 't' } },
+            resolve: () => undefined,
+            sessionId: 'child',
+          }),
+        ),
+      );
+      yield* window.summary(state => row(state)?.needsInput);
     }).pipe(Effect.scoped),
   );
 });

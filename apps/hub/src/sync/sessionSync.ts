@@ -24,7 +24,6 @@ type Feed = { readonly ref: FeedRef; revision: number; state: unknown };
 
 type Socket = {
   readonly sender: FeedSender;
-  readonly windowId: string | undefined;
   readonly feeds: Set<string>;
 };
 
@@ -127,7 +126,6 @@ export const makeSessionSync = Effect.fnUntraced(function* (
         const socket: Socket = {
           feeds: new Set(),
           sender: makeFeedSender(limits, send),
-          windowId,
         };
         sockets.add(socket);
         if (windowId !== undefined) {

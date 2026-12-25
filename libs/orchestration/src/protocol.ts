@@ -15,6 +15,7 @@ import {
 } from './syncProtocol.ts';
 
 export * from './storeProtocol.ts';
+export * from './syncFeeds.ts';
 export * from './syncProtocol.ts';
 
 export const HUB_APP_ID = 'hoa-hub';

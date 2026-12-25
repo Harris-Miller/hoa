@@ -10,11 +10,12 @@ import {
   configOptionIndexAtom,
 } from '@lib/orchestration/harness/backendAtoms';
 import { backendHarnessSnapshotAtom } from '@lib/orchestration/harness/harnessSnapshot';
+import { hasPendingInteraction } from '@lib/orchestration/harness/pendingInteractions';
 import type { PendingElicitation, PendingPermission } from '@lib/orchestration/harness/pendingInteractions';
 import type { SessionTranscript } from '@lib/orchestration/harness/sessionUpdateReducer';
-import { rootAncestorId } from '@lib/orchestration/harness/subagent';
+import { rootAncestorId, sessionHasLiveWork, subagentRollUp } from '@lib/orchestration/harness/subagent';
 import type { SubagentSnapshot } from '@lib/orchestration/harness/subagent';
-import type { FeedRef } from '@lib/orchestration/protocol';
+import type { FeedHolder, FeedRef, SessionFeedState, SummaryFeedState } from '@lib/orchestration/protocol';
 import type { Atom, AtomRegistry } from 'effect/reactivity';
 
 const memoize = <A extends object, B>(view: (source: A) => B) => {
@@ -39,17 +40,15 @@ const transcriptView = memoize((transcript: SessionTranscript) => ({
 }));
 
 /** Ids are per Hub process: a permission request carries none of its own. */
-const permissionIds = memoize((_: PendingPermission) => crypto.randomUUID());
-
 const permissionView = memoize((pending: PendingPermission) => ({
-  id: permissionIds(pending),
+  id: crypto.randomUUID(),
   request: pending.request,
   sessionId: pending.sessionId,
 }));
 
 const elicitationView = memoize(({ id, request, sessionId }: PendingElicitation) => ({ id, request, sessionId }));
 
-const holderView = memoize((holder: SessionSnapshot | SubagentSnapshot) => ({
+const holderViewOf = memoize((holder: SessionSnapshot | SubagentSnapshot) => ({
   ...holder,
   pendingElicitation: holder.pendingElicitation && elicitationView(holder.pendingElicitation),
   pendingPermission: holder.pendingPermission && permissionView(holder.pendingPermission),
@@ -58,17 +57,23 @@ const holderView = memoize((holder: SessionSnapshot | SubagentSnapshot) => ({
   waitingPermissions: holder.waitingPermissions?.map(permissionView),
 }));
 
-const sessionSummary = memoize((session: SessionSnapshot) => ({
-  needsInput: session.pendingPermission !== undefined || session.pendingElicitation !== undefined,
-  running: session.pendingClientRequest === 'prompt',
-  status: session.status,
-}));
+const holderView = holderViewOf as <H extends SessionSnapshot | SubagentSnapshot>(holder: H) => FeedHolder<H>;
 
-const sessionSummaries = memoize((sessions: BackendHarnessSnapshot['sessions']) =>
-  Object.fromEntries(Object.entries(sessions).map(([id, session]) => [id, sessionSummary(session)])),
+/** By snapshot, not by Session: a row also reflects its Subagent sessions. */
+const sessionSummaries = memoize((snapshot: BackendHarnessSnapshot) =>
+  Object.fromEntries(
+    Object.entries(snapshot.sessions).map(([id, session]) => [
+      id,
+      {
+        needsInput: hasPendingInteraction(session) || subagentRollUp(snapshot.subagents, id).needsInput,
+        running: sessionHasLiveWork(snapshot, session),
+        status: session.status,
+      },
+    ]),
+  ),
 );
 
-const summaryView = (registry: AtomRegistry.AtomRegistry) => ({
+const summaryView = (registry: AtomRegistry.AtomRegistry): SummaryFeedState => ({
   providers: Object.fromEntries(
     ALL_AGENT_LAUNCH_TARGETS.map(launchTarget => {
       const snapshot = registry.get(backendHarnessSnapshotAtom(launchTarget));
@@ -82,14 +87,14 @@ const summaryView = (registry: AtomRegistry.AtomRegistry) => ({
           failure: snapshot.failure,
           phase: snapshot.phase,
           sessionHistory: snapshot.sessionHistory,
-          sessions: sessionSummaries(snapshot.sessions),
+          sessions: sessionSummaries(snapshot),
         },
       ];
     }),
-  ),
+  ) as SummaryFeedState['providers'],
 });
 
-export const feedView = (registry: AtomRegistry.AtomRegistry, feed: FeedRef): unknown => {
+export const feedView = (registry: AtomRegistry.AtomRegistry, feed: FeedRef): SessionFeedState | SummaryFeedState => {
   if (feed.kind === 'summary') return summaryView(registry);
   const snapshot = registry.get(backendHarnessSnapshotAtom(feed.launchTarget));
   const session = snapshot.sessions[feed.sessionId];

@@ -28,12 +28,19 @@ import type { McpSessions } from '@lib/orchestration/harness/mcpSessions';
 import { cancelPromptTurn, makePromptTurns } from '@lib/orchestration/harness/promptTurn';
 import { awaitBackendUsable, makeProviderLifecycle } from '@lib/orchestration/harness/providerLifecycle';
 import * as sessionRpc from '@lib/orchestration/harness/sessionRpc';
-import { descendantSubagents, sessionHasLiveWork } from '@lib/orchestration/harness/subagent';
+import {
+  canCancelSubagent,
+  descendantSubagents,
+  isWorking,
+  sessionHasLiveWork,
+} from '@lib/orchestration/harness/subagent';
 import { sessionKey } from '@lib/orchestration/protocol';
 import type { SessionKey } from '@lib/orchestration/protocol';
 import { Deferred, Effect, FiberSet, Layer, Schema } from 'effect';
 import type { Duration, Scope } from 'effect';
 import { AtomRegistry } from 'effect/reactivity';
+
+import { quietProviderStderr } from './providerSpawner.ts';
 
 /** A Provider the User settings disable is never started. */
 export class ProviderDisabled extends Schema.TaggedError<ProviderDisabled>()('ProviderDisabled', {
@@ -72,7 +79,9 @@ export const makeHubHarness = Effect.fnUntraced(function* (
     OS,
     Effect.map(OS, host => ({ ...host, env: () => ({ ...host.env(), HOA_HOME: options.home }) })),
   ).pipe(Layer.provide(OSLive));
-  const services = yield* Layer.build(Layer.mergeAll(NodeServices.layer, os));
+  const services = yield* Layer.build(
+    Layer.mergeAll(quietProviderStderr.pipe(Layer.provideMerge(NodeServices.layer)), os),
+  );
   const fibers = yield* FiberSet.make();
   const fork = yield* FiberSet.runtime(fibers)<HarnessServices>().pipe(Effect.provide(services));
   const run = <A, E>(effect: Effect.Effect<A, E, HarnessServices>) => Effect.provide(effect, services);
@@ -143,7 +152,13 @@ export const makeHubHarness = Effect.fnUntraced(function* (
     return [...members.values()];
   };
 
-  const attempt = <A, E>(effect: Effect.Effect<A, E>) => effect.pipe(Effect.timeout(closeTimeout), Effect.ignore);
+  /** Whether it succeeded in time. */
+  const attempt = <A, E>(effect: Effect.Effect<A, E>) =>
+    effect.pipe(
+      Effect.timeout(closeTimeout),
+      Effect.as(true),
+      Effect.orElseSucceed(() => false),
+    );
 
   /**
    * Release Sessions: settle and drop their state at once, then cancel and close each on the agent, once. Everything is
@@ -154,10 +169,14 @@ export const makeHubHarness = Effect.fnUntraced(function* (
       const snapshot = committedHarnessSnapshot(registry, ref.launchTarget);
       const session = snapshot.sessions[ref.sessionId];
       if (session === undefined) return [];
-      const live = session.pendingClientRequest === 'prompt' || sessionHasLiveWork(snapshot, session);
-      return [{ canClose: snapshot.agentCapabilities.sessionClose, live, ref }];
+      const live = sessionHasLiveWork(snapshot, session);
+      // Read now: releasing the parent drops them.
+      const background = descendantSubagents(snapshot.subagents, ref.sessionId).filter(
+        child => child.kind === 'native' && isWorking(child) && canCancelSubagent(child),
+      );
+      return [{ background, canClose: snapshot.agentCapabilities.sessionClose, live, ref }];
     });
-    const closes = loaded.map(({ canClose, live, ref }) => {
+    const closes = loaded.map(({ background, canClose, live, ref }) => {
       const { launchTarget, sessionId } = ref;
       const done = Deferred.makeUnsafe<undefined>();
       closing.set(sessionKey(ref), done);
@@ -166,9 +185,16 @@ export const makeHubHarness = Effect.fnUntraced(function* (
       return Effect.gen(function* () {
         if (live) yield* attempt(sessionRpc.cancelSession(launchTarget, sessionId));
         // `closeSession` revokes the MCP credential before it calls the agent.
-        yield* canClose
-          ? attempt(sessionRpc.closeSession(launchTarget, sessionId))
-          : mcp.revokeSession(launchTarget, sessionId);
+        let closed = false;
+        if (canClose) closed = yield* attempt(sessionRpc.closeSession(launchTarget, sessionId));
+        else yield* mcp.revokeSession(launchTarget, sessionId);
+        // A close takes native background work with it; without one, cancel each child that grants it.
+        if (!closed) {
+          yield* Effect.forEach(background, child => attempt(sessionRpc.cancelSession(launchTarget, child.sessionId)), {
+            concurrency: 'unbounded',
+            discard: true,
+          });
+        }
       }).pipe(
         Effect.ensuring(
           Effect.suspend(() => {

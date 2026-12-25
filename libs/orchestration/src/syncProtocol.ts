@@ -5,9 +5,11 @@
  * A feed is one JSON document with its own revision. A transfer is one snapshot or one change set, cut into chunks
  * that each fit a WebSocket message; the client acknowledges every chunk and applies a revision only once whole.
  */
-import { Predicate, Schema } from 'effect';
+import { Option, Predicate, Schema } from 'effect';
 
 import { ALL_AGENT_LAUNCH_TARGETS } from './harness/agentLaunchTarget.ts';
+import { isSessionFeedState, isSummaryFeedState } from './syncFeeds.ts';
+import type { SessionFeedState, SummaryFeedState } from './syncFeeds.ts';
 
 /** Characters per chunk; escaped and UTF-8 encoded it stays well under the 16 MiB message cap. */
 export const FEED_CHUNK_CHARS = 1024 * 1024;
@@ -121,20 +123,22 @@ const applyOp = (target: unknown, op: FeedOp, depth: number): unknown => {
 export const applyFeedOps = (state: unknown, ops: readonly FeedOp[]): unknown =>
   ops.reduce((current, op) => applyOp(current, op, 0), state);
 
-const decodeSnapshot = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({ state: Schema.Unknown })));
-const decodeChanges = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({ ops: Schema.Array(FeedOp) })));
+const decodeSnapshot = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Struct({ state: Schema.Unknown })));
+const decodeChanges = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Struct({ ops: Schema.Array(FeedOp) })));
+
+type FeedState = SessionFeedState | SummaryFeedState;
 
 export type FeedUpdate =
-  /** A whole revision was applied. */
-  | { readonly _tag: 'Applied'; readonly revision: number; readonly state: unknown }
-  /** A chunk or revision is missing: keep showing the last state and subscribe again. */
+  /** A whole revision was applied; the chunk's feed says which state this is. */
+  | { readonly _tag: 'Applied'; readonly revision: number; readonly state: FeedState }
+  /** A chunk or revision is missing or unreadable: keep showing the last state and subscribe again. */
   | { readonly _tag: 'Gap' }
   | { readonly _tag: 'Partial' };
 
 /** A window's side of the feeds. */
 export const makeFeedAssembler = () => {
   const partial = new Map<string, { readonly revision: number; readonly parts: string[] }>();
-  const applied = new Map<string, { readonly revision: number; readonly state: unknown }>();
+  const applied = new Map<string, { readonly revision: number; readonly state: FeedState }>();
   return {
     accept: (chunk: FeedChunkFrame): FeedUpdate => {
       const key = feedKey(chunk.feed);
@@ -150,14 +154,19 @@ export const makeFeedAssembler = () => {
       if (parts.length < chunk.count) return { _tag: 'Partial' };
       partial.delete(key);
       const text = parts.join('');
-      let state: unknown;
+      let next: Option.Option<unknown>;
       if (chunk.payload === 'snapshot') {
-        ({ state } = decodeSnapshot(text));
+        next = Option.map(decodeSnapshot(text), snapshot => snapshot.state);
       } else {
         const last = applied.get(key);
         if (last === undefined || chunk.revision !== last.revision + 1) return { _tag: 'Gap' };
-        state = applyFeedOps(last.state, decodeChanges(text).ops);
+        next = Option.map(decodeChanges(text), ({ ops }) => applyFeedOps(last.state, ops));
       }
+      // ponytail: the whole state is checked on every revision; check only what the ops touch if long transcripts lag.
+      const isState: (value: unknown) => value is FeedState =
+        chunk.feed.kind === 'summary' ? isSummaryFeedState : isSessionFeedState;
+      const state = Option.getOrUndefined(next);
+      if (!isState(state)) return { _tag: 'Gap' };
       applied.set(key, { revision: chunk.revision, state });
       return { _tag: 'Applied', revision: chunk.revision, state };
     },
