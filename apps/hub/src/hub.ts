@@ -63,6 +63,7 @@ import { makeHubHarness } from './harness.ts';
 import type { HubHarness, HubHarnessOptions } from './harness.ts';
 import { makeLocalMcpSessions } from './mcpSessions.ts';
 import { makeHubState, notConnected } from './state.ts';
+import type { StoreChangeSink } from './store/hubStore.ts';
 import { makeHubStore } from './store/hubStore.ts';
 import { DEFAULT_FEED_LIMITS } from './sync/feedSender.ts';
 import { makeSessionSync } from './sync/sessionSync.ts';
@@ -267,8 +268,9 @@ export const startHub = Effect.fnUntraced(function* (
         return yield* respondStoreError(send, frame.requestId, new StoreNotReady({}));
       }
       const committed: StoreChange[] = [];
-      const notify = (change: StoreChange) =>
+      const notify: StoreChangeSink = (change, restamp) =>
         Effect.sync(() => {
+          if (restamp !== undefined) sync?.restampWorkspace(restamp);
           committed.push(change);
         });
       const store = makeHubStore(

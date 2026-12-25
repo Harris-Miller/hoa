@@ -124,6 +124,7 @@ export const createChatAtoms = (runtime: HostRuntimeBag) => {
           const displayed = arg.displayed ?? pending;
           if (displayed === undefined) return;
           if (get(hubSessionModeAtom)) {
+            if (arg.displayed === undefined) return;
             const hub = get(hubControlAtom);
             const result = yield* (
               hub?.command({
@@ -166,7 +167,7 @@ export const createChatAtoms = (runtime: HostRuntimeBag) => {
       Effect.fnUntraced(
         function* (
           arg: {
-            displayed?: Pick<PendingPermission, 'request'> & { readonly id: string };
+            displayed?: PendingPermission & { readonly id?: string };
             launchTarget: AgentLaunchTarget;
             optionId: string;
             sessionId: string;
@@ -180,11 +181,12 @@ export const createChatAtoms = (runtime: HostRuntimeBag) => {
           if (displayed === undefined) return;
           if (get(hubSessionModeAtom)) {
             const hub = get(hubControlAtom);
-            if (!('id' in displayed) || typeof displayed.id !== 'string' || hub === undefined) return;
+            const id = arg.displayed?.id;
+            if (id === undefined || hub === undefined) return;
             const result = yield* hub.command({
               op: 'answerPermission',
               input: {
-                interactionId: displayed.id,
+                interactionId: id,
                 launchTarget: arg.launchTarget,
                 optionId: arg.optionId,
                 sessionId: arg.sessionId,
@@ -192,7 +194,7 @@ export const createChatAtoms = (runtime: HostRuntimeBag) => {
             });
             if (result?.status !== 'ok') return;
           } else {
-            if (pending === undefined) return;
+            if (pending === undefined || pending !== displayed) return;
             pending.resolve({ outcome: { optionId: arg.optionId, outcome: 'selected' } });
             updateHarnessSnapshot(get.registry, arg.launchTarget, current =>
               answerPermission(current, arg.sessionId, pending),

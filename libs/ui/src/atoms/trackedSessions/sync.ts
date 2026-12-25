@@ -9,12 +9,13 @@ import type { HostServices } from '@lib/context-services';
 import type { HistoryEntry } from '@lib/orchestration/harness/acpSessionBootstrap';
 import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
 import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
-import { replaceSessionHistory } from '@lib/orchestration/harness/harnessStateTransitions';
+import { replaceSessionHistory, setSessionWorkspaceFile } from '@lib/orchestration/harness/harnessStateTransitions';
 import { annotateLaunchTargetLogs } from '@lib/orchestration/harness/sessionTelemetry';
 import type { StoreError, StoreTrackedSession } from '@lib/orchestration/protocol';
 import { Effect, Exit, Redacted } from 'effect';
 import type { AtomRegistry } from 'effect/reactivity';
 
+import { hubSessionModeAtom } from '../../host/hubControl.ts';
 import { hubStore } from '../../host/hubStore.ts';
 import {
   backendHarnessSnapshotAtom,
@@ -33,7 +34,6 @@ import {
   noteSaved,
   trackedRowInScope,
 } from './store.ts';
-import type { TrackedPayload } from './store.ts';
 
 /**
  * Merges eligible Tracked sessions into the launch target's snapshot. Rows already in the snapshot win; stored rows are
@@ -44,6 +44,7 @@ export const hydrateTrackedSessions = (
   launchTarget: AgentLaunchTarget,
 ): Effect.Effect<boolean, never, HostServices> =>
   Effect.gen(function* () {
+    if (registry.get(hubSessionModeAtom)) return false;
     let read = false;
     yield* enqueueEffect(launchTarget, cache =>
       Effect.gen(function* () {
@@ -293,61 +294,38 @@ export const untrackSession = Effect.fn('untrackSession')(function* (
   );
 });
 
-/** Move persisted and live workspace stamps together inside each target's write queue (a Workspace project re-picked to another file). */
+/** Reflect the Store's committed Re-pick when running the local Harness in tests. */
 export const restampTrackedSessions = Effect.fn('restampTrackedSessions')(function* (
   registry: AtomRegistry.AtomRegistry,
   launchTarget: AgentLaunchTarget,
+  projectId: string,
   from: string,
   to: string,
 ) {
-  let result: Exit.Exit<void, unknown> = Exit.void;
+  if (registry.get(hubSessionModeAtom)) return;
+  let result: Exit.Exit<void, StoreError> = Exit.void;
   yield* enqueueEffect(launchTarget, cache =>
     Effect.gen(function* () {
       result = yield* Effect.exit(
         Effect.gen(function* () {
           const rows = yield* fetchSnapshot(launchTarget);
-          const moved = rows.filter(row => row.payload.workspaceFile === from);
-          const saved: StoreTrackedSession[] = [];
-          for (const row of moved) {
-            const restamp = (
-              revision: string,
-              payload: TrackedPayload,
-            ): Effect.Effect<StoreTrackedSession, StoreError> =>
-              hubStore
-                .updateTrackedSession({ launchTarget, payload, revision, sessionId: row.sessionId })
-                .pipe(
-                  Effect.catchTag('RevisionConflict', ({ current }) =>
-                    current === null
-                      ? Effect.succeed(row)
-                      : restamp(current.revision, { ...current.payload, workspaceFile: to }),
-                  ),
-                );
-            saved.push(yield* restamp(row.revision, { ...row.payload, workspaceFile: to }));
-          }
-          const stored = saved.map(historyEntryOf);
+          const saved = new Map(
+            rows
+              .filter(row => row.projectId === projectId && row.payload.workspaceFile === to)
+              .map(row => [row.sessionId, row]),
+          );
           updateHarnessSnapshot(registry, launchTarget, current => {
-            const present = new Set(current.sessionHistory.map(row => row.sessionId));
-            const eligible = stored.filter(row => trackedRowInScope(registry, launchTarget, row));
-            for (const [index, row] of stored.entries()) {
-              if (present.has(row.sessionId) || trackedRowInScope(registry, launchTarget, row)) {
-                const hubRow = saved[index];
-                if (hubRow !== undefined) noteSaved(cache, hubRow);
+            let next = current;
+            const history = current.sessionHistory.map(row => {
+              const confirmed = saved.get(row.sessionId);
+              if (row.projectId !== projectId || row.workspaceFile !== from || confirmed === undefined) return row;
+              noteSaved(cache, confirmed);
+              if (next.sessions[row.sessionId]?.workspaceFile === from) {
+                next = setSessionWorkspaceFile(next, row.sessionId, to);
               }
-            }
-            return {
-              ...replaceSessionHistory(current, [
-                ...current.sessionHistory.map(row =>
-                  row.workspaceFile === from ? { ...row, workspaceFile: to } : row,
-                ),
-                ...eligible.filter(row => !present.has(row.sessionId)),
-              ]),
-              sessions: Object.fromEntries(
-                Object.entries(current.sessions).map(([id, session]) => [
-                  id,
-                  session.workspaceFile === from ? { ...session, workspaceFile: to } : session,
-                ]),
-              ),
-            };
+              return historyEntryOf(confirmed);
+            });
+            return replaceSessionHistory(next, history);
           });
         }),
       );

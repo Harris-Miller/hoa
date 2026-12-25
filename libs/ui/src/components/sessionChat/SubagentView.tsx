@@ -153,9 +153,7 @@ const SubagentViewBody: FC<{
                 agentTitle={child.name ?? SUBAGENT_FALLBACK_NAME}
                 onSelect={optionId => {
                   respondPermission({
-                    ...('id' in pendingPermission && typeof pendingPermission.id === 'string'
-                      ? { displayed: { id: pendingPermission.id, request: pendingPermission.request } }
-                      : {}),
+                    displayed: pendingPermission,
                     launchTarget: childLaunchTarget,
                     optionId,
                     sessionId: child.sessionId,

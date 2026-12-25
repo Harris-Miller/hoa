@@ -443,9 +443,11 @@ describe('hub client + hub', () => {
 
       const peer = yield* wait(second, selectedSessionAtom, session => session?.pendingPermission !== undefined);
       assert.strictEqual(peer._tag, 'Some');
-      const optionId = Option.getOrUndefined(peer)?.pendingPermission?.request.options[0]?.optionId;
+      const displayed = Option.getOrUndefined(peer)?.pendingPermission;
+      assert.isDefined(displayed);
+      const optionId = displayed.request.options[0]?.optionId;
       assert.isDefined(optionId);
-      second.set(chat.respondPermissionAtomFn, { ...ref, optionId });
+      second.set(chat.respondPermissionAtomFn, { ...ref, displayed, optionId });
       yield* AtomRegistry.getResult(second, chat.respondPermissionAtomFn, { suspendOnWaiting: true });
       yield* wait(
         first,

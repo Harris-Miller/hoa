@@ -30,6 +30,7 @@ import type {
   StoreOpName,
   StoreProject,
   StoreSessionLink,
+  StoreSessionRef,
   StoreTrackedSession,
   StoreWorkstream,
 } from '@lib/orchestration/protocol';
@@ -40,8 +41,16 @@ import type { SqlError } from 'effect/sql/SqlError';
 import type { HubSql } from '../database/hubSql.ts';
 import { RELOCATED_PROJECT_KEY_PREFIX } from '../database/migrations.ts';
 
-/** Told after each commit what changed (the hub broadcasts it and schedules the recovery backup). */
-export type StoreChangeSink = (change: StoreChange) => Effect.Effect<void>;
+export type WorkspaceRestamp = {
+  readonly from: string;
+  readonly to: string;
+  readonly launchTarget: string;
+  readonly projectId: string;
+  readonly sessionIds: readonly string[];
+};
+
+/** After commit, report the changed rows and any Workspace restamp the live Harness must apply. */
+export type StoreChangeSink = (change: StoreChange, restamp?: WorkspaceRestamp) => Effect.Effect<void>;
 
 type ProjectRow = {
   readonly archived_at: number | null;
@@ -365,20 +374,50 @@ export const makeHubStore = (
     transact(
       Effect.gen(function* () {
         const project = yield* loadProject(input.id);
-        if (project.kind !== 'workspace') {
+        const from = project.workspaceFile;
+        if (project.kind !== 'workspace' || from === null) {
           return yield* invalid('Only a Workspace project has a Workspace file.');
         }
-        const workspaceFile = normalizeProjectPath(input.workspaceFile);
-        const existing = yield* findCollision({ workspaceFile }, project.id);
+        const to = normalizeProjectPath(input.workspaceFile);
+        const restamped = new Map<string, string[]>();
+        if (from === to) return { project, from, to, restamped };
+        const existing = yield* findCollision({ workspaceFile: to }, project.id);
         if (existing !== undefined) {
           return yield* collision(existing);
         }
-        yield* sql`UPDATE projects SET workspace_file = ${workspaceFile} WHERE id = ${project.id}`;
-        return project.id;
+        yield* sql`UPDATE projects SET workspace_file = ${to} WHERE id = ${project.id}`;
+        const rows = yield* sql<SessionRow>`SELECT * FROM sessions WHERE project_id = ${project.id}`;
+        for (const row of rows) {
+          const payload = decodePayload(row.payload);
+          if (payload.workspaceFile === from) {
+            yield* sql`
+              UPDATE sessions SET payload = ${encodePayload({ ...payload, workspaceFile: to })}, revision = ${crypto.randomUUID()}
+              WHERE launch_target = ${row.launch_target} AND session_id = ${row.session_id}
+            `;
+            const ids = restamped.get(row.launch_target) ?? [];
+            ids.push(row.session_id);
+            restamped.set(row.launch_target, ids);
+          }
+        }
+        return { project: { ...project, workspaceFile: to }, from, to, restamped };
       }),
     ).pipe(
-      Effect.tap(id => projectsChanged([id])),
-      Effect.flatMap(loadProject),
+      Effect.tap(({ project, from, to, restamped }) =>
+        projectsChanged([project.id]).pipe(
+          Effect.andThen(
+            Effect.forEach(
+              restamped,
+              ([launchTarget, sessionIds]) =>
+                notify(
+                  { ids: sessionIds, kind: 'sessions', launchTargets: [launchTarget] },
+                  { from, to, launchTarget, projectId: project.id, sessionIds },
+                ),
+              { discard: true },
+            ),
+          ),
+        ),
+      ),
+      Effect.map(({ project }) => project),
     ),
   );
 
@@ -436,10 +475,12 @@ export const makeHubStore = (
     ).pipe(Effect.map(rows => rows.map(sessionOf))),
   );
 
-  const createTrackedSession = request<
-    'createTrackedSession',
-    { readonly created: boolean; readonly session: StoreTrackedSession }
-  >(input =>
+  const createTrackedSession = (
+    input: StoreInput<'createTrackedSession'>,
+    context?:
+      | { readonly kind: 'handoff'; readonly source: StoreSessionRef }
+      | { readonly kind: 'import'; readonly workspaceFile: string | null; readonly canCommit: () => boolean },
+  ) =>
     transact(
       Effect.gen(function* () {
         const { launchTarget, record } = input;
@@ -453,8 +494,18 @@ export const makeHubStore = (
         let workstreamId: string | null = input.workstreamId ?? null;
         if (input.membership._tag === 'project') {
           ({ projectId } = input.membership);
-          yield* loadProject(projectId);
+          const project = yield* loadProject(projectId);
+          if (
+            context?.kind === 'import' &&
+            (project.archivedAt !== null || project.workspaceFile !== context.workspaceFile)
+          ) {
+            return yield* invalid('The Import destination Project is no longer available.');
+          }
           membership = 'project';
+          if (context?.kind === 'handoff') {
+            const source = yield* selectSession(context.source.launchTarget, context.source.sessionId);
+            workstreamId = Option.getOrUndefined(source)?.workstreamId ?? null;
+          }
         } else if (input.membership._tag === 'inherit') {
           const source = yield* selectSession(input.membership.launchTarget, input.membership.sessionId);
           if (Option.isNone(source)) {
@@ -481,6 +532,9 @@ export const makeHubStore = (
             : yield* sql<{ readonly next: number }>`
                   SELECT coalesce(max(workstream_ordinal), 0) + 1 AS next FROM sessions WHERE workstream_id = ${workstreamId}
                 `;
+        if (context?.kind === 'import' && !context.canCommit()) {
+          return yield* invalid('The Import can no longer be committed.');
+        }
         yield* sql`
             INSERT INTO sessions (
               launch_target, session_id, cwd, revision, project_id, workstream_id, ordinal, workstream_ordinal,
@@ -495,6 +549,7 @@ export const makeHubStore = (
         return { created: true, session: Option.getOrThrow(yield* selectSession(launchTarget, record.sessionId)) };
       }),
     ).pipe(
+      Effect.catchTag('SqlError', internal),
       Effect.tap(({ created, session }) =>
         created
           ? sessionsChanged(session.launchTarget, [session.sessionId]).pipe(
@@ -502,8 +557,7 @@ export const makeHubStore = (
             )
           : Effect.void,
       ),
-    ),
-  );
+    );
 
   /** The conflict an update or delete with a stale `revision` reports: the row as it is now, or `null` when it is gone. */
   const staleRevision = (launchTarget: string, sessionId: string) =>
@@ -985,7 +1039,7 @@ export const makeHubStore = (
     ),
   );
 
-  const api: StoreApi = {
+  const api = {
     adoptSession,
     archiveProject,
     createProject,
@@ -1018,7 +1072,7 @@ export const makeHubStore = (
     unpinProject,
     unpinSessions,
     updateTrackedSession,
-  };
+  } satisfies StoreApi;
   return {
     ...api,
     selectTrackedSession: (launchTarget: string, sessionId: string) =>

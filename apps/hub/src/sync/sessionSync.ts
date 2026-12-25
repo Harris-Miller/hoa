@@ -4,7 +4,9 @@
  */
 import { isAbsolute } from 'node:path';
 
-import { NodeFileSystem } from '@effect/platform-node';
+import { NodeFileSystem, NodePath } from '@effect/platform-node';
+import { readWorkspaceFolders } from '@lib/hoa-home';
+import { normalizeProjectPath } from '@lib/hoa-home/projectPaths';
 import { isRewindPending, isUsablePhase, normalizeSessionInfo } from '@lib/orchestration/harness/acpSessionBootstrap';
 import type { BackendHarnessSnapshot, SessionSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
 import { ALL_AGENT_LAUNCH_TARGETS } from '@lib/orchestration/harness/agentLaunchTarget';
@@ -113,7 +115,7 @@ import { Atom, AtomRegistry } from 'effect/reactivity';
 
 import type { HubHarness } from '../harness.ts';
 import type { CallResult } from '../state.ts';
-import type { makeHubStore } from '../store/hubStore.ts';
+import type { makeHubStore, WorkspaceRestamp } from '../store/hubStore.ts';
 import { makeComposerCommands } from './composerCommands.ts';
 import type { CommandReply } from './composerCommands.ts';
 import { DEFAULT_FEED_LIMITS, makeFeedSender } from './feedSender.ts';
@@ -155,12 +157,15 @@ type FirstSendReceipt = {
 
 type BoundSlot = { materializing: boolean };
 
+type HandoffCompleted = Extract<AttentionFrame['event'], { kind: 'handoff-completed' }>;
+
 type Window = {
   readonly attached: Map<string, SessionKey>;
   readonly bound: Map<string, BoundSlot>;
   readonly firstSends: Map<string, FirstSendReceipt>;
   readonly awaitingActivation: Set<AbortController>;
-  handoffCompletion: Extract<AttentionFrame['event'], { kind: 'handoff-completed' }> | undefined;
+  handoffCompletion: { event: HandoffCompleted; sent: boolean } | undefined;
+  handoffSequence: number;
   selectionRevision: number;
   binding:
     | {
@@ -334,6 +339,7 @@ export const makeSessionSync = Effect.fnUntraced(function* (
   const expire = (window: Window): void => {
     window.expiry = undefined;
     window.generation += 1;
+    window.handoffCompletion = undefined;
     for (const controller of window.awaitingActivation) controller.abort();
     window.expiredSelection ??= window.selected;
     window.selected = null;
@@ -388,6 +394,7 @@ export const makeSessionSync = Effect.fnUntraced(function* (
         bound: new Map(),
         firstSends: new Map(),
         handoffCompletion: undefined,
+        handoffSequence: 0,
         selectionRevision: 0,
         current: undefined,
         generation: 0,
@@ -683,6 +690,33 @@ export const makeSessionSync = Effect.fnUntraced(function* (
         window.current !== undefined && window.selected !== null && sessionKey(window.selected) === sessionKey(ref),
     );
 
+  let archivedProjects = new Set<string>();
+  const sendHandoffCompletion = (window: Window) => {
+    const { current, handoffCompletion } = window;
+    if (handoffCompletion === undefined) return;
+    const { source, ...event } = handoffCompletion.event;
+    if (source !== undefined) {
+      const history = committedHarnessSnapshot(harness.registry, source.launchTarget).sessionHistory;
+      const row = history.find(entry => entry.sessionId === source.sessionId);
+      const projectId = row?.projectId;
+      // A removed or archived source cannot offer Archive, but its Handoff still completed.
+      handoffCompletion.event =
+        row === undefined || row.archived === true || (projectId !== undefined && archivedProjects.has(projectId))
+          ? event
+          : {
+              ...event,
+              source: {
+                launchTarget: source.launchTarget,
+                sessionId: source.sessionId,
+                ...(projectId === undefined ? {} : { projectId }),
+              },
+            };
+    }
+    if (current === undefined) return;
+    handoffCompletion.sent = true;
+    current.send({ event: handoffCompletion.event, type: 'attention' });
+  };
+
   const deliverHandoff = Effect.fnUntraced(function* (
     source: SessionKey,
     handoff: Handoff,
@@ -693,7 +727,7 @@ export const makeSessionSync = Effect.fnUntraced(function* (
   ) {
     const sourceKey = sessionKey(source);
     const reservation = origin.handoffRunning!;
-    const { selectionRevision, appSessionId } = origin;
+    const { selectionRevision } = origin;
     const notifyFailure = () => {
       if (handoffs.get(sourceKey) === handoff) {
         attention(origin, { ...source, kind: 'handoff-failed' });
@@ -745,23 +779,27 @@ export const makeSessionSync = Effect.fnUntraced(function* (
                 additionalDirectories: handoff.additionalDirectories,
                 directoriesEdited: true,
               });
-      const row = yield* withStore(store => trackedRow(store, source));
+      const row = handoff.projectId === undefined ? yield* withStore(store => trackedRow(store, source)) : undefined;
       if (!held()) return;
       const sessionId = yield* harness.createSession(launchTarget, handoff.cwd, directories);
       const target = { launchTarget, sessionId };
       if (held()) origin.attached.set(sessionKey(target), target);
-      const result = yield* track({
-        launchTarget,
-        membership:
-          handoff.projectId !== undefined
-            ? { _tag: 'project', projectId: handoff.projectId }
-            : row === undefined
-              ? { _tag: 'projectless' }
-              : { _tag: 'inherit', ...source },
-        origin: 'handoff',
-        record: { cwd: handoff.cwd, sessionId, ...directories },
-        ...(handoff.projectId !== undefined && row?.workstreamId != null ? { workstreamId: row.workstreamId } : {}),
-      }).pipe(
+      const result = yield* withStore(store =>
+        store.createTrackedSession(
+          {
+            launchTarget,
+            membership:
+              handoff.projectId !== undefined
+                ? { _tag: 'project', projectId: handoff.projectId }
+                : row === undefined
+                  ? { _tag: 'projectless' }
+                  : { _tag: 'inherit', ...source },
+            origin: 'handoff',
+            record: { cwd: handoff.cwd, sessionId, ...directories },
+          },
+          { kind: 'handoff', source },
+        ),
+      ).pipe(
         Effect.andThen(
           withStore(store =>
             store.recordSessionLink({
@@ -809,19 +847,25 @@ export const makeSessionSync = Effect.fnUntraced(function* (
         ),
       );
       if (!delivered || result === undefined || (result._tag === 'Ended' && result.stopReason === 'cancelled')) return;
-      failed = result._tag === 'Rejected' || (result.failure !== undefined && result.failure.category !== 'limit');
+      failed =
+        result._tag === 'Rejected' ||
+        result.stopReason === 'refusal' ||
+        (result.failure !== undefined && result.failure.category !== 'limit');
       if (!failed && handoffs.get(sourceKey) === handoff) {
         handoffs.delete(sourceKey);
-        if (origin.appSessionId === appSessionId) {
-          const event = {
-            kind: 'handoff-completed',
-            launchTarget: handoff.target,
-            mode: handoff.mode,
-            sequence: (origin.handoffCompletion?.sequence ?? 0) + 1,
-            source: { ...source, ...(row?.projectId == null ? {} : { projectId: row.projectId }) },
-          } as const;
-          origin.handoffCompletion = event;
-          origin.current?.send({ event, type: 'attention' });
+        if (origin.generation === generation) {
+          origin.handoffSequence += 1;
+          origin.handoffCompletion = {
+            event: {
+              kind: 'handoff-completed',
+              launchTarget: handoff.target,
+              mode: handoff.mode,
+              sequence: origin.handoffSequence,
+              source: { launchTarget: source.launchTarget, sessionId: source.sessionId },
+            },
+            sent: false,
+          };
+          sendHandoffCompletion(origin);
         }
       }
     }).pipe(
@@ -868,7 +912,6 @@ export const makeSessionSync = Effect.fnUntraced(function* (
 
   // Project membership comes from the tracked History row. Wait for an in-flight activation or Rewind to
   // settle before closing, and let the same Hub do the work even when the archiving window disconnects.
-  let archivedProjects = new Set<string>();
   const projectRefresh = Semaphore.makeUnsafe(1);
   const closingArchived = new Set<string>();
   const canSnooze = (session: SessionSnapshot | undefined) =>
@@ -1267,6 +1310,7 @@ export const makeSessionSync = Effect.fnUntraced(function* (
           importing.add(key);
           const { generation, selectionRevision } = origin;
           let temporaryAttachment = false;
+          let loadedForImport = false;
           let committed = false;
           return Effect.gen(function* () {
             yield* harness.startProvider(launchTarget);
@@ -1278,6 +1322,25 @@ export const makeSessionSync = Effect.fnUntraced(function* (
               origin.generation !== generation ||
               status === 'activating' ||
               (tracked === undefined && status === 'active')
+            ) {
+              return false;
+            }
+            const project =
+              projectId === undefined || tracked !== undefined
+                ? undefined
+                : yield* withStore(store => store.listProjects({})).pipe(
+                    Effect.map(projects =>
+                      projects.find(
+                        candidateProject => candidateProject.id === projectId && candidateProject.archivedAt === null,
+                      ),
+                    ),
+                  );
+            if (
+              (projectId !== undefined && tracked === undefined && project === undefined) ||
+              (project?.workspaceFile != null &&
+                workspaceFile !== undefined &&
+                project.workspaceFile !== normalizeProjectPath(workspaceFile)) ||
+              origin.generation !== generation
             ) {
               return false;
             }
@@ -1305,31 +1368,58 @@ export const makeSessionSync = Effect.fnUntraced(function* (
                 additionalDirectories,
                 ...(workspaceFile === undefined ? {} : { workspaceFile }),
               });
+              const connection = committedHarnessSnapshot(harness.registry, launchTarget).initializeResult;
               const history = yield* harness.importSession(ref, { ...candidate, ...directories }, () => isHeld(ref));
               if (history === undefined) return false;
+              loadedForImport = true;
               const persisted = yield* withStore(store =>
                 Effect.gen(function* () {
                   if ((yield* trackedRow(store, ref)) !== undefined) return true;
-                  if (projectId !== undefined) {
-                    const projects = yield* store.listProjects({});
-                    if (!projects.some(project => project.id === projectId && project.archivedAt === null)) {
-                      return false;
-                    }
-                  }
+                  const projectWorkspaceFile = project?.workspaceFile ?? null;
+                  const workspaceReady =
+                    projectWorkspaceFile === null ||
+                    (yield* readWorkspaceFolders(projectWorkspaceFile).pipe(
+                      Effect.provide(NodeFileSystem.layer),
+                      Effect.provide(NodePath.layer),
+                      Effect.option,
+                      Effect.map(Option.isSome),
+                    ));
                   if (!isHeld(ref)) return false;
                   const destination =
                     projectId ??
                     (workspaceProjectCwd === undefined
                       ? undefined
                       : (yield* store.ensureProject({ cwd: workspaceProjectCwd })).id);
-                  yield* store.createTrackedSession({
-                    launchTarget,
-                    membership:
-                      destination === undefined ? { _tag: 'projectless' } : { _tag: 'project', projectId: destination },
-                    origin: 'imported',
-                    record: encodeHistoryEntry(history),
-                  });
-                  return true;
+                  return yield* store
+                    .createTrackedSession(
+                      {
+                        launchTarget,
+                        membership:
+                          destination === undefined
+                            ? { _tag: 'projectless' }
+                            : { _tag: 'project', projectId: destination },
+                        origin: 'imported',
+                        record: encodeHistoryEntry(history),
+                      },
+                      {
+                        kind: 'import',
+                        workspaceFile: projectWorkspaceFile,
+                        canCommit: () => {
+                          const snapshot = committedHarnessSnapshot(harness.registry, launchTarget);
+                          return (
+                            workspaceReady &&
+                            isHeld(ref) &&
+                            snapshot.initializeResult === connection &&
+                            isUsablePhase(snapshot.phase) &&
+                            snapshot.sessions[sessionId]?.status === 'active'
+                          );
+                        },
+                      },
+                    )
+                    .pipe(
+                      Effect.as(true),
+                      Effect.catchTag(['InvalidStoreRequest', 'StoreNotFound'], () => Effect.succeed(false)),
+                    );
                 }),
               );
               if (!persisted) return false;
@@ -1348,10 +1438,14 @@ export const makeSessionSync = Effect.fnUntraced(function* (
           }).pipe(
             Effect.ensuring(
               Effect.suspend(() => {
-                if (committed || !temporaryAttachment || origin.generation !== generation) return Effect.void;
-                origin.attached.delete(key);
-                notifyAttachmentChange();
-                return isHeld(ref) ? Effect.void : harness.releaseTree(ref);
+                if (committed) return Effect.void;
+                if (temporaryAttachment && origin.generation === generation) {
+                  origin.attached.delete(key);
+                  notifyAttachmentChange();
+                }
+                return loadedForImport || (temporaryAttachment && !isHeld(ref))
+                  ? harness.releaseTree(ref)
+                  : Effect.void;
               }),
             ),
             Effect.ensuring(
@@ -1665,6 +1759,26 @@ export const makeSessionSync = Effect.fnUntraced(function* (
     persistAcceptedConfig,
     refreshArchivedProjects,
     refreshHistory,
+    restampWorkspace: ({ from, to, launchTarget, projectId, sessionIds }) => {
+      const target = ALL_AGENT_LAUNCH_TARGETS.find(candidate => candidate === launchTarget);
+      if (target === undefined) return;
+      const matching = new Set(sessionIds);
+      updateHarnessSnapshot(harness.registry, target, current => {
+        const live = sessionIds.reduce(
+          (snapshot, id) =>
+            snapshot.sessions[id]?.workspaceFile === from ? setSessionWorkspaceFile(snapshot, id, to) : snapshot,
+          current,
+        );
+        return replaceSessionHistory(
+          live,
+          current.sessionHistory.map(row =>
+            row.projectId === projectId && row.workspaceFile === from && matching.has(row.sessionId)
+              ? { ...row, workspaceFile: to }
+              : row,
+          ),
+        );
+      });
+    },
     turnEndAttention: (ref, stopReason) => {
       attention(origins.get(sessionKey(ref)), { ...ref, kind: 'turn-ended', stopReason });
     },
@@ -1719,12 +1833,11 @@ export const makeSessionSync = Effect.fnUntraced(function* (
         window.current = socket;
         if (window.appSessionId !== undefined && window.appSessionId !== appSessionId) {
           releaseStaleBound(window);
-          window.handoffCompletion = undefined;
+          // A fresh app inherits an offer that never reached a socket. A sent offer may have been dismissed.
+          if (window.handoffCompletion?.sent === true) window.handoffCompletion = undefined;
         }
         window.appSessionId = appSessionId;
-        if (window.handoffCompletion !== undefined) {
-          send({ event: window.handoffCompletion, type: 'attention' });
-        }
+        sendHandoffCompletion(window);
         notifyAttachmentChange();
         const { expiry } = window;
         window.expiry = undefined;
@@ -2302,6 +2415,7 @@ export const makeSessionSync = Effect.fnUntraced(function* (
 
 export type SessionSync = {
   readonly refreshArchivedProjects: Effect.Effect<void>;
+  readonly restampWorkspace: (restamp: WorkspaceRestamp) => void;
   readonly refreshHistory: (targets?: readonly string[]) => Effect.Effect<void>;
   readonly persistAcceptedConfig: (ref: SessionKey, configValues: ConfigOptionValues) => Effect.Effect<void>;
   readonly turnEndAttention: (

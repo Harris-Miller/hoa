@@ -67,6 +67,35 @@ describe('Projects', () => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect('re-pick changes only records still in the Project with its old Workspace stamp', () =>
+    Effect.gen(function* () {
+      const { store } = yield* makeTestHubStore();
+      const from = resolve('work', 'old.code-workspace');
+      const to = resolve('work', 'new.code-workspace');
+      const different = resolve('work', 'different.code-workspace');
+      const project = yield* store.createProject({ _tag: 'workspace', name: 'Workspace', workspaceFile: from });
+      const elsewhere = yield* directory(store, OTHER);
+      const create = (sessionId: string, projectId: string, workspaceFile: string) =>
+        store.createTrackedSession({
+          launchTarget: TARGET,
+          membership: { _tag: 'project', projectId },
+          origin: 'created',
+          record: record(sessionId, APP, { additionalDirectories: [LIB], directoriesEdited: true, workspaceFile }),
+        });
+      const { session: matching } = yield* create('matching', project.id, from);
+      const { session: edited } = yield* create('edited', project.id, different);
+      const { session: moved } = yield* create('moved', elsewhere.id, from);
+
+      yield* store.setProjectWorkspaceFile({ id: project.id, workspaceFile: to });
+      const [restamped, unchanged, elsewhereRow] = yield* store.listTrackedSessions({ launchTarget: TARGET });
+      assert.deepStrictEqual(restamped.payload, { ...matching.payload, workspaceFile: to });
+      assert.notStrictEqual(restamped.revision, matching.revision);
+      assert.strictEqual(restamped.projectId, project.id);
+      assert.deepStrictEqual(unchanged, edited);
+      assert.deepStrictEqual(elsewhereRow, moved);
+    }).pipe(Effect.scoped),
+  );
+
   it.effect('a Workspace project has its Workspace file and no Additional directories', () =>
     Effect.gen(function* () {
       const { store } = yield* makeTestHubStore();

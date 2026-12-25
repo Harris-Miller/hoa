@@ -228,9 +228,9 @@ export const repickProject = Effect.fn('repickProject')(function* (
   }
   yield* requireLoaded(registry);
   if (from !== to) {
-    yield* hubStore.setProjectWorkspaceFile({ id: projectId, workspaceFile: to });
+    const repicked = yield* hubStore.setProjectWorkspaceFile({ id: projectId, workspaceFile: to });
     for (const launchTarget of MOUNTED_AGENT_LAUNCH_TARGETS) {
-      yield* restampTrackedSessions(registry, launchTarget, from, to);
+      yield* restampTrackedSessions(registry, launchTarget, projectId, from, repicked.workspaceFile ?? to);
     }
   }
   setWorkspaceFileState(registry, to, state);

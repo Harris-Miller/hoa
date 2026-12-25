@@ -119,6 +119,8 @@ export const ChatTranscript: FC<{
     repin();
   }, [repin, selectedLaunchTarget, selectedSession?.sessionId]);
 
+  const pendingPermission = selectedSession?.pendingPermission;
+
   return (
     <div
       className="min-h-0 flex-1 overflow-auto bg-transparent px-1 pt-0 pb-1"
@@ -174,19 +176,20 @@ export const ChatTranscript: FC<{
         {lastMarkerId === undefined && lineageSession !== undefined ? (
           <HandoffContinuedInBlock onClientError={onClientError} {...lineageSession} />
         ) : null}
-        {selectedSession?.pendingPermission !== undefined && selectedLaunchTarget !== undefined ? (
+        {selectedSession !== undefined && pendingPermission !== undefined && selectedLaunchTarget !== undefined ? (
           <li className="px-2 py-2">
             <WaitingCount count={selectedSession.waitingPermissions?.length ?? 0} />
             <PendingPermissionCard
               agentTitle={agentTitle}
               onSelect={optionId => {
                 respondPermission({
+                  displayed: pendingPermission,
                   launchTarget: selectedLaunchTarget,
                   optionId,
                   sessionId: selectedSession.sessionId,
                 }).catch(onClientError);
               }}
-              request={selectedSession.pendingPermission.request}
+              request={pendingPermission.request}
             />
           </li>
         ) : null}

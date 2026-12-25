@@ -137,7 +137,7 @@ describe('cancelPromptAtomFn', () => {
     }),
   );
 
-  it.effect('answering the shown permission shows the next one waiting', () =>
+  it.effect('answering the shown permission advances the queue without accepting a second click', () =>
     Effect.gen(function* () {
       const { fold, registry, respondPermissionAtomFn } = yield* setup();
       updateHarnessSnapshot(registry, LT, current => ({
@@ -152,7 +152,11 @@ describe('cancelPromptAtomFn', () => {
         });
       }
 
-      yield* runAtomFn(registry, respondPermissionAtomFn, { launchTarget: LT, optionId: 'allow', sessionId: 's1' });
+      const displayed = registry.get(backendHarnessSnapshotAtom(LT)).sessions.s1.pendingPermission;
+      assert.isDefined(displayed);
+      const reply = { displayed, launchTarget: LT, optionId: 'allow', sessionId: 's1' };
+      yield* runAtomFn(registry, respondPermissionAtomFn, reply);
+      yield* runAtomFn(registry, respondPermissionAtomFn, reply);
 
       const session = registry.get(backendHarnessSnapshotAtom(LT)).sessions.s1;
       assert.isDefined(session.pendingPermission);

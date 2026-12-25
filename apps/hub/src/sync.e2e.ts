@@ -2,7 +2,7 @@
  * Session sync and attachments at the public seams: a real Hub on localhost, its Harness running the scripted mock ACP
  * agent as a real process, and `/clients` WebSocket windows. `it.live`: real processes, sockets and timers.
  */
-import { mkdirSync, mkdtempSync, readFileSync, rmdirSync, truncateSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmdirSync, truncateSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -1240,6 +1240,67 @@ await import(${JSON.stringify(pathToFileURL(MOCK_ENTRY).href)});`,
     }).pipe(Effect.scoped),
   );
 
+  it.live('re-picks matching Tracked and live Workspace stamps for both windows', () =>
+    Effect.gen(function* () {
+      const { harness, home, port } = yield* hubWith('load-history');
+      const cwd = join(home, 'workspace');
+      const workspaceFile = join(home, 'original.code-workspace');
+      const replacement = join(home, 'replacement.code-workspace');
+      const extra = join(home, 'extra');
+      writeFileSync(replacement, JSON.stringify({ folders: [{ path: cwd }] }));
+      const first = yield* openWindow(port, 'repick-first');
+      const second = yield* openWindow(port, 'repick-second');
+      const project = yield* first.store<StoreProject>('project', 'createProject', {
+        _tag: 'workspace',
+        name: 'Workspace',
+        workspaceFile,
+      });
+      const directories = { workspaceFile, additionalDirectories: [extra], directoriesEdited: true } as const;
+      const ref: SessionKey = {
+        launchTarget: TARGET,
+        sessionId: yield* harness.createSession(TARGET, cwd, directories),
+      };
+      yield* first.store('track', 'createTrackedSession', {
+        launchTarget: TARGET,
+        membership: { _tag: 'project', projectId: project.id },
+        origin: 'created',
+        record: { cwd, sessionId: ref.sessionId, ...directories },
+      });
+      for (const window of [first, second]) {
+        window.select(ref);
+        window.subscribe(ref);
+        window.client.send({ feed: { kind: 'summary' }, type: 'subscribe' });
+        yield* window.session(ref, state => state.session?.workspaceFile === workspaceFile);
+        yield* window.summary(state =>
+          state.providers[TARGET].sessionHistory.some(
+            row => row.sessionId === ref.sessionId && row.workspaceFile === workspaceFile,
+          ),
+        );
+      }
+      const repicked = yield* first.store<StoreProject>('re-pick', 'setProjectWorkspaceFile', {
+        id: project.id,
+        workspaceFile: replacement,
+      });
+      assert.strictEqual(repicked.id, project.id);
+      const [tracked] = yield* second.store<readonly StoreTrackedSession[]>('rows', 'listTrackedSessions', {
+        launchTarget: TARGET,
+      });
+      assert.include(tracked.payload, { workspaceFile: replacement, cwd, directoriesEdited: true });
+      assert.deepStrictEqual(tracked.payload.additionalDirectories, [extra]);
+      for (const window of [first, second]) {
+        const { session } = yield* window.session(ref, state => state.session?.workspaceFile === replacement);
+        assert.deepStrictEqual(session?.additionalDirectories, [extra]);
+        assert.strictEqual(session?.cwd, cwd);
+        assert.isTrue(session?.directoriesEdited);
+        yield* window.summary(state =>
+          state.providers[TARGET].sessionHistory.some(
+            row => row.sessionId === ref.sessionId && row.workspaceFile === replacement,
+          ),
+        );
+      }
+    }).pipe(Effect.scoped),
+  );
+
   it.live('reopens an archived Session from its Project folder when the stored cwd is missing', () =>
     Effect.gen(function* () {
       const { harness, home, port } = yield* hubWith('load-history');
@@ -2196,7 +2257,7 @@ await import(${JSON.stringify(pathToFileURL(MOCK_ENTRY).href)});`,
     }).pipe(Effect.scoped, TestClock.withLive),
   );
 
-  it.effect('reserves a background Handoff through target completion and keeps its config on retry', () =>
+  it.effect.each(['rejection', 'refusal'])('retries a background Handoff after a %s', failure =>
     Effect.gen(function* () {
       const { harness, home, open, port } = yield* hubWith('permission', {
         localMcp: true,
@@ -2217,7 +2278,11 @@ await import(${JSON.stringify(pathToFileURL(MOCK_ENTRY).href)});`,
           rejectFirstTarget = false;
           return (input.onDispatched ?? Effect.void).pipe(
             Effect.andThen(Deferred.await(rejectTarget)),
-            Effect.as({ _tag: 'Rejected', error: { code: -32602, message: Redacted.make('Target rejected prompt') } }),
+            Effect.as(
+              failure === 'refusal'
+                ? { _tag: 'Ended', stopReason: 'refusal' }
+                : { _tag: 'Rejected', error: { code: -32602, message: Redacted.make('Target rejected prompt') } },
+            ),
           );
         }) satisfies typeof promptTurn,
       });
@@ -2225,7 +2290,9 @@ await import(${JSON.stringify(pathToFileURL(MOCK_ENTRY).href)});`,
       const project = yield* window.store<StoreProject>('destination-project', 'ensureProject', {
         cwd: join(home, 'destination'),
       });
-      const workstream = yield* window.store<{ id: string }>('workstream', 'createWorkstream', { name: 'Source work' });
+      const workstream = yield* window.store<{ id: string }>('workstream', 'createWorkstream', {
+        name: 'Source work',
+      });
       yield* window.store('source-row', 'createTrackedSession', {
         launchTarget: TARGET,
         membership: { _tag: 'projectless' },
@@ -2319,6 +2386,133 @@ await import(${JSON.stringify(pathToFileURL(MOCK_ENTRY).href)});`,
       );
       assert.deepStrictEqual(replayed.event, completed.event);
     }).pipe(Effect.scoped, TestClock.withLive),
+  );
+
+  it.live.each(['moved', 'deleted'])(
+    'an explicit Handoff destination inherits the current Workstream when it is %s during session creation',
+    change =>
+      Effect.gen(function* () {
+        const { harness, home, open, port } = yield* hubWith('permission', { localMcp: true });
+        const source = yield* open;
+        const window = yield* openWindow(port, 'handoff-membership');
+        const sourceProject = yield* window.store<StoreProject>('source-project', 'ensureProject', {
+          cwd: join(home, 'workspace'),
+        });
+        const destination = yield* window.store<StoreProject>('destination', 'ensureProject', {
+          cwd: join(home, 'destination'),
+        });
+        const workstream = yield* window.store<{ id: string }>('workstream', 'createWorkstream', { name: 'Original' });
+        yield* window.store('track', 'createTrackedSession', {
+          launchTarget: TARGET,
+          membership: { _tag: 'project', projectId: sourceProject.id },
+          origin: 'created',
+          record: { cwd: join(home, 'workspace'), sessionId: source.sessionId },
+          workstreamId: workstream.id,
+        });
+        const creating = Deferred.makeUnsafe<undefined>();
+        const finish = Deferred.makeUnsafe<undefined>();
+        const { createSession } = harness;
+        Object.assign(harness, {
+          createSession: ((...args) =>
+            Deferred.succeed(creating, undefined).pipe(
+              Effect.andThen(Deferred.await(finish)),
+              Effect.andThen(createSession(...args)),
+            )) satisfies typeof createSession,
+        });
+        window.select(source);
+        const handoff = window.command('handoff', 'startHandoff', {
+          ...source,
+          mode: 'implement_plan',
+          planFile: join(home, 'plan.md'),
+          projectId: destination.id,
+          target: TARGET,
+        });
+        yield* Deferred.await(creating);
+        let workstreamId: string | null = null;
+        if (change === 'moved') {
+          const next = yield* window.store<{ id: string }>('next', 'createWorkstream', { name: 'Next' });
+          workstreamId = next.id;
+          yield* window.store('adopt', 'adoptSession', { ...source, workstreamId });
+        } else {
+          yield* window.store('delete-workstream', 'deleteWorkstream', { id: workstream.id });
+        }
+        yield* Deferred.succeed(finish, undefined);
+        const result = yield* handoff;
+        assert.strictEqual(result.status, 'accepted');
+        const target = result.session as SessionKey;
+        const rows = yield* window.store<readonly StoreTrackedSession[]>('rows', 'listTrackedSessions', {
+          launchTarget: TARGET,
+        });
+        const tracked = rows.find(row => row.sessionId === target.sessionId);
+        assert.strictEqual(tracked?.projectId, destination.id);
+        assert.strictEqual(tracked?.workstreamId, workstreamId);
+      }).pipe(Effect.scoped),
+  );
+
+  it.live.each(['before completion', 'after completion'])(
+    'delivers a limit-stop Handoff archive offer when the originating window reloads %s',
+    reload =>
+      Effect.gen(function* () {
+        const { harness, home, open, port } = yield* hubWith('permission', {
+          localMcp: true,
+          sync: { attachmentGrace: '5 seconds' },
+        });
+        const source = yield* open;
+        const first = yield* openWindow(port, 'handoff-reload', false, 'first-app');
+        first.select(source);
+        const finish = Deferred.makeUnsafe<undefined>();
+        Object.assign(harness, {
+          promptTurn: (input =>
+            (input.onDispatched ?? Effect.void).pipe(
+              Effect.andThen(Deferred.await(finish)),
+              Effect.as({
+                _tag: 'Ended',
+                stopReason: 'max_tokens',
+                failure: {
+                  actions: [],
+                  category: 'limit',
+                  id: 'limit',
+                  revision: 1,
+                  severity: 'warning',
+                  title: 'Limit reached',
+                },
+              }),
+            )) satisfies typeof harness.promptTurn,
+        });
+        const handoff = yield* first.command('handoff', 'startHandoff', {
+          ...source,
+          mode: 'implement_plan',
+          planFile: join(home, 'plan.md'),
+          target: TARGET,
+        });
+        assert.strictEqual(handoff.status, 'accepted');
+        const target = handoff.session as SessionKey;
+        const peer = yield* openWindow(port, 'handoff-peer');
+        first.client.close();
+        yield* Effect.promise(() => first.client.waitClosed);
+        if (reload === 'after completion') {
+          // Wait for the Hub to observe the disconnect before allowing the turn to finish.
+          yield* Effect.sleep('100 millis');
+          yield* Deferred.succeed(finish, undefined);
+          yield* Effect.sleep('100 millis');
+        }
+        const replacement = yield* openWindow(port, 'handoff-reload', false, 'reloaded-app');
+        if (reload === 'before completion') {
+          yield* until(() => replacement.client.received.find(frame => frame.type === 'windowRestored'));
+          yield* Deferred.succeed(finish, undefined);
+        }
+        const completed = (frame: { type?: unknown; event?: unknown }) =>
+          frame.type === 'attention' && (frame.event as { kind: string }).kind === 'handoff-completed';
+        const offer = yield* until(() => replacement.client.received.find(completed));
+        assert.deepInclude(offer.event as object, { source, sequence: 1 });
+        assert.lengthOf(replacement.client.received.filter(completed), 1);
+        assert.lengthOf(peer.client.received.filter(completed), 0);
+        replacement.client.close();
+        const nextApp = yield* openWindow(port, 'handoff-reload', false, 'third-app');
+        const restored = yield* until(() => nextApp.client.received.find(frame => frame.type === 'windowRestored'));
+        assert.deepStrictEqual(restored.selected, target);
+        assert.lengthOf(nextApp.client.received.filter(completed), 0);
+      }).pipe(Effect.scoped),
   );
 
   it.live('keeps a cleared Workspace directory list when a Handoff inherits its source', () =>
@@ -2934,6 +3128,50 @@ await import(${JSON.stringify(pathToFileURL(MOCK_ENTRY).href)});`,
       });
       assert.strictEqual(projects.find(project => project.id === row.projectId)?.cwd, workspaceProjectCwd);
     }).pipe(Effect.scoped),
+  );
+
+  it.live.each(['removed', 're-picked'])(
+    'refuses Import if its destination Workspace file is %s during replay',
+    change =>
+      Effect.gen(function* () {
+        const loading = Deferred.makeUnsafe<undefined>();
+        const finish = Deferred.makeUnsafe<undefined>();
+        const { home, port } = yield* hubWith('load-history', {
+          beforeMcpBegin: () => Deferred.succeed(loading, undefined).pipe(Effect.andThen(Deferred.await(finish))),
+        });
+        const cwd = join(home, 'workspace');
+        const workspaceFile = join(home, 'original.code-workspace');
+        const contents = JSON.stringify({ folders: [{ path: cwd }] });
+        writeFileSync(workspaceFile, contents);
+        const first = yield* openWindow(port, 'import-workspace');
+        const second = yield* openWindow(port, 'edit-workspace');
+        const project = yield* first.store<StoreProject>('project', 'createProject', {
+          _tag: 'workspace',
+          name: 'Import destination',
+          workspaceFile,
+        });
+        const ref: SessionKey = { launchTarget: TARGET, sessionId: 'history-session-1' };
+        first.subscribe(ref);
+        const confirm = first.command('confirm', 'importSession', {
+          ...ref,
+          cwd,
+          projectId: project.id,
+          workspaceFile,
+        });
+        yield* Deferred.await(loading);
+        if (change === 'removed') {
+          unlinkSync(workspaceFile);
+        } else {
+          const replacement = join(home, 'replacement.code-workspace');
+          writeFileSync(replacement, contents);
+          yield* second.store('re-pick', 'setProjectWorkspaceFile', { id: project.id, workspaceFile: replacement });
+        }
+        yield* Deferred.succeed(finish, undefined);
+        assert.strictEqual((yield* confirm).status, 'refused');
+        assert.deepStrictEqual(yield* second.store('rows', 'listTrackedSessions', { launchTarget: TARGET }), []);
+        yield* first.session(ref, state => state.session === null);
+        assert.isFalse(first.client.received.some(frame => frame.type === 'selectionChanged'));
+      }).pipe(Effect.scoped),
   );
 
   it.live('keeps an independent Tracked session that arrives during Import replay', () =>
