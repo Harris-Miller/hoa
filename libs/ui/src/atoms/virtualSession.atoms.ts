@@ -425,6 +425,19 @@ const boundRefOf = (virtual: null | VirtualSession): BoundRef | undefined =>
 const bindKeyMatches = (virtual: null | VirtualSession, key: BindKey): boolean =>
   virtual !== null && sameBindKey(virtual, key);
 
+const syncBoundWorkspaceFile = Effect.fnUntraced(function* (registry: Registry, bound: BoundRef) {
+  const virtual = registry.get(virtualSessionAtom);
+  const hub = registry.get(hubControlAtom);
+  if (hub === undefined || virtual?.sessionId !== bound.sessionId || virtual.launchTarget !== bound.launchTarget) {
+    return;
+  }
+  const { workspaceFile } = virtual;
+  yield* hub.command({
+    op: 'setBoundWorkspaceFile',
+    input: { ...bound, ...(workspaceFile === undefined ? {} : { workspaceFile }) },
+  });
+});
+
 /** Best-effort close+delete Bound session (no session dir). Failed delete must not block replacement Bind. */
 const teardownBound = Effect.fn('teardownBound')(function* (registry: Registry, bound: BoundRef) {
   if (registry.get(hubSessionModeAtom)) {
@@ -504,6 +517,9 @@ const runBind = Effect.fn('runBind')(function* (registry: Registry, bind: Virtua
       return undefined;
     }
     setBlob(registry, { ...latest, sessionId: result.session.sessionId });
+    if (latest.workspaceFile !== workspaceFile) {
+      yield* syncBoundWorkspaceFile(registry, result.session);
+    }
     return result.session.sessionId;
   }
 
@@ -731,6 +747,9 @@ const mutateThenRebind = Effect.fn('mutateThenRebind')(function* (
 
   if (oldBound !== undefined && !stillBound) {
     yield* releaseBoundInBackground(registry, oldBound);
+  } else if (oldBound !== undefined && registry.get(hubSessionModeAtom)) {
+    const workspaceFile = registry.get(virtualSessionAtom)?.workspaceFile;
+    if (workspaceFile !== before?.workspaceFile) yield* syncBoundWorkspaceFile(registry, oldBound);
   }
 
   if (registry.get(hubSessionModeAtom) && registry.get(selectedAtom)?._tag === 'Virtual') {
@@ -1562,7 +1581,11 @@ export const createVirtualSessionAtoms = (runtime: HostRuntimeBag) => {
     }
     const target = get(virtualLaunchTargetAtom);
     if (target === undefined || !isUsablePhase(get(backendHarnessSnapshotAtom(target)).phase)) return Effect.void;
-    return bindVirtualOnUsable(get.registry, target);
+    return Effect.gen(function* () {
+      yield* bindVirtualOnUsable(get.registry, target);
+      const bound = boundRefOf(get.registry.get(virtualSessionAtom));
+      if (bound !== undefined) yield* syncBoundWorkspaceFile(get.registry, bound);
+    });
   });
 
   const ensureVirtualSessionAtomFn = atomRuntime

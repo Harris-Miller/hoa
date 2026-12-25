@@ -549,6 +549,11 @@ export const SessionCommand = Schema.Union([
   Schema.Struct({ ...commandFields, input: SessionKey, op: Schema.Literal('releaseBound') }),
   Schema.Struct({
     ...commandFields,
+    input: Schema.Struct({ ...SessionKey.fields, workspaceFile: Schema.optionalKey(Schema.String) }),
+    op: Schema.Literal('setBoundWorkspaceFile'),
+  }),
+  Schema.Struct({
+    ...commandFields,
     input: Schema.Struct({
       ...SessionKey.fields,
       additionalDirectories: Schema.optionalKey(Schema.Array(Schema.String)),

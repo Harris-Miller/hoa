@@ -1241,6 +1241,23 @@ export const makeSessionSync = Effect.fnUntraced(function* (
           reply('ok', input);
         });
       }
+      case 'setBoundWorkspaceFile':
+        return Effect.sync(() => {
+          const bound = origin.bound.get(sessionKey(input));
+          const { workspaceFile } = command.input;
+          if (
+            bound === undefined ||
+            bound.materializing ||
+            (workspaceFile !== undefined && !validWorkspacePaths(workspaceFile))
+          ) {
+            reply('refused');
+            return;
+          }
+          updateHarnessSnapshot(harness.registry, launchTarget, current =>
+            setSessionWorkspaceFile(current, sessionId, workspaceFile),
+          );
+          reply('ok');
+        });
       case 'releaseBound':
         return Effect.suspend(() => {
           const key = sessionKey(input);

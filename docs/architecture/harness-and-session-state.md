@@ -254,6 +254,7 @@ flowchart LR
 - **The window decides, the Hub does.** The window keeps the draft and decides when to Bind. The Hub creates, holds and tears down the Bound session.
 - **The first Send is one command.** The Hub owns its work after admission. An accepted Send puts the command ID on the user message in the materialized Session. If the acknowledgement is lost and the window cannot identify that Session, the outcome stays unknown.
 - **A Bound session follows the attachment rule.** It closes when its last attachment expires, including during an admitted first Send.
+- **The Workspace file is metadata.** A Workspace-file-only change reuses the Bind and updates the Hub's Bound Session. First Send also supplies the latest value when it materializes the Session.
 
 At most one live Bound session exists per draft, and the draft survives every failure before Materialize.
 

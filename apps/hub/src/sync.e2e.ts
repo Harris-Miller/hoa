@@ -890,6 +890,16 @@ await import(${JSON.stringify(pathToFileURL(MOCK_ENTRY).href)});`,
         'refused',
       );
       const workspaceFile = join(home, 'other.code-workspace');
+      const ref = bound.session as SessionKey;
+      window.subscribe(ref);
+      yield* window.session(ref, state => state.session?.workspaceFile === input.workspaceFile);
+      assert.strictEqual(
+        (yield* window.command('change-workspace', 'setBoundWorkspaceFile', { ...ref, workspaceFile })).status,
+        'ok',
+      );
+      yield* window.session(ref, state => state.session?.workspaceFile === workspaceFile);
+      assert.strictEqual((yield* window.command('clear-workspace', 'setBoundWorkspaceFile', ref)).status, 'ok');
+      yield* window.session(ref, state => state.session !== null && state.session.workspaceFile === undefined);
       const sent = yield* window.command('same-bind', 'firstSend', {
         ...first,
         additionalDirectories: [dirs[1], dirs[0], dirs[0]],
@@ -897,8 +907,6 @@ await import(${JSON.stringify(pathToFileURL(MOCK_ENTRY).href)});`,
       });
       assert.strictEqual(sent.status, 'accepted');
       assert.strictEqual((sent.session as SessionKey).sessionId, boundSessionId);
-      const ref = sent.session as SessionKey;
-      window.subscribe(ref);
       const state = yield* window.session(ref, waiting);
       assert.strictEqual(state.session?.workspaceFile, workspaceFile);
     }).pipe(Effect.scoped),
