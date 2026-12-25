@@ -13,6 +13,7 @@ import type {
   NormalizedSessionInfo,
   SessionConfiguration,
   SessionSnapshot,
+  SharedComposerDraft,
 } from './acpSessionBootstrap.ts';
 import {
   applySessionInfoTitle,
@@ -132,11 +133,73 @@ export const markSessionInactive = (snapshot: BackendHarnessSnapshot, sessionId:
   })),
 });
 
+/** Replace a Session's shared Composer draft; each write is a new version. */
+export const setSessionDraft = (
+  snapshot: BackendHarnessSnapshot,
+  sessionId: string,
+  draft: Omit<SharedComposerDraft, 'version'>,
+): BackendHarnessSnapshot => ({
+  ...snapshot,
+  drafts: {
+    ...snapshot.drafts,
+    [sessionId]: { ...draft, version: (snapshot.drafts?.[sessionId]?.version ?? 0) + 1 },
+  },
+});
+
+/**
+ * Orphan cleanup: drop the Session's live state and keep its History row and draft. The writer then keeps late updates
+ * from recreating it, until {@link reviveSession}.
+ */
+export const releaseSession = (snapshot: BackendHarnessSnapshot, sessionId: string): BackendHarnessSnapshot => ({
+  ...snapshot,
+  released: new Map([...(snapshot.released ?? []), [sessionId, sessionId]]),
+});
+
+export const reviveSession = (snapshot: BackendHarnessSnapshot, sessionId: string): BackendHarnessSnapshot => {
+  if (snapshot.released?.has(sessionId) !== true) {
+    return snapshot;
+  }
+  const released = [...snapshot.released].filter(([id, under]) => id !== sessionId && under !== sessionId);
+  return { ...snapshot, released: new Map(released) };
+};
+
+/**
+ * `snapshot` without anything belonging to a released Session; itself when there is nothing to remove. Every subagent
+ * removed is remembered too, so its later updates cannot bring it back as a Session of its own.
+ */
+export const withoutReleasedSessions = (snapshot: BackendHarnessSnapshot): BackendHarnessSnapshot => {
+  const { released } = snapshot;
+  if (released === undefined || released.size === 0) {
+    return snapshot;
+  }
+  const remembered = new Map(released);
+  const subagents = Object.entries(snapshot.subagents).filter(([id]) => {
+    const under = released.get(id) ?? released.get(rootAncestorId(snapshot.subagents, id));
+    if (under === undefined) {
+      return true;
+    }
+    remembered.set(id, under);
+    return false;
+  });
+  const sessions = Object.entries(snapshot.sessions).filter(([id]) => !remembered.has(id));
+  return sessions.length === Object.keys(snapshot.sessions).length &&
+    subagents.length === Object.keys(snapshot.subagents).length
+    ? snapshot
+    : {
+        ...snapshot,
+        released: remembered,
+        sessions: Object.fromEntries(sessions),
+        subagents: Object.fromEntries(subagents),
+      };
+};
+
 /** Remove session map entry and history row. Caller clears selection when selected === sessionId. */
 export const dropSession = (snapshot: BackendHarnessSnapshot, sessionId: string): BackendHarnessSnapshot => {
   const { [sessionId]: _removed, ...remainingSessions } = snapshot.sessions;
+  const { [sessionId]: _draft, ...drafts } = snapshot.drafts ?? {};
   return {
     ...snapshot,
+    ...(snapshot.drafts === undefined ? {} : { drafts }),
     sessionHistory: snapshot.sessionHistory.filter(entry => entry.sessionId !== sessionId),
     sessions: remainingSessions,
   };
@@ -532,6 +595,7 @@ const reconcileKeptConnectionLost = (snapshot: BackendHarnessSnapshot): BackendH
   const stripped = stripSessionPendings(snapshot, Object.keys(snapshot.sessions));
   return {
     ...initialBackendHarnessSnapshot(),
+    ...(snapshot.drafts === undefined ? {} : { drafts: snapshot.drafts }),
     sessionHistory: markHistoryUnavailable(snapshot.sessionHistory),
     sessions: Object.fromEntries(
       Object.entries(stripped.sessions).map(([sessionId, session]) => [

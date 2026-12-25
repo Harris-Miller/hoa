@@ -15,6 +15,8 @@ const base: UserConfig = {
   dts: false,
   format: 'esm',
   hash: false,
+  // `jsonc-parser`'s `main` is UMD, whose relative `require`s survive bundling and fail at runtime.
+  inputOptions: { resolve: { mainFields: ['module', 'main'] } },
   outDir: 'dist',
   outExtensions: () => ({ js: '.mjs' }),
   platform: 'node',

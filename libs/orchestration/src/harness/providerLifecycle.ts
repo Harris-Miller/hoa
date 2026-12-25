@@ -1,5 +1,4 @@
 /** Provider lifecycle: the single owner of each launch target's Backend harness process. */
-import type { HostServices } from '@lib/context-services';
 import { Duration, Effect, Schema } from 'effect';
 import type { Fiber } from 'effect';
 import { Atom } from 'effect/reactivity';
@@ -13,6 +12,7 @@ import { runBackendHarness } from './backendHarness.ts';
 import type { BackendHarnessCallbacks } from './backendHarness.ts';
 import { makeBackendLifecycle } from './backendLifecycle.ts';
 import { settleBufferedChunks } from './harnessChunkBuffer.ts';
+import type { HarnessServices } from './harnessServices.ts';
 import { backendHarnessSnapshotAtom, updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { reconcileConnectionLost } from './harnessStateTransitions.ts';
 import { clearRpcWireLog } from './rpcWireLog.ts';
@@ -72,7 +72,7 @@ export const makeProviderLifecycle = ({
   makeCallbacks,
   onStopped,
 }: {
-  readonly hostRunFork: (effect: Effect.Effect<void, never, HostServices>) => Fiber.Fiber<void>;
+  readonly hostRunFork: (effect: Effect.Effect<void, never, HarnessServices>) => Fiber.Fiber<void>;
   readonly makeCallbacks: (
     launchTarget: AgentLaunchTarget,
     registry: AtomRegistry.AtomRegistry,
@@ -81,7 +81,7 @@ export const makeProviderLifecycle = ({
   readonly onStopped: (registry: AtomRegistry.AtomRegistry, launchTarget: AgentLaunchTarget) => void;
 }) => {
   /** Single owner of provider process lifetime: atoms never own it, so remount cannot duplicate a backend. */
-  const lifecycle = makeBackendLifecycle<HostServices>(effect => hostRunFork(effect));
+  const lifecycle = makeBackendLifecycle<HarnessServices>(effect => hostRunFork(effect));
 
   const backendHarnessAtom = Atom.family((launchTarget: AgentLaunchTarget) =>
     Atom.make(get => {

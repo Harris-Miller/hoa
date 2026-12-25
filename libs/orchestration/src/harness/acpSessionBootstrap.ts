@@ -160,6 +160,17 @@ export type UnifiedHistoryEntry = {
   readonly launchTarget: AgentLaunchTarget;
 } & NormalizedSessionInfo;
 
+export type SharedComposerDraft = {
+  readonly attachments: readonly {
+    readonly id: string;
+    readonly mimeType: string;
+    readonly name: string;
+    readonly uri?: string;
+  }[];
+  readonly text: string;
+  readonly version: number;
+};
+
 export type BackendHarnessSnapshot = {
   /** What the Harness may use on this Backend connection; read once from the initialize result. */
   readonly agentCapabilities: AgentCapabilities;
@@ -169,6 +180,13 @@ export type BackendHarnessSnapshot = {
   readonly phase: AcpBootstrapPhase;
   readonly sessionHistory: readonly HistoryEntry[];
   readonly sessions: Readonly<Record<string, SessionSnapshot>>;
+  /** Shared Composer drafts by Session ID (Hub only). They outlive their Session entry. */
+  readonly drafts?: Readonly<Record<string, SharedComposerDraft>>;
+  /**
+   * Sessions and subagents released by orphan cleanup, each with the Session it was released under: the writer keeps
+   * them out until that one is revived (Hub only).
+   */
+  readonly released?: ReadonlyMap<string, string>;
   /** Subagent child sessions keyed by child id; never top-level sessions (no history, activation, prompts, usage). */
   readonly subagents: SubagentRecord;
 };

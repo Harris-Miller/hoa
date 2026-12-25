@@ -4,7 +4,7 @@
  * session RPCs, and serves the tool calls the hub routes here. Reconnects (and restarts the hub) when the socket drops,
  * re-registering every credential it owns, so a hub crash only fails the calls in flight.
  */
-import { appSessionId } from '@lib/context-services';
+import { appSessionId, WindowId } from '@lib/context-services';
 import type { BuildTarget, HostServices, OS } from '@lib/context-services';
 import { homeDisplayPath, resolveHome } from '@lib/hoa-home';
 import { annotateLaunchTargetLogs } from '@lib/orchestration/harness/sessionTelemetry';
@@ -327,6 +327,15 @@ const withHubTrace = (call: ToolCallMessage) =>
  */
 const wireSummary = (message: ClientMessage | HubMessage): unknown => {
   switch (message.type) {
+    // Session sync frames carry transcripts, drafts and Session ids: their kind only (ADR 0009).
+    case 'feedAck':
+    case 'feedChunk':
+    case 'selection':
+    case 'subscribe':
+    case 'unsubscribe':
+    case 'windowRestored': {
+      return { type: message.type };
+    }
     case 'store': {
       return { op: message.op, requestId: message.requestId, type: message.type };
     }
@@ -345,7 +354,8 @@ const wireSummary = (message: ClientMessage | HubMessage): unknown => {
 /** One connection: connect, install, serve until the socket drops (always ends in `HubUnavailable`). */
 const connectOnce = Effect.fnUntraced(function* <R>(options: HubClientOptions<R>, cycle: RestartCycle) {
   const discovery = yield* ensureHub(options, cycle);
-  const url = `ws://${HUB_HOST}:${options.port}/clients?${clientsQuery({ appSessionId, clientKind: options.clientKind, secret: discovery.secret })}`;
+  const windowId = yield* WindowId;
+  const url = `ws://${HUB_HOST}:${options.port}/clients?${clientsQuery({ appSessionId, clientKind: options.clientKind, secret: discovery.secret, windowId })}`;
   const socket = yield* Socket.makeWebSocket(url).pipe(Effect.provide(Socket.layerWebSocketConstructorGlobal));
   // The reader dials and waits for open; the writer is only usable after that.
   const pull = yield* Socket.readerString(socket).pipe(
@@ -472,45 +482,48 @@ const connectOnce = Effect.fnUntraced(function* <R>(options: HubClientOptions<R>
     yield* Effect.sleep(RESTORE_RETRY_DELAY).pipe(Effect.andThen(send({ token, type: 'register' })), Effect.forkScoped);
   });
   const dispatch = (message: HubMessage) =>
-    message.type === 'storeResponse'
-      ? Effect.sync(() => {
-          const answer = storePending.get(message.requestId);
-          if (answer !== undefined) {
-            Deferred.doneUnsafe(answer, Effect.succeed(message));
-          }
-        })
-      : message.type === 'storeChanged'
+    // Session sync is opt-in and this window never subscribes; it still runs its own Harness.
+    message.type === 'feedChunk' || message.type === 'windowRestored'
+      ? Effect.void
+      : message.type === 'storeResponse'
         ? Effect.sync(() => {
-            emitHubStoreChange(message.change);
+            const answer = storePending.get(message.requestId);
+            if (answer !== undefined) {
+              Deferred.doneUnsafe(answer, Effect.succeed(message));
+            }
           })
-        : message.type === 'registered'
-          ? Effect.suspend(() => {
-              const answer = answers.get(message.token);
-              if (answer === undefined) {
-                return restored(message.token, message.accepted);
-              }
-              Deferred.doneUnsafe(answer, Effect.succeed(message.accepted));
-              return Effect.void;
+        : message.type === 'storeChanged'
+          ? Effect.sync(() => {
+              emitHubStoreChange(message.change);
             })
-          : handleHubToolCall(message, { registry: options.registry }).pipe(
-              withHubTrace(message),
-              // A defect in a handler still answers the call rather than hanging it: `null` fails the hub's result schema (an
-              // internal error) and, unlike `undefined`, survives JSON serialization onto the wire.
-              Effect.catchCause(cause =>
-                Effect.logError('Hub tool handler failed', Redacted.make(cause)).pipe(
-                  Effect.as({ isError: false, value: null }),
+          : message.type === 'registered'
+            ? Effect.suspend(() => {
+                const answer = answers.get(message.token);
+                if (answer === undefined) {
+                  return restored(message.token, message.accepted);
+                }
+                Deferred.doneUnsafe(answer, Effect.succeed(message.accepted));
+                return Effect.void;
+              })
+            : handleHubToolCall(message, { registry: options.registry }).pipe(
+                withHubTrace(message),
+                // A defect in a handler still answers the call rather than hanging it: `null` fails the hub's result schema (an
+                // internal error) and, unlike `undefined`, survives JSON serialization onto the wire.
+                Effect.catchCause(cause =>
+                  Effect.logError('Hub tool handler failed', Redacted.make(cause)).pipe(
+                    Effect.as({ isError: false, value: null }),
+                  ),
                 ),
-              ),
-              Effect.flatMap(result =>
-                send({
-                  isError: result.isError,
-                  requestId: message.requestId,
-                  result: result.value,
-                  type: 'toolResult',
-                }),
-              ),
-              Effect.forkScoped,
-            );
+                Effect.flatMap(result =>
+                  send({
+                    isError: result.isError,
+                    requestId: message.requestId,
+                    result: result.value,
+                    type: 'toolResult',
+                  }),
+                ),
+                Effect.forkScoped,
+              );
   while (true) {
     const frames = yield* pull.pipe(Effect.mapError(() => new HubConnectionLost()));
     for (const frame of frames) {

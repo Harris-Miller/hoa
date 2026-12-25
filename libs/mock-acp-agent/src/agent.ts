@@ -235,6 +235,15 @@ export const makeMockAgent = (scenario: Scenario): AgentApp => {
           };
         },
       )
+      // Only reached when a scenario advertises `sessionCapabilities.close`; `hangClose` leaves a prompted session's unanswered.
+      .onRequest(methods.agent.session.close, ({ params }) =>
+        // A session never prompted (a Client's config probe) still closes.
+        scenario.hangClose === true && (sessions.get(params.sessionId)?.turnsRun ?? 0) > 0
+          ? new Promise<never>(() => {
+              // Never settles.
+            })
+          : {},
+      )
       .onRequest(methods.agent.session.new, () => {
         const { sessionId, state } = allocateSession();
         return { configOptions: state.configOptions.map(toWire), sessionId };

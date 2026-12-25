@@ -2,7 +2,11 @@ import type { ScenarioDefinition } from '../scenario.ts';
 
 export const permission: ScenarioDefinition = {
   description: 'Requests permission for a tool call, then continues (a cancelled outcome ends the turn cancelled)',
-  make: () => ({
+  /** `close=true` advertises `session/close`; `close=hang` advertises it and never answers. */
+  make: params => ({
+    ...(params.close === undefined
+      ? {}
+      : { agentCapabilities: { sessionCapabilities: { close: {} } }, hangClose: params.close === 'hang' }),
     turns: [
       {
         steps: [

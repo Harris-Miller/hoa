@@ -202,7 +202,7 @@ export const rootAncestorId = (subagents: SubagentRecord, sessionId: string): st
   rootAncestor(id => getSubagent(subagents, id)?.parentSessionId, sessionId);
 
 /** The Subagent sessions below `sessionId`, at any depth (cycle-safe, `sessionId` itself excluded). */
-const descendantSubagents = (subagents: SubagentRecord, sessionId: string): readonly SubagentSnapshot[] => {
+export const descendantSubagents = (subagents: SubagentRecord, sessionId: string): readonly SubagentSnapshot[] => {
   const seen = new Set<string>([sessionId]);
   const out: SubagentSnapshot[] = [];
   const queue = [sessionId];

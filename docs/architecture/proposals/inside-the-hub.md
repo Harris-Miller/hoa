@@ -64,8 +64,8 @@ flowchart LR
 | `main.ts`                              | `hub.mjs` entry: parses flags, runs the process, exits when idle                                                   |
 | `hubProcess.ts`                        | Generates the secret, starts the Hub, writes and removes the discovery file                                        |
 | `hub.ts`                               | HTTP server and routes, `/clients` message loop, store request handling, idle timer, database startup              |
-| `harness/*`                            | The Agent Harness, plus the state types and selectors shared with `@lib/ui`                                        |
-| `sync/*`                               | Connected windows, attachments, summary and Session feeds, paging, command dispatch                                |
+| `harness.ts`                           | Runs the shared Agent Harness (`@lib/orchestration/harness/*`) on the Hub's Node services and releases orphans     |
+| `sync/*`                               | Connected windows, attachments, summary and Session feeds, chunking, command dispatch                              |
 | `settings/*`                           | Reads, patches and broadcasts User settings                                                                        |
 | `protocol.ts`, `storeProtocol.ts`      | Wire schemas shared with clients: handshake, commands, feeds, tool schemas, store ops and change frames            |
 | `tools.ts`, `toolCall.ts`              | The MCP toolkit and per-call telemetry                                                                             |
@@ -143,26 +143,27 @@ flowchart TD
 ```
 
 - **The secret is in the query string** because browser WebSockets cannot set headers. HTTP request logging and request spans are disabled for this reason.
+- **Session sync ships opt-in within protocol 8.** `windowId` is optional there, and a client that never subscribes receives no feed frames. The cutover bumps the version to 9.
 - **`windowId` survives a reload; `appSessionId` does not.** `appSessionId` identifies one page load, for telemetry. `windowId` identifies the window, for attachments.
 
 ### Messages
 
-| Direction    | Message                                               | Purpose                                                                    |
-| ------------ | ----------------------------------------------------- | -------------------------------------------------------------------------- |
-| Client → Hub | `command {commandId, op, input, trace?}`              | A session, provider or settings command                                    |
-| Client → Hub | `subscribe` / `unsubscribe {launchTarget, sessionId}` | Start or stop one session feed                                             |
-| Client → Hub | `selection {selected}`                                | Report what the window is showing. Selecting a Session attaches the window |
-| Client → Hub | `store {requestId, op, input}`                        | A Hub store request                                                        |
-| Hub → Client | `commandResult {commandId, ...}`                      | Typed command outcome, including prompt acceptance before the turn ends    |
-| Hub → Client | `sessionProviderSummary {revision, …}`                | Session and Provider summaries, then ordered changes                       |
-| Hub → Client | `sessionSnapshot {revision, page, …}`                 | A Session at one revision, in pages when large                             |
-| Hub → Client | `sessionChanges {revision, changes}`                  | Ordered changes that follow the snapshot                                   |
-| Hub → Client | `attention {event}`                                   | An Attention event, sent to one window                                     |
-| Hub → Client | `settingsChanged {settings}`                          | The User settings after a change                                           |
-| Hub → Client | `storeResponse {requestId, ok, value \| error}`       | One typed answer per store request                                         |
-| Hub → Client | `storeChanged {change}`                               | Broadcast to every client after a commit                                   |
+| Direction    | Message                                              | Purpose                                                                    |
+| ------------ | ---------------------------------------------------- | -------------------------------------------------------------------------- |
+| Client → Hub | `command {commandId, op, input, trace?}`             | A session, provider or settings command                                    |
+| Client → Hub | `subscribe` / `unsubscribe {feed}`                   | Start or stop the summary feed or a Session feed                           |
+| Client → Hub | `selection {selected}`                               | Report what the window is showing. Selecting a Session attaches the window |
+| Client → Hub | `feedAck {seq}`                                      | Acknowledge one feed chunk, freeing its share of the in-flight budget      |
+| Client → Hub | `store {requestId, op, input}`                       | A Hub store request                                                        |
+| Hub → Client | `commandResult {commandId, ...}`                     | Typed command outcome, including prompt acceptance before the turn ends    |
+| Hub → Client | `feedChunk {feed, seq, revision, payload, index, …}` | One piece of a feed snapshot or of the ordered changes that follow it      |
+| Hub → Client | `windowRestored {selected}`                          | On connect, the Selection of a window the Hub remembers                    |
+| Hub → Client | `attention {event}`                                  | An Attention event, sent to one window                                     |
+| Hub → Client | `settingsChanged {settings}`                         | The User settings after a change                                           |
+| Hub → Client | `storeResponse {requestId, ok, value \| error}`      | One typed answer per store request                                         |
+| Hub → Client | `storeChanged {change}`                              | Broadcast to every client after a commit                                   |
 
-Each WebSocket message is capped at 16 MiB. Large logical payloads use a series of Schema-validated JSON messages on the same socket. Inline images use the existing base64 representation, and path-backed images travel as absolute file references. Short messages such as Cancel and permission responses can pass between chunks. The same chunking carries large Session changes and snapshot pages to subscribed windows. A frame that does not decode but carries a `commandId` or store `requestId` still gets a typed error.
+Each WebSocket message is capped at 16 MiB. Large logical payloads use a series of Schema-validated JSON messages on the same socket. Inline images use the existing base64 representation, and path-backed images travel as absolute file references. Short messages such as Cancel and permission responses can pass between chunks. Feeds use `feedChunk` for every snapshot and change set, and a window applies a revision only once all its chunks have arrived. A frame that does not decode but carries a `commandId` or store `requestId` still gets a typed error.
 
 The Hub assembles large commands in bounded memory and admits them only once the full request arrives. A disconnect discards partial requests without changing Session state. The surviving window keeps the attempted content for an explicit retry when the request did not reach admission. If Send admission is uncertain, the window checks the fresh Session snapshot for acceptance. A subscriber that loses part of a large update requests a fresh snapshot.
 
@@ -183,20 +184,21 @@ sequenceDiagram
   participant H as Harness snapshot writer
   W->>S: subscribe (Session S)
   S->>H: read S and start following, in one step
-  S-->>W: sessionSnapshot, revision 41, page 1 of 2
+  S-->>W: snapshot, revision 41, chunk 1 of 2
   H->>S: change, revision 42
-  S-->>W: sessionSnapshot, revision 41, page 2 of 2
-  S-->>W: sessionChanges, revision 42
+  S-->>W: snapshot, revision 41, chunk 2 of 2
+  S-->>W: changes, revision 42
   Note over W: Revision 43 is lost
-  S-->>W: sessionChanges, revision 44
+  S-->>W: changes, revision 44
   Note over W: Gap found
   W->>S: subscribe again
-  S-->>W: sessionSnapshot, revision 44
+  S-->>W: snapshot, revision 44
 ```
 
 - **Changes come from the single writer** in `harnessSnapshot.ts`, which sees the value before and after each transition. Streamed text is sent as appends, not as the whole message again.
 - **Each feed has its own revision sequence.** The Session and Provider summary feed and each Session feed advance independently when the data they publish changes.
-- **Every page of a snapshot is from the same revision.** Changes made meanwhile follow it.
+- **Every chunk of a snapshot is from the same revision.** Changes made meanwhile follow it.
+- **Delivery is bounded by acknowledgements.** A socket has at most 4 MiB of unacknowledged chunks and each feed at most 8 MiB of unsent changes. A socket that acknowledges nothing for 30 seconds is closed.
 - **Slow subscribers recover one feed at a time.** Bound each feed's backlog in bytes. If a feed exceeds its budget, discard its backlog and send a fresh snapshot when the socket can drain. If the whole connection stays blocked, disconnect it so the window can reconnect.
 - **A recovering Session still shows its last complete transcript.** The window shows that it is updating and pauses Send and Queue edits until it installs the fresh snapshot. The Hub can still accept Cancel and responses to Pending interactions after checking its current state.
 - **Callbacks never cross the wire.** A Pending interaction is sent with an ID and its options.

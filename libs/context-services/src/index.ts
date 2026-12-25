@@ -16,3 +16,4 @@ export * from './OS.ts';
 export * from './PathState.ts';
 export * from './PosthogProjectToken.ts';
 export * from './VscodeExtension.ts';
+export * from './WindowId.ts';

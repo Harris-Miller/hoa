@@ -265,7 +265,10 @@ Only the client that was asked can answer a call. A `toolResult` from any other 
 
 ## What the Hub does not do
 
-- It does not spawn, own or talk to agent processes beyond answering their MCP calls.
-- It does not hold or replay session transcripts, Prompt turns, or Pending interactions.
+- For the apps today, it does not spawn, own or talk to agent processes beyond answering their MCP calls.
+- For the apps today, it does not hold or replay session transcripts, Prompt turns, or Pending interactions.
+
+A Hub-side Agent Harness and opt-in Session sync are being staged; no app uses them yet. See the [proposals](./proposals/inside-the-hub.md).
+
 - It does not run tool logic. Handoff and subagent behaviour lives in the Harness (`HUB_TOOL_HANDLERS`).
 - It does not route tool calls across clients: a call only ever goes to the client that registered the token.
