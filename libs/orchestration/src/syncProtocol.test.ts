@@ -1,6 +1,7 @@
 import { assert, describe, it } from '@effect/vitest';
+import { Schema } from 'effect';
 
-import { applyFeedOps, diffFeed, makeFeedAssembler } from './syncProtocol.ts';
+import { applyFeedOps, diffFeed, FeedRef, makeFeedAssembler } from './syncProtocol.ts';
 import type { FeedChunkFrame } from './syncProtocol.ts';
 
 describe('feed diffs', () => {
@@ -10,6 +11,17 @@ describe('feed diffs', () => {
     const ops = diffFeed(before, after);
     assert.deepInclude(ops, { op: 'append', path: ['items', 0, 'text'], value: 'lo' });
     assert.deepStrictEqual(applyFeedOps(before, ops), after);
+  });
+});
+
+describe('feed refs', () => {
+  it('admit only known launch targets and bounded Session ids', () => {
+    const valid = Schema.is(FeedRef);
+    const ref = (launchTarget: string, sessionId: string) => ({ kind: 'session', launchTarget, sessionId });
+    assert.isTrue(valid(ref('mock-acp', 's1')));
+    assert.isFalse(valid(ref('other', 's1')));
+    assert.isFalse(valid(ref('mock-acp', '')));
+    assert.isFalse(valid(ref('mock-acp', 'x'.repeat(2000))));
   });
 });
 

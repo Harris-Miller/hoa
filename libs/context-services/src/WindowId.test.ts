@@ -18,4 +18,14 @@ describe('persistedWindowId', () => {
     assert.strictEqual(persistedWindowId(first), id);
     assert.notStrictEqual(persistedWindowId(window()), id);
   });
+
+  it('replaces a stored value that is not an id, and survives storage that throws', () => {
+    const saved: string[] = [];
+    const id = persistedWindowId({ load: () => 'junk', save: next => saved.push(next) });
+    assert.deepStrictEqual(saved, [id]);
+    const broken = () => {
+      throw new Error('denied');
+    };
+    assert.match(persistedWindowId({ load: broken, save: broken }), /^[\da-f-]{36}$/);
+  });
 });

@@ -1,3 +1,5 @@
+import { resolve } from 'node:path';
+
 import { assert, describe, it } from '@effect/vitest';
 import { AtomRegistry } from 'effect/reactivity';
 
@@ -25,7 +27,7 @@ describe('releaseSession', () => {
     const update = (f: Parameters<typeof updateHarnessSnapshot>[2]) => {
       updateHarnessSnapshot(registry, 'mock-acp', f);
     };
-    update(current => addCreatedSession(current, { cwd: '/w', result: { sessionId: 's1' } }));
+    update(current => addCreatedSession(current, { cwd: resolve('w'), result: { sessionId: 's1' } }));
     update(current => ({
       ...current,
       subagents: { child: initialSubagentSnapshot('child', 's1') },
@@ -43,7 +45,7 @@ describe('releaseSession', () => {
     assert.strictEqual(snapshot.drafts?.s1.text, 'unsent');
     assert.strictEqual(snapshot.sessionHistory.length, 1);
     update(current => reviveSession(current, 's1'));
-    update(current => addCreatedSession(current, { cwd: '/w', result: { sessionId: 's1' } }));
+    update(current => addCreatedSession(current, { cwd: resolve('w'), result: { sessionId: 's1' } }));
     assert.property(registry.get(backendHarnessSnapshotAtom('mock-acp')).sessions, 's1');
     registry.dispose();
   });

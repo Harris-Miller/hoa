@@ -2,12 +2,11 @@
  * Session sync over `/clients`: the feeds and which windows hold which Sessions. A window is identified by its Window ID,
  * which outlives a socket: its attachments are dropped only once no socket of it has been back for the grace period.
  */
-import { diffFeed, feedKey } from '@lib/orchestration/protocol';
+import { diffFeed, feedKey, sessionKey } from '@lib/orchestration/protocol';
 import type { ClientMessage, FeedChunkFrame, FeedRef, SessionKey } from '@lib/orchestration/protocol';
 import { Duration, Effect, Fiber, FiberSet, Schedule } from 'effect';
 import type { Scope } from 'effect';
 
-import { sessionKey } from '../harness.ts';
 import type { HubHarness } from '../harness.ts';
 import { DEFAULT_FEED_LIMITS, makeFeedSender } from './feedSender.ts';
 import type { FeedLimits, FeedSender } from './feedSender.ts';
@@ -71,6 +70,11 @@ export const makeSessionSync = Effect.fnUntraced(function* (
     yield* Effect.addFinalizer(() => Effect.sync(unsubscribe));
   }
 
+  /** A feed nobody follows keeps no state: the next subscriber starts from a fresh snapshot. */
+  const forget = (key: string): void => {
+    if (![...sockets].some(socket => socket.feeds.has(key))) feeds.delete(key);
+  };
+
   const subscribe = (socket: Socket, ref: FeedRef): void => {
     const key = feedKey(ref);
     let feed = feeds.get(key);
@@ -86,28 +90,27 @@ export const makeSessionSync = Effect.fnUntraced(function* (
     socket.sender.subscribe(ref, () => ({ revision: current.revision, state: current.state }));
   };
 
-  /** Close the Sessions no remaining window holds, directly or through a member of the same tree. */
-  const expire = (window: Window) =>
-    Effect.suspend(() => {
-      const mine = [...window.attached.values()];
-      window.attached.clear();
-      const held = new Set(
-        [...windows.values()].flatMap(other =>
-          [...other.attached.values()].map(ref => sessionKey(harness.rootOf(ref))),
-        ),
-      );
-      const orphans = new Map(
-        mine.map(ref => {
-          const root = harness.rootOf(ref);
-          return [sessionKey(root), root] as const;
-        }),
-      );
-      return Effect.forEach(
-        [...orphans].filter(([key]) => !held.has(key)),
-        ([, root]) => harness.releaseTree(root),
-        { concurrency: 'unbounded', discard: true },
-      );
-    });
+  /**
+   * Commit a window's expiry: close the Sessions no remaining window holds, directly or through a member of the same
+   * tree. From here the cleanup runs in Hub scope, and a reconnect no longer stops it.
+   */
+  const expire = (window: Window): void => {
+    window.expiry = undefined;
+    const mine = [...window.attached.values()];
+    window.attached.clear();
+    const held = new Set(
+      [...windows.values()].flatMap(other => [...other.attached.values()].map(ref => sessionKey(harness.rootOf(ref)))),
+    );
+    const orphans = new Map(
+      mine.map(ref => {
+        const root = harness.rootOf(ref);
+        return [sessionKey(root), root] as const;
+      }),
+    );
+    for (const [key, root] of orphans) {
+      if (!held.has(key)) fork(harness.releaseTree(root));
+    }
+  };
 
   const windowOf = (windowId: string): Window => {
     let window = windows.get(windowId);
@@ -153,6 +156,7 @@ export const makeSessionSync = Effect.fnUntraced(function* (
               case 'unsubscribe': {
                 socket.feeds.delete(feedKey(message.feed));
                 socket.sender.unsubscribe(message.feed);
+                forget(feedKey(message.feed));
                 return;
               }
               case 'feedAck': {
@@ -162,7 +166,8 @@ export const makeSessionSync = Effect.fnUntraced(function* (
               case 'selection': {
                 if (windowId === undefined) return;
                 const window = windowOf(windowId);
-                window.selected = message.selected;
+                // A replaced socket's late frame must not overwrite what its replacement shows.
+                if ([...window.sockets].at(-1) === socket) window.selected = message.selected;
                 // Switching chats keeps the earlier attachments.
                 if (message.selected !== null) window.attached.set(sessionKey(message.selected), message.selected);
               }
@@ -170,13 +175,22 @@ export const makeSessionSync = Effect.fnUntraced(function* (
           },
           disconnect: Effect.gen(function* () {
             sockets.delete(socket);
+            socket.feeds.forEach(forget);
             yield* Fiber.interrupt(watchdog);
             if (windowId === undefined) return;
             const window = windowOf(windowId);
             // A stale socket closing after its replacement connected leaves the window as it is.
             window.sockets.delete(socket);
             if (window.sockets.size === 0) {
-              window.expiry = fork(Effect.sleep(grace).pipe(Effect.andThen(expire(window))));
+              window.expiry = fork(
+                Effect.sleep(grace).pipe(
+                  Effect.andThen(
+                    Effect.sync(() => {
+                      expire(window);
+                    }),
+                  ),
+                ),
+              );
             }
           }),
         };

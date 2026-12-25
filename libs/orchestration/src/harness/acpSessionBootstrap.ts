@@ -182,8 +182,11 @@ export type BackendHarnessSnapshot = {
   readonly sessions: Readonly<Record<string, SessionSnapshot>>;
   /** Shared Composer drafts by Session ID (Hub only). They outlive their Session entry. */
   readonly drafts?: Readonly<Record<string, SharedComposerDraft>>;
-  /** Sessions released by orphan cleanup: the writer keeps them and their subagents out until revived (Hub only). */
-  readonly released?: ReadonlySet<string>;
+  /**
+   * Sessions and subagents released by orphan cleanup, each with the Session it was released under: the writer keeps
+   * them out until that one is revived (Hub only).
+   */
+  readonly released?: ReadonlyMap<string, string>;
   /** Subagent child sessions keyed by child id; never top-level sessions (no history, activation, prompts, usage). */
   readonly subagents: SubagentRecord;
 };

@@ -20,6 +20,7 @@ import { PathLive } from './PathLive.ts';
 import { PathStateLive } from './PathStateLive.ts';
 import { TauriFetchLive } from './TauriFetchLive.ts';
 import { VscodeExtensionLive } from './VscodeExtensionLive.ts';
+import { WindowIdLive } from './WindowIdLive.ts';
 
 /**
  * Aggregate Tauri platform services analogous to `@effect/platform-node`'s
@@ -56,6 +57,7 @@ export const layer: Layer.Layer<TauriServices> = Layer.mergeAll(
   PathLive,
   PathStateLive,
   VscodeExtensionLive,
+  WindowIdLive,
   FetchHttpClient.layer.pipe(Layer.provide(TauriFetchLive)),
 ).pipe(
   Layer.provideMerge(OSLive),

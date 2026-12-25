@@ -7,12 +7,16 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { assert, describe, it } from '@effect/vitest';
+import { backendHarnessSnapshotAtom, updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
+import { addCreatedSession, raisePermission } from '@lib/orchestration/harness/harnessStateTransitions';
+import { pendingPermission } from '@lib/orchestration/harness/pendingInteractions';
+import { rpcWireLogAtom } from '@lib/orchestration/harness/rpcWireLog';
+import { initialSubagentSnapshot } from '@lib/orchestration/harness/subagent';
 import { makeFeedAssembler } from '@lib/orchestration/protocol';
 import type { FeedChunkFrame, FeedRef, SessionKey } from '@lib/orchestration/protocol';
 import { Effect, Fiber, Schedule } from 'effect';
 
 import { testHubDatabase } from './databaseTesting.ts';
-import type { SessionRef } from './harness.ts';
 import { startHub } from './hub.ts';
 import type { HubOptions } from './hub.ts';
 import { connectTestClient, testClientQuery } from './testing.ts';
@@ -41,6 +45,7 @@ const until = <A>(read: () => A | undefined) =>
 const hubWith = (
   scenario: string,
   options: {
+    readonly closeTimeout?: '2 seconds';
     readonly params?: string;
     readonly revoked?: string[];
     readonly sync?: HubOptions['sync'];
@@ -55,7 +60,7 @@ const hubWith = (
     const hub = yield* startHub({
       ...testHubDatabase(),
       harness: {
-        closeTimeout: '200 millis',
+        closeTimeout: options.closeTimeout ?? '200 millis',
         mcp: {
           begin: () => Effect.succeed({ abandon: Effect.void, bind: () => Effect.void, params: { mcpServers: [] } }),
           revokeLaunchTarget: () => Effect.void,
@@ -77,7 +82,7 @@ const hubWith = (
     const cwd = join(home, 'workspace');
     mkdirSync(cwd);
     const open = harness.createSession(TARGET, cwd).pipe(
-      Effect.map((sessionId): SessionRef => ({ launchTarget: TARGET, sessionId })),
+      Effect.map((sessionId): SessionKey => ({ launchTarget: TARGET, sessionId })),
       Effect.orDie,
     );
     return { harness, home, open, port: hub.port };
@@ -121,12 +126,12 @@ const openWindow = (port: number, windowId: string) =>
       select: (selected: SessionKey | null) => {
         client.send({ selected, type: 'selection' });
       },
-      session: (ref: SessionRef, accept: (state: SessionState) => boolean) =>
+      session: (ref: SessionKey, accept: (state: SessionState) => boolean) =>
         until(() => {
           const state = states.get(ref.sessionId)?.state as SessionState | undefined;
           return state !== undefined && accept(state) ? state : undefined;
         }),
-      subscribe: (ref: SessionRef) => {
+      subscribe: (ref: SessionKey) => {
         client.send({ feed: { kind: 'session', ...ref }, type: 'subscribe' });
       },
       summary: (accept: (state: unknown) => boolean) =>
@@ -134,7 +139,7 @@ const openWindow = (port: number, windowId: string) =>
           const state = states.get('summary')?.state;
           return state !== undefined && accept(state) ? state : undefined;
         }),
-      revision: (ref: SessionRef) => states.get(ref.sessionId)?.revision,
+      revision: (ref: SessionKey) => states.get(ref.sessionId)?.revision,
     };
   });
 
@@ -170,7 +175,7 @@ describe('session sync', () => {
   it.live('delivers every page of a snapshot at one revision, then the changes made meanwhile', () =>
     Effect.gen(function* () {
       const { harness, open, port } = yield* hubWith('basic-stream', {
-        sync: { feedLimits: { chunkChars: 50, inFlightBytes: 50 } },
+        sync: { feedLimits: { chunkChars: 50, inFlightBytes: 600 } },
       });
       const ref = yield* open;
       harness.setDraft(ref, 'x'.repeat(500));
@@ -195,7 +200,7 @@ describe('session sync', () => {
   it.live('replaces a slow feed’s backlog with a fresh snapshot, and recovers a gap by subscribing again', () =>
     Effect.gen(function* () {
       const { harness, open, port } = yield* hubWith('basic-stream', {
-        sync: { feedLimits: { backlogBytes: 200, inFlightBytes: 1 } },
+        sync: { feedLimits: { backlogBytes: 200, inFlightBytes: 600 } },
       });
       const ref = yield* open;
       const window = yield* openWindow(port, 'window-a');
@@ -213,6 +218,50 @@ describe('session sync', () => {
       window.subscribe(ref);
       yield* until(() => window.chunks[before]);
       assert.strictEqual(window.chunks[before].payload, 'snapshot');
+    }).pipe(Effect.scoped),
+  );
+
+  it.live('keeps the encoded frames in flight on one socket within the cap, escapes and non-ASCII included', () =>
+    Effect.gen(function* () {
+      const cap = 700;
+      const { harness, open, port } = yield* hubWith('basic-stream', { sync: { feedLimits: { inFlightBytes: cap } } });
+      const one = yield* open;
+      const two = yield* open;
+      const text = 'é€😀"\\\n\u0001'.repeat(200);
+      harness.setDraft(one, text);
+      harness.setDraft(two, text);
+      const window = yield* openWindow(port, 'window-a');
+      window.hold(true);
+      window.subscribe(one);
+      window.subscribe(two);
+      yield* until(() => window.chunks[0]);
+      yield* Effect.sleep('200 millis');
+      const inFlight = window.chunks.reduce((sum, chunk) => sum + Buffer.byteLength(JSON.stringify(chunk)), 0);
+      assert.isAtMost(inFlight, cap);
+      window.hold(false);
+      yield* window.session(one, state => state.draft?.text === text);
+      yield* window.session(two, state => state.draft?.text === text);
+      assert.deepStrictEqual(window.gaps, []);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live('keeps nothing of a feed nobody follows, and starts it again from the current state', () =>
+    Effect.gen(function* () {
+      const { harness, open, port } = yield* hubWith('basic-stream');
+      const ref = yield* open;
+      const window = yield* openWindow(port, 'window-a');
+      window.subscribe(ref);
+      yield* window.session(ref, () => true);
+      harness.setDraft(ref, 'one');
+      yield* window.session(ref, state => state.draft?.text === 'one');
+      assert.strictEqual(window.revision(ref), 2);
+      window.client.send({ feed: { kind: 'session', ...ref }, type: 'unsubscribe' });
+      window.subscribe(ref);
+      // A dropped feed counts its revisions afresh.
+      yield* until(() => (window.revision(ref) === 1 ? true : undefined));
+      harness.setDraft(ref, 'two');
+      yield* window.session(ref, state => state.draft?.text === 'two');
+      assert.deepStrictEqual(window.gaps, []);
     }).pipe(Effect.scoped),
   );
 
@@ -285,6 +334,9 @@ describe('attachments', () => {
         yield* staying.session(child, state => state.session === null);
         // The agent's late answers to the cancelled turn do not bring it back.
         yield* Fiber.await(turn);
+        const wire = JSON.stringify(harness.registry.get(rpcWireLogAtom(TARGET)));
+        assert.include(wire, '"outcome":"cancelled"');
+        assert.include(wire, '"stopReason":"cancelled"');
         yield* Effect.sleep('400 millis');
         yield* staying.session(orphan, state => state.session === null);
         yield* staying.session(peer, waiting);
@@ -294,6 +346,114 @@ describe('attachments', () => {
       }).pipe(Effect.scoped),
     );
   }
+
+  it.live('cancels the elicitation and the turn of an orphan', () =>
+    Effect.gen(function* () {
+      const { harness, open, port } = yield* hubWith('elicitation');
+      const orphan = yield* open;
+      const window = yield* openWindow(port, 'window-a');
+      window.select(orphan);
+      window.subscribe(orphan);
+      const turn = yield* harness.prompt(orphan, 'go').pipe(Effect.forkScoped);
+      yield* window.session(orphan, state => state.session?.pendingElicitation !== undefined);
+      window.client.close();
+      yield* Fiber.await(turn);
+      const wire = JSON.stringify(harness.registry.get(rpcWireLogAtom(TARGET)));
+      assert.include(wire, '"action":"cancel"');
+      assert.include(wire, '"stopReason":"cancelled"');
+    }).pipe(Effect.scoped),
+  );
+
+  it.live('lets an expired window’s cleanup finish when it reconnects while the agent close hangs', () =>
+    Effect.gen(function* () {
+      const revoked: string[] = [];
+      const { harness, open, port } = yield* hubWith('permission', {
+        closeTimeout: '2 seconds',
+        params: 'close=hang',
+        revoked,
+      });
+      const orphan = yield* open;
+      const window = yield* openWindow(port, 'window-a');
+      window.select(orphan);
+      window.subscribe(orphan);
+      yield* harness.prompt(orphan, 'go').pipe(Effect.forkScoped);
+      yield* window.session(orphan, waiting);
+      window.client.close();
+      yield* until(() => revoked[0]);
+      const back = yield* openWindow(port, 'window-a');
+      yield* Effect.promise(() => back.client.waitFor(m => m.type === 'windowRestored'));
+      const revive = yield* harness.revive(orphan).pipe(Effect.forkScoped);
+      yield* Effect.sleep('300 millis');
+      assert.isUndefined(revive.pollUnsafe());
+      yield* Fiber.join(revive);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live('keeps the replacement socket’s Selection over its old socket’s late one', () =>
+    Effect.gen(function* () {
+      const { open, port } = yield* hubWith('permission');
+      const stale = yield* open;
+      const shown = yield* open;
+      const before = yield* openWindow(port, 'window-a');
+      before.subscribe(stale);
+      yield* before.session(stale, () => true);
+      const after = yield* openWindow(port, 'window-a');
+      after.select(shown);
+      after.subscribe(shown);
+      yield* after.session(shown, () => true);
+      before.select(stale);
+      // Frames of one socket are handled in order: this snapshot proves the Selection was.
+      before.subscribe(shown);
+      yield* before.session(shown, () => true);
+      const third = yield* openWindow(port, 'window-a');
+      const restored = yield* Effect.promise(() => third.client.waitFor(m => m.type === 'windowRestored'));
+      assert.deepStrictEqual(restored.selected, shown);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live('releases a tree mixing native and cross-Provider subagents, and blocks their late updates', () =>
+    Effect.gen(function* () {
+      const revoked: string[] = [];
+      const { harness, home, open } = yield* hubWith('permission', { revoked });
+      const parent = yield* open;
+      const peer = yield* open;
+      const native = { launchTarget: TARGET, sessionId: 'native-child' } as const;
+      const spawned = { launchTarget: 'codex-acp', sessionId: 'spawned-grandchild' } as const;
+      const peerThere = { launchTarget: 'codex-acp', sessionId: 'codex-peer' } as const;
+      for (const ref of [spawned, peerThere]) {
+        updateHarnessSnapshot(harness.registry, ref.launchTarget, current =>
+          addCreatedSession(current, { cwd: home, result: { sessionId: ref.sessionId } }),
+        );
+      }
+      updateHarnessSnapshot(harness.registry, TARGET, current => ({
+        ...current,
+        subagents: { [native.sessionId]: initialSubagentSnapshot(native.sessionId, parent.sessionId) },
+      }));
+      harness.linkSubagent(spawned, native);
+      assert.deepStrictEqual(harness.rootOf(spawned), parent);
+
+      yield* harness.releaseTree(parent);
+      const answers: string[] = [];
+      updateHarnessSnapshot(harness.registry, TARGET, current =>
+        raisePermission(
+          current,
+          pendingPermission({
+            request: { options: [], sessionId: native.sessionId, toolCall: { toolCallId: 't' } },
+            resolve: response => answers.push(response.outcome.outcome),
+            sessionId: native.sessionId,
+          }),
+        ),
+      );
+      const here = harness.registry.get(backendHarnessSnapshotAtom(TARGET));
+      assert.deepStrictEqual(Object.keys(here.sessions), [peer.sessionId]);
+      assert.deepStrictEqual(here.subagents, {});
+      assert.deepStrictEqual(answers, ['cancelled']);
+      assert.deepStrictEqual(Object.keys(harness.registry.get(backendHarnessSnapshotAtom('codex-acp')).sessions), [
+        peerThere.sessionId,
+      ]);
+      assert.sameMembers(revoked, [parent.sessionId, spawned.sessionId]);
+    }).pipe(Effect.scoped),
+  );
 
   it.live('cancels a progressing turn of an orphan', () =>
     Effect.gen(function* () {

@@ -152,32 +152,45 @@ export const setSessionDraft = (
  */
 export const releaseSession = (snapshot: BackendHarnessSnapshot, sessionId: string): BackendHarnessSnapshot => ({
   ...snapshot,
-  released: new Set([...(snapshot.released ?? []), sessionId]),
+  released: new Map([...(snapshot.released ?? []), [sessionId, sessionId]]),
 });
 
 export const reviveSession = (snapshot: BackendHarnessSnapshot, sessionId: string): BackendHarnessSnapshot => {
   if (snapshot.released?.has(sessionId) !== true) {
     return snapshot;
   }
-  const released = new Set(snapshot.released);
-  released.delete(sessionId);
-  return { ...snapshot, released };
+  const released = [...snapshot.released].filter(([id, under]) => id !== sessionId && under !== sessionId);
+  return { ...snapshot, released: new Map(released) };
 };
 
-/** `snapshot` without anything belonging to a released Session; itself when there is nothing to remove. */
+/**
+ * `snapshot` without anything belonging to a released Session; itself when there is nothing to remove. Every subagent
+ * removed is remembered too, so its later updates cannot bring it back as a Session of its own.
+ */
 export const withoutReleasedSessions = (snapshot: BackendHarnessSnapshot): BackendHarnessSnapshot => {
   const { released } = snapshot;
   if (released === undefined || released.size === 0) {
     return snapshot;
   }
-  const sessions = Object.entries(snapshot.sessions).filter(([id]) => !released.has(id));
-  const subagents = Object.entries(snapshot.subagents).filter(
-    ([id]) => !released.has(rootAncestorId(snapshot.subagents, id)),
-  );
+  const remembered = new Map(released);
+  const subagents = Object.entries(snapshot.subagents).filter(([id]) => {
+    const under = released.get(id) ?? released.get(rootAncestorId(snapshot.subagents, id));
+    if (under === undefined) {
+      return true;
+    }
+    remembered.set(id, under);
+    return false;
+  });
+  const sessions = Object.entries(snapshot.sessions).filter(([id]) => !remembered.has(id));
   return sessions.length === Object.keys(snapshot.sessions).length &&
     subagents.length === Object.keys(snapshot.subagents).length
     ? snapshot
-    : { ...snapshot, sessions: Object.fromEntries(sessions), subagents: Object.fromEntries(subagents) };
+    : {
+        ...snapshot,
+        released: remembered,
+        sessions: Object.fromEntries(sessions),
+        subagents: Object.fromEntries(subagents),
+      };
 };
 
 /** Remove session map entry and history row. Caller clears selection when selected === sessionId. */

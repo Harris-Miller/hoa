@@ -7,11 +7,21 @@
  */
 import { Predicate, Schema } from 'effect';
 
+import { ALL_AGENT_LAUNCH_TARGETS } from './harness/agentLaunchTarget.ts';
+
 /** Characters per chunk; escaped and UTF-8 encoded it stays well under the 16 MiB message cap. */
 export const FEED_CHUNK_CHARS = 1024 * 1024;
 
-export const SessionKey = Schema.Struct({ launchTarget: Schema.String, sessionId: Schema.String });
+/** Session ids are the Provider's own; the bound only keeps an untrusted frame from growing Hub memory. */
+export const SessionKey = Schema.Struct({
+  launchTarget: Schema.Literals(ALL_AGENT_LAUNCH_TARGETS),
+  sessionId: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(1024)),
+});
 export type SessionKey = typeof SessionKey.Type;
+
+/** One entry per Session, whatever its launch target. */
+export const sessionKey = ({ launchTarget, sessionId }: SessionKey): string =>
+  JSON.stringify([launchTarget, sessionId]);
 
 export const FeedRef = Schema.Union([
   /** Every Provider and its Session History rows. */
@@ -20,8 +30,7 @@ export const FeedRef = Schema.Union([
 ]);
 export type FeedRef = typeof FeedRef.Type;
 
-export const feedKey = (feed: FeedRef): string =>
-  feed.kind === 'summary' ? 'summary' : JSON.stringify([feed.launchTarget, feed.sessionId]);
+export const feedKey = (feed: FeedRef): string => (feed.kind === 'summary' ? 'summary' : sessionKey(feed));
 
 export const SubscribeFrame = Schema.Struct({ feed: FeedRef, type: Schema.Literal('subscribe') });
 export const UnsubscribeFrame = Schema.Struct({ feed: FeedRef, type: Schema.Literal('unsubscribe') });
@@ -124,19 +133,20 @@ export type FeedUpdate =
 
 /** A window's side of the feeds. */
 export const makeFeedAssembler = () => {
-  const partial = new Map<string, string[]>();
+  const partial = new Map<string, { readonly revision: number; readonly parts: string[] }>();
   const applied = new Map<string, { readonly revision: number; readonly state: unknown }>();
   return {
     accept: (chunk: FeedChunkFrame): FeedUpdate => {
       const key = feedKey(chunk.feed);
       // A new transfer replaces an abandoned one.
-      const parts = chunk.index === 0 ? [] : partial.get(key);
-      if (parts?.length !== chunk.index) {
+      const held = chunk.index === 0 ? { parts: [], revision: chunk.revision } : partial.get(key);
+      if (held?.parts.length !== chunk.index || held.revision !== chunk.revision) {
         partial.delete(key);
         return { _tag: 'Gap' };
       }
+      const { parts } = held;
       parts.push(chunk.data);
-      partial.set(key, parts);
+      partial.set(key, held);
       if (parts.length < chunk.count) return { _tag: 'Partial' };
       partial.delete(key);
       const text = parts.join('');

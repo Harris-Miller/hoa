@@ -4,7 +4,6 @@
  */
 import type { BackendHarnessSnapshot, SessionSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
 import { ALL_AGENT_LAUNCH_TARGETS } from '@lib/orchestration/harness/agentLaunchTarget';
-import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
 import {
   backendDesiredStateAtom,
   commandCatalogAtom,
@@ -50,17 +49,14 @@ const permissionView = memoize((pending: PendingPermission) => ({
 
 const elicitationView = memoize(({ id, request, sessionId }: PendingElicitation) => ({ id, request, sessionId }));
 
-const holderView = (holder: SessionSnapshot | SubagentSnapshot) => ({
+const holderView = memoize((holder: SessionSnapshot | SubagentSnapshot) => ({
   ...holder,
   pendingElicitation: holder.pendingElicitation && elicitationView(holder.pendingElicitation),
   pendingPermission: holder.pendingPermission && permissionView(holder.pendingPermission),
   transcript: transcriptView(holder.transcript),
   waitingElicitations: holder.waitingElicitations?.map(elicitationView),
   waitingPermissions: holder.waitingPermissions?.map(permissionView),
-});
-
-const sessionView = memoize((session: SessionSnapshot) => holderView(session));
-const subagentView = memoize((child: SubagentSnapshot) => holderView(child));
+}));
 
 const sessionSummary = memoize((session: SessionSnapshot) => ({
   needsInput: session.pendingPermission !== undefined || session.pendingElicitation !== undefined,
@@ -95,17 +91,15 @@ const summaryView = (registry: AtomRegistry.AtomRegistry) => ({
 
 export const feedView = (registry: AtomRegistry.AtomRegistry, feed: FeedRef): unknown => {
   if (feed.kind === 'summary') return summaryView(registry);
-  const launchTarget = feed.launchTarget as AgentLaunchTarget;
-  if (!ALL_AGENT_LAUNCH_TARGETS.includes(launchTarget)) return { draft: null, session: null, subagents: {} };
-  const snapshot = registry.get(backendHarnessSnapshotAtom(launchTarget));
+  const snapshot = registry.get(backendHarnessSnapshotAtom(feed.launchTarget));
   const session = snapshot.sessions[feed.sessionId];
   return {
     draft: snapshot.drafts?.[feed.sessionId] ?? null,
-    session: session === undefined ? null : sessionView(session),
+    session: session === undefined ? null : holderView(session),
     subagents: Object.fromEntries(
       Object.entries(snapshot.subagents)
         .filter(([id]) => rootAncestorId(snapshot.subagents, id) === feed.sessionId)
-        .map(([id, child]) => [id, subagentView(child)]),
+        .map(([id, child]) => [id, holderView(child)]),
     ),
   };
 };

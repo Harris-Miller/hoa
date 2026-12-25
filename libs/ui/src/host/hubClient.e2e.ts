@@ -19,12 +19,12 @@ import {
  */
 import { NodeFileSystem, NodePath } from '@effect/platform-node';
 import { assert, describe, it } from '@effect/vitest';
-import { OS } from '@lib/context-services';
+import { OS, WindowId } from '@lib/context-services';
 import { renderHandoffDocument } from '@lib/orchestration/harness/handoffDocument';
 import { createSession } from '@lib/orchestration/harness/sessionRpc';
 import { databaseIdentity, PROTOCOL_VERSION } from '@lib/orchestration/protocol';
 import { ACP_PARENT_SESSION_ID, ACP_SESSION_ID } from '@lib/orchestration/telemetryKeys';
-import { Deferred, Effect, Exit, Layer, Option, Scope, Tracer } from 'effect';
+import { Deferred, Effect, Exit, Fiber, Layer, Option, Schedule, Scope, Tracer } from 'effect';
 import { AtomRegistry } from 'effect/reactivity';
 import { TestClock } from 'effect/testing';
 import { vi } from 'vitest';
@@ -38,6 +38,7 @@ import { onHubAvailability, setHubAvailability } from './hubConnection.ts';
 import type { HubAvailability } from './hubConnection.ts';
 import { forgetAllMcpTokens } from './hubSessions.ts';
 import { HUB_TOOL_HANDLERS } from './hubTools.ts';
+import { clearHubWire, hubWireEntries } from './hubWireLog.ts';
 
 const handoffFields = { currentState: 'state', nextSteps: 'next' };
 
@@ -378,6 +379,37 @@ describe('hub client + hub', () => {
       assert.strictEqual(restartedCall?.attributes.get(ACP_SESSION_ID), sessionId);
       assert.strictEqual(restartedCall?.attributes.get(ACP_PARENT_SESSION_ID), 'parent-1');
     }).pipe(Effect.scoped, Effect.provide(homeLayer(home)), Effect.provide(tracerLive));
+  });
+
+  it.live('logs a Session sync frame by its kind only', () => {
+    const home = mkdtempSync(join(tmpdir(), 'hoa-e2e-'));
+    return Effect.gen(function* () {
+      yield* Effect.addFinalizer(() => reset);
+      const { port, scope: hub } = yield* startHubOnEphemeralPort(home);
+      yield* Effect.addFinalizer(() => Scope.close(hub, Exit.void));
+      clearHubWire();
+      const connect = runHubClient({
+        clientKind: 'test',
+        port,
+        registry,
+        startHub: Effect.fail(new HubUnavailable({ reason: 'must not start' })),
+      });
+      // The Hub remembers the window, so its second connection is sent `windowRestored`.
+      const client = connect.pipe(Effect.provideService(WindowId, crypto.randomUUID()));
+      const first = yield* Effect.forkScoped(client);
+      yield* waitFor(isAvailable);
+      yield* Fiber.interrupt(first);
+      setHubAvailability({ _tag: 'unavailable', reason: 'between connections' });
+      yield* Effect.forkScoped(client);
+      const received = () =>
+        hubWireEntries()
+          .map(entry => entry.message as { readonly type?: string })
+          .filter(message => message.type === 'windowRestored');
+      yield* Effect.suspend(() => (received().length > 0 ? Effect.void : Effect.fail('not yet' as const))).pipe(
+        Effect.retry({ schedule: Schedule.spaced('10 millis'), times: 500 }),
+      );
+      assert.deepStrictEqual(received(), [{ type: 'windowRestored' }]);
+    }).pipe(Effect.scoped, Effect.provide(homeLayer(home)));
   });
 
   it.live("ignores a crashed hub's leftover discovery file and connects to the hub it started", () => {

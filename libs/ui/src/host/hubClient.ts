@@ -327,6 +327,15 @@ const withHubTrace = (call: ToolCallMessage) =>
  */
 const wireSummary = (message: ClientMessage | HubMessage): unknown => {
   switch (message.type) {
+    // Session sync frames carry transcripts, drafts and Session ids: their kind only (ADR 0009).
+    case 'feedAck':
+    case 'feedChunk':
+    case 'selection':
+    case 'subscribe':
+    case 'unsubscribe':
+    case 'windowRestored': {
+      return { type: message.type };
+    }
     case 'store': {
       return { op: message.op, requestId: message.requestId, type: message.type };
     }
