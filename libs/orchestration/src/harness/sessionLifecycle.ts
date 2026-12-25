@@ -15,7 +15,7 @@ import {
   normalizeConfigOptions,
   resolveSessionCwd,
 } from './acpSessionBootstrap.ts';
-import type { NormalizedSessionInfo } from './acpSessionBootstrap.ts';
+import type { BackendHarnessSnapshot, NormalizedSessionInfo, SessionSnapshot } from './acpSessionBootstrap.ts';
 import { forkResponseTelemetry, forkSourceTelemetry } from './acpTelemetry.ts';
 import { AgentCapabilityMissing, requireAgentCapability } from './agentCapabilities.ts';
 import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
@@ -74,10 +74,26 @@ export const honorsReopenCwd = (launchTarget: AgentLaunchTarget): boolean => HON
 export const effectiveCwdOf = (session: { readonly cwd: string; readonly reopenCwd?: string | null | undefined }) =>
   session.reopenCwd ?? session.cwd;
 
+/** Choose the supported reopen path before changing the Session or Selection. */
+export const sessionReopenMode = (snapshot: BackendHarnessSnapshot, sessionId: string, forceLoad?: boolean) => {
+  const session = snapshot.sessions[sessionId];
+  if (session !== undefined && isSessionActiveOrActivating(session.status)) return 'already-active';
+  if (forceLoad !== true && snapshot.agentCapabilities.sessionResume && (session?.transcript.items.length ?? 0) > 0) {
+    return 'resume';
+  }
+  return snapshot.agentCapabilities.sessionLoad ? 'load' : 'unsupported';
+};
+
+const unsupportedHistoryMessage =
+  'This agent cannot reopen this session because it does not support loading its history.';
+export const unsupportedReopenMessage = `${unsupportedHistoryMessage} Start a new session to continue.`;
+
 /** Window-owned effects and lookups of the lifecycle. Each runs where the lifecycle reaches that point. */
 export type SessionLifecycleHooks<EUnavailable, RCancel, RClear, RDirectories, REnd, RLoad, RSelect, RTrack> = {
   /** Prompt turn cancel, with whatever the window drops along with it (the Queued message). */
   readonly cancelPrompt: (registry: Registry, target: SessionTarget) => Effect.Effect<unknown, unknown, RCancel>;
+  /** Remember agent-side resources while Archive drops the local snapshot. */
+  readonly retainArchived?: (target: SessionTarget, snapshot: BackendHarnessSnapshot, session: SessionSnapshot) => void;
   /** Clear Selected, only when it is this Session. */
   readonly clearSelection: (registry: Registry, sessionId: string) => Effect.Effect<void, never, RClear>;
   readonly endSpawnedChildren: (registry: Registry, target: SessionTarget) => Effect.Effect<void, never, REnd>;
@@ -180,19 +196,15 @@ export const makeSessionLifecycle = <EUnavailable, RCancel, RClear, RDirectories
       registry.get(backendHarnessSnapshotAtom(arg.launchTarget)).initializeResult === connection;
 
     const existingSession = arg.sessionId in snapshot.sessions ? snapshot.sessions[arg.sessionId] : undefined;
-    const hasHistory = existingSession !== undefined && existingSession.transcript.items.length > 0;
-    const useResume = options.forceLoad !== true && snapshot.agentCapabilities.sessionResume && hasHistory;
-    if (
-      !(existingSession !== undefined && isSessionActiveOrActivating(existingSession.status)) &&
-      !useResume &&
-      !snapshot.agentCapabilities.sessionLoad
-    ) {
+    const mode = sessionReopenMode(snapshot, arg.sessionId, options.forceLoad);
+    if (mode === 'unsupported') {
       return yield* new AgentCapabilityMissing({
         capability: 'sessionLoad',
         launchTarget: arg.launchTarget,
-        message: 'This agent cannot reopen this session because it does not support loading its history.',
+        message: unsupportedHistoryMessage,
       });
     }
+    const useResume = mode === 'resume';
     const historyEntry = snapshot.sessionHistory.find(entry => entry.sessionId === arg.sessionId) ?? options.candidate;
     // A move's destination wins. Otherwise the cached snapshot's cwd does, unless a move since undone stamped it.
     const reopenCwd = options.liveCwd === undefined ? historyEntry?.reopenCwd : undefined;
@@ -226,7 +238,7 @@ export const makeSessionLifecycle = <EUnavailable, RCancel, RClear, RDirectories
 
     // Fresh session/new already materializes an active local snapshot. Re-entering via
     // session/load (empty transcript ⇒ load) breaks Codex ("no rollout found for thread id").
-    if (existingSession !== undefined && isSessionActiveOrActivating(existingSession.status)) {
+    if (mode === 'already-active') {
       yield* Effect.logInfo('activateSession skipped; already active/activating').pipe(
         annotateSessionLogs(arg.launchTarget, arg.sessionId),
       );
@@ -609,6 +621,11 @@ export const makeSessionLifecycle = <EUnavailable, RCancel, RClear, RDirectories
     function* (registry: Registry, arg: SessionTarget) {
       yield* sessionSpan(arg);
       yield* Effect.logInfo('Archiving session').pipe(annotateSessionLogs(arg.launchTarget, arg.sessionId));
+      const snapshot = committedHarnessSnapshot(registry, arg.launchTarget);
+      const session = snapshot.sessions[arg.sessionId];
+      if (session !== undefined && isSessionActiveOrActivating(session.status)) {
+        hooks.retainArchived?.(arg, snapshot, session);
+      }
       updateHarnessSnapshot(registry, arg.launchTarget, current => setSessionArchived(current, arg.sessionId, true));
       yield* hooks.clearSelection(registry, arg.sessionId);
       if (canCallArchive(registry, arg.launchTarget)) {

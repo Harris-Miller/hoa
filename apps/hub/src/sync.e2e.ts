@@ -59,6 +59,8 @@ const hubWith = (
     readonly localMcp?: boolean;
     readonly revoked?: string[];
     readonly beforeMcpBegin?: () => Effect.Effect<void>;
+    readonly beforeMcpBind?: (sessionId: string) => Effect.Effect<void>;
+    readonly onMcpAbandon?: () => void;
     readonly beforeRevoke?: (sessionId: string) => Effect.Effect<void>;
     readonly home?: string;
     readonly handoffEnabled?: boolean;
@@ -92,7 +94,11 @@ const hubWith = (
               mcp: {
                 begin: () =>
                   (options.beforeMcpBegin?.() ?? Effect.void).pipe(
-                    Effect.as({ abandon: Effect.void, bind: () => Effect.void, params: { mcpServers: [] } }),
+                    Effect.as({
+                      abandon: Effect.sync(() => options.onMcpAbandon?.()),
+                      bind: (sessionId: string) => options.beforeMcpBind?.(sessionId) ?? Effect.void,
+                      params: { mcpServers: [] },
+                    }),
                   ),
                 revokeLaunchTarget: () => Effect.void,
                 revokeSession: (_target, sessionId) =>
@@ -1184,8 +1190,8 @@ await import(${JSON.stringify(pathToFileURL(MOCK_ENTRY).href)});`,
         harness.registry.get(backendHarnessSnapshotAtom(TARGET)).sessions[unrelated.sessionId].status,
         'active',
       );
-      assert.isTrue(
-        observer.client.received.some(frame => frame.type === 'selectionChanged' && frame.selected === null),
+      yield* until(() =>
+        observer.client.received.find(frame => frame.type === 'selectionChanged' && frame.selected === null),
       );
     }).pipe(Effect.scoped),
   );
@@ -1339,6 +1345,43 @@ await import(${JSON.stringify(pathToFileURL(MOCK_ENTRY).href)});`,
     }).pipe(Effect.scoped),
   );
 
+  it.effect('refuses an unsupported reopen before selecting or changing its archived History row', () =>
+    Effect.gen(function* () {
+      const { harness, home, open, port } = yield* hubWith('load-history');
+      const previous = yield* open;
+      const window = yield* openWindow(port, 'unsupported-reopen');
+      const ref: SessionKey = { launchTarget: TARGET, sessionId: 'history-session-1' };
+      yield* window.store('track', 'createTrackedSession', {
+        launchTarget: TARGET,
+        membership: { _tag: 'projectless' },
+        origin: 'imported',
+        record: {
+          cwd: join(home, 'workspace'),
+          sessionId: ref.sessionId,
+          _meta: { jetbrains: { air: { archived: true } } },
+        },
+      });
+      window.select(previous);
+      updateHarnessSnapshot(harness.registry, TARGET, snapshot => ({
+        ...snapshot,
+        agentCapabilities: { ...snapshot.agentCapabilities, sessionLoad: false, sessionResume: true },
+      }));
+
+      const refusal = yield* window.command('unsupported', 'activate', ref);
+      assert.strictEqual(refusal.status, 'refused');
+      assert.strictEqual(refusal.reopenUnsupported, true);
+      assert.isFalse(window.client.received.some(frame => frame.type === 'selectionChanged'));
+      assert.isUndefined(harness.registry.get(backendHarnessSnapshotAtom(TARGET)).sessions[ref.sessionId]);
+      const [row] = yield* window.store<readonly StoreTrackedSession[]>('tracked', 'listTrackedSessions', {
+        launchTarget: TARGET,
+      });
+      assert.isTrue(decodeHistoryEntry(row.payload).archived);
+      const replacement = yield* openWindow(port, 'unsupported-reopen');
+      const restored = yield* until(() => replacement.client.received.find(frame => frame.type === 'windowRestored'));
+      assert.deepStrictEqual(restored.selected, previous);
+    }).pipe(Effect.scoped, TestClock.withLive),
+  );
+
   it.effect(
     'selects a failed activation so its defects remain visible, and preserves Selection with keepSelection',
     () =>
@@ -1411,12 +1454,171 @@ await import(${JSON.stringify(pathToFileURL(MOCK_ENTRY).href)});`,
       yield* peer.session(ref, state => state.session === null);
       yield* peer.session(held, state => state.session?.status === 'active');
 
+      const dropped = yield* openWindow(port, 'activate-orphan');
+      const firstRestore = yield* until(() => dropped.client.received.find(frame => frame.type === 'windowRestored'));
+      assert.deepStrictEqual(firstRestore.reopen, ref);
+      dropped.client.close();
+      yield* Effect.promise(() => dropped.client.waitClosed);
+
       const reconnected = yield* openWindow(port, 'activate-orphan');
       const restored = yield* until(() => reconnected.client.received.find(frame => frame.type === 'windowRestored'));
       assert.deepStrictEqual(restored.reopen, ref);
       assert.strictEqual((yield* reconnected.command('reopen', 'activate', ref)).status, 'ok');
       yield* Deferred.succeed(resume, undefined);
       yield* peer.session(ref, state => state.session?.status === 'active' && texts(state).includes('Four.'));
+    }).pipe(Effect.scoped, TestClock.withLive),
+  );
+
+  it.effect('rolls back an interrupted directories reload and never tries to reopen the orphan again', () =>
+    Effect.gen(function* () {
+      const started = Deferred.makeUnsafe<undefined>();
+      let binds = 0;
+      let abandoned = 0;
+      let editing = false;
+      const revoked: string[] = [];
+      const { harness, home, open, port } = yield* hubWith('load-history', {
+        beforeMcpBind: () => {
+          if (!editing) return Effect.void;
+          binds += 1;
+          return Deferred.succeed(started, undefined).pipe(Effect.andThen(Effect.never));
+        },
+        onMcpAbandon: () => {
+          abandoned += 1;
+        },
+        revoked,
+      });
+      updateHarnessSnapshot(harness.registry, TARGET, snapshot => ({
+        ...snapshot,
+        agentCapabilities: { ...snapshot.agentCapabilities, sessionAdditionalDirectories: true },
+      }));
+      const ref: SessionKey = { launchTarget: TARGET, sessionId: 'history-session-1' };
+      const peer = yield* openWindow(port, 'directory-peer');
+      const held = yield* open;
+      peer.select(held);
+      peer.subscribe(held);
+      peer.subscribe(ref);
+      const owner = yield* openWindow(port, 'directory-owner');
+      const previous = [join(home, 'previous')];
+      yield* owner.store('track', 'createTrackedSession', {
+        launchTarget: TARGET,
+        membership: { _tag: 'projectless' },
+        origin: 'imported',
+        record: { cwd: join(home, 'workspace'), sessionId: ref.sessionId, additionalDirectories: previous },
+      });
+      assert.strictEqual((yield* owner.command('activate', 'activate', ref)).status, 'ok');
+      editing = true;
+      peer.client.send({
+        commandId: 'edit',
+        input: { ...ref, directories: [join(home, 'replacement')] },
+        op: 'applyDirectories',
+        type: 'command',
+      });
+      yield* Deferred.await(started);
+      yield* peer.session(ref, state => state.session?.status === 'activating');
+
+      owner.client.close();
+      yield* peer.session(ref, state => state.session === null);
+      yield* until(() => peer.client.received.find(frame => frame.commandId === 'edit'));
+      yield* until(() => (revoked.filter(id => id === ref.sessionId).length === 2 ? true : undefined));
+      const snapshot = harness.registry.get(backendHarnessSnapshotAtom(TARGET));
+      assert.deepStrictEqual(
+        snapshot.sessionHistory.find(entry => entry.sessionId === ref.sessionId)?.additionalDirectories,
+        previous,
+      );
+      assert.strictEqual(binds, 1);
+      assert.strictEqual(abandoned, 1);
+      yield* peer.session(held, state => state.session?.status === 'active');
+    }).pipe(Effect.scoped, TestClock.withLive),
+  );
+
+  it.effect('continues the Provider restart after cancelling an orphaned internal reopen', () =>
+    Effect.gen(function* () {
+      const started = Deferred.makeUnsafe<undefined>();
+      const revoked: string[] = [];
+      let gateNextLoad = false;
+      const { home, port } = yield* hubWith('load-history', {
+        beforeMcpBegin: () => {
+          if (!gateNextLoad) return Effect.void;
+          gateNextLoad = false;
+          return Deferred.succeed(started, undefined).pipe(Effect.andThen(Effect.never));
+        },
+        revoked,
+      });
+      const ref: SessionKey = { launchTarget: TARGET, sessionId: 'history-session-1' };
+      const owner = yield* openWindow(port, 'restart-owner');
+      const peer = yield* openWindow(port, 'restart-peer');
+      peer.subscribe(ref);
+      yield* owner.store('track', 'createTrackedSession', {
+        launchTarget: TARGET,
+        membership: { _tag: 'projectless' },
+        origin: 'imported',
+        record: { cwd: join(home, 'workspace'), sessionId: ref.sessionId },
+      });
+      assert.strictEqual((yield* owner.command('activate', 'activate', ref)).status, 'ok');
+      gateNextLoad = true;
+      peer.client.send({
+        commandId: 'restart',
+        input: { launchTarget: TARGET },
+        op: 'restartProvider',
+        type: 'command',
+      });
+      yield* Deferred.await(started);
+      yield* peer.session(ref, state => state.session?.status === 'activating');
+
+      owner.client.close();
+      const restarted = yield* until(() => peer.client.received.find(frame => frame.commandId === 'restart'));
+      assert.strictEqual(restarted.status, 'ok');
+      yield* peer.session(ref, state => state.session === null);
+      yield* until(() => (revoked.includes(ref.sessionId) ? true : undefined));
+      assert.strictEqual((yield* peer.command('after-restart', 'activate', ref)).status, 'ok');
+      yield* peer.session(ref, state => state.session?.status === 'active');
+    }).pipe(Effect.scoped, TestClock.withLive),
+  );
+
+  it.effect('releases a refused Archive when its last attachment expires', () =>
+    Effect.gen(function* () {
+      const revoked: string[] = [];
+      const { harness, home, open, port } = yield* hubWith('permission', { params: 'close=true', revoked });
+      const original = yield* openWindow(port, 'archive-owner');
+      const remaining = yield* openWindow(port, 'archive-peer');
+      const observer = yield* openWindow(port, 'archive-observer');
+      const sent = yield* original.command('first', 'firstSend', { cwd: home, launchTarget: TARGET, text: 'go' });
+      assert.strictEqual(sent.status, 'accepted');
+      const ref = sent.session as SessionKey;
+      const sentinel = yield* open;
+      const held = yield* open;
+      original.select(sentinel);
+      remaining.select(ref);
+      observer.select(held);
+      observer.subscribe(sentinel);
+      observer.subscribe(held);
+      remaining.subscribe(ref);
+      yield* remaining.session(ref, waiting);
+      assert.strictEqual((yield* remaining.command('cancel', 'cancel', ref)).status, 'ok');
+      yield* remaining.session(ref, state => state.session?.pendingClientRequest === undefined);
+      updateHarnessSnapshot(harness.registry, TARGET, snapshot => ({
+        ...snapshot,
+        agentCapabilities: { ...snapshot.agentCapabilities, sessionArchive: true },
+      }));
+      assert.strictEqual((yield* remaining.command('archive', 'archiveSession', ref)).status, 'failed');
+      yield* remaining.session(ref, state => state.session === null);
+      yield* observer.session(sentinel, state => state.session?.status === 'active');
+
+      original.client.close();
+      yield* until(() => (revoked.includes(sentinel.sessionId) ? true : undefined));
+      assert.notInclude(revoked, ref.sessionId);
+      remaining.client.close();
+      yield* until(() => (revoked.includes(ref.sessionId) ? true : undefined));
+      yield* harness.revive(ref);
+      assert.deepStrictEqual(
+        revoked.filter(id => id === ref.sessionId),
+        [ref.sessionId],
+      );
+      const [row] = yield* observer.store<readonly StoreTrackedSession[]>('tracked', 'listTrackedSessions', {
+        launchTarget: TARGET,
+      });
+      assert.isTrue(decodeHistoryEntry(row.payload).archived);
+      yield* observer.session(held, state => state.session?.status === 'active');
     }).pipe(Effect.scoped, TestClock.withLive),
   );
 

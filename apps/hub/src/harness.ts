@@ -9,7 +9,11 @@ import {
   readWorkspaceFolders,
 } from '@lib/hoa-home';
 import { isSessionActiveOrActivating, isUsablePhase } from '@lib/orchestration/harness/acpSessionBootstrap';
-import type { NormalizedSessionInfo, SharedComposerDraft } from '@lib/orchestration/harness/acpSessionBootstrap';
+import type {
+  BackendHarnessSnapshot,
+  NormalizedSessionInfo,
+  SharedComposerDraft,
+} from '@lib/orchestration/harness/acpSessionBootstrap';
 import {
   ALL_AGENT_LAUNCH_TARGETS,
   MOUNTED_AGENT_LAUNCH_TARGETS,
@@ -111,7 +115,7 @@ import {
 import { sessionKey } from '@lib/orchestration/protocol';
 import type { ProviderCommand, SessionKey, StoreProject } from '@lib/orchestration/protocol';
 import { sessionAttributes } from '@lib/orchestration/telemetryKeys';
-import { Context, Deferred, Effect, FiberSet, Layer, Redacted, Schema, Semaphore } from 'effect';
+import { Context, Deferred, Effect, Exit, Fiber, FiberSet, Layer, Option, Redacted, Schema, Semaphore } from 'effect';
 import type { Duration, Scope } from 'effect';
 import { FileSystem } from 'effect/FileSystem';
 import { Path } from 'effect/Path';
@@ -157,12 +161,22 @@ export type HubHarnessOptions = {
   readonly deferSettingsLoad?: boolean;
 };
 
+class SessionReopenCancelled extends Schema.TaggedError<SessionReopenCancelled>()('SessionReopenCancelled', {}) {}
+
 export const makeHubHarness = Effect.fnUntraced(function* (
   options: HubHarnessOptions,
 ): Effect.fn.Return<HubHarness, never, Scope.Scope> {
   const mcp = options.mcp ?? noMcpSessions;
   const closeTimeout = options.closeTimeout ?? '10 seconds';
   const registry = AtomRegistry.make();
+  const archived = new Map<
+    string,
+    {
+      readonly ref: SessionKey;
+      readonly live: boolean;
+      readonly connection: BackendHarnessSnapshot['initializeResult'];
+    }
+  >();
   const connectionLostListeners = new Set<(launchTarget: AgentLaunchTarget) => void>();
   // Registered before the fibers: finalizers run in reverse, so Providers stop before their registry goes.
   yield* Effect.addFinalizer(() =>
@@ -221,6 +235,9 @@ export const makeHubHarness = Effect.fnUntraced(function* (
           mcp,
           onConfigOptionIndexPublished: () => undefined,
           onConnectionLost: () => {
+            for (const [key, entry] of archived) {
+              if (entry.ref.launchTarget === launchTarget) archived.delete(key);
+            }
             for (const listener of connectionLostListeners) listener(launchTarget);
           },
           onModelsAdded: () => undefined,
@@ -254,6 +271,40 @@ export const makeHubHarness = Effect.fnUntraced(function* (
 
   /** Sessions whose agent-side close is still under way; reviving one waits for it. */
   const closing = new Map<string, Deferred.Deferred<undefined>>();
+  const awaitClose = (ref: SessionKey) =>
+    Effect.suspend(() => {
+      const pending = closing.get(sessionKey(ref));
+      return pending === undefined ? Effect.void : Deferred.await(pending);
+    });
+  const reopens = new Map<string, Set<Fiber.Fiber<unknown, unknown>>>();
+
+  /** Run one Session's reopen independently of the Provider job or command that asked for it. */
+  const withReopen = <A, E, R>(ref: SessionKey, work: Effect.Effect<A, E, R>) =>
+    Effect.gen(function* () {
+      const key = sessionKey(ref);
+      const task = yield* Effect.forkChild(
+        Effect.withFiber((fiber): Effect.Effect<A, E | SessionReopenCancelled, R> => {
+          if (committedHarnessSnapshot(registry, ref.launchTarget).released?.has(ref.sessionId) === true) {
+            return Effect.fail(new SessionReopenCancelled({}));
+          }
+          const pending = reopens.get(key) ?? new Set<Fiber.Fiber<unknown, unknown>>();
+          pending.add(fiber);
+          reopens.set(key, pending);
+          return work.pipe(
+            Effect.ensuring(
+              Effect.sync(() => {
+                pending.delete(fiber);
+                if (pending.size === 0) reopens.delete(key);
+              }),
+            ),
+          );
+        }),
+        { startImmediately: true },
+      );
+      const result = yield* Fiber.await(task);
+      if (Exit.hasInterrupts(result)) return yield* new SessionReopenCancelled({});
+      return yield* result;
+    });
   /** Spawned subagent Session → parent Session, possibly on another launch target. One tree lives and dies together. */
   const parents = new Map<string, { readonly child: SessionKey; readonly parent: SessionKey }>();
 
@@ -305,24 +356,41 @@ export const makeHubHarness = Effect.fnUntraced(function* (
   const release = (refs: readonly SessionKey[]) => {
     const loaded = refs.flatMap(ref => {
       const snapshot = committedHarnessSnapshot(registry, ref.launchTarget);
+      const key = sessionKey(ref);
+      if (closing.has(key)) return [];
+      const retained = archived.get(key);
+      archived.delete(key);
+      const wasArchived = retained !== undefined && retained.connection === snapshot.initializeResult;
       const session = snapshot.sessions[ref.sessionId];
-      if (session === undefined) return [];
-      const live = sessionHasLiveWork(snapshot, session);
+      const pending = [...(reopens.get(key) ?? [])];
+      if (session === undefined && !wasArchived && pending.length === 0) return [];
+      const live = session === undefined ? wasArchived && retained.live : sessionHasLiveWork(snapshot, session);
       // Read now: releasing the parent drops them.
       const background = descendantSubagents(snapshot.subagents, ref.sessionId).filter(
         child => child.kind === 'native' && isWorking(child) && canCancelSubagent(child),
       );
       const parent = parents.get(sessionKey(ref))?.parent;
-      return [{ background, canClose: snapshot.agentCapabilities.sessionClose, live, parent, ref }];
+      return [
+        {
+          background,
+          canClose: (session !== undefined || wasArchived) && snapshot.agentCapabilities.sessionClose,
+          live,
+          parent,
+          pending,
+          ref,
+        },
+      ];
     });
     for (const ref of refs) parents.delete(sessionKey(ref));
-    const closes = loaded.map(({ background, canClose, live, parent, ref }) => {
+    const closes = loaded.map(({ background, canClose, live, parent, pending, ref }) => {
       const { launchTarget, sessionId } = ref;
       const done = Deferred.makeUnsafe<undefined>();
       closing.set(sessionKey(ref), done);
       // One write: the writer cancels every Pending interaction and ignores whatever arrives for the Session later.
       updateHarnessSnapshot(registry, launchTarget, current => releaseSession(current, sessionId));
       const cleanup = Effect.gen(function* () {
+        // A reopen may still be binding a credential or rolling back metadata. Finish it before revoking.
+        yield* Fiber.interruptAll(pending);
         if (live) yield* attempt(sessionRpc.cancelSession(launchTarget, sessionId));
         // `closeSession` revokes the MCP credential before it calls the agent.
         let closed = false;
@@ -391,6 +459,14 @@ export const makeHubHarness = Effect.fnUntraced(function* (
 
   const lifecycle = makeSessionLifecycle({
     cancelPrompt: cancelPromptTurn,
+    retainArchived: (ref, snapshot, session) => {
+      // Archive drops the snapshot even on ACP refusal. Attachments still own cleanup of the agent Session.
+      archived.set(sessionKey(ref), {
+        connection: snapshot.initializeResult,
+        live: sessionHasLiveWork(snapshot, session),
+        ref,
+      });
+    },
     clearSelection: () => Effect.void,
     endSpawnedChildren: (_, ref) => Effect.suspend(() => release(treeOf(ref).slice(1))),
     loadFolder: (_, { cwd, launchTarget, pinnedCwd, projectId }) =>
@@ -459,12 +535,15 @@ export const makeHubHarness = Effect.fnUntraced(function* (
   });
 
   const reopen = (ref: SessionKey, historyEntry?: NormalizedSessionInfo) =>
-    Effect.suspend(() => {
-      if (historyEntry !== undefined) {
-        updateHarnessSnapshot(registry, ref.launchTarget, current => upsertIntoSnapshot(current, { historyEntry }));
-      }
-      return lifecycle.reopenSession(registry, ref);
-    });
+    withReopen(
+      ref,
+      Effect.suspend(() => {
+        if (historyEntry !== undefined) {
+          updateHarnessSnapshot(registry, ref.launchTarget, current => upsertIntoSnapshot(current, { historyEntry }));
+        }
+        return lifecycle.reopenSession(registry, ref);
+      }),
+    );
 
   const applyDirectories = Effect.fnUntraced(function* (
     ref: SessionKey,
@@ -542,42 +621,46 @@ export const makeHubHarness = Effect.fnUntraced(function* (
         }),
       ),
     );
-    return yield* reloadSessionDirectories(
-      Effect.sync(() => {
-        updateHarnessSnapshot(registry, launchTarget, current => {
-          const inactive = markSessionInactive(current, sessionId);
-          const live = inactive.sessions[sessionId];
-          if (live === undefined) return inactive;
-          const { additionalDirectories: _old, ...metadata } = live;
-          return {
-            ...inactive,
-            sessions: {
-              ...inactive.sessions,
-              [sessionId]: {
-                ...metadata,
-                ...(wanted.length === 0 ? {} : { additionalDirectories: wanted }),
-                directoriesEdited: true,
+    return yield* withReopen(
+      ref,
+      reloadSessionDirectories(
+        Effect.sync(() => {
+          updateHarnessSnapshot(registry, launchTarget, current => {
+            const inactive = markSessionInactive(current, sessionId);
+            const live = inactive.sessions[sessionId];
+            if (live === undefined) return inactive;
+            const { additionalDirectories: _old, ...metadata } = live;
+            return {
+              ...inactive,
+              sessions: {
+                ...inactive.sessions,
+                [sessionId]: {
+                  ...metadata,
+                  ...(wanted.length === 0 ? {} : { additionalDirectories: wanted }),
+                  directoriesEdited: true,
+                },
               },
-            },
-          };
-        });
-        write(next);
-        return wanted;
-      }),
-      lifecycle.reopenSession(registry, ref, inPlace),
-      Effect.sync(() => {
-        updateHarnessSnapshot(registry, launchTarget, current => {
-          const { [sessionId]: _failed, ...sessions } = current.sessions;
-          return { ...current, sessions };
-        });
-        write(entry);
-      }),
+            };
+          });
+          write(next);
+          return wanted;
+        }),
+        lifecycle.reopenSession(registry, ref, inPlace),
+        Effect.sync(() => {
+          updateHarnessSnapshot(registry, launchTarget, current => {
+            const { [sessionId]: _failed, ...sessions } = current.sessions;
+            return { ...current, sessions };
+          });
+          write(entry);
+        }),
+      ),
     );
   });
 
   const restart = Effect.fnUntraced(function* (
     launchTarget: AgentLaunchTarget,
     selected: (ref: SessionKey) => boolean,
+    isHeld: (ref: SessionKey) => boolean,
     onClosed: (ref: SessionKey) => void,
     trackedHistory: TrackedHistory,
     index?: Parameters<typeof sessionRpc.publishRescannedIndex>[1],
@@ -601,10 +684,8 @@ export const makeHubHarness = Effect.fnUntraced(function* (
     if (index !== undefined) yield* sessionRpc.publishRescannedIndex(launchTarget, index);
     for (const ref of active) {
       if (!children.has(sessionKey(ref)) && (index !== undefined || selected(ref))) {
-        yield* trackedHistory(ref).pipe(
-          Effect.flatMap(historyEntry => reopen(ref, historyEntry)),
-          Effect.ignore,
-        );
+        const history = yield* trackedHistory(ref).pipe(Effect.option);
+        if (isHeld(ref) && Option.isSome(history)) yield* reopen(ref, history.value).pipe(Effect.ignore);
       }
     }
   });
@@ -644,6 +725,7 @@ export const makeHubHarness = Effect.fnUntraced(function* (
     launchTarget: AgentLaunchTarget,
     op: ProviderCommand['op'],
     selected: (ref: SessionKey) => boolean,
+    isHeld: (ref: SessionKey) => boolean,
     onClosed: (ref: SessionKey) => void,
     trackedHistory: TrackedHistory,
     isCurrent: () => boolean,
@@ -671,7 +753,7 @@ export const makeHubHarness = Effect.fnUntraced(function* (
         return;
       case 'restartProvider':
       case 'recheckProvider':
-        yield* restart(launchTarget, selected, onClosed, trackedHistory);
+        yield* restart(launchTarget, selected, isHeld, onClosed, trackedHistory);
         return;
       case 'rescanModels': {
         const index = yield* sessionRpc.probeConfigOptionIndex(launchTarget, probeFreshConfigOptionIndex(launchTarget));
@@ -685,7 +767,7 @@ export const makeHubHarness = Effect.fnUntraced(function* (
         ) {
           return yield* new EmptySessionBlocksRescan({});
         }
-        yield* restart(launchTarget, selected, onClosed, trackedHistory, index);
+        yield* restart(launchTarget, selected, isHeld, onClosed, trackedHistory, index);
         return;
       }
       case 'downloadProvider': {
@@ -714,7 +796,7 @@ export const makeHubHarness = Effect.fnUntraced(function* (
           job: { _tag: 'Installing' as const, version },
         }));
         yield* activateDownloadedRuntime(launchTarget, version);
-        yield* restart(launchTarget, selected, onClosed, trackedHistory);
+        yield* restart(launchTarget, selected, isHeld, onClosed, trackedHistory);
         yield* purgeSupersededRuntimes(launchTarget);
         return;
       }
@@ -832,7 +914,10 @@ export const makeHubHarness = Effect.fnUntraced(function* (
           updateHarnessSnapshot(registry, launchTarget, current =>
             upsertIntoSnapshot(current, { historyEntry: entry }),
           );
-          const reopened = yield* lifecycle.reopenSession(registry, ref, { expectedCwd: cwd, forceLoad: true });
+          const reopened = yield* withReopen(
+            ref,
+            lifecycle.reopenSession(registry, ref, { expectedCwd: cwd, forceLoad: true }),
+          );
           return reopened._tag === 'Activated';
         }),
       ),
@@ -878,12 +963,11 @@ export const makeHubHarness = Effect.fnUntraced(function* (
     /** Orphan cleanup of a whole tree. Sessions on the same Providers outside it keep running. */
     releaseTree: (root: SessionKey): Effect.Effect<void> => Effect.suspend(() => release(treeOf(root))),
 
+    awaitClose,
+
     /** Let a released Session be opened again, after its close attempt settled or timed out. */
     revive: (ref: SessionKey): Effect.Effect<void> =>
-      Effect.suspend(() => {
-        const pending = closing.get(sessionKey(ref));
-        return pending === undefined ? Effect.void : Deferred.await(pending);
-      }).pipe(
+      awaitClose(ref).pipe(
         Effect.andThen(
           Effect.sync(() => {
             updateHarnessSnapshot(registry, ref.launchTarget, current => reviveSession(current, ref.sessionId));
@@ -931,7 +1015,7 @@ export const makeHubHarness = Effect.fnUntraced(function* (
     startProvider: launchTarget => run(providerLocks[launchTarget].withPermit(startProvider(launchTarget))),
 
     checkProviderUpdate: target => run(providerLocks[target].withPermit(checkProviderUpdate(target))),
-    providerJob: (launchTarget, op, selected, onClosed, trackedHistory, isCurrent) =>
+    providerJob: (launchTarget, op, selected, isHeld, onClosed, trackedHistory, isCurrent) =>
       run(
         providerLocks[launchTarget].withPermit(
           Effect.gen(function* () {
@@ -947,7 +1031,7 @@ export const makeHubHarness = Effect.fnUntraced(function* (
               }));
             }
             const result = yield* Effect.exit(
-              providerJob(launchTarget, op, selected, onClosed, trackedHistory, isCurrent),
+              providerJob(launchTarget, op, selected, isHeld, onClosed, trackedHistory, isCurrent),
             );
             yield* refreshProviderRequirements(launchTarget).pipe(Effect.ignore);
             if (runtimeJob) {
@@ -1058,6 +1142,7 @@ export const makeHubHarness = Effect.fnUntraced(function* (
 type TrackedHistory = (ref: SessionKey) => Effect.Effect<NormalizedSessionInfo | undefined, unknown>;
 
 export type HubHarness = {
+  readonly awaitClose: (ref: SessionKey) => Effect.Effect<void>;
   readonly onConnectionLost: (listener: (launchTarget: AgentLaunchTarget) => void) => () => void;
   readonly activate: (
     ref: SessionKey,
@@ -1140,6 +1225,7 @@ export type HubHarness = {
     target: AgentLaunchTarget,
     op: ProviderCommand['op'],
     selected: (ref: SessionKey) => boolean,
+    isHeld: (ref: SessionKey) => boolean,
     onClosed: (ref: SessionKey) => void,
     trackedHistory: TrackedHistory,
     isCurrent: () => boolean,

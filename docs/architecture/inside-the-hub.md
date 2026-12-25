@@ -209,9 +209,10 @@ sequenceDiagram
 The Hub records which windows are attached to which Sessions. The rules are in [Attachment: how long a session lives](./sessions-and-provider-runtimes.md#attachment-how-long-a-session-lives).
 
 - Attachment and subscription are separate. A window subscribes to what it is showing, and stays attached to Sessions it opened earlier.
-- Activate attaches the window and updates its Selection before Provider work starts. A background Activate keeps the current Selection. If the last attachment expires during activation, the Hub cancels the load.
+- Activate checks the Provider's reopen capabilities before changing Selection. For a supported Activate, the Hub attaches the window before loading the Session. A background Activate keeps the current Selection.
+- When the last attachment expires, the Hub interrupts any in-flight reopen before revoking the Session's MCP credentials. This covers Activate, an Additional directories reload, a reopen after relocation, and a reopen during Provider restart.
 - A Bound session, made for a draft that has not been sent, is attached to the window that owns the draft.
-- When a window's 5 seconds run out, the Hub drops its attachments and remembers its last Selection. Snoozing or deleting that Session clears the remembered Selection.
+- When a window's 5 seconds run out, the Hub drops its attachments and remembers its last Selection. If the reconnect socket drops before the window rejoins, the Hub offers the same Selection on the next reconnect. A new Selection, Snooze, or deletion can clear the remembered Selection.
 
 ### Commands
 

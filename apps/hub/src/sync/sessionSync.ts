@@ -4,7 +4,7 @@ import { isAbsolute } from 'node:path';
  * Session sync over `/clients`: the feeds and which windows hold which Sessions. A window is identified by its Window ID,
  * which outlives a socket: its attachments are dropped only once no socket of it has been back for the grace period.
  */
-import { isRewindPending } from '@lib/orchestration/harness/acpSessionBootstrap';
+import { isRewindPending, isUsablePhase } from '@lib/orchestration/harness/acpSessionBootstrap';
 import type { BackendHarnessSnapshot, SessionSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
 import { ALL_AGENT_LAUNCH_TARGETS } from '@lib/orchestration/harness/agentLaunchTarget';
 import type { ConfigOptionValues } from '@lib/orchestration/harness/configProbe';
@@ -58,7 +58,7 @@ import {
   resolveSessionDirectories,
   sameDirectories,
 } from '@lib/orchestration/harness/sessionDirectories';
-import { SessionCloseBlocked } from '@lib/orchestration/harness/sessionLifecycle';
+import { SessionCloseBlocked, sessionReopenMode } from '@lib/orchestration/harness/sessionLifecycle';
 import { getPromptSpan } from '@lib/orchestration/harness/sessionRpc';
 import type { ElicitationSummary } from '@lib/orchestration/harness/sessionUpdateReducer';
 import { sessionOrSubagentOf } from '@lib/orchestration/harness/subagentRouting';
@@ -156,6 +156,7 @@ type Window = {
   readonly attached: Map<string, SessionKey>;
   readonly bound: Map<string, BoundSlot>;
   readonly firstSends: Map<string, FirstSendReceipt>;
+  readonly awaitingActivation: Set<AbortController>;
   handoffCompletion: Extract<AttentionFrame['event'], { kind: 'handoff-completed' }> | undefined;
   selectionRevision: number;
   binding:
@@ -329,7 +330,9 @@ export const makeSessionSync = Effect.fnUntraced(function* (
   const expire = (window: Window): void => {
     window.expiry = undefined;
     window.generation += 1;
-    window.expiredSelection = window.selected;
+    for (const controller of window.awaitingActivation) controller.abort();
+    window.expiredSelection ??= window.selected;
+    window.selected = null;
     const mine = [...window.attached.values()];
     window.attached.clear();
     window.bound.clear();
@@ -377,6 +380,7 @@ export const makeSessionSync = Effect.fnUntraced(function* (
         expiredSelection: null,
         handoffRunning: undefined,
         attached: new Map(),
+        awaitingActivation: new Set(),
         bound: new Map(),
         firstSends: new Map(),
         handoffCompletion: undefined,
@@ -641,6 +645,7 @@ export const makeSessionSync = Effect.fnUntraced(function* (
   const select = (window: Window, selected: SessionKey | null): void => {
     window.selectionRevision += 1;
     window.selected = selected;
+    window.expiredSelection = null;
     if (selected !== null) window.attached.set(sessionKey(selected), selected);
     window.current?.send({ selected, type: 'selectionChanged' });
     notifyAttachmentChange();
@@ -654,10 +659,12 @@ export const makeSessionSync = Effect.fnUntraced(function* (
         window.attached.delete(key);
         window.bound.delete(key);
       }
-      if (window.expiredSelection !== null && sessionKey(window.expiredSelection) === key) {
-        window.expiredSelection = null;
+      if (
+        (window.expiredSelection !== null && sessionKey(window.expiredSelection) === key) ||
+        (window.selected !== null && sessionKey(window.selected) === key)
+      ) {
+        select(window, null);
       }
-      if (window.selected !== null && sessionKey(window.selected) === key) select(window, null);
     }
   };
 
@@ -1033,6 +1040,7 @@ export const makeSessionSync = Effect.fnUntraced(function* (
     command: SessionCommand,
     origin: Window,
     reply: CommandReply,
+    admitActivation?: () => boolean,
   ): Effect.Effect<unknown, unknown> => {
     const { input } = command;
     const { launchTarget, sessionId } = input;
@@ -1282,8 +1290,18 @@ export const makeSessionSync = Effect.fnUntraced(function* (
       case 'activate':
         return Effect.gen(function* () {
           yield* harness.startProvider(launchTarget);
-          yield* harness.revive(input);
           const history = yield* trackedHistory(input);
+          yield* harness.awaitClose(input);
+          const snapshot = committedHarnessSnapshot(harness.registry, launchTarget);
+          if (isUsablePhase(snapshot.phase) && sessionReopenMode(snapshot, sessionId) === 'unsupported') {
+            reply('refused', { reopenUnsupported: true });
+            return;
+          }
+          if (admitActivation?.() !== true) {
+            reply('refused');
+            return;
+          }
+          yield* harness.revive(input);
           const result = yield* harness.activate(input, history);
           if (history?.archived === true) {
             const current = committedHarnessSnapshot(harness.registry, launchTarget).sessionHistory.find(
@@ -1635,10 +1653,9 @@ export const makeSessionSync = Effect.fnUntraced(function* (
           if (known) {
             send({
               ...(window.expiredSelection === null ? {} : { reopen: window.expiredSelection }),
-              selected: window.selected,
+              selected: window.selected ?? window.expiredSelection,
               type: 'windowRestored',
             });
-            window.expiredSelection = null;
           }
         }
         const isCurrent = () =>
@@ -1941,7 +1958,6 @@ export const makeSessionSync = Effect.fnUntraced(function* (
                         if (showSession && window.selectionRevision === selectionRevision && isHeld(ref)) {
                           if (window.current === undefined && window.generation !== generation) {
                             // A peer held it through expiry. Remember where to reopen without renewing this attachment.
-                            window.selected = ref;
                             window.expiredSelection = ref;
                           } else {
                             select(window, ref);
@@ -2040,6 +2056,7 @@ export const makeSessionSync = Effect.fnUntraced(function* (
                       message.input.launchTarget,
                       message.op,
                       selectedInConnectedWindow,
+                      isHeld,
                       closed => {
                         closeAttachments([closed]);
                         subagents.forget(closed);
@@ -2070,9 +2087,11 @@ export const makeSessionSync = Effect.fnUntraced(function* (
                 reply('not-attached');
               } else {
                 markActive(window);
-                const command = runCommand(message, window, reply);
+                let admitActivation: (() => boolean) | undefined;
                 let activation: AbortController | undefined;
-                let work = command;
+                let trackActivation:
+                  | ((work: Effect.Effect<unknown, unknown>) => Effect.Effect<unknown, unknown>)
+                  | undefined;
                 if (message.op === 'activate') {
                   // Admission belongs to the socket's command order. The load belongs to the attached Session.
                   const { launchTarget, sessionId, keepSelection } = message.input;
@@ -2082,29 +2101,44 @@ export const makeSessionSync = Effect.fnUntraced(function* (
                   activation = controller;
                   const pending = activations.get(key) ?? new Set<AbortController>();
                   pending.add(controller);
+                  window.awaitingActivation.add(controller);
                   activations.set(key, pending);
-                  work = command.pipe(
-                    Effect.onInterrupt(() =>
-                      Effect.sync(() => {
-                        reply('refused');
-                      }),
-                    ),
-                    Effect.ensuring(
-                      Effect.sync(() => {
-                        pending.delete(controller);
-                        if (pending.size === 0) activations.delete(key);
-                      }),
-                    ),
-                  );
-                  if (keepSelection === true) {
-                    window.attached.set(key, ref);
-                    notifyAttachmentChange();
-                  } else {
-                    select(window, ref);
-                  }
+                  trackActivation = work =>
+                    work.pipe(
+                      Effect.onInterrupt(() =>
+                        Effect.sync(() => {
+                          reply('refused');
+                        }),
+                      ),
+                      Effect.ensuring(
+                        Effect.sync(() => {
+                          pending.delete(controller);
+                          window.awaitingActivation.delete(controller);
+                          if (pending.size === 0) activations.delete(key);
+                        }),
+                      ),
+                    );
+                  const { generation } = window;
+                  if (keepSelection !== true) window.selectionRevision += 1;
+                  const revision = window.selectionRevision;
+                  admitActivation = () => {
+                    if (window.generation !== generation) return false;
+                    window.awaitingActivation.delete(controller);
+                    if (keepSelection !== true && window.selectionRevision === revision) {
+                      select(window, ref);
+                    } else {
+                      window.attached.set(key, ref);
+                      if (window.expiredSelection !== null && sessionKey(window.expiredSelection) === key) {
+                        window.expiredSelection = null;
+                      }
+                      notifyAttachmentChange();
+                    }
+                    return true;
+                  };
                 }
+                const command = runCommand(message, window, reply, admitActivation);
                 fork(
-                  work.pipe(
+                  (trackActivation?.(command) ?? command).pipe(
                     Effect.catch(error =>
                       Effect.sync(() => {
                         if (error instanceof DirectoryEditRefused) {
@@ -2146,6 +2180,7 @@ export const makeSessionSync = Effect.fnUntraced(function* (
               }
               window.selectionRevision += 1;
               window.selected = message.selected;
+              window.expiredSelection = null;
               markActive(window);
               // Switching chats keeps the earlier attachments.
               if (message.selected !== null) window.attached.set(sessionKey(message.selected), message.selected);

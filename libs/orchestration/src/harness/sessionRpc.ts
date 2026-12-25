@@ -418,8 +418,10 @@ export const loadSession = Effect.fn('loadSession')(
       ...mcp.params,
       ...prompt,
       sessionId,
-    }).pipe(Effect.onError(() => mcp.abandon));
-    yield* mcp.bind(sessionId);
+    }).pipe(
+      Effect.tap(() => mcp.bind(sessionId)),
+      Effect.onError(() => mcp.abandon),
+    );
     return result;
   },
   (effect, launchTarget, sessionId) =>
@@ -445,8 +447,10 @@ export const resumeSession = Effect.fn('resumeSession')(
       ...mcp.params,
       ...prompt,
       sessionId,
-    }).pipe(Effect.onError(() => mcp.abandon));
-    yield* mcp.bind(sessionId);
+    }).pipe(
+      Effect.tap(() => mcp.bind(sessionId)),
+      Effect.onError(() => mcp.abandon),
+    );
     return result;
   },
   (effect, launchTarget, sessionId) =>

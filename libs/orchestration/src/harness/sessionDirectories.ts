@@ -1,5 +1,5 @@
 import { defaultProjectName } from '@lib/hoa-home';
-import { Effect, Schema } from 'effect';
+import { Effect, Exit, Schema } from 'effect';
 
 /**
  * Additional directories (glossary): absolute directories handed to the Agent beyond the Session cwd, and the optional
@@ -106,10 +106,18 @@ export const reloadSessionDirectories = Effect.fnUntraced(function* <A, E, R, ER
   reopen: Effect.Effect<{ readonly _tag: string }, EReopen, RReopen>,
   restore: Effect.Effect<void>,
 ) {
-  const edit = yield* write;
-  const result = yield* Effect.exit(reopen);
-  if (result._tag === 'Success' && result.value._tag === 'Activated') return edit;
-  yield* restore;
-  yield* reopen.pipe(Effect.ignore);
-  return yield* new DirectoryEditRefused({ reason: 'reload-rolled-back' });
+  return yield* Effect.uninterruptibleMask(interruptible =>
+    Effect.gen(function* () {
+      const edit = yield* write;
+      const result = yield* interruptible(reopen).pipe(
+        Effect.onInterrupt(() => restore),
+        Effect.exit,
+      );
+      if (result._tag === 'Success' && result.value._tag === 'Activated') return edit;
+      if (Exit.hasInterrupts(result)) return yield* Effect.interrupt;
+      yield* restore;
+      yield* interruptible(reopen).pipe(Effect.ignore);
+      return yield* new DirectoryEditRefused({ reason: 'reload-rolled-back' });
+    }),
+  );
 });

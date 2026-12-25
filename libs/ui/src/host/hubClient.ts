@@ -5,6 +5,7 @@
 import { appSessionId, WindowId } from '@lib/context-services';
 import type { BuildTarget, HostServices, OS } from '@lib/context-services';
 import { homeDisplayPath, resolveHome } from '@lib/hoa-home';
+import { unsupportedReopenMessage } from '@lib/orchestration/harness/sessionLifecycle';
 import { annotateLaunchTargetLogs } from '@lib/orchestration/harness/sessionTelemetry';
 import {
   clientsQuery,
@@ -60,6 +61,7 @@ import {
   offlineSelectionClearAtom,
   virtualSessionAtom,
 } from '../atoms/virtualSession.atoms.ts';
+import { reportClientError } from '../components/reportClientError.ts';
 import { installHub, onHubRetryRequested, setHubAvailability } from './hubConnection.ts';
 import type { HubConnection } from './hubConnection.ts';
 import { hubControlAtom, hubFeedsAtom, hubSelectionAtom, hubSessionModeAtom } from './hubControl.ts';
@@ -714,12 +716,8 @@ const connectOnce = Effect.fnUntraced(function* <R>(options: HubClientOptions<R>
             yield* control.command({ op: 'activate', input: reopen }).pipe(
               Effect.tap(result =>
                 Effect.sync(() => {
-                  if (
-                    result?.status !== 'ok' &&
-                    selection?._tag === 'Session' &&
-                    registry.get(selectedAtom) === selection
-                  ) {
-                    registry.set(selectedAtom, undefined);
+                  if (result?.reopenUnsupported === true) {
+                    reportClientError(new Error(unsupportedReopenMessage));
                   }
                 }),
               ),
