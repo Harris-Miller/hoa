@@ -144,7 +144,7 @@ export const makeComposerCommands = (
     first: Pick<SharedComposerDraft, 'attachments' | 'text'>,
     next: Pick<SharedComposerDraft, 'attachments' | 'text'>,
   ) => ({
-    attachments: [...new Map([...first.attachments, ...next.attachments].map(item => [item.id, item])).values()],
+    attachments: [...first.attachments, ...next.attachments],
     text: [first.text, next.text].filter(text => text !== '').join('\n'),
   });
 
@@ -295,7 +295,11 @@ export const makeComposerCommands = (
               (total, image) => total + (uploaded.get(image.id)?.byteLength ?? 0),
               0,
             );
-            if (joined.attachments.length > IMAGE_ATTACH_MAX_COUNT || bytes > IMAGE_ATTACH_MAX_BYTES_TOTAL) {
+            if (
+              !validRefs(input, joined.attachments) ||
+              joined.attachments.length > IMAGE_ATTACH_MAX_COUNT ||
+              bytes > IMAGE_ATTACH_MAX_BYTES_TOTAL
+            ) {
               return ['refused', current] as const;
             }
             return [

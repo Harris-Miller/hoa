@@ -3,7 +3,7 @@
  * Live agent handles are registered with sessionRpc for the attempt's scope; every attempt ends with Connection lost.
  * Inbound session/update is forwarded whole; Session update apply owns demux.
  */
-import { connectAcpAgent } from '@lib/effect-acp';
+import { connectAcpAgent, TransportError } from '@lib/effect-acp';
 import type {
   CreateElicitationRequestBody,
   CreateElicitationResponseBody,
@@ -162,13 +162,15 @@ const bootstrapOnce = Effect.fn('bootstrapOnce', { root: true })(
     handlers.onPhase('ready');
     yield* Effect.logInfo('ACP harness ready');
     onReady();
+    const exitCode = yield* connection.handle.exitCode;
+    return yield* TransportError.make({ message: `ACP child process exited with code ${String(exitCode)}` });
   },
   (effect, launchTarget) =>
     effect.pipe(Effect.annotateLogs({ [ACP_LAUNCH_TARGET]: launchTarget, [CODE_NAMESPACE]: 'backendHarness' })),
 );
 
 /**
- * Spawns an ACP agent, bootstraps a session, and blocks until interrupted. Retries up to 3 times on failure.
+ * Spawns an ACP agent, bootstraps a session, and watches for process exit. Retries up to 3 times on failure.
  * Process lifetime is owned by `BackendLifecycle`; interruption kills the process tree and awaits exit.
  */
 export const runBackendHarness = Effect.fnUntraced(
@@ -182,7 +184,6 @@ export const runBackendHarness = Effect.fnUntraced(
         bootstrapOnce(launchTarget, handlers, () => {
           consecutiveFailures.count = 0;
         }).pipe(
-          Effect.andThen(Effect.never),
           Effect.scoped,
           Effect.catchTag('MissingLaunchPrerequisite', (error: MissingLaunchPrerequisite) =>
             Effect.gen(function* () {
@@ -203,7 +204,7 @@ export const runBackendHarness = Effect.fnUntraced(
         ),
       );
       if (Exit.isSuccess(exit)) {
-        // MissingLaunchPrerequisite is terminal until Restart; Effect.never never succeeds.
+        // MissingLaunchPrerequisite and VendorNotAuthenticated are terminal until Restart.
         return;
       }
 

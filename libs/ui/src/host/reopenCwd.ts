@@ -4,20 +4,11 @@
  */
 import { isSessionActiveOrActivating } from '@lib/orchestration/harness/acpSessionBootstrap';
 import type { SessionStatus } from '@lib/orchestration/harness/acpSessionBootstrap';
-import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
-import { effectiveCwdOf } from '@lib/orchestration/harness/sessionLifecycle';
+import { effectiveCwdOf, honorsReopenCwd } from '@lib/orchestration/harness/sessionLifecycle';
 
 type Cwds = { readonly cwd: string; readonly reopenCwd?: string | null | undefined };
 
-/**
- * Providers verified to run a reopened session in a different folder, with its transcript, over both `session/load` and
- * `session/resume` (claude-agent-acp 0.119.2, codex-acp 2.17.0). Add one only after checking its real runtime.
- */
-const HONORS_REOPEN_CWD: ReadonlySet<AgentLaunchTarget> = new Set(['claude-agent-acp', 'codex-acp']);
-
-export const honorsReopenCwd = (launchTarget: AgentLaunchTarget): boolean => HONORS_REOPEN_CWD.has(launchTarget);
-
-export { effectiveCwdOf };
+export { effectiveCwdOf, honorsReopenCwd };
 
 /** An open session still running in the folder it had before a move. */
 export const needsReopen = (

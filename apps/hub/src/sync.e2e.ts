@@ -15,6 +15,7 @@ import {
   endRewind,
   raisePermission,
 } from '@lib/orchestration/harness/harnessStateTransitions';
+import { decodeHistoryEntry } from '@lib/orchestration/harness/historyEntry';
 import { pendingPermission } from '@lib/orchestration/harness/pendingInteractions';
 import { rpcWireLogAtom } from '@lib/orchestration/harness/rpcWireLog';
 import { initialSubagentSnapshot } from '@lib/orchestration/harness/subagent';
@@ -24,6 +25,8 @@ import type {
   FeedRef,
   SessionFeedState,
   SessionKey,
+  StoreProject,
+  StoreTrackedSession,
   SummaryFeedState,
 } from '@lib/orchestration/protocol';
 import { Deferred, Effect, Fiber, Schedule } from 'effect';
@@ -134,6 +137,21 @@ const openWindow = (port: number, windowId: string) =>
     return {
       chunks,
       client,
+      command: (commandId: string, op: string, input: object) => {
+        client.send({ commandId, input, op, type: 'command' });
+        return until(() =>
+          client.received.find(frame => frame.commandId === commandId && frame.type === 'commandResult'),
+        );
+      },
+      store: <A>(requestId: string, op: string, input: object) => {
+        client.send({ input, op, requestId, type: 'store' });
+        return until(() => client.received.find(frame => frame.requestId === requestId)).pipe(
+          Effect.map(frame => {
+            assert.isTrue(frame.ok);
+            return frame.value as A;
+          }),
+        );
+      },
       gaps,
       hold: (value: boolean) => {
         holding = value;
@@ -473,6 +491,9 @@ describe('session sync', () => {
       const original = '{"providerEnabled":{}}\n';
       writeFileSync(settings, original);
       const window = yield* openWindow(port, 'provider-window');
+      const draft = { cwd: join(home, 'workspace'), launchTarget: TARGET };
+      const bound = yield* window.command('bind-before-disable', 'bindSession', draft);
+      assert.strictEqual(bound.status, 'ok');
       window.client.send({ feed: { kind: 'summary' }, type: 'subscribe' });
       window.client.send({
         commandId: 'disable',
@@ -496,54 +517,155 @@ describe('session sync', () => {
         'ok',
       );
       yield* window.summary(state => state.providers[TARGET].desired === 'running');
+      assert.strictEqual((yield* window.command('bind-after-enable', 'bindSession', draft)).status, 'ok');
       assert.strictEqual(readFileSync(settings, 'utf8'), original);
     }).pipe(Effect.scoped),
   );
 
-  it.live('materializes, tracks, attaches and prompts a Session with the first Send', () =>
+  it.live('refuses First Send from a lost Bound slot while preserving its replacement', () =>
     Effect.gen(function* () {
-      const { home, port } = yield* hubWith('permission');
+      const { harness, home, port } = yield* hubWith('permission', { params: 'config=true' });
+      const window = yield* openWindow(port, 'lost-first-send');
+      const input = { cwd: join(home, 'workspace'), launchTarget: TARGET };
+      const bound = yield* window.command('bind', 'bindSession', input);
+      assert.strictEqual(bound.status, 'ok');
+      const reachedConfig = Deferred.makeUnsafe<undefined>();
+      const continueConfig = Deferred.makeUnsafe<undefined>();
+      const { applyConfig } = harness;
+      Object.assign(harness, {
+        applyConfig: ((...args) =>
+          Deferred.succeed(reachedConfig, undefined).pipe(
+            Effect.andThen(Deferred.await(continueConfig)),
+            Effect.andThen(applyConfig(...args)),
+          )) satisfies typeof applyConfig,
+      });
+      const oldSend = yield* window
+        .command('old-send', 'firstSend', {
+          ...input,
+          boundSessionId: (bound.session as SessionKey).sessionId,
+          config: { model: 'other-model' },
+          text: 'old',
+        })
+        .pipe(Effect.forkScoped);
+      yield* Deferred.await(reachedConfig);
+      assert.strictEqual(
+        (yield* window.command('stop-provider', 'disableProvider', { launchTarget: TARGET })).status,
+        'ok',
+      );
+      assert.strictEqual(
+        (yield* window.command('start-provider', 'enableProvider', { launchTarget: TARGET })).status,
+        'ok',
+      );
+      const rebound = yield* window.command('rebind', 'bindSession', input);
+      assert.strictEqual(rebound.status, 'ok');
+      yield* Deferred.succeed(continueConfig, undefined);
+      assert.strictEqual((yield* Fiber.join(oldSend)).status, 'refused');
+      const id = (rebound.session as SessionKey).sessionId;
+      const fresh = yield* window.command('fresh-send', 'firstSend', { ...input, boundSessionId: id, text: 'fresh' });
+      assert.strictEqual(fresh.status, 'accepted');
+      const rows = yield* window.store<readonly StoreTrackedSession[]>('read', 'listTrackedSessions', {
+        launchTarget: TARGET,
+      });
+      assert.deepStrictEqual(
+        rows.map(row => [row.sessionId, decodeHistoryEntry(row.payload).configValues]),
+        [[id, { model: 'mock-model' }]],
+      );
+    }).pipe(Effect.scoped),
+  );
+
+  it.live('tracks the First Send configuration and system prompt, then persists archive even when ACP refuses', () =>
+    Effect.gen(function* () {
+      const { harness, home, port } = yield* hubWith('permission', { params: 'config=true,systemPrompt=true' });
       const cwd = join(home, 'workspace');
       const window = yield* openWindow(port, 'first-send');
-      window.client.send({
-        commandId: 'first',
-        input: { cwd, launchTarget: TARGET, text: 'first prompt' },
-        op: 'firstSend',
-        type: 'command',
+      const systemPrompt = { name: 'Test instructions', text: '  Use this exact text.  ' };
+      const result = yield* window.command('first', 'firstSend', {
+        config: { mode: 'build' },
+        cwd,
+        launchTarget: TARGET,
+        systemPrompt,
+        text: 'first prompt',
       });
-      const result = yield* until(() => window.client.received.find(frame => frame.commandId === 'first'));
       assert.strictEqual(result.status, 'accepted');
       const ref = result.session as SessionKey;
       window.subscribe(ref);
       yield* window.session(ref, waiting);
-      window.client.send({
-        input: { launchTarget: TARGET },
-        op: 'listTrackedSessions',
-        requestId: 'tracked',
-        type: 'store',
-      });
-      const tracked = yield* until(() => window.client.received.find(frame => frame.requestId === 'tracked'));
-      assert.isTrue(tracked.ok);
-      assert.isTrue((tracked.value as { sessionId: string }[]).some(row => row.sessionId === ref.sessionId));
-      window.client.send({
-        commandId: 'next-bind',
-        input: { cwd, launchTarget: TARGET },
-        op: 'bindSession',
-        type: 'command',
-      });
+      const read = (id: string) =>
+        window
+          .store<readonly StoreTrackedSession[]>(id, 'listTrackedSessions', { launchTarget: TARGET })
+          .pipe(Effect.map(rows => decodeHistoryEntry(rows.find(row => row.sessionId === ref.sessionId)!.payload)));
+      const first = yield* read('tracked');
+      assert.deepStrictEqual(first.configValues, { model: 'mock-model' });
+      assert.deepStrictEqual(first.systemPrompt, systemPrompt);
+      assert.isTrue(
+        harness.registry
+          .get(rpcWireLogAtom(TARGET))
+          .some(entry => entry.direction === 'out' && JSON.stringify(entry.message).includes('"systemPrompt":')),
+      );
+      assert.strictEqual((yield* window.command('cancel-first', 'cancel', ref)).status, 'ok');
+      yield* window.session(ref, state => state.session?.pendingClientRequest === undefined);
       assert.strictEqual(
-        yield* until(() => window.client.received.find(frame => frame.commandId === 'next-bind')?.status),
+        (yield* window.command('change-model', 'setConfig', {
+          ...ref,
+          change: { configId: 'model', type: 'select', value: 'other-model' },
+        })).status,
         'ok',
       );
-      window.client.send({ commandId: 'archive-first', input: ref, op: 'archiveSession', type: 'command' });
+      assert.deepStrictEqual((yield* read('after-edit')).configValues, { model: 'mock-model' });
+      const nextBind = yield* window.command('next-bind', 'bindSession', { cwd, launchTarget: TARGET });
+      assert.strictEqual(nextBind.status, 'ok');
+
+      // Mock ACP does not implement either AIR method. Advertise them to exercise the RPC failure paths.
+      updateHarnessSnapshot(harness.registry, TARGET, current => ({
+        ...current,
+        agentCapabilities: { ...current.agentCapabilities, sessionArchive: true, sessionRename: true },
+      }));
       assert.strictEqual(
-        yield* until(() => window.client.received.find(frame => frame.commandId === 'archive-first')?.status),
-        'ok',
+        (yield* window.command('rename-first', 'renameSession', { ...ref, title: 'Refused' })).status,
+        'failed',
       );
-      window.client.send({ commandId: 'cancel-first', input: ref, op: 'cancel', type: 'command' });
-      assert.strictEqual(
-        yield* until(() => window.client.received.find(frame => frame.commandId === 'cancel-first')?.status),
-        'ok',
+      assert.strictEqual((yield* read('after-rename')).title, first.title);
+      assert.strictEqual((yield* window.command('archive-first', 'archiveSession', ref)).status, 'failed');
+      assert.isTrue((yield* read('after-archive')).archived);
+      assert.isTrue(window.client.received.some(frame => frame.type === 'selectionChanged' && frame.selected === null));
+    }).pipe(Effect.scoped),
+  );
+
+  it.live('reopens an archived Session from its Project folder when the stored cwd is missing', () =>
+    Effect.gen(function* () {
+      const { harness, home, port } = yield* hubWith('load-history');
+      const cwd = join(home, 'workspace');
+      const window = yield* openWindow(port, 'project-fallback');
+      const workspaceFile = join(home, 'project.code-workspace');
+      writeFileSync(workspaceFile, JSON.stringify({ folders: [{ path: cwd }] }));
+      const project = yield* window.store<StoreProject>('project', 'createProject', {
+        _tag: 'workspace',
+        name: 'Workspace Project',
+        workspaceFile,
+      });
+      const ref = { launchTarget: TARGET, sessionId: 'history-session-1' };
+      const missingCwd = join(cwd, 'deleted-worktree');
+      yield* window.store('track', 'createTrackedSession', {
+        launchTarget: TARGET,
+        membership: { _tag: 'project', projectId: project.id },
+        origin: 'imported',
+        record: { cwd: missingCwd, sessionId: ref.sessionId, _meta: { jetbrains: { air: { archived: true } } } },
+      });
+      assert.strictEqual((yield* window.command('activate', 'activate', ref)).status, 'ok');
+      const [row] = yield* window.store<readonly StoreTrackedSession[]>('read', 'listTrackedSessions', {
+        launchTarget: TARGET,
+      });
+      assert.strictEqual(row.cwd, missingCwd);
+      assert.isUndefined(decodeHistoryEntry(row.payload).archived);
+      assert.isTrue(
+        harness.registry
+          .get(rpcWireLogAtom(TARGET))
+          .some(
+            entry =>
+              entry.direction === 'out' &&
+              JSON.stringify(entry.message).includes(JSON.stringify(cwd)) &&
+              JSON.stringify(entry.message).includes('"session/load"'),
+          ),
       );
     }).pipe(Effect.scoped),
   );
@@ -618,7 +740,7 @@ describe('session sync', () => {
 
   it.live('cancelling restores queued content ahead of text typed during the turn', () =>
     Effect.gen(function* () {
-      const { harness, open, port } = yield* hubWith('permission', { params: 'steering=true' });
+      const { harness, open, port } = yield* hubWith('permission', { params: 'steering=true,images=true' });
       const ref = yield* open;
       const window = yield* openWindow(port, 'queue');
       window.select(ref);
@@ -629,13 +751,24 @@ describe('session sync', () => {
         window.client.send({ commandId, input: { ...ref, ...input }, op, type: 'command' });
         return until(() => window.client.received.find(frame => frame.commandId === commandId)?.status);
       };
-      assert.strictEqual(yield* command('edit', 'replaceDraft', { text: 'queued', version: 0 }), 'ok');
+      const image = { id: 'inline', mimeType: 'image/png', name: 'paste.png' };
+      assert.strictEqual(yield* command('upload', 'uploadImage', { image: { ...image, data: 'aG9h' } }), 'ok');
+      assert.strictEqual(
+        yield* command('edit', 'replaceDraft', { attachments: [image], text: 'queued', version: 0 }),
+        'ok',
+      );
       assert.strictEqual(yield* command('queue', 'queue', { version: 1 }), 'ok');
-      assert.strictEqual(yield* command('edit-new', 'replaceDraft', { text: 'new', version: 2 }), 'ok');
+      assert.strictEqual(
+        yield* command('edit-again', 'replaceDraft', { attachments: [image], text: 'again', version: 2 }),
+        'ok',
+      );
+      assert.strictEqual(yield* command('queue-again', 'queue', { version: 3 }), 'ok');
+      assert.strictEqual(yield* command('edit-new', 'replaceDraft', { text: 'new', version: 4 }), 'ok');
       assert.strictEqual(yield* command('cancel', 'cancel'), 'ok');
-      const { draft } = yield* window.session(ref, state => state.draft?.text === 'queued\nnew');
-      assert.strictEqual(draft?.version, 4);
-      assert.strictEqual(yield* command('late', 'replaceDraft', { text: 'late', version: 3 }), 'refused');
+      const { draft } = yield* window.session(ref, state => state.draft?.text === 'queued\nagain\nnew');
+      assert.deepStrictEqual(draft?.attachments, [image, image]);
+      assert.strictEqual(draft?.version, 6);
+      assert.strictEqual(yield* command('late', 'replaceDraft', { text: 'late', version: 5 }), 'refused');
     }).pipe(Effect.scoped),
   );
 

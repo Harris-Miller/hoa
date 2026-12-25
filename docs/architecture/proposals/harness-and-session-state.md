@@ -150,7 +150,7 @@ flowchart TD
 
 When the registration's scope closes, it reports **Connection lost**. That happens on a Stop, a failed attempt before its retry, or retries running out.
 
-A Provider process that dies after `ready` is not noticed until one of those events.
+An unexpected Provider exit after `ready` closes the attempt's scope and triggers a retry. The Hub clears the affected Bound sessions so their windows can Bind again.
 
 ## State model
 

@@ -3,7 +3,7 @@
  * handles, prompt spans, subagent links, Lazy hydrate sink). Registered only by `registerBackendConnection`, for the
  * lifetime of a Scope; agent handles stay private to this module. The scope closes on Stop (Restart, Disable, Sign in,
  * runtime Install or Remove, Recheck), on a failed bootstrap attempt before its retry, and on the last failed attempt.
- * A Provider process that dies after `ready` is not yet noticed: its registration stays until one of those.
+ * A Provider process that dies after `ready` ends that attempt and releases the same registration.
  */
 import type { AcpAgentConnection, AirForkMeta, ContentBlock, StopReason } from '@lib/effect-acp';
 import { Clock, Effect, Exit, Redacted, Schedule, Schema } from 'effect';
@@ -276,6 +276,10 @@ const createSessionTraced = Effect.fn('createSession')(
     const result = yield* agent['session/new']({ cwd, ...directories.params, ...mcp.params, ...prompt }).pipe(
       Effect.onError(() => mcp.abandon),
     );
+    if (connection.closed) {
+      yield* mcp.abandon;
+      return yield* new BackendNotConnected({ launchTarget });
+    }
     yield* mcp.bind(result.sessionId);
     yield* Effect.logInfo('Created ACP session').pipe(
       annotateSessionLogs(launchTarget, result.sessionId, parentSessionId),

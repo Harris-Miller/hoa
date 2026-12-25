@@ -29,6 +29,7 @@ import {
   IMAGE_ATTACH_MAX_BYTES_PER,
   ImageAttachmentRejected,
 } from '@lib/orchestration/harness/composerImageAttachment';
+import type { ConfigOptionValues } from '@lib/orchestration/harness/configProbe';
 import type { ForkPoint } from '@lib/orchestration/harness/forkPoint';
 import { effectiveSeedText, effectiveSourceGuidance } from '@lib/orchestration/harness/handoffMode';
 import type { HandoffMode } from '@lib/orchestration/harness/handoffMode';
@@ -68,7 +69,7 @@ import {
 import { applySessionConfigValues, setSessionConfigOption } from '@lib/orchestration/harness/sessionConfigChange';
 import type { ConfigValueDiff } from '@lib/orchestration/harness/sessionConfiguration';
 import { normalizeSessionDirectories } from '@lib/orchestration/harness/sessionDirectories';
-import { beginSessionDelete, makeSessionLifecycle } from '@lib/orchestration/harness/sessionLifecycle';
+import { beginSessionDelete, honorsReopenCwd, makeSessionLifecycle } from '@lib/orchestration/harness/sessionLifecycle';
 import { historyEntryFromNew } from '@lib/orchestration/harness/sessionMaterialize';
 import * as sessionRpc from '@lib/orchestration/harness/sessionRpc';
 import { renameSession } from '@lib/orchestration/harness/sessionVerbs';
@@ -79,8 +80,9 @@ import {
   sessionHasLiveWork,
 } from '@lib/orchestration/harness/subagent';
 import { sessionKey } from '@lib/orchestration/protocol';
-import type { ProviderCommand, SessionKey } from '@lib/orchestration/protocol';
-import { Deferred, Effect, FiberSet, Layer, Schema, Semaphore, Stream } from 'effect';
+import type { ProviderCommand, SessionKey, StoreProject } from '@lib/orchestration/protocol';
+import { sessionAttributes } from '@lib/orchestration/telemetryKeys';
+import { Deferred, Effect, FiberSet, Layer, Redacted, Schema, Semaphore, Stream } from 'effect';
 import type { Duration, Scope } from 'effect';
 import { FileSystem } from 'effect/FileSystem';
 import { Path } from 'effect/Path';
@@ -114,6 +116,8 @@ export type HubHarnessOptions = {
     ref: SessionKey,
     stopReason: Extract<PromptTurnResult, { _tag: 'Ended' }>['stopReason'],
   ) => void;
+  readonly onPromptAccepted?: (ref: SessionKey, configValues: ConfigOptionValues) => Effect.Effect<void>;
+  readonly findProject?: (projectId: string) => Effect.Effect<StoreProject | undefined>;
   readonly onPending?: (ref: SessionKey, kind: 'elicitation' | 'permission') => void;
   /** Bound on each agent call of orphan cleanup. */
   readonly closeTimeout?: Duration.Input;
@@ -171,7 +175,7 @@ export const makeHubHarness = Effect.fnUntraced(function* (
         yield* runKeepAwake(
           AtomRegistry.toStream(registry, snapshots).pipe(Stream.map(value => ({ enabled: true, snapshots: value }))),
         );
-      }).pipe(Effect.ignoreCause({ log: true })),
+      }).pipe(Effect.catch(error => Effect.logWarning('Could not read Keep Awake settings', Redacted.make(error)))),
     );
   }
 
@@ -200,7 +204,14 @@ export const makeHubHarness = Effect.fnUntraced(function* (
   });
 
   const { sendPromptTurn, steerPromptTurn } = makePromptTurns({
-    onAccepted: () => Effect.void,
+    onAccepted: (_, ref) => {
+      const entry = committedHarnessSnapshot(registry, ref.launchTarget).sessionHistory.find(
+        row => row.sessionId === ref.sessionId,
+      );
+      return entry?.configValues === undefined
+        ? Effect.void
+        : (options.onPromptAccepted?.(ref, entry.configValues) ?? Effect.void);
+    },
     onEnded: () => Effect.void,
     onSteered: () => Effect.void,
     onTurnEndAttention: (_, ref, stopReason) => Effect.sync(() => options.onTurnEnd?.(ref, stopReason)),
@@ -266,16 +277,17 @@ export const makeHubHarness = Effect.fnUntraced(function* (
       const background = descendantSubagents(snapshot.subagents, ref.sessionId).filter(
         child => child.kind === 'native' && isWorking(child) && canCancelSubagent(child),
       );
-      return [{ background, canClose: snapshot.agentCapabilities.sessionClose, live, ref }];
+      const parent = parents.get(sessionKey(ref))?.parent;
+      return [{ background, canClose: snapshot.agentCapabilities.sessionClose, live, parent, ref }];
     });
     for (const ref of refs) parents.delete(sessionKey(ref));
-    const closes = loaded.map(({ background, canClose, live, ref }) => {
+    const closes = loaded.map(({ background, canClose, live, parent, ref }) => {
       const { launchTarget, sessionId } = ref;
       const done = Deferred.makeUnsafe<undefined>();
       closing.set(sessionKey(ref), done);
       // One write: the writer cancels every Pending interaction and ignores whatever arrives for the Session later.
       updateHarnessSnapshot(registry, launchTarget, current => releaseSession(current, sessionId));
-      return Effect.gen(function* () {
+      const cleanup = Effect.gen(function* () {
         if (live) yield* attempt(sessionRpc.cancelSession(launchTarget, sessionId));
         // `closeSession` revokes the MCP credential before it calls the agent.
         let closed = false;
@@ -288,7 +300,11 @@ export const makeHubHarness = Effect.fnUntraced(function* (
             discard: true,
           });
         }
-      }).pipe(
+      });
+      const attributes = parent === undefined ? {} : sessionAttributes(launchTarget, sessionId, parent.sessionId);
+      return cleanup.pipe(
+        Effect.annotateSpans(attributes),
+        Effect.annotateLogs(attributes),
         Effect.ensuring(
           Effect.suspend(() => {
             closing.delete(sessionKey(ref));
@@ -301,6 +317,9 @@ export const makeHubHarness = Effect.fnUntraced(function* (
   };
 
   const mounted = new Set<AgentLaunchTarget>();
+  const renames = Object.fromEntries(
+    ALL_AGENT_LAUNCH_TARGETS.map(target => [target, Semaphore.makeUnsafe(1)]),
+  ) as Record<AgentLaunchTarget, Semaphore.Semaphore>;
   const preference = new Map<AgentLaunchTarget, boolean>();
   const providerLocks = Object.fromEntries(
     ALL_AGENT_LAUNCH_TARGETS.map(target => [target, Semaphore.makeUnsafe(1)]),
@@ -336,18 +355,39 @@ export const makeHubHarness = Effect.fnUntraced(function* (
     cancelPrompt: cancelPromptTurn,
     clearSelection: () => Effect.void,
     endSpawnedChildren: (_, ref) => Effect.suspend(() => release(treeOf(ref).slice(1))),
-    loadFolder: (_, { cwd, pinnedCwd }) =>
+    loadFolder: (_, { cwd, launchTarget, pinnedCwd, projectId }) =>
       run(
         Effect.gen(function* () {
           const fs = yield* FileSystem;
-          const chosen = pinnedCwd ?? cwd;
-          const isDirectory = yield* fs.stat(chosen).pipe(
-            Effect.map(info => info.type === 'Directory'),
-            Effect.orElseSucceed(() => false),
-          );
-          return isDirectory
-            ? ({ _tag: 'Load', cwd: chosen } as const)
-            : ({ _tag: 'Unavailable', message: 'The Session folder is unavailable.' } as const);
+          const unavailable = { _tag: 'Unavailable', message: 'The Session folder is unavailable.' } as const;
+          const folderState = (path: string) =>
+            fs.stat(path).pipe(
+              Effect.map(info => (info.type === 'Directory' ? ('directory' as const) : ('missing' as const))),
+              Effect.catch(error =>
+                Effect.succeed(error.reason._tag === 'NotFound' ? ('missing' as const) : ('inaccessible' as const)),
+              ),
+            );
+          if (pinnedCwd !== undefined) {
+            if (!honorsReopenCwd(launchTarget) || (yield* folderState(pinnedCwd)) === 'missing') return unavailable;
+            return { _tag: 'Load', cwd: pinnedCwd } as const;
+          }
+          if ((yield* folderState(cwd)) !== 'missing') return { _tag: 'Load', cwd } as const;
+          const project =
+            projectId === undefined ? undefined : yield* options.findProject?.(projectId) ?? Effect.succeed(undefined);
+          const folder =
+            project?.workspaceFile == null
+              ? project?.cwd
+              : yield* readWorkspaceFolders(project.workspaceFile).pipe(
+                  Effect.map(folders => folders[0]),
+                  Effect.orElseSucceed(() => undefined),
+                );
+          if (folder == null || (yield* folderState(folder)) === 'missing') return unavailable;
+          return {
+            _tag: 'Load',
+            cwd: folder,
+            failureMessage:
+              'Reopening the Session from its Project folder failed. The Provider may require the original folder.',
+          } as const;
         }),
       ),
     modelPickerPrefs: () => EMPTY_MODEL_PICKER_PREFS,
@@ -556,7 +596,8 @@ export const makeHubHarness = Effect.fnUntraced(function* (
           ...(restoreQueue === undefined ? {} : { beforeCancel: Effect.sync(restoreQueue) }),
         }),
       ),
-    rename: (ref, title) => run(renameSession(registry, { ...ref, title })),
+    rename: (ref, title) =>
+      run(renames[ref.launchTarget].withPermit(renameSession(registry, { ...ref, optimistic: false, title }))),
     setConfig: (ref, change) => run(setSessionConfigOption(registry, ref, change)),
     delete: (ref, removeLocal) =>
       run(
@@ -622,13 +663,23 @@ export const makeHubHarness = Effect.fnUntraced(function* (
     orchestrationEnabled: run(
       Effect.map(readUserSettings(), settings => settings.appOrchestratedAgentsEnabled === true),
     ),
-    applyConfig: (ref, config) => run(applySessionConfigValues(registry, ref, config)),
-    materialize: ref => {
+    applyConfig: (ref, config, stillCurrent) => run(applySessionConfigValues(registry, ref, config, stillCurrent)),
+    materialize: (ref, projectId) => {
       updateHarnessSnapshot(registry, ref.launchTarget, current => {
         const session = current.sessions[ref.sessionId];
         if (session?.cwd === undefined) return current;
+        const historyEntry = historyEntryFromNew(
+          { sessionId: ref.sessionId },
+          session.cwd,
+          session,
+          session.systemPrompt,
+        );
+        if (historyEntry === undefined) return current;
         return upsertIntoSnapshot(current, {
-          historyEntry: historyEntryFromNew({ sessionId: ref.sessionId }, session.cwd, session, session.systemPrompt),
+          historyEntry: {
+            ...historyEntry,
+            ...(projectId === undefined ? {} : { projectId }),
+          },
           session,
         });
       });
@@ -636,7 +687,11 @@ export const makeHubHarness = Effect.fnUntraced(function* (
     createSession: (launchTarget, cwd, createOptions, bound) =>
       run(
         Effect.gen(function* () {
+          const { initializeResult } = committedHarnessSnapshot(registry, launchTarget);
           const created = yield* sessionRpc.createSession(launchTarget, cwd, createOptions);
+          if (committedHarnessSnapshot(registry, launchTarget).initializeResult !== initializeResult) {
+            return yield* new sessionRpc.BackendNotConnected({ launchTarget });
+          }
           const parent = createOptions?.parentSessionId;
           updateHarnessSnapshot(registry, launchTarget, current =>
             parent === undefined && bound !== true
@@ -720,8 +775,9 @@ export type HubHarness = {
   readonly applyConfig: (
     ref: SessionKey,
     config: Readonly<Record<string, boolean | string>>,
+    stillCurrent?: () => boolean,
   ) => Effect.Effect<{ stoppedEarly: boolean }, unknown>;
-  readonly materialize: (ref: SessionKey) => void;
+  readonly materialize: (ref: SessionKey, projectId?: string) => void;
   readonly createSession: (
     launchTarget: AgentLaunchTarget,
     cwd: string,

@@ -6,10 +6,41 @@ export const permission: ScenarioDefinition = {
   make: params => ({
     agentCapabilities: {
       ...(params.handoff === 'true' || params.spawn !== undefined ? { mcpCapabilities: { http: true } } : {}),
-      ...(params.close === undefined ? {} : { sessionCapabilities: { close: {} } }),
+      sessionCapabilities: {
+        ...(params.close === undefined ? {} : { close: {} }),
+        ...(params.systemPrompt === 'true' ? { systemPrompt: {} } : {}),
+      },
       ...(params.images === 'true' ? { promptCapabilities: { image: true } } : {}),
     },
     ...(params.close === undefined ? {} : { hangClose: params.close === 'hang' }),
+    ...(params.config === 'true'
+      ? {
+          configOptions: [
+            {
+              category: 'model',
+              currentValue: 'mock-model',
+              id: 'model',
+              name: 'Model',
+              options: [
+                { name: 'Mock model', value: 'mock-model' },
+                { name: 'Other model', value: 'other-model' },
+              ],
+              type: 'select',
+            },
+            {
+              category: 'mode',
+              currentValue: 'plan',
+              id: 'mode',
+              name: 'Mode',
+              options: [
+                { name: 'Plan', value: 'plan' },
+                { name: 'Build', value: 'build' },
+              ],
+              type: 'select',
+            },
+          ],
+        }
+      : {}),
     steering: params.steering === 'true',
     turns: [
       {

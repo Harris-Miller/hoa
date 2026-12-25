@@ -162,8 +162,21 @@ export const startHub = Effect.fnUntraced(function* (
   });
   let boundPort = options.port;
   const localMcp = makeLocalMcpSessions(() => `http://${HUB_HOST}:${boundPort}/mcp`);
+  const withSessionStore = <A>(use: (store: ReturnType<typeof makeHubStore>) => Effect.Effect<A, StoreError>) =>
+    Effect.gen(function* () {
+      const current = yield* Ref.get(database);
+      if (Option.isNone(current)) return yield* new StoreNotReady({});
+      const { sql, recovery } = current.value;
+      const store = makeHubStore(sql, change =>
+        state
+          .broadcast({ change, type: 'storeChanged' })
+          .pipe(Effect.andThen(Option.isSome(recovery) ? recovery.value.markDirty : Effect.void)),
+      );
+      return yield* use(store);
+    }).pipe(Effect.withTracerEnabled(false));
   let routeTurnEnd: SessionSync['turnEndAttention'] | undefined;
   let routePending: SessionSync['pendingAttention'] | undefined;
+  let persistAcceptedConfig: SessionSync['persistAcceptedConfig'] | undefined;
   const harness =
     options.home === undefined
       ? undefined
@@ -171,26 +184,19 @@ export const startHub = Effect.fnUntraced(function* (
           mcp: localMcp.sessions,
           ...options.harness,
           home: options.home,
+          findProject: projectId =>
+            withSessionStore(store => store.listProjects({})).pipe(
+              Effect.map(projects => projects.find(project => project.id === projectId)),
+              Effect.orElseSucceed(() => undefined),
+            ),
+          onPromptAccepted: (ref, config) => persistAcceptedConfig?.(ref, config) ?? Effect.void,
           onTurnEnd: (ref, stopReason) => routeTurnEnd?.(ref, stopReason),
           onPending: (ref, kind) => routePending?.(ref, kind),
         });
   const sync =
-    harness === undefined
-      ? undefined
-      : yield* makeSessionSync(harness, options.sync ?? {}, use =>
-          Effect.gen(function* () {
-            const current = yield* Ref.get(database);
-            if (Option.isNone(current)) return yield* new StoreNotReady({});
-            const { sql, recovery } = current.value;
-            const store = makeHubStore(sql, change =>
-              state
-                .broadcast({ change, type: 'storeChanged' })
-                .pipe(Effect.andThen(Option.isSome(recovery) ? recovery.value.markDirty : Effect.void)),
-            );
-            return yield* use(store);
-          }).pipe(Effect.withTracerEnabled(false)),
-        );
+    harness === undefined ? undefined : yield* makeSessionSync(harness, options.sync ?? {}, withSessionStore);
 
+  persistAcceptedConfig = sync?.persistAcceptedConfig;
   routePending = sync?.pendingAttention;
   routeTurnEnd = sync?.turnEndAttention;
 

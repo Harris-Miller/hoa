@@ -66,6 +66,11 @@ export type LoadFolder =
   | { readonly _tag: 'Unavailable'; readonly message: string };
 
 /** The folder the Session belongs in now: its Reopen cwd, else its Session cwd. */
+/** Providers verified to honor a moved Session cwd on both load and resume. */
+const HONORS_REOPEN_CWD: ReadonlySet<AgentLaunchTarget> = new Set(['claude-agent-acp', 'codex-acp']);
+
+export const honorsReopenCwd = (launchTarget: AgentLaunchTarget): boolean => HONORS_REOPEN_CWD.has(launchTarget);
+
 export const effectiveCwdOf = (session: { readonly cwd: string; readonly reopenCwd?: string | null | undefined }) =>
   session.reopenCwd ?? session.cwd;
 

@@ -5,6 +5,7 @@ import { isAbsolute } from 'node:path';
  * which outlives a socket: its attachments are dropped only once no socket of it has been back for the grace period.
  */
 import { ALL_AGENT_LAUNCH_TARGETS } from '@lib/orchestration/harness/agentLaunchTarget';
+import type { ConfigOptionValues } from '@lib/orchestration/harness/configProbe';
 import {
   canAcceptElicitation,
   elicitationFieldViews,
@@ -28,9 +29,10 @@ import {
 import {
   answerElicitation,
   answerPermission,
+  dropSession,
   setSessionDraft,
 } from '@lib/orchestration/harness/harnessStateTransitions';
-import { decodeHistoryEntry } from '@lib/orchestration/harness/historyEntry';
+import { decodeHistoryEntry, encodeHistoryEntry, withArchived } from '@lib/orchestration/harness/historyEntry';
 import { IDLE_SWEEP_INTERVAL_MS, IDLE_THRESHOLD_MS, selectIdleSessions } from '@lib/orchestration/harness/idleSessions';
 import {
   normalizeSessionDirectories,
@@ -67,19 +69,7 @@ import type {
   SubmitHandoffSuccess,
 } from '@lib/orchestration/protocol';
 import { sessionAttributes } from '@lib/orchestration/telemetryKeys';
-import {
-  Clock,
-  Deferred,
-  Duration,
-  Effect,
-  Fiber,
-  FiberSet,
-  Predicate,
-  Schedule,
-  Schema,
-  Semaphore,
-  Tracer,
-} from 'effect';
+import { Clock, Deferred, Duration, Effect, Fiber, FiberSet, Schedule, Schema, Semaphore, Tracer } from 'effect';
 import type { Scope } from 'effect';
 
 import type { HubHarness } from '../harness.ts';
@@ -121,13 +111,14 @@ type FirstSendReceipt = {
   deleted?: boolean;
 };
 
+type BoundSlot = { materializing: boolean };
+
 type Window = {
   readonly attached: Map<string, SessionKey>;
-  readonly bound: Set<string>;
-  readonly materializing: Set<string>;
+  readonly bound: Map<string, BoundSlot>;
   readonly firstSends: Map<string, FirstSendReceipt>;
   selectionRevision: number;
-  binding: object | undefined;
+  binding: { readonly launchTarget: SessionKey['launchTarget']; started: boolean } | undefined;
   handoffRunning: { readonly source: string } | undefined;
   current: Socket | undefined;
   lastAction: number;
@@ -160,10 +151,6 @@ export const makeSessionSync = Effect.fnUntraced(function* (
     for (const listener of attachmentListeners) listener();
   };
   const subagents = makeSubagentTools(harness, fork, withStore);
-  yield* Effect.acquireRelease(
-    Effect.sync(() => harness.onConnectionLost(subagents.connectionLost)),
-    unsubscribe => Effect.sync(unsubscribe),
-  );
   type Handoff = {
     document?: string;
     ready: boolean;
@@ -244,7 +231,6 @@ export const makeSessionSync = Effect.fnUntraced(function* (
     window.attached.clear();
     window.bound.clear();
     window.binding = undefined;
-    window.materializing.clear();
     const held = new Set(
       [...windows.values()].flatMap(other => [...other.attached.values()].map(ref => sessionKey(harness.rootOf(ref)))),
     );
@@ -284,10 +270,9 @@ export const makeSessionSync = Effect.fnUntraced(function* (
         binding: undefined,
         handoffRunning: undefined,
         attached: new Map(),
-        bound: new Set(),
+        bound: new Map(),
         firstSends: new Map(),
         selectionRevision: 0,
-        materializing: new Set(),
         current: undefined,
         generation: 0,
         lastAction: 0,
@@ -410,10 +395,22 @@ export const makeSessionSync = Effect.fnUntraced(function* (
       ),
     );
 
+  const archiveTracking = (ref: SessionKey, archived: boolean) =>
+    updateTracking(ref, payload => encodeHistoryEntry(withArchived(decodeHistoryEntry(payload), archived)));
+
+  const historyWrites = new Map(ALL_AGENT_LAUNCH_TARGETS.map(target => [target, Semaphore.makeUnsafe(1)]));
+  const persistAcceptedConfig = (ref: SessionKey, configValues: ConfigOptionValues) =>
+    historyWrites.get(ref.launchTarget)!.withPermit(
+      updateTracking(ref, payload => ({ ...payload, configValues })).pipe(
+        Effect.asVoid,
+        Effect.catch(() => Effect.logWarning('Could not persist accepted Session configuration')),
+      ),
+    );
+
   for (const launchTarget of ALL_AGENT_LAUNCH_TARGETS) {
     const snapshotAtom = backendHarnessSnapshotAtom(launchTarget);
     let previous = committedHarnessSnapshot(harness.registry, launchTarget).sessionHistory;
-    const writes = Semaphore.makeUnsafe(1);
+    const writes = historyWrites.get(launchTarget)!;
     const unsubscribe = harness.registry.subscribe(snapshotAtom, snapshot => {
       const rows = snapshot.sessionHistory;
       if (rows === previous) return;
@@ -458,7 +455,6 @@ export const makeSessionSync = Effect.fnUntraced(function* (
       if (detach) {
         window.attached.delete(key);
         window.bound.delete(key);
-        window.materializing.delete(key);
       }
       if (window.selected !== null && sessionKey(window.selected) === key) select(window, null);
     }
@@ -588,6 +584,27 @@ export const makeSessionSync = Effect.fnUntraced(function* (
   });
 
   const composer = makeComposerCommands(harness, fork, awaitQueuedWindow, yield* Clock.Clock);
+
+  yield* Effect.acquireRelease(
+    Effect.sync(() =>
+      harness.onConnectionLost(launchTarget => {
+        subagents.connectionLost(launchTarget);
+        for (const window of windows.values()) {
+          if (window.binding?.launchTarget === launchTarget && window.binding.started) window.binding = undefined;
+          for (const key of window.bound.keys()) {
+            const ref = window.attached.get(key);
+            if (ref?.launchTarget === launchTarget) {
+              closeAttachments([ref]);
+              composer.deleteImages(ref);
+              updateHarnessSnapshot(harness.registry, launchTarget, current => dropSession(current, ref.sessionId));
+            }
+          }
+        }
+      }),
+    ),
+    unsubscribe => Effect.sync(unsubscribe),
+  );
+
   const isHeld = (ref: SessionKey): boolean => [...windows.values()].some(window => attachedTo(window, ref));
   const hasConnectedAttachment = (ref: SessionKey): boolean =>
     [...windows.values()].some(window => window.current !== undefined && attachedTo(window, ref));
@@ -844,11 +861,11 @@ export const makeSessionSync = Effect.fnUntraced(function* (
                   ...(row.reopenCwd == null ? {} : { reopenCwd: row.reopenCwd }),
                 };
           const result = yield* harness.activate(input, history);
-          if (history?.archived === true && result._tag === 'Activated') {
-            yield* updateTracking(input, payload => ({
-              ...payload,
-              _meta: { ...(Predicate.isObject(payload._meta) ? payload._meta : {}), archived: false },
-            }));
+          if (history?.archived === true) {
+            const current = committedHarnessSnapshot(harness.registry, launchTarget).sessionHistory.find(
+              entry => entry.sessionId === sessionId,
+            );
+            if (current !== undefined && current.archived !== true) yield* archiveTracking(input, false);
           }
           if (result._tag !== 'Activated' && result._tag !== 'AlreadyActive') {
             reply('refused');
@@ -865,7 +882,7 @@ export const makeSessionSync = Effect.fnUntraced(function* (
       case 'releaseBound':
         return Effect.suspend(() => {
           const key = sessionKey(input);
-          if (origin.materializing.has(key) || !origin.bound.delete(key)) {
+          if (origin.bound.get(key)?.materializing === true || !origin.bound.delete(key)) {
             return Effect.sync(() => {
               reply('refused');
             });
@@ -919,43 +936,39 @@ export const makeSessionSync = Effect.fnUntraced(function* (
             ),
           );
       case 'snooze':
-      case 'archiveSession':
         return Effect.suspend(() => {
           const members = harness.treeOf(input);
-          const snoozing = command.op === 'snooze';
-          return (
-            snoozing
-              ? harness.snooze(input, () => {
-                  composer.restoreQueue(input);
-                })
-              : harness.archive(input)
-          ).pipe(
-            Effect.andThen(
-              command.op === 'archiveSession'
-                ? updateTracking(input, payload => ({
-                    ...payload,
-                    _meta: { ...(Predicate.isObject(payload._meta) ? payload._meta : {}), archived: true },
-                  }))
-                : Effect.void,
-            ),
-            Effect.tap(() =>
-              Effect.sync(() => {
-                if (snoozing) {
+          return harness
+            .snooze(input, () => {
+              composer.restoreQueue(input);
+            })
+            .pipe(
+              Effect.tap(() =>
+                Effect.sync(() => {
                   closeAttachments(members);
                   subagents.forget(input);
-                } else {
-                  clearSelection(input);
-                }
-                reply('ok');
-              }),
-            ),
-          );
+                  reply('ok');
+                }),
+              ),
+            );
         });
+      case 'archiveSession':
+        return archiveTracking(input, true).pipe(
+          Effect.andThen(
+            Effect.sync(() => {
+              clearSelection(input);
+            }),
+          ),
+          Effect.andThen(harness.archive(input)),
+          Effect.tap(() =>
+            Effect.sync(() => {
+              reply('ok');
+            }),
+          ),
+        );
       case 'renameSession':
         return harness.rename(input, command.input.title).pipe(
-          Effect.tap(result =>
-            result ? updateTracking(input, payload => ({ ...payload, title: command.input.title })) : Effect.void,
-          ),
+          Effect.tap(() => historyWrites.get(launchTarget)!.withPermit(Effect.void)),
           Effect.tap(result =>
             Effect.sync(() => {
               reply(result ? 'ok' : 'refused');
@@ -964,15 +977,6 @@ export const makeSessionSync = Effect.fnUntraced(function* (
         );
       case 'setConfig':
         return harness.setConfig(input, command.input.change).pipe(
-          Effect.andThen(
-            updateTracking(input, payload => ({
-              ...payload,
-              configValues: {
-                ...decodeHistoryEntry(payload).configValues,
-                [command.input.change.configId]: command.input.change.value,
-              },
-            })),
-          ),
           Effect.tap(() =>
             Effect.sync(() => {
               reply('ok');
@@ -982,7 +986,8 @@ export const makeSessionSync = Effect.fnUntraced(function* (
       case 'answerPermission':
       case 'answerElicitation':
         return Effect.suspend(() => {
-          const parent = getPromptSpan(launchTarget, sessionId);
+          const root = harness.rootOf(input);
+          const parent = getPromptSpan(root.launchTarget, root.sessionId);
           return Effect.sync(() => {
             reply(answerInteraction(command));
           }).pipe(
@@ -1046,6 +1051,7 @@ export const makeSessionSync = Effect.fnUntraced(function* (
   );
 
   return {
+    persistAcceptedConfig,
     turnEndAttention: (ref, stopReason) => {
       attention(origins.get(sessionKey(ref)), { ...ref, kind: 'turn-ended', stopReason });
     },
@@ -1177,7 +1183,7 @@ export const makeSessionSync = Effect.fnUntraced(function* (
                 reply('stale-socket');
               } else if (message.op === 'firstSend' || message.op === 'bindSession') {
                 const { input, commandId, trace } = message;
-                const { launchTarget, cwd, additionalDirectories, workspaceFile } = input;
+                const { launchTarget, cwd, additionalDirectories, systemPrompt, workspaceFile } = input;
                 const { generation, selectionRevision } = window;
                 const firstSend = message.op === 'firstSend' ? window.firstSends.get(commandId) : undefined;
                 if (firstSend !== undefined) {
@@ -1212,15 +1218,15 @@ export const makeSessionSync = Effect.fnUntraced(function* (
                   reply('refused');
                   return;
                 }
-                if (boundKey !== undefined) {
-                  if (!window.bound.has(boundKey) || window.materializing.has(boundKey)) {
-                    reply('refused');
-                    return;
-                  }
-                  window.materializing.add(boundKey);
+                const slot =
+                  boundKey === undefined ? { materializing: message.op === 'firstSend' } : window.bound.get(boundKey);
+                if (slot === undefined || (boundKey !== undefined && slot.materializing)) {
+                  reply('refused');
+                  return;
                 }
+                if (boundKey !== undefined) slot.materializing = true;
                 // Each Window owns one Virtual draft. Reserve its Bound slot before starting ACP work.
-                const reservation = {};
+                const reservation = { launchTarget, started: false };
                 if (boundId === undefined) {
                   if (window.binding !== undefined || window.bound.size > 0) {
                     reply('refused');
@@ -1238,7 +1244,7 @@ export const makeSessionSync = Effect.fnUntraced(function* (
                     Effect.succeed({ status, ...(session === undefined ? {} : { session }) }),
                   );
                   if (!settled) return;
-                  if (boundKey !== undefined) window.materializing.delete(boundKey);
+                  slot.materializing = false;
                   if (status !== 'accepted' && window.firstSends.get(commandId) === receipt) {
                     window.firstSends.delete(commandId);
                   }
@@ -1249,10 +1255,14 @@ export const makeSessionSync = Effect.fnUntraced(function* (
                 fork(
                   Effect.gen(function* () {
                     yield* harness.startProvider(launchTarget);
-                    if (window.generation !== generation) {
+                    if (
+                      window.generation !== generation ||
+                      (boundKey === undefined ? window.binding !== reservation : window.bound.get(boundKey) !== slot)
+                    ) {
                       answer('refused');
                       return;
                     }
+                    reservation.started = true;
                     const sessionId =
                       boundId ??
                       (yield* harness.createSession(
@@ -1260,6 +1270,7 @@ export const makeSessionSync = Effect.fnUntraced(function* (
                         cwd,
                         {
                           additionalDirectories,
+                          ...(systemPrompt === undefined ? {} : { systemPrompt }),
                           ...(workspaceFile === undefined ? {} : { workspaceFile }),
                         },
                         true,
@@ -1267,33 +1278,41 @@ export const makeSessionSync = Effect.fnUntraced(function* (
                     const ref = { launchTarget, sessionId };
                     const key = sessionKey(ref);
                     receipt.sessionKey = key;
-                    if (window.generation !== generation) {
-                      yield* harness.releaseTree(ref);
+                    if (
+                      window.generation !== generation ||
+                      (boundKey === undefined && window.binding !== reservation)
+                    ) {
+                      if (!isHeld(ref)) yield* harness.releaseTree(ref);
                       answer('refused');
                       return;
                     }
                     window.attached.set(key, ref);
-                    window.bound.add(key);
+                    window.bound.set(key, slot);
                     if (message.op === 'bindSession') {
                       answer('ok', ref);
                       return;
                     }
                     const { attachments, config, inlineImages, projectId, text } = message.input;
+                    const session = committedHarnessSnapshot(harness.registry, launchTarget).sessions[sessionId];
                     if (
-                      boundId !== undefined &&
-                      committedHarnessSnapshot(harness.registry, launchTarget).sessions[boundId]?.cwd !== cwd
+                      session?.status !== 'active' ||
+                      session.cwd !== cwd ||
+                      (systemPrompt !== undefined &&
+                        (session.systemPrompt?.name !== systemPrompt.name ||
+                          session.systemPrompt.text !== systemPrompt.text))
                     ) {
                       answer('refused');
                       return;
                     }
+                    const stillBound = () => window.generation === generation && window.bound.get(key) === slot;
                     if (config !== undefined) {
-                      const applied = yield* harness.applyConfig(ref, config);
+                      const applied = yield* harness.applyConfig(ref, config, stillBound);
                       if (applied.stoppedEarly) {
-                        answer('refused', ref);
+                        answer('refused', stillBound() ? ref : undefined);
                         return;
                       }
                     }
-                    if (window.generation !== generation || !window.bound.has(key)) {
+                    if (!stillBound()) {
                       answer('refused');
                       return;
                     }
@@ -1302,17 +1321,38 @@ export const makeSessionSync = Effect.fnUntraced(function* (
                       answer('image-failed', ref);
                       return;
                     }
-                    yield* track({
-                      launchTarget,
-                      membership: projectId === undefined ? { _tag: 'projectless' } : { _tag: 'project', projectId },
-                      origin: 'created',
-                      record: { cwd, sessionId, additionalDirectories, workspaceFile, configValues: config },
-                    });
-                    if (window.generation !== generation || !window.bound.delete(key)) {
+                    const materialized = yield* historyWrites.get(launchTarget)!.withPermit(
+                      Effect.gen(function* () {
+                        if (!stillBound()) return false;
+                        const tracked = yield* track({
+                          launchTarget,
+                          membership:
+                            projectId === undefined ? { _tag: 'projectless' } : { _tag: 'project', projectId },
+                          origin: 'created',
+                          record: {
+                            cwd,
+                            sessionId,
+                            ...normalizeSessionDirectories(session),
+                            ...(session.systemPrompt === undefined ? {} : { systemPrompt: session.systemPrompt }),
+                          },
+                        });
+                        if (!stillBound()) {
+                          if (tracked.created) {
+                            yield* withStore(store =>
+                              store.deleteTrackedSession({ ...ref, revision: tracked.session.revision }),
+                            ).pipe(Effect.ignore);
+                          }
+                          return false;
+                        }
+                        window.bound.delete(key);
+                        harness.materialize(ref, tracked.session.projectId ?? undefined);
+                        return true;
+                      }),
+                    );
+                    if (!materialized) {
                       answer('refused');
                       return;
                     }
-                    harness.materialize(ref);
                     if (window.binding === reservation) window.binding = undefined;
                     if (window.selectionRevision === selectionRevision) select(window, ref);
                     yield* runCommand(
@@ -1473,6 +1513,7 @@ export const makeSessionSync = Effect.fnUntraced(function* (
 });
 
 export type SessionSync = {
+  readonly persistAcceptedConfig: (ref: SessionKey, configValues: ConfigOptionValues) => Effect.Effect<void>;
   readonly turnEndAttention: (
     ref: SessionKey,
     stopReason: Extract<AttentionFrame['event'], { kind: 'turn-ended' }>['stopReason'],

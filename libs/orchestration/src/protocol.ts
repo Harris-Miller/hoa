@@ -5,6 +5,7 @@
 import { CreateElicitationResponseBody, ListSessionsResponse } from '@lib/effect-acp';
 import { Schema } from 'effect';
 
+import { SessionSystemPromptSchema } from './harness/sessionSystemPrompt.ts';
 import { StoreChangedFrame, StoreRequestFrame, StoreResponseFrame } from './storeProtocol.ts';
 import {
   FeedAckFrame,
@@ -414,6 +415,7 @@ const createSessionFields = {
   additionalDirectories: Schema.optionalKey(Schema.Array(Schema.String)),
   cwd: Schema.String,
   launchTarget: SessionKey.fields.launchTarget,
+  systemPrompt: Schema.optionalKey(SessionSystemPromptSchema),
   workspaceFile: Schema.optionalKey(Schema.String),
 };
 export const BindCommand = Schema.Struct({

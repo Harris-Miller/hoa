@@ -144,7 +144,7 @@ export const unarchiveSession = Effect.fn('unarchiveSession')(
 
 /** Rename: optimistic title patch; on RPC failure restore the previous title only if it is still the optimistic one. */
 export const renameSession = Effect.fn('renameSession')(
-  function* (registry: Registry, arg: SessionTarget & { readonly title: string }) {
+  function* (registry: Registry, arg: SessionTarget & { readonly title: string; readonly optimistic?: false }) {
     yield* sessionSpan(arg);
     const snapshot = yield* usableHarnessOrSkip(registry, arg.launchTarget, 'renameSession');
     if (snapshot === undefined) {
@@ -160,6 +160,14 @@ export const renameSession = Effect.fn('renameSession')(
         replaceSessionHistory(current, applySessionInfoTitle(current.sessionHistory, arg.sessionId, title)),
       );
     };
+
+    if (arg.optimistic === false) {
+      yield* renameOnAgent(arg.launchTarget, arg.sessionId, arg.title);
+      if (entryFor(registry.get(backendHarnessSnapshotAtom(arg.launchTarget)))?.title === previousTitle) {
+        setTitle(arg.title);
+      }
+      return true;
+    }
 
     setTitle(arg.title);
     yield* renameOnAgent(arg.launchTarget, arg.sessionId, arg.title).pipe(
