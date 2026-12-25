@@ -81,9 +81,10 @@
       "sourceType": "github"
     },
     "improve-codebase-architecture": {
-      "commit": "5863806dd4e15c63174bee4e7515a4256792ecfa",
-      "computedHash": "f0820b18426a7d9a6c823a890988ba0ac70bf0fd596d30d7ef07c88558728c23",
+      "commit": "bf2a8b2efd7ec58c912e2777aefc3518f677af86",
+      "computedHash": "e7dabd19c2d0ead7c650a0725b6f21b012a418728b2ee552d8ac48261c9cd5c0",
       "installMode": "copy",
+      "ref": "harris/improve-codebase-arch-darkmode",
       "skillPath": "skills/engineering/improve-codebase-architecture/SKILL.md",
       "source": "Harris-Miller/mattpocock-skills",
       "sourceType": "github"
