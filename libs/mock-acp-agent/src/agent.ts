@@ -222,7 +222,7 @@ export const makeMockAgent = (scenario: Scenario): AgentApp => {
           client.request(methods.client.elicitation.create, {
             message: step.message,
             mode: 'form',
-            requestedSchema: { properties: step.properties, type: 'object' },
+            requestedSchema: { properties: step.properties, required: step.required, type: 'object' },
             sessionId,
           } as never),
           signal,

@@ -89,7 +89,7 @@ export const makeSubagentTools = (
   const children = new Map<string, Child>();
   const spawned = new Set<string>();
   const parentLocks = new Map<string, Semaphore.Semaphore>();
-  const starting = new Map<string, number>();
+  const starting = new Set<{ parent: string; root: string }>();
   const currentSession = (ref: SessionKey) =>
     committedHarnessSnapshot(registry, ref.launchTarget).sessions[ref.sessionId];
   const direct = (parent: SessionKey) =>
@@ -249,7 +249,8 @@ export const makeSubagentTools = (
     const config = args.configOptions ?? {};
     const root = harness.rootOf(caller);
     const key = sessionKey(root);
-    const inFlight = starting.get(key) ?? 0;
+    const parentKey = sessionKey(caller);
+    const inFlight = [...starting].filter(start => start.root === key);
     let depth = 0;
     let ancestor = caller;
     while (depth < 3) {
@@ -260,15 +261,18 @@ export const makeSubagentTools = (
     }
     if (
       depth >= 3 ||
-      inFlight + direct(caller).filter(child => child.record.status === 'running').length >= 8 ||
-      inFlight +
+      inFlight.filter(start => start.parent === parentKey).length +
+        direct(caller).filter(child => child.record.status === 'running').length >=
+        8 ||
+      inFlight.length +
         [...children.values()].filter(child => sessionKey(child.root) === key && child.record.status === 'running')
           .length >=
         24
     ) {
       return failure('start_failed', 'The live subagent limit was reached.');
     }
-    starting.set(key, inFlight + 1);
+    const reservation = { parent: parentKey, root: key };
+    starting.add(reservation);
     let unstarted: SessionKey | undefined;
     return yield* Effect.gen(function* () {
       yield* harness.startProvider(launchTarget);
@@ -331,6 +335,7 @@ export const makeSubagentTools = (
         ref,
         root,
       };
+      starting.delete(reservation);
       children.set(refKey, child);
       updateHarnessSnapshot(registry, root.launchTarget, snapshot =>
         addChildMirror(snapshot, {
@@ -375,9 +380,7 @@ export const makeSubagentTools = (
       ),
       Effect.ensuring(
         Effect.sync(() => {
-          const count = starting.get(key) ?? 1;
-          if (count === 1) starting.delete(key);
-          else starting.set(key, count - 1);
+          starting.delete(reservation);
         }),
       ),
     );
@@ -451,11 +454,13 @@ export const makeSubagentTools = (
       for (const child of foreground) child.cancelRequested = true;
       return Effect.forEach(
         foreground,
-        child =>
-          Effect.all([harness.cancel(child.ref).pipe(Effect.ignore), cancelForeground(child.ref)], {
+        child => {
+          const attributes = sessionAttributes(child.ref.launchTarget, child.ref.sessionId, parent.sessionId);
+          return Effect.all([harness.cancel(child.ref).pipe(Effect.ignore), cancelForeground(child.ref)], {
             concurrency: 'unbounded',
             discard: true,
-          }),
+          }).pipe(Effect.annotateSpans(attributes), Effect.annotateLogs(attributes));
+        },
         { concurrency: 'unbounded', discard: true },
       );
     });

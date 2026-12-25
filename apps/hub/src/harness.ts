@@ -62,6 +62,7 @@ import {
   isManagedProvider,
   purgeAllRuntimes,
   purgeSupersededRuntimes,
+  readRuntimeSnapshot,
   resolveLatestRuntime,
 } from '@lib/orchestration/harness/providerRuntime';
 import { applySessionConfigValues, setSessionConfigOption } from '@lib/orchestration/harness/sessionConfigChange';
@@ -444,16 +445,20 @@ export const makeHubHarness = Effect.fnUntraced(function* (
         yield* restart(launchTarget, selected, onClosed, index);
         return;
       }
-      case 'installProvider': {
+      case 'downloadProvider': {
         if (!isManagedProvider(launchTarget)) return yield* new UnsupportedProviderJob({ launchTarget });
         const distribution = yield* resolveLatestRuntime(launchTarget);
         const downloaded = yield* downloadProviderRuntime(launchTarget, distribution);
-        if (!downloaded.activated) {
-          yield* activateDownloadedRuntime(launchTarget, downloaded.version);
-          yield* restart(launchTarget, selected, onClosed);
-        } else if (yield* enabled(launchTarget)) {
-          yield* startProvider(launchTarget);
-        }
+        if (downloaded.activated && (yield* enabled(launchTarget))) yield* startProvider(launchTarget);
+        return;
+      }
+      case 'installProvider': {
+        if (!isManagedProvider(launchTarget)) return yield* new UnsupportedProviderJob({ launchTarget });
+        const runtime = yield* readRuntimeSnapshot(launchTarget);
+        const version = runtime.downloaded.at(-1);
+        if (version === undefined) return yield* new UnsupportedProviderJob({ launchTarget });
+        yield* activateDownloadedRuntime(launchTarget, version);
+        yield* restart(launchTarget, selected, onClosed);
         yield* purgeSupersededRuntimes(launchTarget);
         return;
       }
@@ -523,23 +528,24 @@ export const makeHubHarness = Effect.fnUntraced(function* (
           return lifecycle.reopenSession(registry, ref);
         }),
       ),
-    importSession: (ref, cwd) =>
+    importSession: (ref, cwd, candidateDirectories) =>
       run(
         lifecycle.reopenSession(registry, ref, {
-          candidate: { cwd, sessionId: ref.sessionId },
+          candidate: { ...candidateDirectories, cwd, sessionId: ref.sessionId },
           commit: ({ cwd: used, directories }) => ({
             historyEntry: { ...directories, cwd: used, sessionId: ref.sessionId },
           }),
         }),
       ),
     listImports: (launchTarget, cwd, cursor) => run(sessionRpc.listSessionsPage(launchTarget, { cwd }, cursor)),
-    forkSession: (ref, cwd, atMessage, afterFork) =>
+    forkSession: (ref, cwd, directories, atMessage, afterFork) =>
       run(
         lifecycle.forkSession(registry, {
           ...ref,
           ...(atMessage === undefined ? {} : { atMessage }),
           afterFork,
           cwd,
+          ...(directories === undefined ? {} : { directories }),
         }),
       ),
     archive: ref => run(lifecycle.archiveSession(registry, ref)),
@@ -657,7 +663,15 @@ export const makeHubHarness = Effect.fnUntraced(function* (
         ),
       ),
 
-    cancel: (ref: SessionKey) => run(cancelPromptTurn(registry, ref)),
+    cancel: (ref: SessionKey) => {
+      const child = subagentsOf(ref.launchTarget)[ref.sessionId];
+      if (child?.kind === 'native') {
+        return canCancelSubagent(child)
+          ? run(sessionRpc.cancelSession(ref.launchTarget, ref.sessionId)).pipe(Effect.as(true))
+          : Effect.succeed(false);
+      }
+      return run(cancelPromptTurn(registry, ref));
+    },
 
     setDraft: ({ launchTarget, sessionId }: SessionKey, text: string): void => {
       updateHarnessSnapshot(registry, launchTarget, current =>
@@ -673,7 +687,11 @@ export type HubHarness = {
     ref: SessionKey,
     historyEntry?: NormalizedSessionInfo,
   ) => Effect.Effect<{ readonly _tag: string }, unknown>;
-  readonly importSession: (ref: SessionKey, cwd: string) => Effect.Effect<{ readonly _tag: string }, unknown>;
+  readonly importSession: (
+    ref: SessionKey,
+    cwd: string,
+    directories: ReturnType<typeof normalizeSessionDirectories>,
+  ) => Effect.Effect<{ readonly _tag: string }, unknown>;
   readonly listImports: (
     target: AgentLaunchTarget,
     cwd: string,
@@ -682,6 +700,7 @@ export type HubHarness = {
   readonly forkSession: (
     ref: SessionKey,
     cwd: string,
+    directories: readonly string[] | undefined,
     atMessage: ForkPoint | undefined,
     afterFork: (entry: NormalizedSessionInfo) => Effect.Effect<void, unknown>,
   ) => Effect.Effect<boolean, unknown>;

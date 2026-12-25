@@ -1,10 +1,14 @@
-import { canAcceptElicitation, elicitationFieldError, elicitationSummaryRows } from './elicitationFormViews.ts';
+import {
+  canAcceptElicitation,
+  elicitationFieldError,
+  elicitationSummaryRows,
+} from '@lib/orchestration/harness/elicitationFormViews';
 import type {
   ElicitationFieldView,
   ElicitationNote,
   ElicitationOther,
   ElicitationValues,
-} from './elicitationFormViews.ts';
+} from '@lib/orchestration/harness/elicitationFormViews';
 
 export type QuestionStatus = 'answered' | 'empty' | 'invalid';
 

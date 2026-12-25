@@ -43,6 +43,7 @@ import { Clock, Effect, Exit, Option, Schema, Stream } from 'effect';
 import { AtomRegistry } from 'effect/reactivity';
 
 import { sessionAttributes, STEERING_OUTCOME } from '../telemetryKeys.ts';
+import type { SharedComposerDraft } from './acpSessionBootstrap.ts';
 import type { AgentLaunchTarget, SessionRef } from './agentLaunchTarget.ts';
 import { sessionFailureOf } from './airMeta.ts';
 import type { ComposerAction } from './composerAction.ts';
@@ -93,6 +94,12 @@ export type PromptTurnResult =
 export class SharedDraftUnavailable extends Schema.TaggedError<SharedDraftUnavailable>()('SharedDraftUnavailable', {
   alreadyAccepted: Schema.Boolean,
 }) {}
+
+export const hasAcceptedSend = (
+  draft: SharedComposerDraft | undefined,
+  draftVersion: number,
+  commandId: string,
+): boolean => draft?.accepted?.has(draftVersion) === true || [...(draft?.accepted?.values() ?? [])].includes(commandId);
 
 export type PromptTurnInput = {
   readonly acceptance?: { readonly commandId: string; readonly draftVersion: number };
@@ -311,9 +318,7 @@ export const makePromptTurns = <R>(hooks: PromptTurnHooks<R>) => {
             const { acceptance } = input;
             if (acceptance !== undefined) {
               const draft = current.drafts?.[sessionId];
-              const accepted =
-                draft?.accepted?.has(acceptance.draftVersion) === true ||
-                [...(draft?.accepted?.values() ?? [])].includes(acceptance.commandId);
+              const accepted = hasAcceptedSend(draft, acceptance.draftVersion, acceptance.commandId);
               const version = input.fromQueue === true ? draft?.queued?.version : draft?.version;
               if (accepted || version !== acceptance.draftVersion) {
                 return [new SharedDraftUnavailable({ alreadyAccepted: accepted }), current];

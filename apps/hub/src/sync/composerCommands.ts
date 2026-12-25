@@ -23,6 +23,7 @@ import { parseDataUrlBase64 } from '@lib/orchestration/harness/imageDataUrl';
 import {
   awaitTurnEnd,
   ComposerActionUnavailable,
+  hasAcceptedSend,
   SharedDraftUnavailable,
   SteerFallbackTurnFailed,
 } from '@lib/orchestration/harness/promptTurn';
@@ -31,6 +32,7 @@ import { rewindSession } from '@lib/orchestration/harness/sessionVerbs';
 import { sessionKey } from '@lib/orchestration/protocol';
 import type { CommandResult, InlineImage, SessionCommand, SessionKey } from '@lib/orchestration/protocol';
 import { Effect, Schema } from 'effect';
+import type { Clock } from 'effect';
 
 import type { HubHarness } from '../harness.ts';
 
@@ -60,6 +62,7 @@ export const makeComposerCommands = (
   harness: HubHarness,
   fork: (effect: Effect.Effect<void>) => unknown,
   awaitQueuedWindow: (ref: SessionKey) => Effect.Effect<boolean>,
+  clock: Clock.Clock,
 ) => {
   const imageSessions = new Map<string, SessionKey>();
   const images = new Map<
@@ -72,8 +75,8 @@ export const makeComposerCommands = (
   let heldImageBytes = 0;
   const uploadLimit = 128 * 1024 * 1024;
   // Uploaded IDs may reach a draft in a later command. Keep a short grace period for that gap.
-  const evictUnreferenced = (needed: number) => {
-    const cutoff = Date.now() - 60_000;
+  const evictUnreferenced = (needed: number, now: number) => {
+    const cutoff = now - 60_000;
     for (const [key, owner] of imageSessions) {
       const draft = committedHarnessSnapshot(harness.registry, owner.launchTarget).drafts?.[owner.sessionId];
       const retained = new Set(
@@ -110,7 +113,8 @@ export const makeComposerCommands = (
     ) {
       return false;
     }
-    if (heldImageBytes + bytes.value.length > uploadLimit) evictUnreferenced(bytes.value.length);
+    const now = clock.currentTimeMillisUnsafe();
+    if (heldImageBytes + bytes.value.length > uploadLimit) evictUnreferenced(bytes.value.length, now);
     if (heldImageBytes + bytes.value.length > uploadLimit) return false;
     const { id, mimeType, name, data } = image;
     stored.set(id, {
@@ -121,7 +125,7 @@ export const makeComposerCommands = (
         name,
         previewDataUrl: `data:${mimeType};base64,${data}`,
       },
-      uploadedAt: Date.now(),
+      uploadedAt: now,
       wire: image,
     });
     imageSessions.set(key, ref);
@@ -258,9 +262,10 @@ export const makeComposerCommands = (
           restoreQueue(input);
         }).pipe(
           Effect.andThen(harness.cancel(input)),
-          Effect.tap(() =>
+          Effect.tap(cancelled =>
             Effect.sync(() => {
-              reply('ok');
+              const child = committedHarnessSnapshot(harness.registry, launchTarget).subagents[sessionId];
+              reply(!cancelled && child?.kind === 'native' ? 'refused' : 'ok');
             }),
           ),
         );
@@ -496,10 +501,7 @@ export const makeComposerCommands = (
       case 'send':
         return Effect.suspend(() => {
           const draft = committedHarnessSnapshot(harness.registry, launchTarget).drafts?.[sessionId];
-          if (
-            draft?.accepted?.has(command.input.version) === true ||
-            [...(draft?.accepted?.values() ?? [])].includes(command.commandId)
-          ) {
+          if (hasAcceptedSend(draft, command.input.version, command.commandId)) {
             return Effect.sync(() => {
               reply('already-accepted');
             });

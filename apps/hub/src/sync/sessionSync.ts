@@ -1,10 +1,16 @@
 import { isAbsolute } from 'node:path';
+
 /**
  * Session sync over `/clients`: the feeds and which windows hold which Sessions. A window is identified by its Window ID,
  * which outlives a socket: its attachments are dropped only once no socket of it has been back for the grace period.
  */
-
 import { ALL_AGENT_LAUNCH_TARGETS } from '@lib/orchestration/harness/agentLaunchTarget';
+import {
+  canAcceptElicitation,
+  elicitationFieldViews,
+  elicitationSummaryRows,
+  isElicitationFormRequest,
+} from '@lib/orchestration/harness/elicitationFormViews';
 import { forkPointForItem } from '@lib/orchestration/harness/forkPoint';
 import {
   buildPlanSeedPrompt,
@@ -26,9 +32,14 @@ import {
 } from '@lib/orchestration/harness/harnessStateTransitions';
 import { decodeHistoryEntry } from '@lib/orchestration/harness/historyEntry';
 import { IDLE_SWEEP_INTERVAL_MS, IDLE_THRESHOLD_MS, selectIdleSessions } from '@lib/orchestration/harness/idleSessions';
-import { resolveSessionDirectories } from '@lib/orchestration/harness/sessionDirectories';
+import {
+  normalizeSessionDirectories,
+  resolveSessionDirectories,
+  sameDirectories,
+} from '@lib/orchestration/harness/sessionDirectories';
 import { SessionCloseBlocked } from '@lib/orchestration/harness/sessionLifecycle';
 import { getPromptSpan } from '@lib/orchestration/harness/sessionRpc';
+import type { ElicitationSummary } from '@lib/orchestration/harness/sessionUpdateReducer';
 import { sessionOrSubagentOf } from '@lib/orchestration/harness/subagentRouting';
 import {
   diffFeed,
@@ -97,11 +108,23 @@ type Socket = {
   readonly feeds: Set<string>;
 };
 
+const validWorkspacePaths = (cwd: string, directories: readonly string[] = [], workspaceFile?: string): boolean =>
+  [cwd, ...directories, ...(workspaceFile === undefined ? [] : [workspaceFile])].every(
+    path => isAbsolute(path) && !path.includes('\0'),
+  );
+
+type FirstSendReceipt = {
+  readonly result: Deferred.Deferred<{ status: CommandResult['status']; session?: SessionKey }>;
+  sessionKey?: string;
+  deleted?: boolean;
+};
+
 type Window = {
   readonly attached: Map<string, SessionKey>;
   readonly bound: Set<string>;
   readonly materializing: Set<string>;
-  readonly firstSends: Map<string, Deferred.Deferred<{ status: CommandResult['status']; session?: SessionKey }>>;
+  readonly firstSends: Map<string, FirstSendReceipt>;
+  selectionRevision: number;
   binding: object | undefined;
   handoffRunning: { readonly source: string } | undefined;
   current: Socket | undefined;
@@ -135,13 +158,17 @@ export const makeSessionSync = Effect.fnUntraced(function* (
     for (const listener of attachmentListeners) listener();
   };
   const subagents = makeSubagentTools(harness, fork, withStore);
-  yield* Effect.addFinalizer(() => Effect.sync(harness.onConnectionLost(subagents.connectionLost)));
+  yield* Effect.acquireRelease(
+    Effect.sync(() => harness.onConnectionLost(subagents.connectionLost)),
+    unsubscribe => Effect.sync(unsubscribe),
+  );
   type Handoff = {
     document?: string;
     ready: boolean;
     delivering: boolean;
-    owner: Window;
     readonly cwd: string;
+    readonly additionalDirectories?: readonly string[];
+    readonly workspaceFile?: string;
     readonly seedText: string;
     readonly projectId?: string;
     readonly target: SessionKey['launchTarget'];
@@ -149,11 +176,20 @@ export const makeSessionSync = Effect.fnUntraced(function* (
     readonly planFile?: string;
   };
   const handoffs = new Map<string, Handoff>();
+  const sourceLocked = (source: string): boolean =>
+    [...windows.values()].some(window => window.handoffRunning?.source === source);
   let activityOrder = 0;
+
+  const projectFeed = (ref: FeedRef) =>
+    feedView(
+      harness.registry,
+      ref,
+      ref.kind === 'session' && handoffs.get(sessionKey(ref))?.ready === true && !sourceLocked(sessionKey(ref)),
+    );
 
   /** Bring a feed up to date: a change of content is one new revision, sent to its subscribers. */
   const refresh = (key: string, feed: Feed): void => {
-    const state = feedView(harness.registry, feed.ref);
+    const state = projectFeed(feed.ref);
     const ops = diffFeed(feed.state, state);
     if (ops.length === 0) return;
     feed.state = state;
@@ -185,7 +221,7 @@ export const makeSessionSync = Effect.fnUntraced(function* (
     let feed = feeds.get(key);
     // Read and follow in one synchronous step: no change can fall between the snapshot and the changes after it.
     if (feed === undefined) {
-      feed = { ref, revision: 1, state: feedView(harness.registry, ref) };
+      feed = { ref, revision: 1, state: projectFeed(ref) };
       feeds.set(key, feed);
     } else {
       refresh(key, feed);
@@ -206,7 +242,6 @@ export const makeSessionSync = Effect.fnUntraced(function* (
     window.attached.clear();
     window.bound.clear();
     window.binding = undefined;
-    window.firstSends.clear();
     window.materializing.clear();
     const held = new Set(
       [...windows.values()].flatMap(other => [...other.attached.values()].map(ref => sessionKey(harness.rootOf(ref)))),
@@ -236,6 +271,7 @@ export const makeSessionSync = Effect.fnUntraced(function* (
         fork(harness.releaseTree(root));
       }
     }
+    refreshWatched();
     notifyAttachmentChange();
   };
 
@@ -248,6 +284,7 @@ export const makeSessionSync = Effect.fnUntraced(function* (
         attached: new Map(),
         bound: new Set(),
         firstSends: new Map(),
+        selectionRevision: 0,
         materializing: new Set(),
         current: undefined,
         generation: 0,
@@ -293,11 +330,19 @@ export const makeSessionSync = Effect.fnUntraced(function* (
     }
     const pending = holder?.pendingElicitation;
     if (pending?.id !== interactionId) return 'refused';
+    const { response } = command.input;
+    let summary: ElicitationSummary | undefined;
+    if (response.action === 'accept' && isElicitationFormRequest(pending.request)) {
+      const views = elicitationFieldViews(pending.request);
+      const values = response.content ?? {};
+      if (!canAcceptElicitation(views, values)) return 'refused';
+      summary = { message: pending.request.message, rows: elicitationSummaryRows(views, values) };
+    }
     resolved.add(receipt);
     resolvedInteractions.set(key, resolved);
-    pending.resolve(command.input.response);
+    pending.resolve(response);
     updateHarnessSnapshot(harness.registry, launchTarget, current =>
-      answerElicitation(current, sessionId, pending, undefined),
+      answerElicitation(current, sessionId, pending, summary),
     );
     return 'ok';
   };
@@ -308,10 +353,13 @@ export const makeSessionSync = Effect.fnUntraced(function* (
   };
 
   const attention = (origin: Window | undefined, event: AttentionFrame['event']): void => {
-    const [fallback] = [...windows.values()]
-      .filter(window => window.current !== undefined && attachedTo(window, event))
-      .sort((a, b) => b.lastAction - a.lastAction);
-    (origin?.current ?? fallback?.current)?.send({ event, type: 'attention' });
+    const preferred = origin !== undefined && attachedTo(origin, event) ? origin.current : undefined;
+    const recipient =
+      preferred ??
+      [...windows.values()]
+        .filter(window => window.current !== undefined && attachedTo(window, event))
+        .sort((a, b) => b.lastAction - a.lastAction)[0]?.current;
+    recipient?.send({ event, type: 'attention' });
   };
 
   const awaitQueuedWindow = (ref: SessionKey) =>
@@ -395,6 +443,7 @@ export const makeSessionSync = Effect.fnUntraced(function* (
   }
 
   const select = (window: Window, selected: SessionKey | null): void => {
+    window.selectionRevision += 1;
     window.selected = selected;
     if (selected !== null) window.attached.set(sessionKey(selected), selected);
     window.current?.send({ selected, type: 'selectionChanged' });
@@ -444,7 +493,6 @@ export const makeSessionSync = Effect.fnUntraced(function* (
       reply(handoff.ready ? 'retry' : 'refused');
       return;
     }
-    handoff.owner = origin;
     handoff.delivering = true;
     yield* Effect.gen(function* () {
       const launchTarget = handoff.target;
@@ -454,10 +502,24 @@ export const makeSessionSync = Effect.fnUntraced(function* (
         return;
       }
       const snapshot = committedHarnessSnapshot(harness.registry, source.launchTarget);
-      const directories = resolveSessionDirectories(
+      const inherited = resolveSessionDirectories(
         snapshot.sessions[source.sessionId],
         snapshot.sessionHistory.find(entry => entry.sessionId === source.sessionId),
       );
+      const directories =
+        handoff.projectId !== undefined || handoff.workspaceFile !== undefined
+          ? normalizeSessionDirectories({
+              additionalDirectories: handoff.additionalDirectories,
+              ...(handoff.workspaceFile === undefined ? {} : { workspaceFile: handoff.workspaceFile }),
+            })
+          : handoff.additionalDirectories === undefined ||
+              sameDirectories(handoff.additionalDirectories, inherited.additionalDirectories)
+            ? inherited
+            : normalizeSessionDirectories({
+                ...inherited,
+                additionalDirectories: handoff.additionalDirectories,
+                directoriesEdited: true,
+              });
       const sessionId = yield* harness.createSession(launchTarget, handoff.cwd, directories);
       const target = { launchTarget, sessionId };
       if (held()) origin.attached.set(sessionKey(target), target);
@@ -490,6 +552,7 @@ export const makeSessionSync = Effect.fnUntraced(function* (
               origins.set(sessionKey(target), origin);
               handoffs.delete(sourceKey);
               if (origin.handoffRunning === reservation) origin.handoffRunning = undefined;
+              refreshWatched();
               select(origin, target);
               reply('accepted', target);
             }),
@@ -522,13 +585,10 @@ export const makeSessionSync = Effect.fnUntraced(function* (
     );
   });
 
-  const composer = makeComposerCommands(harness, fork, awaitQueuedWindow);
+  const composer = makeComposerCommands(harness, fork, awaitQueuedWindow, yield* Clock.Clock);
   const isHeld = (ref: SessionKey): boolean => [...windows.values()].some(window => attachedTo(window, ref));
   const hasConnectedAttachment = (ref: SessionKey): boolean =>
     [...windows.values()].some(window => window.current !== undefined && attachedTo(window, ref));
-
-  const sourceLocked = (source: string): boolean =>
-    [...windows.values()].some(window => window.handoffRunning?.source === source);
 
   const withWindowHandoff = (
     window: Window,
@@ -541,21 +601,26 @@ export const makeSessionSync = Effect.fnUntraced(function* (
       if (window.handoffRunning !== undefined || sourceLocked(source)) return Effect.sync(refuse);
       const reservation = { source };
       window.handoffRunning = reservation;
+      refreshWatched();
       return effect.pipe(
         Effect.ensuring(
           Effect.sync(() => {
             if (window.handoffRunning === reservation) window.handoffRunning = undefined;
+            refreshWatched();
           }),
         ),
       );
     });
+
+  const sendLocked = (origin: Window, ref?: SessionKey): boolean =>
+    origin.handoffRunning !== undefined || (ref !== undefined && sourceLocked(sessionKey(ref)));
 
   const turnHooks = (origin: Window) => ({
     accept: (ref: SessionKey) => {
       origins.set(sessionKey(ref), origin);
       fork(withStore(store => store.recordActivity(ref)).pipe(Effect.ignore, Effect.asVoid));
     },
-    canDispatch: isHeld,
+    canDispatch: (ref: SessionKey) => isHeld(ref) && !sendLocked(origin, ref),
     canDispatchQueued: hasConnectedAttachment,
   });
 
@@ -579,9 +644,9 @@ export const makeSessionSync = Effect.fnUntraced(function* (
               reply('refused');
               return;
             }
-            const { mode, seedText, target, projectId } = command.input;
+            const { additionalDirectories, mode, seedText, target, projectId, workspaceFile } = command.input;
             const cwd = command.input.cwd ?? source.cwd;
-            if (!isAbsolute(cwd) || cwd.includes('\0')) {
+            if (!validWorkspacePaths(cwd, additionalDirectories, workspaceFile)) {
               reply('refused');
               return;
             }
@@ -596,15 +661,16 @@ export const makeSessionSync = Effect.fnUntraced(function* (
               return;
             }
             const handoff: Handoff = {
+              ...(additionalDirectories === undefined ? {} : { additionalDirectories }),
               cwd,
               ...(projectId === undefined ? {} : { projectId }),
               delivering: false,
-              owner: origin,
               mode,
               ...(planFile === undefined ? {} : { planFile }),
               ready: planFile !== undefined,
               seedText: seedText ?? defaults.seedText,
               target,
+              ...(workspaceFile === undefined ? {} : { workspaceFile }),
             };
             handoffs.set(key, handoff);
             if (planFile !== undefined) {
@@ -662,8 +728,8 @@ export const makeSessionSync = Effect.fnUntraced(function* (
         );
       case 'forkSession':
         return Effect.gen(function* () {
-          const { cwd, itemId } = command.input;
-          if (!isAbsolute(cwd)) {
+          const { additionalDirectories, cwd, itemId } = command.input;
+          if (!validWorkspacePaths(cwd, additionalDirectories)) {
             reply('refused');
             return;
           }
@@ -679,7 +745,7 @@ export const makeSessionSync = Effect.fnUntraced(function* (
           let forked: SessionKey | undefined;
           const { generation } = origin;
           const source = { launchTarget, sessionId };
-          const result = yield* harness.forkSession(source, cwd, forkPoint, entry =>
+          const result = yield* harness.forkSession(source, cwd, additionalDirectories, forkPoint, entry =>
             Effect.gen(function* () {
               const child = { launchTarget, sessionId: entry.sessionId };
               forked = child;
@@ -709,8 +775,8 @@ export const makeSessionSync = Effect.fnUntraced(function* (
         });
       case 'importSession':
         return Effect.gen(function* () {
-          const { cwd, projectId } = command.input;
-          if (!isAbsolute(cwd)) {
+          const { additionalDirectories, cwd, projectId, workspaceFile } = command.input;
+          if (!validWorkspacePaths(cwd, additionalDirectories, workspaceFile)) {
             reply('refused');
             return;
           }
@@ -722,7 +788,11 @@ export const makeSessionSync = Effect.fnUntraced(function* (
           const { generation, selected } = origin;
           yield* harness.startProvider(launchTarget);
           yield* harness.revive(ref);
-          const result = yield* harness.importSession(ref, cwd);
+          const directories = normalizeSessionDirectories({
+            additionalDirectories,
+            ...(workspaceFile === undefined ? {} : { workspaceFile }),
+          });
+          const result = yield* harness.importSession(ref, cwd, directories);
           if (result._tag !== 'Activated' && result._tag !== 'AlreadyActive') {
             reply('refused');
             return;
@@ -734,7 +804,7 @@ export const makeSessionSync = Effect.fnUntraced(function* (
             launchTarget,
             membership: projectId === undefined ? { _tag: 'projectless' } : { _tag: 'project', projectId },
             origin: 'imported',
-            record: { cwd, sessionId, ...history },
+            record: { cwd, sessionId, ...directories, ...history },
           });
           if (origin.generation !== generation) {
             if (!isHeld(ref)) yield* harness.releaseTree(ref);
@@ -821,7 +891,13 @@ export const makeSessionSync = Effect.fnUntraced(function* (
                     origins.delete(key);
                     resolvedInteractions.delete(key);
                     composer.deleteImages(ref);
+                    for (const window of windows.values()) {
+                      for (const receipt of window.firstSends.values()) {
+                        if (receipt.sessionKey === key) receipt.deleted = true;
+                      }
+                    }
                   }
+                  refreshWatched();
                 }),
               ),
             ),
@@ -917,18 +993,6 @@ export const makeSessionSync = Effect.fnUntraced(function* (
       case 'send':
       case 'steer':
       case 'queue':
-        if (
-          origin.handoffRunning !== undefined ||
-          sourceLocked(sessionKey(input)) ||
-          [...handoffs].some(
-            ([key, handoff]) =>
-              (handoff.delivering || !handoff.ready) && (key === sessionKey(input) || handoff.owner === origin),
-          )
-        ) {
-          return Effect.sync(() => {
-            reply('refused');
-          });
-        }
         return composer.run(command, reply, turnHooks(origin));
       case 'cancel':
         return Effect.all([composer.run(command, reply, turnHooks(origin)), subagents.cancelForeground(input)], {
@@ -1108,23 +1172,15 @@ export const makeSessionSync = Effect.fnUntraced(function* (
               } else if (message.op === 'firstSend' || message.op === 'bindSession') {
                 const { input, commandId, trace } = message;
                 const { launchTarget, cwd, additionalDirectories, workspaceFile } = input;
-                const { generation } = window;
-                if (
-                  [cwd, ...(additionalDirectories ?? [])].some(path => !isAbsolute(path) || path.includes('\0')) ||
-                  (message.op === 'firstSend' &&
-                    message.input.text.trim() === '' &&
-                    (message.input.attachments?.length ?? 0) === 0)
-                ) {
-                  reply('refused');
-                  return;
-                }
+                const { generation, selectionRevision } = window;
                 const firstSend = message.op === 'firstSend' ? window.firstSends.get(commandId) : undefined;
                 if (firstSend !== undefined) {
                   fork(
-                    Deferred.await(firstSend).pipe(
+                    Deferred.await(firstSend.result).pipe(
                       Effect.tap(result =>
                         Effect.sync(() => {
-                          reply(result.status === 'accepted' ? 'already-accepted' : result.status, result.session);
+                          if (firstSend.deleted === true) reply('refused');
+                          else reply(result.status === 'accepted' ? 'already-accepted' : result.status, result.session);
                         }),
                       ),
                       Effect.asVoid,
@@ -1132,8 +1188,24 @@ export const makeSessionSync = Effect.fnUntraced(function* (
                   );
                   return;
                 }
+                if (
+                  !validWorkspacePaths(cwd, additionalDirectories, workspaceFile) ||
+                  (message.op === 'firstSend' &&
+                    message.input.text.trim() === '' &&
+                    (message.input.attachments?.length ?? 0) === 0)
+                ) {
+                  reply('refused');
+                  return;
+                }
                 const boundId = message.op === 'firstSend' ? message.input.boundSessionId : undefined;
                 const boundKey = boundId === undefined ? undefined : sessionKey({ launchTarget, sessionId: boundId });
+                if (
+                  message.op === 'firstSend' &&
+                  sendLocked(window, boundId === undefined ? undefined : { launchTarget, sessionId: boundId })
+                ) {
+                  reply('refused');
+                  return;
+                }
                 if (boundKey !== undefined) {
                   if (!window.bound.has(boundKey) || window.materializing.has(boundKey)) {
                     reply('refused');
@@ -1150,13 +1222,16 @@ export const makeSessionSync = Effect.fnUntraced(function* (
                   }
                   window.binding = reservation;
                 }
-                const receipt = Deferred.makeUnsafe<{ status: CommandResult['status']; session?: SessionKey }>();
+                const receipt: FirstSendReceipt = {
+                  result: Deferred.makeUnsafe(),
+                };
                 if (message.op === 'firstSend') window.firstSends.set(commandId, receipt);
                 const answer = (status: CommandResult['status'], session?: SessionKey) => {
-                  Deferred.doneUnsafe(
-                    receipt,
+                  const settled = Deferred.doneUnsafe(
+                    receipt.result,
                     Effect.succeed({ status, ...(session === undefined ? {} : { session }) }),
                   );
+                  if (!settled) return;
                   if (boundKey !== undefined) window.materializing.delete(boundKey);
                   if (status !== 'accepted' && window.firstSends.get(commandId) === receipt) {
                     window.firstSends.delete(commandId);
@@ -1185,6 +1260,7 @@ export const makeSessionSync = Effect.fnUntraced(function* (
                       ));
                     const ref = { launchTarget, sessionId };
                     const key = sessionKey(ref);
+                    receipt.sessionKey = key;
                     if (window.generation !== generation) {
                       yield* harness.releaseTree(ref);
                       answer('refused');
@@ -1232,7 +1308,7 @@ export const makeSessionSync = Effect.fnUntraced(function* (
                     }
                     harness.materialize(ref);
                     if (window.binding === reservation) window.binding = undefined;
-                    select(window, ref);
+                    if (window.selectionRevision === selectionRevision) select(window, ref);
                     yield* runCommand(
                       { commandId, input: { ...ref, version }, op: 'send', type: 'command' },
                       window,
@@ -1352,6 +1428,7 @@ export const makeSessionSync = Effect.fnUntraced(function* (
               ) {
                 return;
               }
+              window.selectionRevision += 1;
               window.selected = message.selected;
               activityOrder += 1;
               window.lastAction = activityOrder;

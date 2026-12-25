@@ -1,8 +1,8 @@
 import { assert, describe, it } from '@effect/vitest';
 import { CreateElicitationFormRequest } from '@lib/effect-acp';
+import { elicitationFieldViews, initialElicitationValues } from '@lib/orchestration/harness/elicitationFormViews';
 import { Schema } from 'effect';
 
-import { elicitationFieldViews, initialElicitationValues } from './elicitationFormViews.ts';
 import {
   autoAdvances,
   checkOther,

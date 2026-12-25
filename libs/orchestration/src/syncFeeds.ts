@@ -50,6 +50,7 @@ export type FeedHolder<H> = H extends unknown
 
 export type SessionFeedState = {
   readonly draft: SharedComposerDraft | null;
+  readonly handoffReady?: boolean;
   readonly session: FeedHolder<SessionSnapshot> | null;
   readonly subagents: Readonly<Record<string, FeedHolder<SubagentSnapshot>>>;
 };
@@ -116,6 +117,7 @@ const holderFields = {
 };
 
 const sessionShape = Schema.Struct({
+  handoffReady: Schema.optionalKey(Schema.Boolean),
   draft: Schema.NullOr(
     Schema.Struct({
       attachments: Schema.Array(Schema.Struct({ id: Schema.String, mimeType: Schema.String, name: Schema.String })),

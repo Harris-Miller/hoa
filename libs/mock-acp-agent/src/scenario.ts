@@ -62,6 +62,7 @@ const ElicitStep = Schema.Struct({
   kind: Schema.Literal('elicit'),
   message: Schema.String,
   properties: Schema.Record(Schema.String, Schema.Unknown),
+  required: Schema.optionalKey(Schema.Array(Schema.String)),
 });
 
 const DelayStep = Schema.Struct({

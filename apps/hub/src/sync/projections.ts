@@ -112,13 +112,18 @@ const summaryView = (registry: AtomRegistry.AtomRegistry): SummaryFeedState => (
 
 const draftView = memoize(({ accepted: _accepted, ...draft }: SharedComposerDraft) => draft);
 
-export const feedView = (registry: AtomRegistry.AtomRegistry, feed: FeedRef): SessionFeedState | SummaryFeedState => {
+export const feedView = (
+  registry: AtomRegistry.AtomRegistry,
+  feed: FeedRef,
+  handoffReady: boolean,
+): SessionFeedState | SummaryFeedState => {
   if (feed.kind === 'summary') return summaryView(registry);
   const snapshot = registry.get(backendHarnessSnapshotAtom(feed.launchTarget));
   const session = snapshot.sessions[feed.sessionId];
   const draft = snapshot.drafts?.[feed.sessionId];
   return {
     draft: draft === undefined ? null : draftView(draft),
+    handoffReady,
     session: session === undefined ? null : holderView(session),
     subagents: Object.fromEntries(
       Object.entries(snapshot.subagents)

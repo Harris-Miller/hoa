@@ -1,18 +1,22 @@
 import {
+  CreateElicitationFormRequest,
   ElicitationArrayProperty,
   ElicitationBooleanProperty,
   ElicitationIntegerProperty,
   ElicitationNumberProperty,
   ElicitationStringProperty,
 } from '@lib/effect-acp';
-import type { CreateElicitationFormRequest, ElicitationContent, ElicitationPropertySchema } from '@lib/effect-acp';
-import type { ElicitationSummaryRow } from '@lib/orchestration/harness/sessionUpdateReducer';
+import type { ElicitationContent, ElicitationPropertySchema } from '@lib/effect-acp';
 import { Schema } from 'effect';
+
+import type { ElicitationSummaryRow } from './sessionUpdateReducer.ts';
+
+export const isElicitationFormRequest = Schema.is(CreateElicitationFormRequest);
 
 export type ElicitationChoice = { readonly label: string; readonly value: string };
 
 /** A free-text field paired with a choice question and folded into it. */
-export type ElicitationPairedField = { readonly name: string; readonly placeholder: string };
+export type ElicitationPairedField = { readonly name: string; readonly placeholder: string; readonly secret?: true };
 
 /** Claude's `question_N_custom`, shown as the question's "Other" choice. */
 export type ElicitationOther = ElicitationPairedField;
@@ -188,7 +192,11 @@ export const elicitationFieldViews = (request: CreateElicitationFormRequest): re
     for (const [name, property] of entries) {
       const questionId = questionIdOf(property);
       if (questionId !== undefined && !skip.has(name) && choiceNames.has(questionId)) {
-        paired.set(questionId, { name, placeholder: labelPair(name, property).label });
+        paired.set(questionId, {
+          name,
+          placeholder: labelPair(name, property).label,
+          ...(propertyMeta(property)?.codex?.isSecret === true ? { secret: true } : {}),
+        });
       }
     }
     return paired;
@@ -268,12 +276,42 @@ export const elicitationFieldError = (view: ElicitationFieldView, value: Elicita
   return undefined;
 };
 
+const validFieldValue = (view: ElicitationFieldView, value: ElicitationValue): boolean => {
+  if (!isSet(value)) return true;
+  switch (view.kind) {
+    case 'text':
+      return typeof value === 'string';
+    case 'number':
+    case 'integer':
+      return typeof value === 'number' && Number.isFinite(value);
+    case 'boolean':
+      return typeof value === 'boolean';
+    case 'single':
+      return view.options.some(option => option.value === value);
+    case 'multi':
+      return (
+        Array.isArray(value) &&
+        new Set(value).size === value.length &&
+        value.every(item => view.options.some(option => option.value === item))
+      );
+    case 'unsupported':
+      return false;
+  }
+};
+
 export const canAcceptElicitation = (views: readonly ElicitationFieldView[], values: ElicitationValues): boolean =>
   views.every(view => {
     if (view.kind === 'unsupported') {
       return !view.required;
     }
-    const value = values[view.name];
+    const value = Object.hasOwn(values, view.name) ? values[view.name] : undefined;
+    if (!validFieldValue(view, value)) return false;
+    if (isChoiceView(view)) {
+      for (const field of [view.other, view.note]) {
+        const paired = field === undefined ? undefined : values[field.name];
+        if (paired !== undefined && typeof paired !== 'string') return false;
+      }
+    }
     const otherSet = isChoiceView(view) && view.other !== undefined && isSet(values[view.other.name]);
     const noteSet = isChoiceView(view) && view.note !== undefined && isSet(values[view.note.name]);
     if (view.kind === 'multi') {
@@ -317,11 +355,16 @@ export const elicitationSummaryRows = (
     if (view.kind === 'unsupported') return [];
     const raw = values[view.name];
     const other = isChoiceView(view) && view.other ? values[view.other.name] : undefined;
-    const parts = [isSet(raw) ? formatValue(view, raw!) : undefined, isSet(other) ? String(other) : undefined].filter(
-      part => part !== undefined,
-    );
+    const parts = [
+      isSet(raw) ? formatValue(view, raw!) : undefined,
+      isSet(other) ? (isChoiceView(view) && view.other?.secret === true ? '••••••' : String(other)) : undefined,
+    ].filter(part => part !== undefined);
     const noteRaw = isChoiceView(view) && view.note ? values[view.note.name] : undefined;
-    const note = isSet(noteRaw) ? String(noteRaw) : undefined;
+    const note = isSet(noteRaw)
+      ? isChoiceView(view) && view.note?.secret === true
+        ? '••••••'
+        : String(noteRaw)
+      : undefined;
     if (parts.length === 0) {
       return note === undefined ? [] : [{ caption: view.caption, label: view.label, note: undefined, value: note }];
     }
