@@ -1,4 +1,6 @@
 /** Project archive cleanup in the window and compatibility with the local Harness. */
+import { resolve } from 'node:path';
+
 import { assert, describe, it } from '@effect/vitest';
 import { initialSessionSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
 import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
@@ -10,9 +12,9 @@ import { vi } from 'vitest';
 import { createHostRuntime } from '../createHostRuntime.ts';
 import { hubControlAtom, hubSessionModeAtom } from '../host/hubControl.ts';
 import { hubStore } from '../host/hubStore.ts';
-import { ARCHIVE_CLEANUP_RETRY_MS } from './archivedProjectCleanup.ts';
+import { ARCHIVE_CLEANUP_RETRY_MS, makeArchivedProjectCleanup } from './archivedProjectCleanup.ts';
 import { backendHarnessSnapshotAtom, selectedAtom } from './backendState.atoms.ts';
-import { advertise, CODEX, freshRegistry, installFakeAgent } from './fakeAgent.testing.ts';
+import { advertise, CODEX, freshRegistry, installFakeAgent, setPhase } from './fakeAgent.testing.ts';
 import { handoffSourceKey, handoffSourcesAtom, updateHandoffSource } from './handoffState.atoms.ts';
 import { hydrateHarnessCaches, settleHarnessSync } from './harnessHydration.ts';
 import { seedHub } from './hubProjects.testing.ts';
@@ -22,7 +24,13 @@ import { projectsAtom } from './projectsState.atoms.ts';
 import { runAtomFn } from './runAtomFn.testing.ts';
 import { createSessionLifecycleAtoms } from './sessionLifecycle.atoms.ts';
 import { archiveProject, archiveProjectLocally } from './sessionTeardown.ts';
-import { editVirtual, ensureVirtual, virtualSessionAtom } from './virtualSession.atoms.ts';
+import {
+  editVirtual,
+  ensureVirtual,
+  sendVirtual,
+  setVirtualLaunchTarget,
+  virtualSessionAtom,
+} from './virtualSession.atoms.ts';
 
 const setup = Effect.fnUntraced(function* (agentOptions: { readonly failClose?: boolean } = {}) {
   const calls: string[] = [];
@@ -92,6 +100,67 @@ describe('Archiving a Project', () => {
       assert.deepStrictEqual(registry.get(selectedAtom), { _tag: 'Virtual' });
       assert.strictEqual(registry.get(virtualSessionAtom)?.draft, '');
     }).pipe(Effect.scoped),
+  );
+
+  it.effect('retries window cleanup when a First Send to an archived Project settles with a Bound session', () =>
+    Effect.gen(function* () {
+      const { registry, proj } = yield* setup();
+      registry.set(hubSessionModeAtom, true);
+      setPhase(registry, CODEX, 'connecting');
+      yield* ensureVirtual(registry, { cwd: resolve('project') });
+      yield* setVirtualLaunchTarget(registry, CODEX);
+      yield* editVirtual(registry, { draft: 'In flight', projectId: proj.id });
+      const started = Deferred.makeUnsafe<undefined>();
+      const refuse = Deferred.makeUnsafe<undefined>();
+      const rerun = Deferred.makeUnsafe<undefined>();
+      const released = Deferred.makeUnsafe<string>();
+      registry.set(hubControlAtom, {
+        command: command => {
+          if (command.op === 'firstSend') {
+            return Deferred.succeed(started, undefined).pipe(
+              Effect.andThen(Deferred.await(refuse)),
+              Effect.as({
+                commandId: 'first',
+                session: { launchTarget: CODEX, sessionId: 'bound' },
+                status: 'failed',
+                type: 'commandResult',
+              } as const),
+            );
+          }
+          assert.strictEqual(command.op, 'releaseBound');
+          if (command.op !== 'releaseBound') return Effect.die('Unexpected Hub command');
+          return Deferred.succeed(released, command.input.sessionId).pipe(
+            Effect.as({
+              commandId: 'release',
+              status: 'ok',
+              type: 'commandResult',
+            } as const),
+          );
+        },
+        instance: Symbol('Hub'),
+        patchSettings: () => Effect.succeed(undefined),
+        select: () => Effect.void,
+        subscribe: () => Effect.void,
+        unsubscribe: () => Effect.void,
+      });
+      const send = yield* sendVirtual(registry, () => Effect.die('Unexpected local prompt')).pipe(Effect.forkChild);
+      yield* Deferred.await(started);
+      const archived = yield* hubStore.archiveProject({ id: proj.id });
+      const projects = registry.get(projectsAtom).map(project => (project.id === proj.id ? archived : project));
+      registry.set(projectsAtom, projects);
+      const cleanup = makeArchivedProjectCleanup(registry, () => {
+        Deferred.doneUnsafe(rerun, Effect.succeed(undefined));
+      });
+      yield* Effect.acquireRelease(Effect.sync(cleanup.start), stop => Effect.sync(stop));
+      assert.isFalse(yield* cleanup.run(projects));
+      assert.strictEqual(registry.get(virtualSessionAtom)?.draft, 'In flight');
+      yield* Deferred.succeed(refuse, undefined);
+      yield* Fiber.join(send);
+      yield* Deferred.await(rerun);
+      assert.isTrue(yield* cleanup.run(projects));
+      assert.strictEqual(yield* Deferred.await(released), 'bound');
+      assert.isNull(registry.get(virtualSessionAtom));
+    }).pipe(Effect.scoped, Effect.provide(mockHostLayer)),
   );
 
   it.effect('drops the saved Handoff retry and archive offer of its sources, and only those', () =>

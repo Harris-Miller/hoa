@@ -476,39 +476,82 @@ describe('session sync', () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live('leaves First Send navigation to receipt recovery after its socket is replaced', () =>
-    Effect.gen(function* () {
-      const { harness, home, port } = yield* hubWith('permission', {
-        sync: { attachmentGrace: '30 seconds' },
-      });
-      const configuring = Deferred.makeUnsafe<undefined>();
-      const continueSend = Deferred.makeUnsafe<undefined>();
-      const { configureNewSession } = harness;
-      Object.assign(harness, {
-        configureNewSession: ((ref, config, stillCurrent) =>
-          Deferred.succeed(configuring, undefined).pipe(
-            Effect.andThen(Deferred.await(continueSend)),
-            Effect.andThen(configureNewSession(ref, config, stillCurrent)),
-          )) satisfies typeof configureNewSession,
-      });
-      const first = yield* openWindow(port, 'first-send-navigation');
-      first.client.send({
-        commandId: 'first',
-        input: { cwd: join(home, 'workspace'), launchTarget: TARGET, text: 'Go' },
-        op: 'firstSend',
-        type: 'command',
-      });
-      yield* Deferred.await(configuring);
-      first.client.close();
-      const replacement = yield* openWindow(port, 'first-send-navigation');
-      yield* Effect.promise(() => replacement.client.waitFor(frame => frame.type === 'windowRestored'));
-      yield* Deferred.succeed(continueSend, undefined);
-      const receipt = yield* replacement.command('receipt', 'getFirstSendReceipt', { attemptedCommandId: 'first' });
-      assert.strictEqual(receipt.status, 'accepted');
-      assert.exists(receipt.session);
-      assert.isFalse(replacement.client.received.some(frame => frame.type === 'selectionChanged'));
-    }).pipe(Effect.scoped),
-  );
+  for (const selectAnother of [false, true]) {
+    it.live(
+      selectAnother
+        ? 'honors an in-flight activation over First Send receipt recovery'
+        : 'navigates a reloaded window after First Send without a receipt request',
+      () =>
+        Effect.gen(function* () {
+          const { harness, home, port } = yield* hubWith(selectAnother ? 'load-history' : 'permission', {
+            sync: { attachmentGrace: '30 seconds' },
+          });
+          const configuring = Deferred.makeUnsafe<undefined>();
+          const continueSend = Deferred.makeUnsafe<undefined>();
+          const activating = Deferred.makeUnsafe<undefined>();
+          const continueActivation = Deferred.makeUnsafe<undefined>();
+          const { activate, configureNewSession } = harness;
+          Object.assign(harness, {
+            activate: ((...args) =>
+              Deferred.succeed(activating, undefined).pipe(
+                Effect.andThen(Deferred.await(continueActivation)),
+                Effect.andThen(activate(...args)),
+              )) satisfies typeof activate,
+            configureNewSession: ((ref, config, stillCurrent) =>
+              Deferred.succeed(configuring, undefined).pipe(
+                Effect.andThen(Deferred.await(continueSend)),
+                Effect.andThen(configureNewSession(ref, config, stillCurrent)),
+              )) satisfies typeof configureNewSession,
+          });
+          const first = yield* openWindow(port, 'first-send-navigation', false, 'old-app');
+          first.client.send({
+            commandId: 'first',
+            input: { cwd: join(home, 'workspace'), launchTarget: TARGET, text: 'Go' },
+            op: 'firstSend',
+            type: 'command',
+          });
+          yield* Deferred.await(configuring);
+          first.client.close();
+          const replacement = yield* openWindow(
+            port,
+            'first-send-navigation',
+            false,
+            selectAnother ? 'old-app' : 'new-app',
+          );
+          yield* Effect.promise(() => replacement.client.waitFor(frame => frame.type === 'windowRestored'));
+          if (!selectAnother) {
+            yield* Deferred.succeed(continueSend, undefined);
+            const changed = yield* Effect.promise(() =>
+              replacement.client.waitFor(frame => frame.type === 'selectionChanged'),
+            );
+            const ref = changed.selected as SessionKey;
+            replacement.subscribe(ref);
+            yield* replacement.session(ref, waiting);
+            return;
+          }
+          const other = { launchTarget: TARGET, sessionId: 'history-session-1' } as const;
+          yield* replacement.store('track-other', 'createTrackedSession', {
+            launchTarget: TARGET,
+            membership: { _tag: 'projectless' },
+            origin: 'imported',
+            record: { cwd: join(home, 'workspace'), sessionId: other.sessionId },
+          });
+          const activation = yield* replacement.command('activate-other', 'activate', other).pipe(Effect.forkScoped);
+          yield* Deferred.await(activating);
+          yield* Deferred.succeed(continueSend, undefined);
+          const receipt = yield* replacement.command('receipt', 'getFirstSendReceipt', { attemptedCommandId: 'first' });
+          assert.strictEqual(receipt.status, 'accepted');
+          assert.exists(receipt.session);
+          assert.isFalse(replacement.client.received.some(frame => frame.type === 'selectionChanged'));
+          yield* Deferred.succeed(continueActivation, undefined);
+          assert.strictEqual((yield* Fiber.join(activation)).status, 'ok');
+          const changed = yield* Effect.promise(() =>
+            replacement.client.waitFor(frame => frame.type === 'selectionChanged'),
+          );
+          assert.deepStrictEqual(changed.selected, other);
+        }).pipe(Effect.scoped),
+    );
+  }
 
   it.live('recovers an unreported Bound slot across reconnect and keeps a refused First Send retryable', () =>
     Effect.gen(function* () {
@@ -532,6 +575,47 @@ describe('session sync', () => {
       });
       assert.strictEqual(accepted.status, 'accepted');
       assert.deepStrictEqual(accepted.session, refused.session);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live('keeps materialized First Send image failure and its draft available after reconnect', () =>
+    Effect.gen(function* () {
+      const { home, port } = yield* hubWith('permission', { params: 'images=true' });
+      const cwd = join(home, 'workspace');
+      const window = yield* openWindow(port, 'first-send-image');
+      const bound = yield* window.command('bind', 'bindSession', { cwd, launchTarget: TARGET });
+      assert.strictEqual(bound.status, 'ok');
+      const ref = bound.session as SessionKey;
+      const image = { id: 'image', mimeType: 'image/png', name: 'missing.png', uri: join(home, 'missing.png') };
+      const failure = yield* window.command('first', 'firstSend', {
+        attachments: [image],
+        boundSessionId: ref.sessionId,
+        cwd,
+        launchTarget: TARGET,
+        text: 'Keep draft',
+      });
+      assert.strictEqual(failure.status, 'image-failed');
+      assert.deepStrictEqual(failure.session, ref);
+      const selected = yield* Effect.promise(() => window.client.waitFor(frame => frame.type === 'selectionChanged'));
+      assert.deepStrictEqual(selected.selected, ref);
+      window.client.close();
+      const replacement = yield* openWindow(port, 'first-send-image');
+      const receipt = yield* replacement.command('receipt', 'getFirstSendReceipt', { attemptedCommandId: 'first' });
+      assert.strictEqual(receipt.status, 'image-failed');
+      assert.deepStrictEqual(receipt.session, ref);
+      replacement.subscribe(ref);
+      const state = yield* replacement.session(ref, value => value.draft?.text === 'Keep draft');
+      assert.deepStrictEqual(state.draft?.attachments, [image]);
+      assert.strictEqual(state.draft?.version, receipt.draftVersion);
+      const edited = yield* replacement.command('remove-image', 'replaceDraft', {
+        ...ref,
+        attachments: [],
+        text: 'Keep draft',
+        version: state.draft!.version,
+      });
+      assert.strictEqual(edited.status, 'ok');
+      const retry = yield* replacement.command('retry', 'send', { ...ref, version: edited.draftVersion as number });
+      assert.strictEqual(retry.status, 'accepted');
     }).pipe(Effect.scoped),
   );
 
@@ -1096,6 +1180,45 @@ await import(${JSON.stringify(pathToFileURL(MOCK_ENTRY).href)});`,
       assert.isTrue(
         observer.client.received.some(frame => frame.type === 'selectionChanged' && frame.selected === null),
       );
+    }).pipe(Effect.scoped),
+  );
+
+  it.live('retries a failed archived Project Snooze while the Session is idle', () =>
+    Effect.gen(function* () {
+      const { harness, home, open, port } = yield* hubWith('permission', { params: 'close=true' });
+      const window = yield* openWindow(port, 'archive-retry');
+      const cwd = join(home, 'workspace');
+      const project = yield* window.store<StoreProject>('project', 'createProject', {
+        _tag: 'directory',
+        additionalDirectories: [],
+        cwd,
+        name: 'Archive me',
+      });
+      const ref = yield* open;
+      yield* window.store('track', 'createTrackedSession', {
+        launchTarget: TARGET,
+        membership: { _tag: 'project', projectId: project.id },
+        origin: 'imported',
+        record: { cwd, sessionId: ref.sessionId },
+      });
+      window.select(ref);
+      window.subscribe(ref);
+      yield* window.session(ref, state => state.session?.status === 'active');
+      const { snooze } = harness;
+      let attempts = 0;
+      Object.assign(harness, {
+        snooze: ((target, hooks) =>
+          Effect.suspend(() => {
+            attempts += 1;
+            return attempts === 1 ? Effect.fail(new Error('Transient session close failure')) : snooze(target, hooks);
+          })) satisfies typeof snooze,
+      });
+      yield* window.store('archive', 'archiveProject', { id: project.id });
+      yield* until(() => (attempts > 0 ? attempts : undefined));
+      yield* Effect.sleep('100 millis');
+      assert.strictEqual(attempts, 1);
+      yield* window.session(ref, state => state.session?.status === 'inactive');
+      assert.strictEqual(attempts, 2);
     }).pipe(Effect.scoped),
   );
 

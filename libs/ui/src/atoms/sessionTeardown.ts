@@ -21,7 +21,13 @@ import { logSessionFailure, sessionSpan, updateAndClearSelection } from './sessi
 import type { Registry } from './sessionVerb.ts';
 import { endSpawnedChildren } from './spawnedSubagent/index.ts';
 import { untrackSession } from './trackedSessions/index.ts';
-import { clearSelectedIfMissing, discardVirtual, ensureVirtual, virtualSessionAtom } from './virtualSession.atoms.ts';
+import {
+  clearSelectedIfMissing,
+  discardVirtual,
+  ensureVirtual,
+  virtualMaterializingAtom,
+  virtualSessionAtom,
+} from './virtualSession.atoms.ts';
 import { orphanFromWorkstream } from './workstreams.atoms.ts';
 /**
  * Session teardown: removes every local trace of a Session (its spawned children, snapshot row, Selected, Tracked record,
@@ -99,6 +105,7 @@ export const archiveProjectLocally = Effect.fn('archiveProjectLocally')(function
   const virtual = registry.get(virtualSessionAtom);
   const hubOwned = registry.get(hubSessionModeAtom);
   const discardDraft = virtualBoundInProject || (hubOwned && virtual?.projectId === projectId);
+  if (hubOwned && discardDraft && registry.get(virtualMaterializingAtom)) return false;
   // The Hub closes its tracked sessions. The local Harness still has to close its own.
   const exits = hubOwned
     ? []
@@ -122,8 +129,9 @@ export const archiveProjectLocally = Effect.fn('archiveProjectLocally')(function
   clearSelectedIfMissing(registry);
   const failed = exits.find(Exit.isFailure);
   if (failed !== undefined) {
-    return yield* failed;
+    return yield* Effect.failCause(failed.cause);
   }
+  return !discardDraft || registry.get(virtualSessionAtom)?.id !== virtual?.id;
 });
 
 /**

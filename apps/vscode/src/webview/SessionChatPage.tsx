@@ -69,7 +69,7 @@ export const SessionChatPage: FC = () => {
 
     if (sessionId === undefined || selectedSessionLaunchTarget === undefined) {
       activateKickRef.current = undefined;
-      clearSelected(undefined).catch(() => undefined);
+      if (sessionId !== undefined) clearSelected(undefined).catch(() => undefined);
       return;
     }
 

@@ -22,8 +22,10 @@ import { NodeFileSystem, NodePath } from '@effect/platform-node';
 import { assert, describe, it } from '@effect/vitest';
 import { OS, WindowId } from '@lib/context-services';
 import { renderHandoffDocument } from '@lib/orchestration/harness/handoffDocument';
+import { backendHarnessSnapshotAtom } from '@lib/orchestration/harness/harnessSnapshot';
 import { createSession } from '@lib/orchestration/harness/sessionRpc';
 import { databaseIdentity, PROTOCOL_VERSION } from '@lib/orchestration/protocol';
+import type { SessionKey } from '@lib/orchestration/protocol';
 import { ACP_PARENT_SESSION_ID, ACP_SESSION_ID } from '@lib/orchestration/telemetryKeys';
 import { Deferred, Effect, Exit, Fiber, Layer, Option, Schedule, Scope, Stream, Tracer } from 'effect';
 import { AtomRegistry } from 'effect/reactivity';
@@ -32,6 +34,7 @@ import { TestClock } from 'effect/testing';
 import { vi } from 'vitest';
 
 import {
+  enabledLaunchTargetsAtom,
   providerBootstrapDoneAtom,
   selectedSessionAtom,
   selectedSessionLaunchTargetAtom,
@@ -42,7 +45,14 @@ import { bearerOf, installFakeAgent } from '../atoms/fakeAgent.testing.ts';
 import type { McpReceived } from '../atoms/fakeAgent.testing.ts';
 import { mockHostLayer } from '../atoms/mockHostLayer.testing.ts';
 import { createUserSettingsAtoms } from '../atoms/userSettings/userSettings.atoms.ts';
-import { ensureVirtual, setVirtualLaunchTarget } from '../atoms/virtualSession.atoms.ts';
+import {
+  ensureVirtual,
+  sendVirtual,
+  setVirtualLaunchTarget,
+  unknownFirstSendAtom,
+  updateVirtualDraft,
+  virtualSessionAtom,
+} from '../atoms/virtualSession.atoms.ts';
 import { createHostRuntime } from '../createHostRuntime.ts';
 import { expectHandoff } from './handoffSubmission.ts';
 import { HubUnavailable, runHubClient } from './hubClient.ts';
@@ -162,6 +172,114 @@ const reset = Effect.sync(() => {
 const registry = AtomRegistry.make();
 
 describe('hub client + hub', () => {
+  it.live('reopens an accepted First Send after attachment expiry from a surviving Virtual webview', () => {
+    const home = mkdtempSync(join(tmpdir(), 'hoa-e2e-'));
+    const hoa = join(home, '.hoa');
+    mkdirSync(hoa);
+    writeFileSync(join(hoa, 'settings.json'), JSON.stringify({ providerEnabled: { 'mock-acp': true } }));
+    return Effect.gen(function* () {
+      vi.stubEnv('HOA_MOCK_ACP', 'true');
+      vi.stubEnv('HOA_MOCK_ACP_ENTRY', join(import.meta.dirname, '../../../mock-acp-agent/src/main.ts'));
+      vi.stubEnv('HOA_MOCK_ACP_SCENARIO', 'load-history');
+      vi.stubEnv('HOA_MOCK_ACP_SESSION_COUNT', '8');
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          vi.unstubAllEnvs();
+        }),
+      );
+      yield* Effect.addFinalizer(() => reset);
+      const db = testHubDatabase(hoa, TEST_DATABASE_FILE);
+      const hub = yield* startHubServer({
+        ...db,
+        home: hoa,
+        idleGrace: '15 seconds',
+        port: 0,
+        profile: 'dev',
+        secret: 'first-send-test',
+        sync: { attachmentGrace: '1 second' },
+      });
+      yield* hub.awaitStartup;
+      writeFileSync(
+        join(hoa, 'hub.json'),
+        JSON.stringify({
+          databaseIdentity: db.databaseIdentity,
+          pid: hubPid,
+          port: hub.port,
+          protocolVersion: PROTOCOL_VERSION,
+          secret: 'first-send-test',
+        }),
+      );
+      const window = AtomRegistry.make();
+      window.set(providerBootstrapDoneAtom, true);
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          window.dispose();
+        }),
+      );
+      const connect = runHubClient({
+        clientKind: 'test',
+        port: hub.port,
+        registry: window,
+        startHub: Effect.fail(new HubUnavailable({ reason: 'must not start' })),
+        syncSettings: true,
+        syncSessions: true,
+      }).pipe(Effect.provideService(WindowId, 'surviving-first-send'));
+      const wait = <A>(source: AtomRegistry.AtomRegistry, atom: Atom.Atom<A>, predicate: (value: A) => boolean) =>
+        AtomRegistry.toStream(source, atom).pipe(
+          Stream.filter(predicate),
+          Stream.runHead,
+          Effect.timeout('10 seconds'),
+        );
+      const harness = hub.harness!;
+      yield* harness.startProvider('mock-acp');
+      const started = Deferred.makeUnsafe<SessionKey>();
+      const resume = Deferred.makeUnsafe<undefined>();
+      const { configureNewSession, sendDraft } = harness;
+      let sends = 0;
+      Object.assign(harness, {
+        configureNewSession: ((ref, config, stillCurrent) =>
+          Deferred.succeed(started, ref).pipe(
+            Effect.andThen(Deferred.await(resume)),
+            Effect.andThen(configureNewSession(ref, config, stillCurrent)),
+          )) satisfies typeof configureNewSession,
+        sendDraft: ((...args) =>
+          Effect.suspend(() => {
+            sends += 1;
+            return sendDraft(...args);
+          })) satisfies typeof sendDraft,
+      });
+
+      const first = yield* Effect.forkScoped(connect);
+      yield* wait(window, enabledLaunchTargetsAtom, targets => targets.includes('mock-acp'));
+      yield* wait(window, hubFeedsAtom, feeds => {
+        const state = feeds.get('summary')?.state;
+        return state !== undefined && 'providers' in state && state.providers['mock-acp'].phase === 'ready';
+      });
+      yield* ensureVirtual(window, { cwd: home });
+      yield* setVirtualLaunchTarget(window, 'mock-acp');
+      updateVirtualDraft(window, window.get(virtualSessionAtom)?.id, () => ({ draft: 'One attempt' }));
+      const send = yield* sendVirtual(window, () => Effect.die('Unexpected local prompt')).pipe(Effect.forkScoped);
+      const ref = yield* Deferred.await(started).pipe(Effect.timeout('10 seconds'));
+      yield* Fiber.interrupt(first);
+      yield* wait(window, unknownFirstSendAtom, attempt => attempt !== undefined);
+      yield* Deferred.succeed(resume, undefined);
+      yield* wait(
+        harness.registry,
+        backendHarnessSnapshotAtom('mock-acp'),
+        snapshot => snapshot.released?.has(ref.sessionId) === true,
+      );
+      yield* Effect.forkScoped(connect);
+      yield* Fiber.join(send).pipe(Effect.timeout('10 seconds'));
+      yield* wait(
+        window,
+        selectedSessionAtom,
+        session => session?.sessionId === ref.sessionId && session.status === 'active',
+      );
+      assert.isUndefined(window.get(unknownFirstSendAtom));
+      assert.strictEqual(sends, 1);
+    }).pipe(Effect.scoped, Effect.provide(homeLayer(home)));
+  });
+
   it.live('shared settings actions synchronize preferences and restore defaults through the socket', () => {
     const home = mkdtempSync(join(tmpdir(), 'hoa-e2e-'));
     mkdirSync(join(home, '.hoa'));

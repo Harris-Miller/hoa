@@ -5,6 +5,7 @@ import { isAbsolute } from 'node:path';
  * which outlives a socket: its attachments are dropped only once no socket of it has been back for the grace period.
  */
 import { isRewindPending } from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { BackendHarnessSnapshot, SessionSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
 import { ALL_AGENT_LAUNCH_TARGETS } from '@lib/orchestration/harness/agentLaunchTarget';
 import type { ConfigOptionValues } from '@lib/orchestration/harness/configProbe';
 import {
@@ -144,7 +145,7 @@ const validWorkspacePaths = (cwd: string, directories: readonly string[] = [], w
   );
 
 type FirstSendReceipt = {
-  readonly result: Deferred.Deferred<{ status: CommandResult['status']; session?: SessionKey }>;
+  readonly result: Deferred.Deferred<Pick<CommandResult, 'status' | 'session' | 'draftVersion'>>;
   sessionKey?: string;
   deleted?: boolean;
 };
@@ -846,39 +847,44 @@ export const makeSessionSync = Effect.fnUntraced(function* (
   let archivedProjects = new Set<string>();
   const projectRefresh = Semaphore.makeUnsafe(1);
   const closingArchived = new Set<string>();
-  const shouldCloseArchived = (ref: SessionKey) => {
-    const { sessions, sessionHistory } = committedHarnessSnapshot(harness.registry, ref.launchTarget);
-    const session = sessions[ref.sessionId];
-    const projectId = sessionHistory.find(entry => entry.sessionId === ref.sessionId)?.projectId;
-    return (
-      projectId !== undefined &&
-      archivedProjects.has(projectId) &&
-      session?.status === 'active' &&
-      !isRewindPending(session) &&
-      (session.pendingCloses ?? 0) === 0 &&
-      sessionKey(harness.rootOf(ref)) === sessionKey(ref)
+  const canSnooze = (session: SessionSnapshot | undefined) =>
+    session?.status === 'active' && !isRewindPending(session) && (session.pendingCloses ?? 0) === 0;
+  const closeArchived = (
+    ref: SessionKey,
+    history: BackendHarnessSnapshot['sessionHistory'],
+    projectId: string,
+  ): void => {
+    const { launchTarget, sessionId } = ref;
+    const key = sessionKey(ref);
+    if (closingArchived.has(key) || sessionKey(harness.rootOf(ref)) !== key) return;
+    closingArchived.add(key);
+    fork(
+      snooze(ref, () => {
+        const current = harness.registry.get(backendHarnessSnapshotAtom(launchTarget));
+        if (!canSnooze(current.sessions[sessionId]) || sessionKey(harness.rootOf(ref)) !== key) return false;
+        const project =
+          current.sessionHistory === history
+            ? projectId
+            : current.sessionHistory.find(entry => entry.sessionId === sessionId)?.projectId;
+        return project !== undefined && archivedProjects.has(project);
+      }).pipe(
+        // The failed close publishes its settled state while this worker still owns the claim.
+        Effect.retry({ schedule: Schedule.spaced('5 seconds'), times: 10 }),
+        Effect.ignore,
+        Effect.ensuring(
+          Effect.sync(() => {
+            closingArchived.delete(key);
+          }),
+        ),
+      ),
     );
   };
   const scheduleArchivedCleanup = (launchTarget: SessionKey['launchTarget']): void => {
     if (archivedProjects.size === 0) return;
-    const { sessionHistory } = committedHarnessSnapshot(harness.registry, launchTarget);
+    const { sessions, sessionHistory } = harness.registry.get(backendHarnessSnapshotAtom(launchTarget));
     for (const { projectId, sessionId } of sessionHistory) {
-      if (projectId !== undefined && archivedProjects.has(projectId)) {
-        const ref = { launchTarget, sessionId };
-        const key = sessionKey(ref);
-        if (!closingArchived.has(key) && shouldCloseArchived(ref)) {
-          closingArchived.add(key);
-          fork(
-            snooze(ref, () => shouldCloseArchived(ref)).pipe(
-              Effect.ignore,
-              Effect.ensuring(
-                Effect.sync(() => {
-                  closingArchived.delete(key);
-                }),
-              ),
-            ),
-          );
-        }
+      if (canSnooze(sessions[sessionId]) && projectId !== undefined && archivedProjects.has(projectId)) {
+        closeArchived({ launchTarget, sessionId }, sessionHistory, projectId);
       }
     }
   };
@@ -1738,10 +1744,8 @@ export const makeSessionSync = Effect.fnUntraced(function* (
                         Effect.sync(() => {
                           if (saved.deleted === true) reply('unavailable');
                           else {
-                            reply(
-                              result.status,
-                              result.session === undefined ? undefined : { session: result.session },
-                            );
+                            const { status, ...details } = result;
+                            reply(status, details);
                           }
                         }),
                       ),
@@ -1760,10 +1764,8 @@ export const makeSessionSync = Effect.fnUntraced(function* (
                         Effect.sync(() => {
                           if (firstSend.deleted === true) reply('refused');
                           else {
-                            reply(
-                              result.status === 'accepted' ? 'already-accepted' : result.status,
-                              result.session === undefined ? undefined : { session: result.session },
-                            );
+                            const { status, ...details } = result;
+                            reply(status === 'accepted' ? 'already-accepted' : status, details);
                           }
                         }),
                       ),
@@ -1816,17 +1818,22 @@ export const makeSessionSync = Effect.fnUntraced(function* (
                   result: Deferred.makeUnsafe(),
                 };
                 if (message.op === 'firstSend') window.firstSends.set(commandId, receipt);
-                const answer = (status: CommandResult['status'], session?: SessionKey) => {
-                  const settled = Deferred.doneUnsafe(
-                    receipt.result,
-                    Effect.succeed({ status, ...(session === undefined ? {} : { session }) }),
-                  );
+                const answer = (status: CommandResult['status'], session?: SessionKey, draftVersion?: number) => {
+                  const details = {
+                    ...(session === undefined ? {} : { session }),
+                    ...(draftVersion === undefined ? {} : { draftVersion }),
+                  };
+                  const settled = Deferred.doneUnsafe(receipt.result, Effect.succeed({ status, ...details }));
                   if (!settled) return;
                   slot.materializing = false;
-                  if (status !== 'accepted' && window.firstSends.get(commandId) === receipt) {
+                  if (
+                    status !== 'accepted' &&
+                    status !== 'image-failed' &&
+                    window.firstSends.get(commandId) === receipt
+                  ) {
                     window.firstSends.delete(commandId);
                   }
-                  reply(status, session === undefined ? undefined : { session });
+                  reply(status, details);
                 };
                 let retryable: SessionKey | undefined;
                 markActive(window);
@@ -1935,14 +1942,21 @@ export const makeSessionSync = Effect.fnUntraced(function* (
                       return;
                     }
                     if (window.binding === reservation) window.binding = undefined;
-                    if (window.current === socket && window.selectionRevision === selectionRevision) {
-                      select(window, ref);
-                    }
                     yield* runCommand(
                       { commandId, input: { ...ref, version }, op: 'send', type: 'command' },
                       window,
                       status => {
-                        answer(status, status === 'accepted' ? ref : undefined);
+                        const showSession = status === 'accepted' || status === 'image-failed';
+                        if (showSession && window.selectionRevision === selectionRevision && isHeld(ref)) {
+                          if (window.current === undefined && window.generation !== generation) {
+                            // A peer held it through expiry. Remember where to reopen without renewing this attachment.
+                            window.selected = ref;
+                            window.expiredSelection = ref;
+                          } else {
+                            select(window, ref);
+                          }
+                        }
+                        answer(status, showSession ? ref : undefined, status === 'image-failed' ? version : undefined);
                       },
                     );
                   }).pipe(

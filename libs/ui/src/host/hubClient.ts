@@ -55,7 +55,11 @@ import { captureEvent } from '../analytics/trackEvent.ts';
 import { backendHarnessSnapshotAtom, selectedAtom } from '../atoms/backendState.atoms.ts';
 import { publishHubFeed } from '../atoms/hubSessionProjection.ts';
 import { currentUserSettings, userSettingsDocumentAtom } from '../atoms/userSettings/userSettingsDocument.atoms.ts';
-import { lastFirstSendBlobIdAtom, virtualSessionAtom } from '../atoms/virtualSession.atoms.ts';
+import {
+  lastFirstSendBlobIdAtom,
+  offlineSelectionClearAtom,
+  virtualSessionAtom,
+} from '../atoms/virtualSession.atoms.ts';
 import { installHub, onHubRetryRequested, setHubAvailability } from './hubConnection.ts';
 import type { HubConnection } from './hubConnection.ts';
 import { hubControlAtom, hubFeedsAtom, hubSelectionAtom, hubSessionModeAtom } from './hubControl.ts';
@@ -424,9 +428,14 @@ const connectOnce = Effect.fnUntraced(function* <R>(options: HubClientOptions<R>
   const commandPending = new Map<string, Deferred.Deferred<CommandResult | undefined>>();
   const settingsPending = new Map<string, Deferred.Deferred<PatchSettingsResult | undefined>>();
   const commandWire = Semaphore.makeUnsafe(1);
+  let selectionRequested = false;
   const control: HubControl = {
     instance: connection.instance,
-    select: selected => send({ selected, type: 'selection' }),
+    select: selected =>
+      Effect.suspend(() => {
+        selectionRequested = true;
+        return send({ selected, type: 'selection' });
+      }),
     subscribe: feed =>
       Effect.sync(() => {
         updateFeed(feed, undefined);
@@ -441,6 +450,9 @@ const connectOnce = Effect.fnUntraced(function* <R>(options: HubClientOptions<R>
       }).pipe(Effect.andThen(send({ feed, type: 'unsubscribe' }))),
     command: (input, commandId = crypto.randomUUID()) =>
       Effect.gen(function* () {
+        if (input.op === 'firstSend' || (input.op === 'activate' && input.input.keepSelection !== true)) {
+          selectionRequested = true;
+        }
         const answer = Deferred.makeUnsafe<CommandResult | undefined>();
         commandPending.set(commandId, answer);
         const span = yield* Effect.option(Effect.currentSpan);
@@ -516,7 +528,11 @@ const connectOnce = Effect.fnUntraced(function* <R>(options: HubClientOptions<R>
       for (const answer of settingsPending.values()) Deferred.doneUnsafe(answer, Effect.succeed(undefined));
     }),
   );
-  options.registry.set(hubControlAtom, control);
+  if (options.syncSessions === true && registry.get(offlineSelectionClearAtom)) {
+    yield* control.select(null);
+    registry.set(offlineSelectionClearAtom, false);
+  }
+  registry.set(hubControlAtom, control);
 
   /** token → the hub's answer to its `register`. */
   const answers = new Map<string, Deferred.Deferred<boolean>>();
@@ -684,24 +700,30 @@ const connectOnce = Effect.fnUntraced(function* <R>(options: HubClientOptions<R>
         return Effect.gen(function* () {
           registry.set(hubSelectionAtom, message.selected);
           if (options.syncSessions !== true) return;
-          if (message.type === 'windowRestored' && registry.get(selectedAtom)?._tag === 'Virtual') {
+          if (message.type === 'windowRestored' && selectionRequested) return;
+          const selection = registry.get(selectedAtom);
+          const reopen = message.type === 'windowRestored' ? message.reopen : undefined;
+          if (message.type === 'windowRestored' && selection?._tag === 'Virtual') {
             const attempted = registry.get(lastFirstSendBlobIdAtom);
             if (attempted !== undefined && registry.get(virtualSessionAtom)?.id !== attempted) {
-              yield* control.select(null);
               return;
             }
+            if (reopen !== undefined && attempted === undefined) return;
           }
-          const reopen = message.type === 'windowRestored' ? message.reopen : undefined;
-          if (reopen !== undefined && registry.get(selectedAtom)?._tag !== 'Virtual') {
+          if (reopen !== undefined) {
             yield* control.command({ op: 'activate', input: reopen }).pipe(
               Effect.tap(result =>
                 Effect.sync(() => {
-                  if (result?.status !== 'ok' && registry.get(selectedAtom)?._tag === 'Session') {
+                  if (
+                    result?.status !== 'ok' &&
+                    selection?._tag === 'Session' &&
+                    registry.get(selectedAtom) === selection
+                  ) {
                     registry.set(selectedAtom, undefined);
                   }
                 }),
               ),
-              Effect.forkScoped,
+              Effect.forkScoped({ startImmediately: true }),
             );
           } else if (message.selected === null) {
             if (registry.get(selectedAtom)?._tag === 'Session') registry.set(selectedAtom, undefined);

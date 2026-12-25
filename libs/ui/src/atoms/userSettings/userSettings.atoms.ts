@@ -113,31 +113,33 @@ export const createUserSettingsAtoms = (runtime: AtomRuntime, ownership: 'hub' |
 
   /** Send a field-level edit derived from the document the control read. Writes in flight finish before the next one. */
   const persistUserSettingsAtomFn = runtime
-    .fn((edit: SettingsWrite, get: Atom.FnContext) =>
-      persistLock.withPermits(1)(
-        Effect.gen(function* () {
-          if (ownership === 'hub') {
-            const control = get.registry.get(hubControlAtom);
-            if (control === undefined) return yield* new SettingsSaveFailed({});
-            const previous = Array.isArray(edit)
-              ? edit[0]
-              : unwrapUserSettings(get.registry.get(userSettingsDocumentAtom));
-            const patch =
-              edit === 'resetPreferences' ? edit : settingsDiff(previous, Array.isArray(edit) ? edit[1] : edit);
-            if (patch !== 'resetPreferences' && Object.keys(patch).length === 0) return;
-            const result = yield* control.patchSettings(patch);
-            if (result?.status !== 'ok') return yield* new SettingsSaveFailed({});
-            return;
-          }
+    .fn(
+      (edit: SettingsWrite, get: Atom.FnContext) =>
+        persistLock.withPermits(1)(
+          Effect.gen(function* () {
+            if (ownership === 'hub') {
+              const control = get.registry.get(hubControlAtom);
+              if (control === undefined) return yield* new SettingsSaveFailed({});
+              const previous = Array.isArray(edit)
+                ? edit[0]
+                : unwrapUserSettings(get.registry.get(userSettingsDocumentAtom));
+              const patch =
+                edit === 'resetPreferences' ? edit : settingsDiff(previous, Array.isArray(edit) ? edit[1] : edit);
+              if (patch !== 'resetPreferences' && Object.keys(patch).length === 0) return;
+              const result = yield* control.patchSettings(patch);
+              if (result?.status !== 'ok') return yield* new SettingsSaveFailed({});
+              return;
+            }
 
-          const settings = edit === 'resetPreferences' ? defaultSettings : Array.isArray(edit) ? edit[1] : edit;
-          const exit = yield* Effect.exit(writeUserSettings(settings));
-          if (Exit.isFailure(exit)) {
-            yield* Effect.logError('Failed to persist User settings', exit.cause);
-            return yield* Effect.failCause(exit.cause);
-          }
-        }).pipe(Effect.uninterruptible, Effect.withSpan('persistUserSettingsAtomFn', { root: true })),
-      ),
+            const settings = edit === 'resetPreferences' ? defaultSettings : Array.isArray(edit) ? edit[1] : edit;
+            const exit = yield* Effect.exit(writeUserSettings(settings));
+            if (Exit.isFailure(exit)) {
+              yield* Effect.logError('Failed to persist User settings', exit.cause);
+              return yield* Effect.failCause(exit.cause);
+            }
+          }).pipe(Effect.uninterruptible, Effect.withSpan('persistUserSettingsAtomFn', { root: true })),
+        ),
+      { concurrent: true },
     )
     .pipe(Atom.keepAlive);
 

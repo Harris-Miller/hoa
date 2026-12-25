@@ -93,7 +93,7 @@ export const bootWorkspaceFolders = Effect.fn('bootWorkspaceFolders')(function* 
   const cwd = firstFolderPath(folders.paths);
   if (cwd !== undefined && (!registry.get(hubSessionModeAtom) || registry.get(selectedAtom) === undefined)) {
     // The ensure verb rebinds when Ready already fired; a sync blob seed alone can miss Bind.
-    yield* ensureVirtual(registry, { cwd }).pipe(Effect.ignore);
+    yield* ensureVirtual(registry, { cwd, fallback: registry.get(hubSessionModeAtom) }).pipe(Effect.ignore);
   }
 });
 

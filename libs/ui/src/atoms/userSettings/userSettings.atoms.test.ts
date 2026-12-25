@@ -98,16 +98,22 @@ describe('Hub theme settings', () => {
           'hub',
         );
         const edits: SettingsPatch[] = [];
-        const bothSent = Deferred.makeUnsafe<undefined>();
+        const firstSent = Deferred.makeUnsafe<undefined>();
+        const releaseFirst = Deferred.makeUnsafe<undefined>();
+        const allSent = Deferred.makeUnsafe<undefined>();
         registry.set(userSettingsDocumentAtom, AsyncResult.success(initial));
         registry.set(hubControlAtom, {
           command: () => Effect.succeed(undefined),
           instance: Symbol('Hub'),
           patchSettings: patch =>
-            Effect.sync(() => {
+            Effect.gen(function* () {
               if (patch === 'resetPreferences') return assert.fail('Unexpected reset');
               edits.push(patch);
-              if (edits.length === 2) Deferred.doneUnsafe(bothSent, Effect.succeed(undefined));
+              if (edits.length === 1) {
+                yield* Deferred.succeed(firstSent, undefined);
+                yield* Deferred.await(releaseFirst);
+              }
+              if (edits.length === 3) yield* Deferred.succeed(allSent, undefined);
               return { requestId: 'theme', status: 'ok', type: 'patchSettingsResult' } as const;
             }),
           select: () => Effect.void,
@@ -120,9 +126,17 @@ describe('Hub theme settings', () => {
           assert.strictEqual(registry.get(paintedSlotAtom), 'dark');
         }
         registry.set(lightThemeAtom, 'latte');
+        yield* Deferred.await(firstSent);
         registry.set(darkThemeAtom, 'default-dark');
-        yield* Deferred.await(bothSent);
-        assert.sameDeepMembers(edits, [{ lightTheme: 'latte' }, { darkTheme: 'default-dark' }]);
+        registry.set(paintedSlotAtom, 'light');
+        assert.deepStrictEqual(edits, [{ lightTheme: 'latte' }]);
+        yield* Deferred.succeed(releaseFirst, undefined);
+        yield* Deferred.await(allSent);
+        assert.deepStrictEqual(edits, [
+          { lightTheme: 'latte' },
+          { darkTheme: 'default-dark' },
+          { paintedSlot: 'light' },
+        ]);
       }).pipe(Effect.scoped),
     );
   }
