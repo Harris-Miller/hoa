@@ -3,6 +3,11 @@
  * Prompt turn cancel) plus transcript, Config rows, provider picker data and Fork / Handoff gates.
  */
 import { useAtomSet, useAtomValue } from '@effect/atom-react';
+import type { SessionConfiguration } from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import { effectiveVirtualValues, optionsWithValues, rowForModel } from '@lib/orchestration/harness/configOptionIndexUi';
+import type { ConfigOptionValues } from '@lib/orchestration/harness/configProbe';
+import type { ForkPoint } from '@lib/orchestration/harness/forkPoint';
 import { createContext, useCallback, useContext, useMemo } from 'react';
 
 import {
@@ -29,11 +34,6 @@ import type { MidTurnSend } from '../../atoms/userSettings/userSettings.atoms.ts
 import { modelPickerPrefsAtom } from '../../atoms/userSettings/userSettingsDocument.atoms.ts';
 import { useSelectedSessionFsListing } from '../../atoms/useSelectedSessionFsListing.ts';
 import { virtualSessionAtom } from '../../atoms/virtualSession.atoms.ts';
-import type { SessionConfiguration } from '../../host/acpSessionBootstrap.ts';
-import type { AgentLaunchTarget } from '../../host/agentLaunchTarget.ts';
-import { effectiveVirtualValues, optionsWithValues, rowForModel } from '../../host/configOptionIndexUi.ts';
-import type { ConfigOptionValues } from '../../host/configProbe.ts';
-import type { ForkPoint } from '../../host/forkPoint.ts';
 import { hubUnavailableReason } from '../../host/hubSessions.ts';
 
 /** Stable empty configuration, so memoized consumers do not re-run before the agent reports one. */

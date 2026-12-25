@@ -1,6 +1,9 @@
 import { Notifier } from '@lib/context-services';
 import type { StopReason } from '@lib/effect-acp';
 import type { UserSettings } from '@lib/hoa-home';
+import type { BackendHarnessSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import { getSubagent, rootAncestorId, SUBAGENT_FALLBACK_NAME } from '@lib/orchestration/harness/subagent';
 import { Effect } from 'effect';
 
 import {
@@ -8,10 +11,9 @@ import {
   notificationSoundEnabled,
   notifyOnlyWhenUnfocusedEnabled,
 } from '../atoms/userSettings/userSettings.atoms.ts';
-import type { BackendHarnessSnapshot } from './acpSessionBootstrap.ts';
-import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
 import { sessionChatTitle } from './sessionChatTitle.ts';
-import { getSubagent, rootAncestorId, SUBAGENT_FALLBACK_NAME } from './subagent.ts';
+
+export { isAttentionStopReason } from '@lib/orchestration/harness/promptTurn';
 
 /** A moment the user should notice (see ui GLOSSARY Attention event). */
 export type AttentionEvent =
@@ -33,9 +35,6 @@ export const attentionBody = (event: AttentionEvent): string => {
       return event.stopReason === 'end_turn' ? 'Finished' : `Stopped: ${event.stopReason}`;
   }
 };
-
-/** Whether a turn ending with this stop reason is an Attention event. */
-export const isAttentionStopReason = (stopReason: StopReason): boolean => stopReason !== 'cancelled';
 
 /**
  * Raise a silent Notification and/or the in-app Notification sound for an Attention event, honoring `settings` (the in-memory User settings). Never fails:

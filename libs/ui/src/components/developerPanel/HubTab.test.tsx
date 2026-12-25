@@ -2,7 +2,7 @@
 import { RegistryContext } from '@effect/atom-react';
 import { assert, describe, it } from '@effect/vitest';
 import { mapFsTestServices } from '@lib/hoa-home/testing';
-import type { LegacyBranchImportReport, PeerImportResult, StoreApi } from '@lib/hub/protocol';
+import type { LegacyBranchImportReport, PeerImportResult, StoreApi } from '@lib/orchestration/protocol';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Effect, Layer } from 'effect';
 import { AtomRegistry } from 'effect/reactivity';

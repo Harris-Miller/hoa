@@ -14,7 +14,7 @@
     "@lib/analytics-posthog": "workspace:^",
     "@lib/context-services": "workspace:^",
     "@lib/hoa-home": "workspace:^",
-    "@lib/hub": "workspace:^",
+    "@lib/orchestration": "workspace:^",
     "@tauri-apps/api": "catalog:",
     "@tauri-apps/plugin-clipboard-manager": "catalog:",
     "@tauri-apps/plugin-dialog": "catalog:",

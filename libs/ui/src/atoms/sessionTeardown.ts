@@ -1,16 +1,16 @@
+import { isRewindPending, isUsablePhase } from '@lib/orchestration/harness/acpSessionBootstrap';
+import { closeOnAgent } from '@lib/orchestration/harness/closeOnAgent';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
+import { beginSessionClose, dropSession, endSessionClose } from '@lib/orchestration/harness/harnessStateTransitions';
+import { deleteSession as deleteOnAgent } from '@lib/orchestration/harness/sessionRpc';
+import { annotateLaunchTargetLogs, annotateSessionLogs } from '@lib/orchestration/harness/sessionTelemetry';
 import { Effect, Exit } from 'effect';
 
-import { isRewindPending, isUsablePhase } from '../host/acpSessionBootstrap.ts';
-import { closeOnAgent } from '../host/closeOnAgent.ts';
-import { beginSessionClose, dropSession, endSessionClose } from '../host/harnessStateTransitions.ts';
 import { HoaStateUnavailable } from '../host/hoaStateUnavailable.ts';
 import { hubStore } from '../host/hubStore.ts';
 import type { SessionTarget } from '../host/projectSessions.ts';
-import { deleteSession as deleteOnAgent } from '../host/sessionRpc.ts';
-import { annotateLaunchTargetLogs, annotateSessionLogs } from '../host/sessionTelemetry.ts';
 import { backendHarnessSnapshotAtom, selectedAtom } from './backendState.atoms.ts';
 import { clearHandoffSource, clearHandoffSourcesOfProject } from './handoffState.atoms.ts';
-import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { removePins } from './pinnedSessions.atoms.ts';
 import { dropProjectRows, projectMembershipAtom, refreshProjects } from './projects.atoms.ts';
 import { projectsLoadedAtom } from './projectsState.atoms.ts';

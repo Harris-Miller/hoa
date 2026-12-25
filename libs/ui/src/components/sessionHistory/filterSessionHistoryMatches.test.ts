@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest';
+import { withArchived } from '@lib/orchestration/harness/historyEntry';
 
-import { withArchived } from '../../host/historyEntry.ts';
 import { filterSessionHistoryMatches } from './filterSessionHistoryMatches.ts';
 
 const entry = (sessionId: string, title?: string) => ({

@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest';
-import type { PeerImportResult, StoreApi } from '@lib/hub/protocol';
+import type { PeerImportResult, StoreApi } from '@lib/orchestration/protocol';
 import { Effect, Fiber } from 'effect';
 
 import { makeRecordingAnalytics, summarize } from '../analytics/recordingAnalytics.testing.ts';

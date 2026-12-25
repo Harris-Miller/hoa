@@ -1,14 +1,14 @@
 // @vitest-environment happy-dom
 import { RegistryContext } from '@effect/atom-react';
 import { assert, describe, it } from '@effect/vitest';
+import type { NormalizedConfigOption } from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import type { ConfigValueDiff } from '@lib/orchestration/harness/sessionConfiguration';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { AsyncResult, AtomRegistry } from 'effect/reactivity';
 import { afterEach } from 'vitest';
 
 import { userSettingsDocumentAtom } from '../../../atoms/userSettings/userSettingsDocument.atoms.ts';
-import type { NormalizedConfigOption } from '../../../host/acpSessionBootstrap.ts';
-import type { AgentLaunchTarget } from '../../../host/agentLaunchTarget.ts';
-import type { ConfigValueDiff } from '../../../host/sessionConfiguration.ts';
 import { ConfigChipRow } from './ConfigChipRow.tsx';
 import type { SessionAgentChipProps } from './SessionAgentChip.tsx';
 

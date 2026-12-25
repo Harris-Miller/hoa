@@ -4,12 +4,15 @@
  * `(launchTarget, sessionId)` and shown newest Last prompt time first.
  */
 import type { ListSessionsResponse } from '@lib/effect-acp';
+import {
+  compareHistoryEntriesByLastPromptDesc,
+  normalizeSessionHistory,
+} from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { UnifiedHistoryEntry } from '@lib/orchestration/harness/acpSessionBootstrap';
+import { MOUNTED_AGENT_LAUNCH_TARGETS } from '@lib/orchestration/harness/agentLaunchTarget';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import { MAX_LIST_PAGES } from '@lib/orchestration/harness/listSessionPages';
 
-import { compareHistoryEntriesByLastPromptDesc, normalizeSessionHistory } from './acpSessionBootstrap.ts';
-import type { UnifiedHistoryEntry } from './acpSessionBootstrap.ts';
-import { MOUNTED_AGENT_LAUNCH_TARGETS } from './agentLaunchTarget.ts';
-import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
-import { MAX_LIST_PAGES } from './listSessionPages.ts';
 import { sessionEntryKey } from './sessionEntryKey.ts';
 
 /** `idle`: more pages may follow (a cursor, or the first page not yet fetched); `done`: cursor exhausted. */

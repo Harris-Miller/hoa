@@ -1,6 +1,10 @@
 /** Editing a session's Additional directories (desktop ADRs 0024, 0027): the record changes; an open idle session reloads with it. */
 import { PathState } from '@lib/context-services';
 import { normalizeProjectDirectories } from '@lib/hoa-home';
+import { closeOnAgent } from '@lib/orchestration/harness/closeOnAgent';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
+import { markSessionInactive, replaceSessionHistory } from '@lib/orchestration/harness/harnessStateTransitions';
+import { resolveSessionDirectories, sameDirectories } from '@lib/orchestration/harness/sessionDirectories';
 import { Effect } from 'effect';
 import type { AtomRegistry } from 'effect/reactivity';
 import { Atom } from 'effect/reactivity';
@@ -8,14 +12,10 @@ import { Atom } from 'effect/reactivity';
 import { sessionDirectoriesChanged } from '../analytics/catalog.ts';
 import { captureEvent } from '../analytics/trackEvent.ts';
 import type { HostRuntimeBag } from '../createHostRuntime.ts';
-import { closeOnAgent } from '../host/closeOnAgent.ts';
-import { markSessionInactive, replaceSessionHistory } from '../host/harnessStateTransitions.ts';
 import type { SessionTarget } from '../host/projectSessions.ts';
 import { needsReopen } from '../host/reopenCwd.ts';
-import { resolveSessionDirectories, sameDirectories } from '../host/sessionDirectories.ts';
 import { canApplySessionDirectoriesLive, sessionDirectoriesBusyReason } from '../host/sessionDirectoriesLive.ts';
 import { backendHarnessSnapshotAtom } from './backendState.atoms.ts';
-import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { reopenSession } from './sessionLifecycle.ts';
 
 /** What an edit did: whether the list changed, and how many directories the session has now. */

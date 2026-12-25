@@ -1,17 +1,17 @@
 /** A Spawned subagent session's life ends with its parent's: close, delete, Prompt turn cancel, Connection lost. */
 import { assert, describe, it } from '@effect/vitest';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
+import { getSubagent } from '@lib/orchestration/harness/subagent';
+import { parseSubagentResults } from '@lib/orchestration/harness/subagentResult';
 import { Deferred, Effect, Fiber } from 'effect';
 import { TestClock } from 'effect/testing';
 
 import { createHostRuntime } from '../../createHostRuntime.ts';
 import { answer, CHILD, childIndex, PARENT, setup, until } from '../../host/spawnSubagent.testing.ts';
-import { getSubagent } from '../../host/subagent.ts';
-import { parseSubagentResults } from '../../host/subagentResult.ts';
 import { backendHarnessSnapshotAtom, configOptionIndexAtom, unifiedSessionHistoryAtom } from '../backendState.atoms.ts';
 import { createChatAtoms } from '../chat.atoms.ts';
 import { CODEX } from '../fakeAgent.testing.ts';
 import { makeHarnessEventFold } from '../harnessEventFold.ts';
-import { updateHarnessSnapshot } from '../harnessSnapshot.ts';
 import { mockHostLayer } from '../mockHostLayer.testing.ts';
 import { runAtomFn } from '../runAtomFn.testing.ts';
 import { createSessionLifecycleAtoms } from '../sessionLifecycle.atoms.ts';

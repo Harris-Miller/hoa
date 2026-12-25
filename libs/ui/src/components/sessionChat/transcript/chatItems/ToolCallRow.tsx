@@ -1,3 +1,4 @@
+import type { ToolKind } from '@lib/orchestration/harness/sessionUpdateReducer';
 import {
   ArrowLeftRight,
   Brain,
@@ -25,7 +26,6 @@ import {
   TraceTitle,
 } from '#ui/trace';
 
-import type { ToolKind } from '../../../../host/sessionUpdateReducer.ts';
 import { ChatMarkdown } from '../markdown/ChatMarkdown.tsx';
 import type { TitleSegment } from './toolCallTitleSegments.ts';
 import { traceStatus } from './traceStatus.ts';

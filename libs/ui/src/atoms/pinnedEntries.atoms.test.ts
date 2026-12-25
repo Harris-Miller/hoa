@@ -1,9 +1,9 @@
 import { assert, describe, it } from '@effect/vitest';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
 import { Effect } from 'effect';
 
 import { directoryProject } from '../host/project.testing.ts';
 import { CODEX, freshRegistry } from './fakeAgent.testing.ts';
-import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { pinnedEntriesAtom, pinnedSessionsAtom } from './pinnedSessions.atoms.ts';
 import { projectsAtom, windowProjectIdAtom } from './projectsState.atoms.ts';
 import { sessionListScopeAtom } from './sessionListScope.atoms.ts';

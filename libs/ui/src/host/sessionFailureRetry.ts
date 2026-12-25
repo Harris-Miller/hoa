@@ -1,6 +1,5 @@
+import type { ChatItem, SessionFailureItem } from '@lib/orchestration/harness/sessionUpdateReducer';
 import { Option } from 'effect';
-
-import type { ChatItem, SessionFailureItem } from './sessionUpdateReducer.ts';
 
 type UserMessageItem = Extract<ChatItem, { kind: 'user_message' }>;
 type SessionLike = { readonly pendingClientRequest?: unknown; readonly status: string };

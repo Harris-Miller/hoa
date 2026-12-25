@@ -1,0 +1,14 @@
+{
+  "$schema": "https://turborepo.dev/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    "test": {
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/libs/orchestration/package.json",
+        "$TURBO_ROOT$/libs/orchestration/src/**",
+        "$TURBO_ROOT$/libs/orchestration/fixtures/**"
+      ]
+    }
+  }
+}

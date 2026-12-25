@@ -1,4 +1,5 @@
-import type { AvailableCommand } from '../../../../host/sessionUpdateReducer.ts';
+import type { AvailableCommand } from '@lib/orchestration/harness/sessionUpdateReducer';
+
 import { segmentText, splitChipSegments } from '../../chips/chipSegments.ts';
 
 /** One editor node's worth of draft: its concatenated text is always the draft itself. */

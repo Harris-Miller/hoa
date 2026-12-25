@@ -20,6 +20,10 @@ This document covers the Agent Harness, which runs **inside the Hub**, and the s
 - Each window holds a copy of the parts it subscribes to, plus its own Selection, Virtual draft, and editor state. Its components read the Hub's state through the same selector atoms.
 - Session History rows persist in the Hub store. Transcripts are not persisted; they live in the Hub's memory and are rebuilt by `session/load` replay.
 
+## Where the code lives
+
+The portable Harness already lives in `libs/orchestration/src/harness/` (`@lib/orchestration/harness/<module>`): state model, snapshot writer, event fold, connection, Provider lifecycle and Prompt turn. Windows still run it until the cutover. Window-owned effects reach it through hooks (`HarnessEventFoldHooks`, `PromptTurnHooks`, `SessionLifecycleHooks`, `McpSessions`), which the Hub implements when it starts running the Harness.
+
 ## Layers
 
 ```mermaid
@@ -33,7 +37,7 @@ flowchart TB
     CLIENT["Sync client<br/>summaries and Session state"]
   end
 
-  subgraph Hub["Hub: @lib/hub"]
+  subgraph Hub["Hub: @apps/hub"]
     direction TB
     SYNC["Session sync<br/>commands, feeds, attachments"]
     VERBS["Verbs<br/>sessionLifecycle, promptTurn,<br/>sessionTeardown, sessionReactivation, handoff"]

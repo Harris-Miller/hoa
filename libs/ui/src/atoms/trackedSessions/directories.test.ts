@@ -1,7 +1,7 @@
 /** A History row's Additional directories and workspace file survive the Tracked session record encoding. */
 import { assert, describe, it } from '@effect/vitest';
+import { decodeHistoryEntry } from '@lib/orchestration/harness/historyEntry';
 
-import { decodeHistoryEntry } from '../../host/historyEntry.ts';
 import { trackedRecordOf } from './store.ts';
 
 describe('trackedRecordOf', () => {

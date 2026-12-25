@@ -1,15 +1,16 @@
+import { isSessionActiveOrActivating } from '@lib/orchestration/harness/acpSessionBootstrap';
+import { MOUNTED_AGENT_LAUNCH_TARGETS } from '@lib/orchestration/harness/agentLaunchTarget';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import type { ConfigOptionIndex } from '@lib/orchestration/harness/configProbe';
+import { committedHarnessSnapshot, updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
+import { failActivation } from '@lib/orchestration/harness/harnessStateTransitions';
+import { probeConfigOptionIndex, publishRescannedIndex } from '@lib/orchestration/harness/sessionRpc';
+import { annotateLaunchTargetLogs } from '@lib/orchestration/harness/sessionTelemetry';
 import { Duration, Effect, Schema, Semaphore } from 'effect';
 
-import { isSessionActiveOrActivating } from '../host/acpSessionBootstrap.ts';
-import { MOUNTED_AGENT_LAUNCH_TARGETS } from '../host/agentLaunchTarget.ts';
-import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
-import type { ConfigOptionIndex } from '../host/configProbe.ts';
-import { failActivation } from '../host/harnessStateTransitions.ts';
 import { awaitHubSettled } from '../host/hubConnection.ts';
 import type { SessionTarget } from '../host/projectSessions.ts';
-import { probeConfigOptionIndex, publishRescannedIndex } from '../host/sessionRpc.ts';
 import { sessionsToReactivate } from '../host/sessionsToReactivate.ts';
-import { annotateLaunchTargetLogs } from '../host/sessionTelemetry.ts';
 import {
   backendDesiredStateAtom,
   backendHarnessSnapshotAtom,
@@ -17,7 +18,6 @@ import {
   selectedAtom,
 } from './backendState.atoms.ts';
 import type { BackendRestartFailed } from './harness.atoms.ts';
-import { committedHarnessSnapshot, updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { activateSession, deactivateSession } from './sessionLifecycle.ts';
 import { logSessionFailure } from './sessionVerb.ts';
 import type { Registry } from './sessionVerb.ts';

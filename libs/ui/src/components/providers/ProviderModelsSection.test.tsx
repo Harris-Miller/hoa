@@ -1,17 +1,20 @@
 // @vitest-environment happy-dom
 import { RegistryContext } from '@effect/atom-react';
 import { assert, describe, it } from '@effect/vitest';
+import { initialSessionSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
+import {
+  configOptionIndexFromProbeResponses,
+  modelSelectOption,
+} from '@lib/orchestration/harness/configOptionIndex.testing';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
+import { orderAfterDrop } from '@lib/orchestration/harness/modelPickerPrefs';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Deferred, Effect } from 'effect';
 import { AsyncResult, AtomRegistry } from 'effect/reactivity';
 import { afterEach, vi } from 'vitest';
 
 import { configOptionIndexAtom } from '../../atoms/backendState.atoms.ts';
-import { updateHarnessSnapshot } from '../../atoms/harnessSnapshot.ts';
 import { userSettingsDocumentAtom } from '../../atoms/userSettings/userSettingsDocument.atoms.ts';
-import { initialSessionSnapshot } from '../../host/acpSessionBootstrap.ts';
-import { configOptionIndexFromProbeResponses, modelSelectOption } from '../../host/configOptionIndexFixtures.ts';
-import { orderAfterDrop } from '../../host/modelPickerPrefs.ts';
 import { ProviderModelsSection } from './ProviderModelsSection.tsx';
 
 const rescan = vi.hoisted(() => ({

@@ -1,15 +1,15 @@
+import { isUsablePhase } from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { BackendHarnessSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
+import { MOUNTED_AGENT_LAUNCH_TARGETS } from '@lib/orchestration/harness/agentLaunchTarget';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
+import { stripSessionPendings } from '@lib/orchestration/harness/harnessStateTransitions';
 import { Effect } from 'effect';
 import type { AtomRegistry } from 'effect/reactivity';
 
-import { isUsablePhase } from '../host/acpSessionBootstrap.ts';
-import type { BackendHarnessSnapshot } from '../host/acpSessionBootstrap.ts';
-import { MOUNTED_AGENT_LAUNCH_TARGETS } from '../host/agentLaunchTarget.ts';
-import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
-import { stripSessionPendings } from '../host/harnessStateTransitions.ts';
 import { sessionListScopeFromPaths } from '../host/sessionListScope.ts';
 import { firstFolderPath, sessionsMatchingSessionCwd } from '../host/sessionsMatchingSessionCwd.ts';
 import { backendHarnessSnapshotAtom, selectedAtom } from './backendState.atoms.ts';
-import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { syncWindowProject, windowProjectFolderAtom, windowProjectIdAtom } from './projectsState.atoms.ts';
 import { sessionHistorySearchAtom } from './sessionHistorySearch.atoms.ts';
 import { deactivateSession, SessionCloseBlocked } from './sessionLifecycle.ts';

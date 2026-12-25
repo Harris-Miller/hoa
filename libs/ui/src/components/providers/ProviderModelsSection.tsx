@@ -2,6 +2,15 @@
 import { DragDropProvider } from '@dnd-kit/react';
 import { isSortable, useSortable } from '@dnd-kit/react/sortable';
 import { useAtom, useAtomSet, useAtomValue } from '@effect/atom-react';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import { advertisedModelChoices } from '@lib/orchestration/harness/configOptionIndexUi';
+import {
+  orderAfterDrop,
+  orderedModelIds,
+  pruneHidden,
+  setAllModelsHidden,
+  setModelHidden,
+} from '@lib/orchestration/harness/modelPickerPrefs';
 import { cn } from 'cn';
 import { Cause } from 'effect';
 import { AsyncResult } from 'effect/reactivity';
@@ -16,15 +25,6 @@ import { Switch } from '#ui/switch';
 
 import { configOptionIndexAtom } from '../../atoms/backendState.atoms.ts';
 import { modelPickerPrefsAtom, rescanModelsAtomFn, setModelPickerPrefsAtom } from '../../atoms/boundHarnessAtoms.ts';
-import type { AgentLaunchTarget } from '../../host/agentLaunchTarget.ts';
-import { advertisedModelChoices } from '../../host/configOptionIndexUi.ts';
-import {
-  orderAfterDrop,
-  orderedModelIds,
-  pruneHidden,
-  setAllModelsHidden,
-  setModelHidden,
-} from '../../host/modelPickerPrefs.ts';
 import { SettingsGroup as Group, SettingsSectionTitle as SectionTitle } from '../SettingsSection.tsx';
 import { Notice } from './providerPresentation.tsx';
 

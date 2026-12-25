@@ -1,7 +1,7 @@
+import type { SubagentStatus } from '@lib/orchestration/harness/subagent';
 import type { FC, KeyboardEvent, ReactNode } from 'react';
 import { useRef } from 'react';
 
-import type { SubagentStatus } from '../../../../host/subagent.ts';
 import { SubagentStatusIndicator } from './SubagentStatusIndicator.tsx';
 
 /** Props-only Subagent row (glossary): status, provider icon, name, Model/Effort, running roll-up and activity. */

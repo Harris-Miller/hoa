@@ -1,6 +1,7 @@
+import type { ChatItem, SessionFailureItem } from '@lib/orchestration/harness/sessionUpdateReducer';
+
 import { handoffMarkerId } from '../../../../host/handoffLineage.ts';
 import { isLimitFailure } from '../../../../host/sessionFailureRetry.ts';
-import type { ChatItem, SessionFailureItem } from '../../../../host/sessionUpdateReducer.ts';
 
 export type WorkRegion = {
   readonly id: string;

@@ -2,6 +2,8 @@
 import { posix } from 'node:path';
 
 import { assert, it } from '@effect/vitest';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
+import { emptySessionTranscript } from '@lib/orchestration/harness/sessionUpdateReducer';
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { Effect } from 'effect';
 import { $getSelection, $isRangeSelection } from 'lexical';
@@ -10,10 +12,8 @@ import { afterEach, vi } from 'vitest';
 
 import { composerAtom, composerFocusEndAtom } from '../../atoms/composer.atoms.ts';
 import { CODEX, installFakeAgent } from '../../atoms/fakeAgent.testing.ts';
-import { updateHarnessSnapshot } from '../../atoms/harnessSnapshot.ts';
 import { mockHostLayer } from '../../atoms/mockHostLayer.testing.ts';
 import { createHostRuntime } from '../../createHostRuntime.ts';
-import { emptySessionTranscript } from '../../host/sessionUpdateReducer.ts';
 import { bindHostRuntime } from '../../hostRuntime.ts';
 import { renderInSessionChatSurface } from './sessionChatSurface.testing.tsx';
 

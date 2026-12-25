@@ -6,6 +6,13 @@ import { assert, layer } from '@effect/vitest';
 import { Notifier, OS } from '@lib/context-services';
 import { acpErrorData, acpErrorMessage } from '@lib/effect-acp';
 import type { AcpError } from '@lib/effect-acp';
+import type { SessionSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
+import { initialSessionSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
+import { NO_AGENT_CAPABILITIES } from '@lib/orchestration/harness/agentCapabilities';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
+import { subagent } from '@lib/orchestration/harness/harnessSnapshot.testing';
+import { dropSession, markSessionInactive } from '@lib/orchestration/harness/harnessStateTransitions';
+import { describeError } from '@lib/orchestration/harness/requestError';
 import { Clock, Effect, Exit, Fiber, Layer, Option, Predicate } from 'effect';
 import { layerNoop } from 'effect/FileSystem';
 import { layer as posixPathLayer } from 'effect/Path';
@@ -13,18 +20,11 @@ import type { AtomRegistry } from 'effect/reactivity';
 import { TestClock } from 'effect/testing';
 
 import { makeRecordingAnalytics, summarize } from '../analytics/recordingAnalytics.testing.ts';
-import type { SessionSnapshot } from '../host/acpSessionBootstrap.ts';
-import { initialSessionSnapshot } from '../host/acpSessionBootstrap.ts';
-import { NO_AGENT_CAPABILITIES } from '../host/agentCapabilities.ts';
-import { subagent } from '../host/harnessSnapshot.testing.ts';
-import { dropSession, markSessionInactive } from '../host/harnessStateTransitions.ts';
-import { describeError } from '../host/requestError.ts';
 import { canContinueFailure, CONTINUE_PROMPT_TEXT } from '../host/sessionFailureRetry.ts';
 import { backendHarnessSnapshotAtom } from './backendState.atoms.ts';
 import type { FakeAgentOpts } from './fakeAgent.testing.ts';
 import { CODEX, freshRegistry, gated, installFakeAgent, REJECTION, setPhase } from './fakeAgent.testing.ts';
 import { HandoffError, handoffPrompt } from './handoff.atoms.ts';
-import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { seedHub, seedSession } from './hubProjects.testing.ts';
 import {
   cancelPromptTurn,

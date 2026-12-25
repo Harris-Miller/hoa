@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { RegistryContext } from '@effect/atom-react';
 import { assert, describe, it } from '@effect/vitest';
+import { DEFAULT_SEED_TEXT } from '@lib/orchestration/harness/handoffDocument';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { Effect, Layer } from 'effect';
 import { layerNoop } from 'effect/FileSystem';
@@ -11,7 +12,6 @@ import { makeRecordingAnalytics, summarize } from '../analytics/recordingAnalyti
 import { mockHostLayer } from '../atoms/mockHostLayer.testing.ts';
 import { unwrapUserSettings, userSettingsDocumentAtom } from '../atoms/userSettings/userSettingsDocument.atoms.ts';
 import { createHostRuntime } from '../createHostRuntime.ts';
-import { DEFAULT_SEED_TEXT } from '../host/handoffDocument.ts';
 import { bindHostRuntime } from '../hostRuntime.ts';
 
 const analytics = makeRecordingAnalytics();

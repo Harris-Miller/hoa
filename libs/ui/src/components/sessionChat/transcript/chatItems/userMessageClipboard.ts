@@ -1,7 +1,8 @@
-import type { AvailableCommand } from '../../../../host/sessionUpdateReducer.ts';
+import type { AvailableCommand } from '@lib/orchestration/harness/sessionUpdateReducer';
+import { prepareChatMarkdownText } from '@lib/orchestration/harness/stripEmbeddedContextBlocks';
+
 import type { ChipSegment } from '../../chips/chipSegments.ts';
 import { segmentText, splitChipSegments } from '../../chips/chipSegments.ts';
-import { prepareChatMarkdownText } from '../markdown/stripEmbeddedContextBlocks.ts';
 
 /** Raw Markdown source of already-split chip segments. */
 export const chipSegmentsMarkdown = (segments: readonly ChipSegment[]): string => segments.map(segmentText).join('');

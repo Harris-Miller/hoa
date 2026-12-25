@@ -1,7 +1,7 @@
 /** Updates indicator presentation model: pending Provider and App updates as rows. Pure, no atoms or host services. */
-import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
-import { readyToInstallVersion } from './providerView.ts';
-import type { ProviderView } from './providerView.ts';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import { readyToInstallVersion } from '@lib/orchestration/harness/providerView';
+import type { ProviderView } from '@lib/orchestration/harness/providerView';
 
 /** Desktop app update lifecycle (the Tauri updater lives in the desktop app; this is only its presentation state). */
 export type AppUpdateView =

@@ -1,6 +1,17 @@
 /** Chat Atom fns: Prompt turn cancel, subagent cancel, permission / elicitation replies, Config change. */
 import type { CreateElicitationResponseBody } from '@lib/effect-acp';
-import { sessionAttributes } from '@lib/hub/telemetryKeys';
+import { isRewindPending } from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { AgentLaunchTarget, SessionRef } from '@lib/orchestration/harness/agentLaunchTarget';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
+import { answerElicitation, answerPermission } from '@lib/orchestration/harness/harnessStateTransitions';
+import { reportRequestError } from '@lib/orchestration/harness/reportRequestError';
+import { setSessionConfigOption } from '@lib/orchestration/harness/sessionConfigChange';
+import type { ConfigValueDiff } from '@lib/orchestration/harness/sessionConfiguration';
+import { cancelSession, getPromptSpan } from '@lib/orchestration/harness/sessionRpc';
+import type { ElicitationSummary } from '@lib/orchestration/harness/sessionUpdateReducer';
+import { canCancelSubagent, getSubagent } from '@lib/orchestration/harness/subagent';
+import { sessionOrSubagentOf } from '@lib/orchestration/harness/subagentRouting';
+import { sessionAttributes } from '@lib/orchestration/telemetryKeys';
 import { Effect } from 'effect';
 import { Atom } from 'effect/reactivity';
 import type { AtomRegistry } from 'effect/reactivity';
@@ -14,21 +25,10 @@ import {
 } from '../analytics/catalog.ts';
 import { captureEvent, trackEvent } from '../analytics/trackEvent.ts';
 import type { HostRuntimeBag } from '../createHostRuntime.ts';
-import { isRewindPending } from '../host/acpSessionBootstrap.ts';
-import type { AgentLaunchTarget, SessionRef } from '../host/agentLaunchTarget.ts';
-import { answerElicitation, answerPermission } from '../host/harnessStateTransitions.ts';
-import type { ConfigValueDiff } from '../host/sessionConfiguration.ts';
-import { cancelSession, getPromptSpan } from '../host/sessionRpc.ts';
-import type { ElicitationSummary } from '../host/sessionUpdateReducer.ts';
-import { canCancelSubagent, getSubagent } from '../host/subagent.ts';
-import { sessionOrSubagentOf } from '../host/subagentRouting.ts';
 import { backendHarnessSnapshotAtom, selectedAtom } from './backendState.atoms.ts';
 import { unqueueSessionDraft } from './composer.atoms.ts';
-import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { cancelPromptTurn } from './promptTurn.ts';
-import { reportRequestError } from './reportRequestError.ts';
 import { selectedActiveSessionAtom } from './selectedActiveSession.atoms.ts';
-import { setSessionConfigOption } from './sessionConfigChange.ts';
 import { setVirtualConfigOption } from './virtualSession.atoms.ts';
 
 export type ElicitationReply =

@@ -4,24 +4,24 @@ import { assert, describe, it } from '@effect/vitest';
 import { writeCommandCatalogCache } from '@lib/hoa-home';
 import { mapFsTestServices } from '@lib/hoa-home/testing';
 import type { MapFsEntry } from '@lib/hoa-home/testing';
-import { Effect, Layer } from 'effect';
-
-import { makeRecordingAnalytics } from '../analytics/recordingAnalytics.testing.ts';
-import { createHostRuntime } from '../createHostRuntime.ts';
-import { initialSessionSnapshot, normalizeConfigOptions } from '../host/acpSessionBootstrap.ts';
-import { toLaunchTarget } from '../host/agentLaunchTarget.ts';
-import { configValuesFromOptions } from '../host/configProbe.ts';
+import { initialSessionSnapshot, normalizeConfigOptions } from '@lib/orchestration/harness/acpSessionBootstrap';
+import { toLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import { configValuesFromOptions } from '@lib/orchestration/harness/configProbe';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
 import {
   beginConfigChange,
   beginPromptTurn,
   endConfigChange,
   endPromptTurn,
   markSessionInactive,
-} from '../host/harnessStateTransitions.ts';
+} from '@lib/orchestration/harness/harnessStateTransitions';
+import { Effect, Layer } from 'effect';
+
+import { makeRecordingAnalytics } from '../analytics/recordingAnalytics.testing.ts';
+import { createHostRuntime } from '../createHostRuntime.ts';
 import { backendHarnessSnapshotAtom, commandCatalogAtom } from './backendState.atoms.ts';
 import { advertise, CLAUDE, CODEX, freshRegistry, installFakeAgent } from './fakeAgent.testing.ts';
 import { hydrateCommandCatalog, hydrateHarnessCaches, settleHarnessSync } from './harnessHydration.ts';
-import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { seedHub } from './hubProjects.testing.ts';
 import {
   addProject,

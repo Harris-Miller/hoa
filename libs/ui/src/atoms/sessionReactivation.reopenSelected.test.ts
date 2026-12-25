@@ -1,13 +1,13 @@
 /** `reopenSelectionAfterRestart` (Provider runtime install): the still-Selected session is reopened on the new process. */
 import { assert, describe, it } from '@effect/vitest';
+import { initialSessionSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
+import { reconcileConnectionLost } from '@lib/orchestration/harness/harnessStateTransitions';
 import { Deferred, Effect, Fiber } from 'effect';
 
-import { initialSessionSnapshot } from '../host/acpSessionBootstrap.ts';
-import { reconcileConnectionLost } from '../host/harnessStateTransitions.ts';
 import { backendHarnessSnapshotAtom, selectedAtom } from './backendState.atoms.ts';
 import { advertise, CLAUDE, freshRegistry, installFakeAgent, installFakeHub } from './fakeAgent.testing.ts';
 import { BackendRestartFailed } from './harness.atoms.ts';
-import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';
 import {
   captureStateBeforeRestart,
@@ -71,6 +71,26 @@ describe('reopenSelectionAfterRestart', () => {
       assert.strictEqual(s.statusOf('a'), 'active');
       assert.strictEqual(s.statusOf('b'), 'inactive');
       assert.deepStrictEqual(s.registry.get(selectedAtom), { _tag: 'Session', sessionId: 'a' });
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('re-reads Selection once usable: a Session selected while waiting reopens instead', () =>
+    Effect.gen(function* () {
+      const s = yield* setup();
+      s.registry.set(selectedAtom, { _tag: 'Session', sessionId: 'a' });
+      const saved = captureStateBeforeRestart(s.registry, CLAUDE);
+      s.stop();
+      const usable = yield* Deferred.make<undefined>();
+      const reopen = yield* reopenSelectionAfterRestart(s.registry, CLAUDE, saved, Deferred.await(usable)).pipe(
+        Effect.provide(mockHostLayer),
+        Effect.forkChild({ startImmediately: true }),
+      );
+      s.registry.set(selectedAtom, { _tag: 'Session', sessionId: 'b' });
+      yield* Deferred.succeed(usable, undefined);
+      yield* Fiber.join(reopen);
+      assert.strictEqual(s.statusOf('b'), 'active');
+      assert.strictEqual(s.statusOf('a'), 'inactive');
+      assert.deepStrictEqual(s.registry.get(selectedAtom), { _tag: 'Session', sessionId: 'b' });
     }).pipe(Effect.scoped),
   );
 

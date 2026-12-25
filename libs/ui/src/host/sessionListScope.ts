@@ -1,7 +1,7 @@
 import type { ListSessionsRequest } from '@lib/effect-acp';
+import { declaresSessionIndex } from '@lib/orchestration/harness/agentCapabilities';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
 
-import { declaresSessionIndex } from './agentCapabilities.ts';
-import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
 import { isReadyProjectRecord } from './projectResolution.ts';
 import type { Project, WorkspaceFileStates } from './projectResolution.ts';
 

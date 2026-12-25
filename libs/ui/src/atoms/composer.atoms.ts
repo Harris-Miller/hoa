@@ -43,14 +43,10 @@
  * - Every write goes through the registry (a re-invoked AtomFn's `FnContext.set` is a no-op).
  */
 import { FileDialog } from '@lib/context-services';
-import { Cause, Effect, Option, Stream } from 'effect';
-import { Atom, AtomRegistry } from 'effect/reactivity';
-
-import type { HostRuntimeBag } from '../createHostRuntime.ts';
-import { isRewindPending } from '../host/acpSessionBootstrap.ts';
-import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
-import { composerGates } from '../host/composerAction.ts';
-import type { ComposerGates } from '../host/composerAction.ts';
+import { isRewindPending } from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import { composerGates } from '@lib/orchestration/harness/composerAction';
+import type { ComposerGates } from '@lib/orchestration/harness/composerAction';
 import {
   appendUniqueComposerAttachments,
   composerImageAttachmentFromFile,
@@ -61,9 +57,13 @@ import {
   imageCountRejection,
   imageSizeRejection,
   isAllowedImageMimeType,
-} from '../host/composerImageAttachment.ts';
-import type { ComposerImageAttachment } from '../host/composerImageAttachment.ts';
-import type { AvailableCommand } from '../host/sessionUpdateReducer.ts';
+} from '@lib/orchestration/harness/composerImageAttachment';
+import type { ComposerImageAttachment } from '@lib/orchestration/harness/composerImageAttachment';
+import type { AvailableCommand } from '@lib/orchestration/harness/sessionUpdateReducer';
+import { Cause, Effect, Option, Stream } from 'effect';
+import { Atom, AtomRegistry } from 'effect/reactivity';
+
+import type { HostRuntimeBag } from '../createHostRuntime.ts';
 import {
   backendHarnessSnapshotAtom,
   selectedAtom,

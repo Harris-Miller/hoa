@@ -1,5 +1,14 @@
 import { useAtomValue } from '@effect/atom-react';
-import type { StoreSessionLink } from '@lib/hub/protocol';
+import type {
+  NormalizedConfigChoice,
+  NormalizedConfigOption,
+  NormalizedSelectConfigOption,
+  SessionConfiguration,
+  SessionSnapshot,
+} from '@lib/orchestration/harness/acpSessionBootstrap';
+import { airRowMetaOf } from '@lib/orchestration/harness/airMeta';
+import type { AvailableCommand } from '@lib/orchestration/harness/sessionUpdateReducer';
+import type { StoreSessionLink } from '@lib/orchestration/protocol';
 import { Effect, Redacted } from 'effect';
 import { useEffect, useState } from 'react';
 import type { FC, ReactNode } from 'react';
@@ -9,16 +18,7 @@ import { Button } from '#ui/button';
 import { Separator } from '#ui/separator';
 
 import { selectedBackendHarnessSnapshotAtom, selectedSessionLaunchTargetAtom } from '../../atoms/backendState.atoms.ts';
-import type {
-  NormalizedConfigChoice,
-  NormalizedConfigOption,
-  NormalizedSelectConfigOption,
-  SessionConfiguration,
-  SessionSnapshot,
-} from '../../host/acpSessionBootstrap.ts';
-import { airRowMetaOf } from '../../host/airMeta.ts';
 import { hubStore, onHubStoreEvent } from '../../host/hubStore.ts';
-import type { AvailableCommand } from '../../host/sessionUpdateReducer.ts';
 import { writeTextToClipboard } from '../../host/writeTextToClipboard.ts';
 import { hostRunPromise } from '../../hostRuntime.ts';
 import { UsageCard } from '../sessionChat/usage/UsageCard.tsx';

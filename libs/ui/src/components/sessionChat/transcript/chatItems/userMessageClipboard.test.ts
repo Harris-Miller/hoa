@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest';
+import { prepareChatMarkdownText } from '@lib/orchestration/harness/stripEmbeddedContextBlocks';
 
 import { splitChipSegments } from '../../chips/chipSegments.ts';
-import { prepareChatMarkdownText } from '../markdown/stripEmbeddedContextBlocks.ts';
 import { chipSegmentsMarkdown, userMessageMarkdown } from './userMessageClipboard.ts';
 
 const commands = [

@@ -20,8 +20,8 @@ import {
   HUB_APP_ID,
   PRODUCTION_DATABASE_FILE,
   PROTOCOL_VERSION,
-} from '@lib/hub/protocol';
-import type { StartupCode } from '@lib/hub/protocol';
+} from '@lib/orchestration/protocol';
+import type { StartupCode } from '@lib/orchestration/protocol';
 import { Effect, Layer } from 'effect';
 import { AtomRegistry } from 'effect/reactivity';
 

@@ -1,12 +1,6 @@
-import type { SubagentRecord } from '@lib/hub/protocol';
-import { Deferred, Duration, Effect, Exit, Fiber, Semaphore, Stream } from 'effect';
-import { Atom, AtomRegistry } from 'effect/reactivity';
-
-import type { SessionRef } from '../../host/agentLaunchTarget.ts';
-import { configValuesFromOptions } from '../../host/configProbe.ts';
-import { sessionTurnAction } from '../../host/harnessStateTransitions.ts';
-import { toolFailure, toolSuccess } from '../../host/hubToolHandler.ts';
-import type { HubToolResult } from '../../host/hubToolHandler.ts';
+import type { SessionRef } from '@lib/orchestration/harness/agentLaunchTarget';
+import { configValuesFromOptions } from '@lib/orchestration/harness/configProbe';
+import { sessionTurnAction } from '@lib/orchestration/harness/harnessStateTransitions';
 /**
  * A Spawned subagent's outcome on its way to the parent's agent (glossary: Subagent outcome, Subagent report, Steering,
  * Prompt turn, Queued message): collected by one of the agent's own calls, or reported. Whichever hands it over first
@@ -16,9 +10,15 @@ import type { HubToolResult } from '../../host/hubToolHandler.ts';
  * flight, or a Prompt turn of its own once the parent is idle. Reports for one parent are serialized, each holding the
  * parent until its turn has begun; a report is dropped when its parent is gone.
  */
-import { annotateSessionLogs } from '../../host/sessionTelemetry.ts';
-import { buildSubagentReportText } from '../../host/subagentResult.ts';
-import type { SubagentResultStatus } from '../../host/subagentResult.ts';
+import { annotateSessionLogs } from '@lib/orchestration/harness/sessionTelemetry';
+import { buildSubagentReportText } from '@lib/orchestration/harness/subagentResult';
+import type { SubagentResultStatus } from '@lib/orchestration/harness/subagentResult';
+import type { SubagentRecord } from '@lib/orchestration/protocol';
+import { Deferred, Duration, Effect, Exit, Fiber, Semaphore, Stream } from 'effect';
+import { Atom, AtomRegistry } from 'effect/reactivity';
+
+import { toolFailure, toolSuccess } from '../../host/hubToolHandler.ts';
+import type { HubToolResult } from '../../host/hubToolHandler.ts';
 import { backendHarnessSnapshotAtom } from '../backendState.atoms.ts';
 import { awaitQueuedMessageTaken, hasQueuedMessage } from '../composer.atoms.ts';
 import { awaitTurnEnd, sendPromptTurn, sessionById, sessionIn, steerPromptTurn } from '../promptTurn.ts';

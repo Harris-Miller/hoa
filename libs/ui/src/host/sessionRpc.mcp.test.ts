@@ -1,21 +1,6 @@
 /** Which session RPCs inject the hub as an MCP server, and the credential lifecycle behind it. */
 import { assert, describe, it } from '@effect/vitest';
-import { Effect, Exit, Fiber, Scope } from 'effect';
-import { AtomRegistry } from 'effect/reactivity';
-import { TestClock } from 'effect/testing';
-
-import { bearerOf, CLAUDE, CODEX, installFakeAgent, installFakeHub } from '../atoms/fakeAgent.testing.ts';
-import type { McpReceived } from '../atoms/fakeAgent.testing.ts';
-import { mockHostLayer } from '../atoms/mockHostLayer.testing.ts';
-import { AgentCapabilityMissing } from './agentCapabilities.ts';
-import { setHubAvailability } from './hubConnection.ts';
-import {
-  beginMcp,
-  handleHubToolCall as callHubTool,
-  currentHubUnavailableReason,
-  registeredTokens,
-} from './hubSessions.ts';
-import type { HubToolCall } from './hubSessions.ts';
+import { AgentCapabilityMissing } from '@lib/orchestration/harness/agentCapabilities';
 import {
   closeSession,
   createSession,
@@ -24,7 +9,22 @@ import {
   loadSession,
   resumeSession,
   rewindSession,
-} from './sessionRpc.ts';
+} from '@lib/orchestration/harness/sessionRpc';
+import { Effect, Exit, Fiber, Scope } from 'effect';
+import { AtomRegistry } from 'effect/reactivity';
+import { TestClock } from 'effect/testing';
+
+import { bearerOf, CLAUDE, CODEX, installFakeAgent, installFakeHub } from '../atoms/fakeAgent.testing.ts';
+import type { McpReceived } from '../atoms/fakeAgent.testing.ts';
+import { mockHostLayer } from '../atoms/mockHostLayer.testing.ts';
+import { setHubAvailability } from './hubConnection.ts';
+import {
+  beginMcp,
+  handleHubToolCall as callHubTool,
+  currentHubUnavailableReason,
+  registeredTokens,
+} from './hubSessions.ts';
+import type { HubToolCall } from './hubSessions.ts';
 
 /** A tool call with a throwaway registry and mock Host services (these handlers need neither). */
 const handleHubToolCall = (call: HubToolCall) =>

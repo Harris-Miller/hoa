@@ -1,5 +1,16 @@
 /** Settings > Providers: master-detail (rail of providers, sectioned detail). */
 import { useAtom } from '@effect/atom-react';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import {
+  isRuntimeJobIdle,
+  overallStatus,
+  PROVIDER_META,
+  readyToInstallVersion,
+  runtimeDirLabel,
+  STATUS_META,
+  statusHeadline,
+} from '@lib/orchestration/harness/providerView';
+import type { ProviderView } from '@lib/orchestration/harness/providerView';
 import { cn } from 'cn';
 import { Check } from 'lucide-react';
 import { useMemo, useState } from 'react';
@@ -11,17 +22,6 @@ import { Label } from '#ui/label';
 import { Spinner } from '#ui/spinner';
 
 import { showProvidersOnStartupAtom } from '../../atoms/boundHarnessAtoms.ts';
-import type { AgentLaunchTarget } from '../../host/agentLaunchTarget.ts';
-import {
-  isRuntimeJobIdle,
-  overallStatus,
-  PROVIDER_META,
-  readyToInstallVersion,
-  runtimeDirLabel,
-  STATUS_META,
-  statusHeadline,
-} from '../../host/providerView.ts';
-import type { ProviderView } from '../../host/providerView.ts';
 import {
   SettingsGroup as Group,
   SettingsRow as Row,

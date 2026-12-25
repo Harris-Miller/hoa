@@ -1,7 +1,7 @@
 /** Turn activity: whether any Prompt turn (or Background follow-up) is working, i.e. whether the Keep-awake hold is wanted. */
-import type { BackendHarnessSnapshot } from './acpSessionBootstrap.ts';
-import { hasPendingInteraction } from './pendingInteractions.ts';
-import { rootAncestorId, sessionHasLiveWork } from './subagent.ts';
+import type { BackendHarnessSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
+import { hasPendingInteraction } from '@lib/orchestration/harness/pendingInteractions';
+import { rootAncestorId, sessionHasLiveWork } from '@lib/orchestration/harness/subagent';
 
 /** Sessions whose turn is blocked on the user: a Pending interaction on the Session or any of its Subagent sessions. */
 const blockedSessionIds = (snapshot: BackendHarnessSnapshot): ReadonlySet<string> => {

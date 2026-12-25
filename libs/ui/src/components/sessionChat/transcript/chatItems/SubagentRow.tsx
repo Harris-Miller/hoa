@@ -1,4 +1,5 @@
 import { useAtomSet, useAtomValue } from '@effect/atom-react';
+import { SUBAGENT_FALLBACK_NAME } from '@lib/orchestration/harness/subagent';
 import type { FC, ReactNode } from 'react';
 import { memo } from 'react';
 
@@ -13,7 +14,6 @@ import {
   selectedSubagentStatusAtom,
   viewedSubagentAtom,
 } from '../../../../atoms/backendState.atoms.ts';
-import { SUBAGENT_FALLBACK_NAME } from '../../../../host/subagent.ts';
 import { AgentLaunchTargetIcon } from '../../../AgentLaunchTargetIcon.tsx';
 import { subagentModelEffortLabel } from './subagentModelEffort.ts';
 import { SubagentRowView } from './SubagentRowView.tsx';

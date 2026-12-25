@@ -4,7 +4,7 @@
 >
 > Records the target architecture. This page describes the implementation before [#726](https://github.com/Harris-Miller/hoa/issues/726).
 
-Status: describes `libs/ui` on `develop` as of 2026-12-22. For the system-level picture see [Sessions and Provider runtimes today](./sessions-and-provider-runtimes.md); for the Hub see [Inside the Hub](./inside-the-hub.md).
+Status: describes `libs/ui` and `libs/orchestration/src/harness` as of 2026-12-24. For the system-level picture see [Sessions and Provider runtimes today](./sessions-and-provider-runtimes.md); for the Hub see [Inside the Hub](./inside-the-hub.md).
 
 This document covers what runs **inside one webview** (the desktop WebView or a VS Code webview):
 
@@ -20,6 +20,20 @@ This document covers what runs **inside one webview** (the desktop WebView or a 
 - ACP traffic flows one way into that snapshot, through the **Harness event fold**. User actions flow the other way, through lifecycle verbs and the Prompt turn, into `sessionRpc`, which owns the live connection.
 - Session History rows persist in the Hub store. Transcripts are not persisted; they live in memory and are rebuilt by `session/load` replay.
 
+## Where the code lives
+
+The portable Harness is source in `libs/orchestration/src/harness/`, imported as `@lib/orchestration/harness` or `@lib/orchestration/harness/<module>`. It still **runs in the webview**, on the webview's atom registry and Host services; the Hub does not import it yet (#726, PR 3).
+
+| Lives in `@lib/orchestration/harness`                                                         | Stays in `@lib/ui`                                                                                                                                   |
+| --------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State model, reducer, transitions, snapshot writer, atom families, chunk buffer, RPC wire log | Selection and UI selectors (`backendState.atoms.ts`)                                                                                                 |
+| ACP connection, session RPCs, Backend harness and Provider lifecycle                          | Restart Selection policy and the lifecycle AtomFns (`harness.atoms.ts`, `sessionReactivation.ts`)                                                    |
+| Harness event fold, Prompt turn (Send, Steer, Cancel), Config changes                         | What the fold and the turn do to the window: Virtual Bind, Tracked sessions, Attention, analytics (`harnessEventFold.ts`, `promptTurn.ts` bind them) |
+| Activate, Deactivate, Fork, Archive, Unarchive, Rewind and Rename (window effects via hooks)  | Those hooks' window side (`sessionLifecycle.ts`), Materialize, Composer drafts, Queued message, Spawned subagents                                    |
+| `McpSessions`, the credential operations a connection needs                                   | The Hub client that implements it (`hubSessions.ts`)                                                                                                 |
+
+The harness imports no `node:*`, SQLite or `@lib/ui` code.
+
 ## Layers
 
 ```mermaid
@@ -34,27 +48,35 @@ flowchart TB
     RT["Host runtime slot<br/>bindHostRuntime: atomRuntime + hostRuntime"]
     REACT["React components"]
     FNS["AtomFns (React edge)<br/>root span + analytics per action"]
-    VERBS["Verbs<br/>sessionLifecycle, virtualSession,<br/>promptTurn, sessionTeardown, sessionReactivation"]
-    STATE["Atoms<br/>backendHarnessSnapshotAtom(launchTarget),<br/>selectedAtom, desired state, caches"]
+    WINVERBS["Window verbs and hooks<br/>virtualSession, sessionTeardown, sessionReactivation,<br/>window side of sessionLifecycle + promptTurn"]
+    SEL["Window Selection and selectors<br/>selectedAtom"]
+    HUBC["Hub client<br/>store sync, tool handlers, MCP credentials"]
+  end
+
+  subgraph ORCH["@lib/orchestration/harness (runs in the webview)"]
+    direction TB
+    VERBS["Verbs<br/>sessionLifecycle, promptTurn,<br/>config changes"]
+    STATE["Atoms<br/>backendHarnessSnapshotAtom(launchTarget),<br/>desired state and caches"]
     HARN["Backend harness<br/>backendLifecycle + backendHarness"]
     RPC["sessionRpc<br/>Backend connection per launch target"]
     FOLD["Harness event fold<br/>chunk buffer + pure reducer"]
-    HUBC["Hub client<br/>store sync, tool handlers, MCP credentials"]
   end
 
   ACP["@lib/effect-acp<br/>connectAcpAgent (ACP over stdio)"]
   AGENT["Provider runtime process"]
 
   TAURI & VSC --> RT
-  REACT --> FNS --> VERBS
+  REACT --> FNS --> WINVERBS --> VERBS
+  FNS --> VERBS
   REACT -- reads --> STATE
+  REACT -- reads --> SEL
   VERBS --> RPC
   VERBS -- "transitions" --> STATE
   HARN --> ACP --> AGENT
   HARN -- "registers" --> RPC
   RPC --> ACP
   ACP -- "session/update, permission,<br/>elicitation" --> FOLD --> STATE
-  VERBS <--> HUBC
+  WINVERBS <--> HUBC
   HUBC -- "Session History rows" --> STATE
 ```
 

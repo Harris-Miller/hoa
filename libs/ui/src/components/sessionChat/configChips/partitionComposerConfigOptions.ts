@@ -1,4 +1,7 @@
-import type { NormalizedConfigOption, NormalizedSelectConfigOption } from '../../../host/acpSessionBootstrap.ts';
+import type {
+  NormalizedConfigOption,
+  NormalizedSelectConfigOption,
+} from '@lib/orchestration/harness/acpSessionBootstrap';
 
 const EFFORT_OPTION_IDS = new Set(['effort', 'reasoning_effort', 'thought_level']);
 

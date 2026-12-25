@@ -3,7 +3,10 @@
  * stable id and a name; sessions belong to it by `projectId`, never by cwd. Never grown from rows or probe cwds.
  */
 import { defaultProjectName, WORKSPACE_FILE_EXTENSION } from '@lib/hoa-home';
-import type { StoreError } from '@lib/hub/protocol';
+import { MOUNTED_AGENT_LAUNCH_TARGETS } from '@lib/orchestration/harness/agentLaunchTarget';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
+import { replaceSessionHistory } from '@lib/orchestration/harness/harnessStateTransitions';
+import type { StoreError } from '@lib/orchestration/protocol';
 import { Effect } from 'effect';
 import { Atom } from 'effect/reactivity';
 import type { AtomRegistry } from 'effect/reactivity';
@@ -20,9 +23,7 @@ import {
 } from '../analytics/catalog.ts';
 import { captureEvent, trackEvent } from '../analytics/trackEvent.ts';
 import type { HostRuntimeBag } from '../createHostRuntime.ts';
-import { MOUNTED_AGENT_LAUNCH_TARGETS } from '../host/agentLaunchTarget.ts';
 import { projectFolderOf } from '../host/gitRepoRoot.ts';
-import { replaceSessionHistory } from '../host/harnessStateTransitions.ts';
 import { HoaStateUnavailable } from '../host/hoaStateUnavailable.ts';
 import { hubStore } from '../host/hubStore.ts';
 import { projectCaption } from '../host/projectParentCaption.ts';
@@ -31,7 +32,6 @@ import type { Project } from '../host/projectResolution.ts';
 import { projectMembership } from '../host/projectSessions.ts';
 import type { ProjectMembership } from '../host/projectSessions.ts';
 import { backendHarnessSnapshotAtom, selectedAtom } from './backendState.atoms.ts';
-import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { findProject, projectsAtom, projectsLoadedAtom, workspaceFilesAtom } from './projectsState.atoms.ts';
 import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
 import { isChildIn, subagentLinksAtom } from './spawnedSubagent/links.ts';

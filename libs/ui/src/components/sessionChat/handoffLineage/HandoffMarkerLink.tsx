@@ -1,8 +1,8 @@
 import { useAtomValue } from '@effect/atom-react';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
 import type { FC } from 'react';
 
 import { handoffLineageAtom, handoffLineageKey } from '../../../atoms/handoffLineage.atoms.ts';
-import type { AgentLaunchTarget } from '../../../host/agentLaunchTarget.ts';
 import { markerTargetsOf } from '../../../host/handoffLineage.ts';
 import { HandoffLineageLink } from './HandoffLineageLink.tsx';
 import { refTarget } from './lineageTarget.ts';

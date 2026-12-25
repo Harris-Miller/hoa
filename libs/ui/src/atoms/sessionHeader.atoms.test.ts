@@ -1,10 +1,10 @@
 import { assert, describe, it } from '@effect/vitest';
+import { initialBackendHarnessSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
+import { initialSubagentSnapshot } from '@lib/orchestration/harness/subagent';
 import { AtomRegistry } from 'effect/reactivity';
 
-import { initialBackendHarnessSnapshot } from '../host/acpSessionBootstrap.ts';
-import { initialSubagentSnapshot } from '../host/subagent.ts';
 import { selectedAtom, viewedSubagentAtom } from './backendState.atoms.ts';
-import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { sessionHeaderAtom } from './sessionHeader.atoms.ts';
 
 const setup = () => {

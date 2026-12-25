@@ -1,8 +1,8 @@
+import type { UnifiedHistoryEntry } from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
 /** Session header state: what the header shows for whatever is Selected (glossary: Session header, Session actions). */
 import { Atom } from 'effect/reactivity';
 
-import type { UnifiedHistoryEntry } from '../host/acpSessionBootstrap.ts';
-import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
 import { sessionChatTitle } from '../host/sessionChatTitle.ts';
 import {
   selectedAtom,

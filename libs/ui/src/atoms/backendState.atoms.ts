@@ -1,30 +1,30 @@
 /** Core ACP backend / session selection Atom state. */
 import type { CommandCatalogDocument } from '@lib/hoa-home';
-import { Schema } from 'effect';
-import { Atom } from 'effect/reactivity';
-
 import type {
   BackendHarnessSnapshot,
   SessionConfiguration,
   SessionSnapshot,
   UnifiedHistoryEntry,
-} from '../host/acpSessionBootstrap.ts';
+} from '@lib/orchestration/harness/acpSessionBootstrap';
 import {
   agentLaunchTargetLabel,
   ALL_AGENT_LAUNCH_TARGETS,
   MOUNTED_AGENT_LAUNCH_TARGETS,
-} from '../host/agentLaunchTarget.ts';
-import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
-import { configurationFromValues } from '../host/configOptionIndexUi.ts';
-import type { ConfigOptionIndex } from '../host/configProbe.ts';
-import { configOptionIndexIsNonempty } from '../host/configProbe.ts';
-import { resolveHandoffSource } from '../host/handoffLocation.ts';
-import type { HandoffSourceLocation } from '../host/handoffLocation.ts';
-import { harnessAvailabilityEqual, harnessUnavailableReason } from '../host/launchTargetAvailability.ts';
-import type { HarnessAvailability } from '../host/launchTargetAvailability.ts';
-import { isSwitchingJob } from '../host/providerView.ts';
-import type { RuntimeJob } from '../host/providerView.ts';
-import { effectiveCwdOf, needsReopen } from '../host/reopenCwd.ts';
+} from '@lib/orchestration/harness/agentLaunchTarget';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import {
+  backendDesiredStateAtom,
+  commandCatalogAtom,
+  configOptionIndexAtom,
+} from '@lib/orchestration/harness/backendAtoms';
+import type { BackendDesiredState } from '@lib/orchestration/harness/backendAtoms';
+import { configurationFromValues } from '@lib/orchestration/harness/configOptionIndexUi';
+import type { ConfigOptionIndex } from '@lib/orchestration/harness/configProbe';
+import { configOptionIndexIsNonempty } from '@lib/orchestration/harness/configProbe';
+import { backendHarnessSnapshotAtom } from '@lib/orchestration/harness/harnessSnapshot';
+import { isSwitchingJob } from '@lib/orchestration/harness/providerView';
+import type { RuntimeJob } from '@lib/orchestration/harness/providerView';
+import { rpcWireLogAtom } from '@lib/orchestration/harness/rpcWireLog';
 import {
   canCancelSubagent,
   getSubagent,
@@ -35,10 +35,16 @@ import {
   subagentLaunchTarget,
   subagentRollUp,
   subagentStatus,
-} from '../host/subagent.ts';
-import type { SubagentStatus } from '../host/subagent.ts';
-import { backendHarnessSnapshotAtom } from './harnessSnapshot.ts';
-import { rpcWireLogAtom } from './rpcWireLog.ts';
+} from '@lib/orchestration/harness/subagent';
+import type { SubagentStatus } from '@lib/orchestration/harness/subagent';
+import { Schema } from 'effect';
+import { Atom } from 'effect/reactivity';
+
+import { resolveHandoffSource } from '../host/handoffLocation.ts';
+import type { HandoffSourceLocation } from '../host/handoffLocation.ts';
+import { harnessAvailabilityEqual, harnessUnavailableReason } from '../host/launchTargetAvailability.ts';
+import type { HarnessAvailability } from '../host/launchTargetAvailability.ts';
+import { effectiveCwdOf, needsReopen } from '../host/reopenCwd.ts';
 import { spawnedChildrenSnapshotAtom, wasSpawnedChildIn } from './spawnedSubagent/links.ts';
 import {
   showArchivedAtom,
@@ -46,7 +52,14 @@ import {
   userSettingsDocumentAtom,
 } from './userSettings/userSettingsDocument.atoms.ts';
 
-export { backendHarnessSnapshotAtom, showArchivedAtom };
+export {
+  backendDesiredStateAtom,
+  backendHarnessSnapshotAtom,
+  commandCatalogAtom,
+  configOptionIndexAtom,
+  showArchivedAtom,
+};
+export type { BackendDesiredState };
 
 export type Selected = { readonly _tag: 'Session'; readonly sessionId: string } | { readonly _tag: 'Virtual' };
 
@@ -68,21 +81,6 @@ export const selectedSessionIdAtom = Atom.make(get => {
   return selected?._tag === 'Session' ? selected.sessionId : undefined;
 }).pipe(Atom.keepAlive);
 
-/** Every command and skill a launch target has advertised (glossary: Command catalog); hydrated from the cache, grown by sessions. */
-export const commandCatalogAtom = Atom.family((launchTarget: AgentLaunchTarget) =>
-  Atom.make<CommandCatalogDocument>({ commands: [] }).pipe(
-    Atom.withLabel(`commandCatalog:${launchTarget}`),
-    Atom.keepAlive,
-  ),
-);
-
-export const configOptionIndexAtom = Atom.family((launchTarget: AgentLaunchTarget) =>
-  Atom.make<ConfigOptionIndex | undefined>(undefined).pipe(
-    Atom.withLabel(`configOptionIndex:${launchTarget}`),
-    Atom.keepAlive,
-  ),
-);
-
 /** Config option index of every launch target, for lookups by an arbitrary target (Handoff picker, event handlers). */
 export const configOptionIndexByLaunchTargetAtom = Atom.make(get => {
   const indexes: Partial<Record<AgentLaunchTarget, ConfigOptionIndex>> = {};
@@ -100,16 +98,6 @@ export const commandCatalogByLaunchTargetAtom = Atom.make(get => {
   }
   return catalogs;
 }).pipe(Atom.keepAlive);
-
-/**
- * Whether the provider's backend may run. `stopped` blocks start (disabled / stopping); only an explicit
- * transition back to `running` plus a start can spawn it again. Step 6 drives this from `providerEnabled`.
- */
-export type BackendDesiredState = 'running' | 'stopped';
-
-export const backendDesiredStateAtom = Atom.family((launchTarget: AgentLaunchTarget) =>
-  Atom.make<BackendDesiredState>('running').pipe(Atom.withLabel(`backendDesired:${launchTarget}`), Atom.keepAlive),
-);
 
 /**
  * Provider bootstrap has seeded first-run defaults and cleaned up runtimes (`ProviderBootstrapGate`). Until then no

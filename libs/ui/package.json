@@ -39,7 +39,7 @@
     "@lib/context-services": "workspace:^",
     "@lib/effect-acp": "workspace:^",
     "@lib/hoa-home": "workspace:^",
-    "@lib/hub": "workspace:^",
+    "@lib/orchestration": "workspace:^",
     "@shadcn/react": "catalog:",
     "@tanstack/markdown": "catalog:",
     "@tanstack/react-virtual": "catalog:",
@@ -59,6 +59,7 @@
     "unified": "catalog:"
   },
   "devDependencies": {
+    "@apps/hub": "workspace:^",
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
     "@lib/context-services-tauri": "workspace:^",

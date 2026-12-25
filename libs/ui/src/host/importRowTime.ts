@@ -1,4 +1,4 @@
-import type { NormalizedSessionInfo } from './acpSessionBootstrap.ts';
+import type { NormalizedSessionInfo } from '@lib/orchestration/harness/acpSessionBootstrap';
 
 /** The time an Import row shows: its Last prompt time, else `updatedAt`; undefined when neither parses. */
 export const importRowTime = (entry: NormalizedSessionInfo): Date | undefined => {

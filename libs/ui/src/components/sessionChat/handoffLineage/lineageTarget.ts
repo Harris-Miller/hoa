@@ -1,4 +1,5 @@
-import type { AgentLaunchTarget } from '../../../host/agentLaunchTarget.ts';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+
 import type { HandoffLineageRef } from '../../../host/handoffLineage.ts';
 
 /** Where a lineage link points; `title` is `undefined` when the session is gone from History. */

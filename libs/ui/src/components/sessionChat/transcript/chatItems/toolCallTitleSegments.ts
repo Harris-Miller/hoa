@@ -1,4 +1,4 @@
-import type { ChatItem } from '../../../../host/sessionUpdateReducer.ts';
+import type { ChatItem } from '@lib/orchestration/harness/sessionUpdateReducer';
 
 export type TitleSegment = { readonly href: string; readonly text: string } | { readonly text: string };
 

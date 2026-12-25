@@ -1,12 +1,12 @@
 import { useAtomValue } from '@effect/atom-react';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import { HANDOFF_MODE_DEFINITIONS } from '@lib/orchestration/harness/handoffMode';
 import type { FC, ReactNode } from 'react';
 
 import { Badge } from '#ui/badge';
 import { Button } from '#ui/button';
 
 import { handoffLineageAtom, handoffLineageKey } from '../../../atoms/handoffLineage.atoms.ts';
-import type { AgentLaunchTarget } from '../../../host/agentLaunchTarget.ts';
-import { HANDOFF_MODE_DEFINITIONS } from '../../../host/handoffMode.ts';
 import { HandoffLineageLink } from './HandoffLineageLink.tsx';
 import { refTarget } from './lineageTarget.ts';
 import { useOpenHandoffLineageLink } from './useOpenHandoffLineageLink.ts';

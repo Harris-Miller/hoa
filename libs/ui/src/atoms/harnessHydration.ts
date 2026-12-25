@@ -1,12 +1,17 @@
 import type { HostServices } from '@lib/context-services';
 import { mergeCommandCatalog, readCommandCatalogCache, readConfigOptionIndexCache } from '@lib/hoa-home';
-import type { StoreChange } from '@lib/hub/protocol';
+import {
+  knownLaunchTarget,
+  MOUNTED_AGENT_LAUNCH_TARGETS,
+  toLaunchTarget,
+} from '@lib/orchestration/harness/agentLaunchTarget';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import { dropSession } from '@lib/orchestration/harness/harnessStateTransitions';
+import { annotateLaunchTargetLogs } from '@lib/orchestration/harness/sessionTelemetry';
+import type { StoreChange } from '@lib/orchestration/protocol';
 import { Effect, Option, Redacted } from 'effect';
 import type { AtomRegistry } from 'effect/reactivity';
 
-import { knownLaunchTarget, MOUNTED_AGENT_LAUNCH_TARGETS, toLaunchTarget } from '../host/agentLaunchTarget.ts';
-import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
-import { dropSession } from '../host/harnessStateTransitions.ts';
 import { hubStoreConnected, onHubStoreEvent } from '../host/hubStore.ts';
 import type { HubStoreEvent } from '../host/hubStore.ts';
 /**
@@ -15,7 +20,6 @@ import type { HubStoreEvent } from '../host/hubStore.ts';
  * (re)connect resyncs everything, so a change made while the connection was down is never missed.
  */
 import { scopeReadsProjects } from '../host/sessionListScope.ts';
-import { annotateLaunchTargetLogs } from '../host/sessionTelemetry.ts';
 import { makeArchivedProjectCleanup } from './archivedProjectCleanup.ts';
 import { commandCatalogAtom, configOptionIndexAtom } from './backendState.atoms.ts';
 import { refreshProjects } from './projects.atoms.ts';

@@ -1,4 +1,5 @@
 import type { RewindRefusalReason } from '@lib/effect-acp';
+import { ImageAttachmentRejected } from '@lib/orchestration/harness/composerImageAttachment';
 
 import {
   SessionRewindCursorUnavailable,
@@ -6,7 +7,6 @@ import {
   SessionRewindRunningTurn,
   SessionRewindUnavailable,
 } from '../../../atoms/sessionLifecycle.ts';
-import { ImageAttachmentRejected } from '../../../host/composerImageAttachment.ts';
 
 const WAIT_FOR_TURN = 'Wait for the current turn to finish';
 const CANNOT_REWIND_HERE = 'The agent could not rewind to this point';

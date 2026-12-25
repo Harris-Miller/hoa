@@ -1,7 +1,7 @@
+import type { UnifiedHistoryEntry } from '@lib/orchestration/harness/acpSessionBootstrap';
 /** The rows Session History lists on this host: those eligible for its scope. */
 import { Atom } from 'effect/reactivity';
 
-import type { UnifiedHistoryEntry } from '../host/acpSessionBootstrap.ts';
 import { rowInSessionListScope } from '../host/sessionListScope.ts';
 import { unifiedSessionHistoryAtom, visibleSessionHistoryAtom } from './backendState.atoms.ts';
 import { activeProjectsAtom, windowProjectIdAtom, workspaceFilesAtom } from './projectsState.atoms.ts';

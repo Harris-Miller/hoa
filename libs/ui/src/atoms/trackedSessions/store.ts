@@ -1,17 +1,17 @@
+import type { HistoryEntry } from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import { decodeHistoryEntry, encodeHistoryEntry } from '@lib/orchestration/harness/historyEntry';
+import { annotateLaunchTargetLogs } from '@lib/orchestration/harness/sessionTelemetry';
 /**
  * What the tracked-sessions module knows per launch target (write queue, `lastWritten`, the hub's revision and payload per
  * row, pending creates) and the pure helpers over it. Implementation: import `./index.ts` from outside this directory.
  */
-import type { StoreTrackedSession, TrackedSessionPayload } from '@lib/hub/protocol';
+import type { StoreTrackedSession, TrackedSessionPayload } from '@lib/orchestration/protocol';
 import { Effect, Redacted } from 'effect';
 import type { AtomRegistry } from 'effect/reactivity';
 
-import type { HistoryEntry } from '../../host/acpSessionBootstrap.ts';
-import type { AgentLaunchTarget } from '../../host/agentLaunchTarget.ts';
-import { decodeHistoryEntry, encodeHistoryEntry } from '../../host/historyEntry.ts';
 import { hubStore } from '../../host/hubStore.ts';
 import { rowInSessionListScope } from '../../host/sessionListScope.ts';
-import { annotateLaunchTargetLogs } from '../../host/sessionTelemetry.ts';
 import { pinnedSessionsAtom, pinsLoadedAtom } from '../pinsState.atoms.ts';
 import { activeProjectsAtom, windowProjectIdAtom, workspaceFilesAtom } from '../projectsState.atoms.ts';
 import { sessionListScopeAtom } from '../sessionListScope.atoms.ts';

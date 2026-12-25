@@ -1,3 +1,4 @@
+import type { AvailableCommand } from '@lib/orchestration/harness/sessionUpdateReducer';
 /**
  * The draft <-> Lexical mapping (ADR-0009, partially superseded by #591).
  *
@@ -18,7 +19,6 @@ import {
 } from 'lexical';
 import type { LexicalNode } from 'lexical';
 
-import type { AvailableCommand } from '../../../../host/sessionUpdateReducer.ts';
 import { buildComposerPieces } from './composerPieces.ts';
 import type { ComposerPiece } from './composerPieces.ts';
 import { $isComposerChipNode } from './nodes/composerChipNode.ts';

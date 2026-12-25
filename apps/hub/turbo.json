@@ -1,0 +1,22 @@
+{
+  "extends": ["//"],
+  "tasks": {
+    "build": {
+      "inputs": [
+        "src/**",
+        "!src/**/*.test.ts",
+        "tsdown.config.ts",
+        "package.json",
+        "$TURBO_ROOT$/libs/orchestration/src/**",
+        "!$TURBO_ROOT$/libs/orchestration/src/**/*.test.ts"
+      ],
+      "outputs": ["dist/**"]
+    },
+    "test": {
+      "dependsOn": ["build"]
+    },
+    "test:e2e": {
+      "dependsOn": ["build"]
+    }
+  }
+}

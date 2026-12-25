@@ -1,8 +1,8 @@
 import { useAtomSet, useAtomValue } from '@effect/atom-react';
+import type { UnifiedHistoryEntry } from '@lib/orchestration/harness/acpSessionBootstrap';
 import { useState } from 'react';
 
 import { confirmSessionDeleteAtom, deleteSessionAtomFn } from '../../atoms/boundHarnessAtoms.ts';
-import type { UnifiedHistoryEntry } from '../../host/acpSessionBootstrap.ts';
 import { noopClientError } from './noopClientError.ts';
 
 export const useSessionDeleteRequest = (

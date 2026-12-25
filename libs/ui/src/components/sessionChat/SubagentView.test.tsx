@@ -1,18 +1,18 @@
 // @vitest-environment happy-dom
 import { RegistryContext } from '@effect/atom-react';
 import { assert, describe, it } from '@effect/vitest';
+import type { NormalizedConfigOption } from '@lib/orchestration/harness/acpSessionBootstrap';
+import { agentLaunchTargetLabel } from '@lib/orchestration/harness/agentLaunchTarget';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
+import { harness, session, subagent } from '@lib/orchestration/harness/harnessSnapshot.testing';
+import type { NativeSubagentSnapshot, SubagentSnapshot } from '@lib/orchestration/harness/subagent';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { AtomRegistry } from 'effect/reactivity';
 import { afterEach } from 'vitest';
 
 import { CLAUDE, CODEX } from '../../atoms/fakeAgent.testing.ts';
-import { updateHarnessSnapshot } from '../../atoms/harnessSnapshot.ts';
 import { mockHostLayer } from '../../atoms/mockHostLayer.testing.ts';
 import { createHostRuntime } from '../../createHostRuntime.ts';
-import type { NormalizedConfigOption } from '../../host/acpSessionBootstrap.ts';
-import { agentLaunchTargetLabel } from '../../host/agentLaunchTarget.ts';
-import { harness, session, subagent } from '../../host/harnessSnapshot.testing.ts';
-import type { NativeSubagentSnapshot, SubagentSnapshot } from '../../host/subagent.ts';
 import { bindHostRuntime } from '../../hostRuntime.ts';
 
 bindHostRuntime(createHostRuntime(mockHostLayer));

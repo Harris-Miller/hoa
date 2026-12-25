@@ -5,6 +5,13 @@ import { platform, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pid as hubPid } from 'node:process';
 
+import {
+  mcpCallTool,
+  mcpInitialize,
+  runHubProcess,
+  startHub as startHubServer,
+  testHubDatabase,
+} from '@apps/hub/testing';
 /**
  * End to end across the real pieces: a real hub on a free port, the real hub client (health probe, discovery file,
  * WebSocket), a fake agent, and raw MCP-over-HTTP standing in for the agent's tool call. `it.live`: real sockets and
@@ -13,10 +20,10 @@ import { pid as hubPid } from 'node:process';
 import { NodeFileSystem, NodePath } from '@effect/platform-node';
 import { assert, describe, it } from '@effect/vitest';
 import { OS } from '@lib/context-services';
-import { runHubProcess, startHub as startHubServer } from '@lib/hub';
-import { databaseIdentity, PROTOCOL_VERSION } from '@lib/hub/protocol';
-import { ACP_PARENT_SESSION_ID, ACP_SESSION_ID } from '@lib/hub/telemetryKeys';
-import { mcpCallTool, mcpInitialize, testHubDatabase } from '@lib/hub/testing';
+import { renderHandoffDocument } from '@lib/orchestration/harness/handoffDocument';
+import { createSession } from '@lib/orchestration/harness/sessionRpc';
+import { databaseIdentity, PROTOCOL_VERSION } from '@lib/orchestration/protocol';
+import { ACP_PARENT_SESSION_ID, ACP_SESSION_ID } from '@lib/orchestration/telemetryKeys';
 import { Deferred, Effect, Exit, Layer, Option, Scope, Tracer } from 'effect';
 import { AtomRegistry } from 'effect/reactivity';
 import { TestClock } from 'effect/testing';
@@ -25,14 +32,12 @@ import { vi } from 'vitest';
 import { bearerOf, installFakeAgent } from '../atoms/fakeAgent.testing.ts';
 import type { McpReceived } from '../atoms/fakeAgent.testing.ts';
 import { mockHostLayer } from '../atoms/mockHostLayer.testing.ts';
-import { renderHandoffDocument } from './handoffDocument.ts';
 import { expectHandoff } from './handoffSubmission.ts';
 import { HubUnavailable, runHubClient } from './hubClient.ts';
 import { onHubAvailability, setHubAvailability } from './hubConnection.ts';
 import type { HubAvailability } from './hubConnection.ts';
 import { forgetAllMcpTokens } from './hubSessions.ts';
 import { HUB_TOOL_HANDLERS } from './hubTools.ts';
-import { createSession } from './sessionRpc.ts';
 
 const handoffFields = { currentState: 'state', nextSteps: 'next' };
 

@@ -1,21 +1,21 @@
 import { appVersion, buildTarget, BundledResource, OS } from '@lib/context-services';
 import type { BuildTarget } from '@lib/context-services';
 import { defaultSettings, homeDisplayPath, readUserSettings, seedDevUserSettingsIfNeeded } from '@lib/hoa-home';
-import { DEFAULT_DEV_HUB_PORT, DEFAULT_HUB_PORT } from '@lib/hub/protocol';
-import type { ClientKind } from '@lib/hub/protocol';
+import { requireExecutableOnPath } from '@lib/orchestration/harness/findExecutableOnPath';
+import { runCapturedProcess } from '@lib/orchestration/harness/runCapturedProcess';
+import { DEFAULT_DEV_HUB_PORT, DEFAULT_HUB_PORT } from '@lib/orchestration/protocol';
+import type { ClientKind } from '@lib/orchestration/protocol';
 /**
  * Starting the hub from a Harness. The client spawns the bundled launcher through the normal `ChildProcessSpawner`;
  * the launcher starts the hub detached and exits at once, so the hub is no Host's tracked child and outlives whichever
  * window started it (root ADR 0003: the exception to VS Code ADR 0003, "webview lifetime equals process lifetime").
  */
-import { PROCESS_EXIT_CODE, PROCESS_STDERR } from '@lib/hub/telemetryKeys';
+import { PROCESS_EXIT_CODE, PROCESS_STDERR } from '@lib/orchestration/telemetryKeys';
 import { Effect, Option, Redacted, Schema } from 'effect';
 
-import { requireExecutableOnPath } from './findExecutableOnPath.ts';
 import { HubUnavailable } from './hubClient.ts';
 import type { HubClientOptions } from './hubClient.ts';
 import type { HubToolContext } from './hubToolHandler.ts';
-import { runCapturedProcess } from './runCapturedProcess.ts';
 
 /** Same relative path in both Hosts: Tauri resources (`tauri.conf.json`) and the extension root (VS Code build). */
 export const HUB_RESOURCE = 'hub/hub.mjs';

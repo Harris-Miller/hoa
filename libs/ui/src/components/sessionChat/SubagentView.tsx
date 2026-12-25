@@ -1,4 +1,15 @@
 import { useAtomSet, useAtomValue } from '@effect/atom-react';
+import type { SessionConfiguration } from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import {
+  canCancelSubagent,
+  getSubagent,
+  SUBAGENT_FALLBACK_NAME,
+  subagentAncestry,
+  subagentLaunchTarget,
+  subagentStatus,
+  subagentTranscriptItems,
+} from '@lib/orchestration/harness/subagent';
 import type { FC } from 'react';
 
 import { Button } from '#ui/button';
@@ -11,17 +22,6 @@ import {
 import { respondElicitationAtomFn, respondPermissionAtomFn } from '../../atoms/boundHarnessAtoms.ts';
 import type { ElicitationReply } from '../../atoms/chat.atoms.ts';
 import { sessionHeaderAtom } from '../../atoms/sessionHeader.atoms.ts';
-import type { SessionConfiguration } from '../../host/acpSessionBootstrap.ts';
-import type { AgentLaunchTarget } from '../../host/agentLaunchTarget.ts';
-import {
-  canCancelSubagent,
-  getSubagent,
-  SUBAGENT_FALLBACK_NAME,
-  subagentAncestry,
-  subagentLaunchTarget,
-  subagentStatus,
-  subagentTranscriptItems,
-} from '../../host/subagent.ts';
 import { useChatWidthClass } from './chatWidth.ts';
 import { PendingElicitationCard } from './pendingInteractions/PendingElicitationCard.tsx';
 import { PendingPermissionCard } from './pendingInteractions/PendingPermissionCard.tsx';

@@ -1,5 +1,6 @@
 /** Background `spawn_subagent`, `cancel_subagent` and the Subagent report's delivery to the parent. */
 import { assert, describe, it } from '@effect/vitest';
+import { parseSubagentResults } from '@lib/orchestration/harness/subagentResult';
 import { Deferred, Effect, Fiber } from 'effect';
 import type { AtomRegistry } from 'effect/reactivity';
 
@@ -13,7 +14,6 @@ import { allLinks } from '../atoms/spawnedSubagent/links.ts';
 import { select } from '../atoms/virtualSession.atoms.ts';
 import { createHostRuntime } from '../createHostRuntime.ts';
 import { answer, CHILD, PARENT, setup, until } from './spawnSubagent.testing.ts';
-import { parseSubagentResults } from './subagentResult.ts';
 
 const STEERING = { _meta: { steering: { supported: true } } };
 

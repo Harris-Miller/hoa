@@ -1,4 +1,6 @@
 import { RegistryContext, useAtomSet, useAtomValue } from '@effect/atom-react';
+import { forkPointForItem } from '@lib/orchestration/harness/forkPoint';
+import type { ForkPoint } from '@lib/orchestration/harness/forkPoint';
 import { Atom } from 'effect/reactivity';
 import { GitFork } from 'lucide-react';
 import { useContext, useEffect } from 'react';
@@ -11,8 +13,6 @@ import {
   selectedSessionIdAtom,
 } from '../../../atoms/backendState.atoms.ts';
 import { messageForkModeAtom } from '../../../atoms/messageActions.atoms.ts';
-import { forkPointForItem } from '../../../host/forkPoint.ts';
-import type { ForkPoint } from '../../../host/forkPoint.ts';
 import { FocusableTooltipButton } from '../../FocusableTooltipButton.tsx';
 import { ForkDialog } from '../composer/ForkDialog.tsx';
 import { useForkSurface } from '../useSessionChatSurface.tsx';

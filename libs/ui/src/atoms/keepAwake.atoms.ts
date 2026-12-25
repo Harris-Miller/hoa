@@ -1,3 +1,6 @@
+import type { BackendHarnessSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
+import { MOUNTED_AGENT_LAUNCH_TARGETS } from '@lib/orchestration/harness/agentLaunchTarget';
+import { backendHarnessSnapshotAtom } from '@lib/orchestration/harness/harnessSnapshot';
 /**
  * Keep-awake controller: holds the Keep-awake hold while any agent is working and the Keep awake User setting is on.
  * Lives in `@lib/ui` so desktop and VS Code behave identically; only the spawned command is per-OS.
@@ -6,11 +9,8 @@ import { Duration, Effect, Stream } from 'effect';
 import { Atom } from 'effect/reactivity';
 
 import type { HostRuntimeBag } from '../createHostRuntime.ts';
-import type { BackendHarnessSnapshot } from '../host/acpSessionBootstrap.ts';
-import { MOUNTED_AGENT_LAUNCH_TARGETS } from '../host/agentLaunchTarget.ts';
 import { holdKeepAwake, hostKeepAwakeHoldCommand } from '../host/keepAwake.ts';
 import { anyPromptTurnWorking } from '../host/turnActivity.ts';
-import { backendHarnessSnapshotAtom } from './harnessSnapshot.ts';
 
 /** Idle time before the hold is released, so back-to-back turns don't flap the OS assertion. */
 const KEEP_AWAKE_GRACE = Duration.seconds(30);

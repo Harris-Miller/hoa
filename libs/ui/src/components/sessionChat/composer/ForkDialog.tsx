@@ -1,11 +1,11 @@
 import { useAtomValue } from '@effect/atom-react';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import type { ForkPoint } from '@lib/orchestration/harness/forkPoint';
+import { directoriesButtonLabel, resolveSessionDirectories } from '@lib/orchestration/harness/sessionDirectories';
 import { useState } from 'react';
 import type { FC } from 'react';
 
 import { backendHarnessSnapshotAtom } from '../../../atoms/backendState.atoms.ts';
-import type { AgentLaunchTarget } from '../../../host/agentLaunchTarget.ts';
-import type { ForkPoint } from '../../../host/forkPoint.ts';
-import { directoriesButtonLabel, resolveSessionDirectories } from '../../../host/sessionDirectories.ts';
 import { AdditionalDirectoriesDialog } from '../../AdditionalDirectoriesDialog.tsx';
 import { useSessionChatSurface } from '../useSessionChatSurface.tsx';
 import { ForkDialogView } from './ForkDialogView.tsx';

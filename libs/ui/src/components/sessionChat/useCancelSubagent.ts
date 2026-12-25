@@ -1,8 +1,8 @@
 import { useAtomSet } from '@effect/atom-react';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
 import { useCallback, useState } from 'react';
 
 import { cancelSubagentAtomFn } from '../../atoms/boundHarnessAtoms.ts';
-import type { AgentLaunchTarget } from '../../host/agentLaunchTarget.ts';
 
 /** Cancel a Subagent once; re-enables the action and reports the error if the cancel request fails. */
 export const useCancelSubagent = (

@@ -1,13 +1,13 @@
 import { assert, it } from '@effect/vitest';
+import type { NormalizedConfigOption } from '@lib/orchestration/harness/acpSessionBootstrap';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
+import { harness, session, subagent } from '@lib/orchestration/harness/harnessSnapshot.testing';
+import type { SubagentSnapshot } from '@lib/orchestration/harness/subagent';
 import { AtomRegistry } from 'effect/reactivity';
 
 import { CLAUDE } from '../../../../atoms/fakeAgent.testing.ts';
-import { updateHarnessSnapshot } from '../../../../atoms/harnessSnapshot.ts';
 import { mockHostLayer } from '../../../../atoms/mockHostLayer.testing.ts';
 import { createHostRuntime } from '../../../../createHostRuntime.ts';
-import type { NormalizedConfigOption } from '../../../../host/acpSessionBootstrap.ts';
-import { harness, session, subagent } from '../../../../host/harnessSnapshot.testing.ts';
-import type { SubagentSnapshot } from '../../../../host/subagent.ts';
 import { bindHostRuntime } from '../../../../hostRuntime.ts';
 import { subagentModelEffortLabel } from './subagentModelEffort.ts';
 

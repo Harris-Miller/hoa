@@ -1,9 +1,9 @@
+import type { NormalizedConfigOption } from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
 import type { FC } from 'react';
 
 import { Alert } from '#ui/alert';
 
-import type { NormalizedConfigOption } from '../../host/acpSessionBootstrap.ts';
-import type { AgentLaunchTarget } from '../../host/agentLaunchTarget.ts';
 import { COMPOSER_CHIP_ROW_CLASS, COMPOSER_SURFACE_CLASS } from './composer/composerChrome.ts';
 import { ConfigChipRow } from './configChips/ConfigChipRow.tsx';
 

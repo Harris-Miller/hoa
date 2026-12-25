@@ -4,16 +4,16 @@
  * the foreground wait and its bound, promotion to a background Subagent report, and cancel when the caller's turn ends.
  */
 import type { HostServices } from '@lib/context-services';
-import { MAX_SUBAGENT_WAIT_MS } from '@lib/hub/protocol';
+import type { AgentLaunchTarget, SessionRef } from '@lib/orchestration/harness/agentLaunchTarget';
+import type { ConfigOptionValues } from '@lib/orchestration/harness/configProbe';
+import { describeError } from '@lib/orchestration/harness/requestError';
+import { getPromptSpan } from '@lib/orchestration/harness/sessionRpc';
+import { MAX_SUBAGENT_WAIT_MS } from '@lib/orchestration/protocol';
 import { Deferred, Duration, Effect, Stream } from 'effect';
 import { AtomRegistry } from 'effect/reactivity';
 
-import type { AgentLaunchTarget, SessionRef } from '../../host/agentLaunchTarget.ts';
-import type { ConfigOptionValues } from '../../host/configProbe.ts';
 import { toolFailure, toolSuccess } from '../../host/hubToolHandler.ts';
 import type { HubToolResult } from '../../host/hubToolHandler.ts';
-import { describeError } from '../../host/requestError.ts';
-import { getPromptSpan } from '../../host/sessionRpc.ts';
 import { backendHarnessSnapshotAtom } from '../backendState.atoms.ts';
 import { cancelPromptTurn, sessionById } from '../promptTurn.ts';
 import { SpawnSubagentError, startSpawnedSubagent } from './lifecycle.ts';

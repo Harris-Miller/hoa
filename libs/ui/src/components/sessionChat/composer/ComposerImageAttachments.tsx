@@ -1,8 +1,8 @@
+import type { ComposerImageAttachment } from '@lib/orchestration/harness/composerImageAttachment';
 /** Horizontal thumbnail strip for composer image attachments (click opens in the Host editor, or a lightbox when unsupported; hover-X removes). */
 import { useState } from 'react';
 import type { FC } from 'react';
 
-import type { ComposerImageAttachment } from '../../../host/composerImageAttachment.ts';
 import { ImageLightbox } from '../../ImageLightbox.tsx';
 import { chatLinkHandlers, useChatLinkProps, useOpenFileSupport } from '../useChatLinkProps.ts';
 import { AttachmentTileView } from './AttachmentTileView.tsx';

@@ -1,3 +1,24 @@
+import {
+  composerImageAttachmentFromPath,
+  ImageAttachmentRejected,
+  isAllowedImageMimeType,
+  validateImageAttachments,
+} from '@lib/orchestration/harness/composerImageAttachment';
+import type { ComposerImageAttachment } from '@lib/orchestration/harness/composerImageAttachment';
+import { modifyHarnessSnapshot, updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
+import {
+  beginRewind,
+  endClientRequest,
+  endRewind,
+  holdsRewind,
+  rewindRefusal,
+} from '@lib/orchestration/harness/harnessStateTransitions';
+import type { RewindRefusal } from '@lib/orchestration/harness/harnessStateTransitions';
+import { parseDataUrlBase64 } from '@lib/orchestration/harness/imageDataUrl';
+import { rewindCursorForItem } from '@lib/orchestration/harness/sessionUpdateReducer';
+import type { UserMessageImageRef } from '@lib/orchestration/harness/sessionUpdateReducer';
+import { recallPromptText } from '@lib/orchestration/harness/stripEmbeddedContextBlocks';
+import { opensSubagentReport } from '@lib/orchestration/harness/subagentResult';
 /**
  * Edit from here (glossary): Rewind to a user message and put that message back into its Session's Composer.
  *
@@ -14,27 +35,7 @@ import { Effect, Option, Schema } from 'effect';
 import { Path } from 'effect/Path';
 import type { AtomRegistry } from 'effect/reactivity';
 
-import { recallPromptText } from '../components/sessionChat/transcript/markdown/stripEmbeddedContextBlocks.ts';
-import {
-  composerImageAttachmentFromPath,
-  ImageAttachmentRejected,
-  isAllowedImageMimeType,
-  validateImageAttachments,
-} from '../host/composerImageAttachment.ts';
-import type { ComposerImageAttachment } from '../host/composerImageAttachment.ts';
-import {
-  beginRewind,
-  endClientRequest,
-  endRewind,
-  holdsRewind,
-  rewindRefusal,
-} from '../host/harnessStateTransitions.ts';
-import type { RewindRefusal } from '../host/harnessStateTransitions.ts';
-import { parseDataUrlBase64 } from '../host/imageDataUrl.ts';
 import type { SessionTarget } from '../host/projectSessions.ts';
-import { rewindCursorForItem } from '../host/sessionUpdateReducer.ts';
-import type { UserMessageImageRef } from '../host/sessionUpdateReducer.ts';
-import { opensSubagentReport } from '../host/subagentResult.ts';
 import { backendHarnessSnapshotAtom, selectedAtom } from './backendState.atoms.ts';
 import {
   appendSessionDraft,
@@ -43,7 +44,6 @@ import {
   pendingSessionAttachments,
   unqueueSessionDraft,
 } from './composer.atoms.ts';
-import { modifyHarnessSnapshot, updateHarnessSnapshot } from './harnessSnapshot.ts';
 import {
   rewindSession,
   SessionRewindCursorUnavailable,

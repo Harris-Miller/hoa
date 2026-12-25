@@ -1,12 +1,12 @@
 /** Workstreams: the visibility rule on Sessions Page lists, adopt/orphan, and the archive cascade. */
 import { assert, describe, it } from '@effect/vitest';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
 import { Effect } from 'effect';
 import { AsyncResult } from 'effect/reactivity';
 
 import { groupAndSortSessionsForNav } from '../host/groupAndSortSessionsForNav.ts';
 import { unifiedSessionHistoryAtom } from './backendState.atoms.ts';
 import { advertise, CODEX, freshRegistry, installFakeAgent } from './fakeAgent.testing.ts';
-import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { seedHub, seedSession } from './hubProjects.testing.ts';
 import { listedSessionHistoryAtom, visibleListedSessionHistoryAtom } from './listedCwds.atoms.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';

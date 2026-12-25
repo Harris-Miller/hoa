@@ -1,5 +1,5 @@
 /** Session-scoped recursive `fd` listing cache (keyed by sessionId + cwd). */
-import { ACP_SESSION_ID } from '@lib/hub/telemetryKeys';
+import { ACP_SESSION_ID } from '@lib/orchestration/telemetryKeys';
 import { Effect, Exit, Redacted } from 'effect';
 import { Atom } from 'effect/reactivity';
 

@@ -1,12 +1,12 @@
-import { STORE_OP_NAMES } from '@lib/hub/protocol';
-import type { StoreApi } from '@lib/hub/protocol';
 /**
  * The in-memory fake of the Hub store for tests: the hub's real store service over an in-memory SQLite database (same
  * transactions, uniqueness, revisions and typed errors), installed as the live store. Change notifications are published
  * after the request returns, as the hub does, and `reconnect` replays the connect event readers resync on.
  */
-import { makeTestHubStore } from '@lib/hub/testing';
-import type { TestHubStore } from '@lib/hub/testing';
+import { makeTestHubStore } from '@apps/hub/testing';
+import type { TestHubStore } from '@apps/hub/testing';
+import { STORE_OP_NAMES } from '@lib/orchestration/protocol';
+import type { StoreApi } from '@lib/orchestration/protocol';
 import { Effect } from 'effect';
 import type { Scope } from 'effect';
 

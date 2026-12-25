@@ -1,4 +1,5 @@
-import { sessionAttributes } from '@lib/hub/telemetryKeys';
+import type { ForkPoint } from '@lib/orchestration/harness/forkPoint';
+import { sessionAttributes } from '@lib/orchestration/telemetryKeys';
 /**
  * Session lifecycle AtomFns: the React edge over the verbs in `sessionLifecycle.ts`, `sessionTeardown.ts` and `sessionReactivation.ts`. Each runs one verb under the
  * action's root span; the verbs log their own failures. Non-React callers use the verbs directly, never these AtomFns (a non-concurrent AtomFn
@@ -20,7 +21,6 @@ import {
 } from '../analytics/catalog.ts';
 import { captureEvent, trackEvent } from '../analytics/trackEvent.ts';
 import type { HostRuntimeBag } from '../createHostRuntime.ts';
-import type { ForkPoint } from '../host/forkPoint.ts';
 import type { HandoffLinkDirection, HandoffLinkSurface } from '../host/handoffLineage.ts';
 import type { SessionTarget } from '../host/projectSessions.ts';
 import { editFromHere } from './editFromHere.ts';

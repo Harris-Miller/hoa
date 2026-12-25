@@ -1,3 +1,4 @@
+import { MOUNTED_AGENT_LAUNCH_TARGETS } from '@lib/orchestration/harness/agentLaunchTarget';
 /** The AtomFns of `sessionMoves.ts`: each under its root span, with its success-only Analytics event. */
 import { Effect } from 'effect';
 import { Atom } from 'effect/reactivity';
@@ -5,7 +6,6 @@ import { Atom } from 'effect/reactivity';
 import { projectRelocated, sessionsMoved } from '../analytics/catalog.ts';
 import { trackEvent } from '../analytics/trackEvent.ts';
 import type { HostRuntimeBag } from '../createHostRuntime.ts';
-import { MOUNTED_AGENT_LAUNCH_TARGETS } from '../host/agentLaunchTarget.ts';
 import type { SessionTarget } from '../host/projectSessions.ts';
 import { needsReopen } from '../host/reopenCwd.ts';
 import { sessionDirectoriesBusyReason } from '../host/sessionDirectoriesLive.ts';

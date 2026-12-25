@@ -73,8 +73,8 @@ makeHostServicesLive(options: { readonly client: IpcClient }): Layer.Layer<HostS
   - **Exception**: when the event needs data computed inside the action (permission / elicitation responded in `chat.atoms.ts`, `prompt_sent` in `promptTurn.ts`, `session_created` at the end of `materialize` in `virtualSession.atoms.ts`), call `captureEvent` mid-generator instead. Success-only capture still applies (call it only after the action's last failure point) and the event is still built from the catalog.
 - **Event properties are allowlisted only** (root ADR 0002): launch target, counts, closed unions. Never prompt text, titles, paths, URLs, ids, option names or agent text.
 - **New Effects follow the existing span and log conventions**: user action roots get a root span, private data in logs is wrapped in `Redacted` at the call site, and an error `message` never interpolates private data (root ADR 0002).
-- **ACP objects reach telemetry only through the allowlisted projections** in `libs/ui/src/host/acpTelemetry.ts`. Never pass an ACP payload field to `Effect.annotateCurrentSpan` or a log annotation; extend a projection instead (root ADR 0002).
-- **Telemetry keys are defined once** in `@lib/hub/telemetryKeys` (lowercase dot-separated namespaces, snake_case leaves). Import from there; never write a key string inline.
+- **ACP objects reach telemetry only through the allowlisted projections** in `libs/orchestration/src/harness/acpTelemetry.ts`. Never pass an ACP payload field to `Effect.annotateCurrentSpan` or a log annotation; extend a projection instead (root ADR 0002).
+- **Telemetry keys are defined once** in `@lib/orchestration/telemetryKeys` (lowercase dot-separated namespaces, snake_case leaves). Import from there; never write a key string inline.
 - **OTLP export is dev-only.** Never enable export in prod builds, add another exporter or sink, or send payloads, tokens or SQL statement text to traces.
 - **Unit tests never provide a real analytics or OTLP layer.** Use a recording `Analytics` layer (`libs/ui/src/analytics/recordingAnalytics.testing.ts`).
 - To see events from a dev build, run a local PostHog: `docs/local-posthog.md`.

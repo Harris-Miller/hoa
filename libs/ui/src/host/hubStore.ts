@@ -1,13 +1,20 @@
 /**
- * The Hub store as the Harness sees it: the hub's typed requests (`@lib/hub/protocol` `StoreApi`) behind the live hub
+ * The Hub store as the Harness sees it: the hub's typed requests (`@lib/orchestration/protocol` `StoreApi`) behind the live hub
  * connection, plus its change notifications. Module state, like `hubConnection.ts`: the real transport (`hubClient.ts`) and
  * the in-memory fake (`hubStore.testing.ts`) both go through {@link installHubStore}, so atoms never know which they have.
  *
  * The hub is required: with no connection every request fails with `StoreNotReady` (the blocking "HOA state unavailable"
  * screen explains why). A (re)connect emits `connected` so every reader does a full resync.
  */
-import { STORE_OP_NAMES, StoreNotReady } from '@lib/hub/protocol';
-import type { StoreApi, StoreChange, StoreError, StoreInput, StoreOpName, StoreOutput } from '@lib/hub/protocol';
+import { STORE_OP_NAMES, StoreNotReady } from '@lib/orchestration/protocol';
+import type {
+  StoreApi,
+  StoreChange,
+  StoreError,
+  StoreInput,
+  StoreOpName,
+  StoreOutput,
+} from '@lib/orchestration/protocol';
 import { Effect, Redacted } from 'effect';
 import type { Duration, Scope } from 'effect';
 

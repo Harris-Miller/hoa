@@ -1,4 +1,5 @@
 import { useAtomValue } from '@effect/atom-react';
+import { prepareChatMarkdownText } from '@lib/orchestration/harness/stripEmbeddedContextBlocks';
 import type { FC } from 'react';
 
 import { Bubble, BubbleContent } from '#ui/bubble';
@@ -8,7 +9,6 @@ import { messageForkModeAtom } from '../../../../atoms/messageActions.atoms.ts';
 import { CopyMessageButton } from '../CopyMessageButton.tsx';
 import { ForkFromHereButton } from '../ForkFromHereButton.tsx';
 import { ChatMarkdown } from '../markdown/ChatMarkdown.tsx';
-import { prepareChatMarkdownText } from '../markdown/stripEmbeddedContextBlocks.ts';
 
 export const AgentMessageView: FC<{ readonly id: string; readonly text: string }> = ({ id, text }) => {
   const markdown = prepareChatMarkdownText(text);

@@ -1,12 +1,16 @@
 import { assert, describe, it } from '@effect/vitest';
+import type { BackendHarnessSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
+import { initialBackendHarnessSnapshot, initialSessionSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
+import { applyLiveSessionUpdate } from '@lib/orchestration/harness/harnessStateTransitions';
+import { initialSpawnedSubagentSnapshot } from '@lib/orchestration/harness/subagent';
+import {
+  hasSubagentReport,
+  opensSubagentReport,
+  parseSubagentReports,
+} from '@lib/orchestration/harness/subagentResult';
+import { buildLegacySubagentResult as buildSubagentResult } from '@lib/orchestration/harness/subagentResult.testing';
 
 import { buildSubagentReport } from '../atoms/spawnedSubagent/report.ts';
-import type { BackendHarnessSnapshot } from './acpSessionBootstrap.ts';
-import { initialBackendHarnessSnapshot, initialSessionSnapshot } from './acpSessionBootstrap.ts';
-import { applyLiveSessionUpdate } from './harnessStateTransitions.ts';
-import { initialSpawnedSubagentSnapshot } from './subagent.ts';
-import { buildLegacySubagentResult as buildSubagentResult } from './subagentResult.testing.ts';
-import { hasSubagentReport, opensSubagentReport, parseSubagentReports } from './subagentResult.ts';
 
 const report = (status: 'cancelled' | 'completed' | 'failed', text: string, task = 't') =>
   buildSubagentReport({ description: 'd', id: 'c1', outcome: { status, text }, task });

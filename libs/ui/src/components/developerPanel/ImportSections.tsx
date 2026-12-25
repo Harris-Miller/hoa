@@ -1,4 +1,4 @@
-import type { LegacyBranchImportEntry, PeerImportResult } from '@lib/hub/protocol';
+import type { LegacyBranchImportEntry, PeerImportResult } from '@lib/orchestration/protocol';
 import { Effect } from 'effect';
 import { LoaderCircle } from 'lucide-react';
 import { useEffect, useState } from 'react';

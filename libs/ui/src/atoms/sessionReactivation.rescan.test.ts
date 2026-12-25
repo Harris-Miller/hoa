@@ -1,22 +1,23 @@
-/** Rescan models: a changed catalog restarts the live Provider (so it can use the new models and stops re-publishing the stale list). */
 import { join, sep } from 'node:path';
 
 import { assert, describe, it } from '@effect/vitest';
+import { initialSessionSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import { effortOption, modelSelectOption } from '@lib/orchestration/harness/configOptionIndex.testing';
+import { mergeConfigOptionIndex } from '@lib/orchestration/harness/configOptionIndexHydrate';
+import type { ConfigIndexEvent } from '@lib/orchestration/harness/configOptionIndexHydrate';
+import type { ConfigOptionIndex } from '@lib/orchestration/harness/configProbe';
+import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
+import { reconcileConnectionLost } from '@lib/orchestration/harness/harnessStateTransitions';
+import { createSession, setConfigOption } from '@lib/orchestration/harness/sessionRpc';
 import { Deferred, Effect, Exit, Fiber, Scope } from 'effect';
 import type { AtomRegistry } from 'effect/reactivity';
 
-import { initialSessionSnapshot } from '../host/acpSessionBootstrap.ts';
-import type { AgentLaunchTarget } from '../host/agentLaunchTarget.ts';
-import { effortOption, modelSelectOption } from '../host/configOptionIndexFixtures.ts';
-import { mergeConfigOptionIndex } from '../host/configOptionIndexHydrate.ts';
-import type { ConfigIndexEvent } from '../host/configOptionIndexHydrate.ts';
-import type { ConfigOptionIndex } from '../host/configProbe.ts';
-import { reconcileConnectionLost } from '../host/harnessStateTransitions.ts';
-import { createSession, setConfigOption } from '../host/sessionRpc.ts';
+/** Rescan models: a changed catalog restarts the live Provider (so it can use the new models and stops re-publishing the stale list). */
+import { hubMcpSessions } from '../host/hubSessions.ts';
 import { backendHarnessSnapshotAtom, configOptionIndexAtom } from './backendState.atoms.ts';
 import { advertise, CLAUDE, CODEX, freshRegistry, installFakeAgent, installFakeHub } from './fakeAgent.testing.ts';
 import { BackendRestartFailed } from './harness.atoms.ts';
-import { updateHarnessSnapshot } from './harnessSnapshot.ts';
 import { mockHostLayer } from './mockHostLayer.testing.ts';
 import { rescanModels, RescanRestartFailed } from './sessionReactivation.ts';
 import { reserveSlot } from './spawnedSubagent/links.ts';
@@ -74,6 +75,7 @@ const setup = Effect.fnUntraced(function* (
   const registry = yield* freshRegistry;
   yield* installFakeHub([]);
   const reports = {
+    mcp: hubMcpSessions,
     onConfigIndexEvent: (event: ConfigIndexEvent) => {
       registry.set(
         configOptionIndexAtom(CLAUDE),
