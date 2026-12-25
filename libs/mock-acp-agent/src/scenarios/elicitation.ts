@@ -9,7 +9,8 @@ export const elicitation: ScenarioDefinition = {
           {
             kind: 'elicit',
             message: 'What should I call the project?',
-            properties: { name: { title: 'Name', type: 'string' } },
+            properties: { name: { _meta: { codex: { isSecret: true } }, title: 'Name', type: 'string' } },
+            required: ['name'],
           },
           { kind: 'message', messageId: 'elicit-msg-1', text: 'Thanks.' },
         ],

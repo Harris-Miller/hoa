@@ -8,10 +8,8 @@ import { agentLaunchTargetLabel } from './agentLaunchTarget.ts';
  * chosen under, stamped on a session when it is created and re-sent unchanged on every load and resume. Private data:
  * never logged, never in analytics, masked in the RPC wire log.
  */
-export type SessionSystemPrompt = {
-  readonly name: string;
-  readonly text: string;
-};
+export const SessionSystemPromptSchema = Schema.Struct({ name: Schema.NonEmptyString, text: Schema.NonEmptyString });
+export type SessionSystemPrompt = typeof SessionSystemPromptSchema.Type;
 
 /** Why a session RPC refused to carry a system prompt. Never carries the prompt's name or text. */
 export class SystemPromptRefused extends Schema.TaggedError<SystemPromptRefused>()('SystemPromptRefused', {

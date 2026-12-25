@@ -65,6 +65,7 @@ export const applySessionConfigValue = Effect.fnUntraced(function* (
   registry: Registry,
   { launchTarget, sessionId }: SessionConfigTarget,
   change: ConfigValueDiff,
+  stillCurrent?: () => boolean,
 ): Effect.fn.Return<void, SetConfigOptionError> {
   const response = yield* setConfigOption(
     launchTarget,
@@ -72,7 +73,9 @@ export const applySessionConfigValue = Effect.fnUntraced(function* (
     change.configId,
     change.type === 'boolean' ? { type: 'boolean', value: change.value } : { type: 'select', value: change.value },
   );
-  updateHarnessSnapshot(registry, launchTarget, current => applyConfigResult(current, sessionId, change, response));
+  if (stillCurrent?.() !== false) {
+    updateHarnessSnapshot(registry, launchTarget, current => applyConfigResult(current, sessionId, change, response));
+  }
 });
 
 /** The user's Config change on an active Session. */
@@ -125,11 +128,12 @@ export const applySessionConfigValues = Effect.fn('applySessionConfigValues')(fu
   registry: Registry,
   target: SessionConfigTarget,
   values: ConfigOptionValues,
+  stillCurrent?: () => boolean,
 ): Effect.fn.Return<{ readonly stoppedEarly: boolean; readonly failedConfigId?: string }> {
   const attempted = new Set<string>();
   for (;;) {
     const { sessions } = registry.get(backendHarnessSnapshotAtom(target.launchTarget));
-    if (!(target.sessionId in sessions)) {
+    if (stillCurrent?.() === false || !(target.sessionId in sessions)) {
       return { stoppedEarly: true };
     }
     const diff = configValueDiffs(sessions[target.sessionId].configuration ?? [], values).find(
@@ -139,7 +143,7 @@ export const applySessionConfigValues = Effect.fn('applySessionConfigValues')(fu
       return { stoppedEarly: false };
     }
     attempted.add(diff.configId);
-    const exit = yield* Effect.exit(applySessionConfigValue(registry, target, diff));
+    const exit = yield* Effect.exit(applySessionConfigValue(registry, target, diff, stillCurrent));
     if (Exit.isFailure(exit)) {
       yield* Effect.logWarning('Config diff failed; stopping').pipe(
         annotateSessionLogs(target.launchTarget, target.sessionId),
@@ -159,11 +163,12 @@ export const applyRecommendedValues = Effect.fn('applyRecommendedValues')(functi
   registry: Registry,
   target: SessionConfigTarget,
   userKeys: ReadonlySet<string>,
+  stillCurrent?: () => boolean,
 ): Effect.fn.Return<{ readonly stoppedEarly: boolean }> {
   const attempted = new Set<string>();
   for (;;) {
     const { sessions } = registry.get(backendHarnessSnapshotAtom(target.launchTarget));
-    if (!(target.sessionId in sessions)) {
+    if (stillCurrent?.() === false || !(target.sessionId in sessions)) {
       return { stoppedEarly: true };
     }
     const diff = recommendedValueDiffs(sessions[target.sessionId].configuration ?? [], userKeys).find(
@@ -173,7 +178,7 @@ export const applyRecommendedValues = Effect.fn('applyRecommendedValues')(functi
       return { stoppedEarly: false };
     }
     attempted.add(diff.configId);
-    const exit = yield* Effect.exit(applySessionConfigValue(registry, target, diff));
+    const exit = yield* Effect.exit(applySessionConfigValue(registry, target, diff, stillCurrent));
     if (Exit.isFailure(exit)) {
       yield* Effect.logWarning('Recommended value diff failed; stopping').pipe(
         annotateSessionLogs(target.launchTarget, target.sessionId),
@@ -194,10 +199,16 @@ export const configureNewSession = Effect.fn('configureNewSession')(function* (
   target: SessionConfigTarget,
   values: ConfigOptionValues,
   explicitKeys: ReadonlySet<string> = new Set(Object.keys(values)),
-): Effect.fn.Return<{ readonly stoppedEarly: boolean }> {
-  const applied = yield* applySessionConfigValues(registry, target, values);
+  stillCurrent?: () => boolean,
+): Effect.fn.Return<NewSessionConfigResult> {
+  const applied = yield* applySessionConfigValues(registry, target, values, stillCurrent);
   if (applied.stoppedEarly) {
-    return { stoppedEarly: true };
+    return { stoppedEarly: true, stage: 'explicit' };
   }
-  return yield* applyRecommendedValues(registry, target, explicitKeys);
+  const recommended = yield* applyRecommendedValues(registry, target, explicitKeys, stillCurrent);
+  return recommended.stoppedEarly ? { stoppedEarly: true, stage: 'recommended' } : { stoppedEarly: false };
 });
+
+export type NewSessionConfigResult =
+  | { readonly stoppedEarly: false }
+  | { readonly stoppedEarly: true; readonly stage: 'explicit' | 'recommended' };

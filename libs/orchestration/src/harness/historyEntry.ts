@@ -11,6 +11,7 @@ import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
 import { ALL_AGENT_LAUNCH_TARGETS } from './agentLaunchTarget.ts';
 import type { ConfigOptionValues } from './configProbe.ts';
 import type { HandoffMode } from './handoffMode.ts';
+import { SessionSystemPromptSchema } from './sessionSystemPrompt.ts';
 import type { SessionSystemPrompt } from './sessionSystemPrompt.ts';
 
 /** One end of a **Handoff lineage** link: the other session, and the Handoff mode that created the target. */
@@ -84,7 +85,7 @@ const HandoffRefSchema = Schema.Struct({
 const isHandoffRef = Schema.is(HandoffRefSchema);
 const isHandoffRefs = Schema.is(Schema.NonEmptyArray(HandoffRefSchema));
 const isPromptTime = Schema.is(Schema.NonEmptyString);
-const isSystemPrompt = Schema.is(Schema.Struct({ name: Schema.NonEmptyString, text: Schema.NonEmptyString }));
+const isSystemPrompt = Schema.is(SessionSystemPromptSchema);
 
 /**
  * A wire / stored row with its AIR `archived` and `lastPromptAt` lifted into typed fields (and out of `_meta`). Top-level

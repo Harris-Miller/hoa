@@ -3,7 +3,8 @@ import type { ScenarioDefinition } from '../scenario.ts';
 /** Holds at gate `hold`: cancel the prompt to stop here, or release the gate to finish the turn. */
 export const cancelMidstream: ScenarioDefinition = {
   description: 'Streams a chunk, blocks on gate "hold", then streams a final chunk (cancel or release the gate)',
-  make: () => ({
+  make: params => ({
+    ...(params.mcp === 'true' ? { agentCapabilities: { mcpCapabilities: { http: true } } } : {}),
     turns: [
       {
         steps: [

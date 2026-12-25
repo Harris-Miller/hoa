@@ -4,10 +4,17 @@
  * Provider here until a caller asks.
  */
 import { NodeServices } from '@effect/platform-node';
-import { OS } from '@lib/context-services';
+import { AtomicFile, OS } from '@lib/context-services';
 import { OSLive } from '@lib/context-services-node';
-import { readCommandCatalogCache, readConfigOptionIndexCache, readUserSettings } from '@lib/hoa-home';
-import { toLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import {
+  readCommandCatalogCache,
+  readConfigOptionIndexCache,
+  readUserSettings,
+  readWorkspaceFolders,
+} from '@lib/hoa-home';
+import { isSessionActiveOrActivating, isUsablePhase } from '@lib/orchestration/harness/acpSessionBootstrap';
+import type { NormalizedSessionInfo, SharedComposerDraft } from '@lib/orchestration/harness/acpSessionBootstrap';
+import { ALL_AGENT_LAUNCH_TARGETS, toLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
 import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
 import { rootAncestor } from '@lib/orchestration/harness/ancestry';
 import {
@@ -15,19 +22,62 @@ import {
   commandCatalogAtom,
   configOptionIndexAtom,
 } from '@lib/orchestration/harness/backendAtoms';
+import { probeFreshConfigOptionIndex } from '@lib/orchestration/harness/backendHarness';
+import type { ComposerImageAttachment } from '@lib/orchestration/harness/composerImageAttachment';
+import {
+  composerImageAttachmentFromPath,
+  IMAGE_ATTACH_MAX_BYTES_PER,
+  ImageAttachmentRejected,
+} from '@lib/orchestration/harness/composerImageAttachment';
+import type { ConfigOptionValues } from '@lib/orchestration/harness/configProbe';
+import type { ForkPoint } from '@lib/orchestration/harness/forkPoint';
+import { effectiveSeedText, effectiveSourceGuidance } from '@lib/orchestration/harness/handoffMode';
+import type { HandoffMode } from '@lib/orchestration/harness/handoffMode';
 import { makeHarnessEventFold } from '@lib/orchestration/harness/harnessEventFold';
 import type { HarnessServices } from '@lib/orchestration/harness/harnessServices';
-import { committedHarnessSnapshot, updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
+import {
+  backendHarnessSnapshotAtom,
+  committedHarnessSnapshot,
+  updateHarnessSnapshot,
+} from '@lib/orchestration/harness/harnessSnapshot';
 import {
   addCreatedSession,
+  bindSession,
+  dropSession,
+  endSessionClose,
   releaseSession,
   reviveSession,
   setSessionDraft,
+  upsertIntoSnapshot,
 } from '@lib/orchestration/harness/harnessStateTransitions';
+import { runKeepAwake } from '@lib/orchestration/harness/keepAwake';
 import type { McpSessions } from '@lib/orchestration/harness/mcpSessions';
+import { EMPTY_MODEL_PICKER_PREFS } from '@lib/orchestration/harness/modelPickerPrefs';
+import type { PromptTurnInput, PromptTurnResult } from '@lib/orchestration/harness/promptTurn';
 import { cancelPromptTurn, makePromptTurns } from '@lib/orchestration/harness/promptTurn';
 import { awaitBackendUsable, makeProviderLifecycle } from '@lib/orchestration/harness/providerLifecycle';
+import {
+  activateDownloadedRuntime,
+  deactivateRuntime,
+  downloadProviderRuntime,
+  isManagedProvider,
+  purgeAllRuntimes,
+  purgeSupersededRuntimes,
+  readRuntimeSnapshot,
+  resolveLatestRuntime,
+} from '@lib/orchestration/harness/providerRuntime';
+import {
+  applySessionConfigValues,
+  configureNewSession,
+  setSessionConfigOption,
+} from '@lib/orchestration/harness/sessionConfigChange';
+import type { NewSessionConfigResult } from '@lib/orchestration/harness/sessionConfigChange';
+import type { ConfigValueDiff } from '@lib/orchestration/harness/sessionConfiguration';
+import { normalizeSessionDirectories } from '@lib/orchestration/harness/sessionDirectories';
+import { beginSessionDelete, honorsReopenCwd, makeSessionLifecycle } from '@lib/orchestration/harness/sessionLifecycle';
+import { historyEntryFromNew } from '@lib/orchestration/harness/sessionMaterialize';
 import * as sessionRpc from '@lib/orchestration/harness/sessionRpc';
+import { renameSession, rewindSession } from '@lib/orchestration/harness/sessionVerbs';
 import {
   canCancelSubagent,
   descendantSubagents,
@@ -35,16 +85,25 @@ import {
   sessionHasLiveWork,
 } from '@lib/orchestration/harness/subagent';
 import { sessionKey } from '@lib/orchestration/protocol';
-import type { SessionKey } from '@lib/orchestration/protocol';
-import { Deferred, Effect, FiberSet, Layer, Schema } from 'effect';
+import type { ProviderCommand, SessionKey, StoreProject } from '@lib/orchestration/protocol';
+import { sessionAttributes } from '@lib/orchestration/telemetryKeys';
+import { Deferred, Effect, FiberSet, Layer, Redacted, Schema, Semaphore, Stream } from 'effect';
 import type { Duration, Scope } from 'effect';
-import { AtomRegistry } from 'effect/reactivity';
+import { FileSystem } from 'effect/FileSystem';
+import { Path } from 'effect/Path';
+import { Atom, AtomRegistry } from 'effect/reactivity';
 
 import { quietProviderStderr } from './providerSpawner.ts';
 
 /** A Provider the User settings disable is never started. */
 export class ProviderDisabled extends Schema.TaggedError<ProviderDisabled>()('ProviderDisabled', {
   message: Schema.String,
+}) {}
+
+class EmptySessionBlocksRescan extends Schema.TaggedError<EmptySessionBlocksRescan>()('EmptySessionBlocksRescan', {}) {}
+
+class UnsupportedProviderJob extends Schema.TaggedError<UnsupportedProviderJob>()('UnsupportedProviderJob', {
+  launchTarget: Schema.Literals(ALL_AGENT_LAUNCH_TARGETS),
 }) {}
 
 /** Inert until the Session commands wire production MCP routing: no servers are injected, nothing to revoke. */
@@ -54,12 +113,23 @@ const noMcpSessions: McpSessions = {
   revokeSession: () => Effect.void,
 };
 
+// A platform failure can contain the private HOA home path before the caller handles it.
+const readHubSettings = readUserSettings().pipe(Effect.withTracerEnabled(false), Effect.mapError(Redacted.make));
+
 export type HubHarnessOptions = {
   /** The Hub's resolved HOA home: settings, Provider runtimes and caches are all read and written there. */
   readonly home: string;
   readonly mcp?: McpSessions;
+  readonly onTurnEnd?: (
+    ref: SessionKey,
+    stopReason: Extract<PromptTurnResult, { _tag: 'Ended' }>['stopReason'],
+  ) => void;
+  readonly onPromptAccepted?: (ref: SessionKey, configValues: ConfigOptionValues) => Effect.Effect<void>;
+  readonly findProject?: (projectId: string) => Effect.Effect<StoreProject | undefined>;
+  readonly onPending?: (ref: SessionKey, kind: 'elicitation' | 'permission') => void;
   /** Bound on each agent call of orphan cleanup. */
   readonly closeTimeout?: Duration.Input;
+  readonly keepAwake?: boolean;
 };
 
 export const makeHubHarness = Effect.fnUntraced(function* (
@@ -68,6 +138,7 @@ export const makeHubHarness = Effect.fnUntraced(function* (
   const mcp = options.mcp ?? noMcpSessions;
   const closeTimeout = options.closeTimeout ?? '10 seconds';
   const registry = AtomRegistry.make();
+  const connectionLostListeners = new Set<(launchTarget: AgentLaunchTarget) => void>();
   // Registered before the fibers: finalizers run in reverse, so Providers stop before their registry goes.
   yield* Effect.addFinalizer(() =>
     Effect.sync(() => {
@@ -79,23 +150,56 @@ export const makeHubHarness = Effect.fnUntraced(function* (
     OS,
     Effect.map(OS, host => ({ ...host, env: () => ({ ...host.env(), HOA_HOME: options.home }) })),
   ).pipe(Layer.provide(OSLive));
+  const atomic = Layer.effect(
+    AtomicFile,
+    Effect.gen(function* () {
+      const fs = yield* FileSystem;
+      const path = yield* Path;
+      return {
+        replaceFileString: (destination, content) =>
+          Effect.scoped(
+            Effect.gen(function* () {
+              const temp = yield* fs.makeTempFileScoped({ directory: path.dirname(destination) });
+              yield* fs.writeFileString(temp, content);
+              yield* fs.rename(temp, destination);
+            }),
+          ),
+      };
+    }),
+  ).pipe(Layer.provide(NodeServices.layer));
   const services = yield* Layer.build(
-    Layer.mergeAll(quietProviderStderr.pipe(Layer.provideMerge(NodeServices.layer)), os),
+    Layer.mergeAll(quietProviderStderr.pipe(Layer.provideMerge(NodeServices.layer)), os, atomic),
   );
   const fibers = yield* FiberSet.make();
   const fork = yield* FiberSet.runtime(fibers)<HarnessServices>().pipe(Effect.provide(services));
-  const run = <A, E>(effect: Effect.Effect<A, E, HarnessServices>) => Effect.provide(effect, services);
+  const run = <A, E>(effect: Effect.Effect<A, E, AtomicFile | HarnessServices>) => Effect.provide(effect, services);
 
-  const { backendHarnessAtom } = makeProviderLifecycle({
+  if (options.keepAwake !== false) {
+    const snapshots = Atom.make(get => ALL_AGENT_LAUNCH_TARGETS.map(target => get(backendHarnessSnapshotAtom(target))));
+    fork(
+      Effect.gen(function* () {
+        const settings = yield* readHubSettings;
+        if (settings.keepAwakeEnabled === false) return;
+        yield* runKeepAwake(
+          AtomRegistry.toStream(registry, snapshots).pipe(Stream.map(value => ({ enabled: true, snapshots: value }))),
+        );
+      }).pipe(Effect.catch(error => Effect.logWarning('Could not read Keep Awake settings', error))),
+    );
+  }
+
+  const { backendHarnessAtom, startBackend, stopAndReconcile } = makeProviderLifecycle({
     hostRunFork: effect => fork(effect),
     makeCallbacks: launchTarget =>
       makeHarnessEventFold({
         hooks: {
           mcp,
           onConfigOptionIndexPublished: () => undefined,
-          onConnectionLost: () => undefined,
+          onConnectionLost: () => {
+            for (const listener of connectionLostListeners) listener(launchTarget);
+          },
           onModelsAdded: () => undefined,
-          onPending: () => Effect.void,
+          onPending: (_snapshot, sessionId, kind) =>
+            Effect.sync(() => options.onPending?.({ launchTarget, sessionId }, kind)),
           onUsable: () => Effect.void,
         },
         launchTarget,
@@ -107,11 +211,19 @@ export const makeHubHarness = Effect.fnUntraced(function* (
     onStopped: () => undefined,
   });
 
-  const { sendPromptTurn } = makePromptTurns({
+  const { sendPromptTurn, steerPromptTurn } = makePromptTurns({
     onAccepted: () => Effect.void,
+    beforeDispatch: (_, ref) => {
+      const entry = committedHarnessSnapshot(registry, ref.launchTarget).sessionHistory.find(
+        row => row.sessionId === ref.sessionId,
+      );
+      return entry?.configValues === undefined
+        ? Effect.void
+        : (options.onPromptAccepted?.(ref, entry.configValues) ?? Effect.void);
+    },
     onEnded: () => Effect.void,
     onSteered: () => Effect.void,
-    onTurnEndAttention: () => Effect.void,
+    onTurnEndAttention: (_, ref, stopReason) => Effect.sync(() => options.onTurnEnd?.(ref, stopReason)),
   });
 
   /** Sessions whose agent-side close is still under way; reviving one waits for it. */
@@ -174,15 +286,17 @@ export const makeHubHarness = Effect.fnUntraced(function* (
       const background = descendantSubagents(snapshot.subagents, ref.sessionId).filter(
         child => child.kind === 'native' && isWorking(child) && canCancelSubagent(child),
       );
-      return [{ background, canClose: snapshot.agentCapabilities.sessionClose, live, ref }];
+      const parent = parents.get(sessionKey(ref))?.parent;
+      return [{ background, canClose: snapshot.agentCapabilities.sessionClose, live, parent, ref }];
     });
-    const closes = loaded.map(({ background, canClose, live, ref }) => {
+    for (const ref of refs) parents.delete(sessionKey(ref));
+    const closes = loaded.map(({ background, canClose, live, parent, ref }) => {
       const { launchTarget, sessionId } = ref;
       const done = Deferred.makeUnsafe<undefined>();
       closing.set(sessionKey(ref), done);
       // One write: the writer cancels every Pending interaction and ignores whatever arrives for the Session later.
       updateHarnessSnapshot(registry, launchTarget, current => releaseSession(current, sessionId));
-      return Effect.gen(function* () {
+      const cleanup = Effect.gen(function* () {
         if (live) yield* attempt(sessionRpc.cancelSession(launchTarget, sessionId));
         // `closeSession` revokes the MCP credential before it calls the agent.
         let closed = false;
@@ -195,7 +309,11 @@ export const makeHubHarness = Effect.fnUntraced(function* (
             discard: true,
           });
         }
-      }).pipe(
+      });
+      const attributes = parent === undefined ? {} : sessionAttributes(launchTarget, sessionId, parent.sessionId);
+      return cleanup.pipe(
+        Effect.annotateSpans(attributes),
+        Effect.annotateLogs(attributes),
         Effect.ensuring(
           Effect.suspend(() => {
             closing.delete(sessionKey(ref));
@@ -207,9 +325,315 @@ export const makeHubHarness = Effect.fnUntraced(function* (
     return Effect.all(closes, { concurrency: 'unbounded', discard: true });
   };
 
+  const mounted = new Set<AgentLaunchTarget>();
+  const renames = Object.fromEntries(
+    ALL_AGENT_LAUNCH_TARGETS.map(target => [target, Semaphore.makeUnsafe(1)]),
+  ) as Record<AgentLaunchTarget, Semaphore.Semaphore>;
+  const preference = new Map<AgentLaunchTarget, boolean>();
+  const providerLocks = Object.fromEntries(
+    ALL_AGENT_LAUNCH_TARGETS.map(target => [target, Semaphore.makeUnsafe(1)]),
+  ) as Record<AgentLaunchTarget, Semaphore.Semaphore>;
+  const enabled = Effect.fnUntraced(function* (launchTarget: AgentLaunchTarget) {
+    const overridden = preference.get(launchTarget);
+    if (overridden !== undefined) return overridden;
+    const settings = yield* readHubSettings;
+    return settings.providerEnabled?.[toLaunchTarget(launchTarget)] !== false;
+  });
+
+  const startProvider = Effect.fnUntraced(function* (launchTarget: AgentLaunchTarget) {
+    if (!(yield* enabled(launchTarget))) {
+      return yield* new ProviderDisabled({ message: `${launchTarget} is disabled in settings.` });
+    }
+    const index = yield* readConfigOptionIndexCache(toLaunchTarget(launchTarget));
+    if (index._tag === 'Some' && registry.get(configOptionIndexAtom(launchTarget)) === undefined) {
+      registry.set(configOptionIndexAtom(launchTarget), index.value);
+    }
+    const catalog = yield* readCommandCatalogCache(toLaunchTarget(launchTarget));
+    if (catalog._tag === 'Some' && registry.get(commandCatalogAtom(launchTarget)) === undefined) {
+      registry.set(commandCatalogAtom(launchTarget), catalog.value);
+    }
+    startBackend(launchTarget, { registry });
+    if (!mounted.has(launchTarget)) {
+      mounted.add(launchTarget);
+      registry.mount(backendHarnessAtom(launchTarget));
+    }
+    yield* awaitBackendUsable(registry, launchTarget);
+  });
+
+  const lifecycle = makeSessionLifecycle({
+    cancelPrompt: cancelPromptTurn,
+    clearSelection: () => Effect.void,
+    endSpawnedChildren: (_, ref) => Effect.suspend(() => release(treeOf(ref).slice(1))),
+    loadFolder: (_, { cwd, launchTarget, pinnedCwd, projectId }) =>
+      run(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem;
+          const unavailable = { _tag: 'Unavailable', message: 'The Session folder is unavailable.' } as const;
+          const folderState = (path: string) =>
+            fs.stat(path).pipe(
+              Effect.map(info => (info.type === 'Directory' ? ('directory' as const) : ('missing' as const))),
+              Effect.catch(error =>
+                Effect.succeed(error.reason._tag === 'NotFound' ? ('missing' as const) : ('inaccessible' as const)),
+              ),
+            );
+          if (pinnedCwd !== undefined) {
+            if (!honorsReopenCwd(launchTarget) || (yield* folderState(pinnedCwd)) === 'missing') return unavailable;
+            return { _tag: 'Load', cwd: pinnedCwd } as const;
+          }
+          if ((yield* folderState(cwd)) !== 'missing') return { _tag: 'Load', cwd } as const;
+          const project =
+            projectId === undefined ? undefined : yield* options.findProject?.(projectId) ?? Effect.succeed(undefined);
+          const folder =
+            project?.workspaceFile == null
+              ? project?.cwd
+              : yield* readWorkspaceFolders(project.workspaceFile).pipe(
+                  Effect.map(folders => folders[0]),
+                  Effect.orElseSucceed(() => undefined),
+                );
+          if (folder == null || (yield* folderState(folder)) === 'missing') return unavailable;
+          return {
+            _tag: 'Load',
+            cwd: folder,
+            failureMessage:
+              'Reopening the Session from its Project folder failed. The Provider may require the original folder.',
+          } as const;
+        }),
+      ),
+    modelPickerPrefs: () => EMPTY_MODEL_PICKER_PREFS,
+    requireAvailable: (_, launchTarget) =>
+      run(
+        Effect.gen(function* () {
+          if (!(yield* enabled(launchTarget))) {
+            return yield* new ProviderDisabled({ message: `${launchTarget} is disabled in settings.` });
+          }
+        }),
+      ),
+    select: () => Effect.void,
+    trackSession: () => Effect.void,
+    workspaceDirectories: (stored, cwd) => {
+      const { workspaceFile } = stored;
+      if (workspaceFile === undefined || cwd === undefined || stored.directoriesEdited === true) {
+        return Effect.succeed(stored);
+      }
+      return run(
+        readWorkspaceFolders(workspaceFile).pipe(
+          Effect.map(folders =>
+            normalizeSessionDirectories({
+              additionalDirectories: folders.filter(folder => folder !== cwd),
+              workspaceFile,
+            }),
+          ),
+          Effect.orElseSucceed(() => stored),
+        ),
+      );
+    },
+  });
+
+  const reopen = (ref: SessionKey, historyEntry?: NormalizedSessionInfo) =>
+    Effect.suspend(() => {
+      if (historyEntry !== undefined) {
+        updateHarnessSnapshot(registry, ref.launchTarget, current => upsertIntoSnapshot(current, { historyEntry }));
+      }
+      return lifecycle.reopenSession(registry, ref);
+    });
+
+  const restart = Effect.fnUntraced(function* (
+    launchTarget: AgentLaunchTarget,
+    selected: (ref: SessionKey) => boolean,
+    onClosed: (ref: SessionKey) => void,
+    trackedHistory: TrackedHistory,
+    index?: Parameters<typeof sessionRpc.publishRescannedIndex>[1],
+  ) {
+    const { sessions, sessionHistory } = committedHarnessSnapshot(registry, launchTarget);
+    const active = Object.entries(sessions)
+      .filter(([, session]) => isSessionActiveOrActivating(session.status))
+      .map(([sessionId]) => ({ launchTarget, sessionId }));
+    const children = new Map<string, SessionKey>();
+    for (const ref of active) {
+      for (const child of treeOf(ref).slice(1)) children.set(sessionKey(child), child);
+      if (parents.has(sessionKey(ref)) || !sessionHistory.some(row => row.sessionId === ref.sessionId)) {
+        children.set(sessionKey(ref), ref);
+      }
+    }
+    for (const ref of children.values()) onClosed(ref);
+    const closeChildren = release([...children.values()]);
+    yield* stopAndReconcile(launchTarget, { registry }).pipe(Effect.ensuring(closeChildren));
+    if (!(yield* enabled(launchTarget))) return;
+    yield* startProvider(launchTarget);
+    if (index !== undefined) yield* sessionRpc.publishRescannedIndex(launchTarget, index);
+    for (const ref of active) {
+      if (!children.has(sessionKey(ref)) && (index !== undefined || selected(ref))) {
+        yield* trackedHistory(ref).pipe(
+          Effect.flatMap(historyEntry => reopen(ref, historyEntry)),
+          Effect.ignore,
+        );
+      }
+    }
+  });
+
+  const providerJob = Effect.fnUntraced(function* (
+    launchTarget: AgentLaunchTarget,
+    op: ProviderCommand['op'],
+    selected: (ref: SessionKey) => boolean,
+    onClosed: (ref: SessionKey) => void,
+    trackedHistory: TrackedHistory,
+  ) {
+    switch (op) {
+      case 'enableProvider':
+        preference.set(launchTarget, true);
+        yield* startProvider(launchTarget);
+        return;
+      case 'disableProvider':
+        preference.set(launchTarget, false);
+        registry.set(backendDesiredStateAtom(launchTarget), 'stopped');
+        yield* stopAndReconcile(launchTarget, { registry });
+        return;
+      case 'restartProvider':
+      case 'recheckProvider':
+        yield* restart(launchTarget, selected, onClosed, trackedHistory);
+        return;
+      case 'rescanModels': {
+        const index = yield* sessionRpc.probeConfigOptionIndex(launchTarget, probeFreshConfigOptionIndex(launchTarget));
+        const previous = registry.get(configOptionIndexAtom(launchTarget));
+        if (JSON.stringify(previous) === JSON.stringify(index)) return;
+        const { sessions } = committedHarnessSnapshot(registry, launchTarget);
+        if (
+          Object.values(sessions).some(
+            session => isSessionActiveOrActivating(session.status) && session.transcript.items.length === 0,
+          )
+        ) {
+          return yield* new EmptySessionBlocksRescan({});
+        }
+        yield* restart(launchTarget, selected, onClosed, trackedHistory, index);
+        return;
+      }
+      case 'downloadProvider': {
+        if (!isManagedProvider(launchTarget)) return yield* new UnsupportedProviderJob({ launchTarget });
+        const distribution = yield* resolveLatestRuntime(launchTarget);
+        const downloaded = yield* downloadProviderRuntime(launchTarget, distribution);
+        if (downloaded.activated && (yield* enabled(launchTarget))) yield* startProvider(launchTarget);
+        return;
+      }
+      case 'installProvider': {
+        if (!isManagedProvider(launchTarget)) return yield* new UnsupportedProviderJob({ launchTarget });
+        const runtime = yield* readRuntimeSnapshot(launchTarget);
+        const version = runtime.downloaded.at(-1);
+        if (version === undefined) return yield* new UnsupportedProviderJob({ launchTarget });
+        yield* activateDownloadedRuntime(launchTarget, version);
+        yield* restart(launchTarget, selected, onClosed, trackedHistory);
+        yield* purgeSupersededRuntimes(launchTarget);
+        return;
+      }
+      case 'removeProvider':
+        if (!isManagedProvider(launchTarget)) return yield* new UnsupportedProviderJob({ launchTarget });
+        yield* deactivateRuntime(launchTarget);
+        registry.set(backendDesiredStateAtom(launchTarget), 'stopped');
+        yield* stopAndReconcile(launchTarget, { registry });
+        yield* purgeAllRuntimes(launchTarget);
+    }
+  });
+
+  const prepareAttachments = Effect.fnUntraced(function* (
+    launchTarget: AgentLaunchTarget,
+    refs: SharedComposerDraft['attachments'],
+    inlines: ReadonlyMap<string, ComposerImageAttachment>,
+  ) {
+    const path = yield* Path;
+    const { agentCapabilities } = committedHarnessSnapshot(registry, launchTarget);
+    return yield* Effect.forEach(
+      refs,
+      Effect.fnUntraced(function* (ref) {
+        if (ref.uri === undefined) {
+          return (
+            inlines.get(ref.id) ?? (yield* new ImageAttachmentRejected({ message: 'Inline attachment is unavailable' }))
+          );
+        }
+        if (!path.isAbsolute(ref.uri)) {
+          return yield* new ImageAttachmentRejected({ message: 'Expected an absolute image path' });
+        }
+        if (agentCapabilities.promptImage) {
+          const fs = yield* FileSystem;
+          const info = yield* fs
+            .stat(ref.uri)
+            .pipe(
+              Effect.mapError(() => new ImageAttachmentRejected({ message: 'Could not read the path-backed image' })),
+            );
+          if (info.type !== 'File' || Number(info.size) > IMAGE_ATTACH_MAX_BYTES_PER) {
+            return yield* new ImageAttachmentRejected({
+              message: 'The image is not a regular file within the image limit',
+            });
+          }
+          const image = yield* composerImageAttachmentFromPath(ref.uri, ref.mimeType);
+          return { ...image, id: ref.id };
+        }
+        const uri = yield* path.toFileUrl(ref.uri);
+        return { ...ref, byteLength: 0, previewDataUrl: '', uri: uri.href };
+      }),
+    );
+  });
+
   return {
     registry,
     rootOf,
+    onConnectionLost: listener => {
+      connectionLostListeners.add(listener);
+      return () => {
+        connectionLostListeners.delete(listener);
+      };
+    },
+    activate: (ref, historyEntry) => run(reopen(ref, historyEntry)),
+    importSession: (ref, cwd, candidateDirectories) =>
+      run(
+        lifecycle.reopenSession(registry, ref, {
+          candidate: { ...candidateDirectories, cwd, sessionId: ref.sessionId },
+          commit: ({ cwd: used, directories }) => ({
+            historyEntry: { ...directories, cwd: used, sessionId: ref.sessionId },
+          }),
+        }),
+      ),
+    listImports: (launchTarget, cwd, cursor) => run(sessionRpc.listSessionsPage(launchTarget, { cwd }, cursor)),
+    forkSession: (ref, cwd, directories, atMessage, afterFork) =>
+      run(
+        lifecycle.forkSession(registry, {
+          ...ref,
+          ...(atMessage === undefined ? {} : { atMessage }),
+          afterFork,
+          cwd,
+          ...(directories === undefined ? {} : { directories }),
+        }),
+      ),
+    archive: ref => run(lifecycle.archiveSession(registry, ref)),
+    snooze: (ref, hooks) => run(lifecycle.deactivateSession(registry, { ...ref, ...hooks })),
+    rename: (ref, title) =>
+      run(renames[ref.launchTarget].withPermit(renameSession(registry, { ...ref, optimistic: false, title }))),
+    setConfig: (ref, change) => run(setSessionConfigOption(registry, ref, change)),
+    delete: (ref, removeLocal) =>
+      run(
+        Effect.gen(function* () {
+          const blocked = beginSessionDelete(registry, ref);
+          if (blocked !== undefined) return yield* blocked;
+          const snapshot = committedHarnessSnapshot(registry, ref.launchTarget);
+          yield* Effect.gen(function* () {
+            const members = treeOf(ref);
+            yield* removeLocal(members);
+            const close = release(members);
+            for (const member of members) {
+              updateHarnessSnapshot(registry, member.launchTarget, current => dropSession(current, member.sessionId));
+            }
+            yield* close;
+            if (isUsablePhase(snapshot.phase) && snapshot.agentCapabilities.sessionDelete) {
+              yield* attempt(sessionRpc.deleteSession(ref.launchTarget, ref.sessionId));
+            }
+          }).pipe(
+            Effect.ensuring(
+              Effect.sync(() => {
+                updateHarnessSnapshot(registry, ref.launchTarget, current => endSessionClose(current, ref.sessionId));
+              }),
+            ),
+          );
+        }),
+      ),
+    treeOf,
 
     /** Cross-Provider half of the tree contract: `child` shares its parent's attachments and lifetime. */
     linkSubagent: (child: SessionKey, parent: SessionKey): void => {
@@ -232,36 +656,91 @@ export const makeHubHarness = Effect.fnUntraced(function* (
         ),
       ),
 
-    /** Read settings and caches from the Hub's home, then start the Provider and wait until it is usable. */
-    startProvider: (launchTarget: AgentLaunchTarget) =>
-      run(
-        Effect.gen(function* () {
-          const settings = yield* readUserSettings();
-          if (settings.providerEnabled?.[toLaunchTarget(launchTarget)] === false) {
-            return yield* new ProviderDisabled({ message: `${launchTarget} is disabled in settings.` });
-          }
-          const index = yield* readConfigOptionIndexCache(toLaunchTarget(launchTarget));
-          if (index._tag === 'Some') registry.set(configOptionIndexAtom(launchTarget), index.value);
-          const catalog = yield* readCommandCatalogCache(toLaunchTarget(launchTarget));
-          if (catalog._tag === 'Some') registry.set(commandCatalogAtom(launchTarget), catalog.value);
-          registry.set(backendDesiredStateAtom(launchTarget), 'running');
-          registry.mount(backendHarnessAtom(launchTarget));
-          yield* awaitBackendUsable(registry, launchTarget);
-        }),
-      ),
+    startProvider: launchTarget => run(providerLocks[launchTarget].withPermit(startProvider(launchTarget))),
 
-    createSession: (launchTarget: AgentLaunchTarget, cwd: string) =>
+    providerJob: (launchTarget, op, selected, onClosed, trackedHistory) =>
+      run(providerLocks[launchTarget].withPermit(providerJob(launchTarget, op, selected, onClosed, trackedHistory))),
+
+    handoffDefaults: mode =>
+      run(
+        Effect.map(readHubSettings, settings => ({
+          seedText: effectiveSeedText(settings, mode),
+          sourceGuidance: effectiveSourceGuidance(settings, mode),
+        })),
+      ),
+    orchestrationEnabled: run(Effect.map(readHubSettings, settings => settings.appOrchestratedAgentsEnabled === true)),
+    applyConfig: (ref, config, stillCurrent) => run(applySessionConfigValues(registry, ref, config, stillCurrent)),
+    configureNewSession: (ref, config, stillCurrent) =>
+      run(configureNewSession(registry, ref, config, undefined, stillCurrent)),
+    materialize: (ref, projectId) => {
+      updateHarnessSnapshot(registry, ref.launchTarget, current => {
+        const session = current.sessions[ref.sessionId];
+        if (session?.cwd === undefined) return current;
+        const historyEntry = historyEntryFromNew(
+          { sessionId: ref.sessionId },
+          session.cwd,
+          session,
+          session.systemPrompt,
+        );
+        if (historyEntry === undefined) return current;
+        return upsertIntoSnapshot(current, {
+          historyEntry: {
+            ...historyEntry,
+            ...(projectId === undefined ? {} : { projectId }),
+          },
+          session,
+        });
+      });
+    },
+    createSession: (launchTarget, cwd, createOptions, bound) =>
       run(
         Effect.gen(function* () {
-          const created = yield* sessionRpc.createSession(launchTarget, cwd);
-          updateHarnessSnapshot(registry, launchTarget, current => addCreatedSession(current, created));
+          const { initializeResult } = committedHarnessSnapshot(registry, launchTarget);
+          const created = yield* sessionRpc.createSession(launchTarget, cwd, createOptions);
+          if (committedHarnessSnapshot(registry, launchTarget).initializeResult !== initializeResult) {
+            return yield* new sessionRpc.BackendNotConnected({ launchTarget });
+          }
+          const parent = createOptions?.parentSessionId;
+          updateHarnessSnapshot(registry, launchTarget, current =>
+            parent === undefined && bound !== true
+              ? addCreatedSession(current, created)
+              : bindSession(current, created, createOptions?.workspaceFile),
+          );
           return created.result.sessionId;
         }),
       ),
 
-    prompt: (ref: SessionKey, text: string) => run(sendPromptTurn(registry, { ...ref, text })),
+    prompt: (ref, text) => run(sendPromptTurn(registry, { ...ref, text })),
+    promptTurn: input => run(sendPromptTurn(registry, input)),
+    rewind: input => rewindSession(registry, input),
 
-    cancel: (ref: SessionKey) => run(cancelPromptTurn(registry, ref)),
+    sendDraft: (input, refs, inlines) =>
+      run(
+        prepareAttachments(input.launchTarget, refs, inlines).pipe(
+          Effect.flatMap(attachments => sendPromptTurn(registry, { ...input, attachments })),
+        ),
+      ),
+    steerDraft: (input, refs, inlines) => {
+      const prepare = run(prepareAttachments(input.launchTarget, refs, inlines)).pipe(
+        Effect.catchTag(
+          'BadArgument',
+          () => new ImageAttachmentRejected({ message: 'Could not prepare the image path' }),
+        ),
+      );
+      return run(
+        prepare.pipe(Effect.flatMap(attachments => steerPromptTurn(registry, { ...input, attachments }, prepare))),
+      );
+    },
+
+    cancel: (ref: SessionKey) => {
+      const child = subagentsOf(ref.launchTarget)[ref.sessionId];
+      if (child?.kind === 'native') {
+        return canCancelSubagent(child)
+          ? run(sessionRpc.cancelSession(ref.launchTarget, ref.sessionId)).pipe(Effect.as(true))
+          : Effect.succeed(false);
+      }
+      return run(cancelPromptTurn(registry, ref));
+    },
 
     setDraft: ({ launchTarget, sessionId }: SessionKey, text: string): void => {
       updateHarnessSnapshot(registry, launchTarget, current =>
@@ -271,15 +750,96 @@ export const makeHubHarness = Effect.fnUntraced(function* (
   };
 });
 
+type TrackedHistory = (ref: SessionKey) => Effect.Effect<NormalizedSessionInfo | undefined, unknown>;
+
 export type HubHarness = {
+  readonly onConnectionLost: (listener: (launchTarget: AgentLaunchTarget) => void) => () => void;
+  readonly activate: (
+    ref: SessionKey,
+    historyEntry?: NormalizedSessionInfo,
+  ) => Effect.Effect<{ readonly _tag: string }, unknown>;
+  readonly importSession: (
+    ref: SessionKey,
+    cwd: string,
+    directories: ReturnType<typeof normalizeSessionDirectories>,
+  ) => Effect.Effect<{ readonly _tag: string }, unknown>;
+  readonly listImports: (
+    target: AgentLaunchTarget,
+    cwd: string,
+    cursor: string | undefined,
+  ) => ReturnType<typeof sessionRpc.listSessionsPage>;
+  readonly forkSession: (
+    ref: SessionKey,
+    cwd: string,
+    directories: readonly string[] | undefined,
+    atMessage: ForkPoint | undefined,
+    afterFork: (entry: NormalizedSessionInfo) => Effect.Effect<void, unknown>,
+  ) => Effect.Effect<boolean, unknown>;
+  readonly archive: (ref: SessionKey) => Effect.Effect<void, unknown>;
+  readonly delete: (
+    ref: SessionKey,
+    removeLocal: (members: readonly SessionKey[]) => Effect.Effect<void, unknown>,
+  ) => Effect.Effect<void, unknown>;
+  readonly rename: (ref: SessionKey, title: string) => Effect.Effect<boolean, unknown>;
+  readonly setConfig: (ref: SessionKey, change: ConfigValueDiff) => Effect.Effect<void, unknown>;
+  readonly snooze: (
+    ref: SessionKey,
+    options?: {
+      readonly beforeCancel?: Effect.Effect<void>;
+      readonly canClose?: () => boolean;
+      readonly onClosed?: Effect.Effect<void>;
+    },
+  ) => Effect.Effect<void, unknown>;
   readonly cancel: (ref: SessionKey) => Effect.Effect<boolean, unknown>;
-  readonly createSession: (launchTarget: AgentLaunchTarget, cwd: string) => Effect.Effect<string, unknown>;
+  readonly handoffDefaults: (
+    mode: HandoffMode,
+  ) => Effect.Effect<{ seedText: string; sourceGuidance: string | undefined }, unknown>;
+  readonly orchestrationEnabled: Effect.Effect<boolean, unknown>;
+  readonly applyConfig: (
+    ref: SessionKey,
+    config: Readonly<Record<string, boolean | string>>,
+    stillCurrent?: () => boolean,
+  ) => Effect.Effect<{ stoppedEarly: boolean }, unknown>;
+  readonly materialize: (ref: SessionKey, projectId?: string) => void;
+  readonly configureNewSession: (
+    ref: SessionKey,
+    config: ConfigOptionValues,
+    stillCurrent: () => boolean,
+  ) => Effect.Effect<NewSessionConfigResult>;
+  readonly rewind: (
+    input: SessionKey & { readonly cursorId: string; readonly owner: string },
+  ) => Effect.Effect<boolean, unknown>;
+  readonly createSession: (
+    launchTarget: AgentLaunchTarget,
+    cwd: string,
+    options?: sessionRpc.CreateSessionOptions,
+    bound?: boolean,
+  ) => Effect.Effect<string, unknown>;
   readonly linkSubagent: (child: SessionKey, parent: SessionKey) => void;
+  readonly promptTurn: (input: PromptTurnInput) => Effect.Effect<PromptTurnResult, unknown>;
   readonly prompt: (ref: SessionKey, text: string) => Effect.Effect<unknown, unknown>;
+  readonly providerJob: (
+    target: AgentLaunchTarget,
+    op: ProviderCommand['op'],
+    selected: (ref: SessionKey) => boolean,
+    onClosed: (ref: SessionKey) => void,
+    trackedHistory: TrackedHistory,
+  ) => Effect.Effect<void, unknown>;
   readonly registry: AtomRegistry.AtomRegistry;
   readonly releaseTree: (root: SessionKey) => Effect.Effect<void>;
   readonly revive: (ref: SessionKey) => Effect.Effect<void>;
+  readonly treeOf: (ref: SessionKey) => readonly SessionKey[];
   readonly rootOf: (ref: SessionKey) => SessionKey;
+  readonly sendDraft: (
+    input: PromptTurnInput,
+    refs: SharedComposerDraft['attachments'],
+    inlines: ReadonlyMap<string, ComposerImageAttachment>,
+  ) => Effect.Effect<PromptTurnResult, unknown>;
   readonly setDraft: (ref: SessionKey, text: string) => void;
+  readonly steerDraft: (
+    input: PromptTurnInput,
+    refs: SharedComposerDraft['attachments'],
+    inlines: ReadonlyMap<string, ComposerImageAttachment>,
+  ) => Effect.Effect<void, unknown>;
   readonly startProvider: (launchTarget: AgentLaunchTarget) => Effect.Effect<void, unknown>;
 };

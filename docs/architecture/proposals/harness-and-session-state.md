@@ -11,6 +11,10 @@ This document covers the Agent Harness, which runs **inside the Hub**, and the s
 - how sessions are created, reopened, prompted, and torn down;
 - what each window holds and does itself.
 
+PR 4 runs these verbs in the Hub for the staged protocol 8 commands. The Hub applies Composer transitions through `harnessSnapshot.ts`. Image preparation runs before Send acceptance and the writer rechecks the submitted version before consuming it. Inline attachments are held in Hub memory and fetched by ID. Embedded path images are read for dispatch and represented by file references in the feed and Developer RPC log.
+
+The Hub supplies Node services to the same Provider lifecycle and Keep-awake controller used by the webview Harness. Provider runtime changes use the Hub’s resolved HOA home. Enable and Disable update the Hub’s in-memory preference in PR 4.
+
 ## Summary
 
 - There is one Harness per Hub, so one per HOA home. It runs on its own `AtomRegistry` with Node versions of the Host services it needs.
@@ -146,7 +150,7 @@ flowchart TD
 
 When the registration's scope closes, it reports **Connection lost**. That happens on a Stop, a failed attempt before its retry, or retries running out.
 
-A Provider process that dies after `ready` is not noticed until one of those events.
+An unexpected Provider exit after `ready` closes the attempt's scope and counts toward the retry limit. A connection that stays ready for at least 30 seconds resets the prior failure count when it exits. The Hub clears the affected Bound sessions so their windows can Bind again.
 
 ## State model
 
@@ -307,15 +311,16 @@ The steering and queueing rules are in [desktop ADR 0018](../../../apps/desktop/
 
 #### Images sent to a Provider
 
-- The Hub prepares any path-backed images from the current file when it dispatches the prompt, including when a Queued message starts. It uses the Provider's existing ACP capability rules for embedded images and resource links.
+- The Hub prepares any path-backed images from the current file when it dispatches the prompt, including when a Queued message starts or Steering falls back to Send. It uses the Provider's existing ACP capability rules for embedded images and resource links.
 - When the Provider receives embedded images, the prompt can contain up to 10 images, 5 MiB decoded per image, and 15 MiB decoded total. The Hub validates the actual bytes from both inline and path-backed attachments. A file reference over `/clients` consumes no inline image budget on that connection.
 - The Hub prepares and validates image data outside the state transition, then checks that the submitted draft or Queued message is still current before consuming it. If an image needed for dispatch is unreadable or the embedded data exceeds a limit, Send reports the error and leaves the draft available. A Queued prompt that fails this preflight returns its content to the shared draft with an error.
 
 ### Handoff
 
 - A Handoff locks Send on its source Session in every window, and on all Sessions in the window that started it, until the target's first prompt is sent.
-- Each window can run one Handoff at a time.
-- The starting window is attached to both the source and the target. Only that window navigates to the target.
+- Each window can run one Handoff or Retry at a time, including destination preparation. The target inherits the source Project and cwd by default. A request can choose a destination Project and cwd. A target that was tracked before a failed first Send retains its lineage. The Hub keeps the saved Handoff available for Retry if that Send fails or is cancelled, even after dispatch has released the Send lock.
+- A Handoff that prompts the source requires a bound Hub MCP credential and accepts a document only during its source Prompt turn. The source Prompt turn times out after five minutes without a Pending interaction. While an interaction waits for a reply, the timeout pauses. First Send and Handoff apply Recommended values for options the caller did not choose. If a usable Provider rejects a Recommended value on First Send, the Hub logs the failure and continues. A Handoff target retains its chosen Config options across retries, and each tracked attempt links to the source's accepted `submit_handoff` call when one was used.
+- The starting window is attached to both the source and the target. It follows a foreground Handoff from the source or when it explicitly retries. A newer Selection during target preparation takes precedence. A background Handoff leaves Selection unchanged.
 
 ### Closing and removing sessions
 

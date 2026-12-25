@@ -483,7 +483,11 @@ const connectOnce = Effect.fnUntraced(function* <R>(options: HubClientOptions<R>
   });
   const dispatch = (message: HubMessage) =>
     // Session sync is opt-in and this window never subscribes; it still runs its own Harness.
-    message.type === 'feedChunk' || message.type === 'windowRestored'
+    message.type === 'feedChunk' ||
+    message.type === 'windowRestored' ||
+    message.type === 'commandResult' ||
+    message.type === 'selectionChanged' ||
+    message.type === 'attention'
       ? Effect.void
       : message.type === 'storeResponse'
         ? Effect.sync(() => {

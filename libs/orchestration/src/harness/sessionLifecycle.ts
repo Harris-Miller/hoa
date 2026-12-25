@@ -24,7 +24,7 @@ import { closeOnAgent } from './closeOnAgent.ts';
 import { reachedConfigRestoreNotices, restoreConfigValues, unavailableModelReset } from './configOptionIndexUi.ts';
 import { configValuesFromOptions } from './configProbe.ts';
 import type { ForkPoint } from './forkPoint.ts';
-import { backendHarnessSnapshotAtom, updateHarnessSnapshot } from './harnessSnapshot.ts';
+import { backendHarnessSnapshotAtom, committedHarnessSnapshot, updateHarnessSnapshot } from './harnessSnapshot.ts';
 import {
   applyLoadedConfiguration,
   beginActivation,
@@ -66,6 +66,11 @@ export type LoadFolder =
   | { readonly _tag: 'Unavailable'; readonly message: string };
 
 /** The folder the Session belongs in now: its Reopen cwd, else its Session cwd. */
+/** Providers verified to honor a moved Session cwd on both load and resume. */
+const HONORS_REOPEN_CWD: ReadonlySet<AgentLaunchTarget> = new Set(['claude-agent-acp', 'codex-acp']);
+
+export const honorsReopenCwd = (launchTarget: AgentLaunchTarget): boolean => HONORS_REOPEN_CWD.has(launchTarget);
+
 export const effectiveCwdOf = (session: { readonly cwd: string; readonly reopenCwd?: string | null | undefined }) =>
   session.reopenCwd ?? session.cwd;
 
@@ -108,11 +113,11 @@ export type ReopenResult = {
 };
 
 /** What a successful commit hands back: applied together with the Session turning `active`, in one snapshot write. */
-export type ReopenCommit = {
+export type ReopenCommit<R = HostServices> = {
   /** Joins Session History in the same write that activates the Session. */
   readonly historyEntry?: NormalizedSessionInfo;
   /** Runs uninterruptibly right after that write, so an interruption never leaves it half applied. */
-  readonly continuation?: Effect.Effect<void, never, HostServices>;
+  readonly continuation?: Effect.Effect<void, never, R>;
 };
 
 /** Use the running folder for an in-place edit, or require the folder confirmed for a relocation. */
@@ -120,7 +125,7 @@ type ReopenFolder =
   | { readonly liveCwd?: string; readonly expectedCwd?: never }
   | { readonly liveCwd?: never; readonly expectedCwd: string };
 
-export type ReopenOptions = ReopenFolder & {
+export type ReopenOptions<R = HostServices> = ReopenFolder & {
   readonly forceLoad?: true;
   /** Used only when the Session has no History row (Import before its commit). */
   readonly candidate?: NormalizedSessionInfo;
@@ -128,13 +133,28 @@ export type ReopenOptions = ReopenFolder & {
    * Runs synchronously right after the load and Config restore succeeded and just before the Session turns `active`, with
    * the cwd and Additional directories the load actually used. Returning false ends the run `Rejected`, never activated.
    */
-  readonly commit?: (used: { readonly cwd: string; readonly directories: SessionDirectories }) => false | ReopenCommit;
+  readonly commit?: (used: {
+    readonly cwd: string;
+    readonly directories: SessionDirectories;
+  }) => false | ReopenCommit<R>;
 };
 
 /** A Rewind was still pending when the close gave up waiting: nothing was closed. */
 export class SessionCloseBlocked extends Schema.TaggedError<SessionCloseBlocked>()('SessionCloseBlocked', {
   message: Schema.String,
 }) {}
+
+/** Claim Delete synchronously so teardown cannot overlap a Rewind. */
+export const beginSessionDelete = (registry: Registry, ref: SessionTarget): SessionCloseBlocked | undefined => {
+  const snapshot = committedHarnessSnapshot(registry, ref.launchTarget);
+  if (isRewindPending(snapshot.sessions[ref.sessionId]) || (snapshot.sessions[ref.sessionId]?.pendingCloses ?? 0) > 0) {
+    return new SessionCloseBlocked({
+      message: 'A session operation is still in progress. Try deleting again once it settles.',
+    });
+  }
+  updateHarnessSnapshot(registry, ref.launchTarget, current => beginSessionClose(current, ref.sessionId));
+  return undefined;
+};
 
 /** The lifecycle bound to the window's {@link SessionLifecycleHooks}. */
 export const makeSessionLifecycle = <EUnavailable, RCancel, RClear, RDirectories, REnd, RLoad, RSelect, RTrack>(
@@ -144,10 +164,10 @@ export const makeSessionLifecycle = <EUnavailable, RCancel, RClear, RDirectories
    * The shared reopening of Activate and Import: `session/resume` when the Agent capabilities allow it and there is history,
    * else `session/load`, unarchiving first. Selects unless `keepSelection`. Never selects or tracks after the load.
    */
-  const reopenSession = Effect.fnUntraced(function* (
+  const reopenSession = Effect.fnUntraced(function* <R = never>(
     registry: Registry,
     arg: SessionTarget & { readonly keepSelection?: true },
-    options: ReopenOptions = {},
+    options: ReopenOptions<R> = {},
   ) {
     yield* hooks.requireAvailable(registry, arg.launchTarget);
     const snapshot = yield* usableHarnessOrSkip(registry, arg.launchTarget, 'activateSession');
@@ -440,15 +460,21 @@ export const makeSessionLifecycle = <EUnavailable, RCancel, RClear, RDirectories
   const deactivateSession = Effect.fn('deactivateSession')(
     function* <E = never, R = never>(
       registry: Registry,
-      arg: SessionTarget & { readonly keepSelection?: true; readonly beforeClose?: Effect.Effect<void, E, R> },
+      arg: SessionTarget & {
+        readonly keepSelection?: true;
+        readonly beforeClose?: Effect.Effect<void, E, R>;
+        readonly beforeCancel?: Effect.Effect<void>;
+        readonly canClose?: () => boolean;
+        readonly onClosed?: Effect.Effect<void>;
+      },
     ) {
       yield* sessionSpan(arg);
       const snapshot = yield* usableHarnessOrSkip(registry, arg.launchTarget, 'deactivateSession');
-      if (snapshot === undefined) {
+      if (snapshot === undefined || arg.canClose?.() === false) {
         return;
       }
 
-      // Marked before the first wait, so no Rewind can start or dispatch underneath the close.
+      // Claim the close before the first wait so new Prompt turns and Rewinds cannot start.
       updateHarnessSnapshot(registry, arg.launchTarget, current => beginSessionClose(current, arg.sessionId));
       yield* Effect.gen(function* () {
         // The Rewind request has no timeout of its own, and `session/close` must never overlap it.
@@ -463,6 +489,7 @@ export const makeSessionLifecycle = <EUnavailable, RCancel, RClear, RDirectories
           });
         }
 
+        yield* arg.beforeCancel ?? Effect.void;
         const latest = registry.get(backendHarnessSnapshotAtom(arg.launchTarget));
         const closing = latest.sessions[arg.sessionId];
         if (closing !== undefined && sessionHasLiveWork(latest, closing)) {
@@ -478,6 +505,7 @@ export const makeSessionLifecycle = <EUnavailable, RCancel, RClear, RDirectories
 
         updateHarnessSnapshot(registry, arg.launchTarget, current => markSessionInactive(current, arg.sessionId));
         if (arg.keepSelection !== true) yield* hooks.clearSelection(registry, arg.sessionId);
+        yield* arg.onClosed ?? Effect.void;
       }).pipe(
         Effect.ensuring(
           Effect.sync(() => {
@@ -495,12 +523,13 @@ export const makeSessionLifecycle = <EUnavailable, RCancel, RClear, RDirectories
    * the new id live the way the unstable spec implies.
    */
   const forkSession = Effect.fn('forkSession')(
-    function* (
+    function* <E = never, R = never>(
       registry: Registry,
       arg: SessionTarget & {
         readonly cwd: string;
         readonly directories?: readonly string[];
         readonly atMessage?: ForkPoint;
+        readonly afterFork?: (entry: NormalizedSessionInfo) => Effect.Effect<void, E, R>;
       },
     ) {
       yield* sessionSpan(arg);
@@ -549,7 +578,19 @@ export const makeSessionLifecycle = <EUnavailable, RCancel, RClear, RDirectories
         inheritFrom: { launchTarget: arg.launchTarget, sessionId: arg.sessionId },
         origin: 'fork',
       });
-      yield* activateSession(registry, { launchTarget: arg.launchTarget, sessionId: forkedSessionId });
+      yield* arg.afterFork?.(historyEntry) ?? Effect.void;
+      if (arg.afterFork === undefined) {
+        yield* activateSession(registry, { launchTarget: arg.launchTarget, sessionId: forkedSessionId });
+      } else {
+        yield* reopenSession(
+          registry,
+          { launchTarget: arg.launchTarget, sessionId: forkedSessionId },
+          {
+            candidate: historyEntry,
+            commit: () => ({ historyEntry }),
+          },
+        );
+      }
       yield* Effect.logInfo('UI forkSession complete').pipe(
         Effect.annotateLogs(forkSourceTelemetry(arg.sessionId)),
         annotateSessionLogs(arg.launchTarget, forkedSessionId),

@@ -320,3 +320,7 @@ export const subagentStatus = (child: SubagentSnapshot): SubagentStatus => {
       return 'unknown';
   }
 };
+/** Spawned subagent depth and live fan-out limits, including reservations. */
+export const MAX_SPAWN_DEPTH = 3;
+export const MAX_LIVE_CHILDREN = 8;
+export const MAX_LIVE_DESCENDANTS = 24;

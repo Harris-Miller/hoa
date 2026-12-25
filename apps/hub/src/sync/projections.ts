@@ -2,7 +2,11 @@
  * What the feeds publish: JSON views of the Harness state. Callbacks stay here (Pending interactions travel as ids), Maps
  * become entry arrays, and each view is memoized by its source object so unchanged parts keep identity for diffing.
  */
-import type { BackendHarnessSnapshot, SessionSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
+import type {
+  BackendHarnessSnapshot,
+  SessionSnapshot,
+  SharedComposerDraft,
+} from '@lib/orchestration/harness/acpSessionBootstrap';
 import { ALL_AGENT_LAUNCH_TARGETS } from '@lib/orchestration/harness/agentLaunchTarget';
 import {
   backendDesiredStateAtom,
@@ -35,12 +39,24 @@ const entries = memoize((map: ReadonlyMap<unknown, unknown>) => [...map]);
 const transcriptView = memoize((transcript: SessionTranscript) => ({
   ...transcript,
   cursors: entries(transcript.cursors),
+  items: transcript.items.map(item =>
+    item.kind === 'user_message' && item.images !== undefined
+      ? {
+          ...item,
+          images: item.images.map(image => {
+            if (image.uri?.startsWith('file:') !== true) return image;
+            const { previewDataUrl: _preview, ...reference } = image;
+            return reference;
+          }),
+        }
+      : item,
+  ),
   messageIndices: entries(transcript.messageIndices),
   toolCallIndices: entries(transcript.toolCallIndices),
 }));
 
 /** Ids are per Hub process: a permission request carries none of its own. */
-const permissionView = memoize((pending: PendingPermission) => ({
+export const permissionView = memoize((pending: PendingPermission) => ({
   id: crypto.randomUUID(),
   request: pending.request,
   sessionId: pending.sessionId,
@@ -94,12 +110,25 @@ const summaryView = (registry: AtomRegistry.AtomRegistry): SummaryFeedState => (
   ) as SummaryFeedState['providers'],
 });
 
-export const feedView = (registry: AtomRegistry.AtomRegistry, feed: FeedRef): SessionFeedState | SummaryFeedState => {
+const draftView = memoize(({ accepted: _accepted, ...draft }: SharedComposerDraft) => draft);
+
+const sendReceipts = memoize((accepted: NonNullable<SharedComposerDraft['accepted']>) =>
+  [...accepted].map(([draftVersion, commandId]) => ({ commandId, draftVersion })),
+);
+
+export const feedView = (
+  registry: AtomRegistry.AtomRegistry,
+  feed: FeedRef,
+  handoffReady: boolean,
+): SessionFeedState | SummaryFeedState => {
   if (feed.kind === 'summary') return summaryView(registry);
   const snapshot = registry.get(backendHarnessSnapshotAtom(feed.launchTarget));
   const session = snapshot.sessions[feed.sessionId];
+  const draft = snapshot.drafts?.[feed.sessionId];
   return {
-    draft: snapshot.drafts?.[feed.sessionId] ?? null,
+    ...(draft?.accepted === undefined ? {} : { acceptedSends: sendReceipts(draft.accepted) }),
+    draft: draft === undefined ? null : draftView(draft),
+    handoffReady,
     session: session === undefined ? null : holderView(session),
     subagents: Object.fromEntries(
       Object.entries(snapshot.subagents)

@@ -22,6 +22,7 @@ const control = vi.hoisted(() => ({
   fullProbe: undefined as unknown,
   spawns: 0,
   closed: 0,
+  exit: undefined as Deferred.Deferred<number> | undefined,
 }));
 
 vi.mock('@lib/effect-acp', async importOriginal => ({
@@ -30,6 +31,8 @@ vi.mock('@lib/effect-acp', async importOriginal => ({
     Effect.acquireRelease(
       Effect.sync(() => {
         control.spawns += 1;
+        const exit = Deferred.makeUnsafe<number>();
+        control.exit = exit;
         return {
           agent: {
             initialize: () => Effect.succeed(control.initializeResult),
@@ -45,7 +48,7 @@ vi.mock('@lib/effect-acp', async importOriginal => ({
           sessionRename: () => Effect.void,
           sessionSteering: () => Effect.void,
           sessionUnarchive: () => Effect.void,
-          handle: { pid: 1, stderr: undefined },
+          handle: { exitCode: Deferred.await(exit), pid: 1, stderr: undefined },
         };
       }),
       () =>
@@ -181,6 +184,48 @@ describe('runBackendHarness', () => {
         const error = yield* Effect.flip(listSessionsPage(LT, listPayload, undefined));
         assert.instanceOf(error, BackendNotConnected);
       }),
+  );
+
+  it.effect('a ready child exit unregisters the connection and retries with a new child', () =>
+    Effect.gen(function* () {
+      const events: string[] = [];
+      control.listGate = Effect.succeed({ sessions: [] });
+      const fiber = yield* run(events, true);
+      yield* Effect.yieldNow;
+      yield* Effect.yieldNow;
+      assert.include(events, 'ready');
+      const firstExit = control.exit!;
+      yield* Deferred.succeed(firstExit, 1);
+      yield* TestClock.adjust('0 millis');
+      assert.deepStrictEqual(events.slice(-2), ['lost', 'error']);
+      const error = yield* Effect.flip(listSessionsPage(LT, listPayload, undefined));
+      assert.instanceOf(error, BackendNotConnected);
+
+      yield* TestClock.adjust('1 second');
+      assert.strictEqual(events.filter(event => event === 'ready').length, 2);
+      assert.notStrictEqual(control.exit, firstExit);
+      yield* listSessionsPage(LT, listPayload, undefined);
+      yield* Fiber.interrupt(fiber);
+    }),
+  );
+
+  it.effect('stops a post-ready crash loop and resets the retry budget after a stable connection', () =>
+    Effect.gen(function* () {
+      const events: string[] = [];
+      const fiber = yield* run(events, true);
+      const uptimes = [0, 30_000, 0, 0];
+
+      for (const [attempt, uptime] of uptimes.entries()) {
+        yield* TestClock.adjust(uptime);
+        assert.strictEqual(events.filter(event => event === 'ready').length, attempt + 1);
+        yield* Deferred.succeed(control.exit!, 1);
+        yield* TestClock.adjust('1 second');
+      }
+
+      assert.strictEqual(events.filter(event => event === 'ready').length, uptimes.length);
+      assert.strictEqual(events.filter(event => event === 'lost').length, uptimes.length);
+      yield* Fiber.await(fiber);
+    }),
   );
 
   it.effect('retries exhausted leaves no connection registered', () =>

@@ -49,7 +49,10 @@ export type FeedHolder<H> = H extends unknown
   : never;
 
 export type SessionFeedState = {
-  readonly draft: SharedComposerDraft | null;
+  /** Send receipts retained by the Hub even after the active transcript is released. */
+  readonly acceptedSends?: readonly { readonly commandId: string; readonly draftVersion: number }[];
+  readonly draft: Omit<SharedComposerDraft, 'accepted'> | null;
+  readonly handoffReady?: boolean;
   readonly session: FeedHolder<SessionSnapshot> | null;
   readonly subagents: Readonly<Record<string, FeedHolder<SubagentSnapshot>>>;
 };
@@ -116,6 +119,10 @@ const holderFields = {
 };
 
 const sessionShape = Schema.Struct({
+  acceptedSends: Schema.optionalKey(
+    Schema.Array(Schema.Struct({ commandId: Schema.String, draftVersion: Schema.Number })),
+  ),
+  handoffReady: Schema.optionalKey(Schema.Boolean),
   draft: Schema.NullOr(
     Schema.Struct({
       attachments: Schema.Array(Schema.Struct({ id: Schema.String, mimeType: Schema.String, name: Schema.String })),

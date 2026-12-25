@@ -10,6 +10,7 @@ import type { StopReason } from '@lib/effect-acp';
 import { Predicate, Schema } from 'effect';
 
 import {
+  ACP_CHILD_SESSION_ID,
   ACP_FORK_SOURCE_SESSION_ID,
   ACP_FORKED_SESSION_ID,
   ACP_SESSION_ID,
@@ -194,6 +195,10 @@ const USAGE_FIELDS = [
   'thoughtTokens',
   'totalTokens',
 ] as const;
+
+/** The Session ID returned when creating a Spawned subagent. */
+export const spawnedChildTelemetry = (sessionId: string): AcpTelemetry =>
+  telemetry({ [ACP_CHILD_SESSION_ID]: boundedAcpTelemetryId(sessionId) });
 
 /** A `session/fork` response: the new session's id. */
 export const forkResponseTelemetry = (response: unknown): AcpTelemetry =>

@@ -1,6 +1,7 @@
 import type {
   AgentApp,
   AgentContext,
+  NewSessionRequest,
   RequestPermissionRequest,
   SessionConfigOption,
   SessionNotification,
@@ -21,6 +22,7 @@ type SessionState = {
   abort: AbortController | undefined;
   configOptions: MutableConfigOption[];
   history: Scenario['sessions'][string]['history'];
+  mcpServers: NewSessionRequest['mcpServers'];
   turnsRun: number;
 };
 
@@ -65,6 +67,51 @@ type PermissionResult = { readonly outcome: { readonly outcome: string; readonly
 
 const textContent = (value: string) => ({ text: value, type: 'text' as const });
 
+/** Talk to the Hub configured by the ACP client, as a real agent would. */
+const callHubTool = async (
+  servers: NewSessionRequest['mcpServers'],
+  name: string,
+  args: Record<string, unknown>,
+  signal: AbortSignal,
+) => {
+  const server = servers.find(entry => entry.name === 'hoa-hub');
+  if (server === undefined || !('type' in server) || server.type !== 'http') {
+    throw new Error('Missing HTTP Hub server');
+  }
+  const send = async (message: object, sessionId?: string) =>
+    await fetch(server.url, {
+      body: JSON.stringify({ jsonrpc: '2.0', ...message }),
+      headers: {
+        ...Object.fromEntries(server.headers.map(header => [header.name, header.value])),
+        accept: 'application/json, text/event-stream',
+        'content-type': 'application/json',
+        ...(sessionId === undefined ? {} : { 'mcp-session-id': sessionId }),
+      },
+      method: 'POST',
+      signal,
+    });
+  const initialized = await send({
+    id: 1,
+    method: 'initialize',
+    params: { capabilities: {}, clientInfo: { name: 'mock-acp', version: '0' }, protocolVersion: '2025-06-18' },
+  });
+  if (!initialized.ok) throw new Error('Hub refused initialization');
+  await initialized.text();
+  const sessionId = initialized.headers.get('mcp-session-id') ?? undefined;
+  await send({ method: 'notifications/initialized' }, sessionId);
+  const response = await send({ id: 2, method: 'tools/call', params: { arguments: args, name } }, sessionId);
+  const body = await response.text();
+  const event = body.split('\n').find(line => line.startsWith('data:'));
+  const result = JSON.parse(event === undefined ? body : event.slice('data:'.length)) as {
+    error?: unknown;
+    result?: { isError?: boolean };
+  };
+  if (!response.ok || result.error !== undefined || result.result?.isError === true) {
+    throw new Error('Hub tool call failed');
+  }
+  return result.result;
+};
+
 export const makeMockAgent = (scenario: Scenario): AgentApp => {
   const gates = makeGates();
   const sessions = new Map<string, SessionState>();
@@ -78,6 +125,7 @@ export const makeMockAgent = (scenario: Scenario): AgentApp => {
       abort: undefined,
       configOptions: scenario.configOptions.map(option => ({ ...option })),
       history: [...(scenario.sessions[sessionId]?.history ?? [])],
+      mcpServers: [],
       turnsRun: 0,
     };
     sessions.set(sessionId, state);
@@ -114,6 +162,7 @@ export const makeMockAgent = (scenario: Scenario): AgentApp => {
     sessionId: string,
     step: Step,
     signal: AbortSignal,
+    promptText: string,
   ): Promise<StopReason | undefined> => {
     switch (step.kind) {
       case 'message':
@@ -137,6 +186,22 @@ export const makeMockAgent = (scenario: Scenario): AgentApp => {
       }
       case 'plan': {
         await update(client, sessionId, { entries: step.entries, sessionUpdate: 'plan' });
+        return undefined;
+      }
+      case 'hubTool': {
+        if (step.whenTextIncludes === undefined || promptText.includes(step.whenTextIncludes)) {
+          const result = await callHubTool(requireSession(sessionId).mcpServers, step.name, step.args, signal);
+          if (step.reportToolCall === true) {
+            await update(client, sessionId, {
+              rawInput: step.args,
+              rawOutput: result,
+              sessionUpdate: 'tool_call',
+              status: 'completed',
+              title: `hoa-hub/${step.name}`,
+              toolCallId: crypto.randomUUID(),
+            });
+          }
+        }
         return undefined;
       }
       case 'permission': {
@@ -168,7 +233,7 @@ export const makeMockAgent = (scenario: Scenario): AgentApp => {
           client.request(methods.client.elicitation.create, {
             message: step.message,
             mode: 'form',
-            requestedSchema: { properties: step.properties, type: 'object' },
+            requestedSchema: { properties: step.properties, required: step.required, type: 'object' },
             sessionId,
           } as never),
           signal,
@@ -222,10 +287,12 @@ export const makeMockAgent = (scenario: Scenario): AgentApp => {
             scenario.rewind !== undefined &&
             (air?.version ?? 0) >= 1 &&
             air?.capabilities?.includes('sessionRewind') === true;
+          const meta = {
+            ...(rewindOffered ? { jetbrains: { air: { version: 1, capabilities: ['sessionRewind'] } } } : {}),
+            ...(scenario.steering === true ? { steering: { supported: true } } : {}),
+          };
           return {
-            ...(rewindOffered
-              ? { _meta: { jetbrains: { air: { version: 1, capabilities: ['sessionRewind'] } } } }
-              : {}),
+            ...(Object.keys(meta).length === 0 ? {} : { _meta: meta }),
             agentCapabilities: {
               loadSession: Object.keys(scenario.sessions).length > 0,
               ...scenario.agentCapabilities,
@@ -244,8 +311,9 @@ export const makeMockAgent = (scenario: Scenario): AgentApp => {
             })
           : {},
       )
-      .onRequest(methods.agent.session.new, () => {
+      .onRequest(methods.agent.session.new, ({ params }) => {
         const { sessionId, state } = allocateSession();
+        state.mcpServers = params.mcpServers;
         return { configOptions: state.configOptions.map(toWire), sessionId };
       })
       .onRequest(
@@ -283,12 +351,16 @@ export const makeMockAgent = (scenario: Scenario): AgentApp => {
           return { rewound: true as const };
         },
       )
+      .onRequest(methods.agent.session.list, ({ params }) => ({
+        sessions: Object.keys(scenario.sessions).map(sessionId => ({ cwd: params.cwd ?? process.cwd(), sessionId })),
+      }))
       .onRequest(methods.agent.session.load, async ({ client, params }) => {
         const existing = sessions.get(params.sessionId);
         if (existing === undefined && scenario.sessions[params.sessionId] === undefined) {
           throw RequestError.invalidParams({ sessionId: params.sessionId }, `unknown session "${params.sessionId}"`);
         }
         const state = existing ?? openSession(params.sessionId);
+        state.mcpServers = params.mcpServers;
         for (const item of state.history) {
           // oxlint-disable-next-line no-await-in-loop -- replay order is part of the contract
           await update(client, params.sessionId, {
@@ -303,6 +375,9 @@ export const makeMockAgent = (scenario: Scenario): AgentApp => {
       .onRequest(methods.agent.session.setConfigOption, ({ params }) => {
         const state = requireSession(params.sessionId);
         const option = state.configOptions.find(candidate => candidate.id === params.configId);
+        if (params.configId === scenario.refusedConfigOption) {
+          throw RequestError.invalidParams({ configId: params.configId }, 'Mock Agent refused the Config change');
+        }
         if (option === undefined || typeof params.value !== 'string') {
           throw RequestError.invalidParams({ configId: params.configId }, `unknown select option "${params.configId}"`);
         }
@@ -311,6 +386,7 @@ export const makeMockAgent = (scenario: Scenario): AgentApp => {
       })
       .onRequest(methods.agent.session.prompt, async ({ client, params }) => {
         const state = requireSession(params.sessionId);
+        const promptText = params.prompt.flatMap(block => (block.type === 'text' ? [block.text] : [])).join('\n');
         const turn = scenario.turns[state.turnsRun];
         if (turn === undefined) {
           throw RequestError.invalidParams(
@@ -327,7 +403,7 @@ export const makeMockAgent = (scenario: Scenario): AgentApp => {
               return { stopReason: 'cancelled' as const };
             }
             // oxlint-disable-next-line no-await-in-loop -- steps are strictly ordered
-            const stop = await runStep(client, params.sessionId, step, abort.signal);
+            const stop = await runStep(client, params.sessionId, step, abort.signal, promptText);
             if (stop !== undefined) {
               return { stopReason: stop };
             }

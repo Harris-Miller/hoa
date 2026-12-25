@@ -4,6 +4,8 @@
 
 This document covers who launches the agent processes (Provider runtimes), who owns session state, and how several windows share one session. It does not cover the Hub store schema, theming, or the Settings UI.
 
+PR 4 stages the Hub command path without switching either Host. The Hub routes Attention to the window that started the turn while that window is connected and has an attachment to the Session tree. Otherwise, the Hub uses the connected window with an attachment to the Session tree and the most recent command or Selection change. When a Handoff’s starting attachment expires, another attachment can keep its source turn alive. If that turn succeeds with a submitted document, the Session feed reports Handoff readiness. An attached window can retry delivery and owns the retry’s Selection. The Hub locks Send at admission while a Handoff is running and continues to accept Steering, Queue and Cancel under their usual rules.
+
 ## Summary
 
 - The **Hub** (`apps/hub`) is a detached Node process, one per HOA home. It runs the **Agent Harness**, which is the ACP Client.

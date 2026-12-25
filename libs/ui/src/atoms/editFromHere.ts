@@ -17,8 +17,7 @@ import type { RewindRefusal } from '@lib/orchestration/harness/harnessStateTrans
 import { parseDataUrlBase64 } from '@lib/orchestration/harness/imageDataUrl';
 import { rewindCursorForItem } from '@lib/orchestration/harness/sessionUpdateReducer';
 import type { UserMessageImageRef } from '@lib/orchestration/harness/sessionUpdateReducer';
-import { recallPromptText } from '@lib/orchestration/harness/stripEmbeddedContextBlocks';
-import { opensSubagentReport } from '@lib/orchestration/harness/subagentResult';
+import { recallUserMessageText } from '@lib/orchestration/harness/stripEmbeddedContextBlocks';
 /**
  * Edit from here (glossary): Rewind to a user message and put that message back into its Session's Composer.
  *
@@ -127,11 +126,7 @@ export const editFromHere = Effect.fn('editFromHere')(function* (registry: Regis
     }
     const recalled = {
       attachments: yield* Effect.forEach(message.images ?? [], recoverImage),
-      // A prompt sent from this webview is exactly what was typed; only a replayed one carries generated context.
-      draft:
-        (message.startedAt !== undefined || message.steering === true) && !opensSubagentReport(message.text)
-          ? message.text
-          : recallPromptText(message.text),
+      draft: recallUserMessageText(message),
     };
     // Even a text-only recall: unqueueing merges the Queued message's images into the draft's.
     yield* validateImageAttachments(

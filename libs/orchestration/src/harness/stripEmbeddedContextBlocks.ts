@@ -2,6 +2,8 @@
 import remarkParse from 'remark-parse';
 import { unified } from 'unified';
 
+import { opensSubagentReport } from './subagentResult.ts';
+
 const EMBEDDED_CONTEXT_BLOCK_RE = /\n*<context\b[^>]*>[\s\S]*?<\/context>\n*/gi;
 const SYSTEM_REMINDER_BLOCK_RE = /\n*<system-reminder\b[^>]*>[\s\S]*?<\/system-reminder>\n*/gi;
 const SUBAGENT_REPORT_BLOCK_RE = /\n*<subagent-report\b[^>]*>[\s\S]*?<\/subagent-report>\n*/gi;
@@ -135,3 +137,13 @@ export const recallPromptText = (text: string): string => {
   const joined = rest === '' ? recalled.replace(/\n+$/, '') : recalled + rest;
   return joined.replace(/^(?:[ \t]*\n)+/, '');
 };
+
+/** Recover typed text from either a local user message or a replayed prompt. */
+export const recallUserMessageText = (message: {
+  readonly text: string;
+  readonly startedAt?: number;
+  readonly steering?: true;
+}): string =>
+  (message.startedAt !== undefined || message.steering === true) && !opensSubagentReport(message.text)
+    ? message.text
+    : recallPromptText(message.text);

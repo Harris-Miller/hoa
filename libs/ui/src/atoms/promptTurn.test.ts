@@ -9,9 +9,11 @@ import type { AcpError } from '@lib/effect-acp';
 import type { SessionSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
 import { initialSessionSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
 import { NO_AGENT_CAPABILITIES } from '@lib/orchestration/harness/agentCapabilities';
+import { ImageAttachmentRejected } from '@lib/orchestration/harness/composerImageAttachment';
 import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
 import { subagent } from '@lib/orchestration/harness/harnessSnapshot.testing';
 import { dropSession, markSessionInactive } from '@lib/orchestration/harness/harnessStateTransitions';
+import { makePromptTurns, SharedDraftUnavailable } from '@lib/orchestration/harness/promptTurn';
 import { describeError } from '@lib/orchestration/harness/requestError';
 import { Clock, Effect, Exit, Fiber, Layer, Option, Predicate } from 'effect';
 import { layerNoop } from 'effect/FileSystem';
@@ -187,6 +189,44 @@ layer(hostLayer)('Send', layeredIt => {
       yield* Fiber.join(fiber);
       const [ended] = yield* hub.store.listTrackedSessions({ launchTarget: CODEX });
       assert.strictEqual(ended.lastActivityAt, h.t0 + 1000);
+    }).pipe(Effect.scoped),
+  );
+
+  layeredIt.effect('acknowledges an accepted turn and lets Cancel stop it during a configuration write', () =>
+    Effect.gen(function* () {
+      const { calls, registry } = yield* harness();
+      const gate = yield* gated;
+      const accepted: string[] = [];
+      const turns = makePromptTurns({
+        beforeDispatch: () => gate.during,
+        onAccepted: () => Effect.void,
+        onEnded: () => Effect.void,
+        onSteered: () => Effect.void,
+        onTurnEndAttention: () => Effect.void,
+      });
+      const ref = { launchTarget: CODEX, sessionId: 's1' };
+      const turn = yield* Effect.forkChild(
+        turns.sendPromptTurn(registry, {
+          ...ref,
+          onAccepted: Effect.sync(() => {
+            accepted.push('accepted');
+          }),
+          onDispatched: Effect.sync(() => {
+            accepted.push('dispatched');
+          }),
+          text: 'hello',
+        }),
+      );
+      yield* gate.started;
+      assert.deepStrictEqual(accepted, ['accepted']);
+      assert.strictEqual(sessionOf(registry).pendingClientRequest, 'prompt');
+      assert.isTrue(yield* cancelPromptTurn(registry, ref));
+      yield* gate.release;
+      assert.deepStrictEqual(yield* Fiber.join(turn), { _tag: 'Ended', stopReason: 'cancelled' });
+      assert.deepStrictEqual(calls, ['cancel:s1']);
+      assert.deepStrictEqual(accepted, ['accepted']);
+      assert.isUndefined(sessionOf(registry).pendingClientRequest);
+      assert.isDefined(userMessages(registry)[0]?.endedAt);
     }).pipe(Effect.scoped),
   );
 
@@ -587,6 +627,65 @@ layer(hostLayer)('Steering', layeredIt => {
         userMessages(h.registry).map(message => [message.steering, message.startedAt, message.endedAt]),
         [[undefined, h.t0, h.t0]],
       );
+    }).pipe(Effect.scoped),
+  );
+
+  layeredIt.effect('promptRequired preserves an admission refusal for the caller to restore its draft', () =>
+    Effect.gen(function* () {
+      const h = yield* harness({ steering: 'promptRequired' });
+      patch(h.registry, 's1', { pendingClientRequest: 'prompt' });
+      const fiber = yield* Effect.forkChild(
+        Effect.flip(
+          steerPromptTurn(h.registry, {
+            launchTarget: CODEX,
+            sessionId: 's1',
+            text: 'Follow-up',
+            canBegin: () => false,
+          }),
+        ),
+      );
+      yield* settle;
+      patch(h.registry, 's1', { pendingClientRequest: undefined });
+      assert.instanceOf(yield* Fiber.join(fiber), SharedDraftUnavailable);
+      assert.deepStrictEqual(h.calls, ['steer:s1']);
+      assert.deepStrictEqual(userMessages(h.registry), []);
+    }).pipe(Effect.scoped),
+  );
+
+  layeredIt.effect('promptRequired rechecks an attachment before admitting the fallback Send', () =>
+    Effect.gen(function* () {
+      const h = yield* harness({ steering: 'promptRequired' });
+      patch(h.registry, 's1', { pendingClientRequest: 'prompt' });
+      const missing = new ImageAttachmentRejected({ message: 'The path-backed image disappeared' });
+      const fiber = yield* Effect.forkChild(
+        Effect.flip(
+          steerPromptTurn(
+            h.registry,
+            {
+              launchTarget: CODEX,
+              sessionId: 's1',
+              text: 'Follow-up',
+              attachments: [
+                {
+                  id: 'image',
+                  mimeType: 'image/png',
+                  name: 'old.png',
+                  byteLength: 1,
+                  uri: 'file:///old.png',
+                  previewDataUrl: 'data:image/png;base64,YQ==',
+                },
+              ],
+            },
+            Effect.fail(missing),
+          ),
+        ),
+      );
+      yield* settle;
+      assert.deepStrictEqual(h.calls, ['steer:s1']);
+      patch(h.registry, 's1', { pendingClientRequest: undefined });
+      assert.strictEqual(yield* Fiber.join(fiber), missing);
+      assert.deepStrictEqual(h.calls, ['steer:s1']);
+      assert.deepStrictEqual(userMessages(h.registry), []);
     }).pipe(Effect.scoped),
   );
 

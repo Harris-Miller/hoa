@@ -3,7 +3,7 @@
  * handles, prompt spans, subagent links, Lazy hydrate sink). Registered only by `registerBackendConnection`, for the
  * lifetime of a Scope; agent handles stay private to this module. The scope closes on Stop (Restart, Disable, Sign in,
  * runtime Install or Remove, Recheck), on a failed bootstrap attempt before its retry, and on the last failed attempt.
- * A Provider process that dies after `ready` is not yet noticed: its registration stays until one of those.
+ * A Provider process that dies after `ready` ends that attempt and releases the same registration.
  */
 import type { AcpAgentConnection, AirForkMeta, ContentBlock, StopReason } from '@lib/effect-acp';
 import { Clock, Effect, Exit, Redacted, Schedule, Schema } from 'effect';
@@ -276,6 +276,10 @@ const createSessionTraced = Effect.fn('createSession')(
     const result = yield* agent['session/new']({ cwd, ...directories.params, ...mcp.params, ...prompt }).pipe(
       Effect.onError(() => mcp.abandon),
     );
+    if (connection.closed) {
+      yield* mcp.abandon;
+      return yield* new BackendNotConnected({ launchTarget });
+    }
     yield* mcp.bind(result.sessionId);
     yield* Effect.logInfo('Created ACP session').pipe(
       annotateSessionLogs(launchTarget, result.sessionId, parentSessionId),
@@ -285,6 +289,7 @@ const createSessionTraced = Effect.fn('createSession')(
       cwd,
       directories: normalizeSessionDirectories({
         additionalDirectories: options.additionalDirectories,
+        directoriesEdited: options.directoriesEdited,
         workspaceFile: options.workspaceFile,
       }),
       result,
@@ -297,6 +302,7 @@ const createSessionTraced = Effect.fn('createSession')(
 
 /** What a `session/new` may carry beyond the cwd. */
 export type CreateSessionOptions = SessionDirectoriesOptions & {
+  readonly directoriesEdited?: true;
   /** Recorded on the created Session only; never sent to the Agent. */
   readonly workspaceFile?: string;
   /** Set for a Spawned subagent session. */
@@ -537,17 +543,31 @@ const endPromptTurn = Effect.fnUntraced(function* (
 });
 
 export const sendPrompt = Effect.fn('sendPrompt')(
-  function* (launchTarget: AgentLaunchTarget, sessionId: string, prompt: readonly ContentBlock[]) {
+  function* (
+    launchTarget: AgentLaunchTarget,
+    sessionId: string,
+    prompt: readonly ContentBlock[],
+    dispatch?: {
+      readonly canDispatch: () => boolean;
+      readonly onDispatched: Effect.Effect<void> | undefined;
+    },
+  ) {
     const { agent, promptTurns } = yield* requireBackendConnection(launchTarget);
     yield* Effect.annotateCurrentSpan(sessionAttributes(launchTarget, sessionId));
     const span = yield* Effect.currentSpan;
     const turn = makePromptTurn(span, yield* Clock.currentTimeMillis);
-    promptTurns.set(sessionId, turn);
     const textChars = prompt.reduce((sum, block) => sum + (block.type === 'text' ? block.text.length : 0), 0);
     yield* Effect.logDebug('session/prompt').pipe(
       Effect.annotateLogs({ blocks: prompt.length, text_chars: textChars }),
     );
     yield* Effect.forkScoped(watchPromptTurn(turn));
+    // Acceptance can precede dispatch by a configuration write or local image preparation.
+    if (dispatch?.canDispatch() === false) return { _meta: undefined, stopReason: 'cancelled' as const };
+    if (dispatch?.onDispatched !== undefined) {
+      yield* Effect.uninterruptible(dispatch.onDispatched);
+      if (!dispatch.canDispatch()) return { _meta: undefined, stopReason: 'cancelled' as const };
+    }
+    promptTurns.set(sessionId, turn);
     return yield* agent['session/prompt']({
       prompt: [...prompt],
       sessionId,

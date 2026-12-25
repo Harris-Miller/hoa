@@ -124,8 +124,8 @@ const PROVIDER_QUIRKS: Readonly<Record<AgentLaunchTarget, ProviderQuirks>> = {
     neverResume: true,
   },
   'mock-acp': {
-    airClientCapabilities: [],
-    announcesCursors: false,
+    airClientCapabilities: [airCapability.sessionRewind],
+    announcesCursors: true,
     claudeCodeOptions: false,
     forksAtMessage: false,
     neverResume: false,

@@ -2,6 +2,10 @@
 
 > **Proposal, not yet in effect.** This is the version of [`README.md`](../README.md) for the cutover PR of [#726](https://github.com/Harris-Miller/hoa/issues/726). It incorporates the decisions below, which update the [original plan](https://github.com/Harris-Miller/hoa/issues/726#issuecomment-8019641851). New file, frame and flag names are provisional.
 
+## Staged implementation
+
+PR 4 exposes Hub-owned Session and Provider commands to opted-in `/clients` connections on protocol 8. Existing Desktop and VS Code windows continue to run their webview Harness. PR 5 supplies durable Provider preferences through the settings patch path. PR 6 moves both windows to the Hub Harness, including the recovery UI for an unconfirmed Send, and bumps the protocol to 9.
+
 ## Decisions from the #726 plan review
 
 - Use HOA's existing Effect stack for the Hub and window session sync. Extend `/clients` with Effect `Schema` and `Socket`, keep the Hub Harness in its own `AtomRegistry`, and feed the existing selector atoms from the window's copy of Hub state.

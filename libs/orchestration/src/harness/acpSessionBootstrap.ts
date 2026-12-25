@@ -161,6 +161,12 @@ export type UnifiedHistoryEntry = {
 } & NormalizedSessionInfo;
 
 export type SharedComposerDraft = {
+  /** Accepted versions are retained with the draft when the live transcript is closed or rewound. */
+  readonly accepted?: ReadonlyMap<number, string>;
+  /** Oldest version from which an ordinary edit can still be applied. */
+  readonly editFloor?: number;
+  readonly error?: 'image-failed' | 'dispatch-failed' | undefined;
+  readonly queued?: Pick<SharedComposerDraft, 'attachments' | 'text' | 'version'> | undefined;
   readonly attachments: readonly {
     readonly id: string;
     readonly mimeType: string;

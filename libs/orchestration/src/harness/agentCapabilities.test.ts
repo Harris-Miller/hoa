@@ -205,8 +205,15 @@ describe('clientCapabilitiesFor', () => {
     assert.notInclude(JSON.stringify(clientCapabilitiesFor('codex-acp')), 'backgroundSubagents');
   });
 
-  it('offers session.cursors and sessionRewind only to Claude and Codex', () => {
-    for (const launchTarget of ['antigravity-acp', 'cursor-acp', 'mock-acp'] as const) {
+  it('offers Rewind to the mock Provider for socket tests', () => {
+    assert.deepStrictEqual(clientCapabilitiesFor('mock-acp'), {
+      ...withCursors,
+      _meta: { jetbrains: { air: { capabilities: ['sessionRewind'], version: 1 } } },
+    });
+  });
+
+  it('omits session.cursors and sessionRewind for Antigravity and Cursor', () => {
+    for (const launchTarget of ['antigravity-acp', 'cursor-acp'] as const) {
       const capabilities = clientCapabilitiesFor(launchTarget);
       assert.notInclude(JSON.stringify(capabilities), 'cursors');
       assert.notInclude(JSON.stringify(capabilities), 'sessionRewind');

@@ -13,6 +13,7 @@ import {
   AppSessionId,
   ClientKind,
   ClientMessage,
+  CommandEnvelope,
   HUB_APP_ID,
   HUB_HOST,
   InvalidStoreRequest,
@@ -30,7 +31,7 @@ import type {
   StoreChange,
   StoreRequestFrame,
 } from '@lib/orchestration/protocol';
-import { APP_SESSION_ID, HUB_CLIENT_KIND } from '@lib/orchestration/telemetryKeys';
+import { APP_SESSION_ID, HUB_CLIENT_KIND, sessionAttributes } from '@lib/orchestration/telemetryKeys';
 import type { Duration } from 'effect';
 import {
   ByteSize,
@@ -59,10 +60,11 @@ import type { Database } from './database/startup.ts';
 import type { StartupFailure } from './database/startupFailure.ts';
 import { makeHubHarness } from './harness.ts';
 import type { HubHarness, HubHarnessOptions } from './harness.ts';
+import { makeLocalMcpSessions } from './mcpSessions.ts';
 import { makeHubState, notConnected } from './state.ts';
 import { makeHubStore } from './store/hubStore.ts';
 import { makeSessionSync } from './sync/sessionSync.ts';
-import type { SessionSyncOptions, SyncMessage } from './sync/sessionSync.ts';
+import type { SessionSync, SessionSyncOptions, SyncMessage } from './sync/sessionSync.ts';
 import { makeToolCallTelemetry, RoutingMark } from './toolCall.ts';
 import { forwardingHandlers, HubToolkit } from './tools.ts';
 
@@ -158,9 +160,47 @@ export const startHub = Effect.fnUntraced(function* (
       yield* Fiber.interrupt(timer.value);
     }
   });
+  let boundPort = options.port;
+  const localMcp = makeLocalMcpSessions(() => `http://${HUB_HOST}:${boundPort}/mcp`);
+  const withSessionStore = <A>(use: (store: ReturnType<typeof makeHubStore>) => Effect.Effect<A, StoreError>) =>
+    Effect.gen(function* () {
+      const current = yield* Ref.get(database);
+      if (Option.isNone(current)) return yield* new StoreNotReady({});
+      const { sql, recovery } = current.value;
+      const store = makeHubStore(sql, change =>
+        state
+          .broadcast({ change, type: 'storeChanged' })
+          .pipe(Effect.andThen(Option.isSome(recovery) ? recovery.value.markDirty : Effect.void)),
+      );
+      return yield* use(store);
+    }).pipe(Effect.withTracerEnabled(false));
+  let routeTurnEnd: SessionSync['turnEndAttention'] | undefined;
+  let routePending: SessionSync['pendingAttention'] | undefined;
+  let persistAcceptedConfig: SessionSync['persistAcceptedConfig'] | undefined;
   const harness =
-    options.home === undefined ? undefined : yield* makeHubHarness({ ...options.harness, home: options.home });
-  const sync = harness === undefined ? undefined : yield* makeSessionSync(harness, options.sync);
+    options.home === undefined
+      ? undefined
+      : yield* makeHubHarness({
+          mcp: localMcp.sessions,
+          ...options.harness,
+          home: options.home,
+          findProject: projectId =>
+            withSessionStore(store => store.listProjects({})).pipe(
+              Effect.map(projects => projects.find(project => project.id === projectId)),
+              Effect.orElseSucceed(() => undefined),
+            ),
+          onPromptAccepted: (ref, config) => persistAcceptedConfig?.(ref, config) ?? Effect.void,
+          onTurnEnd: (ref, stopReason) => routeTurnEnd?.(ref, stopReason),
+          onPending: (ref, kind) => routePending?.(ref, kind),
+        });
+  const sync =
+    harness === undefined
+      ? undefined
+      : yield* makeSessionSync(harness, options.sync ?? {}, withSessionStore, localMcp.hasSession);
+
+  persistAcceptedConfig = sync?.persistAcceptedConfig;
+  routePending = sync?.pendingAttention;
+  routeTurnEnd = sync?.turnEndAttention;
 
   yield* armIdle; // nobody has connected yet: don't linger if the starter never shows up
   // A shutdown request (or any early exit) must not leave the detached grace timer holding the process open.
@@ -173,9 +213,12 @@ export const startHub = Effect.fnUntraced(function* (
       Effect.withFiber(fiber => {
         const token = Context.getOrUndefined(fiber.context, CallerToken);
         Context.getOrUndefined(fiber.context, RoutingMark)?.mark();
-        return token === undefined
-          ? Effect.succeed(notConnected('Missing session credential.'))
-          : state.route(token, tool, args);
+        if (token === undefined) return Effect.succeed(notConnected('Missing session credential.'));
+        if (!localMcp.has(token)) return state.route(token, tool, args);
+        const caller = localMcp.caller(token);
+        return caller === undefined || sync === undefined
+          ? Effect.succeed(notConnected('The Session credential is not bound.'))
+          : sync.toolCall(caller, tool, args);
       }),
     ),
   );
@@ -186,7 +229,7 @@ export const startHub = Effect.fnUntraced(function* (
       const request = yield* HttpServerRequest.HttpServerRequest;
       const header = request.headers.authorization;
       const token = header?.startsWith('Bearer ') ? header.slice('Bearer '.length) : undefined;
-      if (token === undefined || !state.isRegistered(token)) {
+      if (token === undefined || !(state.isRegistered(token) || localMcp.has(token))) {
         return HttpServerResponse.text('Unauthorized', { status: 401 });
       }
       return yield* Effect.provideService(httpEffect, CallerToken, token);
@@ -308,6 +351,14 @@ export const startHub = Effect.fnUntraced(function* (
       case 'toolResult': {
         return state.resolve(clientId, message.requestId, { isError: message.isError, result: message.result });
       }
+      case 'command':
+      case 'commandChunk': {
+        return connection === undefined
+          ? send({ commandId: message.commandId, status: 'unavailable', type: 'commandResult' })
+          : Effect.sync(() => {
+              connection.handle(message);
+            });
+      }
       case 'subscribe':
       case 'unsubscribe':
       case 'feedAck':
@@ -325,6 +376,14 @@ export const startHub = Effect.fnUntraced(function* (
     }
   };
 
+  const decodeCommandEnvelope = Schema.decodeUnknownOption(
+    Schema.fromJsonString(
+      Schema.Struct({
+        ...CommandEnvelope.fields,
+        type: Schema.Literals(['command', 'commandChunk']),
+      }),
+    ),
+  );
   const decodeClientMessage = Schema.decodeUnknownEffect(Schema.fromJsonString(ClientMessage));
   const decodeClientKind = Schema.decodeUnknownOption(ClientKind);
   const decodeAppSessionId = Schema.decodeUnknownOption(AppSessionId);
@@ -394,7 +453,10 @@ export const startHub = Effect.fnUntraced(function* (
             if (Option.isSome(decoded)) {
               yield* onClientMessage(clientId, send, decoded.value, connection);
             } else {
-              yield* rejectUndecodableStoreFrame(send, frame);
+              const command = decodeCommandEnvelope(frame);
+              yield* Option.isSome(command)
+                ? send({ commandId: command.value.commandId, status: 'invalid', type: 'commandResult' })
+                : rejectUndecodableStoreFrame(send, frame);
             }
           }
         }
@@ -499,7 +561,14 @@ export const startHub = Effect.fnUntraced(function* (
     protocols: MCP_PROTOCOLS,
     registrations: McpServer.toolkit(HubToolkit).pipe(
       Layer.provide(ToolHandlers),
-      Layer.provide(makeToolCallTelemetry(state.telemetryAttributes).layer),
+      Layer.provide(
+        makeToolCallTelemetry(token => {
+          const caller = localMcp.caller(token);
+          return caller === undefined
+            ? state.telemetryAttributes(token)
+            : sessionAttributes(caller.launchTarget, caller.sessionId, caller.parentSessionId);
+        }).layer,
+      ),
     ),
     version: '0.1.0',
   }).pipe(Layer.provide(BearerAuth.layer));
@@ -530,6 +599,7 @@ export const startHub = Effect.fnUntraced(function* (
   yield* Effect.addFinalizer(() => state.closeAll);
   const { address } = Context.get(context, HttpServer.HttpServer);
   const port = 'port' in address ? address.port : options.port;
+  boundPort = port;
 
   // Bound: now open the database. It lives as long as the hub; its outcome is the status `/health` reports.
   const scope = yield* Scope.Scope;

@@ -1,7 +1,5 @@
 import { assert, describe, it } from '@effect/vitest';
 import { CreateElicitationFormRequest } from '@lib/effect-acp';
-import { Schema } from 'effect';
-
 import {
   canAcceptElicitation,
   elicitationContent,
@@ -9,7 +7,8 @@ import {
   elicitationFieldViews,
   elicitationSummaryRows,
   initialElicitationValues,
-} from './elicitationFormViews.ts';
+} from '@lib/orchestration/harness/elicitationFormViews';
+import { Schema } from 'effect';
 
 const request = (properties: Record<string, unknown>, required?: string[]): CreateElicitationFormRequest =>
   Schema.decodeUnknownSync(CreateElicitationFormRequest)({

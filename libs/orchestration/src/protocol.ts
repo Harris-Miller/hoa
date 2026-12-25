@@ -2,13 +2,16 @@
  * Wire contract between the hub and its Harness clients (`/clients` WebSocket), the tool argument schemas both sides
  * decode with, and the constants they share. No Node imports: Harness WebViews import this through `@lib/orchestration/protocol`.
  */
+import { CreateElicitationResponseBody, ListSessionsResponse } from '@lib/effect-acp';
 import { Schema } from 'effect';
 
+import { SessionSystemPromptSchema } from './harness/sessionSystemPrompt.ts';
 import { StoreChangedFrame, StoreRequestFrame, StoreResponseFrame } from './storeProtocol.ts';
 import {
   FeedAckFrame,
   FeedChunkFrame,
   SelectionFrame,
+  SessionKey,
   SubscribeFrame,
   UnsubscribeFrame,
   WindowRestoredFrame,
@@ -375,6 +378,256 @@ export const toolLabel = (name: string): string =>
 // `/clients` messages
 // ---------------------------------------------------------------------------------------------------------------------
 
+export const TraceContext = Schema.Struct({
+  sampled: Schema.Boolean,
+  spanId: Schema.String.check(Schema.isPattern(/^[0-9a-f]{16}$/)),
+  traceId: Schema.String.check(Schema.isPattern(/^[0-9a-f]{32}$/)),
+});
+export type TraceContext = typeof TraceContext.Type;
+
+const CommandId = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(1024));
+
+export const CommandEnvelope = Schema.Struct({
+  commandId: CommandId,
+  type: Schema.Literal('command'),
+});
+
+const commandFields = { ...CommandEnvelope.fields, trace: Schema.optionalKey(TraceContext) };
+const interactionFields = { ...SessionKey.fields, interactionId: CommandId };
+
+const draftFields = { ...SessionKey.fields, version: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)) };
+
+const DraftAttachment = Schema.Struct({
+  id: CommandId,
+  mimeType: Schema.String,
+  name: Schema.String,
+  uri: Schema.optionalKey(Schema.String),
+});
+export const InlineImage = Schema.Struct({
+  data: Schema.String.check(Schema.isMaxLength(7 * 1024 * 1024)),
+  id: CommandId,
+  mimeType: Schema.String,
+  name: Schema.String,
+});
+export type InlineImage = typeof InlineImage.Type;
+
+const createSessionFields = {
+  additionalDirectories: Schema.optionalKey(Schema.Array(Schema.String)),
+  cwd: Schema.String,
+  launchTarget: SessionKey.fields.launchTarget,
+  systemPrompt: Schema.optionalKey(SessionSystemPromptSchema),
+  workspaceFile: Schema.optionalKey(Schema.String),
+};
+export const BindCommand = Schema.Struct({
+  ...commandFields,
+  input: Schema.Struct(createSessionFields),
+  op: Schema.Literal('bindSession'),
+});
+
+export const FirstSendCommand = Schema.Struct({
+  ...commandFields,
+  input: Schema.Struct({
+    ...createSessionFields,
+    attachments: Schema.optionalKey(Schema.Array(DraftAttachment).check(Schema.isMaxLength(10))),
+    boundSessionId: Schema.optionalKey(SessionKey.fields.sessionId),
+    inlineImages: Schema.optionalKey(Schema.Array(InlineImage).check(Schema.isMaxLength(10))),
+    config: Schema.optionalKey(ConfigValues),
+    projectId: Schema.optionalKey(Schema.String),
+    text: Schema.String,
+  }),
+  op: Schema.Literal('firstSend'),
+});
+export type FirstSendCommand = typeof FirstSendCommand.Type;
+
+export const ImportListCommand = Schema.Struct({
+  ...commandFields,
+  input: Schema.Struct({
+    cursor: Schema.optionalKey(Schema.String),
+    cwd: Schema.String,
+    launchTarget: SessionKey.fields.launchTarget,
+  }),
+  op: Schema.Literal('listImportSessions'),
+});
+
+export const ProviderCommand = Schema.Struct({
+  ...commandFields,
+  input: Schema.Struct({ launchTarget: SessionKey.fields.launchTarget }),
+  op: Schema.Literals([
+    'enableProvider',
+    'disableProvider',
+    'restartProvider',
+    'recheckProvider',
+    'rescanModels',
+    'downloadProvider',
+    'installProvider',
+    'removeProvider',
+  ]),
+});
+export type ProviderCommand = typeof ProviderCommand.Type;
+
+const handoffDestinationFields = {
+  ...SessionKey.fields,
+  additionalDirectories: Schema.optionalKey(Schema.Array(Schema.String)),
+  background: Schema.optionalKey(Schema.Boolean),
+  config: Schema.optionalKey(ConfigValues),
+  cwd: Schema.optionalKey(Schema.String),
+  projectId: Schema.optionalKey(Schema.String),
+  seedText: Schema.optionalKey(Schema.String),
+  target: SessionKey.fields.launchTarget,
+  workspaceFile: Schema.optionalKey(Schema.String),
+};
+
+export const SessionCommand = Schema.Union([
+  Schema.Struct({
+    ...commandFields,
+    input: Schema.Struct({
+      ...draftFields,
+      attachments: Schema.optionalKey(Schema.Array(DraftAttachment).check(Schema.isMaxLength(10))),
+      text: Schema.String,
+    }),
+    op: Schema.Literal('replaceDraft'),
+  }),
+  Schema.Struct({ ...commandFields, input: Schema.Struct(draftFields), op: Schema.Literal('send') }),
+  Schema.Struct({ ...commandFields, input: Schema.Struct(draftFields), op: Schema.Literal('steer') }),
+  Schema.Struct({
+    ...commandFields,
+    input: Schema.Struct({ ...SessionKey.fields, itemId: Schema.String }),
+    op: Schema.Literal('rewind'),
+  }),
+  Schema.Struct({
+    ...commandFields,
+    input: Schema.Union([
+      Schema.Struct({
+        ...handoffDestinationFields,
+        mode: Schema.Literals(['continue', 'fresh_start', 'second_opinion']),
+      }),
+      Schema.Struct({
+        ...handoffDestinationFields,
+        mode: Schema.Literal('implement_plan'),
+        planFile: Schema.String,
+      }),
+    ]),
+    op: Schema.Literal('startHandoff'),
+  }),
+  Schema.Struct({ ...commandFields, input: SessionKey, op: Schema.Literal('retryHandoff') }),
+  Schema.Struct({
+    ...commandFields,
+    input: Schema.Struct({ ...SessionKey.fields, image: InlineImage }),
+    op: Schema.Literal('uploadImage'),
+  }),
+  Schema.Struct({
+    ...commandFields,
+    input: Schema.Struct({ ...SessionKey.fields, id: CommandId }),
+    op: Schema.Literal('getImage'),
+  }),
+  Schema.Struct({ ...commandFields, input: SessionKey, op: Schema.Literal('snooze') }),
+  Schema.Struct({ ...commandFields, input: SessionKey, op: Schema.Literal('releaseBound') }),
+  Schema.Struct({
+    ...commandFields,
+    input: Schema.Struct({
+      ...SessionKey.fields,
+      additionalDirectories: Schema.optionalKey(Schema.Array(Schema.String)),
+      cwd: Schema.String,
+      itemId: Schema.optionalKey(Schema.String),
+    }),
+    op: Schema.Literal('forkSession'),
+  }),
+  Schema.Struct({
+    ...commandFields,
+    input: Schema.Struct({
+      ...SessionKey.fields,
+      additionalDirectories: Schema.optionalKey(Schema.Array(Schema.String)),
+      cwd: Schema.String,
+      projectId: Schema.optionalKey(Schema.String),
+      workspaceFile: Schema.optionalKey(Schema.String),
+    }),
+    op: Schema.Literal('importSession'),
+  }),
+  Schema.Struct({ ...commandFields, input: SessionKey, op: Schema.Literal('activate') }),
+  Schema.Struct({ ...commandFields, input: SessionKey, op: Schema.Literal('archiveSession') }),
+  Schema.Struct({ ...commandFields, input: SessionKey, op: Schema.Literal('deleteSession') }),
+  Schema.Struct({
+    ...commandFields,
+    input: Schema.Struct({ ...SessionKey.fields, title: Schema.String }),
+    op: Schema.Literal('renameSession'),
+  }),
+  Schema.Struct({
+    ...commandFields,
+    input: Schema.Struct({
+      ...SessionKey.fields,
+      change: Schema.Union([
+        Schema.Struct({ configId: Schema.String, type: Schema.Literal('boolean'), value: Schema.Boolean }),
+        Schema.Struct({ configId: Schema.String, type: Schema.Literal('select'), value: Schema.String }),
+      ]),
+    }),
+    op: Schema.Literal('setConfig'),
+  }),
+  Schema.Struct({ ...commandFields, input: SessionKey, op: Schema.Literal('cancel') }),
+  Schema.Struct({ ...commandFields, input: SessionKey, op: Schema.Literal('editQueued') }),
+  Schema.Struct({ ...commandFields, input: Schema.Struct(draftFields), op: Schema.Literal('queue') }),
+  Schema.Struct({
+    ...commandFields,
+    input: Schema.Struct({ ...interactionFields, optionId: Schema.String }),
+    op: Schema.Literal('answerPermission'),
+  }),
+  Schema.Struct({
+    ...commandFields,
+    input: Schema.Struct({ ...interactionFields, response: CreateElicitationResponseBody }),
+    op: Schema.Literal('answerElicitation'),
+  }),
+]);
+export type SessionCommand = typeof SessionCommand.Type;
+
+/** One partial command per socket. At most 32 Mi characters before JSON decoding. */
+export const CommandChunk = Schema.Struct({
+  commandId: CommandId,
+  count: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 32 })),
+  data: Schema.String.check(Schema.isMaxLength(1024 * 1024)),
+  index: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 31 })),
+  type: Schema.Literal('commandChunk'),
+});
+export type CommandChunk = typeof CommandChunk.Type;
+
+export const CommandResult = Schema.Struct({
+  commandId: CommandId,
+  image: Schema.optionalKey(InlineImage),
+  importPage: Schema.optionalKey(ListSessionsResponse),
+  session: Schema.optionalKey(SessionKey),
+  status: Schema.Literals([
+    'ok',
+    'invalid',
+    'unavailable',
+    'stale-socket',
+    'not-attached',
+    'refused',
+    'retry',
+    'failed',
+    'image-failed',
+    'accepted',
+    'already-accepted',
+    'already-resolved',
+  ]),
+  type: Schema.Literal('commandResult'),
+});
+export type CommandResult = typeof CommandResult.Type;
+
+export const SelectionChangedFrame = Schema.Struct({
+  selected: Schema.NullOr(SessionKey),
+  type: Schema.Literal('selectionChanged'),
+});
+export type SelectionChangedFrame = typeof SelectionChangedFrame.Type;
+
+export const AttentionFrame = Schema.Struct({
+  event: Schema.Union([
+    Schema.Struct({ ...SessionKey.fields, kind: Schema.Literal('turn-ended'), stopReason: Schema.String }),
+    Schema.Struct({ ...SessionKey.fields, kind: Schema.Literal('permission') }),
+    Schema.Struct({ ...SessionKey.fields, kind: Schema.Literal('elicitation') }),
+    Schema.Struct({ ...SessionKey.fields, kind: Schema.Literal('handoff-failed') }),
+  ]),
+  type: Schema.Literal('attention'),
+});
+export type AttentionFrame = typeof AttentionFrame.Type;
+
 /** Client → hub. */
 export const ClientMessage = Schema.Union([
   Schema.Struct({ token: Schema.String, type: Schema.Literal('register') }),
@@ -399,15 +652,14 @@ export const ClientMessage = Schema.Union([
   UnsubscribeFrame,
   FeedAckFrame,
   SelectionFrame,
+  SessionCommand,
+  ProviderCommand,
+  FirstSendCommand,
+  BindCommand,
+  ImportListCommand,
+  CommandChunk,
 ]);
 export type ClientMessage = typeof ClientMessage.Type;
-
-export const TraceContext = Schema.Struct({
-  sampled: Schema.Boolean,
-  spanId: Schema.String.check(Schema.isPattern(/^[0-9a-f]{16}$/)),
-  traceId: Schema.String.check(Schema.isPattern(/^[0-9a-f]{32}$/)),
-});
-export type TraceContext = typeof TraceContext.Type;
 
 /** Hub → client: a tool call routed to the client that owns `token`. */
 export const ToolCallMessage = Schema.Struct({
@@ -442,6 +694,9 @@ export const HubMessage = Schema.Union([
   StoreChangedFrame,
   FeedChunkFrame,
   WindowRestoredFrame,
+  CommandResult,
+  AttentionFrame,
+  SelectionChangedFrame,
 ]);
 export type HubMessage = typeof HubMessage.Type;
 

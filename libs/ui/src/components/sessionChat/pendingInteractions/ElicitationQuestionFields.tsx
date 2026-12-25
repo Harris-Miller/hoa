@@ -1,3 +1,8 @@
+import type {
+  ElicitationFieldView,
+  ElicitationValue,
+  ElicitationValues,
+} from '@lib/orchestration/harness/elicitationFormViews';
 import type { FC, KeyboardEvent } from 'react';
 
 import {
@@ -10,7 +15,6 @@ import {
   QuestionnaireTitle,
 } from '#ui/questionnaire';
 
-import type { ElicitationFieldView, ElicitationValue, ElicitationValues } from './elicitationFormViews.ts';
 import {
   flagMessage,
   isFlagged,

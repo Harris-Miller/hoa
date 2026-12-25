@@ -394,7 +394,7 @@ describe('configureNewSession (values, then Recommended values)', () => {
 
       const result = yield* configureNewSession(h.registry, target, { model: 'o1' }, new Set(['model']));
 
-      assert.isTrue(result.stoppedEarly);
+      assert.deepStrictEqual(result, { stoppedEarly: true, stage: 'explicit' });
       assert.deepStrictEqual(h.calls, ['set:model:o1']);
     }).pipe(Effect.scoped),
   );
@@ -408,7 +408,7 @@ describe('configureNewSession (values, then Recommended values)', () => {
 
       const result = yield* configureNewSession(h.registry, target, { model: 'o1' }, new Set(['model']));
 
-      assert.deepStrictEqual(result, { stoppedEarly: true });
+      assert.deepStrictEqual(result, { stoppedEarly: true, stage: 'recommended' });
       assert.deepStrictEqual(h.calls, ['set:model:o1', 'set:mode:plan']);
     }).pipe(Effect.scoped),
   );

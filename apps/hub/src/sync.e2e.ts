@@ -2,29 +2,41 @@
  * Session sync and attachments at the public seams: a real Hub on localhost, its Harness running the scripted mock ACP
  * agent as a real process, and `/clients` WebSocket windows. `it.live`: real processes, sockets and timers.
  */
-import { mkdirSync, mkdtempSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { assert, describe, it } from '@effect/vitest';
+import { configOptionIndexAtom } from '@lib/orchestration/harness/backendAtoms';
 import { backendHarnessSnapshotAtom, updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
-import { addCreatedSession, raisePermission } from '@lib/orchestration/harness/harnessStateTransitions';
+import {
+  addCreatedSession,
+  answerPermission,
+  beginRewind,
+  endRewind,
+  raisePermission,
+} from '@lib/orchestration/harness/harnessStateTransitions';
+import { decodeHistoryEntry } from '@lib/orchestration/harness/historyEntry';
 import { pendingPermission } from '@lib/orchestration/harness/pendingInteractions';
 import { rpcWireLogAtom } from '@lib/orchestration/harness/rpcWireLog';
 import { initialSubagentSnapshot } from '@lib/orchestration/harness/subagent';
-import { makeFeedAssembler } from '@lib/orchestration/protocol';
+import { makeFeedAssembler, StoreNotReady } from '@lib/orchestration/protocol';
 import type {
   FeedChunkFrame,
   FeedRef,
   SessionFeedState,
   SessionKey,
+  StoreProject,
+  StoreTrackedSession,
   SummaryFeedState,
 } from '@lib/orchestration/protocol';
-import { Effect, Fiber, Schedule } from 'effect';
+import { Deferred, Effect, Fiber, Option, Redacted, Schedule } from 'effect';
+import { TestClock } from 'effect/testing';
 
 import { testHubDatabase } from './databaseTesting.ts';
 import { startHub } from './hub.ts';
 import type { HubOptions } from './hub.ts';
+import { makeSessionSync } from './sync/sessionSync.ts';
 import { connectTestClient, testClientQuery } from './testing.ts';
 
 const MOCK_ENTRY = join(import.meta.dirname, '../../../libs/mock-acp-agent/src/main.ts');
@@ -42,32 +54,46 @@ const hubWith = (
   options: {
     readonly closeTimeout?: '2 seconds';
     readonly params?: string;
+    readonly localMcp?: boolean;
     readonly revoked?: string[];
+    readonly beforeRevoke?: (sessionId: string) => Effect.Effect<void>;
+    readonly home?: string;
+    readonly handoffEnabled?: boolean;
     readonly sync?: HubOptions['sync'];
   } = {},
 ) =>
   Effect.gen(function* () {
-    const home = mkdtempSync(join(tmpdir(), 'hoa-hub-sync-'));
+    const home = options.home ?? mkdtempSync(join(tmpdir(), 'hoa-hub-sync-'));
+    if (options.localMcp === true && options.handoffEnabled !== false) {
+      writeFileSync(join(home, 'settings.json'), '{"appOrchestratedAgentsEnabled":true}');
+    }
     process.env.HOA_MOCK_ACP_ENTRY = MOCK_ENTRY;
     process.env.HOA_MOCK_ACP_SCENARIO = scenario;
     process.env.HOA_MOCK_ACP_PARAMS = options.params ?? '';
     process.env.HOA_MOCK_ACP_SESSION_COUNT = '8';
     const hub = yield* startHub({
-      ...testHubDatabase(),
+      ...testHubDatabase(home),
       harness: {
         closeTimeout: options.closeTimeout ?? '200 millis',
-        mcp: {
-          begin: () => Effect.succeed({ abandon: Effect.void, bind: () => Effect.void, params: { mcpServers: [] } }),
-          revokeLaunchTarget: () => Effect.void,
-          revokeSession: (_target, sessionId) =>
-            Effect.sync(() => {
-              options.revoked?.push(sessionId);
+        keepAwake: false,
+        ...(options.localMcp === true
+          ? {}
+          : {
+              mcp: {
+                begin: () =>
+                  Effect.succeed({ abandon: Effect.void, bind: () => Effect.void, params: { mcpServers: [] } }),
+                revokeLaunchTarget: () => Effect.void,
+                revokeSession: (_target, sessionId) =>
+                  Effect.sync(() => {
+                    options.revoked?.push(sessionId);
+                  }).pipe(Effect.andThen(options.beforeRevoke?.(sessionId) ?? Effect.void)),
+              },
             }),
-        },
       },
       home,
       idleGrace: '30 seconds',
       port: 0,
+      profile: 'dev',
       secret: 'test-secret',
       sync: { attachmentGrace: '300 millis', ...options.sync },
     });
@@ -75,7 +101,7 @@ const hubWith = (
     const harness = hub.harness!;
     yield* harness.startProvider(TARGET);
     const cwd = join(home, 'workspace');
-    mkdirSync(cwd);
+    mkdirSync(cwd, { recursive: true });
     const open = harness.createSession(TARGET, cwd).pipe(
       Effect.map((sessionId): SessionKey => ({ launchTarget: TARGET, sessionId })),
       Effect.orDie,
@@ -114,6 +140,21 @@ const openWindow = (port: number, windowId: string) =>
     return {
       chunks,
       client,
+      command: (commandId: string, op: string, input: object) => {
+        client.send({ commandId, input, op, type: 'command' });
+        return until(() =>
+          client.received.find(frame => frame.commandId === commandId && frame.type === 'commandResult'),
+        );
+      },
+      store: <A>(requestId: string, op: string, input: object) => {
+        client.send({ input, op, requestId, type: 'store' });
+        return until(() => client.received.find(frame => frame.requestId === requestId)).pipe(
+          Effect.map(frame => {
+            assert.isTrue(frame.ok);
+            return frame.value as A;
+          }),
+        );
+      },
       gaps,
       hold: (value: boolean) => {
         holding = value;
@@ -143,6 +184,1755 @@ const texts = (state: SessionFeedState) =>
 const waiting = (state: SessionFeedState) => state.session?.pendingPermission !== undefined;
 
 describe('session sync', () => {
+  it.live('registers Provider-loss cleanup for the Session sync lifetime', () =>
+    Effect.gen(function* () {
+      const { harness } = yield* hubWith('permission');
+      const { onConnectionLost } = harness;
+      let active = 0;
+      const observed = {
+        ...harness,
+        onConnectionLost: (listener => {
+          active += 1;
+          const unsubscribe = onConnectionLost(listener);
+          return () => {
+            active -= 1;
+            unsubscribe();
+          };
+        }) satisfies typeof onConnectionLost,
+      };
+      yield* Effect.gen(function* () {
+        yield* makeSessionSync(
+          observed,
+          {},
+          () => Effect.fail(new StoreNotReady()),
+          () => false,
+        );
+        assert.strictEqual(active, 1);
+      }).pipe(Effect.scoped);
+      assert.strictEqual(active, 0);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live('admits Cancel only from the current socket of an attached window', () =>
+    Effect.gen(function* () {
+      const { open, port } = yield* hubWith('cancel-midstream');
+      const ref = yield* open;
+      const original = yield* openWindow(port, 'owner');
+      original.select(ref);
+      const replacement = yield* openWindow(port, 'owner');
+      const bystander = yield* openWindow(port, 'bystander');
+      for (const [window, commandId, expected] of [
+        [original, 'replaced', 'stale-socket'],
+        [bystander, 'detached', 'not-attached'],
+        [replacement, 'current', 'ok'],
+      ] as const) {
+        window.client.send({ commandId, input: ref, op: 'cancel', type: 'command' });
+        const result = yield* until(() =>
+          window.client.received.find(frame => frame.type === 'commandResult' && frame.commandId === commandId),
+        );
+        assert.strictEqual(result.status, expected);
+      }
+    }),
+  );
+
+  it.live('settles a Pending permission once across competing Attached windows', () =>
+    Effect.gen(function* () {
+      const { harness, open, port } = yield* hubWith('permission');
+      const ref = yield* open;
+      const first = yield* openWindow(port, 'first');
+      const second = yield* openWindow(port, 'second');
+      for (const window of [first, second]) {
+        window.select(ref);
+        window.subscribe(ref);
+      }
+      yield* harness.prompt(ref, 'go').pipe(Effect.forkScoped);
+      const asked = yield* first.session(ref, waiting);
+      const pending = asked.session!.pendingPermission!;
+      const [{ optionId }] = pending.request.options;
+      for (const [window, commandId] of [
+        [first, 'first'],
+        [second, 'second'],
+      ] as const) {
+        window.client.send({
+          commandId,
+          input: { ...ref, interactionId: pending.id, optionId },
+          op: 'answerPermission',
+          type: 'command',
+        });
+      }
+      const statuses = yield* Effect.forEach([first, second], window =>
+        until(() => window.client.received.find(frame => frame.type === 'commandResult')?.status),
+      );
+      assert.deepStrictEqual(statuses.sort(), ['already-resolved', 'ok']);
+      yield* second.session(ref, state => !waiting(state));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('reports a cancelled Pending permission as resolved to another attached window', () =>
+    Effect.gen(function* () {
+      const { harness, open, port } = yield* hubWith('permission');
+      const ref = yield* open;
+      const first = yield* openWindow(port, 'cancel-permission');
+      const second = yield* openWindow(port, 'late-answer');
+      first.select(ref);
+      second.select(ref);
+      second.subscribe(ref);
+      yield* harness.prompt(ref, 'go').pipe(Effect.forkScoped);
+      const pending = (yield* second.session(ref, waiting)).session!.pendingPermission!;
+      assert.strictEqual((yield* first.command('cancel', 'cancel', ref)).status, 'ok');
+      const reply = yield* second.command('late', 'answerPermission', {
+        ...ref,
+        interactionId: pending.id,
+        optionId: 'allow',
+      });
+      assert.strictEqual(reply.status, 'already-resolved');
+    }).pipe(Effect.scoped, TestClock.withLive),
+  );
+
+  it.live('settles competing elicitation replies, including a window attached through a child', () =>
+    Effect.gen(function* () {
+      const { harness, open, port } = yield* hubWith('elicitation');
+      const parent = yield* open;
+      const child = yield* open;
+      harness.linkSubagent(child, parent);
+      const first = yield* openWindow(port, 'elicitation-parent');
+      const second = yield* openWindow(port, 'elicitation-child');
+      first.select(parent);
+      second.select(child);
+      second.subscribe(parent);
+      yield* harness.prompt(parent, 'go').pipe(Effect.forkScoped);
+      const pending = yield* second.session(parent, state => state.session?.pendingElicitation !== undefined);
+      first.client.send({
+        commandId: 'invalid-elicitation',
+        input: {
+          ...parent,
+          interactionId: pending.session!.pendingElicitation!.id,
+          response: { action: 'accept', content: {} },
+        },
+        op: 'answerElicitation',
+        type: 'command',
+      });
+      assert.strictEqual(
+        yield* until(() => first.client.received.find(frame => frame.commandId === 'invalid-elicitation')?.status),
+        'refused',
+      );
+      for (const [index, window] of [first, second].entries()) {
+        window.client.send({
+          commandId: `elicitation-${index}`,
+          input: {
+            ...parent,
+            interactionId: pending.session!.pendingElicitation!.id,
+            response: { action: 'accept', content: { name: 'secret-project-name' } },
+          },
+          op: 'answerElicitation',
+          type: 'command',
+        });
+      }
+      const statuses = yield* Effect.forEach([first, second], (window, index) =>
+        until(() => window.client.received.find(frame => frame.commandId === `elicitation-${index}`)?.status),
+      );
+      assert.deepStrictEqual(statuses.sort(), ['already-resolved', 'ok']);
+      const answered = yield* second.session(parent, state => texts(state).includes('Thanks.'));
+      const summary = answered.session?.transcript.items.find(item => item.kind === 'elicitation_summary');
+      assert.strictEqual(summary?.rows[0]?.value, '••••••');
+      assert.notInclude(JSON.stringify(answered), 'secret-project-name');
+    }).pipe(Effect.scoped),
+  );
+
+  it.live('replays a persisted session in a fresh Hub, restarts its selected Provider, then deletes locally', () =>
+    Effect.gen(function* () {
+      const home = mkdtempSync(join(tmpdir(), 'hoa-hub-reactivate-'));
+      const ref: SessionKey = { launchTarget: TARGET, sessionId: 'history-session-1' };
+      yield* Effect.gen(function* () {
+        const { port } = yield* hubWith('load-history', { home, params: 'rewind=true' });
+        const window = yield* openWindow(port, 'import-before-restart');
+        window.client.send({
+          commandId: 'import',
+          input: { ...ref, cwd: join(home, 'workspace') },
+          op: 'importSession',
+          type: 'command',
+        });
+        assert.strictEqual(
+          yield* until(() => window.client.received.find(frame => frame.commandId === 'import')?.status),
+          'ok',
+        );
+      }).pipe(Effect.scoped);
+      const { harness, port } = yield* hubWith('load-history', { home, params: 'rewind=true' });
+      const window = yield* openWindow(port, 'activate-after-restart');
+      const command = (op: string, input = ref) => {
+        window.client.send({ commandId: op, input, op, type: 'command' });
+        return until(() => window.client.received.find(frame => frame.commandId === op)?.status);
+      };
+      window.subscribe(ref);
+      assert.strictEqual(yield* command('activate'), 'ok');
+      yield* window.session(ref, state => texts(state).includes('Four.'));
+      window.client.send({
+        commandId: 'draft',
+        input: { ...ref, text: 'keep this', version: 0 },
+        op: 'replaceDraft',
+        type: 'command',
+      });
+      yield* window.session(ref, state => state.draft?.text === 'keep this');
+      assert.strictEqual(yield* command('restartProvider'), 'ok');
+      yield* window.session(ref, state => state.session?.status === 'active' && state.draft?.text === 'keep this');
+      updateHarnessSnapshot(harness.registry, TARGET, snapshot => {
+        const [refusal, next] = beginRewind(snapshot, ref.sessionId, 'test-rewind');
+        assert.isUndefined(refusal);
+        return next;
+      });
+      assert.strictEqual(yield* command('deleteSession'), 'refused');
+      updateHarnessSnapshot(harness.registry, TARGET, snapshot => endRewind(snapshot, ref.sessionId, 'test-rewind'));
+      window.client.send({ commandId: 'delete-settled', input: ref, op: 'deleteSession', type: 'command' });
+      assert.strictEqual(
+        yield* until(() => window.client.received.find(frame => frame.commandId === 'delete-settled')?.status),
+        'ok',
+      );
+      yield* window.session(ref, state => state.session === null && state.draft === null);
+      assert.strictEqual(yield* command('cancel'), 'not-attached');
+      window.client.send({
+        input: { launchTarget: TARGET },
+        op: 'listTrackedSessions',
+        requestId: 'after-delete',
+        type: 'store',
+      });
+      const tracked = yield* until(() => window.client.received.find(frame => frame.requestId === 'after-delete'));
+      assert.deepStrictEqual(tracked.value, []);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live('accepts one Send per shared draft version and refuses edits from before consumption', () =>
+    Effect.gen(function* () {
+      const { open, port } = yield* hubWith('permission');
+      const ref = yield* open;
+      const first = yield* openWindow(port, 'first');
+      const second = yield* openWindow(port, 'second');
+      const command = (window: typeof first, commandId: string, op: string, input: object) => {
+        window.client.send({ commandId, input: { ...ref, ...input }, op, type: 'command' });
+        return until(() => window.client.received.find(frame => frame.commandId === commandId)?.status);
+      };
+      for (const window of [first, second]) {
+        window.select(ref);
+        window.subscribe(ref);
+      }
+      assert.strictEqual(yield* command(first, 'edit', 'replaceDraft', { text: 'one turn', version: 0 }), 'ok');
+      const { draft } = yield* second.session(ref, state => state.draft?.text === 'one turn');
+      const outcomes = yield* Effect.all(
+        [
+          command(first, 'send-a', 'send', { version: draft!.version }),
+          command(second, 'send-b', 'send', { version: draft!.version }),
+        ],
+        { concurrency: 'unbounded' },
+      );
+      assert.deepStrictEqual(outcomes.sort(), ['accepted', 'already-accepted']);
+      assert.strictEqual(
+        yield* command(second, 'late', 'replaceDraft', { text: 'stale', version: draft!.version }),
+        'refused',
+      );
+      const state = yield* second.session(ref, waiting);
+      assert.strictEqual(state.draft?.text, '');
+      assert.strictEqual(state.session?.transcript.items.filter(item => item.kind === 'user_message').length, 1);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live('retains the submitted draft when an embedded path image cannot be read', () =>
+    Effect.gen(function* () {
+      const { home, open, port } = yield* hubWith('permission', { params: 'images=true' });
+      const ref = yield* open;
+      const window = yield* openWindow(port, 'owner');
+      window.select(ref);
+      window.subscribe(ref);
+      const attachment = { id: 'image', mimeType: 'image/png', name: 'missing.png', uri: join(home, 'missing.png') };
+      window.client.send({
+        commandId: 'edit',
+        input: { ...ref, attachments: [attachment], text: 'describe', version: 0 },
+        op: 'replaceDraft',
+        type: 'command',
+      });
+      const { draft } = yield* window.session(ref, state => state.draft?.text === 'describe');
+      assert.deepStrictEqual(draft?.attachments, [attachment]);
+      window.client.send({
+        commandId: 'send',
+        input: { ...ref, version: draft!.version },
+        op: 'send',
+        type: 'command',
+      });
+      assert.strictEqual(
+        yield* until(() => window.client.received.find(frame => frame.commandId === 'send')?.status),
+        'image-failed',
+      );
+      const state = yield* window.session(ref, current => current.draft?.version === draft!.version);
+      assert.deepStrictEqual(state.draft, draft);
+      assert.strictEqual(state.session?.transcript.items.length, 0);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('routes Attention to the Attached window that listed imports most recently', () =>
+    Effect.gen(function* () {
+      const { harness, home, open, port } = yield* hubWith('permission');
+      const ref = yield* open;
+      const sender = yield* openWindow(port, 'sender');
+      const earlier = yield* openWindow(port, 'earlier');
+      const latest = yield* openWindow(port, 'latest');
+      for (const window of [sender, earlier, latest]) {
+        window.select(ref);
+        window.subscribe(ref);
+      }
+      sender.client.send({
+        commandId: 'draft',
+        input: { ...ref, text: 'go', version: 0 },
+        op: 'replaceDraft',
+        type: 'command',
+      });
+      const { draft } = yield* sender.session(ref, state => state.draft?.text === 'go');
+      sender.client.send({
+        commandId: 'send',
+        input: { ...ref, version: draft!.version },
+        op: 'send',
+        type: 'command',
+      });
+      const state = yield* latest.session(ref, waiting);
+      assert.isDefined(state.session!.pendingPermission);
+      sender.client.close();
+      yield* Effect.promise(() => sender.client.waitClosed);
+      yield* Effect.sleep('650 millis');
+      const resumed = yield* openWindow(port, 'sender');
+      yield* earlier.command('imports', 'listImportSessions', { cwd: join(home, 'workspace'), launchTarget: TARGET });
+      const pending = harness.registry.get(backendHarnessSnapshotAtom(TARGET)).sessions[ref.sessionId]
+        .pendingPermission!;
+      pending.resolve({ outcome: { optionId: 'allow', outcome: 'selected' } });
+      updateHarnessSnapshot(harness.registry, TARGET, snapshot => {
+        return answerPermission(snapshot, ref.sessionId, pending);
+      });
+      const attention = yield* until(() =>
+        earlier.client.received.find(
+          frame => frame.type === 'attention' && (frame.event as { kind: string }).kind === 'turn-ended',
+        ),
+      );
+      assert.deepStrictEqual(attention.event, { ...ref, kind: 'turn-ended', stopReason: 'end_turn' });
+      assert.isFalse(latest.client.received.some(frame => frame.type === 'attention'));
+      assert.isFalse(resumed.client.received.some(frame => frame.type === 'attention'));
+    }).pipe(Effect.scoped, TestClock.withLive),
+  );
+
+  it.live('disables and enables the Provider in the isolated Dev Hub without rewriting settings', () =>
+    Effect.gen(function* () {
+      const { home, port } = yield* hubWith('permission');
+      const settings = join(home, 'settings.json');
+      const original = '{"providerEnabled":{}}\n';
+      writeFileSync(settings, original);
+      const window = yield* openWindow(port, 'provider-window');
+      const draft = { cwd: join(home, 'workspace'), launchTarget: TARGET };
+      const bound = yield* window.command('bind-before-disable', 'bindSession', draft);
+      assert.strictEqual(bound.status, 'ok');
+      window.client.send({ feed: { kind: 'summary' }, type: 'subscribe' });
+      window.client.send({
+        commandId: 'disable',
+        input: { launchTarget: TARGET },
+        op: 'disableProvider',
+        type: 'command',
+      });
+      assert.strictEqual(
+        yield* until(() => window.client.received.find(frame => frame.commandId === 'disable')?.status),
+        'ok',
+      );
+      yield* window.summary(state => state.providers[TARGET].desired === 'stopped');
+      window.client.send({
+        commandId: 'enable',
+        input: { launchTarget: TARGET },
+        op: 'enableProvider',
+        type: 'command',
+      });
+      assert.strictEqual(
+        yield* until(() => window.client.received.find(frame => frame.commandId === 'enable')?.status),
+        'ok',
+      );
+      yield* window.summary(state => state.providers[TARGET].desired === 'running');
+      assert.strictEqual((yield* window.command('bind-after-enable', 'bindSession', draft)).status, 'ok');
+      assert.strictEqual(readFileSync(settings, 'utf8'), original);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live('refuses First Send from a lost Bound slot while preserving its replacement', () =>
+    Effect.gen(function* () {
+      const { harness, home, port } = yield* hubWith('permission', { params: 'config=true' });
+      const window = yield* openWindow(port, 'lost-first-send');
+      const input = { cwd: join(home, 'workspace'), launchTarget: TARGET };
+      const bound = yield* window.command('bind', 'bindSession', input);
+      assert.strictEqual(bound.status, 'ok');
+      const reachedConfig = Deferred.makeUnsafe<undefined>();
+      const continueConfig = Deferred.makeUnsafe<undefined>();
+      const { configureNewSession } = harness;
+      Object.assign(harness, {
+        configureNewSession: ((...args) =>
+          Deferred.succeed(reachedConfig, undefined).pipe(
+            Effect.andThen(Deferred.await(continueConfig)),
+            Effect.andThen(configureNewSession(...args)),
+          )) satisfies typeof configureNewSession,
+      });
+      const oldSend = yield* window
+        .command('old-send', 'firstSend', {
+          ...input,
+          boundSessionId: (bound.session as SessionKey).sessionId,
+          config: { model: 'other-model' },
+          text: 'old',
+        })
+        .pipe(Effect.forkScoped);
+      yield* Deferred.await(reachedConfig);
+      assert.strictEqual(
+        (yield* window.command('stop-provider', 'disableProvider', { launchTarget: TARGET })).status,
+        'ok',
+      );
+      assert.strictEqual(
+        (yield* window.command('start-provider', 'enableProvider', { launchTarget: TARGET })).status,
+        'ok',
+      );
+      const rebound = yield* window.command('rebind', 'bindSession', input);
+      assert.strictEqual(rebound.status, 'ok');
+      yield* Deferred.succeed(continueConfig, undefined);
+      assert.strictEqual((yield* Fiber.join(oldSend)).status, 'refused');
+      const id = (rebound.session as SessionKey).sessionId;
+      const fresh = yield* window.command('fresh-send', 'firstSend', { ...input, boundSessionId: id, text: 'fresh' });
+      assert.strictEqual(fresh.status, 'accepted');
+      const ref: SessionKey = { launchTarget: TARGET, sessionId: id };
+      window.subscribe(ref);
+      yield* window.session(ref, waiting);
+      const rows = yield* window.store<readonly StoreTrackedSession[]>('read', 'listTrackedSessions', {
+        launchTarget: TARGET,
+      });
+      assert.deepStrictEqual(
+        rows.map(row => [row.sessionId, decodeHistoryEntry(row.payload).configValues]),
+        [[id, { model: 'mock-model' }]],
+      );
+    }).pipe(Effect.scoped),
+  );
+
+  it.live('requires a new Bind when First Send changes its system prompt or workspace identity', () =>
+    Effect.gen(function* () {
+      const { home, port } = yield* hubWith('permission', { params: 'systemPrompt=true' });
+      const window = yield* openWindow(port, 'stale-bind-inputs');
+      const cwd = join(home, 'workspace');
+      const dirs = [join(home, 'one'), join(home, 'two')];
+      const input = {
+        additionalDirectories: dirs,
+        cwd,
+        launchTarget: TARGET,
+        systemPrompt: { name: 'Test instructions', text: 'Test text' },
+        workspaceFile: join(home, 'project.code-workspace'),
+      };
+      const bound = yield* window.command('bind', 'bindSession', input);
+      assert.strictEqual(bound.status, 'ok');
+      const { sessionId: boundSessionId } = bound.session as SessionKey;
+      const first = { ...input, boundSessionId, text: 'first prompt' };
+      assert.strictEqual(
+        (yield* window.command('without-prompt', 'firstSend', { ...first, systemPrompt: undefined })).status,
+        'refused',
+      );
+      assert.strictEqual(
+        (yield* window.command('without-dirs', 'firstSend', { ...first, additionalDirectories: [] })).status,
+        'refused',
+      );
+      assert.strictEqual(
+        (yield* window.command('another-workspace', 'firstSend', {
+          ...first,
+          workspaceFile: join(home, 'other.code-workspace'),
+        })).status,
+        'refused',
+      );
+      assert.strictEqual(
+        (yield* window.command('same-bind', 'firstSend', {
+          ...first,
+          additionalDirectories: [dirs[1], dirs[0], dirs[0]],
+        })).status,
+        'accepted',
+      );
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('persists First Send Recommended values and keeps archive on ACP refusal', () =>
+    Effect.gen(function* () {
+      const { harness, home, port } = yield* hubWith('permission', {
+        params: 'config=true,recommended=true,systemPrompt=true',
+      });
+      const cwd = join(home, 'workspace');
+      const window = yield* openWindow(port, 'first-send');
+      const systemPrompt = { name: 'Test instructions', text: '  Use this exact text.  ' };
+      const result = yield* window.command('first', 'firstSend', {
+        config: { mode: 'build' },
+        cwd,
+        launchTarget: TARGET,
+        systemPrompt,
+        text: 'first prompt',
+      });
+      assert.strictEqual(result.status, 'accepted');
+      const ref = result.session as SessionKey;
+      window.subscribe(ref);
+      yield* window.session(ref, waiting);
+      const read = (id: string) =>
+        window
+          .store<readonly StoreTrackedSession[]>(id, 'listTrackedSessions', { launchTarget: TARGET })
+          .pipe(Effect.map(rows => decodeHistoryEntry(rows.find(row => row.sessionId === ref.sessionId)!.payload)));
+      const first = yield* read('tracked');
+      assert.deepStrictEqual(first.configValues, { model: 'other-model' });
+      assert.deepStrictEqual(first.systemPrompt, systemPrompt);
+      assert.isTrue(
+        harness.registry
+          .get(rpcWireLogAtom(TARGET))
+          .some(entry => entry.direction === 'out' && JSON.stringify(entry.message).includes('"systemPrompt":')),
+      );
+      assert.strictEqual((yield* window.command('cancel-first', 'cancel', ref)).status, 'ok');
+      yield* window.session(ref, state => state.session?.pendingClientRequest === undefined);
+      assert.strictEqual(
+        (yield* window.command('change-model', 'setConfig', {
+          ...ref,
+          change: { configId: 'model', type: 'select', value: 'mock-model' },
+        })).status,
+        'ok',
+      );
+      assert.deepStrictEqual((yield* read('after-edit')).configValues, { model: 'other-model' });
+      const nextBind = yield* window.command('next-bind', 'bindSession', { cwd, launchTarget: TARGET });
+      assert.strictEqual(nextBind.status, 'ok');
+
+      // Mock ACP does not implement either AIR method. Advertise them to exercise the RPC failure paths.
+      updateHarnessSnapshot(harness.registry, TARGET, current => ({
+        ...current,
+        agentCapabilities: { ...current.agentCapabilities, sessionArchive: true, sessionRename: true },
+      }));
+      assert.strictEqual(
+        (yield* window.command('rename-first', 'renameSession', { ...ref, title: 'Refused' })).status,
+        'failed',
+      );
+      assert.strictEqual((yield* read('after-rename')).title, first.title);
+      assert.strictEqual((yield* window.command('archive-first', 'archiveSession', ref)).status, 'failed');
+      assert.isTrue((yield* read('after-archive')).archived);
+      assert.isTrue(window.client.received.some(frame => frame.type === 'selectionChanged' && frame.selected === null));
+    }).pipe(Effect.scoped, TestClock.withLive),
+  );
+
+  it.effect('continues First Send when a usable Provider rejects a Recommended option', () =>
+    Effect.gen(function* () {
+      const { home, port } = yield* hubWith('permission', {
+        params: 'config=true,recommended=true,refusedConfigOption=mode',
+      });
+      const window = yield* openWindow(port, 'recommended-refusal');
+      const reply = yield* window.command('first', 'firstSend', {
+        cwd: join(home, 'workspace'),
+        launchTarget: TARGET,
+        text: 'Send with available settings',
+      });
+      assert.strictEqual(reply.status, 'accepted');
+      const ref = reply.session as SessionKey;
+      window.subscribe(ref);
+      const state = yield* window.session(ref, waiting);
+      assert.isTrue(
+        state.session?.configuration?.some(option => option.id === 'mode' && option.currentValue === 'plan'),
+      );
+      assert.include(texts(state), 'Send with available settings');
+      yield* window.command('cancel-first', 'cancel', ref);
+    }).pipe(Effect.scoped, TestClock.withLive),
+  );
+
+  it.live('reopens an archived Session from its Project folder when the stored cwd is missing', () =>
+    Effect.gen(function* () {
+      const { harness, home, port } = yield* hubWith('load-history');
+      const cwd = join(home, 'workspace');
+      const window = yield* openWindow(port, 'project-fallback');
+      const workspaceFile = join(home, 'project.code-workspace');
+      writeFileSync(workspaceFile, JSON.stringify({ folders: [{ path: cwd }] }));
+      const project = yield* window.store<StoreProject>('project', 'createProject', {
+        _tag: 'workspace',
+        name: 'Workspace Project',
+        workspaceFile,
+      });
+      const ref = { launchTarget: TARGET, sessionId: 'history-session-1' };
+      const missingCwd = join(cwd, 'deleted-worktree');
+      yield* window.store('track', 'createTrackedSession', {
+        launchTarget: TARGET,
+        membership: { _tag: 'project', projectId: project.id },
+        origin: 'imported',
+        record: { cwd: missingCwd, sessionId: ref.sessionId, _meta: { jetbrains: { air: { archived: true } } } },
+      });
+      assert.strictEqual((yield* window.command('activate', 'activate', ref)).status, 'ok');
+      const [row] = yield* window.store<readonly StoreTrackedSession[]>('read', 'listTrackedSessions', {
+        launchTarget: TARGET,
+      });
+      assert.strictEqual(row.cwd, missingCwd);
+      assert.isUndefined(decodeHistoryEntry(row.payload).archived);
+      assert.isTrue(
+        harness.registry
+          .get(rpcWireLogAtom(TARGET))
+          .some(
+            entry =>
+              entry.direction === 'out' &&
+              JSON.stringify(entry.message).includes(JSON.stringify(cwd)) &&
+              JSON.stringify(entry.message).includes('"session/load"'),
+          ),
+      );
+    }).pipe(Effect.scoped),
+  );
+
+  it.live('reopens a selected import from its tracked Project after a Provider restart', () =>
+    Effect.gen(function* () {
+      const { harness, home, port } = yield* hubWith('load-history');
+      const window = yield* openWindow(port, 'restart-import');
+      const originalCwd = join(home, 'workspace');
+      const projectCwd = join(home, 'project');
+      mkdirSync(projectCwd);
+      const project = yield* window.store<StoreProject>('project', 'ensureProject', { cwd: projectCwd });
+      const ref: SessionKey = { launchTarget: TARGET, sessionId: 'history-session-1' };
+      window.subscribe(ref);
+      assert.strictEqual(
+        (yield* window.command('import', 'importSession', {
+          ...ref,
+          cwd: originalCwd,
+          projectId: project.id,
+        })).status,
+        'ok',
+      );
+      rmdirSync(originalCwd);
+      assert.strictEqual((yield* window.command('restart', 'restartProvider', { launchTarget: TARGET })).status, 'ok');
+      yield* window.session(ref, state => state.session?.status === 'active' && state.session.cwd === originalCwd);
+      assert.isTrue(
+        harness.registry
+          .get(rpcWireLogAtom(TARGET))
+          .some(
+            entry =>
+              entry.direction === 'out' &&
+              JSON.stringify(entry.message).includes(JSON.stringify(projectCwd)) &&
+              JSON.stringify(entry.message).includes('"session/load"'),
+          ),
+      );
+      const [tracked] = yield* window.store<readonly StoreTrackedSession[]>('tracked', 'listTrackedSessions', {
+        launchTarget: TARGET,
+      });
+      assert.strictEqual(tracked.cwd, originalCwd);
+      assert.strictEqual(tracked.projectId, project.id);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live('attaches an earlier Activate without overwriting a newer Activate selection', () =>
+    Effect.gen(function* () {
+      const { harness, open, port } = yield* hubWith('permission');
+      const older = yield* open;
+      const newer = yield* open;
+      const window = yield* openWindow(port, 'overlapping-activate');
+      const started = Deferred.makeUnsafe<undefined>();
+      const release = Deferred.makeUnsafe<undefined>();
+      const { activate } = harness;
+      Object.assign(harness, {
+        activate: ((ref, history) =>
+          (ref.sessionId === older.sessionId
+            ? Deferred.succeed(started, undefined).pipe(Effect.andThen(Deferred.await(release)))
+            : Effect.void
+          ).pipe(Effect.andThen(activate(ref, history)))) satisfies typeof activate,
+      });
+      const pending = yield* window.command('slow', 'activate', older).pipe(Effect.forkScoped);
+      yield* Deferred.await(started);
+      assert.strictEqual((yield* window.command('quick', 'activate', newer)).status, 'ok');
+      yield* Deferred.succeed(release, undefined);
+      assert.strictEqual((yield* Fiber.join(pending)).status, 'ok');
+      assert.deepStrictEqual(
+        window.client.received.filter(frame => frame.type === 'selectionChanged').map(frame => frame.selected),
+        [newer],
+      );
+      assert.strictEqual(
+        (yield* window.command('attached', 'replaceDraft', { ...older, text: 'kept', version: 0 })).status,
+        'ok',
+      );
+    }).pipe(Effect.scoped),
+  );
+
+  it.live('persists Last prompt time on turn end alongside the existing AIR metadata', () =>
+    Effect.gen(function* () {
+      const { harness, home, port } = yield* hubWith('load-history');
+      const window = yield* openWindow(port, 'prompt-history');
+      const ref: SessionKey = { launchTarget: TARGET, sessionId: 'history-session-1' };
+      const lastPromptAt = '2020-01-01T00:00:00.000Z';
+      yield* window.store('track', 'createTrackedSession', {
+        launchTarget: TARGET,
+        membership: { _tag: 'projectless' },
+        origin: 'imported',
+        record: {
+          _meta: { jetbrains: { air: { lastPromptAt, retained: true } } },
+          cwd: join(home, 'workspace'),
+          sessionId: ref.sessionId,
+        },
+      });
+      assert.strictEqual((yield* window.command('activate', 'activate', ref)).status, 'ok');
+      yield* harness.prompt(ref, 'Follow-up');
+      let read = 0;
+      const history = yield* Effect.suspend(() => {
+        read += 1;
+        return window.store<readonly StoreTrackedSession[]>(`tracked-${read}`, 'listTrackedSessions', {
+          launchTarget: TARGET,
+        });
+      }).pipe(
+        Effect.map(([row]) => decodeHistoryEntry(row.payload)),
+        Effect.repeat({
+          schedule: Schedule.spaced('10 millis'),
+          until: row => row.lastPromptTime !== undefined && row.lastPromptTime > lastPromptAt,
+        }),
+        Effect.timeout('5 seconds'),
+      );
+      assert.deepStrictEqual(history._meta, { jetbrains: { air: { retained: true } } });
+    }).pipe(Effect.scoped),
+  );
+
+  it.live('installs a completed Provider runtime directly from its pinned catalog entry', () =>
+    Effect.gen(function* () {
+      const { home, port } = yield* hubWith('permission');
+      const launchTarget = 'claude-agent-acp';
+      const provider = join(home, 'providers', launchTarget);
+      const version = '99.0.0';
+      const dir = `runtime/${version}`;
+      mkdirSync(join(provider, dir), { recursive: true });
+      writeFileSync(join(home, 'settings.json'), JSON.stringify({ providerEnabled: { [launchTarget]: false } }));
+      const current = join(provider, 'current.json');
+      writeFileSync(
+        current,
+        JSON.stringify({
+          active: null,
+          catalog: [
+            {
+              dir,
+              distribution: { _tag: 'npm', package: '@agentclientprotocol/claude-agent-acp', version },
+              state: { _tag: 'completed' },
+              version,
+            },
+          ],
+          schemaVersion: 1,
+        }),
+      );
+      const window = yield* openWindow(port, 'install-pinned');
+      window.client.send({
+        commandId: 'install-pinned',
+        input: { launchTarget },
+        op: 'installProvider',
+        type: 'command',
+      });
+      const installed = yield* until(() => window.client.received.find(frame => frame.commandId === 'install-pinned'));
+      assert.strictEqual(installed.status, 'ok');
+      const state = JSON.parse(readFileSync(current, 'utf8')) as { active: unknown };
+      assert.deepStrictEqual(state.active, { dir, version });
+    }).pipe(Effect.scoped),
+  );
+
+  it.live('rescans a detached Provider and preserves an empty Session when the catalog changes', () =>
+    Effect.gen(function* () {
+      const { harness, home, port } = yield* hubWith('load-history');
+      const window = yield* openWindow(port, 'rescan-models');
+      const ref: SessionKey = { launchTarget: TARGET, sessionId: 'history-session-1' };
+      const command = (commandId: string, op: string, input: object) => {
+        window.client.send({ commandId, input, op, type: 'command' });
+        return until(() => window.client.received.find(frame => frame.commandId === commandId)?.status);
+      };
+      assert.strictEqual(yield* command('import', 'importSession', { ...ref, cwd: join(home, 'workspace') }), 'ok');
+      window.select(null);
+      window.subscribe(ref);
+      const connection = () => harness.registry.get(backendHarnessSnapshotAtom(TARGET)).initializeResult;
+      const before = connection();
+      yield* until(() => harness.registry.get(configOptionIndexAtom(TARGET)));
+      assert.strictEqual(yield* command('same', 'rescanModels', { launchTarget: TARGET }), 'ok');
+      assert.strictEqual(connection(), before);
+      harness.registry.set(configOptionIndexAtom(TARGET), undefined);
+      assert.strictEqual(yield* command('changed', 'rescanModels', { launchTarget: TARGET }), 'ok');
+      assert.notStrictEqual(connection(), before);
+      yield* window.session(ref, state => state.session?.status === 'active' && texts(state).includes('Four.'));
+      yield* harness.createSession(TARGET, join(home, 'workspace'));
+      const restarted = connection();
+      harness.registry.set(configOptionIndexAtom(TARGET), undefined);
+      assert.strictEqual(yield* command('empty-session', 'rescanModels', { launchTarget: TARGET }), 'failed');
+      assert.strictEqual(connection(), restarted);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live('cancelling restores queued content ahead of text typed during the turn', () =>
+    Effect.gen(function* () {
+      const { harness, open, port } = yield* hubWith('permission', { params: 'steering=true,images=true' });
+      const ref = yield* open;
+      const window = yield* openWindow(port, 'queue');
+      window.select(ref);
+      window.subscribe(ref);
+      yield* harness.prompt(ref, 'in flight').pipe(Effect.forkScoped);
+      yield* window.session(ref, state => texts(state).includes('in flight'));
+      const command = (commandId: string, op: string, input: object = {}) => {
+        window.client.send({ commandId, input: { ...ref, ...input }, op, type: 'command' });
+        return until(() => window.client.received.find(frame => frame.commandId === commandId)?.status);
+      };
+      const image = { id: 'inline', mimeType: 'image/png', name: 'paste.png' };
+      assert.strictEqual(yield* command('upload', 'uploadImage', { image: { ...image, data: 'aG9h' } }), 'ok');
+      assert.strictEqual(
+        yield* command('edit', 'replaceDraft', { attachments: [image], text: 'queued', version: 0 }),
+        'ok',
+      );
+      assert.strictEqual(yield* command('queue', 'queue', { version: 1 }), 'ok');
+      assert.strictEqual(
+        yield* command('edit-again', 'replaceDraft', { attachments: [image], text: 'again', version: 2 }),
+        'ok',
+      );
+      assert.strictEqual(yield* command('queue-again', 'queue', { version: 3 }), 'ok');
+      assert.strictEqual(yield* command('edit-new', 'replaceDraft', { text: 'new', version: 4 }), 'ok');
+      assert.strictEqual(yield* command('cancel', 'cancel'), 'ok');
+      const { draft } = yield* window.session(ref, state => state.draft?.text === 'queued\nagain\nnew');
+      assert.deepStrictEqual(draft?.attachments, [image, image]);
+      assert.strictEqual(draft?.version, 6);
+      assert.strictEqual(yield* command('late', 'replaceDraft', { text: 'late', version: 5 }), 'refused');
+    }).pipe(Effect.scoped),
+  );
+
+  it.live('holds queued dispatch when the window disconnects during preflight and retries on reconnect', () =>
+    Effect.gen(function* () {
+      const { harness, home, open, port } = yield* hubWith('permission', {
+        params: 'images=true,steering=true',
+        sync: { attachmentGrace: '5 seconds' },
+      });
+      const ref = yield* open;
+      const window = yield* openWindow(port, 'queue-preflight');
+      window.select(ref);
+      window.subscribe(ref);
+      const started = Deferred.makeUnsafe<undefined>();
+      const resume = Deferred.makeUnsafe<undefined>();
+      const denied = Deferred.makeUnsafe<undefined>();
+      const { sendDraft } = harness;
+      Object.assign(harness, {
+        sendDraft: ((input, refs, inlines) =>
+          Deferred.succeed(started, undefined).pipe(
+            Effect.andThen(Deferred.await(resume)),
+            Effect.andThen(
+              sendDraft(
+                {
+                  ...input,
+                  canBegin: () => {
+                    const allowed = input.canBegin?.() !== false;
+                    if (!allowed) Deferred.doneUnsafe(denied, Effect.succeed(undefined));
+                    return allowed;
+                  },
+                },
+                refs,
+                inlines,
+              ),
+            ),
+          )) satisfies typeof sendDraft,
+      });
+      yield* harness.prompt(ref, 'first').pipe(Effect.forkScoped);
+      yield* window.session(ref, state => texts(state).includes('first'));
+      const uri = join(home, 'image.png');
+      writeFileSync(
+        uri,
+        Buffer.from(
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO6m/1sAAAAASUVORK5CYII=',
+          'base64',
+        ),
+      );
+      const send = (commandId: string, op: string, input: object) => {
+        window.client.send({ commandId, input: { ...ref, ...input }, op, type: 'command' });
+        return until(() => window.client.received.find(frame => frame.commandId === commandId)?.status);
+      };
+      assert.strictEqual(
+        yield* send('edit', 'replaceDraft', {
+          attachments: [{ id: 'path-image', mimeType: 'image/png', name: 'image.png', uri }],
+          text: 'queued image',
+          version: 0,
+        }),
+        'ok',
+      );
+      assert.strictEqual(yield* send('queue', 'queue', { version: 1 }), 'ok');
+      const pending = yield* window.session(ref, waiting);
+      assert.strictEqual(
+        yield* send('permission', 'answerPermission', {
+          interactionId: pending.session!.pendingPermission!.id,
+          optionId: 'allow',
+        }),
+        'ok',
+      );
+      yield* Deferred.await(started);
+      window.client.close();
+      yield* Effect.promise(() => window.client.waitClosed);
+      yield* Deferred.succeed(resume, undefined);
+      yield* Deferred.await(denied);
+      const back = yield* openWindow(port, 'queue-preflight');
+      back.subscribe(ref);
+      const dispatched = yield* back.session(ref, state => texts(state).includes('queued image'));
+      assert.strictEqual(dispatched.session?.transcript.items.filter(item => item.kind === 'user_message').length, 2);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live('rechecks live work after awaiting an earlier close in the idle sweep', () =>
+    Effect.gen(function* () {
+      const { harness, open, port } = yield* hubWith('permission', {
+        params: 'close=true',
+        sync: { idleSweepInterval: '25 millis' },
+      });
+      const second = yield* open;
+      const first = yield* open;
+      const window = yield* openWindow(port, 'idle-sweep');
+      window.select(second);
+      window.select(null);
+      window.subscribe(second);
+      assert.strictEqual(
+        (yield* window.command('draft', 'replaceDraft', { ...second, text: 'New work', version: 0 })).status,
+        'ok',
+      );
+      const closingFirst = yield* Deferred.make<undefined>();
+      const resumeClose = yield* Deferred.make<undefined>();
+      const checkedSecond = yield* Deferred.make<undefined>();
+      const { snooze } = harness;
+      Object.assign(harness, {
+        snooze: ((ref, options) =>
+          ref.sessionId === first.sessionId
+            ? Deferred.succeed(closingFirst, undefined).pipe(
+                Effect.andThen(Deferred.await(resumeClose)),
+                Effect.andThen(snooze(ref, options)),
+              )
+            : snooze(ref, options).pipe(
+                Effect.tap(() => Deferred.succeed(checkedSecond, undefined)),
+                Effect.asVoid,
+              )) satisfies typeof snooze,
+      });
+      updateHarnessSnapshot(harness.registry, TARGET, snapshot => ({
+        ...snapshot,
+        sessionHistory: snapshot.sessionHistory.map(entry => ({
+          ...entry,
+          updatedAt: '1970-01-01T00:00:00.000Z',
+        })),
+      }));
+      yield* Deferred.await(closingFirst);
+      assert.strictEqual((yield* window.command('send', 'send', { ...second, version: 1 })).status, 'accepted');
+      yield* window.session(second, waiting);
+      yield* Deferred.succeed(resumeClose, undefined);
+      yield* Deferred.await(checkedSecond);
+      const snapshot = harness.registry.get(backendHarnessSnapshotAtom(TARGET));
+      assert.strictEqual(snapshot.sessions[first.sessionId].status, 'inactive');
+      assert.strictEqual(snapshot.sessions[second.sessionId].pendingClientRequest, 'prompt');
+    }).pipe(Effect.scoped),
+  );
+
+  it.live('refuses Send and preserves its draft while an idle close is pending', () =>
+    Effect.gen(function* () {
+      const closing = yield* Deferred.make<undefined>();
+      const finishClose = yield* Deferred.make<undefined>();
+      let closingId: string | undefined;
+      const { harness, open, port } = yield* hubWith('permission', {
+        params: 'close=true',
+        sync: { idleSweepInterval: '25 millis' },
+        beforeRevoke: sessionId =>
+          sessionId === closingId
+            ? Deferred.succeed(closing, undefined).pipe(Effect.andThen(Deferred.await(finishClose)))
+            : Effect.void,
+      });
+      const ref = yield* open;
+      closingId = ref.sessionId;
+      const window = yield* openWindow(port, 'pending-idle-close');
+      window.select(ref);
+      window.select(null);
+      window.subscribe(ref);
+      const input = { ...ref, text: 'Keep this draft', version: 0 };
+      assert.strictEqual((yield* window.command('draft', 'replaceDraft', input)).status, 'ok');
+
+      updateHarnessSnapshot(harness.registry, TARGET, snapshot => ({
+        ...snapshot,
+        sessionHistory: snapshot.sessionHistory.map(entry => ({ ...entry, updatedAt: '1970-01-01T00:00:00.000Z' })),
+      }));
+      yield* Deferred.await(closing);
+      const sent = yield* window.command('send', 'send', { ...ref, version: 1 });
+      yield* Deferred.succeed(finishClose, undefined);
+
+      assert.strictEqual(sent.status, 'refused');
+      const state = yield* window.session(ref, latest => latest.session?.status === 'inactive');
+      assert.strictEqual(state.draft?.text, input.text);
+      assert.strictEqual(state.draft?.version, 1);
+      assert.isUndefined(state.acceptedSends);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live('Snooze clears every Selection of the Session and preserves its draft', () =>
+    Effect.gen(function* () {
+      const { harness, open, port } = yield* hubWith('permission', { params: 'close=true' });
+      const ref = yield* open;
+      const first = yield* openWindow(port, 'one');
+      const second = yield* openWindow(port, 'two');
+      for (const window of [first, second]) {
+        window.select(ref);
+        window.subscribe(ref);
+      }
+      harness.setDraft(ref, 'keep');
+      yield* second.session(ref, state => state.draft?.text === 'keep');
+      first.client.send({ commandId: 'snooze', input: ref, op: 'snooze', type: 'command' });
+      assert.strictEqual(
+        yield* until(() => first.client.received.find(frame => frame.commandId === 'snooze')?.status),
+        'ok',
+      );
+      const state = yield* second.session(ref, current => current.session?.status === 'inactive');
+      assert.strictEqual(state.draft?.text, 'keep');
+      const reconnected = yield* openWindow(port, 'two');
+      const restored = yield* until(() => reconnected.client.received.find(frame => frame.type === 'windowRestored'));
+      assert.isNull(restored.selected);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live('clears attached Selections on Snooze after the Provider stops', () =>
+    Effect.gen(function* () {
+      const { harness, open, port } = yield* hubWith('permission');
+      const ref = yield* open;
+      const first = yield* openWindow(port, 'snooze-provider-stopped');
+      const second = yield* openWindow(port, 'snooze-provider-stopped-peer');
+      for (const window of [first, second]) {
+        window.select(ref);
+        window.subscribe(ref);
+      }
+      harness.setDraft(ref, 'Keep this draft');
+      yield* second.session(ref, state => state.draft?.text === 'Keep this draft');
+      assert.strictEqual((yield* first.command('disable', 'disableProvider', { launchTarget: TARGET })).status, 'ok');
+      assert.strictEqual((yield* first.command('snooze', 'snooze', ref)).status, 'ok');
+      for (const window of [first, second]) {
+        const selection = yield* until(() => window.client.received.find(frame => frame.type === 'selectionChanged'));
+        assert.isNull(selection.selected);
+      }
+      assert.strictEqual((yield* second.command('cancel', 'cancel', ref)).status, 'not-attached');
+      const state = yield* second.session(ref, latest => latest.session?.status === 'inactive');
+      assert.strictEqual(state.draft?.text, 'Keep this draft');
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('keeps a Handoff waiting on input after the starting attachment expires and anchors the retry', () =>
+    Effect.gen(function* () {
+      const { harness, home, open, port } = yield* hubWith('permission', {
+        localMcp: true,
+        params: 'handoff=true,steering=true',
+        sync: { handoffSourceTimeout: '2 seconds' },
+      });
+      mkdirSync(join(home, 'destination'));
+      const ref = yield* open;
+      const starting = yield* openWindow(port, 'handoff-start');
+      const peer = yield* openWindow(port, 'handoff-peer');
+      for (const window of [starting, peer]) {
+        window.select(ref);
+        window.subscribe(ref);
+      }
+      const other = yield* open;
+      starting.select(other);
+      const command = (commandId: string, op: string, input: object) => {
+        starting.client.send({ commandId, input, op, type: 'command' });
+        return until(() => starting.client.received.find(frame => frame.commandId === commandId)?.status);
+      };
+      assert.strictEqual(
+        yield* command('edit-other', 'replaceDraft', { ...other, text: 'Other draft', version: 0 }),
+        'ok',
+      );
+      const sendPreflight = Deferred.makeUnsafe<undefined>();
+      const resumeSend = Deferred.makeUnsafe<undefined>();
+      const { sendDraft } = harness;
+      Object.assign(harness, {
+        sendDraft: ((...args) =>
+          Deferred.succeed(sendPreflight, undefined).pipe(
+            Effect.andThen(Deferred.await(resumeSend)),
+            Effect.andThen(sendDraft(...args)),
+          )) satisfies typeof sendDraft,
+      });
+      const sendOther = command('send-other', 'send', { ...other, version: 1 });
+      yield* Deferred.await(sendPreflight);
+      starting.client.send({
+        commandId: 'handoff',
+        input: {
+          ...ref,
+          additionalDirectories: [join(home, 'workspace')],
+          cwd: join(home, 'destination'),
+          mode: 'continue',
+          target: TARGET,
+        },
+        op: 'startHandoff',
+        type: 'command',
+      });
+      const source = yield* peer.session(ref, waiting);
+      const marker = source.session?.transcript.items.find(
+        item => item.kind === 'tool_call' && item.handoffAccepted === true,
+      );
+      assert.isTrue(marker?.kind === 'tool_call');
+      starting.client.send({
+        commandId: 'overlapping-handoff',
+        input: { ...other, mode: 'implement_plan', planFile: join(home, 'plan.md'), target: TARGET },
+        op: 'startHandoff',
+        type: 'command',
+      });
+      assert.strictEqual(
+        yield* until(() => starting.client.received.find(frame => frame.commandId === 'overlapping-handoff')?.status),
+        'refused',
+      );
+      yield* Deferred.succeed(resumeSend, undefined);
+      assert.strictEqual(yield* sendOther, 'refused');
+      assert.strictEqual(
+        yield* command('first-while-handoff', 'firstSend', {
+          cwd: join(home, 'workspace'),
+          launchTarget: TARGET,
+          text: 'First draft',
+        }),
+        'refused',
+      );
+      starting.subscribe(other);
+      yield* harness.prompt(other, 'An unrelated turn').pipe(Effect.forkScoped);
+      yield* starting.session(other, state => texts(state).includes('An unrelated turn'));
+      assert.strictEqual(yield* command('queue-other', 'queue', { ...other, version: 1 }), 'ok');
+      assert.strictEqual(yield* command('edit-queue-other', 'editQueued', other), 'ok');
+      starting.client.close();
+      yield* Effect.promise(() => starting.client.waitClosed);
+      yield* Effect.sleep('2200 millis');
+      assert.isFalse(peer.client.received.some(frame => frame.type === 'selectionChanged'));
+      peer.select(null);
+      peer.client.send({
+        commandId: 'continue-source',
+        input: { ...ref, interactionId: source.session!.pendingPermission!.id, optionId: 'allow' },
+        op: 'answerPermission',
+        type: 'command',
+      });
+      yield* peer.session(
+        ref,
+        state =>
+          state.handoffReady === true &&
+          state.session?.pendingClientRequest === undefined &&
+          texts(state).includes('Done.'),
+      );
+      for (const kind of ['turn-ended', 'handoff-failed']) {
+        yield* until(() =>
+          peer.client.received.find(
+            frame => frame.type === 'attention' && (frame.event as { kind: string }).kind === kind,
+          ),
+        );
+      }
+      peer.client.send({ commandId: 'retry', input: ref, op: 'retryHandoff', type: 'command' });
+      const result = yield* until(() => peer.client.received.find(frame => frame.commandId === 'retry'));
+      assert.strictEqual(result.status, 'accepted');
+      const target = result.session as SessionKey;
+      assert.notStrictEqual(target.sessionId, ref.sessionId);
+      const selection = yield* until(() => peer.client.received.find(frame => frame.type === 'selectionChanged'));
+      assert.deepStrictEqual(selection.selected, target);
+      peer.subscribe(target);
+      const seeded = yield* peer.session(target, state => texts(state).includes('Run checks'));
+      assert.strictEqual(seeded.session?.cwd, join(home, 'destination'));
+      assert.deepStrictEqual(seeded.session?.additionalDirectories, [join(home, 'workspace')]);
+      const links = yield* peer.store<readonly { kind: string; to: SessionKey; toolCallId?: string }[]>(
+        'handoff-lineage',
+        'listSessionLinks',
+        ref,
+      );
+      assert.strictEqual(
+        links.find(link => link.kind === 'handoff' && link.to.sessionId === target.sessionId)?.toolCallId,
+        marker?.kind === 'tool_call' ? marker.toolCallId : undefined,
+      );
+    }).pipe(Effect.scoped, TestClock.withLive),
+  );
+
+  it.effect('reserves a background Handoff through target completion and keeps its config on retry', () =>
+    Effect.gen(function* () {
+      const { harness, home, open, port } = yield* hubWith('permission', {
+        localMcp: true,
+        params: 'config=true,recommended=true,handoff=true',
+      });
+      const source = yield* open;
+      const other = yield* open;
+      const window = yield* openWindow(port, 'late-handoff-failure');
+      window.select(other);
+      window.select(source);
+      window.subscribe(source);
+      const rejectTarget = yield* Deferred.make<undefined>();
+      const { promptTurn } = harness;
+      let rejectFirstTarget = true;
+      Object.assign(harness, {
+        promptTurn: (input => {
+          if (!rejectFirstTarget) return promptTurn(input);
+          rejectFirstTarget = false;
+          return (input.onDispatched ?? Effect.void).pipe(
+            Effect.andThen(Deferred.await(rejectTarget)),
+            Effect.as({ _tag: 'Rejected', error: { code: -32602, message: Redacted.make('Target rejected prompt') } }),
+          );
+        }) satisfies typeof promptTurn,
+      });
+      const destination = {
+        background: true,
+        config: { model: 'mock-model' },
+        mode: 'implement_plan',
+        planFile: join(home, 'plan.md'),
+        target: TARGET,
+      };
+      const started = yield* window.command('handoff', 'startHandoff', { ...source, ...destination });
+      assert.strictEqual(started.status, 'accepted');
+      // A plan-only Handoff never asked the source to submit a document, even during target delivery.
+      const unsolicited = yield* promptTurn({ ...source, text: 'Test calling the `submit_handoff`' }).pipe(
+        Effect.timeout('4 seconds'),
+      );
+      assert.strictEqual(unsolicited._tag, 'Rejected');
+      assert.strictEqual((yield* window.command('early-retry', 'retryHandoff', source)).status, 'refused');
+      window.select(other);
+      assert.strictEqual(
+        (yield* window.command('overlap', 'startHandoff', { ...other, ...destination })).status,
+        'refused',
+      );
+      assert.isFalse(window.client.received.some(frame => frame.type === 'selectionChanged'));
+      yield* window.session(source, state => state.handoffReady === false);
+      yield* Deferred.succeed(rejectTarget, undefined);
+      yield* until(() =>
+        window.client.received.find(
+          frame => frame.type === 'attention' && (frame.event as { kind: string }).kind === 'handoff-failed',
+        ),
+      );
+      yield* window.session(source, state => state.handoffReady === true);
+
+      const retried = yield* window.command('retry', 'retryHandoff', source);
+      assert.strictEqual(retried.status, 'accepted');
+      const target = retried.session as SessionKey;
+      assert.notDeepEqual(target, started.session);
+      window.subscribe(target);
+      const state = yield* window.session(target, waiting);
+      assert.isTrue(
+        state.session?.configuration?.some(option => option.id === 'model' && option.currentValue === 'mock-model'),
+      );
+      assert.isTrue(
+        state.session?.configuration?.some(option => option.id === 'mode' && option.currentValue === 'build'),
+      );
+      assert.isFalse(window.client.received.some(frame => frame.type === 'selectionChanged'));
+      assert.strictEqual(
+        (yield* window.command('allow', 'answerPermission', {
+          ...target,
+          interactionId: state.session.pendingPermission!.id,
+          optionId: 'allow',
+        })).status,
+        'ok',
+      );
+      yield* window.session(target, latest => latest.session?.pendingClientRequest === undefined);
+      yield* window.session(source, latest => latest.handoffReady === false);
+      assert.strictEqual((yield* window.command('retry-finished', 'retryHandoff', source)).status, 'refused');
+    }).pipe(Effect.scoped, TestClock.withLive),
+  );
+
+  it.effect('refuses a source-prompting Handoff before dispatch when the Session has no Hub credential', () =>
+    Effect.gen(function* () {
+      const { open, port } = yield* hubWith('permission', { localMcp: true });
+      const source = yield* open;
+      const window = yield* openWindow(port, 'handoff-no-credential');
+      window.select(source);
+      window.subscribe(source);
+      const result = yield* window.command('handoff', 'startHandoff', { ...source, mode: 'continue', target: TARGET });
+      assert.strictEqual(result.status, 'refused');
+      const state = yield* window.session(source, latest => latest.session !== null);
+      assert.deepStrictEqual(state.session?.transcript.items, []);
+    }).pipe(Effect.scoped, TestClock.withLive),
+  );
+
+  it.effect('times out a stalled Handoff source without a Pending interaction and unlocks Send', () =>
+    Effect.gen(function* () {
+      const { open, port } = yield* hubWith('cancel-midstream', {
+        localMcp: true,
+        params: 'mcp=true',
+        sync: { handoffSourceTimeout: '500 millis' },
+      });
+      const source = yield* open;
+      const window = yield* openWindow(port, 'handoff-source-timeout');
+      window.select(source);
+      window.subscribe(source);
+      const handoff = window.command('stalled', 'startHandoff', { ...source, mode: 'continue', target: TARGET });
+      yield* window.session(source, state => state.session?.pendingClientRequest === 'prompt');
+      assert.strictEqual((yield* handoff).status, 'refused');
+      yield* window.session(source, state => state.session?.pendingClientRequest === undefined);
+      assert.strictEqual(
+        (yield* window.command('draft', 'replaceDraft', { ...source, text: 'New prompt', version: 0 })).status,
+        'ok',
+      );
+      assert.strictEqual((yield* window.command('send', 'send', { ...source, version: 1 })).status, 'accepted');
+      yield* window.command('cancel', 'cancel', source);
+    }).pipe(Effect.scoped, TestClock.withLive),
+  );
+
+  it.live('holds a queued source message until the Handoff target dispatches', () =>
+    Effect.gen(function* () {
+      const { harness, open, port } = yield* hubWith('permission', {
+        localMcp: true,
+        params: 'handoff=true,steering=true',
+      });
+      const source = yield* open;
+      const window = yield* openWindow(port, 'queue-during-handoff');
+      window.select(source);
+      window.subscribe(source);
+      const creatingTarget = Deferred.makeUnsafe<undefined>();
+      const releaseTarget = Deferred.makeUnsafe<undefined>();
+      const dispatchingQueued = Deferred.makeUnsafe<undefined>();
+      const { createSession, sendDraft } = harness;
+      Object.assign(harness, {
+        createSession: ((...args) =>
+          Deferred.succeed(creatingTarget, undefined).pipe(
+            Effect.andThen(Deferred.await(releaseTarget)),
+            Effect.andThen(createSession(...args)),
+          )) satisfies typeof createSession,
+        sendDraft: ((...args) =>
+          Deferred.succeed(dispatchingQueued, undefined).pipe(
+            Effect.andThen(sendDraft(...args)),
+          )) satisfies typeof sendDraft,
+      });
+      const handoff = yield* window
+        .command('handoff', 'startHandoff', {
+          ...source,
+          mode: 'continue',
+          target: TARGET,
+        })
+        .pipe(Effect.forkScoped);
+      yield* window.session(source, state => state.session?.pendingClientRequest === 'prompt');
+      assert.strictEqual(
+        (yield* window.command('edit', 'replaceDraft', { ...source, text: 'After Handoff', version: 0 })).status,
+        'ok',
+      );
+      assert.strictEqual((yield* window.command('queue', 'queue', { ...source, version: 1 })).status, 'ok');
+      const state = yield* window.session(source, waiting);
+      assert.strictEqual(
+        (yield* window.command('allow', 'answerPermission', {
+          ...source,
+          interactionId: state.session!.pendingPermission!.id,
+          optionId: 'allow',
+        })).status,
+        'ok',
+      );
+      yield* Deferred.await(creatingTarget);
+      assert.isTrue(Option.isNone(yield* Deferred.await(dispatchingQueued).pipe(Effect.timeoutOption('100 millis'))));
+      yield* Deferred.succeed(releaseTarget, undefined);
+      assert.strictEqual((yield* Fiber.join(handoff)).status, 'accepted');
+      yield* window.session(source, latest => texts(latest).includes('After Handoff'));
+    }).pipe(Effect.scoped),
+  );
+
+  it.live('cancels a foreground Spawned child when its parent is cancelled', () =>
+    Effect.gen(function* () {
+      const { harness, open, port } = yield* hubWith('permission', {
+        localMcp: true,
+        handoffEnabled: false,
+        params: 'close=true,spawn=foreground',
+      });
+      const parent = yield* open;
+      const owner = yield* openWindow(port, 'foreground-parent');
+      owner.select(parent);
+      owner.subscribe(parent);
+      yield* harness.prompt(parent, 'spawn a child').pipe(Effect.forkScoped);
+      yield* owner.session(parent, state => Object.values(state.subagents).some(child => child.pendingPermission));
+      owner.client.send({ commandId: 'cancel-parent', input: parent, op: 'cancel', type: 'command' });
+      assert.strictEqual(
+        yield* until(() => owner.client.received.find(frame => frame.commandId === 'cancel-parent')?.status),
+        'ok',
+      );
+      yield* owner.session(parent, state =>
+        Object.values(state.subagents).some(child => child.state?.state === 'cancelled'),
+      );
+    }).pipe(Effect.scoped),
+  );
+
+  it.live('links a locally spawned child and releases its tree while a peer Session stays live', () =>
+    Effect.gen(function* () {
+      const { open, port } = yield* hubWith('permission', {
+        localMcp: true,
+        handoffEnabled: false,
+        params: 'close=true,spawn=true',
+      });
+      const parent = yield* open;
+      const peer = yield* open;
+      const owner = yield* openWindow(port, 'parent-owner');
+      const watcher = yield* openWindow(port, 'peer-owner');
+      owner.select(parent);
+      owner.subscribe(parent);
+      watcher.select(peer);
+      watcher.subscribe(peer);
+      watcher.subscribe(parent);
+      const send = (window: typeof owner, ref: SessionKey, commandId: string, text: string) =>
+        Effect.gen(function* () {
+          window.client.send({
+            commandId: `${commandId}-draft`,
+            input: { ...ref, text, version: 0 },
+            op: 'replaceDraft',
+            type: 'command',
+          });
+          const { draft } = yield* window.session(ref, state => state.draft?.text === text);
+          window.client.send({ commandId, input: { ...ref, version: draft!.version }, op: 'send', type: 'command' });
+          return yield* window.session(ref, waiting);
+        });
+      const peerPending = yield* send(watcher, peer, 'peer', 'hold');
+      yield* send(owner, parent, 'parent', 'spawn a child');
+      const withChild = yield* watcher.session(parent, state =>
+        Object.values(state.subagents).some(child => child.pendingPermission),
+      );
+      const spawned = Object.values(withChild.subagents).find(child => child.pendingPermission)!;
+      owner.client.send({ input: parent, op: 'listSessionLinks', requestId: 'spawn-lineage', type: 'store' });
+      const lineage = yield* until(() => owner.client.received.find(frame => frame.requestId === 'spawn-lineage'));
+      assert.isTrue(lineage.ok);
+      const links = lineage.value as { kind: string; to: SessionKey }[];
+      assert.isTrue(links.some(link => link.kind === 'subagent' && link.to.sessionId === spawned.sessionId));
+      owner.client.send({ commandId: 'cancel-background-parent', input: parent, op: 'cancel', type: 'command' });
+      assert.strictEqual(
+        yield* until(() => owner.client.received.find(frame => frame.commandId === 'cancel-background-parent')?.status),
+        'ok',
+      );
+      yield* watcher.session(
+        parent,
+        state =>
+          state.session?.pendingClientRequest === undefined &&
+          Object.values(state.subagents).some(child => child.pendingPermission),
+      );
+      owner.client.close();
+      yield* watcher.session(parent, state => state.session === null && Object.keys(state.subagents).length === 0);
+      const still = yield* watcher.session(peer, waiting);
+      assert.strictEqual(still.session?.pendingPermission?.id, peerPending.session?.pendingPermission?.id);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live('shares an inline image by attachment ID across edits and window reconnects', () =>
+    Effect.gen(function* () {
+      const { open, port } = yield* hubWith('permission', { params: 'images=true' });
+      const ref = yield* open;
+      const first = yield* openWindow(port, 'upload');
+      first.select(ref);
+      const image = { data: 'aG9h', id: 'inline', mimeType: 'image/png', name: 'paste.png' };
+      first.client.send({ commandId: 'image', input: { ...ref, image }, op: 'uploadImage', type: 'command' });
+      assert.strictEqual(
+        yield* until(() => first.client.received.find(frame => frame.commandId === 'image')?.status),
+        'ok',
+      );
+      const { data: _, ...attachment } = image;
+      for (const version of [0, 1]) {
+        const commandId = `edit-${version}`;
+        first.client.send({
+          commandId,
+          input: { ...ref, attachments: [attachment], text: `edit ${version}`, version },
+          op: 'replaceDraft',
+          type: 'command',
+        });
+        assert.strictEqual(
+          yield* until(() => first.client.received.find(frame => frame.commandId === commandId)?.status),
+          'ok',
+        );
+      }
+      first.client.close();
+      const second = yield* openWindow(port, 'upload');
+      second.subscribe(ref);
+      const { draft } = yield* second.session(ref, state => state.draft?.text === 'edit 1');
+      assert.deepStrictEqual(draft?.attachments, [attachment]);
+      second.client.send({ commandId: 'fetch', input: { ...ref, id: image.id }, op: 'getImage', type: 'command' });
+      const result = yield* until(() => second.client.received.find(frame => frame.commandId === 'fetch'));
+      assert.deepStrictEqual(result.image, image);
+      second.client.send({
+        commandId: 'send-image',
+        input: { ...ref, version: draft!.version },
+        op: 'send',
+        type: 'command',
+      });
+      yield* second.session(ref, waiting);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('discards a partial Composer transfer and confirms Send after losing its acknowledgement', () =>
+    Effect.gen(function* () {
+      const { harness, open, port } = yield* hubWith('permission');
+      const ref = yield* open;
+      const before = yield* openWindow(port, 'reconnect');
+      before.select(ref);
+      before.subscribe(ref);
+      yield* before.session(ref, state => state.session !== null && state.draft === null);
+      const wire = JSON.stringify({
+        commandId: 'partial',
+        input: { ...ref, text: 'retain me', version: 0 },
+        op: 'replaceDraft',
+        type: 'command',
+      });
+      const split = Math.floor(wire.length / 2);
+      before.client.send({
+        commandId: 'partial',
+        count: 2,
+        data: wire.slice(0, split),
+        index: 0,
+        type: 'commandChunk',
+      });
+      before.client.close();
+      const after = yield* openWindow(port, 'reconnect');
+      after.subscribe(ref);
+      yield* after.session(ref, state => state.session !== null && state.draft === null);
+      after.client.send({ commandId: 'partial', count: 2, data: wire.slice(split), index: 1, type: 'commandChunk' });
+      assert.strictEqual(
+        yield* until(() => after.client.received.find(frame => frame.commandId === 'partial')?.status),
+        'invalid',
+      );
+      for (const [index, data] of [wire.slice(0, split), wire.slice(split)].entries()) {
+        after.client.send({ commandId: 'partial', count: 2, data, index, type: 'commandChunk' });
+      }
+      const { draft } = yield* after.session(ref, state => state.draft?.text === 'retain me');
+      const committed = yield* Deferred.make<undefined>();
+      const allowAcknowledgement = yield* Deferred.make<undefined>();
+      const { sendDraft } = harness;
+      Object.assign(harness, {
+        sendDraft: ((input, ...args) =>
+          sendDraft(
+            {
+              ...input,
+              onAccepted: Deferred.succeed(committed, undefined).pipe(
+                Effect.andThen(Deferred.await(allowAcknowledgement)),
+                Effect.andThen(input.onAccepted ?? Effect.void),
+              ),
+            },
+            ...args,
+          )) satisfies typeof sendDraft,
+      });
+      after.client.send({
+        commandId: 'submitted',
+        input: { ...ref, version: draft!.version },
+        op: 'send',
+        type: 'command',
+      });
+      yield* Deferred.await(committed);
+      after.client.close();
+      yield* Effect.promise(() => after.client.waitClosed);
+      assert.isFalse(after.client.received.some(frame => frame.commandId === 'submitted'));
+      const resumed = yield* openWindow(port, 'reconnect');
+      resumed.subscribe(ref);
+      yield* Deferred.succeed(allowAcknowledgement, undefined);
+      const accepted = yield* resumed.session(ref, waiting);
+      const message = accepted.session?.transcript.items.find(item => item.kind === 'user_message');
+      assert.deepStrictEqual(message?.acceptance, { commandId: 'submitted', draftVersion: draft!.version });
+      const observer = yield* openWindow(port, 'observer');
+      observer.subscribe(ref);
+      yield* observer.session(ref, waiting);
+      resumed.client.close();
+      const released = yield* observer.session(ref, state => state.session === null);
+      assert.deepStrictEqual(released.acceptedSends, [{ commandId: 'submitted', draftVersion: draft!.version }]);
+
+      const reconnected = yield* openWindow(port, 'reconnect');
+      reconnected.subscribe(ref);
+      const recovered = yield* reconnected.session(ref, state => state.session === null);
+      assert.deepStrictEqual(recovered.acceptedSends, released.acceptedSends);
+    }).pipe(Effect.scoped, TestClock.withLive),
+  );
+
+  it.effect('keeps an admitted Send through a reconnect before the Hub accepts it', () =>
+    Effect.gen(function* () {
+      const { harness, open, port } = yield* hubWith('permission');
+      const ref = yield* open;
+      const window = yield* openWindow(port, 'before-acceptance');
+      window.select(ref);
+      assert.strictEqual(
+        (yield* window.command('draft', 'replaceDraft', { ...ref, text: 'Keep in flight', version: 0 })).status,
+        'ok',
+      );
+      const preflight = yield* Deferred.make<undefined>();
+      const allowAcceptance = yield* Deferred.make<undefined>();
+      const { sendDraft } = harness;
+      Object.assign(harness, {
+        sendDraft: ((...args) =>
+          Deferred.succeed(preflight, undefined).pipe(
+            Effect.andThen(Deferred.await(allowAcceptance)),
+            Effect.andThen(sendDraft(...args)),
+          )) satisfies typeof sendDraft,
+      });
+      window.client.send({ commandId: 'send', input: { ...ref, version: 1 }, op: 'send', type: 'command' });
+      yield* Deferred.await(preflight);
+      window.client.close();
+      yield* Effect.promise(() => window.client.waitClosed);
+      const resumed = yield* openWindow(port, 'before-acceptance');
+      resumed.subscribe(ref);
+      const unconfirmed = yield* resumed.session(ref, state => state.draft?.version === 1);
+      assert.isUndefined(unconfirmed.acceptedSends);
+      yield* Deferred.succeed(allowAcceptance, undefined);
+      const accepted = yield* resumed.session(ref, waiting);
+      assert.deepStrictEqual(accepted.acceptedSends, [{ commandId: 'send', draftVersion: 1 }]);
+    }).pipe(Effect.scoped, TestClock.withLive),
+  );
+
+  it.live('uses the Bound Session for First Send and confirms a repeated First Send with the same ID', () =>
+    Effect.gen(function* () {
+      const { home, port } = yield* hubWith('permission');
+      const cwd = join(home, 'workspace');
+      const window = yield* openWindow(port, 'bound');
+      window.client.send({
+        commandId: 'bind',
+        input: { cwd, launchTarget: TARGET },
+        op: 'bindSession',
+        type: 'command',
+      });
+      window.client.send({
+        commandId: 'overlapping-bind',
+        input: { cwd, launchTarget: TARGET },
+        op: 'bindSession',
+        type: 'command',
+      });
+      const bound = yield* until(() => window.client.received.find(frame => frame.commandId === 'bind'));
+      const overlap = yield* until(() => window.client.received.find(frame => frame.commandId === 'overlapping-bind'));
+      assert.strictEqual(overlap.status, 'refused');
+      assert.strictEqual(bound.status, 'ok');
+      const ref = bound.session as SessionKey;
+      const send = {
+        commandId: 'first-for-bound',
+        input: { boundSessionId: ref.sessionId, cwd, launchTarget: TARGET, text: 'prompt the Bound Session' },
+        op: 'firstSend',
+        type: 'command',
+      };
+      window.client.send(send);
+      window.client.send(send);
+      yield* until(() =>
+        window.client.received.find(frame => frame.commandId === send.commandId && frame.status === 'accepted'),
+      );
+      const duplicate = yield* until(() =>
+        window.client.received.find(frame => frame.commandId === send.commandId && frame.status === 'already-accepted'),
+      );
+      assert.deepStrictEqual(duplicate.session, ref);
+      window.subscribe(ref);
+      const state = yield* window.session(ref, waiting);
+      assert.strictEqual(state.session?.transcript.items.filter(item => item.kind === 'user_message').length, 1);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live('finishes First Send in the background when the window navigates during materialization', () =>
+    Effect.gen(function* () {
+      const { harness, home, open, port } = yield* hubWith('permission');
+      const other = yield* open;
+      const window = yield* openWindow(port, 'first-send-selection');
+      const started = Deferred.makeUnsafe<undefined>();
+      const resume = Deferred.makeUnsafe<undefined>();
+      const { createSession } = harness;
+      Object.assign(harness, {
+        createSession: ((...args) =>
+          Deferred.succeed(started, undefined).pipe(
+            Effect.andThen(Deferred.await(resume)),
+            Effect.andThen(createSession(...args)),
+          )) satisfies typeof createSession,
+      });
+      window.client.send({
+        commandId: 'first-background',
+        input: { cwd: join(home, 'workspace'), launchTarget: TARGET, text: 'Open in the background' },
+        op: 'firstSend',
+        type: 'command',
+      });
+      yield* Deferred.await(started);
+      window.select(other);
+      window.client.send({
+        commandId: 'edit-other-session',
+        input: { ...other, text: 'Keep showing this Session', version: 0 },
+        op: 'replaceDraft',
+        type: 'command',
+      });
+      assert.strictEqual(
+        yield* until(() => window.client.received.find(frame => frame.commandId === 'edit-other-session')?.status),
+        'ok',
+      );
+      yield* Deferred.succeed(resume, undefined);
+      const accepted = yield* until(() => window.client.received.find(frame => frame.commandId === 'first-background'));
+      assert.strictEqual(accepted.status, 'accepted');
+      assert.isFalse(window.client.received.some(frame => frame.type === 'selectionChanged'));
+      const created = accepted.session as SessionKey;
+      window.subscribe(created);
+      const pending = yield* window.session(created, waiting);
+      assert.include(texts(pending), 'Open in the background');
+      const resumed = yield* openWindow(port, 'first-send-selection');
+      const restored = yield* until(() => resumed.client.received.find(frame => frame.type === 'windowRestored'));
+      assert.deepStrictEqual(restored.selected, other);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live('keeps an accepted First Send receipt after Window expiry and suppresses replay after deletion', () =>
+    Effect.gen(function* () {
+      const { home, port } = yield* hubWith('permission');
+      const window = yield* openWindow(port, 'first-send-expiry');
+      const send = {
+        commandId: 'first-send',
+        input: { cwd: join(home, 'workspace'), launchTarget: TARGET, text: 'Open one Session' },
+        op: 'firstSend',
+        type: 'command',
+      };
+      window.client.send(send);
+      const accepted = yield* until(() => window.client.received.find(frame => frame.commandId === send.commandId));
+      assert.strictEqual(accepted.status, 'accepted');
+      const ref = accepted.session as SessionKey;
+      const peer = yield* openWindow(port, 'first-send-peer');
+      peer.select(ref);
+      peer.subscribe(ref);
+      const pending = yield* peer.session(ref, waiting);
+      window.client.close();
+      yield* Effect.promise(() => window.client.waitClosed);
+      yield* Effect.sleep('650 millis');
+
+      const resumed = yield* openWindow(port, 'first-send-expiry');
+      resumed.client.send(send);
+      const duplicate = yield* until(() => resumed.client.received.find(frame => frame.commandId === send.commandId));
+      assert.strictEqual(duplicate.status, 'already-accepted');
+      assert.deepStrictEqual(duplicate.session, ref);
+
+      peer.client.send({
+        commandId: 'allow-first-send',
+        input: { ...ref, interactionId: pending.session!.pendingPermission!.id, optionId: 'allow' },
+        op: 'answerPermission',
+        type: 'command',
+      });
+      yield* peer.session(ref, state => state.session?.pendingClientRequest === undefined);
+      peer.client.send({ commandId: 'delete-first-send', input: ref, op: 'deleteSession', type: 'command' });
+      const deleted = yield* until(() => peer.client.received.find(frame => frame.commandId === 'delete-first-send'));
+      assert.strictEqual(deleted.status, 'ok');
+      resumed.client.send(send);
+      const replay = yield* until(() =>
+        resumed.client.received.find(frame => frame.commandId === send.commandId && frame.status === 'refused'),
+      );
+      assert.isUndefined(replay.session);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live('restores typed text without generated replay context on Rewind', () =>
+    Effect.gen(function* () {
+      const { home, port } = yield* hubWith('load-history', { params: 'rewind=true,context=true' });
+      const window = yield* openWindow(port, 'rewind');
+      const ref: SessionKey = { launchTarget: TARGET, sessionId: 'history-session-1' };
+      window.subscribe(ref);
+      assert.strictEqual(
+        (yield* window.command('import', 'importSession', { ...ref, cwd: join(home, 'workspace') })).status,
+        'ok',
+      );
+      const state = yield* window.session(ref, latest => texts(latest).includes('Four.'));
+      const message = state.session?.transcript.items.find(item => item.kind === 'user_message');
+      assert.include(message?.text, '<context');
+      assert.strictEqual((yield* window.command('rewind', 'rewind', { ...ref, itemId: message!.id })).status, 'ok');
+      const rewound = yield* window.session(ref, latest => latest.draft !== null);
+      assert.strictEqual(rewound.draft?.text, 'What is 2+2?');
+    }).pipe(Effect.scoped),
+  );
+
+  it.live('lists and imports an ACP Session, then forks it with tracked lineage', () =>
+    Effect.gen(function* () {
+      const { home, port } = yield* hubWith('load-history', { params: 'imports=true' });
+      const cwd = join(home, 'workspace');
+      const extra = join(home, 'extra');
+      mkdirSync(extra);
+      const workspaceFile = join(home, 'project.code-workspace');
+      writeFileSync(workspaceFile, JSON.stringify({ folders: [{ path: cwd }, { path: extra }] }));
+      const window = yield* openWindow(port, 'import');
+      const request = (commandId: string, op: string, input: object) => {
+        window.client.send({ commandId, input, op, type: 'command' });
+        return until(() => window.client.received.find(frame => frame.commandId === commandId));
+      };
+      const list = yield* request('list', 'listImportSessions', { cwd, launchTarget: TARGET });
+      assert.strictEqual(list.status, 'ok');
+      assert.deepStrictEqual((list.importPage as { sessions: unknown[] }).sessions, [
+        { cwd, sessionId: 'history-session-1' },
+      ]);
+      const ref: SessionKey = { launchTarget: TARGET, sessionId: 'history-session-1' };
+      const imported = yield* request('import', 'importSession', {
+        ...ref,
+        additionalDirectories: [extra],
+        cwd,
+        workspaceFile,
+      });
+      assert.strictEqual(imported.status, 'ok');
+      window.subscribe(ref);
+      const importedState = yield* window.session(ref, state => texts(state).includes('Four.'));
+      assert.deepStrictEqual(importedState.session?.additionalDirectories, [extra]);
+      assert.strictEqual(importedState.session?.workspaceFile, workspaceFile);
+      const forked = yield* request('fork', 'forkSession', { ...ref, additionalDirectories: [], cwd });
+      assert.strictEqual(forked.status, 'ok');
+      const child = forked.session as SessionKey;
+      window.subscribe(child);
+      const forkedState = yield* window.session(child, state => texts(state).includes('Four.'));
+      assert.isUndefined(forkedState.session?.additionalDirectories);
+      assert.isTrue(forkedState.session?.directoriesEdited);
+      window.client.send({ input: ref, op: 'listSessionLinks', requestId: 'lineage', type: 'store' });
+      const links = yield* until(() => window.client.received.find(frame => frame.requestId === 'lineage'));
+      assert.isTrue((links.value as { kind: string }[]).some(link => link.kind === 'fork'));
+    }).pipe(Effect.scoped),
+  );
+
   it.live('sends nothing until a window subscribes, then a snapshot and ordered changes to each window', () =>
     Effect.gen(function* () {
       const { harness, open, port } = yield* hubWith('cancel-midstream');
@@ -315,6 +2105,46 @@ describe('attachments', () => {
       yield* Effect.sleep('1200 millis');
       after.subscribe(ref);
       yield* after.session(ref, waiting);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live('cancels a native child through its ACP grant while the parent turn stays live', () =>
+    Effect.gen(function* () {
+      const { harness, open, port } = yield* hubWith('permission');
+      const parent = yield* open;
+      const window = yield* openWindow(port, 'native-cancel');
+      window.select(parent);
+      window.subscribe(parent);
+      yield* harness.prompt(parent, 'go').pipe(Effect.forkScoped);
+      yield* window.session(parent, waiting);
+      const childId = 'native-cancel-child';
+      updateHarnessSnapshot(harness.registry, TARGET, current => ({
+        ...current,
+        subagents: {
+          [childId]: {
+            ...initialSubagentSnapshot(childId, parent.sessionId),
+            capabilities: { cancel: {} },
+            state: { state: 'running' },
+          },
+        },
+      }));
+      window.client.send({
+        commandId: 'cancel-child',
+        input: { launchTarget: TARGET, sessionId: childId },
+        op: 'cancel',
+        type: 'command',
+      });
+      const result = yield* until(() => window.client.received.find(frame => frame.commandId === 'cancel-child'));
+      assert.strictEqual(result.status, 'ok');
+      const cancellations = harness.registry
+        .get(rpcWireLogAtom(TARGET))
+        .map(entry => JSON.stringify(entry.message))
+        .filter(wire => wire.includes('session/cancel'));
+      assert.lengthOf(cancellations, 1);
+      assert.include(cancellations[0], childId);
+      assert.isDefined(
+        harness.registry.get(backendHarnessSnapshotAtom(TARGET)).sessions[parent.sessionId]?.pendingPermission,
+      );
     }).pipe(Effect.scoped),
   );
 

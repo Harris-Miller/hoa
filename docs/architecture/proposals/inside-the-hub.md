@@ -213,6 +213,12 @@ The Hub records which windows are attached to which Sessions. The rules are in [
 
 ### Commands
 
+PR 4 stages `command`, `commandChunk`, `commandResult`, `selectionChanged` and `attention` on the existing protocol 8 socket. The command envelope carries a `commandId`, an operation with Schema-validated input and optional trace context. The Hub replies with a closed status. First Send and navigation commands include the Session key when one is available. A malformed command that still carries a valid ID receives an `invalid` result.
+
+The newest socket for a Window ID is its command authority. Replacement preserves admitted Hub work. An incomplete command transfer belongs to its socket and reaches admission after its ordered chunks have arrived. A transfer holds at most 32 chunks of 1 Mi characters. Cancel and Pending interaction replies can pass between chunks.
+
+The same `/mcp` endpoint accepts credentials created in the Hub for its own ACP Sessions. The Hub resolves their bound Session and runs tool logic locally. During staging it also accepts credentials registered over `/clients` and routes their tool calls to the existing webview Harness.
+
 The Hub serializes command admission and state transitions through the Harness. Once admitted, work runs in the Hub independently of the originating socket. The socket reader remains available for permission and elicitation responses, Cancel and other requests while an agent turn runs.
 
 | Group        | Commands                                                                                                                           |
@@ -226,16 +232,19 @@ The Hub serializes command admission and state transitions through the Harness. 
 | Settings     | patch User settings                                                                                                                |
 
 - **A command is refused, not reinterpreted,** when state has moved on. A Send that arrives after another window started a turn does not become a Steer.
-- **The accepted user message records the Send's `commandId` and any shared draft idempotency key.** The Harness writes them when it begins the turn, and acknowledges acceptance separately from the turn ending. After a lost acknowledgement, a matching ID or key in the fresh same-Hub snapshot confirms acceptance. An unmatched Send has an unknown outcome. That includes a first Send whose materialized Session the window cannot identify and a reconnect after a Hub restart.
+- **The accepted user message records the Send's `commandId` and any shared draft idempotency key.** The Harness writes them when it begins the turn, and acknowledges acceptance separately from the turn ending. After a lost acknowledgement, a matching ID or key in the fresh same-Hub snapshot confirms acceptance. The Session feed carries those receipts even after the Hub releases the active transcript. An unmatched Send has an unknown outcome. That includes a first Send whose materialized Session the window cannot identify and a reconnect after a Hub restart.
 - **A surviving window can offer content from an unconfirmed request.** If Send acceptance is unknown, the window offers the original text and attachments with a "may already have been sent" notice. They remain available for the user to retry explicitly. A page reload can recover Hub-accepted Session state.
 - **Nothing is resent automatically.**
+
+Archive clears Selection and keeps attachments until the Session closes, is deleted, or reaches its grace deadline. A reply to a settled Pending interaction receives `already-resolved`. First Send frees the Virtual slot once it materializes the Session, so the same window can bind another Session during the turn.
 
 ### Composer drafts
 
 - The Hub owns one unsent Composer draft per materialized Session. A draft edit replaces its text and attachments together. When ordinary edits compete, the last one committed by the Hub wins. The Session feed publishes the result to windows showing that Session.
 - A whole-draft edit carries the text and ordered attachment IDs. A window uploads bytes for a new inline image once. Later edits reuse its ID, and the Hub supplies the image to subscribers when they need it. A path-backed attachment carries an absolute file reference over `/clients`. Each window reads that file through its own Host services and shows an unavailable preview if the read fails. The shared attachment still refers to the file.
+- The Hub periodically removes unused inline uploads after giving the window time to reference them. Images used by an in-flight Steer or Rewind stay available through draft restoration.
 - Queue Edit, Cancel that unqueues a message, and Rewind update the same shared draft through the Harness. The Hub applies the resulting changes to the draft and Queued message together. A delayed edit from before an action that consumed or restored draft content is refused. Its originating window retains the attempted content for recovery.
-- Each published draft version has an idempotency key. Send, Queue and Steer take the version the window submitted. A stale submission leaves the current draft intact. When Send accepts a version, the Hub consumes it and records acceptance in the same transition. A later Send for the same accepted key receives an already accepted result. The window that started the turn remains its origin for Attention events and analytics.
+- The Session key and draft version identify submissions in the staged transport. Send, Queue and Steer take the version the window submitted. A stale submission leaves the current draft intact. When Send accepts a version, the Hub consumes it and records acceptance in the same transition. A later Send for the same accepted key receives an already accepted result. The window that started the turn remains its origin for Attention events and analytics.
 - Queue validates the resulting Queued message after appending, within the 15 MiB decoded inline image limit. Queue Edit and Cancel preserve all inline images when they restore queued content to the draft. A resulting draft above that limit stays available for editing. Send and Queue wait until the user removes enough images to fit. Cancel can still stop the turn.
 - The draft remains in Hub memory through Snooze, Provider restart, and last-attachment expiry. The Hub clears it on Session deletion or Hub exit.
 - The window owns the Virtual draft before Materialize, along with its caret, selection, and editor history.

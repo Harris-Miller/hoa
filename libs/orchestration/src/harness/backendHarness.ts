@@ -3,14 +3,14 @@
  * Live agent handles are registered with sessionRpc for the attempt's scope; every attempt ends with Connection lost.
  * Inbound session/update is forwarded whole; Session update apply owns demux.
  */
-import { connectAcpAgent } from '@lib/effect-acp';
+import { connectAcpAgent, TransportError } from '@lib/effect-acp';
 import type {
   CreateElicitationRequestBody,
   CreateElicitationResponseBody,
   RequestPermissionRequest,
   RequestPermissionResponse,
 } from '@lib/effect-acp';
-import { Cause, Effect, Exit } from 'effect';
+import { Cause, Clock, Effect, Exit } from 'effect';
 
 import {
   ACP_LAUNCH_TARGET,
@@ -67,6 +67,7 @@ export type BackendHarnessCallbacks = BackendConnectionReports & {
 };
 
 const MAX_CONNECT_ATTEMPTS = 3;
+const STABLE_CONNECTION_MS = 30_000;
 
 /** A hung CLI (auth prompt, wedged startup) must not leave a Rescan running, or its process alive, forever. */
 const RESCAN_PROBE_TIMEOUT = '2 minutes';
@@ -104,7 +105,7 @@ export const probeFreshConfigOptionIndex = Effect.fn('probeFreshConfigOptionInde
 
 /** Connect + initialize + Config probe when the index cache is missing (`usable`), then `ready`. A warm Antigravity bootstrap verifies sign-in before reporting the connection usable. */
 const bootstrapOnce = Effect.fn('bootstrapOnce', { root: true })(
-  function* (launchTarget: AgentLaunchTarget, handlers: BackendHarnessCallbacks, onReady: () => void) {
+  function* (launchTarget: AgentLaunchTarget, handlers: BackendHarnessCallbacks) {
     yield* Effect.annotateCurrentSpan({ [ACP_LAUNCH_TARGET]: launchTarget });
     yield* Effect.logInfo('ACP harness connecting');
     handlers.onPhase('connecting');
@@ -161,28 +162,38 @@ const bootstrapOnce = Effect.fn('bootstrapOnce', { root: true })(
 
     handlers.onPhase('ready');
     yield* Effect.logInfo('ACP harness ready');
-    onReady();
+    return connection.handle.exitCode;
   },
   (effect, launchTarget) =>
     effect.pipe(Effect.annotateLogs({ [ACP_LAUNCH_TARGET]: launchTarget, [CODE_NAMESPACE]: 'backendHarness' })),
 );
 
 /**
- * Spawns an ACP agent, bootstraps a session, and blocks until interrupted. Retries up to 3 times on failure.
+ * Spawns an ACP agent, bootstraps a session, and watches for process exit. Retries up to 3 times on failure.
  * Process lifetime is owned by `BackendLifecycle`; interruption kills the process tree and awaits exit.
  */
 export const runBackendHarness = Effect.fnUntraced(
   function* (launchTarget: AgentLaunchTarget, handlers: BackendHarnessCallbacks) {
-    const consecutiveFailures = { count: 0 };
+    let consecutiveFailures = 0;
     yield* Effect.logInfo('ACP harness started');
 
     // Runs until interrupted: `BackendLifecycle.stop` interrupts this fiber and awaits the scope finalizers.
     while (true) {
+      let wasStable = false;
       const exit = yield* Effect.exit(
-        bootstrapOnce(launchTarget, handlers, () => {
-          consecutiveFailures.count = 0;
+        Effect.gen(function* () {
+          const awaitExit = yield* bootstrapOnce(launchTarget, handlers);
+          const readyAt = yield* Clock.currentTimeMillis;
+          const exitCode = yield* awaitExit.pipe(
+            Effect.onExit(() =>
+              Effect.gen(function* () {
+                const exitedAt = yield* Clock.currentTimeMillis;
+                wasStable = exitedAt - readyAt >= STABLE_CONNECTION_MS;
+              }),
+            ),
+          );
+          return yield* TransportError.make({ message: `ACP child process exited with code ${String(exitCode)}` });
         }).pipe(
-          Effect.andThen(Effect.never),
           Effect.scoped,
           Effect.catchTag('MissingLaunchPrerequisite', (error: MissingLaunchPrerequisite) =>
             Effect.gen(function* () {
@@ -203,7 +214,7 @@ export const runBackendHarness = Effect.fnUntraced(
         ),
       );
       if (Exit.isSuccess(exit)) {
-        // MissingLaunchPrerequisite is terminal until Restart; Effect.never never succeeds.
+        // MissingLaunchPrerequisite and VendorNotAuthenticated are terminal until Restart.
         return;
       }
 
@@ -220,16 +231,16 @@ export const runBackendHarness = Effect.fnUntraced(
       if (failure._tag === 'NotSignedIn') {
         return;
       }
-      consecutiveFailures.count += 1;
-      if (consecutiveFailures.count >= MAX_CONNECT_ATTEMPTS) {
+      consecutiveFailures = wasStable ? 1 : consecutiveFailures + 1;
+      if (consecutiveFailures >= MAX_CONNECT_ATTEMPTS) {
         yield* Effect.logFatal('ACP harness exhausted connect retries').pipe(
-          Effect.annotateLogs({ attempts: consecutiveFailures.count }),
+          Effect.annotateLogs({ attempts: consecutiveFailures }),
         );
         return;
       }
 
       yield* Effect.logWarning('ACP harness retrying connect').pipe(
-        Effect.annotateLogs({ attempt: consecutiveFailures.count, [RETRY_MAX_ATTEMPTS]: MAX_CONNECT_ATTEMPTS }),
+        Effect.annotateLogs({ attempt: consecutiveFailures, [RETRY_MAX_ATTEMPTS]: MAX_CONNECT_ATTEMPTS }),
       );
       yield* Effect.sleep('1 second');
     }
