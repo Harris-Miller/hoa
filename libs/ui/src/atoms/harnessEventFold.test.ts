@@ -17,12 +17,12 @@ import type { BackendConnectionReports } from '@lib/orchestration/harness/sessio
 import { getPromptSpan, sendPrompt } from '@lib/orchestration/harness/sessionRpc';
 import type { SubagentResult } from '@lib/orchestration/harness/subagentResult';
 import { buildLegacySubagentResult as buildSubagentResult } from '@lib/orchestration/harness/subagentResult.testing';
+import { claudeSubagentSessionUpdates as fixture } from '@lib/orchestration/harness/subagentUpdates.testing';
 import type { Tracer } from 'effect';
 import { Effect, Layer, Option } from 'effect';
 import { AsyncResult, AtomRegistry } from 'effect/reactivity';
 import { vi } from 'vitest';
 
-import fixture from '../../fixtures/claude_subagent_session_updates.json' with { type: 'json' };
 import { commandCatalogAtom, configOptionIndexAtom } from './backendState.atoms.ts';
 import { connectFakeAgent, enableProviders, installFakeAgent } from './fakeAgent.testing.ts';
 import { makeHarnessEventFold } from './harnessEventFold.ts';

@@ -1,10 +1,11 @@
 import { join, sep } from 'node:path';
 
 import { assert, describe, it } from '@effect/vitest';
-import type {
-  NormalizedBooleanConfigOption,
-  NormalizedSelectConfigOption,
-} from '@lib/orchestration/harness/acpSessionBootstrap';
+import { Effect, Exit } from 'effect';
+import { layerNoop } from 'effect/FileSystem';
+
+import type { NormalizedBooleanConfigOption, NormalizedSelectConfigOption } from './acpSessionBootstrap.ts';
+import { effortOption, modelSelectOption, rowIds } from './configOptionIndex.testing.ts';
 import {
   configOptionIndexIsNonempty,
   ConfigProbeError,
@@ -13,11 +14,7 @@ import {
   runAuthProbe,
   runConfigProbe,
   runFullConfigProbe,
-} from '@lib/orchestration/harness/configProbe';
-import { Effect, Exit } from 'effect';
-import { layerNoop } from 'effect/FileSystem';
-
-import { effortOption, modelSelectOption, rowIds } from './configOptionIndexFixtures.ts';
+} from './configProbe.ts';
 
 const selectOption = (id: string, currentValue: string, choices: readonly string[]): NormalizedSelectConfigOption => ({
   choices: choices.map(choice => ({ id: choice, name: choice })),

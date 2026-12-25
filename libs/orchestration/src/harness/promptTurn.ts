@@ -43,7 +43,7 @@ import { Clock, Effect, Exit, Option, Schema, Stream } from 'effect';
 import { AtomRegistry } from 'effect/reactivity';
 
 import { sessionAttributes, STEERING_OUTCOME } from '../telemetryKeys.ts';
-import type { AgentLaunchTarget } from './agentLaunchTarget.ts';
+import type { AgentLaunchTarget, SessionRef } from './agentLaunchTarget.ts';
 import { sessionFailureOf } from './airMeta.ts';
 import type { ComposerAction } from './composerAction.ts';
 import type { ComposerImageAttachment } from './composerImageAttachment.ts';
@@ -132,10 +132,13 @@ export type PromptTurnHooks<R> = {
   /** The turn-end Attention event. */
   readonly onTurnEndAttention: (
     registry: Registry,
-    target: { readonly launchTarget: AgentLaunchTarget; readonly sessionId: string },
+    target: SessionRef,
     stopReason: StopReason,
   ) => Effect.Effect<unknown, never, R>;
 };
+
+/** Whether a turn ending with this stop reason is an Attention event. */
+export const isAttentionStopReason = (stopReason: StopReason): boolean => stopReason !== 'cancelled';
 
 /** How long the Steer fallback waits for the ended turn's `session/prompt` response. */
 const ENDED_TURN_TIMEOUT = '5 seconds';
@@ -188,7 +191,7 @@ const runPrompt = Effect.fnUntraced(function* <R>(
   if (Exit.isSuccess(exit)) {
     const { stopReason } = exit.value;
     const failure = Option.getOrUndefined(sessionFailureOf(exit.value._meta));
-    if (notifyTurnEnd && stopReason !== 'cancelled') {
+    if (notifyTurnEnd && isAttentionStopReason(stopReason)) {
       yield* Effect.forkDetach(hooks.onTurnEndAttention(registry, { launchTarget, sessionId }, stopReason));
     }
     return {

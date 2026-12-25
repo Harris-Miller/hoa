@@ -26,7 +26,7 @@ const toolCallDuration = Metric.histogram('hub.tool_call.duration', {
  * that (invalid arguments) is told apart from one after it.
  */
 export class RoutingMark extends Context.Service<RoutingMark, { readonly mark: () => void }>()(
-  '@lib/hub/RoutingMark',
+  '@apps/hub/RoutingMark',
 ) {}
 
 /** Marks the span failed without carrying any text (a plain error would put its message on the span). */

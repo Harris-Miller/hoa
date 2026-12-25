@@ -1,6 +1,14 @@
 import { assert, describe, it } from '@effect/vitest';
-import * as telemetryKeys from '@lib/orchestration/telemetryKeys';
-import { HUB_OUTCOME, HUB_TOOL, sessionAttributes } from '@lib/orchestration/telemetryKeys';
+
+import * as telemetryKeys from './telemetryKeys.ts';
+import {
+  ACP_LAUNCH_TARGET,
+  ACP_PARENT_SESSION_ID,
+  ACP_SESSION_ID,
+  HUB_OUTCOME,
+  HUB_TOOL,
+  sessionAttributes,
+} from './telemetryKeys.ts';
 
 describe('telemetry keys', () => {
   it('every exported key follows one convention: dot-separated lowercase namespaces, snake_case leaves', () => {
@@ -19,13 +27,20 @@ describe('telemetry keys', () => {
 
   it('sessionAttributes names the launch target, the session and (a Spawned subagent session) its parent', () => {
     assert.deepStrictEqual(sessionAttributes('codex-acp', 's1'), {
-      'acp.launch_target': 'codex-acp',
-      'acp.session.id': 's1',
+      [ACP_LAUNCH_TARGET]: 'codex-acp',
+      [ACP_SESSION_ID]: 's1',
     });
     assert.deepStrictEqual(sessionAttributes('codex-acp', 's1', 'p1'), {
-      'acp.launch_target': 'codex-acp',
-      'acp.session.id': 's1',
-      'acp.session.parent_id': 'p1',
+      [ACP_LAUNCH_TARGET]: 'codex-acp',
+      [ACP_SESSION_ID]: 's1',
+      [ACP_PARENT_SESSION_ID]: 'p1',
+    });
+  });
+
+  it('omits oversized session and parent IDs', () => {
+    const oversized = 'x'.repeat(129);
+    assert.deepStrictEqual(sessionAttributes('codex-acp', oversized, oversized), {
+      [ACP_LAUNCH_TARGET]: 'codex-acp',
     });
   });
 });

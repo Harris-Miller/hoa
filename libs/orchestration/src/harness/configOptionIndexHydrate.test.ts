@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest';
-import { mergeConfigOptionIndex } from '@lib/orchestration/harness/configOptionIndexHydrate';
 
-import { effortOption, modelSelectOption, rowIds } from './configOptionIndexFixtures.ts';
+import { effortOption, modelSelectOption, rowIds } from './configOptionIndex.testing.ts';
+import { mergeConfigOptionIndex } from './configOptionIndexHydrate.ts';
 
 describe('mergeConfigOptionIndex', () => {
   it('session/new seeds default row and model list from nothing', () => {

@@ -3,10 +3,10 @@ import { initialBackendHarnessSnapshot, initialSessionSnapshot } from '@lib/orch
 import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
 import { applyLiveSessionUpdate } from '@lib/orchestration/harness/harnessStateTransitions';
 import { initialSubagentSnapshot } from '@lib/orchestration/harness/subagent';
+import { claudeSubagentSessionUpdates as fixture } from '@lib/orchestration/harness/subagentUpdates.testing';
 import type { Atom } from 'effect/reactivity';
 import { AtomRegistry } from 'effect/reactivity';
 
-import fixture from '../../fixtures/claude_subagent_session_updates.json' with { type: 'json' };
 import {
   selectedAtom,
   selectedBackendHarnessCanForkAtom,

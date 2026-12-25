@@ -1,8 +1,11 @@
 import { assert, describe, it } from '@effect/vitest';
 
+import { ACP_FORK_SOURCE_SESSION_ID, ACP_FORKED_SESSION_ID } from '../telemetryKeys.ts';
 import type { AcpTelemetry } from './acpTelemetry.ts';
 import {
   elicitationTelemetry,
+  forkResponseTelemetry,
+  forkSourceTelemetry,
   permissionTelemetry,
   promptResponseTelemetry,
   sessionUpdateTelemetry,
@@ -157,5 +160,21 @@ describe('promptResponseTelemetry', () => {
       ),
       { 'acp.stopReason': 'end_turn', 'acp.usage.inputTokens': 10, 'acp.usage.outputTokens': 4 },
     );
+  });
+});
+
+describe('forkResponseTelemetry', () => {
+  it('keeps only a bounded forked session id', () => {
+    assert.deepStrictEqual(plain(forkResponseTelemetry({ sessionId: 'x'.repeat(128), title: CANARY })), {
+      [ACP_FORKED_SESSION_ID]: 'x'.repeat(128),
+    });
+    assert.deepStrictEqual(plain(forkResponseTelemetry({ sessionId: 'x'.repeat(129) })), {});
+    assert.deepStrictEqual(plain(forkResponseTelemetry({})), {});
+  });
+
+  it('keeps only a bounded source session id', () => {
+    const sourceId = 'x'.repeat(128);
+    assert.deepStrictEqual(plain(forkSourceTelemetry(sourceId)), { [ACP_FORK_SOURCE_SESSION_ID]: sourceId });
+    assert.deepStrictEqual(plain(forkSourceTelemetry(`${sourceId}x`)), {});
   });
 });

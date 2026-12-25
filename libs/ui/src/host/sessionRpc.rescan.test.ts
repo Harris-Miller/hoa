@@ -1,4 +1,5 @@
 import { assert, describe, it } from '@effect/vitest';
+import { effortOption, modelSelectOption } from '@lib/orchestration/harness/configOptionIndex.testing';
 import type { ConfigIndexEvent } from '@lib/orchestration/harness/configOptionIndexHydrate';
 import { mergeConfigOptionIndex } from '@lib/orchestration/harness/configOptionIndexHydrate';
 import type { ConfigOptionIndex } from '@lib/orchestration/harness/configProbe';
@@ -11,7 +12,6 @@ import {
 } from '@lib/orchestration/harness/sessionRpc';
 import { Deferred, Effect, Exit, Fiber, Scope } from 'effect';
 
-import { effortOption, modelSelectOption } from './configOptionIndexFixtures.ts';
 import { hubMcpSessions } from './hubSessions.ts';
 
 const LT = 'codex-acp' as const;

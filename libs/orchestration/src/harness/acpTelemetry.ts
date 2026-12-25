@@ -9,6 +9,8 @@ import { PermissionOptionKind } from '@lib/effect-acp';
 import type { StopReason } from '@lib/effect-acp';
 import { Predicate, Schema } from 'effect';
 
+import { ACP_FORK_SOURCE_SESSION_ID, ACP_FORKED_SESSION_ID, boundedAcpTelemetryId } from '../telemetryKeys.ts';
+
 declare const acpTelemetryBrand: unique symbol;
 
 /** Span attributes / log fields built only by a projection in this module. */
@@ -60,18 +62,12 @@ const PermissionOutcome = Schema.Literals(['cancelled', 'selected']);
 const ElicitationMode = Schema.Literals(['form', 'url']);
 const ElicitationAction = Schema.Literals(['accept', 'cancel', 'decline']);
 
-/** Longest id kept; an id is an identifier, not a place for an Agent to put text. */
-const MAX_ID_LENGTH = 128;
-
 /** A value outside the ACP literal set. */
 type Unrecognized = 'unrecognized';
 
 /** A literal from `schema`'s set, `unrecognized` for any other value, `undefined` when absent. */
 const literalOrOther = <A extends string>(schema: Schema.Codec<A>, value: unknown): A | Unrecognized | undefined =>
   value === undefined || value === null ? undefined : Schema.is(schema)(value) ? value : 'unrecognized';
-
-const idOf = (value: unknown): string | undefined =>
-  Predicate.isString(value) && value.length > 0 && value.length <= MAX_ID_LENGTH ? value : undefined;
 
 const countOf = (value: unknown): number | undefined => (Array.isArray(value) ? value.length : undefined);
 
@@ -99,7 +95,7 @@ export const summarizeSessionUpdate = (update: unknown): SessionUpdateSummary =>
   }
   const kind = literalOrOther(SessionUpdateKind, update.sessionUpdate) ?? 'unrecognized';
   if (kind === 'tool_call' || kind === 'tool_call_update') {
-    const toolCallId = idOf(update.toolCallId);
+    const toolCallId = boundedAcpTelemetryId(update.toolCallId);
     const toolKind = literalOrOther(ToolKind, update.kind);
     const toolStatus = literalOrOther(ToolCallStatus, update.status);
     const locations = countOf(update.locations);
@@ -172,7 +168,7 @@ export const permissionTelemetry = (request: unknown, response?: unknown): AcpTe
     'acp.permission.selected':
       outcomeKind === 'selected' && outcome !== undefined ? selectedOptionKind(options, outcome.optionId) : undefined,
     'acp.tool.kind': literalOrOther(ToolKind, toolCall.kind),
-    'acp.toolCallId': idOf(toolCall.toolCallId),
+    'acp.toolCallId': boundedAcpTelemetryId(toolCall.toolCallId),
   });
 };
 
@@ -193,6 +189,16 @@ const USAGE_FIELDS = [
   'thoughtTokens',
   'totalTokens',
 ] as const;
+
+/** A `session/fork` response: the new session's id. */
+export const forkResponseTelemetry = (response: unknown): AcpTelemetry =>
+  telemetry({
+    [ACP_FORKED_SESSION_ID]: Predicate.isObject(response) ? boundedAcpTelemetryId(response.sessionId) : undefined,
+  });
+
+/** The source session named by a fork. */
+export const forkSourceTelemetry = (sessionId: string): AcpTelemetry =>
+  telemetry({ [ACP_FORK_SOURCE_SESSION_ID]: boundedAcpTelemetryId(sessionId) });
 
 /** A `session/prompt` response: stop reason and token counts. */
 export const promptResponseTelemetry = (response: { readonly stopReason: StopReason; readonly usage?: unknown }) =>

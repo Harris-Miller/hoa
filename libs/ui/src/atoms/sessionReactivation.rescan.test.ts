@@ -3,6 +3,7 @@ import { join, sep } from 'node:path';
 import { assert, describe, it } from '@effect/vitest';
 import { initialSessionSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
 import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTarget';
+import { effortOption, modelSelectOption } from '@lib/orchestration/harness/configOptionIndex.testing';
 import { mergeConfigOptionIndex } from '@lib/orchestration/harness/configOptionIndexHydrate';
 import type { ConfigIndexEvent } from '@lib/orchestration/harness/configOptionIndexHydrate';
 import type { ConfigOptionIndex } from '@lib/orchestration/harness/configProbe';
@@ -12,7 +13,6 @@ import { createSession, setConfigOption } from '@lib/orchestration/harness/sessi
 import { Deferred, Effect, Exit, Fiber, Scope } from 'effect';
 import type { AtomRegistry } from 'effect/reactivity';
 
-import { effortOption, modelSelectOption } from '../host/configOptionIndexFixtures.ts';
 /** Rescan models: a changed catalog restarts the live Provider (so it can use the new models and stops re-publishing the stale list). */
 import { hubMcpSessions } from '../host/hubSessions.ts';
 import { backendHarnessSnapshotAtom, configOptionIndexAtom } from './backendState.atoms.ts';
