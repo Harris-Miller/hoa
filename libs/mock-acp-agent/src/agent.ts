@@ -370,6 +370,10 @@ export const makeMockAgent = (scenario: Scenario): AgentApp => {
           });
         }
         await announceCursors(client, params.sessionId, state.history);
+        const replayInfo = scenario.sessions[params.sessionId]?.replayInfo;
+        if (replayInfo !== undefined) {
+          await update(client, params.sessionId, { ...replayInfo, sessionUpdate: 'session_info_update' });
+        }
         return { configOptions: state.configOptions.map(toWire) };
       })
       .onRequest(methods.agent.session.setConfigOption, ({ params }) => {

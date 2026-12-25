@@ -2221,11 +2221,24 @@ await import(${JSON.stringify(pathToFileURL(MOCK_ENTRY).href)});`,
           );
         }) satisfies typeof promptTurn,
       });
+      const cwd = join(home, 'workspace');
+      const project = yield* window.store<StoreProject>('destination-project', 'ensureProject', {
+        cwd: join(home, 'destination'),
+      });
+      const workstream = yield* window.store<{ id: string }>('workstream', 'createWorkstream', { name: 'Source work' });
+      yield* window.store('source-row', 'createTrackedSession', {
+        launchTarget: TARGET,
+        membership: { _tag: 'projectless' },
+        origin: 'imported',
+        record: { cwd, sessionId: source.sessionId },
+        workstreamId: workstream.id,
+      });
       const destination = {
         background: true,
         config: { model: 'mock-model' },
         mode: 'implement_plan',
         planFile: join(home, 'plan.md'),
+        projectId: project.id,
         target: TARGET,
       };
       const started = yield* window.command('handoff', 'startHandoff', { ...source, ...destination });
@@ -2263,6 +2276,13 @@ await import(${JSON.stringify(pathToFileURL(MOCK_ENTRY).href)});`,
       assert.notDeepEqual(target, started.session);
       window.subscribe(target);
       const state = yield* window.session(target, waiting);
+      assert.lengthOf(completions(), 0);
+      const tracked = yield* window.store<readonly StoreTrackedSession[]>('target-rows', 'listTrackedSessions', {
+        launchTarget: TARGET,
+      });
+      const row = tracked.find(candidate => candidate.sessionId === target.sessionId);
+      assert.strictEqual(row?.projectId, project.id);
+      assert.strictEqual(row?.workstreamId, workstream.id);
       assert.isTrue(
         state.session?.configuration?.some(option => option.id === 'model' && option.currentValue === 'mock-model'),
       );
@@ -2286,10 +2306,54 @@ await import(${JSON.stringify(pathToFileURL(MOCK_ENTRY).href)});`,
         launchTarget: TARGET,
         mode: 'implement_plan',
         sequence: 1,
+        source,
       });
       assert.lengthOf(completions(), 1);
       assert.strictEqual((yield* window.command('retry-finished', 'retryHandoff', source)).status, 'refused');
+      window.client.close();
+      const reconnected = yield* openWindow(port, 'late-handoff-failure');
+      const replayed = yield* until(() =>
+        reconnected.client.received.find(
+          frame => frame.type === 'attention' && (frame.event as { kind: string }).kind === 'handoff-completed',
+        ),
+      );
+      assert.deepStrictEqual(replayed.event, completed.event);
     }).pipe(Effect.scoped, TestClock.withLive),
+  );
+
+  it.live('keeps a cleared Workspace directory list when a Handoff inherits its source', () =>
+    Effect.gen(function* () {
+      const { home, open, port } = yield* hubWith('permission', { localMcp: true });
+      const source = yield* open;
+      const window = yield* openWindow(port, 'handoff-directories');
+      const cwd = join(home, 'workspace');
+      const workspaceFile = join(home, 'project.code-workspace');
+      writeFileSync(workspaceFile, JSON.stringify({ folders: [{ path: cwd }, { path: join(home, 'extra') }] }));
+      yield* window.store('track-source', 'createTrackedSession', {
+        launchTarget: TARGET,
+        membership: { _tag: 'projectless' },
+        origin: 'imported',
+        record: { cwd, directoriesEdited: true, sessionId: source.sessionId, workspaceFile },
+      });
+      window.select(source);
+      const result = yield* window.command('handoff', 'startHandoff', {
+        ...source,
+        additionalDirectories: [],
+        background: true,
+        mode: 'implement_plan',
+        planFile: join(home, 'plan.md'),
+        target: TARGET,
+        workspaceFile,
+      });
+      assert.strictEqual(result.status, 'accepted');
+      const rows = yield* window.store<readonly StoreTrackedSession[]>('target-rows', 'listTrackedSessions', {
+        launchTarget: TARGET,
+      });
+      const target = rows.find(row => row.sessionId === (result.session as SessionKey).sessionId);
+      assert.strictEqual(target?.payload.directoriesEdited, true);
+      assert.isUndefined(target?.payload.additionalDirectories);
+      assert.strictEqual(target?.payload.workspaceFile, workspaceFile);
+    }).pipe(Effect.scoped),
   );
 
   it.effect('refuses a source-prompting Handoff before dispatch when the Session has no Hub credential', () =>
@@ -2831,9 +2895,119 @@ await import(${JSON.stringify(pathToFileURL(MOCK_ENTRY).href)});`,
     }).pipe(Effect.scoped),
   );
 
+  it.live('refuses a second Confirm until load settles and creates a Workspace Project only on success', () =>
+    Effect.gen(function* () {
+      const loading = Deferred.makeUnsafe<undefined>();
+      const finish = Deferred.makeUnsafe<undefined>();
+      const { home, port } = yield* hubWith('load-history', {
+        beforeMcpBind: sessionId =>
+          sessionId === 'history-session-1'
+            ? Deferred.succeed(loading, undefined).pipe(Effect.andThen(Deferred.await(finish)))
+            : Effect.void,
+      });
+      const cwd = join(home, 'workspace');
+      const workspaceProjectCwd = join(home, 'repo');
+      const ref = { launchTarget: TARGET, sessionId: 'history-session-1' };
+      const first = yield* openWindow(port, 'confirm-first');
+      const second = yield* openWindow(port, 'confirm-second');
+      assert.strictEqual(
+        (yield* first.command('bad-folder', 'importSession', {
+          ...ref,
+          cwd: join(home, 'missing'),
+          workspaceProjectCwd,
+        })).status,
+        'refused',
+      );
+      const confirm = first.command('confirm', 'importSession', { ...ref, cwd, workspaceProjectCwd });
+      yield* Deferred.await(loading);
+      assert.strictEqual(
+        (yield* second.command('duplicate', 'importSession', { ...ref, cwd, workspaceProjectCwd })).status,
+        'refused',
+      );
+      assert.deepStrictEqual(yield* second.store('before-projects', 'listProjects', {}), []);
+      assert.deepStrictEqual(yield* second.store('before-rows', 'listTrackedSessions', { launchTarget: TARGET }), []);
+      yield* Deferred.succeed(finish, undefined);
+      assert.strictEqual((yield* confirm).status, 'ok');
+      const projects = yield* second.store<readonly StoreProject[]>('after-projects', 'listProjects', {});
+      const [row] = yield* second.store<readonly StoreTrackedSession[]>('after-rows', 'listTrackedSessions', {
+        launchTarget: TARGET,
+      });
+      assert.strictEqual(projects.find(project => project.id === row.projectId)?.cwd, workspaceProjectCwd);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live('keeps an independent Tracked session that arrives during Import replay', () =>
+    Effect.gen(function* () {
+      const loading = Deferred.makeUnsafe<undefined>();
+      const finish = Deferred.makeUnsafe<undefined>();
+      const { home, port } = yield* hubWith('load-history', {
+        beforeMcpBegin: () => Deferred.succeed(loading, undefined).pipe(Effect.andThen(Deferred.await(finish))),
+        params: 'replayInfo=true',
+      });
+      const ref = { launchTarget: TARGET, sessionId: 'history-session-1' };
+      const cwd = join(home, 'workspace');
+      const first = yield* openWindow(port, 'import-independent');
+      const second = yield* openWindow(port, 'track-independent');
+      first.client.send({ feed: { kind: 'summary' }, type: 'subscribe' });
+      const confirm = first.command('confirm', 'importSession', {
+        ...ref,
+        cwd,
+        listed: { title: 'Listed' },
+        workspaceProjectCwd: join(home, 'repo'),
+      });
+      yield* Deferred.await(loading);
+      const { session } = yield* second.store<{ session: StoreTrackedSession }>('track', 'createTrackedSession', {
+        launchTarget: TARGET,
+        membership: { _tag: 'projectless' },
+        origin: 'unknown',
+        record: { cwd, sessionId: ref.sessionId, title: 'Independent title' },
+      });
+      yield* first.summary(state => JSON.stringify(state).includes('Independent title'));
+      yield* Deferred.succeed(finish, undefined);
+      assert.strictEqual((yield* confirm).status, 'ok');
+      const rows = yield* second.store<readonly StoreTrackedSession[]>('rows', 'listTrackedSessions', {
+        launchTarget: TARGET,
+      });
+      assert.deepStrictEqual(rows, [session]);
+      assert.deepStrictEqual(yield* second.store('projects', 'listProjects', {}), []);
+      const latest = yield* first.summary(
+        state => state.providers[TARGET].sessions[ref.sessionId]?.status === 'active',
+      );
+      assert.include(JSON.stringify(latest), 'Independent title');
+    }).pipe(Effect.scoped),
+  );
+
+  it.live('drops an uncommitted import on last attachment expiry and lets another window retry', () =>
+    Effect.gen(function* () {
+      const loading = Deferred.makeUnsafe<undefined>();
+      const revoked: string[] = [];
+      let blockFirst = true;
+      const { home, port } = yield* hubWith('load-history', {
+        beforeMcpBind: sessionId =>
+          Effect.suspend(() => {
+            if (sessionId !== 'history-session-1' || !blockFirst) return Effect.void;
+            blockFirst = false;
+            return Deferred.succeed(loading, undefined).pipe(Effect.andThen(Effect.never));
+          }),
+        revoked,
+      });
+      const ref = { launchTarget: TARGET, sessionId: 'history-session-1' };
+      const input = { ...ref, cwd: join(home, 'workspace'), workspaceProjectCwd: join(home, 'repo') };
+      const first = yield* openWindow(port, 'orphan-import');
+      first.client.send({ commandId: 'confirm', input, op: 'importSession', type: 'command' });
+      yield* Deferred.await(loading);
+      first.client.close();
+      yield* until(() => (revoked.includes(ref.sessionId) ? true : undefined));
+      const second = yield* openWindow(port, 'retry-import');
+      assert.deepStrictEqual(yield* second.store('projects', 'listProjects', {}), []);
+      assert.deepStrictEqual(yield* second.store('rows', 'listTrackedSessions', { launchTarget: TARGET }), []);
+      assert.strictEqual((yield* second.command('retry', 'importSession', input)).status, 'ok');
+    }).pipe(Effect.scoped),
+  );
+
   it.live('lists and imports an ACP Session, then forks it with tracked lineage', () =>
     Effect.gen(function* () {
-      const { home, port } = yield* hubWith('load-history', { params: 'imports=true' });
+      const { home, port } = yield* hubWith('load-history', { params: 'imports=true,replayInfo=true' });
       const cwd = join(home, 'workspace');
       const extra = join(home, 'extra');
       mkdirSync(extra);
@@ -2854,9 +3028,34 @@ await import(${JSON.stringify(pathToFileURL(MOCK_ENTRY).href)});`,
         ...ref,
         additionalDirectories: [extra],
         cwd,
+        listed: {
+          _meta: {
+            jetbrains: { air: { archived: true, forkedFrom: 'original', lastPromptAt: '2025-03-01T12:00:00Z' } },
+          },
+          title: 'Listed title',
+          updatedAt: '2025-03-01T12:00:00Z',
+        },
         workspaceFile,
       });
       assert.strictEqual(imported.status, 'ok');
+      const [importRow] = yield* window.store<readonly StoreTrackedSession[]>('import-row', 'listTrackedSessions', {
+        launchTarget: TARGET,
+      });
+      assert.include(decodeHistoryEntry(importRow.payload), {
+        lastPromptTime: '2025-03-01T12:00:00Z',
+        title: 'Replayed title',
+        updatedAt: '2025-03-02T12:00:00Z',
+      });
+      assert.isUndefined(decodeHistoryEntry(importRow.payload).archived);
+      const importedLinks = yield* window.store<readonly { kind: string; from: SessionKey }[]>(
+        'import-lineage',
+        'listSessionLinks',
+        ref,
+      );
+      assert.includeDeepMembers(
+        importedLinks.map(({ kind, from }) => ({ kind, from })),
+        [{ kind: 'fork', from: { launchTarget: TARGET, sessionId: 'original' } }],
+      );
       window.subscribe(ref);
       const importedState = yield* window.session(ref, state => texts(state).includes('Four.'));
       assert.deepStrictEqual(importedState.session?.additionalDirectories, [extra]);

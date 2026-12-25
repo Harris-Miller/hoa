@@ -1,12 +1,8 @@
 import { assert, describe, it } from '@effect/vitest';
+import { listSessionsPayload } from '@lib/orchestration/harness/listSessionPages';
 
 import { directoryProject } from './project.testing.ts';
-import {
-  listSessionsPayload,
-  rowInSessionListScope,
-  scopeReadsProjects,
-  sessionListScopeFromPaths,
-} from './sessionListScope.ts';
+import { rowInSessionListScope, scopeReadsProjects, sessionListScopeFromPaths } from './sessionListScope.ts';
 
 describe('sessionListScope', () => {
   it('only the Projects scope lists every Project; vscode scopes never do', () => {

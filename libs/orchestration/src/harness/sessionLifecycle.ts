@@ -143,6 +143,8 @@ type ReopenFolder =
 
 export type ReopenOptions<R = HostServices> = ReopenFolder & {
   readonly forceLoad?: true;
+  /** Import owns this replay. A History row that arrives independently keeps its metadata. */
+  readonly provisional?: true;
   /** Used only when the Session has no History row (Import before its commit). */
   readonly candidate?: NormalizedSessionInfo;
   /**
@@ -205,7 +207,10 @@ export const makeSessionLifecycle = <EUnavailable, RCancel, RClear, RDirectories
       });
     }
     const useResume = mode === 'resume';
-    const historyEntry = snapshot.sessionHistory.find(entry => entry.sessionId === arg.sessionId) ?? options.candidate;
+    const historyEntry =
+      options.provisional === true
+        ? options.candidate
+        : (snapshot.sessionHistory.find(entry => entry.sessionId === arg.sessionId) ?? options.candidate);
     // A move's destination wins. Otherwise the cached snapshot's cwd does, unless a move since undone stamped it.
     const reopenCwd = options.liveCwd === undefined ? historyEntry?.reopenCwd : undefined;
     // Never swapped for another folder: a move's destination, or the one the caller expects.
@@ -221,7 +226,9 @@ export const makeSessionLifecycle = <EUnavailable, RCancel, RClear, RDirectories
     const reopenPrompt = normalizeSystemPrompt(existingSession?.systemPrompt ?? historyEntry?.systemPrompt);
     if (historyEntry?.archived === true) {
       // Unarchive first; the agent-side call is best-effort, so a failure never blocks opening the session.
-      updateHarnessSnapshot(registry, arg.launchTarget, current => setSessionArchived(current, arg.sessionId, false));
+      if (options.provisional !== true) {
+        updateHarnessSnapshot(registry, arg.launchTarget, current => setSessionArchived(current, arg.sessionId, false));
+      }
       if (snapshot.agentCapabilities.sessionArchive) {
         yield* unarchiveOnAgent(arg.launchTarget, arg.sessionId).pipe(
           Effect.catchCause(cause =>
@@ -333,7 +340,8 @@ export const makeSessionLifecycle = <EUnavailable, RCancel, RClear, RDirectories
         cwd,
         useResume ? 'resume' : 'load',
         directories,
-        options.candidate !== undefined && !current.sessionHistory.some(entry => entry.sessionId === arg.sessionId),
+        options.provisional === true ||
+          (options.candidate !== undefined && !current.sessionHistory.some(entry => entry.sessionId === arg.sessionId)),
         pinnedCwd !== undefined || (options.liveCwd !== undefined && existingSession?.cwdFromMove === true),
       ),
     );

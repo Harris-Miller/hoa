@@ -1215,19 +1215,20 @@ const applyRootSessionUpdate = (
             sessionChanged = true;
           }
         } else {
-          // No History row yet (an Import still loading): keep what the replay says for the commit.
+          // Keep provisional replay metadata separate from any row another window tracked during Import.
           const replayInfo =
-            base.status === 'activating' && !history.some(entry => entry.sessionId === sessionId)
+            base.status === 'activating' &&
+            (base.provisional === true || !history.some(entry => entry.sessionId === sessionId))
               ? mergeReplayInfo(next.replayInfo, update)
               : next.replayInfo;
           if (replayInfo !== next.replayInfo) {
             next = { ...next, replayInfo };
             sessionChanged = true;
           }
-          if (typeof update.title === 'string') {
+          if (base.provisional !== true && typeof update.title === 'string') {
             sessionHistory = applySessionInfoTitle(history, sessionId, update.title);
           }
-          if (typeof update.updatedAt === 'string') {
+          if (base.provisional !== true && typeof update.updatedAt === 'string') {
             sessionHistory = touchHistoryUpdatedAt(sessionHistory ?? history, sessionId, update.updatedAt);
           }
         }

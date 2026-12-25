@@ -6,7 +6,9 @@ import { airRowMetaOf } from '@lib/orchestration/harness/airMeta';
 import { closeOnAgent } from '@lib/orchestration/harness/closeOnAgent';
 import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
 import { dropSessionEntry } from '@lib/orchestration/harness/harnessStateTransitions';
-import { withArchived } from '@lib/orchestration/harness/historyEntry';
+import { encodeHistoryEntry, withArchived } from '@lib/orchestration/harness/historyEntry';
+import { isRecord } from '@lib/orchestration/harness/isRecord';
+import { listSessionsPayload } from '@lib/orchestration/harness/listSessionPages';
 import { normalizeSessionDirectories, omitSessionDirectories } from '@lib/orchestration/harness/sessionDirectories';
 import { listSessionsPage } from '@lib/orchestration/harness/sessionRpc';
 /** Import: owns Session History listing (the only other `session/list` is the warm Antigravity sign-in check). Pages every usable launch target of one cwd and confirms a row into a Tracked session. */
@@ -30,20 +32,23 @@ import {
 } from '../host/importSessions.ts';
 import type { ImportState } from '../host/importSessions.ts';
 import type { SessionTarget } from '../host/projectSessions.ts';
-import { listSessionsPayload } from '../host/sessionListScope.ts';
 import {
   backendHarnessSnapshotAtom,
   requireLaunchTargetUsable,
   selectedAtom,
   unifiedSessionHistoryAtom,
 } from './backendState.atoms.ts';
-import { activeProjectsAtom } from './projectsState.atoms.ts';
+import {
+  activeProjectsAtom,
+  projectsAtom,
+  windowProjectFolderAtom,
+  windowProjectIdAtom,
+} from './projectsState.atoms.ts';
 import { reopenSession } from './sessionLifecycle.ts';
 import type { ReopenResult } from './sessionLifecycle.ts';
 import { sessionListScopeAtom } from './sessionListScope.atoms.ts';
 import { spawnedChildrenSnapshotAtom, wasSpawnedChildIn } from './spawnedSubagent/links.ts';
 import { registerPendingCreate } from './trackedSessions/index.ts';
-import { projectOfNewSession } from './trackSession.ts';
 import { select, virtualSessionAtom } from './virtualSession.atoms.ts';
 import { refreshWorkspaceProject, requireProjectReady, resolveProjectIn } from './workspaceFiles.atoms.ts';
 import { ensureWorkspaceProject } from './workspaceProject.ts';
@@ -289,17 +294,28 @@ export const importSession = Effect.fnUntraced(function* (registry: Registry, ar
         }
       : listed;
   if (registry.get(hubSessionModeAtom)) {
-    const projectId = yield* projectOfNewSession(registry, candidate, {
-      origin: 'imported',
-      ...(project === undefined ? {} : { projectId: project }),
-    });
+    const scope = registry.get(sessionListScopeAtom);
+    const workspaceProjectId = registry.get(windowProjectIdAtom);
+    const workspaceProjectCwd =
+      project === undefined && scope._tag === 'Cwd' && scope.cwd === candidate.cwd
+        ? (registry.get(projectsAtom).find(known => known.id === workspaceProjectId)?.cwd ??
+          registry.get(windowProjectFolderAtom) ??
+          scope.cwd)
+        : undefined;
+    const { _meta, title, updatedAt } = encodeHistoryEntry(candidate);
     yield* runHubAction(registry, {
       op: 'importSession',
       input: {
         launchTarget,
         sessionId,
         cwd: candidate.cwd,
-        ...(projectId === undefined ? {} : { projectId }),
+        listed: {
+          ...(isRecord(_meta) ? { _meta } : {}),
+          ...(title === undefined ? {} : { title }),
+          ...(updatedAt === undefined ? {} : { updatedAt }),
+        },
+        ...(project === undefined ? {} : { projectId: project }),
+        ...(workspaceProjectCwd === undefined ? {} : { workspaceProjectCwd }),
         ...(candidate.additionalDirectories === undefined
           ? {}
           : { additionalDirectories: candidate.additionalDirectories }),

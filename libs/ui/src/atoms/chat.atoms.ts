@@ -4,6 +4,7 @@ import { isRewindPending } from '@lib/orchestration/harness/acpSessionBootstrap'
 import type { AgentLaunchTarget, SessionRef } from '@lib/orchestration/harness/agentLaunchTarget';
 import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
 import { answerElicitation, answerPermission } from '@lib/orchestration/harness/harnessStateTransitions';
+import type { PendingElicitation, PendingPermission } from '@lib/orchestration/harness/pendingInteractions';
 import { reportRequestError } from '@lib/orchestration/harness/reportRequestError';
 import { setSessionConfigOption } from '@lib/orchestration/harness/sessionConfigChange';
 import type { ConfigValueDiff } from '@lib/orchestration/harness/sessionConfiguration';
@@ -108,6 +109,7 @@ export const createChatAtoms = (runtime: HostRuntimeBag) => {
     .pipe(Atom.keepAlive);
 
   type RespondElicitationArg = {
+    displayed?: Pick<PendingElicitation, 'id' | 'request'>;
     launchTarget: AgentLaunchTarget;
     sessionId: string;
   } & ElicitationReply;
@@ -119,9 +121,8 @@ export const createChatAtoms = (runtime: HostRuntimeBag) => {
           yield* Effect.annotateCurrentSpan(sessionAttributes(arg.launchTarget, arg.sessionId));
           const snapshot = get(backendHarnessSnapshotAtom(arg.launchTarget));
           const pending = sessionOrSubagentOf(snapshot, arg.sessionId)?.pendingElicitation;
-          if (pending === undefined) {
-            return;
-          }
+          const displayed = arg.displayed ?? pending;
+          if (displayed === undefined) return;
           if (get(hubSessionModeAtom)) {
             const hub = get(hubControlAtom);
             const result = yield* (
@@ -130,20 +131,21 @@ export const createChatAtoms = (runtime: HostRuntimeBag) => {
                 input: {
                   launchTarget: arg.launchTarget,
                   sessionId: arg.sessionId,
-                  interactionId: pending.id,
+                  interactionId: displayed.id,
                   response: arg.response,
                 },
               }) ?? Effect.succeed(undefined)
             );
             if (result?.status !== 'ok') return;
           } else {
+            if (pending === undefined || pending.id !== displayed.id) return;
             pending.resolve(arg.response);
             // Clear only the elicitation answered: one the agent raised during resolve stays answerable.
             updateHarnessSnapshot(get.registry, arg.launchTarget, current =>
               answerElicitation(current, arg.sessionId, pending, 'summary' in arg ? arg.summary : undefined),
             );
           }
-          const { mode } = pending.request;
+          const { mode } = displayed.request;
           yield* captureEvent(
             elicitationResponded({
               action: arg.response.action,
@@ -164,6 +166,7 @@ export const createChatAtoms = (runtime: HostRuntimeBag) => {
       Effect.fnUntraced(
         function* (
           arg: {
+            displayed?: Pick<PendingPermission, 'request'> & { readonly id: string };
             launchTarget: AgentLaunchTarget;
             optionId: string;
             sessionId: string;
@@ -173,18 +176,23 @@ export const createChatAtoms = (runtime: HostRuntimeBag) => {
           yield* Effect.annotateCurrentSpan(sessionAttributes(arg.launchTarget, arg.sessionId));
           const snapshot = get(backendHarnessSnapshotAtom(arg.launchTarget));
           const pending = sessionOrSubagentOf(snapshot, arg.sessionId)?.pendingPermission;
-          if (pending === undefined) {
-            return;
-          }
+          const displayed = arg.displayed ?? pending;
+          if (displayed === undefined) return;
           if (get(hubSessionModeAtom)) {
             const hub = get(hubControlAtom);
-            if (!('id' in pending) || typeof pending.id !== 'string' || hub === undefined) return;
+            if (!('id' in displayed) || typeof displayed.id !== 'string' || hub === undefined) return;
             const result = yield* hub.command({
               op: 'answerPermission',
-              input: { ...arg, interactionId: pending.id },
+              input: {
+                interactionId: displayed.id,
+                launchTarget: arg.launchTarget,
+                optionId: arg.optionId,
+                sessionId: arg.sessionId,
+              },
             });
             if (result?.status !== 'ok') return;
           } else {
+            if (pending === undefined) return;
             pending.resolve({ outcome: { optionId: arg.optionId, outcome: 'selected' } });
             updateHarnessSnapshot(get.registry, arg.launchTarget, current =>
               answerPermission(current, arg.sessionId, pending),
@@ -192,7 +200,7 @@ export const createChatAtoms = (runtime: HostRuntimeBag) => {
           }
           yield* captureEvent(
             permissionResponded(
-              pending.request.options.find(option => option.optionId === arg.optionId)?.kind ?? 'unknown',
+              displayed.request.options.find(option => option.optionId === arg.optionId)?.kind ?? 'unknown',
             ),
           );
         },

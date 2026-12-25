@@ -146,7 +146,7 @@ export const makeHubStore = (
   backupFailing: Effect.Effect<boolean> = Effect.succeed(false),
   /** The cross-home import requests, which need the homes the hub knows (`database/importer.ts`). */
   imports: ImportOps = noImports,
-): StoreApi => {
+) => {
   const internal = (error: SqlError) =>
     Effect.logError('Hub store query failed').pipe(
       Effect.annotateLogs({ [DB_ERROR_TAG]: error.reason._tag }),
@@ -1019,7 +1019,11 @@ export const makeHubStore = (
     unpinSessions,
     updateTrackedSession,
   };
-  return api;
+  return {
+    ...api,
+    selectTrackedSession: (launchTarget: string, sessionId: string) =>
+      selectSession(launchTarget, sessionId).pipe(Effect.catchTag('SqlError', internal)),
+  };
 };
 
 /** The hub-side lookup an agent's caller needs without any connected UI: a Tracked session's Project and Workstream (#569). */

@@ -552,11 +552,6 @@ export const createHandoffAtoms = (runtime: HostRuntimeBag) => {
         ...(delivery.workspaceFile === undefined ? {} : { workspaceFile: delivery.workspaceFile }),
       };
       yield* runHubAction(get.registry, { op: 'startHandoff', input });
-      updateHandoffSource(get.registry, handoffSourceKey(source.launchTarget, source.sessionId), state => ({
-        ...state,
-        archiveOffer: true,
-        ...(sourceEntry.projectId === undefined ? {} : { projectId: sourceEntry.projectId }),
-      }));
       return;
     }
 
@@ -629,10 +624,6 @@ export const createHandoffAtoms = (runtime: HostRuntimeBag) => {
       Effect.fn('retryHandoffAtomFn', { root: true })(function* (arg: HandoffSource, get: Atom.FnContext) {
         if (get(hubSessionModeAtom)) {
           yield* runHubAction(get.registry, { op: 'retryHandoff', input: arg });
-          updateHandoffSource(get.registry, handoffSourceKey(arg.launchTarget, arg.sessionId), state => ({
-            ...state,
-            archiveOffer: true,
-          }));
           return;
         }
         yield* acquire(get);

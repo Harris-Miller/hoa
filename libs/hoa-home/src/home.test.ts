@@ -291,11 +291,28 @@ describe('hoa-home', () => {
     }).pipe(Effect.provide(services(new Map()))),
   );
 
+  const databaseFile = 'hoa.sqlite';
+  const homes = { databaseFile, home: `${HOMEDIR}/.hoa-dev`, peerHome: `${HOMEDIR}/.hoa` };
   const DEV_SETTINGS = `${HOMEDIR}/.hoa-dev/settings.json`;
-  const writtenSettings = (store: Map<string, FsEntry>): unknown => {
-    const entry = store.get(DEV_SETTINGS);
+  const writtenSettings = (store: Map<string, FsEntry>, settings = DEV_SETTINGS): unknown => {
+    const entry = store.get(settings);
     return entry?.kind === 'file' ? JSON.parse(entry.content) : undefined;
   };
+
+  it.effect('seeds the explicit development home from its explicit peer', () => {
+    const home = '/runs/dev';
+    const peerHome = '/runs/prod';
+    const store = new Map<string, FsEntry>([
+      [`${peerHome}/settings.json`, { content: '{"chatWidth":"wide"}', kind: 'file' }],
+      [SETTINGS, { content: '{"chatWidth":"full"}', kind: 'file' }],
+    ]);
+    return Effect.gen(function* () {
+      const seed = { databaseFile, target: 'dev', home, peerHome } as const;
+      assert.isTrue(yield* seedDevUserSettingsIfNeeded(seed));
+      assert.deepStrictEqual(writtenSettings(store, `${home}/settings.json`), { chatWidth: 'wide' });
+      assert.isUndefined(writtenSettings(store));
+    }).pipe(Effect.provide(services(store)));
+  });
 
   it.effect('seeds ordinary settings into a new dev home once, leaving out ports and unknown keys', () => {
     const store = new Map<string, FsEntry>([
@@ -318,10 +335,10 @@ describe('hoa-home', () => {
       ],
     ]);
     return Effect.gen(function* () {
-      assert.isTrue(yield* seedDevUserSettingsIfNeeded({ target: 'dev' }));
+      assert.isTrue(yield* seedDevUserSettingsIfNeeded({ ...homes, target: 'dev' }));
       assert.deepStrictEqual(writtenSettings(store), { chatWidth: 'wide', workstreamsEnabled: true });
       store.set(SETTINGS, { content: '{"chatWidth":"full"}', kind: 'file' });
-      assert.isFalse(yield* seedDevUserSettingsIfNeeded({ target: 'dev' }));
+      assert.isFalse(yield* seedDevUserSettingsIfNeeded({ ...homes, target: 'dev' }));
       assert.deepStrictEqual(writtenSettings(store), { chatWidth: 'wide', workstreamsEnabled: true });
     }).pipe(Effect.provide(services(store)));
   });
@@ -332,7 +349,7 @@ describe('hoa-home', () => {
   ] as const)('writes an empty marker when production settings are %s', ([, content]) => {
     const store = new Map<string, FsEntry>(content === undefined ? [] : [[SETTINGS, { content, kind: 'file' }]]);
     return Effect.gen(function* () {
-      assert.isTrue(yield* seedDevUserSettingsIfNeeded({ target: 'dev' }));
+      assert.isTrue(yield* seedDevUserSettingsIfNeeded({ ...homes, target: 'dev' }));
       assert.deepStrictEqual(writtenSettings(store), {});
     }).pipe(Effect.provide(services(store)));
   });
@@ -340,24 +357,18 @@ describe('hoa-home', () => {
   it.effect('does not seed once the dev database exists, or in production', () => {
     const store = new Map<string, FsEntry>([[`${HOMEDIR}/.hoa-dev/hoa.sqlite`, { content: '', kind: 'file' }]]);
     return Effect.gen(function* () {
-      assert.isFalse(yield* seedDevUserSettingsIfNeeded({ target: 'dev' }));
+      assert.isFalse(yield* seedDevUserSettingsIfNeeded({ ...homes, target: 'dev' }));
       store.clear();
-      assert.isFalse(yield* seedDevUserSettingsIfNeeded({ target: 'prod' }));
+      assert.isFalse(yield* seedDevUserSettingsIfNeeded({ ...homes, target: 'prod' }));
       assert.strictEqual(store.size, 0);
     }).pipe(Effect.provide(services(store)));
   });
 
-  it.effect('never seeds an isolated HOA_HOME run', () => {
+  it.effect('never seeds a development home without a peer', () => {
     const store = new Map<string, FsEntry>();
     return Effect.gen(function* () {
-      assert.isFalse(yield* seedDevUserSettingsIfNeeded({ target: 'dev' }));
+      assert.isFalse(yield* seedDevUserSettingsIfNeeded({ databaseFile, home: '/runs/run-1/.hoa', target: 'dev' }));
       assert.strictEqual(store.size, 0);
-    }).pipe(
-      Effect.provide(
-        Layer.mergeAll(posixPathLayer, mapFsLayer(store)).pipe(
-          Layer.provideMerge(makeOsLayer({ HOA_HOME: '/runs/run-1/.hoa' })),
-        ),
-      ),
-    );
+    }).pipe(Effect.provide(services(store)));
   });
 });

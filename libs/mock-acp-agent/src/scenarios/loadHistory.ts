@@ -10,6 +10,9 @@ export const loadHistory: ScenarioDefinition = {
       : {}),
     sessions: {
       'history-session-1': {
+        ...(params.replayInfo === 'true'
+          ? { replayInfo: { title: 'Replayed title', updatedAt: '2025-03-02T12:00:00Z' } }
+          : {}),
         history: [
           {
             messageId: 'hist-user-1',

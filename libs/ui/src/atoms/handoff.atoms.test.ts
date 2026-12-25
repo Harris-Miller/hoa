@@ -25,6 +25,7 @@ import { vi } from 'vitest';
 
 import { makeRecordingAnalytics, summarize } from '../analytics/recordingAnalytics.testing.ts';
 import { createHostRuntime } from '../createHostRuntime.ts';
+import { hubControlAtom, hubSessionModeAtom } from '../host/hubControl.ts';
 import { handleHubToolCall } from '../host/hubSessions.ts';
 import type { HubWireResult } from '../host/hubSessions.ts';
 import { hubStore, installHubStore } from '../host/hubStore.ts';
@@ -133,6 +134,35 @@ const handoffArg = {
 } as const;
 
 describe('handoffSessionAtomFn', () => {
+  it.effect('waits for Hub completion before offering to archive the source after dispatch or retry', () =>
+    Effect.gen(function* () {
+      yield* installFakeHub([]);
+      const { registry } = yield* sourceSession([], {});
+      const { handoffSessionAtomFn, retryHandoffAtomFn } = createHandoffAtoms(createHostRuntime(mockHostLayer));
+      registry.set(hubSessionModeAtom, true);
+      const commands: string[] = [];
+      registry.set(hubControlAtom, {
+        command: ({ op }) =>
+          Effect.sync(() => {
+            commands.push(op);
+            return { commandId: op, status: 'accepted', type: 'commandResult' };
+          }),
+        instance: Symbol('Hub'),
+        patchSettings: () => Effect.succeed(undefined),
+        select: () => Effect.void,
+        subscribe: () => Effect.void,
+        unsubscribe: () => Effect.void,
+      });
+      const source = { launchTarget: CODEX, sessionId: handoffArg.sourceSessionId };
+      const key = handoffSourceKey(source.launchTarget, source.sessionId);
+      yield* runAtomFn(registry, handoffSessionAtomFn, handoffArg);
+      assert.isUndefined(registry.get(handoffSourcesAtom)[key]);
+      yield* runAtomFn(registry, retryHandoffAtomFn, source);
+      assert.isUndefined(registry.get(handoffSourcesAtom)[key]);
+      assert.deepStrictEqual(commands, ['startHandoff', 'retryHandoff']);
+    }).pipe(Effect.scoped),
+  );
+
   it.effect('seeds the target with exactly the rendered document, whatever the agent says afterwards', () =>
     Effect.gen(function* () {
       yield* installFakeHub([]);

@@ -2,7 +2,7 @@
  * Wire contract between the hub and its Harness clients (`/clients` WebSocket), the tool argument schemas both sides
  * decode with, and the constants they share. No Node imports: Harness WebViews import this through `@lib/orchestration/protocol`.
  */
-import { CreateElicitationResponseBody, ListSessionsResponse, StopReason } from '@lib/effect-acp';
+import { CreateElicitationResponseBody, ListSessionsResponse, SessionInfo, StopReason } from '@lib/effect-acp';
 import { HANDOFF_MODES, ProviderDistributionSchema } from '@lib/hoa-home';
 import { Schema } from 'effect';
 
@@ -572,7 +572,15 @@ export const SessionCommand = Schema.Union([
       ...SessionKey.fields,
       additionalDirectories: Schema.optionalKey(Schema.Array(Schema.String)),
       cwd: Schema.String,
+      listed: Schema.optionalKey(
+        Schema.Struct({
+          _meta: SessionInfo.fields._meta,
+          title: SessionInfo.fields.title,
+          updatedAt: SessionInfo.fields.updatedAt,
+        }),
+      ),
       projectId: Schema.optionalKey(Schema.String),
+      workspaceProjectCwd: Schema.optionalKey(Schema.String),
       workspaceFile: Schema.optionalKey(Schema.String),
     }),
     op: Schema.Literal('importSession'),
@@ -710,6 +718,7 @@ export const AttentionFrame = Schema.Struct({
       launchTarget: SessionKey.fields.launchTarget,
       mode: Schema.Literals(HANDOFF_MODES),
       sequence: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
+      source: Schema.optionalKey(Schema.Struct({ ...SessionKey.fields, projectId: Schema.optionalKey(Schema.String) })),
     }),
   ]),
   type: Schema.Literal('attention'),

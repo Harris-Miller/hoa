@@ -155,9 +155,13 @@ export const Scenario = Schema.Struct({
   /** Ids handed out by successive `session/new` calls (`session/new` errors once exhausted). */
   sessionIds: Schema.Array(Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed(['mock-session-1']))),
   /** Pre-existing sessions replayed by `session/load`. */
-  sessions: Schema.Record(Schema.String, Schema.Struct({ history: Schema.Array(HistoryItem) })).pipe(
-    Schema.withDecodingDefaultKey(Effect.succeed({})),
-  ),
+  sessions: Schema.Record(
+    Schema.String,
+    Schema.Struct({
+      history: Schema.Array(HistoryItem),
+      replayInfo: Schema.optionalKey(Schema.Struct({ title: Schema.String, updatedAt: Schema.String })),
+    }),
+  ).pipe(Schema.withDecodingDefaultKey(Effect.succeed({}))),
   /** The nth `session/prompt` on a session runs the nth turn. */
   turns: Schema.Array(Turn),
 });

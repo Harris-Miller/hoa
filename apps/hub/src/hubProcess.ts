@@ -1,6 +1,5 @@
 import { randomBytes } from 'node:crypto';
 
-import { OSLive } from '@lib/context-services-node';
 import { seedDevUserSettingsIfNeeded } from '@lib/hoa-home';
 import { databaseIdentity, Discovery, discoveryFilename, PROTOCOL_VERSION } from '@lib/orchestration/protocol';
 /**
@@ -47,11 +46,12 @@ export const runHubProcess = Effect.fn('runHubProcess')(function* (options: HubP
     legacyToolForwarding: options.legacyToolForwarding === true,
     ...(options.peerHome === undefined ? {} : { peerHome: options.peerHome }),
     port: options.port,
-    prepareSettings: seedDevUserSettingsIfNeeded({ target: profile }).pipe(
-      Effect.provide(OSLive),
-      Effect.provideContext(services),
-      Effect.asVoid,
-    ),
+    prepareSettings: seedDevUserSettingsIfNeeded({
+      databaseFile: options.databaseFile,
+      target: profile,
+      home: options.home,
+      peerHome: options.peerHome,
+    }).pipe(Effect.provideContext(services), Effect.asVoid),
     profile,
     secret,
   });

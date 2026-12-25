@@ -8,7 +8,11 @@ import {
   readConfigOptionIndexCache,
   readWorkspaceFolders,
 } from '@lib/hoa-home';
-import { isSessionActiveOrActivating, isUsablePhase } from '@lib/orchestration/harness/acpSessionBootstrap';
+import {
+  isSessionActiveOrActivating,
+  isUsablePhase,
+  touchHistoryUpdatedAt,
+} from '@lib/orchestration/harness/acpSessionBootstrap';
 import type {
   BackendHarnessSnapshot,
   NormalizedSessionInfo,
@@ -50,6 +54,7 @@ import {
   addCreatedSession,
   bindSession,
   dropSession,
+  dropSessionEntry,
   endSessionClose,
   markSessionInactive,
   releaseSession,
@@ -57,7 +62,9 @@ import {
   setSessionDraft,
   upsertIntoSnapshot,
 } from '@lib/orchestration/harness/harnessStateTransitions';
+import { withArchived } from '@lib/orchestration/harness/historyEntry';
 import { runKeepAwake } from '@lib/orchestration/harness/keepAwake';
+import { listSessionsPayload } from '@lib/orchestration/harness/listSessionPages';
 import type { McpSessions } from '@lib/orchestration/harness/mcpSessions';
 import { EMPTY_MODEL_PICKER_PREFS } from '@lib/orchestration/harness/modelPickerPrefs';
 import type { PromptTurnInput, PromptTurnResult } from '@lib/orchestration/harness/promptTurn';
@@ -93,6 +100,7 @@ import type { ConfigValueDiff } from '@lib/orchestration/harness/sessionConfigur
 import {
   DirectoryEditRefused,
   normalizeSessionDirectories,
+  omitSessionDirectories,
   reloadSessionDirectories,
   resolveSessionDirectories,
   sameDirectories,
@@ -872,16 +880,53 @@ export const makeHubHarness = Effect.fnUntraced(function* (
       };
     },
     activate: (ref, historyEntry) => run(reopen(ref, historyEntry)),
-    importSession: (ref, cwd, candidateDirectories) =>
+    importSession: (ref, candidate, canCommit) =>
       run(
-        lifecycle.reopenSession(registry, ref, {
-          candidate: { ...candidateDirectories, cwd, sessionId: ref.sessionId },
-          commit: ({ cwd: used, directories }) => ({
-            historyEntry: { ...directories, cwd: used, sessionId: ref.sessionId },
-          }),
+        Effect.gen(function* () {
+          let history: NormalizedSessionInfo | undefined;
+          const result = yield* withReopen(
+            ref,
+            lifecycle.reopenSession(registry, ref, {
+              candidate,
+              forceLoad: true,
+              provisional: true,
+              commit: ({ cwd, directories }) => {
+                if (!canCommit()) return false;
+                const current = committedHarnessSnapshot(registry, ref.launchTarget);
+                const replay = current.sessions[ref.sessionId]?.replayInfo;
+                const row = withArchived(
+                  {
+                    ...omitSessionDirectories(candidate),
+                    ...directories,
+                    cwd,
+                    sessionId: ref.sessionId,
+                    ...(replay?.title === undefined ? {} : { title: replay.title }),
+                  },
+                  false,
+                );
+                [history] =
+                  replay?.updatedAt === undefined
+                    ? [row]
+                    : touchHistoryUpdatedAt([row], ref.sessionId, replay.updatedAt);
+                return {};
+              },
+            }),
+          ).pipe(
+            Effect.ensuring(
+              Effect.sync(() => {
+                updateHarnessSnapshot(registry, ref.launchTarget, current =>
+                  current.sessions[ref.sessionId]?.provisional === true
+                    ? dropSessionEntry(current, ref.sessionId)
+                    : current,
+                );
+              }),
+            ),
+          );
+          return result._tag === 'Activated' ? history : undefined;
         }),
       ),
-    listImports: (launchTarget, cwd, cursor) => run(sessionRpc.listSessionsPage(launchTarget, { cwd }, cursor)),
+    listImports: (launchTarget, cwd, cursor) =>
+      run(sessionRpc.listSessionsPage(launchTarget, listSessionsPayload(launchTarget, cwd), cursor)),
     forkSession: (ref, cwd, directories, atMessage, afterFork) =>
       run(
         lifecycle.forkSession(registry, {
@@ -1173,9 +1218,9 @@ export type HubHarness = {
   ) => Effect.Effect<{ readonly _tag: string }, unknown>;
   readonly importSession: (
     ref: SessionKey,
-    cwd: string,
-    directories: ReturnType<typeof normalizeSessionDirectories>,
-  ) => Effect.Effect<{ readonly _tag: string }, unknown>;
+    candidate: NormalizedSessionInfo,
+    canCommit: () => boolean,
+  ) => Effect.Effect<NormalizedSessionInfo | undefined, unknown>;
   readonly listImports: (
     target: AgentLaunchTarget,
     cwd: string,

@@ -54,6 +54,7 @@ import { Socket } from 'effect/socket';
 import { handoffCompleted } from '../analytics/catalog.ts';
 import { captureEvent } from '../analytics/trackEvent.ts';
 import { backendHarnessSnapshotAtom, selectedAtom } from '../atoms/backendState.atoms.ts';
+import { handoffSourceKey, updateHandoffSource } from '../atoms/handoffState.atoms.ts';
 import { publishHubFeed } from '../atoms/hubSessionProjection.ts';
 import { currentUserSettings, userSettingsDocumentAtom } from '../atoms/userSettings/userSettingsDocument.atoms.ts';
 import {
@@ -681,10 +682,16 @@ const connectOnce = Effect.fnUntraced(function* <R>(options: HubClientOptions<R>
       case 'attention': {
         if (options.syncSessions !== true) return Effect.void;
         if (message.event.kind === 'handoff-completed') {
-          const { launchTarget, mode, sequence } = message.event;
+          const { launchTarget, mode, sequence, source } = message.event;
           return Effect.suspend(() => {
             if (sequence <= connection.handoffSequence) return Effect.void;
             connection.handoffSequence = sequence;
+            if (source !== undefined) {
+              updateHandoffSource(registry, handoffSourceKey(source.launchTarget, source.sessionId), () => ({
+                archiveOffer: true,
+                ...(source.projectId === undefined ? {} : { projectId: source.projectId }),
+              }));
+            }
             return captureEvent(handoffCompleted(launchTarget, mode));
           }).pipe(Effect.uninterruptible, Effect.forkScoped);
         }

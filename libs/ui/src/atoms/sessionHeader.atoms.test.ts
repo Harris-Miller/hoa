@@ -28,6 +28,18 @@ describe('sessionHeaderAtom', () => {
     assert.strictEqual(header.actionsEntry, header.entry);
   });
 
+  it('uses the Selected launch target when History rows share an id', () => {
+    const registry = setup();
+    updateHarnessSnapshot(registry, 'codex-acp', () => ({
+      ...initialBackendHarnessSnapshot(),
+      sessionHistory: [{ cwd: '/work', sessionId: 's1', title: 'Codex session' }],
+    }));
+    registry.set(selectedAtom, { _tag: 'Session', launchTarget: 'claude-agent-acp', sessionId: 's1' });
+    const header = registry.get(sessionHeaderAtom);
+    assert.strictEqual(header.title, 'Fix the build');
+    assert.strictEqual(header.actionsEntry?.launchTarget, 'claude-agent-acp');
+  });
+
   it('Session missing a History row → no entry, Session actions hidden', () => {
     const registry = setup();
     registry.set(selectedAtom, { _tag: 'Session', sessionId: 'no-row' });

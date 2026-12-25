@@ -27,7 +27,11 @@ export const sessionHeaderAtom = Atom.make((get): SessionHeaderState => {
   const sessionId = get(selectedSessionIdAtom);
   const launchTarget = isVirtual ? get(virtualSessionAtom)?.launchTarget : get(selectedSessionLaunchTargetAtom);
   const entry =
-    sessionId === undefined ? undefined : get(unifiedSessionHistoryAtom).find(row => row.sessionId === sessionId);
+    sessionId === undefined
+      ? undefined
+      : get(unifiedSessionHistoryAtom).find(
+          row => row.sessionId === sessionId && (launchTarget === undefined || row.launchTarget === launchTarget),
+        );
   // Session actions act on the Selected session, not the Subagent session on screen.
   return {
     actionsEntry: get(subagentViewAtom) === undefined ? entry : undefined,

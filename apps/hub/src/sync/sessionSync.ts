@@ -5,9 +5,10 @@
 import { isAbsolute } from 'node:path';
 
 import { NodeFileSystem } from '@effect/platform-node';
-import { isRewindPending, isUsablePhase } from '@lib/orchestration/harness/acpSessionBootstrap';
+import { isRewindPending, isUsablePhase, normalizeSessionInfo } from '@lib/orchestration/harness/acpSessionBootstrap';
 import type { BackendHarnessSnapshot, SessionSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
 import { ALL_AGENT_LAUNCH_TARGETS } from '@lib/orchestration/harness/agentLaunchTarget';
+import { airRowMetaOf } from '@lib/orchestration/harness/airMeta';
 import type { ConfigOptionValues } from '@lib/orchestration/harness/configProbe';
 import {
   canAcceptElicitation,
@@ -225,6 +226,7 @@ export const makeSessionSync = Effect.fnUntraced(function* (
   const feeds = new Map<string, Feed>();
   const sockets = new Set<Socket>();
   const windows = new Map<string, Window>();
+  const importing = new Set<string>();
   const activations = new Map<string, Set<AbortController>>();
   const stopActivations = (key: string): void => {
     for (const activation of activations.get(key) ?? []) activation.abort();
@@ -502,7 +504,7 @@ export const makeSessionSync = Effect.fnUntraced(function* (
   const track = (input: typeof StoreOps.createTrackedSession.input.Type) =>
     withStore(store => store.createTrackedSession(input));
   const trackedRow = (store: ReturnType<typeof makeHubStore>, { launchTarget, sessionId }: SessionKey) =>
-    store.listTrackedSessions({ launchTarget }).pipe(Effect.map(rows => rows.find(row => row.sessionId === sessionId)));
+    store.selectTrackedSession(launchTarget, sessionId).pipe(Effect.map(Option.getOrUndefined));
   const historyFromRow = (row: (typeof StoreOps.listTrackedSessions.output.Type)[number]) => ({
     ...decodeHistoryEntry(row.payload),
     cwd: row.cwd,
@@ -729,7 +731,8 @@ export const makeSessionSync = Effect.fnUntraced(function* (
         snapshot.sessionHistory.find(entry => entry.sessionId === source.sessionId),
       );
       const directories =
-        handoff.projectId !== undefined || handoff.workspaceFile !== undefined
+        handoff.projectId !== undefined ||
+        (handoff.workspaceFile !== undefined && handoff.workspaceFile !== inherited.workspaceFile)
           ? normalizeSessionDirectories({
               additionalDirectories: handoff.additionalDirectories,
               ...(handoff.workspaceFile === undefined ? {} : { workspaceFile: handoff.workspaceFile }),
@@ -742,23 +745,23 @@ export const makeSessionSync = Effect.fnUntraced(function* (
                 additionalDirectories: handoff.additionalDirectories,
                 directoriesEdited: true,
               });
+      const row = yield* withStore(store => trackedRow(store, source));
+      if (!held()) return;
       const sessionId = yield* harness.createSession(launchTarget, handoff.cwd, directories);
       const target = { launchTarget, sessionId };
       if (held()) origin.attached.set(sessionKey(target), target);
-      const result = yield* withStore(store => trackedRow(store, source)).pipe(
-        Effect.flatMap(row =>
-          track({
-            launchTarget,
-            membership:
-              handoff.projectId !== undefined
-                ? { _tag: 'project', projectId: handoff.projectId }
-                : row === undefined
-                  ? { _tag: 'projectless' }
-                  : { _tag: 'inherit', ...source },
-            origin: 'handoff',
-            record: { cwd: handoff.cwd, sessionId, ...directories },
-          }),
-        ),
+      const result = yield* track({
+        launchTarget,
+        membership:
+          handoff.projectId !== undefined
+            ? { _tag: 'project', projectId: handoff.projectId }
+            : row === undefined
+              ? { _tag: 'projectless' }
+              : { _tag: 'inherit', ...source },
+        origin: 'handoff',
+        record: { cwd: handoff.cwd, sessionId, ...directories },
+        ...(handoff.projectId !== undefined && row?.workstreamId != null ? { workstreamId: row.workstreamId } : {}),
+      }).pipe(
         Effect.andThen(
           withStore(store =>
             store.recordSessionLink({
@@ -815,6 +818,7 @@ export const makeSessionSync = Effect.fnUntraced(function* (
             launchTarget: handoff.target,
             mode: handoff.mode,
             sequence: (origin.handoffCompletion?.sequence ?? 0) + 1,
+            source: { ...source, ...(row?.projectId == null ? {} : { projectId: row.projectId }) },
           } as const;
           origin.handoffCompletion = event;
           origin.current?.send({ event, type: 'attention' });
@@ -1242,53 +1246,126 @@ export const makeSessionSync = Effect.fnUntraced(function* (
           reply('ok', { session: forked });
         });
       case 'importSession':
-        return Effect.gen(function* () {
-          const { additionalDirectories, cwd, projectId, workspaceFile } = command.input;
-          if (!validWorkspacePaths(cwd, additionalDirectories, workspaceFile)) {
-            reply('refused');
-            return;
-          }
+        return Effect.suspend(() => {
+          const { additionalDirectories, cwd, listed, projectId, workspaceFile, workspaceProjectCwd } = command.input;
           const ref = { launchTarget, sessionId };
-          if (subagents.wasSpawned(ref)) {
-            reply('refused');
-            return;
-          }
-          const { generation, selected } = origin;
-          yield* harness.startProvider(launchTarget);
-          yield* harness.revive(ref);
-          const directories = normalizeSessionDirectories({
-            additionalDirectories,
-            ...(workspaceFile === undefined ? {} : { workspaceFile }),
-          });
-          const result = yield* harness.importSession(ref, cwd, directories);
-          if (result._tag !== 'Activated' && result._tag !== 'AlreadyActive') {
-            reply('refused');
-            return;
-          }
-          const history = committedHarnessSnapshot(harness.registry, launchTarget).sessionHistory.find(
-            row => row.sessionId === sessionId,
-          );
-          yield* track({
-            launchTarget,
-            membership: projectId === undefined ? { _tag: 'projectless' } : { _tag: 'project', projectId },
-            origin: 'imported',
-            record: { cwd, sessionId, ...directories, ...history },
-          });
-          if (origin.generation !== generation) {
-            if (!isHeld(ref)) yield* harness.releaseTree(ref);
-            reply('refused');
-            return;
-          }
+          const key = sessionKey(ref);
+          const candidate = normalizeSessionInfo({ ...listed, cwd, sessionId });
           if (
-            selected === origin.selected ||
-            (selected !== null && origin.selected !== null && sessionKey(selected) === sessionKey(origin.selected))
+            candidate === undefined ||
+            !validWorkspacePaths(cwd, additionalDirectories, workspaceFile) ||
+            (workspaceProjectCwd !== undefined && !validWorkspacePaths(workspaceProjectCwd)) ||
+            subagents.wasSpawned(ref) ||
+            importing.has(key) ||
+            activations.has(key)
           ) {
-            select(origin, ref);
-          } else {
-            origin.attached.set(sessionKey(ref), ref);
-            notifyAttachmentChange();
+            return Effect.sync(() => {
+              reply('refused');
+            });
           }
-          reply('ok', { session: ref });
+          // One Confirm owns the Session key until persistence and attachment are settled.
+          importing.add(key);
+          const { generation, selectionRevision } = origin;
+          let temporaryAttachment = false;
+          let committed = false;
+          return Effect.gen(function* () {
+            yield* harness.startProvider(launchTarget);
+            yield* harness.awaitClose(ref);
+            if (origin.generation !== generation) return false;
+            const tracked = yield* trackedHistory(ref);
+            const status = committedHarnessSnapshot(harness.registry, launchTarget).sessions[sessionId]?.status;
+            if (
+              origin.generation !== generation ||
+              status === 'activating' ||
+              (tracked === undefined && status === 'active')
+            ) {
+              return false;
+            }
+            // Hold it during replay, so the same last-attachment cleanup can interrupt the load.
+            if (!attachedTo(origin, ref)) {
+              temporaryAttachment = true;
+              origin.attached.set(key, ref);
+              notifyAttachmentChange();
+            }
+            yield* harness.revive(ref);
+            if (!isHeld(ref)) return false;
+            if (tracked !== undefined) {
+              const result = yield* harness.activate(ref, tracked);
+              if (result._tag !== 'Activated' && result._tag !== 'AlreadyActive') return false;
+              if (
+                tracked.archived === true &&
+                committedHarnessSnapshot(harness.registry, launchTarget).sessionHistory.some(
+                  row => row.sessionId === sessionId && row.archived !== true,
+                )
+              ) {
+                yield* archiveTracking(ref, false);
+              }
+            } else {
+              const directories = normalizeSessionDirectories({
+                additionalDirectories,
+                ...(workspaceFile === undefined ? {} : { workspaceFile }),
+              });
+              const history = yield* harness.importSession(ref, { ...candidate, ...directories }, () => isHeld(ref));
+              if (history === undefined) return false;
+              const persisted = yield* withStore(store =>
+                Effect.gen(function* () {
+                  if ((yield* trackedRow(store, ref)) !== undefined) return true;
+                  if (projectId !== undefined) {
+                    const projects = yield* store.listProjects({});
+                    if (!projects.some(project => project.id === projectId && project.archivedAt === null)) {
+                      return false;
+                    }
+                  }
+                  if (!isHeld(ref)) return false;
+                  const destination =
+                    projectId ??
+                    (workspaceProjectCwd === undefined
+                      ? undefined
+                      : (yield* store.ensureProject({ cwd: workspaceProjectCwd })).id);
+                  yield* store.createTrackedSession({
+                    launchTarget,
+                    membership:
+                      destination === undefined ? { _tag: 'projectless' } : { _tag: 'project', projectId: destination },
+                    origin: 'imported',
+                    record: encodeHistoryEntry(history),
+                  });
+                  return true;
+                }),
+              );
+              if (!persisted) return false;
+              yield* refreshHistory([launchTarget]);
+            }
+            const { forkSource } = airRowMetaOf(candidate);
+            if (forkSource !== undefined && forkSource !== sessionId) {
+              yield* withStore(store =>
+                store.recordSessionLink({ from: { launchTarget, sessionId: forkSource }, kind: 'fork', to: ref }),
+              ).pipe(Effect.catch(() => Effect.logWarning('Could not record imported Fork lineage')));
+            }
+            committed = true;
+            if (origin.generation !== generation) return false;
+            if (origin.selectionRevision === selectionRevision) select(origin, ref);
+            return true;
+          }).pipe(
+            Effect.ensuring(
+              Effect.suspend(() => {
+                if (committed || !temporaryAttachment || origin.generation !== generation) return Effect.void;
+                origin.attached.delete(key);
+                notifyAttachmentChange();
+                return isHeld(ref) ? Effect.void : harness.releaseTree(ref);
+              }),
+            ),
+            Effect.ensuring(
+              Effect.sync(() => {
+                importing.delete(key);
+              }),
+            ),
+            Effect.tap(ok =>
+              Effect.sync(() => {
+                if (ok) reply('ok', { session: ref });
+                else reply('refused');
+              }),
+            ),
+          );
         });
       case 'activate':
         return Effect.gen(function* () {
@@ -1300,7 +1377,7 @@ export const makeSessionSync = Effect.fnUntraced(function* (
             reply('refused', { reopenUnsupported: true });
             return;
           }
-          if (admitActivation?.() !== true) {
+          if (importing.has(sessionKey(input)) || admitActivation?.() !== true) {
             reply('refused');
             return;
           }

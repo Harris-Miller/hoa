@@ -225,7 +225,12 @@ export const SEEDABLE_USER_SETTING_KEYS = [
   'workstreamsEnabled',
 ] as const satisfies readonly (keyof UserSettings)[];
 
-type SeedOptions = { readonly target?: BuildTarget };
+type SeedOptions = {
+  readonly databaseFile: string;
+  readonly target: BuildTarget;
+  readonly home: string;
+  readonly peerHome?: string | undefined;
+};
 
 const seedLock = Semaphore.makeUnsafe(1);
 
@@ -235,23 +240,15 @@ const seedLock = Semaphore.makeUnsafe(1);
  * Returns whether it wrote.
  */
 export const seedDevUserSettingsIfNeeded = Effect.fn('seedDevUserSettingsIfNeeded')(
-  function* (options: SeedOptions = {}) {
-    const os = yield* OS;
-    const override = os.env().HOA_HOME;
-    // An isolated run never reads the real production home.
-    const isolated = override !== undefined && override !== '';
-    if ((options.target ?? buildTarget) !== 'dev' || isolated) {
-      return false;
-    }
+  function* ({ databaseFile, target, home, peerHome }: SeedOptions) {
+    if (target !== 'dev' || peerHome === undefined || home === peerHome) return false;
     const fs = yield* FileSystem;
     const path = yield* Path;
-    const devHome = yield* resolveHome('dev');
-    const settingsFile = path.join(devHome, 'settings.json');
-    if ((yield* fs.exists(settingsFile)) || (yield* fs.exists(path.join(devHome, 'hoa.sqlite')))) {
+    const settingsFile = path.join(home, 'settings.json');
+    if ((yield* fs.exists(settingsFile)) || (yield* fs.exists(path.join(home, databaseFile)))) {
       return false;
     }
-    const prodHome = yield* resolveDefaultHome('prod');
-    const source: UserSettings = yield* fs.readFileString(path.join(prodHome, 'settings.json')).pipe(
+    const source: UserSettings = yield* fs.readFileString(path.join(peerHome, 'settings.json')).pipe(
       Effect.flatMap(Schema.decodeEffect(UserSettingsJsonString)),
       Effect.orElseSucceed(() => defaultSettings),
     );
@@ -259,12 +256,12 @@ export const seedDevUserSettingsIfNeeded = Effect.fn('seedDevUserSettingsIfNeede
       SEEDABLE_USER_SETTING_KEYS.flatMap(key => (source[key] === undefined ? [] : [[key, source[key]]])),
     );
     const encoded = yield* Schema.encodeEffect(UserSettingsJsonString)(seeded);
-    yield* fs.makeDirectory(devHome, { recursive: true });
+    yield* fs.makeDirectory(home, { recursive: true });
     yield* fs.writeFileString(settingsFile, `${encoded.trimEnd()}\n`);
     return true;
   },
   // Startup has several callers; unserialized they would race to write a fresh home's `settings.json`.
-  (effect, _options?: SeedOptions) =>
+  (effect, _options: SeedOptions) =>
     seedLock.withPermits(1)(
       effect.pipe(
         Effect.catch(error =>
