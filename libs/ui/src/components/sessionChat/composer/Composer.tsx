@@ -265,7 +265,7 @@ export const Composer: FC<{
 
   return (
     <div className="relative shrink-0">
-      {firstSend !== undefined && virtual?.id === firstSend.blobId ? (
+      {isVirtual && firstSend !== undefined && virtual?.id === firstSend.blobId ? (
         <div className="mb-2 space-y-2 rounded-md border px-3 py-2">
           <p className="text-sm text-warning" role="status">
             The first prompt may already have been sent.

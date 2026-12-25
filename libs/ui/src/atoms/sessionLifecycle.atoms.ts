@@ -166,19 +166,19 @@ export const createSessionLifecycleAtoms = (runtime: HostRuntimeBag) => {
 
   const archiveSessionAtomFn = atomRuntime
     .fn((arg: SessionTarget, get: Atom.FnContext) =>
-      (get(hubSessionModeAtom)
-        ? runHubAction(get.registry, { op: 'archiveSession', input: arg }).pipe(Effect.asVoid)
-        : archiveSession(get.registry, arg)
-      ).pipe(trackEvent(sessionArchived(arg.launchTarget)), rootSpan('archiveSessionAtomFn', arg)),
+      archiveSession(get.registry, arg).pipe(
+        trackEvent(sessionArchived(arg.launchTarget)),
+        rootSpan('archiveSessionAtomFn', arg),
+      ),
     )
     .pipe(Atom.keepAlive);
 
   const unarchiveSessionAtomFn = atomRuntime
     .fn((arg: SessionTarget, get: Atom.FnContext) =>
-      (get(hubSessionModeAtom)
-        ? runHubAction(get.registry, { op: 'unarchiveSession', input: arg }).pipe(Effect.asVoid)
-        : unarchiveSession(get.registry, arg)
-      ).pipe(trackEvent(sessionUnarchived(arg.launchTarget)), rootSpan('unarchiveSessionAtomFn', arg)),
+      unarchiveSession(get.registry, arg).pipe(
+        trackEvent(sessionUnarchived(arg.launchTarget)),
+        rootSpan('unarchiveSessionAtomFn', arg),
+      ),
     )
     .pipe(Atom.keepAlive);
 

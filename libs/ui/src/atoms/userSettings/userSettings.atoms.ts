@@ -418,11 +418,16 @@ export const createUserSettingsAtoms = (runtime: AtomRuntime, ownership: 'hub' |
     return resolved;
   }).pipe(Atom.keepAlive);
 
-  /** Patch all three theme fields from the resolved triple, clearing the legacy `theme`. */
+  /** Keep legacy defaults for fields the Hub patch does not change. */
   const writeThemeSettings = (ctx: Atom.WriteContext<unknown>, patch: Partial<ThemeSettings>) => {
     const next = { ...ctx.get(themeSettingsAtom), ...patch };
-    writePaintThemeSettings(next, matchVscodeThemeEnabled(unwrapUserSettings(ctx.get(userSettingsAtom))));
-    const { theme: _legacy, ...rest } = unwrapUserSettings(ctx.get(userSettingsAtom));
+    const current = unwrapUserSettings(ctx.get(userSettingsAtom));
+    writePaintThemeSettings(next, matchVscodeThemeEnabled(current));
+    if (ownership === 'hub') {
+      ctx.set(userSettingsAtom, { ...current, ...patch });
+      return;
+    }
+    const { theme: _legacy, ...rest } = current;
     ctx.set(userSettingsAtom, { ...rest, ...next });
   };
 

@@ -346,7 +346,7 @@ flowchart LR
 
 - **What persists.** Session History rows (Tracked sessions), Projects, Workstreams and Pins live in the Hub store.
 - **There is one persister.** Windows no longer write rows for the sessions they run, so they cannot conflict with each other. Writes and reconciles still run on a per-launch-target queue, because a store request can change a row too.
-- **Archived Projects.** Archiving a Project from any window Deactivates its active sessions once, in the Hub (`archivedProjectCleanup.ts`).
+- **Archived Projects.** Once a Project archive commits, the Hub Deactivates its active Sessions through Snooze. Each window updates its Selection and discards its Virtual draft if it belongs to that Project.
 - **In Hub memory:** transcripts, Composer drafts, Pending interactions, Prompt turns, Queued messages, attachments and live Session status.
 - **Per-provider caches** live under HOA home, written only by the Hub ([desktop ADR 0016](../../apps/desktop/docs/adr/0016-cache-harness-history-and-config-option-index.md)).
 

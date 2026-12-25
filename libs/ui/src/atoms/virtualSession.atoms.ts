@@ -260,11 +260,24 @@ const sameBindKey = (a: Partial<BindKey> | null | undefined, b: Partial<BindKey>
   sameSystemPrompt(a?.systemPrompt, b?.systemPrompt) &&
   sameDirectories(a?.additionalDirectories, b?.additionalDirectories);
 
+export const unknownFirstSendAtom = Atom.make<
+  | (Pick<VirtualSession, 'attachments' | 'draft'> & {
+      readonly blobId: string;
+      readonly commandId: string;
+      readonly launchTarget: AgentLaunchTarget;
+    })
+  | undefined
+>(undefined).pipe(Atom.keepAlive);
+
+/** Identifies a restored Hub Selection from a First Send whose Virtual draft may since have been replaced. */
+export const lastFirstSendBlobIdAtom = Atom.make<string | undefined>(undefined).pipe(Atom.keepAlive);
+
 const setBlob = (registry: Registry, blob: null | VirtualSession): void => {
   const previous = registry.get(writableVirtualSessionAtom);
   const clearError = blob !== null && previous !== null && blob.id === previous.id && !sameBindKey(blob, previous);
   const next = clearError ? (({ requestError: _requestError, ...rest }) => rest)(blob) : blob;
   registry.set(writableVirtualSessionAtom, next);
+  if (registry.get(unknownFirstSendAtom)?.blobId !== blob?.id) registry.set(unknownFirstSendAtom, undefined);
   // A pending Workstream join belongs to one blob: dropping or replacing it abandons the join.
   const pending = registry.get(pendingWorkstreamAtom);
   if (pending !== null && pending.blobId !== blob?.id) registry.set(pendingWorkstreamAtom, null);
@@ -1193,24 +1206,27 @@ export const setVirtualConfigOption = Effect.fn('setVirtualConfigOption')(functi
   patchBlobConfigValue(registry, registry.get(configOptionIndexAtom(arg.launchTarget)), arg.configId, arg.value);
 });
 
-export const unknownFirstSendAtom = Atom.make<{ readonly blobId: string; readonly commandId: string } | undefined>(
-  undefined,
-).pipe(Atom.keepAlive);
-
-export const restoreUnknownFirstSend = (registry: Registry): void => {
-  if (registry.get(unknownFirstSendAtom)?.blobId === registry.get(virtualSessionAtom)?.id) {
-    registry.set(unknownFirstSendAtom, undefined);
-  }
+export const restoreUnknownFirstSend = (registry: Registry): AgentLaunchTarget | undefined => {
+  const unknown = registry.get(unknownFirstSendAtom);
+  const current = registry.get(virtualSessionAtom);
+  if (unknown === undefined || current?.id !== unknown.blobId) return;
+  setBlob(registry, { ...current, attachments: unknown.attachments, draft: unknown.draft });
+  registry.set(unknownFirstSendAtom, undefined);
+  return unknown.launchTarget;
 };
 
-const sendVirtualThroughHub = Effect.fnUntraced(function* (registry: Registry, initial: VirtualSession) {
+const sendVirtualThroughHub = Effect.fnUntraced(function* (
+  registry: Registry,
+  initial: VirtualSession,
+  releasePending: () => void,
+) {
   const hub = registry.get(hubControlAtom);
   const { launchTarget, cwd, attachments, draft, id } = initial;
   if (
     hub === undefined ||
     launchTarget === undefined ||
     cwd === undefined ||
-    registry.get(unknownFirstSendAtom) !== undefined
+    registry.get(unknownFirstSendAtom)?.blobId === id
   ) {
     return;
   }
@@ -1241,22 +1257,17 @@ const sendVirtualThroughHub = Effect.fnUntraced(function* (registry: Registry, i
         ? { origin: 'created', projectMatch: 'exact' }
         : { origin: 'created' },
   );
-  if (registry.get(virtualSessionAtom)?.id !== id || registry.get(hubControlAtom) !== hub) return;
-  const accept = (ref: BoundRef) =>
-    Effect.gen(function* () {
-      registry.set(unknownFirstSendAtom, undefined);
-      if (registry.get(virtualSessionAtom)?.id === id) {
-        setBlob(registry, null);
-        registry.set(lastCreateDefaultsAtom, { launchTarget, configValues: config });
-        registry.set(pendingWorkstreamAtom, null);
-      }
-      if (pending?.blobId === id) yield* adoptIntoWorkstream(registry, pending.workstreamId, ref).pipe(Effect.ignore);
-      yield* captureEvent(sessionCreated(launchTarget));
-      yield* captureEvent(promptSent({ launchTarget, attachmentCount: attachments.length }));
-    });
   const references = yield* Effect.forEach(attachments, toAttachmentReference);
+  if (
+    registry.get(virtualSessionAtom)?.id !== id ||
+    registry.get(selectedAtom)?._tag !== 'Virtual' ||
+    registry.get(hubControlAtom) !== hub
+  ) {
+    return;
+  }
+  registry.set(lastFirstSendBlobIdAtom, id);
   registry.set(writableMaterializingAtom, true);
-  const result = yield* hub
+  let result = yield* hub
     .command(
       {
         op: 'firstSend',
@@ -1283,37 +1294,66 @@ const sendVirtualThroughHub = Effect.fnUntraced(function* (registry: Registry, i
       Effect.ensuring(
         Effect.sync(() => {
           registry.set(writableMaterializingAtom, false);
-          registry.set(writableSendPendingAtom, false);
+          releasePending();
         }),
       ),
     );
-  if (result?.status === 'accepted' && result.session !== undefined) {
-    yield* accept(result.session);
-  } else if (result === undefined) {
-    registry.set(unknownFirstSendAtom, { blobId: id, commandId });
+  let control = hub;
+  if (result === undefined || result.status === 'stale-socket') {
+    if (registry.get(virtualSessionAtom)?.id !== id) return;
+    registry.set(unknownFirstSendAtom, { attachments, blobId: id, commandId, draft, launchTarget });
     const reconnected = Atom.make(get => {
       if (get(unknownFirstSendAtom)?.commandId !== commandId) return null;
       const next = get(hubControlAtom);
       return next === hub ? undefined : next;
     });
-    const socket = yield* AtomRegistry.toStream(registry, reconnected).pipe(
-      Stream.filter(next => next !== undefined),
+    const receipt = yield* AtomRegistry.toStream(registry, reconnected).pipe(
+      Stream.switchMap(next =>
+        next === undefined
+          ? Stream.empty
+          : next?.instance !== hub.instance
+            ? Stream.succeed(undefined)
+            : Stream.fromEffect(
+                next
+                  .command({ op: 'getFirstSendReceipt', input: { attemptedCommandId: commandId } })
+                  .pipe(Effect.map(answer => ({ answer, control: next }))),
+              ).pipe(Stream.filter(({ answer }) => answer !== undefined && answer.status !== 'stale-socket')),
+      ),
       Stream.runHead,
     );
-    if (socket._tag === 'None' || socket.value?.instance !== hub.instance) return;
-    const receipt = yield* socket.value.command({
-      op: 'getFirstSendReceipt',
-      input: { attemptedCommandId: commandId },
-    });
     if (
-      receipt?.status === 'accepted' &&
-      receipt.session !== undefined &&
-      registry.get(unknownFirstSendAtom)?.commandId === commandId
+      receipt._tag === 'None' ||
+      receipt.value?.answer === undefined ||
+      receipt.value.answer.status === 'unavailable' ||
+      registry.get(unknownFirstSendAtom)?.commandId !== commandId
     ) {
-      yield* accept(receipt.session);
+      return;
     }
-  } else {
-    if (result.session !== undefined) yield* hub.subscribe({ kind: 'session', ...result.session });
+    ({ answer: result, control } = receipt.value);
+    registry.set(unknownFirstSendAtom, undefined);
+  }
+
+  if (result?.status === 'accepted' && result.session !== undefined) {
+    const ref = result.session;
+    if (registry.get(virtualSessionAtom)?.id === id) {
+      const selectRecovered = control !== hub && registry.get(selectedAtom)?._tag === 'Virtual';
+      Atom.batch(() => {
+        setBlob(registry, null);
+        registry.set(lastCreateDefaultsAtom, { launchTarget, configValues: config });
+        if (selectRecovered) registry.set(selectedAtom, { ...ref, _tag: 'Session' });
+      });
+      if (selectRecovered) {
+        yield* control.select(ref);
+        yield* control.subscribe({ ...ref, kind: 'session' });
+      }
+    }
+    if (pending?.blobId === id) yield* adoptIntoWorkstream(registry, pending.workstreamId, ref).pipe(Effect.ignore);
+    yield* captureEvent(sessionCreated(launchTarget));
+    yield* captureEvent(promptSent({ launchTarget, attachmentCount: attachments.length }));
+  } else if (result !== undefined) {
+    if (result.session !== undefined && registry.get(virtualSessionAtom)?.id === id) {
+      yield* control.subscribe({ kind: 'session', ...result.session });
+    }
     const latest = registry.get(virtualSessionAtom);
     if (latest?.id === id && (result.session !== undefined || result.status === 'refused')) {
       setBlob(registry, { ...latest, sessionId: result.session?.sessionId });
@@ -1345,12 +1385,14 @@ export const sendVirtual = Effect.fn('sendVirtual')(function* <E, R>(
 
   registry.set(writableSendPendingAtom, true);
   if (registry.get(hubSessionModeAtom)) {
-    return yield* sendVirtualThroughHub(registry, initial).pipe(
-      Effect.ensuring(
-        Effect.sync(() => {
-          registry.set(writableSendPendingAtom, false);
-        }),
-      ),
+    let pending = true;
+    const releasePending = () => {
+      if (!pending) return;
+      pending = false;
+      registry.set(writableSendPendingAtom, false);
+    };
+    return yield* sendVirtualThroughHub(registry, initial, releasePending).pipe(
+      Effect.ensuring(Effect.sync(releasePending)),
     );
   }
   const materialized = yield* awaitBoundVirtual(registry).pipe(
@@ -1621,13 +1663,10 @@ export const createVirtualSessionAtoms = (runtime: HostRuntimeBag) => {
   const restoreUnknownFirstSendAtomFn = atomRuntime
     .fn((_arg: undefined, get: Atom.FnContext) =>
       Effect.gen(function* () {
-        const virtual = get.registry.get(virtualSessionAtom);
-        if (virtual?.launchTarget === undefined || get.registry.get(unknownFirstSendAtom)?.blobId !== virtual.id) {
-          return;
-        }
-        restoreUnknownFirstSend(get.registry);
+        const launchTarget = restoreUnknownFirstSend(get.registry);
+        if (launchTarget === undefined) return;
         yield* ensureVirtual(get.registry);
-        yield* captureEvent(promptRestored(virtual.launchTarget));
+        yield* captureEvent(promptRestored(launchTarget));
       }).pipe(Effect.withSpan('restoreUnknownFirstSendAtomFn', { root: true })),
     )
     .pipe(Atom.keepAlive);

@@ -4,6 +4,7 @@ import { isAbsolute } from 'node:path';
  * Session sync over `/clients`: the feeds and which windows hold which Sessions. A window is identified by its Window ID,
  * which outlives a socket: its attachments are dropped only once no socket of it has been back for the grace period.
  */
+import { isRewindPending } from '@lib/orchestration/harness/acpSessionBootstrap';
 import { ALL_AGENT_LAUNCH_TARGETS } from '@lib/orchestration/harness/agentLaunchTarget';
 import type { ConfigOptionValues } from '@lib/orchestration/harness/configProbe';
 import {
@@ -840,6 +841,71 @@ export const makeSessionSync = Effect.fnUntraced(function* (
         );
     });
 
+  // Project membership comes from the tracked History row. Wait for an in-flight activation or Rewind to
+  // settle before closing, and let the same Hub do the work even when the archiving window disconnects.
+  let archivedProjects = new Set<string>();
+  const projectRefresh = Semaphore.makeUnsafe(1);
+  const closingArchived = new Set<string>();
+  const shouldCloseArchived = (ref: SessionKey) => {
+    const { sessions, sessionHistory } = committedHarnessSnapshot(harness.registry, ref.launchTarget);
+    const session = sessions[ref.sessionId];
+    const projectId = sessionHistory.find(entry => entry.sessionId === ref.sessionId)?.projectId;
+    return (
+      projectId !== undefined &&
+      archivedProjects.has(projectId) &&
+      session?.status === 'active' &&
+      !isRewindPending(session) &&
+      (session.pendingCloses ?? 0) === 0 &&
+      sessionKey(harness.rootOf(ref)) === sessionKey(ref)
+    );
+  };
+  const scheduleArchivedCleanup = (launchTarget: SessionKey['launchTarget']): void => {
+    if (archivedProjects.size === 0) return;
+    const { sessionHistory } = committedHarnessSnapshot(harness.registry, launchTarget);
+    for (const { projectId, sessionId } of sessionHistory) {
+      if (projectId !== undefined && archivedProjects.has(projectId)) {
+        const ref = { launchTarget, sessionId };
+        const key = sessionKey(ref);
+        if (!closingArchived.has(key) && shouldCloseArchived(ref)) {
+          closingArchived.add(key);
+          fork(
+            snooze(ref, () => shouldCloseArchived(ref)).pipe(
+              Effect.ignore,
+              Effect.ensuring(
+                Effect.sync(() => {
+                  closingArchived.delete(key);
+                }),
+              ),
+            ),
+          );
+        }
+      }
+    }
+  };
+  for (const launchTarget of ALL_AGENT_LAUNCH_TARGETS) {
+    const unsubscribe = harness.registry.subscribe(backendHarnessSnapshotAtom(launchTarget), () => {
+      scheduleArchivedCleanup(launchTarget);
+    });
+    yield* Effect.addFinalizer(() => Effect.sync(unsubscribe));
+  }
+  const refreshArchivedProjects = Effect.sync(() => {
+    fork(
+      projectRefresh.withPermit(
+        withStore(store => store.listProjects({})).pipe(
+          Effect.tap(projects =>
+            Effect.sync(() => {
+              archivedProjects = new Set(
+                projects.filter(project => project.archivedAt !== null).map(project => project.id),
+              );
+              ALL_AGENT_LAUNCH_TARGETS.forEach(scheduleArchivedCleanup);
+            }),
+          ),
+          Effect.ignore,
+        ),
+      ),
+    );
+  });
+
   yield* Effect.acquireRelease(
     Effect.sync(() =>
       harness.onConnectionLost(launchTarget => {
@@ -1502,6 +1568,7 @@ export const makeSessionSync = Effect.fnUntraced(function* (
 
   return {
     persistAcceptedConfig,
+    refreshArchivedProjects,
     refreshHistory,
     turnEndAttention: (ref, stopReason) => {
       attention(origins.get(sessionKey(ref)), { ...ref, kind: 'turn-ended', stopReason });
@@ -1868,7 +1935,9 @@ export const makeSessionSync = Effect.fnUntraced(function* (
                       return;
                     }
                     if (window.binding === reservation) window.binding = undefined;
-                    if (window.selectionRevision === selectionRevision) select(window, ref);
+                    if (window.current === socket && window.selectionRevision === selectionRevision) {
+                      select(window, ref);
+                    }
                     yield* runCommand(
                       { commandId, input: { ...ref, version }, op: 'send', type: 'command' },
                       window,
@@ -1950,6 +2019,11 @@ export const makeSessionSync = Effect.fnUntraced(function* (
                       onSuccess: distribution => {
                         send({ commandId: message.commandId, distribution, status: 'ok', type: 'commandResult' });
                       },
+                    }),
+                    Effect.withSpan('hub.provider.checkProviderUpdate', {
+                      ...(message.trace === undefined
+                        ? { root: true }
+                        : { parent: Tracer.externalSpan(message.trace) }),
                     }),
                   ),
                 );
@@ -2080,6 +2154,7 @@ export const makeSessionSync = Effect.fnUntraced(function* (
 });
 
 export type SessionSync = {
+  readonly refreshArchivedProjects: Effect.Effect<void>;
   readonly refreshHistory: (targets?: readonly string[]) => Effect.Effect<void>;
   readonly persistAcceptedConfig: (ref: SessionKey, configValues: ConfigOptionValues) => Effect.Effect<void>;
   readonly turnEndAttention: (

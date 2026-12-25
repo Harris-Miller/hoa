@@ -90,45 +90,32 @@ export const deleteSession = Effect.fn('deleteSession')(
   (effect, _registry, arg) => effect.pipe(logSessionFailure('deleteSession', arg)),
 );
 
-/**
- * The local half of archiving a Project, run by every connected instance when the archive reaches it (and again after a
- * reconnect, for an archive it missed): Deactivates each of the Project's Active sessions concurrently (each Deactivate
- * logs its own failure; the first is raised at the end, never blocking the cleanup), resets Selected to a fresh Virtual
- * draft when it belonged to the Project, and clears the Handoff sources of its sessions. Never deletes sessions or pins, and
- * never touches the agent-side sessions. Idempotent.
- */
+/** Apply the archive to this window's Selection, Virtual draft and Handoff sources. */
 export const archiveProjectLocally = Effect.fn('archiveProjectLocally')(function* (
   registry: Registry,
   projectId: string,
 ) {
   const { activeSessions, selectedInProject, virtualBoundInProject } = registry.get(projectMembershipAtom(projectId));
   const virtual = registry.get(virtualSessionAtom);
-  // The Bound Virtual session is closed by discarding the blob below, not here; see `projectMembership` for the rule.
-  const toDeactivate = activeSessions.filter(
-    target => !(virtualBoundInProject && target.sessionId === virtual?.sessionId),
-  );
-  const exits = yield* Effect.forEach(
-    toDeactivate,
-    target =>
-      Effect.exit(
-        Effect.gen(function* () {
-          if (registry.get(hubSessionModeAtom)) yield* runHubAction(registry, { op: 'snooze', input: target });
-          else yield* deactivateSession(registry, target);
-        }),
-      ),
-    {
-      concurrency: 'unbounded',
-    },
-  );
+  const hubOwned = registry.get(hubSessionModeAtom);
+  const discardDraft = virtualBoundInProject || (hubOwned && virtual?.projectId === projectId);
+  // The Hub closes its tracked sessions. The local Harness still has to close its own.
+  const exits = hubOwned
+    ? []
+    : yield* Effect.forEach(
+        activeSessions.filter(target => !(virtualBoundInProject && target.sessionId === virtual?.sessionId)),
+        target => Effect.exit(deactivateSession(registry, target)),
+        { concurrency: 'unbounded' },
+      );
   const selectedBefore = registry.get(selectedAtom);
-  if (virtualBoundInProject) {
+  if (discardDraft) {
     yield* discardVirtual(registry);
     // The discard clears Selected unconditionally; an unrelated Selected session must survive it.
     if (!selectedInProject && selectedBefore !== undefined) registry.set(selectedAtom, selectedBefore);
   }
   // Selected belonged to the Project (or was just cleared by the discard): fall back to a Virtual draft, keeping
   // an existing unrelated one.
-  if (selectedInProject || (virtualBoundInProject && registry.get(selectedAtom) === undefined)) {
+  if (selectedInProject || (discardDraft && registry.get(selectedAtom) === undefined)) {
     yield* ensureVirtual(registry, {});
   }
   clearHandoffSourcesOfProject(registry, projectId);

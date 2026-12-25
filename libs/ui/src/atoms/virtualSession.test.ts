@@ -1,3 +1,5 @@
+import { resolve } from 'node:path';
+
 import { assert, describe, it } from '@effect/vitest';
 import { defaultSettings } from '@lib/hoa-home';
 import { normalizeConfigOptions } from '@lib/orchestration/harness/acpSessionBootstrap';
@@ -5,11 +7,13 @@ import type { AgentLaunchTarget } from '@lib/orchestration/harness/agentLaunchTa
 import type { ConfigOptionIndex } from '@lib/orchestration/harness/configProbe';
 import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
 import { configValue } from '@lib/orchestration/harness/sessionConfiguration';
-import { Deferred, Effect, Exit, Fiber } from 'effect';
-import { AsyncResult } from 'effect/reactivity';
-import type { AtomRegistry } from 'effect/reactivity';
+import { Deferred, Effect, Exit, Fiber, Layer, Stream } from 'effect';
+import { AsyncResult, AtomRegistry } from 'effect/reactivity';
 
+import { makeRecordingAnalytics } from '../analytics/recordingAnalytics.testing.ts';
 import { createHostRuntime } from '../createHostRuntime.ts';
+import { hubControlAtom, hubSessionModeAtom } from '../host/hubControl.ts';
+import type { HubControl } from '../host/hubControl.ts';
 import { backendHarnessSnapshotAtom, configOptionIndexAtom, selectedAtom } from './backendState.atoms.ts';
 import { composerAtom, createComposerAtoms } from './composer.atoms.ts';
 import type { SessionRequest } from './fakeAgent.testing.ts';
@@ -41,10 +45,12 @@ import {
   rebindVirtual,
   resetVirtualOnProviderStopped,
   resetVirtualUnsupportedConfig,
+  restoreUnknownFirstSend,
   select,
   sendVirtual as sendVirtualWith,
   setVirtualConfigOption,
   setVirtualLaunchTarget,
+  unknownFirstSendAtom,
   updateVirtualDraft,
   virtualMaterializingAtom,
   virtualSendPendingAtom,
@@ -106,6 +112,159 @@ const recordingPrompt = (calls: string[]) => {
     prompted,
   };
 };
+
+const firstSendImage = {
+  byteLength: 1,
+  id: 'image',
+  mimeType: 'image/png',
+  name: 'image.png',
+  previewDataUrl: 'data:image/png;base64,YQ==',
+};
+
+const firstSendHub = (command: HubControl['command'], instance = Symbol('Hub')): HubControl => ({
+  command,
+  instance,
+  patchSettings: () => Effect.succeed(undefined),
+  select: () => Effect.void,
+  subscribe: () => Effect.void,
+  unsubscribe: () => Effect.void,
+});
+
+const seedHubDraft = Effect.fnUntraced(function* (registry: Registry, draft: string) {
+  registry.set(hubSessionModeAtom, true);
+  yield* seedUnbound(registry, { cwd: resolve('project'), draft });
+  updateVirtualDraft(registry, blob(registry)?.id, () => ({ attachments: [firstSendImage] }));
+  yield* editVirtual(registry, { projectId: 'project' });
+});
+
+const awaitUnknownFirstSend = (registry: Registry) =>
+  AtomRegistry.toStream(registry, unknownFirstSendAtom).pipe(
+    Stream.filter(attempt => attempt !== undefined),
+    Stream.runHead,
+  );
+
+describe('Hub First Send recovery', () => {
+  it.effect('restores the attempted text and image after edits and a Hub restart', () =>
+    Effect.gen(function* () {
+      const registry = yield* freshRegistry;
+      yield* seedHubDraft(registry, 'Attempted text');
+      const original = firstSendHub(command => {
+        assert.strictEqual(command.op, 'firstSend');
+        return Effect.succeed(undefined);
+      });
+      registry.set(hubControlAtom, original);
+      const send = yield* sendVirtual(registry, () => Effect.die('Unexpected local prompt')).pipe(Effect.forkChild);
+      yield* awaitUnknownFirstSend(registry);
+
+      updateVirtualDraft(registry, blob(registry)?.id, () => ({ attachments: [], draft: 'Edited text' }));
+      registry.set(
+        hubControlAtom,
+        firstSendHub(() => Effect.die('Receipt lookup on a new Hub')),
+      );
+      yield* Fiber.join(send);
+      assert.strictEqual(restoreUnknownFirstSend(registry), CODEX);
+      assert.strictEqual(blob(registry)?.draft, 'Attempted text');
+      assert.deepStrictEqual(blob(registry)?.attachments, [firstSendImage]);
+      assert.isUndefined(registry.get(unknownFirstSendAtom));
+    }).pipe(Effect.scoped, Effect.provide(mockHostLayer)),
+  );
+
+  it.effect('rechecks the original receipt after a second socket drops and records acceptance once', () => {
+    const analytics = makeRecordingAnalytics();
+    return Effect.gen(function* () {
+      const registry = yield* freshRegistry;
+      yield* seedHubDraft(registry, 'First prompt');
+      let commandId: string | undefined;
+      const original = firstSendHub((command, id) => {
+        assert.strictEqual(command.op, 'firstSend');
+        commandId = id;
+        return Effect.succeed(undefined);
+      });
+      registry.set(hubControlAtom, original);
+      const send = yield* sendVirtualWith(registry, () => Effect.die('Unexpected local prompt')).pipe(Effect.forkChild);
+      yield* awaitUnknownFirstSend(registry);
+      const lookupStarted = Deferred.makeUnsafe<undefined>();
+      const check = (command: Parameters<HubControl['command']>[0]) => {
+        assert.strictEqual(command.op, 'getFirstSendReceipt');
+        if (command.op === 'getFirstSendReceipt') assert.strictEqual(command.input.attemptedCommandId, commandId);
+      };
+      registry.set(
+        hubControlAtom,
+        firstSendHub(command => {
+          check(command);
+          return Deferred.succeed(lookupStarted, undefined).pipe(Effect.andThen(Effect.never));
+        }, original.instance),
+      );
+      yield* Deferred.await(lookupStarted);
+      registry.set(hubControlAtom, undefined);
+      assert.isEmpty(analytics.events);
+      registry.set(
+        hubControlAtom,
+        firstSendHub(command => {
+          check(command);
+          return Effect.succeed({
+            commandId: 'lookup',
+            session: { launchTarget: CODEX, sessionId: 'accepted' },
+            status: 'accepted',
+            type: 'commandResult',
+          });
+        }, original.instance),
+      );
+      yield* Fiber.join(send);
+      assert.isNull(blob(registry));
+      assert.deepStrictEqual(registry.get(selectedAtom), {
+        _tag: 'Session',
+        launchTarget: CODEX,
+        sessionId: 'accepted',
+      });
+      assert.isUndefined(registry.get(unknownFirstSendAtom));
+      assert.deepStrictEqual(
+        analytics.events.map(event => event.name),
+        ['session_created', 'prompt_sent'],
+      );
+    }).pipe(Effect.scoped, Effect.provide(Layer.merge(mockHostLayer, analytics.layer)));
+  });
+
+  it.effect('retires a discarded attempt while a new First Send is pending', () =>
+    Effect.gen(function* () {
+      const registry = yield* freshRegistry;
+      yield* seedHubDraft(registry, 'Discarded prompt');
+      const original = firstSendHub(() => Effect.succeed(undefined));
+      registry.set(hubControlAtom, original);
+      const previous = yield* sendVirtual(registry, () => Effect.die('Unexpected local prompt')).pipe(Effect.forkChild);
+      yield* awaitUnknownFirstSend(registry);
+      const lookupStarted = Deferred.makeUnsafe<undefined>();
+      const nextSendStarted = Deferred.makeUnsafe<undefined>();
+      const selected = { _tag: 'Session', launchTarget: CODEX, sessionId: 'other' } as const;
+      registry.set(
+        hubControlAtom,
+        firstSendHub(command => {
+          if (command.op === 'getFirstSendReceipt') {
+            return Deferred.succeed(lookupStarted, undefined).pipe(Effect.andThen(Effect.never));
+          }
+          assert.strictEqual(command.op, 'firstSend');
+          if (command.op === 'firstSend') assert.strictEqual(command.input.text, 'New prompt');
+          return Deferred.succeed(nextSendStarted, undefined).pipe(Effect.andThen(Effect.never));
+        }, original.instance),
+      );
+      yield* Deferred.await(lookupStarted);
+      updateVirtualDraft(registry, blob(registry)?.id, () => ({ attachments: [], draft: '' }));
+      yield* select(registry, selected).pipe(Effect.provide(mockHostLayer));
+      assert.isUndefined(registry.get(unknownFirstSendAtom));
+      assert.isNull(blob(registry));
+      // Seed the successor while disconnected, then let it send on the latest socket.
+      const replacement = registry.get(hubControlAtom);
+      registry.set(hubControlAtom, undefined);
+      yield* seedHubDraft(registry, 'New prompt');
+      registry.set(hubControlAtom, replacement);
+      yield* sendVirtual(registry, () => Effect.die('Unexpected local prompt')).pipe(Effect.forkChild);
+      yield* Deferred.await(nextSendStarted);
+      yield* Fiber.join(previous);
+      assert.strictEqual(blob(registry)?.draft, 'New prompt');
+      assert.isTrue(registry.get(virtualSendPendingAtom));
+    }).pipe(Effect.scoped, Effect.provide(mockHostLayer)),
+  );
+});
 
 describe('ensure / edits', () => {
   it.effect('ensure creates an empty blob and Selects Virtual', () =>

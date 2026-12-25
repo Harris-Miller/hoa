@@ -1,4 +1,4 @@
-/** Archiving a Project Deactivates every one of its Active sessions locally; every connected instance does the same cleanup. */
+/** Project archive cleanup in the window and compatibility with the local Harness. */
 import { assert, describe, it } from '@effect/vitest';
 import { initialSessionSnapshot } from '@lib/orchestration/harness/acpSessionBootstrap';
 import { updateHarnessSnapshot } from '@lib/orchestration/harness/harnessSnapshot';
@@ -8,9 +8,10 @@ import { TestClock } from 'effect/testing';
 import { vi } from 'vitest';
 
 import { createHostRuntime } from '../createHostRuntime.ts';
+import { hubControlAtom, hubSessionModeAtom } from '../host/hubControl.ts';
 import { hubStore } from '../host/hubStore.ts';
 import { ARCHIVE_CLEANUP_RETRY_MS } from './archivedProjectCleanup.ts';
-import { backendHarnessSnapshotAtom } from './backendState.atoms.ts';
+import { backendHarnessSnapshotAtom, selectedAtom } from './backendState.atoms.ts';
 import { advertise, CODEX, freshRegistry, installFakeAgent } from './fakeAgent.testing.ts';
 import { handoffSourceKey, handoffSourcesAtom, updateHandoffSource } from './handoffState.atoms.ts';
 import { hydrateHarnessCaches, settleHarnessSync } from './harnessHydration.ts';
@@ -21,6 +22,7 @@ import { projectsAtom } from './projectsState.atoms.ts';
 import { runAtomFn } from './runAtomFn.testing.ts';
 import { createSessionLifecycleAtoms } from './sessionLifecycle.atoms.ts';
 import { archiveProject, archiveProjectLocally } from './sessionTeardown.ts';
+import { editVirtual, ensureVirtual, virtualSessionAtom } from './virtualSession.atoms.ts';
 
 const setup = Effect.fnUntraced(function* (agentOptions: { readonly failClose?: boolean } = {}) {
   const calls: string[] = [];
@@ -66,6 +68,29 @@ describe('Archiving a Project', () => {
         s.registry.get(backendHarnessSnapshotAtom(CODEX)).sessionHistory.map(row => row.sessionId),
         ['kept'],
       );
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('clears the window state while the Hub owns session deactivation', () =>
+    Effect.gen(function* () {
+      const { registry, proj, status, calls } = yield* setup();
+      registry.set(hubSessionModeAtom, true);
+      registry.set(hubControlAtom, {
+        command: () => Effect.die('Unexpected Hub command during window archive cleanup'),
+        instance: Symbol('Hub'),
+        patchSettings: () => Effect.succeed(undefined),
+        select: () => Effect.void,
+        subscribe: () => Effect.void,
+        unsubscribe: () => Effect.void,
+      });
+      yield* ensureVirtual(registry);
+      yield* editVirtual(registry, { draft: 'Project draft', projectId: proj.id });
+      registry.set(selectedAtom, { _tag: 'Session', launchTarget: CODEX, sessionId: 'a' });
+      yield* archiveProjectLocally(registry, proj.id);
+      assert.isEmpty(calls);
+      assert.strictEqual(status('a'), 'active');
+      assert.deepStrictEqual(registry.get(selectedAtom), { _tag: 'Virtual' });
+      assert.strictEqual(registry.get(virtualSessionAtom)?.draft, '');
     }).pipe(Effect.scoped),
   );
 

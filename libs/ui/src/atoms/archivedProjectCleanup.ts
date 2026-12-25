@@ -2,6 +2,7 @@ import { Effect, Exit, Redacted } from 'effect';
 import { Atom } from 'effect/reactivity';
 import type { AtomRegistry } from 'effect/reactivity';
 
+import { hubSessionModeAtom } from '../host/hubControl.ts';
 import type { Project } from '../host/projectResolution.ts';
 import { dropProjectRows, projectMembershipAtom } from './projects.atoms.ts';
 import { projectsAtom } from './projectsState.atoms.ts';
@@ -12,7 +13,7 @@ export const ARCHIVE_CLEANUP_RETRY_MS = 5000;
 export const ARCHIVE_CLEANUP_MAX_RETRIES = 10;
 
 const hasActiveSessions = (registry: AtomRegistry.AtomRegistry, projectId: string): boolean =>
-  registry.get(projectMembershipAtom(projectId)).activeSessions.length > 0;
+  !registry.get(hubSessionModeAtom) && registry.get(projectMembershipAtom(projectId)).activeSessions.length > 0;
 
 /**
  * The local cleanup of one archived Project. Its rows leave Session History only once nothing of it is Active any more: a
@@ -94,6 +95,7 @@ export const makeArchivedProjectCleanup = (registry: AtomRegistry.AtomRegistry, 
 
     /** Reruns the cleanup when an activation lands in an archived Project. Returns the one stop for it and the pending retry. */
     start: (): (() => void) => {
+      if (registry.get(hubSessionModeAtom)) return () => undefined;
       const unsubscribe = registry.subscribe(archivedWithActiveSessionsAtom, ids => {
         if (ids !== '') rerun();
       });

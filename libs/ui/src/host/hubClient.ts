@@ -55,6 +55,7 @@ import { captureEvent } from '../analytics/trackEvent.ts';
 import { backendHarnessSnapshotAtom, selectedAtom } from '../atoms/backendState.atoms.ts';
 import { publishHubFeed } from '../atoms/hubSessionProjection.ts';
 import { currentUserSettings, userSettingsDocumentAtom } from '../atoms/userSettings/userSettingsDocument.atoms.ts';
+import { lastFirstSendBlobIdAtom, virtualSessionAtom } from '../atoms/virtualSession.atoms.ts';
 import { installHub, onHubRetryRequested, setHubAvailability } from './hubConnection.ts';
 import type { HubConnection } from './hubConnection.ts';
 import { hubControlAtom, hubFeedsAtom, hubSelectionAtom, hubSessionModeAtom } from './hubControl.ts';
@@ -683,6 +684,13 @@ const connectOnce = Effect.fnUntraced(function* <R>(options: HubClientOptions<R>
         return Effect.gen(function* () {
           registry.set(hubSelectionAtom, message.selected);
           if (options.syncSessions !== true) return;
+          if (message.type === 'windowRestored' && registry.get(selectedAtom)?._tag === 'Virtual') {
+            const attempted = registry.get(lastFirstSendBlobIdAtom);
+            if (attempted !== undefined && registry.get(virtualSessionAtom)?.id !== attempted) {
+              yield* control.select(null);
+              return;
+            }
+          }
           const reopen = message.type === 'windowRestored' ? message.reopen : undefined;
           if (reopen !== undefined && registry.get(selectedAtom)?._tag !== 'Virtual') {
             yield* control.command({ op: 'activate', input: reopen }).pipe(

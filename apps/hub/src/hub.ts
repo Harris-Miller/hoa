@@ -284,6 +284,11 @@ export const startHub = Effect.fnUntraced(function* (
               discard: true,
             }).pipe(
               Effect.andThen(
+                committed.some(change => change.kind === 'projects')
+                  ? (sync?.refreshArchivedProjects ?? Effect.void)
+                  : Effect.void,
+              ),
+              Effect.andThen(
                 committed.some(change => change.kind === 'sessions')
                   ? (sync?.refreshHistory() ?? Effect.void)
                   : Effect.void,
@@ -677,6 +682,7 @@ export const startHub = Effect.fnUntraced(function* (
     Effect.tap(opened =>
       Ref.set(database, Option.some(opened)).pipe(
         Effect.andThen(sync?.refreshHistory() ?? Effect.void),
+        Effect.andThen(sync?.refreshArchivedProjects ?? Effect.void),
         Effect.andThen(
           options.prepareSettings === undefined ? Effect.void : (harness?.startEnabledProviders ?? Effect.void),
         ),

@@ -382,7 +382,7 @@ A session some Workstream owns. While Experimental: Workstreams is on it is left
 _Avoid_: hidden session, grouped session
 
 **Archived Project cleanup**:
-What every connected instance does locally once a Project is archived: its Active sessions are Deactivated, Selected moves off it, its Handoff sources are cleared, and its rows leave Session History. It is complete only once none of its sessions is Active.
+The Hub Deactivates the Project’s active Sessions after archive commits. Each window clears the affected Selection, Virtual draft and Handoff sources, and the Project’s rows leave Session History.
 _Avoid_: archive sync, project teardown
 
 **Session teardown**:

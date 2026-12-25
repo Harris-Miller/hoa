@@ -476,6 +476,40 @@ describe('session sync', () => {
     }).pipe(Effect.scoped),
   );
 
+  it.live('leaves First Send navigation to receipt recovery after its socket is replaced', () =>
+    Effect.gen(function* () {
+      const { harness, home, port } = yield* hubWith('permission', {
+        sync: { attachmentGrace: '30 seconds' },
+      });
+      const configuring = Deferred.makeUnsafe<undefined>();
+      const continueSend = Deferred.makeUnsafe<undefined>();
+      const { configureNewSession } = harness;
+      Object.assign(harness, {
+        configureNewSession: ((ref, config, stillCurrent) =>
+          Deferred.succeed(configuring, undefined).pipe(
+            Effect.andThen(Deferred.await(continueSend)),
+            Effect.andThen(configureNewSession(ref, config, stillCurrent)),
+          )) satisfies typeof configureNewSession,
+      });
+      const first = yield* openWindow(port, 'first-send-navigation');
+      first.client.send({
+        commandId: 'first',
+        input: { cwd: join(home, 'workspace'), launchTarget: TARGET, text: 'Go' },
+        op: 'firstSend',
+        type: 'command',
+      });
+      yield* Deferred.await(configuring);
+      first.client.close();
+      const replacement = yield* openWindow(port, 'first-send-navigation');
+      yield* Effect.promise(() => replacement.client.waitFor(frame => frame.type === 'windowRestored'));
+      yield* Deferred.succeed(continueSend, undefined);
+      const receipt = yield* replacement.command('receipt', 'getFirstSendReceipt', { attemptedCommandId: 'first' });
+      assert.strictEqual(receipt.status, 'accepted');
+      assert.exists(receipt.session);
+      assert.isFalse(replacement.client.received.some(frame => frame.type === 'selectionChanged'));
+    }).pipe(Effect.scoped),
+  );
+
   it.live('recovers an unreported Bound slot across reconnect and keeps a refused First Send retryable', () =>
     Effect.gen(function* () {
       const { home, port } = yield* hubWith('permission', { params: 'config=true,refusedConfigOption=mode' });
@@ -996,6 +1030,73 @@ await import(${JSON.stringify(pathToFileURL(MOCK_ENTRY).href)});`,
       assert.include(texts(state), 'Send with available settings');
       yield* window.command('cancel-first', 'cancel', ref);
     }).pipe(Effect.scoped, TestClock.withLive),
+  );
+
+  it.live('closes archived Project Sessions in the Hub once, including an activation already in flight', () =>
+    Effect.gen(function* () {
+      const { harness, home, open, port } = yield* hubWith('load-history', {
+        sync: { attachmentGrace: '30 seconds' },
+      });
+      const cwd = join(home, 'workspace');
+      const archiver = yield* openWindow(port, 'archiver');
+      const observer = yield* openWindow(port, 'observer');
+      const project = yield* archiver.store<StoreProject>('project', 'createProject', {
+        _tag: 'directory',
+        additionalDirectories: [],
+        cwd,
+        name: 'Archive me',
+      });
+      const active = yield* open;
+      const unrelated = yield* open;
+      const reopening: SessionKey = { launchTarget: TARGET, sessionId: 'history-session-1' };
+      for (const ref of [active, reopening]) {
+        yield* archiver.store(`track-${ref.sessionId}`, 'createTrackedSession', {
+          launchTarget: ref.launchTarget,
+          membership: { _tag: 'project', projectId: project.id },
+          origin: 'imported',
+          record: { cwd, sessionId: ref.sessionId },
+        });
+      }
+      archiver.select(active);
+      observer.select(active);
+      observer.subscribe(active);
+      yield* observer.session(active, state => state.session?.status === 'active');
+
+      const activateStarted = Deferred.makeUnsafe<undefined>();
+      const finishActivate = Deferred.makeUnsafe<undefined>();
+      const { activate, snooze } = harness;
+      const snoozed: SessionKey[] = [];
+      Object.assign(harness, {
+        activate: ((ref, history) =>
+          Deferred.succeed(activateStarted, undefined).pipe(
+            Effect.andThen(Deferred.await(finishActivate)),
+            Effect.andThen(activate(ref, history)),
+          )) satisfies typeof activate,
+        snooze: ((ref, hooks) =>
+          Effect.sync(() => {
+            snoozed.push(ref);
+          }).pipe(Effect.andThen(snooze(ref, hooks)))) satisfies typeof snooze,
+      });
+      const activated = yield* observer.command('activate', 'activate', reopening).pipe(Effect.forkScoped);
+      yield* Deferred.await(activateStarted);
+      yield* archiver.store('archive', 'archiveProject', { id: project.id });
+      archiver.client.close();
+      yield* observer.session(active, state => state.session?.status === 'inactive');
+      yield* Deferred.succeed(finishActivate, undefined);
+      yield* Fiber.join(activated);
+      yield* until(() => {
+        const { sessions } = harness.registry.get(backendHarnessSnapshotAtom(TARGET));
+        return sessions[reopening.sessionId]?.status === 'inactive' ? sessions : undefined;
+      });
+      assert.deepStrictEqual(snoozed, [active, reopening]);
+      assert.strictEqual(
+        harness.registry.get(backendHarnessSnapshotAtom(TARGET)).sessions[unrelated.sessionId].status,
+        'active',
+      );
+      assert.isTrue(
+        observer.client.received.some(frame => frame.type === 'selectionChanged' && frame.selected === null),
+      );
+    }).pipe(Effect.scoped),
   );
 
   it.live('reopens an archived Session from its Project folder when the stored cwd is missing', () =>
